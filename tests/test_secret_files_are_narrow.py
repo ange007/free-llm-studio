@@ -57,7 +57,7 @@ def test_guard_narrows_an_open_env_and_leaves_the_rest(tmp_path):
     assert _mode(example) == 0o644
     assert _mode(other) == 0o600                         # --secrets widens nothing
     assert not (tmp_path / "stamp").exists()             # and does not move the stamp the ordinary pass uses
-    assert "(.env" in got.stdout
+    assert "(секрет" in got.stdout
 
 
 @posix
@@ -69,7 +69,24 @@ def test_guard_dry_run_changes_nothing(tmp_path):
     env.chmod(0o757)
     got = _run_guard(tmp_path, proj, "--secrets", "--dry-run")
     assert _mode(env) == 0o757
-    assert "0o757 -> 0o750" in got.stdout
+    assert "0o757 -> 0o640" in got.stdout                # other and execute bits gone, group reads
+
+
+@posix
+def test_guard_narrows_every_secret_shape_and_its_trash_copies(tmp_path):
+    """design 2026-10-25 3.5 / rig-host-2026-10-25-secret-shaped-files-in-project-trees-are-world-readable: the passport keys (0777 on VM 105),
+    a `*.env` of the rig's mirror, a secret copy in MEGA's trash; an example and an ssh public key stay as they are, the trash is never widened."""
+    proj = tmp_path / "kontrl"
+    (proj / "storage").mkdir(parents=True)
+    (proj / ".debris" / "2026-10-18").mkdir(parents=True)
+    cases = {"storage/oauth-private.key": (0o777, 0o640), "storage/oauth-public.key": (0o777, 0o640), "app-server.env": (0o644, 0o640),
+             ".debris/2026-10-18/hooks.env": (0o644, 0o640), ".debris/2026-10-18/notes.txt": (0o600, 0o600),
+             ".env.example": (0o646, 0o646), "id_sk.pub": (0o644, 0o644), "keys.md": (0o644, 0o640)}
+    for rel, (mode, _want) in cases.items():
+        (proj / rel).write_text("x\n")
+        (proj / rel).chmod(mode)
+    _run_guard(tmp_path, proj)
+    assert {rel: _mode(proj / rel) for rel in cases} == {rel: want for rel, (_mode_was, want) in cases.items()}
 
 
 @posix

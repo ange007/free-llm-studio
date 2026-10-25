@@ -17,11 +17,13 @@ over a large tree cheap enough to repeat every few minutes.
 Read is added; write is not. Nothing here grants the app containers the ability to modify project files —
 they mount the tree read-only anyway.
 
-One file kind goes the other way: a project's `.env` (and `.env.testing`, `.env.bak-*`) holds its keys. The tree's
-default ACL gives every new file `other::rwx`, so they were 0647 or 0757. This guard takes the `other` bits away and
-gives the group `secret-group` (default www-data, the php-fpm worker) read instead; the owner keeps its own bits and
-root needs none. A `.env` that is not open to others is left as its owner made it. `--secrets` sweeps every `.env`
-now (no stamp, nothing else widened); `--dry-run` only says what it would change.
+One file kind goes the other way: a secret-shaped file (`secretmask.is_secret_file`: a project's `.env`, `.env.*`, `*.env`, `*.key`,
+`*.pem`, `id_*`, `keys.md`; not an example, not an ssh `.pub`). The tree's default ACL gives every new file `other::rwx`, so they were
+0647, 0757 or 0777 (the apps' oauth keys, 2026-10-25). This guard takes the `other` bits and every execute bit away and gives the group
+`secret-group` (default www-data, the php-fpm worker, which reads `.env` and the passport keys) read instead; the owner keeps read/write
+and root needs none. A secret that is not open to others is left as its owner made it. MEGA's local trash (`.debris`) is never widened,
+but a secret copy in it is narrowed like any other. `--secrets` sweeps every secret now (no stamp, nothing else widened); `--dry-run`
+only says what it would change: `shared-perms-guard --secrets --dry-run` is the check that lists every secret-shaped file open to others.
 """
 import grp
 import os
@@ -31,6 +33,7 @@ import time
 
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))      # the app host's libraries (a test names its own)
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+import secretmask  # noqa: E402 - the one table of what is secret-shaped (rigcore/common/secretmask.py, a byte-equal copy)
 
 CONF = "/etc/shared-perms-guard.conf"
 DEFAULT_ROOTS = [rigconf.app_host_projects_root()]
@@ -68,27 +71,25 @@ def secret_gid():
         return None
 
 
-def is_env_file(name):
-    """`.env`, `.env.testing`, `.env.bak-x`: a project's environment, which holds its keys. Not `.env.example`."""
-    return (name == ".env" or name.startswith(".env.")) and "example" not in name
-
-
-def tighten_env(path, gid, dry):
-    """A project `.env` open to other users loses that and gives its group read instead: the container's php-fpm
-    worker (www-data) is the only non-root reader, and root needs no bit. The owner (the agent that edits the file)
-    keeps its own bits. A file that is not open to others is left as its owner made it (0600 may be deliberate).
+def tighten_secret(path, gid, dry):
+    """A secret-shaped file open to other users loses that (and every execute bit) and gives its group read instead: the container's
+    php-fpm worker (www-data) is the only non-root reader of a `.env` or a passport key, and root needs no bit. The owner (the agent that
+    edits the file) keeps read/write; the group never writes. A file that is not open to others is left as its owner made it (0600 may be deliberate).
     Returns (was, now) or None."""
     st = os.lstat(path)
     mode = stat.S_IMODE(st.st_mode)
     if not stat.S_ISREG(st.st_mode) or not mode & stat.S_IRWXO:
         return None
-    want = (mode & ~stat.S_IRWXO) | stat.S_IRGRP
+    want = (mode & 0o640) | stat.S_IRGRP           # owner read/write, group read, nothing else: 0640 at most
     if not dry:
         if st.st_gid != gid:
             os.chown(path, -1, gid)
         os.chmod(path, want)
     return mode, want
-SKIP = {".git", "node_modules", "vendor", ".ddev", "storage/framework", ".debris"}
+
+
+SKIP = {".git", "node_modules", "vendor", ".ddev", "storage/framework"}
+TRASH = ".debris"                  # MEGA's local trash: walked for secrets only, never widened
 
 # A guard that widens permissions must never widen them on a secret. The first version of this list was too
 # short and opened `free-llm/keys.md` from 0640 to 0644 — the provider keys. So the rule is inverted here:
@@ -113,7 +114,7 @@ def interesting(path, since):
 
 
 def main():
-    secrets_only = "--secrets" in sys.argv      # sweep the .env files only, widen nothing, leave the stamp alone
+    secrets_only = "--secrets" in sys.argv      # sweep the secret-shaped files only, widen nothing, leave the stamp alone
     dry = "--dry-run" in sys.argv               # say what would change, change nothing
     since = 0.0
     if os.path.exists(STAMP):
@@ -122,7 +123,7 @@ def main():
     fixed, tightened = [], []
     gid = secret_gid()
     if gid is None:
-        print("немає групи для .env (secret-group) — .env не чіпаю", file=sys.stderr)
+        print("немає групи для секретів (secret-group) — секрети не чіпаю", file=sys.stderr)
 
     targets = roots()
     for root in targets:
@@ -132,17 +133,17 @@ def main():
         dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".cache")]
         for name in files:
             path = os.path.join(base, name)
-            if is_env_file(name):                  # not gated by the stamp: there are few, and the lstat is the cost anyway
+            if secretmask.is_secret_file(name):    # not gated by the stamp: there are few, and the lstat is the cost anyway
                 if gid is not None:
                     try:
-                        change = tighten_env(path, gid, dry)
+                        change = tighten_secret(path, gid, dry)
                     except OSError as exc:
                         print("не вдалося %s: %s" % (path, exc), file=sys.stderr)
                         continue
                     if change:
                         tightened.append((path, oct(change[0]), oct(change[1])))
                 continue
-            if secrets_only or is_private(name):
+            if secrets_only or is_private(name) or TRASH in base.split(os.sep):
                 continue
             if not interesting(path, since):
                 continue
@@ -173,11 +174,11 @@ def main():
     for path, was, now in fixed:      # every change is logged: a truncated list cannot be audited later
         print("%s %s -> %s" % (path, was, now))
     for path, was, now in tightened:
-        print("%s %s -> %s (.env: звужено, група читає)" % (path, was, now))
+        print("%s %s -> %s (секрет: звужено, група читає)" % (path, was, now))
     if fixed:
         print("відкрито на читання: %d файлів" % len(fixed))
     if tightened:
-        print("звужено .env: %d файлів" % len(tightened))
+        print("звужено секретів: %d файлів" % len(tightened))
 
 
 main()

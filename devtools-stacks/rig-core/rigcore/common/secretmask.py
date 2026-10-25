@@ -81,3 +81,25 @@ def find(text):
     """The key-shaped strings in `text`, each cut at 24 characters: what the commit gate refuses (empty means none)."""
     text = str(text if text is not None else "")
     return [hit[:24] for shape in _COMPILED for hit in shape.findall(text)]
+
+
+# Secret-shaped FILE names (design 2026-10-25 project sources and sync, 3.5): what a guard narrows to owner + group (never other users), what
+# a sync to a third-party storage never carries, what a check lists as a finding when it is open to others. A name, not a path; fnmatch shapes.
+FILE_SHAPES = (".env", ".env.*", "*.env", "*.key", "*.pem", "id_*", "keys.md")
+# Names of those shapes that hold nothing secret: an example file, an ssh public key. A `*.key` stays in even when it is a public half (an
+# oauth-public.key open to others can be REPLACED, and the app then trusts tokens somebody else signed).
+FILE_NOT_SECRET = ("*example*", "*.pub")
+
+
+def _name_glob(shapes):
+    """One regex for a tuple of name shapes (`*` any run of characters, everything else literal)."""
+    return re.compile("^(?:%s)$" % "|".join(re.escape(shape).replace(r"\*", ".*") for shape in shapes))
+
+
+_SECRET_NAME, _NOT_SECRET_NAME = _name_glob(FILE_SHAPES), _name_glob(FILE_NOT_SECRET)
+
+
+def is_secret_file(name):
+    """True when the file NAME has a secret's shape (`FILE_SHAPES`) and is not an example or an ssh public key (`FILE_NOT_SECRET`)."""
+    name = str(name or "")
+    return bool(_SECRET_NAME.match(name)) and not _NOT_SECRET_NAME.match(name)
