@@ -98,6 +98,10 @@ verb_npm() {
     # the sites crawled. Hence: do not start without memory; yield the queue; cap node's heap.
     SK_SUITE="node npm=${arg:-test} auto"
     if is_component "$app"; then
+      # A component's build is as heavy as an application's: same queue, same ceiling. Every other script shares the queue (design D5,
+      # as proj-test's unit and typecheck do): a test run waits behind a build instead of running beside it.
+      [ "${arg:-test}" = "build" ] || heavy_guard -s
+      [ "${arg:-test}" = "build" ] && heavy_guard -x
       # rig-bridge-2026-10-03: `npm` needs node. A component with no package.json (poster-gen: composer.json,
       # `.freellm/toolchain` php) has no npm suite, and its php container has no npm - `npm run test` there
       # was "npm: not found", exit 127, which the gate read as a suite that failed to start. Say what npm
@@ -108,9 +112,6 @@ verb_npm() {
         echo "---EXIT:1---"
         exit 1
       fi
-      # A component's build is as heavy as an application's: same queue, same ceiling. Every other script shares the queue (design D5,
-      # as proj-test's unit and typecheck do): a test run waits behind a build instead of running beside it.
-      if [ "${arg:-test}" = "build" ]; then heavy_guard -x; else heavy_guard -s; fi
       tool_run "$app" npm run "${arg:-test}"
     elif [ "${arg:-test}" = "build" ]; then
       # The threshold and the queue are shared by everything heavy: a check of its own saw only the
