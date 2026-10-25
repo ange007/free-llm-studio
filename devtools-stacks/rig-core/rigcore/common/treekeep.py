@@ -12,6 +12,8 @@ never a timestamp, a roster written minutes ago or a status read at the start of
 A removal of a tree that a conversation still references (the canvas knows the room, in whatever state) is said in one line (`removal_line`,
 prefix `tree-removal:`), so the journal answers "who removed it, and what did it know about the room".
 """
+import os
+
 import rigcore.common.places as _places
 
 GONE = None                                          # `status` for "the canvas answered 404": no conversation references the tree
@@ -56,6 +58,39 @@ def keep_why(status, heir="", states=HELD_STATES):
     return ""
 
 
+INSTALL_ONLY = ("node_modules",)                     # what a tree may hold untracked that no removal loses: a dependency install
+
+
+def _git_status(tree):
+    """`(returncode, stdout)` of `git status --porcelain` in `tree`, read as root from a systemd service: `safe.directory=*`, because the
+    tree belongs to the canvas user and a service has no `$HOME` (without it git answers 128 "dubious ownership" for every room tree)."""
+    import subprocess
+    done = subprocess.run(["git", "-c", "safe.directory=*", "-C", tree, "status", "--porcelain"], capture_output=True, text=True, timeout=60)
+    return done.returncode, done.stdout or ""
+
+
+def holds_work(tree, status=None):
+    """True when removing the worktree `tree` could lose work: a change or an untracked file git reports, or a tree git cannot read that
+    holds files. Not work: a tree that is gone, an untracked dependency install (`INSTALL_ONLY`), a directory with no `.git` that holds only
+    such an install or nothing. `status(tree)` is `(returncode, porcelain)`, `_git_status` by default.
+    2026-10-25: the sweeps ran `git status` without `safe.directory` and read every room tree as "uncommitted work" - 34 rooms skipped, none ended."""
+    if not tree or not os.path.isdir(tree):
+        return False
+    if not os.path.exists(os.path.join(tree, ".git")):
+        try:
+            names = os.listdir(tree)
+        except OSError:
+            return True                                  # cannot look: keep it
+        return any(name not in INSTALL_ONLY for name in names)
+    try:
+        code, out = (status or _git_status)(tree)
+    except Exception:                                    # noqa: BLE001 - unreadable counts as holding work
+        return True
+    if code != 0:
+        return True
+    return any(line[3:].strip().rstrip("/") not in INSTALL_ONLY or not line.startswith("??") for line in out.splitlines() if line.strip())
+
+
 def removal_text(who, cid, status, path, why=""):
     """What a `tree-removal:` line says (without the prefix, for a logger that adds its own): a removal of the tree `path` of room `cid` that
     a conversation still references (`status` is not `None`): who removes it, what the canvas says the room is, and why that does not
@@ -68,4 +103,4 @@ def removal_line(who, cid, status, path, why=""):
     return "%s %s" % (PREFIX, removal_text(who, cid, status, path, why))
 
 
-__all__ = ['GONE', 'HELD_STATES', 'OVER_STATES', 'PREFIX', 'keep_why', 'pending_heir', 'removal_line', 'removal_text']
+__all__ = ['GONE', 'HELD_STATES', 'INSTALL_ONLY', 'OVER_STATES', 'PREFIX', 'holds_work', 'keep_why', 'pending_heir', 'removal_line', 'removal_text']

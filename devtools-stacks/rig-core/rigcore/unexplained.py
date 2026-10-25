@@ -106,7 +106,7 @@ def run_unexplained(rows, goals, now, resume, abandon, dirty, notify, apply=Fals
                 notify("warn", "paused-again:%s" % cid[:8], _i18n.t("unexplained.warn", room=cid[:8], task=item[2], hours="%g" % REPEAT_H, close="%g" % close_h))
             else:
                 _records.card_record_outcome(cid, "stale_sweep", "abandoned",
-                                             _i18n.t("stale_sweep.unexplained", hours="%g" % close_h), "bridge")
+                                             _i18n.t("stale_sweep.unexplained", hours="%g" % close_h, branch=str(row.get("branch") or "?")), "bridge")
                 abandon(cid)
                 closed.append(cid[:8])
         done.append(tuple(item))

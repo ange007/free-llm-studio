@@ -30,6 +30,8 @@ import urllib.request
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.config as _config  # noqa: E402
+import rigcore.common.projectmode as _projectmode  # noqa: E402
+import rigcore.common.taskfile as _taskfile  # noqa: E402
 import rigcore.records as _records  # noqa: E402
 import rigcore.common.treekeep as _treekeep  # noqa: E402
 import rigcore.superseded as _superseded  # noqa: E402
@@ -59,15 +61,27 @@ def canvas_rooms():
 
 
 def holds_work(room):
-    """Whether the room's own worktree has uncommitted work, or cannot be read (which counts as having some)."""
+    """Whether the room's own worktree holds work a removal could lose (`treekeep.holds_work`: git read with `safe.directory`, an install
+    alone is not work, an unreadable tree with files is)."""
     workdir = str((room.get("tags") or {}).get("workdir") or "")
     if "/.worktrees/" not in workdir:
         return False                                              # not a tree of its own: nothing here to lose
-    tree = PROJECTS_ROOT + workdir[len(SEEN):] if workdir.startswith(SEEN) else workdir
-    if not os.path.isdir(tree):
-        return False
-    done = subprocess.run(["git", "-C", tree, "status", "--porcelain"], capture_output=True, text=True, timeout=60)
-    return done.returncode != 0 or bool(done.stdout.strip())
+    return _treekeep.holds_work(PROJECTS_ROOT + workdir[len(SEEN):] if workdir.startswith(SEEN) else workdir)
+
+
+_PAUSED = {}
+
+
+def paused(project):
+    """True when the owner paused or held `project` (`projectmode.why_no_room`): its rooms are left alone by the superseded and stale passes - a
+    resume finds them as they were. A room whose task is done or merged has nothing to resume and is ended all the same. Asked once per pass."""
+    if project not in _PAUSED:
+        try:
+            stop = _projectmode.why_no_room(project, _config.SNAP_DIR) or {}
+        except Exception:                                         # noqa: BLE001 - unreadable: treated as paused, nothing ended
+            stop = {"code": "project_paused"}
+        _PAUSED[project] = stop.get("code") in ("project_paused", "project_held")
+    return _PAUSED[project]
 
 
 def revoke(cid):
@@ -99,9 +113,24 @@ def task_done_probe(cache):
         key = (project, task, branch)
         if key not in cache:
             state, why = _git.task_done_check(project, task, branch, root=project_root(room))
-            cache[key] = why if state == _taskdone.DONE else ""
+            cache[key] = why if state == _taskdone.DONE else split_why(room)
         return cache[key]
     return done
+
+
+def split_why(room):
+    """"" or why the room's task holds no work of its own any more: its file says it was split into stages (an umbrella is never run, its stages
+    are), read from the project's checkout."""
+    tags = room.get("tags") or {}
+    task = str(tags.get("task") or "")
+    if not task or "/" in task:
+        return ""
+    try:
+        with io.open(os.path.join(project_root(room), "docs", "TASKS", task + ".md"), encoding="utf-8") as handle:
+            text = handle.read(200000)
+    except OSError:
+        return ""
+    return "the task was split into stages" if _taskfile.says_split(text) else ""
 
 
 def panel_room(action, cid):
@@ -230,7 +259,7 @@ def close_stale(apply):
     rooms, goals = canvas_rooms(), dict(_records.iter_goals())
     PASS.update(rooms=rooms, goals=goals)
     ended, skipped = _superseded.run_stale(rooms, goals, time.time(), hours, done, recommended, owner, holds_work, panel_abandon,
-                                           apply=apply and not dry, live=live_keep, kept=kept)
+                                           apply=apply and not dry, live=live_keep, kept=kept, paused=paused)
     print("%s %d stale room(s) silent over %g h%s" % ("ended" if apply and not dry else "would end (dry run)", len(ended), hours,
                                                       "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
     for cid8, project, task, rule, detail in ended:
@@ -278,7 +307,7 @@ def main(argv):
     rooms = canvas_rooms()
     PASS.update(rooms=rooms, goals=goals)
     kept = []
-    closed, skipped = _superseded.run(rooms, goals, time.time(), hours, holds_work, revoke, apply=apply, live=live_keep, kept=kept)
+    closed, skipped = _superseded.run(rooms, goals, time.time(), hours, holds_work, revoke, apply=apply, live=live_keep, kept=kept, paused=paused)
     print("%s %d room(s) superseded for over %g h%s" % ("closed" if apply else "would close", len(closed), hours,
                                                          "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
     for cid8, task, newer8 in closed:

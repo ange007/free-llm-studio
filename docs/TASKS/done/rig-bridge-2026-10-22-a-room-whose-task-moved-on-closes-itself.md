@@ -18,3 +18,12 @@ proposed_on: 2026-10-22
 
 Rooms whose task merged elsewhere or was split stay on the canvas as paused/finished/idle forever, so the panel's room count is noise and the
 owner has to ask what they are.
+
+## Done (2026-10-25)
+
+The closing passes already existed (`room-superseded-close`: superseded, task done, stale, unexplained) and were live (`STALE_SWEEP_DRY_RUN=0`), but
+skipped every candidate as "uncommitted work": `git status` ran without `safe.directory` and answered 128 on every canvas-owned tree. The tree reading
+is now `treekeep.holds_work` (an install alone is not work); a task split into stages counts as done for its rooms; rooms of a paused or held project
+are left alone unless their task is done; the note of an ended room names the branch it leaves (the branch itself was always kept by `abandon`).
+A room whose task has an open merge card is never ended (`owner` from `/api/now`, unchanged); the old attempt a card used to name (3059ae98) no
+longer holds that card (`states.task_room` reads the `ready_unmerged` attempt). No archive ref: `abandon` deletes the conversation, not the branch.

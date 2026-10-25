@@ -97,13 +97,27 @@ def close(cid, newer, row, revoke):
     return revoke(cid)
 
 
-def run(rooms, goals, now, hours, dirty, revoke, apply=False, live=None, kept=None):
+def _project(room):
+    tags = room.get("tags") or {}
+    return str(tags.get("project") or tags.get("projects") or "")
+
+
+def branch_of(room, row=None):
+    """The branch an ended room leaves behind, as its note names it: the record's (`branch`, or `parked` once closed), else the canvas tag."""
+    row = row or {}
+    return str(row.get("branch") or row.get("parked") or (room.get("tags") or {}).get("branch") or "?")
+
+
+def run(rooms, goals, now, hours, dirty, revoke, apply=False, live=None, kept=None, paused=None):
     """`(closed, skipped)`: lists of `(cid8, task, newer8)`; `skipped` are the ones whose tree holds work.
     Without `apply` nothing is written and `closed` is what would be. `live(room)` is the canvas's status NOW (the list is older): a reason
-    to keep the room is appended to `kept` as `(cid8, task, newer8, why)` and the room is left alone."""
+    to keep the room is appended to `kept` as `(cid8, task, newer8, why)` and the room is left alone. `paused(project)`: the owner paused the
+    project, so its rooms are left alone (a resume finds them as they were)."""
     closed, skipped = [], []
     for room, newer in candidates(rooms, goals, now, hours):
         cid, task = str(room["id"]), str((room.get("tags") or {}).get("task") or "")
+        if paused and paused(_project(room)):
+            continue
         if _asked_live(room, live, kept, (cid[:8], task, newer[:8])):
             continue
         if dirty(room):
@@ -262,15 +276,18 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
     return out
 
 
-def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon, apply=False, live=None, kept=None):
+def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon, apply=False, live=None, kept=None, paused=None):
     """`(ended, skipped)`: lists of `(cid8, project, task, rule, detail)`; `skipped` are the rooms whose own tree holds
-    uncommitted work. With `apply` each ended room first gets one card note saying why (`stale_sweep.<rule>`), then
-    `abandon(cid)` - the panel's `abandon`: the room removed, its branch kept, its key revoked. Without it nothing is
-    done and `ended` is what would be."""
+    uncommitted work. With `apply` each ended room first gets one card note saying why and naming the branch it leaves (`stale_sweep.<rule>`),
+    then `abandon(cid)` - the panel's `abandon`: the room removed, its branch kept, its key revoked. Without it nothing is
+    done and `ended` is what would be. `paused(project)`: the owner paused the project - its rooms are left alone unless their task is done
+    (`task_done`: nothing is left to resume)."""
     ended, skipped = [], []
     for room, rule, detail in stale_candidates(rooms, goals, now, hours, done, recommended, owner):
         tags, cid = room.get("tags") or {}, str(room["id"])
-        item = (cid[:8], str(tags.get("project") or tags.get("projects") or ""), str(tags.get("task") or ""), rule, detail)
+        item = (cid[:8], _project(room), str(tags.get("task") or ""), rule, detail)
+        if paused and rule != "task_done" and paused(item[1]):
+            continue
         if _asked_live(room, live, kept, item):
             continue
         if dirty(room):
@@ -278,7 +295,8 @@ def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon
             continue
         if apply:
             _records.card_record_outcome(cid, "stale_sweep", "abandoned",
-                                         _i18n.t("stale_sweep." + rule, detail=detail, hours="%g" % hours), "bridge")
+                                         _i18n.t("stale_sweep." + rule, detail=detail, hours="%g" % hours,
+                                                 branch=branch_of(room, goals.get(cid))), "bridge")
             abandon(cid)
         ended.append(item)
     return ended, skipped
