@@ -539,6 +539,7 @@
  "panel.taskready.scratch": "{path} is in a scratch directory a room cannot see: move what it shows into the project (docs/TASKS/evidence) and cite that.",
  "panel.taskready.other_repo": "{path} is in another repository: a room works in this project's tree only; say in words what it shows.",
  "panel.taskready.outside_project": "{path} is a path on a host, outside the project: cite the file in the repository, or state the fact itself.",
+ "panel.taskready.consumer_proof": "The acceptance asks for the suite of {project}, another project: a library room runs its own project's suites only. Put the library's own check in the acceptance; the rig proves a consumer, not the room.",
  "panel.taskready.needs_split": "Estimated at {hours} h, above {above} h: the scout splits it into stages before a room starts (a note, not a refusal).",
  "panel.taskedit.target_exists": "{path} already exists: nothing is overwritten.",
  "panel.taskedit.unchanged": "Nothing changed.",

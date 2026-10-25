@@ -19,16 +19,19 @@ The rules (`RULES` is the list, each with the code it answers):
   scratch           a scratch directory is named anywhere in the task: a room cannot see it;
   other_repo        evidence or acceptance reaches into another repository (`../x`, a sibling project's path, the rig's own tree from another project);
   outside_project   evidence or acceptance names an absolute path on a host (`/opt/x`, `~/x`, `C:\\x`) that is not under the project;
+  consumer_proof    the acceptance of a LIBRARY task asks for the suite of another project (a room runs its own project's suites only; a consumer's proof is the rig's);
   needs_split       `estimate_h` is above the setting `tasks.split_above_h` - the scout splits it before a room starts (a WARNING).
 """
 import os
 import re
 import subprocess
 
+import rigcore.common.checkplan as _plan
 import rigcore.common.config as _config
+import rigcore.common.projectlist as _projectlist
 import rigcore.common.taskfile as _taskfile
 
-RULES = ("evidence_missing", "no_check", "scratch", "other_repo", "outside_project", "needs_split")
+RULES = ("evidence_missing", "no_check", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
 WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
 QUEUE_SETTING = "tasks.queue_check"                    # off | shadow | on: whether the dispatcher asks this check of a task already in the queue (`eligibility.judge_task`)
@@ -53,6 +56,8 @@ _CHECK_COMMAND = re.compile(r"(?i)(?<![\w-])(?:" + "|".join(re.escape(word) for 
                             r"(?![\w-])")
 _CHECK_FILE = re.compile(r"(?i)(?<![\w-])(?:[\w.@-]+/)*(?:test_[\w.-]+\.\w+|[\w.-]+_test\.\w+|[\w.-]+\.(?:test|spec)\.\w+|(?-i:[A-Z]\w*Tests?\.\w+))(?![\w-])")
 _CHECK_NAME = re.compile(r"(?<![\w-])test_[a-z0-9_]{3,}")
+_SENTENCE = re.compile(r"(?<=[.;!?])\s+|\n+")
+_SUITE_WORD = re.compile(r"(?i)(?<![\w-])(?:e2e|end-to-end|playwright|suites?|proj-test|sk-run|run_(?:e2e|tests|suite))(?![\w-])")
 
 
 def _ready_texts(value):
@@ -215,6 +220,27 @@ def names_a_check(meta, texts):
     return any(_CHECK_COMMAND.search(text) or _CHECK_FILE.search(text) or _CHECK_NAME.search(text) for text in texts)
 
 
+def other_suite(project, meta, acceptance, tree):
+    """The name of another project whose suite a LIBRARY task's `acceptance` asks for, or "" (a library room runs its own project's suites only: `consumer_proof`).
+    The other projects are the directories beside this one under the projects root (`projectlist`), never a list of names; a sentence of the acceptance asks for
+    a suite when it names one of them and a suite word (`e2e`, `playwright`, `suite`, `proj-test`, `run_tests`...)."""
+    if not _plan.is_library_room(project, (meta or {}).get("tools")) or not tree.root.endswith(os.sep + project.replace("/", os.sep)):
+        return ""
+    root = tree.root
+    for _part in project.split("/"):
+        root = os.path.dirname(root)
+    own = project.rsplit("/", 1)[-1]
+    names = sorted({found.rsplit("/", 1)[-1] for found in _projectlist.list_projects(root, dirs_only=True)} - {own}, key=lambda name: (-len(name), name))
+    if not names:
+        return ""
+    named = re.compile(r"(?<![\w@./-])(%s)(?![\w@/-])" % "|".join(re.escape(name) for name in names), re.I)
+    for sentence in _SENTENCE.split(acceptance):
+        found = named.search(sentence)
+        if found and _SUITE_WORD.search(sentence):
+            return found.group(1)
+    return ""
+
+
 def project_tree(project_root):
     """The project's tree as `check_ready` reads it. A caller that checks many tasks of one project (the Proposals list) makes it once and passes it as `tree`:
     the list of the tree's files is then read once, not once per task."""
@@ -254,6 +280,9 @@ def check_ready(project_root, meta, body, split_above_h=None, tree=None):
             say("evidence_missing", path=path)
     if not names_a_check(meta, [acceptance, body]):
         say("no_check")
+    other = other_suite(project, meta, acceptance, tree)
+    if other:
+        say("consumer_proof", project=other)
     reason = too_big_note(meta.get("estimate_h"), split_above_h)
     if reason:
         say("needs_split", hours="%g" % estimate_hours(meta.get("estimate_h")), above="%g" % split_above_hours(split_above_h))
@@ -288,4 +317,4 @@ def describe_findings(found, catalogue):
 
 
 __all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
-           "estimate_hours", "named_paths", "names_a_check", "notes", "project_tree", "refusals", "split_above_hours", "too_big_note"]
+           "estimate_hours", "named_paths", "names_a_check", "notes", "other_suite", "project_tree", "refusals", "split_above_hours", "too_big_note"]

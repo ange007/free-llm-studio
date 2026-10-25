@@ -3,6 +3,9 @@ id: rig-dispatch-2026-10-14-a-library-task-asks-for-app-e2e-its-room-cannot-run
 project: free-llm
 source: operator-audit
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "PARTLY: acceptance (1) and (3) done - the readiness check refuses a library task whose acceptance asks for another project's suite (consumer_proof), and the tool/app invariant test already existed; (2) the gate run of consumers and (4) foundation-i18n-15 (a file in libs/@foundation on VM 105) are not done: they need the sk-run consumer-check verb and a merge/policy.py step, filed as rig-gate-2026-10-25-a-library-merge-is-held-on-a-red-consumer."
 depends_on: []
 evidence:
   - "libs/@foundation foundation-i18n-15 acceptance: '... both apps' full e2e green (vicus baseline 61 passed / 18 skipped, kontrl its own) ...'. Its own assumptions say 'bundle/e2e verification happens in the app repositories, not this foundation unit test', and its check is a vitest unit spec."
