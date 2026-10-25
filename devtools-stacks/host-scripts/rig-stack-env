@@ -17,13 +17,16 @@ from facts this host already holds, rather than carried from another host that m
 
 The rule, which is the whole correctness of this tool
 -----------------------------------------------------
-A variable is written only when it is **missing**, and a value that is already there is never replaced -
-the same rule `oh-provision` step 5b follows for `OH_SECRET_KEY`, and for the same reason: on a live rig
-the answers already in these files are the ones that work, and a second run must be a no-op. Two shapes
-of variable, because they need opposite treatment on a re-run:
+A variable that cannot be derived (a secret, a minted gateway key) is written only when it is **missing**
+and a value already there is never replaced - the same rule `oh-provision` step 5b follows for
+`OH_SECRET_KEY`, and for the same reason: on a live rig the answers already in these files are the ones
+that work. A derived value follows its source instead (2026-10-25): a root rename in rig.conf left the
+bridge on the old root, because a set value was never looked at again. Three shapes of variable:
 
   `fill`     a fact this host can derive (an address, a path, a mirrored key). Written when the name is
-             absent **or** its value is empty, because deriving it again gives the same answer.
+             absent, its value is empty, **or its value differs from what rig.conf derives now**
+             (`updated <old> -> <new>`); a run that derives the same value is a no-op. A value that
+             derives to nothing is left alone.
   `declare`  a secret only the owner can supply (a BotFather token, an account password). The name is
              written with an empty value once, so `docker compose` has the variable and stops warning,
              and after that an empty value is left alone - an operator who deliberately blanked one is
@@ -47,6 +50,11 @@ pretending: the operator runs `workstation-key --name <this host>` on the gatewa
 
     rig-stack-env             what it would write, changing nothing
     rig-stack-env --apply     write it
+
+The last line names the stacks whose `.env` changed, for `rig-ship` (it recreates the bridge, and says what the canvas owes):
+
+    CHANGED-STACKS: oh-telegram agent-canvas        (nothing after the colon when none changed)
+    WOULD-CHANGE-STACKS: oh-telegram                (the same, in a dry run)
 """
 import io
 import os
@@ -130,8 +138,9 @@ def env_read(path):
 
 
 HEADER = ("# Written by `rig-stack-env`: this host's answers, generated rather than carried -\n"
-          "# `stacks-backup` refuses .env by name, so no mirror holds one. A value here is never\n"
-          "# replaced by a later run. Blank means: only you can fill it in (see SETUP-NEW-RIG.md).\n")
+          "# `stacks-backup` refuses .env by name, so no mirror holds one. A derived value follows\n"
+          "# /etc/rig.conf on every run; a key or a declared value is never replaced.\n"
+          "# Blank means: only you can fill it in (see SETUP-NEW-RIG.md).\n")
 
 
 def env_set(path, name, value):
@@ -306,23 +315,40 @@ def show(name, value):
     return "(%d chars)" % len(value) if is_secret(name) else value
 
 
+def act(name, stale, value, verb):
+    """What a write says: `updated <old> -> <new>` for a value that was there, else `written <value>` (a secret by length)."""
+    if stale is None:
+        return "%s %s" % (verb, show(name, value))
+    return "%s %s -> %s" % ("updated" if verb == "written" else "update", show(name, stale), show(name, value))
+
+
+def touched(changed, stack):
+    if stack not in changed:
+        changed.append(stack)
+
+
 def main():
     print("  stacks in %s, from /etc/rig.conf (contract %d)%s"
           % (STACKS, CONTRACT_VERSION, "" if APPLY else "  -- DRY RUN, writing nothing"))
     rc = 0
     minted = {"LITELLM_KEY": None}          # minted at most once per run, then mirrored
+    changed = []                            # stacks whose .env this run changed (a dry run: would change), in plan order
     for stack, name, how, value, why in plan():
         path = os.path.join(STACKS, stack, ".env")
         if not os.path.isdir(os.path.join(STACKS, stack)):
             print("  skipped: %s (not on this host)" % stack)
             continue
         present = env_read(path)
+        stale = None                        # the value a `fill` is about to replace
         if how == "declare" and name in present:
             print("  [ok] %-16s %-20s already declared" % (stack, name))
             continue
         if how != "declare" and present.get(name):
-            print("  [ok] %-16s %-20s already set %s" % (stack, name, show(name, present[name])))
-            continue
+            # Only a derived value follows rig.conf; a minted or mirrored key, and a derivation that came out empty, stay as they are.
+            if how != "fill" or not value or value == present[name]:
+                print("  [ok] %-16s %-20s already set %s" % (stack, name, show(name, present[name])))
+                continue
+            stale = present[name]
 
         if how == "mint":
             if minted["LITELLM_KEY"] is None:
@@ -332,6 +358,7 @@ def main():
                     print("  [->] %s" % note)
                 if not APPLY:
                     print("  [ ? ] %-16s %-20s would be minted here (%s)" % (stack, name, why))
+                    touched(changed, stack)
                     continue
             value = minted["LITELLM_KEY"]
             if not value:
@@ -348,6 +375,7 @@ def main():
                 # Nothing was minted, because a dry run mints nothing. Not a failure: say what would
                 # follow from the step above rather than reporting the absence of its own side effect.
                 print("  [ ? ] %-16s %-20s would mirror the gateway key written above" % (stack, name))
+                touched(changed, stack)
                 continue
             if not value:
                 print("  [!!] %-16s %-20s NOT set: no gateway key to mirror yet" % (stack, name))
@@ -364,7 +392,8 @@ def main():
             continue
 
         if not APPLY:
-            print("  [ ? ] %-16s %-20s would write %s   (%s)" % (stack, name, show(name, value), why))
+            print("  [ ? ] %-16s %-20s would %s   (%s)" % (stack, name, act(name, stale, value, "write"), why))
+            touched(changed, stack)
             continue
         try:
             env_set(path, name, value)
@@ -372,7 +401,8 @@ def main():
             print("  [!!] %-16s %-20s not written: %s" % (stack, name, str(error)[:120]))
             rc = 1
             continue
-        print("  [->] %-16s %-20s written %s   (%s)" % (stack, name, show(name, value), why))
+        print("  [->] %-16s %-20s %s   (%s)" % (stack, name, act(name, stale, value, "written"), why))
+        touched(changed, stack)
 
     for stack in sorted({row[0] for row in plan()}):
         path = os.path.join(STACKS, stack, ".env")
@@ -381,6 +411,7 @@ def main():
             if mode != "0o600":
                 print("  [!!] %s is %s, not 0600" % (path, mode))
                 rc = 1
+    print(("%s: %s" % ("CHANGED-STACKS" if APPLY else "WOULD-CHANGE-STACKS", " ".join(changed))).rstrip())
     return rc
 
 

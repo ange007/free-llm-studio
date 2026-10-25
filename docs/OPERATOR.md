@@ -35,6 +35,11 @@ Where things are:
   Це не має робити користувач вручну". A fresh install must get the same rig with no manual host step.
 - Apply: every design and brief names the script that installs each piece and how a fresh install gets it; a manual host step in a
   design is a defect. An operator's hand step on a host is captured in a script or data change the same day.
+- rig.conf -> stack .env is kept by every ship (2026-10-25): a container reads rig.conf only through its stack's `.env`, so rig-ship runs
+  `rig-stack-env --apply` on CT 109 from the kit checkout after every ship; a derived (`fill`) value that differs from rig.conf is rewritten
+  (`updated <old> -> <new>`), a minted key and a declared value never are. A changed oh-telegram `.env` is recreated (`docker compose up -d`);
+  agent-canvas is never recreated under live rooms: the ship says it owes `up -d --force-recreate` in /opt/stacks/agent-canvas between rooms.
+  Why: a root rename in rig.conf left the bridge on the old root and every merge was refused for hours.
 
 ### Questions through the tool (2026-10-24)
 - Rule: every question to the owner goes through the question tool, with reasoning per option and the recommended one first; a

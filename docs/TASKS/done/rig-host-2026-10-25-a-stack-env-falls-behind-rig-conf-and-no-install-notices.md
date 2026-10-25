@@ -3,6 +3,9 @@ id: rig-host-2026-10-25-a-stack-env-falls-behind-rig-conf-and-no-install-notices
 project: free-llm
 source: operator
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "rig-stack-env rewrites a fill value that differs from rig.conf and prints CHANGED-STACKS; rig-ship runs it on CT 109 after every ship, recreates oh-telegram on change and never the canvas (says what it owes). INSTALL PENDING (not shipped)."
 depends_on: []
 evidence:
   - "CT 109, 2026-10-25 17:45 UTC: /etc/rig.conf says APP_HOST_PROJECTS_ROOT=/opt/data/projects (the root rename window), but /opt/stacks/oh-telegram/.env (last written 2026-10-22) had no APP_HOST_PROJECTS_ROOT and no KIT_MIRROR, and agent-canvas/.env had no SHARED_ROOTS. The bridge container has no mount of /etc/rig.conf, so rigcore.common.config.CANON_ROOT fell back to the old default /opt/data/cloud/mega/Domains."

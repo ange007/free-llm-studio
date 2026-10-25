@@ -482,11 +482,11 @@ class FakeGit:
 _STATE_ROOT = tempfile.mkdtemp(prefix="rig-ship-state-")      # the lock and journal of rig-ship: never the operator's own
 _STATE_COUNT = itertools.count()
 RECORD_OK = {"installed": "ok", "push": "ok", "main_checkout": "ok", "ct109": "ok"}
-_REAL = {"record": rs.record, "record_refusal": rs.record_refusal}
+_REAL = {"record": rs.record, "record_refusal": rs.record_refusal, "stack_env_step": rs.stack_env_step}
 
 
 def run_main(monkeypatch, git, argv, live=None, record=None, tty=False, pin_live=None, core_repo=None, baked=None, state_dir=None,
-             record_refusal=None):
+             record_refusal=None, stack_env=None):
     # The core repository the pin is checked against: by default it holds the pinned commit at the pinned tree, on its main.
     monkeypatch.setattr(rs, "core_repo_facts", core_repo or (lambda commit: rs.CoreRepo(True, "/core", CORE_TREE, True)))
     monkeypatch.setattr(rs, "repo_root", lambda: "/fake")
@@ -505,6 +505,8 @@ def run_main(monkeypatch, git, argv, live=None, record=None, tty=False, pin_live
         monkeypatch.setattr(rs, "record_refusal", record_refusal or (lambda *a, **k: ""))      # the main checkout of a fake repo
     else:
         monkeypatch.setattr(rs, "record_refusal", _REAL["record_refusal"])
+    # the stack env step (rig-stack-env on CT 109): a clean no-op unless a test asks for the real one (stack_env="real") or its own stand-in
+    monkeypatch.setattr(rs, "stack_env_step", _REAL["stack_env_step"] if stack_env == "real" else stack_env or (lambda *a, **k: "ok"))
     monkeypatch.setattr(rs.sys.stdin, "isatty", lambda: tty, raising=False)
     monkeypatch.setenv("RIG_SHIP_STATE_DIR", str(state_dir) if state_dir else os.path.join(_STATE_ROOT, str(next(_STATE_COUNT))))
     return rs.main(argv)

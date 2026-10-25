@@ -44,6 +44,10 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
               otherwise move whatever branch is checked out there. A failing step (branch, push, reset, bundle) is named and
               the exit is 8, never 0. A batch with nothing to put on a host (docs, tests, rig-only commits, or only skipped files) skips
               steps 3 and 4 and still does this step, after the same ancestry check.
+              Then, as the record step `stack_env`, `rig-stack-env --apply` runs on CT 109 from that checkout (stack_env_step): every stack's
+              `.env` follows rig.conf. A changed oh-telegram `.env` is recreated (`docker compose up -d`); agent-canvas is NEVER recreated
+              (live rooms): the ship says it needs `up -d --force-recreate` between rooms, and says the same of any other stack. A dry
+              run runs rig-stack-env without --apply and only says what it would do.
 
 Moved source: a path under core/ (the pinned copy of the free-llm-core repo) and its old devtools-stacks/ path are one file
 (CORE_TO_OLD). Targets resolve from the old path; the base blob is read from whichever place held the file at <base>; a deleted
@@ -349,11 +353,14 @@ STATE_FILES = ("config.yaml", "providers.yaml", "model-catalog.json", "guard.jso
 
 # Known and deliberately not shipped. A changed file here is a note in the plan, not a refusal.
 NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/oh-pending-flush host-scripts/oh-sandbox-reap host-scripts/oh-conversation-monitor
-    host-scripts/code-index host-scripts/rig-stack-env host-scripts/oh-topology-skill host-scripts/dash-page.html
+    host-scripts/code-index host-scripts/oh-topology-skill host-scripts/dash-page.html
     litellm/provider-upstream litellm/model-bootstrap litellm/llm-agent litellm/litellm-local-fixes
     systemd/oh-sandbox-reap.service systemd/oh-sandbox-reap.timer systemd/oh-conversation-monitor.service
     systemd/oh-conversation-monitor.timer systemd/oh-pending-flush.service systemd/oh-pending-flush.timer"""
 NOT_LIVE_REASON = "no live copy on serv1/109/104/105 (retired or never installed, scan 2026-10-18)"
+
+# Not copied to a host, but live: it runs from the CT 109 kit checkout, which every ship moves to the shipped commit (stack_env_step below).
+RUNS_FROM_CHECKOUT = {"host-scripts/rig-stack-env": "runs from the CT 109 kit checkout, not from /usr/local/bin: every ship runs it after the checkout moves"}
 
 # Known and refused: a procedure other than "copy the file" owns these. path prefix (under devtools-stacks/) -> why.
 # A row marked BAKED names a compose stack under /opt/stacks on CT 109 whose files are COPY'd into its image: a file `baked-files check`
@@ -788,6 +795,8 @@ def resolve(path):
         return Res("refuse", [], (), "live-owned gateway state (its own tools write it); change it through provider-apply / model-* on 104")
     if rel in _not_live():
         return Res("skip", [], (), NOT_LIVE_REASON)
+    if rel in RUNS_FROM_CHECKOUT:
+        return Res("skip", [], (), RUNS_FROM_CHECKOUT[rel])
     if name in SKIP_NAMES:
         return Res("skip", [], (), SKIP_NAME_REASON.get(name, "not shipped"))
     if name in DOC_NAMES or name.endswith(DOC_SUFFIXES):
@@ -2081,6 +2090,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
         return record_only(g, tr, sha, base, plan, args, run)
     if args.dry_run:
         say("\ndry-run: nothing was written or staged.")
+        stack_env_step(tr, False)
         if unreachable:
             say("hosts NOT checked (unreachable from here): %s" % ", ".join(unreachable))
             return j.USAGE
@@ -2231,6 +2241,7 @@ def record_only(g, tr, sha, base, plan, args, run=None):
                         "same": "installed already is %s (nothing to move)" % sha[:8],
                         "not-ancestor": "installed (%s) is not an ancestor of %s: it would NOT be moved" % (old[:8], sha[:8])}[status])
     if args.dry_run:
+        stack_env_step(tr, False)
         say("\ndry-run: nothing was moved.")
         return j.OK
     if status != "move":
@@ -2238,7 +2249,7 @@ def record_only(g, tr, sha, base, plan, args, run=None):
     if not confirmed(args, "Record %s as installed?" % sha[:8]):
         return j.USAGE
     run.phase("record", "running")
-    return finish_record(run, record(g, sha, base, tr), "\nrecorded %s (nothing was shipped to a host)." % sha[:8])
+    return finish_record(run, record_with_stack_env(g, sha, base, tr), "\nrecorded %s (nothing was shipped to a host)." % sha[:8])
 
 
 def restart_changed_units(tr, act, t0):
@@ -2537,7 +2548,7 @@ def verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, 
     run.phase("verify", "ok")
     say("\nRECORD")
     run.phase("record", "running")
-    return finish_record(run, record(g, sha, base, tr), "\nshipped %s." % sha[:8])
+    return finish_record(run, record_with_stack_env(g, sha, base, tr), "\nshipped %s." % sha[:8])
 
 
 def record_failures(res):
@@ -2686,6 +2697,96 @@ def record(g, sha, base, tr):
     say("  CT 109 kit checkout -> %s" % steps["ct109"])
     if rc == 0 and lines and not sha.startswith(lines[-1]):
         steps["ct109"] = "FAILED CT 109 is at %s, not at %s" % (steps["ct109"], sha[:8])
+    return steps
+
+
+# rig.conf -> a stack's .env. The containers read /etc/rig.conf only through each stack's `.env` (the bridge cannot mount a file that is rewritten
+# atomically), and `rig-stack-env` is what keeps the derived values in them equal to rig.conf. A root rename once left the bridge on the old root:
+# every branch head unreadable, every merge refused (2026-10-25). So every ship runs it, from the CT 109 kit checkout (it is not copied to a host).
+STACK_ENV_REL = "devtools-stacks/host-scripts/rig-stack-env"
+STACK_ENV_WAIT = 12                    # polls of 5 s: MEGA may still be carrying the file into the checkout after the commit moved
+STACKS_109 = "/opt/stacks"
+BRIDGE_STACK, CANVAS_STACK = "oh-telegram", "agent-canvas"
+
+
+def script_stack_env(apply, want_md5=None):
+    """CT 109: run rig-stack-env from the kit checkout. `want_md5` (a real ship): wait until the checkout holds the shipped file - `git reset
+    --mixed` moves HEAD only, the files arrive by MEGA - and print STALE-CHECKOUT (exit 3) instead of running an older script."""
+    wait = ""
+    if want_md5:
+        wait = ('i=0; while [ "$(md5sum "$F" 2>/dev/null | cut -d" " -f1)" != %s ]; do i=$((i+1)); '
+                '[ $i -gt %d ] && { echo STALE-CHECKOUT; exit 3; }; sleep 5; done\n' % (want_md5, STACK_ENV_WAIT))
+    return 'F=%s/%s\n%spython3 "$F"%s 2>&1\n' % (MEGA_CHECKOUT, STACK_ENV_REL, wait, " --apply" if apply else "")
+
+
+def parse_changed_stacks(out):
+    """The stacks rig-stack-env names on its last line -> ([stack], saw the line). `CHANGED-STACKS:` after --apply, `WOULD-CHANGE-STACKS:` in a dry run."""
+    for line in reversed(out.splitlines()):
+        found = re.match(r"^(?:CHANGED|WOULD-CHANGE)-STACKS:(.*)$", line.strip())
+        if found:
+            return found.group(1).split(), True
+    return [], False
+
+
+def stack_env_step(tr, apply, want_md5=None):
+    """Keep every stack's .env equal to rig.conf and act on what changed -> "ok ..." or "FAILED <why>". A dry run (apply False) runs rig-stack-env
+    without --apply and only says what a ship would do. The bridge is recreated (`up -d`: a restart does not reload env_file); the canvas NEVER is,
+    its rooms are live, so the ship says what is owed between rooms; any other stack gets the same note. Nothing is printed beyond what
+    rig-stack-env prints (a secret by length)."""
+    say("  stack env (rig.conf -> stack .env, rig-stack-env from CT 109's kit checkout%s):" % ("" if apply else ", dry run"))
+    try:
+        rc, out = tr.run("109", script_stack_env(apply, want_md5), timeout=180)
+    except (OSError, subprocess.SubprocessError) as exc:
+        say("    rig-stack-env did not run on CT 109: %s" % exc)
+        return "FAILED rig-stack-env did not run: %s" % exc
+    for line in out.splitlines():
+        if line.strip():
+            say("    " + line.rstrip())
+    changed, saw = parse_changed_stacks(out)
+    if "STALE-CHECKOUT" in out:
+        why = "CT 109's kit checkout does not hold the shipped rig-stack-env after %d s (MEGA has not carried it): run it by hand once it does" % (5 * STACK_ENV_WAIT)
+        say("    " + why)
+        return "FAILED " + why
+    if not saw:
+        if not apply:
+            say("    (the checkout's rig-stack-env is older: it names no changed stacks)")
+            return "ok"
+        say("    rig-stack-env printed no CHANGED-STACKS line (exit %d)" % rc)
+        return "FAILED rig-stack-env printed no CHANGED-STACKS line (exit %d)" % rc
+    if not changed:
+        say("    no stack .env %s" % ("changed" if apply else "would change"))
+        return "ok"
+    failed = []
+    for stack in changed:
+        folder = "%s/%s" % (STACKS_109, stack)
+        if stack == BRIDGE_STACK:
+            if not apply:
+                say("    %s: .env would change; the ship would run `docker compose up -d` in %s" % (stack, folder))
+                continue
+            rc, out = tr.run("109", "cd %s && docker compose up -d 2>&1" % folder, timeout=300)
+            say("    %s: .env changed; `docker compose up -d` in %s: %s" % (stack, folder, "ok" if rc == 0 else "FAILED (exit %d)" % rc))
+            if rc != 0:
+                say(indent("\n".join(out.strip().splitlines()[-8:])))
+                failed.append(stack)
+        elif stack == CANVAS_STACK:
+            say("    %s: .env %s; NOT recreated (rooms are live). It keeps the old values until `docker compose up -d --force-recreate` "
+                "runs in %s between rooms" % (stack, "changed" if apply else "would change", folder))
+        else:
+            say("    %s: .env %s; it keeps the old values until `docker compose up -d --force-recreate` runs in %s (not done here)"
+                % (stack, "changed" if apply else "would change", folder))
+    return "FAILED recreating %s" % ", ".join(failed) if failed else "ok (changed: %s)" % " ".join(changed)
+
+
+def record_with_stack_env(g, sha, base, tr):
+    """record(), then - once CT 109's kit checkout is at the shipped commit - the stack env step as one more record step (`stack_env`)."""
+    steps = record(g, sha, base, tr)
+    if not isinstance(steps, dict) or "ct109" not in steps or str(steps["ct109"]).startswith(("FAILED", "REFUSED")):
+        return steps                                              # the checkout did not move: nothing to run from
+    blob = g.blob(sha, STACK_ENV_REL)
+    if blob is None:
+        say("  stack env: %s is not in %s: not run" % (STACK_ENV_REL, sha[:8]))
+        return steps
+    steps["stack_env"] = stack_env_step(tr, True, md5_of(blob))
     return steps
 
 

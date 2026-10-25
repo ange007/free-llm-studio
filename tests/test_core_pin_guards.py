@@ -112,6 +112,7 @@ def test_end_to_end_a_branch_cut_before_a_newer_ship_is_refused_until_it_is_reba
 
     monkeypatch.setattr(rs, "repo_root", lambda: repo)
     monkeypatch.setattr(rs, "live_md5s", lambda *a, **k: pytest.fail("a host was asked"))
+    monkeypatch.setattr(rs, "stack_env_step", lambda *a, **k: "ok")      # the dry run's look at CT 109's .env files: no host here
     assert rs.main([feature, "--dry-run"]) == 2
     out = capsys.readouterr().out
     assert "installed (%s) is not an ancestor of %s" % (fix[:8], feature[:8]) in out and "git rebase installed" in out
