@@ -86,7 +86,8 @@ def layout():
             rig.conf may hold a key): ["replace", path, [[a, b], ...]] each path `a` becomes `b`; ["setconf", path, KEY, value-or-None];
             ["append", path, text] / ["unappend", path, text]; ["symlink", path, target] a new link, never over anything; ["unlink", path]
             only a symlink, never data; ["relink", path, target] an existing symlink pointed elsewhere. The rest is rig-layout's."""
-            kind, path = action[0], host.p(action[1]) if len(action) > 1 else ""
+            kind = action[0]
+            path = host.p(action[1]) if kind in ("symlink", "unlink", "relink") else ""
             if kind in ("replace", "setconf", "append", "unappend"):
                 text = host.read(action[1])
                 if text is None and kind != "setconf":
