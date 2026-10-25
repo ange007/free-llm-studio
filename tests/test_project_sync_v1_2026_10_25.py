@@ -58,7 +58,7 @@ def test_the_listed_projects_leave_out_the_rig_repository_and_its_rig_owned_unit
     assert "free-llm" not in listed and "kontrl" in listed and "libs/@foundation" in listed and "shop" in listed
     assert not [p for p in listed if p.startswith(".")]
     members = projsync.host_members()
-    assert set(members) == {"sync_units", "sync_projects", "sync_ignore", "listed"} and members["listed"] == listed
+    assert set(members) == {"sync_units", "sync_projects", "sync_ignore", "listed", "zone"} and members["listed"] == listed
 
 
 def test_the_door_carries_the_members_and_a_secret_on_stdin_never_in_an_argument(panel):
@@ -307,12 +307,15 @@ def test_the_panels_key_gets_one_forced_command_line(tmp_path):
 def hostlib(tmp_path, monkeypatch):
     lib = conftest.host_lib(tmp_path)
     monkeypatch.syspath_prepend(lib)
-    for name in ("projlib", "projaccess", "projbackup", "projectsource", "rigconf"):
+    names = ("projlib", "projaccess", "projbackup", "projectsource", "projstore", "projjobs", "projwebdav")
+    for name in names + ("rigconf", "secretmask"):
         monkeypatch.delitem(sys.modules, name, raising=False)
-    mods = {name: importlib.import_module(name) for name in ("projlib", "projaccess", "projbackup", "projectsource")}
+    mods = {name: importlib.import_module(name) for name in names}
     monkeypatch.setattr(mods["projlib"], "STATE", str(tmp_path / "state"))
     monkeypatch.setattr(mods["projlib"], "CREDSTORE", str(tmp_path / "cred"))
     monkeypatch.setattr(mods["projlib"], "HOST_KEY", str(tmp_path / "credential.secret"))
+    for name, value in (("STACK", tmp_path / "stacks" / "files"), ("HTPASSWD", tmp_path / "etc-rig" / "files.htpasswd"), ("UNITS", tmp_path / "units")):
+        monkeypatch.setattr(mods["projwebdav"], name, str(value))      # WebDAV is part of access on: its files land in the scratch tree
     return mods
 
 
@@ -340,6 +343,8 @@ class System:
             self.account = True
         if argv[0] == "dpkg-query":
             return 0, "install ok installed", ""
+        if argv[:2] == ["openssl", "passwd"]:                                 # a host with no bcrypt module: apr1 from stdin
+            return 0, "$apr1$fakesalt$" + str(abs(hash(stdin)))[:22], ""
         if argv[:2] == ["systemctl", "is-active"]:
             return (0 if argv[-1] in self.active else 3), "", ""
         if argv[:3] == ["systemctl", "enable", "--now"]:

@@ -256,6 +256,29 @@ def test_a_git_token_and_a_backup_storage_go_only_over_https_and_are_said_back_n
     assert _files_holding(tmp_path, GIT_TOKEN, skip=set()) == [] and _files_holding(tmp_path, STORAGE_KEY, skip=set()) == []
 
 
+STORE_PASS = "FAKEpass" + "FAKEpassFAKEpass42"
+OAUTH_TOKEN = '{"access_token":"' + "ya29." + "FAKEoauthFAKEoauthFAKE" + '"}'
+
+
+def test_a_storage_password_and_an_oauth_token_go_only_over_https_and_are_said_back_nowhere(panel):
+    """The Storages page's three doors that may carry a secret (v2 s9): refused on the plain port; over https they go on to the app host's door,
+    which this tree has no key for - and the value is in no answer, page, log line or file."""
+    plain, secure, token, _rs, _env, tmp_path = panel
+    asks = ({"action": "storage-create", "name": "box", "type": "sftp", "parameters": {"host": "h.lan", "pass": STORE_PASS}},
+            {"action": "storage-answer", "name": "box", "state": "*oauth", "result": OAUTH_TOKEN},
+            {"action": "oauth-relay", "name": "box", "state": "*oauth", "url": "http://127.0.0.1:53682/?code=" + STORE_PASS})
+    for body in asks:
+        status, text = _post(plain, body, token, "/api/sync")
+        assert status == 409 and STORE_PASS not in text and "ya29." not in text, (body["action"], status, text)
+        status, text = _post(secure, body, token, "/api/sync")
+        assert status in (409, 502, 503) and STORE_PASS not in text and "ya29." not in text, (body["action"], status, text)
+    for base in (plain, secure):
+        for path in ("/api/sync", "/api/dash/notices"):
+            said = _get(base, path)[1]
+            assert STORE_PASS not in said and "ya29." not in said, path
+    assert _files_holding(tmp_path, STORE_PASS, skip=set()) == [] and _files_holding(tmp_path, "FAKEoauthFAKE", skip=set()) == []
+
+
 # ------------------------------------------------------------------------------------------------ the pure parts
 
 def test_mask_known_takes_out_held_values_and_key_shapes_and_leaves_ids_alone():
