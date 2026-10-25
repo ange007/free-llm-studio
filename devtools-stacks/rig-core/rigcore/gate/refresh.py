@@ -204,7 +204,7 @@ def reconcile_branch(cid, row):
     mark = refresh_branch(cid, row, keep=True)
     if mark.get("state") == "dirty":
         project = (_records.row_projects(row) or [""])[0]
-        _git.git_commit_task([project], "робота перед узгодженням з базою", cid=cid)
+        _git.git_commit_task([project], "work before reconciling with the base", cid=cid)
         mark = refresh_branch(cid, _records.recall_goal(cid) or row, keep=True)
     return mark
 

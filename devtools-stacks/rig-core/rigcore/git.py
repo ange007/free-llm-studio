@@ -448,7 +448,7 @@ def git_commit_task(projects, title, cid=None, extra=None):
             # a marker committed would land in the branch for good. The tree stays as it is, and the gate reads the conflict again.
             merging, marked = merge_state(root)
             if marked:
-                _common.log("коміт:", "%s: у файлах лишились маркери конфлікту (%s) - не комітю" % (project, ", ".join(marked[:5])))
+                _common.log("commit:", "%s: conflict markers left in %s - no commit" % (project, ", ".join(marked[:5])))
                 made.append((project, None, None))
                 continue
             _canvas.oh_post("/bash/execute_bash_command",
