@@ -148,6 +148,7 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "project_off": "automation is off for it (project.level) - only a person starts a room here",
     "project_held": "project held by claude until 18:30 UTC - freezing it",
     "project_paused": "project held by claude until released - freezing it",
+    "not_ready": "not ready for the queue: The task names no check: put a test file or test name, a spec, or the exact test command in its acceptance.",
     "split_person": "the split of the task ended with a person (stage 1: its check runs a.spec.ts, which no step writes): not asked again until the task file changes",
 }
 

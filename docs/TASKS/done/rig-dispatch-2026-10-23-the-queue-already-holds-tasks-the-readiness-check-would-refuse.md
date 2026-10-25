@@ -3,6 +3,9 @@ id: rig-dispatch-2026-10-23-the-queue-already-holds-tasks-the-readiness-check-wo
 project: free-llm
 source: measurement
 severity: moderate
+status: done
+resolved_on: 2026-10-25
+outcome: "setting tasks.queue_check (off default | shadow | on): judge_task asks taskready for a queued task; shadow logs once per change and counts per project in last.json ready_shadow, on holds with the first reason (code not_ready); improvement tasks carry check: proj-test <project> <suite>. NOT INSTALLED, still off; the shadow count on the live queue is the next measurement."
 depends_on: [rig-dispatch-2026-10-23-a-task-is-checked-for-readiness-before-it-enters-the-queue]
 evidence:
   - "devtools-stacks/rig-core/rigcore/dispatcher/eligibility.py:156 holds a queued task only for an unknown severity or a missing acceptance; it never asks rigcore/common/taskready.py"

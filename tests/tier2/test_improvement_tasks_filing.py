@@ -133,3 +133,14 @@ def test_a_refused_commit_is_tried_again_later_and_marks_nothing(world, monkeypa
     assert improvefile.file_improvements_once(now=1100.0) == {}, "not again within RETRY_S"
     controls._git(root, "checkout", "-q", "main")
     assert improvefile.file_improvements_once(now=1000.0 + improvefile.RETRY_S + 1) == {("demo", TASK): "filed"}
+
+
+def test_a_project_that_has_a_toolchain_gets_an_improvement_task_that_names_its_own_check(world):
+    _base, _token, _rs, tmp_path, root, improvefile = world
+    (root / "package.json").write_text('{"name": "demo"}', encoding="utf-8")                  # the node22 pack's `detect`: its whole suite is `unit`
+    controls._git(root, "add", "-A")
+    controls._git(root, "commit", "-q", "-m", "a package")
+    _row(tmp_path, "aaaa1111", merged=True, review_improvements=ITEMS)
+    assert improvefile.file_improvements_once() == {("demo", TASK): "filed"}
+    assert "check: proj-test demo unit" in _file(root).read_text(encoding="utf-8")
+    assert controls._git(root, "log", "-1", "--format=%s").strip() == "task: %s proposed by the review of %s" % (IMPROVEMENT, TASK), "nothing is open: it can be queued"

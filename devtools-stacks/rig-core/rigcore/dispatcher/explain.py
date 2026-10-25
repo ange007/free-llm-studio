@@ -23,7 +23,8 @@ REFUSAL_CODES = (("the switch is off", "switch_off"), ("the failure breaker", "b
 # The reason a task or project is held back, as a code (rigcore.panel.holds turns it into the owner's own language): the
 # first needle found in the sentence `project_usable()` / `judge_task()` returned. Every sentence they can return has one;
 # a sentence none matches is written with no code and the panel shows its raw text.
-HOLD_CODES = (("its base is broken", "base_broken"), ("its canonical tree has staged changes", "canon_dirty"), ("this rig's own repository", "own_repo"), ("not marked parallel-safe", "project_busy_unsafe"),
+HOLD_CODES = (("not ready for the queue:", "not_ready"),         # first: the sentence after it is the readiness check's own and may contain any other needle
+              ("its base is broken", "base_broken"), ("its canonical tree has staged changes", "canon_dirty"), ("this rig's own repository", "own_repo"), ("not marked parallel-safe", "project_busy_unsafe"),
               ("working there (limit", "project_busy"), ("there ended in error", "project_error"),
               ("project-caused-refused", "project_backoff"), ("not a git repository", "no_git"),
               ("git will not answer", "git_error"), ("no commit to branch from", "no_commit"),

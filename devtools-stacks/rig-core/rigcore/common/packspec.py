@@ -53,6 +53,7 @@ BUILTIN_SUITES = {
         "lint": {"verb": "lint", "arg": "@path", "parser": "", "heavy": "s"},
     },
 }
+WHOLE_SUITES = ("unit", "tests")         # the suite of a pack that runs the project's whole test suite: `unit` (node22, flutter344, go127), `tests` (php83)
 VITEST_CONFIGS = tuple("vitest.config." + e for e in ("ts", "mts", "js", "mjs", "cts", "cjs"))   # collected.py and measure read these
 SUITE_DEFAULTS = {"cmd": "", "arg": None, "after": [], "inputs": [], "writes": False, "parser": "", "heavy": "s", "timeout_s": 900,
                   "gate": False, "rooms": True, "advisory": False, "network": "", "limits": {}, "env": {}, "check": []}
@@ -512,6 +513,22 @@ def test_runner(root):
     return "jest" if "jest" in text else ""
 
 
+def whole_suite(tree, packs=None):
+    """The name of the suite that runs the project's whole test suite (`proj-test <project> <suite>`), from the first pack its files resolve to
+    (`resolve_project`) that has one of `WHOLE_SUITES`; "" when none does."""
+    packs = installed() if packs is None else packs
+    try:
+        resolved = resolve_project(tree, packs=packs)[0]
+    except ValueError:
+        return ""
+    for name, _folder in resolved:
+        have = (packs.get(name) or {}).get("suites") or ()
+        found = next((suite for suite in WHOLE_SUITES if suite in have), "")
+        if found:
+            return found
+    return ""
+
+
 def runner_pack(tree, decl_root=None, packs=None):
     """The BUILT-IN pack a node or php call of the rig's own runner runs on (sk-run's `tool_of`): the first root line of the declaration
     (read from `decl_root`, the base) that is not a declarative pack - a name no pack has is returned as it is, for the allowlist to refuse
@@ -566,6 +583,6 @@ def header_line(pack, suite, parser, tree_sha):
     return "---SUITE pack=%s@%s suite=%s parser=%s tree=%s---" % (pack["name"], pack["md5"], suite, parser or "-", tree_sha or "-")
 
 
-__all__ = ["BUILTIN_SUITES", "CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "VITEST_CONFIGS", "allowlist", "allows",
+__all__ = ["BUILTIN_SUITES", "CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "VITEST_CONFIGS", "WHOLE_SUITES", "allowlist", "allows",
            "builtin_parser", "builtin_suite", "builtin_suite_of", "context_files", "declaration", "default_of", "detect", "dockerfile", "header_line", "installed", "keep_refs",
-           "lint", "pack_named", "pack_of", "packs_dir", "parse_suites", "parse_toolchain", "read_pack", "resolve_project", "runner_pack", "tag", "test_runner"]
+           "lint", "pack_named", "pack_of", "packs_dir", "parse_suites", "parse_toolchain", "read_pack", "resolve_project", "runner_pack", "tag", "test_runner", "whole_suite"]

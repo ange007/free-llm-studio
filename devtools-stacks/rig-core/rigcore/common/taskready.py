@@ -5,7 +5,8 @@ can carry out on its own names a way to verify it, cites evidence the room can o
 module decides that, once; every writer of a task and every road into the queue asks it and never keeps a copy of a rule:
 
     taskedit.apply (a move to the queue), panel.taskwrite.add_task_write (a new task), panel.improvefile (a reviewer's improvements),
-    panel.proposed (the "not ready" mark), the rig-ops MCP (task_check, task_propose) and split.size_marker (the size rule, for the dispatcher).
+    panel.proposed (the "not ready" mark), the rig-ops MCP (task_check, task_propose), split.size_marker (the size rule, for the dispatcher) and the dispatcher's
+    own pick of a task already in the queue (`eligibility.judge_task`, by the setting `QUEUE_SETTING`).
 
 `check_ready(project_root, meta, body)` is a pure function of the task and the project's tree (it reads the tree, writes nothing, calls nothing else) and
 answers a list of `{"code", "detail"}`. `detail` is a dict of named values for the words a person reads: the catalogue id is `panel.taskready.<code>`
@@ -30,6 +31,7 @@ import rigcore.common.taskfile as _taskfile
 RULES = ("evidence_missing", "no_check", "scratch", "other_repo", "outside_project", "needs_split")
 WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
+QUEUE_SETTING = "tasks.queue_check"                    # off | shadow | on: whether the dispatcher asks this check of a task already in the queue (`eligibility.judge_task`)
 SCRATCH = ".scratch"
 CHECK_COMMANDS = ("proj-test", "slot-test", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`, `flutter test`...)
 HOST_ROOTS = ("home", "opt", "root", "tmp", "var", "etc", "usr", "mnt", "srv", "proc", "run", "media", "Users")
@@ -285,5 +287,5 @@ def describe_findings(found, catalogue):
     return out
 
 
-__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
+__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
            "estimate_hours", "named_paths", "names_a_check", "notes", "project_tree", "refusals", "split_above_hours", "too_big_note"]

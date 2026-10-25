@@ -113,13 +113,14 @@ def combine_improvement_items(own, fresh):
     return out[-MAX_PENDING:]
 
 
-def render_improvement_task(project, parent, items, date):
+def render_improvement_task(project, parent, items, date, check=""):
     """The text of the improvement task of `parent` in `project`: front matter (`parent:`, `source: review`, `severity: minor`, `generated_by:`, the files
-    the improvements name, an acceptance), the title `Improvements after <parent>`, and one numbered line per improvement: `where` (kind) - the weak
-    spot -> the exact change."""
+    the improvements name, an acceptance, and `check:` - the project's own whole-suite command when the caller knows it, which is what lets the readiness
+    check queue the task), the title `Improvements after <parent>`, and one numbered line per improvement: `where` (kind) - the weak spot -> the exact change."""
     files = list(dict.fromkeys(_anchors.parse_where(item.get("where"))[0] for item in items if _anchors.parse_where(item.get("where"))[0]))
     fields = [("id", improvement_task_id(parent)), ("project", project), ("source", "review"), ("severity", "minor"), ("parent", parent),
-              ("files", ", ".join(files)), ("acceptance", ACCEPTANCE), ("generated_by", GENERATED_BY), ("proposed_on", date)]
+              ("files", ", ".join(files)), ("acceptance", ACCEPTANCE)] + ([("check", check)] if check else []) + [
+              ("generated_by", GENERATED_BY), ("proposed_on", date)]
     body = [TITLE % parent, "",
             "%d improvement%s the reviewer of `%s` noted while it read the diff. None of them blocked the merge; this is a proposal, and the owner "
             "decides which are worth a room." % (len(items), "" if len(items) == 1 else "s", parent), "",

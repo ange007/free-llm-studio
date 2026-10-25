@@ -149,6 +149,11 @@ SETTINGS = (
     Setting("tasks.split_above_h", "int", 6, "work", min=1, max=100, reload="tick",
             owner="rigcore.common.taskready (the readiness check; split.size_marker for the dispatcher's scout-first)",
             page={"section": "work", "widget": "stepper"}),
+    # 2026-10-23: the readiness check guards every road INTO the queue, but a task already there (or put there by hand) is still picked. `shadow` only says and
+    # counts what the check would hold (`last.json` `ready_shadow`); `on` holds it. Measure first, then switch.
+    Setting("tasks.queue_check", "choice", "off", "operator", options=("off", "shadow", "on"), reload="tick",
+            owner="rigcore.dispatcher.eligibility.judge_task (asks rigcore.common.taskready of a task already in the queue)",
+            page={"section": "operator", "widget": "segmented"}),
     # 2026-10-18: nothing told the rig that an operator or an agent had taken a task by hand; a hold lapses by itself after this many hours (the longest is 72).
     Setting("holds.default_hours", "int", 4, "work", min=1, max=72, reload="read",
             owner="rigcore.common.holds (the panel's task `hold`, the MCP tool task_hold), read by every gate through parked.owner_hold_detail",

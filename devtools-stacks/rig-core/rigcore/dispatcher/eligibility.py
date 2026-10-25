@@ -11,10 +11,12 @@ import rigcore.common.waits as _waits
 import rigcore.common.cause as _cause
 import rigcore.common.cooloff as _cooloff
 import rigcore.common.holds as _holds
+import rigcore.common.i18n as _i18n
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.settings as _settings
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskready as _taskready
 from rigcore import _legacy_dispatcher
 import rigcore.dispatcher.branches as _branches
 import rigcore.dispatcher.explain as _explain
@@ -192,6 +194,10 @@ def judge_task(project, row, audit, recent, state, holding=None):
                 continue                  # its stage-0 room is approved and carried: nothing to wait for (the last stage merges its head, review-server `carried_base`)
             return False, "it waits for %s, which is still open" % dep, "other"
 
+    unready = not_ready_hold(project, task, text, state)
+    if unready:
+        return False, unready, "other"
+
     # The static half of the check rule (can it be measured at all): no ServerKit run here, this runs for every open
     # task. The run on the base is `check_on_base`, for the one task about to be dispatched.
     code, why, mark = check_verdict(project, text, state, run=False, task=task)
@@ -199,6 +205,38 @@ def judge_task(project, row, audit, recent, state, holding=None):
         return False, why, "other"
     row["_check_mark"] = mark
     return True, "", ""
+
+
+def not_ready_hold(project, task, text, state):
+    """The sentence that holds a queued task the readiness check refuses (`rigcore.common.taskready`, the one door of the queue), or "". The setting
+    `tasks.queue_check`: `off` asks nothing; `shadow` holds nothing - it says the first reason in one journal line each time the task's findings change and counts
+    the tasks per project in `last.json` `ready_shadow`; `on` holds with the first reason, in the language in effect (hold code `not_ready`)."""
+    mode = _settings.get(_taskready.QUEUE_SETTING)
+    key = "%s/%s" % (project, task)
+    said = state.get("ready_shadow") or {}
+    if mode == "off" or not text:
+        state.pop("ready_shadow", None)
+        return ""
+    try:
+        found = _taskready.refusals(_taskready.check_ready_text(os.path.join(_knobs.PROJECTS_ROOT, project), text))
+    except Exception as error:                                         # noqa: BLE001 - a check that cannot read holds nothing
+        _explain.say_line("  readiness check: %s not judged (%s)" % (key, str(error)[:100]))
+        return ""
+    if not found:
+        said.pop(key, None)
+        return ""
+    why = _i18n.t("panel.taskready." + found[0]["code"], **found[0]["detail"])
+    if mode == "on":
+        return "not ready for the queue: " + why
+    group = _explain._LAST.setdefault("ready_shadow", {}).setdefault(project, {"count": 0, "tasks": []})
+    group["count"] += 1
+    if len(group["tasks"]) < 3:
+        group["tasks"].append({"task": task, "code": found[0]["code"]})
+    codes = ",".join(item["code"] for item in found)
+    if said.get(key) != codes:
+        state.setdefault("ready_shadow", {})[key] = codes
+        _explain.say_line("  %s: shadow - the readiness check would hold it: %s" % (key, why[:200]))
+    return ""
 
 
 def check_verdict(project, text, state, run, task="?"):
@@ -410,4 +448,4 @@ def rank(project, row):
             -float(row.get("age") or 0))
 
 
-__all__ = ['BASE_BROKEN_RECHECK_S', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']
+__all__ = ['BASE_BROKEN_RECHECK_S', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'not_ready_hold', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']
