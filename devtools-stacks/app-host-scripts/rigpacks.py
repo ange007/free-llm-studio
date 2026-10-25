@@ -5,6 +5,7 @@ rigimages.py, now a shim over this file): a pack is a folder in /usr/local/lib/s
 packspec.py beside this file - the SAME reader the rig side uses, so a pack means one thing on both hosts.
 
     rigpacks.py resolve <project dir> [<declaration dir>]   the packs a project resolves to: `<pack>[@<dir>]` lines, then `refused <pack>: why`
+    rigpacks.py suites <project dir> [<declaration dir>]    the declarative packs' suites the project has, one line each (suite_lines)
     rigpacks.py lint [<pack>...]                            what is wrong with each pack (all when none named); exit 1 when anything is
     rigpacks.py base <pack|family>                          the image the pack is built FROM ("" for a name no pack has: the allowlist)
     rigpacks.py tag <pack|family>                           the image to run on, not built: rig-<pack>:<md5-12>, or the base
@@ -153,8 +154,25 @@ def keep(packs=None):
     return packspec.keep_refs(packs), owner_globs()
 
 
+def suite_lines(tree, decl_root=None):
+    """`<pack>[@<dir>] <suite> arg=<name|-> gate=<true|false|fallback> advisory=<yes|no> parser=<name|->` for every suite of every
+    DECLARATIVE pack the project resolves to; nothing for a project of built-in packs only (their suites are the rig's runners)."""
+    resolved, _refused = packspec.resolve_project(tree, decl_root)
+    out = []
+    for name, folder in resolved:
+        pack = packspec.pack_named(name)
+        if pack is None or pack["runner"]:
+            continue
+        for suite, spec in sorted(pack["suite"].items()):
+            gate = {True: "true", False: "false"}.get(spec["gate"], str(spec["gate"]))
+            out.append("%s%s %s arg=%s gate=%s advisory=%s parser=%s" % (name, "@" + folder if folder else "", suite,
+                                                                        (spec["arg"] or {}).get("name") or "-", gate,
+                                                                        "yes" if spec["advisory"] else "no", spec["parser"] or "-"))
+    return out
+
+
 def main(argv):
-    verbs = ("resolve", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated")
+    verbs = ("resolve", "suites", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated")
     if not argv or argv[0] not in verbs or (argv[0] not in ("keep", "lint") and len(argv) < 2):
         print(__doc__, file=sys.stderr)
         return 2
@@ -174,6 +192,15 @@ def main(argv):
             bad += bool(problems)
             print("%s: %s" % (name, "ok" if not problems else "; ".join(problems)))
         return 1 if bad else 0
+    if verb == "suites":
+        try:
+            lines = suite_lines(rest[0], rest[1] if len(rest) > 1 else None)
+        except ValueError as error:
+            print("rigpacks: %s" % error, file=sys.stderr)
+            return 1
+        if lines:
+            print("\n".join(lines))
+        return 0
     if verb == "resolve":
         try:
             resolved, refused = packspec.resolve_project(rest[0], rest[1] if len(rest) > 1 else None)

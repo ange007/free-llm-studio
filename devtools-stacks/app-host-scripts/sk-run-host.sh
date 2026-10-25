@@ -125,10 +125,11 @@ verb_apps() {
         case "$expires" in ""|*[!0-9]*) expires=0 ;; esac
       fi
       if is_project_app "$cand"; then
-        if is_application "$cand"; then
-          kind=application; source="$cand"
+        kind="$(project_kind "$cand")"            # application | component | standalone (a top-level project its packs run)
+        if [ "$kind" = application ] || [ "$kind" = standalone ]; then
+          source="$cand"
         else
-          kind=component; source="$(app_source "$cand")"; source="${source#"$PROJECTS"/}"
+          source="$(app_source "$cand")"; source="${source#"$PROJECTS"/}"
         fi
       elif [ "$managed" = yes ]; then
         kind=stack

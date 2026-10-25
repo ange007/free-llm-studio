@@ -2301,6 +2301,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `--cap-drop ALL` + `no-new-privileges`, the pack's memory = swap / cpus / pids, network none (bridge for `deps` only), the tree read-only
   unless the suite writes, the pack's generated dirs writable on top, caches in `rigcache_<pack>_<name>[_u<uid>]` volumes. Its first line is
   `---SUITE pack=<name>@<md5-8> suite=<s> parser=<p> tree=<sha>---`; the rig reads the run with that parser (`rigcore.actions.parsers`).
+- A STANDALONE project is a top-level directory with no stack whose files resolve to a declarative pack (kontrl-mobile). `sk-run apps`
+  says `kind=standalone`; sk-run admits it for `suite` and `tree-rm` only. An operator measures it with `proj-test <project> <suite>
+  [--arg A] --slot K` (`<pack>:<suite>` names the pack; the declaration is the canonical checkout's), the log in `/var/lib/rig-packs/logs/`.
 - A pack runs only when VALIDATED for its manifest md5 (`/var/lib/rig-packs/validated/<pack>.json`): lint, space (rig-apphost-gc --deep
   first when short; refused under `DISK_GC_MIN_FREE_GB` after its image and caps), the image within `budget_mb`, every suite green on
   `fixture/` as root and as uid 10001, the red suite red on `fixture-red/` naming the test the manifest says. rig-ship starts it detached

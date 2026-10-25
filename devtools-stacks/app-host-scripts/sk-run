@@ -63,7 +63,23 @@ is_project_app() {
   # lets `new-app` create the first stack for a top-level project, and it still applies to one.
   is_application "$1" && return 0
   # A component needs no stack: its container is created for the call from the toolchain it declares.
-  [ -d "$PROJECTS/components/$1" ] || [ -d "$PROJECTS/libs/$1" ]
+  [ -d "$PROJECTS/components/$1" ] || [ -d "$PROJECTS/libs/$1" ] && return 0
+  # A STANDALONE project (toolchain packs design 2026-10-25, B1): a top-level directory with no stack whose files resolve to a declarative
+  # pack (kontrl-mobile: pubspec.yaml -> flutter344). It is run only through its packs' suites, never through a compose stack.
+  is_standalone "$1"
+}
+
+is_standalone() {
+  [ -d "$PROJECTS/$1" ] && [ ! -d "$STACKS/$1" ] && [ ! -d "$PROJECTS/components/$1" ] && [ ! -d "$PROJECTS/libs/$1" ] &&
+    [ -n "$(python3 "$RIG_PACKS_PY" suites "$PROJECTS/$1" 2>/dev/null)" ]
+}
+
+# The one answer to "what kind of project is this" (application | component | standalone), read by the gate below and printed by `apps`.
+project_kind() {
+  if is_application "$1"; then echo application
+  elif is_component "$1"; then echo component
+  elif is_standalone "$1"; then echo standalone
+  fi
 }
 
 app_source() {
@@ -312,8 +328,14 @@ is_project_app "$app" && allowed=yes
 [ "$allowed" = yes ] || deny "unknown app '$app'"
 
 dir="$STACKS/$app"
+APP_KIND="$(project_kind "$app")"
 # A component has no stack of its own: `tool_run` builds its container from the declared toolchain.
-if ! is_component "$app"; then
+if [ "$APP_KIND" = standalone ]; then
+  case "$verb" in
+    suite|tree-rm) : ;;
+    *) deny "'$app' is a standalone project: no compose stack, its toolchain packs run it - it takes suite and tree-rm (sk-run suite $app <suite> [argument] --in=<tree id>; \`sk-run suites $app\` lists the suites)" ;;
+  esac
+elif ! is_component "$app"; then
   [ -f "$dir/docker-compose.yml" ] || deny "no compose file for '$app'"
 else
   # ...and therefore nothing else can run for it (`unit` is the one addition: it runs vitest through tool_run, in
@@ -405,7 +427,7 @@ if [ -n "$WT_KEY" ]; then
   # Only for an application. `prep` is a Laravel scaffold, and the test for "already prepped" is the
   # absence of `.env` — which a component never has, so it ran on every single component call and left
   # `storage/framework/...` and `bootstrap/cache` inside a Vue package's tree (measured on pie-js).
-  [ "$verb" = tree-rm ] || [ "$verb" = validate ] || [ "$verb" = lint ] || [ "$verb" = fix ] || is_component "$app" ||
+  [ "$verb" = tree-rm ] || [ "$verb" = validate ] || [ "$verb" = lint ] || [ "$verb" = fix ] || is_component "$app" || [ "$APP_KIND" = standalone ] ||
     [ -f "$WT_DIR/.env" ] || /usr/local/bin/sk-worktree prep "$app" "$WT_DIR" >/dev/null 2>&1 || true
   TEST_DB="${app}_test_${WT_KEY}"
   export SRC="$WT_DIR"
