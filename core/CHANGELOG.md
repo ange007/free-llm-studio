@@ -3,6 +3,18 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-25 (d) — a lane for a person's own client: `interactive`
+
+* **`lane_roles`: role `interactive` (fields `patience`, `rooms`, `prefer_vision`; rank `[latency, floor]`), a default lane (`settings.DEFAULT_TIERS`); `room_gate` (new callback).**
+  Measured 2026-10-25 on one gateway, one day: the head of `strong` answered 1,724 calls at 44.7 s on average with 55 failures (timeouts at 120 s, then a fallback at ~37 s); `code` was
+  served at 3.4 s, 3.7 s, 20 s and 36 s; a browser assistant with a 60 s client timeout on either got nothing back on its slow calls, and rooms share both lanes. The new lane needs tool
+  calls, takes the median agentic rating of the tool-calling pool as its floor (50.8 there: the ratings are two clusters, the lower quartile, 16.2, sat in the low one), and among ALL the
+  routes at or above it the shortest expected wait leads and orders the chain (`ordering.expected_wait`: p90 when it answers, the head's timeout when it fails, by the failure share; waits
+  within 20% or 2 s are equal and then image input goes first). Latency outranks the rating here and nowhere else, and never under the floor. A 60 s patience gives the lane a 50 s chain
+  (`model_info.chain_budget`, which `chain_deadline` now honours when it is shorter than 240 s), the head cut at 25 s and every link given 25 s; `--adapt` never grows the head past that
+  share (`latency_plan.ceiling_for(budget=)`). A room's key (caller class `agent`) gets `403` on it. A legacy policy list (`require_tool_calls`, ...) no longer decides fields of a role
+  added after it (`lane_roles.AFTER_LEGACY`). `tests/interactive-lane.py` holds it.
+
 ## 2026-10-25 (c) — every row of the config carries its price class
 
 * **`modelplan.writer.stamp_price_class`, called by `write.assemble` on the config it writes.**

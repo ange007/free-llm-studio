@@ -7,6 +7,7 @@ import subprocess
 import time
 import gateway_store
 import lane_policy
+import lane_roles
 import plan_gate
 import provider_map
 from gateway_store import chain_row_absent, prune_chain_links
@@ -119,6 +120,10 @@ def callback_rows():
         rows.append((_settings.LEAD_GATE_MODULE, "lead_gate.handler", {"first": True},
                      "   lead_gate.handler added FIRST in litellm_settings.callbacks: only the rig's own single-shot callers may "
                      "call the lead lane"))
+    if lane_roles.lanes_where(_state.POLICY_CACHE, "rooms", False):
+        rows.append((_settings.ROOM_GATE_MODULE, _settings.ROOM_GATE_CALLBACK, {"first": True},
+                     "   %s added FIRST in litellm_settings.callbacks: no room's key may call a lane a person's client calls (%s)"
+                     % (_settings.ROOM_GATE_CALLBACK, ", ".join(lane_roles.lanes_where(_state.POLICY_CACHE, "rooms", False)))))
     rows += [
         (_settings.LANE_WAIT_MODULE, _settings.LANE_WAIT_CALLBACK, {"replace": _settings.RPM_GATE_CALLBACK},
          "   %s listed in litellm_settings.callbacks (in the place of rpm_gate): a request whose whole lane is out of capacity "

@@ -119,6 +119,18 @@ def candidates(name, tier, models, pol, want, depth, prober=None, store=None, ti
     # unrated route above a rated one (the sort is stable: every order above stands inside a class).
     if _scoring.is_loop(name, pol):
         ranked = sorted(ranked, key=lambda m: _scoring.quality_class(m, name, tier))
+    # A lane ranked by latency above its floor (role `rank: [latency, floor]`) takes each provider's FASTEST route at or above the floor into its
+    # chain, not its best scored one (a provider's slow flagship would otherwise take the provider's one slot): the routes of class 0 in the lane's
+    # wait order, those with a gateway tool verdict still first where the lane needs tool calls.
+    if _ordering.latency_ranked(name, pol):
+        floor_ok = [m for m in ranked if _scoring.quality_class(m, name, tier) == 0]
+        under = [m for m in ranked if not any(m is f for f in floor_ok)]
+        if _scoring.needs_tools(name, pol):
+            called = [m for m in floor_ok if _evidence.big_for(m).get("tools_ok") is True]
+            floor_ok = _ordering.wait_order(name, called, pol) + _ordering.wait_order(name, [m for m in floor_ok if not any(m is c for c in called)], pol)
+        else:
+            floor_ok = _ordering.wait_order(name, floor_ok, pol)
+        ranked = floor_ok + under
 
     # Round-robin by provider: best of each, then second best of each. Two links in a row never share a
     # service — that is what a fallback is for — but a good provider can appear more than once in a chain.
@@ -126,6 +138,11 @@ def candidates(name, tier, models, pol, want, depth, prober=None, store=None, ti
     for m in ranked:
         by_provider.setdefault(m["provider"], []).append(m)
     order = sorted(by_provider, key=lambda p: _ordering.stable_key(by_provider[p][0], name))
+    if _ordering.latency_ranked(name, pol):
+        # ...and the providers take the chain's links in that order too: a provider whose best scored route is slow does not take a link before
+        # one whose route is fast (`depth` cuts the round-robin, so the order of the providers decides who is in the chain at all).
+        first = {p: next(i for i, m in enumerate(ranked) if m is rows[0]) for p, rows in by_provider.items()}
+        order = sorted(by_provider, key=lambda p: first[p])
     # The bench speaks here, after the rating has done the sorting: anything that fails most of the
     # checkable tasks is dropped, and near-equal candidates are separated by how they did.
     def bench_ratio(m):

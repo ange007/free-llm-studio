@@ -37,7 +37,8 @@ The numbers below are from one night on one rig; they are the reason every piece
 ## How it fits together
 
 **Lanes are roles, models are measured.** A client asks for a lane — `code`, `review`, `reasoning`, `plan`,
-`fast`, `bulk` — never for a model. Each lane is a chain of a primary and fallbacks; what sits in it changes
+`fast`, `bulk`, and `interactive` for a person's own IDE or assistant (the fastest route above a rating floor,
+answered inside 60 s, never shared with a room) — never for a model. Each lane is a chain of a primary and fallbacks; what sits in it changes
 whenever the measurements do. `lane` is an alias the guard keeps on a lane that is working, and the
 Anthropic model names (`claude-sonnet-5`, …) are aliases onto `code`, `reasoning` and `fast`, so an unmodified
 client works. Two more lanes exist only when you mark providers for them: `lead` (a strong model for few,

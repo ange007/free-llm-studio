@@ -168,9 +168,9 @@ try:
     check("the lanes sized to the host's demand, the judges, internal work and the gated or paid lanes are closed", all(view[lane]["client"] == "no" for lane in closed),
           str({lane: view[lane]["client"] for lane in closed}))
     check("a lane the table does not know is closed too (BASE), and `client_lanes` lists the open ones in table order",
-          lane_roles.role_of("some-new-lane")["client"] == "no" and lane_roles.client_lanes(pol) == ["code", "reasoning", "strong", "fast"], str(lane_roles.client_lanes(pol)))
-    check("every entry says its client value, shape, tools, category and why",
-          all(set(v) == {"client", "shape", "tools", "category", "why"} and v["why"] for v in view.values()), str(view["code"]))
+          lane_roles.role_of("some-new-lane")["client"] == "no" and lane_roles.client_lanes(pol) == ["code", "reasoning", "strong", "fast", "interactive"], str(lane_roles.client_lanes(pol)))
+    check("every entry says its client value, shape, tools, category, why, the client's patience and whether a room may call it",
+          all(set(v) == {"client", "shape", "tools", "category", "why", "patience", "rooms"} and v["why"] for v in view.values()), str(view["code"]))
     own = {"roles": {"code": {"client": "no"}, "plan": {"client": "think"}, "fast": {"client": "bogus"}}}
     changed = lane_roles.client_view(own)
     check("the policy's `roles:` block moves a lane in or out of the client set, and a value it cannot hold is ignored",

@@ -3,6 +3,7 @@ one head per provider (`one_head_per_provider`), the live position a member keep
 """
 
 import gateway_store
+import lane_roles
 import plan_gate
 import provider_map
 from gateway_store import lane_chain
@@ -49,16 +50,87 @@ def relax_first(name, pol):
 
 def lane_head_bound(name, pol):
     """Seconds a route's real p95 may be and still LEAD lane `name`: the tier's `head_p95_seconds` (policy data), else the role's `head_p95_max`
-    (`lane_roles`: `ROOM_PATIENCE` for a lane of few calls that must be right, 0 for no bound), else the head bound (`head_p95_seconds`, 60) of a room
-    working lane. The cost of a head that hangs is not this number: that is the row's timeout, which the chain budget bounds (`latency_plan`)."""
+    (`lane_roles`: `ROOM_PATIENCE` for a lane of few calls that must be right, 0 for no bound), else, on a lane a person's client waits on (role
+    `patience`, `lane_roles.hurries`), its head's timeout (a head whose p95 is over the cut would be cut on more than one call in twenty), else the
+    head bound (`head_p95_seconds`, 60) of a room working lane. The cost of a head that hangs is not this number: that is the row's timeout, which
+    the chain budget bounds (`latency_plan`)."""
     try:
         own = float(_lane_rules.lane_tier(name, pol).get("head_p95_seconds"))
         if own > 0:
             return own
     except (TypeError, ValueError):
         pass
-    longer = _scoring.role(name, pol)["head_p95_max"]
+    spec = _scoring.role(name, pol)
+    longer = spec["head_p95_max"]
+    if longer is None and lane_roles.hurries(spec):
+        return float(lane_roles.head_timeout(spec))
     return _evidence.head_p95_limit(pol) if longer is None else float(longer) or float("inf")
+
+
+# ---- a lane ranked by latency above its floor (role `rank: [latency, floor]`) ----------------------------------------------------------------
+# Owner, 2026-10-25: for a person's client latency is a first-class criterion, the one exception to "a secondary signal never outranks the rating".
+# The rule, stated once: among the routes at or above the lane's rating floor (quality class 0) that may lead, the shortest expected wait leads and
+# orders the chain; a route under the floor is never placed ahead of one at or above it for its speed (the classes stay in order), and the floor is
+# the lane's own (`floor_q`, derived from the pool like every floor).
+# Two waits that differ by less than LATENCY_TIE_SHARE of the faster (or LATENCY_TIE_SECONDS) are the same speed: between them a route that states
+# image input goes first where the role prefers it (`prefer_vision`), then the higher rating - so a noisy tenth of a second never reorders a lane.
+LATENCY_TIE_SHARE = 0.2
+LATENCY_TIE_SECONDS = 2.0
+
+
+def latency_ranked(name, pol=None):
+    """True for a lane whose role ranks by the measured wait above its floor (`rank: [latency, floor]`)."""
+    return tuple(_scoring.role(name, pol)["rank"])[:1] == ("latency",)
+
+
+def expected_wait(item, name, pol):
+    """The seconds a person waits on this route as the lane's head, or None when its latency is not known (fewer than `LATENCY_MIN_CALLS`
+    answers): `(1 - f) x p90 + f x T`, the route's p90 when it answers (`model-reliability`'s `_latency`, the answering link's own seconds; its p95
+    where an older file has no p90) and the lane's head timeout T when it fails (a failure is cut there and handed on), weighted by its failure
+    share f (`evidence.reliability_of`: the route's recent days, its provider's where its own record is thin; nothing known counts as none)."""
+    row = _evidence.latency_record(item)
+    if not row or int(row.get("n") or 0) < _settings.LATENCY_MIN_CALLS:
+        return None
+    p90 = row.get("p90") if row.get("p90") is not None else row.get("p95")
+    answered = _evidence.reliability_of(item)
+    fail = min(1.0, max(0.0, 1.0 - float(answered))) if answered is not None else 0.0
+    cut = lane_head_bound(name, pol)
+    cut = cut if cut != float("inf") else _settings.LINK_TIMEOUT_SECONDS
+    return round((1.0 - fail) * float(p90 or 0) + fail * cut, 2)
+
+
+def states_vision(item):
+    """2 when the route's catalogue row states image input, 0 when it states its inputs without one, 1 when it states none (unknown is between)."""
+    found = item.get("input_modalities")
+    if not isinstance(found, (list, tuple)):
+        return 1
+    return 2 if "image" in {str(x).lower() for x in found} else 0
+
+
+def wait_order(name, rows, pol):
+    """`rows` in the lane's latency order: the measured ones first - repeatedly the shortest `expected_wait` left and every row within the tie of it,
+    those by `states_vision` (where the role prefers it), then the rating, then the wait - then the unmeasured ones by rating. Every row is returned once."""
+    tier = _lane_rules.lane_tier(name, pol)
+    vision = bool(_scoring.role(name, pol)["prefer_vision"])
+    waits = [(r, expected_wait(r, name, pol)) for r in rows]
+    left = [(r, w) for r, w in waits if w is not None]
+    out = []
+    while left:
+        best = min(w for _r, w in left)
+        band = [(r, w) for r, w in left if w <= best + max(LATENCY_TIE_SECONDS, LATENCY_TIE_SHARE * best)]
+        pick = min(band, key=lambda pair: (-(states_vision(pair[0]) if vision else 0), -(_scoring.published_rating(pair[0], name, tier) or 0.0), pair[1]))
+        out.append(pick[0])
+        left = [(r, w) for r, w in left if r is not pick[0]]
+    unknown = [r for r, w in waits if w is None]
+    return out + sorted(unknown, key=lambda r: -(_scoring.published_rating(r, name, tier) or 0.0))
+
+
+def same_speed(a, b):
+    """True when two expected waits count as the same speed (`wait_order`'s tie), both known."""
+    if a is None or b is None:
+        return False
+    low = min(a, b)
+    return abs(a - b) <= max(LATENCY_TIE_SECONDS, LATENCY_TIE_SHARE * low)
 
 
 def tail_of(item, name, pol):
@@ -116,7 +188,9 @@ def head_order(name, rows, pol, use_outcomes=None):
     `[speed, quality]` (`code`, owner 2026-10-11) then takes the fastest measured p95 (an unmeasured route after every measured one);
     then the rating, between EQUAL ratings the route whose rooms achieved more (`outcome_rank`, policy `outcome_rank: apply`) and then the one that keeps
     a room's prefix warm (`evidence.cache_held_class`; neither ahead of a higher rating), the planner's own order last. `use_outcomes`: True or False
-    says whether the outcome class counts whatever the policy says (the shadow report asks both ways); None follows the policy."""
+    says whether the outcome class counts whatever the policy says (the shadow report asks both ways); None follows the policy.
+    A role that ranks `[latency, floor]` (`interactive`, owner 2026-10-25): at or above the floor the band is not the rating's but the wait's - the
+    routes of the least constraint as fast as the fastest of them, in `wait_order`; under the floor the rating rule below stands."""
     tier = _lane_rules.lane_tier(name, pol)
     speed_first = tuple(_scoring.role(name, pol)["rank"])[:1] == ("speed",)
     usable = [(i, r) for i, r in enumerate(rows) if not head_blocked(r, name, pol)]
@@ -126,6 +200,18 @@ def head_order(name, rows, pol, use_outcomes=None):
     classes = {i: _scoring.quality_class(r, name, tier) for i, r in usable}
     top = min(classes.values())
     pool = [(i, r) for i, r in usable if classes[i] == top]
+    if top == 0 and latency_ranked(name, pol):
+        # Latency first above the floor (role `rank: [latency, floor]`): every route at or above it competes, not only those near the best rating; the head
+        # group is the routes of the best constraint that are as fast as the fastest of them (`same_speed`), so no other rule (one head per provider) buys a slower head.
+        def gate(pair):
+            return (lead_penalty(pair[1], name, pol), 1 if pair[1].get("_busy") else 0, tail_of(pair[1], name, pol), _outcome_rank.outcome_demote(pair[1], name, use_outcomes))
+        least = min(gate(pair) for pair in pool)
+        pool = [pair for pair in pool if gate(pair) == least]
+        ordered = wait_order(name, [r for _i, r in pool], pol)
+        known = [w for w in (expected_wait(r, name, pol) for r in ordered) if w is not None]
+        if known:
+            ordered = [r for r in ordered if same_speed(expected_wait(r, name, pol), min(known))]
+        return ordered
     if top < 2:
         best = max(_scoring.published_rating(r, name, tier) for _i, r in pool)
         pool = [(i, r) for i, r in pool if _scoring.published_rating(r, name, tier) >= best - _settings.TIE_WINDOW]
@@ -797,4 +883,4 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
 def _route_of(row):
     return provider_map.route_prefix(row.get("provider")) + str(row.get("id") or "")
 
-__all__ = ['_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'lead_penalty', 'lead_reasons', 'live_members', 'live_since', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'tail_of', 'volume_reserve']
+__all__ = ['LATENCY_TIE_SECONDS', 'LATENCY_TIE_SHARE', '_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'expected_wait', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'latency_ranked', 'lead_penalty', 'lead_reasons', 'live_members', 'live_since', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'same_speed', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'states_vision', 'tail_of', 'volume_reserve', 'wait_order']

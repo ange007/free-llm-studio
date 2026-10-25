@@ -90,7 +90,7 @@ def _metadata(kwargs):
 
 
 def budget_for(kwargs):
-    """The wall clock of the request: `CHAIN_SECONDS`, `LEAD_SECONDS` for the lane `lead` and its links, or the lane's own `model_info.chain_budget` (more than `CHAIN_SECONDS`).
+    """The wall clock of the request: `CHAIN_SECONDS`, `LEAD_SECONDS` for the lane `lead` and its links, or the lane's own `model_info.chain_budget` (longer or shorter).
 
     The `lead` lane (the presiding service for planning and review) is one single-shot answer from a
     slow strong model with a 300 s timeout per call. The room's 240 s patience (the reason for the figure above)
@@ -101,12 +101,13 @@ def budget_for(kwargs):
         model = str((kwargs or {}).get("model") or "").split("/")[-1]
         if model == "lead" or (model.startswith("lead-fb") and model[7:].isdigit()):
             return LEAD_SECONDS
-        # A lane that waits for its answer (the planner's role `head_p95_max` over the link timeout) has a budget of its own on its rows
-        # (`model_info.chain_budget`, `lane_roles.chain_budget`: its head's timeout and one more link); never less than the room's.
+        # A lane with a clock of its own carries its budget on its rows (`model_info.chain_budget`, `lane_roles.chain_budget`): a lane that waits for its
+        # answer (role `head_p95_max` over the link timeout) its head's timeout and one more link; a lane a person's client waits on (role `patience`,
+        # 2026-10-25: a browser assistant hangs up at 60 s) that patience less a margin, SHORTER than the room's - the walk ends while the client still listens.
         if live_timeout is not None:
             own = live_timeout.lane_budget(model)
             if own:
-                return max(CHAIN_SECONDS, float(own))
+                return float(own)
     except Exception:                                             # noqa: BLE001 - the room's budget it is
         pass
     return CHAIN_SECONDS

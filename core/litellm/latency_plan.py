@@ -116,19 +116,32 @@ def chained_heads(cfg):
     return {str(head) for row in rows if isinstance(row, dict) for head in row}
 
 
-def ceiling_for(group, tier_timeout=None, chained=None):
+def ceiling_for(group, tier_timeout=None, chained=None, budget=None):
     """The most a row of `group` may be given: the lane's per-call cap (`lead`'s own tier timeout), never above
     the lane's chain budget or the room client's limit. A head group is further held to HEAD_SHARE of the chain budget over its attempts
     (timeout x (1 + timeout retries)) - a head at the whole budget leaves no time for any fallback (`strong`, 2026-10-13). A row's
     configured `base` above that stays: the cap only stops the growth (a lane that waits for its answer is written with its head bound as the head row's `base`: `lane_roles.head_timeout`). `chained` (`chained_heads(cfg)`) names the groups with a
     fallbacks entry; a group with none (`code-local`, `image-pro`, `transcribe`) has no fallback to leave time for and is not
-    held to that share. None = unknown: every group without `-fbN` counts as a head."""
+    held to that share. None = unknown: every group without `-fbN` counts as a head. `budget`: the lane's own chain budget (`model_info.chain_budget`,
+    `lane_budgets`) where it is SHORTER than the gateway's - a lane a person's client waits on (`lane_roles.hurries`): its rows never grow past it, and its head
+    never past HEAD_SHARE of it, so a slow head is still handed over in time (a longer budget changes nothing here: those rows' base stands)."""
     lane = LINK.sub("", str(group or ""))
     if lane == "lead":
         return min(LEAD_SECONDS, CLIENT_SECONDS, float(tier_timeout or CLIENT_SECONDS))
+    chain = min(CHAIN_SECONDS, float(budget)) if isinstance(budget, (int, float)) and not isinstance(budget, bool) and budget > 0 else CHAIN_SECONDS
     if lane == str(group or "") and (chained is None or lane in chained):   # a head group with fallbacks: a timeout there costs them their turn
-        return min(CHAIN_SECONDS, CLIENT_SECONDS, HEAD_SHARE * CHAIN_SECONDS / (1 + TIMEOUT_RETRIES))
-    return min(CHAIN_SECONDS, CLIENT_SECONDS)
+        return min(chain, CLIENT_SECONDS, HEAD_SHARE * chain / (1 + TIMEOUT_RETRIES))
+    return min(chain, CLIENT_SECONDS)
+
+
+def lane_budgets(cfg):
+    """`{lane: chain budget}` of the lanes whose rows carry `model_info.chain_budget` (the planner's, `lane_roles.chain_budget`), read by the gateway's
+    own reader (`live_timeout.budgets_of`): one reading of that field. {} when the module cannot be found."""
+    try:
+        import live_timeout
+    except ImportError:
+        return {}
+    return live_timeout.budgets_of(cfg)
 
 
 def material(prev, new):
@@ -343,6 +356,7 @@ def adapt_cfg(cfg, stats, now, tier_timeouts=None, fail_rules=None):
     [(model, slow)], "failing": [(lane, model, failing)], "held": [model], "changed": bool}."""
     tier_timeouts = tier_timeouts or {}
     chained = chained_heads(cfg)
+    budgets = lane_budgets(cfg)
     report = {"timeouts": [], "flags": [], "failing": [], "held": [], "changed": False}
     by_model = {}
     for row in adaptive_rows(cfg):
@@ -377,7 +391,7 @@ def adapt_cfg(cfg, stats, now, tier_timeouts=None, fail_rules=None):
             since = max(float(state.get("at") or 0), now - WINDOW)
             new_timeouts = len([t for t in recent_timeouts if t > since])
             successes = 0 if new_timeouts else len([1 for t, _d in recent if t > since])
-            ceiling = ceiling_for(group, tier_timeouts.get(LINK.sub("", group)), chained)
+            ceiling = ceiling_for(group, tier_timeouts.get(LINK.sub("", group)), chained, budgets.get(LINK.sub("", group)))
             hang = lane_hang(found, LINK.sub("", group), now, ceiling)
             target = int(round(next_timeout(prev, base, ceiling, p90, new_timeouts, successes, held_to(hang, state.get("box")))))
             moved = target != int(round(prev)) and (
@@ -417,6 +431,7 @@ def restore(cfg, before):
     new `base`; the carried value is kept inside [base, ceiling]. Returns the number of rows carried."""
     carried = 0
     chained = chained_heads(cfg)
+    budgets = lane_budgets(cfg)
     for row in adaptive_rows(cfg):
         key = (str(row.get("model_name") or ""), str(row["litellm_params"].get("model") or ""))
         if key not in before:
@@ -425,7 +440,7 @@ def restore(cfg, before):
         if not state:
             continue
         base = float(row["litellm_params"]["timeout"])
-        ceiling = max(ceiling_for(row.get("model_name"), chained=chained), base)
+        ceiling = max(ceiling_for(row.get("model_name"), chained=chained, budget=budgets.get(lane_of(row.get("model_name")))), base)
         box = _adapt(row).get("box")                            # the planner's own decision for this row, written with it (`writer.box_head`)
         low = min(base, float(state.get("hang") or base))      # a row the hang timeout took under its base stays there
         carried_timeout = max(low, min(ceiling, float(timeout)))

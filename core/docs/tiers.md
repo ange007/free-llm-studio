@@ -14,18 +14,26 @@ and the name a client sends keeps working through all of it.
 | `review` | reading a change and judging it | quality; one call, so speed matters least |
 | `plan` | planning and short reasoning | quality, with a `max_step_seconds` ceiling |
 | `fast` | titles, summaries, one-liners | speed only, judged at a small request size |
+| `interactive` | a person's own client: an IDE agent, a browser assistant that hangs up at 60 s | tool calls; at or above an agentic floor (the median of the tool-calling routes), the shortest measured wait leads; the chain ends inside the client's 60 s; no room may call it |
 | `bulk` | mass, unattended, tolerant of a bad answer | throughput |
 | `plan-paid` | the same work when the free lanes are on limit; no free model is expected here | quality, and cost per step |
 
 A lane's name is a **role**, and what a role needs is one table, `litellm/lane_roles.py` (`ROLES`; a policy
 `roles:` block overrides a field, and the legacy keys `require_tool_calls`, `smart_first_tiers`, `paid_tiers`,
-`paid_fallback_only` and `volume_reserve.tiers` still decide their field for every lane). Beside the lanes above
+`paid_fallback_only` and `volume_reserve.tiers` still decide their field for every lane but one added after them,
+`interactive` - a list written before it existed says nothing about it). Beside the lanes above
 it knows `strong` (a loop lane judged on the agentic rating), `review-static` and `arbiter` (a few single calls
 whose answer decides something; `arbiter` never admits a model with no rating) and `condense` (one small
 completion). Each role says how it runs (`loop`, `decisive`, `single_shot`), whether a model must call tools
 reliably, where a priced deployment may stand (`any`, only behind every free one, or `no`), and how its head is
 chosen among routes within a few points of the best rating: `code` takes the fastest of them, `review` and
-`reasoning` the strongest.
+`reasoning` the strongest. `interactive` is the one lane where latency is a first-class criterion: among ALL the
+routes at or above its floor (never one under it) the shortest expected wait leads and orders the chain - the
+route's p90 when it answers, its head timeout when it fails, weighted by its failure share; waits within 20% (or
+2 s) of each other count as equal, and then a route that takes images goes first. Its role's `patience` (60 s)
+gives it a short clock: a 50 s chain, the head cut at 25 s (also the p95 a head may have), every link given the
+rest, so a slow head hands over while the client still listens. A room's key (`AGENT_CALLERS`) that asks for it
+gets `403` (`room_gate`).
 
 Two more lanes exist only when you mark providers for them, through the `lanes:` block of the policy (see
 [policy.md](policy.md)):

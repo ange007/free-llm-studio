@@ -404,10 +404,15 @@ def as_entry(alias, item, link=False):
         params["timeout"] = int(_marked.lead_tier(_state.POLICY_CACHE).get("timeout") or 300)
     # A lane that waits for its answer (role `head_p95_max` over the link timeout) holds its head to the bound the planner chose it by, and the
     # chain to a budget that has room for that head and one more link (`lane_roles.chain_budget`; the gateway reads it from the row, `live_timeout`).
+    # A lane a person's client waits on (role `patience`, `lane_roles.hurries`) has a SHORT clock: its head is cut at its share of it and every link
+    # behind it gets the rest, so a slow head hands over in time for an answer inside the client's patience (60 s: the head at 25 s, a link at 25 s).
     lane, spec = plan_gate.lane_of(alias), _scoring.role(plan_gate.lane_of(alias), _state.POLICY_CACHE)
-    waits = lane_roles.waits(spec) and lane != _settings.LEAD_LANE
+    hurries = lane_roles.hurries(spec) and lane != _settings.LEAD_LANE
+    waits = (lane_roles.waits(spec) or hurries) and lane != _settings.LEAD_LANE
     if waits and not link:
-        params["timeout"] = int(lane_roles.head_timeout(spec))
+        params["timeout"] = int(round(lane_roles.head_timeout(spec)))
+    elif hurries:
+        params["timeout"] = int(round(lane_roles.link_timeout(spec)))
     env = _stores.key_env(item["provider"])
     if env:
         params["api_key"] = env

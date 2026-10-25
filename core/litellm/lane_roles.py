@@ -39,6 +39,15 @@ Fields (each role takes `BASE` for a field it does not state):
     rank           how the head is chosen among the routes within TIE_WINDOW points of the best rating:
                      [quality, speed]  the planner's evidence order, then the latency bucket, then the rating
                      [speed, quality]  the fastest measured p95 among them (unmeasured after measured), then the rating
+                     [latency, floor]  latency is the first criterion, the rating a floor: among ALL the routes at or above the lane's floor
+                                       (`floor_q`; not only those near the best rating) the shortest expected wait leads and orders the chain
+                                       (`ordering.expected_wait`: the route's p90 when it answers, the head's timeout when it fails, weighted by
+                                       its failure share; p50 after it); a route under the floor never leads for its speed
+    patience       seconds the lane's caller waits for one answer, when it is a person's client and shorter than a room's (None: the room's 300 s).
+                   It gives the lane a clock of its own (`hurries`): the chain budget is the patience less `CLIENT_MARGIN`, the head's timeout
+                   `HEAD_SHARE` of it (also the p95 a head may have), and every link the rest, so a slow head hands over to the next link in time
+    rooms          False: no room may call the lane (a room key's caller class, `agent`, is refused by `room_gate`)
+    prefer_vision  True: among routes equally fast, one that states image input goes first
     category       the rating category the lane is judged on
     strict_rating  True: a route with no rating at all is never admitted
     weights        {criterion: weight} laid over the tier's `want` weights when routes are scored (a policy tier's own `weights` come after): a lane
@@ -61,7 +70,7 @@ BASE = {
     "shape": "single_shot", "steps": False, "tools": None, "few_calls": False, "paid": "no", "paid_by_design": False,
     "smart_first": False, "volume_reserve": False, "floor_q": None, "evidence": False, "head_p95_max": None, "needs_calls_per_day": None,
     "short_quota": "none", "relax_first": "speed", "rank": ("quality", "speed"), "category": "overall", "strict_rating": False, "weights": None,
-    "apart_from": (), "client": "no",
+    "apart_from": (), "client": "no", "patience": None, "rooms": True, "prefer_vision": False,
 }
 # A lane judged by one rating and nothing else: the rating (of its `category`) is the whole score, every other criterion weighs nothing.
 RATING_ONLY = {"rating": 1.0, "speed": 0.0, "capacity": 0.0, "price": 0.0, "reliability": 0.0}
@@ -106,12 +115,26 @@ ROLES = {
     "fast": {"client": "quick"},
     "bulk": {},
     "condense": {},
+    # Owner, 2026-10-25: a person's own tool (an IDE agent, a browser assistant with a 60 s client timeout) needs a FAST lane that rooms do not share.
+    # Measured that day: `strong`'s head answered 1,724 calls at 44.7 s on average, 55 of them timed out at 120 s; `code` mixed 3.4 s and 36 s heads.
+    # An agent loop with tool calls (`tools`), judged on the agentic rating with a floor at the median of the routes that pass the hard checks, led and
+    # ordered by the measured wait above that floor (`rank`), on a clock that fits the client (`patience`), sized to what it is asked for (`demand`),
+    # free only (`paid: no`: a person's tool spends no money by default), never called by a room (`rooms`). The median, not `code`'s lower quartile:
+    # the agentic ratings of tool-calling routes are two clusters (measured that day on one gateway, 50 routes: 21 under 34, 29 from 47 up), and the
+    # lower quartile (16.2) sat inside the low one, while the median (50.8) is the foot of the high one. Its call is not a room's conversation, so it
+    # is not a room lane (`steps`: False, the lane's request size is the policy's `min_context`, not the room window).
+    "interactive": {"shape": "loop", "steps": False, "tools": True, "floor_q": 0.5, "category": "agentic", "rank": ("latency", "floor"),
+                    "needs_calls_per_day": "demand", "patience": 60.0, "rooms": False, "prefer_vision": True, "client": "agent"},
 }
+# Roles added after the legacy policy keys stopped being written (`require_tool_calls`, `smart_first_tiers`, `paid_tiers`, ...): a legacy list that
+# does not name such a lane was not written about it, so it decides nothing for it (a host whose policy still holds `require_tool_calls: [code, ...]`
+# would otherwise read "no tool rule" for a lane that needs tool calls). Every other lane keeps the legacy reading exactly as before.
+AFTER_LEGACY = frozenset({"interactive"})
 
 SHAPES = ("loop", "decisive", "single_shot")
 PAID = ("any", "tail", "no")
 SHORT_QUOTA = ("none", "link", "head")
-RANKS = (("quality", "speed"), ("speed", "quality"))
+RANKS = (("quality", "speed"), ("speed", "quality"), ("latency", "floor"))
 CLIENTS = ("agent", "think", "quick", "no")
 FIELDS = tuple(BASE)
 
@@ -174,6 +197,8 @@ def _valid(field, value):
         return value is None or value in ("room", "demand") or _count(value)
     if field == "head_p95_max":
         return value is None or _count(value)
+    if field == "patience":
+        return value is None or (_count(value) and value > CLIENT_MARGIN + MIN_LINK)
     if field == "relax_first":
         return value in ("speed", "quality")
     if field == "tools":
@@ -208,7 +233,7 @@ def role_of(lane, pol=None):
     lane = str(lane or "")
     out = dict(BASE)
     out.update(ROLES.get(lane) or {})
-    for field, rule in _legacy(pol).items():
+    for field, rule in (_legacy(pol).items() if lane not in AFTER_LEGACY else ()):
         out[field] = rule(lane, out[field])
     out.update(own_roles(pol).get(lane) or {})
     return out
@@ -238,21 +263,47 @@ LINK_SECONDS = 120.0          # an agent-lane link's timeout (`modelplan.setting
 CHAIN_MARGIN = 30.0           # the answer's way back and the proxy's own work, as in `chain_deadline` (the room's patience minus margins)
 
 
+# The clock of a lane a person's client waits on (`patience` under the room's): the client hangs up at its patience, so the chain must end before it
+# with an answer on its way back. Measured 2026-10-25: a browser assistant with a 60 s client timeout on `strong` (head p50 over 40 s, timeouts at 120 s
+# then a 37 s fallback) got nothing back on its slow calls at all.
+CHAIN_SECONDS = 240.0         # the gateway's own budget for a request (`chain_deadline.CHAIN_SECONDS`): a lane whose budget is under it hurries
+CLIENT_MARGIN = 10.0          # the answer's way back and the proxy's own work before the first link, on a lane a person waits on
+HEAD_SHARE = 0.5              # the share of a chain's clock its head may take (`latency_plan.HEAD_SHARE`): the rest is the next link's turn
+MIN_LINK = 20.0               # the seconds a new link needs to be opened at all (`chain_deadline.MIN_LINK_SECONDS`)
+
+
 def waits(spec):
     """True for a role whose head bound is a finite number of seconds over the link timeout: its lane has a clock of its own."""
     bound = spec.get("head_p95_max")
     return isinstance(bound, (int, float)) and not isinstance(bound, bool) and LINK_SECONDS < bound < float("inf")
 
 
-def head_timeout(spec):
-    """The `timeout` of the head row of a lane that waits (its `head_p95_max`), else None: the usual link timeout stands."""
-    return float(spec["head_p95_max"]) if waits(spec) else None
+def hurries(spec):
+    """True for a role whose caller's `patience` leaves its chain less than the gateway's own budget: its lane has a clock of its own, a short one."""
+    patience = spec.get("patience")
+    return _count(patience) and patience > CLIENT_MARGIN + MIN_LINK and patience - CLIENT_MARGIN < CHAIN_SECONDS
 
 
 def chain_budget(spec):
-    """The wall clock of one request on a lane that waits: its head's timeout, one link at the usual timeout and the margin, else None: the
-    gateway's own budget (`chain_deadline.CHAIN_SECONDS`) stands."""
-    return head_timeout(spec) + LINK_SECONDS + CHAIN_MARGIN if waits(spec) else None
+    """The wall clock of one request on a lane with a clock of its own, else None: the gateway's own budget (`chain_deadline.CHAIN_SECONDS`) stands.
+    A lane that hurries: its caller's patience less `CLIENT_MARGIN`. A lane that waits: its head's timeout, one link at the usual timeout and the margin."""
+    if hurries(spec):
+        return float(spec["patience"]) - CLIENT_MARGIN
+    return float(spec["head_p95_max"]) + LINK_SECONDS + CHAIN_MARGIN if waits(spec) else None
+
+
+def head_timeout(spec):
+    """The `timeout` of the head row of a lane with a clock of its own, else None: the usual link timeout stands. A lane that hurries: `HEAD_SHARE` of
+    its chain budget (60 s of patience: a 50 s chain, the head cut at 25 s and the next link given the other 25 s). A lane that waits: its `head_p95_max`."""
+    if hurries(spec):
+        return round(HEAD_SHARE * chain_budget(spec), 1)
+    return float(spec["head_p95_max"]) if waits(spec) else None
+
+
+def link_timeout(spec):
+    """The `timeout` of a row behind the head of a lane that hurries (what is left of its chain budget after the head's turn), else None: the usual
+    link timeout stands (the gateway caps every attempt at what is left of the chain anyway, `chain_deadline`)."""
+    return round(chain_budget(spec) - head_timeout(spec), 1) if hurries(spec) else None
 
 
 # ---- what a person's tool may call: published as guard.json `lane_roles` and read by the gateway's key tools (a client key's `models`) ----------------------------------
@@ -264,7 +315,8 @@ CLIENT_WHY = {"agent": "an agent loop with tool calls: a person waits on every s
 def client_why(spec):
     """The sentence that says why a role is, or is not, open to a client, from the role's own fields (never from its name)."""
     if spec["client"] in CLIENT_WHY:
-        return CLIENT_WHY[spec["client"]]
+        return CLIENT_WHY[spec["client"]] + ("; its chain ends inside the client's %g s" % spec["patience"]
+                                             if hurries(spec) else "")
     if spec["paid_by_design"]:
         return "closed: gated or paid by design"
     if spec["needs_calls_per_day"] == "demand":
@@ -279,7 +331,8 @@ def client_view(pol=None):
     `lane_roles`), so a key tool reads which lanes a client may call and why instead of holding a list of its own."""
     out = {}
     for lane, spec in table(pol).items():
-        out[lane] = {"client": spec["client"], "shape": spec["shape"], "tools": spec["tools"], "category": spec["category"], "why": client_why(spec)}
+        out[lane] = {"client": spec["client"], "shape": spec["shape"], "tools": spec["tools"], "category": spec["category"], "why": client_why(spec),
+                     "patience": spec["patience"], "rooms": spec["rooms"]}
     return out
 
 

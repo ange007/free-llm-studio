@@ -20,10 +20,12 @@ def wrong_modality(item, tier_name):
     `gemini-3.1-flash-lite-image` inherits its text sibling's rating and led `reasoning` for one planning run. A tier where
     every step is a tool call has no use for an image variant, and the suffix says so before any request is spent on it.
     """
-    if not _scoring.role(tier_name)["steps"] and tier_name not in _state.TOOLS_OPTIONAL_TIERS:
+    spec = _scoring.role(tier_name)
+    if not spec["steps"] and spec["tools"] is not True and tier_name not in _state.TOOLS_OPTIONAL_TIERS:
         return False
     name = str(item.get("id") or "").lower()
-    return any(name.endswith(mark) or (mark + ":") in name or (mark + "-") in name for mark in _settings.OTHER_MODALITY)
+    marks = [mark for mark in _settings.OTHER_MODALITY if not (mark == "-vision" and spec["prefer_vision"])]     # a lane that prefers image input takes a vision chat model
+    return any(name.endswith(mark) or (mark + ":") in name or (mark + "-") in name for mark in marks)
 
 
 def is_fim_only(item):

@@ -1,3 +1,3 @@
-commit 4355eed548df712b0870517b6ad669c2e1e47fa0
-tree e867e37ae9d856588084f02e7357c0be9e5b47f1
-subject modelplan: every config row carries its price class, hand-written ones too
+commit 2afa97f097db5f5fcab823208693f4c772d209a0
+tree 9eab4bf3eb72ba9e7d683dddc5603868a6f1e853
+subject interactive lane: fastest route above a floor, 60 s clock, no rooms

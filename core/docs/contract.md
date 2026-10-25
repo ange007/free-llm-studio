@@ -109,6 +109,8 @@ lane_roles{}      version 1; written (epoch seconds); lanes{}: per lane of the r
   tools           true | false | null (no rule)
   category        the rating the lane is judged on
   why             the sentence that says why the lane is open or closed, from the role's own fields
+  patience        seconds a person's client waits on the lane (its chain ends inside them), null for a room's 300 s
+  rooms           false: a room's key may not call the lane (`room_gate`), true otherwise
 ```
 
 A client key's `models` are the lanes whose `client` is not `no`. Every `model_list` row also carries `model_info.client` (its lane's value) and `model_info.price_class`

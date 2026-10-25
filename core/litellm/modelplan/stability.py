@@ -187,7 +187,8 @@ def settle_ties(name, tier, picked, pol):
     groups = {}
     for index, row in enumerate(picked):
         key = (str(row.get("provider") or ""), _ordering.stable_key(row, name)[0], _ordering.lead_penalty(row, name, pol), bool(row.get("_busy")),
-               bool(row.get("_unproven")), bool(row.get("_low_capacity")), _ordering.tail_of(row, name, pol))
+               bool(row.get("_unproven")), bool(row.get("_low_capacity")), _ordering.tail_of(row, name, pol),
+               _ordering.expected_wait(row, name, pol) if _ordering.latency_ranked(name, pol) else None)     # a latency-ranked lane tells its links apart by their wait
         groups.setdefault(key, []).append(index)
     out = list(picked)
     for slots in groups.values():
@@ -297,7 +298,16 @@ def clearly_faster(challenger, head, name, tier, pol, rules):
     """On a lane that ranks speed first (role `rank: [speed, quality]`, `code`): why the challenger is a real improvement on the head
     by speed, or "". It is one when it is rated no more than `margin` points under the head and its measured p95 is at least
     `speed_margin` (a share) under the head's, both measured: the owner's "fastest within 5 points of the best", with a bar a noisy
-    tail cannot cross every hour. Only the head: the links behind it keep their quality order."""
+    tail cannot cross every hour. Only the head: the links behind it keep their quality order.
+    On a lane ranked by latency above its floor (`rank: [latency, floor]`) the rating condition is the floor itself (the challenger at or above it) and
+    the speed is the expected wait (`ordering.expected_wait`), by the same `speed_margin`."""
+    if _ordering.latency_ranked(name, pol):
+        if _scoring.quality_class(challenger, name, tier) != 0:
+            return ""
+        wc, wh = _ordering.expected_wait(challenger, name, pol), _ordering.expected_wait(head, name, pol)
+        if wc is None or wh is None or wc > wh * (1.0 - rules["speed_margin"]):
+            return ""
+        return "an expected wait of %.1f s against %.1f s, at or above the lane's floor" % (wc, wh)
     if tuple(_scoring.role(name, pol)["rank"])[:1] != ("speed",):
         return ""
     rc, rh = _scoring.published_rating(challenger, name, tier), _scoring.published_rating(head, name, tier)

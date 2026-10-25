@@ -23,6 +23,9 @@ def _quality_chain(name, movable, tier, pol, use_outcomes=None):
     ordered = []
     for cls in (0, 1, 2):
         group = [m for m in movable if _scoring.quality_class(m, name, tier) == cls]
+        if cls == 0 and _ordering.latency_ranked(name, pol):          # at or above the floor a latency-ranked lane is in its wait order (`ordering.wait_order`)
+            ordered.extend(_ordering.wait_order(name, group, pol))
+            continue
         ordered.extend(_ordering.banded(group, lambda m: _scoring.published_rating(m, name, tier), tie))
     contenders = _ordering.head_order(name, ordered, pol, use_outcomes)
     first = ordered[0] if ordered else None

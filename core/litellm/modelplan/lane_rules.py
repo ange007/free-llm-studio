@@ -254,7 +254,7 @@ def resolve_lane_rules(models, pol, tiers, now=None):
         tier["min_quality"] = floor
         _state.DERIVED_FLOOR.add(name)
         _state.FLOORS[name] = "derived %g: the %g quantile of %s on %d routes that pass the hard checks (window %d)" % (
-            floor, q, tier["rating_category"], len(best), tier["request_tokens"])
+            floor, q, tier["rating_category"], len(best), _limits.request_tokens_for(tier, pol))
 
 def lane_floors(tiers, pol=None):
     """The floor each lane admits a head by, as one run decided it: `{lane: {"floor", "category", "source", "why"}}`. `floor` is the number a head is
