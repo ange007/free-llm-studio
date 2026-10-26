@@ -77,11 +77,14 @@ core     = "v0.3.2"                     # studio: the core tag core/ is pinned t
 engine   = { writes = 1, reads = [1] }  # host-mode journal/CLI schema this release's rig-ship writes and can read (finding 4)
 
 [[post]]                                # steps rig-ship only prints today; the updater runs them inside quiesce (finding 1)
-role = "devtools"; enable = "room-tool-audit.timer"
+role = "devtools"                                    # one key per line: TOML has no `;`
+enable = "room-tool-audit.timer"
 [[post]]
-role = "devtools"; recreate = "agent-canvas"          # between rooms: quiesce guarantees none is live
+role = "devtools"
+recreate = "agent-canvas"                             # between rooms: quiesce guarantees none is live
 [[post]]
-role = "devtools"; restart = "some-daemon.service"
+role = "devtools"
+restart = "some-daemon.service"
 
 side_effects = ["rig-apphost-gc-deep"]   # RUN_ON_WRITE / KEY_PAIRS jobs this release triggers, acknowledged (section 5.2, table)
 ```
@@ -446,9 +449,9 @@ Proof budget: a cheap proof per step, heavy live proofs only in s6 and s8.
 | step | what | files | cheapest convincing proof | risks |
 |---|---|---|---|---|
 | s0 | **Retire `rig-hv-pull` now.** Its one file is already a serv1 row of rig-ship's table | `host-scripts/rig-hv-pull*`, `rig-retired.conf`, table | `--parity` clean; no `rig-hv-pull` timer on serv1; `litellm-usage-push` md5 == installed | none: the file's other installer exists |
-| s1 | One contract level + its table; the usage.json v1/v2 disagreement settled; the studio's copy becomes a pointer | core `docs/contract.md`, `release.toml`; studio `docs/contract.md` | a test: every producer's `version` matches the level table | a reader that checked the wrong number shows up |
-| s2 | `release.toml` + record/version schema + `core/lib/release.py` + `rig-release describe`; `rig-ship --plan-only` | `core/lib/release.py`, `rig/rig-release`, `rig/rig-ship`, tests | fixture repo: semver, describe, a moved tag refused; `--plan-only` on a commit that adds a unit prints the enable hint, and on a baked Dockerfile the refusal | none on hosts |
-| s3 | Signing: `trust add`, `cut --candidate` with every refusal of section 1, `withdraw`, `publish` (GitHub part inert until publication) | `rig/rig-release`, core `tools/release`, the allowed-signers host installer | fixture: each refusal fires (dirty, not a descendant, migrations, an uncovered hint, an unlisted side effect, contract mismatch, engine); a signed tag verifies on serv1, an unsigned one fails. **No real tag is cut** | the owner's key handling |
+| s1 | **DONE 2026-10-26 (rig side; core copy filed as task `free-llm-core-2026-10-26-contract-md-carries-the-level-table`).** One contract level + its table; the usage.json v1/v2 disagreement settled; the studio's copy becomes a pointer | core `docs/contract.md`, `release.toml`; studio `docs/contract.md` | a test: every producer's `version` matches the level table | a reader that checked the wrong number shows up |
+| s2 | **DONE 2026-10-26 (rig side: `rig/releaselib.py` stands in for `core/lib/release.py`, task `free-llm-core-2026-10-26-release-lib-and-tools-release`).** `release.toml` + record/version schema + `core/lib/release.py` + `rig-release describe`; `rig-ship --plan-only` | `core/lib/release.py`, `rig/rig-release`, `rig/rig-ship`, tests | fixture repo: semver, describe, a moved tag refused; `--plan-only` on a commit that adds a unit prints the enable hint, and on a baked Dockerfile the refusal | none on hosts |
+| s3 | **DONE 2026-10-26 (`rig/rig-release`, `rig/releasecut.py`; core `tools/release` in the same task; `trust add` writes the local allowed-signers file, laying it on serv1 waits for the host installer; no tag cut; `cut` refuses until s4 exists).** Signing: `trust add`, `cut --candidate` with every refusal of section 1, `withdraw`, `publish` (GitHub part inert until publication) | `rig/rig-release`, core `tools/release`, the allowed-signers host installer | fixture: each refusal fires (dirty, not a descendant, migrations, an uncovered hint, an unlisted side effect, contract mismatch, engine); a signed tag verifies on serv1, an unsigned one fails. **No real tag is cut** | the owner's key handling |
 | s4 | **The two-version test** (finding 11): the previous tag's state readers (settings store, bridge state, gateway policy files, contract files) run against fixtures the candidate wrote, and the candidate's readers against the previous fixtures | `tests/two-version/`, run in a 109 slot by `cut` | a planted field removal fails it; an additive field passes | the fixture coverage decides its worth |
 | s5 | serv1's read access (`rig-git-read` on 105), the work clones, a `hypervisor` role in `rigguests.ROLES`, `rig-ship-host`, `rig-lock` | `app-host-scripts/rig-git-read`, `host-scripts/rigguests.py`, `host-scripts/rig-ship-host`, `host-scripts/rig-lock` | from serv1, `git fetch` of the mirror works; push and shell are refused; `rig-lock hold` then a second hold is refused, and killing the ssh releases it | reverses rig-hv-pull's key decision (Q2) |
 | s6 | **rig-ship host mode + thin client** (seams a-j), the shared flock, the serv1 journal, `rig-sync-local`; rig-layout takes the lock | `rig/rig-ship`, `rig/rigship_journal.py`, `rig/rig-sync-local`, `rig/rig-layout`, tests | (1) from serv1, `--dry-run` and `--parity` equal WSL's. (2) **One real ship through the thin client** that writes on **105 over the guest agent with local-mirror staging**, plus **104** and **109**, with `--record hosts`: version files, the mirror's `installed` and `main`, CT 109's checkout. (3) A **forced write failure on 105**: its host rollback and the pending list on serv1 | the biggest step: a wrong seam half-ships. Dry-run equality comes first, and the journal names every file |

@@ -225,7 +225,7 @@ def cut(ctx, kind, dry_run=False, installed="installed"):
         return 2, ["REFUSED %s - nothing was changed:" % tag] + ["  - " + b.replace("\n", "\n    ") for b in bad]
     if dry_run:
         return 0, ["would cut %s (%s) on %s: every check passed" % (tag, kind, sha[:12])]
-    return 0, _sign_and_push(ctx, manifest["product"], tag, version, new_log, notes)
+    return _sign_and_push(ctx, manifest["product"], tag, version, new_log, notes)
 
 
 def _sign_and_push(ctx, product, tag, version, new_log, notes):
@@ -246,16 +246,16 @@ def _sign_and_push(ctx, product, tag, version, new_log, notes):
         if rc != 0:
             ctx.git("tag", "-d", tag)
             ctx.git("reset", "-q", "--hard", before)
-            return ["FAILED at `git %s`: %s (the release commit is undone)" % (step[0] if i < 2 else "tag", out.strip()[-300:])]
+            return 1, ["FAILED at `git %s`: %s (the release commit is undone)" % (step[0] if i < 2 else "tag", out.strip()[-300:])]
     verdict = lib.verify_tag(ctx.git, tag, ctx.allowed, product)
     if not verdict["ok"]:
         ctx.git("tag", "-d", tag)
         ctx.git("reset", "-q", "--hard", before)
-        return ["FAILED: the signed tag does not verify (%s); the release commit is undone" % "; ".join(verdict["problems"])]
+        return 1, ["FAILED: the signed tag does not verify (%s); the release commit is undone" % "; ".join(verdict["problems"])]
     lines.append("signed %s at %s" % (tag, verdict["sha"][:12]))
     rc, out = ctx.git("push", ctx.remote, "refs/tags/%s:refs/tags/%s" % (tag, tag))
     lines.append("pushed %s to %s (the mirror only)" % (tag, ctx.remote) if rc == 0 else "the tag is signed here, but the push to %s FAILED: %s" % (ctx.remote, out.strip()[-200:]))
-    return lines
+    return (0 if rc == 0 else 1), lines
 
 
 # ---- withdraw, publish, trust, describe, mark-green ---------------------------------------------------------------------------------
