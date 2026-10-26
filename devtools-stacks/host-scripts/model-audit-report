@@ -7,17 +7,9 @@
 #
 # A change is worth a phone notification: a model disappearing is how a chain silently starts wasting a
 # fallback, and a new free one is a rung we might want.
-#
-# The report goes into the kit's checkout as CT 109 sees it: its path comes from rigconf there (the one
-# reader of rig.conf), never from a literal, so a rename of the kit moves the report with it.
 set -u
 
-KIT=$(pct exec 109 -- python3 /usr/local/lib/rigconf.py kit 2>/dev/null)
-if [ -z "$KIT" ]; then
-  echo "model-audit-report: CT 109 did not name the kit's checkout (rigconf.py kit)" >&2
-  exit 1
-fi
-REPORT=$KIT/model-audit.md
+REPORT=/mnt/mega/free-llm/model-audit.md
 NTFY=${NTFY_URL:-http://192.168.1.232:8934/openhands}
 STAMP=$(date '+%Y-%m-%d %H:%M')
 
@@ -37,6 +29,6 @@ echo "аудит записано в $REPORT (rc=$rc, змін=$changed, зни�
 
 if [ "$changed" -gt 0 ] || [ "$missing" -gt 0 ]; then
   curl -s -m 10 -H "Title: Моделі змінились" -H "Priority: default" \
-    -d "У провайдерів є зміни: рядків зі змінами $changed, зниклих із конфігу $missing. Дивись model-audit.md у теці рига" \
+    -d "У провайдерів є зміни: рядків зі змінами $changed, зниклих із конфігу $missing. Дивись free-llm/model-audit.md" \
     "$NTFY" > /dev/null || true
 fi
