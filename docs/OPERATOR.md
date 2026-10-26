@@ -624,6 +624,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   stopped: the client spawns a server outside systemd (2026-10-25). Never name a sync in a `mega-sync` listing: with `--output-cols` it
   pauses that sync.
 - Why: no filesystem alias is left. Every root scan would list the kit twice, and the core takes the name `free-llm` in the next window.
+- Rule: the bridge's stack (its directory under `/opt/stacks`, its compose service, its container) has ONE name, the setting `BRIDGE_STACK`.
+  A host script asks `rigconf.bridge_stack()` / `bridge_dir(...)` (shell: `python3 /usr/local/lib/rigconf.py bridge` / `bridge-dir`; the hypervisor's
+  `rigguests`), rigcore asks `rigcore.common.config.bridge_stack()` / `bridge_dir(...)`, and none carries the literal. The code default is the name the
+  stack has until the window (the old one); the window is `rig/rig-rename-bridge` (check, move, rollback, journaled as the `bridge` segment of
+  rig-layout's journal) and its `repo --apply` flips the default to `studio-bridge`. Steps and gate: `docs/rig/rename-bridge-runbook.md`. The LiteLLM
+  key alias prefix `oh-telegram-<chat id>` is a name in the gateway's key store, not this stack, and is never renamed.
   The old names live on only as `ALIASES` in the tool: the mirror's old name, a symlink in `/srv/git`, for one release.
 
 ### Project sources, MEGA folders, SFTP and the projects' backup come from the panel (design 2026-10-25 v1, owner's answers 12)
