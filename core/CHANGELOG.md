@@ -3,6 +3,16 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-26 (b) — a held lane member is the row of the provider it really is
+
+* **`ordering.live_owners` / `ordering.member_rows`: the hold (`stability.hold_members`, `marked.hold_marked`) matches a live deployment to a catalogue row of the provider its
+  `litellm_params` name (`provider_map.names_of_params`, the resolver the writer's guards use), not to any row with the same route string; `preview.build_pool` passes the spent rows
+  (`state.SPENT_ROWS`) through the same scarce, lead-only and last-chance doors as the pool.**
+  Measured 2026-10-26 on one gateway: every `model-plan --apply --write` from 01:10 was refused ("last-chance deployment(s) sit in a lane other than `last-chance`: review-fb1,
+  plan-fb5: openai/Qwen/Qwen3.8-27B") and the live config froze. The live links were a free provider's; a provider marked `strong_last` serves the same id under the same `openai/`
+  prefix, and its row - spent for the day, set aside before the last-chance split and so never split - answered for them in the hold, stayed in their place and was written with
+  its own endpoint. With the fix the same run proposes no last-chance offender. `tests/hold-member-identity.py` holds it, and reproduces the old refusal from the old keying.
+
 ## 2026-10-26 — a room's lane cuts a silent head in time, and the hang is charged to the route that hung
 
 * **`lane_roles.first_token_budget`: the head of a lane that waits for its answer and that a room runs steps on (`plan`, `review`) is cut at the room's patience less the

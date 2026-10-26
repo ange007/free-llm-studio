@@ -432,7 +432,7 @@ def _read_live_lanes():
     since)]}, the chain head first, `since` the row's `model_info.since` (plan_gate). A test may set "map" alone."""
     if "map" in _state._PREVIOUS:
         return
-    table, members = {}, {}
+    table, members, owners = {}, {}, {}
     try:
         live = _stores.load_yaml(gateway_store.CONFIG) or {}
     except Exception:                                         # noqa: BLE001 - no config, no history
@@ -445,7 +445,23 @@ def _read_live_lanes():
             if route not in table.setdefault(lane, {}):
                 table[lane][route] = index
                 members.setdefault(lane, []).append((route, (entry.get("model_info") or {}).get("since")))
-    _state._PREVIOUS["map"], _state._PREVIOUS["live"] = table, members
+                owners.setdefault(lane, {})[route] = frozenset(provider_map.names_of_params(entry.get("litellm_params") or {}))
+    _state._PREVIOUS["map"], _state._PREVIOUS["live"], _state._PREVIOUS["owners"] = table, members, owners
+
+
+def live_owners(name):
+    """`{route: names}` of lane `name`'s live chain: every name the provider of each live deployment goes by, read from its `litellm_params` by the
+    resolver the writer's guards use (`provider_map.names_of_params`, one identity layer). A route string alone names no provider: twenty providers
+    share `openai/`, and two of them serve `Qwen/...` ids under the same string. Empty when nothing is known (a test that set positions only)."""
+    _read_live_lanes()
+    return _state._PREVIOUS.get("owners", {}).get(name, {})
+
+
+def same_provider(item, names):
+    """True when catalogue row `item` is of the provider a live deployment's `names` (`live_owners`) say - or when nothing says (no names)."""
+    if not names:
+        return True
+    return bool(provider_map.account_names(str(item.get("provider") or "")) & set(names))
 
 
 def live_members(name):
@@ -454,6 +470,22 @@ def live_members(name):
     if "live" not in _state._PREVIOUS:                               # a test set the positions only: nothing is known of `since`
         return [(route, None) for route, _pos in sorted(_state._PREVIOUS["map"].get(name, {}).items(), key=lambda kv: kv[1])]
     return _state._PREVIOUS["live"].get(name, [])
+
+
+def member_rows(name, rows):
+    """`{route: row}`: the catalogue row each live member of lane `name` is, for `plan_gate.hold_members` (`stability.hold_members`,
+    `marked.hold_marked`). A row stands for a live member only when it is of the provider that deployment spends (`same_provider` over
+    `live_owners`): two providers share `openai/` and serve the same id, so the route string alone matched a live link of one to the row of the
+    other. Measured 2026-10-26 on one gateway: a live `review` link of a free provider was matched to a last-chance provider's row with the same
+    route, held in its place, and the writer's last-chance guard refused every write after it. The first row wins (an unspent row is listed before
+    a spent one)."""
+    owners = live_owners(name)
+    out = {}
+    for row in rows or ():
+        route = _route_of(row)
+        if route not in out and same_provider(row, owners.get(route)):
+            out[route] = row
+    return out
 
 
 def live_since(name, item):
@@ -883,4 +915,4 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
 def _route_of(row):
     return provider_map.route_prefix(row.get("provider")) + str(row.get("id") or "")
 
-__all__ = ['LATENCY_TIE_SECONDS', 'LATENCY_TIE_SHARE', '_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'expected_wait', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'latency_ranked', 'lead_penalty', 'lead_reasons', 'live_members', 'live_since', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'same_speed', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'states_vision', 'tail_of', 'volume_reserve', 'wait_order']
+__all__ = ['LATENCY_TIE_SECONDS', 'LATENCY_TIE_SHARE', '_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'expected_wait', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'latency_ranked', 'lead_penalty', 'lead_reasons', 'live_members', 'live_owners', 'live_since', 'member_rows', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'same_provider', 'same_speed', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'states_vision', 'tail_of', 'volume_reserve', 'wait_order']

@@ -411,7 +411,7 @@ def hold_members(name, tier, picked, models, pol, now=None):
         return picked
     rules = plan_gate.policy(pol)
     return plan_gate.hold_members(
-        picked, live, {_ordering._route_of(m): m for m in _eligibility.lane_pool(name, list(models) + list(_state.SPENT_ROWS), pol)},
+        picked, live, _ordering.member_rows(name, _eligibility.lane_pool(name, list(models) + list(_state.SPENT_ROWS), pol)),
         _ordering._route_of,
         lambda m: member_dead(m, name, tier, pol),
         lambda challenger, member: clearly_better(challenger, member, name, tier, pol, rules["margin"]),

@@ -334,6 +334,12 @@ def build_pool(run):
     # From here on `models` is what
     # the ordinary lanes plan from; a marked provider's rows are in `lc_models` and nowhere else.
     models, lc_models = _marked.split_by_last_chance(models, pol)
+    # The rows of a used-up account (`SPENT_ROWS`, set aside above) are what `hold_members` puts a live member back from: they pass the same doors
+    # as `models` - scarce, lead-only, last-chance - or a marked provider's row walks back into a room lane through them. Measured 2026-10-26 on one
+    # gateway: a marked provider's spent row was held in `review` and `plan` in place of another provider's live link, and the writer's last-chance
+    # guard refused every write for twelve hours.
+    spent = [m for m in _state.SPENT_ROWS if str(m.get("provider") or "") not in scarce and str(m.get("provider") or "") not in lead_only]
+    _state.SPENT_ROWS[:] = _marked.split_by_last_chance(spent, pol)[0]
     if lc_models:
         print("  %d of them belong to the last-chance queue and are kept out of every other lane"
               % len(lc_models))

@@ -82,7 +82,7 @@ def hold_marked(name, rows, pool, pol, rating, dead_why=lambda row: "", exempt=(
             return ""
         return "rated %.1f against %s" % (gain, "none" if base is None else "%.1f" % base)
 
-    return plan_gate.hold_members(rows, live, {_ordering._route_of(row): row for row in pool}, _ordering._route_of, dead_why, beats,
+    return plan_gate.hold_members(rows, live, _ordering.member_rows(name, pool), _ordering._route_of, dead_why, beats,
                                   rules, time.time(), lambda line: print("   %s: %s" % (name, line)))
 
 

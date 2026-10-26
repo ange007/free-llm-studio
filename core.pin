@@ -1,3 +1,3 @@
-commit 397898a464654dd29c3c02ed01d466ef966bdb8b
-tree 3e97e6135a98c33b83e29ae0cb048593a2a05358
-subject a room lane cuts a head with no first token at 150 s; failed links are stamped and charged to the route that hung
+commit 784660955ec6b9098665cba49f6f579413fc3fc6
+tree 73ca10d6238f33adbf40bf93c62d95b43e311bb3
+subject planner: a held lane member is the row of the provider its deployment names, and spent rows pass the last-chance split

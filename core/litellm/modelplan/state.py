@@ -180,7 +180,7 @@ FLOWS = {
     'WIDEN_NOTES': {"writers": ['widen_report'], "readers": ['lane_report']},
     '_ENV_NAMES': {"writers": ['env_names'], "readers": []},
     '_JSON_CACHE': {"writers": ['load_json_cached'], "readers": []},
-    '_PREVIOUS': {"writers": ['_read_live_lanes'], "readers": ['live_members', 'previous_position']},
+    '_PREVIOUS': {"writers": ['_read_live_lanes'], "readers": ['live_members', 'live_owners', 'previous_position']},
     '_USAGE_CACHE': {"writers": ['load_usage'], "readers": []},
 }
 
