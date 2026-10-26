@@ -38,3 +38,5 @@ the next release`: when `~/Domains/free-llm` does not exist and `~/Domains/free-
 always wins). The operator moves the directory after the commit ships; the next release drops the alias lines.
 `tests/test_core_checkout_is_free_llm_2026_10_26.py` pins the rule and that no other live line names the old path. Left on purpose: task ids
 and `project: free-llm-core` of existing task files, `/mnt/mega/free-llm-core`, the project-selection skill trigger lists, history.
+
+**Operator, 2026-10-26:** the core checkout moved by hand to WSL ~/Domains/free-llm (git worktree list clean). The stale partial copy /opt/data/projects/free-llm-core on VM 105 (no MEGA pair, 808K, HEAD 4615719) was archived to VM 105 /var/backups/stale-copies/free-llm-core-mega-copy-20261026.tgz and removed (owner approved); its sync unit and room project-list entry went with it.
