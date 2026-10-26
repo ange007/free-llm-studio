@@ -377,6 +377,8 @@ RUNS_FROM_CHECKOUT = {"host-scripts/rig-stack-env": "runs from the CT 109 kit ch
 BAKED = "baked"
 STACK_FILE = "stack-file"      # a compose stack of CT 109: its file is settled "already live" when /opt/stacks/<rel> holds the blob (settle_procedure)
 CONF_LINES = "conf-lines"      # a per-host config: settled "already live" when every changed KEY=value line is in each host's /etc/rig.conf
+BACKUP_DEF = "backup-def"      # a backup definition: settled "already live" when CT 109's /etc/rig-backup.d/<name> holds the blob (another host's stays refused)
+BACKUP_DEFS_LIVE = "/etc/rig-backup.d"
 MANUAL_PREFIXES = (
     ("serverkit-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
     ("conversation-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
@@ -407,7 +409,7 @@ MANUAL_PREFIXES = (
     ("searxng/", "a compose stack: `docker compose` on CT 109", STACK_FILE),
     ("ntfy/", "a compose stack: `docker compose` on CT 109", STACK_FILE),
     ("local-model/", "local-model CT 110, outside rig-ship"),
-    ("rig-backup.d/", "backup definitions under /etc on each host: ship by hand"),
+    ("rig-backup.d/", "backup definitions under /etc on each host: ship by hand", BACKUP_DEF),
 )
 DOC_SUFFIXES = (".example", ".example.yaml")
 DOC_NAMES = ("README.md", "AGENTS.md", "README-mega-sync.md")
@@ -677,6 +679,14 @@ def counterparts(path):
             if path.startswith(ROOT_PREFIX + here + "/"):
                 twins = twins + [ROOT_PREFIX + there + "/" + path[len(ROOT_PREFIX + here + "/"):]]
     return twins
+
+
+def folder_moved_from(path):
+    """The old path of a file under the new name of a FOLDER_MOVES row (None for any other path). Pure."""
+    for old, new in FOLDER_MOVES:
+        if path.startswith(ROOT_PREFIX + new + "/"):
+            return ROOT_PREFIX + old + "/" + path[len(ROOT_PREFIX + new + "/"):]
+    return None
 
 
 def resolve_core(path):
@@ -1107,7 +1117,7 @@ RIG_CONF_LIVE = "/etc/rig.conf"
 
 
 def procedure_row(path):
-    """A repo path under a STACK_FILE or CONF_LINES row of MANUAL_PREFIXES -> ("stack", host, live path) / ("conf", None, None), else None. A
+    """A repo path under a STACK_FILE, BACKUP_DEF or CONF_LINES row of MANUAL_PREFIXES -> ("stack", host, live path) / ("conf", None, None), else None. A
     stack file lives at /opt/stacks/<the path under the row's directory> on CT 109: the first segment of the path is the stack. Pure."""
     if not path.startswith(ROOT_PREFIX):
         return None
@@ -1116,6 +1126,8 @@ def procedure_row(path):
         whole = rel == prefix if not prefix.endswith("/") else rel.startswith(prefix) and len(rel) > len(prefix)
         if STACK_FILE in kind and whole:
             return "stack", "109", "%s/%s" % (BAKED_STACKS_DIR, rel)
+        if BACKUP_DEF in kind and whole and "/" not in rel[len(prefix):]:
+            return "stack", "109", "%s/%s" % (BACKUP_DEFS_LIVE, rel[len(prefix):])
         if CONF_LINES in kind and rel == prefix:
             return "conf", None, None
     return None
@@ -1161,12 +1173,17 @@ def settle_procedure(refusals, statuses, blobs, md5_live, conf_live):
     """A file another procedure installs (a compose stack's file, the per-host rig.conf) whose live copy ALREADY holds the change is not a
     refusal: it is settled as "already live" and named in the plan. blobs(path) -> (old bytes or None, new bytes or None); md5_live
     {(host, live): md5 | None | str (why it could not be read)}; conf_live {host: {key: value} | str (why it could not be read)}.
-    A stack file is settled when the md5 of /opt/stacks/<stack>/<file> on CT 109 equals the blob; rig.conf when every KEY=value line the
+    A stack file (and a backup definition, /etc/rig-backup.d/<name>) is settled when the md5 of its CT 109 copy equals the blob; a file
+    a FOLDER_MOVES rename added unchanged is settled as moved (the window moved the live copy); rig.conf when every KEY=value line the
     commit adds or changes is in /etc/rig.conf of every host that sets that KEY (a host without the key runs the code's default: nothing
     there can be stale). A deleted file, a stale or unread copy stays refused (the reason says why).
     -> (skips [(path, why)], refusals). Pure."""
     skips, kept = [], []
     for path, why in refusals:
+        moved = folder_moved_from(path) if statuses.get(path) == "A" else None
+        if moved and blobs(path)[1] is not None and blobs(path)[0] == blobs(path)[1]:
+            skips.append((path, "moved unchanged with its folder from %s: the window moved the live copy" % moved))
+            continue
         row = procedure_row(path)
         if row is None or statuses.get(path) == "D" or why != resolve(path).reason:
             kept.append((path, why))

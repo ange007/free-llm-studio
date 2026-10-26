@@ -1442,6 +1442,31 @@ def test_a_deletion_and_a_refusal_the_settlement_does_not_own_are_never_settled(
     assert rs.procedure_wants([(COMPOSE, why), other, (RIG_CONF, rs.resolve(RIG_CONF).reason)], {COMPOSE: "M", RIG_CONF: "D"}) == ({COMPOSE_LIVE}, False)
 
 
+def test_a_backup_definition_is_settled_when_ct_109_holds_the_blob_and_refused_otherwise():
+    path = DS + "rig-backup.d/bridge.toml"
+    live = ("109", "/etc/rig-backup.d/bridge.toml")
+    assert rs.procedure_row(path) == ("stack",) + live and rs.procedure_row(DS + "rig-backup.d/sub/x.toml") is None
+    blobs = lambda p: (b"old\n", b"new\n")   # noqa: E731
+    skips, kept = rs.settle_procedure(_reasons(path), {path: "M"}, blobs, {live: rs.md5_of(b"new\n")}, {})
+    assert kept == [] and "already live" in skips[0][1]
+    for got in (rs.md5_of(b"old\n"), None):                  # stale on 109, or a definition that lives on another host
+        skips, kept = rs.settle_procedure(_reasons(path), {path: "M"}, blobs, {live: got}, {})
+        assert skips == [] and kept[0][0] == path
+
+
+def test_runtime_state_a_folder_rename_moved_unchanged_is_settled_as_moved():
+    old_name, new_name = rs.FOLDER_MOVES[0]
+    path = DS + new_name + "/data/state.json"
+    assert rs.folder_moved_from(path) == DS + old_name + "/data/state.json" and rs.folder_moved_from(COMPOSE.replace(new_name, "searxng")) is None
+    why = rs.resolve(path).reason
+    same = lambda p: (b"{}\n", b"{}\n")      # noqa: E731
+    skips, kept = rs.settle_procedure([(path, why)], {path: "A"}, same, {}, {})
+    assert kept == [] and "moved unchanged" in skips[0][1]
+    for status, blobs in (("A", lambda p: (b"{}\n", b"{1}\n")), ("M", same)):              # changed while moved, or not a move at all
+        skips, kept = rs.settle_procedure([(path, why)], {path: status}, blobs, {}, {})
+        assert skips == [] and kept == [(path, why)], status
+
+
 def test_the_procedure_reads_are_read_only_one_call_per_host_and_never_raise():
     seen = []
 

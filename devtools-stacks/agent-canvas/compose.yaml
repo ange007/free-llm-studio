@@ -13,7 +13,7 @@ services:
     container_name: agent-canvas
     restart: unless-stopped
     healthcheck:
-      # rig-host-2026-09-22: a bind mount is resolved once, at container start. If /mnt/mega on the
+      # rig-host-2026-09-22: a bind mount is resolved once, at container start. If /opt/data/projects on the
       # host is not yet the NFS export at that instant (109 raced VM 105 or the mount unit), Docker
       # binds whatever local directory sits there instead and the container keeps that view for its
       # whole life, even after the real tree appears on top - every room created in that state edits
@@ -36,7 +36,7 @@ services:
       # --- native instead of our crutches (agent-server 1.43) ---
       # The server makes a git tree per conversation itself: a branch off the default one, and the hint
       # to the agent is appended to its system message. The root must be the same directory the
-      # application host sees (/opt/data/cloud/mega/Domains/.worktrees), or a run would measure other code.
+      # application host sees (/opt/data/projects/.worktrees), or a run would measure other code.
       - OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees
       # Events come to the bridge by webhook. Polling produced 98% of the load on this API and a delay of
       # several seconds; the server knows the moment of an action and posts the batch at once. `flush_delay`
