@@ -1,0 +1,15 @@
+# The release manifest (docs/design/2026-10-25-self-update-from-release-tags.md, section 1). `rig/rig-release cut` rewrites `version` and
+# checks the rest. One key per line: TOML has no `;`.
+product  = "free-llm-studio"
+version  = "0.0.0"            # nothing is released yet: the first tag is v0.1.0, cut after the updater has proven the path (design, section 2)
+contract = 1                  # the level of the core this release pins (docs/contract.md, section 0); checked at cut
+core     = ""                 # the core tag core/ is pinned to; empty until the core cuts its first tag
+engine   = { writes = 1, reads = [1] }
+side_effects = []
+
+# Steps rig-ship only prints today, which the updater runs inside quiesce. One table per step; `role` is a host role
+# (hypervisor, devtools, gateway, apphost); the verb is enable, disable, restart or recreate:
+#
+# [[post]]
+# role = "devtools"
+# enable = "room-tool-audit.timer"

@@ -7,6 +7,24 @@ required. This document is the seam: what the core promises, in what shape, and 
 Everything below is versioned by `version` in each file. A consumer must check it and refuse rather than
 guess: a missing field is a bug, a bumped version is a decision.
 
+## 0. The contract level
+
+One number names the whole contract: **level 1**. A release (`release.toml`, `contract = 1`) carries it, and `rig-release cut` refuses a
+studio release whose pinned core serves another level. A change to any row below that is not additive raises the level, and a level
+change is a MAJOR release (docs/design/2026-10-25-self-update-from-release-tags.md, section 3). The table is checked by
+`tests/test_contract_level_2026_10_26.py` against the code that writes and reads each file.
+
+| level 1 | `version` | written by | read by |
+|---|---|---|---|
+| `usage.json` | 2 | `core/litellm/model-usage-json` (`CONTRACT_VERSION`) | `devtools-stacks/host-scripts/litellm-usage-push` (`CONTRACT_VERSION`) |
+| `guard.json` | 1 | `core/litellm/model-guard` (`"version"`) | `devtools-stacks/rig-core/rigcore/audit/config.py` (`CONTRACT_VERSION`) |
+| `health.json` | 2 | `core/litellm/model-health` (`VERSION`) | |
+| `model-watch` report | 2 | `core/litellm/model-watch` (`REPORT_VERSION`) | `devtools-stacks/host-scripts/model-watch-notify` (`CONTRACT_VERSION`), `devtools-stacks/host-scripts/litellm-usage-push` (`REPORT_CONTRACT_VERSION`) |
+
+The core's copy of this file said `usage.json` was version 1 while its own producer writes 2 (the rig's copy was right). The core
+task `free-llm-core-2026-10-26-contract-md-carries-the-level-table` moves this table into the core's copy; once the pin carries it,
+this file becomes a pointer to `core/docs/contract.md`.
+
 Current: **version 2** for `usage.json` (2026-09-15), **version 1** for `guard.json`, **version 2** for
 `health.json` (2026-09-08) and **version 2** for the `model-watch` report (2026-09-13).
 
