@@ -324,7 +324,7 @@ def ensure_block_deny(text):
 
     `deny: {}` (or `deny: null` / `deny: ~`) is the same empty mapping as a bare `deny:` to every reader
     in this rig - they all do `.get("deny") or {}`. But the literal `\ndeny:\n` this tool anchors on only
-    exists in the block form, and a fresh install (free-llm-core's own example policy) ships flow-style -
+    exists in the block form, and a fresh install (free-llm's own example policy) ships flow-style -
     normalise it first so the anchor check below actually fires on real emptiness, not on formatting.
     """
     for empty in ("\ndeny: {}\n", "\ndeny: null\n", "\ndeny: ~\n"):

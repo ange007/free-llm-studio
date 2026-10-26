@@ -34,6 +34,7 @@ lib/env.py	{lib}/env.py	644	lib	-
 lib/filestore.py	{lib}/filestore.py	644	lib	-
 lib/identity.py	{lib}/identity.py	644	lib	-
 lib/notify.py	{lib}/notify.py	644	lib	-
+lib/pins.py	{lib}/pins.py	644	lib	-
 lib/pkginstall.py	{lib}/pkginstall.py	644	lib	-
 lib/prune_guard.py	{lib}/prune_guard.py	644	lib	-
 lib/rating_match.py	{lib}/rating_match.py	644	lib	-
@@ -171,6 +172,7 @@ litellm/model-plan-launcher	{prefix}/bin/model-plan	755	launcher	-
 litellm/providers-registry.json	{etc}/providers-registry.json	644	data	-
 litellm/rating-set/review.json	{etc}/rating-set/review.json	644	data	-
 litellm/rating-set/set.json	{etc}/rating-set/set.json	644	data	-
+litellm/litellm.lock	{lib}/litellm.lock	644	data	-
 
 # seeds: the host's own copy, never overwritten
 policy/providers.example.yaml	{etc}/providers.yaml	644	seed	-

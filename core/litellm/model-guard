@@ -258,7 +258,7 @@ def ensure_block_deny(text):
     `deny: {}` (or `deny: null` / `deny: ~`, what an earlier `yaml.safe_dump` can leave behind) is the
     same empty mapping as a bare `deny:` to every reader in this rig - they all do `.get("deny") or {}`.
     But the literal `\ndeny:\n` this tool anchors on only exists in the block form, so a fresh install
-    (free-llm-core's own example policy ships flow-style) made the very first deny silently no-op:
+    (free-llm's own example policy ships flow-style) made the very first deny silently no-op:
     `.replace()` matched nothing, and this function still reported success. Same idiom
     `provider_budgets` in model-daily-cap already uses to normalise `paused:`.
     """

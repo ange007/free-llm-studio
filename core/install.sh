@@ -132,6 +132,8 @@ fi
 # ---------------------------------------------------------------- 1. what is already here
 step "looking at what is already installed"
 HAVE_LITELLM=0
+PINS="$HERE/release.toml"
+PINPY="$HERE/lib/pins.py"
 command -v litellm >/dev/null 2>&1 && { HAVE_LITELLM=1; note "litellm: $(litellm --version 2>/dev/null | head -1)"; }
 [ -f "$ETC/providers.yaml" ] && note "policy: $ETC/providers.yaml exists and will be kept"
 [ -f "$ETC/.env" ] && note "keys: $ETC/.env exists and will be kept"
@@ -153,15 +155,27 @@ if [ "$HAVE_LITELLM" = "0" ]; then
         curl -fsSL https://astral.sh/uv/install.sh | sh >/dev/null 2>&1 || die "uv could not be installed"
         export PATH="$HOME/.local/bin:$PATH"
     fi
-    note "installing litellm (this is the slow part)"
-    if [ "$WITH_DB" = "1" ]; then
-        # Prisma is what LiteLLM uses for the spend log, and it is not part of `[proxy]`: without it the
-        # proxy refuses to start as soon as DATABASE_URL is set.
-        uv tool install "litellm[proxy]" --with prisma >/dev/null 2>&1 || die "litellm could not be installed"
-    else
-        uv tool install "litellm[proxy]" >/dev/null 2>&1 || die "litellm could not be installed"
-    fi
+    # The version is the core's pin (release.toml, [third_party.litellm]) and the packages are its lock: every one of them at the
+    # version and with the sha256 the lock names, so two installs of the same core run the same environment. An unpinned install
+    # took the newest LiteLLM and prisma of the day (a prisma bump crash-looped a gateway on 2026-09-14). Prisma is what LiteLLM
+    # uses for the spend log and is not part of `[proxy]`; the pin's `with` list carries it.
+    [ -f "$PINS" ] && [ -f "$PINPY" ] || die "no pin: expected release.toml and lib/pins.py in the tree"
+    UV_ARGS="$(python3 "$PINPY" uv-args "$PINS" litellm)" || die "the litellm pin in release.toml could not be read"
+    LOCK="$(python3 "$PINPY" lock "$PINS" litellm)"
+    LOCK_BAD="$(python3 "$PINPY" check-lock "$LOCK" </dev/null)" || die "the litellm lock is not a lock: $LOCK_BAD"
+    mapfile -t UV_ARGS <<<"$UV_ARGS"
+    note "installing litellm $(python3 "$PINPY" version "$PINS" litellm) from the lock (this is the slow part)"
+    uv tool install "${UV_ARGS[@]}" >/tmp/litellm-install.log 2>&1 || die "litellm could not be installed (see /tmp/litellm-install.log)"
+    # `uv tool install` takes the lock's versions but does not check its hashes; this pass reinstalls the same packages with
+    # --require-hashes, so a file that is not the one the lock names stops the install. Then the environment must equal the lock.
+    TOOLPY="$(uv tool dir)/litellm/bin/python"
+    uv pip install --python "$TOOLPY" --reinstall --require-hashes --no-deps -r "$LOCK" >/tmp/litellm-lock.log 2>&1 \
+        || die "the packages do not match the lock's hashes (see /tmp/litellm-lock.log)"
+    LOCK_BAD="$(uv pip freeze --python "$TOOLPY" 2>/dev/null | python3 "$PINPY" diff "$LOCK")" \
+        || die "the installed environment is not the lock: $(printf '%s' "$LOCK_BAD" | head -3 | tr '\n' ';')"
     ln -sf "$HOME/.local/bin/litellm" "$PREFIX/bin/litellm" 2>/dev/null || true
+else
+    note "litellm is already installed and is left as it is; the core's pin is $(python3 "$PINPY" version "$PINS" litellm 2>/dev/null)"
 fi
 command -v litellm >/dev/null 2>&1 || die "litellm is still not on the path"
 note "litellm: $(litellm --version 2>/dev/null | head -1)"
@@ -182,9 +196,15 @@ if [ "$WITH_DB" = "1" ]; then
     fi
 
     # LiteLLM talks to Postgres through Prisma, and Prisma needs two things done once per host: the client
-    # generated, and the schema pushed. Neither happens on its own - measured on a clean container, the
+    # generated, and the schema created. Neither happens on its own - measured on a clean container, the
     # proxy refused to boot with "Unable to find Prisma binaries", and after that with
     # "table public.LiteLLM_VerificationToken does not exist".
+    #
+    # The schema is created by `prisma migrate deploy` of the migrations that ship with the installed LiteLLM
+    # (litellm_proxy_extras): the database has a migration ledger from the first install and the next version's
+    # migrations apply on top of it. Never `prisma db push`: it leaves no ledger, and with --accept-data-loss it may
+    # drop what the model no longer has. This job is the one migrator; the proxy's own migration at boot is switched
+    # off below (DISABLE_SCHEMA_UPDATE).
     #
     # The generator binary (`prisma-client-py`) sits in the same bin directory as the `prisma` CLI and is
     # not on PATH, which is why the PATH is set explicitly here.
@@ -192,6 +212,7 @@ if [ "$WITH_DB" = "1" ]; then
     # of them. The environment that holds both is where that symlink points.
     LITELLM_BIN="$(dirname "$(readlink -f "$(command -v litellm 2>/dev/null || echo /usr/local/bin/litellm)")")"
     SCHEMA="$(find "$LITELLM_BIN/.." -name schema.prisma -path "*litellm/proxy*" 2>/dev/null | head -1)"
+    EXTRAS="$(find "$LITELLM_BIN/.." -name schema.prisma -path "*litellm_proxy_extras*" 2>/dev/null | head -1)"
     if [ -n "$SCHEMA" ] && [ -x "$LITELLM_BIN/prisma" ]; then
         db_ok=1
         db_step=""
@@ -203,12 +224,30 @@ if [ "$WITH_DB" = "1" ]; then
                 # reconstruct it, and continuing quietly hides the only thing a person can fix.
                 db_ok=0
                 db_step="lookup: the database exists but DATABASE_URL is not in $ETC/.env"
+            elif [ -z "$EXTRAS" ] || [ ! -d "$(dirname "$EXTRAS")/migrations" ]; then
+                db_ok=0
+                db_step="lookup: this litellm ships no migrations (litellm_proxy_extras)"
             else
-                PATH="$LITELLM_BIN:$PATH" "$LITELLM_BIN/prisma" db push --schema "$SCHEMA"                     --accept-data-loss --skip-generate >/tmp/prisma-push.log 2>&1                     || { db_ok=0; db_step="db push"; }
+                # libpq takes the URL without prisma's `?schema=` query.
+                PGURL="${DATABASE_URL%%\?*}"
+                HAS_LEDGER="$(psql "$PGURL" -Atc "select to_regclass('public._prisma_migrations') is not null" 2>/dev/null)"
+                TABLES="$(psql "$PGURL" -Atc "select count(*) from information_schema.tables where table_schema = 'public'" 2>/dev/null)"
+                if [ "$HAS_LEDGER" = "t" ] || [ "${TABLES:-x}" = "0" ]; then
+                    PATH="$LITELLM_BIN:$PATH" "$LITELLM_BIN/prisma" migrate deploy --schema "$EXTRAS" >/tmp/prisma-migrate.log 2>&1 \
+                        || { db_ok=0; db_step="migrate deploy"; }
+                else
+                    # A schema with no ledger (made by an older `db push`) cannot take `migrate deploy`: it would try to
+                    # create what is already there. Nothing is changed. The ledger is built from what the schema already
+                    # contains (`prisma migrate resolve --applied` per migration it holds): a deliberate step, not an install's.
+                    note "[!!] the database has ${TABLES:-?} table(s) and no migration ledger; the schema is left as it is - baseline the ledger, then re-run"
+                    db_baseline=1
+                fi
             fi
         fi
-        if [ "$db_ok" = "1" ]; then
-            note "prisma client generated and the schema pushed"
+        if [ "$db_ok" = "1" ] && [ "${db_baseline:-0}" = "1" ]; then
+            note "prisma client generated; no migration run"
+        elif [ "$db_ok" = "1" ]; then
+            note "prisma client generated and the migrations deployed (the ledger is the database's _prisma_migrations)"
         else
             # A gateway that will not boot is worse than one with no spend log: comment the URL out, say so,
             # and let the rest of the install produce something that answers.
@@ -216,7 +255,7 @@ if [ "$WITH_DB" = "1" ]; then
                 "$ETC/.env"
             WITH_DB=0
             note "[!!] prisma $db_step failed; the spend log is off and the gateway will start without it"
-            for logfile in /tmp/prisma-generate.log /tmp/prisma-push.log; do
+            for logfile in /tmp/prisma-generate.log /tmp/prisma-migrate.log; do
                 [ -s "$logfile" ] && note "     $(basename "$logfile"): $(grep -iE 'error|not found|refused' "$logfile" | tail -1 | cut -c1-140)"
             done
             note "     the watchdogs that read history will say so; fix prisma and re-run with --with-db"
@@ -249,6 +288,15 @@ python3 "$ETC/caller_classes.py" --migrate "$ETC/hooks.env" "$ETC/providers.yaml
 # written once the files are laid, kept current by provider-apply and litellm-reload. Never fatal: a missing copy is said by its reader.
 FREE_LLM_LIB="$PREFIX/lib/free-llm" python3 "$ETC/provider_map.py" --publish 2>&1 | sed 's/^/   /' || true
 [ -f "$ETC/providers.yaml" ] || die "no policy to start from: expected policy/providers.example.yaml in the tree"
+
+# The proxy's own switches that are not secrets. DISABLE_SCHEMA_UPDATE=true: a LiteLLM newer than 1.99 migrates its database at
+# every boot unless told not to, and the migration job above (and the updater after it) is the one migrator. Written through
+# envfile.py (every other line and the 0600 mode kept, one assignment however often this runs) and never printed. Later
+# non-secret switches go in this step.
+step "the proxy's switches"
+FREE_LLM_LIB="$PREFIX/lib/free-llm" python3 "$PREFIX/lib/free-llm/envfile.py" set "$ETC/.env" DISABLE_SCHEMA_UPDATE true \
+    || die "DISABLE_SCHEMA_UPDATE could not be written into $ETC/.env"
+note "DISABLE_SCHEMA_UPDATE=true in $ETC/.env: the proxy never migrates its own database"
 
 step "the schedule"
 systemctl daemon-reload

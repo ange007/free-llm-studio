@@ -614,7 +614,7 @@ def ensure_block_deny(policy_text):
 
     `deny: {}` (or `deny: null` / `deny: ~`) is the same empty mapping as a bare `deny:` to every reader
     in this rig - they all do `.get("deny") or {}`. But `add_block`'s own `.replace("deny:\n", ...)` only
-    matches the block form, and a fresh install (free-llm-core's own example policy) ships flow-style, so
+    matches the block form, and a fresh install (free-llm's own example policy) ships flow-style, so
     the first park after a reset silently no-op'd. Same idiom `provider_budgets` already uses just above,
     for `paused:`.
     """

@@ -77,7 +77,7 @@ def ensure_block_deny(text):
 
     `deny: {}` (or `deny: null` / `deny: ~`) is the same empty mapping as a bare `deny:` to every reader
     in this rig - they all do `.get("deny") or {}`. But the anchor below only exists in the block form,
-    and a fresh install (free-llm-core's own example policy) ships flow-style - normalise it first so the
+    and a fresh install (free-llm's own example policy) ships flow-style - normalise it first so the
     check that follows is a real "no deny section" refusal, not one caused by formatting alone.
     """
     for empty in (NL + "deny: {}" + NL, NL + "deny: null" + NL, NL + "deny: ~" + NL):
