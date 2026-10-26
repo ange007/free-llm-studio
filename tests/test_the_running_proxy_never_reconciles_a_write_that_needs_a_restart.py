@@ -203,8 +203,8 @@ def _reload_after_restart_onto(litellm_reload, monkeypatch, cfg):
     path = litellm_reload.CONFIG
     gateway_store.write_config(cfg, "start", path=path, before={}, lanes=())
     gateway_store.publish(path, force=True)
-    hard, soft = litellm_reload.digest()
-    litellm_reload.save({"hash": hard, "soft_hash": soft, "rows": sorted(litellm_reload.config_rows(path)),
+    parts = litellm_reload.digest_parts()
+    litellm_reload.save({"hash": litellm_reload.digest(), "parts": parts, "rows": sorted(litellm_reload.config_rows(path)),
                          "digest_version": litellm_reload.DIGEST_VERSION, "restarted_at": 0})
     restarted = []
 
