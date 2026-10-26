@@ -291,3 +291,8 @@ if Router is not None:
             int(_number(FALL_SETTING, FALL_LIMIT)), FALL_WINDOW))
 
 handler = RoomSticky()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("room_sticky")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

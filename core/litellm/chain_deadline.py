@@ -64,6 +64,19 @@ try:
 except Exception:                                                 # noqa: BLE001 - the rows' own timeouts stand
     live_timeout = None
 
+
+def _patched(name, state, why=""):
+    """Record one patch of this module in hooks.json (rig_hookstate); never raises."""
+    try:
+        import rig_hookstate
+        rig_hookstate.patch("chain_deadline", name, state, why)
+    except Exception:                                             # noqa: BLE001 - recording never stops a hook
+        pass
+
+
+if live_timeout is None:
+    _patched("live_timeout import", "FAILED", "the rows own timeouts stand")
+
 CHAIN_SECONDS = float(os.environ.get("CHAIN_DEADLINE_SECONDS", "240"))
 LEAD_SECONDS = float(os.environ.get("LEAD_DEADLINE_SECONDS", "900"))
 MIN_LINK_SECONDS = float(os.environ.get("CHAIN_MIN_LINK_SECONDS", "20"))
@@ -425,8 +438,10 @@ try:
     if not getattr(_original_get_client, "_rig_no_sdk_retries", False):
         _get_openai_client._rig_no_sdk_retries = True
         OpenAIChatCompletion._get_openai_client = _get_openai_client
+    _patched("openai sdk retries off", "applied")
 except Exception as _error:                                       # noqa: BLE001 - the clamp still works
     _say("could not switch off the OpenAI SDK's own retries: %s" % _error)
+    _patched("openai sdk retries off", "FAILED", _error)
 
 if not getattr(_original_make_call, "_rig_chain_deadline", False):
     for fn in (_make_call, _get_timeout, _time_to_sleep_before_retry, _common_utils):
@@ -435,6 +450,9 @@ if not getattr(_original_make_call, "_rig_chain_deadline", False):
     Router._get_timeout = _get_timeout
     Router._time_to_sleep_before_retry = _time_to_sleep_before_retry
     Router.async_function_with_fallbacks_common_utils = _common_utils
+    _patched("router wrappers", "applied")
+else:
+    _patched("router wrappers", "applied", "already wrapped")
 
 
 class ChainDeadline(CustomLogger):
@@ -442,10 +460,17 @@ class ChainDeadline(CustomLogger):
 
 
 handler = ChainDeadline()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("chain_deadline")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass
 _say("loaded: %.0f s per request, a new attempt needs %.0f s left" % (CHAIN_SECONDS, MIN_LINK_SECONDS))
 
 # A timeout/rpm/tpm written to config.yaml must not change a deployment's id (live_timeout.keep_ids_stable).
 try:
     live_timeout.keep_ids_stable(Router)
+    _patched("stable deployment ids", "applied")
 except Exception as _error:                                       # noqa: BLE001 - the router keeps its own ids
     _say("could not keep deployment ids stable across timeout/rpm/tpm writes: %s" % _error)
+    _patched("stable deployment ids", "FAILED", _error)

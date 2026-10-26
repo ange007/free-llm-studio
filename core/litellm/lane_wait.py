@@ -357,3 +357,8 @@ if Router is not None:
          % (CHAIN_SECONDS, MIN_LINK_SECONDS, ", ".join("%s %s" % (c, caller_classes.waits(caller_classes.policy_of(c)) or "never") for c in caller_classes.CLASSES)))
 
 handler = LaneWait()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("lane_wait")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

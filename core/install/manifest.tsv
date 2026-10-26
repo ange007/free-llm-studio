@@ -77,6 +77,7 @@ litellm/quota_rows.py	{etc}/quota_rows.py	644	module	-
 litellm/quota_state.py	{etc}/quota_state.py	644	module	-
 litellm/room_gate.py	{etc}/room_gate.py	644	module	-
 litellm/room_sticky.py	{etc}/room_sticky.py	644	module	-
+litellm/rig_hookstate.py	{etc}/rig_hookstate.py	644	module	-
 litellm/room_switches.py	{etc}/room_switches.py	644	module	-
 litellm/session_header.py	{etc}/session_header.py	644	module	-
 litellm/stream_deadline.py	{etc}/stream_deadline.py	644	module	-

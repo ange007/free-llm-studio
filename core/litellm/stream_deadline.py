@@ -43,6 +43,11 @@ try:
     import live_timeout
 except Exception:                                                 # noqa: BLE001 - the rows' own timeouts stand
     live_timeout = None
+    try:
+        import rig_hookstate
+        rig_hookstate.patch("stream_deadline", "live_timeout import", "FAILED", "the rows own timeouts stand")
+    except Exception:                                             # noqa: BLE001 - recording never stops a hook
+        pass
 
 _original = CustomStreamWrapper.__anext__
 
@@ -154,6 +159,11 @@ async def _bounded(self):
 _bounded._rig_stream_deadline = True
 if not getattr(_original, "_rig_stream_deadline", False):
     CustomStreamWrapper.__anext__ = _bounded
+try:
+    import rig_hookstate
+    rig_hookstate.patch("stream_deadline", "stream first-chunk deadline", "applied")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass
 
 
 class StreamDeadline(CustomLogger):
@@ -161,3 +171,8 @@ class StreamDeadline(CustomLogger):
 
 
 handler = StreamDeadline()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("stream_deadline")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

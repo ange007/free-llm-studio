@@ -206,4 +206,9 @@ class LocalWindow(CustomLogger):
 
 
 handler = LocalWindow()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("local_window")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass
 _say("loaded")

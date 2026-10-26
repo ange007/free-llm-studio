@@ -84,3 +84,8 @@ class RoomGate(CustomLogger):
 
 
 handler = RoomGate()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("room_gate")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

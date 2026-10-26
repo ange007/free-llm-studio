@@ -1155,3 +1155,8 @@ class QuotaGate(CustomLogger):
 
 
 handler = QuotaGate()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("quota_gate")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

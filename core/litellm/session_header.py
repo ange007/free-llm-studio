@@ -85,3 +85,8 @@ class SessionHeader(CustomLogger):
 
 
 handler = SessionHeader()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("session_header")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

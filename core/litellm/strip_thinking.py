@@ -524,3 +524,8 @@ class StripThinking(CustomLogger):
 
 
 handler = StripThinking()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("strip_thinking")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

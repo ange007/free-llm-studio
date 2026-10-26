@@ -188,6 +188,11 @@ def _bounded(self, model_id, original_exception, exception_status, cooldown_time
 _bounded._rig_bound = True
 if not getattr(_original, "_rig_bound", False):
     _cooldown_cache.CooldownCache.add_deployment_to_cooldown = _bounded
+try:
+    import rig_hookstate
+    rig_hookstate.patch("cooldown_bound", "cooldown ceiling", "applied")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass
 
 
 class CooldownBound(CustomLogger):
@@ -200,5 +205,10 @@ class CooldownBound(CustomLogger):
 
 
 handler = CooldownBound()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("cooldown_bound")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass
 publish(None)
 _say("loaded: cooldowns longer than %.0f s are held for %.0f s; snapshot %s" % (CEILING, CEILING, SNAPSHOT))

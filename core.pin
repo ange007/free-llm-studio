@@ -1,3 +1,3 @@
-commit caf8781a2f41a19c4199b843249a9cabe91a55b3
-tree b0f88b0dcf3ea9de1fabb5ab84254e05c7962777
-subject install.sh installs litellm from the core pin and lock, migrates with migrate deploy, sets DISABLE_SCHEMA_UPDATE
+commit e5f05c5a372c7bed2a6db80c203d7fa099a9337e
+tree f58b3a5cf45c5c27f5352879795f84abc3a84dec
+subject rig_hookstate records only inside the running proxy, never from a tool or test that imports a hook

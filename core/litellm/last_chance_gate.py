@@ -95,3 +95,8 @@ class LastChanceGate(CustomLogger):
 
 
 handler = LastChanceGate()
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("last_chance_gate")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass
