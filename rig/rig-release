@@ -1,0 +1,37 @@
+#!/usr/bin/env -S python3 -I
+# -*- coding: utf-8 -*-
+"""rig-release - the studio's release tool (design docs/design/2026-10-25-self-update-from-release-tags.md, sections 1 and 4).
+
+    rig/rig-release describe [<rev>]                    0.4.0, or 0.4.0+5.g1a2b3c4d when <rev> is past its tag
+    rig/rig-release mark-green                          record that the full suite is green for this tree (what `cut` reads)
+    rig/rig-release cut --candidate [patch|minor|major] sign a tag on a suite-green, unshipped descendant of `installed`
+    rig/rig-release withdraw vX.Y.Z                     a candidate that failed: never offered, its number skipped
+    rig/rig-release publish vX.Y.Z                      after it was installed here through the updater: offer it, push it upstream
+    rig/rig-release trust add <key.pub> [--to FILE]     add a signing key to the allowed-signers file and print its fingerprint
+
+The logic is in rig/releasecut.py (the refusals of `cut`) and rig/releaselib.py (semver, release.toml, tag checks: the part that moves to
+core/lib/release.py). This file only reads the command line and the machine's facts.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+import releasecut  # noqa: E402
+
+
+def self_check():
+    """rig/guard-committed on this file and the two modules it imports: the signing key is in reach of this process, so code that is
+    not what HEAD holds does not run (the same rule as rig-ship, core-pin and slot-test)."""
+    import subprocess
+    cmd = ["bash", os.path.join(HERE, "guard-committed"), os.path.realpath(__file__)] + [os.path.join(HERE, m) for m in releasecut.MODULES]
+    done = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if done.returncode != 0:
+        sys.stdout.write(done.stdout.decode("utf-8", "replace") or "REFUSED (rig-release): the self-check failed\n")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(self_check() or releasecut.main(sys.argv[1:]))

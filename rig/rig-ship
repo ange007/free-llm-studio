@@ -5,6 +5,7 @@
     rig/rig-ship <sha> [--from <base-ref>] [--dry-run] [--yes] [--restart-units] [--allow-unmerged-core] [--json]
     rig/rig-ship --parity [<ref>] [--json]      read-only: the md5 of every table target on every host against <ref> (default installed)
     rig/rig-ship --rollback [<failed sha>]      build the rollback commit of a failed ship (see "Rollback" below); changes no ref, no host
+    rig/rig-ship --plan-only <sha> --from <base> [--json]   the pure plan (refusals, after-write steps); no host, no lock (rig-release cut)
 
 Run it INSIDE WSL (or on the hypervisor), never from Windows Git Bash: MSYS rewrites `/usr/local/bin/x` in
 an ssh argument into `C:/Program Files/Git/usr/local/bin/x`. Every remote command here goes as one quoted
@@ -1850,11 +1851,119 @@ def jr():
     return _HELPER
 
 
+def changed_blobs(g, sha, base, changes):
+    """changes [(status, path)] -> (new_blob, base_blob, base_path): each path's blob at <sha> and at <base>, and where the file lived at
+    <base> (its own path, else its other place: a moved file). One git call per blob."""
+    new_blob, base_blob, base_path = {}, {}, {}
+    for _st, path in changes:
+        new_blob[path] = g.blob(sha, path)
+        base_path[path], base_blob[path] = path, g.blob(base, path)
+        if base_blob[path] is None:
+            for twin in counterparts(path):
+                twin_blob = g.blob(base, twin)
+                if twin_blob is not None:
+                    base_path[path], base_blob[path] = twin, twin_blob
+                    break
+    return new_blob, base_blob, base_path
+
+
+# ---- --plan-only: the plan of a range with no host asked (rig-release cut, design 2026-10-25 section 1) ------------------------------
+
+HOST_ROLE = {"serv1": "hypervisor", "109": "devtools", "104": "gateway", "105": "apphost"}      # the roles of release.toml's [[post]] steps
+
+
+def post_needs(changed):
+    """changed: [(host, live, is_new)] the files a ship writes -> [(verb, role, name)], what a person is told today and a release's
+    [[post]] list must cover: `enable` a new unit, `restart` a changed service, `recreate` agent-canvas for a changed rig tool. The same
+    rules as post_actions' hints. Pure."""
+    out = []
+    for host, live, is_new in changed:
+        d, name = live.rsplit("/", 1)
+        if d == SD and name.endswith(UNIT_SUFFIXES) and "@" not in name:
+            need = ("enable", HOST_ROLE[host], name) if is_new else ("restart", HOST_ROLE[host], name) if name.endswith(".service") else None
+        elif host == "109" and d == CANVAS_RIG_TOOLS:
+            need = ("recreate", HOST_ROLE[host], "agent-canvas")
+        else:
+            need = None
+        if need and need not in out:
+            out.append(need)
+    return out
+
+
+def plan_only(g, sha, base):
+    """The plan of base..sha as `ship_flow` builds it, up to the first thing that needs a host (the live md5s): every refusal, and every step
+    a person would be told to do after the writes, assuming each planned write done. -> {"refusals": [{"path", "why"}], "needs": [[verb, role,
+    name]], "side_effects": [name], "installers", "skips", "changed"}. Reads git and the local core pin only; no host, no journal, no lock."""
+    why = ancestry_refusal(g.run("merge-base", "--is-ancestor", base, sha, check=False).returncode == 0, True, base, base, sha)
+    why = why or merge_refusal(g.run("rev-list", "--merges", "%s..%s" % (base, sha)).stdout.decode().split(), base, sha)
+    if why:
+        return {"refusals": [{"path": "", "why": why}], "needs": [], "side_effects": [], "installers": [], "skips": [], "changed": 0}
+    changes = g.changes(base, sha)
+    plan = build_plan(changes, moved_to=lambda p: next((c for c in counterparts(p) if g.blob(sha, c) is not None), None))
+    new_blob, base_blob, base_path = changed_blobs(g, sha, base, changes)
+    plan = drop_idle_installers(plan, lambda p: base_path[p] != p and new_blob[p] is not None and new_blob[p] == base_blob[p])
+    base_resolve = base_table_resolver(g.blob(base, "rig/rig-ship"))
+    extra = new_target_items(g.tree_files(sha), base_resolve, skip={p for _st, p in changes}) if base_resolve else []
+    for it in extra:
+        new_blob[it.path] = g.blob(sha, it.path)
+    plan = plan._replace(items=plan.items + extra)
+    refusals = [(path, why + ("\n      (plan-only cannot ask CT 109 whether this file is baked: the ship does)" if baked_row(path) else ""))
+                for path, why in plan.refusals]
+    refusals += [(it.path, "the table maps a data file into %s (%s:%s): fix its row" % (BIN_DIR, it.host, it.live))
+                 for it in extra if data_in_bin(it.live)]
+    pin_text = g.blob(sha, CORE_PIN_FILE)
+    why = pin_refusal(pin_text, g.tree(sha, "core")) if pin_text is not None else ""
+    if why:
+        refusals.append(("core", why))
+    for path in [p for _st, p in changes] + sorted({it.path for it in extra}):
+        problem = crlf_problem(new_blob[path] or b"")
+        if problem and any(it.path == path and it.role == "write" for it in plan.items):
+            refusals.append((path, problem))
+    items = dedupe(plan.items)
+    for host, live, paths in conflicts(plan.items, lambda p: md5_of(new_blob[p])):
+        refusals.append((", ".join(paths), "two sources, different content, one live file: %s:%s" % (host, live)))
+    statuses = {p: st for st, p in changes}
+
+    def old_targets(path):
+        try:
+            return [(t.host, t.live) for t in (base_resolve or resolve)(path).targets if t.role == "write"]
+        except Exception:
+            return []
+    skips, refusals = settle_retired(refusals, statuses, old_targets, retired_rows((g.blob(sha, RETIRED_LIST) or b"").decode("utf-8", "replace")))
+    written = [(it.host, it.live, it.status in ("A", "U")) for it in items if it.role == "write"]
+    side = [unit for _host, unit, _cmd in post_runs(written)] + [os.path.basename(key_path) for _kh, key_path, _ah, _cmd in key_pairs(written)]
+    return {"refusals": [{"path": p, "why": w} for p, w in refusals], "needs": [list(n) for n in post_needs(written)], "side_effects": side,
+            "installers": list(plan.installers), "skips": [p for p, _w in list(plan.skips) + skips], "changed": len(changes)}
+
+
+def run_plan_only(g, args):
+    """rig-ship --plan-only <sha> [--from <base>] [--json]: print the pure plan. Exit 2 when it holds a refusal, else 0."""
+    j = jr()
+    if not args.sha:
+        say("rig-ship: --plan-only needs the commit to plan (rig-ship --plan-only <sha> --from <base>).")
+        return j.USAGE
+    sha, base = g.rev(args.sha), g.rev(args.base)
+    result = plan_only(g, sha, base)
+    code = j.REFUSED if result["refusals"] else j.OK
+    say("rig-ship --plan-only %s..%s (%d changed file(s)) - no host was asked" % (base[:8], sha[:8], result["changed"]))
+    for r in result["refusals"]:
+        say("REFUSED %s\n      %s" % (r["path"] or "(range)", r["why"]))
+    for verb, role, name in result["needs"]:
+        say("needs: %s %s on the %s host" % (verb, name, role))
+    for name in result["side_effects"]:
+        say("side effect: %s" % name)
+    if args.json:
+        emit_json(dict(result, event="plan-only", sha=sha, base=base, exit=code))
+    return code
+
+
 def parse_args(argv):
     ap = argparse.ArgumentParser(prog="rig-ship", description="Ship a commit of this repo to the live rig.")
     ap.add_argument("sha", nargs="?", help="the commit to ship (with --parity: the ref to compare, default installed; with --rollback: the failed ship's sha)")
     ap.add_argument("--parity", action="store_true", help="read-only: md5 of every table target on every host against the ref (default installed)")
     ap.add_argument("--rollback", action="store_true", help="build the rollback commit of a failed ship (tree of installed, parent the failed sha)")
+    ap.add_argument("--plan-only", action="store_true",
+                    help="read-only and pure, no host asked: the refusals and the after-write steps of <sha> against --from (rig-release cut)")
     ap.add_argument("--close-stale", action="store_true",
                     help="close the journal entries of dead ships by hand (no host is touched; their files stay pending): the way out when a dead "
                          "ship's dispatch timer cannot be restarted and every ship exits 4 on it")
@@ -1888,6 +1997,8 @@ def run_mode(args):
     global _CAPTURE
     j = jr()
     g = Git(repo_root())
+    if args.plan_only:
+        return run_plan_only(g, args)
     tr = Transport()
     if args.parity:
         run = j.Run(json_mode=args.json, emit=emit_json)
@@ -2030,18 +2141,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
 
     changes = g.changes(base, sha)
     plan = build_plan(changes, moved_to=lambda p: next((c for c in counterparts(p) if g.blob(sha, c) is not None), None))
-    new_blob = {}
-    base_blob = {}
-    base_path = {}                       # where the file lived at <base>: its own path, else its other place (a moved file)
-    for _st, path in changes:
-        new_blob[path] = g.blob(sha, path)
-        base_path[path], base_blob[path] = path, g.blob(base, path)
-        if base_blob[path] is None:
-            for twin in counterparts(path):
-                twin_blob = g.blob(base, twin)
-                if twin_blob is not None:
-                    base_path[path], base_blob[path] = twin, twin_blob
-                    break
+    new_blob, base_blob, base_path = changed_blobs(g, sha, base, changes)
     plan = drop_idle_installers(plan, lambda p: base_path[p] != p and new_blob[p] is not None and new_blob[p] == base_blob[p])
     # A row this change adds for a file the diff does not list (a host gained a target, a unit joined a data-driven drop-in
     # row): the file is unchanged, so the diff never names it, yet the new target was never written.
