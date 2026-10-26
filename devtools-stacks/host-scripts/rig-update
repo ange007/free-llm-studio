@@ -852,6 +852,53 @@ def patched():
             if got != want:
                 bad.append(row[0])
     return bad
+HOOKS = os.environ.get("RIG_HOOKSTATE_FILE") or "/run/litellm/hooks.json"
+def config_callbacks():
+    """The hook modules config.yaml lists in litellm_settings.callbacks (`module.handler` -> `module`), only those that are files in
+    /etc/litellm: the core's own hooks, not a LiteLLM built-in callback name."""
+    try:
+        text = io.open(ETC + "/config.yaml", encoding="utf-8").read()
+    except OSError:
+        return []
+    found = re.search(r"^([ \t]*)callbacks:[ \t]*(.*)$", text, re.M)
+    if not found:
+        return []
+    items = []
+    inline = found.group(2).split("#")[0].strip()
+    if inline:
+        items = [w for w in re.split(r"[\s,\[\]]+", inline) if w]
+    else:
+        for line in text[found.end():].splitlines()[1:]:
+            row = re.match(r"^\s*-\s*(\S+)", line)
+            if not row:
+                if line.strip() and not line.strip().startswith("#"):
+                    break
+                continue
+            items.append(row.group(1))
+    names = [i.strip("'\"").split(".")[0].rsplit("/", 1)[-1] for i in items]
+    return [n for n in names if os.path.isfile("%s/%s.py" % (ETC, n))]
+def hooks_check(begun=0):
+    """Did every hook and patch the core configures really apply at this start? Reads /run/litellm/hooks.json (the core's rig_hookstate
+    writes it at every proxy start). `problems`: no file, a file older than the proxy's start, a configured callback that is not
+    `loaded`, and every patch that says FAILED. A rig whose core has no rig_hookstate yet is `instrumented: false` with no problems."""
+    if not os.path.isfile(ETC + "/rig_hookstate.py"):
+        return {"instrumented": False, "problems": []}
+    try:
+        record = json.load(io.open(HOOKS, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"instrumented": True, "problems": ["%s is missing or unreadable: the proxy has not recorded its hooks" % HOOKS]}
+    problems = []
+    if begun and float(record.get("started_at") or 0) < begun - 2:
+        problems.append("%s is from before the proxy's start" % HOOKS)
+    hooks = record.get("hooks") or {}
+    for name in config_callbacks():
+        if not (hooks.get(name) or {}).get("loaded"):
+            problems.append("callback %s is configured and did not load" % name)
+    for name, hook in sorted(hooks.items()):
+        for patch, row in sorted((hook.get("patches") or {}).items()):
+            if (row or {}).get("state") not in ("applied", "inert"):
+                problems.append("%s: %s FAILED (%s)" % (name, patch, str((row or {}).get("why") or "")[:100]))
+    return {"instrumented": True, "problems": problems, "hooks": len(hooks), "pid": record.get("pid"), "lock_sha": record.get("lock_sha")}
 def prisma(args, env=None, timeout=900, root=T):
     full = {"PATH": root + "/bin:" + os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
             "DATABASE_URL": dburl(), "PRISMA_HIDE_UPDATE_MESSAGE": "1", "CHECKPOINT_DISABLE": "1"}
@@ -876,7 +923,8 @@ def c_probe(p):
            "has_llm_verify": os.path.exists("/usr/local/bin/llm-verify"), "uv": uv(),
            "free_mb": shutil.disk_usage("/").free // 1048576, "db_local": local_db() if dburl() else None,
            "backups": sorted(glob.glob(BACKUPS + "/litellm-*"))[-3:],
-           "schema_switch": envfile(ENV, "DISABLE_SCHEMA_UPDATE"), "db_name": pgenv()["PGDATABASE"] if dburl() else ""}
+           "schema_switch": envfile(ENV, "DISABLE_SCHEMA_UPDATE"), "db_name": pgenv()["PGDATABASE"] if dburl() else "",
+           "hooks": hooks_check(started_at())}
     if p.get("patches"):
         out["patched"] = patched()
     if p.get("freeze"):
@@ -1550,6 +1598,10 @@ def c_verify(p):
         if token:
             code, _ = api("/key/delete", "POST", {"keys": [token]}, timeout=30)
             check("and deleted again", code == 200, "HTTP %s" % code)
+    hooks = hooks_check(started_at())
+    if hooks["instrumented"]:
+        check("hooks.json: every configured hook loaded, no patch FAILED", not hooks["problems"],
+              "%d hooks; %s" % (hooks.get("hooks", 0), "; ".join(hooks["problems"][:4]) or "all applied"))
     model = p.get("probe_model") or ""
     if model:
         t0 = time.time()
@@ -1714,8 +1766,38 @@ def containers():
     done = run(["docker", "ps", "--format", "{{.Names}}\t{{.State}}\t{{.Status}}"], timeout=60)
     return {l.split("\t")[0]: l.split("\t")[2] for l in done.stdout.splitlines() if "\t" in l}
 
+def shims_check():
+    """Did every canvas shim apply at the container's last start? Reads rig-shims.json, which canvas_ui_tool.py writes into the canvas's
+    state directory (mounted at /root/.openhands-canvas). `problems`: no file, a file older than the container's start, every shim
+    `failed`. A canvas whose mounted canvas_ui_tool.py has no recorder yet is `instrumented: false` with no problems."""
+    tool = os.environ.get("RIG_CANVAS_TOOL") or "/root/canvas-workspace/rig-tools/canvas_ui_tool.py"
+    try:
+        if "rig-shims.json" not in io.open(tool, encoding="utf-8").read():
+            return {"instrumented": False, "problems": []}
+    except OSError:
+        return {"instrumented": False, "problems": []}
+    where = os.environ.get("RIG_SHIMS_FILE") or "/root/.openhands-canvas/rig-shims.json"
+    try:
+        record = json.load(io.open(where, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"instrumented": True, "problems": ["%s is missing or unreadable: the canvas has not recorded its shims" % where]}
+    problems = []
+    began = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", "agent-canvas"], timeout=30).stdout.strip()
+    try:
+        import calendar
+        began = calendar.timegm(time.strptime(began[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        began = 0
+    if began and float(record.get("started_at") or 0) < began - 2:
+        problems.append("rig-shims.json is from before the container's start")
+    shims = record.get("shims") or {}
+    for name, row in sorted(shims.items()):
+        if (row or {}).get("state") not in ("applied", "inert"):
+            problems.append("%s failed (%s)" % (name, str((row or {}).get("why") or "")[:100]))
+    return {"instrumented": True, "problems": problems, "shims": len(shims)}
+
 def c_status(p):
-    result(ok=True, pins=pins(), rooms=rooms())
+    result(ok=True, pins=pins(), rooms=rooms(), shims=shims_check())
 
 def c_rooms(p):
     result(**rooms())
@@ -1884,6 +1966,10 @@ def c_verify(p):
         check("canvas API answers /api/conversations/count", code == 200, "HTTP %s" % code)
         code, _ = canvas("/api/settings")
         check("canvas settings readable", code == 200, "HTTP %s" % code)
+        shims = shims_check()
+        if shims["instrumented"]:
+            check("rig-shims.json: every shim applied", not shims["problems"],
+                  "%d shims; %s" % (shims.get("shims", 0), "; ".join(shims["problems"][:4]) or "none failed"))
         cid = str(uuid.uuid4())
         code, made = canvas("/api/conversations", "POST", {"conversation_id": cid, "autotitle": False,
                             "workspace": {"kind": "LocalWorkspace", "working_dir": "/tmp"}}, timeout=120)
@@ -2315,6 +2401,10 @@ def st_litellm(hosts):
     if info.get("patched"):
         notes.append("%d locally patched file(s) an upgrade would drop: %s"
                      % (len(info["patched"]), ", ".join(info["patched"][:3])))
+    hooks = (info.get("hooks") or {}).get("problems") or []
+    if hooks:
+        row["hooks_failed"] = hooks
+        notes.append("hooks FAILED: %s" % "; ".join(hooks[:3]))
     row["note"] = "; ".join(notes + ([row["note"]] if row.get("note") else []))
     row["detail"] = info
     return row
@@ -2371,6 +2461,11 @@ def st_images(hosts):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         rows = list(pool.map(one, answer.get("pins") or []))
+    shims = (answer.get("shims") or {}).get("problems") or []
+    for row in rows:
+        if row["component"] == "agent-canvas" and shims:
+            row["shims_failed"] = shims
+            row["note"] = "; ".join(["shims FAILED: %s" % "; ".join(shims[:3])] + ([row["note"]] if row.get("note") else []))
     return rows, answer.get("rooms") or {}
 
 
@@ -2458,6 +2553,10 @@ def cmd_status(args, hosts):
             "idle": not running}
     findings = []
     for row in rows:
+        for what in ("hooks", "shims"):
+            if row.get(what + "_failed"):
+                findings.append("%s on %s: %s FAILED: %s" % (row["component"], row["host"], what,
+                                                              "; ".join(row[what + "_failed"][:3])))
         if row.get("security"):
             findings.append("%s: %d security update(s) pending" % (row["host"], row["security"]))
         elif row.get("component") in THIRD_PARTY:

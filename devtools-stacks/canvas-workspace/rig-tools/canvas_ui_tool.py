@@ -51,6 +51,7 @@ import json
 import logging
 import os
 import sys
+import time
 
 
 _logger = logging.getLogger("rig.subagent_cipher")
@@ -815,54 +816,65 @@ def _apply_on_demand_sections() -> str:
     return "patched Skill.load - marked sections become pointers"
 
 
-try:
-    _logger.warning("[rig] condenser lane: %s", _apply_condenser_lane())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] condenser lane patch failed; continuing unpatched")
+SHIMS_FILE = os.environ.get("RIG_SHIMS_FILE") or os.path.join(os.path.expanduser("~"), ".openhands", "rig-shims.json")
+_shims = {}
+_shims_started = time.time()
+
+
+def _shim_state(text):
+    """applied / inert / failed from the verdict line a `_apply_*` returns: a target that cannot be imported or found is `failed`
+    (the image changed under the shim); a shim with nothing to do here (no key, no lane, nothing to patch) is `inert`."""
+    if text.startswith(("patched", "already applied", "a switch", "a summary")):
+        return "applied"
+    if "not importable" in text or "missing" in text:
+        return "failed"
+    return "inert"
+
+
+def _write_shims():
+    """Rewrite rig-shims.json whole and atomically: `{started_at, shims: {name: {state, why}}}`. This module is its one writer, once per
+    start; a container that restarts writes it again, so a reader compares `started_at` with the container's own start."""
+    body = {"started_at": round(_shims_started, 1), "shims": _shims}
+    os.makedirs(os.path.dirname(SHIMS_FILE), exist_ok=True)
+    temporary = "%s.%d.tmp" % (SHIMS_FILE, os.getpid())
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(body, handle, indent=1, sort_keys=True)
+        handle.write("\n")
+    os.replace(temporary, SHIMS_FILE)
+
+
+def _run_shim(name, label, apply):
+    """Run one shim at import. A failure never stops the server (it continues unpatched), and is recorded in rig-shims.json
+    next to the log line, so it is still there when the log has rotated."""
+    try:
+        text = str(apply())
+        _logger.warning("[rig] %s: %s", label, text)
+        state = _shim_state(text)
+    except Exception as error:  # never let this stop the server from starting
+        _logger.exception("[rig] %s patch failed; continuing unpatched", label)
+        state, text = "failed", "%s: %s" % (type(error).__name__, error)
+    _shims[name] = {"state": state, "why": text[:200]}
+    try:
+        _write_shims()
+    except Exception:  # noqa: BLE001 - the record is evidence, never a reason to stop
+        _logger.exception("[rig] rig-shims.json could not be written")
+
+
+_run_shim("condenser_lane", "condenser lane", _apply_condenser_lane)
 
 _lane = os.environ.get("RIG_CONDENSER_LANE", "").strip()
 _condenser_model = ("litellm_proxy/" + _lane) if _lane else ""
 
-try:
-    _logger.warning("[rig] condenser lane: %s", _follow_switches(_condenser_model) if _condenser_model
-                    else "no lane - switches follow the SDK's own rule")
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] condenser switch-follow patch failed; continuing unpatched")
-
-try:
-    _logger.warning("[rig] condenser fallback: %s", _apply_condenser_fallback(_condenser_model) if _condenser_model
-                    else "no lane - the condenser is the room's model already")
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] condenser fallback patch failed; continuing unpatched")
-
-try:
-    _logger.warning("[rig] goal judge: %s", _apply_goal_judge_bound())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] goal judge patch failed; continuing unpatched")
-
-
-try:
-    _logger.warning("[rig] condenser digest: %s", _apply_condenser_digest())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] condenser digest patch failed; continuing unpatched")
-
-
-try:
-    _logger.warning("[rig] model-info cipher: %s", _apply_model_info_cipher())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] model-info cipher patch failed; continuing unpatched")
-
-
-try:
-    _logger.warning("[rig] sub-agent profile cipher: %s", _apply_subagent_profile_cipher())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] sub-agent profile cipher patch failed; continuing unpatched")
-
-
-try:
-    _logger.warning("[rig] task_tracker pending status: %s", _apply_task_tracker_pending_status())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] task_tracker pending status patch failed; continuing unpatched")
+_run_shim("condenser_switch_follow", "condenser lane",
+          lambda: _follow_switches(_condenser_model) if _condenser_model else "no lane - switches follow the SDK's own rule")
+_run_shim("condenser_fallback", "condenser fallback",
+          lambda: _apply_condenser_fallback(_condenser_model) if _condenser_model
+          else "no lane - the condenser is the room's model already")
+_run_shim("goal_judge_bound", "goal judge", _apply_goal_judge_bound)
+_run_shim("condenser_digest", "condenser digest", _apply_condenser_digest)
+_run_shim("model_info_cipher", "model-info cipher", _apply_model_info_cipher)
+_run_shim("subagent_profile_cipher", "sub-agent profile cipher", _apply_subagent_profile_cipher)
+_run_shim("task_tracker_pending_status", "task_tracker pending status", _apply_task_tracker_pending_status)
 
 
 def _apply_room_system_prompt() -> str:
@@ -905,15 +917,8 @@ def _apply_room_system_prompt() -> str:
     return "patched openhands.agent_server.conversation_service._resolve_agent_from_profile"
 
 
-try:
-    _logger.warning("[rig] room prompt: %s", _apply_room_system_prompt())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] room prompt patch failed; continuing unpatched")
-
-try:
-    _logger.warning("[rig] on-demand sections: %s", _apply_on_demand_sections())
-except Exception:  # never let this stop the server from starting
-    _logger.exception("[rig] on-demand sections patch failed; continuing unpatched")
+_run_shim("room_system_prompt", "room prompt", _apply_room_system_prompt)
+_run_shim("on_demand_sections", "on-demand sections", _apply_on_demand_sections)
 
 
 # Hand over to the image's own canvas_ui_tool, executed in this module's namespace so its
