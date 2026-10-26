@@ -1,0 +1,525 @@
+#!/usr/bin/env python3
+"""rig-rename-bridge - the bridge's stack `oh-telegram` becomes `studio-bridge` (task rig-repo-2026-10-26-the-bridge-is-studio-bridge). One journaled
+window in the manner of rig-rename-kit: check, move, rollback; its journal is rig-layout's, its segment is `bridge`.
+
+    rig/rig-rename-bridge check                 read-only: what the window would change on CT 109 (dev), serv1 (hv), VM 105 (app), LXC 104 (gw)
+    rig/rig-rename-bridge quiesce   [--apply]   rig-layout's quiesce of CT 109 ONLY (the hold the bridge obeys, the rooms paused, the timers,
+                                                the panel and the stacks stopped). `rig-layout quiesce` also shuts CT 109 down: not needed here
+    rig/rig-rename-bridge move      [--apply]   dev, then hv, app, gw; refuses unless CT 109 is quiesced (rig-layout's own refusal)
+    rig/rig-rename-bridge verify                after `unquiesce`: the bridge runs, no Traceback, the panel's /api/now answers 200, the canvas
+                                                carries the new webhook address
+    rig/rig-rename-bridge unquiesce [--apply]   rig-layout's unquiesce of CT 109 only: the stacks come back under the new name
+    rig/rig-rename-bridge rollback  [--apply]   the `bridge` segment undone in reverse (gw, app, hv, dev; the rig still quiesced)
+    rig/rig-rename-bridge repo      [--apply] [--tree DIR]   the repository's live literals rewritten as ONE change set (history stays as written),
+                                                `devtools-stacks/oh-telegram/` moved to `devtools-stacks/studio-bridge/`: run it on a branch
+    rig/rig-rename-bridge inventory [--tree DIR]    every file naming the old name, by class: history, pinned core, key alias, reader, literal
+    rig/rig-rename-bridge host ROLE VERB [--apply] [--prefix DIR] [--run FILE]    one host's part (check|status|move|rollback|verify)
+    rig/rig-rename-bridge bundle ROLE VERB [--apply]    the program a host runs (`python3 -`), for running one host by hand
+
+The name is ONE setting, `BRIDGE_STACK` (rigconf.bridge_stack() for a host script, rigcore.common.config.bridge_stack() for rigcore): the stack's
+directory under /opt/stacks, its compose service and its container. Its code default is the name the stack has until the window; `repo --apply`
+rewrites that default to the new name (the way KIT_DIR was staged) and `move` writes BRIDGE_STACK into /etc/rig.conf. The window, in order:
+
+  CT 109   docker compose down (old directory); the image tagged under the name compose will look for (no rebuild: the same image); `mv -T`
+           /opt/stacks/oh-telegram /opt/stacks/studio-bridge (data/ - state.json, the notices - moves with it); the stack's compose file
+           (service, container_name), every other stack's compose file that names the bridge (agent-canvas' webhook address), the installed
+           config that names it (rig.conf's RUN_SNAP_DIR, /etc/rig-backup.d, the two units that `docker exec` into it) rewritten with names and
+           paths only, never a file's text in the journal; BRIDGE_STACK in rig.conf; docker compose up -d; the container, its webhook port and its
+           log proved. Every file keeps its owner and mode (rig-layout's write).
+  serv1    BRIDGE_STACK in rig.conf (rig-update reads it there). VM 105 and LXC 104 only when their rig.conf already has the key.
+
+What the window does not do: installed scripts and rigcore are read-through-the-helper code, shipped BEFORE the window by rig-ship (the code
+default is still the old name, so shipping it changes nothing); the `repo --apply` change set (new default, literals, the repo folder) is shipped
+AFTER it, and rig-ship settles the compose files the window already rewrote (settle_procedure: the live copy equals the blob).
+The LiteLLM key alias prefix `oh-telegram-<chat id>` is a name in the gateway's key store, not this stack: it is never renamed.
+"""
+import base64
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+
+OLD = "oh-telegram"                                  # the stack today
+NEW = "studio-bridge"                                # and after the window
+KEY = "BRIDGE_STACK"
+STACKS = "/opt/stacks"
+# The old name kept for one release: it lives on only here (the grep test and `repo` read this list; nothing else may spell it outside history).
+# There is no DNS alias on the network: agent-canvas is recreated with the new webhook address by the unquiesce of the same window.
+ALIASES = ((OLD, NEW),)
+SEGMENT = "bridge"
+GUEST = "109"
+RIGCONF = "/usr/local/lib/rigconf.py"
+REPO_FOLDER = ("devtools-stacks/" + OLD, "devtools-stacks/" + NEW)
+CONFIG_DIRS = ("/etc/systemd/system", "/etc/rig-backup.d")      # installed config that names the stack and is not code: the window rewrites it
+CONFIG_FILES = ("/etc/rig.conf",)                                  # RUN_SNAP_DIR names the data directory (the narrow-files record of old modes is history: left as written)
+CODE_DIRS = ("/usr/local/bin", "/usr/local/lib")                 # installed code: rig-ship's, never the window's
+PANEL_NOW = "http://127.0.0.1:8099/api/now"
+PANEL_TOKEN = "/var/lib/review-server/panel-token"
+
+
+# ---------------------------------------------------------------------------------------------------- the kit's machinery, as a library
+
+def kit():
+    """rig/rig-rename-kit, loaded once as the module `rig_rename_kit` (the bundle registers it before this runs): its journaled actions
+    (replace, setconf, ...), its HISTORY list and its file walk are this tool's too."""
+    mod = sys.modules.get("rig_rename_kit")
+    if mod is None:
+        here = os.path.dirname(os.path.abspath(__file__))
+        loader = importlib.machinery.SourceFileLoader("rig_rename_kit", os.path.join(here, "rig-rename-kit"))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("rig_rename_kit", loader))
+        sys.modules["rig_rename_kit"] = mod
+        loader.exec_module(mod)
+    return mod
+
+
+def layout():
+    return kit().layout()
+
+
+# ---------------------------------------------------------------------------------------------------- the rules (one list: the window and `repo`)
+
+def rx(text, tail=r"(?![-\w])"):
+    """`text` as a name: never inside a longer one (`oh-telegram-1785886085` is a key alias, `oh-telegram_default` a network of its own)."""
+    return re.compile(r"(?<![-\w])%s%s" % (re.escape(text), tail))
+
+
+# In this order: the image `<project>-<service>` and the network first, the bare name last (it would otherwise leave `studio-bridge-oh-telegram`).
+RULES = (("image", rx("%s-%s" % (OLD, OLD)), "%s-%s" % (NEW, NEW)),
+         ("network", rx(OLD + "_default", r"(?!\w)"), NEW + "_default"),
+         ("name", rx(OLD), NEW))
+NAME = RULES[-1][1]
+HELPERS = ("bridge_stack(", "bridge_dir(", "host_goal_dir(", "rigconf.py bridge", "BRIDGE_STACK")      # what a reader of the name through the helper spells
+
+
+def renamed(text):
+    for _name, regex, sub in RULES:
+        text = regex.sub(sub, text)
+    return text
+
+
+def live_pairs(text):
+    """The [old, new] pairs a live file of the host holds (rig-layout's `replace` action: whole names, never inside a longer one)."""
+    return [[OLD + "_default", NEW + "_default"]] * bool(RULES[1][1].search(text)) + [[OLD, NEW]] * bool(NAME.search(text))
+
+
+def rewrite_step(host, path, say, at=None):
+    """A step that renames the bridge in one live file, read at `path` now and changed at `at` (default the same path) when the step runs; None
+    when the file is missing or names nothing. The journal holds the pairs, never the text (a compose file's neighbour is a `.env` with tokens)."""
+    text = host.read(path)
+    pairs = live_pairs(text or "")
+    if not pairs:
+        return None
+    at = at or path
+    return {"say": say, "do": ["replace", at, pairs], "undo": ["replace", at, [[b, a] for a, b in pairs]]}
+
+
+# ---------------------------------------------------------------------------------------------------- each host's part
+
+def compose_name(host, folder):
+    for name in kit().STACK_FILES:
+        if os.path.isfile(host.p("%s/%s" % (folder, name))):
+            return name
+    return ""
+
+
+def image_of(name):
+    return "%s-%s" % (name, name)                    # compose's own name of a built image: <project>-<service>, the project being the directory
+
+
+def compose(folder, *args):
+    return ["docker", "compose", "--project-directory", folder] + list(args)
+
+
+def plan_dev(host, blockers=None):
+    """CT 109: the stack down, tagged, renamed, rewritten, up; BRIDGE_STACK in rig.conf. What forbids the move goes to `blockers` when the
+    caller collects them (check), else it stops the plan."""
+    lay = layout()
+    old, new = "%s/%s" % (lay.STACKS, OLD), "%s/%s" % (lay.STACKS, NEW)
+    moved = not os.path.lexists(host.p(old)) and os.path.isdir(host.p(new))
+    say = []
+    if not moved:
+        if not os.path.isdir(host.p(old)) or os.path.islink(host.p(old)):
+            say.append("%s is not the bridge's stack directory" % old)
+        elif os.path.lexists(host.p(new)):
+            say.append("%s exists - nothing is moved onto it" % new)
+    here = new if moved else old
+    if not say and not compose_name(host, here):
+        say.append("%s has no compose file" % here)
+    if say:
+        if blockers is None:
+            raise SystemExit("rig-rename-bridge: " + "; ".join(say))
+        blockers.extend(say)
+        return []
+    if host.run(["python3", RIGCONF, "bridge-dir"])[0] != 0:         # a blocker that does not stop the list: check still shows every step
+        late = "the installed %s has no `bridge-dir`: ship the reader commit first (rig-layout's unquiesce asks it where the bridge lives)" % RIGCONF
+        if blockers is None:
+            raise SystemExit("rig-rename-bridge: " + late)
+        blockers.append(late)
+    steps = []
+    if not moved:
+        steps.append({"say": "docker compose down %s (the containers and the stack's network go; the image and data/ stay)" % old,
+                      "do": ["run", compose(old, "down")], "undo": ["run", compose(old, "up", "-d")]})
+        steps.append({"say": "docker tag %s %s (the image compose will look for under the new project name: no rebuild)" % (image_of(OLD), image_of(NEW)),
+                      "do": ["run", ["sh", "-c", "if docker image inspect %s >/dev/null 2>&1; then docker tag %s %s; fi" % ((image_of(OLD),) * 2 + (image_of(NEW),))]],
+                      "undo": ["run", ["sh", "-c", "docker image rm %s >/dev/null 2>&1; true" % image_of(NEW)]]})
+        steps.append({"say": "mv -T %s %s (data/ with state.json and the notices moves with it)" % (old, new), "do": ["rename", old, new],
+                      "undo": ["rename", new, old]})
+    name = compose_name(host, here)
+    steps.append(rewrite_step(host, "%s/%s" % (here, name), "%s/%s: the service and container_name -> %s" % (new, name, NEW), at="%s/%s" % (new, name)))
+    base = host.p(lay.STACKS)
+    for stack in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        if stack in (OLD, NEW):
+            continue
+        for file in kit().STACK_FILES:
+            path = "%s/%s/%s" % (lay.STACKS, stack, file)
+            steps.append(rewrite_step(host, path, "%s: the bridge's address -> %s (the stack is recreated by unquiesce)" % (path, NEW)))
+    for path in CONFIG_FILES:
+        steps.append(rewrite_step(host, path, "%s: paths of the bridge's stack -> %s" % (path, NEW)))
+    units = False
+    for top in CONFIG_DIRS:
+        listing = host.p(top)
+        for file in sorted(os.listdir(listing)) if os.path.isdir(listing) else []:
+            path = "%s/%s" % (top, file)
+            if ".bak" in file or not os.path.isfile(host.p(path)):
+                continue
+            step = rewrite_step(host, path, "%s: the bridge's name -> %s (installed config; rig-ship settles it afterwards)" % (path, NEW))
+            units = units or bool(step and top == "/etc/systemd/system")
+            steps.append(step)
+    if units:
+        steps.append({"say": "systemctl daemon-reload (the rewritten units)", "do": ["run", ["systemctl", "daemon-reload"]],
+                      "undo": ["run", ["systemctl", "daemon-reload"]]})
+    steps.append(conf_step(host, "dev"))
+    if moved and not any(steps) and host.run(["docker", "inspect", "-f", "{{.State.Status}}", NEW])[1].strip() == "running":
+        return []                                                     # a resumed move: everything is done and the container runs
+    steps.append({"say": "docker compose up -d %s" % new, "do": ["run", compose(new, "up", "-d")], "undo": ["run", compose(new, "down")]})
+    steps.append({"say": "prove the bridge: container running, its webhook port answers, no Traceback in its log",
+                  "do": ["run", ["sh", "-c", prove_script(NEW)]], "undo": ["run", ["true"]]})
+    return [s for s in steps if s]
+
+
+def conf_step(host, role):
+    """BRIDGE_STACK in this host's rig.conf. On VM 105 and LXC 104 only when the key is already there: a host that has none reads the default."""
+    lay = layout()
+    was = lay.conf_values(host.read(lay.RIG_CONF)).get(KEY)
+    if was == NEW or (role in ("app", "gw") and was is None):
+        return None
+    return {"say": "rig.conf %s=%s (was %s)" % (KEY, NEW, was or "unset"), "do": ["setconf", lay.RIG_CONF, KEY, NEW],
+            "undo": ["setconf", lay.RIG_CONF, KEY, was]}
+
+
+def plan_conf(host, role, blockers=None):
+    return [conf_step(host, role)] if conf_step(host, role) else []
+
+
+PLANS = {"dev": plan_dev, "hv": lambda host, blockers=None: plan_conf(host, "hv"),
+         "app": lambda host, blockers=None: plan_conf(host, "app"), "gw": lambda host, blockers=None: plan_conf(host, "gw")}
+
+
+# ---------------------------------------------------------------------------------------------------- the proofs (shell on CT 109; never prints a token)
+
+def prove_script(name):
+    """The container is running, its webhook listener (WEBHOOK_PORT, 8099 when unset) accepts a connection, and its log holds no Traceback since it
+    started. The webhook is dialled from inside, by the container's own name: it proves the name resolves on the network as agent-canvas will dial it."""
+    return ("N=%s; i=0\n"
+            "while :; do st=$(docker inspect -f '{{.State.Status}}' \"$N\" 2>/dev/null); [ \"$st\" = running ] && break\n"
+            " i=$((i+1)); [ $i -lt 24 ] || { echo \"$N is ${st:-absent} after 2 min\"; exit 1; }; sleep 5\ndone\n"
+            "i=0\nuntil docker exec \"$N\" python3 -c 'import os,socket,sys; socket.create_connection((sys.argv[1], int(os.environ.get(\"WEBHOOK_PORT\") or 8099)), 5).close()' \"$N\" 2>/dev/null; do\n"
+            " i=$((i+1)); [ $i -lt 24 ] || { echo \"the webhook port of $N does not answer after 2 min\"; exit 1; }; sleep 5\ndone\n"
+            "S=$(docker inspect -f '{{.State.StartedAt}}' \"$N\"); n=$(docker logs --since \"$S\" \"$N\" 2>&1 | grep -c Traceback)\n"
+            "[ \"$n\" = 0 ] || { echo \"$n Traceback line(s) in the log of $N since it started\"; exit 1; }\n"
+            "echo \"$N: running, webhook answers, no Traceback\"" % name)
+
+
+def verify_script(name):
+    """After unquiesce: the proof above, the panel's /api/now (the panel is held stopped by the quiesce, so this cannot run before), and the canvas
+    holding the new webhook address. The token is read and used on CT 109, never printed; the canvas's environment is only counted."""
+    return (prove_script(name) + "\n"
+            "T=$(cat %s 2>/dev/null); i=0\n"
+            "while :; do c=$(curl -s -o /dev/null -w '%%{http_code}' --max-time 10 -H \"X-Panel-Token: $T\" %s); [ \"$c\" = 200 ] && break\n"
+            " i=$((i+1)); [ $i -lt 6 ] || { echo \"/api/now answers HTTP $c\"; exit 1; }; sleep 15\ndone\n"
+            "echo \"/api/now HTTP 200\"\n"
+            "h=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' agent-canvas 2>/dev/null | grep -c 'http://%s:'); "
+            "[ \"$h\" != 0 ] || { echo \"agent-canvas does not carry the webhook address of %s: recreate it\"; exit 1; }\n"
+            "echo \"agent-canvas: webhook address names %s\"" % (PANEL_TOKEN, PANEL_NOW, name, name, name))
+
+
+# ---------------------------------------------------------------------------------------------------- check (read-only)
+
+def literal_files(host):
+    """Installed files on this host that still name the stack by its old name in code (comment lines left out): what the reader commit and the
+    `repo --apply` ship replace."""
+    found = []
+    for base in CODE_DIRS:
+        for at, dirs, files in os.walk(host.p(base)):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "retired", "sk-toolchains", "node_modules", ".rigcore-releases")
+                       and not d.startswith("python3")]
+            for name in files:
+                if ".bak" in name or name.endswith((".pyc", ".new", ".old")):
+                    continue
+                path = os.path.join(at, name)
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        text = "\n".join(l for l in fh.read().splitlines() if not l.lstrip().startswith("#"))
+                except (OSError, UnicodeDecodeError):
+                    continue
+                if NAME.search(text):
+                    found.append(path[len(host.prefix):] if host.prefix else path)
+    return found
+
+
+def check(host, role):
+    """What the move would change on this host and what blocks it. Reads only."""
+    lay = layout()
+    was = lay.conf_values(host.read(lay.RIG_CONF)).get(KEY)
+    print("== %s: %s %s -> %s" % (role, KEY, was or "(unset: the default)", NEW))
+    if role == "dev":
+        old, new = "%s/%s" % (lay.STACKS, OLD), "%s/%s" % (lay.STACKS, NEW)
+        print("  stack    %s: %s; %s: %s" % (old, "dir" if os.path.isdir(host.p(old)) else "absent", new, "exists" if os.path.lexists(host.p(new)) else "absent"))
+        facts = lay.status(host, "dev")
+        print("  quiesce  %s" % (lay.refusal("dev", facts, {}) or "CT 109 is quiesced: move may run"))
+    changes, blockers = 0, []
+    try:
+        steps = PLANS[role](host, blockers)
+    except SystemExit as why:
+        blockers.append(str(why))
+        steps = []
+    for why in blockers:
+        print("  BLOCKER  %s" % why)
+        changes += 1
+    for step in steps:
+        print("  change   %s" % step["say"])
+        changes += 1
+    if role == "dev":
+        literal = literal_files(host)
+        if literal:
+            print("  literal  %d installed file(s) name the bridge by its old name in code (the reader commit and `repo --apply` ship them): %s"
+                  % (len(literal), " ".join(literal)))
+    print("  %d change(s) due on %s" % (changes, role))
+    return changes
+
+
+# ---------------------------------------------------------------------------------------------------- the host part
+
+def host_main(argv):
+    role, verb = argv[0], argv[1]
+    opt = {k: argv[argv.index(k) + 1] for k in ("--prefix", "--run") if k in argv}
+    answers = json.load(open(opt["--run"], encoding="utf-8")) if "--run" in opt else None
+    lay = layout()
+    host = lay.Host(opt.get("--prefix", ""), answers, "--apply" in argv)
+    if verb == "check":
+        return 1 if check(host, role) else 0
+    if verb == "status":
+        print(json.dumps(lay.status(host, role) if role == "dev" else {"role": role}))
+        return 0
+    if verb == "verify":
+        rc, out = host.run(["sh", "-c", verify_script(layout().conf_values(host.read(lay.RIG_CONF)).get(KEY) or OLD)])
+        print(out)
+        return rc
+    if verb == "move":
+        if host.apply and role == "dev":
+            why = lay.refusal("dev", lay.status(host, "dev"), {})
+            if why:
+                raise SystemExit("rig-rename-bridge: move refused on dev - %s" % why)
+        lay.run_steps(host, SEGMENT, PLANS[role](host))
+        return 0
+    if verb == "rollback":
+        if host.apply and role == "dev" and not lay.journal_load(host).get("quiesced"):
+            raise SystemExit("rig-rename-bridge: rollback refused - quiesce first (rig/rig-rename-bridge quiesce --apply)")
+        lay.undo_segment(host, SEGMENT)
+        return 0
+    raise SystemExit("rig-rename-bridge host: unknown verb %s" % verb)
+
+
+# ---------------------------------------------------------------------------------------------------- the repository's literals
+
+PINNED = ("core/",)                                  # the pinned copy of the core repository: another repository's files, never edited here
+# What `repo` leaves alone: the kit's history list, the open tasks (evidence is history), a recorded inventory, this tool and its runbook and test.
+HISTORY_MORE = ("docs/TASKS/", "devtools-stacks/inventory-devtools.json", "rig/rig-rename-bridge", "tests/test_rig_rename_bridge_",
+                "docs/rig/rename-bridge-runbook")
+
+
+def history():
+    return tuple(kit().HISTORY) + HISTORY_MORE
+
+
+def repo_plan(tree):
+    """{path: (new text, {rule: count})} for every live file the rename changes."""
+    plan, skip = {}, history() + PINNED
+    for rel in kit().tracked(tree):
+        if rel.startswith(skip):
+            continue
+        try:
+            with open(os.path.join(tree, rel), encoding="utf-8", newline="") as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        new, counts = text, {}
+        for name, regex, sub in RULES:
+            new, n = regex.subn(sub, new)
+            if n:
+                counts[name] = n
+        if new != text:
+            plan[rel] = (new, counts)
+    return plan
+
+
+def folder_due(tree):
+    return os.path.isdir(os.path.join(tree, REPO_FOLDER[0])) and not os.path.lexists(os.path.join(tree, REPO_FOLDER[1]))
+
+
+def move_folder(tree):
+    """`git mv` when the tree is a repository (the history follows), else a plain rename: untracked files in the folder move with it."""
+    old, new = REPO_FOLDER
+    done = subprocess.run(["git", "-C", tree, "mv", old, new], capture_output=True, text=True, timeout=120) if os.path.exists(os.path.join(tree, ".git")) else None
+    if done is None or done.returncode != 0:
+        os.rename(os.path.join(tree, old), os.path.join(tree, new))
+
+
+def repo_main(argv):
+    tree = argv[argv.index("--tree") + 1] if "--tree" in argv else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    apply = "--apply" in argv
+    plan, totals = repo_plan(tree), {}
+    for rel, (new, counts) in plan.items():
+        print("  %s %s  %s" % ("wrote" if apply else "would", rel, " ".join("%s:%d" % kv for kv in sorted(counts.items()))))
+        for k, v in counts.items():
+            totals[k] = totals.get(k, 0) + v
+        if apply:
+            with open(os.path.join(tree, rel), "w", encoding="utf-8", newline="") as fh:      # in place: the file keeps its mode
+                fh.write(new)
+    due = folder_due(tree)
+    if due:
+        print("  %s %s -> %s" % ("moved" if apply else "would move", REPO_FOLDER[0], REPO_FOLDER[1]))
+        if apply:
+            move_folder(tree)
+    print("  repo: %d file(s), %s%s" % (len(plan), " ".join("%s:%d" % kv for kv in sorted(totals.items())) or "nothing to rename",
+                                      ", the folder moves" if due else ""))
+    return 1 if (plan or due) and not apply else 0
+
+
+def classify(rel, text):
+    """The class of a tracked file that names the old name: history | pinned | alias (only the key alias prefix) | reader (asks the helper) | literal."""
+    if rel.startswith(history()):
+        return "history"
+    if rel.startswith(PINNED):
+        return "pinned"
+    if any(m in text for m in HELPERS):
+        return "reader"
+    return "literal" if renamed(text) != text else "alias"
+
+
+def inventory_main(argv):
+    tree = argv[argv.index("--tree") + 1] if "--tree" in argv else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    counts, readers_with_literals = {}, 0
+    for rel in kit().tracked(tree):
+        try:
+            with open(os.path.join(tree, rel), encoding="utf-8", newline="") as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if OLD not in text and not any(m in text for m in HELPERS):
+            continue
+        kind = classify(rel, text)
+        if OLD not in text and kind != "reader":
+            continue
+        counts[kind] = counts.get(kind, 0) + 1
+        readers_with_literals += kind == "reader" and renamed(text) != text
+        if "--list" in argv:
+            print("  %-8s %s" % (kind, rel))
+    print("  inventory: %s; %d reader file(s) also carry a literal (comment or doc) that `repo` rewrites"
+          % (", ".join("%s %d" % (k, counts[k]) for k in ("history", "pinned", "alias", "reader", "literal") if k in counts), readers_with_literals))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- the driver (the operator's machine)
+
+_SOURCES = {}
+
+
+def sources():
+    """Every file a host needs, read ONCE (MEGA may rename the checkout this runs from while the window runs)."""
+    if not _SOURCES:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for name, rel in (("filestore", ("core", "lib", "filestore.py")), ("envfile", ("core", "lib", "envfile.py")),
+                          ("rigconf", ("devtools-stacks", "host-scripts", "rigconf.py")), ("rig_layout", ("rig", "rig-layout")),
+                          ("rig_rename_kit", ("rig", "rig-rename-kit")), ("__main__", ("rig", "rig-rename-bridge"))):
+            with open(os.path.join(here, "..", *rel), "rb") as fh:
+                _SOURCES[name] = fh.read()
+    return _SOURCES
+
+
+def bundle(argv):
+    """This file, rig-rename-kit, rig-layout and this tree's rigconf (with its two helpers) as one program a host runs from stdin."""
+    src = sources()
+    mods = [(n, base64.b64encode(src[n]).decode()) for n in ("filestore", "envfile", "rigconf", "rig_layout", "rig_rename_kit")]
+    return "\n".join([
+        "import base64,sys,types", "for n,b in %r:" % mods,
+        " m=types.ModuleType(n);m.__file__='/usr/local/lib/%s.py'%n;sys.modules[n]=m;exec(compile(base64.b64decode(b),n+'.py','exec'),m.__dict__)",
+        "sys.argv=['rig-rename-bridge']+%r" % (argv,),
+        "exec(compile(base64.b64decode(%r),'rig-rename-bridge','exec'),{'__name__':'__main__','__file__':'rig-rename-bridge'})"
+        % base64.b64encode(src["__main__"]).decode()]) + "\n"
+
+
+def on(role, argv):
+    hv, app = os.environ.get("RIG_SHIP_HV", ""), os.environ.get("RIG_SHIP_APPHOST", "")
+    if not hv or not app:
+        raise SystemExit("rig-rename-bridge: set RIG_SHIP_HV and RIG_SHIP_APPHOST (the addresses rig-ship uses)")
+    cmd = {"hv": ["ssh", "root@" + hv, "python3 -"], "app": ["ssh", "root@" + app, "python3 -"],
+           "dev": ["ssh", "root@" + hv, "pct exec %s -- python3 -" % GUEST], "gw": ["ssh", "root@" + hv, "pct exec 104 -- python3 -"]}[role]
+    done = subprocess.run(cmd, input=bundle(argv), capture_output=True, text=True, timeout=3600)
+    return done.returncode, (done.stdout + done.stderr).rstrip()
+
+
+def driver(verb, apply):
+    flag = ["--apply"] if apply else []
+    orders = {"check": ("dev", "hv", "app", "gw"), "move": ("dev", "hv", "app", "gw"), "rollback": ("gw", "app", "hv", "dev"), "verify": ("dev",)}
+    sources()
+    worst = 0
+    if verb == "check":
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        inventory_main([])
+        worst = 1 if repo_plan(root) or folder_due(root) else 0       # `repo` lists the files; here only whether any is due
+    for role in orders[verb]:
+        rc, out = on(role, ["host", role, verb] + flag)
+        print("== %s %s\n%s" % (role, verb, out))
+        if rc != 0 and verb != "check":
+            return rc
+        worst = max(worst, rc)
+    return worst
+
+
+def quiesce_dev(verb, apply):
+    """rig-layout's own part for CT 109 alone (its driver would also shut CT 109 down through the hypervisor's quiesce)."""
+    rc, out = layout().on("dev", ["host", "dev", verb] + (["--apply"] if apply else []))
+    print("== dev %s\n%s" % (verb, out))
+    return rc
+
+
+def main(argv):
+    if argv[:1] == ["host"]:
+        return host_main(argv[1:])
+    here = os.path.dirname(os.path.abspath(__file__))                 # the operator's side: this tree's rigconf and its helpers
+    for rel in (("core", "lib"), ("devtools-stacks", "host-scripts")):
+        path = os.path.normpath(os.path.join(here, "..", *rel))
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    verb = argv[0] if argv else ""
+    if verb == "bundle":
+        sys.stdout.write(bundle(["host"] + argv[1:]))
+        return 0
+    if verb == "repo":
+        return repo_main(argv[1:])
+    if verb == "inventory":
+        return inventory_main(argv[1:])
+    if verb in ("quiesce", "unquiesce"):
+        return quiesce_dev(verb, "--apply" in argv)
+    if verb in ("check", "move", "rollback", "verify"):
+        return driver(verb, "--apply" in argv)
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
