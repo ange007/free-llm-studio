@@ -172,6 +172,25 @@ def test_a_switch_set_to_something_else_is_corrected_in_its_place(ru, tmp_path, 
     assert said["ok"] and env.read_text() == "A=1\nDISABLE_SCHEMA_UPDATE=true\nB=2\n"
 
 
+def test_synthetic_rows_are_made_up_from_the_column_types_never_copied(ru, tmp_path):
+    ns, _ = _agent(ru, tmp_path)
+    cols = [("id", "text", "text", "NO", False), ("n", "integer", "int4", "NO", False), ("note", "text", "text", "YES", False),
+            ("at", "timestamp without time zone", "timestamp", "NO", False), ("made", "timestamp", "timestamp", "NO", True),
+            ("kind", "USER-DEFINED", "Kind", "NO", False)]
+    sql = ns["_synthetic_sql"]("T", cols, 5)
+    assert sql.startswith('INSERT INTO "T" ("id", "n", "at", "kind") SELECT ') and "generate_series(1, 5)" in sql
+    assert "'synthetic-' || g" in sql and "pg_enum" in sql and '"note"' not in sql and '"made"' not in sql
+    assert ns["_synthetic_sql"]("T", [("x", "tsvector", "tsvector", "NO", False)], 1) is None
+
+
+def test_only_a_scratch_database_can_be_named(ru, tmp_path):
+    ns, said = _agent(ru, tmp_path, live_db=lambda: "litellm")
+    assert ns["SCRATCH"].match("litellm_rigupdate_scratch") and not ns["SCRATCH"].match("litellm")
+    ns["c_scratch_db"]({"action": "drop", "name": "litellm"})
+    assert not said["ok"] and "not a scratch database" in said["error"]
+    assert ru.SCRATCH_DB.pattern == ns["SCRATCH"].pattern
+
+
 # ------------------------------------------------------------------------------------------------ the host side
 class FakeHost:
     def __init__(self, label, answers):
@@ -240,6 +259,9 @@ def _commands(host):
     ["litellm", "--dry-run"],
     ["litellm", "1.106.4", "--off-pin", "--why", "a proof", "--dry-run"],
     ["litellm", "--schema-switch", "--dry-run"],
+    ["litellm", "--baseline-only", "--dry-run"],
+    ["litellm", "--baseline-only", "--db", "litellm_rigupdate_scratch", "--dry-run"],
+    ["litellm", "--scratch-db", "create", "--dry-run"],
 ])
 def test_every_dry_run_asks_only_read_only_questions_and_journals_nothing(ru, world, argv, capsys):
     rc = ru.main(["--no-notify"] + argv)
@@ -283,6 +305,30 @@ def test_the_schema_switch_journals_the_md5s_and_restarts_nothing(ru, world):
     assert row[5].startswith("ok, no restart")
 
 
+def test_the_baseline_dumps_first_holds_the_reload_lock_around_the_proof_and_journals(ru, world):
+    assert ru.main(["--no-notify", "litellm", "--baseline-only"]) == 0
+    order = [c for c in _commands(world.gw) if c not in READ_ONLY]
+    assert order == ["dump", "hold", "baseline", "release"]
+    assert all(not p.get("db") for _c, p in world.gw.calls)
+    row = world.history.read_text().splitlines()[1].split("\t")
+    assert row[1] == "litellm.ledger" and row[4] == "152/157 applied" and PENDING[0] in row[5]
+
+
+def test_a_scratch_baseline_never_holds_the_live_proxy_and_is_not_journaled(ru, world):
+    assert ru.main(["--no-notify", "litellm", "--baseline-only", "--db", "litellm_rigupdate_scratch"]) == 0
+    assert [c for c in _commands(world.gw) if c not in READ_ONLY] == ["dump", "baseline"]
+    assert all(p.get("db") == "litellm_rigupdate_scratch" for _c, p in world.gw.calls)
+    assert not world.history.exists()
+    assert ru.main(["--no-notify", "litellm", "--baseline-only", "--db", "litellm"]) == 3       # never the live one by name
+
+
+def test_a_refused_baseline_releases_the_hold_and_stops(ru, world):
+    world.gw.answers["baseline"] = {"ok": False, "error": "the live schema has objects no migration builds"}
+    assert ru.main(["--no-notify", "litellm", "--baseline-only"]) == 3
+    assert [c for c in _commands(world.gw) if c not in READ_ONLY] == ["dump", "hold", "baseline", "release"]
+    assert "baseline refused" in world.history.read_text()
+
+
 def test_the_canvas_installs_its_pin_and_anything_else_is_drift(ru, world, monkeypatch, capsys):
     pin = ru.load_pins()["agent_canvas"]
     other = "sha256:" + "4" * 64
@@ -306,6 +352,13 @@ def test_the_canvas_installs_its_pin_and_anything_else_is_drift(ru, world, monke
     assert ru.main(["--no-notify", "canvas", "1.33.0", "--off-pin", "--why", "a proof", "--dry-run"]) == 0
     assert "OFF PIN: sha256:444444444444 (1.33.0) instead of the pin" in capsys.readouterr().out
     assert not world.history.exists()
+
+
+def test_the_ledger_verbs_take_no_version_and_one_at_a_time(ru, world):
+    assert ru.main(["--no-notify", "litellm", "1.99.0", "--baseline-only", "--dry-run"]) == 3
+    assert ru.main(["--no-notify", "litellm", "--baseline-only", "--schema-switch", "--dry-run"]) == 3
+    assert ru.main(["--no-notify", "litellm", "--db", "litellm_rigupdate_scratch", "--dry-run"]) == 3
+    assert world.gw.calls == []
 
 
 # ------------------------------------------------------------------------------------------------ rig-ship installs the pins

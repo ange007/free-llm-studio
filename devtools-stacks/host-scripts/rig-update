@@ -4,7 +4,7 @@
 
     rig-update status [--json] [--no-refresh] [--notify]    read-only: installed vs latest, age, idle
     rig-update litellm [<version> --off-pin --why ..] [--dry-run]   the gateway (LiteLLM + its Postgres schema), to its pin
-    rig-update litellm --schema-switch [--dry-run]           DISABLE_SCHEMA_UPDATE=true in the gateway .env, no restart
+    rig-update litellm --schema-switch | --baseline-only [--dry-run]   the ledger steps, no restart
     rig-update litellm --freeze-lock FILE                    the full lock of the live environment (read-only on the gateway)
     rig-update canvas  [<tag|sha256:...> --off-pin --why ..] [--dry-run]   agent-canvas, by digest, to its pin
     rig-update image <stack> [<tag|sha256:...>] [--dry-run]  any other digest-pinned compose stack
@@ -535,6 +535,8 @@ def lock_line(pin, freeze_text=None):
                     "; the live environment DIFFERS in %d: %s" % (len(diffs), "; ".join(diffs[:6])))
 
 
+SCRATCH_DB = re.compile(r"^litellm_rigupdate_scratch[a-z0-9_]{0,30}$")
+
 
 # ------------------------------------------------------------------------------------------------ agents
 # Shared prelude for every agent: how it prints progress (stderr) and its answer (one RESULT line).
@@ -631,8 +633,15 @@ def receipt():
     except OSError:
         pass
     return reqs, python
+SCRATCH = re.compile(r"^litellm_rigupdate_scratch[a-z0-9_]{0,30}$")
+DB_OVERRIDE = {"name": ""}         # --db: a scratch database on the same server, never another real one (SCRATCH)
 def dburl():
-    return envfile(ENV, "DATABASE_URL")
+    url = envfile(ENV, "DATABASE_URL")
+    if url and DB_OVERRIDE["name"]:
+        return urlsplit(url)._replace(path="/" + DB_OVERRIDE["name"]).geturl()
+    return url
+def live_db():
+    return unquote((urlsplit(envfile(ENV, "DATABASE_URL")).path or "/").lstrip("/"))
 def pgenv(url=None, db=None):
     """libpq environment for psql/pg_dump: the password travels in the environment, never argv."""
     parts = urlsplit(url or dburl())
@@ -751,11 +760,16 @@ def c_probe(p):
            "has_llm_verify": os.path.exists("/usr/local/bin/llm-verify"), "uv": uv(),
            "free_mb": shutil.disk_usage("/").free // 1048576, "db_local": local_db() if dburl() else None,
            "backups": sorted(glob.glob(BACKUPS + "/litellm-*"))[-3:],
-           "schema_switch": envfile(ENV, "DISABLE_SCHEMA_UPDATE")}
+           "schema_switch": envfile(ENV, "DISABLE_SCHEMA_UPDATE"), "db_name": pgenv()["PGDATABASE"] if dburl() else ""}
     if p.get("patches"):
         out["patched"] = patched()
     if p.get("freeze"):
         out["freeze"] = freeze_text()
+    if p.get("sizes") and dburl():
+        try:
+            out["db_mb"] = int(psql("select pg_database_size(current_database()) / 1048576"))
+        except Exception as exc:
+            out["db_mb_error"] = str(exc)[:200]
     result(**out)
 
 def freeze_text(root=T):
@@ -883,7 +897,7 @@ def _objects(sql, verbs):
 
 def _save_diff(text, what):
     os.makedirs(BACKUPS, mode=0o700, exist_ok=True)
-    path = os.path.join(BACKUPS, "ledger-diff-%s-%s.sql" % (what, time.strftime("%Y%m%d-%H%M%S")))
+    path = os.path.join(BACKUPS, "ledger-diff-%s-%s-%s.sql" % (pgenv()["PGDATABASE"], what, time.strftime("%Y%m%d-%H%M%S")))
     io.open(path, "w", encoding="utf-8").write(text)
     return path
 
@@ -959,13 +973,158 @@ def c_baseline(p):
             if i % 25 == 0 or i == len(chosen):
                 say("  resolved %d/%d" % (i, len(chosen)))
         after = ledger()
-        result(ok=set(chosen) <= set(after["applied"]) and not after["failed"], baselined=len(chosen), total=len(names),
-               pending=pending, seconds=int(time.time() - t0))
+        ok = set(chosen) <= set(after["applied"]) and not after["failed"]
+        if ok:
+            _write_record({"db": pgenv()["PGDATABASE"], "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "version": dist("litellm")[0],
+                           "extras": dist("litellm_proxy_extras")[0], "baselined": len(chosen), "total": len(names),
+                           "pending": pending})
+        result(ok=ok, baselined=len(chosen), total=len(names), pending=pending, seconds=int(time.time() - t0),
+               record=_record_path())
     except Exception as exc:
         result(ok=False, error=str(exc)[:400])
     finally:
         _shadow_drop()
         shutil.rmtree(work, ignore_errors=True)
+
+def _record_path(db=None):
+    """What the baseline proved, per database: --migrate-only applies exactly the migrations it left pending."""
+    return os.path.join(BACKUPS, "ledger-baseline-%s.json" % (db or pgenv()["PGDATABASE"]))
+
+def _write_record(data):
+    os.makedirs(BACKUPS, mode=0o700, exist_ok=True)
+    io.open(_record_path(), "w", encoding="utf-8").write(json.dumps(data, indent=1))
+
+def _read_record():
+    try:
+        return json.load(io.open(_record_path(), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+def c_dump(p):
+    """A pg_dump -Fc of the database alone, before a ledger step (baseline, migrate-only): no tool env, no config, and its
+    own name (dump-<db>-<what>-<stamp>), so it never rotates the upgrade backups out. The three newest per database stay."""
+    env = pgenv()
+    db = env["PGDATABASE"]
+    where = os.path.join(BACKUPS, "dump-%s-%s-%s" % (db, p.get("what") or "ledger", p["stamp"]))
+    t0 = time.time()
+    try:
+        size = int(psql("select pg_database_size(current_database())"))
+    except Exception as exc:
+        result(ok=False, error="the database cannot be read: %s" % exc)
+        return
+    os.makedirs(BACKUPS, mode=0o700, exist_ok=True)
+    free = shutil.disk_usage(BACKUPS).free
+    if free < size + (1 << 30):
+        result(ok=False, error="%d MB free under %s, the database is %d MB: not enough room for a dump" % (free >> 20, BACKUPS, size >> 20))
+        return
+    os.makedirs(where, mode=0o700, exist_ok=True)
+    os.chmod(BACKUPS, 0o700)
+    done = run(["pg_dump", "-Fc", "-f", where + "/db.dump"], env=env, timeout=3600)
+    if done.returncode:
+        shutil.rmtree(where, ignore_errors=True)
+        result(ok=False, error="pg_dump failed: " + tail(done.stderr, 3))
+        return
+    listed = run(["pg_restore", "--list", where + "/db.dump"], timeout=300)
+    entries = len([l for l in listed.stdout.splitlines() if " TABLE DATA " in l])
+    led = ledger()
+    made = {"dir": where, "db": db, "what": p.get("what") or "ledger", "db_mb": size >> 20,
+            "dump_mb": os.path.getsize(where + "/db.dump") >> 20, "table_data": entries, "ledger": led.get("exists"),
+            "applied": len(led.get("applied") or []), "seconds": int(time.time() - t0)}
+    io.open(where + "/manifest.json", "w", encoding="utf-8").write(json.dumps(made, indent=1))
+    for old in sorted(glob.glob(os.path.join(BACKUPS, "dump-%s-*" % db)))[:-3]:
+        shutil.rmtree(old, ignore_errors=True)
+    result(ok=listed.returncode == 0 and entries > 0, error="" if listed.returncode == 0 and entries else
+           "the dump does not list any table data: " + tail(listed.stderr, 2), **made)
+
+def _synthetic_sql(table, columns, n):
+    """INSERT of `n` synthetic rows into `table`: every NOT NULL column without a default gets a value made from its type and
+    the row number; nothing is copied from anywhere. columns: [(name, data_type, udt_name, nullable 'YES'/'NO', has_default)].
+    None when a required column has a type this cannot make up."""
+    made = []
+    for name, dtype, udt, nullable, has_default in columns:
+        if nullable == "YES" or has_default:
+            continue
+        d = dtype.lower()
+        if d in ("text", "character varying", "character"):
+            value = "'synthetic-' || g"
+        elif d in ("integer", "bigint", "smallint", "numeric", "double precision", "real"):
+            value = "g"
+        elif d == "boolean":
+            value = "false"
+        elif d.startswith("timestamp"):
+            value = "now() + interval '1 day'"
+        elif d == "date":
+            value = "current_date"
+        elif d in ("json", "jsonb"):
+            value = "'{}'::%s" % d
+        elif d == "array":
+            value = "'{}'"
+        elif d == "uuid":
+            value = "md5(g::text)::uuid"
+        elif d == "user-defined":
+            value = "(select enumlabel from pg_enum where enumtypid = '\"%s\"'::regtype order by enumsortorder limit 1)::\"%s\"" % (udt, udt)
+        else:
+            return None
+        made.append(('"%s"' % name, value))
+    if not made:
+        return None
+    return 'INSERT INTO "%s" (%s) SELECT %s FROM generate_series(1, %d) AS g' % (
+        table, ", ".join(c for c, _ in made), ", ".join(v for _, v in made), int(n))
+
+def c_scratch_db(p):
+    """TEST ONLY: a scratch database on the gateway's own Postgres - the live schema (pg_dump --schema-only, no row of it) plus
+    synthetic rows - for proving --baseline-only and --migrate-only on the real SQL path; `drop` removes it, its dumps and its
+    baseline record. Never the live database: the name must be litellm_rigupdate_scratch*."""
+    name = p.get("name") or ""
+    if not SCRATCH.match(name) or name == live_db():
+        result(ok=False, error="%r is not a scratch database name (litellm_rigupdate_scratch*)" % name)
+        return
+    if not local_db():
+        result(ok=False, error="the database is not on this host")
+        return
+    su = ["runuser", "-u", "postgres", "--"]
+    if p.get("action") == "drop":
+        done = run(su + ["dropdb", "--if-exists", "--force", name], timeout=300)
+        for old in glob.glob(os.path.join(BACKUPS, "dump-%s-*" % name)):
+            shutil.rmtree(old, ignore_errors=True)
+        for old in glob.glob(os.path.join(BACKUPS, "ledger-baseline-%s.json" % name)) + glob.glob(os.path.join(BACKUPS, "ledger-diff-%s-*" % name)):
+            os.remove(old)
+        result(ok=done.returncode == 0, dropped=name, error=tail(done.stderr, 2))
+        return
+    owner = pgenv()["PGUSER"]
+    run(su + ["dropdb", "--if-exists", "--force", name], timeout=300)
+    done = run(su + ["createdb", "-O", owner, name], timeout=300)
+    if done.returncode:
+        result(ok=False, error="createdb: " + tail(done.stderr, 2))
+        return
+    fd, tmp = tempfile.mkstemp(prefix="rig-update-schema-", suffix=".sql")
+    os.close(fd)
+    try:
+        dump = run(["pg_dump", "--schema-only", "--no-owner", "--no-privileges", "-f", tmp], env=pgenv(), timeout=600)
+        if dump.returncode:
+            result(ok=False, error="pg_dump --schema-only: " + tail(dump.stderr, 2))
+            return
+        load = run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", tmp], env=pgenv(db=name), timeout=600)
+        if load.returncode:
+            result(ok=False, error="loading the schema: " + tail(load.stderr, 3))
+            return
+    finally:
+        os.remove(tmp)
+    rows, skipped = {}, []
+    for table, n in sorted((p.get("rows") or {}).items()):
+        cols = psql("select column_name, data_type, udt_name, is_nullable, (column_default is not null) from information_schema.columns "
+                    "where table_schema = 'public' and table_name = '%s' order by ordinal_position" % table.replace("'", ""), db=name)
+        columns = [tuple(r.split("|")[:4]) + (r.split("|")[4] == "t",) for r in cols.splitlines() if r]
+        sql = _synthetic_sql(table, columns, n)
+        if not sql:
+            skipped.append(table)
+            continue
+        psql(sql, db=name)
+        if any(c[0] == "stopped_at" for c in columns):          # one row per branch of a migration's UPDATE ... WHERE stopped_at
+            psql('UPDATE "%s" SET "stopped_at" = now() WHERE ctid IN (SELECT ctid FROM "%s" LIMIT 1)' % (table, table), db=name)
+        rows[table] = int(psql('select count(*) from "%s"' % table, db=name))
+    tables = int(psql("select count(*) from information_schema.tables where table_schema = 'public'", db=name))
+    result(ok=True, db=name, tables=tables, rows=rows, skipped=skipped)
 
 def _install_cmd(p, tool_dir=None, bin_dir=None):
     cmd = [uv(), "tool", "install", "litellm[proxy]==%s" % p["version"], "--force"]
@@ -1248,7 +1407,13 @@ def c_rollback(p):
 
 COMMANDS = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
 if __name__ == "__main__":
-    COMMANDS[sys.argv[1]](json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})
+    P = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+    if P.get("db"):
+        if not SCRATCH.match(P["db"]) or P["db"] == live_db():
+            result(ok=False, error="--db %r: only a scratch database (litellm_rigupdate_scratch*) can be named" % P["db"])
+            sys.exit(0)
+        DB_OVERRIDE["name"] = P["db"]
+    COMMANDS[sys.argv[1]](P)
 '''
 
 # The devtools host: compose stacks under /opt/stacks, agent-canvas's API on 127.0.0.1:8000.
@@ -2045,7 +2210,15 @@ def cmd_status(args, hosts):
 
 
 # ------------------------------------------------------------------------------------------------ litellm
-LEDGER_MODES = ("schema_switch", "freeze_lock")
+LEDGER_MODES = ("schema_switch", "freeze_lock", "baseline_only", "scratch_db")
+
+
+def journal(args, component, host, was, now, outcome):
+    """history.tsv, except for a run against a scratch database (--db): a proof, not a change of the rig."""
+    if getattr(args, "db", None):
+        log("   (scratch database %s: not journaled) %s %s -> %s: %s" % (args.db, component, was, now, outcome))
+        return
+    history(component, host, was, now, outcome)
 
 
 def cmd_litellm(args, hosts):
@@ -2054,8 +2227,13 @@ def cmd_litellm(args, hosts):
         raise Refuse("one of --%s at a time" % ", --".join(m.replace("_", "-") for m in LEDGER_MODES))
     if modes and (args.version or args.off_pin):
         raise Refuse("--%s takes no version and no --off-pin: it works on the installed one" % modes[0].replace("_", "-"))
+    if args.db and not (args.baseline_only or args.scratch_db):
+        raise Refuse("--db (a scratch database) goes only with --baseline-only or --scratch-db")
+    if args.db and not SCRATCH_DB.match(args.db):
+        raise Refuse("--db %r: only a scratch database (litellm_rigupdate_scratch*) can be named" % args.db)
     if modes:
-        return {"schema_switch": cmd_schema_switch, "freeze_lock": cmd_freeze_lock}[modes[0]](args, hosts)
+        return {"schema_switch": cmd_schema_switch, "freeze_lock": cmd_freeze_lock, "baseline_only": cmd_baseline,
+                "scratch_db": cmd_scratch_db}[modes[0]](args, hosts)
     gw = hosts["gateway"]
     log("== litellm on %s" % gw.label)
     pin = load_pins().get("litellm")
@@ -2303,6 +2481,99 @@ def cmd_freeze_lock(args, hosts):
     with io.open(args.freeze_lock, "w", encoding="utf-8") as fh:
         fh.write(text)
     log("   wrote %s: %d packages, sha256 %s" % (args.freeze_lock, len(pairs), file_sha256(args.freeze_lock)))
+    return 0
+
+
+def ledger_words(info):
+    led = info.get("ledger") or {}
+    if not led.get("exists"):
+        return "no ledger (%s tables)" % led.get("tables", "?")
+    return "ledger: %s applied, %d pending, %d failed" % (led.get("applied"), len(info.get("pending") or []),
+                                                          len(info.get("failed_migrations") or []))
+
+
+def cmd_baseline(args, hosts):
+    """t2: the migration ledger, established once (design 5.1): dump, hold, the shadow-database proof and `migrate resolve
+    --applied` of the proven set, release. No restart, no room pause; it writes only _prisma_migrations."""
+    gw, db = hosts["gateway"], {"db": args.db} if args.db else {}
+    log("== litellm --baseline-only on %s%s" % (gw.label, " (scratch database %s)" % args.db if args.db else ""))
+    info = need(gw.agent(GATEWAY, "probe", dict(db, sizes=True), timeout=300, stream=False), "probe")
+    log("   litellm %s, extras %s (%d migrations); database %s, %s MB; %s; %s MB free on the gateway"
+        % (info["version"], info.get("extras"), info.get("migrations", 0), info.get("db_name"), info.get("db_mb", "?"),
+           ledger_words(info), info.get("free_mb")))
+    if (info.get("ledger") or {}).get("exists"):
+        log("   the ledger already exists - nothing to do (undo would be DROP TABLE _prisma_migrations)")
+        return 0
+    check = gw.agent(GATEWAY, "ledger_check", db, timeout=600, stream=False)
+    log("   read-only: live schema vs the installed schema.prisma: %s" % (
+        "identical" if check.get("same") else "differs: %s" % (check.get("summary") or check.get("error"))))
+    refusals = []
+    if info.get("db_local") is not True:
+        refusals.append("the database is not on the gateway, so no shadow database can be made")
+    if info.get("db_mb") and info.get("free_mb") is not None and info["free_mb"] < info["db_mb"] + 1024:
+        refusals.append("%s MB free on the gateway, the database is %s MB: no room for the dump" % (info["free_mb"], info["db_mb"]))
+    plan = ["dump: pg_dump -Fc of %s to /var/backups/rig-update/dump-%s-baseline-<stamp>/ (checked with pg_restore --list)"
+            % (info.get("db_name"), info.get("db_name")),
+            ("hold litellm-reload's lock (rig-update-hold), so no guard restarts the proxy mid-way" if not args.db else
+             "no hold: a scratch database is not what the proxy uses"),
+            "prove: deploy all %d migrations of extras %s into an empty shadow database (litellm_rigupdate_shadow) and prisma "
+            "migrate diff it against %s. The live schema may only LACK objects the migrations build (never HAVE one none builds); "
+            "the migrations that create what it lacks stay pending; the rest are deployed into a fresh shadow and must diff "
+            "EMPTY, else it REFUSES with the diff saved (each shadow build about 20 min: 1143 s for both, 2026-09-23)"
+            % (info.get("migrations", 0), info.get("extras"), info.get("db_name")),
+            "record: prisma migrate resolve --applied of each proven migration - writes only _prisma_migrations; the pending "
+            "list goes to /var/backups/rig-update/ledger-baseline-%s.json, the set --migrate-only applies" % info.get("db_name"),
+            "release the hold; journal history.tsv litellm.ledger",
+            "no restart, no reinstall, no room pause. Undo: DROP TABLE _prisma_migrations"]
+    if args.dry_run:
+        print_plan(plan, refusals)
+        return 3 if refusals else 0
+    if refusals:
+        raise Refuse(" / ".join(refusals))
+    with Lock():
+        t0 = time.time()
+        dump = need(gw.agent(GATEWAY, "dump", dict(db, stamp=stamp(), what="baseline"), timeout=3700), "dump")
+        log("   dump %s: %s MB of a %s MB database, %d tables with data, %ds" % (
+            dump["dir"], dump["dump_mb"], dump["db_mb"], dump["table_data"], dump["seconds"]))
+        if not args.db:
+            need(gw.agent(GATEWAY, "hold", {"seconds": 7200}, timeout=120, stream=False), "hold the reload lock")
+        try:
+            base = gw.agent(GATEWAY, "baseline", db, timeout=7200)
+        finally:
+            if not args.db:
+                gw.agent(GATEWAY, "release", timeout=60, stream=False)
+        if not base.get("ok"):
+            journal(args, "litellm.ledger", gw.label, "none", "none", "baseline refused: %s" % (base.get("error") or "")[:200])
+            raise Refuse("the ledger was not baselined (nothing but the shadow proof and the dump were done): %s" % base.get("error"))
+        if base.get("skipped"):
+            log("   %s" % base["skipped"])
+            return 0
+        after = need(gw.agent(GATEWAY, "probe", db, timeout=300, stream=False), "probe after")
+        log("   baselined %d of %d migrations in %ds; pending (%d): %s" % (
+            base["baselined"], base["total"], base.get("seconds", 0), len(base["pending"]), ", ".join(base["pending"]) or "-"))
+        log("   after: %s; record %s" % (ledger_words(after), base.get("record")))
+        journal(args, "litellm.ledger", gw.label, "none", "%d/%d applied" % (base["baselined"], base["total"]),
+                "ok in %ds, pending %s, dump %s" % (time.time() - t0, ",".join(base["pending"]) or "-", dump["dir"]))
+    return 0
+
+
+def cmd_scratch_db(args, hosts):
+    """TEST ONLY: create (the live schema, no row of it, plus synthetic rows) or drop a scratch database on the gateway's Postgres."""
+    gw = hosts["gateway"]
+    name = args.db or "litellm_rigupdate_scratch"
+    if not SCRATCH_DB.match(name):
+        raise Refuse("%r is not a scratch database name" % name)
+    log("== litellm --scratch-db %s %s on %s" % (args.scratch_db, name, gw.label))
+    rows = {"LiteLLM_SpendLogs": args.synthetic_rows, "LiteLLM_ShadowEvalJob": 3, "LiteLLM_ShadowEvalAttempt": 3,
+            "LiteLLM_DailyUserSpend": 50} if args.scratch_db == "create" else {}
+    if args.dry_run:
+        log("   would %s %s%s; --dry-run: nothing was changed" % (args.scratch_db, name,
+            " from pg_dump --schema-only of the live database plus synthetic rows %s" % rows if rows else ""))
+        return 0
+    with Lock():
+        done = need(gw.agent(GATEWAY, "scratch_db", {"action": args.scratch_db, "name": name, "rows": rows}, timeout=1800,
+                             stream=False), "scratch database")
+    log("   %s" % json.dumps({k: v for k, v in done.items() if k != "ok"}, sort_keys=True))
     return 0
 
 
@@ -2852,6 +3123,13 @@ def main(argv=None):
                    help="t1: DISABLE_SCHEMA_UPDATE=true in the gateway's .env (no restart; the updater is the one migrator)")
     p.add_argument("--freeze-lock", metavar="FILE",
                    help="t1: write the full lock (uv pip freeze + PyPI hashes) of the live environment to FILE on this host")
+    p.add_argument("--baseline-only", action="store_true",
+                   help="t2: dump, hold, prove and record the migration ledger; no restart")
+    p.add_argument("--db", metavar="NAME", help="TEST ONLY: run --baseline-only against a scratch database "
+                                                 "(litellm_rigupdate_scratch*) on the gateway's Postgres")
+    p.add_argument("--scratch-db", choices=["create", "drop"],
+                   help="TEST ONLY: a scratch database from the live schema (no rows of it) plus synthetic rows, or drop it")
+    p.add_argument("--synthetic-rows", type=int, default=2000, help="TEST ONLY: synthetic LiteLLM_SpendLogs rows (default 2000)")
     for name in ("canvas", "image"):
         p = update_parser(name, "move a digest-pinned compose image" if name == "image" else "move agent-canvas's pin")
         if name == "image":
