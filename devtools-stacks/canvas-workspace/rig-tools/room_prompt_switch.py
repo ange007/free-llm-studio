@@ -19,7 +19,7 @@ import json
 import re
 
 STORE = "/rig/settings.json"
-LEAN_KEY, LEAN_DEFAULT = "rooms.lean_prompt_profiles", "*"
+LEAN_KEY, LEAN_DEFAULT = "rooms.lean_prompt_profiles", "worker-lib"
 ON_DEMAND_KEY, ON_DEMAND_DEFAULT = "rooms.repo_context_on_demand", True
 TEMPLATE = "room-system-prompt.j2"             # under <persistence dir>/prompts/
 

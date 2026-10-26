@@ -43,18 +43,19 @@ def test_the_canvas_copy_of_the_defaults_is_the_registrys():
     lean, sections = registry.BY_KEY[switch.LEAN_KEY], registry.BY_KEY[switch.ON_DEMAND_KEY]
     assert (lean.kind, lean.default) == ("text", switch.LEAN_DEFAULT)
     assert (sections.kind, sections.default) == ("bool", switch.ON_DEMAND_DEFAULT)
-    assert lean.default == "*"        # every profile: the one-profile trial reached 2 of 78 rooms in a week (2026-10-26)
+    assert lean.default == "worker-lib"     # the A/B arm on the profile most rooms run (2026-10-27; worker-app reached 2 of 78 rooms)
     for key in (switch.LEAN_KEY, switch.ON_DEMAND_KEY):
         for language in ("en", "uk"):
             catalogue = _read(os.path.join(ROOT, "devtools-stacks", "rig-core", "rigcore", "i18n", language + ".json"))
             assert '"common.settings.%s.label"' % key in catalogue and '"common.settings.%s.hint"' % key in catalogue
 
 
-def test_the_default_is_every_profile_that_has_a_name(tmp_path):
-    """Measured 2026-10-26: with one named profile, 2 of 78 rooms in a week were on the trimmed prompt (the others ran worker-lib)."""
+def test_the_default_is_the_ab_arm_worker_lib(tmp_path):
+    """Measured 2026-10-26: worker-app as the arm reached 2 of 78 rooms in a week; the others ran worker-lib."""
     none = str(tmp_path / "none.json")
-    for name in ("worker-lib", "worker-app", "worker-site", "reviewer", "default"):
-        assert switch.lean_for(name, none)
+    assert switch.lean_for("worker-lib", none)
+    for name in ("worker-app", "worker-site", "reviewer", "default"):
+        assert not switch.lean_for(name, none)
     assert not switch.lean_for("", none) and not switch.lean_for(None, none)
 
 
@@ -74,7 +75,7 @@ def test_the_profile_setting_names_profiles_star_is_all_empty_and_none_are_off(t
     assert on("worker-app, worker-lib", "worker-lib") and on("worker-app,worker-lib", "worker-app")
     assert on("*", "anything") and not on("*", None)
     assert not on("", "worker-app") and not on("none", "worker-app") and not on("   ", "worker-app")
-    assert on(["worker-app"], "worker-lib") and on(["worker-app"], "worker-app")        # a wrong type is the default: every profile
+    assert on(["worker-app"], "worker-lib") and not on(["worker-app"], "worker-app")    # a wrong type is the default: worker-lib
 
 
 def test_the_sections_switch_is_on_unless_the_owner_set_it_false(tmp_path):

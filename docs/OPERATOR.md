@@ -2131,13 +2131,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 ### The lean room prompt is a setting, not a file (A/B per profile)
 - Rule: two changes to a room's fixed prefix are switched by settings, read at each room start (a running room keeps its
   prompt): `rooms.lean_prompt_profiles` names the agent profiles whose new rooms use the trimmed system prompt
-  (`prompts/room-system-prompt.j2`, SDK default minus the sections no room uses; default `*` since 2026-10-26 (it was `worker-app` only and reached 2 of 78 rooms in a week); empty is none,
+  (`prompts/room-system-prompt.j2`, SDK default minus the sections no room uses; default `worker-lib` since 2026-10-27, the A/B arm on the profile most rooms run (`worker-app` reached 2 of 78 rooms in a week); widen to `*` once rig/prompt-prefix-ab.py shows the lean arm is no worse; empty is none,
   `*` is all), and `rooms.repo_context_on_demand` (rig-wide, default on) sends the workspace skill's `## Reference` section
   as one pointer line and keeps the text in `prompts/workspace-rules-more.md`. The template `01-workspace.md.tmpl` is the one
   source of both: `oh-workspace-skill` renders the skill with the marker and writes the file from the same text. A section
   that holds never/secret/credential rules is never moved, whatever the marking says.
 - Install and switch: `SRC=<git archive of the commit> rig/room-prompt-ab.sh install --apply` (files only, inert), restart
-  agent-canvas between rooms (rigcore from the same commit first: the two settings must exist; every profile is then on by default); `on <profiles> --apply` changes the list, `off --apply` and `sections off --apply`
+  agent-canvas between rooms (rigcore from the same commit first: the two settings must exist; worker-lib (the A/B arm) is then on by default); `on <profiles> --apply` changes the list, `off --apply` and `sections off --apply`
   are the way back, no file is deleted.
 - Read it: after about a day, `scp rig/prompt-prefix-ab.py root@192.168.1.152:/tmp/ && ssh root@192.168.1.152 python3
   /tmp/prompt-prefix-ab.py all --since <first day>`: p50 prompt tokens per call by profile and arm (`sdk|lean / full|ptr`,

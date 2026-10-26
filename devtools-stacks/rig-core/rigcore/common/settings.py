@@ -189,7 +189,7 @@ SETTINGS = (
     # The fixed prompt prefix is ~15k tokens of a room's first call (docs/research/2026-10-13-repo-context-by-source.md). The A/B of the
     # trimmed system prompt is per profile (default: one) and of the on-demand rule sections is rig-wide; rig/prompt-prefix-ab.py reads both arms.
     # The defaults are repeated in canvas-workspace/rig-tools/room_prompt_switch.py (stdlib only, the canvas has no rigcore); a test pins them.
-    Setting("rooms.lean_prompt_profiles", "text", "*", "work", max=200, reload="room",
+    Setting("rooms.lean_prompt_profiles", "text", "worker-lib", "work", max=200, reload="room",
             owner="the canvas launch patch (rig-tools/canvas_ui_tool.py `_apply_room_system_prompt`), on every room start",
             page={"section": "work"}),
     Setting("rooms.repo_context_on_demand", "bool", True, "work", reload="room",
