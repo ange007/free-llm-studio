@@ -80,7 +80,7 @@ def test_a_unit_due_is_written_with_one_press_and_a_rig_unit_is_shown_only(brows
     rows = page.inner_text("#units table")
     assert "kontrl" in rows and "Synced" in rows and "треба записати" in rows and "/Domains/kontrl" in rows
     assert page.locator("#topbar a[href='/projects'].on").count() == 1
-    page.click("#units button[data-open='free-llm']")
+    page.click("#units button[data-open='free-llm-studio']")
     assert "Юніт rig" in page.inner_text("#unit") and page.locator("#unit form").count() == 0
     page.click("#units button[data-open='kontrl']")
     assert page.locator("#unit input[data-f=env]").is_checked() is False             # today's .env exclusion, shown (owner Q4)
