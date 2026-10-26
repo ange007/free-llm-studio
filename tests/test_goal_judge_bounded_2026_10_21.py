@@ -224,5 +224,5 @@ def test_a_missing_sdk_or_a_second_apply_leaves_the_server_starting(monkeypatch)
 
 def test_the_patch_is_registered_at_startup_ahead_of_the_images_own_module():
     text = open(TOOL, encoding="utf-8").read()
-    assert '_logger.warning("[rig] goal judge: %s", _apply_goal_judge_bound())' in text
-    assert text.index("_apply_goal_judge_bound())") < text.index("exec(compile(_source")        # before the image's own module runs
+    assert '_run_shim("goal_judge_bound", "goal judge", _apply_goal_judge_bound)' in text
+    assert text.index("_apply_goal_judge_bound)") < text.index("exec(compile(_source")        # before the image's own module runs
