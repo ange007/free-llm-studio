@@ -22,7 +22,6 @@ import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.dispatching as _dispatching
 import rigcore.panel.pageactions as _pageactions
 import rigcore.panel.roomguard as _roomguard
-import rigcore.panel.taskclose as _taskclose
 import rigcore.panel.worktrees as _worktrees
 from rigcore import _legacy_panel
 
@@ -93,12 +92,7 @@ def run_now(data):
         kind, why = _pageactions.task_dispatch_hold_detail(project, task)
         if override_of({"gate": "hold", "kind": kind}) != "clear" or not why:
             return _dispatching.refused_by("override", "nothing here is held that a `cleared_on` lifts" + ((": %s" % why) if why else ""))
-        if _legacy_panel._rigcore_taskfile is None:
-            return _dispatching.refused_by("override", "rigcore.panel.taskfile is not installed on this host")
-        sha, said = _legacy_panel._rigcore_taskfile.edit(os.path.join(_legacy_panel.PROJECTS_ROOT, project), "clear", task, _legacy_panel.PROJECTS_ROOT,
-                                                         time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))
-        _taskclose.clear_audit_mark("", task)
-        _legacy_panel.note_action("task cleared (start anyway)", "%s/%s" % (project, task), "cleared_on written %s" % sha[:8] if sha else said)
+        sha, said = _dispatching.clear_task(project, task, "task cleared (start anyway)")
         if not sha:
             return _dispatching.refused_by("override", "the task file could not be cleared: %s" % said)
         cleared = sha[:12]

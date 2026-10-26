@@ -20,6 +20,7 @@ import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.common.handover_note as _handover_note
 import rigcore.common.parked as _parked
+import rigcore.panel.taskclose as _taskclose
 import rigcore.dispatch as _dispatch
 import rigcore.gateway as _gateway
 import rigcore.lanes as _lanes
@@ -40,6 +41,18 @@ def refused_by(gate, error, status=409, **extra):
     """`(body, status)` of a refused dispatch. `gate` names which question said no (`rigcore.panel.rungates.GATES`): the page words it and, where the
     dispatcher has an owner override for it, offers "start anyway" (`override`); a refusal that has no `gate` is a later, infrastructure one."""
     return dict({"ok": False, "error": error, "gate": gate}, **extra), status
+
+
+def clear_task(project, task, label):
+    """The owner's "clear": a `cleared_on:` line in the task file (`taskfile.edit` `clear`, used once) and the audit mark dropped. `(sha, why)`, sha ""
+    when nothing was written. The write of "start anyway" (`rungates.run_now`) and "from a clean base" (`dispatch_task`), the same as the card's "clear"."""
+    if _legacy_panel._rigcore_taskfile is None:
+        return "", "rigcore.panel.taskfile is not installed on this host"
+    sha, said = _legacy_panel._rigcore_taskfile.edit(os.path.join(_legacy_panel.PROJECTS_ROOT, project), "clear", task, _legacy_panel.PROJECTS_ROOT,
+                                                     time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))
+    _taskclose.clear_audit_mark("", task)
+    _legacy_panel.note_action(label, "%s/%s" % (project, task), "cleared_on written %s" % sha[:8] if sha else said)
+    return sha or "", said
 
 
 def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
@@ -195,6 +208,14 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     # The destructive step is last: every refusal above (guard, preflight, origin, hooks, profile) has passed, so a refused
     # "з нуля" request leaves the branch, its worktree and the tag list exactly as they were.
     if from_scratch:
+        # "from a clean base" is the owner's start past the task's hold: what the owner's "clear" lifts is lifted with it (one `cleared_on`), so the
+        # new room's fix rounds and the parked-rooms sweep read the same answer the dispatch did; a hold no `cleared_on` lifts stays, and the room is
+        # the owner's own (`owner_started` below)
+        kind, _held = _pageactions.task_dispatch_hold_detail(project, task)
+        if kind and kind not in _parked.NO_CLEAR:
+            sha, said = clear_task(project, task, "task cleared (from a clean base)")
+            if not sha:
+                return {"ok": False, "error": "from a clean base refused: the task file could not be cleared: %s" % said}, 409
         reset_ok, reset_note = _worktrees.reset_task_branch(project, task)
         _legacy_panel.note_action("з нуля" if reset_ok else "з нуля NOT done", "%s/%s" % (project, task), reset_note)
         if not reset_ok:
@@ -306,7 +327,9 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
                 # the fresh native branch to it.
                 # a-re-dispatched-task-inherits-the-broken-branch: an earlier attempt that ended badly
                 # is not continued - a new branch name, cut from the working branch or a better checkpoint.
-                fresh_base = _worktrees.redispatch_base(project, task)
+                # "from a clean base" already reset the task's branch to the base: it is continued as it is, never a checkpoint of the abandoned head
+                # (rig-panel-2026-10-26-scratch-does-not-start-from-base: f9ace640 started from 7da63aad's checkpoint).
+                fresh_base = None if from_scratch else _worktrees.redispatch_base(project, task)
                 if fresh_base:
                     continued_branch, continue_note, continue_refusal = "", "", fresh_base["refusal"]
                 else:
@@ -444,6 +467,10 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
             _legacy_panel._rigcore_records.recall_goal(cid)
             _legacy_panel._rigcore_records.remember_goal(cid, brief, [project])
             marks = _brief.outcome_marks(task_path)                 # the task's complexity and whether it was planned, kept beside the room's outcome
+            if from_scratch:
+                # the owner's own start, past the task's hold (the gate above did not ask it): the parked-rooms sweep leaves it running
+                # (`review.parkhold._own_work`), the same as a room the owner opened by hand
+                marks = dict(marks or {}, owner_started=True)
             if marks:
                 _legacy_panel._rigcore_records.update_goal(cid, lambda row: row.update(marks), light=True)
         except Exception as error:                                 # noqa: BLE001 - the room runs either way
@@ -681,4 +708,4 @@ def room_switch_action(data):
     return {"ok": True, "lane": lane, "was": was}, 200
 
 
-__all__ = ['BoundedKeys', 'ROOM_KEY_DEADLINE', 'ROOM_KEY_MINT_SECONDS', 'agent_lanes', 'dispatch_lane_for', 'dispatch_task', 'lanes_answer', 'profile_lane', 'rekey_before_resume', 'room_key_action', 'room_switch_action']
+__all__ = ['BoundedKeys', 'ROOM_KEY_DEADLINE', 'ROOM_KEY_MINT_SECONDS', 'agent_lanes', 'clear_task', 'dispatch_lane_for', 'dispatch_task', 'lanes_answer', 'profile_lane', 'rekey_before_resume', 'room_key_action', 'room_switch_action']
