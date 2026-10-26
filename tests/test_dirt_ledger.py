@@ -29,6 +29,7 @@ def _hook(tmp_path, monkeypatch, projects_root, ledger=None):
     folder.mkdir(exist_ok=True)
     shutil.copy(HOOK, str(folder / "record-dirt.py"))
     shutil.copy(FILESTORE, str(folder / "filestore.py"))
+    shutil.copy(os.path.join(os.path.dirname(HOOK), "canvasroots.py"), str(folder / "canvasroots.py"))   # the hook imports it from beside itself
     monkeypatch.setenv("SHARED_ROOTS", str(projects_root))
     monkeypatch.setenv("DIRT_LEDGER_DIR", str(ledger or tmp_path / "ledger"))
     monkeypatch.setenv("DIRT_STATE_DIR", str(tmp_path / "state"))
