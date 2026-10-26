@@ -16,7 +16,10 @@ code refuses the move to the queue (`refusals(found)`).
 The rules (`RULES` is the list, each with the code it answers):
   evidence_missing  an evidence path (`path`, `path:line`, in any evidence string) is not in the project's tree;
   no_check          neither the acceptance nor the body nor a `check:` field names a check (a test file or name, a spec, a test command);
-  scratch           a scratch directory is named anywhere in the task: a room cannot see it;
+  check_on_base     the `check:` runs only test files that already exist in the tree, and the task does not say it is red there (`check_expect: red`):
+                    green on the base before any work, the dispatcher's measurement would hold it (`measure.existing_on_base`);
+  check_not_collected  the `check:` names a test file the project's runner does not collect (`collected.collected_by_runner`): it can never run;
+  scratch          a scratch directory is named anywhere in the task: a room cannot see it;
   other_repo        evidence or acceptance reaches into another repository (`../x`, a sibling project's path, the rig's own tree from another project);
   outside_project   evidence or acceptance names an absolute path on a host (`/opt/x`, `~/x`, `C:\\x`) that is not under the project;
   consumer_proof    the acceptance of a LIBRARY task asks for the suite of another project (a room runs its own project's suites only; a consumer's proof is the rig's);
@@ -27,11 +30,13 @@ import re
 import subprocess
 
 import rigcore.common.checkplan as _plan
+import rigcore.common.collected as _collected
 import rigcore.common.config as _config
+import rigcore.common.measure as _measure
 import rigcore.common.projectlist as _projectlist
 import rigcore.common.taskfile as _taskfile
 
-RULES = ("evidence_missing", "no_check", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
+RULES = ("evidence_missing", "no_check", "check_on_base", "check_not_collected", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
 WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
 QUEUE_SETTING = "tasks.queue_check"                    # off | shadow | on: whether the dispatcher asks this check of a task already in the queue (`eligibility.judge_task`)
@@ -241,6 +246,21 @@ def other_suite(project, meta, acceptance, tree):
     return ""
 
 
+def check_findings(meta, tree):
+    """`[(code, detail)]` of the task's own `check:` line against the project's tree: `check_on_base` for each test file it runs that already exists
+    (unless `check_expect:` says the check is red on the base), `check_not_collected` for a test file the runner never collects."""
+    cmd = " ".join(_ready_texts((meta or {}).get("check"))).strip()
+    if not cmd or not _plan.plan_check(cmd)[0]:
+        return []                                       # a line no runner reads: the dispatcher's own measurability rule says why
+    files = _plan.file_list(" ".join(_ready_texts((meta or {}).get("files"))))
+    out = [("check_on_base", {"path": spec}) for spec in _measure.existing_on_base(cmd, files, lambda path: tree.exists(path), (meta or {}).get("check_expect"))]
+    for spec in _measure.specs_of(cmd, files):
+        verdict, why = _collected.collected_by_runner(tree.root, spec)
+        if verdict is False:
+            out.append(("check_not_collected", {"path": spec, "why": why}))
+    return out
+
+
 def project_tree(project_root):
     """The project's tree as `check_ready` reads it. A caller that checks many tasks of one project (the Proposals list) makes it once and passes it as `tree`:
     the list of the tree's files is then read once, not once per task."""
@@ -280,6 +300,8 @@ def check_ready(project_root, meta, body, split_above_h=None, tree=None):
             say("evidence_missing", path=path)
     if not names_a_check(meta, [acceptance, body]):
         say("no_check")
+    for code, detail in check_findings(meta, tree):
+        say(code, **detail)
     other = other_suite(project, meta, acceptance, tree)
     if other:
         say("consumer_proof", project=other)
@@ -316,5 +338,5 @@ def describe_findings(found, catalogue):
     return out
 
 
-__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
+__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_findings", "check_ready", "check_ready_text", "describe_findings",
            "estimate_hours", "named_paths", "names_a_check", "notes", "other_suite", "project_tree", "refusals", "split_above_hours", "too_big_note"]

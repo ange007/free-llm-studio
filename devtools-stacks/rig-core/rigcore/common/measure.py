@@ -268,5 +268,17 @@ def base_class(cmd, files, exists):
     return CLASS_EXISTING if named else CLASS_UNKNOWN
 
 
-__all__ = ['RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'npm_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
+RED_BY_DESIGN = ("red", "runs", "measures")     # `check_expect:` values that say the check is red on the base, or makes its own measurement
+
+
+def existing_on_base(cmd, files, exists, expect=""):
+    """The test files `cmd` names that all exist on the base (`base_class` `existing`) while the task does not say its check is red there
+    (`check_expect:` one of `RED_BY_DESIGN`): such a check is green on the base before any work, and the dispatcher's measurement holds the
+    task (`onbase.dispatch_verdict`, `check_green_on_base`). [] otherwise. The static half of that rule, for the doors a task comes in by."""
+    if str(expect or "").strip().lower() in RED_BY_DESIGN:
+        return []
+    return specs_of(cmd, files) if base_class(cmd, files, exists) == CLASS_EXISTING else []
+
+
+__all__ = ['RED_BY_DESIGN', 'existing_on_base', 'RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'npm_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
            'base_class', 'kind_of', 'runner_facts', 'specs_of', 'unmeasurable']

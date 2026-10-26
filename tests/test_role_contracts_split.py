@@ -128,8 +128,10 @@ def _zero():
 
 
 def _stages(first, second, third):
-    return {"stages": [_stage("a-spec", ["tests/e2e/a.spec.ts"], [], first), _stage("b-spec", ["tests/e2e/b.spec.ts"], [], second),
-                       _stage("c-spec", ["tests/e2e/c.spec.ts"], [], third)]}
+    # kontrl-e2e-61's shape: each stage fixes one existing spec that fails on the base, so it says `check_expect: red` (a stage measured by an
+    # existing test that is not red there would pass before any work: `split.validate_plan`, 2026-10-26)
+    return {"stages": [dict(_stage(slug, ["tests/e2e/%s.spec.ts" % slug[0]], [], check), check_expect="red")
+                       for slug, check in (("a-spec", first), ("b-spec", second), ("c-spec", third))]}
 
 
 def test_the_validator_refuses_an_earlier_stage_that_reuses_the_whole_task_check():

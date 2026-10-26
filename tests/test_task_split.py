@@ -773,10 +773,18 @@ def _spec_plan(files, new, steps):
     return plan
 
 
-def test_a_check_spec_that_exists_on_the_base_passes():
+def test_a_check_spec_that_exists_on_the_base_is_refused_unless_the_stage_fixes_it_red():
+    # 2026-10-26: a stage measured by a test that exists passes on the base before any work (`taskready.check_on_base`, the dispatcher's
+    # `check_green_on_base`); only a stage that fixes that test, red on the base now, says so with `check_expect: red`
     plan = _spec_plan(["src/a.ts", "src/b.ts"], [], ["do it"])
     plan["stages"][0]["check"] = "npx vitest run src/a.ts"
-    assert not [p for p in _problems(plan) if "its check runs" in p]
+    assert [p for p in _problems(plan) if "its check runs" in p] == [
+        "stage 1: its check runs src/a.ts, which already exists on the base - it passes before the stage and proves nothing; "
+        "put a NEW spec file in new_files and make the check run that"]
+    plan["stages"][0]["check_expect"] = "red"
+    assert not [p for p in _problems(plan) if "its check runs" in p or "check_expect" in p]
+    plan["stages"][0]["check_expect"] = "runs"
+    assert [p for p in _problems(plan) if "check_expect may only be" in p]
 
 
 def test_a_check_spec_missing_from_the_base_and_listed_in_files_is_refused():

@@ -234,6 +234,45 @@ def _vitest_rule(name, text):
             "exclude": exclude or [], "declared": include is not None}
 
 
+_REEXPORT = re.compile(r"""\bexport\s*\{\s*default\s*\}\s*from\s*['"](\.{1,2}/[^'"]+)['"]""")
+_ROOT_DIRNAME = re.compile(r"""\broot\s*:\s*(?:path\.)?(?:resolve|join)\(\s*__dirname\s*(?:,\s*['"]([^'"]*)['"]\s*)?\)|\broot\s*:\s*__dirname\b""")
+_ROOT_TEXT = re.compile(r"""\broot\s*:\s*['"]([^'"]+)['"]""")
+
+
+def _followed(root, here, name, text):
+    """`(dir, name, text)` of the config a vitest config re-exports whole (`export { default } from './tests/vitest/vitest.config.vue3'`, one hop,
+    inside the project), else of the config itself: the rule is in the file it names (efi-validation-errors-on-mount, 2026-10-26)."""
+    found = _REEXPORT.search(_uncommented(text))
+    if not found:
+        return here, name, text
+    rel = os.path.normpath(os.path.join(here, found.group(1))).replace(os.sep, "/")
+    if rel.startswith(".."):
+        return here, name, text
+    for cand in [rel] + ["%s.%s" % (rel, ext) for ext in ("ts", "mts", "js", "mjs", "cts", "cjs")]:
+        path = os.path.join(root, *cand.split("/"))
+        got = _read_text(path) if os.path.isfile(path) else None
+        if got is not None:
+            folder = os.path.dirname(cand)
+            return ("" if folder == "." else folder), os.path.basename(cand), got
+    return here, name, text
+
+
+def _vitest_root(text, here, cfg_dir):
+    """The directory (project-relative) vitest resolves `include` against: the config's `root:` - `path.resolve(__dirname[, 'x'])` is the config's own
+    directory (and `x` under it), a plain string is under the directory the runner starts in (`here`) - else `here`."""
+    body = _uncommented(text)
+    found = _ROOT_DIRNAME.search(body)
+    if found:
+        sub = found.group(1) or ""
+        out = os.path.normpath(os.path.join(cfg_dir, sub)).replace(os.sep, "/") if (cfg_dir or sub) else ""
+        return "" if out == "." else out
+    found = _ROOT_TEXT.search(body)
+    if found:
+        out = os.path.normpath(os.path.join(here, found.group(1))).replace(os.sep, "/")
+        return "" if out == "." else out
+    return here
+
+
 def _jest_rule(text, data=None):
     if data is not None:
         match, regex = data.get("testMatch"), data.get("testRegex")
@@ -280,7 +319,11 @@ def _js_rule(root, rel_dir):
                 except ValueError:
                     rule = None
             else:
-                rule = _vitest_rule(name, text)
+                cfg_dir, cfg_name, text = _followed(root, here, name, text)
+                rule = _vitest_rule(cfg_name, text)
+                if rule:
+                    return dict(rule, dir=_vitest_root(text, here, cfg_dir), source=(cfg_dir + "/" if cfg_dir else "") + cfg_name)
+                continue
             if rule:
                 return dict(rule, dir=here, source=(here + "/" if here else "") + name)
         path = os.path.join(folder, "package.json")

@@ -45,7 +45,8 @@ Front matter is YAML at the top of `docs/TASKS/proposed/<id>.md`; `task_propose`
 | `acceptance` | ONE sentence a script could check | see "Acceptance" below |
 | `estimate_h` | hours one room needs for the whole task, reading and tests included | see "Size" below |
 | `files` | the source files the change touches (comma-separated, project-relative) | `grep`/`git grep` for the symbol you name; the scout sizes and routes the task from this list |
-| `check` | the one command that fails before the change and passes after it | the project's own test command from its handbook, run on the one test you name; optional when the acceptance already names the test |
+| `check` | the one command that fails before the change and passes after it | the project's own test command from its handbook, run on the one test you name; optional when the acceptance already names the test. Name a NEW test file here (list it in `files`): a test file that already exists passes on the base before any work, and the dispatcher holds such a task. The file must sit where the project's runner collects tests (its config's `include`), or it never runs |
+| `check_expect` | `red` only: the check names an existing test that fails on the base NOW, and the task is to make it pass | run the check on the base first and paste its red line into the evidence; leave the field out otherwise |
 | `generated_by` | who wrote it; the tool sets it to `agent` | never `owner` unless the owner dictated the words: the triage never rejects an owner's task without asking |
 | `proposed_on` | the date | the tool sets it |
 

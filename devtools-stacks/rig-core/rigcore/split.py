@@ -239,7 +239,9 @@ SYSTEM = (
     "every stage has its own `check`: ONE command that fails before the stage and passes after it, using only "
     "`php artisan test <TestFile.php>`, `vendor/bin/phpunit <TestFile.php>`, " + NPM_FORMS + ", " + SPEC_FORMS + " (several steps joined by &&), "
     "and only the runners named for this project "
-    "below; the check's spec file must be one of the stage's own files or new_files; only the LAST stage may use the whole task's check (the command the rig names for it), every earlier stage's check runs only that stage's own spec file and can go green after that stage alone; 1-%d steps per stage, each "
+    "below; the check's spec file must be one of the stage's own files or new_files; a stage that adds tests puts them in a NEW spec file "
+    "(new_files) - a test file that already exists passes before the stage and proves nothing - unless the stage fixes that existing test "
+    "because it fails on the base now: then add \"check_expect\":\"red\" to the stage; only the LAST stage may use the whole task's check (the command the rig names for it), every earlier stage's check runs only that stage's own spec file and can go green after that stage alone; 1-%d steps per stage, each "
     "step one edit or one ServerKit run; never a step that commits, pushes, installs packages, or runs php or "
     "composer in a terminal: the rig does those; cover every file the task names."
 ) % (MAX_STAGES, MAX_FILES_PER_STAGE, MAX_STEPS)
@@ -489,6 +491,10 @@ def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=No
     fixed = dict(stage, files=files, new_files=new)
     if whole:
         fixed["check"] = own_check(fixed, project) or stage.get("check")
+        if fixed["check"] != stage.get("check") and _measure.existing_on_base(fixed["check"], files, exists):
+            # an existing test of a whole task whose check is red on the base (else it would not be split): the stage fixes it. The dispatcher's
+            # measurement on the base is the proof (`onbase.dispatch_verdict`: green there holds the stage)
+            fixed["check_expect"] = "red"
     steps = list(stage["steps"])
     for path in reversed([p for p in new if _is_test(p) and not any(os.path.basename(p) in str(step) for step in steps)]):
         steps.insert(0, _writes(path))
@@ -628,6 +634,14 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
                         said = _collected.spec_problem(project, spec, root)
                         if said:
                             problems.append("%s: its check runs a test that is never collected: %s" % (tag, said))
+            # the readiness rule of the queue's door (`taskready.check_on_base`), for the stages the splitter writes past that door
+            if str(stage.get("check_expect") or "") not in ("", "red"):
+                problems.append("%s: check_expect may only be \"red\" (the stage fixes an existing test that fails on the base)" % tag)
+            on_base = [s for s in _measure.existing_on_base(check, files, exists, "red" if stage.get("check_expect") == "red" else "")
+                       if s not in known_specs and os.path.basename(s) not in known_stems]
+            if on_base:
+                problems.append("%s: its check runs %s, which already exists on the base - it passes before the stage and proves nothing; "
+                                "put a NEW spec file in new_files and make the check run that" % (tag, ", ".join(on_base)[:120]))
         if not str(stage.get("acceptance") or "").strip() or len(str(stage.get("acceptance"))) > 700:
             problems.append("%s: acceptance is empty or too long" % tag)
         steps_list = stage.get("steps")
