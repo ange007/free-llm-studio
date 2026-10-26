@@ -1133,7 +1133,8 @@ def settle_procedure(refusals, statuses, blobs, md5_live, conf_live):
     refusal: it is settled as "already live" and named in the plan. blobs(path) -> (old bytes or None, new bytes or None); md5_live
     {(host, live): md5 | None | str (why it could not be read)}; conf_live {host: {key: value} | str (why it could not be read)}.
     A stack file is settled when the md5 of /opt/stacks/<stack>/<file> on CT 109 equals the blob; rig.conf when every KEY=value line the
-    commit adds or changes is in /etc/rig.conf of EVERY host. A deleted file, a stale or unread copy stays refused (the reason says why).
+    commit adds or changes is in /etc/rig.conf of every host that sets that KEY (a host without the key runs the code's default: nothing
+    there can be stale). A deleted file, a stale or unread copy stays refused (the reason says why).
     -> (skips [(path, why)], refusals). Pure."""
     skips, kept = [], []
     for path, why in refusals:
@@ -1161,7 +1162,7 @@ def settle_procedure(refusals, statuses, blobs, md5_live, conf_live):
                 if not isinstance(have, dict):
                     lacking.append("%s: could not be read (%s)" % (host, have or "no answer"))
                     continue
-                lacking += ["%s: %s=%s" % (host, k, v) for k, v in lines if have.get(k) != v]
+                lacking += ["%s: %s=%s" % (host, k, v) for k, v in lines if k in have and have.get(k) != v]
             if lacking:
                 kept.append((path, "%s\n      (%s of this change is not live: %s)" % (why, RIG_CONF_LIVE, "; ".join(lacking))))
             else:

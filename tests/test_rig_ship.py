@@ -1417,7 +1417,9 @@ def test_rig_conf_is_settled_when_every_changed_line_is_in_every_hosts_etc_rig_c
     have = {h: {"KIT_DIR": "free-llm-studio", "ROOT": "/elsewhere"} for h in rs.HOST_ORDER}      # other keys differ per host and are not asked
     skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, _blobs, {}, have)
     assert kept == [] and "KIT_DIR=free-llm-studio" in skips[0][1] and "already live" in skips[0][1]
-    for bad in ({"KIT_DIR": "old-name"}, {}, "rc=1: gone"):                                       # one host stale, missing the key, unreadable
+    skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, _blobs, {}, dict(have, **{"104": {"ROOT": "/x"}}))
+    assert kept == [] and skips, "a host without the key runs the code's default: nothing there is stale (2026-10-26, 104 has no KIT_DIR)"
+    for bad in ({"KIT_DIR": "old-name"}, "rc=1: gone"):                                           # one host stale, unreadable
         skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, _blobs, {}, dict(have, **{"104": bad}))
         assert skips == [] and "104" in kept[0][1] and kept[0][1].startswith(rs.resolve(RIG_CONF).reason), bad
     skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, _blobs, {}, {h: have[h] for h in rs.HOST_ORDER[:3]})
