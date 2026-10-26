@@ -450,6 +450,7 @@ CORE_NOT_SHIPPED = {
     "systemd/ollama-watchdog.service": "lives on local-model CT 110, outside rig-ship",
     "systemd/ollama-watchdog.timer": "lives on local-model CT 110, outside rig-ship",
     "litellm/model-audit": "the core's stand-in for oh-model-audit, which is what this rig runs (a fresh core install only)",
+    "lib/pins.py": "read by the core's install.sh at install time only; on this rig rig-update reads the pins (pins/core.toml)",
 }
 CORE_PIN_FILE = "core.pin"                                # at the repo root; its `tree` line is the git tree hash of core/
 CORE_PIN_LIVE = "/etc/litellm/CORE_PIN"                   # on 104: the deployed core commit, one line
