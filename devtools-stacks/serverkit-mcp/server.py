@@ -461,7 +461,7 @@ except ImportError:                                          # an install withou
 
 
 def _remote(verb: str, app: str, arg: str = "", worktree: str = "", timeout: int = 0,
-            extra: str = "", lifetime: int = 0, floor: int = 60) -> dict:
+            extra: str = "", lifetime: int = 0, floor: int = 60, lib: str = "") -> dict:
     import subprocess
 
     if not SSH_HOST:
@@ -486,7 +486,11 @@ def _remote(verb: str, app: str, arg: str = "", worktree: str = "", timeout: int
                 "error": "bad characters in %s" % extra, "output": ""}
     # `lifetime` is `new-app --for=<N>m`: the stack removes itself after N minutes. Built from an int.
     life = "--for=%dm" % int(lifetime) if lifetime else ""
-    command = " ".join(x for x in (verb, app, arg, extra, where, life) if x)
+    # `lib` is `--lib=<library tree key>:<library>` (the merge gate's consumer check, `/consumer-suite`): sk-run mounts that tree over the library
+    # in an application's run. Checked here too: it becomes part of a remote command line.
+    if lib and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}:@?[A-Za-z0-9._-]{1,64}", lib):
+        return {"app": app, "command": "", "exit_code": None, "error": "bad library tree: %s" % lib, "output": ""}
+    command = " ".join(x for x in (verb, app, arg, extra, where, life, "--lib=%s" % lib if lib else "") if x)
     try:
         proc = subprocess.run(
             ["ssh", "-i", SSH_KEY,
@@ -909,6 +913,27 @@ async def refresh_deps_http(request):
     if not app or not all(c.isalnum() or c in "._-" for c in app):
         return JSONResponse({"app": app, "exit_code": None, "error": "bad app name", "output": ""}, status_code=400)
     res = await run_in_threadpool(_remote, "refresh-deps", app, "", "", 1800)
+    return JSONResponse(res)
+
+
+# NOT an MCP tool either: the merge gate's consumer check (`rigcore.gate.consumers`). One suite of an APPLICATION, run with a library's tree
+# (`library_tree`, a room's or the gate's landing tree key) mounted over the canonical library in the app's container; an empty `library_tree`
+# is the same suite on the canonical library (the base run the gate reads a red candidate against). A room's profile reaches no plain route.
+@mcp.custom_route("/consumer-suite", methods=["POST"])
+async def consumer_suite_http(request):
+    import re as _re
+    from urllib.parse import parse_qs
+
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse
+
+    form = parse_qs((await request.body())[:4096].decode("utf-8", "replace"))
+    app, suite, library, tree = [(form.get(k) or [""])[0] for k in ("app", "suite", "library", "library_tree")]
+    if (not _re.fullmatch(r"[a-z0-9-]{1,40}", app) or not _re.fullmatch(r"[a-z0-9:-]{1,40}", suite)
+            or bool(library) != bool(tree) or (tree and not _re.fullmatch(r"[A-Za-z0-9._-]{1,64}", tree))
+            or (library and not _re.fullmatch(r"@?[A-Za-z0-9._-]{1,64}", library))):
+        return JSONResponse({"app": app, "exit_code": None, "error": "app, suite, and library with library_tree together", "output": ""}, status_code=400)
+    res = await run_in_threadpool(_remote, "suite", app, suite, "", 1700, lib="%s:%s" % (tree, library) if tree else "")
     return JSONResponse(res)
 
 

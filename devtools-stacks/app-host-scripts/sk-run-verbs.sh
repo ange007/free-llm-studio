@@ -235,6 +235,52 @@ verb_unit() {
     fi
 }
 
+# `suite <application> <suite> --lib=<tree key>:<library>`: the merge gate's consumer check (rigcore.gate.consumers). The application's suite runs
+# on its canonical checkout, but with the library's TREE (a room's, or the gate's landing tree: `.worktrees/<key>/<library>`) mounted over the
+# canonical library in the app container, where the consumer resolves it (a vite alias into /libs/<name>, a composer path repository symlinked
+# to ../../../libs/<name>); docker orders the nested destination itself, as for the library's own tests (tool_mounts). A tree has no
+# node_modules: each directory of the canonical library that has one gets it back, read-only, but only when its lock is the tree's (else the
+# check measures other packages than the branch names: refused). Nothing is trusted: the container is asked for the tree's own `.git` file, and
+# a run whose answer differs says so (`override not effective`) and never runs the suite. The proof line closes the run (tree_report_foot).
+lib_overlay_setup() {
+  [ "$LIB_VERB" = suite ] || deny "--lib is for the suite verb: suite <application> <suite> --lib=<tree key>:<library>"
+  [ "$APP_KIND" = application ] || deny "--lib puts a library's tree under an application's /libs and /components: '$app' is not an application"
+  lb_key="${LIB_SPEC%%:*}"; lb_name="${LIB_SPEC#*:}"
+  case "$lb_key" in ""|*[!a-zA-Z0-9._-]*|.|..|*..*) deny "bad library tree key" ;; esac
+  case "$lb_name" in ""|*[!A-Za-z0-9._@-]*|*..*) deny "bad library name" ;; esac
+  is_component "$lb_name" || deny "--lib names a library under components/ or libs/: '$lb_name' is not one"
+  lb_dir="$WT_ROOT/$lb_key/$lb_name"
+  if [ ! -d "$lb_dir" ]; then
+    lb_n=$(ls -d "$WT_ROOT/$lb_key"* 2>/dev/null | wc -l)
+    [ "$lb_n" = 1 ] || deny "library tree key '$lb_key' matches $lb_n trees - be exact"
+    lb_dir="$(ls -d "$WT_ROOT/$lb_key"* 2>/dev/null)/$lb_name"
+  fi
+  [ -f "$lb_dir/.git" ] || deny "no tree of '$lb_name' under key '$lb_key' (a git worktree of it is what the check mounts)"
+  lb_real="$(readlink -f "$lb_dir" 2>/dev/null)"; lb_root="$(readlink -f "$WT_ROOT" 2>/dev/null)"
+  case "$lb_real/" in "$lb_root"/?*) : ;; *) deny "library tree '$lb_key' resolves outside the trees root" ;; esac
+  lb_at="$(tool_workdir "$lb_name")"
+  lb_canon="$(app_source "$lb_name")"
+  lb_file="$(mktemp "${TMPDIR:-/tmp}/sk-lib-overlay.XXXXXX")" || deny "cannot make the overlay file"
+  trap 'rm -f "$lb_file"' EXIT
+  { echo "services:"; echo "  app:"; echo "    volumes:"; echo "      - \"$lb_real:$lb_at\""; } > "$lb_file"
+  for lb_nm in "$lb_canon/node_modules" "$lb_canon"/*/node_modules; do
+    [ -d "$lb_nm" ] || continue
+    lb_rel="${lb_nm#"$lb_canon"/}"; lb_up="$(dirname "$lb_rel")"; [ "$lb_up" = . ] && lb_up=""
+    if [ -f "$lb_real/${lb_up:+$lb_up/}package-lock.json" ] &&
+       [ "$(lock_sha "$lb_canon/${lb_up:+$lb_up/}package-lock.json")" != "$(lock_sha "$lb_real/${lb_up:+$lb_up/}package-lock.json")" ]; then
+      deny "library '$lb_name' ${lb_up:-root}: its package-lock.json differs from the canonical install the check mounts - the consumer would run other packages than the branch names (install_deps for the tree is a person's step)"
+    fi
+    echo "      - \"$lb_nm:$lb_at/$lb_rel:ro\"" >> "$lb_file"
+  done
+  COMPOSE_FILES="$COMPOSE_FILES -f $lb_file"
+  lb_want="$(md5sum < "$lb_real/.git" | cut -d' ' -f1)"
+  lb_got="$(cd "$dir" && docker compose $COMPOSE_FILES run --rm --no-deps -T app cat "$lb_at/.git" 2>/dev/null | md5sum | cut -d' ' -f1)"
+  [ "$lb_want" = "$lb_got" ] ||
+    deny "override not effective: the $app container does not see the tree $lb_real at $lb_at - the consumer would be measured against the canonical library, which proves nothing"
+  LIB_PROBE_LINE="CONSUMER_PROBE:ok library=$lb_name at=$lb_at tree=$lb_key"
+  log "lib overlay app=$app library=$lb_name tree=$lb_real"
+}
+
 # `suite <project> <suite> [argument] [--in=<tree id>]` (toolchain packs design 2026-10-25, section 3): a suite of a DECLARATIVE pack the
 # project resolves to, run by the one executor (rigpacks.py run -> packrun.py) in the pack's image, never in a compose stack. Which packs a
 # project has is read from the CANONICAL checkout (a room must not choose its own gate's container); the files run are the room's tree with

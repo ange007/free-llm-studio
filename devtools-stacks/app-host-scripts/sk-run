@@ -192,11 +192,14 @@ set -- $cmd
 WT_KEY=""
 # `--for=<lifetime>` is new-app's alone: the stack it creates removes itself when the lifetime is over.
 SERVE_FOR=""
+# `--lib=<tree key>:<library>` is the merge gate's consumer check: an APPLICATION's suite with a library's tree mounted over the canonical library (lib_overlay_setup).
+LIB_SPEC=""
 rest=""
 for token in "$@"; do
   case "$token" in
     --in=*) WT_KEY="${token#--in=}" ;;
     --for=*) SERVE_FOR="${token#--for=}" ;;
+    --lib=*) LIB_SPEC="${token#--lib=}" ;;
     *) rest="$rest $token" ;;
   esac
 done
@@ -355,6 +358,7 @@ managed=no
 
 # `suite <project> <suite> [arg]` of a BUILT-IN pack (node22, php83) is that runner's own verb - `suite pie-js unit` is `npm pie-js test` -
 # rewritten here, before the argument check and the dispatch below, so one verb body runs it however it was asked (suite_builtin_rewrite).
+LIB_VERB="$verb"        # the verb as it was asked: `--lib` is for `suite` alone, and a built-in suite is rewritten to another verb just below
 [ "$verb" != suite ] || [ "$APP_KIND" = standalone ] || suite_builtin_rewrite
 
 # a component's e2e checks its own argument (component_e2e: comma-separated spec paths, @scope dirs) - this general check refused the gate's spec lists
@@ -456,6 +460,8 @@ fi
 
 TEST_ENV="-e APP_ENV=testing -e BACKUP_NOTIFICATION_EMAIL=tests@example.com \
   -e DB_USERNAME=$app -e DB_PASSWORD=$app -e DB_DATABASE=$TEST_DB"
+
+[ -z "$LIB_SPEC" ] || lib_overlay_setup
 
 run() {
   log "app=$app verb=$verb arg=${arg:-} -> $*"

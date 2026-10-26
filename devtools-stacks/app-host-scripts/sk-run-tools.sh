@@ -237,6 +237,7 @@ tree_report_head() {
 }
 tree_report_foot() {
   [ "${TREE_DIRTY:-0}" -eq 0 ] || echo "NOTE: tested a dirty tree - this result is of commit $TREE_SHA plus $TREE_DIRTY uncommitted path(s) (listed at the top), not of the commit alone"
+  [ -z "${LIB_PROBE_LINE:-}" ] || echo "$LIB_PROBE_LINE"          # a consumer check's proof that the library tree was the one mounted (lib_overlay_setup)
   return 0
 }
 
