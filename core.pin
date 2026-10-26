@@ -1,3 +1,3 @@
-commit e5f05c5a372c7bed2a6db80c203d7fa099a9337e
-tree f58b3a5cf45c5c27f5352879795f84abc3a84dec
-subject rig_hookstate records only inside the running proxy, never from a tool or test that imports a hook
+commit 1fcf83489aab30a4706c710d55b05d10b9a9ecbc
+tree 2e1b6021bd9a07ff7e1076feda7b2ff1dddb45c7
+subject changelog: restarts only for what needs one, head tenure

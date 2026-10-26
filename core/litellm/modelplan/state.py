@@ -159,7 +159,7 @@ FLOWS = {
     'DERIVED_FLOOR': {"writers": ['resolve_lane_rules'], "readers": ['eligible', 'lane_floors']},
     'EVIDENCE': {"writers": ['resolve_lane_rules'], "readers": ['build_pool', 'eligible', 'evidence_note']},
     'FLOORS': {"writers": ['resolve_lane_rules'], "readers": ['build_pool', 'lane_floors']},
-    'HEAD_COUNT': {"writers": ['hold_head', 'keep_apart', 'one_head_per_provider', 'step_off_failing_head'], "readers": ['provider_headroom']},
+    'HEAD_COUNT': {"writers": ['hold_head', 'keep_apart', 'keep_head_tenure', 'one_head_per_provider', 'step_off_failing_head'], "readers": ['_hold', 'plan_lane', 'provider_headroom']},
     'LANE_SUMMARY': {"writers": ['plan_lanes'], "readers": ['apart_models', 'lane_report']},
     'LEARNED': {"writers": ['build_pool'], "readers": ['_find_row', 'learned_row', 'local_unserved']},
     'NO_FREE_LANES': {"writers": ['gather', 'plan_lanes'], "readers": ['assemble', 'check']},
@@ -180,7 +180,7 @@ FLOWS = {
     'WIDEN_NOTES': {"writers": ['widen_report'], "readers": ['lane_report']},
     '_ENV_NAMES': {"writers": ['env_names'], "readers": []},
     '_JSON_CACHE': {"writers": ['load_json_cached'], "readers": []},
-    '_PREVIOUS': {"writers": ['_read_live_lanes'], "readers": ['live_members', 'live_owners', 'previous_position']},
+    '_PREVIOUS': {"writers": ['_read_live_lanes'], "readers": ['head_since', 'live_members', 'live_owners', 'previous_position']},
     '_USAGE_CACHE': {"writers": ['load_usage'], "readers": []},
 }
 

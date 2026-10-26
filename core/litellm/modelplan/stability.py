@@ -358,6 +358,58 @@ def hold_head(name, tier, picked, pol, heads_taken=None, now=None):
     return [incumbent] + rest
 
 
+def keep_head_tenure(name, tier, picked, pol, heads_taken=None, now=None, counted=None):
+    """The chain with the live head back in front while it is inside its tenure: the owner's one rule for a lane member (`plan_gate`: one
+    margin and one dwell for every member, the head included), with the dwell of the head slot counted from when the head TOOK it
+    (`model_info.head_since`, `gateway_store.stamp_heads`) rather than from when it entered the lane.
+
+    Measured 2026-10-26 on the reference gateway, 7 days of config.yaml: 222 head changes, 89 of them back to a head that had left the lane
+    in the 6 h before. `hold_head` let them through because its dwell counts from `since`, and a member of many days that took the head an
+    hour ago had "served" it; 166 of the 222 left no `replaces` line at all (an ordering pass, or a provider another lane's head took).
+    Whatever pass moved the head, it is put back here when it still works: it is still in the chain, not failing (`head_failed`), still
+    admitted to lead (`may_lead`), lacks no measured requirement (`ordering.head_gaps`), and no lane planned before this one took its
+    provider for its own head (diversity, as `hold_head` keeps it). The passes after this one still judge it: a head failing its calls steps
+    off (`step_off_failing_head`), one that did not serve gives way (`served`), and a lane kept apart from another lane's head stays apart.
+    A head with no `head_since` led before the record and has served its tenure. Nothing here names a provider or a model.
+
+    `counted` is the provider this lane's head is counted on in this run's `HEAD_COUNT` (None: the lane is not counted, as for a lane
+    `one_head_per_provider` leaves alone). The passes between that count and this one may have moved the head without recounting, so the
+    count moves from `counted` - not from whoever leads now - to the incumbent's provider, and a provider this lane itself counted is not
+    "another lane's head"."""
+    if len(picked) < 2 or pol is None or _ordering.previous_position(name, picked[0]) == 0:
+        return picked
+    incumbent = next((r for r in picked[1:] if _ordering.previous_position(name, r) == 0), None)
+    if incumbent is None:                                  # no live head, or it left the chain: it no longer works here
+        return picked
+    rules = plan_gate.policy(pol)
+    took = _ordering.head_since(name)
+    now = time.time() if now is None else now
+    if plan_gate.dwell_over(took, now, rules):
+        return picked
+    if (head_failed(incumbent, name, pol, rules["failure_share"]) or not may_lead(incumbent, name, pol)
+            or _ordering.head_gaps(incumbent, name, tier, pol)):
+        return picked
+    challenger = picked[0]
+    inc_prov, ch_prov = str(incumbent.get("provider") or ""), str(challenger.get("provider") or "")
+    if counted is not None and inc_prov not in (ch_prov, counted) and heads_taken is not None and inc_prov in heads_taken:
+        return picked                                       # another lane's head already sits there: diversity wins
+    print("   %s: %s keeps the head - it took it %.1f h ago, a head is held %.0f h while it works; %s would have led"
+          % (name, str(incumbent.get("id"))[:40], (now - float(took)) / 3600.0, rules["dwell_hours"], str(challenger.get("id"))[:40]))
+    rest = [r for r in picked if r is not incumbent]
+    if rest and str(rest[0].get("provider") or "") == inc_prov:     # adjacency: never two links of one provider in a row
+        other = next((r for r in rest[1:] if str(r.get("provider") or "") != inc_prov), None)
+        if other is not None:
+            rest = [other] + [r for r in rest if r is not other]
+    if counted is not None and counted != inc_prov:
+        _state.HEAD_COUNT[counted] = max(0, _state.HEAD_COUNT.get(counted, 0) - 1)
+        _state.HEAD_COUNT[inc_prov] = _state.HEAD_COUNT.get(inc_prov, 0) + 1
+        if heads_taken is not None:
+            if not _state.HEAD_COUNT[counted]:
+                heads_taken.discard(counted)
+            heads_taken.add(inc_prov)
+    return [incumbent] + rest
+
+
 # A rest is the first half hour of a doubling (`model-health` REST_MINUTES): a member with this little of it left, or one whose broken
 # share is not clearly past the rest threshold, is held - it would be back before the restart that removed it had finished.
 REST_HOLD_MINUTES = 30
@@ -440,4 +492,4 @@ def urgent_order(name, picked):
         return picked[1:] + picked[:1]
     return picked
 
-__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report']
+__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report']

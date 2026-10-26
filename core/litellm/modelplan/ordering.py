@@ -429,10 +429,11 @@ def previous_position(name, item):
 
 def _read_live_lanes():
     """Fill `_PREVIOUS` once per run from the live config: "map" {lane: {route: position}} and "live" {lane: [(route,
-    since)]}, the chain head first, `since` the row's `model_info.since` (plan_gate). A test may set "map" alone."""
+    since)]}, the chain head first, `since` the row's `model_info.since` (plan_gate), and "head_since" {lane: when its head took the head}
+    (`gateway_store.stamp_heads`). A test may set "map" alone."""
     if "map" in _state._PREVIOUS:
         return
-    table, members, owners = {}, {}, {}
+    table, members, owners, took = {}, {}, {}, {}
     try:
         live = _stores.load_yaml(gateway_store.CONFIG) or {}
     except Exception:                                         # noqa: BLE001 - no config, no history
@@ -442,11 +443,14 @@ def _read_live_lanes():
         chain, _mirrors = lane_chain(live, lane)
         for index, entry in enumerate(chain):
             route = str((entry.get("litellm_params") or {}).get("model") or "")
+            if index == 0:
+                took[lane] = (entry.get("model_info") or {}).get("head_since")
             if route not in table.setdefault(lane, {}):
                 table[lane][route] = index
                 members.setdefault(lane, []).append((route, (entry.get("model_info") or {}).get("since")))
                 owners.setdefault(lane, {})[route] = frozenset(provider_map.names_of_params(entry.get("litellm_params") or {}))
     _state._PREVIOUS["map"], _state._PREVIOUS["live"], _state._PREVIOUS["owners"] = table, members, owners
+    _state._PREVIOUS["head_since"] = took
 
 
 def live_owners(name):
@@ -492,6 +496,13 @@ def live_since(name, item):
     """When this route entered lane `name` (`model_info.since`), or None (not in the lane, or before the record)."""
     route = _route_of(item)
     return next((since for member, since in live_members(name) if member == route), None)
+
+
+def head_since(name):
+    """When the live head of lane `name` took the head (`model_info.head_since`, `gateway_store.stamp_heads`), or None (no live head,
+    or it led before the record)."""
+    _read_live_lanes()
+    return (_state._PREVIOUS.get("head_since") or {}).get(name)
 
 
 def stable_key(item, name=""):
@@ -915,4 +926,4 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
 def _route_of(row):
     return provider_map.route_prefix(row.get("provider")) + str(row.get("id") or "")
 
-__all__ = ['LATENCY_TIE_SECONDS', 'LATENCY_TIE_SHARE', '_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'expected_wait', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'latency_ranked', 'lead_penalty', 'lead_reasons', 'live_members', 'live_owners', 'live_since', 'member_rows', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'same_provider', 'same_speed', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'states_vision', 'tail_of', 'volume_reserve', 'wait_order']
+__all__ = ['LATENCY_TIE_SECONDS', 'LATENCY_TIE_SHARE', '_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'expected_wait', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'head_since', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'latency_ranked', 'lead_penalty', 'lead_reasons', 'live_members', 'live_owners', 'live_since', 'member_rows', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'same_provider', 'same_speed', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'states_vision', 'tail_of', 'volume_reserve', 'wait_order']

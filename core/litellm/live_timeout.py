@@ -10,17 +10,26 @@ ids, cooldowns forgotten). Since `Router._get_timeout` already runs once per att
 it), the cheapest honest in-place path is to look the row up there: `(group, litellm model)` -> `timeout`,
 from config.yaml, re-read when its mtime changes and at most once per `READ_EVERY` seconds.
 
+A row's `rpm` and `tpm` go in the same way (`apply_rates`): `model-plan` re-derives them from the day's traffic shares
+on every write, and the router reads them from its deployments' `litellm_params` on every pick (`simple-shuffle`
+weights, the pre-call rpm check). So when the file changes, the next attempt puts the file's numbers on the deployments
+the router holds - in place, the ids untouched. Measured 2026-10-26 on the reference gateway: every one of the 166 config
+changes in 7 days (552 snapshots of config.yaml) moved an rpm/tpm share, so that drift alone asked for a restart every 6 h
+(`litellm-reload`'s former RELOAD_SOFT_MAX_SECONDS) for as long as the planner ran.
+
 Fails open: a file that is missing, unreadable or without the row gives None and the row's own in-memory
-value stands. `litellm-reload` treats `timeout` (and `model_info.adapt`) as a soft change, so a timeout-only
-write never causes a restart; a restart that happens anyway loads the same values natively.
+value stands. `litellm-reload` leaves `timeout`, `rpm`, `tpm` (and `model_info.adapt`) out of what needs a restart, so
+such a write never causes one; a restart that happens anyway loads the same values natively.
 """
 import os
 import re
 import time
 
 # litellm_params the planner moves in config.yaml while the gateway runs (timeout: --adapt every 5 min; rpm/tpm:
-# the traffic shares, litellm-reload's SOFT_PARAMS). They must not be part of a deployment's id, see keep_ids_stable.
+# the traffic shares on every plan). They must not be part of a deployment's id, see keep_ids_stable.
 VOLATILE_PARAMS = ("timeout", "rpm", "tpm")
+RATE_PARAMS = ("rpm", "tpm")
+LIVE_PREFIX = "free-llm-live-"      # litellm-reload's ids of the rows it hands to the proxy's database (`/model/new`)
 
 CONFIG = os.environ.get("LIVE_TIMEOUT_CONFIG", "/etc/litellm/config.yaml")
 READ_EVERY = float(os.environ.get("LIVE_TIMEOUT_READ_EVERY", "20"))
@@ -29,7 +38,9 @@ _index = {}                         # (model_name, litellm model) -> timeout
 _bases = {}                         # (model_name, litellm model) -> the row's configured timeout (model_info.adapt.base)
 _boxes = {}                         # (model_name, litellm model) -> the row's time-box (model_info.adapt.box: the planner's cut for a lane's head)
 _budgets = {}                       # lane -> the wall clock of one request on it (model_info.chain_budget: the planner's, for a lane that waits for its answer)
+_rates = {}                         # (model_name, litellm model) -> {"rpm": n, "tpm": n}: the numbers the row carries (none: {})
 _stamp = None                       # (mtime, size) the index was built from
+_rates_applied = None               # the `_stamp` whose rates were last put on the router's deployments
 _checked = 0.0
 
 
@@ -88,8 +99,22 @@ def budgets_of(config):
     return out
 
 
+def rates_of(config):
+    """{(model_name, litellm model): {"rpm": n, "tpm": n}} from a parsed config, every row (a row with neither: {}); the first row where one repeats."""
+    out = {}
+    for row in (config or {}).get("model_list") or []:
+        if not isinstance(row, dict):
+            continue
+        params = row.get("litellm_params") or {}
+        key = (str(row.get("model_name") or ""), str(params.get("model") or ""))
+        if key not in out:
+            out[key] = {k: params[k] for k in RATE_PARAMS
+                        if isinstance(params.get(k), (int, float)) and not isinstance(params.get(k), bool)}
+    return out
+
+
 def _reload():
-    global _index, _bases, _boxes, _budgets, _stamp
+    global _index, _bases, _boxes, _budgets, _rates, _stamp
     stat = os.stat(CONFIG)
     stamp = (stat.st_mtime, stat.st_size)
     if stamp == _stamp:
@@ -99,6 +124,7 @@ def _reload():
     with open(CONFIG, encoding="utf-8") as handle:
         config = yaml.load(handle, Loader=loader)                 # noqa: S506 - SafeLoader
     _index, _bases, _boxes, _budgets = index_of(config), bases_of(config), boxes_of(config), budgets_of(config)
+    _rates = rates_of(config)
     _stamp = stamp
 
 
@@ -113,6 +139,50 @@ def row_timeout(group, model, now=None):
         return _index.get((str(group or ""), str(model or "")))
     except Exception:                                             # noqa: BLE001 - the row's own value stands
         return None
+
+
+def apply_rates(router, now=None):
+    """Put config.yaml's `rpm`/`tpm` on the deployments `router` holds, once per change of the file. Returns the number of deployments
+    changed (0 when the file did not change since the last call, or on any failure).
+
+    A deployment is matched by `(model_name, litellm model)`, the key the timeouts use. A key the file lacks keeps what it has: it is a
+    row the file dropped, which the proxy's own reconcile takes out. A number the row no longer carries is taken off the deployment. The
+    router keeps its deployments as dicts in `model_list` and reads these keys from them on every pick, so changing them in place is the
+    whole update; the deployment's id is made without them (`keep_ids_stable`). Not a row the proxy keeps in its database (a row
+    `litellm-reload` handed in live through `/model/new`, `model_info.db_model`): the proxy's 30 s reconcile (`Router.upsert_deployment`)
+    compares it with the stored row and would take it out and add it back with the stored numbers. Such a row keeps the numbers it went
+    in with until the next start, which loads it from the file."""
+    global _checked, _rates_applied
+    now = time.time() if now is None else now
+    try:
+        if now - _checked >= READ_EVERY:
+            _checked = now
+            _reload()
+        if _stamp is None or _stamp == _rates_applied:
+            return 0
+        changed = 0
+        for deployment in list(getattr(router, "model_list", None) or []):
+            params = deployment.get("litellm_params") if isinstance(deployment, dict) else None
+            info = deployment.get("model_info") if isinstance(deployment, dict) else None
+            if not isinstance(params, dict) or (isinstance(info, dict) and (info.get("db_model") or str(info.get("id") or "").startswith(LIVE_PREFIX))):
+                continue
+            want = _rates.get((str(deployment.get("model_name") or ""), str(params.get("model") or "")))
+            if want is None:
+                continue
+            moved = False
+            for key in RATE_PARAMS:
+                if key in want and params.get(key) != want[key]:
+                    params[key], moved = want[key], True
+                elif key not in want and key in params:
+                    params.pop(key)
+                    moved = True
+            changed += moved
+        _rates_applied = _stamp
+        if changed and callable(getattr(router, "_invalidate_model_group_info_cache", None)):
+            router._invalidate_model_group_info_cache()            # the group's rpm/tpm in the rate-limit headers
+        return changed
+    except Exception:                                             # noqa: BLE001 - the deployments keep their numbers
+        return 0
 
 
 def lane_budget(group, now=None):

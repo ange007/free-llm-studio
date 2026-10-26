@@ -317,6 +317,52 @@ def load_config(path=None):
         return yaml.safe_load(fh) or {}
 
 
+def stamp_heads(before, cfg, now):
+    """`model_info.head_since` on the head row of every lane of `cfg` (a group with a chain, `chain_links`): carried from `before`
+    while the same route leads the lane, `now` when another route took the head. A head with no stamp in `before` keeps none: it led
+    before the record, so it has served its tenure. A row that does not lead carries none. Returns the lanes whose head changed now.
+
+    The planner's one rule for the head (`modelplan.stability.keep_head_tenure`, `plan_gate`'s dwell) counts from this stamp, not from
+    `since` (when the route entered the lane): a member of many days that took the head an hour ago had always "served its dwell", so
+    any swing moved the head again - measured 2026-10-26 on the reference gateway, 222 head changes in 7 days and 89 of them back to a
+    head that had left the lane in the 6 h before. Written by every writer (`write_config`), so a head a repair placed has its tenure too."""
+    def head(config, lane):
+        chain, _mirrors = lane_chain(config, lane)
+        return chain[0] if chain else None
+
+    def route(row):
+        return str((row.get("litellm_params") or {}).get("model") or "")
+
+    rows = [row for row in cfg.get("model_list") or [] if isinstance(row, dict)]
+    lanes = {str(row.get("model_name")) for row in rows if not re.search(r"-fb\d+$", str(row.get("model_name")))}
+    heads = {}
+    for lane in sorted(lanes):
+        if chain_links(cfg, lane):
+            row = head(cfg, lane)
+            if row is not None:
+                heads[id(row)] = lane
+    changed = []
+    for row in rows:
+        info = dict(row["model_info"]) if isinstance(row.get("model_info"), dict) else {}
+        lane = heads.get(id(row))
+        since = None
+        if lane is not None:
+            old = head(before, lane)
+            if old is not None and route(old) == route(row):
+                since = (old.get("model_info") or {}).get("head_since") if isinstance(old.get("model_info"), dict) else None
+            else:
+                since = int(now)
+                changed.append(lane)
+        if since is None and "head_since" not in info:
+            continue
+        if since is None:
+            info.pop("head_since")
+        else:
+            info["head_since"] = since
+        row["model_info"] = info                                   # a copy: two rows may share one model_info dict
+    return changed
+
+
 def write_config(cfg, why, path=None, before=None, lanes=None, preserve_order=True, backup=None, header="", retire=()):
     """Validate, back up and install `cfg` as the gateway config. Returns the text written.
 
@@ -337,6 +383,7 @@ def write_config(cfg, why, path=None, before=None, lanes=None, preserve_order=Tr
         problems = check_config(before, cfg, lanes, preserve_order, retire)
         if problems:
             raise Refused(problems)
+        stamp_heads(before, cfg, time.time())                      # every writer: a head placed by a repair holds its tenure too
     text = header + yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
     yaml.safe_load(text)                                          # refuse to produce something the proxy cannot parse
     _backup(path, why, backup)
@@ -444,10 +491,11 @@ def restore_config(snapshot, why, path=None):
 LIVE_ROUTER_KEYS = ("fallbacks", "context_window_fallbacks", "model_group_alias")
 # Left out of a deployment's id (live_timeout.keep_ids_stable) and read at call time or at the next restart.
 ID_FREE_PARAMS = ("timeout", "rpm", "tpm")
-# `model_info` keys the proxy never needs refreshed: `adapt` (model-plan --adapt, read at call time) and `since` (plan_gate:
-# when the route entered its lane, read only by the planner). `Router.generate_model_id` hashes model_name and litellm_params,
-# not model_info, so stamping either is not a new deployment and must not count as one here.
-PLANNER_INFO = ("adapt", "since")
+# `model_info` keys the proxy never needs refreshed: `adapt` (model-plan --adapt, read at call time), `since` (plan_gate:
+# when the route entered its lane) and `head_since` (`stamp_heads`: when it took the lane's head), the last two read only by the
+# planner. `Router.generate_model_id` hashes model_name and litellm_params, not model_info, so stamping any of them is not a new
+# deployment and must not count as one here.
+PLANNER_INFO = ("adapt", "since", "head_since")
 
 
 def _row_digest(row):
@@ -466,6 +514,8 @@ def _row_digest(row):
     rest = {k: v for k, v in row.items() if k not in ("model_name", "litellm_params")}
     if isinstance(rest.get("model_info"), dict):
         rest["model_info"] = {k: v for k, v in rest["model_info"].items() if k not in PLANNER_INFO}
+        if not rest["model_info"]:
+            del rest["model_info"]                                 # a model_info of planner stamps only is no model_info
     text = json.dumps(ident, default=str) + "\0" + json.dumps(rest, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:20]
 

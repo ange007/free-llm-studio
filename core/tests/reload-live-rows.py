@@ -10,13 +10,17 @@ Plain assertions, offline, against a fake proxy: `python3 tests/reload-live-rows
   1. `apply_live` hands exactly the rows the running copy lacks to `/model/new`, under `free-llm-live-<row digest>`, checks the
      proxy lists them, and makes the config it read the running copy; nothing is restarted
   2. anything less takes back what went in and leaves the running copy alone: a refusal, a row the proxy does not list, a row that
-     names its own id, a change outside the rows, no record of what the proxy started with
+     names its own id, a change outside the rows, no record of what the proxy started with - and each of these says why (measured
+     2026-10-25/26: 3 of the 4 restarts the planner still caused were rows this declined without a word); a proxy that does not
+     answer its model list is asked again before the rows wait for a restart
   3. `sync_live` takes out the live rows a later write dropped, and every one put in before a restart (the file carries them), never
      a row the proxy loaded from its file, and not a head that changed back to a row the proxy started with
   4. the daily budget: churn over it waits (nothing restarts, the change is pending); an urgent change and one outside the rows
-     (a new callback) restart; starts
-     older than the window do not count
+     (a new callback) restart, and the journal names the part that changed; starts older than the window do not count
   5. a deferred urgent restart stays urgent in its callback
+  6. a write that moves nothing but rows' rpm/tpm (and timeouts) restarts nothing, however long it stands: the callbacks put those
+     numbers on the router's deployments (`live_timeout.apply_rates`). Measured 2026-10-26: every one of the 166 config changes in 7
+     days moved an rpm/tpm share, and that drift restarted the proxy every 6 h
 """
 import importlib.machinery
 import importlib.util
@@ -182,13 +186,54 @@ check("a row the proxy took and does not list: not applied, taken back", not rel
 proxy, state = setup(wanted=[row("code", "prov/model-d", id="fixed-id")] + NEW[1:])
 check("a row that names its own id: not applied, the API not asked", not reload.apply_live(state, "model-plan")
       and not [c for c in proxy.calls if c[1] == "/model/new"])
+check("... and it said why, naming the row", any(s.startswith("rows not applied live") and "code" in s and "model_info.id" in s
+                                                 for s in said), said)
 
 proxy, state = setup(callbacks=("a.handler", "b.handler"))
 check("a change outside the rows (a new callback): not applied - that is a restart's", not reload.apply_live(state, "x")
       and not proxy.calls)
+check("... and it said which part differs", any(s.startswith("rows not applied live") and "config litellm_settings" in s for s in said), said)
+
+proxy, state = setup()
+started_cfg = config(NEW)
+started_cfg["router_settings"]["content_policy_fallbacks"] = [{"code": ["code-fb1"]}]
+write(reload.CONFIG, started_cfg)
+state["parts"] = reload.digest_parts()                      # the proxy started with this rest (and its chain keys)
+pruned = config([OLD[0], OLD[2]])                            # the copy took the removal of the old code-fb1 and pruned the key
+pruned["router_settings"]["content_policy_fallbacks"] = []
+write(RUNNING, pruned)
+check("a copy that pruned content_policy_fallbacks while config.yaml is what the proxy started with: applied live (2026-10-25 08:40)",
+      reload.apply_live(state, "model-plan"), said)
+proxy, state = setup()
+write(reload.CONFIG, started_cfg)
+write(RUNNING, pruned)
+check("... with no record of the start, the copy decides: not applied, and the key is named", not reload.apply_live(state, "model-plan")
+      and any("config router_settings.content_policy_fallbacks" in s for s in said), said)
 
 proxy, state = setup(started=False)
 check("no record of what the proxy started with: not applied", not reload.apply_live(state, "x") and not proxy.calls)
+check("... and it said so", any(s.startswith("rows not applied live") and "no record of when the proxy started" in s for s in said), said)
+
+proxy, state = setup()
+real_api, asked, reload.LIVE_ASK_GAP = proxy, [], 0.0
+
+
+def busy_then_answering(method, path, body=None, timeout=30):
+    """A proxy that does not answer its first model-list question (a busy minute), then does."""
+    if path == "/model/info" and not asked:
+        asked.append(path)
+        return 0, "timed out"
+    return real_api(method, path, body, timeout)
+
+
+reload.api = busy_then_answering
+check("a proxy that does not answer /model/info once is asked again, and the rows go in live", reload.apply_live(state, "model-plan")
+      and asked == ["/model/info"], said)
+proxy, state = setup()
+reload.api = lambda method, path, body=None, timeout=30: (0, "timed out")
+check("one that never answers: not applied after %d asks, and it says so" % reload.LIVE_ASKS, not reload.apply_live(state, "model-plan")
+      and any("did not answer /model/info %d times" % reload.LIVE_ASKS in s for s in said), said)
+reload.LIVE_ASK_GAP = 5.0
 
 os.environ["RELOAD_LIVE_APPLY"] = "0"
 reload.LIVE_APPLY = str(reload.env.setting("RELOAD_LIVE_APPLY", "1")).strip().lower() not in ("0", "false", "no", "off")
@@ -203,6 +248,10 @@ proxy, state = setup()
 reload.apply_live(state, "model-plan")
 dropped = NEW[1]                                    # a later plan drops the new code-fb1 link: removals_only takes it out of the copy
 write(RUNNING, config([NEW[0], NEW[2]]))
+old_record = dict(state, digest_version=reload.DIGEST_VERSION - 1)
+reload.sync_live(old_record, "model-plan")
+check("a record of an older digest version touches nothing (its ids may be another version's digests)",
+      reload.live_id(digest(dropped)) in proxy.served, sorted(proxy.served))
 reload.sync_live(state, "model-plan")
 check("the dropped live row is deleted from the proxy", reload.live_id(digest(dropped)) not in proxy.served
       and reload.live_id(digest(NEW[0])) in proxy.served, sorted(proxy.served))
@@ -243,11 +292,14 @@ def run(command, **kwargs):
 
 
 real_run = reload.subprocess.run
+REAL = {name: getattr(reload, name) for name in ("digest_parts", "rows_not_held", "config_rows", "apply_live")}
+real_publish = gateway_store.publish
 reload.subprocess.run = run
 reload.notify = lambda text: None
 reload.acquire = lambda args, wait=None: object()
 reload.publish_registry = lambda: None
-reload.digest = lambda path=None: ("hard", "soft")
+PARTS = {"config router_settings": "hard", "module a": "one"}
+reload.digest_parts = lambda path=None: dict(PARTS)
 reload.rows_not_held = lambda state: ["some-row"]
 reload.config_rows = lambda path: set()
 reload.unserved_names = lambda state=None: []
@@ -264,7 +316,7 @@ now = time.time()
 
 def main_with(argv, starts):
     gateway_store.write_json(os.environ["GATEWAY_RESTARTS_FILE"], {"at": starts, "per_day": {}})
-    gateway_store.write_json(reload.STATE, {"hash": "hard", "soft_hash": "soft", "restarted_at": now - 3600})
+    gateway_store.write_json(reload.STATE, {"hash": reload._sha(PARTS), "parts": dict(PARTS), "restarted_at": now - 3600})
     del restarted[:]
     del said[:]
     sys.argv = ["litellm-reload"] + argv
@@ -279,10 +331,12 @@ check("... it is pending, held since now, and said so", held.get("budget_since")
       and any(s.startswith("held:") for s in said), said)
 code = main_with(["--urgent", "--why", "a dead head"], full)
 check("an urgent change restarts all the same", code == 0 and restarted, said)
-reload.digest = lambda path=None: ("a new callback", "soft")
+reload.digest_parts = lambda path=None: dict(PARTS, **{"module b": "new"})
 code = main_with(["--why", "model-plan"], full)
 check("a change outside the rows (a new lane's callback, an install) restarts over the budget too", code == 0 and restarted, said)
-reload.digest = lambda path=None: ("hard", "soft")
+check("... and the journal names the part that changed", any(s.startswith("restarting for a change outside the rows") and "module b" in s
+                                                              and "module a" not in s for s in said), said)
+reload.digest_parts = lambda path=None: dict(PARTS)
 code = main_with(["--why", "model-plan"], [now - 25 * 3600] * reload.DAILY_RESTARTS + full[:1])
 check("starts older than the window do not count: restarts", code == 0 and restarted, said)
 check("the budget counts only starts inside the window", len(reload.recent_starts(now)) == 1)
@@ -295,6 +349,42 @@ reload.requests_in_flight = lambda: 3
 reload.running_as_pending = lambda: False
 main_with(["--urgent", "--why", "a dead head"], [])
 check("the callback is scheduled with urgent=True", asked == [True], asked)
+
+# ------------------------------------------------------------------------------------------------ 6
+print("6. a write of nothing but rows' rpm/tpm and timeouts restarts nothing, however long it stands")
+for name, value in REAL.items():
+    setattr(reload, name, value)
+gateway_store.publish = real_publish
+reload.requests_in_flight = lambda: 0
+
+
+def rated(rows, rpm, timeout):
+    out = []
+    for entry in rows:
+        entry = json.loads(json.dumps(entry))
+        entry["litellm_params"].update({"rpm": rpm, "tpm": rpm * 1000, "timeout": timeout})
+        out.append(entry)
+    return out
+
+
+write(RUNNING, config(rated(OLD, 10, 60)))
+write(reload.CONFIG, config(rated(OLD, 25, 90)))
+reload.record_started()
+start = reload.digest_parts(RUNNING)
+for argv in (["--why", "model-plan"], ["--recheck"], ["--now", "--why", "coalesced"]):
+    gateway_store.write_json(os.environ["GATEWAY_RESTARTS_FILE"], {"at": [], "per_day": {}})
+    gateway_store.write_json(reload.STATE, {"hash": reload._sha(start), "parts": start, "rows": sorted(reload.config_rows(RUNNING)),
+                                            "restarted_at": now - 7 * 3600, "soft_hash": "a v3 record", "soft_since": now - 7 * 3600,
+                                            "budget_since": now - 60})
+    del restarted[:]
+    del said[:]
+    sys.argv = ["litellm-reload"] + argv
+    code = reload.main()
+    left = gateway_store.read_json(reload.STATE, {})
+    check("%s: no restart after 7 h of rpm/tpm drift (the old rule restarted at 6 h)" % " ".join(argv), code == 0 and not restarted, said)
+    check("... the v3 drift record is dropped", "soft_hash" not in left and "soft_since" not in left, sorted(left))
+check("the rows' rpm/tpm and timeout are not a row the proxy lacks", reload.rows_not_held({}) == [])
+check("and the running copy now carries the new numbers (the callbacks read config.yaml anyway)", "rpm: 25" in read(RUNNING))
 reload.subprocess.run = real_run
 
 shutil.rmtree(WORK, ignore_errors=True)

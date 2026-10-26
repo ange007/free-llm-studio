@@ -726,6 +726,9 @@ def _hold(lane, picked):
         picked = _stability.hold_members(name, tier, picked, lane.models, pol)
         picked = _stability.hold_head(name, tier, picked, pol, lane.heads_taken)
         picked = _ordering.measured_head_first(name, tier, picked, pol)
+        # a head that works keeps it for its tenure; `counted`: the provider this lane's head is counted on so far (this run's HEAD_COUNT delta)
+        counted = next((p for p, n in _state.HEAD_COUNT.items() if n > lane.counts_before.get(p, 0)), None)
+        picked = _stability.keep_head_tenure(name, tier, picked, pol, lane.heads_taken, counted=counted)
     return picked
 
 
@@ -807,7 +810,7 @@ def plan_lane(name, tier, models, pol, prober=None, store=None, timeout=30, forc
         return bool((unprobed_ok and r.get("unprobed")) or r.get("ok") or r.get("slow")
                     or _evidence.probe_failure_kind(r.get("error") or "") == "busy")
     lane = types.SimpleNamespace(name=name, tier=tier, models=models, pol=pol, scorer=scorer, score_top=score_top, full=full,
-                                 heads_taken=heads_taken, answers=_answers, queued=queued)
+                                 heads_taken=heads_taken, answers=_answers, queued=queued, counts_before=dict(_state.HEAD_COUNT))
     for one_pass in PASSES:
         picked = one_pass(lane, picked)
     _book(lane, picked, usage_now)

@@ -358,6 +358,13 @@ def _get_timeout(self, kwargs, data):
     value = _original_get_timeout(self, kwargs=kwargs, data=data)
     cut = None
     try:
+        # The rows' rpm/tpm, as config.yaml has them now (model-plan's traffic shares), onto the router's deployments: once per write.
+        moved = live_timeout.apply_rates(self) if live_timeout is not None else 0
+        if moved:
+            _say("live-rates: %d deployment(s) took config.yaml's rpm/tpm - no restart" % moved)
+    except Exception:                                             # noqa: BLE001 - the deployments keep their numbers
+        pass
+    try:
         # The row's own value, as config.yaml has it now (model-plan --adapt), unless the caller set one.
         if live_timeout is not None and value == (data or {}).get("timeout"):
             meta = _metadata(kwargs) or {}

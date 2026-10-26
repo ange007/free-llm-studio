@@ -3,6 +3,28 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-26 (c) — the proxy restarts only for what a restart alone can apply, and a lane's head keeps its tenure
+
+Measured on the reference gateway over the 7 days to 2026-10-26: 146 starts of the proxy, 106 of them asked by the planner. Since rows go
+in live (2026-10-25) the planner still caused restarts three ways, and a replay of the week's 552 config snapshots under the new rules
+leaves 24 restarts (3.4 a day), every one an install, the operator, a crash or a change only a restart takes; under the 2026-10-25 rules
+the same week gives 37.
+
+* **`live_timeout.apply_rates` (called from `chain_deadline`'s attempt hook): a row's `rpm`/`tpm` go onto the router's deployments in place
+  when config.yaml changes; `litellm-reload` has no rpm/tpm "soft" hash any more.** Every one of the 166 config changes of the week moved
+  an rpm/tpm share, and that drift restarted the proxy every 6 h (13 restarts in the replay). `tests/live-rates.py`.
+* **`litellm-reload`: a live apply compares config.yaml with what the proxy started with (`state["parts"]`), not with the running copy; every
+  row it does not apply says why; a proxy that does not answer `/model/info` is asked 3 times; a restart for a change outside the rows names
+  the parts that changed (`digest_parts`: each setting, the `.env`, each module).** 2026-10-25 08:40 and 09:07: `plan-fb2` changed model, the
+  copy pruned it out of `content_policy_fallbacks` (a key the proxy never re-reads), and two restarts followed for rows alone, without a word.
+  `tests/reload-live-rows.py` sections 2, 4 and 6.
+* **`gateway_store.stamp_heads` (every config writer) stamps `model_info.head_since`; `stability.keep_head_tenure` (the last step of `_hold`)
+  puts a live head that still works back in front until it has held the head `stability.dwell_hours` (24 h).** 222 head changes in the week,
+  89 of them back to a head that had left the lane in the 6 h before: the dwell counted from when the route entered the lane, so a member of
+  many days that took the head an hour ago could be moved by the next swing. A head that fails, may no longer lead, lacks a measured
+  requirement or loses its provider to another lane's head still goes; `head_since` is not part of a row's digest (no restart, no live row).
+  `tests/head-tenure.py`.
+
 ## 2026-10-26 (b) — a held lane member is the row of the provider it really is
 
 * **`ordering.live_owners` / `ordering.member_rows`: the hold (`stability.hold_members`, `marked.hold_marked`) matches a live deployment to a catalogue row of the provider its
