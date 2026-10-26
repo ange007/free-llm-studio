@@ -11,7 +11,8 @@ language: a rig whose language is English acts exactly as a Ukrainian one does. 
   (`rigcore.common.mergetruth` is the one owner of "merged").
 * `NO_GREEN` the gate refused; `NO_TASK` a task room that names no task; `NO_STATE` the tree's state could not be read.
 * `DIRTY`, `OVERLAP` the owner's uncommitted work stands in the way; `CONFLICT` the merge conflicts; `NOT_MERGED` anything else that
-  stopped it (the detail says what); `PATCH_FAILED` a resolver's patch did not apply.
+  stopped it (the detail says what); `PATCH_FAILED` a resolver's patch did not apply; `TREE_BUSY` a project sync holds the tree's lease (nothing was
+  touched: the next pass tries again, `rigcore.common.treelease`).
 
 Stdlib only; `result_words` imports the catalogue when it is asked for one.
 """
@@ -27,8 +28,9 @@ OVERLAP = "overlap"
 CONFLICT = "conflict"
 NOT_MERGED = "not_merged"
 PATCH_FAILED = "patch_failed"
+TREE_BUSY = "tree_busy"
 
-CODES = (MERGED, ALREADY, MISSING, NO_GREEN, NO_TASK, NO_STATE, DIRTY, OVERLAP, CONFLICT, NOT_MERGED, PATCH_FAILED)
+CODES = (MERGED, ALREADY, MISSING, NO_GREEN, NO_TASK, NO_STATE, DIRTY, OVERLAP, CONFLICT, NOT_MERGED, PATCH_FAILED, TREE_BUSY)
 LANDED = (MERGED, ALREADY)           # the work is in the base: nothing is left for the owner to do about the branch
 
 
@@ -78,4 +80,4 @@ def result_words(code):
 
 __all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "GATE_CODES", "GateWhy", "gate_code",
            "CODES", "LANDED","MERGED", "ALREADY", "MISSING", "NO_GREEN", "NO_TASK", "NO_STATE", "DIRTY", "OVERLAP", "CONFLICT",
-           "NOT_MERGED", "PATCH_FAILED", "landed", "result_words"]
+           "NOT_MERGED", "PATCH_FAILED", "TREE_BUSY", "landed", "result_words"]

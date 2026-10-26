@@ -337,6 +337,7 @@
  "merge.result.conflict": "conflict",
  "merge.result.not_merged": "not merged",
  "merge.result.patch_failed": "patch did not apply",
+ "merge.result.tree_busy": "the tree is being synced, retry shortly",
  "merge.unblock.missing": "{project}: branch `{branch}` is not visible to the rig, and nothing proves it was merged: neither the branch's head nor the merge commit its record names is in the base. The task's record and its other attempts are left as they are. Check the branch (was it deleted by hand, is the project's folder the same one) and press merge again.",
  "merge.missing_note": "The branch `{branch}` is not visible to the rig and nothing proves it was merged, so the record is kept and nothing is closed. Check the branch (was it deleted by hand, is the project's folder the same one), then press merge again - or, if you know it was merged, press \"mark merged\": the record then says so, with who and when.",
  "merge.mark.button": "mark merged",

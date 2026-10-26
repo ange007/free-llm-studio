@@ -11,7 +11,6 @@ The format follows the stage files the owner split by hand (pie-js-24-s15-s1.., 
 `parent:`, `depends_on:` (the previous stage), `files:`, `check:`, `acceptance:`, `generated_by: split` and a short
 `## Steps`; the parent gets one `blocked_on:` line, which `rig-autodispatch` and the panel already read.
 """
-import fcntl
 import io
 import json
 import os
@@ -34,6 +33,7 @@ import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
+import rigcore.common.treelease as _treelease
 
 # rig-model-2026-10-04-a-presiding-service-for-planning-and-review: the split asks the presiding lane `lead`
 # (the owner's lead provider first, then the strongest free models, 300 s per call). `strong` stays the
@@ -825,7 +825,7 @@ def _note_rig_writes(root, files):
             pass
 
 
-ADVANCE_LOCK = "rig-advance.lock"     # in the checkout's .git: one rig write into a checkout at a time
+# one rig write into a checkout at a time: the tree lease (`rigcore.common.treelease`), see commit_files
 ADVANCE_WAIT_S = 300
 
 
@@ -844,24 +844,15 @@ def commit_files(root, scratch_base, key, files, message, rig=False, author=None
     # commit and the index the other's tree, and every later write refused the "uncommitted edits"). flock: the writers share one host.
     if not os.path.isdir(os.path.join(root, ".git")):
         return "", "not a git checkout"
+    # The tree lease (`rigcore.common.treelease`) is the one lock: it excludes the other rig writers (they wait, up to ADVANCE_WAIT_S) and a project sync
+    # (never waited for: the answer says how long, and the caller - a panel write: 409; the dispatcher: its next pass - tries again).
     try:
-        fh = open(os.path.join(root, ".git", ADVANCE_LOCK), "a")
-    except OSError as e:
-        return "", "the advance lock cannot be opened: %s" % str(e)[:120]
-    with fh:
-        deadline = time.time() + ADVANCE_WAIT_S
-        while True:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.time() > deadline:
-                    return "", "another rig write into this checkout held it for %d s" % ADVANCE_WAIT_S
-                time.sleep(1)
-        try:
+        with _treelease.held(root, wait=ADVANCE_WAIT_S):
             return _commit_files_unlocked(root, scratch_base, key, files, message, rig, author)
-        finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
+    except _treelease.TreeBusy as busy:
+        return "", str(busy)
+    except OSError as e:
+        return "", "the tree lease cannot be taken: %s" % str(e)[:120]
 
 
 def _commit_files_unlocked(root, scratch_base, key, files, message, rig, author):

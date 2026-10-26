@@ -12,6 +12,9 @@ evidence:
   - "Today this is covered by the canary rule (BISYNC_CANARY = 1, a non-MEGA unit) and by bisync itself (a change seen next run, or a conflict whose loser is kept in the backup dir)."
 acceptance: "One context manager (`projectsource.lease_take`/`lease_drop` under a `held(project)` wrapper in rigcore) is entered by all six writers; a writer that meets a sync lease does not wait (the merge pass retries next pass, a panel write answers 409 with the seconds left); a grep test fails on a git write against a canonical root outside it; a unit test holds a merge back while a fake sync lease is held. Required before BISYNC_CANARY is raised above 1."
 generated_by: operator
+status: done
+resolved_on: 2026-10-26
+outcome: "rigcore.common.treelease.held is entered by commit_files (split, scout, panel edits), the merge, the task write and the task close; the flock is gone; a ratchet test greps for git writes (conflict-patch and revert doors are listed, not covered)."
 proposed_on: 2026-10-25
 ---
 

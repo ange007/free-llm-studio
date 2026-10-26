@@ -3,6 +3,7 @@ a failed fast-forward that leaves untracked, byte-identical files behind, siblin
 the task-file close-move commands (design section 4.2, step 05 - the merge itself, straight after
 merge.policy)."""
 import base64
+import contextlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.treelease as _treelease
 import rigcore.common.stageclose as _stageclose
 from rigcore import git as _git
 import rigcore.merge.dirt as _dirt
@@ -515,7 +517,25 @@ def git_finish_branch(cid, projects, branch, title, source=""):
     the gate (`merge_allowed`) is asked here, and every merge that lands leaves one line in the merge ledger and in the goal
     record (`rigcore.common.mergetruth`) - the gate state it passed, its head, its commits. `apply_conflict_patch` is the one
     other door and asks the same gate and writes the same line.
+
+    Every project's canonical tree is leased for the whole merge (`rigcore.common.treelease`, design 2026-10-25, 4.3): a project sync that holds
+    it is not waited for - the result is `TREE_BUSY` with the seconds left, nothing was touched, and the next pass (the automatic merge's, or the
+    owner's next press) tries again.
     """
+    with contextlib.ExitStack() as leases:
+        for project in sorted(set(projects or [])):
+            try:
+                leases.enter_context(_treelease.held(os.path.join(_config.projects_root(), project), minutes=MERGE_LEASE_FOR))
+            except _treelease.TreeBusy as busy:
+                _common.log("merge:", "%s: %s" % (project, busy))
+                return [(p, _code.TREE_BUSY, str(busy)) for p in (projects or [])]
+        return _git_finish_branch_locked(cid, projects, branch, title, source)
+
+
+MERGE_LEASE_FOR = 30                # a merge's lease if its process dies; the merge step's own stamp lives 1800 s (rig_step above)
+
+
+def _git_finish_branch_locked(cid, projects, branch, title, source=""):
     # The gate: a tick in the plan is written by the same one whose work it judges, so it cannot be the criterion.
     allowed, why = _policy.merge_allowed(cid)
     if not allowed and _policy.self_heal_refusal(cid, why, force=True):

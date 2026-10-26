@@ -32,6 +32,7 @@ CLI (read-only; runs on the app host against the live tree, or anywhere with --r
     projectsource.py render UNIT [--rclone] [--root R]   the generated .megaignore (or rclone filter) of a unit
 """
 import json
+import uuid
 import os
 import re
 import sys
@@ -268,20 +269,29 @@ def lease_take(root, key, holder, run="", minutes=10, now=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     body = json.dumps({"holder": holder, "host": os.uname().nodename, "run": run, "taken": int(now), "expires": int(now + minutes * 60)})
     for _attempt in (1, 2):
+        # The body is written to a private file first and LINKED into place: link fails if the lease exists (atomic, also on NFS) and the lease
+        # is never seen half-written (an empty file read as "unreadable" let a second taker break the first one's fresh lease).
+        tmp = "%s.%d.%s.tmp" % (path, os.getpid(), uuid.uuid4().hex[:8])
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(body)
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            os.link(tmp, path)
+            return ""
         except FileExistsError:
             held = lease_read(root, key)
             if held and held.get("expires", 0) > now:
                 return "%s %s until %d" % (held.get("holder", "?"), held.get("run", ""), held.get("expires", 0))
+            if lease_read(root, key) == held:                       # still the same dead lease: broken once
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+            continue
+        finally:
             try:
-                os.remove(path)                                     # expired (or unreadable): broken once
+                os.remove(tmp)
             except OSError:
                 pass
-            continue
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(body)
-        return ""
     return "the lease file could not be made"
 
 

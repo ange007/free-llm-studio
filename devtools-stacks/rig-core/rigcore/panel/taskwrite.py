@@ -16,6 +16,7 @@ import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
 import rigcore.common.text as _text
+import rigcore.common.treelease as _treelease
 import rigcore.merge.policy as _policy
 import rigcore.panel.taskclose as _taskclose
 import rigcore.panel.taskedit as _taskedit
@@ -165,6 +166,15 @@ def add_task_write(data):
     if (data or {}).get("dry_run"):
         return {"ok": True, "dry_run": True, "id": task_id, "path": os.path.relpath(target_path, root).replace(os.sep, "/"), "queue": queue, "findings": rows}, 200
 
+    try:
+        with _treelease.held(root):                    # the tree lease (design 2026-10-25, 4.3): a sync holding it makes this a 409 with the seconds left
+            return _write_and_commit(root, target_path, body, task_id, queue, rows)
+    except _treelease.TreeBusy as busy:
+        return {"ok": False, "error": str(busy), "retry_after": busy.seconds}, 409
+
+
+def _write_and_commit(root, target_path, body, task_id, queue, rows):
+    """The task file's write and its commit, inside the tree lease."""
     try:
         _taskfile.write_task(target_path, body)
     except OSError as error:

@@ -17,6 +17,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.stageclose as _stageclose
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.treelease as _treelease
 import rigcore.panel.stores as _stores
 import rigcore.panel.taskwrite as _taskwrite
 from rigcore import _legacy_panel
@@ -156,6 +157,16 @@ def _merge_diffstat(root, merge_sha):
 
 
 def move_task_file_committed(project, task, message, name="owner", email="owner@panel", outcome=None, stages_merged=None):
+    """`_move_task_file_committed_locked` (below: what it does and returns) inside the project's tree lease (design 2026-10-25, 4.3). A sync holding the
+    lease is not waited for: (`""`, why) with the seconds left, and the task stays open for the next close."""
+    try:
+        with _treelease.held(os.path.join(_legacy_panel.PROJECTS_ROOT, project)):
+            return _move_task_file_committed_locked(project, task, message, name, email, outcome, stages_merged)
+    except _treelease.TreeBusy as busy:
+        return "", str(busy)
+
+
+def _move_task_file_committed_locked(project, task, message, name="owner", email="owner@panel", outcome=None, stages_merged=None):
     """Move `docs/TASKS/<task>.md` into `done/` **as a commit**, through a scratch integration
     worktree cut from the project's own current HEAD - never a bare filesystem rename in the owner's
     live main checkout, and never a commit made directly in it either.

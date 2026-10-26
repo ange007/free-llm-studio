@@ -23,6 +23,7 @@ import rigcore.common.parked as _parked
 import rigcore.common.projectmode as _projectmode
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
+import rigcore.common.treelease as _treelease
 from rigcore import git as _git
 import rigcore.gate.tree as _tree
 import rigcore.merge.breaker as _breaker
@@ -140,6 +141,8 @@ def _automerge_run_due(cid, row, projects, branch, title):
                                  _i18n.t("automerge.hold.refused", condition=failed, detail=detail),
                                  _i18n.t("automerge.note.refused", condition=failed))
         return
+    if any(_treelease.busy(os.path.join(_config.projects_root(), p)) for p in projects):
+        return                          # a project sync holds a tree: the row stays scheduled and the next pass tries again (rigcore.common.treelease)
     state, text = card_act(cid, "merge", source="auto")
     fresh = _records.recall_goal(cid) or row
     fresh.pop("automerge_at", None)
