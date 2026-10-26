@@ -198,6 +198,7 @@ Served share read from the spend log (24 h): nothing in the log
    strong: 4 link(s) reordered so no two in a row share a provider (longest run now 1)
    strong: no candidate on a provider outside google, nim leads with the same evidence - left alone
    strong: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
+   strong: moonshotai/kimi-k3 (rated 91.0) leads, and is not the model that heads code
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
@@ -335,7 +336,7 @@ Served share read from the spend log (24 h): nothing in the log
           15  the key it reads, LLM7_API_KEY, is not in the environment
           12  answers at 30k but refuses tools (HTTP 400 'does not support tools') and got 0 of 2 answers exact - measured 2026-09-08
            9  agent_unfit `codestral`: gives up on a task within minutes (2026-09-07, three rooms)
-Agent lane heads (lead penalty 0 = passes every condition to lead; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
+Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane head rules; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
    code       nim              nvidia/nemotron-3-super-120b-a12b        penalty 0  p50/p95 - | fb1 gemini-3.1-flash-lite p50/p95 - | first 3: nim, google, openrouter (3 providers)
    review     google           gemini-3.5-flash                         penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
    reasoning  google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
@@ -344,18 +345,22 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
    interactive nim              z-ai/glm-5.3-flash                       penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b:fr p50/p95 - | first 3: nim, openrouter, nim (2 providers)
    google leads 3 agent lanes (review, reasoning, plan)
    nim leads 3 agent lanes (code, strong, interactive)
-   code       providers with a head that passes: google, nim, openrouter
+   code       providers with a head that passes: google, nim
+      openrouter       best nvidia/nemotron-3-super-120b-a12b:fr - no answer seen in the last 24 h (probe or traffic)
    review     providers with a head that passes: google
-      nim              best nvidia/nemotron-3-super-120b-a12b - penalty 1: volume reserve - below the lane's quality floor
-      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
+      nim              best nvidia/nemotron-3-super-120b-a12b - penalty 1: volume reserve - below the lane's quality floor; rated 48.8, under the lane's floor 55.0
+      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size; fails at our request size
    reasoning  providers with a head that passes: google
-      nim              best nvidia/nemotron-3-super-120b-a12b - penalty 1: volume reserve - below the lane's quality floor
-      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
+      nim              best nvidia/nemotron-3-super-120b-a12b - penalty 1: volume reserve - below the lane's quality floor; rated 48.8, under the lane's floor 55.0
+      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size; fails at our request size
    plan       providers with a head that passes: google
-      nim              best nvidia/nemotron-3.5-lightning-30b-a3 - penalty 4: tool rate 0.67 < 1.0
-      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
-   strong     providers with a head that passes: google, openrouter
-   interactive providers with a head that passes: google, nim, openrouter
+      nim              best nvidia/nemotron-3.5-lightning-30b-a3 - penalty 4: tool rate 0.67 < 1.0; rated 54.8, under the lane's floor 60
+      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size; rated 56.0, under the lane's floor 60
+   strong     providers with a head that passes: nim
+      google           best gemini-3.1-flash-lite - rated 55.0, under the lane's floor 70
+      openrouter       best nvidia/nemotron-3-super-120b-a12b:fr - rated 48.8, under the lane's floor 70
+   interactive providers with a head that passes: google, nim
+      openrouter       best nvidia/nemotron-3-super-120b-a12b:fr - no answer seen in the last 24 h (probe or traffic)
 
    the same model through another provider is the first fallback: nvidia/nemotron-3-nano-omni-30b-a3b-reasonin (openrouter)
    the same model through another provider is the first fallback: nvidia/nemotron-3-super-120b-a12b:free (openrouter)

@@ -47,9 +47,10 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 3 gemini-3.5-flash-lite                google         score 0.59 | coding     46% bench  100% speed  100% limit   42% reliab 100%p free | p50/p95 -
    fallback 4 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.44 | coding     26% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
-Agent lane heads (lead penalty 0 = passes every condition to lead; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
+Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane head rules; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
    code       nim              nvidia/nemotron-3-super-120b-a12b        penalty 0  p50/p95 - | fb1 gemini-3.1-flash-lite p50/p95 - | first 3: nim, google, openrouter (3 providers)
-   code       providers with a head that passes: google, nim, openrouter
+   code       providers with a head that passes: google, nim
+      openrouter       best nvidia/nemotron-3-super-120b-a12b:fr - no answer seen in the last 24 h (probe or traffic)
 
   keys: 5 name(s) asked for by the config, 4 in /etc/litellm/.env, 1 missing
   [!!] snippet          openai/codestral-latest                        reads LLM7_API_KEY, which is not in /etc/litellm/.env

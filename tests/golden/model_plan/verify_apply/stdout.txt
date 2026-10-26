@@ -237,6 +237,7 @@ Served share read from the spend log (24 h): nothing in the log
    strong: 4 link(s) reordered so no two in a row share a provider (longest run now 1)
    strong: no candidate on a provider outside google, nim leads with the same evidence - left alone
    strong: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
+   strong: z-ai/glm-5.3-flash (rated 75.1) leads, and is not the model that heads code
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
@@ -381,7 +382,7 @@ Served share read from the spend log (24 h): nothing in the log
          132  no quality rating at all - arbiter does not admit an unrated model
           72  x-ratelimit-limit-req-minute: 0 on our key - 429 to the first call of a quiet minute while codestral answers (2026-09-23)
           48  x-ratelimit-limit-req-minute: 0 on our key - 429 to the first call of a quiet minute (2026-09-23)
-Agent lane heads (lead penalty 0 = passes every condition to lead; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
+Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane head rules; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
    code       nim              nvidia/nemotron-3-super-120b-a12b        penalty 8  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b:fr p50/p95 - | first 3: nim, openrouter, nim (2 providers) - did not answer the probe in time
    review     google           gemini-3.5-flash                         penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, google (2 providers)
    reasoning  google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
@@ -390,17 +391,24 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
    interactive google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 z-ai/glm-5.3-flash p50/p95 - | first 3: google, nim, openrouter (3 providers)
    google leads 4 agent lanes (review, reasoning, plan, interactive)
    nim leads 2 agent lanes (code, strong)
-   code       providers with a head that passes: google, openrouter
-   review     providers with a head that passes: google, nim
-      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
-   reasoning  providers with a head that passes: google, nim
-      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
-   plan       providers with a head that passes: google, nim
-      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
+   code       providers with a head that passes: none
+      google           best gemini-3.5-flash - 20 requests/day cannot carry a room lane (needs 300)
+      nim              best golden/inherits-tools-5 - no answer seen in the last 24 h (probe or traffic)
+      openrouter       best nvidia/nemotron-3-super-120b-a12b:fr - no answer seen in the last 24 h (probe or traffic)
+   review     providers with a head that passes: google
+      nim              best golden/inherits-tools-5 - no answer seen in the last 24 h (probe or traffic)
+      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size; fails at our request size
+   reasoning  providers with a head that passes: google
+      nim              best golden/inherits-tools-5 - no answer seen in the last 24 h (probe or traffic)
+      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size; fails at our request size
+   plan       providers with a head that passes: google
+      nim              best golden/inherits-tools-5 - no answer seen in the last 24 h (probe or traffic)
+      openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size; rated 56.0, under the lane's floor 60
    strong     providers with a head that passes: nim
-      google           best gemini-3.1-flash-lite - penalty 8: did not answer the probe in time
-      openrouter       best nvidia/nemotron-3-ultra-550b-a55b:fr - penalty 16: fails at our request size
-   interactive providers with a head that passes: google, nim, openrouter
+      google           best gemini-3.1-flash-lite - penalty 8: did not answer the probe in time; rated 55.0, under the lane's floor 70
+      openrouter       best nvidia/nemotron-3-ultra-550b-a55b:fr - penalty 16: fails at our request size; rated 27.3, under the lane's floor 70
+   interactive providers with a head that passes: google, nim
+      openrouter       best nvidia/nemotron-3-super-120b-a12b:fr - rated 48.8, under the lane's floor 51.2
 
    the same model through another provider is the first fallback: nvidia/nemotron-3-super-120b-a12b:free (openrouter)
    pin code refused: it does not pass the tier's own gates (agent_unfit `nemotron-3-nano-omni`: answers with non-text tokens (2026-09-04, 2026-09-07))
