@@ -395,6 +395,7 @@ model_list:
     client: 'no'
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: bulk-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -476,6 +477,7 @@ model_list:
     client: quick
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: fast-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -721,6 +723,7 @@ model_list:
     client: think
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: reasoning-fb1
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -898,6 +901,7 @@ model_list:
     client: agent
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: strong-fb1
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -964,6 +968,7 @@ model_list:
     chain_budget: 450
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: review-static-fb1
   litellm_params:
     model: gemini/gemini-2.5-flash-lite
@@ -1049,6 +1054,7 @@ model_list:
     client: 'no'
     chain_budget: 450
     free: true
+    head_since: 1788791400
 - model_name: arbiter-fb1
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -1134,6 +1140,7 @@ model_list:
     client: 'no'
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: condense-fb1
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -1217,6 +1224,7 @@ model_list:
     chain_budget: 50
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: interactive-fb1
   litellm_params:
     model: nvidia_nim/z-ai/glm-5.3-flash
@@ -1302,6 +1310,7 @@ model_list:
     client: 'no'
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: lead-fb1
   litellm_params:
     model: openai/deepseek-ai/DeepSeek-V3.2
@@ -1452,6 +1461,7 @@ model_list:
     client: 'no'
     free: true
     since: 1788791400
+    head_since: 1788791400
 - model_name: last-chance-fb1
   litellm_params:
     model: openai/deepseek-ai/DeepSeek-V3.2
