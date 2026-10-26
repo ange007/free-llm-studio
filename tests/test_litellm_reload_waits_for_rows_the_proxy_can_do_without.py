@@ -36,10 +36,12 @@ def _setup(litellm_reload, monkeypatch, tmp_path, wanted, cooling=None, snapshot
         return yaml.safe_dump({"model_list": rows, "router_settings": {"fallbacks": []}}, sort_keys=False)
     (tmp_path / "config.yaml").write_text(dump(wanted), encoding="utf-8")
     (tmp_path / "config.running.yaml").write_text(dump(RUNNING), encoding="utf-8")
-    hard, soft = litellm_reload.digest()
-    state = {"hash": hard, "soft_hash": soft, "rows": [], "restarted_at": time.time() - 7200}
+    hard, parts = litellm_reload.digest(), litellm_reload.digest_parts()
+    state = {"hash": hard, "parts": parts, "rows": [], "restarted_at": time.time() - 7200}
     state.update(state_extra or {})
     litellm_reload.save(state)
+    with open(litellm_reload.STARTED, "w", encoding="utf-8") as fh:  # what `--publish` records before every start
+        json.dump({"at": state["restarted_at"], "parts": parts, "hash": hard}, fh)
     cooldowns = tmp_path / "cooldowns.json"
     if snapshot:
         cooldowns.write_text(json.dumps({"written": time.time(), "cooldowns": [
@@ -213,9 +215,14 @@ def test_the_recheck_timer_applies_a_hold_that_reached_its_maximum_and_is_silent
     _main(litellm_reload, monkeypatch, "--recheck", "--why", "lazy-recheck")
     assert restarted and litellm_reload.load()["lazy_since"] == 0
 
-    restarted, asked = _setup(litellm_reload, monkeypatch, tmp_path, wanted, state_extra={"lazy_since": time.time() - 60})
+    # a hold already under way: its live-apply refusal was said once when it began (`declined` keeps the reason)
+    said = "the proxy did not answer /model/info %d times in a row" % litellm_reload.LIVE_ASKS
+    monkeypatch.setattr(litellm_reload, "LIVE_ASK_GAP", 0)
+    restarted, asked = _setup(litellm_reload, monkeypatch, tmp_path, wanted,
+                              state_extra={"lazy_since": time.time() - 60, "declined": said})
     _main(litellm_reload, monkeypatch, "--recheck", "--why", "lazy-recheck")
-    assert not restarted and not any(a[:1] == ["logger"] for a in asked), "still held: the timer says nothing"
+    assert not restarted and not any(a[:1] == ["logger"] for a in asked), ("still held: the timer says nothing",
+                                                                          [a for a in asked if a[:1] == ["logger"]])
 
 
 def test_the_recheck_units_call_the_tool_every_five_minutes():

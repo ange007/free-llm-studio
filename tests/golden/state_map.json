@@ -66,11 +66,14 @@
  },
  "HEAD_COUNT": {
   "readers": [
+   "_hold",
+   "plan_lane",
    "provider_headroom"
   ],
   "writers": [
    "hold_head",
    "keep_apart",
+   "keep_head_tenure",
    "one_head_per_provider",
    "step_off_failing_head"
   ]
@@ -267,6 +270,7 @@
  },
  "_PREVIOUS": {
   "readers": [
+   "head_since",
    "live_members",
    "live_owners",
    "previous_position"

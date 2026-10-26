@@ -99,8 +99,8 @@ class _Result:
 def _reload_rig(litellm_reload, monkeypatch, tmp_path, served, state_extra=None):
     """A file naming code+review+reasoning, a state whose hash matches it, a router listing `served`."""
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(_config("code", "review", "reasoning")))
-    hard, soft = litellm_reload.digest()
-    state = {"hash": hard, "soft_hash": soft, "digest_version": litellm_reload.DIGEST_VERSION, "restarted_at": 0}
+    hard, parts = litellm_reload.digest(), litellm_reload.digest_parts()
+    state = {"hash": hard, "parts": parts, "digest_version": litellm_reload.DIGEST_VERSION, "restarted_at": 0}
     state.update(state_extra or {})
     litellm_reload.save(state)
     restarted = []
