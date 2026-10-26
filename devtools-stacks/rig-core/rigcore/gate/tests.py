@@ -15,6 +15,7 @@ import rigcore.common.waits as _waits
 import rigcore.actions.result as _result
 import rigcore.gate.validate as _validate
 import rigcore.gate.check as _check
+import rigcore.gate.consumers as _consumers
 import rigcore.gate.landing as _landing
 import rigcore.gate.e2e as _e2e
 import rigcore.gate.packs as _packs
@@ -100,6 +101,15 @@ def _suite_run(tool, args, label="", timeout=None):
 
 
 def gate_run(cid, project=None):
+    """`measure_run` (the run of the room's own project(s)), and - for the room's whole measurement, once that run is green - the consumers of a library
+    it changes (`gate.consumers.ensure_consumers`: setting `consumer_checks`, a verdict kept per head, never an error here). Returns `measure_run`'s answer unchanged."""
+    green, line = measure_run(cid, project)
+    if green is True and project is None:
+        _consumers.ensure_consumers(cid)
+    return green, line
+
+
+def measure_run(cid, project=None):
     """Measure a full run in the task's tree ourselves. Returns (green|None, the line).
 
     None is not "red" but "not measured": without an exit code we know nothing, and the gate stays shut. We

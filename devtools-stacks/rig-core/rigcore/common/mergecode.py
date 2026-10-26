@@ -38,7 +38,7 @@ LANDED = (MERGED, ALREADY)           # the work is in the base: nothing is left 
 # sentence (`merge_why`, in the language in effect) is only shown. `NEEDS_REVIEW`: a review of this head is what is missing (never read,
 # asked for changes, said nothing, an approval bound to an older head, an heir's approval). `WEAK_APPROVAL`: an `ok` from a reader the review
 # lane would not lead with; the rig asks the second review itself, so the button starts none. `RED`: the run or the task's check came out
-# red. `NO_RUN`: no valid measured run of this head. `BLOCKED`: the room's own outcome stops it. `OTHER`: any other refusal (hygiene, validate,
+# red. `CONSUMER`: a library change not proven on its consumers (`gate.consumers`: one is red, or not measured). `NO_RUN`: no valid measured run of this head. `BLOCKED`: the room's own outcome stops it. `OTHER`: any other refusal (hygiene, validate,
 # overlap, core pin, a stage waiting for the last stage ...); the sentence says which. `OK`: the gate is open.
 GATE_OK = "ok"
 NEEDS_REVIEW = "needs_review"
@@ -47,7 +47,8 @@ RED = "red"
 NO_RUN = "no_run"
 BLOCKED = "blocked"
 OTHER = "other"
-GATE_CODES = (GATE_OK, NEEDS_REVIEW, WEAK_APPROVAL, RED, NO_RUN, BLOCKED, OTHER)
+CONSUMER = "consumer"
+GATE_CODES = (GATE_OK, NEEDS_REVIEW, WEAK_APPROVAL, RED, NO_RUN, BLOCKED, CONSUMER, OTHER)
 
 
 class GateWhy(str):
@@ -78,6 +79,6 @@ def result_words(code):
     return _i18n.t("merge.result.%s" % code) if code in CODES else code
 
 
-__all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "GATE_CODES", "GateWhy", "gate_code",
+__all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "CONSUMER", "GATE_CODES", "GateWhy", "gate_code",
            "CODES", "LANDED","MERGED", "ALREADY", "MISSING", "NO_GREEN", "NO_TASK", "NO_STATE", "DIRTY", "OVERLAP", "CONFLICT",
            "NOT_MERGED", "PATCH_FAILED", "TREE_BUSY", "landed", "result_words"]

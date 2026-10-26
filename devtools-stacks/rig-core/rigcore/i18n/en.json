@@ -671,5 +671,18 @@
  "unexplained.card_resumed": "Resumed by the sweep: it had been paused for {minutes} min and nothing recorded who paused it or why. If it is paused again within the hour it is left paused.",
  "unexplained.resumed": "Resumed a room paused by an unknown caller: {rooms}. Nothing in the rig's records says who paused it or why.",
  "unexplained.warn": "Room {room} ({task}) was paused again by an unknown caller within {hours} h of being resumed. It is left paused; it ends after {close} h if nobody takes it.",
- "unexplained.closed": "Ended {rooms}: paused by an unknown caller and silent for over {hours} h. The branches are kept as they are."
+ "unexplained.closed": "Ended {rooms}: paused by an unknown caller and silent for over {hours} h. The branches are kept as they are.",
+ "gate.consumers.red": "consumer {consumer} is red with {library} at this branch: {line}",
+ "gate.consumers.unverified": "consumer {consumer} is not proven against {library}: {line} - unknown is not green",
+ "gate.consumers.pending": "the consumers of the library are not yet measured on this head ({head}) - the change is not proven on them",
+ "gate.consumers.no_map": "the shared-code map (shared-map.json) has no answer for {library} - its consumers are unknown",
+ "gate.consumers.none": "no application consumes {library} in the shared-code map",
+ "gate.consumers.stage0": "a stage-0 room (red on purpose) is not merged alone",
+ "gate.consumers.docs_only": "the diff holds only docs and tests - no consumer can break",
+ "gate.consumers.no_answer": "serverkit did not answer",
+ "gate.consumers.no_suite": "{app} has no unit, type or php test suite to run",
+ "gate.consumers.no_probe": "override not effective: the run does not show the branch's library tree mounted in the consumer",
+ "gate.consumers.base_unread": "red ({line}) and the same suite on the canonical library could not be read",
+ "gate.consumers.red_on_base": "{count} failure(s), all red on the canonical library too",
+ "gate.consumers.conflict": "the branch does not merge into its target - consumers not measured"
 }

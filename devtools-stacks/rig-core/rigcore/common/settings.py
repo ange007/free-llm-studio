@@ -230,7 +230,7 @@ SETTINGS = (
             page={"section": "messenger_what", "placeholder": "23:00"}),
     Setting("quiet_to", "time", "08:00", "notify",
             page={"section": "messenger_what", "placeholder": "08:00"}),
-    # Whether the rig runs the projects that import a changed library. Until the consumer gate exists the text a library room reads
+    # Whether the rig runs the projects that import a changed library (`gate.consumers`). While it is not `on` the text a library room reads
     # says so (`prompts.consumers_rule`); only `on` may claim the rig proves the change on its consumers.
     Setting("consumer_checks", "choice", "off", "operator", options=("off", "shadow", "on"), reload="room",
             owner="rigcore.common.prompts (the library room's consumers sentence)",

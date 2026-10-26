@@ -15,6 +15,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.taskfile as _taskfile
+import rigcore.gate.consumers as _consumers
 import rigcore.gate.check as _check
 import rigcore.gate.hygiene as _hygiene
 import rigcore.gate.tests as _tests
@@ -527,6 +528,11 @@ def merge_gate(cid):
         if row.get("test_scope") == "частковий":
             return _shut_with(_code.NO_RUN, "прогін у записі звужений (%s) - для гілки потрібен повний"
                            % (_findings.clean_test_line(row.get("test_line")) or "без подробиць"))
+        # rig-gate-2026-10-25: a library change is also proven on its consumers' unit and type suites, run with the library at this branch
+        # (`gate.consumers`, setting `consumer_checks`): a red consumer, or one not measured on this head, holds the merge; `off` and `shadow` hold nothing.
+        cons_ok, cons_why = _consumers.consumer_hold(row, str(row.get("test_head") or ""))
+        if not cons_ok:
+            return _shut_with(_code.CONSUMER, cons_why)
         # a-project-without-a-test-suite-can-never-merge: "лише білд"/"лише синтаксис" are never the
         # string "частковий" above, on purpose - a project with no suite at all is not "a suite run
         # partially", and the rule for one that has a suite is unchanged. Named here so the merge
