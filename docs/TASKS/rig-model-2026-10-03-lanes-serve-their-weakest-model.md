@@ -169,3 +169,7 @@ An independent review asked for these before install; all are in the branch with
 - `skipped_same_model` is recorded only when the skip changed the ladder's pick.
 - **Open risk, not fixed (review finding 7):** a cancelled hang may not appear as a failure in the spend log, so a head that hangs through the proxy can show a high
   answered ratio (`SERVED_MIN_ANSWERED`) and be kept as "its volume is limited". Needs a measurement of how cancelled calls are logged before the ratio can be trusted for a hanging head.
+
+## Audit 2026-10-26 (PARTLY)
+
+s1-s3 on installed (547099f6, lane_served.py, tests test_lane_served, test_planner_served_head). Remains: panel rendering of the served share, the two 7-day live proofs, s4 (first rung by measured outcome).

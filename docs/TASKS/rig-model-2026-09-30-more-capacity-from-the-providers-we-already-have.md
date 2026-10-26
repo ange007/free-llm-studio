@@ -249,3 +249,7 @@ as in the three lanes it already heads); (d) a cut call costs its cut seconds pl
 Install, in order: `rig/core-pin` (done on the branch), merge the core branch, `rig-ship` (installs `chain_deadline.py`, `latency_plan.py`,
 `live_timeout.py`, `model-reliability` and a modelplan release); the proxy restarts once (`chain_deadline` is imported at start; the box itself
 is read live); run `model-reliability` once; then a planner `--write` for `code` (and `plan`, unless switched off).
+
+## Audit 2026-10-26 (PARTLY)
+
+Item 1 done (f793579c, Mistral prompt_cache_key). Items 2-4 not shown; item 5 partly in docs/research/2026-10-01. Cache share by model is filed as rig-model-2026-10-18-prompt-cache-share-differs-by-model-from-zero-to-93-percent. No commit since 2026-10-18 touches items 2-4; re-cut to the open items only.

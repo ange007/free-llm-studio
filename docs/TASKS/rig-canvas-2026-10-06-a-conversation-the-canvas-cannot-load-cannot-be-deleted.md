@@ -23,3 +23,7 @@ Measured on 2026-10-06 with room 8d342789 (pf-03, paused, superseded by f87a8e05
 Source closed to `docs/TASKS/rejected/rig-canvas-2026-10-11-one-conversation-with-a-missing-event-prefix-500s-every-events-route.md` (full text preserved there).
 
 Carry-over (verifier): add the generic guard to this task's acceptance: 'a room whose events route 500s with `Unknown event_id` is marked unreadable once, not polled every pass'. Status of the specific case: it does not reproduce (verified 2026-10-13: 108 conversations, no event-index gaps, no 500s; conversation 8d342789 is gone; 0 `Event index gap` lines in 24 h).
+
+## Audit 2026-10-26 (REAL)
+
+Still open 2026-10-26: rigcore/panel/roomguard.py drop_unguarded_room (line 78) only reports "room NOT deleted (...)" when the canvas DELETE fails; there is no retired/ fallback, no unreadable-room guard and no test of a canvas that answers 500 on DELETE. Low frequency (example room 8d342789 is gone).

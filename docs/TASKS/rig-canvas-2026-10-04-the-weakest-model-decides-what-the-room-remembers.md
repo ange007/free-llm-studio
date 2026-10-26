@@ -57,3 +57,7 @@ Reading it: the lane's head is not better at keeping the task id (42% lost) than
 not the branch, and 59% of the open items are gone: the bridge check is needed whichever model writes. Limits: the task id exists in
 the first message of only 13 rooms (three of them hold 81 of the 131 rows), so the id and branch columns are a few rooms; the branch is
 taken from the user messages (a brief names an older branch next to the current one, so any of them counts).
+
+## Audit 2026-10-26 (PARTLY)
+
+Acceptance 1-4 done (condense lane 34f42cd8, summarycheck.py, nudges.condense_gaps, merge 01e7d9e7). Remains acceptance 5: condensations per room, task-drift incidents and tokens after install; nothing read since 2026-10-18.

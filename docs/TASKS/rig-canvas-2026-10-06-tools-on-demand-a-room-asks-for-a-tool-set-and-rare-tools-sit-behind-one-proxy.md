@@ -163,3 +163,7 @@ the entry did not ask for it. `tests/test_tools_on_demand_data.py`: both listing
 caching, the long list as the safe default, every `check:`-mapped runner in both lists, the lib guard reaching the `canvas-worker-profiles` URL.
 `tests/test_need_tools.py`: per-profile sets, the library escape (every unguarded target for both library trees), the not-offered-again heir,
 None from the canvas. The numbers above do not change (the short list is what a room gets once the new image is up).
+
+## Audit 2026-10-26 (PARTLY)
+
+Code is on installed since the 2026-10-20 squash (need_tools_v1 and find_tool/call_tool in rigcore/needtools.py, supervise/needtools.py, dispatch.py, host-scripts/canvas-worker-profiles, room-tool-block). Remains acceptance 4: the first-call prompt tokens per profile and the tool-call failure rate per model on the proxied families, before and after (target: full-profile floor down 5k tokens with no rise in failed calls); not measured.

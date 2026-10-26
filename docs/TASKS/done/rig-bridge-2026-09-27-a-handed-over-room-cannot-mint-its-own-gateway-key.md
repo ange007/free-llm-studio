@@ -32,6 +32,8 @@ proposed_on: 2026-09-27
 priority: P1
 estimate_h: 1
 triage: "Option b shipped in 4a43fca8 (archive: «rooms: one builder, one lane owner, one key and one spend header for…»): bridge asks the panel (dispatch.request_room_key -> review-server room_key_action), tests test_one_room_builder and test_one_room_builder_panel; live heir with key_alias not shown (2026-10-18)"
+status: done
+resolved_on: 2026-10-26
 ---
 
 # A handed-over room cannot mint its own gateway key
@@ -83,3 +85,7 @@ tell "unattributed" from "unread" for a reviewer too - but no second minting mec
 this pass's own instruction. Whichever of the two options below is chosen should mint for a reviewer
 the same way it mints for a hand-over heir: same token, same module, same caller shape - `start_reviewer`
 just becomes a second call site alongside `maybe_auto_handover`, not a reason to design differently.
+
+## Done (audit 2026-10-26)
+
+Option (b) is built (4a43fca8: bridge asks the panel through dispatch.request_room_key to review-server room_key_action; tests test_one_room_builder, test_one_room_builder_panel). Live read 2026-10-26 from /api/dash/rooms: 26 bridge-origin rooms carry a non-empty key_alias, 4 reviewer and 67 panel-dispatch rooms too; the only 3 rooms without one are an error room and a finished room of 2026-10-14 and one paused panel-dispatch room of 2026-10-25, none a fresh hand-over heir.

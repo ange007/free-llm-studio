@@ -55,3 +55,7 @@ dynamic tier - suffix, skills, secrets, date - still comes from the registry).
    merged room), tokens per turn (mean `prompt_tokens` of a room's first 10 calls from the gateway). Not lower first-round ok rate and
    fewer tokens per turn: widen to the other worker profiles (`... on worker-lib`, `... on worker-site`). Otherwise
    `rig/room-prompt-ab.sh off worker-app --apply`; new rooms are back on the SDK prompt, running rooms are unaffected.
+
+## Audit 2026-10-26 (PARTLY)
+
+Merged to installed (7b42b345, template room-system-prompt.j2, lean_prompt_profiles). Remains: the 6k-character target (reached -5150 chars) and the first-round ok-rate over 20 rooms against the control (rig/prompt-prefix-ab.py not read).

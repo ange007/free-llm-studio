@@ -126,3 +126,7 @@ that cannot be attributed to a service" reads as a logging defect when it is rea
 * One dead detail worth a line rather than a task: the `litellm-internal-health-check` bucket has matched
   **nothing since 2026-09-09** (22,013 rows all time, last one twelve days ago), which is consistent with
   `general_settings.background_health_checks: False`. The exclusion is harmless, not broken.
+
+## Audit 2026-10-26 (REAL)
+
+Still open (2026-10-18 read; the six model_group-to-model coalesce sites model-usage-json:47,137, model-repair:284, model-guard:670 remain): no single derivation of "which service served this call", no `unrouted`.

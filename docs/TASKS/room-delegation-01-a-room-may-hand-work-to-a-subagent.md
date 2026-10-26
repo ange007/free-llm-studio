@@ -154,3 +154,7 @@ the model already sees in its schema.
 ## Triage note (2026-10-13)
 
 Narrowed scope (triage 2026-10-13): 1671d34c (archive: «sub-agents work, and a room is now told it can use them») enabled task_tool_set and oh-subagents definitions; acceptance (measured delegated run vs control) has no done twin
+
+## Audit 2026-10-26 (PARTLY)
+
+Round trip proven on disposable runs (done twins room-delegation-02/04). Remains the real multi-part task against a no-delegation control (parent tokens, wall-clock); owner deferred 2026-09-28.

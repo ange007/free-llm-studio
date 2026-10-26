@@ -53,3 +53,7 @@ goal-watch, a bridge commit, a review and a card (`картка: 7d88f5ae: verdi
 
 Still open (not the dispatch path): goal-watch `adopt_panel_rooms()` asking git for a finished panel
 room's branch when its tags lack `branch`.
+
+## Audit 2026-10-26 (REAL)
+
+Dispatch half fixed (89f34268). Still open 2026-10-26: devtools-stacks/studio-bridge/goal-watch.py:330 `adopt_panel_rooms` skips a panel room with no branch tag; no git fallback, no test.

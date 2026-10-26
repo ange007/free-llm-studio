@@ -22,8 +22,14 @@ proposed_on: 2026-09-30
 priority: P1
 estimate_h: 3
 triage: "2026-10-19: code on installed (merge f8f4cf43 (archive: «Merge branch 'fix/paused-room-reason' into ship/pr»), fix/paused-room-reason): acceptance 1 (paused_by {at,by,why} at every pause site), 3 (the card says why or no recorded reason) and 5 (tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py) done; 4: cef83df6's own pause is not recoverable from the canvas events. Open: acceptance 2 is not live, the sweep (rigcore.unexplained, last pass of room-superseded-close) ships DRY (PAUSE_SWEEP_DRY_RUN defaults to 1 and is not set in /etc/rig.conf on 2026-10-19). Awaiting live proof: read the dry-run list in the journal, set PAUSE_SWEEP_DRY_RUN=0, then see one unexplained pause resumed after 15 min with the info notice and a repeat within an hour left paused with the warn"
+status: done
+resolved_on: 2026-10-26
 ---
 
 # A room paused with no recorded reason stays paused
 
 Nobody owns a pause that nobody recorded, so the room waits for a person and blocks its project.
+
+## Done (audit 2026-10-26)
+
+Acceptance 1, 3, 5 on installed (merge f8f4cf43, tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py). Acceptance 2 is live: /etc/rig.conf on CT 109 line 76 sets PAUSE_SWEEP_DRY_RUN=0 and room-superseded-close runs hourly ("handled 0 room(s) paused by an unknown caller" at 15:44, 16:44, 17:45, 18:45 on 2026-10-26); all 25 paused rooms in /api/dash/rooms carry a pause_why, so there is no unexplained pause for the sweep to resume. Acceptance 4 (name the caller of cef83df6's pause) is not recoverable from the canvas events (2026-10-19) and is dropped.

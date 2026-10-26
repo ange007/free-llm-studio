@@ -17,3 +17,7 @@ A second gap remains. The planner orders candidates by the quality index (benchl
 - When a public rating appears later, both are shown and the public one is used for ordering, unless the measured one is newer and far apart (flag that for the owner).
 - `/providers` shows "оцінка: виміряна на наших задачах (дата)" in the model row.
 - No model or provider names in code. Runs only in the test or room infrastructure (no local runs).
+
+## Audit 2026-10-26 (PARTLY)
+
+Built and live (measured_rating.py, rating-set, providers.html chip, test_measured_rating; measured_rating_shadow false since 2026-10-18). Remains: OPERATOR.md:335 still says the shadow default is true and does not record the flip, no normalised scale or public-vs-measured flag, no outcome check of the audition links.

@@ -46,3 +46,7 @@ The first step is to make the next reset readable: a serial console log on serv1
 journal. After that, check the one suspicious condition from this time, two e2e slots running at once on a
 VM that can be ballooned down to 8 GB. Any reboot of 105, including a deliberate one to prove the capture
 works, needs the owner's approval first.
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: acceptance 1 - rig-serial-log@105.service is active on serv1 (and rig-apphost-guard watches 105). 105 now has memory 11264 MB with balloon 8192. Remains: the guest journald sync setting (only in docs/research/2026-10-13-vm105-recovery.md), the written balloon-vs-two-e2e peak check, the proj-test refusal of a second e2e, and the deliberate reset proof.

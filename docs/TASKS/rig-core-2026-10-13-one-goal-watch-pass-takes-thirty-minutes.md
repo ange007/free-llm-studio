@@ -32,3 +32,7 @@ triage: "Per-room goal-watch jobs shipped (5c77980f (archive: «goal-watch: each
 
 - The pass duration (journal start to end) has a p95 under 2 minutes over 24 h, with the same number of gate runs.
 - `goal-watch-quiesce` waits under 2 minutes at install.
+
+## Audit 2026-10-26 (PARTLY)
+
+Per-room goal-watch jobs shipped (5c77980f, e4a99e65, cfaffcd7). Measured 2026-10-26 on CT 109 over 24 h from the journal (319 passes): goal-watch.service start-to-finish p50 241.8 s, p95 242.4 s, max 249.3 s - about 4 minutes against the acceptance of under 2 minutes at p95 (it was 30 minutes when filed). The near-constant value says a fixed 240 s wait, not work; find what the pass waits on. goal-watch-quiesce at install is not measured.

@@ -87,3 +87,7 @@ The acceptance is **not met**, and the numbers say why the third provider is not
 - The three-provider head for `code` specifically: the full list of what is rated 55 or over, route by route and why none may lead,
   is in `rig-model-2026-09-30-more-capacity-from-the-providers-we-already-have` (section 'Outcome, item (2) for the `code` lane'); `--check`
   prints it for any degraded lane now (core e8f27485, `[supply]`, not yet pinned).
+
+## Audit 2026-10-26 (REAL)
+
+Measured 2026-10-26 with `model-plan --verify` on CT 104: providers with a head that passes - code: google, openrouter (2); reasoning: google, nim, openrouter (3); review: google, nim (2); plan: google, nim; strong: none. The acceptance (three or more for review, code and reasoning) holds only for reasoning; nim's best code head fails its probe (real p95 197 s over the 60 s head bound).

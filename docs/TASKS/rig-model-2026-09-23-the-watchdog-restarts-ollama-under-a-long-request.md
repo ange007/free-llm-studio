@@ -33,3 +33,7 @@ leave the probe unanswered. The restart then kills the one request that was doin
 Shapes worth trying: ask `/api/ps` first (it answers while a request runs) and only probe when nothing
 is loaded or the runner has been idle; or look at the runner's CPU/GPU activity (a wedged runner in the
 bench sat idle at 45 C, a working one keeps the iGPU at ~85 C); or run the probe on a second slot.
+
+## Audit 2026-10-26 (REAL)
+
+Still open 2026-10-26: devtools-stacks/litellm/ollama-watchdog restarts ollama after a failed probe (line 39-40) with no /api/ps busy check. /var/log/ollama-watchdog.log shows "restarting ollama" 45 times on CT 104 and 10 on CT 110 in the retained log.

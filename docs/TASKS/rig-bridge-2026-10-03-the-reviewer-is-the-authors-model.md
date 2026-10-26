@@ -96,3 +96,7 @@ Today the first reviewer is an unrated "xs" model. Later reviewers draw from the
   `dropped`. Acceptance (1) is `same_model_share` 0 outside "no lane answered" cases, (2) is `dropped` plus the
   anchor shape, (3) is `after.rejection_then_ok_rate` against 0.06 (the within-two-rounds form still needs the
   spend-log join in the outcome section).
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: s1 independence and s2 brief/anchors (ca83461c, 964c80cb, test_reviewer_independence); 2026-10-26 added b1bef153 (a second review counts only at the bar) and 7dc96b0c (no weak first reviewer; with no model at the bar the first round is the author's own model in a fresh room - a deliberate fallback that breaks acceptance 1 for those rounds). Remains: s3 (arbiter escalation after two upholds, arbiter family check by served model) and the 15-room measurement of the acceptance (served reviewer model vs worker's dominant served model; rejections followed by ok within two rounds >= 30 %), which nobody has read. Re-cut: run the spend-log join over the last 15 reviewed rooms and record the three numbers.

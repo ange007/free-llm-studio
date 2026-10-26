@@ -15,3 +15,7 @@ triage: "Preview asks no model and stores no verdict (a0f38a53 (archive: «model
 ---
 
 # A plan preview writes and probes, and probes spend the rooms' quota
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: acceptance 1 (a0f38a53, test_a_plan_preview_asks_no_model_and_writes_no_store). Remains: acceptance 2 - the probe cap is a fixed 5/day (plan_limits.PROBES_PER_DAY), not a share of the provider's daily band, and no 3-day measure.

@@ -3,7 +3,7 @@ id: rig-panel-2026-10-04-settings-s11-a-secret-is-never-accepted-in-clear
 project: free-llm-studio
 source: measurement
 severity: moderate
-status: proposed
+status: done
 depends_on: []
 evidence:
   - "settings.html saves the bot token as plain JSON to POST /api/dash/messenger (rigcore/panel/settings.py
@@ -13,6 +13,7 @@ evidence:
 priority: P1
 estimate_h: 1
 triage: "Fixed on branch fix/settings-secret-clear (2026-10-19), open only until it is installed and the two POSTs below are run live. messenger_apply takes a token only from the TLS listener (the handler's `secure` flag) and refuses before anything is written; settings.html shows the https address instead of the box; tests/tier2/test_settings_secret_clear.py. Audit widened to every secret door of the panel: see Outcome."
+resolved_on: 2026-10-26
 ---
 
 # A secret is never accepted over plain HTTP
@@ -58,3 +59,7 @@ page by design (a CSRF guard, not a credential against the LAN); that is a separ
 
 Live logs on CT 109 (read-only, counts only): actions.log, the notices files, the last 30 days of the review-server journal and the 30
 request files hold 0 lines of key-shaped text and 0 occurrences of the bot token or the gateway key as exact values.
+
+## Done (audit 2026-10-26)
+
+rigcore/panel/settings.py:435-454 messenger_apply refuses a bot token that did not arrive on the TLS listener (400, names the https URL, writes nothing, says no secret back); tests/tier2/test_settings_secret_clear.py posts a token to the plain port (lines 98, 112, 120).

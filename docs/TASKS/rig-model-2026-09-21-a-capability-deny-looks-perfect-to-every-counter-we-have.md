@@ -143,3 +143,7 @@ entries have no route in the catalogue at all.
   `proposed/rig-model-2026-10-19-a-lifted-capability-deny-is-never-promoted-to-a-head.md`).
 * the three items under "Also left open" are untouched, except that `nvidia_nim/moonshotai/kimi-k3` now carries
   `kind: capability` on the live policy, so item 2 is answered.
+
+## Audit 2026-10-26 (REAL)
+
+Still open (2026-10-18 read, no commit touches model-daily-cap LIFT_KINDS or model-widen --tools-only since): capability denies are only reported as due and never re-tested.

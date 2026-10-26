@@ -100,3 +100,7 @@ Carry-over (verifier): the source's own items are still open and are not in this
 > - **Tests.**
 >   - A write that changes nothing deployable does not restart.
 >   - Two writes within the window give one restart.
+
+## Audit 2026-10-26 (REAL)
+
+Measured 2026-10-26 on CT 104 (litellm-reload-why, 7 days): 126 "restarted and ready", of which 102 are why=model-plan (acceptance: fewer than 40); by day 10-20 24, 10-21 10, 10-22 21, 10-23 26, 10-24 31, 10-25 8, 10-26 4. Hysteresis (a1d47701, 2f06268e) and deferral (7b6953d3, a4348ead) are installed and not enough; the lower 10-25/10-26 counts coincide with the quiesce/rename window, not a fix. No restart count is published.

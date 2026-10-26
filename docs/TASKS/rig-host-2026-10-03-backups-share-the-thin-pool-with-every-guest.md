@@ -28,3 +28,7 @@ triage: "Pool-full fixes shipped (95d0f5d5 (archive: «fix: a full thin pool can
 # Backups share the thin pool with every guest
 
 The backups that should protect the guests were what filled the pool and took them down.
+
+## Audit 2026-10-26 (REAL)
+
+Measured 2026-10-26: /mnt/backup is still the LV pve/backup (150 GB, 42 % used, 58 GB) inside the same thin pool as every guest (pool 73 % full), so a pool-full event takes the backups with the guests. The restic state backup and keep-last=1 exist; no off-pool disk, no guest restore drill, infra-mute decision still open.

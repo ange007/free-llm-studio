@@ -131,3 +131,7 @@ read-only: `canvas-workspace-guard --check` on 109 answers `ok` for the running 
 **Still not proven.** The acceptance's drill - 109 started while the tree is genuinely absent - has not been run: it needs
 a deliberate unmount or a stopped VM 105, an owner-consent action. After the ship, the cheapest honest drill is the owner's
 call; until then the race path is covered by fixtures only.
+
+## Audit 2026-10-26 (PARTLY)
+
+Mechanism installed and survived a real reboot: agent-canvas has a healthcheck on /workspace/.keepme (compose.yaml:27) and CT 109's docker.service drop-in 10-wait-for-mega.conf waits up to 300 s for the marker, then starts anyway (a Wants-style rule, so CT 109 is never held down by 105). CT 109 booted 2026-10-25 22:56; 2026-10-26 `docker exec agent-canvas ls /workspace` lists the real projects and the container is (healthy). Remains: the deliberate reboot with VM 105 slow that the acceptance names; owner-scheduled, risk of an outage, so it stays last.

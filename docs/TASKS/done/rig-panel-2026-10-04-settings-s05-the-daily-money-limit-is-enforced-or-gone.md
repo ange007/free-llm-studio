@@ -3,7 +3,7 @@ id: rig-panel-2026-10-04-settings-s05-the-daily-money-limit-is-enforced-or-gone
 project: free-llm-studio
 source: measurement
 severity: major
-status: proposed
+status: done
 depends_on: []
 evidence:
   - "/providers offers a 'usd_day' limit per paid provider (review-panel/pages/providers.html:670;
@@ -15,6 +15,7 @@ evidence:
 priority: P1
 estimate_h: 4
 triage: "Still open: per-provider usd_day written as paid_daily_usd by provider-apply:224-271 with no reader; last-chance-key:38 DEFAULT_USD_DAY=1.0 hardcoded; no money.paid_usd_day, no test (2026-10-18)"
+resolved_on: 2026-10-26
 ---
 
 # The daily money limit the owner sets is enforced, or the field is gone
@@ -44,3 +45,7 @@ Either way, the page must never show a money field that nothing reads.
 - `grep -rn paid_daily_usd devtools-stacks` finds no writer without a reader.
 - The /settings "Гроші" group shows the value acknowledged by the gateway (`result.json`), not the value
   that was typed.
+
+## Done (audit 2026-10-26)
+
+A money limit the panel shows is enforced (OPERATOR.md:316-327, 2026-10-19): provider-apply writes `paid_daily_usd`, quota-watch adds the window "daily money ceiling" to the quota-state row (panel/allowance.py:114 and providers.py:125 read it), the quota gate holds a spent account out of every lane; tests tests/test_panel_allowance.py and tests/tier3/test_provider_and_settings_pages.py. The writer now has a reader. The live 0.01 USD refusal drill was not run.

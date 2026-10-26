@@ -48,3 +48,7 @@ expensive part stays out of the request.
 Related: the shipped half is in `room_preflight()`; see also
 [[rig-model-2026-09-21-health-probes-burn-a-third-of-the-daily-quota-on-an-idle-rig]] for the same
 principle applied to model probes - measure on a schedule, read the measurement at the moment of use.
+
+## Audit 2026-10-26 (REAL)
+
+Still open 2026-10-26: room_preflight is the cheap half; no scheduled stack bring-up check, per-project runnable record or preflight warning exists.

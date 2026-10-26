@@ -26,3 +26,7 @@ triage: "Code and unit test shipped (f620c9e0 (archive: «stage 0: a measurement
 
 - Unit test: a measurement acceptance yields a command check, not a test file.
 - Live: the next measurement task is closed or checked by its own measurement, with no invented red test.
+
+## Audit 2026-10-26 (PARTLY)
+
+Code and unit test shipped (f620c9e0, 09912c26, f65449ee; test_stage0_measurement). Remains the live check: the next measurement task closes or checks by its own measurement with no invented red test.

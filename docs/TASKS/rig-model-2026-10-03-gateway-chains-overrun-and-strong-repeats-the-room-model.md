@@ -66,3 +66,7 @@ Items 1 and 4 are gateway files, items 2 and 3 are the planner. Install scripts:
 - **5. Live checks still to run after install** (see the install steps in the delivery note): chain_deadline stops
   read at most budget + one attempt; one strong-lane request shows two different served models; one Mistral
   request with an empty assistant turn answers 200.
+
+## Audit 2026-10-26 (PARTLY)
+
+Items 1 and 4 done (chain_deadline max_retries=0, test_chain_deadline_overrun; Mistral empty-turn repair). Items 2-3 (strong distinct from the room's model; router never a head) not on the line: `model-plan --verify` 2026-10-26 reports "strong: providers with a head that passes: none". chain_deadline fired 2,196 times in 24 h.

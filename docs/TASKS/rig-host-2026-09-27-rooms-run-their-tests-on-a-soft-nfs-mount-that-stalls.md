@@ -54,3 +54,7 @@ triage: "Levers done: 4 cores, v3 mount, deny-test-runner hook (live in the canv
    ext4, or a docker volume the way sk-run already does it on the app host) takes the SIGBUS surface
    away even when NFS stalls.
 4. **A tree that lost its worktree link** is flagged at the room's end and never torn down silently.
+
+## Audit 2026-10-26 (PARTLY)
+
+Levers done (4 cores, v3 mount, deny-test-runner hook, tree-link repair). Measured 2026-10-26: serv1 dmesg "nfs: server 192.168.1.247 not responding" last on 2026-10-22 18:15 (11 lines in total), 0 in the last 24 h (rig_status), the mount is soft,vers=3; VM 105 now has 11264 MB (memory overcommit fix applied). The 7-day clean window is not complete until about 2026-10-29. Remains: 7 days with no "not responding", no "Bus error" in room events, and the lever named with before/after.

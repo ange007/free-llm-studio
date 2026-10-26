@@ -141,3 +141,7 @@ to make.
 Source closed to `docs/TASKS/rejected/rig-model-04-provider-candidates-2026-09-14.md` (full text preserved there).
 
 Carry-over (verifier): the Cerebras correction. `providers-registry.json:314-325` still says Cerebras is a "free tier, 14.4k/day", while the research in the source file shows it is a card-required $5 trial. Correct the registry and do not count Cerebras as a free basket when judging this task's acceptance. The source file is the research deliverable behind this task (candidate list and per-provider findings): read it in docs/TASKS/rejected/.
+
+## Audit 2026-10-26 (REAL)
+
+Still open 2026-10-26: no second free provider added since 2026-10-18 (Cerebras key answers 402). `model-plan --verify` shows code served by 2 providers, review 2; the rate-limit part is now small (RateLimitError 96 in 24 h against 4912 Timeouts), so the acceptance "code/review no longer answer 429" is nearly met and the open part is only "two new free providers with a model passing model-guard at 8k with a tool call".

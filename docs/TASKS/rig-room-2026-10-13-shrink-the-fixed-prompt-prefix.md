@@ -48,3 +48,7 @@ Installed on CT 109 on 2026-10-14 (read-only check 2026-10-18): `/usr/local/shar
 the eight definitions in `/root/oh-subagents` and `/root/.openhands-canvas/agents` equal the repo apart from the generated hooks lines. The section above describes the state of 2026-10-13.
 The room system prompt template (`rig-room-2026-10-13-a-room-system-prompt-without-the-sections-no-room-uses`) is not installed.
 Effect: the trim is about 330 tokens, 1% of a turn. First-call prompt tokens per room: p50 8,969 before 2026-10-14 16:30 (145 rooms), 9,453 after (133), no visible change.
+
+## Audit 2026-10-26 (PARTLY)
+
+Skill and sub-agent trim (ac77da0a) and system prompt -1115 tokens (7b42b345) in. Remains: REPO_CONTEXT index, unused-tool drop, and the measured -15 to -30 percent first-call prompt tokens on a fixed task mix (the 2026-10-18 reading saw p50 8,969 before vs 9,453 after).

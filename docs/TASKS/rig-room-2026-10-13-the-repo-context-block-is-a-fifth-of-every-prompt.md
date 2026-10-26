@@ -19,3 +19,7 @@ Wanted:
 - The order must stay stable, for prompt caching.
 
 Acceptance: `dynamic_context` share down by half on worker rooms, with no fall in the review first-round ok-rate over about 20 rooms.
+
+## Audit 2026-10-26 (PARTLY)
+
+Reference section behind one pointer (7b42b345, on_demand_sections.py). Remains: project files (kontrl, vicus, libs) not marked on-demand, and the -50 percent repo-context share measurement.

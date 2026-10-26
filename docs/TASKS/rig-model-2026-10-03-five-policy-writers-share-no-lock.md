@@ -54,3 +54,7 @@ Each writer has a measured reason to exist. The fault is only that they do not t
 ## Out of scope
 
 - Porting these files to free-llm-core: note it in the commit, per the repo split rule.
+
+## Audit 2026-10-26 (PARTLY)
+
+Acceptance 1 done (single writer plus plan_lock, tests/test_single_writer.py, test_policy_writers_take_turns.py) and acceptance 3 measured 2026-10-26: 0 YAML parse or short model_list lines in the litellm journal over 7 days. Remains acceptance 2: model-repair.timer is still enabled on CT 104; retire it (timer off, file to attic/) and cover its dead-tier probe in model-guard.

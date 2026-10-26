@@ -72,3 +72,7 @@ SUPERSEDED: chain-skip as written was rejected on review (the spend-log time is 
 > - `chain_deadline` deaths on `strong` fall measurably over 24 h.
 > - No rise in failures on the other lanes.
 > - A unit test: a 60 s budget skips a link with p50 150 s.
+
+## Audit 2026-10-26 (PARTLY)
+
+Head-bound half-budget rule (cb1463b8) and per-link start in spend metadata (670c73f2) in with tests; 2026-10-26 5f11cae5 cut review/plan heads at 150 s first token with a 300 s chain budget. Remains: chain-skip and the live check that no strong death comes from the head alone spending the budget (24 h: Timeout 4912, chain_deadline 2196).

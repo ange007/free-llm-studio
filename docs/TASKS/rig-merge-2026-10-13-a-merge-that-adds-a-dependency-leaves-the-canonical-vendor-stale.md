@@ -34,3 +34,7 @@ The canonical tree is what a person runs, and what the base measurement may read
 
 - A test: a merge that adds a dependency leaves the canonical run green, without a person.
 - Live: the next manifest-changing merge into php-foundation, @foundation or pie-js needs no manual install.
+
+## Audit 2026-10-26 (PARTLY)
+
+PHP done (de0e6dd7, 6a9eae9e: merge calls sk-run refresh-deps; app-vendor-guard every 5 minutes on 105). Remains: node libs get a notice only (merge/finish.py:368), and the live proof of one manifest-changing merge into php-foundation, @foundation or pie-js needing no manual install.

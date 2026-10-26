@@ -29,3 +29,7 @@ Move the header to the registry `adapter.headers` (value read from a file, with 
 
 ## Rules for every slice
 - Tests run only in the 109/105 slots, never locally. Each slice deploys alone; the replacement deletes what it replaces.
+
+## Audit 2026-10-26 (PARTLY)
+
+Mostly done by a174f480 (serving_headers in provider_map.py, five copies removed, tests/test_serving_headers_one_place.py, test_provider_map.py). Remains: the ox-alpha hand-written-deployment apply test and recording-opener tests for the probes. Small.

@@ -146,3 +146,7 @@ Wave 2 of this task: hand-written names remain in eligibility.py (`agent_unfit` 
 > - **One-shot calls are routed by request size and latency**, smallest capable model first (review change #7).
 > - **An independent design review comes before implementation.** The result is installed in waves and measured.
 > - **Owner overrides stay, and only as overrides** (owner, 2026-10-07: «ручне виключення в нас можливе, але за якимись своїми певними вимогами (і це через панель налаштовується) - але вся базова логіка - автоматизована»). An exclusion, pin or admit set from the panel is recorded with who, when and why (`owner_set`). The planner applies it on top of the automatic result, and the panel shows it as the owner's choice. The code and the shipped default policy name no model or provider. An agent or a tool never writes such an override; only the owner does, through the panel.
+
+## Audit 2026-10-26 (PARTLY)
+
+Done: spent-out and capability-excludes (4a5b084e), roles by shape (e61143a8), lane-demand store (227b4c22, not read by the planner). 2026-10-22 added "a lane's head bars are its role's" (core branch feat/lane-needs-by-role). Missing: rations / one booking pass, size routing, outcome ranking, deletion of agent_unfit/midchain_unsafe/exclude_providers.

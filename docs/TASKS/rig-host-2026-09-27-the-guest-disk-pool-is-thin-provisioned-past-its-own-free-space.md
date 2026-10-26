@@ -52,3 +52,7 @@ whatever was writing at the time - potentially several guests together, since th
 scheduled backup does not create this risk and does not fix it either; it was simply the tool that kept
 printing the warning loudly enough to notice. Worth its own measurement and its own fix, not folded into
 the backup task that happened to surface it.
+
+## Audit 2026-10-26 (REAL)
+
+Measured 2026-10-26 on serv1: pve/data 337.86 GB at 73.16 % data and 3.02 % metadata; thin volumes provisioned 150 (backup) + 32 + 25 + 40 + 72 + 70 + 40 + 4 + 4 = about 440 GB on a 338 GB pool, about 130 % overcommit; VG free 16 GB so autoextend has little to extend into. rig-storage-guard warns at 80 %/60 % but neither the overcommit nor an autoextend setting changed.

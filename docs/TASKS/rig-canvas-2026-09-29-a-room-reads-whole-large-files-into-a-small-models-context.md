@@ -78,3 +78,7 @@ section), the room card record, `hygiene_summary_line` and the Telegram card foo
 vendored paths (`path_is_generated`, with the project's `.freellm/readignore` read from the base), prose/style/data extensions,
 and a big file the branch only shortened or left the same size. Tests: `tests/test_hygiene_big_file_warning.py` (real git
 fixture, as `test_hygiene.py`). Not proven live: a real room whose branch grows a big file.
+
+## Audit 2026-10-26 (PARTLY)
+
+Clauses 1-3 done with tests (outline, big-read-guard, deny-generated-reads hook, hygiene big_file warning). Remains clause 4: the per-call prompt p50 drop on the next pie-js stage room (rig/prompt-prefix-ab.py not read).

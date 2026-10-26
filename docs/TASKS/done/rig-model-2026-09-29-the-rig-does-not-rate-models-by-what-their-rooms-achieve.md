@@ -3,7 +3,7 @@ id: rig-model-2026-09-29-the-rig-does-not-rate-models-by-what-their-rooms-achiev
 project: free-llm-studio
 source: owner
 severity: important
-status: proposed
+status: done
 depends_on: []
 evidence:
   - "Owner, 2026-09-29: \"do we keep statistics on how adequately models work, to build our OWN rating,
@@ -28,6 +28,7 @@ proposed_on: "2026-09-29"
 priority: P1
 estimate_h: 5
 triage: "model-outcomes + 3h timer + tests exist (test_model_outcomes.py); model-plan uses merged rooms only as admission evidence (lane_rules.py:117). No bounded score or shadow, no room-model-usage generator, no per-fix-round model, no panel table, no analyst (2026-10-18); 2026-10-19: the planner reads the outcomes as `modelplan.outcome_rank` (core branch feat/rate-by-outcomes, shadow by default, orders routes of EQUAL rating only), model-outcomes leaves rooms that may still be working out of the lane counts; open: panel table, analyst, per-fix-round model, a commit count on the record"
+resolved_on: 2026-10-26
 ---
 
 # The rig rates transport, never task outcomes
@@ -116,3 +117,7 @@ A route clearly worse by its rooms (class 0: at least 8 rooms on the lane, Wilso
 better class never lifts a route over a higher rating, a rating outside the band always leads. Core branch `feat/outcome-band` (`outcome_demote`,
 `stability.clearly_better`). Shadow for a week; the owner turns on `outcome_rank: apply` on or after 2026-10-26, nobody before. On the live data of the day no
 head changes: the head of `strong` is class 0 and all its band peers are blocked by the latency bound or a daily allowance.
+
+## Done (audit 2026-10-26)
+
+Acceptance met 2026-10-26: model-outcomes.json is on CT 109 (350 KB, written 18:53) and carried to the gateway (/etc/litellm/model-outcomes.json, 21:29); `model-plan --verify` prints the outcome column ("evidence code: 7 route(s) served merged rooms in the outcomes window ..." and "outcome rank (shadow) ... from 8 rooms on; it orders routes of EQUAL rating only"), so n < 8 provably does not move a route; tests tests/test_model_outcomes.py and test_model_outcomes_lane_routes.py. The wider ideas in the body (per-fix-round model, panel table, analyst) are separate work.

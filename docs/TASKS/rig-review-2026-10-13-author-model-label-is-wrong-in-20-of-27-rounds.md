@@ -29,3 +29,7 @@ Acceptance:
 - Fix: the pick reads the spend rows through the panel (`GET /api/room-served?cid=`, `review-server`) when the direct read is unavailable; the author is the model with most successful calls since the previous round landed (`independence.author_served`); round rows carry `author_shares`, `author_share`, `author_source`; reviewer independence is checked against every model with at least 25% of those turns.
 - Not done: inherited records still copy `review_rounds_history` (`handover.CARRY_KEYS`); the first-round store and `route-verdicts` dedupe by task and time instead. Acceptance 2 (no duplicate rounds) stays open.
 - Acceptance 1 needs the install and one real review round on a room that switched models.
+
+## Audit 2026-10-26 (PARTLY)
+
+Acceptance 1 met live (merge 3531e6ee; 11 goal records with author_shares). Remains acceptance 2: no duplicate rounds (inherited records still copy review_rounds_history, handover.CARRY_KEYS).

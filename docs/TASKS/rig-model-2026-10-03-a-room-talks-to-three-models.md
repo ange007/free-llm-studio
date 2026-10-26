@@ -197,3 +197,7 @@ on and compare with the table. 5. Off at once, no restart: an empty `ROOM_STICKY
 
 - Still open: the per-room event record (`rig-model-2026-10-19-every-change-of-a-rooms-served-model-is-a-room-event`), the card, s3 (the
   clean-round switch for a forced move), the `<lane>@n` aliases (dropped, see above), streams (not pinned; the room's SDK does not stream).
+
+## Audit 2026-10-26 (PARTLY)
+
+Partial: model_switches on outage plus clean round (rigcore/lanes.py:325), head hold (stability.py, test_planner_head_hysteresis). Missing: served_models record per room in the goal record (the rooms API now returns a served_models field per room), <lane>@n pins, STANDBY_WEIGHT is still 1. Acceptance (10 consecutive rooms, median 1 and p90 2 or fewer served models) is not measured.

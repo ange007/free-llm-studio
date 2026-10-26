@@ -39,3 +39,7 @@ This replaces the runner sub-agent for tests, installs and builds. Rooms get thr
 - **It never runs a sub-agent loop.** The baseline it replaces: up to 30 iterations and 300–800k prompt tokens per job, 0 of 65 installs, and the parent redoing the run itself.
 
 The runner lane and its sub-agents stay only for multi-step jobs that need their own context: a wide code exploration that returns a map, and an independent reviewer.
+
+## Audit 2026-10-26 (REAL)
+
+Still open: no capability classes or runner lane in modelplan; sub-agent defs carry ServerKit tools (e105138b, test_subagents_run_what_they_can) but that is the earlier slice.

@@ -40,6 +40,8 @@ proposed_on: 2026-09-15
 priority: P1
 estimate_h: 3
 triage: "rig-ship (12667434 (archive: «rig-ship: one command to ship a commit to the live rig (plan, md5…»)) stages from the commit and md5-checks, but an identical file is only skipped as already live; the refusal plus marker check exists only in one-off rig/.deploy-refuses-a-no-op.py, with no shared helper or test (2026-10-18)"
+status: obsolete
+resolved_on: 2026-10-26
 ---
 
 # The backup and the file it backed up were the same bytes
@@ -58,3 +60,7 @@ not there, and stayed not there for five hours while the session reasoned on top
 The tell was sitting on disk the whole time: a `.bak` file identical to the file it was the backup of.
 Nothing looks at that, because nothing expects a replacement to be a no-op. It should - a deploy that
 changes nothing is not a successful deploy, it is a deploy of the wrong thing.
+
+## Obsolete (audit 2026-10-26)
+
+Premise gone: the task asked hand-written deploy helpers to refuse a byte-identical install and a missing marker. Every install now goes through rig/rig-ship (rule "Everything installs through rig scripts", OPERATOR.md:30), which stages from the commit, requires live md5 == the file at the base (refusing live drift, exit 3), writes, reads the md5 back and exits non-zero on mismatch, and prints a per-file plan (`--plan-only`, 1607cd8c) where an identical file is shown as "already live (nothing to do)" instead of a silent success. The wrong-ref staging failure (staging from the wrong ref) cannot occur: rig-ship takes the commit sha. A caller-named marker check is not built and is not needed while the source is a commit.

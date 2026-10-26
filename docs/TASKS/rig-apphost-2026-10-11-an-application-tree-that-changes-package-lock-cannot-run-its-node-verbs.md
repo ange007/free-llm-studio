@@ -29,3 +29,7 @@ package.jsons), then publish that `node_modules` under `/var/lib/rig-cache/node_
   against it; a second install on the same lock is a cache hit.
 - A tree whose lock equals the canonical one is not slowed (one hash).
 - The cache stays under `SLOTENV_DEP_CACHE_GB`; kontrl's node_modules is 819 MB, so measure what two applications and a component leave of the 3 GB.
+
+## Audit 2026-10-26 (REAL)
+
+Still open 2026-10-26: sk-run-deps.sh:16-20 still denies a changed package-lock.json ("no keyed copy for an application"); the 2026-10-25 slotenv commits (2ef87f96) touch only the slot node_modules cache, not an application install with `--in=<key>`.

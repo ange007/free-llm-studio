@@ -79,3 +79,7 @@ bottleneck here - so adding "use rg" to the brief is worth doing and should not 
 The bottleneck was that nothing converted good searching into a change to the code. See also
 `rig-tools-2026-09-22-nothing-can-answer-where-is-this-class`, which removes some of the searching
 entirely, and `room-delegation-01`, which moves it off the room's own budget.
+
+## Audit 2026-10-26 (PARTLY)
+
+Mechanism on installed and live (nudges.nudge_budget at 50/75/90 percent, d7151ee7, 4abaedb0). Remains only the live proof the acceptance names: a room answering the budget question mid-run and a dispatched task landing a source change after the nudge instead of dying at the cap. Nothing in this audit contradicts the 2026-10-19 read.

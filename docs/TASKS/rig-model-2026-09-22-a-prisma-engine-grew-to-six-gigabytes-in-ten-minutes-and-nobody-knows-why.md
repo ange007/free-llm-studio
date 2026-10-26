@@ -142,3 +142,7 @@ What that path used to *send* was the problem:
     That produced a real "failed (result: timeout)" message.
   - The installer's own "MainPID unchanged" check caught the restart and failed loudly rather than
     claim otherwise.
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: bound (92-memory-max.conf 4608M), catcher (litellm-engine-watch), OOM-kill notice, CT 104 back at 6000 MB. 2026-10-26: query-engine RSS 166.7 MB, litellm NRestarts 0, no repeat seen in five weeks. Remains: the culprit query was never caught or named. Candidate to close as "not reproduced" if no repeat by 2026-11-15.

@@ -64,3 +64,7 @@ The front task absorbs Option A of the source (a front on the gateway port so a 
 > already weighed and declined on 2026-09-22.
 >
 > Option A leaves the source of truth alone, so try it first.
+
+## Audit 2026-10-26 (REAL)
+
+Nothing built (no front in the repo; litellm-reload still restarts in place). Fresh measurement 2026-10-26 on CT 104: litellm "Started" 31 times on 2026-10-24, 27 on 10-23, 22 on 10-22, 24 on 10-20 (13-31 a day); litellm-reload-why in the 7 days to 10-26 shows 126 restarts, 102 of them why=model-plan, 13 rig-ship, 4 core. Every restart is a gateway gap for in-flight room calls; 24 h gateway errors: Timeout 4912, chain_deadline 2196, RateLimitError 96.

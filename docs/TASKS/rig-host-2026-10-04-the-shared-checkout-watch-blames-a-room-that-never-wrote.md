@@ -32,3 +32,7 @@ triage: "Watch still blames by room time window (host-scripts/shared-checkout-wr
 
 See evidence. The write itself is closed (no unguarded room is created or sent work). What stays open is that the net under the guard attributed
 the leak to the wrong room, so the five days were spent looking at a room that was innocent.
+
+## Audit 2026-10-26 (REAL)
+
+Still open 2026-10-26: host-scripts/shared-checkout-write-watch still blames by room time window; no trajectory attribution, no hook_config-null note, no stash command, no two-room test.

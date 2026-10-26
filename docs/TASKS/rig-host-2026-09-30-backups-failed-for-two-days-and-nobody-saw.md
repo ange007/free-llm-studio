@@ -56,3 +56,7 @@ timer b5e776df.... Tests: tests/test_rig_storage_guard.py (12), tests/test_rig_b
 guest_and_the_error.py (6, incl. pre-fix regression); tier 1 green on 109 slot hostfix.
 Known: VM 100's `/dev/root` reads 100% by design (tiny boot partition), so 100 is not in the default
 guest list.
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: items 1-2 (rig-backup-notify, rig-storage-guard, tests); backups run daily and succeed (rig-backup 02:50, rig-backup-store 05:30 on 24, 25, 26 October; vzdump of 105 on 2026-10-26 03:37, 100 04:31). Remains: (3) the panel rig-status strip with last backup per guest and pool use is not built (no last_backup field in the panel), and (4) the off-site copy decision and install (offsite code exists, 8f3320bd, ef380ff8; nothing in /etc/rig.conf names a target).

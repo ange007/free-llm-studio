@@ -76,3 +76,7 @@ The open question of the source (is a demo rebuilt on change, and is that visibl
 > ## Acceptance
 >
 > - A measurement is recorded here first; the watcher exists only if it justifies it.
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: merge-triggered demo rebuild (finish.py demo follow, sk-run-stacks.sh demo_follow_one, test_a_project_demo_follows_its_base_branch). Remains, unchanged since the 2026-10-18 audit and re-checked 2026-10-26: no panel demo row with fresh / stale (N commits behind) / build failed (dash.html has only the raise/lower demo list), and the merge hygiene gate does not refuse a branch that deletes compose.demo.yaml or another rig-read file (no compose.demo.yaml name in rigcore/gate). Re-cut acceptance: (1) the panel demo row shows built commit, time and fresh/stale/build-failed; (2) the hygiene gate refuses the deletion of rig-read files by name; (3) one red branch on pie-js shows build failed with the old demo still up.

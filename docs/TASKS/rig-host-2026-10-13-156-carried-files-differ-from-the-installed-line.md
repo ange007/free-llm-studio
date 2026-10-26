@@ -60,3 +60,7 @@ Proposed, not applied: a MEGA ignore rule so the generated files stop conflictin
 
 Still to do on the hosts (not done, live): move the mirror repo's index to the current `installed`
 (`git reset --mixed` there) and set `core.fileMode=false` in it.
+
+## Audit 2026-10-26 (PARTLY)
+
+Classified and the carrier/drift check fixed (5b09bd46, 8c91e7bf, d67fc922). Measured 2026-10-26: rig-mirror-drift (09:20) reports 12 uncommitted tool/config files (was 156) plus 16 rolling records; the rename window is moving the mirror (rig-ship now treats a renamed devtools-stacks folder as the same files, 93ec505c). Remains: name those 12 files, commit or explain them, and see the drift green for a day after the rename window.

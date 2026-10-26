@@ -30,3 +30,7 @@ The data is already recorded, but nobody can see it and part of it is missing. M
   - it stays readable after the room is deleted, by room id.
 - **One reader** of the spend log for this view and the existing cost sums. No second query layer.
 - **No provider or model names in code.**
+
+## Audit 2026-10-26 (PARTLY)
+
+Room tag in spend metadata done (rigcore/gateway.py:14, 4a43fca8); /api/dash/rooms now returns served_models per room (panel/dash_rooms.py). Missing: step number in metadata, a per-room model timeline on the room page, history for deleted rooms, no test.

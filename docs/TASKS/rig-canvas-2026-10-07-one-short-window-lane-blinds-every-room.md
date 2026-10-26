@@ -27,3 +27,7 @@ Measured on 109 and 104, 2026-10-06/07:
 ## Triage note (2026-10-13)
 
 Narrowed scope (triage 2026-10-13): canvas_min_window done (modelplan/settings.py:219, lane_rules.py:150); missing: health check for /conversations/search 500, live re-plan
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: canvas_min_window in the planner (modelplan/settings.py, lane_rules.py, test_code_lane_rules). Remains: the health check for a canvas answering /conversations/search with 500, the dispatcher still deleting a fresh room when the canvas does not answer (panel/dispatching.py drop_unguarded_room callers at 257, 344, 497), and the re-plan reaching live conversations.

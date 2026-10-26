@@ -62,3 +62,7 @@ filters, and the router variant is absent while the openrouter-free band is paus
 code/review/reasoning from the auto-router head (which merges more) to nemotron-3-super. Install when a rated, fast
 enough model exists for the room roles (the owner plans a strong model later; see the presiding-service task).
 Rebase the branch onto origin/main first: rigcore, review-server and model-plan changed after it.
+
+## Audit 2026-10-26 (REAL)
+
+Still open: no variant_model in modelplan or rigcore; only switch_for_outage exists; variants live on a held branch (ab3c94ad, a624d66f). Large design; overlaps rig-model-2026-10-03-a-room-talks-to-three-models.

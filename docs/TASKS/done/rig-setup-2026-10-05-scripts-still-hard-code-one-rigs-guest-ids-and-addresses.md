@@ -4,6 +4,8 @@ severity: moderate
 priority: P1
 estimate_h: 2
 triage: "Done for 6 scripts via rigguests.py (e07711ca (archive: «fix: hypervisor scripts read guest ids from RIG_∗_CT / rig.conf…»), test_hypervisor_scripts_read_guest_ids.py); rig-gateway-watch, litellm-usage-push, provider-request-carry, rig-host-memory unit, install.ps1 and canvas-mcp-servers addresses still literal (2026-10-18)"
+status: done
+resolved_on: 2026-10-26
 ---
 # Scripts still hard-code one rig's guest ids and addresses
 
@@ -53,3 +55,7 @@ comments; leave it.
 * With `RIG_GATEWAY_CT` and `RIG_DEVTOOLS_CT` set to other ids in a throwaway `/etc/rig.conf`, each script's
   `--dry-run` or `--selftest` names those ids. Run in a test slot, never on the owner's machine.
 * `tests/test_setup_doc_is_universal.py` still passes.
+
+## Done (audit 2026-10-26)
+
+The scripts in the task's table read the guest ids through rigguests.py (e07711ca, tests/test_hypervisor_scripts_read_guest_ids.py); 2026-10-26 grep finds no guest-id or address literal left in rig-gateway-watch, litellm-usage-push, provider-request-carry or rig-host-memory, and canvas-mcp-servers / sk-worktree-rooms mention 192.168.1.x only in prose; the bridge stack name is now one setting too (169dece8, BRIDGE_STACK). What remains - install.ps1 example URLs and the api_base lines of devtools-stacks/litellm/config.yaml, which is the rig's own state file, not a template - is not a script acting on the wrong guest.

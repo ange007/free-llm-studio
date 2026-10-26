@@ -93,3 +93,7 @@ What changed (replaces `rig/.a-failed-unit-on-devtools-tells-nobody.py`, which o
 - `rig-mirror-drift` exits 0 after it reported (`--strict` keeps 1), like `rig-stale-holds`.
 - Still open: acceptance (3), the attic move of units installed nowhere (rig-ship's `NOT_LIVE` already skips them with a reason); and
   the live proof (a forced failure of a transient unit on a host after the install) - the tests prove it against shims only.
+
+## Audit 2026-10-26 (PARTLY)
+
+Met: acceptance 1 in code and tests (rig-failed-units hook, tests/test_rig_failed_units.py) and acceptance 2 measured 2026-10-26: `systemctl --failed` is empty on serv1, CT 109 and CT 104. Remains: acceptance 3 (units installed on no host moved to attic/ with a reason; rig-ship NOT_LIVE only skips them) and the forced-failure proof of one notice per host.

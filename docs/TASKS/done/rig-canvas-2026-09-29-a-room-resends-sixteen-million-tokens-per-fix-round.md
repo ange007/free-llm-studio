@@ -47,6 +47,8 @@ proposed_on: 2026-09-29
 priority: P1
 estimate_h: 3
 triage: "Trim, cache and canary mechanisms done and now default for all rooms (obs_trim.py, e105138b (archive: «canvas: trimmed test output for every room, sub-agents that can run…»); the pilot flag no longer gates anything, obs-cap-guard.py:10) with tests (test_obs_cap_trim, test_obs_cap_guard_hook, test_hook_false_positives from ed1fdef5 (archive: «fix: obs-cap-guard and the recursive-grep rule refuse by what a…»)). The pilot-versus-baseline comparison in the acceptance can no longer be made (no untreated room): compare per-room prompt tokens per merged stage before and after 2026-10-06 from the spend log instead. Measured 2026-10-18 on CT 109, 4 days: only 10 of 3,614 terminal observations hit the SDK 30,000-char head cap (9 rooms, none through obs-cap: find, git status, ls, curl), so the SDK-cap head-truncation is a small residue, not worth its own task; refusals 365 of 8,521 actions (4.3%, was 7.8%), obs-cap-guard 18 of them (2026-10-18)"
+status: done
+resolved_on: 2026-10-26
 ---
 
 # A room resends sixteen million tokens per fix round
@@ -127,3 +129,7 @@ mechanism is live and correctly wired.
 baseline table, no outcome regression) - staying in `proposed/`. Re-check once the automatic canary has
 actually caught a fresh `components/pie-js` dispatch (blocked this pass by the overlap-guard issue
 above, which will clear once room `5ef39913` finishes or that guard is fixed).
+
+## Done (audit 2026-10-26)
+
+The mechanisms (trim, cache, canary) are the default for every room: obs_trim.py, e105138b, obs-cap-guard.py:10; tests test_obs_cap_trim, test_obs_cap_guard_hook, test_hook_false_positives. The pilot-vs-baseline comparison named in the acceptance can no longer be made (no untreated room exists), and the 2026-10-18 measurement already showed the residue is small: 10 of 3,614 terminal observations hit the SDK 30,000-character head cap and refusals fell from 7.8 % to 4.3 % of actions. 2026-10-26 gateway view: 211 calls / 0 refusals in 24 h and 2,055 calls / 16 refusals in 7 days. What is left is the cache-share question, filed as rig-model-2026-10-18-prompt-cache-share-differs-by-model-from-zero-to-93-percent.

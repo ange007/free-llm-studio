@@ -34,6 +34,8 @@ proposed_on: 2026-09-21
 priority: P0
 estimate_h: 1
 triage: "rig-apphost-guard (8357a8c1 (archive: «rig-apphost-guard: start/reset the app host from the hypervisor…»), 2026-10-13) on serv1 starts a stopped 105 (qm start after 2 probes), tests/test_rig_apphost_guard.py; default mode dry, live stop-and-start proof not shown in repo (2026-10-18)"
+status: done
+resolved_on: 2026-10-26
 ---
 
 # The only tool that can start VM 105 runs on VM 105
@@ -86,3 +88,7 @@ the shared tree.** `review-server` is still `active`.
 `sk-worktree gc` has never removed a tree; 15 trees and 1.1 GB were waiting to be collected under a rule
 established and tested this session. The patch (`rig/.worktree-gc-can-finish.py`) is written, proven against
 a copy with `bash -n`, and idempotent. It could not be installed because the host is down.
+
+## Done (audit 2026-10-26)
+
+rig-apphost-guard (8357a8c1) runs on serv1 (rig-apphost-guard.timer every minute, APPHOST_GUARD_MODE=on in /etc/rig.conf). It has acted for real: serv1 journal 2026-10-21 18:36:33 "vm 105 stopped ... stopped 1 of 2 probes", 18:37:34 "ACT: vm 105 stopped -> start (stopped on 2 probes in a row)"; VM 105 runs now (qm status 105). The route runs on the hypervisor, not on 105, and needs no browser. Tests: tests/test_rig_apphost_guard.py.
