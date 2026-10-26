@@ -8,7 +8,7 @@
                                   ago first, at most GOAL_WATCH_JOBS (default 2, raised
                                   to 4 after a day of watching) running at once; as a job ends its place is given to the
                                   next room, until every room has been started once in this tick (or FILL_MAX seconds
-                                  have gone: then the next tick, 30 s later, goes on from the longest-waiting)
+                                  have gone (default 0: one hand-out): then the next tick, 5 s later, goes on from the longest-waiting)
     goal-watch-run --room <id>    one job: goal-watch.py for that room only (`pass` is the work no room owns), run
                                   inside the container; its output is this unit's journal
 
@@ -56,8 +56,13 @@ SCRIPT = os.environ.get("GOAL_WATCH_SCRIPT", "/data/tools/goal-watch.py")
 START_WAIT = float(os.environ.get("GOAL_WATCH_START_WAIT", "90"))
 POLL = float(os.environ.get("GOAL_WATCH_START_POLL", "3"))
 JOBS = int(os.environ.get("GOAL_WATCH_JOBS", "2"))
-FILL_MAX = float(os.environ.get("GOAL_WATCH_FILL_MAX", "240"))      # how long one tick keeps handing out freed places
+# How long one tick keeps handing out freed places. 0 (default): one hand-out and the tick ends. It was 240: with ~100 rooms
+# and 2 places a tick never reached every room, so it slept the whole 240 s every time (measured 2026-10-26: 319 ticks in
+# 24 h, p50 241.8 s, p95 242.4 s) and a room woken meanwhile waited for the NEXT tick's sort. Now the timer is the refill
+# (every few seconds) and each tick re-reads the due rooms.
+FILL_MAX = float(os.environ.get("GOAL_WATCH_FILL_MAX", "0"))
 FILL_POLL = float(os.environ.get("GOAL_WATCH_FILL_POLL", "3"))
+MIN_GAP = float(os.environ.get("GOAL_WATCH_MIN_GAP", "120"))        # a room (and `pass`) starts at most this often unless woken: a tick is every few seconds
 QUIESCE_STATE = os.environ.get("GOAL_WATCH_QUIESCE_STATE", "/run/goal-watch-quiesce.was-active")   # exists while goal-watch-quiesce holds
 PASS = "pass"
 JOB_UNIT = "goal-watch-job@%s.service"
@@ -163,7 +168,7 @@ def dispatch(rooms, due=()):
     """Start the `pass` job, then a job per room, the one served longest ago first, never more than JOBS room jobs
     running; a place freed by a job that ends is given to the next room at once (polled every FILL_POLL seconds),
     until every room has had its job in this tick or FILL_MAX seconds are spent. The tick returns after that; the
-    timer starts the next one 30 s after it ends. `pass` is its own place: the queue, the adoption of panel rooms and
+    timer starts the next one 5 s after it ends. `pass` is its own place: the queue, the adoption of panel rooms and
     the overlap report must not wait for a free room place (they ran every ~20 min inside the old pass; a pass entry
     queued behind 75 rooms ran every ~95 min)."""
     if quiescing():
@@ -172,10 +177,13 @@ def dispatch(rooms, due=()):
     seen = served()
     running = active_jobs()
     started = 0
-    if PASS not in running and start(PASS, seen):
+    now = time.time()
+    if PASS not in running and now - seen.get(PASS, 0) >= MIN_GAP and start(PASS, seen):
         started += 1
     due = set(due)
-    pending = sorted((r for r in rooms if r != PASS), key=lambda r: (r not in due, seen.get(r, 0)))   # woken rooms first
+    # a room served less than MIN_GAP ago waits (a tick is every few seconds now), unless it was woken
+    pending = sorted((r for r in rooms if r != PASS and (r in due or now - seen.get(r, 0) >= MIN_GAP)),
+                     key=lambda r: (r not in due, seen.get(r, 0)))                                      # woken rooms first
     deadline = time.time() + FILL_MAX
     while pending and not quiescing():
         running = active_jobs()
@@ -193,8 +201,9 @@ def dispatch(rooms, due=()):
         fs.write_json(SERVED, keep)
     except OSError:
         pass
-    print("goal-watch-run: %d rooms, %d jobs started, %d rooms not reached%s"
-          % (len(rooms), started, len(pending), " (an install began)" if quiescing() else ""))
+    if started or quiescing():                                        # a tick every few seconds: only one that did something speaks
+        print("goal-watch-run: %d rooms, %d jobs started, %d rooms not reached%s"
+              % (len(rooms), started, len(pending), " (an install began)" if quiescing() else ""))
 
 
 def main(argv):

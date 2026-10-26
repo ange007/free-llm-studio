@@ -535,11 +535,21 @@ def test_the_job_unit_has_the_failure_hook_like_the_pass_unit():
         assert "OnFailure=rig-notify@%n.service" in fh.read()
 
 
+@linux
+def test_a_room_served_a_moment_ago_waits_unless_it_was_woken(tmp_path):
+    """The tick is every few seconds (no 240 s fill): a room started less than MIN_GAP ago is not started again."""
+    d = _fakes(tmp_path, ["pass", "r1", "r2", "r3"])
+    now = time.time()
+    (tmp_path / "served.json").write_text(json.dumps({"pass": now - 5, "r1": now - 5, "r2": now - 5, "r3": now - 500}))
+    assert _host("goal-watch-run", [], tmp_path, GOAL_WATCH_JOBS="4").returncode == 0
+    assert _started(d) == ["goal-watch-job@r3.service"]                  # pass, r1 and r2 were served seconds ago
+
+
 def test_the_timer_refills_places_within_half_a_minute():
     with open(os.path.join(ROOT, "devtools-stacks", "systemd", "goal-watch.timer"), encoding="utf-8") as fh:
         text = fh.read()
     live = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
-    assert "OnUnitInactiveSec=30s" in live and not any(ln.startswith("OnUnitActiveSec") and "5min" in ln for ln in live)
+    assert "OnUnitInactiveSec=5s" in live and not any(ln.startswith("OnUnitActiveSec") and "5min" in ln for ln in live)
 
 
 # ------------------------------------------------------------------ R2: a leftover quiesce state file
