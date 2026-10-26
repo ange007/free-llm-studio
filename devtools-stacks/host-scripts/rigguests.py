@@ -40,6 +40,17 @@ def guest(role):
     return conf(key, literal)
 
 
+def bridge_stack():
+    """The bridge's stack name (`BRIDGE_STACK`, the same setting and default as rigconf's `bridge_stack`: the hypervisor has no rigconf.py;
+    tests/test_rig_rename_bridge_2026_10_26.py holds the two defaults equal)."""
+    return conf("BRIDGE_STACK", "oh-telegram")
+
+
+def bridge_dir(*parts):
+    """`/opt/stacks/<BRIDGE_STACK>[/parts...]` as the devtools guest sees it."""
+    return os.path.join("/opt/stacks", bridge_stack(), *parts)
+
+
 def guests(*roles):
     """The ids of these roles, comma-joined, in the order asked."""
     return ",".join(guest(role) for role in roles)

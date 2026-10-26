@@ -75,6 +75,26 @@ def kit_path(*parts):
     return os.path.join(projects_root(), get("KIT_DIR", "free-llm-studio"), *parts)
 
 
+# ---- the bridge's stack (design: task rig-repo-2026-10-26-the-bridge-is-studio-bridge) ------------------------------------------
+# The bridge's stack directory, compose service and container share one name. It is read HERE and nowhere else on a host: a script asks
+# `bridge_stack()` / `bridge_dir()` (a shell script asks the CLI: `rigconf.py bridge`, `rigconf.py bridge-dir data/state.json`). The default is the
+# name the stack has TODAY; `rig/rig-rename-bridge repo --apply` rewrites it to `studio-bridge` in the window's commit, and the window writes
+# BRIDGE_STACK into rig.conf (the way KIT_DIR was staged). `rigcore.common.config` holds the same two values for the container
+# (tests/test_rig_rename_bridge_2026_10_26.py holds them equal).
+STACKS_ROOT = "/opt/stacks"                                  # where a host keeps its compose stacks
+BRIDGE_STACK_DEFAULT = "oh-telegram"
+
+
+def bridge_stack():
+    """The bridge's stack name (`BRIDGE_STACK`): its directory under STACKS_ROOT, its compose service and its container."""
+    return get("BRIDGE_STACK", BRIDGE_STACK_DEFAULT)
+
+
+def bridge_dir(*parts):
+    """`/opt/stacks/<BRIDGE_STACK>[/parts...]` on this host: the bridge's compose file, `.env`, `bridge.py`, `data/`."""
+    return os.path.join(STACKS_ROOT, bridge_stack(), *parts)
+
+
 def app_host_projects_root():
     """The projects root as the app host spells it (`APP_HOST_PROJECTS_ROOT`; `SK_CANON` and `CANON_ROOT` are its older names): the app
     host's own root, and the path every room tree is registered under."""
@@ -150,10 +170,13 @@ def set_values(values, path=None):
 
 if __name__ == "__main__":
     _PLACES = {"root": projects_root, "app-root": app_host_projects_root, "canvas-root": canvas_root,
-               "view-roots": lambda: " ".join(view_roots()), "mount": projects_mount, "kit": kit_path}
+               "view-roots": lambda: " ".join(view_roots()), "mount": projects_mount, "kit": kit_path,
+               "bridge": bridge_stack, "bridge-dir": bridge_dir}
     if len(sys.argv) >= 3 and sys.argv[1] == "get":
         print(get(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""))
+    elif len(sys.argv) >= 2 and sys.argv[1] == "bridge-dir":
+        print(bridge_dir(*sys.argv[2:]))
     elif len(sys.argv) == 2 and sys.argv[1] in _PLACES:
         print(_PLACES[sys.argv[1]]())
     else:
-        sys.exit("usage: rigconf.py get NAME [fallback] | root | app-root | canvas-root | view-roots | mount | kit")
+        sys.exit("usage: rigconf.py get NAME [fallback] | root | app-root | canvas-root | view-roots | mount | kit | bridge | bridge-dir [parts...]")

@@ -35,7 +35,7 @@ def clean(monkeypatch, tmp_path):
 # ------------------------------------------------------------------------------------------------ the goal-records directory
 
 def test_the_goal_dir_has_one_name_and_every_old_name_is_still_read(clean, monkeypatch):
-    assert config.goal_dir() == config.HOST_GOAL_DIR
+    assert config.goal_dir() == config.host_goal_dir()
     assert config.goal_dir("/data/run-snapshots") == "/data/run-snapshots"          # the bridge's own default
     for name in OLD_GOAL_NAMES:
         monkeypatch.setenv(name, "/old/" + name)

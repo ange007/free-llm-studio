@@ -81,13 +81,33 @@ def rig_setting_any(names, default=None):
 # come before the specific ones; the order matters only when two disagree.
 GOAL_DIR_NAME = "RIG_GOAL_DIR"
 GOAL_DIR_ALIASES = ("RUN_SNAP_DIR", "SNAP_DIR", "AUTODISPATCH_GOAL_DIR", "ROOM_AUDIT_GOALS", "ROOM_FAILURES_GOALS", "RIG_STALE_HOLDS_GOAL_DIR")
-HOST_GOAL_DIR = "/opt/stacks/oh-telegram/data/run-snapshots"          # the bridge's `/data/run-snapshots`, as a host sees the bridge's data directory
+
+# The bridge's stack: its directory under STACKS_ROOT, its compose service and its container are one name (`BRIDGE_STACK`). `rigconf` holds the same two
+# defaults for a host script (tests/test_rig_rename_bridge_2026_10_26.py holds them equal); `rig/rig-rename-bridge repo --apply` rewrites the default in the
+# window's commit. Every reader of the stack's name or directory asks the functions below and never carries the literal.
+STACKS_ROOT = "/opt/stacks"
+BRIDGE_STACK_DEFAULT = "oh-telegram"
+
+
+def bridge_stack():
+    """The bridge's stack name (`BRIDGE_STACK`): directory, compose service and container."""
+    return rig_setting("BRIDGE_STACK", BRIDGE_STACK_DEFAULT)
+
+
+def bridge_dir(*parts):
+    """`/opt/stacks/<BRIDGE_STACK>[/parts...]` as a HOST sees it (inside the container the same files are `/data/...`)."""
+    return os.path.join(STACKS_ROOT, bridge_stack(), *parts)
+
+
+def host_goal_dir():
+    """The bridge's `/data/run-snapshots`, as a host sees the bridge's data directory."""
+    return bridge_dir("data", "run-snapshots")
 
 
 def goal_dir(default=None):
     """The goal-records directory. `default`: where this process keeps it when nothing names it (the bridge: beside its state file; a host: the
-    bridge's data directory as the host sees it, `HOST_GOAL_DIR`)."""
-    return rig_setting_any((GOAL_DIR_NAME,) + GOAL_DIR_ALIASES, default or HOST_GOAL_DIR)
+    bridge's data directory as the host sees it, `host_goal_dir()`)."""
+    return rig_setting_any((GOAL_DIR_NAME,) + GOAL_DIR_ALIASES, default or host_goal_dir())
 
 
 # The projects root as THIS host sees it (`/mnt/mega` on the devtools host). `ROOM_AUDIT_PROJECTS`, the audit's own name for it, is its alias.
