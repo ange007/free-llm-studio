@@ -8,7 +8,7 @@ can never disagree about what a pack says. Every run names `pack@<md5-8 of pack.
 
 Two kinds: a BUILT-IN pack (`runner = "builtin:node" | "builtin:php"`) is an image and detection only - its suites are the rig's own runners;
 a DECLARATIVE pack (no runner) says its suites as commands run inside its image (`[suite.<name>]`). Stdlib only (tomllib: Python 3.11+, 3.12
-in the oh-telegram container, 3.13 on the hosts); host-safe.
+in the studio-bridge container, 3.13 on the hosts); host-safe.
 """
 import hashlib
 import os

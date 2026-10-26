@@ -17,7 +17,7 @@ keyword skills) against a 45k condenser trigger - so they condensed every 8-15 a
 
 Not installed by this script, because it has its own installer: `rigcore/dispatch.py` (heir_profile, the same
 trigger for rooms built from the settings) - `devtools-stacks/rig-core/install --ref <sha> ...`, then restart the
-oh-telegram bridge.
+studio-bridge bridge.
 
     python3 room-floor-and-churn-devtools.py [--repo DIR]             check, change nothing (default)
     python3 room-floor-and-churn-devtools.py [--repo DIR] --apply     write

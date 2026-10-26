@@ -37,7 +37,7 @@ Where things are:
   design is a defect. An operator's hand step on a host is captured in a script or data change the same day.
 - rig.conf -> stack .env is kept by every ship (2026-10-25): a container reads rig.conf only through its stack's `.env`, so rig-ship runs
   `rig-stack-env --apply` on CT 109 from the kit checkout after every ship; a derived (`fill`) value that differs from rig.conf is rewritten
-  (`updated <old> -> <new>`), a minted key and a declared value never are. A changed oh-telegram `.env` is recreated (`docker compose up -d`);
+  (`updated <old> -> <new>`), a minted key and a declared value never are. A changed studio-bridge `.env` is recreated (`docker compose up -d`);
   agent-canvas is never recreated under live rooms: the ship says it owes `up -d --force-recreate` in /opt/stacks/agent-canvas between rooms.
   Why: a root rename in rig.conf left the bridge on the old root and every merge was refused for hours.
 
@@ -400,7 +400,7 @@ Where things are:
 - The zone is data: `RIG_TZ` (environment, then `/etc/rig.conf`; this rig: `Europe/Kyiv`), then the legacy `DISPLAY_TZ`, then the
   machine's own zone, then UTC. The bridge container has no rig.conf: `rig-stack-env` fills `RIG_TZ` into the stack's `.env`
   (rig.conf, else the host's own zone) and the compose file passes it on - after editing rig.conf run `rig-stack-env --apply` and
-  recreate `oh-telegram`. The Dockerfile adds the `tzdata` pip package, so an image with no tz tables still answers.
+  recreate `studio-bridge`. The Dockerfile adds the `tzdata` pip package, so an image with no tz tables still answers.
 - The panel is told the name in the document (`panel_defaults()["tz"]`); `panel.js` formats with `Intl.DateTimeFormat({timeZone: TZ})`
   (`fmtAt`, `ownerDay`), never in the browser's zone. A new page uses those, not `toLocale*String` / `getHours` / `toISOString().slice`.
 - What is NOT the owner's day: a provider's allowance is the gateway core's `day_window` (the provider's own zone); `... UTC` labels
@@ -995,7 +995,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   providers-registry.json health.json usage.json guard.json bench.json bench-big.json quality-index.json reliability.json
   model-catalog.json`) are live records, not core files. Measured 2026-10-18: `guard.json` is read from the mirror by
   `room-outcome-audit` and `canvas-lane-follow`, `config.yaml` by `rig-autodispatch`, `quality-index.json` by
-  `rigcore/review/independence.py` and the oh-telegram mount; `health.json` and `providers-state.json` have their own carrier
+  `rigcore/review/independence.py` and the studio-bridge mount; `health.json` and `providers-state.json` have their own carrier
   (`provider-request-carry`), `usage.json` too (`litellm-usage-push`), and `config.yaml providers.yaml guard.json bench*.json
   quality-index.json reliability.json model-catalog.json` have none. `systemctl disable --now rig-carry-tools.timer` would freeze
   those for four readers. So it shrinks: in the commit that deletes the old copies (step 2) `TOOLS` is empty in
@@ -1052,7 +1052,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - rig-ship on this commit: every deleted copy is a skip (`moved to core/...`: its twin is at the commit), never a delete on a host and
   never a refusal; no installer runs for them. What it does write is only what was edited and is installed: `oh-provision` and `rig-autodispatch` (109) and
   `rig-carry-tools` (serv1). `rig-core/_movelib.py` and `rig-core/shared-copies.json` are in no rigcore release, so rig-ship skips them
-  (a change to either used to run the rigcore installer, which swaps a release and restarts review-server and oh-telegram).
+  (a change to either used to run the rigcore installer, which swaps a release and restarts review-server and studio-bridge).
 - The carried registry: the gateway publishes `/etc/litellm/providers-registry.merged.json` (`provider_map.publish`: the shipped registry plus the
   host's overlay, with `_hash`; written by `provider-apply`, `litellm-reload` and the install), `litellm-usage-push` copies it into the mirror's
   `devtools-stacks/litellm/`, and the panel (`review-server`, `rigcore.panel.carried_registry`, `rigcore/panel/now.py`) and `rig-autodispatch` read that
@@ -1147,7 +1147,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   as baked is written into the stack's build context on CT 109 (`/opt/stacks/<stack>/<file>`, backed up like any
   write), then `baked-files sync --stack <stack>` rebuilds the service, and VERIFY reads the container's md5. A failed
   sync fails the ship. The stack's Dockerfile or compose file is still refused (`docker compose up -d --build`)
-  unless its live copy already holds the change: a stack file of a `docker compose` stack on CT 109 (oh-telegram, agent-canvas, proxy,
+  unless its live copy already holds the change: a stack file of a `docker compose` stack on CT 109 (studio-bridge, agent-canvas, proxy,
   searxng, ntfy, playwright-mcp) whose `/opt/stacks/<stack>/<file>` md5 equals the blob, and `host-scripts/rig.conf` when every KEY=value line
   the commit adds or changes is in `/etc/rig.conf` on every host, are settled as `already live` (a `skip` line of the plan, read-only checks;
   2026-10-26). A stale or unread copy still refuses the ship, with the reason. The legacy `openhands/skills/` is a skip: its live twin is
@@ -1242,7 +1242,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`baked-files sync`; `docker exec serverkit-mcp md5sum /app/server.py`); (2) worker-tool-profiles.json to 109 (md5, read per room start;
   an old rig-core reads `serverkit` only, the long list); (3) `canvas-worker-profiles` (writes `worker-lib-site` and the `serverkit-lib-site`
   MCP entry with `profile=lib`; idempotent - before (4), or a `need_tools` target the canvas does not offer is answered "cannot start a
-  room"); (4) `rig-core/install --ref` (dispatch, needtools, supervise.needtools, loop, handover, i18n; restarts oh-telegram); (5) `rig-ship`
+  room"); (4) `rig-core/install --ref` (dispatch, needtools, supervise.needtools, loop, handover, i18n; restarts studio-bridge); (5) `rig-ship`
   for `skill-on-tool.py` (a hook, read on each call) and `room-tool-block`. No canvas restart: no `rig-tools` patch changed; new rooms see the
   lists at once. Measure with `room-tool-block` (per room kind: tool block chars, calls, failed calls and rate, the proxy pair's own calls;
   `--listing URL` for what an MCP URL lists): compare the first `full` rooms after the install with the baseline in the task file.
@@ -1546,7 +1546,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   what is left to watch is what it did to the base (owner decision, 2026-10-18).
 - Apply: the base being unmeasurable (ServerKit down, a checkout that does not hold the merge, a report that names no failing test) trips
   nothing; the watch is dropped after 90 min (`BREAKER_SETTLE_MAX_S`) with a log line `breaker: ... no verdict`. Read a project's state in
-  `automerge-breaker.json` and `docker logs oh-telegram | grep breaker:`. A merge made by hand is never watched.
+  `automerge-breaker.json` and `docker logs studio-bridge | grep breaker:`. A merge made by hand is never watched.
 
 ### A missing branch is not a merged one; a merge answers codes, not words (F1 step 1, F10 step 1, 2026-10-22)
 - Rule: "merged" has one owner, `rigcore.common.mergetruth`. `git_finish_branch` answers `(project, code, detail)` with a code from
@@ -1804,7 +1804,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Rule: `review_rounds_history[].author_model` is the served model with most successful calls of the room's key since the previous
   round landed (`independence.author_served`; all calls for a first round), and the round row carries `author_shares`. The reviewer
   must differ from every model with at least a quarter of those turns. Measured 2026-10-18: every live pick said "per lane head":
-  `goal-watch.py` and the bridge run in the oh-telegram container, which holds no management key (its key is refused `/spend/logs`).
+  `goal-watch.py` and the bridge run in the studio-bridge container, which holds no management key (its key is refused `/spend/logs`).
   The container now asks the panel, `GET /api/room-served?cid=` (rows derived from the room record, read-only).
 - First-round verdicts per author route: the first landed round of each task is filed on its record (`first_round_review`) and
   summed per route by `route-verdicts` (after `model-outcomes`) into `/var/lib/review-server/route-verdicts.json`. A route is marked
@@ -1888,7 +1888,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   sections stay, a rejection needs a reason (`status: rejected`, `outcome:`), a move into the queue needs an acceptance and a known severity, `depends_on`
   must name existing tasks and no loop. It answers 409 `working` while a room works the task, like every changing action.
 - Pause: see "Hold a task before you work it by hand" above; the buttons ask for an optional reason and either hours or "until I resume".
-- Deploy set: `rigcore` (`devtools-stacks/rig-core/install --ref <sha>`, restarts review-server and oh-telegram), `review-server` (route wiring; rig-ship),
+- Deploy set: `rigcore` (`devtools-stacks/rig-core/install --ref <sha>`, restarts review-server and studio-bridge), `review-server` (route wiring; rig-ship),
   `review-panel/taskctl.js`, `panel.css` and `pages/{projects,task}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_project_task_controls_2026_10_19.py`,
   `tests/tier2/test_panel_controls_api.py`.
 
@@ -1927,14 +1927,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   that says no password) opens the panel: a `panel-password.json` that is there but cannot be read (damaged, emptied by a crash, wrong permissions) is a
   503 for everyone but a machine caller, one notice and one `actions.log` line ("file unreadable"), and nobody can sign in or set a password over it -
   restore it from the backup (`panel.toml` carries it) or delete it as above. A damaged copy is kept beside it as `panel-password.json.corrupt-<mtime>`.
-- The machine token is never in a page. `/var/lib/review-server/panel-token` (mounted as `/panel-token` into oh-telegram and conversation-mcp, read by the
+- The machine token is never in a page. `/var/lib/review-server/panel-token` (mounted as `/panel-token` into studio-bridge and conversation-mcp, read by the
   host scripts) is the credential of scripts and containers; a PAGE carries a value derived from it (`auth.page_token`, an HMAC): one for the open panel and,
   with a password, one per signed-in device that a write accepts only together with that device's cookie. So a page loaded before the password was set,
   or by a device since signed out, writes nothing and opens nothing, and the first password and "sign out everywhere" need no token rotation. Pages and
   API answers are `Cache-Control: no-store`. The settings page reloads itself after a first or removed password (the page token is made for one state).
   ONE-TIME ROTATION AT THE DEPLOY of this change: before it every page carried the machine token itself, so every browser that ever opened the panel
   holds it. Rotate it once, in this order, and never again unless the file leaks: `pct exec 109 -- rm /var/lib/review-server/panel-token`, restart
-  `review-server` (it makes a new 0600 file), then recreate the two containers that mount the file (`oh-telegram`, `conversation-mcp`:
+  `review-server` (it makes a new 0600 file), then recreate the two containers that mount the file (`studio-bridge`, `conversation-mcp`:
   `docker compose up -d --force-recreate`; a single-file bind mount keeps the old inode until the container is recreated, and rewriting the file in
   place was not chosen: it would be a second kind of write to a secret). Host scripts read the file on every call and need nothing. Verify with
   `rig/slot-test <slot> --panel-smoke` and a bridge log line that reads the panel (`review.sweeps`). Do this BEFORE the first password is set.
@@ -1946,7 +1946,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   how each passes: on 109, loopback - `rig-autodispatch` (`rigcore.dispatcher.panelio`), `rig-health-daily`, `rig-overseer`, `room-superseded-close`,
   `shared-checkout-write-watch`, `rig-stale-holds`, `canvas-lane-follow`, `room-outcome-audit` and goal-watch (`rigcore.audit.*`), `rig-ship` (`/api/now`),
   `rig-update`, the backup health check (`/api/now`), `rig/pt.py` and `rig/panel-smoke` (`https://127.0.0.1:8100`), `rig/mcp` (`curl` inside 109), the two
-  hypervisor health jobs (`rig-health-daily`, `critical-notices-and-daily-health`: `pct exec 109 -- curl http://127.0.0.1:8099/...`) and every test slot; by token - the bridge in oh-telegram (`PANEL_BASE_URL`: `rigcore.room`, `dispatch`, `dispatchnudge`, `review.independence`,
+  hypervisor health jobs (`rig-health-daily`, `critical-notices-and-daily-health`: `pct exec 109 -- curl http://127.0.0.1:8099/...`) and every test slot; by token - the bridge in studio-bridge (`PANEL_BASE_URL`: `rigcore.room`, `dispatch`, `dispatchnudge`, `review.independence`,
   `review.sweeps`) and conversation-mcp (`_panel`; it sent the token only on writes before, and the bridge's recommended-attempts read sent none: both
   read with it now). Telegram buttons never touch the panel (they go through the bridge). Nothing on 104, serv1 or 105 calls the panel. A new caller on
   another host sends `X-Panel-Token`; one on 109 needs nothing. Tests: `tests/test_panel_auth.py`, `tests/tier2/test_panel_auth_api.py`,
@@ -1967,7 +1967,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   starts from zero. If the gateway refuses the new key there is no key and no stale value (the page offers "create"). The new value goes into every IDE.
   A key the gateway has but this host holds no value for (`ide-key` lost) shows "reissue" only.
 - Deploy set: `rigcore` (`rig-core/install --ref <sha>`: new modules `panel/auth.py`, `panel/idekey.py`, changed `panel/settings.py`, `review/sweeps.py`;
-  restarts review-server and oh-telegram), `review-server` and `room_keys.py` (rig-ship), `review-panel/panel.js` and `pages/{login,settings,providers,task}.html`
+  restarts review-server and studio-bridge), `review-server` and `room_keys.py` (rig-ship), `review-panel/panel.js` and `pages/{login,settings,providers,task}.html`
   (rig-ship), `conversation-mcp/server.py` (baked image: rebuild the stack), the one-time token rotation above, then `rig/slot-test <slot> --panel-smoke`.
   `/var/lib/review-server/{panel-password.json,panel-devices.json,ide-key}` are created on first use (and are in `rig-backup.d/panel.toml`'s secret list,
   0600 on restore); nothing else is created at install.
@@ -2251,7 +2251,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the container showing the NFS, not unit ordering. A guard that sees the host root unpopulated only waits (a recreate
   would bind the same emptiness): that is `rig-mega-mount-guard`'s case, not this one.
 - Why / limits: `docs/TASKS/rig-host-2026-09-22-the-canvas-can-start-bound-to-an-empty-directory.md`. Only
-  `agent-canvas` is watched (`CANVAS_GUARD_CONTAINER`); `oh-telegram` and `code-server` bind `/mnt/mega` too and would
+  `agent-canvas` is watched (`CANVAS_GUARD_CONTAINER`); `studio-bridge` and `code-server` bind `/mnt/mega` too and would
   need the same watch. Ship: the `rig-ship` rows put the files; the timer is enabled by hand once
   (`systemctl enable --now canvas-workspace-guard.timer` on 109).
 

@@ -7,7 +7,7 @@ and everything that no longer traces back to a live task, keeping exactly
 one topic per task (its latest attempt, or the topic of a currently
 running room).
 
-Run on devtools 109, inside the oh-telegram container's data volume
+Run on devtools 109, inside the studio-bridge container's data volume
 (state.json, run-snapshots/*.goal.json live there), with network access
 to api.telegram.org (the container already has it - it's the bridge's own
 bot). Reads TG_BOT_TOKEN from the bridge's own .env; never prints it.
@@ -73,8 +73,8 @@ import urllib.request
 import urllib.error
 from collections import defaultdict
 
-DATA_DIR = "/opt/stacks/oh-telegram/data"
-ENV_FILE = "/opt/stacks/oh-telegram/.env"
+DATA_DIR = "/opt/stacks/studio-bridge/data"
+ENV_FILE = "/opt/stacks/studio-bridge/.env"
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
 SNAP_DIR = os.path.join(DATA_DIR, "run-snapshots")
 CARD_DIR = os.path.join(SNAP_DIR, "cards")

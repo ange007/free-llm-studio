@@ -30,7 +30,7 @@ def _gateway_key():
     """The gateway key from the file this host already keeps it in - not from a note on the mirror.
 
     It used to be grepped out of `<mirror>/keys.md`, which put the master key in a cloud-synced directory
-    and in MEGA's version history. `/opt/stacks/oh-telegram/.env` is where the bridge reads the same key
+    and in MEGA's version history. `/opt/stacks/studio-bridge/.env` is where the bridge reads the same key
     from, it is 0600, and it is not mirrored.
     """
     for path in (rigconf.bridge_dir(".env"), "/root/keys.md"):

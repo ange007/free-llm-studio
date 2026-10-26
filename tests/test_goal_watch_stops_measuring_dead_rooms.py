@@ -22,7 +22,7 @@ import pytest
 import conftest
 import skrun_src
 
-GOAL_WATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "oh-telegram", "goal-watch.py")
+GOAL_WATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "studio-bridge", "goal-watch.py")
 SK_RUN = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "sk-run")
 PATCH = os.path.join(conftest.REPO_ROOT, "rig", ".goal-watch-keeps-measuring-dead-rooms-skrun.py")
 

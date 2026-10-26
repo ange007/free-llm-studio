@@ -63,9 +63,9 @@ def retire_gone_record(cid, error):
     rig-bridge-2026-09-21 (second look, with the poller finally identified): the tally used to live in
     `_GONE_404`, a module global, and that is why this never fired. The process that actually walks
     these records is not the bridge - it is `goal-watch.py`, and `goal-watch.service` is
-    `docker exec oh-telegram python3 -u /data/tools/goal-watch.py`, a *new process every five
+    `docker exec studio-bridge python3 -u /data/tools/goal-watch.py`, a *new process every five
     minutes* that exits when it is done. Its tally was therefore always 1, GONE_404_LIMIT was
-    unreachable by construction, and a restart of `oh-telegram` looked like a cure only because the
+    unreachable by construction, and a restart of `studio-bridge` looked like a cure only because the
     observation window was shorter than the timer's interval. A counter for an event that happens
     once per process belongs in the record, beside what it counts - and, unlike a module global, it
     is still there after a restart.
@@ -132,8 +132,8 @@ def sweep_gone_records():
         every line in its log; 141 refusals each in the 3.5 h still in the log on 2026-09-21, against
         zero 200s, while every live room in the same window answered 200.
       * The asker was never a list in this process's memory. It is `goal-watch.py`, started by
-        `goal-watch.timer` every five minutes as `docker exec oh-telegram ...` - which is why the
-        requests come from the bridge's container address and why a restart of `oh-telegram` looked
+        `goal-watch.timer` every five minutes as `docker exec studio-bridge ...` - which is why the
+        requests come from the bridge's container address and why a restart of `studio-bridge` looked
         like a cure: the observation window was three minutes and the timer's interval is five.
         Proven by stopping that timer for 12 min 50 s on 2026-09-21 20:41-20:54 UTC: requests for
         those four ids in the window - **zero**, against the ~13 the same window normally holds; and

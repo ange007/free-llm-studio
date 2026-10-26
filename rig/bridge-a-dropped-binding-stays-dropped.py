@@ -110,5 +110,5 @@ def patch(path):
 
 
 if __name__ == "__main__":
-    targets = sys.argv[1:] or ["/opt/stacks/oh-telegram/bridge.py"]
+    targets = sys.argv[1:] or ["/opt/stacks/studio-bridge/bridge.py"]
     sys.exit(0 if all(patch(t) for t in targets) else 1)

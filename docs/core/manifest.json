@@ -204,7 +204,7 @@
  },
  "exclude_notes": [
   {
-   "what": "keys.md, .env, oh-telegram/data",
+   "what": "keys.md, .env, studio-bridge/data",
    "why": "secrets and the bridge's learned chats"
   },
   {
@@ -216,7 +216,7 @@
    "why": "our workflow, our intentions and our numbers"
   },
   {
-   "what": "devtools-stacks/{agent-canvas,oh-telegram,oh-skills,oh-subagents,conversation-mcp,canvas-workspace,openhands*,serverkit-mcp,app-stacks,app-host-scripts,etc-openhands,proxy,searxng,ntfy}",
+   "what": "devtools-stacks/{agent-canvas,studio-bridge,oh-skills,oh-subagents,conversation-mcp,canvas-workspace,openhands*,serverkit-mcp,app-stacks,app-host-scripts,etc-openhands,proxy,searxng,ntfy}",
    "why": "the rig: canvas, bridge, hosts - one person's opinions, and where the addresses live"
   },
   {

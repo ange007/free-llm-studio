@@ -503,7 +503,7 @@ All of it on the agent host, in docker, with `restart: unless-stopped`.
 
 | stack | port | what it is |
 |---|---|---|
-| `oh-telegram` | — | the Telegram ↔ OpenHands bridge, 25 commands |
+| `studio-bridge` | — | the Telegram ↔ OpenHands bridge, 25 commands |
 | `serverkit-mcp` | 8933 | MCP over ServerKit, plus running tests inside the application's container |
 | `websearch-mcp` | 8937 | `web_search`, `fetch_page`, `search_and_read` |
 | `searxng` | 8936 | metasearch; `formats: [html, json]` and `limiter: false` are mandatory |
@@ -513,7 +513,7 @@ Bot commands: `/new`, `/active`, `/list`, `/sync [n] [force]`, `/reload`, `/hist
 `/confirm never|risky|always`, `/yes`, `/no`, `/shot`, `/subs`, `/stop`, `/pause`, `/resume`, `/diff`,
 `/cost`, `/who`, `/orphans`, `/close`, `/delete`, `/unbind`, `/open`, `/pair`, `/id`.
 
-Configured through the `oh-telegram` stack's `compose.yaml`:
+Configured through the `studio-bridge` stack's `compose.yaml`:
 
 | variable | default | what for |
 |---|---|---|
@@ -1294,7 +1294,7 @@ The per-request price is computed at our real size: ~25,000 input + ~2,000 outpu
 | devstral-2 (`devstral`) | Mistral | $0.40 / $2.00 | $0.0140 | ~35 | difficult code |
 | claude-sonnet-5 (`reasoning-paid`) | OpenRouter | $2.00 / $10.00 | $0.0700 | ~7 | the last argument in a judgement |
 
-The limit is not set in words: the agents' keys (`openhands-gui`, `oh-telegram`, `openhands-profiles`)
+The limit is not set in words: the agents' keys (`openhands-gui`, `studio-bridge`, `openhands-profiles`)
 carry `max_budget=0.5` with `budget_duration=1d`. Free models cost nothing, so the daily cap only bites
 the paid tiers — when it is exhausted, paid calls start failing and the router walks down to the free
 rungs by itself. The `premium-tier` key additionally has its own lifetime cap of $9.
@@ -2105,7 +2105,7 @@ So Canvas pays ~2.6k tokens up front for what legacy spent separate calls on.
 
 ## Telegram: the action trail, `/plan`, `/todo` and the language of answers
 
-Everything below is in `/opt/stacks/oh-telegram/bridge.py` (bind-mounted into the container, so after an
+Everything below is in `/opt/stacks/studio-bridge/bridge.py` (bind-mounted into the container, so after an
 edit a `docker compose restart` is enough — no rebuild).
 
 **An action trail instead of a counter.** `tool_summary(ev)` turns a tool call into one line: "Read
@@ -3069,7 +3069,7 @@ vanished within seconds: the loop saw a 404 on a deleted conversation, unbound t
 file over my change.
 
 The rule: bindings, and anything in `state.json`, are edited either through a command in the bot itself
-or with the container **stopped** (`docker stop oh-telegram` → edit → `docker start`). From the same
+or with the container **stopped** (`docker stop studio-bridge` → edit → `docker start`). From the same
 incident: the bridge creates a topic for an unbound conversation and names it with an id placeholder, so
 after creating a conversation by hand the topic needs a name and `named: true`, or the liveness probe
 renames it back to the placeholder.
@@ -3702,7 +3702,7 @@ Fixed constructively:
    each; `plan-paid` (0.3), `review-paid` (0.15) and three `reasoning-paid*` (0.01–0.02) already had them.
    Exceeding one now makes **a single model** unavailable, which is exactly the condition fallbacks exist
    for.
-2. **The global ceilings were removed from the keys** (`oh-telegram`, `openhands-gui`,
+2. **The global ceilings were removed from the keys** (`studio-bridge`, `openhands-gui`,
    `openhands-profiles`, `premium-tier`). A key should not decide for every service at once.
 3. **Paid models moved behind the local one** in every chain: `ling-paid` in `code`, `plan-paid` in
    `plan`, `deepseek-pro-or` and `plan-paid` in `review`, `review-paid` in `deep-review`.

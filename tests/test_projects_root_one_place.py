@@ -28,7 +28,7 @@ ALLOWED = {
     "devtools-stacks/canvas-workspace/canvasroots.py": "the alias list for the canvas hooks, which have no rig.conf (held equal below)",
     "devtools-stacks/host-scripts/rig-vhost-nfs-guard": "a mountinfo line recorded on serv1 (its self-test's sample data, not a path it reads)",
     # hand-shipped today (rig-ship refuses compose stacks and these units): they keep the literal path until the rename window recreates them
-    "devtools-stacks/agent-canvas/compose.yaml": "window", "devtools-stacks/oh-telegram/compose.yaml": "window",
+    "devtools-stacks/agent-canvas/compose.yaml": "window", "devtools-stacks/studio-bridge/compose.yaml": "window",
     "devtools-stacks/app-stacks/kontrl/docker-compose.yml": "window", "devtools-stacks/app-stacks/kontrl/docker-compose.worktree.yml": "window",
     "devtools-stacks/app-stacks/vicus/docker-compose.yml": "window", "devtools-stacks/app-stacks/vicus/docker-compose.worktree.yml": "window",
     "devtools-stacks/systemd/openhands-serve.service": "window",
@@ -36,7 +36,7 @@ ALLOWED = {
 # Files that are configuration or a record, not code: the rename edits them as data (rig-layout) or they are history.
 NOT_CODE = (".md", ".example", ".json", ".jsonl", ".txt", ".html", ".css", ".js", ".png", ".lock")
 NOT_CODE_NAMES = ("rig.conf", "rig.conf.example", "mirror-sync.conf", "hooks.env")      # per-host configuration files
-NOT_CODE_DIRS = ("oh-telegram/data", "openhands/skills", "openhands-canvas/skills", "rig-backup.d", "oh-skills", "__pycache__", "node_modules")
+NOT_CODE_DIRS = ("studio-bridge/data", "openhands/skills", "openhands-canvas/skills", "rig-backup.d", "oh-skills", "__pycache__", "node_modules")
 SCAN = [STACKS, os.path.join(ROOT, "rig", "rig-ship"), os.path.join(ROOT, "rig", "rig-layout"), os.path.join(ROOT, "rig", "mcp")]
 
 

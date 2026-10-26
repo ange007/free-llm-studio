@@ -939,7 +939,7 @@ class McpSession:
         init = requests.post(url, headers=self.head, timeout=30, json={
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2024-11-05", "capabilities": {},
-                       "clientInfo": {"name": "oh-telegram", "version": "1"}}})
+                       "clientInfo": {"name": "studio-bridge", "version": "1"}}})
         sid = init.headers.get("mcp-session-id")
         if not sid:
             raise RuntimeError("MCP did not return a session id: %s" % init.text[:160])

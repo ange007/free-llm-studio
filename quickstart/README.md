@@ -20,7 +20,7 @@ cd quickstart
 cp .env.example .env
 $EDITOR .env                 # bot token, PROJECTS_ROOT, one provider key, four random secrets
 docker compose up -d
-docker compose logs -f oh-telegram
+docker compose logs -f studio-bridge
 ```
 
 Wait for `вебхук: слухаю порт 8099` in the log — the bridge is listening and the canvas will push
@@ -38,7 +38,7 @@ Then in your group:
 ## The three things that go wrong first
 
 **The bot is silent.** Privacy Mode is still on in BotFather, or `TG_ALLOWED_CHATS` is empty — which
-lets nobody in, deliberately. `docker compose logs oh-telegram` shows the refused id.
+lets nobody in, deliberately. `docker compose logs studio-bridge` shows the refused id.
 
 **`/tier` shows nothing.** LiteLLM has no working provider key. `docker compose logs litellm` names the
 provider; `curl -s localhost:4000/v1/models -H "Authorization: Bearer $LITELLM_MASTER_KEY"` lists what

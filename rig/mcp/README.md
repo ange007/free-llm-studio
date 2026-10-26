@@ -98,7 +98,7 @@ Measured access routes (from WSL, unless noted):
 **Read**
 
 - `rig_status()` — one call for the whole rig: gateway liveliness, query-engine RSS, litellm
-  restarts/uptime; devtools' canvas/oh-telegram containers and panel reachability; the NFS mount on
+  restarts/uptime; devtools' canvas/studio-bridge containers and panel reachability; the NFS mount on
   devtools and the hypervisor plus a 24h count of "server ... not responding" in the hypervisor's
   dmesg; the last vzdump job and newest backup file; `qm`/`pct list`; disk free everywhere.
 - `rooms(status=None, kind=None, project=None, live_only=False)` — every room the canvas holds, one compact dict each

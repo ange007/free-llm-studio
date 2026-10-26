@@ -1,4 +1,4 @@
-"""goal-watch is killed by every oh-telegram restart (docs/TASKS/proposed/rig-bridge-2026-10-11-goal-watch-is-killed-
+"""goal-watch is killed by every studio-bridge restart (docs/TASKS/proposed/rig-bridge-2026-10-11-goal-watch-is-killed-
 by-every-oh-telegram-restart.md): 39 of 54 failed passes on 109 were the `docker exec` killed (137) by a restart.
 
   - goal-watch-quiesce: the one helper every planned restart goes through - stops the timer, WAITS for a running

@@ -8,8 +8,8 @@ first. That is the point of the file: the symptom you see and the cause are usua
 | Check | Command | What it means |
 |---|---|---|
 | the token is right | `/id` to the bot | no reply → `TG_BOT_TOKEN` wrong, or Privacy Mode still on in BotFather |
-| you are allowed | `docker logs oh-telegram` | an empty `TG_ALLOWED_CHATS` lets **nobody** in — that is the default |
-| the bridge is up | `docker ps --filter name=oh-telegram` | no restart policy on purpose: a dev stack does not resurrect itself |
+| you are allowed | `docker logs studio-bridge` | an empty `TG_ALLOWED_CHATS` lets **nobody** in — that is the default |
+| the bridge is up | `docker ps --filter name=studio-bridge` | no restart policy on purpose: a dev stack does not resurrect itself |
 
 ## The agent answers in the wrong language
 

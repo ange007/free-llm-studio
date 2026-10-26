@@ -94,7 +94,7 @@ def _the_rule_before_it_was_a_class(alias):
 
 
 ALIASES = ("room-0123abcd-task-1", "room-0123abcd-", "room-0123ABCD-task", "room-0123abc-task", "room-0123abcde-task",
-           "room-0123abcd", "xroom-0123abcd-t", "oh-telegram-1785886085", "oh-telegram-", "oh-telegram", "Oh-Telegram-1",
+           "room-0123abcd", "xroom-0123abcd-t", "oh-telegram-1785886085", "oh-telegram-", "studio-bridge", "Oh-Telegram-1",
            "open-webui", "rig-lead", "", None, "room-xyz", "(no alias)", "last-chance-ladder", "rung-last-chance",
            "room-0123abcg-task", " oh-telegram-1", "ROOM-0123abcd-t")
 CLIENT_KEYS = ("rig-ide", "workstation", "pc")

@@ -18,7 +18,7 @@ echo
 echo "== 3. Secrets that must not be published"
 echo "   keys.md: $( [ -e keys.md ] && wc -l < keys.md || echo 0 ) lines"
 find . -name ".env" -not -path "./attic/*" | head -10 | sed 's/^/   .env: /'
-find . -name "state.json" -path "*oh-telegram*" | sed 's/^/   bridge state: /'
+find . -name "state.json" -path "*studio-bridge*" | sed 's/^/   bridge state: /'
 
 echo
 echo "== 4. Things shaped like live keys (the shapes, not the values)"

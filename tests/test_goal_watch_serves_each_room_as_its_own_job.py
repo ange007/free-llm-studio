@@ -30,7 +30,7 @@ import conftest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = os.path.join(ROOT, "devtools-stacks", "host-scripts")
-GOAL_WATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "oh-telegram", "goal-watch.py")
+GOAL_WATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "studio-bridge", "goal-watch.py")
 linux = pytest.mark.skipif(sys.platform == "win32", reason="fake docker/systemctl are shell scripts")
 
 
@@ -580,7 +580,7 @@ def test_a_fresh_quiesce_state_file_still_holds(tmp_path):
 def test_a_job_command_runs_under_timeout_inside_the_container_below_the_unit_timeout(tmp_path):
     d = _fakes(tmp_path, [])
     assert _host("goal-watch-run", ["--room", "r1"], tmp_path).returncode == 0
-    assert "oh-telegram timeout -k 30 10500 python3" in (d / "exec").read_text()
+    assert "studio-bridge timeout -k 30 10500 python3" in (d / "exec").read_text()
     with open(os.path.join(ROOT, "devtools-stacks", "systemd", "goal-watch-job@.service"), encoding="utf-8") as fh:
         assert "TimeoutStartSec=3h" in fh.read()                  # 10800 s > 10500 s
 

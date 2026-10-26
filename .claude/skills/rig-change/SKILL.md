@@ -36,9 +36,9 @@ description: How to change the live free-llm rig safely - idempotent patch scrip
      put and the reference is what should change first. The content ships either way; `rig/applied/`
      is where a shipped patch's own script goes to stop being read as live.
 3. **Install it the way the file demands.**
-   - `/opt/stacks/oh-telegram/bridge.py` is a **single-file bind mount**: write it in place (`cat new >
-     bridge.py`), never `os.replace`, then `docker restart oh-telegram` and check
-     `docker logs --since 2m oh-telegram`.
+   - `/opt/stacks/studio-bridge/bridge.py` is a **single-file bind mount**: write it in place (`cat new >
+     bridge.py`), never `os.replace`, then `docker restart studio-bridge` and check
+     `docker logs --since 2m studio-bridge`.
    - Everything else: a temp file in the same directory, keep the mode, then `os.replace`, then restart
      its unit (`review-server`, ...).
    - Gateway `config.yaml` is generated. Change `model-plan`, then run `model-plan --verify`, then

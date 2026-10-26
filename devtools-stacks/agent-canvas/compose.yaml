@@ -42,7 +42,7 @@ services:
       # several seconds; the server knows the moment of an action and posts the batch at once. `flush_delay`
       # is small because we need freshness, not fewer requests: the batch goes to the same container over
       # the docker network.
-      - OH_WEBHOOKS=[{"base_url":"http://oh-telegram:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
+      - OH_WEBHOOKS=[{"base_url":"http://studio-bridge:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
       # The limit on concurrent steps belongs where the steps are. The bridge keeps its own task queue.
       - OH_MAX_CONCURRENT_RUNS=2
       - LOCAL_BACKEND_API_KEY=${LOCAL_BACKEND_API_KEY}

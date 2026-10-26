@@ -32,7 +32,7 @@ jobs:
       - name: Files that must never be committed
         run: |
           fail=0
-          for path in keys.md devtools-stacks/oh-telegram/data/state.json; do
+          for path in keys.md devtools-stacks/studio-bridge/data/state.json; do
             if git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
               echo "::error::$path is tracked — it is in .gitignore for a reason"
               fail=1

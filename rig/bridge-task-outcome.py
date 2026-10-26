@@ -55,7 +55,7 @@ import pathlib
 import shutil
 import sys
 
-LIVE = "/opt/stacks/oh-telegram/bridge.py"
+LIVE = "/opt/stacks/studio-bridge/bridge.py"
 SLUG = "task-outcome"
 
 target = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else LIVE)

@@ -196,5 +196,5 @@ def test_the_limit_is_read_in_one_place():
     assert "def project_parallel_of" not in ad and "_places.admit(" in ad
     rs = conftest.read_source(os.path.join(root, "devtools-stacks", "host-scripts", "review-server"))
     assert "_places.admit(" in rs and "_places.room_holds(" in rs
-    gw = open(os.path.join(root, "devtools-stacks", "oh-telegram", "goal-watch.py"), encoding="utf-8").read()
+    gw = open(os.path.join(root, "devtools-stacks", "studio-bridge", "goal-watch.py"), encoding="utf-8").read()
     assert "b.may_resume(" in gw and "b.may_start(" in gw

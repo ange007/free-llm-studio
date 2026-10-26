@@ -6,7 +6,7 @@
 #
 #   cp .env.example .env && $EDITOR .env      # bot token, chat id, one provider key
 #   docker compose up -d
-#   docker compose logs -f oh-telegram        # wait for "вебхук: слухаю порт 8099"
+#   docker compose logs -f studio-bridge        # wait for "вебхук: слухаю порт 8099"
 #
 # What you get: an agent you drive from a Telegram topic, on free models, editing ${PROJECTS_ROOT}.
 # What you do not get, and would have to add from SETUP-NEW-RIG.md: running tests on a separate
@@ -45,7 +45,7 @@ services:
       - OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees
       # Events are pushed to the bridge instead of being polled for. Measured on the full rig:
       # polling was 98% of the API load and up to seconds of delay.
-      - OH_WEBHOOKS=[{"base_url":"http://oh-telegram:8099/hook","headers":{"X-Bridge-Token":"${WEBHOOK_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
+      - OH_WEBHOOKS=[{"base_url":"http://studio-bridge:8099/hook","headers":{"X-Bridge-Token":"${WEBHOOK_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
       - OH_MAX_CONCURRENT_RUNS=${MAX_CONCURRENT_RUNS:-2}
       - OH_SECRET_KEY=${OH_SECRET_KEY}
       - LOCAL_BACKEND_API_KEY=${LOCAL_BACKEND_API_KEY}
@@ -64,10 +64,10 @@ services:
       - ./state/no-git:/workspace/.git:ro
     networks: [rig]
 
-  oh-telegram:
-    # Built from the bridge in this repository: devtools-stacks/oh-telegram.
-    build: ../devtools-stacks/oh-telegram
-    container_name: oh-telegram
+  studio-bridge:
+    # Built from the bridge in this repository: devtools-stacks/studio-bridge.
+    build: ../devtools-stacks/studio-bridge
+    container_name: studio-bridge
     restart: unless-stopped
     depends_on: [agent-canvas]
     environment:

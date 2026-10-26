@@ -51,8 +51,8 @@ label = "hypervisor serv1"
 host = "devtools"
 port = 8099
 token_file = "/var/lib/review-server/panel-token"
-snapshot_dir = "/opt/stacks/oh-telegram/data/run-snapshots"
-cards_dir = "/opt/stacks/oh-telegram/data/run-snapshots/cards"
+snapshot_dir = "/opt/stacks/studio-bridge/data/run-snapshots"
+cards_dir = "/opt/stacks/studio-bridge/data/run-snapshots/cards"
 # {cid} is the room's dashed uuid; {cid_nodash} the same uuid with the dashes stripped, which is
 # how agent-canvas names its own conversation directories.
 canvas_events_dir = "/root/.openhands-canvas/agent-canvas/conversations/{cid_nodash}/events"
@@ -77,10 +77,10 @@ host = "gateway"
 kind = "journal"
 unit = "litellm"
 
-[logs.oh-telegram]
+[logs.studio-bridge]
 host = "devtools"
 kind = "docker"
-container = "oh-telegram"
+container = "studio-bridge"
 
 [logs.canvas]
 host = "devtools"
@@ -137,9 +137,9 @@ path = "/var/log/rig-update.log"
 # --- deploy parity: repo path -> (host, live path). ---
 
 [[deploy_parity]]
-repo_path = "devtools-stacks/oh-telegram/bridge.py"
+repo_path = "devtools-stacks/studio-bridge/bridge.py"
 host = "devtools"
-live_path = "/opt/stacks/oh-telegram/bridge.py"
+live_path = "/opt/stacks/studio-bridge/bridge.py"
 
 [[deploy_parity]]
 repo_path = "devtools-stacks/host-scripts/review-server"
@@ -149,9 +149,9 @@ live_path = "/usr/local/bin/review-server"
 [[deploy_parity]]
 # rig-core-2026-09-29-step-00: goal-watch.py was missing from this map entirely - it loads
 # /app/bridge.py by path and is never installed through the rigcore package installer.
-repo_path = "devtools-stacks/oh-telegram/goal-watch.py"
+repo_path = "devtools-stacks/studio-bridge/goal-watch.py"
 host = "devtools"
-live_path = "/opt/stacks/oh-telegram/data/tools/goal-watch.py"
+live_path = "/opt/stacks/studio-bridge/data/tools/goal-watch.py"
 
 # rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window: what a worker room's fixed prefix
 # is made of - the workspace skill, the worker profiles and their suffix, and the narrowed serverkit list.
@@ -235,7 +235,7 @@ rendered_hooks = true
 #     snapshot the last build took (`docker compose restart` and `up -d` do not rebuild). A row with `container = "<compose project>/<service>"`
 #     is compared with `docker exec <container> md5sum <container_path>` and reports `differ_in_container` apart from a host difference.
 #     Inventory 2026-10-12 (devtools-stacks/host-scripts/baked-files list, on 109; 104 has no docker): serverkit-mcp, conversation-mcp,
-#     websearch-mcp, snippet-mcp (two files) bake `server.py`; oh-telegram's `bridge.py` is also COPY'd but a bind mount covers it
+#     websearch-mcp, snippet-mcp (two files) bake `server.py`; studio-bridge's `bridge.py` is also COPY'd but a bind mount covers it
 #     (restart is enough, its host row above is the check). Every other stack runs a pulled image. ---
 [[deploy_parity]]
 repo_path = "devtools-stacks/serverkit-mcp/server.py"

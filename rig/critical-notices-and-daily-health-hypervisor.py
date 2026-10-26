@@ -41,7 +41,7 @@ FILES = [
     ("devtools-stacks/host-scripts/rig-storage-guard", "/usr/local/bin/rig-storage-guard", "b8830578318321261ffdadcb00459f5d", "4ac4488f9f8ed2373fa5514379ca313e", True),
     ("devtools-stacks/host-scripts/rig-backup-notify", "/usr/local/bin/rig-backup-notify", "222b14aac90d6ddd748a96bb402370b2", "181b717006dbb7ed74e006f8e760de3b", True),
     ("devtools-stacks/host-scripts/rig-gateway-watch", "/usr/local/bin/rig-gateway-watch", "430f244ff2b0024bd5e52fbbefd45075", "2f98e600561aecf2fb5956f680c6fd58", True),
-    ("devtools-stacks/host-scripts/rig-health-daily", "/usr/local/bin/rig-health-daily", None, "dbb66fb89c94ba54f282ec791b6e9ad9", True),
+    ("devtools-stacks/host-scripts/rig-health-daily", "/usr/local/bin/rig-health-daily", None, "43cc15bf2b06b1f3913f2b7f0095ff65", True),
     ("devtools-stacks/host-scripts/rig-health-daily.service", "/etc/systemd/system/rig-health-daily.service", None, "2e401db6cb912dbbd72635a0a69a8459", False),
     ("devtools-stacks/host-scripts/rig-health-daily.timer", "/etc/systemd/system/rig-health-daily.timer", None, "fb928d178243aae3cbc96cb73d58c534", False),
 ]
@@ -530,7 +530,7 @@ OUT = "/var/lib/rig/health-daily.jsonl"
 KEEP_DAYS = 400
 WINDOW = 86400
 PROJECTS_ROOT = "/mnt/mega"
-BURN = "/opt/stacks/oh-telegram/data/run-snapshots/room-burn.jsonl"
+BURN = "/opt/stacks/studio-bridge/data/run-snapshots/room-burn.jsonl"
 USAGE = "/etc/litellm/usage.json"
 ROOMS_URL = "http://127.0.0.1:8099/api/dash/rooms"
 POOL = "pve/data"

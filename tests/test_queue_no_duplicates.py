@@ -14,7 +14,7 @@ import pytest
 
 import conftest
 
-GOAL_WATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "oh-telegram", "goal-watch.py")
+GOAL_WATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "studio-bridge", "goal-watch.py")
 
 
 @pytest.fixture

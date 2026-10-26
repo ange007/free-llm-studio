@@ -33,7 +33,7 @@ CLEAN = {"rigcore/gate/hygiene.py": ["hygiene_auto_fix", "hygiene_fix_note"],
          "rigcore/review/sweeps.py": ["continue_gave_up_early"],
          "rigcore/supervise/nudges.py": ["nudge_silent_finish"],
          "rigcore/supervise/stall.py": ["commit_progress_recover"],
-         "oh-telegram/bridge.py": ["take_reviews"]}
+         "studio-bridge/bridge.py": ["take_reviews"]}
 
 
 def _src(rel):
@@ -157,7 +157,7 @@ def test_the_rewritten_model_texts_hold_no_ukrainian():
     for rel, names in CLEAN.items():
         found = model_cyrillic(_src(rel), only=set(names))
         # take_reviews keeps its person-facing panel lines ("Дозволено з панелі") in `text`; none reach the room
-        if rel == "oh-telegram/bridge.py":
+        if rel == "studio-bridge/bridge.py":
             found.pop("take_reviews", None)
         assert not found, (rel, found)
 

@@ -149,7 +149,7 @@ def repo(tmp_path):
     """A minimal fixture tree with the same shape `_movelib` expects, and every `_movelib` path
     constant repointed at it - restored after the test regardless of outcome."""
     root = tmp_path / "repo"
-    bridge_dir = root / "devtools-stacks" / "oh-telegram"
+    bridge_dir = root / "devtools-stacks" / "studio-bridge"
     host_dir = root / "devtools-stacks" / "host-scripts"
     rigcore_pkg = root / "devtools-stacks" / "rig-core"
     rigcore_root = rigcore_pkg / "rigcore"

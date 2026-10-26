@@ -4,7 +4,7 @@ Measured on 2026-09-05 in the live stacks:
 
     agent-canvas/compose.yaml   /mnt/mega:/workspace, /mnt/mega:/projects,
                                 /opt/data/cloud/mega/Domains:/opt/data/cloud/mega/Domains
-    oh-telegram/compose.yaml    SK_MCP_URL=http://192.168.1.232:8933/mcp
+    studio-bridge/compose.yaml    SK_MCP_URL=http://192.168.1.232:8933/mcp
 
 That is exactly what somebody else's rig does not have. The values stay the same — they move into the
 `.env` next to the stack, which docker compose reads by itself. So nothing changes for us (verified with
@@ -12,7 +12,7 @@ That is exactly what somebody else's rig does not have. The values stay the same
 
 Re-measured 2026-09-13 (`rig-host-29-a-fresh-rig-inherits-this-rigs-addresses.md`), on a real fresh LXC
 (122) built from this rig's own mirror: `searxng/compose.yaml` and `ntfy/compose.yaml` carry this rig's
-own address the same way `oh-telegram/compose.yaml` used to, and a fresh install inherits it unchanged.
+own address the same way `studio-bridge/compose.yaml` used to, and a fresh install inherits it unchanged.
 Same fix, same shape — two more RULES lines, not a new mechanism.
 
 Run it on the canvas host. It restarts nothing: editing compose without an `up` affects nothing.
@@ -27,7 +27,7 @@ STACKS = pathlib.Path('/opt/stacks')
 RULES = [
     ('agent-canvas', '/opt/data/cloud/mega/Domains', '${PROJECTS_ROOT}', 'PROJECTS_ROOT', '/opt/data/cloud/mega/Domains'),
     ('agent-canvas', '/mnt/mega', '${WORKSPACE_ROOT}', 'WORKSPACE_ROOT', '/mnt/mega'),
-    ('oh-telegram', 'http://192.168.1.232:8933/mcp', '${SK_MCP_URL}', 'SK_MCP_URL', 'http://192.168.1.232:8933/mcp'),
+    ('studio-bridge', 'http://192.168.1.232:8933/mcp', '${SK_MCP_URL}', 'SK_MCP_URL', 'http://192.168.1.232:8933/mcp'),
     ('searxng', 'http://192.168.1.232:8936/', '${SEARXNG_BASE_URL:-http://localhost:8936/}',
      'SEARXNG_BASE_URL', 'http://192.168.1.232:8936/'),
     ('ntfy', 'http://192.168.1.232:8934', '${NTFY_BASE_URL:-http://localhost:8934}',
@@ -66,7 +66,7 @@ for stack, old, new, var, default in RULES:
         print(f'{stack}: {var} already in .env, lines replaced: {changed}')
 
 # The check that nothing changed for us: the expanded config must contain the same paths.
-for stack in ('agent-canvas', 'oh-telegram', 'searxng', 'ntfy'):
+for stack in ('agent-canvas', 'studio-bridge', 'searxng', 'ntfy'):
     result = subprocess.run(['docker', 'compose', 'config'], cwd=STACKS / stack,
                             capture_output=True, text=True)
     if result.returncode:

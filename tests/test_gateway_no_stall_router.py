@@ -373,7 +373,7 @@ def test_a_slow_head_and_a_fast_later_link_is_answered_inside_the_budget(stub, m
 
 
 def test_the_lanes_the_bridge_calls_directly_with_a_short_client_timeout_never_wait(stub, fast_clock):
-    """Review 2026-10-04 should-fix 3: review-static and arbiter are called on the shared oh-telegram key with a 150 s
+    """Review 2026-10-04 should-fix 3: review-static and arbiter are called on the shared studio-bridge key with a 150 s
     client; they keep the instant answer they got before."""
     for lane in ("review-static", "arbiter"):
         router, names = router_for(stub, lane=lane, links=1, cooldown=30)

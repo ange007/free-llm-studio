@@ -162,7 +162,7 @@ def test_the_worktree_root_and_the_brief_tool_follow_the_canvas_root(tmp_path):
 
 # ------------------------------------------------------------------------------------------------ no literal outside the owner
 
-LITERALS = ("/workspace", "/mnt/mega", "/opt/data/cloud/mega", "/opt/stacks/oh-telegram/data/run-snapshots")
+LITERALS = ("/workspace", "/mnt/mega", "/opt/data/cloud/mega", "/opt/stacks/studio-bridge/data/run-snapshots")
 
 # rigcore file -> (substring of the literal, why it stays). `common/config.py` is the owner and holds every default.
 ALLOWED = {

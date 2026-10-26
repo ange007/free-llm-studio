@@ -1,5 +1,5 @@
 {
- "oh-telegram/bridge.py": {
+ "studio-bridge/bridge.py": {
   "ask_deadlines": 1,
   "card_act": 30,
   "handle": 77,

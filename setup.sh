@@ -49,7 +49,7 @@ detect() {
 
     have docker && say "docker: yes" || { warn "docker: no — nothing here works without it"; return 1; }
 
-    for c in litellm agent-canvas oh-telegram serverkit-mcp; do
+    for c in litellm agent-canvas studio-bridge serverkit-mcp; do
         running "$c" && say "$c: running" || say "$c: not running"
     done
 
@@ -83,7 +83,7 @@ step_quickstart() {
     todo "docker compose up -d (in quickstart/)"
     if [ "$APPLY" = 1 ]; then
         (cd "$HERE/quickstart" && docker compose up -d) || { warn "compose failed"; return 1; }
-        say "up. Watch it start: docker compose -f quickstart/compose.yaml logs -f oh-telegram"
+        say "up. Watch it start: docker compose -f quickstart/compose.yaml logs -f studio-bridge"
     fi
     echo
 }

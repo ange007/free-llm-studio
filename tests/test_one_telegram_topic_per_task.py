@@ -1,6 +1,6 @@
 """rig-bridge-2026-10-03-every-conversation-opens-its-own-telegram-topic: one topic per TASK.
 
-Measured live (72 h of oh-telegram log): 72 'its own topic now' lines for 28 conversations, up to four per
+Measured live (72 h of studio-bridge log): 72 'its own topic now' lines for 28 conversations, up to four per
 conversation inside the same second (check-then-create with no lock), and reviewers/side conversations with
 no goal record opened topics too.
 """

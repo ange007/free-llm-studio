@@ -55,7 +55,7 @@ STEPS = """
 Installed. Nothing is restarted yet. The ORDER is: (1) rig-core install, (2) this script, (3) restart review-server.
   1. (if not done yet) the rigcore package, from the commit that holds rigcore/panel/providers.py, provider_state.py and now.py;
      it restarts review-server itself:
-       git archive --format=tar %(ref)s devtools-stacks/rig-core devtools-stacks/oh-telegram/bridge.py devtools-stacks/oh-telegram/goal-watch.py \\
+       git archive --format=tar %(ref)s devtools-stacks/rig-core devtools-stacks/studio-bridge/bridge.py devtools-stacks/studio-bridge/goal-watch.py \\
          | ssh <109> python3 /path/to/devtools-stacks/rig-core/install --ref %(ref)s --source-tar -
      (read the docstring of devtools-stacks/rig-core/install: --dry-run first, --no-restart skips the restarts)
   2. this script (done)

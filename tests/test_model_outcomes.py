@@ -4,7 +4,7 @@ achieve.md - a per-model score built from what a room actually achieved (merged,
 not only whether the transport answered.
 
 Two invariants this file is built to hold, tested here against a fixture room-model-usage snapshot and
-fixture goal records (never `/opt/stacks/oh-telegram/data/*`, never the live canvas API):
+fixture goal records (never `/opt/stacks/studio-bridge/data/*`, never the live canvas API):
 
   - **shrinkage**: two lucky rooms must not outscore twenty steady ones - the ask's own worked example
     for why a raw merged rate is not enough (`build()`'s `merged_rate_wilson_lb`).

@@ -6,7 +6,7 @@ Why this exists (measured on LXC 110, 111, 112 and 113, `rig-repo-05-core-and-ca
 Four fresh-host installs in a row stopped at the same place, and each one was fixed by hand:
 
     [!!] agent-canvas up -d --build      invalid spec: :/workspace: empty section between colons
-    [!!] oh-telegram up -d --build       env file /opt/stacks/oh-telegram/.env not found
+    [!!] studio-bridge up -d --build       env file /opt/stacks/studio-bridge/.env not found
     [!!] conversation-mcp up -d --build  env file /opt/stacks/conversation-mcp/.env not found
 
 `stacks-backup` refuses `.env|.env.*` by name, deliberately - "key material never leaves the host it
@@ -38,7 +38,7 @@ The gateway key
 ---------------
 `LITELLM_KEY` is the one secret here that is neither derivable from configuration nor purely the owner's:
 it is a key *this rig's own gateway* issues. `canvas-llm-profiles`, `review-server:1263` and
-`oh-model-bench:34` all read it from `/opt/stacks/oh-telegram/.env`, and without it no LLM profile can be
+`oh-model-bench:34` all read it from `/opt/stacks/studio-bridge/.env`, and without it no LLM profile can be
 created and therefore no room can run - so on a fresh single-host rig it is a blocker, not a nicety.
 
 When the gateway is on this host (`/etc/litellm/.env` present, which is what the core's `install.sh`
@@ -53,8 +53,8 @@ pretending: the operator runs `workstation-key --name <this host>` on the gatewa
 
 The last line names the stacks whose `.env` changed, for `rig-ship` (it recreates the bridge, and says what the canvas owes):
 
-    CHANGED-STACKS: oh-telegram agent-canvas        (nothing after the colon when none changed)
-    WOULD-CHANGE-STACKS: oh-telegram                (the same, in a dry run)
+    CHANGED-STACKS: studio-bridge agent-canvas        (nothing after the colon when none changed)
+    WOULD-CHANGE-STACKS: studio-bridge                (the same, in a dry run)
 """
 import io
 import os
@@ -76,7 +76,7 @@ APPLY = "--apply" in sys.argv[1:]
 
 # Ports our own compose files publish, so the derived addresses cannot drift from them by hand.
 LEGACY_OH_PORT = 3000          # openhands-serve.service, the legacy server the bridge can also drive
-BRIDGE_HOOK_PORT = 8099        # oh-telegram's webhook listener (docker-internal; nothing publishes it)
+BRIDGE_HOOK_PORT = 8099        # studio-bridge's webhook listener (docker-internal; nothing publishes it)
 PANEL_PORT = 8099              # review-server, on the devtools host: the panel the bridge and conversation-mcp ask for a key and a lane switch
 PLAYWRIGHT_PORT = 8931         # playwright-mcp's published port, and the one its allow list is keyed on
 

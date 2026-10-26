@@ -5,7 +5,7 @@
 
 `rig/bridge-task-outcome.py` (rig-canvas-28) is a four-hunk patch. Hunks 1-3 are in the live file
 and in the committed mirror; hunk 4 - the call site - is in neither, and never was: every revision
-of `devtools-stacks/oh-telegram/bridge.py` since `ef488f0` greps to exactly **one** occurrence of
+of `devtools-stacks/studio-bridge/bridge.py` since `ef488f0` greps to exactly **one** occurrence of
 `capture_outcome(cid)`, the `def` line itself. `bridge.py.bak-task-outcome` exists beside the live
 file, so the script did run. So of the task's three scenarios it is (a), never installed - and the
 mechanism is in the script's own text:
@@ -89,7 +89,7 @@ import pathlib
 import shutil
 import sys
 
-LIVE = "/opt/stacks/oh-telegram/bridge.py"
+LIVE = "/opt/stacks/studio-bridge/bridge.py"
 SLUG = "outcome-topic"
 
 target = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else LIVE)

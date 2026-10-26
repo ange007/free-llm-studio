@@ -278,8 +278,8 @@ def test_a_symlink_to_a_directory_is_kept_as_the_link_not_followed(rb, tmp_path)
 
 
 def test_an_include_pattern_prunes_the_walk_below_directories_it_cannot_match(rb, tmp_path):
-    tree(tmp_path, {"oh-telegram/.env": "1", "oh-telegram/x": "1", "big/data/f": "1", "big/.env": "1"})
-    assert sel(rb, tmp_path, include=["oh-telegram/.env"])[0] == ["oh-telegram/.env"]
+    tree(tmp_path, {"studio-bridge/.env": "1", "studio-bridge/x": "1", "big/data/f": "1", "big/.env": "1"})
+    assert sel(rb, tmp_path, include=["studio-bridge/.env"])[0] == ["studio-bridge/.env"]
 
 
 # --------------------------------------------------------------------------- live selection (running or paused rooms only)

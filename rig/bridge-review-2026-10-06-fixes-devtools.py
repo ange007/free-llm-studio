@@ -9,7 +9,7 @@ was measured on, a .bak-<slug> beside each, and --rollback.
 
 Not installed by this script, because it has its own installer: `rigcore/dispatch.py` (a switch_llm usage_id per
 target) and `rigcore/review/reviewer.py` (a heir on the target lane when a switch cannot stick) -
-`devtools-stacks/rig-core/install --ref <sha> ...`, then restart the oh-telegram bridge.
+`devtools-stacks/rig-core/install --ref <sha> ...`, then restart the studio-bridge bridge.
 
     python3 bridge-review-2026-10-06-fixes-devtools.py [--repo DIR]             check, change nothing (default)
     python3 bridge-review-2026-10-06-fixes-devtools.py [--repo DIR] --apply     write
@@ -118,7 +118,7 @@ def main():
         print("(dry run - nothing written; add --apply)")
     elif not args.rollback and rc == 0:
         print("next: restart review-server; recreate agent-canvas (the owner's call while rooms run); "
-              "rig-core install + restart the oh-telegram bridge")
+              "rig-core install + restart the studio-bridge bridge")
     return rc
 
 

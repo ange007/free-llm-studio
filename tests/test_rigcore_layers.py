@@ -16,7 +16,7 @@ import pytest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RIGCORE_PKG_ROOT = os.path.join(REPO_ROOT, "devtools-stacks", "rig-core")
 RIGCORE_ROOT = os.path.join(RIGCORE_PKG_ROOT, "rigcore")
-BRIDGE_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "oh-telegram", "bridge.py")
+BRIDGE_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "studio-bridge", "bridge.py")
 RATCHET_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rigcore-legacy-ratchet.json")
 
 # Section 7: "A module over 1,200 lines is a signal to split it. Over 2,000 lines, this test fails

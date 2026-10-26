@@ -10,7 +10,7 @@ repairs what already happened, once, at install time:
 
 Arguments are goal-record id prefixes (8 characters are enough). Running it twice, or on a record whose head a verdict already judged, an
 approved room, or a room with a reviewer reading it, changes nothing (`rigcore.review.lifecycle.reopen_review`). Records live in the
-bridge's snapshot directory (rigcore's own `SNAP_DIR`; on the devtools host `RUN_SNAP_DIR=/opt/stacks/oh-telegram/data/run-snapshots` selects it). Prints no keys.
+bridge's snapshot directory (rigcore's own `SNAP_DIR`; on the devtools host `RUN_SNAP_DIR=/opt/stacks/studio-bridge/data/run-snapshots` selects it). Prints no keys.
 """
 import sys
 

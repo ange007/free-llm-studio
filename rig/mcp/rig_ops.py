@@ -314,7 +314,7 @@ mcp = FastMCP("rig-ops")
 @mcp.tool()
 def rig_status() -> dict[str, Any]:
     """One call for the whole rig's health: gateway liveliness + query-engine RSS + litellm
-    restarts/uptime, devtools' canvas/oh-telegram containers and panel reachability, the NFS mount
+    restarts/uptime, devtools' canvas/studio-bridge containers and panel reachability, the NFS mount
     on the hypervisor and on devtools plus a 24h count of "server not responding" in the
     hypervisor's dmesg, the last vzdump job and newest backup file, guest states (qm/pct list),
     rig-autodispatch's mode and its last few journal decisions, disk free on every host, and
@@ -355,7 +355,7 @@ def sh(cmd, timeout=8):
     except Exception as e:
         return "ERR:" + str(e)
 out = {}
-out["containers"] = sh("docker ps --format '{{.Names}}|{{.Status}}' | grep -E '^(oh-telegram|agent-canvas)\\|'")
+out["containers"] = sh("docker ps --format '{{.Names}}|{{.Status}}' | grep -E '^(studio-bridge|agent-canvas)\\|'")
 out["panel_http_code"] = sh("curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8099/")
 out["nfs_mount"] = sh('findmnt -no FSTYPE,OPTIONS "$(python3 /usr/local/lib/rigconf.py root)" 2>/dev/null')
 out["disk_free"] = sh("df -h / | tail -1")
@@ -578,7 +578,7 @@ def room(cid_or_prefix: str, event_count: int = 20) -> dict[str, Any]:
     cid = row["cid"]
     cid_nodash = cid.replace("-", "")
 
-    snapshot_dir = PANEL_CFG.get("snapshot_dir", "/opt/stacks/oh-telegram/data/run-snapshots")
+    snapshot_dir = PANEL_CFG.get("snapshot_dir", "/opt/stacks/studio-bridge/data/run-snapshots")
     cards_dir = PANEL_CFG.get("cards_dir", snapshot_dir + "/cards")
     events_dir = PANEL_CFG.get("canvas_events_dir", "").format(cid=cid, cid_nodash=cid_nodash)
     worktrees_glob = PANEL_CFG.get("worktrees_glob", "").format(cid=cid, cid_nodash=cid_nodash)

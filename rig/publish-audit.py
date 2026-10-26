@@ -248,7 +248,7 @@ PROMPT_PATHS = (
     "devtools-stacks/canvas-workspace/AGENTS.md",       # read by every room bound to the projects root
     "devtools-stacks/canvas-workspace/gen-image",
     "devtools-stacks/canvas-workspace/oh-model-bench",
-    "devtools-stacks/oh-telegram/bridge.py",            # `worktree_brief`, `prep_brief`, the nudges
+    "devtools-stacks/studio-bridge/bridge.py",            # `worktree_brief`, `prep_brief`, the nudges
     "devtools-stacks/host-scripts/review-server",       # `brief_language`, and the panel's dispatch brief
     "devtools-stacks/host-scripts/project-brief",       # the questions a room is asked about a project
     "devtools-stacks/host-scripts/canvas-agent-profiles",   # the profile renderer: carries the suffix
@@ -591,10 +591,10 @@ LANG_CASES = [
     (True, "devtools-stacks/litellm/model-advise", "#!/usr/bin/env python3\n"
      'PROMPT = "' + _("Answer in ", "Ukrainian") + ', briefly"\n'),
     # --- and in a prompt-building program, where the injection actually was: a string it uses.
-    (True, "devtools-stacks/oh-telegram/bridge.py",
+    (True, "devtools-stacks/studio-bridge/bridge.py",
      "def nudge(text):\n    return text + \" " + _("Далі пиши їх ", "українською") + ".\"\n"),
     # --- the same sentence, one line higher, explaining itself: a docstring is not a prompt.
-    (False, "devtools-stacks/oh-telegram/bridge.py",
+    (False, "devtools-stacks/studio-bridge/bridge.py",
      "def nudge(text):\n    \"\"\"rig-i18n-28 removed the line that told every model to "
      + _("answer in ", "Ukrainian") + ".\"\"\"\n    return text\n"),
     (False, "devtools-stacks/host-scripts/review-server",

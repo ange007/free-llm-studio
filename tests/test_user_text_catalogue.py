@@ -26,7 +26,7 @@ import conftest
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user-text-cyrillic-ratchet.json")
 CATALOGUE = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "i18n")
 RIGCORE = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore")
-SCRIPTS = ("devtools-stacks/oh-telegram/bridge.py", "devtools-stacks/oh-telegram/goal-watch.py",
+SCRIPTS = ("devtools-stacks/studio-bridge/bridge.py", "devtools-stacks/studio-bridge/goal-watch.py",
            "devtools-stacks/host-scripts/review-server", "devtools-stacks/host-scripts/room-outcome-audit",
            "devtools-stacks/host-scripts/rig-autodispatch")
 ALLOW = {"devtools-stacks/rig-core/rigcore/common/i18n.py"}

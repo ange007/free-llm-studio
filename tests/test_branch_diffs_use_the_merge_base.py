@@ -14,8 +14,8 @@ import subprocess
 import conftest
 
 REPO = conftest.REPO_ROOT
-SOURCES = [os.path.join(REPO, "devtools-stacks", "oh-telegram", "bridge.py"),
-           os.path.join(REPO, "devtools-stacks", "oh-telegram", "goal-watch.py")]
+SOURCES = [os.path.join(REPO, "devtools-stacks", "studio-bridge", "bridge.py"),
+           os.path.join(REPO, "devtools-stacks", "studio-bridge", "goal-watch.py")]
 for _dir, _dirs, _files in os.walk(os.path.join(REPO, "devtools-stacks", "rig-core", "rigcore")):
     SOURCES += [os.path.join(_dir, f) for f in _files if f.endswith(".py")]
 

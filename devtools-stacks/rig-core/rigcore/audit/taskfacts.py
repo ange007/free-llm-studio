@@ -43,7 +43,7 @@ def records_epoch(stamp):
 def task_branch_empty(project, branch):
     """Whether `branch` holds no commit over the project's own default branch. None means unknown.
 
-    Mirrors `oh-telegram/bridge.py`'s `branch_is_empty()`/`branch_load()`, without needing anything of
+    Mirrors `studio-bridge/bridge.py`'s `branch_is_empty()`/`branch_load()`, without needing anything of
     bridge.py's own state: canvas already writes the task's branch onto the room's own `tags.branch`
     (confirmed live, room `895df49c`: `"branch": "task/components-pie-js-pie-js-14-...-895df49c"`), so
     the caller passes that straight through rather than this file re-deriving `branch_name()`'s slug

@@ -75,5 +75,5 @@ def test_a_drifted_file_stops_everything(tmp_path):
 
 def test_the_bridge_is_written_in_place():
     m = _load()
-    bridge = [e for e in m.ENTRIES if e[1] == "/opt/stacks/oh-telegram/bridge.py"]
+    bridge = [e for e in m.ENTRIES if e[1] == "/opt/stacks/studio-bridge/bridge.py"]
     assert bridge and bridge[0][3] == "inplace"

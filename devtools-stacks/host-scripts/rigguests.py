@@ -43,7 +43,7 @@ def guest(role):
 def bridge_stack():
     """The bridge's stack name (`BRIDGE_STACK`, the same setting and default as rigconf's `bridge_stack`: the hypervisor has no rigconf.py;
     tests/test_rig_rename_bridge_2026_10_26.py holds the two defaults equal)."""
-    return conf("BRIDGE_STACK", "oh-telegram")
+    return conf("BRIDGE_STACK", "studio-bridge")
 
 
 def bridge_dir(*parts):

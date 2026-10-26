@@ -1,6 +1,6 @@
 """refusal_streak: agent ActionEvents without text must not count; 4 refusal-shaped messages do.
 
-`refusal_streak(cid)` (devtools-stacks/oh-telegram/bridge.py) walks the most recent `MessageEvent`s
+`refusal_streak(cid)` (devtools-stacks/studio-bridge/bridge.py) walks the most recent `MessageEvent`s
 from `source == "agent"`, newest first, and counts how many in a row are empty or refusal-shaped
 before the first real answer. It filters to `kinds=["MessageEvent"]` at the `fetch_events` call site,
 so an ActionEvent (a tool call, no text) is invisible to it by construction - this test pins that down

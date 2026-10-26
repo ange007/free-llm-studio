@@ -265,8 +265,8 @@ def test_a_hand_over_is_not_forced_and_its_resumes_are_not_asked_twice(monkeypat
 
 def test_the_bridge_and_goal_watch_ask_on_every_resume_they_make():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    bridge = open(os.path.join(root, "devtools-stacks", "oh-telegram", "bridge.py"), encoding="utf-8").read()
-    watch = open(os.path.join(root, "devtools-stacks", "oh-telegram", "goal-watch.py"), encoding="utf-8").read()
+    bridge = open(os.path.join(root, "devtools-stacks", "studio-bridge", "bridge.py"), encoding="utf-8").read()
+    watch = open(os.path.join(root, "devtools-stacks", "studio-bridge", "goal-watch.py"), encoding="utf-8").read()
     # /resume, the resume button, retry (twice), the goal redrive and a delivered fix round
     assert len(re.findall(r"\bmay_resume\(", bridge + conftest.rigcore_sources())) >= 6
     assert "b.may_resume(cid)" in watch and "b.may_start(task.get(\"projects\")" in watch

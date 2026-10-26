@@ -74,7 +74,7 @@ So `conversation` is reachable by service name and the other two are only reacha
 routable address — the same trap `LITELLM_URL` has, for the same reason: these URLs are dialled from
 *inside* the canvas container, where loopback is the container. `SK_MCP_URL` and `WEBSEARCH_MCP_URL`
 are therefore per-rig facts and live in `/etc/rig.conf` next to `LITELLM_URL`. `SK_MCP_URL` is not a
-new name: `oh-telegram/compose.yaml`, `bridge.py:7479` and `oh-verify-infra:11` already read it, each
+new name: `studio-bridge/compose.yaml`, `bridge.py:7479` and `oh-verify-infra:11` already read it, each
 falling back to a literal address of this one rig — `/etc/rig.conf` is where that answer belongs.
 
 `context7` is a public SaaS endpoint and `conversation` is a docker service name fixed by this

@@ -37,7 +37,7 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
               restarted unless `--restart-units` is given; then each changed .service that is active with
               Type=simple (a daemon, not a timer's oneshot) is restarted once and named. litellm.service is never
               restarted that way - it goes through litellm-reload.
-  4 verify    a table (target, old md5 -> new md5 == source md5), Tracebacks in the oh-telegram and review-server
+  4 verify    a table (target, old md5 -> new md5 == source md5), Tracebacks in the studio-bridge and review-server
               logs since the ship started, the panel's /api/now HTTP code, the gateway's liveliness.
   5 record    `git branch -f installed <sha>`, push it to origin, `git reset --mixed installed` in the main
               checkout, and the same move for CT 109's /mnt/mega/free-llm-studio checkout through a git bundle.
@@ -47,7 +47,7 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
               the exit is 8, never 0. A batch with nothing to put on a host (docs, tests, rig-only commits, or only skipped files) skips
               steps 3 and 4 and still does this step, after the same ancestry check.
               Then, as the record step `stack_env`, `rig-stack-env --apply` runs on CT 109 from that checkout (stack_env_step): every stack's
-              `.env` follows rig.conf. A changed oh-telegram `.env` is recreated (`docker compose up -d`); agent-canvas is NEVER recreated
+              `.env` follows rig.conf. A changed studio-bridge `.env` is recreated (`docker compose up -d`); agent-canvas is NEVER recreated
               (live rooms): the ship says it needs `up -d --force-recreate` between rooms, and says the same of any other stack. A dry
               run runs rig-stack-env without --apply and only says what it would do.
 
@@ -158,7 +158,7 @@ from collections import namedtuple
 # The bridge's stack: directory under /opt/stacks, compose service, container AND the devtools-stacks/ folder that mirrors it (the table below keys a stack's files
 # by that folder). The same setting and default as rigconf's `bridge_stack()` (this file runs isolated, so it cannot import it; tests/test_rig_rename_bridge_2026_10_26.py
 # holds the two equal). `rig/rig-rename-bridge repo --apply` rewrites the default in the window's commit.
-BRIDGE_STACK = os.environ.get("BRIDGE_STACK") or "oh-telegram"
+BRIDGE_STACK = os.environ.get("BRIDGE_STACK") or "studio-bridge"
 HV_ADDR = os.environ.get("RIG_SHIP_HV", "192.168.1.152")
 APP_ADDR = os.environ.get("RIG_SHIP_APPHOST", "192.168.1.247")
 HOST_ORDER = ("serv1", "105", "104", "109")           # the order a ship touches them; 109 (rigcore) last
@@ -536,7 +536,7 @@ EXACT = {
 }
 # Two files of rig-core/ that no release holds (the rigcore release is rigcore/, moves.json, bridge.py and goal-watch.py): the move tool's library
 # (a development tool, run in a checkout) and the list of places a shared helper is copied (data that tests read). A change to either must not
-# run the rigcore installer, which swaps a release and restarts review-server and oh-telegram for nothing.
+# run the rigcore installer, which swaps a release and restarts review-server and studio-bridge for nothing.
 for _n, _why in (("_movelib.py", "the library of rig/rigcore-move, a development tool run in a checkout"),
                  ("shared-copies.json", "the list of places a shared helper is copied to: data that tests read, installed nowhere")):
     EXACT[ROOT_PREFIX + "rig-core/" + _n] = Res("skip", [], (), "%s; not part of the rigcore release" % _why)

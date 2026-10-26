@@ -32,7 +32,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/kit-public"
 # Never copied. `.debris` is MEGA's own version history — dozens of stale copies of the same documents,
 # which is both noise and the largest single source of leaked addresses.
 DROP_DIRS = {".debris", "plans", "__pycache__", ".git"}
-DROP_PATHS = {"keys.md", "devtools-stacks/oh-telegram/data"}
+DROP_PATHS = {"keys.md", "devtools-stacks/studio-bridge/data"}
 DROP_SUFFIX = ("~",)
 
 # What a reader should see instead. Patterns and not a list of this rig's own addresses and chat ids: the list would

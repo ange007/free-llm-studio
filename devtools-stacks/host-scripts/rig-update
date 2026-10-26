@@ -1609,7 +1609,7 @@ def c_containers(p):
 
 def c_panel(p):
     """The devtools-only proof of life an `os` upgrade checks beyond the canvas API: the panel at :8099
-    (measured 2026-09-26 on CT 109: answers 200) and the oh-telegram container (bridges rig-notify to
+    (measured 2026-09-26 on CT 109: answers 200) and the studio-bridge container (bridges rig-notify to
     Telegram when the gateway itself cannot be reached - notify()'s own fallback route)."""
     code, _ = http("http://127.0.0.1:8099/", timeout=10)
     state = next((v for k, v in containers().items() if bridge_stack() in k), "")
@@ -3125,7 +3125,7 @@ def role_health(hosts, host):
         p = host.agent(DEVTOOLS, "panel", timeout=30, stream=False)
         checks = [("canvas API answers", bool(r.get("ok"))),
                   ("panel :8099 answers 200", p.get("ok") and p.get("panel_code") == 200),
-                  ("oh-telegram running", p.get("ok") and bool(p.get("oh_telegram")))]
+                  ("studio-bridge running", p.get("ok") and bool(p.get("oh_telegram")))]
         return all(c[1] for c in checks), "; ".join("%s %s" % ("ok" if ok else "FAIL", name) for name, ok in checks)
     if host.role == "local-model":
         r = host.agent(OLLAMA, "verify", {"expect": host.agent(OLLAMA, "status", stream=False).get("version"),
@@ -3174,7 +3174,7 @@ def cmd_os(args, hosts, word):
             % (" - restarts: %s" % ", ".join(risky) if risky else ""),
             "verify: no unit newly failed, every container that ran still runs, %s" % {
                 "gateway": "readiness + a key through Prisma",
-                "devtools": "the canvas API answers, the panel on :8099 answers 200, oh-telegram running",
+                "devtools": "the canvas API answers, the panel on :8099 answers 200, studio-bridge running",
                 "local-model": "ollama and ollama-floor answer"}.get(host.role, "nothing role-specific"),
             "on failure: stop, restore the backup, start, verify, rig-notify; on success: %s" % success_words]
     if args.dry_run:

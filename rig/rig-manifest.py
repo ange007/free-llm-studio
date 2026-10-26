@@ -53,7 +53,7 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 INCLUDE = [
     # -- the agent and the things it talks through
     ("devtools-stacks/agent-canvas", "the canvas itself: the compose that runs the agent server"),
-    ("devtools-stacks/oh-telegram", "the bridge: one Telegram topic is one conversation, the progress card, the buttons, the goal watcher"),
+    ("devtools-stacks/studio-bridge", "the bridge: one Telegram topic is one conversation, the progress card, the buttons, the goal watcher"),
     ("devtools-stacks/serverkit-mcp", "the whitelisted-verb channel to the application host - the boundary that means the agent never gets a shell there"),
     ("devtools-stacks/conversation-mcp", "the agent's own conversation tools"),
     ("devtools-stacks/websearch-mcp", "search, as an MCP server rather than a scraped page"),
@@ -289,7 +289,7 @@ DEFAULTS = [
 # What must never travel, with the reason. Everything not named above is excluded by default; these are
 # the ones a reader might expect to find and should be told about.
 EXCLUDE_NOTES = [
-    ("keys.md, .env, devtools-stacks/oh-telegram/data/",
+    ("keys.md, .env, devtools-stacks/studio-bridge/data/",
      "secrets, and the chat and room ids the bridge has learned"),
     ("log.md, setup.md, docs/SESSION-*.md, docs/README-internal-*.md",
      "this installation's operational history - the whole reason the private repository stays private"),
@@ -342,7 +342,7 @@ DELIBERATE = [
     "devtools-stacks/host-scripts/provider-request-carry",
     "devtools-stacks/systemd/review-server.service",
     "devtools-stacks/inventory-*.json",
-    "devtools-stacks/oh-telegram/data/*",
+    "devtools-stacks/studio-bridge/data/*",
     "devtools-stacks/canvas-workspace/AGENTS.md",
     "devtools-stacks/openhands-canvas/skills/01-workspace.md",
     "devtools-stacks/openhands-canvas/skills/project-selection/*",

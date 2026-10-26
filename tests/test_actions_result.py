@@ -224,7 +224,7 @@ def test_the_refusal_marker_is_spelled_in_one_place():
                 with open(os.path.join(dirpath, fn), encoding="utf-8") as fh:
                     if 'startswith("DENIED:")' in fh.read():
                         hits.append(os.path.join(dirpath, fn))
-    bridge = os.path.join(REPO, "devtools-stacks", "oh-telegram", "bridge.py")
+    bridge = os.path.join(REPO, "devtools-stacks", "studio-bridge", "bridge.py")
     with open(bridge, encoding="utf-8") as fh:
         if 'startswith("DENIED:")' in fh.read():
             hits.append(bridge)

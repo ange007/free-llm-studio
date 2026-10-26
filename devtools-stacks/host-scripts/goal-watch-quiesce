@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""goal-watch-quiesce - hold goal-watch still while something restarts the oh-telegram container.
+"""goal-watch-quiesce - hold goal-watch still while something restarts the studio-bridge container.
 
     goal-watch-quiesce run -- <command...>   pause, run the command, resume, exit with the command's code
     goal-watch-quiesce pause                 stop goal-watch.timer, then wait for a pass already running
     goal-watch-quiesce resume                start the timer again - only if `pause` found it active
 
 Measured 2026-10-03..10 on 109: 39 of 54 failed goal-watch runs were the `docker exec` killed (status 137)
-because oh-telegram was restarted under a running pass. `systemctl stop goal-watch.timer` alone does not
+because studio-bridge was restarted under a running pass. `systemctl stop goal-watch.timer` alone does not
 help: it stops the next trigger, not the pass that is already running. Every planned restart path (the
 rigcore installer, bridge-apply, stack-update, rig-update) goes through here - one helper, not a copy per
 script. A restart nobody planned is still handled, by goal-watch-run (the unit's ExecStart).

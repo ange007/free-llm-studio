@@ -561,7 +561,7 @@ def _src(*parts):
 
 
 def test_goal_watch_runs_the_check_beside_the_other_gates():
-    src = _src("devtools-stacks", "oh-telegram", "goal-watch.py")
+    src = _src("devtools-stacks", "studio-bridge", "goal-watch.py")
     assert "b.check_gate_run(cid)" in src and "b.check_fix_note(" in src
     # once per head: the fix note is guarded by a per-head mark
     assert 'fresh_chk.get("check_told") != head' in src
@@ -654,7 +654,7 @@ def test_the_suite_gate_also_brings_a_retired_tree_back_before_it_measures(bridg
 
 
 def test_goal_watch_measures_the_rest_of_the_ending_once_the_tree_is_back():
-    src = _src("devtools-stacks", "oh-telegram", "goal-watch.py")
+    src = _src("devtools-stacks", "studio-bridge", "goal-watch.py")
     assert "restore_retired_tree" in src and "retired = b.room_tree_retired(cid, row)" in src
 
 

@@ -15,7 +15,7 @@ instead of it.
 1. **With no bot token, the bridge does no room work at all.** `bridge.py main()` starts the webhook
    listener and then, `if not TOKEN`, sleeps forever. It never starts `events_loop()`, and that loop is the
    only consumer of what the panel's review page and Rooms tab write. So the panel's **merge**, **keep
-   branch**, **send comments** and **ask a reviewer** each write a file into `oh-telegram/data/reviews/`,
+   branch**, **send comments** and **ask a reviewer** each write a file into `studio-bridge/data/reviews/`,
    answer `{"ok": true}`, and nothing ever reads the file. The same loop is the only caller of
    `publish_merge_gate()`. Without it the panel's gate pill never opens, and `close_task_on_verdict()` never
    moves a finished task file into `done/`.
@@ -49,7 +49,7 @@ Everything else is smaller, and the ranked list is below.
 
 ## Inventory
 
-### A. `oh-telegram/bridge.py` (17,360 lines)
+### A. `studio-bridge/bridge.py` (17,360 lines)
 
 **Startup** (`main()`, end of file). The hook listener always starts. Then `if not TOKEN:` logs three lines and
 runs `while True: time.sleep(3600)`. Nothing after that line runs: `set_commands`, `getMe`,
@@ -104,9 +104,9 @@ gate privileged buttons by Telegram user id. All of these are Telegram concepts.
 guard is a token embedded in the page (no user identity), so "who may act" does not exist for panel
 actions. That is not a no-Telegram blocker, but the gate is Telegram-only.
 
-### B. `oh-telegram/goal-watch.py`
+### B. `studio-bridge/goal-watch.py`
 
-It runs as `docker exec oh-telegram python3 -u /data/tools/goal-watch.py` from `goal-watch.timer` every 5
+It runs as `docker exec studio-bridge python3 -u /data/tools/goal-watch.py` from `goal-watch.timer` every 5
 minutes. The unit is not in the repo; this is described in `bridge.py` comments. It imports `bridge.py` as a
 module, so it **does** run with no token. What it does: adopts panel rooms, redrives goals, commits left
 work, measures the gate run itself, starts and reads reviewers, delivers defects to the task, overlap check,
@@ -252,8 +252,8 @@ These have no direct Telegram use. `sk-worktree` writes its gc report to a file 
 - **Anything live.** No host was touched and no md5 was compared, because the questions asked are
   answered by the code. Whether 109, 104 and the hypervisor run these exact copies is not checked here.
 - **`goal-watch.timer`/`.service`** are not in the repo. Their command and interval come from comments in
-  `bridge.py`. `devtools-stacks/oh-telegram/data/tools/` is not in the repo either (the repo has only
-  `data/state.json`); `goal-watch.py` and `mcp-health.py` sit at `oh-telegram/`.
+  `bridge.py`. `devtools-stacks/studio-bridge/data/tools/` is not in the repo either (the repo has only
+  `data/state.json`); `goal-watch.py` and `mcp-health.py` sit at `studio-bridge/`.
 - **Whether the canvas web UI** (linked from the panel) renders the agent's ask-tool options and
   confirmation prompts well enough to stand in for `r:`/`m:`/`ok:`. Not tested in a browser.
 - **Whether anybody subscribes** to the ntfy topic `openhands` on `:8934`.

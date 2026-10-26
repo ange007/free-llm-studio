@@ -31,7 +31,7 @@ The measurements are ours, from our network and our keys. The method is reproduc
 
 ```mermaid
 flowchart LR
-    U[You, in a Telegram group<br/>one topic = one conversation] --> B[oh-telegram bridge<br/>progress card, buttons, tiers]
+    U[You, in a Telegram group<br/>one topic = one conversation] --> B[studio-bridge bridge<br/>progress card, buttons, tiers]
     B --> C[OpenHands Canvas<br/>the agent and its sandbox]
     C -->|models| L[LiteLLM<br/>55 aliases, fallback chains]
     L --> P[(Free providers<br/>Google · NIM · Mistral<br/>OpenRouter · Ollama)]

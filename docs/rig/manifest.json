@@ -7,7 +7,7 @@
    "why": "the canvas itself: the compose that runs the agent server"
   },
   {
-   "path": "devtools-stacks/oh-telegram",
+   "path": "devtools-stacks/studio-bridge",
    "why": "the bridge: one Telegram topic is one conversation, the progress card, the buttons, the goal watcher"
   },
   {
@@ -667,7 +667,7 @@
  },
  "exclude_notes": [
   {
-   "what": "keys.md, .env, devtools-stacks/oh-telegram/data/",
+   "what": "keys.md, .env, devtools-stacks/studio-bridge/data/",
    "why": "secrets, and the chat and room ids the bridge has learned"
   },
   {

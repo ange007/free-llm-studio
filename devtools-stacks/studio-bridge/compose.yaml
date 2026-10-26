@@ -1,16 +1,16 @@
 services:
-  oh-telegram:
+  studio-bridge:
     # The memory limit lives here, not in `docker update`: that one is attached to the container and
     # disappears with it when the container is recreated. The ceiling is generous — the point is that
     # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
     mem_limit: 1g
     build: .
-    container_name: oh-telegram
+    container_name: studio-bridge
     restart: unless-stopped
     env_file: .env
     environment:
       # The gate measures a run itself, with the same ServerKit tool: the address is the container host
-      # and the published port, because oh-telegram and serverkit-mcp are on different docker networks.
+      # and the published port, because studio-bridge and serverkit-mcp are on different docker networks.
       - SK_MCP_URL=${SK_MCP_URL}
       # legacy — over the LAN; Canvas — only through the proxy network, because its port is closed outside
       - OH_BASE_URL=${OH_BASE_URL}

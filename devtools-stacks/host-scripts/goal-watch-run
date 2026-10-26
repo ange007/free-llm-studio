@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """goal-watch-run - goal-watch's host side: the ExecStart of goal-watch.service and of goal-watch-job@.service.
 
-    goal-watch-run                one tick: ask the oh-telegram container which rooms exist (goal-watch.py --list),
+    goal-watch-run                one tick: ask the studio-bridge container which rooms exist (goal-watch.py --list),
                                   start the `pass` job (the work no room owns: queue, panel rooms, overlaps - always,
                                   it is not counted against the limit), then a `goal-watch-job@<room>.service` for the
                                   rooms, the rooms the bridge marked due (a wake-up) first, then the room served longest

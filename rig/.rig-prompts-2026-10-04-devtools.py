@@ -34,7 +34,7 @@ SLUG = "rig-prompts-2026-10-04"
 
 # (repo path, live path, kind, write mode, md5 before, md5 after, [(old text, new text), ...])
 ENTRIES = [
-    ('devtools-stacks/oh-telegram/bridge.py', '/opt/stacks/oh-telegram/bridge.py', 'py', 'inplace', '3f9ce6b09e2a2383a30c84786e94639b', 'baa413a9e214bc8484ad516aaa159f86', [
+    ('devtools-stacks/studio-bridge/bridge.py', '/opt/stacks/studio-bridge/bridge.py', 'py', 'inplace', '3f9ce6b09e2a2383a30c84786e94639b', 'baa413a9e214bc8484ad516aaa159f86', [
         ('    _set_stage(key, build_asked="1")\n    name, facts = behind[0]\n    text = tr("stale_build", name, facts.get("seconds_behind") or 0, facts.get("newest_resource") or "?", name)\n    return bool(inject(key, cid, text))\n\n',
          '    _set_stage(key, build_asked="1")\n    name, facts = behind[0]\n    text = tr("stale_build", name, facts.get("newest_resource") or "?", facts.get("seconds_behind") or 0,\n              project_leaf(name), str(cid)[:8])\n    return bool(inject(key, cid, text))\n\n'),
         ('        return False\n    _set_stage(key, tests_asked="1")\n    text = tr("missing_tests", len(code_edits))\n    return bool(inject(key, cid, text))\n\n',
@@ -80,7 +80,7 @@ ENTRIES = [
         ('                    if not acted:\n                        try:\n                            push_unfinished(key, cid, chat_id, thread)\n                        except Exception as e:\n                            log("unfinished:", str(e)[:120])\n',
          '                    if not acted:\n                        try:\n                            acted = bool(push_unfinished(key, cid, chat_id, thread))\n                        except Exception as e:\n                            log("unfinished:", str(e)[:120])\n'),
     ]),
-    ('devtools-stacks/oh-telegram/goal-watch.py', '/opt/stacks/oh-telegram/data/tools/goal-watch.py', 'py', 'replace', '7de65e02427908daa820926b8312bb19', '923c1ace5e073f4fec19eccb7e35165d', [
+    ('devtools-stacks/studio-bridge/goal-watch.py', '/opt/stacks/studio-bridge/data/tools/goal-watch.py', 'py', 'replace', '7de65e02427908daa820926b8312bb19', '923c1ace5e073f4fec19eccb7e35165d', [
         ('    # already has the identical text (word for word) behind tr("unclosed_items_note", ...) for its own\n    # maybe_redrive_goal(); reuse that key through the loaded bridge module instead of duplicating it.\n    note = b.tr("unclosed_items_note", row.get("objective") or "", chr(10) + chr(10), left)\n    outcome = b.set_goal(cid, note)\n    row["last_try"] = time.time()\n',
          '    # already has the identical text (word for word) behind tr("unclosed_items_note", ...) for its own\n    # maybe_redrive_goal(); reuse that key through the loaded bridge module instead of duplicating it.\n    note = b.tr("unclosed_items_note", b.task_objective(row) or "", chr(10) + chr(10), left)\n    outcome = b.set_goal(cid, note)\n    row["last_try"] = time.time()\n'),
     ]),

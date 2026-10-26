@@ -3,15 +3,15 @@
 # losing it a restore.
 schema = 1
 component = "bridge"
-description = "oh-telegram bridge state, stack .env files, and the owner's key notes"
+description = "studio-bridge bridge state, stack .env files, and the owner's key notes"
 after = ["canvas"]
 
 [[path]]
-path = "/opt/stacks/oh-telegram/data"
+path = "/opt/stacks/studio-bridge/data"
 exclude = ["*.bak*", "*.prev", "*.broken*", "*.lock", "*.py", "__pycache__", "trajectories", "run-snapshots", "backups"]
 
 [[path]]
-path = "/opt/stacks/oh-telegram/.env"          # TG_BOT_TOKEN, TG_ALLOWED_CHATS
+path = "/opt/stacks/studio-bridge/.env"          # TG_BOT_TOKEN, TG_ALLOWED_CHATS
 class = "secret"
 [[path]]
 path = "/opt/stacks/serverkit-mcp/.env"
@@ -33,15 +33,15 @@ path = "/root/.bridge-hook-token"               # 0644 today; restored 0600
 class = "secret"
 
 [[ignore]]
-path = "/opt/stacks/oh-telegram/data/trajectories"
+path = "/opt/stacks/studio-bridge/data/trajectories"
 reason = "104 MB of room trajectories: history"
 [[ignore]]
-path = "/opt/stacks/oh-telegram/data/run-snapshots"
+path = "/opt/stacks/studio-bridge/data/run-snapshots"
 reason = "29 MB of run snapshots: history"
 [[ignore]]
-path = "/opt/stacks/oh-telegram/data/backups"
+path = "/opt/stacks/studio-bridge/data/backups"
 reason = "the bridge's own dated copies of state.json"
 
 [restore]
-start = [["docker", "restart", "oh-telegram"]]
-check = [["docker", "exec", "oh-telegram", "python3", "-c", "import rigcore"]]
+start = [["docker", "restart", "studio-bridge"]]
+check = [["docker", "exec", "studio-bridge", "python3", "-c", "import rigcore"]]

@@ -57,7 +57,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setenv("PROJECTS_ROOT", "/mnt/mega")
     monkeypatch.setenv("WORKSPACE_ROOT", "/mnt/mega")
     canvas = stack(stacks, "agent-canvas", WORKSPACE_ROOT="/mnt/mega", PROJECTS_ROOT=NEW_ROOT, SHARED_ROOTS=NEW_ROOT, OPENROUTER_API_KEY="or-declared")
-    bridge = stack(stacks, "oh-telegram", APP_HOST_PROJECTS_ROOT=OLD_ROOT, LITELLM_KEY=MINTED, TG_BOT_TOKEN=TOKEN, TG_ALLOWED_CHATS="42")
+    bridge = stack(stacks, "studio-bridge", APP_HOST_PROJECTS_ROOT=OLD_ROOT, LITELLM_KEY=MINTED, TG_BOT_TOKEN=TOKEN, TG_ALLOWED_CHATS="42")
     return stacks, canvas, bridge
 
 
@@ -88,7 +88,7 @@ def test_changed_stacks_names_every_stack_whose_env_changed_and_nothing_after_a_
     stacks, _canvas, _bridge = rig
     load(monkeypatch, stacks, "--apply").main()
     first = last_line(capsys.readouterr().out)
-    assert first.startswith("CHANGED-STACKS:") and "oh-telegram" in first.split()           # the stale root, and the values a fresh .env lacks
+    assert first.startswith("CHANGED-STACKS:") and "studio-bridge" in first.split()           # the stale root, and the values a fresh .env lacks
     load(monkeypatch, stacks, "--apply").main()                                             # the same rig.conf again: nothing to do
     second = capsys.readouterr().out
     assert last_line(second) == "CHANGED-STACKS:" and "updated" not in second and "written" not in second
@@ -102,7 +102,7 @@ def test_a_rig_conf_change_after_a_clean_run_changes_the_stacks_that_hold_the_ol
     load(monkeypatch, stacks, "--apply").main()
     out = capsys.readouterr().out
     assert "APP_HOST_PROJECTS_ROOT=/srv/renamed" in lines_of(bridge) and "PROJECTS_ROOT=/srv/renamed" in lines_of(canvas)
-    assert last_line(out).split()[0] == "CHANGED-STACKS:" and set(last_line(out).split()[1:]) == {"agent-canvas", "oh-telegram"}
+    assert last_line(out).split()[0] == "CHANGED-STACKS:" and set(last_line(out).split()[1:]) == {"agent-canvas", "studio-bridge"}
     assert "LITELLM_KEY=" + MINTED in lines_of(bridge)
 
 
@@ -113,26 +113,26 @@ def test_a_dry_run_writes_nothing_and_says_what_would_change(monkeypatch, capsys
     out = capsys.readouterr().out
     assert (canvas.read_text(encoding="utf-8"), bridge.read_text(encoding="utf-8")) == before
     assert "would update %s -> %s" % (OLD_ROOT, NEW_ROOT) in out
-    assert last_line(out).startswith("WOULD-CHANGE-STACKS:") and "oh-telegram" in last_line(out) and not [ln for ln in out.splitlines() if ln.startswith("CHANGED")]
+    assert last_line(out).startswith("WOULD-CHANGE-STACKS:") and "studio-bridge" in last_line(out) and not [ln for ln in out.splitlines() if ln.startswith("CHANGED")]
 
 
 def test_a_stale_secret_fill_is_shown_by_length_only(monkeypatch, capsys, tmp_path):
     stacks = tmp_path / "stacks"
-    env = stack(stacks, "oh-telegram", WEBHOOK_TOKEN="oldtok")
+    env = stack(stacks, "studio-bridge", WEBHOOK_TOKEN="oldtok")
     mod = load(monkeypatch, stacks, "--apply")
-    monkeypatch.setattr(mod, "plan", lambda: [("oh-telegram", "WEBHOOK_TOKEN", "fill", "a-newer-token", "the canvas's token")])
+    monkeypatch.setattr(mod, "plan", lambda: [("studio-bridge", "WEBHOOK_TOKEN", "fill", "a-newer-token", "the canvas's token")])
     mod.main()
     out = capsys.readouterr().out
     assert "updated (6 chars) -> (13 chars)" in out and "oldtok" not in out and "a-newer-token" not in out
     assert lines_of(env) == ["WEBHOOK_TOKEN=a-newer-token"]
-    assert last_line(out) == "CHANGED-STACKS: oh-telegram"
+    assert last_line(out) == "CHANGED-STACKS: studio-bridge"
 
 
 def test_a_fill_that_derives_to_nothing_leaves_the_value_it_has(monkeypatch, capsys, tmp_path):
     stacks = tmp_path / "stacks"
-    env = stack(stacks, "oh-telegram", SK_MCP_URL="http://kept")
+    env = stack(stacks, "studio-bridge", SK_MCP_URL="http://kept")
     mod = load(monkeypatch, stacks, "--apply")
-    monkeypatch.setattr(mod, "plan", lambda: [("oh-telegram", "SK_MCP_URL", "fill", "", "rig.conf SK_MCP_URL")])
+    monkeypatch.setattr(mod, "plan", lambda: [("studio-bridge", "SK_MCP_URL", "fill", "", "rig.conf SK_MCP_URL")])
     mod.main()
     out = capsys.readouterr().out
     assert lines_of(env) == ["SK_MCP_URL=http://kept"] and last_line(out) == "CHANGED-STACKS:"

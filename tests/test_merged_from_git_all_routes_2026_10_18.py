@@ -252,7 +252,7 @@ def test_the_panel_rows_goal_watch_and_the_flag_readers_read_git_s_answer():
     rooms = _source("devtools-stacks", "rig-core", "rigcore", "panel", "dash_rooms.py")
     assert '_mergetruth.tags_merged(tags)' in rooms and '"merged_via"' in rooms
     assert "_mergetruth.tags_merged(seen)" in _source("devtools-stacks", "rig-core", "rigcore", "panel", "dash_tables.py")
-    watch = _source("devtools-stacks", "oh-telegram", "goal-watch.py")
+    watch = _source("devtools-stacks", "studio-bridge", "goal-watch.py")
     assert "_mergeseen.note_git_merge(cid, row)" in watch
     assert watch.count("_mergetruth.is_merged(row)") >= 5
     assert "_truth.is_merged(row)" in _source("devtools-stacks", "host-scripts", "model-outcomes")

@@ -245,10 +245,10 @@ def test_the_breaker_exemption_is_per_room_not_per_judged_task(autodispatch, tmp
 
 def test_the_store_code_refuses_a_live_folder_under_pytest(monkeypatch):
     with pytest.raises(PermissionError):
-        editsig.update_store("/opt/stacks/oh-telegram/data/run-snapshots", editsig.SIGS_FILE, lambda store: True)
+        editsig.update_store("/opt/stacks/studio-bridge/data/run-snapshots", editsig.SIGS_FILE, lambda store: True)
     monkeypatch.setenv("RIG_STORES_ANYWHERE", "1")
     # lifted on purpose: it would try to write the live path, so only the guard itself is checked, not a write
-    editsig._refuse_live_under_test("/opt/stacks/oh-telegram/data/run-snapshots/x.json")
+    editsig._refuse_live_under_test("/opt/stacks/studio-bridge/data/run-snapshots/x.json")
 
 
 # ---------------------------------------------------------------------------------------------------- second verification

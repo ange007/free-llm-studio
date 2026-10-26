@@ -955,7 +955,7 @@ def main():
     # The listener goes up first, and it does not wait for Telegram.
     #
     # `rig-host-02` measured what the old order cost. `agent-canvas` posts every event to
-    # `http://oh-telegram:8099/hook` unconditionally (`OH_WEBHOOKS` in its compose file), and that
+    # `http://studio-bridge:8099/hook` unconditionally (`OH_WEBHOOKS` in its compose file), and that
     # configuration exists whether or not this bridge has a bot token - it is a contract between two
     # containers on one docker network, carrying its own `WEBHOOK_TOKEN`, and Telegram is not a party
     # to it. Gating it on an unrelated credential is the defect. A refused connection costs the canvas

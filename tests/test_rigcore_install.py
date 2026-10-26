@@ -4,7 +4,7 @@
 Exercises the installer's own logic - stage, the idempotency check, the per-module precheck, the
 atomic symlink swap, `--rollback` and the HOST_SAFE restart decision - against a scratch `--root` and
 `--no-restart`, so none of it needs a real docker or systemd. The live `docker`/`systemctl` calls, the
-container-side import check, and a real `oh-telegram` restart are proven live on 109 as part of this
+container-side import check, and a real `studio-bridge` restart are proven live on 109 as part of this
 step's own acceptance, not here.
 """
 import json
@@ -43,8 +43,8 @@ def _make_source_tree(root, rigcore_files, bridge_text="print('bridge')\n",
     for rel, text in rigcore_files.items():
         _write(os.path.join(root, "devtools-stacks", "rig-core", "rigcore", rel), text)
     _write(os.path.join(root, "devtools-stacks", "rig-core", "moves.json"), json.dumps(moves or {}))
-    _write(os.path.join(root, "devtools-stacks", "oh-telegram", "bridge.py"), bridge_text)
-    _write(os.path.join(root, "devtools-stacks", "oh-telegram", "goal-watch.py"), goal_watch_text)
+    _write(os.path.join(root, "devtools-stacks", "studio-bridge", "bridge.py"), bridge_text)
+    _write(os.path.join(root, "devtools-stacks", "studio-bridge", "goal-watch.py"), goal_watch_text)
     return root
 
 

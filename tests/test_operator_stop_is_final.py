@@ -115,7 +115,7 @@ def test_a_running_room_needs_nothing_even_when_marked(gate):
 
 def test_the_bridge_asks_its_telegram_buttons_as_the_operator():
     here = os.path.dirname(__file__)
-    src = open(os.path.join(here, "..", "devtools-stacks", "oh-telegram", "bridge.py"), encoding="utf-8").read()
+    src = open(os.path.join(here, "..", "devtools-stacks", "studio-bridge", "bridge.py"), encoding="utf-8").read()
     assert (src + conftest.rigcore_sources()).count("operator=True") >= 4 and "mark_operator_stop(" in src + conftest.rigcore_sources()
     assert "from rigcore.admission import may_resume, may_start" in src   # goal-watch's queue asks `b.may_start`: it must exist there
 

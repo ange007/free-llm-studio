@@ -4,4 +4,4 @@ After=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/docker exec oh-telegram python3 /data/tools/mcp-health.py
+ExecStart=/usr/bin/docker exec studio-bridge python3 /data/tools/mcp-health.py

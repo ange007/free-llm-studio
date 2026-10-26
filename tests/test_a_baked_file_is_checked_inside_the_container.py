@@ -134,7 +134,7 @@ def test_the_repos_stacks_bake_what_the_map_says_and_oh_telegrams_bridge_is_cove
     # the stacks with a `build:` that actually reach /opt/stacks on 109 (the app stacks on 105 bind-mount their sources, no COPY)
     assert ("serverkit-mcp/serverkit-mcp", "/app/server.py") in found
     assert ("snippet-mcp/snippet-mcp", "/app/write_code.py") in found
-    assert not [k for k in found if k[0].startswith("oh-telegram/")], "bridge.py is bind-mounted over its COPY: restart is enough"
+    assert not [k for k in found if k[0].startswith("studio-bridge/")], "bridge.py is bind-mounted over its COPY: restart is enough"
 
 
 def test_every_file_the_repo_bakes_has_a_container_row_in_the_parity_map(bf):

@@ -39,7 +39,7 @@ for _cand in reversed((os.path.join(HERE, "..", "devtools-stacks", "rig-core"), 
     if os.path.isdir(os.path.join(_cand, "rigcore")) and _cand not in sys.path:
         sys.path.insert(0, _cand)
 
-DEFAULT_DATA = "/opt/stacks/oh-telegram/data"
+DEFAULT_DATA = "/opt/stacks/studio-bridge/data"
 DEFAULT_DEAD = ["/root/topic-cleanup-20260929.json"]
 LINEAGE_KEYS = ("review_of", "inherit_of", "conflict_of", "task_of")   # rigcore.records.LINEAGE_KEYS
 

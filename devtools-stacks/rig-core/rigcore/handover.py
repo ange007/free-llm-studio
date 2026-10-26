@@ -386,7 +386,7 @@ def release_task_worktree(cid, row, projects):
 
 # Mirrors review-server's `task_id_from_branch()` (host-scripts/review-server) - not an import: that
 # process runs on the host with a direct path to the project tree, this one runs inside the
-# oh-telegram container and reaches it only through the canvas's own bash tool.
+# studio-bridge container and reaches it only through the canvas's own bash tool.
 BRANCH_TASK_RE = re.compile(r"^task/(.+)-[0-9a-f]{8}$")
 
 

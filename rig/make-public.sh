@@ -42,7 +42,7 @@ EXCLUDE=(
     "--exclude=measurements"
     "--exclude=rig/notes"
     "--exclude=devtools-stacks/app-stacks"
-    "--exclude=devtools-stacks/oh-telegram/data"
+    "--exclude=devtools-stacks/studio-bridge/data"
     "--exclude=*.bak-*"
     "--exclude=.git"
     # MEGA/rclone sync debris: old versions of files stacked next to the tree.
@@ -59,7 +59,7 @@ rsync -a "${EXCLUDE[@]}" "$SRC"/ "$OUT"/ 2>/dev/null || {
     echo "no rsync — copying with cp -r and cleaning by hand"
     cp -r "$SRC"/. "$OUT"/
     rm -rf "$OUT/keys.md" "$OUT/attic" "$OUT/plans" "$OUT/measurements" \
-           "$OUT/devtools-stacks/app-stacks" "$OUT/devtools-stacks/oh-telegram/data" "$OUT/.git"
+           "$OUT/devtools-stacks/app-stacks" "$OUT/devtools-stacks/studio-bridge/data" "$OUT/.git"
     find "$OUT" -name "*.bak-*" -delete
 }
 

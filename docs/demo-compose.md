@@ -90,7 +90,7 @@ way (a dirty main tree: "основна тека <p> має незакоміче
 retryable. The bridge never stashes, commits or cleans a main tree.
 
 Telegram is optional: no `TG_BOT_TOKEN`, `TELEGRAM_OFF=1`, or the flag file
-`/opt/stacks/oh-telegram/data/telegram.off` (to switch it off on a live rig) make every Telegram call a
+`/opt/stacks/studio-bridge/data/telegram.off` (to switch it off on a live rig) make every Telegram call a
 no-op, and the events loop - the panel's decisions, reviewer verdicts, cards, previews - runs anyway.
 
 A merged room's tree is torn down for real: the canvas-side `git worktree remove` refuses a room tree's

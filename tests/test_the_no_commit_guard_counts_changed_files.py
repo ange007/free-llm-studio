@@ -134,6 +134,6 @@ def test_a_refused_checkpoint_is_not_retried_every_pass(bridge):
 
 def test_goal_watch_checkpoints_a_running_room():
     import os
-    src = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "oh-telegram", "goal-watch.py"),
+    src = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "studio-bridge", "goal-watch.py"),
                encoding="utf-8").read()
     assert "b.checkpoint_commit(cid)" in src

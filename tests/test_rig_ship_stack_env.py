@@ -9,7 +9,7 @@ from test_rig_ship import NEW_SHA, rs
 from test_rig_ship_hardening import ScriptedTr, j, ship
 
 STACK_ENV_SRC = b"#!/usr/bin/env python3\nprint('stack env')\n"
-BRIDGE, CANVAS = "/opt/stacks/oh-telegram", "/opt/stacks/agent-canvas"
+BRIDGE, CANVAS = "/opt/stacks/studio-bridge", "/opt/stacks/agent-canvas"
 
 
 class StackEnvTr(ScriptedTr):
@@ -56,16 +56,16 @@ def test_a_ship_runs_rig_stack_env_apply_from_the_kit_checkout_after_it_moved(mo
 
 
 def test_the_bridge_is_recreated_with_up_d_only_when_its_env_changed(monkeypatch, capsys, tmp_path):
-    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("[->] oh-telegram APP_HOST_PROJECTS_ROOT updated /old -> /new\nCHANGED-STACKS: oh-telegram\n"))
+    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("[->] studio-bridge APP_HOST_PROJECTS_ROOT updated /old -> /new\nCHANGED-STACKS: studio-bridge\n"))
     out = capsys.readouterr().out
     assert rc == 0 and [s.strip() for s in tr.compose()] == ["cd %s && docker compose up -d 2>&1" % BRIDGE]
-    assert "oh-telegram: .env changed; `docker compose up -d`" in out and "updated /old -> /new" in out
+    assert "studio-bridge: .env changed; `docker compose up -d`" in out and "updated /old -> /new" in out
     quiet_rc, quiet = go(monkeypatch, tmp_path / "quiet", StackEnvTr("CHANGED-STACKS:\n"))
     assert quiet_rc == 0 and quiet.compose() == []
 
 
 def test_the_canvas_is_never_recreated_and_the_ship_says_what_is_owed(monkeypatch, capsys, tmp_path):
-    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("CHANGED-STACKS: oh-telegram agent-canvas\n"))
+    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("CHANGED-STACKS: studio-bridge agent-canvas\n"))
     out = capsys.readouterr().out
     assert rc == 0
     assert all("agent-canvas" not in s and "force-recreate" not in s for s in tr.compose())      # only the bridge is brought up
@@ -86,12 +86,12 @@ def test_any_other_stack_gets_the_same_kind_of_note_and_no_recreate(monkeypatch,
 
 
 def test_a_dry_run_runs_rig_stack_env_without_apply_and_recreates_nothing(monkeypatch, capsys, tmp_path):
-    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("WOULD-CHANGE-STACKS: oh-telegram agent-canvas\n"), argv=("NEW", "--dry-run"))
+    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("WOULD-CHANGE-STACKS: studio-bridge agent-canvas\n"), argv=("NEW", "--dry-run"))
     out = capsys.readouterr().out
     assert rc == 0 and tr.compose() == []
     (script,) = tr.stack_env()
     assert "--apply" not in script and "md5sum" not in script
-    assert "oh-telegram: .env would change; the ship would run `docker compose up -d` in %s" % BRIDGE in out
+    assert "studio-bridge: .env would change; the ship would run `docker compose up -d` in %s" % BRIDGE in out
     assert "agent-canvas: .env would change; NOT recreated" in out and "dry run" in out
 
 
@@ -102,9 +102,9 @@ def test_no_changed_stacks_line_on_a_real_ship_is_a_failed_record_step_exit_8(mo
 
 
 def test_a_bridge_that_does_not_come_up_is_a_failed_record_step(monkeypatch, capsys, tmp_path):
-    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("CHANGED-STACKS: oh-telegram\n", compose_rc=1))
+    rc, tr = go(monkeypatch, tmp_path, StackEnvTr("CHANGED-STACKS: studio-bridge\n", compose_rc=1))
     out = capsys.readouterr().out
-    assert rc == j.RECORD_FAILED and "stack_env: FAILED recreating oh-telegram" in out
+    assert rc == j.RECORD_FAILED and "stack_env: FAILED recreating studio-bridge" in out
 
 
 def test_a_checkout_that_never_got_the_shipped_file_is_named_not_run_older(monkeypatch, capsys, tmp_path):

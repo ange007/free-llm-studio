@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the branch-hygiene check in `devtools-stacks/oh-telegram/bridge.py`
+"""Tests for the branch-hygiene check in `devtools-stacks/studio-bridge/bridge.py`
 (task `rig-bridge-2026-09-27-a-branch-carries-junk-and-nobody-checks`).
 
 These exercise the real function, not a reimplementation of its logic: `bridge.py`'s only I/O seam

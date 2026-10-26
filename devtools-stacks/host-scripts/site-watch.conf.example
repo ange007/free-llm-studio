@@ -21,8 +21,8 @@
 #chat=-1001234567890
 
 # Де місток тримає токен і стан, якщо його поклали не за типовим шляхом.
-#bridge_env=/opt/stacks/oh-telegram/.env
-#bridge_state=/opt/stacks/oh-telegram/data/state.json
+#bridge_env=/opt/stacks/studio-bridge/.env
+#bridge_state=/opt/stacks/studio-bridge/data/state.json
 
 # Голий домен пробується спершу через http, і лише якщо не відповів ніхто — через https. Стенд, що віддає
 # тільки TLS, працює без налаштувань; сертифікат не перевіряється, бо для локальних доменів він самопідписаний.

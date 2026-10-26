@@ -1,4 +1,4 @@
-"""oh-telegram — a Telegram bridge for a self-hosted OpenHands.
+"""studio-bridge — a Telegram bridge for a self-hosted OpenHands.
 
 Talk to your agent from a phone: bind a chat to a conversation and every agent
 message, tool call and error arrives there; anything you type goes back as a user

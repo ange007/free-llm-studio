@@ -23,7 +23,7 @@ run this by hand on 109 (`/usr/local/bin/model-outcomes`, once installed) to see
 against real goal records with whatever attribution `room-model-usage.json` happens to already have.
 
 Reads:
-  - every goal record: `/opt/stacks/oh-telegram/data/run-snapshots/*.goal.json` - one room's whole
+  - every goal record: `/opt/stacks/studio-bridge/data/run-snapshots/*.goal.json` - one room's whole
     history (`merged`, `outcome`, `review_rounds`, `review_rounds_history`, `auto_fix_rounds`, ...);
   - the room's serving model(s): `room-model-usage.json` (`ROOM_MODEL_USAGE`, under the same mirror
     `usage.json` already reaches 109 through) - the intended source is the gateway's own spend log,

@@ -25,7 +25,7 @@ private keys); a match cancels the commit instead of "fixing" it.
 configuration mirror, and the mirror is what gets shared.
 
 **Two files must never be published**, and `.gitignore` covers both: `keys.md` (provider keys) and
-`devtools-stacks/oh-telegram/data/state.json` (chat ids and topic bindings).
+`devtools-stacks/studio-bridge/data/state.json` (chat ids and topic bindings).
 
 **The Telegram allowlist is empty by default.** `TG_ALLOWED_CHATS` with no value lets nobody in. That is
 deliberate: a bot token leaks more easily than a chat id, and an open bridge is a shell for whoever

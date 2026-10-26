@@ -96,17 +96,17 @@ def test_panel_pages_assets_hooks_and_prompts_land_on_109():
     assert targets("canvas-workspace/deny-git-writes.py") == [("109", "/root/.openhands-canvas/hooks/deny-git-writes.py", "write")]
     assert targets("etc-openhands/worker-suffix.md") == [("109", "/etc/openhands/worker-suffix.md", "write")]
     assert targets("oh-skills/01-workspace.md.tmpl") == [("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")]
-    assert targets("oh-telegram/conv-retire.py") == [("109", "/opt/stacks/oh-telegram/data/tools/conv-retire.py", "write")]
+    assert targets("studio-bridge/conv-retire.py") == [("109", "/opt/stacks/studio-bridge/data/tools/conv-retire.py", "write")]
 
 
 def test_rigcore_files_go_through_the_installer():
     res = rs.resolve(DS + "rig-core/rigcore/dispatch.py")
     assert (res.kind, res.installers, res.targets) == ("files", ("rigcore",), [])
-    bridge = rs.resolve(DS + "oh-telegram/bridge.py")
+    bridge = rs.resolve(DS + "studio-bridge/bridge.py")
     assert bridge.installers == ("rigcore",)
-    assert [(t.host, t.live, t.role) for t in bridge.targets] == [("109", "/opt/stacks/oh-telegram/bridge.py", "check")]
-    goal = rs.resolve(DS + "oh-telegram/goal-watch.py")
-    assert [(t.live, t.role) for t in goal.targets] == [("/opt/stacks/oh-telegram/data/tools/goal-watch.py", "check")]
+    assert [(t.host, t.live, t.role) for t in bridge.targets] == [("109", "/opt/stacks/studio-bridge/bridge.py", "check")]
+    goal = rs.resolve(DS + "studio-bridge/goal-watch.py")
+    assert [(t.live, t.role) for t in goal.targets] == [("/opt/stacks/studio-bridge/data/tools/goal-watch.py", "check")]
 
 
 def test_pkginstall_is_the_installer_tree_and_a_file_on_the_gateway():
@@ -209,7 +209,7 @@ def test_state_baked_and_manual_files_are_refused_with_the_owning_procedure():
     baked = rs.resolve(DS + "serverkit-mcp/server.py")
     assert baked.kind == "refuse" and "up -d --build" in baked.reason      # left refused only when baked-files does not list it as baked
     assert [(t.host, t.live) for t in rs.resolve(DS + "oh-subagents/planner.md").targets] == [("109", "/root/oh-subagents/planner.md")]   # G3
-    assert rs.resolve(DS + "oh-telegram/Dockerfile").kind == "refuse"
+    assert rs.resolve(DS + "studio-bridge/Dockerfile").kind == "refuse"
     assert rs.resolve(DS + "host-scripts/rig.conf").kind == "refuse"
 
 
@@ -236,10 +236,10 @@ def test_every_listed_host_is_a_known_host():
 
 def test_the_plan_lists_each_target_once_and_collects_installers_skips_and_refusals():
     changes = [("M", DS + "host-scripts/review-server"), ("M", DS + "rig-core/rigcore/a.py"), ("M", DS + "rig-core/rigcore/b.py"),
-               ("A", DS + "oh-telegram/bridge.py"), ("M", DS + "host-scripts/README.md"), ("A", DS + "host-scripts/mystery")]
+               ("A", DS + "studio-bridge/bridge.py"), ("M", DS + "host-scripts/README.md"), ("A", DS + "host-scripts/mystery")]
     plan = rs.build_plan(changes)
     assert [(i.host, i.live, i.role) for i in plan.items] == [("109", "/usr/local/bin/review-server", "write"),
-                                                              ("109", "/opt/stacks/oh-telegram/bridge.py", "check")]
+                                                              ("109", "/opt/stacks/studio-bridge/bridge.py", "check")]
     assert plan.installers == ["rigcore"]
     assert [p for p, _ in plan.skips] == [DS + "host-scripts/README.md"]
     assert [p for p, _ in plan.refusals] == [DS + "host-scripts/mystery"]
@@ -992,7 +992,7 @@ def test_the_rendered_workspace_skill_is_a_record_of_its_template():
 
 def test_the_move_tool_library_and_the_shared_copy_list_do_not_run_the_rigcore_installer():
     """Neither is in the rigcore release (it holds rigcore/, moves.json, bridge.py and goal-watch.py): changing the list that names a shared
-    helper's source (design step 2 points it at core/lib) must not swap a release and restart review-server and oh-telegram."""
+    helper's source (design step 2 points it at core/lib) must not swap a release and restart review-server and studio-bridge."""
     for name in ("_movelib.py", "shared-copies.json"):
         res = rs.resolve(DS + "rig-core/" + name)
         assert res.kind == "skip" and not res.installers and not res.targets, name
@@ -1235,7 +1235,7 @@ def baked_says(entries, asked=None):
 def test_the_baked_rows_of_the_table_name_a_stack_and_a_file_and_nothing_else_does():
     assert rs.baked_row(SK) == ("serverkit-mcp", "server.py")
     assert rs.baked_row(DS + "snippet-mcp/write_code.py") == ("snippet-mcp", "write_code.py")
-    for path in (DS + "oh-telegram/Dockerfile", DS + "canvas-workspace/ai_command.py", DS + "app-stacks/x/compose.yaml",
+    for path in (DS + "studio-bridge/Dockerfile", DS + "canvas-workspace/ai_command.py", DS + "app-stacks/x/compose.yaml",
                  DS + "serverkit-mcp/", "core/serverkit-mcp/server.py", "serverkit-mcp/server.py"):
         assert rs.baked_row(path) is None, path
     # every baked row is one of the "COPY'd into its image" rows, and no other row is marked
@@ -1282,7 +1282,7 @@ def test_settle_baked_never_clears_a_deletion_nor_a_refusal_it_does_not_own():
     why = rs.resolve(SK).reason
     good = {"serverkit-mcp": [baked_entry(context=new, container=new)]}
     assert rs.settle_baked([(SK, why)], {SK: "D"}, lambda p: new, good) == ([], [(SK, why)])
-    other = (DS + "oh-telegram/Dockerfile", rs.resolve(DS + "oh-telegram/Dockerfile").reason)
+    other = (DS + "studio-bridge/Dockerfile", rs.resolve(DS + "studio-bridge/Dockerfile").reason)
     assert rs.settle_baked([other, (SK, "some other reason")], {SK: "M"}, lambda p: new, good) == ([], [other, (SK, "some other reason")])
 
 
@@ -1365,13 +1365,13 @@ def test_the_sync_data_and_its_reader_reach_the_app_host_and_the_rigcore_release
 
 # ---- a procedure file whose live copy already holds the change is "already live", not a refusal (task rig-ship-2026-10-26-a-procedure-file-...) ----
 
-COMPOSE = DS + "oh-telegram/compose.yaml"
+COMPOSE = DS + "studio-bridge/compose.yaml"
 RIG_CONF = DS + "host-scripts/rig.conf"
 OLD_COMPOSE = b"bind: /mnt/mega/old-name/x\n"
 NEW_COMPOSE = b"bind: /mnt/mega/free-llm-studio/x\n"
 OLD_CONF = b"# per host\nKIT_DIR=old-name\nROOT=/opt/data\n"
 NEW_CONF = b"# per host\nKIT_DIR=free-llm-studio\nROOT=/opt/data\n"
-COMPOSE_LIVE = ("109", "/opt/stacks/oh-telegram/compose.yaml")
+COMPOSE_LIVE = ("109", "/opt/stacks/studio-bridge/compose.yaml")
 
 
 def _reasons(*paths):
@@ -1383,12 +1383,12 @@ def _blobs(path):
 
 
 def test_the_procedure_rows_name_where_a_stack_file_lives_and_nothing_else_does():
-    assert rs.procedure_row(COMPOSE) == ("stack", "109", "/opt/stacks/oh-telegram/compose.yaml")
-    assert rs.procedure_row(DS + "oh-telegram/Dockerfile") == ("stack", "109", "/opt/stacks/oh-telegram/Dockerfile")
+    assert rs.procedure_row(COMPOSE) == ("stack", "109", "/opt/stacks/studio-bridge/compose.yaml")
+    assert rs.procedure_row(DS + "studio-bridge/Dockerfile") == ("stack", "109", "/opt/stacks/studio-bridge/Dockerfile")
     assert rs.procedure_row(DS + "searxng/settings.yml") == ("stack", "109", "/opt/stacks/searxng/settings.yml")
     assert rs.procedure_row(RIG_CONF) == ("conf", None, None)
-    for path in (DS + "oh-telegram/data/state.json", DS + "serverkit-mcp/server.py", DS + "app-stacks/x/compose.yaml", DS + "searxng/",   # a directory is no file
-                 DS + "oh-telegram/compose.yaml.bak", "oh-telegram/compose.yaml", DS + "host-scripts/rig.confx"):
+    for path in (DS + "studio-bridge/data/state.json", DS + "serverkit-mcp/server.py", DS + "app-stacks/x/compose.yaml", DS + "searxng/",   # a directory is no file
+                 DS + "studio-bridge/compose.yaml.bak", "studio-bridge/compose.yaml", DS + "host-scripts/rig.confx"):
         assert rs.procedure_row(path) is None, path
 
 
@@ -1401,7 +1401,7 @@ def test_changed_conf_lines_are_the_added_and_changed_pairs_only():
 
 def test_a_stack_file_whose_live_md5_equals_the_blob_is_settled_already_live_and_named():
     skips, kept = rs.settle_procedure(_reasons(COMPOSE), {COMPOSE: "M"}, _blobs, {COMPOSE_LIVE: rs.md5_of(NEW_COMPOSE)}, {})
-    assert kept == [] and [p for p, _w in skips] == [COMPOSE] and "already live" in skips[0][1] and "/opt/stacks/oh-telegram/compose.yaml" in skips[0][1]
+    assert kept == [] and [p for p, _w in skips] == [COMPOSE] and "already live" in skips[0][1] and "/opt/stacks/studio-bridge/compose.yaml" in skips[0][1]
 
 
 def test_a_stack_file_that_is_stale_absent_or_unread_stays_refused_with_the_reason():
@@ -1437,7 +1437,7 @@ def test_a_deletion_and_a_refusal_the_settlement_does_not_own_are_never_settled(
     live = {COMPOSE_LIVE: rs.md5_of(NEW_COMPOSE)}
     assert rs.settle_procedure([(COMPOSE, why)], {COMPOSE: "D"}, _blobs, live, {}) == ([], [(COMPOSE, why)])
     assert rs.settle_procedure([(COMPOSE, "other")], {COMPOSE: "M"}, _blobs, live, {}) == ([], [(COMPOSE, "other")])
-    other = (DS + "oh-telegram/data/state.json", rs.resolve(DS + "oh-telegram/data/state.json").reason)
+    other = (DS + "studio-bridge/data/state.json", rs.resolve(DS + "studio-bridge/data/state.json").reason)
     assert rs.settle_procedure([other], {other[0]: "M"}, _blobs, live, {}) == ([], [other])
     assert rs.procedure_wants([(COMPOSE, why), other, (RIG_CONF, rs.resolve(RIG_CONF).reason)], {COMPOSE: "M", RIG_CONF: "D"}) == ({COMPOSE_LIVE}, False)
 
@@ -1450,7 +1450,7 @@ def test_the_procedure_reads_are_read_only_one_call_per_host_and_never_raise():
             seen.append((host, script))
             if host == "104":
                 raise OSError("no route")
-            return (0, "%s  /opt/stacks/oh-telegram/compose.yaml\n" % rs.md5_of(NEW_COMPOSE)) if "md5sum" in script else (0, "KIT_DIR='free-llm-studio'\n")
+            return (0, "%s  /opt/stacks/studio-bridge/compose.yaml\n" % rs.md5_of(NEW_COMPOSE)) if "md5sum" in script else (0, "KIT_DIR='free-llm-studio'\n")
 
     md5s, confs = rs.live_procedure(Tr(), {COMPOSE_LIVE}, True)
     assert md5s == {COMPOSE_LIVE: rs.md5_of(NEW_COMPOSE)}

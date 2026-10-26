@@ -35,7 +35,7 @@ REPO_PATH = {
     "/usr/local/share/review-panel/pages/now.html": S + "review-panel/pages/now.html",
     "/usr/local/share/review-panel/panel.css": S + "review-panel/panel.css",
     "/root/.openhands-canvas/hooks/deny-npm-install.py": S + "canvas-workspace/deny-npm-install.py",
-    "/opt/stacks/oh-telegram/compose.yaml": S + "oh-telegram/compose.yaml",
+    "/opt/stacks/studio-bridge/compose.yaml": S + "studio-bridge/compose.yaml",
     "/opt/stacks/agent-canvas/compose.yaml": S + "agent-canvas/compose.yaml",
 }
 CHAT = "-1001234567890"          # a made-up id: it must never appear in the output

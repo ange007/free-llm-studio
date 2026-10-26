@@ -108,7 +108,7 @@ def test_pause_and_note_pauses_even_when_the_record_fails(monkeypatch):
 
 def test_the_goal_watch_reaper_and_the_handover_stop_name_themselves():
     """Static: the goal-watch reaper and `_stop_and_pause` go through `pause_and_note` (a bare `oh_post .../pause` there was the bug)."""
-    watch = _read("devtools-stacks/oh-telegram/goal-watch.py")
+    watch = _read("devtools-stacks/studio-bridge/goal-watch.py")
     assert '_records.pause_and_note(rcid, "goal-watch"' in watch and "b.oh_post(path_ % rcid" not in watch
     assert '_records.pause_and_note(cid, "handover"' in _read("devtools-stacks/rig-core/rigcore/handover.py")
 

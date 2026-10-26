@@ -84,7 +84,7 @@ down once.
   commit. A script's own `.bak-<slug>` backup is not carried here at all: `.gitignore` refuses `*.bak-*`
   outright, because a backup belongs on the host that was patched, not in the history of the tool that
   patched it.
-* **Two files are never shared**: `keys.md` and `devtools-stacks/oh-telegram/data/state.json` (chat
+* **Two files are never shared**: `keys.md` and `devtools-stacks/studio-bridge/data/state.json` (chat
   ids). The rest of the directory, mirror included, is meant to be handed over whole.
 * **Generated documents are not translated by hand** — `model-audit.md` and `shared-map.md` come from
   `model-audit-report` and `shared-map-gen`. Fix the generator's strings instead.

@@ -51,7 +51,7 @@ if [ -z "$KNOWN" ]; then
   echo "       a stack named in neither list is never provisioned, and nothing else reports it."
 fi
 # The order is ours, and it is a dependency order rather than a preference. `proxy` and `searxng` own
-# the two networks four other stacks declare `external:` - agent-canvas, oh-telegram and
+# the two networks four other stacks declare `external:` - agent-canvas, studio-bridge and
 # conversation-mcp sit on `proxy_default`, websearch-mcp on `searxng_default` - and compose refuses a
 # stack whose external network is not there yet:
 #     network proxy_default declared as external, but could not be found
@@ -617,7 +617,7 @@ done
 # started, unless --timers is given: a rebuilt host that wakes `rig-autodispatch` or `goal-watch` before the owner
 # has looked at it would open rooms and talk to Telegram on its own. A name whose unit file is not on this host is
 # said aloud. Every unit named here now has its file under devtools-stacks/systemd/ (step 5 installs it), and the
-# scripts they run under host-scripts/ (step 2) and oh-telegram/ (step 1b). conv-retire.timer is deliberately not
+# scripts they run under host-scripts/ (step 2) and studio-bridge/ (step 1b). conv-retire.timer is deliberately not
 # here: it is installed and disabled on the live host too.
 OWED_TIMERS="rig-autodispatch goal-watch rig-overseer rig-stale-holds rig-idle-alarm rig-worktree-gc room-failures
   room-failures-digest site-watch sk-worktree-rooms shared-checkout-write-watch stack-update stacks-backup model-outcomes
@@ -751,7 +751,7 @@ step "5c. the stack .env files, which no mirror can carry"
 # `stacks-backup` refuses `.env` by name on purpose - "key material never leaves the host it belongs
 # to" - so the mirror holds zero of them, and five of eight stacks refused to start on every fresh host
 # so far: agent-canvas because `${WORKSPACE_ROOT}:/workspace` with nothing to substitute is
-# `invalid spec: :/workspace`, oh-telegram and conversation-mcp because `env_file:` names a file that
+# `invalid spec: :/workspace`, studio-bridge and conversation-mcp because `env_file:` names a file that
 # is not there, and serverkit-mcp because its four SERVERKIT_* are empty. The answer is not to carry
 # them: it is to write them here, from /etc/rig.conf and from this host. Finding 3.
 #
@@ -837,14 +837,14 @@ EOM
   ' _ "$SMOKE_ROOT"
 fi
 
-step "5e. rig-core: the package oh-telegram cannot start without"
+step "5e. rig-core: the package studio-bridge cannot start without"
 # rig-core-2026-09-29-step-00 (docs/research/2026-09-29-rig-core-module-design.md section 5.2):
-# bridge.py imports `rigcore` unconditionally near the top of the file, and the oh-telegram compose
+# bridge.py imports `rigcore` unconditionally near the top of the file, and the studio-bridge compose
 # file bind-mounts /usr/local/lib/free-llm read-only - so on a host that has never run the installer,
 # the container has nothing to import and crash-loops the moment step 6 starts it. Installing the
 # package here, before step 6, is what "oh-provision runs install before it starts the stack" means.
 # --no-restart: nothing is running yet for it to restart (goal-watch.timer is not even installed until
-# step 5); step 6 brings oh-telegram up fresh, already seeing the package through the bind mount.
+# step 5); step 6 brings studio-bridge up fresh, already seeing the package through the bind mount.
 RIG_ROOT=$(dirname "$MIRROR")
 if [ -d "$RIG_ROOT/devtools-stacks/rig-core/rigcore" ]; then
   act "rigcore package -> /usr/local/lib/free-llm" \

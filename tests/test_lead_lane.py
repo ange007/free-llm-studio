@@ -95,7 +95,7 @@ def test_the_rigs_configured_callers_decide_as_the_rule_they_replaced_did(ll):
         alias = str(alias or "")
         return bool(alias) and (alias == "rig-lead" or alias in set(extra) or alias.startswith(("oh-telegram-",)))
 
-    for alias in ("rig-lead", "rig-lead-2", "Rig-Lead", "oh-telegram-1785886085", "oh-telegram-", "oh-telegram", "x-oh-telegram-1",
+    for alias in ("rig-lead", "rig-lead-2", "Rig-Lead", "oh-telegram-1785886085", "oh-telegram-", "studio-bridge", "x-oh-telegram-1",
                   "room-0a1b2c3d-task", "rung-last-chance", "scout-key", "", None, "lead", "lead-scout"):
         for lane in ("lead", "lead-fb2", "litellm_proxy/lead"):
             assert ll.decide(lane, alias)[0] == old(alias), (lane, alias)

@@ -1,7 +1,7 @@
 # Розгорнути цей стенд у себе
 
 Що це: агент OpenHands Canvas, яким керують із Telegram, з безкоштовними моделями через LiteLLM. Місток
-(`oh-telegram`) перетворює топіки групи на розмови агента, показує хід роботи однією карткою, ставить питання
+(`studio-bridge`) перетворює топіки групи на розмови агента, показує хід роботи однією карткою, ставить питання
 кнопками, сам перемикає рівень моделі й підказує агенту, коли той ходить по колу.
 
 Читати підряд. Кроки 1–3 робить людина, крок 4 — скрипт.
@@ -22,7 +22,7 @@
 |---|---|
 | **стенд (rig)** | одне встановлення всього цього: машини, стеки й конфігурація, що разом дають працюючу систему |
 | **canvas** | сервер агента (OpenHands Canvas). Тримає розмови, крутить цикл моделі й володіє пісочницями |
-| **місток (bridge)** | `oh-telegram`: процес між групою Telegram і canvas. Перетворює топіки на розмови, малює картку ходу, перемикає рівні, повторює цілі |
+| **місток (bridge)** | `studio-bridge`: процес між групою Telegram і canvas. Перетворює топіки на розмови, малює картку ходу, перемикає рівні, повторює цілі |
 | **розмова** | одна одиниця роботи агента зі своєю історією, набором інструментів, рівнем моделі й пісочницею. Заморожується при створенні: інструменти й модель пізніше не змінити |
 | **пісочниця** | контейнер, у якому розмова редагує файли й запускає команди |
 | **рівень (tier)** | роль моделі — `plan`, `code`, `review`, `reasoning`, `fast`, `bulk`. Код просить рівень, ніколи — модель |
@@ -58,14 +58,14 @@ BotFather: `/setprivacy` → Disable), інакше він не побачить
 
 | Роль | Що там працює | Потрібна |
 |---|---|---|
-| **хост devtools** | `agent-canvas`, `oh-telegram`, панель (`review-server`), дрібні MCP-сервери; пісочниці агента | так |
+| **хост devtools** | `agent-canvas`, `studio-bridge`, панель (`review-server`), дрібні MCP-сервери; пісочниці агента | так |
 | **хост шлюзу** | LiteLLM, його Postgres, інструменти `model-*` і їхні таймери | так (на малому стенді може ділити машину з devtools, але тоді перезапуск шлюзу тягне за собою агентів) |
 | **хост застосунків** | застосунки, з якими працює агент, доступні лише через ServerKit | ні |
 | **хост локальної моделі** | Ollama й обмежувач `install-local-model.sh` | ні |
 | **гіпервізор** | машина, що запускає гостей вище як контейнери/ВМ: `rig-update`, `rig-inventory`, завдання резервного копіювання | ні; без нього ці ролі — звичайні машини |
 
 Мінімум — одна машина з Docker: 4 vCPU, 8 ГБ RAM, 40 ГБ диска. На ній піднімаються `agent-canvas`,
-`oh-telegram` і дрібні MCP-сервери. Пісочниці агента живуть тут же.
+`studio-bridge` і дрібні MCP-сервери. Пісочниці агента живуть тут же.
 
 Якщо код запускається (тести, міграції, dev-сервери) — краще друга машина під застосунки, і тоді потрібен
 `serverkit-mcp` із ssh-ключем на неї. Ключ обовʼязково з forced command: агент отримує не шел, а білий
@@ -124,13 +124,13 @@ pct exec "$RIG_GATEWAY_CT" -- systemctl is-active litellm
 ```
 
 ```bash
-cp /opt/stacks/oh-telegram/.env.example /opt/stacks/oh-telegram/.env
-$EDITOR /opt/stacks/oh-telegram/.env
+cp /opt/stacks/studio-bridge/.env.example /opt/stacks/studio-bridge/.env
+$EDITOR /opt/stacks/studio-bridge/.env
 ```
 
 Обовʼязкові чотири: `TG_BOT_TOKEN`, `TG_ALLOWED_CHATS`, `CANVAS_SESSION_KEY`, `LITELLM_URL` (+`LITELLM_KEY`).
 `TG_ALLOWED_CHATS` порожній не пускає нікого — свій id дізнатись командою `/id` боту або з
-`docker logs oh-telegram`. Решта ручок описана в самому `.env.example`.
+`docker logs studio-bridge`. Решта ручок описана в самому `.env.example`.
 
 Секрети живуть **лише** в `.env`. У `compose.yaml` їх немає навмисно — цей файл потрапляє в дзеркало.
 
@@ -326,7 +326,7 @@ NEW_CT=<id нового контейнера>
    синхронізований шлях: `/etc/rig.conf`, `/etc/rig-notify.conf`; `/var/lib/{review-server,rig,rig-autodispatch,
    rig-notify,rig-overseer,rig-stale-holds,canvas-watch,model-watch,sk-worktree-rooms,stack-update}`;
    `/etc/ssl/review-panel` (`panel.key` 0600); `/root/keys.md`, `/root/.bridge-hook-token` (0600),
-   `/opt/stacks/serverkit-mcp/id_sk`; `.env` стеків `agent-canvas` і `oh-telegram` (в `.env` канваса лежить ключ, яким
+   `/opt/stacks/serverkit-mcp/id_sk`; `.env` стеків `agent-canvas` і `studio-bridge` (в `.env` канваса лежить ключ, яким
    зашифровано `secrets.json`: відновлювати їх разом); `/opt/stacks/proxy/certs`; `data/` моста (`state.json`,
    `held-notices.json`, `notices-bridge.jsonl`, `project-*.json`, `panel-settings.json`, `reviews/`, `tools/`,
    `keys/`); `/root/.openhands-canvas` без `agent-canvas/`, `skills`, `hooks` і `cache` (`settings.json`,
@@ -341,12 +341,12 @@ NEW_CT=<id нового контейнера>
    `oh-provision --apply --timers`.
 6. **Перевірка.** `curl :8099/api/now`, `/api/inbox`, `/api/projects` і `/settings` відповідають 200; сховище
    налаштувань (`/var/lib/rig/settings.json`) має старі значення; `docker ps` показує `agent-canvas` healthy, а
-   `oh-telegram` без `Traceback`; `rig-autodispatch --dry-run` друкує старий рядок пулу. Кімнати не входять до
+   `studio-bridge` без `Traceback`; `rig-autodispatch --dry-run` друкує старий рядок пулу. Кімнати не входять до
    збереженого стану: міст відпускає привʼязки тем кімнат, яких немає в новому канвасі (і пише про кожну в
    лог). Потім вкажи в `RIG_DEVTOOLS_CT` новий id.
 
 Перебудова, що **не** є справжнім хостом (навчання), має бути спершу позбавлена змоги говорити: `TELEGRAM_OFF=1` в
-`/opt/stacks/oh-telegram/.env`, налаштування `platform` = `none` і `dispatch.mode` = `off` у відновленому сховищі,
+`/opt/stacks/studio-bridge/.env`, налаштування `platform` = `none` і `dispatch.mode` = `off` у відновленому сховищі,
 ресурс проєктів лише для читання і жодного маршруту з контейнера до шлюзу, application-хоста й живого канваса.
 
 Цим не відновлюється, а для повної копії хоста devtools потрібне: юніти й скрипти, які твій стенд додав
@@ -517,7 +517,7 @@ uid 10001), тож власний uid кімнати може читати й з
 
 ```yaml
 - OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees   # той самий шлях мусить бути і на хості застосунків
-- OH_WEBHOOKS=[{"base_url":"http://oh-telegram:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
+- OH_WEBHOOKS=[{"base_url":"http://studio-bridge:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
 - OH_MAX_CONCURRENT_RUNS=2
 ```
 
@@ -704,7 +704,7 @@ compose. Перестворення контейнера й оновлення �
   `restart`, а MCP-інструмент `start_app` після виклику API робить ще й compose і показує результат
   окремим полем `compose`. Є й прямий `compose_up`. Агент може підняти сайт сам.
 - **Місток теж клієнт цього MCP-сервера, не лише агент.** Зелений прогін для воріт міряє сам місток:
-  кличе `run_tests` із ключем дерева й без фільтра і читає `exit_code`. Тому `oh-telegram` мусить
+  кличе `run_tests` із ключем дерева й без фільтра і читає `exit_code`. Тому `studio-bridge` мусить
   дотягуватись до `serverkit-mcp`. Контейнери в різних мережах docker, тож імʼя сервісу там **не**
   розвʼязується — адреса задається змінною `SK_MCP_URL` (розділ 3) і вказує на хост контейнерів та
   опублікований порт (`http://<хост>:8933/mcp`). Відповідь приходить подієвим потоком: для довгого

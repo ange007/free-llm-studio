@@ -46,7 +46,7 @@ Reading this sentence inside a conversation means the renderer has never run her
 
 | Role (generic, true on every rig) | One example rig's id/address | rig.conf variable, if any |
 |------------------------------------|-------------------------------|------------------------------|
-| Your own host: `agent-canvas` container (that is you), `oh-telegram` bridge, code-server, Homarr, traefik, `serverkit-mcp`, playwright-mcp | LXC **109** `devtools` (192.168.1.232) | `SK_MCP_URL`, `WEBSEARCH_MCP_URL` point here |
+| Your own host: `agent-canvas` container (that is you), `studio-bridge` bridge, code-server, Homarr, traefik, `serverkit-mcp`, playwright-mcp | LXC **109** `devtools` (192.168.1.232) | `SK_MCP_URL`, `WEBSEARCH_MCP_URL` point here |
 | Model gateway: LiteLLM proxy (:4000) | LXC **104** `gateway` (192.168.1.162) | `LITELLM_URL` |
 | Local models: Ollama behind `ollama-floor` (:11434), a memory guard that answers 503 when a load would starve the host | LXC **110** `llm-local` (192.168.1.112) | `OLLAMA_BASE_URL` in the gateway's `/etc/litellm/.env` |
 | Project storage, ServerKit, kontrl/vicus stacks, proxmox-mcp (:8000) | VM **105** `docker` (192.168.1.247) | `APP_HOST_PROJECTS_ROOT` (the path, not this address) |

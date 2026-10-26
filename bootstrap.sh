@@ -231,7 +231,7 @@ rig_conf_stanza() {          # rig_conf_stanza <NAME> — the prose and the line
         echo "# \`serverkit-mcp\` on its own network, so \`getent hosts serverkit-mcp\` inside the canvas answers"
         echo "# nothing. Same trap as LITELLM_URL, same reason — the URL is dialled from inside a container."
         echo "#"
-        echo "# The name is not new: \`oh-telegram/compose.yaml\`, \`bridge.py\` and \`oh-verify-infra\` already read"
+        echo "# The name is not new: \`studio-bridge/compose.yaml\`, \`bridge.py\` and \`oh-verify-infra\` already read"
         echo "# SK_MCP_URL and each falls back to a literal address of one particular rig. This is where that"
         echo "# answer belongs, and \`canvas-mcp-servers\` registers it with the canvas from here."
         echo "SK_MCP_URL=$RIG_SK_MCP_URL" ;;

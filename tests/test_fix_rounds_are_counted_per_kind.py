@@ -62,7 +62,7 @@ def test_only_the_budget_module_writes_the_review_counter():
     """One source of truth: nobody assigns `auto_fix_rounds` by hand any more."""
     root = os.path.join(conftest.REPO_ROOT, "devtools-stacks")
     writers = []
-    for base in ("rig-core/rigcore", "oh-telegram"):
+    for base in ("rig-core/rigcore", "studio-bridge"):
         for folder, _dirs, files in os.walk(os.path.join(root, base)):
             for name in files:
                 # taskrows.py copies a room row's value onto the card dict the page renders (`attach_fix_counters`): a display copy, not the

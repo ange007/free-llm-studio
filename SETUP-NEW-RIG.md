@@ -1,7 +1,7 @@
 # Setting this rig up on your own machines
 
 What it is: an OpenHands Canvas agent driven from Telegram, running on free models through LiteLLM. The
-bridge (`oh-telegram`) turns group topics into agent conversations, shows progress as a single card,
+bridge (`studio-bridge`) turns group topics into agent conversations, shows progress as a single card,
 asks questions with buttons, switches the model tier by itself and nudges the agent when it starts
 going in circles.
 
@@ -23,7 +23,7 @@ Defined once, because half the sentences below use them.
 |---|---|
 | **rig** | one installation of all this: the machines, stacks and configuration that make up a working setup |
 | **canvas** | the agent server (OpenHands Canvas). It holds conversations, runs the model loop and owns the sandboxes |
-| **bridge** | `oh-telegram`: the process between the Telegram group and the canvas. Turns topics into conversations, draws the progress card, switches tiers, restates goals |
+| **bridge** | `studio-bridge`: the process between the Telegram group and the canvas. Turns topics into conversations, draws the progress card, switches tiers, restates goals |
 | **conversation** | one unit of the agent's work, with its own history, tool set, model tier and sandbox. Frozen at creation: the tools and the model cannot change later |
 | **sandbox** | the container a conversation edits files and runs commands in |
 | **tier** | a role for a model — `plan`, `code`, `review`, `reasoning`, `fast`, `bulk`. Code asks for a tier, never for a model |
@@ -59,13 +59,13 @@ role becomes an address and a container id on your rig.
 
 | Role | What runs there | Needed |
 |---|---|---|
-| **devtools host** | `agent-canvas`, `oh-telegram`, the panel (`review-server`), the small MCP servers; the agent's sandboxes | yes |
+| **devtools host** | `agent-canvas`, `studio-bridge`, the panel (`review-server`), the small MCP servers; the agent's sandboxes | yes |
 | **gateway host** | LiteLLM, its Postgres, the `model-*` tools and their timers | yes (it may share a machine with the devtools host on a small rig, but then a gateway restart takes the agents with it) |
 | **app host** | the applications the agent works on, reached only through ServerKit | optional |
 | **local-model host** | Ollama and `install-local-model.sh`'s guard | optional |
 | **hypervisor** | the machine that runs the guests above as containers/VMs: `rig-update`, `rig-inventory`, the backup job | optional; without one, these roles are plain machines |
 
-Minimum: one machine with Docker — 4 vCPU, 8 GB RAM, 40 GB disk. It runs `agent-canvas`, `oh-telegram`
+Minimum: one machine with Docker — 4 vCPU, 8 GB RAM, 40 GB disk. It runs `agent-canvas`, `studio-bridge`
 and the small MCP servers; the agent's sandboxes live there too.
 
 If code is actually executed (tests, migrations, dev servers), a second machine for the applications is
@@ -125,13 +125,13 @@ pct exec "$RIG_GATEWAY_CT" -- systemctl is-active litellm
 ```
 
 ```bash
-cp /opt/stacks/oh-telegram/.env.example /opt/stacks/oh-telegram/.env
-$EDITOR /opt/stacks/oh-telegram/.env
+cp /opt/stacks/studio-bridge/.env.example /opt/stacks/studio-bridge/.env
+$EDITOR /opt/stacks/studio-bridge/.env
 ```
 
 Four are mandatory: `TG_BOT_TOKEN`, `TG_ALLOWED_CHATS`, `CANVAS_SESSION_KEY`, `LITELLM_URL`
 (+`LITELLM_KEY`). An empty `TG_ALLOWED_CHATS` lets nobody in — get your id with `/id` to the bot or
-from `docker logs oh-telegram`. Every other knob is described in `.env.example` itself.
+from `docker logs studio-bridge`. Every other knob is described in `.env.example` itself.
 
 Secrets live **only** in `.env`. They are deliberately absent from `compose.yaml`, because that file
 goes into the mirror.
@@ -328,7 +328,7 @@ NEW_CT=<id of the new container>
    synced path: `/etc/rig.conf`, `/etc/rig-notify.conf`; `/var/lib/{review-server,rig,rig-autodispatch,rig-notify,rig-overseer,
    rig-stale-holds,canvas-watch,model-watch,sk-worktree-rooms,stack-update}`; `/etc/ssl/review-panel`
    (`panel.key` 0600); `/root/keys.md`, `/root/.bridge-hook-token` (0600), `/opt/stacks/serverkit-mcp/id_sk`;
-   the `.env` of `agent-canvas` and `oh-telegram` (the canvas `.env` holds the key `secrets.json` is encrypted
+   the `.env` of `agent-canvas` and `studio-bridge` (the canvas `.env` holds the key `secrets.json` is encrypted
    with: restore the two together); `/opt/stacks/proxy/certs`; the bridge's `data/` (`state.json`,
    `held-notices.json`, `notices-bridge.jsonl`, `project-*.json`, `panel-settings.json`, `reviews/`, `tools/`,
    `keys/`); `/root/.openhands-canvas` without `agent-canvas/`, `skills`, `hooks` and `cache` (`settings.json`,
@@ -343,12 +343,12 @@ NEW_CT=<id of the new container>
    settings first, then `oh-provision --apply --timers`.
 6. **Check.** `curl :8099/api/now`, `/api/inbox`, `/api/projects` and `/settings` answer 200; the settings
    store (`/var/lib/rig/settings.json`) has the old values; `docker ps` shows `agent-canvas` healthy and
-   `oh-telegram` with no `Traceback`; `rig-autodispatch --dry-run` prints the old pool line. Rooms are not part
+   `studio-bridge` with no `Traceback`; `rig-autodispatch --dry-run` prints the old pool line. Rooms are not part
    of the saved state: the bridge releases the topic bindings of rooms the new canvas does not have (it logs
    each one). Then set `RIG_DEVTOOLS_CT` to the new id.
 
 A rebuild that is **not** the real host (a drill) must be made unable to speak first: `TELEGRAM_OFF=1` in
-`/opt/stacks/oh-telegram/.env`, settings `platform` = `none` and `dispatch.mode` = `off` in the restored store,
+`/opt/stacks/studio-bridge/.env`, settings `platform` = `none` and `dispatch.mode` = `off` in the restored store,
 the projects share read-only, and no route from the container to the gateway, the application host and the live
 canvas.
 
@@ -521,7 +521,7 @@ Per-room work happens in a real `git worktree`, not a home-grown one. The canvas
 
 ```yaml
 - OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees   # must be the same path on the application host
-- OH_WEBHOOKS=[{"base_url":"http://oh-telegram:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
+- OH_WEBHOOKS=[{"base_url":"http://studio-bridge:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
 - OH_MAX_CONCURRENT_RUNS=2
 ```
 
@@ -715,7 +715,7 @@ Our numbers and the rationale for them: [our-rig-notes](docs/instance/our-rig-no
   bring a site up itself.
 - **The bridge is a client of that MCP server too, not just the agent.** The green run that gates a task
   is measured by the bridge itself: it calls `run_tests` with the tree key and no filter and reads
-  `exit_code`. So `oh-telegram` must reach `serverkit-mcp`. The containers are on different docker
+  `exit_code`. So `studio-bridge` must reach `serverkit-mcp`. The containers are on different docker
   networks, so the service name does **not** resolve there — the address is given by `SK_MCP_URL`
   (section 3) and points at the container host and the published port (`http://<host>:8933/mcp`). The
   response arrives as an event stream: for a long call the first body line is not `event:`, so parse every

@@ -86,7 +86,7 @@ GOAL_DIR_ALIASES = ("RUN_SNAP_DIR", "SNAP_DIR", "AUTODISPATCH_GOAL_DIR", "ROOM_A
 # defaults for a host script (tests/test_rig_rename_bridge_2026_10_26.py holds them equal); `rig/rig-rename-bridge repo --apply` rewrites the default in the
 # window's commit. Every reader of the stack's name or directory asks the functions below and never carries the literal.
 STACKS_ROOT = "/opt/stacks"
-BRIDGE_STACK_DEFAULT = "oh-telegram"
+BRIDGE_STACK_DEFAULT = "studio-bridge"
 
 
 def bridge_stack():
@@ -247,7 +247,7 @@ TOMBSTONE_TTL = float(_setting("TOMBSTONE_TTL", "600"))
 # ---------------------------------------------------------------- language
 #
 # rig-bridge-2026-09-15: roughly 140 of this file's own nudge/warning/hand-off messages had been
-# translated to Ukrainian directly on the live host (192.168.1.232, oh-telegram's bind-mounted
+# translated to Ukrainian directly on the live host (192.168.1.232, studio-bridge's bind-mounted
 # bridge.py) and never carried back here - real, deliberate translation work, just never committed.
 # The owner's decision: the repo's English stays the base language, but that Ukrainian work becomes
 # the `uk` side of a real language switch instead of being discarded. This follows the shape of
@@ -281,9 +281,9 @@ TOMBSTONE_TTL = float(_setting("TOMBSTONE_TTL", "600"))
 # therefore untouched by this change and stay the Ukrainian literals they already were; only the sites
 # that actually diverged from live are wired through MSG_EN/MSG_UK/tr() below.
 #
-# `bridge.py` runs inside the oh-telegram container, where `/etc/rig.conf` is not mounted (see
+# `bridge.py` runs inside the studio-bridge container, where `/etc/rig.conf` is not mounted (see
 # rig_host_address()'s docstring for the fuller explanation) - so DEFAULT_LANG reaches here the same
-# indirect way the other rig.conf facts already do: `rig-stack-env` fills it into oh-telegram/.env
+# indirect way the other rig.conf facts already do: `rig-stack-env` fills it into studio-bridge/.env
 # from /etc/rig.conf (defaulting to "en" itself when rig.conf has no such key), and compose.yaml
 # passes it into the container as an environment variable. A fresh rig with no DEFAULT_LANG anywhere
 # in its rig.conf therefore gets "en" here, and *this* rig - whose rig.conf already sets
@@ -311,7 +311,7 @@ ROOM_CHAT = "room"
 # never held, only sent silently inside quiet hours. Everything gated is recorded where the panel reads it.
 GATE_DIR = os.path.dirname(_setting("STATE_PATH", "/data/state.json")) or "/data"
 GATE_NOTICES = _setting("GATE_NOTICES", os.path.join(GATE_DIR, "notices-bridge.jsonl"))
-# One line per merge with the gate state it passed (`rigcore.common.mergetruth`); on the host it is /opt/stacks/oh-telegram/data/merges.jsonl.
+# One line per merge with the gate state it passed (`rigcore.common.mergetruth`); on the host it is /opt/stacks/studio-bridge/data/merges.jsonl.
 MERGE_LEDGER = _setting("MERGE_LEDGER", os.path.join(GATE_DIR, "merges.jsonl"))
 GATE_HELD = _setting("GATE_HELD", os.path.join(GATE_DIR, "held-notices.json"))
 # The version of the rules a merge gate judges by. A record stamps the version it was judged under (`test_rules`,
@@ -513,10 +513,10 @@ SNAP_DIR = goal_dir(os.path.join(os.path.dirname(STATE_PATH), "run-snapshots")) 
 def rig_host_address():
     """This rig's own host address, out of what compose passes in - never a literal.
 
-    `bridge.py` runs inside the `oh-telegram` container, where `/etc/rig.conf` is not mounted and
+    `bridge.py` runs inside the `studio-bridge` container, where `/etc/rig.conf` is not mounted and
     `rigconf` is not importable, so the host-side shape `rigconf.get(NAME, "") or host_address()`
     (`canvas-mcp-servers:169`) cannot be used here as it stands. The same answers arrive one
-    indirection further along instead: `oh-telegram/compose.yaml` passes `SK_MCP_URL`, `LITELLM_URL`
+    indirection further along instead: `studio-bridge/compose.yaml` passes `SK_MCP_URL`, `LITELLM_URL`
     and `OH_BASE_URL` in from the stack's `.env`, which `rig-stack-env` fills out of `/etc/rig.conf`.
     Each of the three is `http://<this rig's host>:<port>`, so the host part of whichever one speaks
     is this rig's own address.
@@ -617,7 +617,7 @@ ACTION_BUDGET_DAYS = int(_setting("ACTION_BUDGET_DAYS", str(_budgets.ACTION_BUDG
 #     line is being given the *whole* budget a second time over, at 600.
 SECOND_CEILING_CALLS = int(_setting("SECOND_CEILING_CALLS", str(2 * TASK_ITERATIONS)))      # the whole step budget a second time over (600 at the 300 default)
 # The same finding as `REVIEW_URL` above, and the same answer. This one *is* passed in by
-# `oh-telegram/compose.yaml` (`- SK_MCP_URL=${SK_MCP_URL}`) out of a `.env` that `rig-stack-env` fills
+# `studio-bridge/compose.yaml` (`- SK_MCP_URL=${SK_MCP_URL}`) out of a `.env` that `rig-stack-env` fills
 # from `/etc/rig.conf`, so on a provisioned rig the environment answers and nothing has to be derived.
 # The literal only ever spoke where the variable was missing - which is exactly the case in which
 # naming another rig's serverkit does the most harm, because that one runs commands.

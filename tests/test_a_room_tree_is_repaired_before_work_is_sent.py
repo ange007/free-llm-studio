@@ -251,7 +251,7 @@ def test_a_room_is_never_created_without_the_guard(tmp_path):
 
 
 def test_goal_watch_asks_the_tree_before_it_redrives_a_goal():
-    src = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "oh-telegram", "goal-watch.py"),
+    src = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "studio-bridge", "goal-watch.py"),
                encoding="utf-8").read()
     asked = src.index("_tree.room_tree_ready(cid, row)")
     assert asked < src.index("outcome = b.set_goal(cid, note)"), "the redrive comes after the tree check"

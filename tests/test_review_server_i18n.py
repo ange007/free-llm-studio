@@ -1,7 +1,7 @@
 """The panel's i18n tables have every p_* preview state the bridge can produce (bridge.py's preview
 state machine sets `pv["state"]` to one of: wanted, building, expired, gone, removed, notree, failed,
 lost, refused, up, dropped - see `_preview_set`, `preview_line`, `resolve_preview` in
-devtools-stacks/oh-telegram/bridge.py). `p_failed`, `p_up` and `p_ready` were missing until ba3f965
+devtools-stacks/studio-bridge/bridge.py). `p_failed`, `p_up` and `p_ready` were missing until ba3f965
 ("the panel names the failed, up and ready preview states instead of showing p_failed"); a room whose
 preview build failed showed the literal string "p_failed" in the dash's compact preview tag instead of
 a real word.

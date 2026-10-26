@@ -353,7 +353,7 @@ def gateway_file(name):
     return os.path.join(GATEWAY_DIR, name)
 
 
-BRIDGE_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "oh-telegram", "bridge.py")
+BRIDGE_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "studio-bridge", "bridge.py")
 REVIEW_SERVER_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "host-scripts", "review-server")
 AUTODISPATCH_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "host-scripts", "rig-autodispatch")
 ROOM_OUTCOME_AUDIT_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "host-scripts", "room-outcome-audit")
@@ -629,7 +629,7 @@ class Router:
 
 def git_show(ref_path, timeout=60):
     """`git show <ref>:<path>` from the repo root - e.g. `git_show("cb0f6af^:devtools-stacks/"
-    "oh-telegram/bridge.py")` for the version of a file one commit before a named fix. Raises with the
+    "studio-bridge/bridge.py")` for the version of a file one commit before a named fix. Raises with the
     real stderr on a miss, rather than silently returning an empty (and misleadingly "passing") string.
     """
     import subprocess

@@ -172,7 +172,7 @@ def error_classification(cid):
 
     Canvas classifies every error it raises - `classification: {kind, retryable, user_action}` - and
     nothing in this file read that field before this (grep for `retryable`/`classification` here was
-    zero hits: overseer-opus-2026-09-13). Read the same way `oh-telegram/bridge.py`'s
+    zero hits: overseer-opus-2026-09-13). Read the same way `studio-bridge/bridge.py`'s
     `resume_hopeless`/`fatal_stop` already do: the most recent event, and only if that event *is* the
     error - a later event (an `ActionEvent`, say) means the room moved past it on its own and there is
     nothing left to classify.
@@ -194,7 +194,7 @@ def final_words(cid):
         return ""
 
 
-# The gateway's "this lane is not in the router" texts, copied from `oh-telegram/bridge.py`'s
+# The gateway's "this lane is not in the router" texts, copied from `studio-bridge/bridge.py`'s
 # `LANE_MISSING_MARKS` rather than invented - they were calibrated there against real failures. Note
 # what is deliberately absent: "no deployments available for selected model" is an `LLMRateLimitError`,
 # a provider-set cooldown that can run for days, and bridge.py sends it to `QUOTA_MARKS` because the

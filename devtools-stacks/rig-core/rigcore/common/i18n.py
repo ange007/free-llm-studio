@@ -41,7 +41,7 @@ def set_lang(value):
         _state.save_state(_state.STATE)
 
 
-# Extracted 2026-09-15 from the live host's bridge.py (192.168.1.232, /opt/stacks/oh-telegram/bridge.py)
+# Extracted 2026-09-15 from the live host's bridge.py (192.168.1.232, /opt/stacks/studio-bridge/bridge.py)
 # by function/call-site match against this file's own English text at the same sites - the live text is
 # the `uk` value below verbatim; MSG_EN is this repo's pre-existing English at the same site, moved into
 # the dict rather than reworded. Keys are named for the function/purpose they came from, not numbered,

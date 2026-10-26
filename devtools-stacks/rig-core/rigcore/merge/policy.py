@@ -698,7 +698,7 @@ def publish_merge_gate(cid):
     `record_outcome` in `review-server`). The verdict is not: it lives in `review_ok`/`test_green`
     inside this file's own goal record, and the only process allowed to move a file under `docs/TASKS`
     is `review-server` - which runs on the host and cannot import this module, because the
-    `oh-telegram` container mounts `/canvas`, `/data`, `/subagents` and `bridge.py`, and neither
+    `studio-bridge` container mounts `/canvas`, `/data`, `/subagents` and `bridge.py`, and neither
     `/usr/local/lib/free-llm` nor the projects tree.
 
     So the gate is computed here, by the single function that owns what "passing" means. Re-deciding

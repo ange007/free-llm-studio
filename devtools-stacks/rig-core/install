@@ -10,10 +10,10 @@ with zero moved code, so the mechanism proves itself before anything depends on 
 1 source
     `--source-dir` names a directory already holding the tree at `--ref`:
     `devtools-stacks/rig-core/rigcore/`, `devtools-stacks/rig-core/moves.json` and
-    `devtools-stacks/oh-telegram/{bridge.py,goal-watch.py}`. `--source-tar` names a tar of the same
+    `devtools-stacks/studio-bridge/{bridge.py,goal-watch.py}`. `--source-tar` names a tar of the same
     tree (or `-` to read one piped on stdin) - built with, e.g.:
-        git archive --format=tar <ref> devtools-stacks/rig-core devtools-stacks/oh-telegram/bridge.py \\
-            devtools-stacks/oh-telegram/goal-watch.py
+        git archive --format=tar <ref> devtools-stacks/rig-core devtools-stacks/studio-bridge/bridge.py \\
+            devtools-stacks/studio-bridge/goal-watch.py
     piped over ssh from WSL (the MEGA mirror is not trusted for code - see the rig-change skill).
 2 idempotent
     If the live MANIFEST's sha already equals `--ref` and every live file's md5 still matches what
@@ -34,7 +34,7 @@ with zero moved code, so the mechanism proves itself before anything depends on 
 6 swap
     Stops `goal-watch.timer` for the duration (a partly-swapped tree must never run a goal-watch pass);
     writes `bridge.py` in place if it changed (a `cat >`, never a replace - it is a single-file bind
-    mount); atomically re-points the `rigcore` symlink at the new release; restarts the `oh-telegram`
+    mount); atomically re-points the `rigcore` symlink at the new release; restarts the `studio-bridge`
     container, and `review-server` too if a HOST_SAFE module or `panel.*` changed; restarts the timer.
 7 post
     `docker logs --since 2m` must carry no `Traceback`; prints the new MANIFEST's md5 table; keeps the
@@ -102,8 +102,8 @@ def load_source_tree(args):
             tf.extractall(tmp)  # noqa: S202 - operator-provided archive of this same repo, on our own host
     rigcore_dir = os.path.join(tmp, "devtools-stacks", "rig-core", "rigcore")
     moves_json = os.path.join(tmp, "devtools-stacks", "rig-core", "moves.json")
-    bridge_path = os.path.join(tmp, "devtools-stacks", "oh-telegram", "bridge.py")
-    goal_watch_path = os.path.join(tmp, "devtools-stacks", "oh-telegram", "goal-watch.py")
+    bridge_path = os.path.join(tmp, "devtools-stacks", "studio-bridge", "bridge.py")
+    goal_watch_path = os.path.join(tmp, "devtools-stacks", "studio-bridge", "goal-watch.py")
     if not os.path.isdir(rigcore_dir):
         shutil.rmtree(tmp, ignore_errors=True)
         raise InstallError(
@@ -113,7 +113,7 @@ def load_source_tree(args):
 
 def add_pack_manifests(tmp, rigcore_dir):
     """The toolchain packs' manifests as package data of the release, `rigcore/packs/<name>/pack.toml` (design 2026-10-25): the rig side
-    reads the very pack.toml the app host runs, through `rigcore.common.packspec`, wherever rigcore runs (CT 109, the oh-telegram
+    reads the very pack.toml the app host runs, through `rigcore.common.packspec`, wherever rigcore runs (CT 109, the studio-bridge
     container). rig-ship stages `devtools-stacks/app-host-scripts/toolchains` beside rig-core for this; a source without it adds nothing.
     Returns the pack names laid in."""
     source = os.path.join(tmp, "devtools-stacks", "app-host-scripts", "toolchains")
@@ -213,7 +213,7 @@ def quiesce(action):
 def needs_container_restart(bridge_changed, new_manifest, current_manifest):
     """The container imports bridge.py and the rigcore modules; it does not import `panel.*` (review-server's) nor `dispatcher.*` (rig-autodispatch's) and
     runs goal-watch.py as a fresh `docker exec` each pass. So a release that changed only panel.* and/or goal-watch.py
-    needs no restart of oh-telegram (52 restarts in 7 days, 2026-10; installs and deploys were most of them)."""
+    needs no restart of studio-bridge (52 restarts in 7 days, 2026-10; installs and deploys were most of them)."""
     if bridge_changed or current_manifest is None:
         return True
     old_files = current_manifest.get("files", {})

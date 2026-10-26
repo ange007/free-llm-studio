@@ -250,7 +250,7 @@ def test_pre_fix_code_left_the_heir_on_a_fresh_branch_when_release_silently_fail
     _git(scratch["project_root"], "worktree", "lock", str(scratch["predecessor_path"]),
         "--reason", "still running")
 
-    old_src = conftest.git_show("%s:devtools-stacks/oh-telegram/bridge.py" % PRE_FIX_SHA)
+    old_src = conftest.git_show("%s:devtools-stacks/studio-bridge/bridge.py" % PRE_FIX_SHA)
     module, router = conftest.load_bridge_from_source(
         tmp_path, old_src, tag="ceiling_handover_prefix", env=_env(scratch))
     _wire_common(module, router, scratch, cid, heir_id)

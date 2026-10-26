@@ -29,7 +29,7 @@ invented:
       **read-only**, per the brief: there is no lift path here, only the router's own TTL.
 
   devtools (109):
-    - bridge `lane_wait` / `refusal_guard` / recovery rows in `oh-telegram`'s `state.json` - read-only.
+    - bridge `lane_wait` / `refusal_guard` / recovery rows in `studio-bridge`'s `state.json` - read-only.
       `lane_wait` already self-heals every event-loop tick (`reap_stale_lane_waits()`); a row still stale
       here means that loop is not ticking, which is worth a notice, not a file edit from outside the
       process. `bridge.py` is explicitly off limits to this task.

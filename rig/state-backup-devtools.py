@@ -2201,15 +2201,15 @@ note = [
 # losing it a restore.
 schema = 1
 component = "bridge"
-description = "oh-telegram bridge state, stack .env files, and the owner's key notes"
+description = "studio-bridge bridge state, stack .env files, and the owner's key notes"
 after = ["canvas"]
 
 [[path]]
-path = "/opt/stacks/oh-telegram/data"
+path = "/opt/stacks/studio-bridge/data"
 exclude = ["*.bak*", "*.prev", "*.broken*", "*.lock", "*.py", "__pycache__", "trajectories", "run-snapshots", "backups"]
 
 [[path]]
-path = "/opt/stacks/oh-telegram/.env"          # TG_BOT_TOKEN, TG_ALLOWED_CHATS
+path = "/opt/stacks/studio-bridge/.env"          # TG_BOT_TOKEN, TG_ALLOWED_CHATS
 class = "secret"
 [[path]]
 path = "/opt/stacks/serverkit-mcp/.env"
@@ -2231,18 +2231,18 @@ path = "/root/.bridge-hook-token"               # 0644 today; restored 0600
 class = "secret"
 
 [[ignore]]
-path = "/opt/stacks/oh-telegram/data/trajectories"
+path = "/opt/stacks/studio-bridge/data/trajectories"
 reason = "104 MB of room trajectories: history"
 [[ignore]]
-path = "/opt/stacks/oh-telegram/data/run-snapshots"
+path = "/opt/stacks/studio-bridge/data/run-snapshots"
 reason = "29 MB of run snapshots: history"
 [[ignore]]
-path = "/opt/stacks/oh-telegram/data/backups"
+path = "/opt/stacks/studio-bridge/data/backups"
 reason = "the bridge's own dated copies of state.json"
 
 [restore]
-start = [["docker", "restart", "oh-telegram"]]
-check = [["docker", "exec", "oh-telegram", "python3", "-c", "import rigcore"]]
+start = [["docker", "restart", "studio-bridge"]]
+check = [["docker", "exec", "studio-bridge", "python3", "-c", "import rigcore"]]
 ''',
     "devtools-stacks/rig-backup.d/stacks.toml": r'''
 # The small stacks on the devtools host (109) that have no other home: ntfy users, the dashboard, the TLS proxy, and
@@ -2309,7 +2309,7 @@ TO_MD5 = {
     "devtools-stacks/rig-backup.d/panel.toml": "7db9adbbc17acd2db911c279690fc3cd",
     "devtools-stacks/rig-backup.d/canvas.toml": "47b3c97919a46a020e429962f1116369",
     "devtools-stacks/rig-backup.d/canvas-rooms.toml": "f01c7c95d6d22f4aec8be01081e3369a",
-    "devtools-stacks/rig-backup.d/bridge.toml": "8be89a3c8fe31566d18fba98d08e2292",
+    "devtools-stacks/rig-backup.d/bridge.toml": "4fa7f887c8b167f154d1f6021266b224",
     "devtools-stacks/rig-backup.d/stacks.toml": "8e7b061d1b6a093d507f0bd05ef8fd29",
     "devtools-stacks/rig-backup.d/notify.toml": "143a437ee7058689a786955dbce51755",
 }

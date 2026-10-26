@@ -235,7 +235,7 @@ def hold_stranded_lane(rooms, guard, known):
             body = json.dumps({"action": "run", "cid": cid}).encode()
             # Through the panel, the same call `resume_transient()` already makes and the same one
             # `canvas-lane-follow`'s own `resume_held_rooms()` uses for its fleet-wide pause: it inherits
-            # review-server's own status/hold checks, and it does not depend on `oh-telegram/bridge.py`
+            # review-server's own status/hold checks, and it does not depend on `studio-bridge/bridge.py`
             # (and therefore the Telegram bot) being up at all - a resume from this timer should be exactly
             # as safe as a resume from a click on the panel, and no safer or less safe for the bridge being
             # down. `bridge.py`'s `canvas_run()` calls canvas's `/run` directly for the same reason a

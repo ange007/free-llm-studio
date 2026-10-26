@@ -30,7 +30,7 @@ import symtable
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RIGCORE_PKG_ROOT = os.path.join(REPO_ROOT, "devtools-stacks", "rig-core")
 RIGCORE_ROOT = os.path.join(RIGCORE_PKG_ROOT, "rigcore")
-BRIDGE_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "oh-telegram", "bridge.py")
+BRIDGE_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "studio-bridge", "bridge.py")
 REVIEW_SERVER_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "host-scripts", "review-server")
 AUTODISPATCH_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "host-scripts", "rig-autodispatch")
 MOVES_JSON_PATH = os.path.join(RIGCORE_PKG_ROOT, "moves.json")

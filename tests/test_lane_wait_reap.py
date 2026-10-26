@@ -1,7 +1,7 @@
 """reap_stale_lane_waits(): a `lane_wait` row outlives its own `LANE_WAIT_MAX` when nothing ever asks
 about that room again.
 
-`wait_for_lane()` (devtools-stacks/oh-telegram/bridge.py) only re-checks its own `LANE_WAIT_MAX` bound
+`wait_for_lane()` (devtools-stacks/studio-bridge/bridge.py) only re-checks its own `LANE_WAIT_MAX` bound
 when something asks about the conversation again - a poll cycle over its binding, a webhook,
 `stall_watch()`'s walk of `all_conversations()`. A room that leaves every list this bridge walks
 (deleted from the canvas outright, and carrying no goal record for `sweep_gone_records()` to retire)

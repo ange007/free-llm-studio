@@ -82,7 +82,7 @@ def kit_path(*parts):
 # BRIDGE_STACK into rig.conf (the way KIT_DIR was staged). `rigcore.common.config` holds the same two values for the container
 # (tests/test_rig_rename_bridge_2026_10_26.py holds them equal).
 STACKS_ROOT = "/opt/stacks"                                  # where a host keeps its compose stacks
-BRIDGE_STACK_DEFAULT = "oh-telegram"
+BRIDGE_STACK_DEFAULT = "studio-bridge"
 
 
 def bridge_stack():

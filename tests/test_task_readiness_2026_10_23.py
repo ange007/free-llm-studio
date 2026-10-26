@@ -108,7 +108,7 @@ def test_another_repository_is_refused_in_the_evidence_and_the_acceptance(tmp_pa
 
 def test_an_absolute_host_path_outside_the_project_is_refused_unless_it_is_inside_it(tmp_path):
     _put(tmp_path, "src/app.py")
-    assert _codes(tmp_path, ["/opt/stacks/oh-telegram/bridge.py:40 holds it"]) == [("outside_project", "/opt/stacks/oh-telegram/bridge.py")]
+    assert _codes(tmp_path, ["/opt/stacks/studio-bridge/bridge.py:40 holds it"]) == [("outside_project", "/opt/stacks/studio-bridge/bridge.py")]
     assert _codes(tmp_path, ["~/Domains/x/a.md and C:\\Users\\me\\a.txt"]) == [("outside_project", "~/Domains/x/a.md"), ("outside_project", "C:\\Users\\me\\a.txt")]
     assert _codes(tmp_path, ["%s/src/app.py:3" % tmp_path.as_posix()]) == [], "an absolute path inside the project's tree is the project's own file"
     assert _codes(tmp_path, ["%s/src/gone.py:3" % tmp_path.as_posix()]) == [("evidence_missing", "%s/src/gone.py" % tmp_path.as_posix())]

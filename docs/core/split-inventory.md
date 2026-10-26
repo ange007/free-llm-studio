@@ -15,29 +15,29 @@ These are the files that make the split a decision rather than a move. Each one 
 documented contract between the two repositories, or is cut in two.
 
 * `PRESENTATION.md` - rig: openhands, serverkit, sk-run; core: litellm
-* `README-public.draft.md` - rig: oh-telegram, openhands, proxmox; core: litellm
-* `README.md` - rig: oh-telegram, openhands, telegram; core: litellm
-* `README.uk.md` - rig: oh-telegram, openhands, telegram; core: litellm
-* `SECURITY.md` - rig: oh-telegram, sk-run, telegram; core: providers\.yaml
+* `README-public.draft.md` - rig: studio-bridge, openhands, proxmox; core: litellm
+* `README.md` - rig: studio-bridge, openhands, telegram; core: litellm
+* `README.uk.md` - rig: studio-bridge, openhands, telegram; core: litellm
+* `SECURITY.md` - rig: studio-bridge, sk-run, telegram; core: providers\.yaml
 * `SETUP-NEW-RIG.md` - rig: pct , agent-canvas, canvas-; core: LiteLLM_SpendLogs, litellm, model-catalog
 * `SETUP-NEW-RIG.uk.md` - rig: /mnt/mega, pct , agent-canvas; core: LiteLLM_SpendLogs, litellm, model-catalog
 * `SETUP-PC.md` - rig: 192\.168\.1\., LXC, canvas-; core: /v1/messages, :4000, model-plan
 * `agent-rules.md` - rig: LXC, agent-canvas, canvas-; core: litellm
-* `devtools-stacks/README.md` - rig: LXC, oh-telegram, openhands; core: litellm
-* `devtools-stacks/agent-canvas/compose.yaml` - rig: agent-canvas, canvas-, oh-telegram; core: OPENROUTER_API_KEY
+* `devtools-stacks/README.md` - rig: LXC, studio-bridge, openhands; core: litellm
+* `devtools-stacks/agent-canvas/compose.yaml` - rig: agent-canvas, canvas-, studio-bridge; core: OPENROUTER_API_KEY
 * `devtools-stacks/canvas-workspace/oh-model-bench` - rig: /mnt/mega, 192\.168\.1\., agent-canvas; core: :4000, litellm
 * `devtools-stacks/conversation-mcp/server.py` - rig: agent-canvas, serverkit; core: litellm
-* `devtools-stacks/host-scripts/canvas-lane-follow` - rig: /mnt/mega, localhost:8000, oh-telegram; core: litellm
+* `devtools-stacks/host-scripts/canvas-lane-follow` - rig: /mnt/mega, localhost:8000, studio-bridge; core: litellm
 * `devtools-stacks/host-scripts/dash-page.html` - rig: docs/TASKS; core: providers\.yaml
 * `devtools-stacks/host-scripts/env-backup` - rig: /mnt/mega; core: litellm
 * `devtools-stacks/host-scripts/litellm-usage-push` - rig: /mnt/mega, pct ; core: litellm, providers\.yaml
-* `devtools-stacks/host-scripts/model-watch` - rig: oh-telegram, telegram; core: litellm
+* `devtools-stacks/host-scripts/model-watch` - rig: studio-bridge, telegram; core: litellm
 * `devtools-stacks/host-scripts/oh-apply-config` - rig: agent-canvas, canvas-, oh-skills; core: litellm
 * `devtools-stacks/host-scripts/oh-provision` - rig: /mnt/mega, LXC, agent-canvas; core: litellm, model-catalog, model-plan
 * `devtools-stacks/host-scripts/review-server` - rig: /mnt/mega, 192\.168\.1\., conversation_id; core: :4000, litellm, model-plan
 * `devtools-stacks/host-scripts/rig-inventory` - rig: /mnt/mega, LXC, pct ; core: litellm
 * `devtools-stacks/host-scripts/rig-inventory-local` - rig: /mnt/mega; core: litellm
-* `devtools-stacks/host-scripts/room-outcome-audit` - rig: /mnt/mega, localhost:8000, oh-telegram; core: litellm
+* `devtools-stacks/host-scripts/room-outcome-audit` - rig: /mnt/mega, localhost:8000, studio-bridge; core: litellm
 * `devtools-stacks/host-scripts/stacks-backup` - rig: /mnt/mega, LXC, agent-canvas; core: litellm
 * `devtools-stacks/litellm/README.md` - rig: 192\.168\.1\., LXC; core: litellm, model-catalog, model-plan
 * `devtools-stacks/litellm/litellm-unpin` - rig: telegram; core: litellm, model_list, providers\.yaml
@@ -49,7 +49,7 @@ documented contract between the two repositories, or is cut in two.
 * `devtools-stacks/litellm/providers.yaml` - rig: openhands; core: litellm, min_quality, model-catalog
 * `devtools-stacks/litellm/rig-inventory-local` - rig: /mnt/mega; core: litellm
 * `devtools-stacks/oh-subagents/test_runner.md` - rig: serverkit; core: litellm
-* `devtools-stacks/oh-telegram/compose.yaml` - rig: agent-canvas, canvas-, oh-telegram; core: litellm
+* `devtools-stacks/studio-bridge/compose.yaml` - rig: agent-canvas, canvas-, studio-bridge; core: litellm
 * `devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md` - rig: 192\.168\.1\., LXC, agent-canvas; core: :4000, litellm
 * `devtools-stacks/openhands/oh-subagents/test_runner.md` - rig: serverkit; core: litellm
 * `devtools-stacks/openhands/skills/self-infrastructure/SKILL.md` - rig: 192\.168\.1\., LXC, agent-canvas; core: :4000, litellm
@@ -61,8 +61,8 @@ documented contract between the two repositories, or is cut in two.
 * `keys.md` - rig: 192\.168\.1\., LXC, openhands; core: :4000, NVIDIA_NIM_API_KEY, OPENROUTER_API_KEY
 * `models-paid.md` - rig: serverkit; core: litellm, model-catalog, model-plan
 * `models.md` - rig: 192\.168\.1\.; core: :4000, litellm, min_quality
-* `quickstart/README.md` - rig: oh-telegram, serverkit, telegram; core: :4000, litellm
-* `quickstart/compose.yaml` - rig: agent-canvas, oh-telegram, openhands; core: :4000, NVIDIA_NIM_API_KEY, OPENROUTER_API_KEY
+* `quickstart/README.md` - rig: studio-bridge, serverkit, telegram; core: :4000, litellm
+* `quickstart/compose.yaml` - rig: agent-canvas, studio-bridge, openhands; core: :4000, NVIDIA_NIM_API_KEY, OPENROUTER_API_KEY
 * `rig/.agent-alias.py` - rig: canvas-; core: litellm, model-plan
 * `rig/.agent-unfit.py` - rig: canvas-; core: litellm, providers\.yaml
 * `rig/.critic-off.py` - rig: localhost:8000; core: litellm
@@ -74,12 +74,12 @@ documented contract between the two repositories, or is cut in two.
 * `rig/.panel-v3-server.py` - rig: 192\.168\.1\., review-server; core: litellm, providers\.yaml
 * `rig/.readme-demo.py` - rig: review-server, sk-run, telegram; core: litellm
 * `rig/.resume-after-hold.py` - rig: canvas-; core: :4000
-* `rig/.tell-direct.py` - rig: canvas-, oh-telegram, openhands; core: litellm
+* `rig/.tell-direct.py` - rig: canvas-, studio-bridge, openhands; core: litellm
 * `rig/.tgmsg4.txt` - rig: 192\.168\.1\.; core: providers\.yaml
 * `rig/dash-page.html` - rig: docs/TASKS, telegram; core: providers\.yaml
 * `rig/split-inventory.py` - rig: /mnt/mega, 192\.168\.1\., agent-canvas; core: /v1/messages, :4000, LiteLLM_SpendLogs
 * `setup.md` - rig: /mnt/mega, 192\.168\.1\., LXC; core: :4000, litellm, min_quality
-* `setup.sh` - rig: agent-canvas, oh-telegram, serverkit; core: litellm
+* `setup.sh` - rig: agent-canvas, studio-bridge, serverkit; core: litellm
 
 ## Core
 
@@ -210,7 +210,7 @@ documented contract between the two repositories, or is cut in two.
 * `devtools-stacks/inventory-devtools.json`
 * `devtools-stacks/inventory-docker.json`
 * `devtools-stacks/ntfy/compose.yaml`
-* `devtools-stacks/oh-telegram/data/state.json`
+* `devtools-stacks/studio-bridge/data/state.json`
 * `devtools-stacks/openhands-canvas/skills/01-workspace.md`
 * `devtools-stacks/openhands-canvas/skills/automations-here/SKILL.md`
 * `devtools-stacks/openhands-canvas/skills/cross-project-work/SKILL.md`

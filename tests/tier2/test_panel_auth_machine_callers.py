@@ -4,7 +4,7 @@ A password on the panel must not stop the rig's own tools. They reach the panel 
 caller code against the REAL server (a password set, the loopback exemption switched the way each case needs):
   - a script on this host (rig-autodispatch's panelio, rig-health-daily, rig-overseer, rig-ship, panel-smoke, pt.py, the test slots): no
     credential, from a loopback address - let through by the host exemption;
-  - a caller that holds the panel token (the bridge's sweeps and nudges in the oh-telegram container, conversation-mcp, the audit helpers):
+  - a caller that holds the panel token (the bridge's sweeps and nudges in the studio-bridge container, conversation-mcp, the audit helpers):
     the token in X-Panel-Token is a credential for reads as well as writes;
   - nobody else: a caller with no token and no cookie that is not on this host is turned away (401), whatever it asks for.
 The callers that only ever write already sent the token (a write needs it with or without a password), so they are unchanged.
@@ -58,7 +58,7 @@ def test_the_same_script_is_turned_away_from_anywhere_else(closed):
 
 
 def test_the_bridge_sweep_reads_with_the_panel_token(closed, monkeypatch):
-    """rigcore.review.sweeps.recommended_attempt_cids: a GET /api/tasks from the oh-telegram container (not loopback), which holds the token
+    """rigcore.review.sweeps.recommended_attempt_cids: a GET /api/tasks from the studio-bridge container (not loopback), which holds the token
     at /panel-token."""
     base, token, rs, token_file = closed
     rs.AUTH_LOOPBACK_EXEMPT = False

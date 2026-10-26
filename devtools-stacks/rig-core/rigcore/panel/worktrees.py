@@ -252,7 +252,7 @@ def worktree_fix_pointer(host_dir, project):
 
     Deliberately does NOT also rewrite the canonical repository's own
     `.git/worktrees/<name>/gitdir` (the other half of the equivalent fix in
-    `oh-telegram/bridge.py`'s `worktree_rebase_to_local`, for the Telegram-dispatched path):
+    `studio-bridge/bridge.py`'s `worktree_rebase_to_local`, for the Telegram-dispatched path):
     tried live and reverted - it changes what `git worktree list` reports as this worktree's own
     location to this host's path, which broke `worktree_branch`'s (existing code) exact-string
     match against the canvas-reported `workdir`. Confirmed live that the one pointer here is
