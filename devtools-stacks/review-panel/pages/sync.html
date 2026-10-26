@@ -12,6 +12,7 @@
 /* Only this page's layout. Tables, chips, cards, fields and buttons are panel.css and panel.js's. */
 .cards{display:grid;gap:var(--s-3)}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+#units{padding:var(--s-2) 0}   /* the table card sits on the same surface: a gap above and below, or its border touches the scroller's edge (layout lint rule 3) */
 #units .rt td:first-child{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;white-space:nowrap}
 .pcard textarea{width:100%;min-height:8em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);background:var(--bg);color:var(--ink);
   border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-2);box-sizing:border-box}

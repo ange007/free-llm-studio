@@ -507,6 +507,8 @@ h1{font-size:var(--fs-2xl);line-height:var(--lh-tight);margin:0;letter-spacing:-
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);line-height:1.45;white-space:pre}
 .pcard ul.why{padding-left:var(--s-4)}
 .pcard ul.why li{margin:var(--s-1) 0}
+/* a list line holds free text (an assumption, a reason, a note): a long unbroken word wraps instead of pushing the page sideways (the inbox at 390px, 2026-10-26) */
+.pcard li{overflow-wrap:anywhere;min-width:0}
 .acts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin-top:var(--s-3);position:relative;z-index:1}
 .pcard>.acts,.pcard>.opts{padding-top:var(--s-3);border-top:1px solid var(--line)}   /* the actions are a section of their own */
 .pcard>.opts+.acts{padding-top:0;border-top:0;margin-top:var(--s-2)}
