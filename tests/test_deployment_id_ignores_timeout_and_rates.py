@@ -42,8 +42,10 @@ def test_the_id_survives_a_timeout_and_rate_change():
 
 def test_the_volatile_set_is_what_the_restart_view_leaves_out_of_a_row():
     """gateway_store.restart_view decides whether a row is one the running proxy holds; it must ignore exactly what the
-    proxy leaves out of the id, and litellm-reload's soft rates are part of it."""
-    volatile = set(_load("live_timeout").VOLATILE_PARAMS)
+    proxy leaves out of the id, and the rates live_timeout applies in place are part of it (2026-10-26: no soft restart)."""
+    live = _load("live_timeout")
+    volatile = set(live.VOLATILE_PARAMS)
     assert set(_load("gateway_store").ID_FREE_PARAMS) == volatile
+    assert set(live.RATE_PARAMS) <= volatile
     text = open(os.path.join(LITELLM, "litellm-reload"), encoding="utf-8").read()
-    assert set(re.findall(r'"(\w+)"', re.search(r"SOFT_PARAMS = \((.*?)\)", text).group(1))) <= volatile
+    assert "SOFT_PARAMS" not in text, "the rpm/tpm drift goes in live: no soft hash, no 6 h restart"

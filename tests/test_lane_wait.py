@@ -429,13 +429,12 @@ def test_a_timeout_or_adapt_change_moves_neither_digest_but_a_renamed_row_is_one
     rows = reload_.config_rows(reload_.CONFIG)
     assert digests(_config(150, adapt={"base": 120, "at": 1, "slow": False})) == base, "timeout and adapt: no restart"
     assert reload_.config_rows(reload_.CONFIG) == rows
-    hard, soft = digests(_config(120, rpm=20))
-    assert hard == base[0] and soft != base[1], "an rpm change is still the soft one"
+    assert digests(_config(120, rpm=20)) == base, "an rpm change goes in live (live_timeout.apply_rates): no restart"
     other = _config(120)
     other["model_list"][0]["model_name"] = "code-fb3"                    # a renamed row is a new row: a restart
     digests(other)
     assert reload_.rows_not_held({"rows": sorted(rows)}), "the running proxy holds no row of that name"
-    assert digests(_config(120, callbacks=("rpm_gate.handler",)))[0] != base[0], "a callback change restarts"
+    assert digests(_config(120, callbacks=("rpm_gate.handler",))) != base, "a callback change restarts"
 
 
 # --- quota-replan: the adapt tick ---------------------------------------------------------------------------
