@@ -13,12 +13,20 @@ machine is worse than none.
 """
 import argparse
 import json
+import os
 import subprocess
+import sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import rigguests  # noqa: E402
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - the one reader of where the projects are (serv1: PROJECTS_ROOT names the devtools guest's view)
+
+DEVTOOLS, GATEWAY, APPHOST = rigguests.guest("devtools"), rigguests.guest("gateway"), rigguests.guest("apphost")
 HOSTS = [
-    ("LXC 109 devtools", ["pct", "exec", "109", "--", "python3", "/usr/local/bin/rig-inventory-local"]),
-    ("LXC 104 gateway", ["pct", "exec", "104", "--", "python3", "/usr/local/bin/rig-inventory-local"]),
-    ("VM 105 docker", ["qm", "guest", "exec", "105", "--timeout", "120", "--",
+    ("LXC %s devtools" % DEVTOOLS, ["pct", "exec", DEVTOOLS, "--", "python3", "/usr/local/bin/rig-inventory-local"]),
+    ("LXC %s gateway" % GATEWAY, ["pct", "exec", GATEWAY, "--", "python3", "/usr/local/bin/rig-inventory-local"]),
+    ("VM %s docker" % APPHOST, ["qm", "guest", "exec", APPHOST, "--timeout", "120", "--",
                        "/usr/bin/python3", "/usr/local/bin/rig-inventory-local"]),
 ]
 
@@ -31,13 +39,13 @@ def collect(cmd):
         return None, str(exc)[:120]
     raw = (done.stdout or "").strip()
     if not raw:
-        return None, (done.stderr or "an empty answer").strip()[:120]
+        return None, (done.stderr or "порожня відповідь").strip()[:120]
     # `qm guest exec` wraps the payload in its own envelope
     if raw.startswith("{") and '"out-data"' in raw:
         try:
             raw = json.loads(raw).get("out-data", "")
         except ValueError:
-            return None, "could not parse the guest agent's answer"
+            return None, "не розібрав відповідь гість-агента"
     try:
         return json.loads(raw), ""
     except ValueError:
@@ -49,7 +57,7 @@ def report(name, data, args):
 
     running = [c for c in data["containers"] if c["status"].startswith("Up")]
     stopped = [c for c in data["containers"] if not c["status"].startswith("Up")]
-    print("  containers: %d running, %d stopped" % (len(running), len(stopped)))
+    print("  контейнери: %d працюють, %d зупинені" % (len(running), len(stopped)))
     for c in stopped:
         print("      ⏹ %-24s %s" % (c["name"], c["status"]))
     if args.all:
@@ -59,7 +67,7 @@ def report(name, data, args):
     ours = [t for t in data["timers"] if not t["timer"].startswith(
         ("apt-", "dpkg-", "logrotate", "man-db", "e2scrub", "fstrim", "systemd-", "wtmpdb"))]
     failed = [t for t in ours if t["result"] not in ("success", "")]
-    print("  timers: %d ours, %d of the system's" % (len(ours), len(data["timers"]) - len(ours)))
+    print("  таймери: %d наших, %d системних" % (len(ours), len(data["timers"]) - len(ours)))
     for t in failed:
         print("      ❌ %-28s result=%s exit=%s" % (t["timer"], t["result"], t["exit"]))
     if args.all:
@@ -67,48 +75,48 @@ def report(name, data, args):
             print("      ⏱ %-28s %s" % (t["timer"], t["last"][:22]))
 
     scripts = data["scripts"]
-    print("  scripts: %d live, %d working copies (.bak)" % (scripts["count"], scripts["backups"]))
+    print("  скрипти: %d робочих, %d робочих копій (.bak)" % (scripts["count"], scripts["backups"]))
     if scripts["unreferenced"]:
-        print("      nothing refers to them — possibly dead:")
+        print("      на них ніщо не посилається — можливо, мертві:")
         for name_ in scripts["unreferenced"]:
             print("        · %s" % name_)
 
 
 def from_shared():
     """The app host's own copy, read through the container that mounts the shared tree."""
-    path = "/mnt/mega/free-llm/devtools-stacks"
-    listing = subprocess.run(["pct", "exec", "109", "--", "sh", "-c",
+    path = rigconf.kit_path("devtools-stacks")          # the devtools guest's view (rig.conf PROJECTS_ROOT on the hypervisor)
+    listing = subprocess.run(["pct", "exec", DEVTOOLS, "--", "sh", "-c",
                               "ls -t %s/inventory-*.json 2>/dev/null | head -1" % path],
                              capture_output=True, text=True, timeout=60, check=False)
     target = (listing.stdout or "").strip()
     if not target:
-        return None, "there is no recorded inventory"
-    age = subprocess.run(["pct", "exec", "109", "--", "sh", "-c",
+        return None, "записаного інвентарю немає"
+    age = subprocess.run(["pct", "exec", DEVTOOLS, "--", "sh", "-c",
                           "date -r %s '+%%Y-%%m-%%d %%H:%%M'" % target],
                          capture_output=True, text=True, timeout=60, check=False)
-    body = subprocess.run(["pct", "exec", "109", "--", "cat", target],
+    body = subprocess.run(["pct", "exec", DEVTOOLS, "--", "cat", target],
                           capture_output=True, text=True, timeout=60, check=False)
     try:
-        return json.loads(body.stdout), "recorded %s" % (age.stdout or "").strip()
+        return json.loads(body.stdout), "записано %s" % (age.stdout or "").strip()
     except ValueError:
-        return None, "the file did not parse"
+        return None, "файл не розібрався"
 
 
 def main():
-    parser = argparse.ArgumentParser(description="The rig's inventory: containers, timers, scripts")
-    parser.add_argument("--all", action="store_true", help="show what works normally as well")
-    parser.add_argument("--json", action="store_true", help="raw data instead of a report")
+    parser = argparse.ArgumentParser(description="Інвентар стенду: контейнери, таймери, скрипти")
+    parser.add_argument("--all", action="store_true", help="показувати і те, що працює нормально")
+    parser.add_argument("--json", action="store_true", help="сирі дані замість звіту")
     args = parser.parse_args()
 
     everything = {}
     for name, cmd in HOSTS:
         data, err = collect(cmd)
-        if data is None and "105" in name:
+        if data is None and name.startswith("VM "):
             data, err2 = from_shared()
             if data is not None:
-                print("\n(the guest agent on 105 is silent — taking the recorded inventory, %s)" % err2)
+                print("\n(гість-агент %s мовчить — беру записаний інвентар, %s)" % (APPHOST, err2))
         if data is None:
-            print("\n=== %s — UNREACHABLE: %s" % (name, err))
+            print("\n=== %s — НЕДОСЯЖНИЙ: %s" % (name, err))
             continue
         everything[name] = data
         if not args.json:
