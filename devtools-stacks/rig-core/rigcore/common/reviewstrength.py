@@ -148,8 +148,10 @@ def note_strength(prow, entry, pick):
         prow.pop("review_strength_info", None)
         return None
     got = assess(pick)
-    if got["strength"] == STRONG and isinstance(pick, dict) and pick.get("same_model") and not prow.get("review_second_same"):
-        # SAME_FRESH is the second review's last resort only (`review_second_same`); a first round that fell to the author's model goes to the second review
+    if got["strength"] == STRONG and isinstance(pick, dict) and pick.get("same_model") and not prow.get("review_second_same") \
+            and not pick.get("fresh_same"):
+        # SAME_FRESH is the deliberate choice only: the second review's last resort (`review_second_same`) or a first review started on the author's own model in a
+        # fresh room because no other model reached the bar (`pick.fresh_same`, `independence.first_review_pick`); a first round that fell to the author's model goes to the second review
         got = dict(got, strength=WEAK, clause=SAME_FIRST, why="the author's own model answered a first review (a lane fell to it)")
     entry["strength"] = got["strength"]
     entry.update(reviewer_rating=got["rating"], floor=got["floor"], author_rating=got["author_rating"], strength_clause=got["clause"])

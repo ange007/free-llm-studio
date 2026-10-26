@@ -1673,6 +1673,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   approval is STRONG and says whose it is: `review_strength_info.clause` and the history row's `strength_clause` are `same_model_fresh`, and `same_model` is on the round.
   The card says so ("no other model reaches the bar, so a second review was asked on the author's own model, in a fresh room"). A weak model is weak whoever it is; a reviewer
   room that was answered by another model than the one picked (a lane that fell to a link) is judged by the model that answered, and `same_model` is read again for it.
+- No weak first reviewer that decides nothing (owner, 2026-10-26: "too often a weaker model reviews first, then the author's own model reviews again in a fresh room"). The FIRST review is
+  picked by `independence.first_review_pick`: a non-author model at the bar (`reviewstrength.needed_rating`: floor, author less tolerance) as before; when none reaches it, the author's own
+  model in a fresh reviewer room at once (`pick_for_task(allow_same=True, min_rating=need)`, the pick carries `fresh_same`), strong with clause `same_model_fresh` - no weak round, no second
+  review after it. A first round a lane merely FELL to the author's model with (no `fresh_same`) stays weak (`same_model_first`). When the author's own model cannot serve either (it
+  gave no verdict, or heads no lane), the pick is as it was: the weak round, then `second_review` and the owner's card. The floor, the unanswered-model exclusion and the re-ask are untouched;
+  a second review (`review_min_rating` on the record) is not routed through this.
 - A reader that is only away is waited for (2026-10-23: 3 of 3 approvals of the day went to the owner because the review head answered 429 and no head reached the bar in the second
   the second review asked). When neither read reaches the bar (another model, then the author's own, fresh), `second_review` asks `independence.bar_reachable(need)`: does ANY route of a
   review-pool lane (head or `-fbN` link, free, not a model that gave no verdict) carry a reader rated at or over the bar? Yes: the record stays `pending` (no card, the gate says it is the rig's

@@ -21,6 +21,14 @@ def test_the_second_reviews_last_resort_on_the_authors_model_stays_strong():
     assert got["strength"] == stg.STRONG and got["clause"] == stg.SAME_FRESH
 
 
+def test_a_first_review_started_on_the_authors_model_in_a_fresh_room_is_strong_2026_10_26():
+    """rig-review-2026-10-26: no other model at the bar - the deliberate fresh-room choice (`pick.fresh_same`) is strong, the accidental one above stays weak."""
+    got = stg.note_strength({}, {"round": 1}, dict(PICK, fresh_same=True))
+    assert got["strength"] == stg.STRONG and got["clause"] == stg.SAME_FRESH
+    assert stg.note_strength({}, {"round": 1}, dict(PICK))["clause"] == stg.SAME_FIRST
+    assert stg.note_strength({}, {"round": 1}, dict(PICK, fresh_same=True, overall=40.0))["strength"] == stg.WEAK       # the floor is never weakened
+
+
 def test_another_model_is_judged_as_before():
     got = stg.note_strength({}, {"round": 1}, dict(PICK, model="m-other", same_model=False))
     assert got["strength"] == stg.STRONG and got["clause"] == ""

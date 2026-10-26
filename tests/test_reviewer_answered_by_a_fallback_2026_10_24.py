@@ -144,3 +144,11 @@ def mods_of(asked_fixture):
     start = asked_fixture["start"]
     import rigcore.common.reviewstrength as stg
     return start._independence, stg, start
+
+
+def test_a_first_review_answered_by_the_authors_model_through_a_fallback_stays_weak_2026_10_26(mods):
+    """The fresh-room door is a choice made at the pick (`fresh_same`); a link that fell to the author's model is judged without it."""
+    _ind, stg, _start = mods
+    fell = dict(FELL, model="s/author-top", overall=77.0, same_model=True)
+    got = stg.note_strength({}, {"round": 1}, fell)
+    assert got["strength"] == stg.WEAK and got["clause"] == stg.SAME_FIRST

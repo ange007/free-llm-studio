@@ -236,7 +236,7 @@ def start_reviewer(cid, projects, branch, title=None):
     recheck = _recheck.state(row, started_head)
     # rig-bridge-2026-10-03-the-reviewer-is-the-authors-model: the lane is chosen by the model that served the
     # author, not by a lane-name family (`review.independence`).
-    pick = _independence.pick_for_task(cid, row)
+    pick = _independence.first_review_pick(cid, row)
     lane = pick["lane"]
     _common.log("review:", "%s: lane %s (%s; author %s per %s)" % (str(cid)[:8], lane, pick["reason"],
                                                           pick["author_model"] or "?", pick["author_source"]))
@@ -252,7 +252,7 @@ def start_reviewer(cid, projects, branch, title=None):
         # The static path did not land one (lane missing, JSON never validated, bundle over the cap) -
         # fall back to an agent room, on whichever lane rotation has not already spent this task.
         row = _records.recall_goal(cid) or row
-        pick = _independence.pick_for_task(cid, row, pool=_independence.AGENT_POOL)
+        pick = _independence.first_review_pick(cid, row, pool=_independence.AGENT_POOL)
         lane = pick["lane"]
     # A project's memory is written by the same agents that later believe it. The only thing holding it together is
     # a reader who opens the named files: a claim without a reference is not a claim. Said only when the diff
@@ -433,7 +433,7 @@ def second_review(cid, prow, now=None, retry=False, rejudge=False):
     The order of readers: (1) the best available non-author model at or over the bar; (2) when none reaches it, the AUTHOR'S OWN model as the reader of a fresh
     reviewer room (`review_second_same` + `review_min_rating` on the record let `pick_for_task` allow it, `choose_reviewer_lane(allow_same=)`): `start_reviewer`
     makes a new conversation with the reviewer's brief only - no `parent`, no `inherit_from`, none of the author's context - and that approval is strong
-    (`reviewstrength.SAME_FRESH`); (3) only when neither can run, the owner's card. A FIRST review is not touched: it still prefers a different model.
+    (`reviewstrength.SAME_FRESH`); (3) only when neither can run, the owner's card. A FIRST review prefers a different model and, with none at the bar, starts on the author's own in a fresh room (`independence.first_review_pick`).
 
     The record says only what is true. `pending`: the ask is made and no reviewer runs yet (a refusal that passes - no place, a reviewer still due, a
     tree not ready - or an error): nothing is decided, `sweep_second_review` asks again, and the gate says it is the rig's wait. `asked`: a reviewer

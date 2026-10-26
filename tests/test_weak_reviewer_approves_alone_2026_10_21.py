@@ -866,3 +866,45 @@ def test_a_head_already_judged_again_and_an_overruled_one_are_left_alone(bridge,
     assert start.sweep_second_review("lw2", row, now=5000.0) == 0
     row = _weak_ok_row(m, review_second="none", review_second_head=HEAD, review_strength_info=OLD_NONE, review_overruled=True)
     assert start.sweep_second_review("lw2", row, now=5000.0) == 0                                  # the owner's overrule: nothing to judge
+
+
+# ---------------------------------------------------------------------------------------------------- rig-review-2026-10-26: no weak first reviewer that decides nothing
+def _first(ind, monkeypatch, tiers, row=None, author="x/alpha-large"):
+    monkeypatch.delenv("RIG_AUTHOR_TOLERANCE", raising=False)
+    monkeypatch.setattr(ind, "author_served", lambda cid, row, tiers, rows_fn=None: {"model": author, "source": "spend", "shares": {author: 1.0}, "calls": 9})
+    return ind.first_review_pick("c1", dict(row or {}), tiers=tiers, index=INDEX, guard={})
+
+
+def test_with_no_other_model_at_the_bar_the_first_review_is_the_authors_own_model_in_a_fresh_room_and_strong(mods, monkeypatch):
+    ind, stg, _start = mods
+    tiers = [route("review", "x/beta-medium"), route("plan", "x/gamma-small"), route("strong", "x/alpha-large")]        # author 78, bar 73: only the author's model reaches it
+    pick = _first(ind, monkeypatch, tiers)
+    assert pick["model"] == "x/alpha-large" and pick["same_model"] is True and pick["fresh_same"] is True and pick["lane"] == "strong"
+    assert pick["overall"] >= 73.0                                                                                        # the weak `review` lane (66) is never started
+    got = stg.note_strength({}, {"round": 1}, pick)
+    assert got["strength"] == stg.STRONG and got["clause"] == stg.SAME_FRESH                                              # strong at once: no second review follows
+
+
+def test_with_a_model_at_the_bar_the_first_review_is_picked_as_before(mods, monkeypatch):
+    ind, stg, _start = mods
+    monkeypatch.setitem(INDEX, "zetahigh", {"overall": 76.0, "agentic": 70.0})
+    tiers = [route("review", "x/beta-medium"), route("plan", "x/zeta-high"), route("strong", "x/alpha-large")]
+    pick = _first(ind, monkeypatch, tiers)
+    assert pick["model"] == "x/zeta-high" and not pick.get("same_model") and not pick.get("fresh_same")
+    assert stg.note_strength({}, {"round": 1}, pick)["clause"] == ""
+
+
+def test_the_authors_own_model_is_not_chosen_when_it_gave_no_verdict_or_heads_no_lane(mods, monkeypatch):
+    ind, _stg, _start = mods
+    tiers = [route("review", "x/beta-medium"), route("plan", "x/gamma-small"), route("strong", "x/alpha-large")]
+    barred = _first(ind, monkeypatch, tiers, row={"review_void_models": ["x/alpha-large"]})
+    assert barred["model"] != "x/alpha-large" and not barred.get("fresh_same")                                           # today's path: the pick as it stands
+    absent = _first(ind, monkeypatch, [route("review", "x/beta-medium"), route("plan", "x/gamma-small")])
+    assert absent["model"] != "x/alpha-large" and not absent.get("fresh_same")
+
+
+def test_a_second_review_is_left_to_second_review(mods, monkeypatch):
+    ind, _stg, _start = mods
+    tiers = [route("review", "x/beta-medium"), route("strong", "x/alpha-large")]
+    got = _first(ind, monkeypatch, tiers, row={"review_min_rating": 73.0})
+    assert not got.get("fresh_same")                                                                                     # the record flags decide there, not the first-review door

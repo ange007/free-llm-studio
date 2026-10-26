@@ -588,10 +588,11 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     return out
 
 
-def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL, guard=None):
+def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL, guard=None, allow_same=None, min_rating=None):
     """The reviewer choice for task `cid`, with the author's model and where it was read from (`author_source`),
     and every model that served a real share of the reviewed turns (`author_shares`). The review lane's floor is the one the planner published (`guard`: the loaded
-    guard.json, None: read it), the stand-in quantile only where none is (`review_floor`)."""
+    guard.json, None: read it), the stand-in quantile only where none is (`review_floor`). `allow_same` / `min_rating` (None: the record decides, as for a second
+    review) are the first review's own door to the author's model in a fresh room (`first_review_pick`)."""
     tiers = tiers if tiers is not None else _gateway.litellm_tiers()
     index = index if index is not None else load_ratings()
     served = author_served(cid, row, tiers, rows_fn)
@@ -614,15 +615,35 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
                                 rotate=bool((row or {}).get("review_rotate")),
                                 # a model that gave no verdict, and one a reviewer room of this head was sent to and that did not answer it (`reviewstrength.unanswered_models`)
                                 exclude=list((row or {}).get("review_void_models") or ()) + _strength.unanswered_models(row), also_authors=also,
-                                min_rating=(row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models, tolerance=tolerance,
-                                # a second review's last resort only (`start.second_review` sets both while it asks): never the first pick of a head
-                                allow_same=bool((row or {}).get("review_second_same") and (row or {}).get("review_min_rating") is not None
-                                                and (row or {}).get("review_second") in ("pending", "asked")))
+                                min_rating=min_rating if min_rating is not None else (row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models,
+                                tolerance=tolerance,
+                                # a second review's last resort (`start.second_review` sets both while it asks), or the first review's deliberate one (`first_review_pick`)
+                                allow_same=bool(allow_same) if allow_same is not None else bool(
+                                    (row or {}).get("review_second_same") and (row or {}).get("review_min_rating") is not None
+                                    and (row or {}).get("review_second") in ("pending", "asked")))
     pick["author_source"] = source
     pick["author_shares"] = served["shares"]
     pick["author_calls"] = served["calls"]
     pick["overall"] = rating_of(pick.get("model"), index, ("overall",)) if pick.get("model") else None
     pick["floor"], pick["floor_source"] = floor, floor_source
+    return pick
+
+
+def first_review_pick(cid, row, pool=REVIEW_POOL, **kw):
+    """The reviewer choice for a task's FIRST review (a weaker reader that decides nothing is not started): `pick_for_task` as it stands when a non-author model
+    reaches the bar (`reviewstrength.needed_rating`); when none does, the author's own model as the reader of a fresh reviewer room - the second review's own last
+    resort, `second_review` - marked `fresh_same` on the pick, which `reviewstrength.note_strength` reads as the deliberate choice (strong, `SAME_FRESH`); a lane
+    that merely fell to the author's model stays weak (`SAME_FIRST`). When the author's own model cannot serve either, the pick as it stands (today's path: the
+    weak round, then `second_review` and the owner's card). A second review (`review_min_rating` on the record) is not touched."""
+    pick = pick_for_task(cid, row, pool=pool, **kw)
+    if (row or {}).get("review_min_rating") is not None or not pick.get("model"):
+        return pick
+    got = _strength.assess(pick)
+    if got["strength"] == _strength.STRONG and not pick.get("same_model"):
+        return pick
+    own = pick_for_task(cid, row, pool=pool, allow_same=True, min_rating=_strength.needed_rating(got), **kw)
+    if own.get("model") and own.get("same_model") and _strength.assess(own)["strength"] == _strength.STRONG:
+        return dict(own, fresh_same=True)
     return pick
 
 
@@ -654,6 +675,6 @@ def bar_reachable(need, exclude=()):
         return True
 
 
-__all__ = ["REVIEW_POOL", "AGENT_POOL", "readers_at_bar", "bar_reachable", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "author_tolerance", "load_guard", "guard_paths",
+__all__ = ["REVIEW_POOL", "AGENT_POOL", "first_review_pick", "readers_at_bar", "bar_reachable", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "author_tolerance", "load_guard", "guard_paths",
            "lane_head", "choose_reviewer_lane", "dominant_model", "served_counts", "shares_of", "spend_epoch", "last_round_at",
            "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task", "WORK_LANES", "work_rows", "reviewer_served", "judged_pick"]
