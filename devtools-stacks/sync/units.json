@@ -394,7 +394,7 @@
    "path": "/Domains/free-llm-studio",
    "rig_owned": true
   },
-  "free-llm": {
+  "free-llm-core": {
    "ignore_add": [
     "Thumbs.db",
     "desktop.ini",
