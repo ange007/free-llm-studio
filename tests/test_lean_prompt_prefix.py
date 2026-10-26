@@ -74,7 +74,7 @@ def test_the_profile_setting_names_profiles_star_is_all_empty_and_none_are_off(t
     assert on("worker-app, worker-lib", "worker-lib") and on("worker-app,worker-lib", "worker-app")
     assert on("*", "anything") and not on("*", None)
     assert not on("", "worker-app") and not on("none", "worker-app") and not on("   ", "worker-app")
-    assert not on(["worker-app"], "worker-lib") and on(["worker-app"], "worker-app")        # a wrong type is the default
+    assert on(["worker-app"], "worker-lib") and on(["worker-app"], "worker-app")        # a wrong type is the default: every profile
 
 
 def test_the_sections_switch_is_on_unless_the_owner_set_it_false(tmp_path):
