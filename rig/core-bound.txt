@@ -196,3 +196,5 @@ core/litellm/room_sticky.py
 core/litellm/room_gate.py
 core/litellm/session_header.py
 core/litellm/room_switches.py
+core/lib/pins.py
+core/litellm/litellm.lock

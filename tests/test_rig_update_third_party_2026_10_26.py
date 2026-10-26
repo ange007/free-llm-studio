@@ -16,8 +16,9 @@ import conftest
 
 ROOT = conftest.REPO_ROOT
 RIG_UPDATE = ROOT + "/devtools-stacks/host-scripts/rig-update"
-LOCK = ROOT + "/devtools-stacks/rig-update/pins/litellm.lock"
+LOCK = ROOT + "/core/litellm/litellm.lock"
 MANIFEST = ROOT + "/release.toml"
+CORE_MANIFEST = ROOT + "/core/release.toml"
 READ_ONLY = {"probe", "ledger_check", "inflight", "pending_plan", "drift", "rooms", "status", "freeze"}
 PENDING = ["20260814000000_add_proxy_worker_heartbeat", "20260819000000_shadow_eval_max_budget"]
 
@@ -31,8 +32,7 @@ def _pins_dir(tmp_path, studio=None, core=None, lock=True):
     d = tmp_path / "pins"
     d.mkdir(exist_ok=True)
     shutil.copy(MANIFEST, d / "studio.toml") if studio is None else (d / "studio.toml").write_text(studio)
-    if core is not None:
-        (d / "core.toml").write_text(core)
+    shutil.copy(CORE_MANIFEST, d / "core.toml") if core is None else (d / "core.toml").write_text(core)
     if lock:
         shutil.copy(LOCK, d / "litellm.lock")
     return str(d)
@@ -49,7 +49,7 @@ def test_the_studio_manifest_pins_what_runs_today_and_names_a_lock_that_reads_ba
     pins = ru.load_pins(_pins_dir(tmp_path))
     lit, canvas = pins["litellm"], pins["agent_canvas"]
     assert ru.pin_version(lit) == "1.99.0" and lit["python"] == "3.12" and lit["drift_allow"] == []
-    assert lit["_lock_path"].endswith("/litellm.lock") and lit["lock"] == "devtools-stacks/rig-update/pins/litellm.lock"
+    assert lit["_lock_path"].endswith("/litellm.lock") and lit["lock"] == "litellm/litellm.lock" and lit["_source"].endswith("/core.toml")
     assert re.match(r"^sha256:[0-9a-f]{64}$", canvas["digest"]) and canvas["version"] == "1.21.0"
     assert canvas["image"] == "ghcr.io/openhands/agent-canvas" and len(canvas["revision"]) == 40
     lock = ru.parse_lock(open(LOCK, encoding="utf-8").read())
@@ -75,7 +75,7 @@ def test_the_manifest_still_cuts_and_its_version_line_is_the_top_level_one():
 def test_a_pin_in_both_manifests_is_refused_one_writer(ru, tmp_path):
     core = '[third_party.litellm]\nspec = "litellm[proxy]==1.99.0"\n'
     with pytest.raises(ru.Refuse, match="one writer"):
-        ru.load_pins(_pins_dir(tmp_path, core=core))
+        ru.load_pins(_pins_dir(tmp_path, studio=open(MANIFEST, encoding="utf-8").read() + core))
     assert ru.load_pins(str(tmp_path / "nothing-here")) == {}
 
 
@@ -502,8 +502,6 @@ def test_rig_ship_installs_the_manifests_and_the_lock_into_serv1_pins():
     assert [tuple(t) for t in rs.resolve("release.toml").targets] == [("serv1", pins + "studio.toml", "write")]
     assert [tuple(t) for t in rs.resolve("core/release.toml").targets] == [("serv1", pins + "core.toml", "write")]
     lock = [("serv1", pins + "litellm.lock", "write")]
-    assert [tuple(t) for t in rs.resolve("devtools-stacks/rig-update/pins/litellm.lock").targets] == lock
-    assert [tuple(t) for t in rs.resolve("core/litellm/litellm.lock").targets] == lock          # the core's lock replaces the interim one
-    assert rs.counterparts("core/litellm/litellm.lock") == ["devtools-stacks/rig-update/pins/litellm.lock"]
+    assert [tuple(t) for t in rs.resolve("core/litellm/litellm.lock").targets] == lock          # the core's lock is the only one
     assert "/usr/local/lib/rig-update/pins/*" in rs.script_write("0" * 40, [])
-    assert rs.build_plan([("M", "release.toml"), ("A", "devtools-stacks/rig-update/pins/litellm.lock")]).refusals == []
+    assert rs.build_plan([("M", "release.toml"), ("M", "core/release.toml"), ("M", "core/litellm/litellm.lock")]).refusals == []

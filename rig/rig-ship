@@ -435,7 +435,7 @@ CORE_TO_OLD = (
     ("lib/envfile.py", "host-scripts/envfile.py"),
     ("lib/filestore.py", "rig-core/rigcore/common/filestore.py"),
     ("lib/pkginstall.py", "rig-core/pkginstall.py"),
-    ("litellm/litellm.lock", "rig-update/pins/litellm.lock"),      # the core's lock lands where the studio's interim copy does
+    ("litellm/litellm.lock", "rig-update/pins/litellm.lock"),      # the core's lock lands in serv1's pins dir, beside core.toml
     ("litellm/", "litellm/"),
     ("lib/", "litellm/"),
     ("systemd/", "systemd/"),
@@ -625,7 +625,7 @@ EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
 # The third-party pins (design 2026-10-26-third-party-updates 4.1, t1): the release manifests' [third_party] tables and the LiteLLM
 # lock, read on serv1 by rig-update as the one writer of what `rig-update litellm|canvas` installs. The core's release.toml lands as
-# core.toml (resolve_core), the core's litellm/litellm.lock on the studio's interim copy's target (CORE_TO_OLD).
+# core.toml (resolve_core), the core's litellm/litellm.lock in the pins dir (CORE_TO_OLD).
 PINS_LIVE = "/usr/local/lib/rig-update/pins"
 STUDIO_MANIFEST = "release.toml"
 PINS_PREFIX = "rig-update/pins/"

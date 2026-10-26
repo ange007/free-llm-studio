@@ -488,7 +488,7 @@ def notes_url(old, new):
 # ------------------------------------------------------------------------------------------------ pins and the lock
 def load_pins(where=None):
     """{component: table} of the manifests' [third_party] tables installed in PINS, each with `_source` and, when it names a
-    lock, `_lock_path` (the lock's basename beside it). A component in both manifests is refused: one writer per pin."""
+    lock, `_lock_path` (the lock's basename beside it: one rule for both manifests). A component in both manifests is refused: one writer per pin."""
     import tomllib
     where = where or PINS
     pins = {}
