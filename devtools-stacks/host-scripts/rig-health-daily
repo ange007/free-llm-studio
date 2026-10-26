@@ -53,6 +53,11 @@ NOTIFY_BIN = os.environ.get("RIG_NOTIFY_BIN", "/usr/local/bin/rig-notify")
 POOL = "pve/data"
 MERGE_IDENT = "agent@local"                  # what rigcore.merge.finish commits a merge as
 
+# How many rooms the sweep deleted in the last 24 hours: the panel's actions log has one `room delete ... why=room-gc` line for each
+# (`room-superseded-close`, rig-room-2026-10-26). The log's own clock and `date`'s are the same host's, so the window needs no timezone.
+DELETED_SH = ("log=/var/lib/review-server/actions.log; [ -r \"$log\" ] || exit 1; since=$(date -d '24 hours ago' '+%Y-%m-%d %H:%M:%S'); "
+              "grep -h 'why=room-gc' \"$log\" | awk -v s=\"$since\" '($1 \" \" $2) >= s' | wc -l")
+
 # `<project>\t<merges in the window>` per git tree, one level or two under the root (libs/@foundation).
 MERGES_SH = ('cd "%s" || exit 1; for g in */.git */*/.git; do [ -e "$g" ] || continue; p=${g%%/.git}; '
              'printf "%%s\\t%%s\\n" "$p" "$(git -C "$p" log --merges --author=%s --since="24 hours ago" '
@@ -80,6 +85,7 @@ def gather():
         "merges": lambda: ct(PANEL_CT, "sh", "-c", MERGES_SH, timeout=300),
         "rooms": lambda: ct(PANEL_CT, "curl", "-s", "-m", "90", ROOMS_URL, timeout=120),
         "burn": lambda: ct(PANEL_CT, "cat", BURN),
+        "deleted": lambda: ct(PANEL_CT, "sh", "-c", DELETED_SH),
         "stall": lambda: ct(GATEWAY_CT, "/usr/local/bin/llm-stats", "--stall", "24", timeout=300),
         "usage": lambda: ct(GATEWAY_CT, "cat", USAGE),
         "journal": lambda: ct(PANEL_CT, "journalctl", "-u", "rig-autodispatch", "--since", "-24h", "--no-pager",
@@ -231,6 +237,8 @@ def compute(raw, now, day):
     rooms = parse_rooms(raw["rooms"], now) if raw.get("rooms") else None
     if rooms is not None and raw.get("burn") is not None:
         rooms["empty"] = parse_burn(raw["burn"], now)
+    if rooms is not None and str(raw.get("deleted") or "").strip().isdigit():
+        rooms["deleted"] = int(raw["deleted"].strip())                    # absent when the log could not be read: unknown, never zero
     parsed = {"stall": parse_stall(raw.get("stall")), "dispatch": parse_dispatch(raw.get("journal"))}
     record = {
         "v": 1, "day": day, "at": int(now),
@@ -276,6 +284,8 @@ def summary(record):
     if rooms is not None:
         lines.append("Кімнати: відкрито %d, завершено %d, з помилкою %d, застрягло %d, порожніх %s" % (
             rooms["opened"], rooms["finished"], rooms["errored"], rooms["stuck"], _n(rooms.get("empty"))))
+        if rooms.get("deleted") is not None:
+            lines[-1] += ", прибрано (видалено) %d" % rooms["deleted"]
     gateway = record["gateway"]
     if gateway is not None:
         lines.append("Шлюз: відмов 429 для викликів %s (%d із %d), lane_wait здався %d разів" % (
@@ -382,6 +392,8 @@ def morning_lines(record, inbox):
     if gateway is not None and gateway.get("lane_gave_up"):
         broke.append("lane_wait здався %d разів" % gateway["lane_gave_up"])
     lines.append("Збої: %s" % (", ".join(broke) if broke else ("немає" if rooms is not None else "немає даних")))
+    if rooms is not None and rooms.get("deleted"):
+        lines.append("Прибрано завершених кімнат: %d" % rooms["deleted"])
     if record.get("missing"):
         lines.append("Не прочиталось: " + ", ".join(record["missing"]))
     return lines

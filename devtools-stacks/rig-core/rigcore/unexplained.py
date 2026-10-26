@@ -17,6 +17,7 @@ end those), is handled by the same hourly pass that ends stale rooms (`room-supe
 Host-safe: panel rows (`/api/dash/rooms`), goal records and three injected calls, nothing else."""
 import rigcore.common.i18n as _i18n
 import rigcore.common.places as _places
+import rigcore.common.roomgc as _roomgc
 import rigcore.records as _records
 
 UNEXPLAINED_MIN = 15.0     # an unexplained pause is left this long before anyone acts (a person's quick pause in the canvas page is not undone at once)
@@ -80,7 +81,7 @@ def run_unexplained(rows, goals, now, resume, abandon, dirty, notify, apply=Fals
     be (a refused resume: the next pass asks again; a tree with uncommitted work: not closed). `resume(cid)` is "" or why the panel refused,
     `abandon(cid)` ends the room, `dirty(row)` is True when its tree holds work, `notify(severity, kind, text)` tells the owner (one resumed
     notice per pass, one warn notice per room). `live(row)` answers "" or why a room about to be ended must stay (read from the canvas now)."""
-    done, skipped, resumed, closed = [], [], [], []
+    done, skipped, resumed = [], [], []
     goals = {_short_cid(cid): held for cid, held in goals.items()}                  # `unexplained_candidates` reads this map for the successor test too
     for row, action, silent in unexplained_candidates(rows, goals, now, minutes, close_h):
         cid = str(row.get("cid") or "")
@@ -105,13 +106,14 @@ def run_unexplained(rows, goals, now, resume, abandon, dirty, notify, apply=Fals
                 _records.mark_pause_sweep(cid, "warned", now)
                 notify("warn", "paused-again:%s" % cid[:8], _i18n.t("unexplained.warn", room=cid[:8], task=item[2], hours="%g" % REPEAT_H, close="%g" % close_h))
             else:
+                try:
+                    abandon(cid)                                  # first: a room kept at the last moment (`superseded.Kept`) gets no note saying it ended
+                except _roomgc.Kept as why:
+                    skipped.append(tuple(item[:4] + [str(why)[:100]]))
+                    continue
                 _records.card_record_outcome(cid, "stale_sweep", "abandoned",
                                              _i18n.t("stale_sweep.unexplained", hours="%g" % close_h, branch=str(row.get("branch") or "?")), "bridge")
-                abandon(cid)
-                closed.append(cid[:8])
         done.append(tuple(item))
-    if resumed:
+    if resumed:                                                   # an ended room is not announced (one quiet line in the panel's log, a count in the daily summary)
         notify("info", "resumed-unexplained", _i18n.t("unexplained.resumed", rooms=", ".join(resumed)))
-    if closed:
-        notify("info", "closed-unexplained", _i18n.t("unexplained.closed", rooms=", ".join(closed), hours="%g" % close_h))
     return done, skipped

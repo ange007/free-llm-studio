@@ -390,8 +390,8 @@ def test_the_script_reads_the_live_status_per_room_and_says_each_removal(tmp_pat
     assert "running" in module.live_keep({"id": "woke1111"}) and module.live_keep({"cid": "calm2222"}) == ""
     assert module.live_keep({"id": "gone3333"}) == "" and "no status" in module.live_keep({"id": "blank444"})
     module.panel_room = lambda action, cid: ""
-    module.panel_abandon("calm2222")
-    module.panel_abandon("gone3333")
+    module.end_room("calm2222")
+    module.end_room("gone3333")
     out = capsys.readouterr().out
     lines = [ln for ln in out.splitlines() if ln.startswith("tree-removal:")]
     assert len(lines) == 1 and "room-superseded-close room calm2222 (finished)" in lines[0], "only a room the canvas still knows is said"

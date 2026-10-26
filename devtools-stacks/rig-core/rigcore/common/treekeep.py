@@ -12,6 +12,7 @@ never a timestamp, a roster written minutes ago or a status read at the start of
 A removal of a tree that a conversation still references (the canvas knows the room, in whatever state) is said in one line (`removal_line`,
 prefix `tree-removal:`), so the journal answers "who removed it, and what did it know about the room".
 """
+import fnmatch
 import os
 
 import rigcore.common.places as _places
@@ -69,10 +70,37 @@ def _git_status(tree):
     return done.returncode, done.stdout or ""
 
 
-def holds_work(tree, status=None):
+def is_junk(path, patterns):
+    """True when `path` (a porcelain path, a trailing slash for a directory) is generated, by one of `patterns` (gitignore-style lines: the rig's
+    hygiene junk list, `rigcore.git.HYGIENE_JUNK_DEFAULT` and a project's own lines - passed in, this layer imports no git module). A pattern with
+    no slash matches any one component of the path; one with a slash matches as a path fragment; `!` lines are not patterns."""
+    path = str(path or "").strip().strip('"').rstrip("/")
+    if not path:
+        return False
+    parts = path.split("/")
+    for pattern in patterns or ():
+        pattern = str(pattern).strip().rstrip("/")
+        if not pattern or pattern.startswith("!"):
+            continue
+        if "/" in pattern:
+            if ("/" + pattern + "/") in ("/" + path + "/") or fnmatch.fnmatchcase(path, pattern):
+                return True
+        elif any(fnmatch.fnmatchcase(part, pattern) for part in parts):
+            return True
+    return False
+
+
+def real_changes(porcelain, junk=INSTALL_ONLY):
+    """The `git status --porcelain` lines of `porcelain` that are work: everything except an UNTRACKED path that `junk` (patterns) says is generated.
+    A tracked file that matches a pattern (a committed `*.log` edited) is work."""
+    return [line for line in porcelain.splitlines()
+            if line.strip() and not (line.startswith(("??", "!!")) and is_junk(line[3:], junk))]
+
+
+def holds_work(tree, status=None, junk=INSTALL_ONLY):
     """True when removing the worktree `tree` could lose work: a change or an untracked file git reports, or a tree git cannot read that
-    holds files. Not work: a tree that is gone, an untracked dependency install (`INSTALL_ONLY`), a directory with no `.git` that holds only
-    such an install or nothing. `status(tree)` is `(returncode, porcelain)`, `_git_status` by default.
+    holds files. Not work: a tree that is gone, an untracked path `junk` says is generated (default `INSTALL_ONLY`: a dependency install), a
+    directory with no `.git` that holds only such an install or nothing. `status(tree)` is `(returncode, porcelain)`, `_git_status` by default.
     2026-10-25: the sweeps ran `git status` without `safe.directory` and read every room tree as "uncommitted work" - 34 rooms skipped, none ended."""
     if not tree or not os.path.isdir(tree):
         return False
@@ -81,14 +109,54 @@ def holds_work(tree, status=None):
             names = os.listdir(tree)
         except OSError:
             return True                                  # cannot look: keep it
-        return any(name not in INSTALL_ONLY for name in names)
+        return any(not is_junk(name, junk) for name in names)
     try:
         code, out = (status or _git_status)(tree)
     except Exception:                                    # noqa: BLE001 - unreadable counts as holding work
         return True
     if code != 0:
         return True
-    return any(line[3:].strip().rstrip("/") not in INSTALL_ONLY or not line.startswith("??") for line in out.splitlines() if line.strip())
+    return bool(real_changes(out, junk))
+
+
+CLEAN, WORK, BROKEN, GONE_TREE = "clean", "work", "broken", "gone"
+
+
+def _git_run(tree, *args):
+    import subprocess
+    done = subprocess.run(["git", "-c", "safe.directory=*", "-C", tree] + list(args), capture_output=True, text=True, timeout=60)
+    return done.returncode, done.stdout or ""
+
+
+def tree_reading(tree, junk=INSTALL_ONLY, git=None):
+    """`(kind, lines)` for the worktree `tree`: `gone` (no directory), `clean` (nothing but generated files), `work` (`lines` are the porcelain lines
+    that are real work) or `broken` (git cannot read it, its HEAD is unreadable or empty, or every tracked file is missing - 2026-10-26: two trees whose
+    HEAD lacked the project's files showed every file as untracked; `lines` are what git said, or the directory names without a `.git`). A broken tree
+    cannot be saved as a patch, only as a tar. `git(tree, *args)` is `(returncode, stdout)`, `_git_run` by default."""
+    if not tree or not os.path.isdir(tree):
+        return GONE_TREE, []
+    git = git or _git_run
+    if not os.path.exists(os.path.join(tree, ".git")):
+        try:
+            names = [name for name in os.listdir(tree) if not is_junk(name, junk)]
+        except OSError:
+            return BROKEN, []
+        return (BROKEN, names) if names else (CLEAN, [])
+    try:
+        code, out = git(tree, "status", "--porcelain")
+        if code != 0:
+            return BROKEN, [out.strip()[:200]] if out.strip() else []
+        lines = real_changes(out, junk)
+        if not lines:
+            return CLEAN, []
+        if git(tree, "rev-parse", "--verify", "-q", "HEAD")[0] != 0 or not git(tree, "ls-tree", "-r", "--name-only", "HEAD")[1].strip():
+            return BROKEN, lines                         # no readable commit, or one that holds no file
+        tracked, missing = git(tree, "ls-files")[1].split("\n"), git(tree, "ls-files", "--deleted")[1].split("\n")
+        if [name for name in tracked if name] and len([name for name in tracked if name]) == len([name for name in missing if name]):
+            return BROKEN, lines                         # every tracked file is gone from the directory
+    except Exception:                                    # noqa: BLE001 - unreadable is not clean
+        return BROKEN, []
+    return WORK, lines
 
 
 def removal_text(who, cid, status, path, why=""):
@@ -103,4 +171,4 @@ def removal_line(who, cid, status, path, why=""):
     return "%s %s" % (PREFIX, removal_text(who, cid, status, path, why))
 
 
-__all__ = ['GONE', 'HELD_STATES', 'INSTALL_ONLY', 'OVER_STATES', 'PREFIX', 'holds_work', 'keep_why', 'pending_heir', 'removal_line', 'removal_text']
+__all__ = ['BROKEN', 'CLEAN', 'GONE', 'GONE_TREE', 'HELD_STATES', 'INSTALL_ONLY', 'OVER_STATES', 'PREFIX', 'WORK', 'holds_work', 'is_junk', 'keep_why', 'pending_heir', 'real_changes', 'removal_line', 'removal_text', 'tree_reading']

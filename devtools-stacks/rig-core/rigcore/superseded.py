@@ -15,6 +15,7 @@ import datetime
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
+import rigcore.common.roomgc as _roomgc
 import rigcore.common.treekeep as _treekeep
 import rigcore.records as _records
 
@@ -47,6 +48,9 @@ def _keeps(room, rooms, goals):
         return ""                                                 # a list item with no status: the live reading (`live`) decides, and it fails closed
     heir = _treekeep.pending_heir(str(room.get("id") or ""), rooms, goals) if status == "paused" else ""
     return _treekeep.keep_why(status, heir, WORKING)
+
+
+Kept = _roomgc.Kept                                               # an `abandon` callback raises it to leave the room (work not saved, the panel refused)
 
 
 def _asked_live(room, live, kept, item):
@@ -180,7 +184,12 @@ def run_done(rooms, goals, now, hours, done, dirty, abandon, apply=False, live=N
             skipped.append(item)
             continue
         if apply:
-            abandon(cid)
+            try:
+                abandon(cid)
+            except Kept as why:
+                if kept is not None:
+                    kept.append(item + (str(why),))
+                continue
         closed.append(item)
     return closed, skipped
 
@@ -294,9 +303,14 @@ def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon
             skipped.append(item)
             continue
         if apply:
+            try:
+                abandon(cid)                                      # first: a room that is kept (`Kept`) gets no note saying it was ended
+            except Kept as why:
+                if kept is not None:
+                    kept.append(item + (str(why),))
+                continue
             _records.card_record_outcome(cid, "stale_sweep", "abandoned",
                                          _i18n.t("stale_sweep." + rule, detail=detail, hours="%g" % hours,
                                                  branch=branch_of(room, goals.get(cid))), "bridge")
-            abandon(cid)
         ended.append(item)
     return ended, skipped

@@ -142,6 +142,18 @@ SETTINGS = (
     Setting("canvas.bash_events_keep_days", "int", 5, "operator", min=1, max=365,
             owner="rig-worktree-gc, once a day (prune_bash_events)",
             page={"section": "operator", "widget": "stepper"}),
+    # 2026-10-26: 40 of 100 rooms were deleted by hand (31 reviewers on a hung route, 9 older attempts). `room-superseded-close` deletes an ended room (a superseded
+    # attempt, a reviewer of an over room, a stale room of any kind) once it has been silent this long, after saving any work its tree holds; the two switches
+    # turn the stale pass and the unexplained-pause pass back to "only list". The backups of saved work are kept `rooms.backup_keep_days` days.
+    Setting("rooms.ended_grace_hours", "int", 24, "operator", min=1, max=720,
+            owner="rigcore.superseded.run_stale (room-superseded-close): how long an ended room stands before it is deleted",
+            page={"section": "operator", "widget": "stepper"}),
+    Setting("rooms.stale_sweep_live", "bool", True, "operator", owner="room-superseded-close, the stale-room pass: false only lists what it would delete",
+            page={"section": "operator"}),
+    Setting("rooms.pause_sweep_live", "bool", True, "operator", owner="room-superseded-close, the unexplained-pause pass: false only lists what it would handle",
+            page={"section": "operator"}),
+    Setting("rooms.backup_keep_days", "int", 30, "operator", min=1, max=365, owner="room-superseded-close: the saved work of a deleted room is pruned after this",
+            page={"section": "operator", "widget": "stepper"}),
     Setting("rooms.count_reviewers", "bool", True, "work", reload="tick",
             owner="rigcore.common.places.admit (every start and resume), rig-autodispatch's lane count",
             page={"section": "dispatch"}),

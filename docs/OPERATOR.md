@@ -1292,17 +1292,38 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   in two days, since the first run on 09-28): no `$HOME`, so "dubious ownership"; a dirty tree was tarred and `rm -rf`ed instead of kept, and the
   tarball was overwritten by the next, clean one. `journalctl -u rig-worktree-gc | grep -c "broken (git cannot"` should now read ~0.
 
-### Stale rooms are ended by `room-superseded-close`, dry run first
-- Rule: the hourly `room-superseded-close` ends (panel `abandon`, branch kept) a paused, idle, errored or unmerged-finished
-  room silent over `STALE_SWEEP_HOURS` (24) when its task is merged or in `done/`, a newer attempt replaced it (the
+### Ended rooms are deleted, not just marked
+- Rule (2026-10-26): the hourly `room-superseded-close` DELETES an ended room through the panel's own `delete` (one door, `end_room`; the
+  conversation, its key and its tree go, the BRANCH stays; never a branch). Ended is what the existing rules say, no second definition:
+  a superseded attempt (`rigcore.superseded`), a reviewer whose room is over or replaced (`places.subject_over_why`, `places.ended_reason`), a
+  room whose task is done or merged, an unexplained pause nobody resumed (`rigcore.unexplained`). The grace is the registry value
+  `rooms.ended_grace_hours` (24): silence before the room goes. The passes are live by default; the registry rows `rooms.stale_sweep_live` and
+  `rooms.pause_sweep_live` turn each back to "only list" (they replace `STALE_SWEEP_DRY_RUN`, `PAUSE_SWEEP_DRY_RUN` and `STALE_SWEEP_HOURS` in
+  `rig.conf`).
+- The tree decides what happens first (`treekeep.tree_reading`): clean (only untracked files the hygiene junk list `HYGIENE_JUNK_DEFAULT` says are
+  generated: `node_modules`, `coverage/`, `*.log`...) - deleted; real uncommitted work - saved (`work.patch` of tracked changes, the untracked
+  files) under `ROOM_BACKUP_DIR` (default `/var/lib/rig/room-backups`)`/<date>/<cid8>`, then deleted; a broken worktree (HEAD unreadable or empty,
+  or every tracked file missing) - tarred without `node_modules`, then deleted. A reviewer is never kept for its tree (it writes nothing).
+  The saved copy is pruned after `rooms.backup_keep_days` (30). The logs carry NAMES only, never content.
+- Never deleted: a room the canvas says is running now, or paused while its heir is pending (`kept`), one a person stopped by hand, one the
+  panel says is the owner's turn, the recommended attempt, a room of a paused project (unless its task is done), a room whose work could not
+  be saved, a room the panel refuses (`code: working` - a room is working on its task; it is tried again next pass).
+- Quiet: each delete is one `room delete <cid> -> 200 why=room-gc ...` line in the panel's actions log (and `room-gc: deleted` in the journal).
+  No Telegram: the daily summary (`rig-health-daily`, «Кімнати: ... прибрано (видалено) N», and a morning line when N > 0) carries the count.
+- Why: 2026-10-26 the operator deleted 40 of 100 rooms by hand (31 reviewers stalled on a hung route, 9 older attempts); the old passes marked
+  only, skipped every tree holding an untracked `node_modules`, and listed instead of acting (dry run). Task:
+  `docs/TASKS/done/rig-room-2026-10-26-ended-rooms-are-deleted-not-just-marked.md`. Tests: `tests/test_ended_rooms_are_deleted_2026_10_26.py`.
+
+### Stale rooms are ended by `room-superseded-close`
+- Rule: the hourly `room-superseded-close` ends a paused, idle, errored or unmerged-finished
+  room silent over `rooms.ended_grace_hours` (24) when its task is merged or in `done/`, a newer attempt replaced it (the
   panel's recommended attempt stays), or it is a reviewer of a room that is over. Never: a room a person stopped by
-  hand, one the panel says is the owner's turn, the recommended attempt, a room whose tree holds uncommitted work, a room the
-  canvas says is running now or paused while its heir is pending (listed as `kept`; see the previous section).
+  hand, one the panel says is the owner's turn, the recommended attempt, a room the
+  canvas says is running now or paused while its heir is pending (listed as `kept`; see the previous section). What it does to the room is the
+  rule above.
 - Why: 2026-10-18 nine rooms sat paused for days on merged or superseded tasks and the panel counted them as work.
-- Apply: `STALE_SWEEP_DRY_RUN` defaults to 1 (the pass only lists "would end"); read it with
-  `journalctl -u room-superseded-close`, then set `STALE_SWEEP_DRY_RUN=0` in `/etc/rig.conf`.
 - Rule (2026-10-25): "holds uncommitted work" has one reading, `rigcore.common.treekeep.holds_work`: `git status` with `safe.directory=*`
-  (the trees belong to the canvas user, the service has no `$HOME`), an untracked `node_modules` alone is not work, a directory with no `.git`
+  (the trees belong to the canvas user, the service has no `$HOME`), an untracked path the hygiene junk list calls generated (`node_modules` first) is not work (2026-10-26), a directory with no `.git`
   holding nothing but an install is not work, anything git cannot read that holds files is. A task whose file says it was split into stages counts
   as done for its rooms (`split_why`). Rooms of a project the owner paused or held are left alone by the superseded and stale passes unless
   their task is done or merged; every note an ended room gets names the branch it leaves (`stale_sweep.*` `{branch}`).
@@ -1342,13 +1363,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   newer attempt, no newer reviewer, a reviewer's room still there) is handled by the last pass of `room-superseded-close`
   (`rigcore.unexplained`): silent 15 min -> resumed once through the panel (a start: lanes, places and a person's stop all
   apply; one info notice "resumed a room paused by an unknown caller"); paused again within an hour -> left paused, one warn
-  notice, no loop; still unexplained after 24 h -> ended (branch kept, card note, notice). Reviewers of a handed-over room and
+  notice, no loop; still unexplained after 24 h -> deleted (`end_room`; branch kept, card note, no notice). Reviewers of a handed-over room and
   reviewers replaced by a newer one are ended by the stale sweep's `reviewer` rule.
 - Why: 2026-09-30 room cef83df6 stood paused 1.5 h and blocked its project; 2026-10-19 six of twelve paused rooms on CT 109 were
   reviewers goal-watch had paused as hung (its journal line: "hung reviewer, tidying it away") and left, 14-74 h, with no record.
 - Apply: a new pause site calls `records.pause_and_note` / `records.note_pause`, never a bare `/pause` post that leaves the room.
-  `PAUSE_SWEEP_DRY_RUN` defaults to 1 (the pass only lists "would handle"); read `journalctl -u room-superseded-close`, then set
-  `PAUSE_SWEEP_DRY_RUN=0` in `/etc/rig.conf`. A pause a person makes in the canvas page is unrecorded and is resumed too (after 15 min,
+  The registry row `rooms.pause_sweep_live` (on by default; off only lists "would handle", read `journalctl -u room-superseded-close`). A pause a person makes in the canvas page is unrecorded and is resumed too (after 15 min,
   once); pause from Telegram or the panel instead. Tests: `tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py`.
 
 ### Rejected rooms are decided by evidence after two, not counted to six

@@ -4,23 +4,29 @@
     room-superseded-close            what would be closed (read-only)
     room-superseded-close --apply    close them: record marked superseded, branch kept, gateway key revoked
 
-The rule is `rigcore.superseded`; the idle time is the setting SUPERSEDED_CLOSE_HOURS (default 24). A room whose own
-worktree holds uncommitted work is listed as skipped and left alone. Nothing is deleted.
+The rule is `rigcore.superseded`; the idle time is the setting SUPERSEDED_CLOSE_HOURS (default 24). This first pass only MARKS the attempt
+(record superseded, key revoked); the stale pass below deletes it. A room whose own worktree holds real uncommitted work is not marked.
 
 A room the canvas says is running NOW, or is paused while its heir is still pending, is listed as `kept` and left alone by every pass
 (`live_keep`, `rigcore.common.treekeep`; the status is read again right before each room, not taken from the list the pass began with),
 and each room a pass ends that the canvas still knows is said in one `tree-removal:` line (rig-room-2026-10-19).
 
-The last pass ends (abandons, branch kept) stale rooms of every kind - task done, superseded, a reviewer of a room that is
-over - silent over STALE_SWEEP_HOURS (24). It only LISTS what it would end while STALE_SWEEP_DRY_RUN is 1 (the default).
+An ENDED room is DELETED (`end_room`, rig-room-2026-10-26: the panel's own `delete`, one door; the branch is kept). Ended is: a superseded
+attempt, a reviewer whose room is over, a stale room of any kind (task done), an unexplained pause nobody resumed. The stale pass ends them
+once they have been silent over the registry value `rooms.ended_grace_hours`. It only LISTS what it would delete while `rooms.stale_sweep_live`
+is off (on by default). Before the delete the tree is read (`treekeep.tree_reading`; generated files - the rig's hygiene junk list - are not work):
+real uncommitted work is saved (a patch and the untracked files) and a broken worktree is tarred without `node_modules`, both under
+ROOM_BACKUP_DIR/<date>/<cid8> (names only in the journal; pruned after `rooms.backup_keep_days`), then the room goes. A room whose work could
+not be saved, or that the panel refuses to delete (a room is working on the task), is `kept`. A branch is never deleted.
 
 The very last pass is for a room paused with no recorded reason and no successor (`rigcore.unexplained`): resumed once through the
-panel after 15 minutes (one info notice), warned about when it is paused again within the hour (the room stays paused), ended after
-24 hours. It only LISTS while PAUSE_SWEEP_DRY_RUN is 1 (the default).
+panel after 15 minutes (one info notice), warned about when it is paused again within the hour (the room stays paused), deleted after
+24 hours. It only LISTS while `rooms.pause_sweep_live` is off (on by default).
 """
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -31,6 +37,8 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.config as _config  # noqa: E402
 import rigcore.common.projectmode as _projectmode  # noqa: E402
+import rigcore.common.roomgc as _roomgc  # noqa: E402
+import rigcore.common.settings as _settings  # noqa: E402
 import rigcore.common.taskfile as _taskfile  # noqa: E402
 import rigcore.records as _records  # noqa: E402
 import rigcore.common.treekeep as _treekeep  # noqa: E402
@@ -60,13 +68,33 @@ def canvas_rooms():
             return items
 
 
-def holds_work(room):
-    """Whether the room's own worktree holds work a removal could lose (`treekeep.holds_work`: git read with `safe.directory`, an install
-    alone is not work, an unreadable tree with files is)."""
-    workdir = str((room.get("tags") or {}).get("workdir") or "")
+BACKUP_ROOT = _config.rig_setting("ROOM_BACKUP_DIR", "/var/lib/rig/room-backups")        # where the work of a deleted room's tree is saved
+
+
+def host_tree(workdir):
+    """The host path of a room's own worktree from its canvas `workdir` tag, "" when the room has no tree of its own."""
+    workdir = str(workdir or "")
     if "/.worktrees/" not in workdir:
-        return False                                              # not a tree of its own: nothing here to lose
-    return _treekeep.holds_work(PROJECTS_ROOT + workdir[len(SEEN):] if workdir.startswith(SEEN) else workdir)
+        return ""
+    return PROJECTS_ROOT + workdir[len(SEEN):] if workdir.startswith(SEEN) else workdir
+
+
+def junk_lines(project, tree):
+    """The patterns of what a tree may hold untracked and nothing lose: the rig's hygiene junk list (`rigcore.git.hygiene_junk_lines`, the one list
+    the commit gate uses, with the project's own lines read from the tree), else - a host without `rigcore.git` - the dependency install alone."""
+    try:
+        import rigcore.git as _git
+        return list(_git.hygiene_junk_lines(project=project or None, root=tree))
+    except Exception:                                             # noqa: BLE001
+        return list(_treekeep.INSTALL_ONLY)
+
+
+def holds_work(room):
+    """Whether the room's own worktree holds work a removal could lose (`treekeep.holds_work`: git read with `safe.directory`, generated files -
+    the hygiene junk list - are not work, an unreadable tree with files is)."""
+    tags = room.get("tags") or {}
+    tree = host_tree(tags.get("workdir"))
+    return bool(tree) and _treekeep.holds_work(tree, junk=junk_lines(str(tags.get("project") or ""), tree))
 
 
 _PAUSED = {}
@@ -143,8 +171,10 @@ def panel_room(action, cid):
     headers = {"Content-Type": "application/json", "User-Agent": "free-llm/room-superseded-close"}
     if token:
         headers["X-Panel-Token"] = token
-    request = urllib.request.Request(PANEL + "/api/dash/room", data=json.dumps({"action": action, "cid": cid}).encode(),
-                                     method="POST", headers=headers)
+    body = {"action": action, "cid": cid}
+    if action == "delete":
+        body["why"] = DELETE_WHY["text"]                          # the panel puts it in the one line its actions log writes for the delete
+    request = urllib.request.Request(PANEL + "/api/dash/room", data=json.dumps(body).encode(), method="POST", headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=180) as answer:
             said = json.loads(answer.read().decode() or "{}")
@@ -182,32 +212,74 @@ def live_keep(room_or_row):
     return _treekeep.keep_why(status, heir, _superseded.WORKING)
 
 
-def panel_abandon(cid):
-    """The panel's own `abandon`: the room removed, its branch kept, its key revoked - the same door a person's click takes. A room the canvas
-    still knows is said in one `tree-removal:` line first (what it was, why that does not stop this)."""
+DELETE_WHY = {"text": "room-gc"}                                  # what the panel's log says about the delete in flight; `room-gc` is what the daily count greps
+
+
+def no_dirt_skip(_room):
+    """The `dirty` argument of the passes that end a room with `end_room`: never a reason to skip - what a tree holds is SAVED, not a reason to keep
+    the room (a tree whose work cannot be saved is kept by `end_room` itself)."""
+    return False
+
+
+def tree_of(cid):
+    """`(host path of the room's own worktree, its project, whether it is a reviewer)`: from the canvas list this pass read, else from the room
+    itself; ("", "", False) when it has no tree."""
+    tags = next((room.get("tags") for room in PASS["rooms"] if str(room.get("id") or "") == cid), None)
+    if tags is None:
+        try:
+            with urllib.request.urlopen("%s/api/conversations/%s" % (CANVAS, cid), timeout=30) as answer:
+                tags = json.loads(answer.read().decode()).get("tags")
+        except Exception:                                         # noqa: BLE001 - a room the canvas cannot show has no tree to read
+            tags = None
+    tags = tags or {}
+    return host_tree(tags.get("workdir")), str(tags.get("project") or ""), bool(tags.get("reviewof"))
+
+
+def save_before_delete(cid):
+    """Read the tree of room `cid` and save what a delete would lose: a patch and the untracked files of real work, a tar (no `node_modules`) of a
+    broken worktree (`rigcore.common.roomgc`). `(the NAMES saved, the directory they are in)`, ([], "") for a clean or absent tree. Raises `Kept`
+    when the work could not be saved."""
+    tree, project, reviewer = tree_of(cid)
+    if not tree or reviewer:                                      # a reviewer is never kept for its tree: it writes nothing
+        return [], ""
+    junk = junk_lines(project, tree)
+    kind, lines = _treekeep.tree_reading(tree, junk=junk)
+    if kind not in (_treekeep.WORK, _treekeep.BROKEN):
+        return [], ""
+    dest = _roomgc.backup_dir(BACKUP_ROOT, cid, time.time())
+    try:
+        return _roomgc.save(tree, kind, lines, dest, junk=junk), dest
+    except Exception as error:                                    # noqa: BLE001 - a save that did not land keeps the room
+        shutil.rmtree(dest, ignore_errors=True)
+        raise _roomgc.Kept("its %s tree could not be saved: %s" % (kind, str(error)[:80]))
+
+
+def end_room(cid):
+    """DELETE room `cid` the way a person's click does (the panel's `delete`: the room stopped, its conversation deleted, its key revoked; its
+    BRANCH stays). One door for every pass that ends a room. First the tree is read and any work in it saved (`save_before_delete`); a room whose
+    work could not be saved, or that the panel refuses (a room is working on the task: code `working`), raises `Kept` and stays. A room the canvas
+    still knows is said in one `tree-removal:` line, and the delete in one `room-gc:` line with the NAMES saved (never a file's content)."""
+    saved, saved_in = save_before_delete(cid)
     status = live_status(cid)
     if status is not None:
         print(_treekeep.removal_line("room-superseded-close", cid, status, "its worktree",
                                      "ended by the sweep; its branch is kept and the room is not working"), flush=True)
-    refused = panel_room("abandon", cid)
+    DELETE_WHY["text"] = "room-gc" + (" saved: " + ", ".join(saved[:8]) + (" +%d more" % (len(saved) - 8) if len(saved) > 8 else "") if saved else "")
+    refused = panel_room("delete", cid)
     if refused:
-        raise RuntimeError(refused)
-
-
-def tell_done(project, task, rooms, why):
-    """ONE notice per task, however many rooms were closed (rig-notify folds a repeat of the same kind)."""
-    text = "Task %s (%s) is already done on its base branch (%s); closed %d room(s) still working it: %s. Branches kept." % (
-        task, project, why, len(rooms), ", ".join(rooms))
+        if saved_in:                                              # the room stays: its saved copy is no use
+            shutil.rmtree(saved_in, ignore_errors=True)
+        raise _roomgc.Kept("the panel refused the delete: %s" % refused)
     try:
-        subprocess.run([RIG_NOTIFY, "--source", "room-superseded-close", "--event", "rooms", "--severity", "info",
-                        "--title", "free-llm: rooms on a finished task", "--kind", "task-done:%s/%s" % (project, task), text],
-                       capture_output=True, text=True, timeout=120)
-    except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
-        print("  [!!] rig-notify: %s" % str(error)[:120])
+        _records.mark_abandoned(cid)                              # nothing is queued or started for it any more (what the panel's `abandon` also does)
+    except Exception:                                             # noqa: BLE001 - the room is gone; a record that cannot be marked is not worth a crash
+        pass
+    print("room-gc: deleted %s%s" % (cid[:8], "; saved " + ", ".join(saved[:8]) if saved else ""), flush=True)
 
 
 def close_done_tasks(rooms, goals, apply):
-    """Close (abandon) the rooms whose task is already done on the base branch: one notice per task."""
+    """Delete the rooms whose task is already done on the base branch (`end_room`). Quiet: no notice (the panel's log has a line per delete,
+    the daily summary a count)."""
     hours = float(_config.rig_setting("TASK_DONE_CLOSE_HOURS", str(_superseded.DONE_HOURS)))
     try:
         done = task_done_probe({})
@@ -215,21 +287,16 @@ def close_done_tasks(rooms, goals, apply):
         print("task-done sweep skipped: %s" % str(error)[:120])
         return
     kept = []
-    closed, skipped = _superseded.run_done(rooms, goals, time.time(), hours, done, holds_work, panel_abandon, apply=apply,
+    closed, skipped = _superseded.run_done(rooms, goals, time.time(), hours, done, no_dirt_skip, end_room, apply=apply,
                                            live=live_keep, kept=kept)
     print("%s %d room(s) on a task already done on its base branch%s" % (
-        "closed" if apply else "would close", len(closed), "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
-    by_task = {}
+        "deleted" if apply else "would delete", len(closed), "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
     for cid8, project, task, why in closed:
         print("  %s  %s/%s  (%s)" % (cid8, project, task, why))
-        by_task.setdefault((project, task, why), []).append(cid8)
     for cid8, project, task, _why in skipped:
         print("  skipped %s  %s/%s  (uncommitted work)" % (cid8, project, task))
     for cid8, project, task, _why, why_kept in kept:
         print("  kept %s  %s/%s  (%s)" % (cid8, project, task, why_kept))
-    if apply:
-        for (project, task, why), cids in by_task.items():
-            tell_done(project, task, cids, why)
 
 
 def panel_get(path, token=False):
@@ -242,12 +309,12 @@ def panel_get(path, token=False):
 
 
 def close_stale(apply):
-    """End (abandon) the rooms nobody comes back to: task done, superseded, or a reviewer of a room that is over
+    """Delete (`end_room`) the rooms nobody comes back to: task done, superseded, or a reviewer of a room that is over
     (`rigcore.superseded.stale_candidates`). The panel decides what is the owner's (`/api/now` next_actor) and which attempt
     is recommended (`/api/tasks`); either unreadable and nothing is ended - the never-touch rules cannot be checked.
-    STALE_SWEEP_DRY_RUN (default 1) only lists; set it to 0 once the list has been read. STALE_SWEEP_HOURS is the silence."""
-    hours = float(_config.rig_setting("STALE_SWEEP_HOURS", str(_superseded.STALE_HOURS)))
-    dry = str(_config.rig_setting("STALE_SWEEP_DRY_RUN", "1")).strip().lower() not in ("0", "false", "no", "off")
+    The registry value `rooms.stale_sweep_live` off only lists; `rooms.ended_grace_hours` is the silence."""
+    hours = float(_settings.get("rooms.ended_grace_hours"))
+    dry = not _settings.get("rooms.stale_sweep_live")
     try:
         owner = {str(r.get("cid") or "")[:8] for r in panel_get("/api/now", token=True).get("rooms") or [] if r.get("next_actor") == "owner"}
         recommended = {c["task"]: c["cid"] for c in panel_get("/api/tasks") or [] if c.get("task") and c.get("cid")}
@@ -258,9 +325,9 @@ def close_stale(apply):
     kept = []
     rooms, goals = canvas_rooms(), dict(_records.iter_goals())
     PASS.update(rooms=rooms, goals=goals)
-    ended, skipped = _superseded.run_stale(rooms, goals, time.time(), hours, done, recommended, owner, holds_work, panel_abandon,
+    ended, skipped = _superseded.run_stale(rooms, goals, time.time(), hours, done, recommended, owner, no_dirt_skip, end_room,
                                            apply=apply and not dry, live=live_keep, kept=kept, paused=paused)
-    print("%s %d stale room(s) silent over %g h%s" % ("ended" if apply and not dry else "would end (dry run)", len(ended), hours,
+    print("%s %d stale room(s) silent over %g h%s" % ("deleted" if apply and not dry else "would delete (dry run)", len(ended), hours,
                                                       "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
     for cid8, project, task, rule, detail in ended:
         print("  %s  %s/%s  %s  (%s)" % (cid8, project, task, rule, detail))
@@ -282,16 +349,15 @@ def tell(severity, kind, text):
 
 def handle_unexplained(apply):
     """A paused room with no recorded reason and no successor (`rigcore.unexplained`): resumed once through the panel, warned about when it is
-    paused again within the hour, ended after 24 h. PAUSE_SWEEP_DRY_RUN (default 1) only lists; set it to 0 once the list has been read."""
-    dry = str(_config.rig_setting("PAUSE_SWEEP_DRY_RUN", "1")).strip().lower() not in ("0", "false", "no", "off")
+    paused again within the hour, deleted after 24 h (`end_room`). The registry value `rooms.pause_sweep_live` off only lists."""
+    dry = not _settings.get("rooms.pause_sweep_live")
     try:
         rows = panel_get("/api/dash/rooms", token=True).get("rows") or []
     except Exception as error:                                    # noqa: BLE001 - no rows, nothing proven
         print("unexplained-pause sweep skipped: %s" % str(error)[:120])
         return
-    done, skipped = _unexplained.run_unexplained(rows, dict(_records.iter_goals()), time.time(), lambda cid: panel_room("run", cid), panel_abandon,
-                                     lambda row: holds_work({"tags": {"workdir": row.get("workdir")}}), tell, apply=apply and not dry,
-                                     live=live_keep)
+    done, skipped = _unexplained.run_unexplained(rows, dict(_records.iter_goals()), time.time(), lambda cid: panel_room("run", cid), end_room,
+                                     no_dirt_skip, tell, apply=apply and not dry, live=live_keep)
     print("%s %d room(s) paused by an unknown caller%s" % ("handled" if apply and not dry else "would handle (dry run)", len(done),
                                                            "" if not skipped else ", %d not handled" % len(skipped)))
     for cid8, project, task, action, detail in done:
@@ -318,6 +384,9 @@ def main(argv):
         print("  kept %s  %s  (newer %s: %s)" % (cid8, task, newer8, why_kept))
     if apply:
         rooms = [r for r in rooms if str(r.get("id") or "")[:8] not in {c[0] for c in closed}]     # not twice
+        gone = _roomgc.prune(BACKUP_ROOT, time.time(), _settings.get("rooms.backup_keep_days"))
+        if gone:
+            print("room-gc: pruned saved work of %s" % ", ".join(gone))
     close_done_tasks(rooms, goals, apply)
     close_stale(apply)
     handle_unexplained(apply)

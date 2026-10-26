@@ -193,12 +193,12 @@ def test_a_refused_resume_is_not_recorded_and_the_next_pass_asks_again(marks):
     assert [s[3:] for s in skipped] == [("resume", "no place: kontrl is full")] and not r.told and not marks
 
 
-def test_an_unexplained_pause_older_than_a_day_is_ended_with_a_card_note_and_a_notice(marks):
+def test_an_unexplained_pause_older_than_a_day_is_ended_with_a_card_note_and_no_notice(marks):
     r = Run()
     done, _ = r.go([row("aaaa1111-x", silent_min=25 * 60)])
     assert [d[3] for d in done] == ["close"] and r.ended == ["aaaa1111-x"] and not r.resumed
     assert ("aaaa1111-x", "stale_sweep", "abandoned") in marks
-    assert [(sev, kind) for sev, kind, _ in r.told] == [("info", "closed-unexplained")]
+    assert r.told == [], "an ended room is not announced: the panel log has a line, the daily summary a count"
 
 
 def test_a_room_with_uncommitted_work_is_not_ended(marks):
@@ -235,9 +235,10 @@ def test_only_paused_rooms_are_touched(marks):
     assert r.go([row("a1111111-x", status="running"), row("b2222222-x", status="error", task="t2"), row("c3333333-x", status="idle", task="t3")]) == ([], [])
 
 
-def test_the_pass_ships_dry_unless_the_setting_says_otherwise():
+def test_the_pass_ships_live_and_the_registry_row_turns_it_back_to_a_list():
+    """rig-room-2026-10-26: live by default (the registry's `rooms.pause_sweep_live`), no rig.conf dry-run switch any more."""
     script = _read("devtools-stacks/host-scripts/room-superseded-close")
-    assert 'rig_setting("PAUSE_SWEEP_DRY_RUN", "1")' in script and "handle_unexplained(apply)" in script
+    assert '_settings.get("rooms.pause_sweep_live")' in script and "handle_unexplained(apply)" in script and "PAUSE_SWEEP_DRY_RUN" not in script
 
 
 # ------------------------------------------------------------------------------------------------ the stale sweep's two new reviewer readings

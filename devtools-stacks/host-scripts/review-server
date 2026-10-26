@@ -2776,7 +2776,10 @@ class Handler(BaseHTTPRequestHandler):
                     request = urllib.request.Request(CANVAS + "/api/conversations/%s" % cid,
                                                      method="DELETE")
                     with urllib.request.urlopen(request, timeout=120) as response:
-                        note_action("room delete", cid, response.status, caller=caller)
+                        # `why`: a rig timer's reason (`room-superseded-close`: `room-gc saved: ...`, names only) - the one quiet line per deleted room
+                        # the daily summary counts (`rig-health-daily`, `why=room-gc`)
+                        said = str(data.get("why") or "").replace("\n", " ")[:160] if _is_automatic(caller) else ""
+                        note_action("room delete", cid, "%s%s" % (response.status, " why=" + said if said else ""), caller=caller)
                         # The room's key does not outlive the room. Revoked after the delete
                         # succeeded, so a failed delete leaves a working room with a working key
                         # rather than a working room that can no longer speak.
