@@ -55,7 +55,7 @@ Fields (each role takes `BASE` for a field it does not state):
     weights        {criterion: weight} laid over the tier's `want` weights when routes are scored (a policy tier's own `weights` come after): a lane
                    ranked by its rating alone says `RATING_ONLY`, so capacity, speed, price and reliability decide nothing between two routes
                    (what must hold of a head stays the hard checks'). None: the `want` weights as they are
-    apart_from     lanes whose head model this lane's head and first links are not, where another model rated as high (inside the band of
+    apart_from     lanes whose head model (and the model that really serves them: `lane_order.apart_models`) this lane's head and first links are not, where another model rated as high (inside the band of
                    `TIE_WINDOW` points) can lead (`lane_order.keep_apart`): one model should not carry every lane on top of its own work
     client         whether a person's own tool (an IDE, a terminal agent) may call the lane, and as what (`client_view`; a client key's `models` are the lanes this is
                    not `no` for):
@@ -95,6 +95,8 @@ _ROOM_WAITS = {"head_p95_max": HALF_CHAIN}
 # of the best rating leads it, and it gives up quality first; `review` and `reasoning` must be smart and may be slow.
 # `review` (owner, 2026-10-21): a review is judged by the reviewer's `overall` rating against the author's, so the lane is ranked by that rating alone
 # (`weights`) and its head and first links are not the model that heads `strong` where another model rated as high can lead (`apart_from`).
+# `strong` is the rung a room on `code` escalates to, so its head and first links are not the model that heads or really serves `code` where another model
+# rated as high can lead (`apart_from`): a room escalated to the model it failed with has not escalated (rig task 2026-10-03, strong repeats the room's model).
 # Owner, 2026-10-22: a model that is slow or has a small daily allowance is not weak - for a planner, a reviewer or any lane that needs reasoning that is fine.
 # So a lane of few calls that must be right carries `_THINKS` (no 60 s head bound), a need read from what it is really asked for (`demand`) rather than the
 # room bar, and, where it makes calls a day rather than a room's hundreds (`plan`, `review`), lets a short allowance lead it and hand it on when it is spent
@@ -108,7 +110,7 @@ ROLES = {
     "review": {**_LOOP, **_THINKS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "category": "overall", "weights": RATING_ONLY,
                "apart_from": ("strong",), "needs_calls_per_day": "demand", "short_quota": "head"},
     "reasoning": {**_LOOP, **_ROOM_WAITS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "client": "think"},
-    "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic", "client": "agent"},
+    "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic", "client": "agent", "apart_from": ("code",)},
     "plan-paid": {**_THINKS, "shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     "last-chance": {"shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     "lead": {**_THINKS, "shape": "decisive"},

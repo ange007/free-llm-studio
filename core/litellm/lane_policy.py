@@ -557,9 +557,7 @@ def recommend_for(basket, pol, stores=None, now=None):
     if per_day is None:
         learned = [((r.get("limits") or {}).get("requests") or {}).get("day") for r in owned]
         learned = [v for v in learned if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0]
-        registry = [(entry.get("limits") or {}).get(k) for k in ("our_day", "day")]
-        registry = [v for v in registry if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0]
-        per_day = int(max(learned)) if learned else (int(registry[0]) if registry else None)
+        per_day = int(max(learned)) if learned else provider_map.declared_day(entry)
     flat = (isinstance(adapter_quota, dict) and adapter_quota.get("billing") in FLAT_BILLING) \
         or (quota_row or {}).get("billing") in FLAT_BILLING
     unusable = {str(r.get("model")) for r in owned if r.get("usable") is False or r.get("tools") is False}

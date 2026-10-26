@@ -408,6 +408,11 @@ def capacity_for(prov, mid, per_model, capacity):
     `moonshotai/kimi-k3` by bare substring and made a model with nim's own ~57600/day allowance look
     "16, spent" - the scoped form fixes that without touching any of the deliberately-unscoped family
     patterns still written as a bare number.
+
+    A provider the policy's `capacity:` does not name plans at what its registry entry declares
+    (`provider_map.declared_day`), else 0. Measured 2026-10-26 on one gateway: a provider added from the
+    panel got no `capacity:` line, so its best route (rated 78.2 on `strong`, 1,700 calls a day served as a
+    fallback) planned at "daily allowance 0" and could head no lane, while its entry declares 2,000 a day.
     """
     for pattern, value in per_model.items():
         if pattern not in mid:
@@ -418,7 +423,9 @@ def capacity_for(prov, mid, per_model, capacity):
                 continue
             return value.get("value", 0)
         return value
-    return capacity.get(prov, 0)
+    if prov in capacity:
+        return capacity[prov]
+    return provider_map.declared_day(prov) or 0
 
 
 def unscoped_deny_spread(models, pol):

@@ -131,9 +131,11 @@ try:
     review = lane_roles.role_of("review")
     check("the review role ranks by its rating alone and is kept apart from `strong`",
           review["weights"] == lane_roles.RATING_ONLY and review["apart_from"] == ("strong",) and review["category"] == "overall", str(review))
+    check("`strong`, the rung a room on `code` escalates to, is kept apart from `code` and scores as a work lane",
+          lane_roles.role_of("strong")["apart_from"] == ("code",) and lane_roles.role_of("strong")["weights"] is None, str(lane_roles.role_of("strong")))
     check("no other shipped role carries either field: the work lanes score and order as they did",
-          all(spec["weights"] is None and spec["apart_from"] == () for lane, spec in lane_roles.table().items() if lane != "review"),
-          str({lane: (s["weights"], s["apart_from"]) for lane, s in lane_roles.table().items() if lane != "review"}))
+          all(spec["weights"] is None and spec["apart_from"] == () for lane, spec in lane_roles.table().items() if lane not in ("review", "strong")),
+          str({lane: (s["weights"], s["apart_from"]) for lane, s in lane_roles.table().items() if lane not in ("review", "strong")}))
     off = lane_roles.role_of("review", {"roles": {"review": {"weights": None, "apart_from": []}}})
     check("the policy's `roles:` block turns both off (data, not a constant)", off["weights"] is None and off["apart_from"] == (), str(off))
     own = lane_roles.role_of("fast", {"roles": {"fast": {"apart_from": ["strong", "code"], "weights": {"rating": 2, "capacity": 0}}}})

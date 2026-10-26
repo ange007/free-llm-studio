@@ -3,6 +3,10 @@ outcome class (`outcome_rank`) changes or would change there (`outcome_notes`: t
 """
 
 import provider_map
+try:
+    import lane_served                        # the one reader of "who serves a lane" (`serves`, `family`)
+except ImportError:                    # then a lane is kept apart from the other lane's head only
+    lane_served = None
 
 from modelplan import eligibility as _eligibility
 from modelplan import evidence as _evidence
@@ -92,9 +96,12 @@ def model_key(item):
     return stem or whole or str(item.get("id") or "").lower()
 
 
-def apart_models(lanes):
-    """`{model key: lane}` of the heads of `lanes`: the head this run planned for a lane (`LANE_SUMMARY`), else the head of its live chain (a lane the run has not planned yet, a run
-    of `--lanes X` plans no other lane: the lane it is kept apart from still has a head)."""
+def apart_models(lanes, rows=()):
+    """`{model key: lane}` of the models `lanes` are led and served by: the head this run planned for a lane (`LANE_SUMMARY`), else the head of its live chain (a lane
+    the run has not planned yet, a run of `--lanes X` plans no other lane: the lane it is kept apart from still has a head); and the model that really serves the
+    lane (`state.SERVED`, 24 h, where `lane_served.serves` says one model answered most of it), as the key of every row of `rows` of that family. A head the
+    chain falls through is not what a room on the lane talks to: measured 2026-10-26 on one gateway, `code` was headed by one model and 41% served by the
+    model that headed `strong`, so a room escalated from `code` met the model it had worked with."""
     out = {}
     for lane in lanes:
         head = (_state.LANE_SUMMARY.get(lane) or {}).get("head")
@@ -103,11 +110,16 @@ def apart_models(lanes):
             head = {"id": live[0][0]} if live else None          # a route: its last path part is the id
         if head is not None:
             out.setdefault(model_key(head), lane)
+        served = _state.SERVED.get(lane)
+        if lane_served is not None and lane_served.serves(served):
+            for row in rows or ():
+                if lane_served.family(row.get("id")) == served.get("dominant"):
+                    out.setdefault(model_key(row), lane)
     return out
 
 
 def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
-    """Role `apart_from`: the model that heads a lane this one is kept apart from does not head it, and stands behind the other models of its rating band in
+    """Role `apart_from`: the model that heads, or really serves (`apart_models`), a lane this one is kept apart from does not head it, and stands behind the other models of its rating band in
     its first links, where such a model can lead (one model should not carry every lane on top of its own work). The band is the planner's own notion of
     "rated the same" (`head_order`: the best class, within `TIE_WINDOW` points of the best rating, nothing that is blocked from leading); the model that
     replaces the head is the best of the band that meets the role's measured requirements (`head_gaps`) and carries at most `APART_PENALTY_SLACK`
@@ -119,13 +131,13 @@ def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
     apart = tuple(_scoring.role(name, pol)["apart_from"])
     if not apart or pol is None or not picked or not _scoring.is_loop(name, pol):
         return picked
-    taken = apart_models([lane for lane in apart if lane != name])
-    if not taken:
-        return picked
     cut = next((i for i, m in enumerate(picked) if provider_map.is_local(m.get("provider"))), len(picked))
     movable = [m for m in picked[:cut] if not _evidence.big_unusable(m)]
     more = [r for r in (pool or []) if not any(r is p for p in picked) and not provider_map.is_local(r.get("provider"))
             and not _evidence.big_unusable(r) and not _eligibility.unfit_reason(r, pol)[0]]
+    taken = apart_models([lane for lane in apart if lane != name], rows=movable + more)
+    if not taken:
+        return picked
     band = _ordering.head_order(name, movable + more, pol)
     same, other = [r for r in band if model_key(r) in taken], [r for r in band if model_key(r) not in taken]
     tier = tier or _lane_rules.lane_tier(name, pol)

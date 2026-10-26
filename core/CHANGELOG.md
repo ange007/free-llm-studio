@@ -3,6 +3,28 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-26 (d) — a provider the policy has no capacity line for plans at its declared day, and a head over its lane's bound gives way
+
+Measured on the reference gateway (`model-plan --check`, read-only, counted as below): providers with a head that passes - `strong` 0,
+`code` 1, `reasoning` 2, `review` 2, `plan` 2 (OpenRouter's free band was spent that day; it adds one to `code` and `reasoning` when it is
+not). The route rated highest on `strong` (78.2 agentic, 5,178 calls in 3 days as a fallback) was refused as a head of every lane for "daily
+allowance 0": its provider was added from the panel, `capacity:` has no line for it, and a missing line read as 0 while the registry
+declares 2,000 a day. After: `strong` 1, `code` 2, `reasoning` 3, `review` 3, `plan` 3.
+
+* **`modelplan.limits.capacity_for`: no policy line -> the registry's declared day (`provider_map.declared_day`: `our_day`, else `day`),
+  else 0.** `lane_policy.recommend_for` reads the same helper. Cloudflare's `our_day: 6000` was its request-size cap in tokens (`request_cap`
+  holds it) and is gone: its day is the documented 100.
+* **`stability.within_bound` (in `hold_head`): a live head whose real p95 is over the lane's head bound gives way, after the dwell, to a
+  challenger whose measured tail meets it.** `strong` kept a head of p95 197 s against its 120 s bound because the challenger (rated 0.5
+  higher, step p95 50 s) was not 5 points better; `keep_head_tenure` already let such a head go. Members behind the head are not judged by it.
+* **`strong` is kept apart from `code` (role `apart_from`), and a lane is kept apart from the model that serves at least half of another's
+  calls (`lane_served.serves`), not only from its head.** A room escalated from `code` met the model it had worked with (`code` 41% served
+  by `strong`'s head). Where no peer of the rating band may lead, the head stays and the report says so.
+* **The report's `providers with a head that passes` counts a route only when the lane's head rules admit it (`preview.lead_block`:
+  floor, head bound, a day a room spends in minutes, an answer seen lately), not on a lead penalty of 0 alone.** `strong` "passed" on
+  a provider whose only candidate had a p95 of 197 s against 120 s; `--verify` said none, `--check` said one.
+* `tests/lane-heads-capacity-bound-apart.py`; `tests/review-lane-overall.py` knows the `strong` role's field.
+
 ## 2026-10-26 (c) — the proxy restarts only for what a restart alone can apply, and a lane's head keeps its tenure
 
 Measured on the reference gateway over the 7 days to 2026-10-26: 146 starts of the proxy, 106 of them asked by the planner. Since rows go

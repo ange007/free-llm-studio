@@ -172,7 +172,7 @@ FLOWS = {
     'QUOTA_ROWS': {"writers": ['gather', 'quota_rows'], "readers": []},
     'REQUEST_CAPPED': {"writers": ['request_caps_on_deployments'], "readers": ['local_context_fallbacks']},
     'ROUTE_MISSING_SAID': {"writers": ['route_missing'], "readers": []},
-    'SERVED': {"writers": ['read_served'], "readers": ['commit', 'demote_non_serving_head', 'lane_degraded']},
+    'SERVED': {"writers": ['read_served'], "readers": ['apart_models', 'commit', 'demote_non_serving_head', 'lane_degraded']},
     'SERVED_WEEK': {"writers": ['read_served'], "readers": ['commit']},
     'STEPPED_OFF_WRITE': {"writers": ['assemble'], "readers": ['commit']},
     'TOOLS_OPTIONAL_TIERS': {"writers": ['gather', 'note_lane_modes'], "readers": ['_cut_midchain', 'capability_barred', 'eligible', 'lanes_if_measured', 'local_window_fits', 'member_dead', 'select', 'step_off_failing_head', 'why_not_in_lane', 'wrong_modality']},

@@ -48,9 +48,11 @@ A class takes `all` (every lane), `strong_last` (`lead` and `last-chance` only, 
 `last_chance:`, so a policy migrates one provider at a time. `roles:` overrides a field of a lane's role
 (`roles: {code: {floor_q: 0.3}}`; the fields are listed in `litellm/lane_roles.py`). Two of them say how a lane ranks its routes and what it keeps apart
 from: `weights` (`{rating: 1, speed: 0, capacity: 0, price: 0, reliability: 0}` ranks a lane by its rating alone; the shipped `review` role does, since a review is
-judged by the reviewer's `overall` rating) and `apart_from` (`[strong]`: the lane's head and first links are not the model that heads `strong`, where another model of
-its rating band - within five points of the best - can lead; `apart_penalty_slack`, default 4, is how much more constrained than the head it replaces that model may be).
-`roles: {review: {weights: null, apart_from: []}}` puts the review lane back to the work lanes' scoring.
+judged by the reviewer's `overall` rating) and `apart_from` (`[strong]`: the lane's head and first links are not the model that heads `strong`, or that serves at least
+half of its calls (`lane_served.serves`), where another model of its rating band - within five points of the best - can lead; `apart_penalty_slack`, default 4, is how
+much more constrained than the head it replaces that model may be). The shipped `review` role is kept apart from `strong`, and `strong` (the rung a room on `code`
+escalates to) from `code`. `roles: {review: {weights: null, apart_from: []}}` puts the review lane back to the work lanes' scoring.
+A provider the `capacity:` block does not name plans at the requests a day its registry entry declares (`limits.our_day`, else `limits.day`), not at 0.
 `callers:` overrides the behaviour of a caller class (`litellm/caller_classes.py`: `agent`, `service`, `client`, `other`) with the fields `sticky` (true | false: kept on the link that holds its prompt
 cache), `wait` (`chain`, a number of seconds, or 0 for never: how long a request that found its lane out of quota may sleep for a link's return) and `price` (`lane` | `client`):
 `callers: {other: {wait: 0}}` keeps the master key and every key no class claims from waiting. Which key belongs to which class is `AGENT_CALLERS`, `SERVICE_CALLERS`, `CLIENT_CALLERS` in hooks.env.

@@ -333,6 +333,20 @@ def entry_of_params(params):
     return identity.of_params(load().registry, params).entry
 
 
+def declared_day(entry):
+    """The requests a day a provider's registry entry declares (an entry, or a name `entry_of` reads): our own ceiling `limits.our_day`,
+    else the documented `limits.day`; None when it states neither as a number above zero. The one reading of that figure: the planner
+    plans a provider the policy's `capacity:` does not name at it, and `lane_policy` sizes its recommendation by it."""
+    if not isinstance(entry, dict):
+        entry = entry_of(entry)
+    limits = (entry or {}).get("limits") or {}
+    for key in ("our_day", "day"):
+        value = limits.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return int(value)
+    return None
+
+
 def basket_of(name):
     """The basket (allowance) a route, host, id or basket names, or None."""
     entry = entry_of(name)

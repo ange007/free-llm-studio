@@ -1,3 +1,3 @@
-commit 9bdfbee8335ffb2d34192bf77f0db72e9ebbcc61
-tree 01e8aa736f59c3d040d3e2bf6ad6418f010cafa1
-subject litellm-reload: check live applies against the --publish start record, keep live rows at the file rpm/tpm; per-router rates, int rpm, semaphore reset
+commit 533b1e4336b99af625c901a612a10865e9fba46d
+tree 3a251ebd9ef294a851a2115656d23b1b5159d1ea
+subject litellm.lock: a host-neutral header

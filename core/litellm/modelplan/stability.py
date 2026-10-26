@@ -319,9 +319,25 @@ def clearly_faster(challenger, head, name, tier, pol, rules):
     return "p95 %.0f s against %.0f s, rated within %g points" % (pc, ph, rules["margin"])
 
 
+def within_bound(challenger, head, name, pol):
+    """On a room lane: why the challenger is a real improvement on the head by the lane's own head bound, or "": the head's real p95 is over
+    the bound a head of this lane must meet (`ordering.over_lane_bound`) and the challenger's is not. `head_failed` leaves that leg of
+    `head_blocked` out (a live head is not dropped for a quiet window, and a slow head is the right one when nothing that clears the floor meets
+    the bound: `slow_over_weak`), so without this a head over the bound was held against a challenger that meets it whenever the two were rated
+    within the margin. Measured 2026-10-26 on one gateway: `strong` kept a head of p95 197 s against its 120 s bound in front of a route rated
+    0.5 points higher whose step p95 is 50 s. The challenger's tail must be measured (`LATENCY_MIN_CALLS`): a route nobody timed is not "inside
+    the bound". A member behind the head is not judged by it: the bound is about who leads."""
+    if not _scoring.is_loop(name, pol) or not _ordering.over_lane_bound(head, name, pol) or _ordering.over_lane_bound(challenger, name, pol):
+        return ""
+    timed = _evidence.latency_record(challenger) or {}
+    if int(timed.get("n") or 0) < _settings.LATENCY_MIN_CALLS:
+        return ""
+    return "it is over the lane's %.0f s head bound and the challenger is not" % _ordering.lane_head_bound(name, pol)
+
+
 def hold_head(name, tier, picked, pol, heads_taken=None, now=None):
-    """The chain with the live head kept in front unless it failed, or a challenger beats it by the margin after the
-    dwell (`plan_gate`)."""
+    """The chain with the live head kept in front unless it failed, or a challenger beats it by the margin, by speed (`clearly_faster`) or
+    by the lane's head bound (`within_bound`) after the dwell (`plan_gate`)."""
     if len(picked) < 2 or pol is None:
         return picked
     challenger = picked[0]
@@ -331,7 +347,8 @@ def hold_head(name, tier, picked, pol, heads_taken=None, now=None):
     rules = plan_gate.policy(pol)
     why = head_failed(incumbent, name, pol, rules["failure_share"])
     better = "" if why else (clearly_better(challenger, incumbent, name, tier, pol, rules["margin"])
-                             or clearly_faster(challenger, incumbent, name, tier, pol, rules))
+                             or clearly_faster(challenger, incumbent, name, tier, pol, rules)
+                             or within_bound(challenger, incumbent, name, pol))
     served = plan_gate.dwell_over(_ordering.live_since(name, incumbent), time.time() if now is None else now, rules)
     if why or (better and served):
         print("   %s: %s leads - replaces %s because %s" % (name, str(challenger.get("id"))[:40],
@@ -492,4 +509,4 @@ def urgent_order(name, picked):
         return picked[1:] + picked[:1]
     return picked
 
-__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report']
+__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report', 'within_bound']

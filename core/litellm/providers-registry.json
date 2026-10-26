@@ -696,10 +696,9 @@
    "class": "native",
    "limits": {
     "day": 100,
-    "our_day": 6000,
     "request_cap": 6000,
     "neurons_day": 10000,
-    "source": "the allowance is 10,000 neurons a day (reset 00:00 UTC; over it Workers Free answers an error), about 300k input tokens on gpt-oss-120b. `day` is the requests that buys at ~65 neurons a small request; `our_day` is read by model-plan as the largest request in tokens (provider_request_cap) - 6000 admits the fast and bulk lanes and keeps every room lane (70k) out. `quota-watch` reads the neurons used"
+    "source": "the allowance is 10,000 neurons a day (reset 00:00 UTC; over it Workers Free answers an error), about 300k input tokens on gpt-oss-120b. `day` is the requests that buys at ~65 neurons a small request; `request_cap` is the largest request in tokens - 6000 admits the fast and bulk lanes and keeps every room lane (70k) out. `quota-watch` reads the neurons used"
    },
    "access": "free_tier",
    "access_source": "Workers AI includes a daily no-cost allowance per account",

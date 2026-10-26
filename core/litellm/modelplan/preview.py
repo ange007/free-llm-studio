@@ -411,6 +411,21 @@ def prepare_plan(run):
     plan = {}
     leads = {}                      # lane -> the deployments that may head it, for `paid_to_the_tail`
     run.plan.leads, run.plan.ordered_tiers, run.plan.plan, run.plan.prober, run.plan.scorer, run.plan.store, run.plan.usage_now = leads, ordered_tiers, plan, prober, scorer, store, usage_now
+def lead_block(item, name, tier, pol):
+    """Why `item` may not head room lane `name` by the lane's own head rules beyond its lead penalty, in words, or "" when it may
+    (`stability.may_lead`: under the floor, over the head bound, a day a room spends in minutes, no answer seen lately, failing here).
+    Read while the lane's flags are on the rows. The lead penalty alone counted a route rated under the floor or over the bound as a
+    head that passes: measured 2026-10-26 on one gateway, `strong` "passed" on a provider whose only candidate had a p95 of 197 s against 120 s.
+    A live member of an account whose quota window is used up (`_spent`, held in its place until the reset) does not pass until the reset."""
+    if item.get("_spent"):
+        return "its quota window is used up until the reset"
+    if _stability.may_lead(item, name, pol):
+        return ""
+    if _scoring.quality_class(item, name, tier) != 0:
+        rating = _scoring.published_rating(item, name, tier)
+        return "rated %s, under the lane's floor %s" % ("none" if rating is None else "%.1f" % rating, (tier or {}).get("min_quality", "-"))
+    why = _ordering.floor_reason(name, tier, [item], pol).split(": ", 1)[-1]
+    return why if why != "free to lead" else "paid where paid only falls back, or local"     # the two `head_blocked` legs `floor_reason` does not word
 def plan_lanes(run):
     """One chain per lane, busiest first, each said."""
     args, only = run.args, run.only
@@ -448,9 +463,11 @@ def plan_lanes(run):
                 "head": picked[0], "penalty": _ordering.lead_penalty(picked[0], name, pol),
                 "second": picked[1] if len(picked) > 1 else None,   # the-planner-reads-a-heads-latency-tail
                 "why": _ordering.lead_reasons(picked[0], name, pol),
+                "head_note": lead_block(picked[0], name, tier, pol),
                 "first3": [str(m.get("provider") or "?") for m in picked[:3]],
-                "others": [(m, _ordering.lead_penalty(m, name, pol), _ordering.lead_reasons(m, name, pol)) for m in full
-                           if m.get("provider") != picked[0].get("provider") and not provider_map.is_local(m.get("provider"))
+                "others": [(m, _ordering.lead_penalty(m, name, pol), _ordering.lead_reasons(m, name, pol), lead_block(m, name, tier, pol))
+                           for m in picked[1:] + [r for r in full if not any(r is p for p in picked)]       # a held member is in the chain, not in `full`
+                           if not provider_map.is_local(m.get("provider"))
                            and not _eligibility.unfit_reason(m, pol)[0]],
                 "supply": _served.supply_audit(name, tier, models, pol),     # now: the lane's own flags are on the rows only until the next lane is planned
             }
@@ -565,7 +582,7 @@ def lane_report(run):
                 _stability.widen_notice(lane, row)
     # agent-lanes-survive-one-provider >>
     if _state.LANE_SUMMARY:
-        print("Agent lane heads (lead penalty 0 = passes every condition to lead; real latency from the "
+        print("Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane head rules; real latency from the "
               "spend log, %s, head bound p95 %.0f s):"
               % ("%s-day window to %s" % (((_stores.load_json_cached(_settings.RELIABILITY) or {}).get("_latency") or {}).get(
                   "window_days") or "?", ((_stores.load_json_cached(_settings.RELIABILITY) or {}).get("_latency") or {}).get(
@@ -585,19 +602,23 @@ def lane_report(run):
         shared = {provider: lanes for provider, lanes in leaders.items() if len(lanes) > 1}
         for provider, lanes in sorted(shared.items()):
             print("   %s leads %d agent lanes (%s)" % (provider, len(lanes), ", ".join(lanes)))
-        # Per lane: which providers have a head that passes, and why each other provider's best does not.
+        # Per lane: which providers have a head that passes - lead penalty 0 AND admitted by the lane's own head rules (`lead_block`: the floor,
+        # the head bound, a day a room spends in minutes, an answer seen lately) - and why each other provider's best does not.
         for lane in [n for n, _t in ordered_tiers if n in _state.LANE_SUMMARY]:
             row = _state.LANE_SUMMARY[lane]
-            passing = sorted({str(row["head"].get("provider"))} if not row["penalty"] else set())
+            passing = {str(row["head"].get("provider"))} if not row["penalty"] and not row.get("head_note") else set()
             best_of = {}
-            for m, penalty, why in sorted(row["others"], key=lambda o: (o[1], _ordering.stable_key(o[0], lane))):
-                best_of.setdefault(str(m.get("provider")), (m, penalty, why))
-            passing = sorted(set(passing) | {p for p, (_m, penalty, _w) in best_of.items() if not penalty})
+            for m, penalty, why, note in sorted(row["others"], key=lambda o: (o[1], bool(o[3]), _ordering.stable_key(o[0], lane))):
+                best_of.setdefault(str(m.get("provider")), (m, penalty, why, note))
+            passing = sorted(passing | {p for p, (_m, penalty, _w, note) in best_of.items() if not penalty and not note})
             print("   %-10s providers with a head that passes: %s" % (lane, ", ".join(passing) or "none"))
-            for provider, (m, penalty, why) in sorted(best_of.items()):
-                if penalty:
-                    print("      %-16s best %s - penalty %d: %s"
-                          % (provider, str(m.get("id"))[:36], penalty, "; ".join(why)[:100]))
+            if row.get("head_note"):
+                print("      %-16s the head %s does not pass either: %s"
+                      % (row["head"].get("provider"), str(row["head"].get("id"))[:36], row["head_note"][:100]))
+            for provider, (m, penalty, why, note) in sorted(best_of.items()):
+                if provider not in passing and (penalty or note):
+                    print("      %-16s best %s - %s" % (provider, str(m.get("id"))[:36], "; ".join(
+                        (["penalty %d: %s" % (penalty, "; ".join(why))] if penalty else []) + ([note] if note else []))[:120]))
         print()
     for lane, why in _served.lane_degraded(plan, pol, models=pooled).items():      # beside what the plan itself marked (`demote_non_serving_head`)
         _state.DEGRADED[lane] = "; ".join(x for x in (_state.DEGRADED.get(lane), why) if x)
@@ -726,4 +747,4 @@ def check(run):
     print("  every tier has a head, and every deployment reads a key that exists; nothing was written")
     return 0
 
-__all__ = ['build_pool', 'check', 'dry_run', 'gather', 'lane_report', 'plan_lanes', 'plan_marked', 'prepare_plan']
+__all__ = ['build_pool', 'check', 'dry_run', 'gather', 'lane_report', 'lead_block', 'plan_lanes', 'plan_marked', 'prepare_plan']
