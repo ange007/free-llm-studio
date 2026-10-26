@@ -240,8 +240,8 @@ def test_both_doors_use_it_after_the_merge_landed():
     import inspect
 
     import rigcore.merge.conflicts as conflicts
-    for fn in (finish.git_finish_branch.__wrapped__, conflicts.apply_conflict_patch.__wrapped__):
+    for fn in (finish._git_finish_branch_locked, conflicts.apply_conflict_patch.__wrapped__):   # git_finish_branch only takes the tree lease
         src = inspect.getsource(fn)
         assert "after_merge_landed(" in src and "refresh_deps_after_merge(" not in src
-    body = inspect.getsource(finish.git_finish_branch.__wrapped__)
+    body = inspect.getsource(finish._git_finish_branch_locked)
     assert body.index("_save_merged") < body.index("after_merge_landed(project")
