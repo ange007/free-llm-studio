@@ -39,6 +39,8 @@ def core_placement(old):
         return "core/lib/" + name
     if name == "providers.example.yaml":
         return "core/policy/" + name
+    if rel == "rig-update/pins/litellm.lock":           # the core's lock lands where the studio's interim copy did (rig-ship's row)
+        return "core/litellm/litellm.lock"
     return "core/" + rel
 
 
