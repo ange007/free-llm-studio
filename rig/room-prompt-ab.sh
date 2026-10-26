@@ -13,7 +13,7 @@
 #   - the ON-DEMAND sections of the workspace skill (a pointer line + prompts/workspace-rules-more.md): rig-wide, by the setting.
 # The files are inert until the canvas restarts and loads the patch (room_prompt_switch.py, on_demand_sections.py, canvas_ui_tool.py);
 # the setting does nothing without the template file; the template does nothing for a profile the setting does not name.
-# DEFAULTS: after rigcore (the two settings) is installed and the canvas restarted, `worker-app` is on the trimmed system prompt and every
+# DEFAULTS: after rigcore (the two settings) is installed and the canvas restarted, every profile is on the trimmed system prompt (`*`, since 2026-10-26) and every
 # profile gets the on-demand skill section, with no further command; `on <profiles>` changes the list, `off` and `sections off` undo it.
 # Read the result with rig/prompt-prefix-ab.py after about a day of rooms. Dry run unless the last word is --apply.
 set -u
@@ -67,7 +67,7 @@ case "$cmd" in
     [ $apply = 1 ] || { echo "dry run - nothing written; SRC=... $0 install --apply"; exit 0; }
     /usr/local/bin/oh-skills-lint || { echo "skills lint failed - restore the .bak-prompt-prefix files"; exit 1; }
     echo "4. render the skill and the file its pointer names"; /usr/local/bin/oh-workspace-skill
-    echo "Next: restart agent-canvas between rooms (docker compose up -d in /opt/stacks/agent-canvas). From then worker-app launches on the trimmed prompt by default (rigcore must have the setting; $0 on <profiles> to change it)"
+    echo "Next: restart agent-canvas between rooms (docker compose up -d in /opt/stacks/agent-canvas). From then every profile launches on the trimmed prompt by default (rigcore must have the setting; $0 on <profiles> to change it)"
     echo "Verify: docker logs agent-canvas | grep -E 'room prompt|on-demand sections' shows both patches; rig/room-prompt-ab.sh status" ;;
   on)
     [ -n "$arg" ] || { echo "usage: $0 on <profile[,profile...]|*> [--apply]"; exit 1; }

@@ -111,22 +111,33 @@ def summarize(calls, rooms, first=FIRST):
     """Rows of the report from `calls` ((session_id, start, prompt_tokens)) and `rooms` ({cid: record}), grouped by profile and arm
     and by arm alone: rooms, calls and the p50 of the first call, the first `first` calls and all calls."""
     by_room = {}
-    for cid, start, tokens in sorted(calls, key=lambda row: (row[0], row[1])):
+    cached_of = {}
+    for row in sorted(calls, key=lambda row: (row[0], row[1])):
+        cid, tokens = row[0], row[2]
         if cid in rooms and tokens:
             by_room.setdefault(cid, []).append(int(tokens))
+            cached_of.setdefault(cid, []).append(row[3] if len(row) > 3 else None)
     groups = {}
     for cid, tokens in by_room.items():
         room = rooms[cid]
         for key in ((room["profile"], room["arm"]), ("*", room["arm"])):
-            group = groups.setdefault(key, {"rooms": 0, "calls": 0, "first": [], "first_n": [], "all": [], "projects": {}})
+            group = groups.setdefault(key, {"rooms": 0, "calls": 0, "first": [], "first_n": [], "all": [], "projects": {},
+                                            "unc": [], "cold": 0, "reported": 0})
             group["rooms"] += 1
             group["calls"] += len(tokens)
             group["first"].append(tokens[0])
             group["first_n"].extend(tokens[:first])
             group["all"].extend(tokens)
+            for used, cached in zip(tokens, cached_of[cid]):
+                if cached is not None:                       # the route reports its cache; one that does not is not counted as cold or warm
+                    group["reported"] += 1
+                    group["unc"].append(used - cached)
+                    group["cold"] += cached < used / 2
             group["projects"][room["project"]] = group["projects"].get(room["project"], 0) + 1
     return [{"profile": key[0], "arm": key[1], "rooms": g["rooms"], "calls": g["calls"], "first_call": percentile50(g["first"]),
              "first_n": percentile50(g["first_n"]), "all": percentile50(g["all"]),
+             "reported": g["reported"], "cold": g["cold"], "uncached": percentile50(g["unc"]),
+             "uncached_sum": sum(g["unc"]), "prompt_sum": sum(g["all"]),
              "projects": ", ".join("%s %d" % item for item in sorted(g["projects"].items(), key=lambda item: -item[1])[:4])}
             for key, g in sorted(groups.items(), key=lambda item: (item[0][0] != "*", item[0]))]
 
@@ -141,6 +152,12 @@ def report(rows, first=FIRST):
             row["first_call"], row["first_n"], row["all"], row["projects"]))
     lines.append("p50 prompt tokens per call; arm is system prompt/repo context (sdk|lean / full|ptr). A room with fewer than %d calls "
                  "adds what it has. Compare `lean/ptr` with `sdk/full` of the same profile and period first." % first)
+    lines.append("uncached tokens (prompt minus the provider's cached_tokens), only calls whose route reports it; cold = under half cached:")
+    for row in rows:
+        if row["reported"]:
+            lines.append("  %-20s %-10s reported %6d calls, p50 uncached %6s, cold %5.1f%%, mean uncached %6d of %6d prompt" % (
+                "ALL" if row["profile"] == "*" else row["profile"], row["arm"], row["reported"], row["uncached"],
+                100.0 * row["cold"] / row["reported"], row["uncached_sum"] / row["reported"], row["prompt_sum"] / max(1, row["calls"])))
     old = {row["profile"]: row for row in rows if row["arm"] == "sdk/full"}
     for row in rows:
         base = old.get(row["profile"])
@@ -164,22 +181,27 @@ def _psql(sql):
 
 
 def spend_rows(cids, since, lanes, run=_psql, floor=MIN_PROMPT):
-    """(session_id, start, prompt_tokens) of the successful agent-lane calls of these rooms since `since`, oldest first."""
+    """(session_id, start, prompt_tokens, cached_tokens or None) of the successful agent-lane calls of these rooms since `since`, oldest first
+    (a three-field line, from an older query, gives a three-tuple)."""
     if not re.fullmatch(r"[0-9: .T-]+", since):
         return []
     ids = ",".join("'%s'" % cid for cid in cids if re.fullmatch(r"[0-9a-f-]{36}", cid))
     names = ",".join("'%s'" % lane for lane in lanes if re.fullmatch(r"[a-z0-9_]+", lane))
     if not ids or not names:
         return []
-    sql = ("select session_id, \"startTime\", prompt_tokens from \"LiteLLM_SpendLogs\" where \"startTime\" >= '%s' "
+    sql = ("select session_id, \"startTime\", prompt_tokens, "
+           "coalesce(metadata->'usage_object'->'prompt_tokens_details'->>'cached_tokens', '') from \"LiteLLM_SpendLogs\" where \"startTime\" >= '%s' "
            "and session_id in (%s) and status = 'success' and prompt_tokens >= %d "
            "and regexp_replace(coalesce(model_group, ''), '-fb[0-9]+$', '') in (%s) order by \"startTime\";\n"
            % (since, ids, int(floor), names))
     rows = []
     for line in run(sql).splitlines():
         parts = line.strip().split("|")
-        if len(parts) == 3 and re.fullmatch(r"[0-9a-f-]{36}", parts[0]) and parts[2].isdigit():
-            rows.append((parts[0], parts[1], int(parts[2])))
+        if len(parts) in (3, 4) and re.fullmatch(r"[0-9a-f-]{36}", parts[0]) and parts[2].isdigit():
+            if len(parts) == 3:
+                rows.append((parts[0], parts[1], int(parts[2])))
+            else:
+                rows.append((parts[0], parts[1], int(parts[2]), int(parts[3]) if parts[3].isdigit() else None))
     return rows
 
 

@@ -43,16 +43,19 @@ def test_the_canvas_copy_of_the_defaults_is_the_registrys():
     lean, sections = registry.BY_KEY[switch.LEAN_KEY], registry.BY_KEY[switch.ON_DEMAND_KEY]
     assert (lean.kind, lean.default) == ("text", switch.LEAN_DEFAULT)
     assert (sections.kind, sections.default) == ("bool", switch.ON_DEMAND_DEFAULT)
-    assert lean.default and "," not in lean.default and "*" not in lean.default        # one profile first, by default
+    assert lean.default == "*"        # every profile: the one-profile trial reached 2 of 78 rooms in a week (2026-10-26)
     for key in (switch.LEAN_KEY, switch.ON_DEMAND_KEY):
         for language in ("en", "uk"):
             catalogue = _read(os.path.join(ROOT, "devtools-stacks", "rig-core", "rigcore", "i18n", language + ".json"))
             assert '"common.settings.%s.label"' % key in catalogue and '"common.settings.%s.hint"' % key in catalogue
 
 
-def test_the_default_profile_exists_in_the_repos_profile_set():
-    """The one profile that is on the trimmed prompt by default is a real worker profile (canvas-agent-profiles creates it)."""
-    assert "worker-app" in _read(os.path.join(ROOT, "devtools-stacks", "host-scripts", "canvas-worker-profiles"))
+def test_the_default_is_every_profile_that_has_a_name(tmp_path):
+    """Measured 2026-10-26: with one named profile, 2 of 78 rooms in a week were on the trimmed prompt (the others ran worker-lib)."""
+    none = str(tmp_path / "none.json")
+    for name in ("worker-lib", "worker-app", "worker-site", "reviewer", "default"):
+        assert switch.lean_for(name, none)
+    assert not switch.lean_for("", none) and not switch.lean_for(None, none)
 
 
 def test_a_missing_or_broken_store_means_the_defaults(tmp_path):
@@ -292,3 +295,18 @@ def test_the_spend_query_asks_only_for_the_agent_lanes_of_these_rooms_and_surviv
     assert "drop table" not in seen[0] and "status = 'success'" in seen[0] and "'code','strong','bulk','reasoning'" in seen[0]
     assert "prompt_tokens >= 5000" in seen[0]          # a title call in the room's session is not its first call
     assert ab.spend_rows([cid], "2026'; --", ["code"], run=run) == [] and len(seen) == 1
+
+
+def test_the_report_counts_uncached_tokens_and_leaves_out_routes_that_do_not_report_a_cache():
+    """The cache before any trim (OPERATOR, "Prompt cache before context trims"): a call is cold when under half of its prompt was cached."""
+    ab = _ab()
+    cid = "3" * 8 + "-0000-0000-0000-" + "0" * 12
+    rooms = {cid: {"profile": "worker-lib", "project": "p", "arm": "lean/ptr"}}
+    calls = [(cid, "2026-10-26 08:00:00", 20000, 0), (cid, "2026-10-26 08:00:05", 21000, 19000), (cid, "2026-10-26 08:00:09", 22000, 20000),
+             (cid, "2026-10-26 08:00:12", 23000, None), (cid, "2026-10-26 08:00:15", 24000)]            # unreported, and an old three-field row
+    row = {(r["profile"], r["arm"]): r for r in ab.summarize(calls, rooms)}[("*", "lean/ptr")]
+    assert (row["calls"], row["reported"], row["cold"], row["uncached"], row["uncached_sum"]) == (5, 3, 1, 2000, 24000)
+    assert "reported      3 calls, p50 uncached   2000, cold  33.3%" in ab.report([row])
+    got = ab.spend_rows([cid], "2026-10-19 00:00:00", ["code"],
+                        run=lambda sql: "%s|2026-10-26 08:00:00|20000|0\n%s|2026-10-26 08:00:01|20000|\n" % (cid, cid))
+    assert got == [(cid, "2026-10-26 08:00:00", 20000, 0), (cid, "2026-10-26 08:00:01", 20000, None)]
