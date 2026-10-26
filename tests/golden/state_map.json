@@ -194,6 +194,7 @@
  },
  "SERVED": {
   "readers": [
+   "apart_models",
    "commit",
    "demote_non_serving_head",
    "lane_degraded"
