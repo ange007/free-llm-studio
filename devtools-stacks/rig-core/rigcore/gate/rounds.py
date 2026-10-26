@@ -62,13 +62,16 @@ def is_test_path(path):
 
 
 def parse_diff(name_status, sizes=""):
-    """`git diff --name-status` text plus `<bytes>\\t<path>` size rows of the modified test-like files
-    -> {"changed": [...], "deleted_tests": [...], "emptied_tests": [...]}. Emptied = still there, 0 bytes."""
+    """`git diff --name-status` text (renames detected: `R<n>\\told\\tnew`) plus `<bytes>\\t<path>` size rows of the modified
+    test-like files -> {"changed": [...], "deleted_tests": [...], "emptied_tests": [...]}. Emptied = still there, 0 bytes.
+    A moved test is not a deleted one; both of its paths are changed."""
     changed, deleted, emptied = [], [], []
     for line in str(name_status or "").splitlines():
         bits = line.split("\t")
         if len(bits) < 2:
             continue
+        if bits[0][:1] == "R" and len(bits) >= 3:
+            changed.append(bits[1])
         changed.append(bits[-1])
         if bits[0][:1] == "D" and is_test_path(bits[-1]):
             deleted.append(bits[-1])
@@ -130,6 +133,8 @@ def best_snapshot(snaps):
 
 def worse_reasons(best, current, round_facts, row, lang="uk"):
     """Why `current` is worse than `best` - [] when it is not. `round_facts` is parse_diff of best..current.
+    A test the round deleted or emptied counts only when the base has it (`current`'s own diff over the base says it is
+    gone or empty): a test the branch itself added and then removed is the branch's to remove (vbb-tests-schema-roundtrip-fixtures).
     `lang="en"` gives the same reasons for the room (model-facing); the default is the card's words."""
     en = lang == "en"
     reasons = []
@@ -137,7 +142,9 @@ def worse_reasons(best, current, round_facts, row, lang="uk"):
     if bf is not None and cf is not None and cf > bf:
         reasons.append("more failing tests: %d against %d" % (cf, bf) if en
                        else _i18n.t("gate.rounds.more_failing", now=cf, was=bf))
-    dead = list(round_facts.get("deleted_tests") or []) + list(round_facts.get("emptied_tests") or [])
+    gone, empty = set(current.get("deleted_tests") or ()), set(current.get("emptied_tests") or ())
+    dead = ([p for p in round_facts.get("deleted_tests") or [] if p in gone]
+            + [p for p in round_facts.get("emptied_tests") or [] if p in empty])
     if dead:
         reasons.append("test files deleted or emptied: " + ", ".join(dead[:5]) if en
                        else _i18n.t("gate.rounds.tests_deleted", files=", ".join(dead[:5])))
@@ -191,7 +198,7 @@ def _sections(text, marks):
 
 
 def _range_block(root, rng):
-    return ('git -C "%s" diff --no-renames --name-status %s 2>/dev/null; echo ===SIZES===; '
+    return ('git -C "%s" diff -M --name-status %s 2>/dev/null; echo ===SIZES===; '
             'git -C "%s" diff --no-renames --name-only --diff-filter=M %s 2>/dev/null | grep -iE "test|spec" | '
             'while read -r p; do printf "%%s\\t%%s\\n" "$(git -C "%s" cat-file -s "@BR@:$p" 2>/dev/null)" "$p"; done; '
             % (root, rng, root, rng, root))
@@ -320,7 +327,7 @@ def _snapshot(row, head, rounds, base_facts, worse):
             "failed": failed_count(row.get("test_line"), row.get("test_green")) if measured else None,
             "line": str(row.get("test_line") or "")[:160] if measured else "",
             "files": (base_facts.get("changed") or [])[:300],
-            "deleted_tests": base_facts.get("deleted_tests") or []}
+            "deleted_tests": base_facts.get("deleted_tests") or [], "emptied_tests": base_facts.get("emptied_tests") or []}
 
 
 def _revert_message(n, m, reasons, sha):
