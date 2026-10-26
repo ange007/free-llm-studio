@@ -289,7 +289,7 @@ TARGET_LISTS = {
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
             quota-replan.service quota-replan.timer quota-watch quota_gate.py quota_rows.py quota_state.py
             cache_share.py identity.py rating_match.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
-            rig-unit-failed stream_deadline.py strip_thinking.py tool_probe.py workstation-key""",
+            rig-unit-failed rig_hookstate.py stream_deadline.py strip_thinking.py tool_probe.py workstation-key""",
         "105": "rig-inventory-local",
     },
     "app-host-scripts": {
