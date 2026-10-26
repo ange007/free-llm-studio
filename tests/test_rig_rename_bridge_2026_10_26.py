@@ -84,7 +84,8 @@ def scratch(tmp_path, monkeypatch):
 
 
 def _dev_tree(root):
-    _write(root, "/etc/rig.conf", "PROJECTS_ROOT=%s\nRUN_SNAP_DIR=/opt/stacks/oh-telegram/data/run-snapshots\n" % ROOT)
+    # the key is explicit: the fixture is the stack as it is BEFORE the window, whatever the code default is (it flips with `repo --apply`)
+    _write(root, "/etc/rig.conf", "PROJECTS_ROOT=%s\nBRIDGE_STACK=oh-telegram\nRUN_SNAP_DIR=/opt/stacks/oh-telegram/data/run-snapshots\n" % ROOT)
     _write(root, "/opt/stacks/oh-telegram/compose.yaml", COMPOSE, 0o644)
     _write(root, "/opt/stacks/oh-telegram/.env", "TG_BOT_TOKEN=secret-token-xyz\nLITELLM_KEY=sk-secret-key\n", 0o600)
     _write(root, "/opt/stacks/oh-telegram/data/state.json", '{"paired": [1]}\n')
