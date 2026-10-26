@@ -564,6 +564,16 @@ Proof budget (OPERATOR, "Proof budget per step"): a cheap proof per step; heavy 
   `LEGACY_OH_PORT`; `canvas-verify`'s legacy half; `oh-provision` step 4's legacy copy; OPERATOR rules. It is not a step of this
   design.
 
+## Owner answers (2026-10-26)
+
+- **Q1 where the versions live:** pins (the full lock, the digest) in the core and studio release manifests, the repo the one writer.
+- **Q2 when a LiteLLM step pauses live rooms:** only when it runs migrations or its staged downtime is over 60 s; otherwise the hold alone.
+- **Q4 t1, t2, t3 now, before any version move:** yes, in that order, each in a quiet hour (a dump before each).
+- **Q3, Q5-Q10:** the recommendations stand: a 7-day churn filter (a security advisory skips it); fix 1 as a guarded core override, prisma
+  stays 0.15.0; file the router issue upstream; net-diff rollback class, deny by default, no carry; "upstream has newer" on the operator's
+  rig only; other images and Ollama independent in v1; synthetic rows for the staging index-build timing.
+- The library consumer gate (a separate design) is set to `shadow` on 2026-10-26, `on` after a clean week.
+
 ## Review 1 (2026-10-26) and answers
 
 The verdict was "revise": the structure stands. Every claim below was re-measured, read-only, before it was accepted.
