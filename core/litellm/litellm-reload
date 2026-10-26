@@ -62,6 +62,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: atomic write)
+import live_timeout                                                # noqa: E402  (whole_rates: one reading of a row's rpm/tpm, the proxy's and this tool's)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
              "/usr/local/lib/free-llm"):
@@ -555,17 +556,66 @@ def live_id(digest):
     return LIVE_PREFIX + digest
 
 
-def live_served():
-    """The LIVE_PREFIX ids the running proxy serves now (`/model/info`), or None when it cannot be asked."""
+def live_params():
+    """{LIVE_PREFIX id: its litellm_params} as the running proxy reports them (`/model/info`), or None when it cannot be asked."""
     status, body = api("GET", "/model/info")
     if status != 200 or not isinstance(body, dict):
         return None
-    ids = set()
+    out = {}
     for item in body.get("data") or []:
         model_id = str(((item or {}).get("model_info") or {}).get("id") or "") if isinstance(item, dict) else ""
         if model_id.startswith(LIVE_PREFIX):
-            ids.add(model_id)
-    return ids
+            out[model_id] = item.get("litellm_params") if isinstance(item.get("litellm_params"), dict) else {}
+    return out
+
+
+def live_served():
+    """The LIVE_PREFIX ids the running proxy serves now (`/model/info`), or None when it cannot be asked."""
+    held = live_params()
+    return None if held is None else set(held)
+
+
+def sync_live_rates(state, why=""):
+    """Bring the rpm/tpm of the rows this tool put into the proxy's database (`/model/new`) to what config.yaml gives the same row.
+    Returns the number of rows updated.
+
+    The callbacks put a file row's numbers on the router in place (`live_timeout.apply_rates`), but not on a database row: the proxy's
+    30 s reconcile (`Router.upsert_deployment`) compares it with the stored row and would add it back with the stored numbers. Until
+    2026-10-26 such a row took the new numbers at the restart the rpm/tpm drift forced every 6 h; with that gone, a by-name group going in
+    live with a low rpm (2 or 15 a minute) would keep a stale one until an unrelated restart - over-sending, or refused by the router's
+    own pre-call rpm check. So the stored row is updated through the proxy's model API (`PATCH /model/{id}/update`, which reloads it);
+    a number the row no longer carries cannot be patched away, so that row goes out and in again under the same id. The id is the row's
+    digest, which leaves rpm/tpm out, so it is the same row either way."""
+    if not state.get("live") or state.get("digest_version") not in (None, DIGEST_VERSION):
+        return 0
+    held = live_params()
+    if not held:
+        return 0
+    try:
+        rows = {gateway_store._row_digest(row): row for row in gateway_store.load_config(CONFIG).get("model_list") or [] if isinstance(row, dict)}
+    except Exception:                                              # noqa: BLE001 - nothing to compare with
+        return 0
+    moved, failed = [], []
+    for model_id, params in sorted(held.items()):
+        row = rows.get(model_id[len(LIVE_PREFIX):])
+        if row is None:
+            continue                            # the file no longer has it: `sync_live` takes it out
+        want, have = live_timeout.whole_rates(row.get("litellm_params")), live_timeout.whole_rates(params)
+        if want == have:
+            continue
+        if set(have) - set(want):
+            left = drop_live([model_id])
+            ok = not left and not add_live({model_id[len(LIVE_PREFIX):]: row})[1]
+        else:
+            status, _answer = api("PATCH", "/model/%s/update" % model_id, {"litellm_params": want})
+            ok = status == 200
+        (moved if ok else failed).append("%s %s" % (row.get("model_name"), "->".join(
+            ["/".join("%s %s" % (k, have.get(k, "-")) for k in live_timeout.RATE_PARAMS),
+             "/".join("%s %s" % (k, want.get(k, "-")) for k in live_timeout.RATE_PARAMS)])))
+    if moved or failed:
+        say("live rows' rpm/tpm brought to config.yaml through the proxy's model API - no restart: %s%s"
+            % (", ".join(moved[:8]) or "none", "; could not update %s" % ", ".join(failed[:6]) if failed else ""), why)
+    return len(moved)
 
 
 def live_body(row, digest):
@@ -608,9 +658,15 @@ def record_started():
 
     The database rows are deleted while the proxy is stopped (it reads them as it starts). When that fails (no database yet at boot),
     the first `sync_live` after the start takes them out through the API instead; until then the rows are served twice, which is the
-    same route weighed double, not a wrong one."""
+    same route weighed double, not a wrong one.
+
+    The stamp carries what the proxy starts with (`digest_parts` of the file it reads, the `.env` and the modules, taken here, before
+    the start): every start passes through here, whoever made it - `Restart=always`, memory-watch, an install, a hand restart - so this,
+    not the record this tool keeps of its own restarts, says what the running proxy serves outside the rows (`start_record`)."""
     try:
-        gateway_store.write_json(STARTED, {"at": time.time()})
+        running = gateway_store.running_path(CONFIG)
+        parts = digest_parts(running if os.path.exists(running) else CONFIG)
+        gateway_store.write_json(STARTED, {"at": time.time(), "parts": parts, "hash": _sha(parts)})
     except Exception as error:                                     # noqa: BLE001 - never block a start
         print("litellm-reload: could not record the rows the proxy starts with (%s)" % str(error)[:120], file=sys.stderr)
     if not (load().get("live") or []):
@@ -621,6 +677,26 @@ def record_started():
                        capture_output=True, text=True, timeout=15)
     except Exception:                                             # noqa: BLE001 - sync_live takes them out after the start
         pass
+
+
+def start_record(state, since=None):
+    """Point `state["hash"]`/`state["parts"]` at what the proxy last started with, as `--publish` recorded it (`record_started`); the
+    state is left as it is when there is no such record, or (`since`) the record is older than that epoch. Returns True when it took one.
+
+    A restart this tool did not make (Restart=always, memory-watch, an install, a hand restart) loaded config.yaml as it was then. Review
+    of 2026-10-26: with only this tool's own record, a write that put the settings of before such a start back passed as unchanged, and
+    its rows went in live while the proxy kept serving what it had loaded. The record also reads the modules and the `.env` at the start,
+    not up to READY_WAIT seconds after it."""
+    data = gateway_store.read_json(STARTED, {})
+    if not isinstance(data, dict) or not isinstance(data.get("parts"), dict) or not data.get("hash"):
+        return False
+    try:
+        if since is not None and float(data.get("at") or 0) < since:
+            return False
+    except (TypeError, ValueError):
+        return False
+    state["hash"], state["parts"] = data["hash"], data["parts"]
+    return True
 
 
 def started_at():
@@ -756,6 +832,7 @@ def apply_live(state, why=""):
     state["live"] = live
     say("applied %d row(s) live through the proxy's model API - no restart: %s" % (len(rows), described), why)
     sync_live(state, why)
+    sync_live_rates(state, why)
     if gateway_store._fs.read_text(CONFIG, default=None) != text and schedule(5, [why or "model-plan", "a write landed during a live apply"]):
         say("config.yaml changed while its rows went in - looking again in 5 s", why)
     return True
@@ -1003,9 +1080,11 @@ def main():
                 "copied the file)" % ("%ds" % LOCK_WAIT if (args.urgent or args.now or args.force) else "now"), args.why)
             return 0
     state = load()
+    start_record(state)                # what the proxy started with, whoever started it (`--publish`)
     if args.recheck and not state.get("lazy_since") and not state.get("budget_since"):
-        if state.get("live"):          # live rows a later write dropped: out of the proxy, quietly
+        if state.get("live"):          # live rows a later write dropped: out of the proxy, quietly; the rest at the file's rpm/tpm
             sync_live(state, "lazy-recheck")
+            sync_live_rates(state, "lazy-recheck")
             save(state)
         return 0                       # the timer's call: nothing is held, so nothing to look at (and nothing to log)
     if args.recheck:
@@ -1050,6 +1129,7 @@ def main():
         # stranger's reason into the chat.
         state["pending"], state["pending_since"], state["lazy_since"], state["budget_since"] = [], 0, 0, 0
         sync_live(state, args.why)      # a live row this write dropped: the copy no longer names it, the database still does
+        sync_live_rates(state, args.why)    # ... and the ones it keeps at the file's rpm/tpm (the callbacks cannot reach a database row)
         save(state)
         return 0
 
@@ -1219,6 +1299,10 @@ def main():
             say("the restart did not refresh %s: the proxy serves the previous config" % running, args.why)
         parts, rows = digest_parts(running), config_rows(running)
         current = _sha(parts)
+    # Better still, what `--publish` read just before the start: the modules and the `.env` as they were loaded, not as they are now (an
+    # install landing in the READY_WAIT after the start would otherwise be recorded as loaded).
+    if start_record(state, since=started):
+        current, parts = state["hash"], state["parts"]
     state.update({"hash": current, "parts": parts, "rows": sorted(rows),
                   "digest_version": DIGEST_VERSION, "declined": "",
                   "restarted_at": time.time(), "pending": [], "pending_since": 0, "lazy_since": 0,

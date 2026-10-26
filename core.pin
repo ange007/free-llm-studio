@@ -1,3 +1,3 @@
-commit 1fcf83489aab30a4706c710d55b05d10b9a9ecbc
-tree 2e1b6021bd9a07ff7e1076feda7b2ff1dddb45c7
-subject changelog: restarts only for what needs one, head tenure
+commit 9bdfbee8335ffb2d34192bf77f0db72e9ebbcc61
+tree 01e8aa736f59c3d040d3e2bf6ad6418f010cafa1
+subject litellm-reload: check live applies against the --publish start record, keep live rows at the file rpm/tpm; per-router rates, int rpm, semaphore reset

@@ -24,6 +24,13 @@ the same week gives 37.
   many days that took the head an hour ago could be moved by the next swing. A head that fails, may no longer lead, lacks a measured
   requirement or loses its provider to another lane's head still goes; `head_since` is not part of a row's digest (no restart, no live row).
   `tests/head-tenure.py`.
+* **Review fixes (same day).** `litellm-reload --publish` (every start, whoever makes it) records what the proxy starts with, and that
+  record - not this tool's own - is what a live apply is checked against: a write that put back the settings of before a Restart=always
+  or memory-watch start no longer passes as unchanged (`tests/reload-live-rows.py` 7). Rows in the proxy's database take the file's
+  rpm/tpm through `PATCH /model/{id}/update` (a dropped number: out and in under the same id), since the in-place update cannot reach
+  them (8). `apply_rates` keeps its marker on each Router, drops a moved deployment's cached concurrency semaphore, and reads rpm/tpm
+  through `live_timeout.whole_rates` (15.0 is the int 15 - LiteLLM's pre-call rpm check skips a float; 2.5 is no rpm)
+  (`tests/live-rates.py` 6-8).
 
 ## 2026-10-26 (b) — a held lane member is the row of the provider it really is
 

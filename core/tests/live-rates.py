@@ -13,6 +13,9 @@ attempt hook `chain_deadline` already wraps. Plain assertions, offline, against 
   3. the deployment id the router hashes is the same before and after (rpm/tpm are left out of it: `keep_ids_stable`)
   4. a broken file moves nothing and raises nothing
   5. `chain_deadline` calls it from the attempt hook, ahead of the timeout lookup
+  6. each Router takes a change for itself (a proxy holds more than one: a request's `user_config` router, a rebuilt `llm_router`)
+  7. a moved deployment loses its cached concurrency semaphore (`<id>_max_parallel_requests_client`), built again from the new rpm
+  8. a whole float (`15.0`) goes on as an int - LiteLLM's pre-call rpm check applies to an int only; a fraction is no rpm
 """
 import io
 import os
@@ -103,6 +106,43 @@ try:
     with io.open(live_timeout.CONFIG, "w", encoding="utf-8") as handle:
         handle.write("model_list: [unclosed\n")
     check("moves nothing and raises nothing", live_timeout.apply_rates(router, now=time.time() + 4) == 0 and params(router, 0)["rpm"] == 25)
+
+    print("6. two routers")
+    first, second = Router([row("code", "prov/a", rpm=10)]), Router([row("code", "prov/a", rpm=10)])
+    time.sleep(0.01)
+    write([row("code", "prov/a", rpm=30)])
+    check("the first router takes the change", live_timeout.apply_rates(first, now=time.time() + 5) == 1 and params(first, 0)["rpm"] == 30)
+    check("... and so does the second: the change is not marked taken for it", live_timeout.apply_rates(second, now=time.time() + 6) == 1
+          and params(second, 0)["rpm"] == 30)
+    check("each one takes it once", live_timeout.apply_rates(first, now=time.time() + 7) == 0
+          and live_timeout.apply_rates(second, now=time.time() + 8) == 0)
+
+    print("7. the concurrency semaphore")
+
+    class Cache:
+        def __init__(self):
+            self.deleted = []
+
+        def delete_cache(self, key):
+            self.deleted.append(key)
+
+    router = Router([row("code", "prov/a", rpm=30), row("bulk", "prov/c", rpm=5)])
+    router.cache = Cache()
+    time.sleep(0.01)
+    write([row("code", "prov/a", rpm=12), row("bulk", "prov/c", rpm=5)], pad="\n\n")
+    live_timeout.apply_rates(router, now=time.time() + 9)
+    check("the moved deployment's cached semaphore is dropped, the unmoved one's kept", router.cache.deleted == ["id-0_max_parallel_requests_client"],
+          router.cache.deleted)
+
+    print("8. floats")
+    router = Router([row("code", "prov/a", rpm=30), row("bulk", "prov/c", rpm=5)])
+    time.sleep(0.01)
+    write([row("code", "prov/a", rpm=15.0, tpm=1000.0), row("bulk", "prov/c", rpm=2.5)], pad="\n\n\n")
+    live_timeout.apply_rates(router, now=time.time() + 10)
+    check("rpm 15.0 / tpm 1000.0 go on as the ints 15 / 1000", params(router, 0)["rpm"] == 15 and type(params(router, 0)["rpm"]) is int
+          and type(params(router, 0)["tpm"]) is int, params(router, 0))
+    check("rpm 2.5 is no rpm (LiteLLM would never apply it)", "rpm" not in params(router, 1), params(router, 1))
+    check("whole_rates is the one reading: bools and text are no number", live_timeout.whole_rates({"rpm": True, "tpm": "9"}) == {})
 
     print("5. the hook")
     with io.open(os.path.join(ROOT, "litellm", "chain_deadline.py"), encoding="utf-8") as handle:

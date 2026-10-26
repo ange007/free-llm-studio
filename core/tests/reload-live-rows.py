@@ -21,6 +21,10 @@ Plain assertions, offline, against a fake proxy: `python3 tests/reload-live-rows
   6. a write that moves nothing but rows' rpm/tpm (and timeouts) restarts nothing, however long it stands: the callbacks put those
      numbers on the router's deployments (`live_timeout.apply_rates`). Measured 2026-10-26: every one of the 166 config changes in 7
      days moved an rpm/tpm share, and that drift restarted the proxy every 6 h
+  7. a restart this tool did not make (Restart=always, memory-watch, an install): `--publish` records what the proxy starts with, so a
+     later write that puts the settings of before it back is a restart, not "unchanged" rows that go in live (review 2026-10-26)
+  8. a row in the proxy's database (put in live) takes the file's rpm/tpm through the proxy's model API, a whole float as an int; a
+     number the row dropped takes it out and in again under the same id (review 2026-10-26)
 """
 import importlib.machinery
 import importlib.util
@@ -84,16 +88,19 @@ class Proxy:
         self.calls = []
         self.refuse = None
         self.hide = None
+        self.params = {}                    # id -> the litellm_params stored for a database row (what `/model/info` reports)
 
     def __call__(self, method, path, body=None, timeout=30):
         self.calls.append((method, path, (body or {}).get("model_name") or (body or {}).get("id")))
         if path == "/model/info":
-            return 200, {"data": [{"model_name": "x", "model_info": {"id": i}} for i in sorted(self.served)]}
+            return 200, {"data": [{"model_name": "x", "model_info": {"id": i}, "litellm_params": dict(self.params.get(i) or {})}
+                                  for i in sorted(self.served)]}
         if path == "/model/new":
             if body.get("model_name") == self.refuse:
                 return 500, "Failed to add model to db"
             model_id = body["model_info"]["id"]
             self.db.add(model_id)
+            self.params[model_id] = dict(body.get("litellm_params") or {})
             if body.get("model_name") != self.hide:
                 self.served.add(model_id)
             return 200, {"model_id": model_id}
@@ -102,7 +109,14 @@ class Proxy:
                 return 400, '{"error": "Model with id=%s not found in db"}' % body["id"]
             self.db.discard(body["id"])
             self.served.discard(body["id"])
+            self.params.pop(body["id"], None)
             return 200, {"message": "deleted"}
+        if method == "PATCH" and path.startswith("/model/") and path.endswith("/update"):
+            model_id = path[len("/model/"):-len("/update")]
+            if model_id not in self.db:
+                return 400, "Cannot edit config-based model"
+            self.params[model_id].update(body.get("litellm_params") or {})      # PATCH semantics: a key is set, never removed
+            return 200, {"model_id": model_id}
         return 404, "no such path"
 
 
@@ -292,7 +306,7 @@ def run(command, **kwargs):
 
 
 real_run = reload.subprocess.run
-REAL = {name: getattr(reload, name) for name in ("digest_parts", "rows_not_held", "config_rows", "apply_live")}
+REAL = {name: getattr(reload, name) for name in ("digest_parts", "rows_not_held", "config_rows", "apply_live", "sync_live")}
 real_publish = gateway_store.publish
 reload.subprocess.run = run
 reload.notify = lambda text: None
@@ -317,6 +331,7 @@ now = time.time()
 def main_with(argv, starts):
     gateway_store.write_json(os.environ["GATEWAY_RESTARTS_FILE"], {"at": starts, "per_day": {}})
     gateway_store.write_json(reload.STATE, {"hash": reload._sha(PARTS), "parts": dict(PARTS), "restarted_at": now - 3600})
+    gateway_store.write_json(reload.STARTED, {"at": now - 3600, "parts": dict(PARTS), "hash": reload._sha(PARTS)})
     del restarted[:]
     del said[:]
     sys.argv = ["litellm-reload"] + argv
@@ -385,6 +400,82 @@ for argv in (["--why", "model-plan"], ["--recheck"], ["--now", "--why", "coalesc
     check("... the v3 drift record is dropped", "soft_hash" not in left and "soft_since" not in left, sorted(left))
 check("the rows' rpm/tpm and timeout are not a row the proxy lacks", reload.rows_not_held({}) == [])
 check("and the running copy now carries the new numbers (the callbacks read config.yaml anyway)", "rpm: 25" in read(RUNNING))
+
+# ------------------------------------------------------------------------------------------------ 7
+print("7. a restart this tool did not make: what the proxy started with is what --publish read, not this tool's own record")
+
+
+def run_with_publish(command, **kwargs):
+    """`systemctl restart litellm` as the unit runs it: its ExecStartPre (`litellm-reload --publish`) copies and records, then the start."""
+    if command[:2] == ["systemctl", "restart"]:
+        gateway_store.publish(reload.CONFIG, force=True)
+        reload.record_started()
+    return run(command, **kwargs)
+
+
+reload.subprocess.run = run_with_publish
+
+
+def chained(rows, links):
+    cfg = config(rows)
+    cfg["router_settings"]["content_policy_fallbacks"] = [{"code": list(links)}]
+    return cfg
+
+
+A, B = ["code-fb1"], ["code-fb1", "bulk"]
+write(reload.CONFIG, chained(OLD, A))
+write(RUNNING, chained(OLD, A))
+reload.record_started()
+record_a = reload.digest_parts(RUNNING)
+gateway_store.write_json(reload.STATE, {"hash": reload._sha(record_a), "parts": record_a, "rows": sorted(reload.config_rows(RUNNING)),
+                                        "restarted_at": now - 7200, "digest_version": reload.DIGEST_VERSION})
+write(reload.CONFIG, chained(OLD, B))                          # the planner writes B ...
+sys.argv = ["litellm-reload", "--publish"]                       # ... and Restart=always (or memory-watch, an install) starts the proxy on it
+reload.main()
+check("--publish records what it copied: B's content_policy_fallbacks", gateway_store.read_json(reload.STARTED, {}).get("hash")
+      == reload._sha(reload.digest_parts(RUNNING)) and "code-fb1\n    - bulk" in read(RUNNING))
+proxy = Proxy(file_ids=["file-0", "file-1", "file-2"])
+reload.api = proxy
+write(reload.CONFIG, chained(NEW, A))                            # a later plan puts A back, with new rows
+del restarted[:]
+del said[:]
+sys.argv = ["litellm-reload", "--why", "model-plan"]
+code = reload.main()
+check("A is not taken for 'unchanged': the proxy restarts (it never re-reads that key) and no row goes in live", code == 0 and restarted
+      and not [c for c in proxy.calls if c[1] == "/model/new"], (restarted, said))
+check("... and says the key changed since the start", any(s.startswith("restarting for a change outside the rows")
+                                                          and "content_policy_fallbacks" in s for s in said), said)
+recorded = gateway_store.read_json(reload.STATE, {})
+check("after its own restart the record is --publish's (taken before the start)", recorded.get("hash")
+      == gateway_store.read_json(reload.STARTED, {}).get("hash"), recorded.get("hash"))
+
+# ------------------------------------------------------------------------------------------------ 8
+print("8. a row in the proxy's database keeps the file's rpm/tpm: updated through the model API, no restart")
+proxy, state = setup(running=OLD, wanted=[row("code", "prov/model-d")] + OLD[1:])
+by_name = row("code", "prov/model-d")
+by_name["litellm_params"].update({"rpm": 2, "tpm": 4000})
+write(reload.CONFIG, config([by_name] + OLD[1:]))
+state["digest_version"] = reload.DIGEST_VERSION
+check("a by-name head goes in live with rpm 2", reload.apply_live(state, "model-plan"), said)
+live = reload.live_id(digest(by_name))
+check("... stored with rpm 2", proxy.params.get(live, {}).get("rpm") == 2, proxy.params.get(live))
+moved = row("code", "prov/model-d")
+moved["litellm_params"].update({"rpm": 15.0, "tpm": 9000})        # the next plan: a new share, written as a float
+write(reload.CONFIG, config([moved] + OLD[1:]))
+del said[:]
+check("the drift is applied to the stored row (PATCH /model/<id>/update), a whole float as an int",
+      reload.sync_live_rates(state, "model-plan") == 1 and proxy.params[live].get("rpm") == 15 and isinstance(proxy.params[live]["rpm"], int)
+      and proxy.params[live].get("tpm") == 9000 and ("PATCH", "/model/%s/update" % live, None) in proxy.calls, (proxy.params[live], said))
+check("... the row keeps its id (rpm/tpm are not in the digest)", live in proxy.served and digest(moved) == digest(by_name))
+check("... and it said so", any("brought to config.yaml" in s for s in said), said)
+check("nothing moved: nothing asked of the API but its model list", reload.sync_live_rates(state, "model-plan") == 0
+      and proxy.calls[-1][1] == "/model/info")
+dropped = row("code", "prov/model-d")
+dropped["litellm_params"]["rpm"] = 15
+write(reload.CONFIG, config([dropped] + OLD[1:]))
+check("a number the row no longer carries: out and in again under the same id, without it",
+      reload.sync_live_rates(state, "model-plan") == 1 and live in proxy.served and "tpm" not in proxy.params[live]
+      and proxy.params[live].get("rpm") == 15, proxy.params.get(live))
 reload.subprocess.run = real_run
 
 shutil.rmtree(WORK, ignore_errors=True)

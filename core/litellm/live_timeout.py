@@ -40,7 +40,7 @@ _boxes = {}                         # (model_name, litellm model) -> the row's t
 _budgets = {}                       # lane -> the wall clock of one request on it (model_info.chain_budget: the planner's, for a lane that waits for its answer)
 _rates = {}                         # (model_name, litellm model) -> {"rpm": n, "tpm": n}: the numbers the row carries (none: {})
 _stamp = None                       # (mtime, size) the index was built from
-_rates_applied = None               # the `_stamp` whose rates were last put on the router's deployments
+RATES_MARK = "_free_llm_rates_stamp"  # the attribute on a Router that names the `_stamp` whose rates it has taken
 _checked = 0.0
 
 
@@ -99,8 +99,27 @@ def budgets_of(config):
     return out
 
 
+def whole_rates(params):
+    """{"rpm": n, "tpm": n} of a row's `litellm_params`, each a whole number as an int; a fraction, a bool or text is left out.
+
+    LiteLLM 1.99's pre-call rpm check (`Router._pre_call_checks`) applies only to an `int`: `rpm: 15.0` would switch the limit off
+    without a word. `litellm-reload` reads a row's numbers through this too, so the proxy and the reload agree on what a row carries."""
+    out = {}
+    for key in RATE_PARAMS:
+        value = (params or {}).get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if isinstance(value, float):
+            if not value.is_integer():
+                continue
+            value = int(value)
+        out[key] = value
+    return out
+
+
 def rates_of(config):
-    """{(model_name, litellm model): {"rpm": n, "tpm": n}} from a parsed config, every row (a row with neither: {}); the first row where one repeats."""
+    """{(model_name, litellm model): {"rpm": n, "tpm": n}} from a parsed config (`whole_rates`), every row (a row with neither: {}); the
+    first row where one repeats."""
     out = {}
     for row in (config or {}).get("model_list") or []:
         if not isinstance(row, dict):
@@ -108,8 +127,7 @@ def rates_of(config):
         params = row.get("litellm_params") or {}
         key = (str(row.get("model_name") or ""), str(params.get("model") or ""))
         if key not in out:
-            out[key] = {k: params[k] for k in RATE_PARAMS
-                        if isinstance(params.get(k), (int, float)) and not isinstance(params.get(k), bool)}
+            out[key] = whole_rates(params)
     return out
 
 
@@ -150,15 +168,20 @@ def apply_rates(router, now=None):
     router keeps its deployments as dicts in `model_list` and reads these keys from them on every pick, so changing them in place is the
     whole update; the deployment's id is made without them (`keep_ids_stable`). Not a row the proxy keeps in its database (a row
     `litellm-reload` handed in live through `/model/new`, `model_info.db_model`): the proxy's 30 s reconcile (`Router.upsert_deployment`)
-    compares it with the stored row and would take it out and add it back with the stored numbers. Such a row keeps the numbers it went
-    in with until the next start, which loads it from the file."""
-    global _checked, _rates_applied
+    compares it with the stored row and would take it out and add it back with the stored numbers; `litellm-reload` updates such a row
+    through the proxy's model API instead (`sync_live_rates`).
+
+    Which file version a router has taken is kept on the router (`RATES_MARK`), not in this module: a proxy can hold more than one
+    Router (a request's own `user_config` router, an `llm_router` rebuilt), and one of them taking a change must not mark it taken for
+    the others. A deployment whose rpm/tpm moved loses its cached concurrency semaphore (`<id>_max_parallel_requests_client`, kept 600 s
+    by the router's in-memory cache): the router builds it again from the new numbers on the next call."""
+    global _checked
     now = time.time() if now is None else now
     try:
         if now - _checked >= READ_EVERY:
             _checked = now
             _reload()
-        if _stamp is None or _stamp == _rates_applied:
+        if _stamp is None or getattr(router, RATES_MARK, None) == _stamp:
             return 0
         changed = 0
         for deployment in list(getattr(router, "model_list", None) or []):
@@ -176,8 +199,10 @@ def apply_rates(router, now=None):
                 elif key not in want and key in params:
                     params.pop(key)
                     moved = True
+            if moved and isinstance(info, dict) and info.get("id") is not None and callable(getattr(getattr(router, "cache", None), "delete_cache", None)):
+                router.cache.delete_cache("%s_max_parallel_requests_client" % info["id"])
             changed += moved
-        _rates_applied = _stamp
+        setattr(router, RATES_MARK, _stamp)
         if changed and callable(getattr(router, "_invalidate_model_group_info_cache", None)):
             router._invalidate_model_group_info_cache()            # the group's rpm/tpm in the rate-limit headers
         return changed
