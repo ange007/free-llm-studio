@@ -3,6 +3,9 @@ id: rig-gate-2026-10-25-a-library-merge-is-held-on-a-red-consumer
 project: free-llm-studio
 source: analysis
 severity: major
+status: done
+resolved_on: 2026-10-26
+outcome: "rigcore.gate.consumers runs the consumers unit/type suites (php edge: tests) with the library tree mounted by sk-run suite --lib; merge_gate holds with code consumer; consumer_checks stays off until shipped. Not built: fix-round note, FIFO queue, person override, paired branch, exported base."
 depends_on: []
 evidence:
   - "docs/research/2026-10-14-library-changes-proven-on-consumers.md sections 2.1 to 3.9 and 7 (steps 4 to 13): the design of the gate half, reviewed once; steps 1 to 3 (tier-1 invariants, the room-side sentence, the call-time guard) are installed and the setting `consumer_checks` exists (off | shadow | on)"

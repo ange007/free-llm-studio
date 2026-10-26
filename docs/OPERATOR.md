@@ -100,6 +100,16 @@ Where things are:
 - Apply: every agent brief that touches a decision has that first step; human-language words are never logic (codes in
   one place, words only in i18n).
 
+### A library merge is proven on its consumers; unknown holds (`consumer_checks`, 2026-10-26)
+- Rule: a branch that changes a library (`libs/*`, `components/*`) merges only when the consumers named by the generated shared map
+  (`shared-map.json`, never a list in code) pass their unit and type suites (a composer edge: the app's `tests`) WITH THE LIBRARY AT THE
+  BRANCH - `sk-run suite <app> <suite> --lib=<tree>:<library>` mounts the landing tree over the canonical library and proves it
+  (`CONSUMER_PROBE:ok`). A red consumer (a failure the canonical library does not have), an unprovable mount, no map, no suite and "not measured
+  on this head" all hold with the gate code `consumer`; docs/test-only diffs, stage-0 rooms and a library nobody consumes are exempt.
+  Setting `consumer_checks`: `off` (default, nothing), `shadow` (measures, records `consumer_checks` on the goal record, holds nothing), `on`.
+- Apply: the owner is `rigcore.gate.consumers` (measure from `gate.tests.gate_run`, read by `merge_gate`); a new edge kind is a change to
+  `shared-map-gen`, not a special case. Needs the serverkit image rebuilt (`/consumer-suite`) and the app-host scripts shipped before `shadow`.
+
 ### One table for "when": a clock lives in `common/waits.py`, a count in `common/budgets.py` (2026-10-23)
 - Rule: a time may stand between a task and its next attempt for five reasons only: `lane_back`, `measurement`, `look`, `owner_veto`, `spacing`. Each such clock is an entry of
   `rigcore/common/waits.py` (name, kind, value, reason); every count that bounds how often the rig tries (rooms per task, rejected and failed rooms, heirs, fix rounds, "N tries, then a
