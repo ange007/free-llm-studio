@@ -7,9 +7,13 @@ all of it rebuilt by hand when lost. It has exactly one writer, the bridge, so t
 import datetime
 import os
 import shutil
+import sys
 
-SRC = "/opt/stacks/oh-telegram/data/state.json"
-DST = "/opt/stacks/oh-telegram/data/backups"
+sys.path.append("/usr/local/lib")                  # appended: a checkout's own rigconf still wins
+import rigconf  # noqa: E402 - the bridge's stack name is one setting
+
+SRC = rigconf.bridge_dir("data", "state.json")
+DST = rigconf.bridge_dir("data", "backups")
 KEEP = 10
 
 os.makedirs(DST, exist_ok=True)

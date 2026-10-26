@@ -73,7 +73,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from rigguests import ROLES, conf  # noqa: E402,F401  (the one role/id lookup the hypervisor scripts share)
+from rigguests import ROLES, bridge_dir, bridge_stack, conf  # noqa: E402,F401  (the one role/id lookup the hypervisor scripts share)
 
 LOG = "/var/log/rig-update.log"
 STATE_DIR = "/var/lib/rig-update"
@@ -1037,7 +1037,7 @@ def compose_up(d):
     does not kill a running goal-watch pass (docs/TASKS rig-bridge-2026-10-11-goal-watch-is-killed...)."""
     q = "/usr/local/bin/goal-watch-quiesce"
     cmd = ["docker", "compose", "up", "-d"]
-    if os.path.basename(os.path.abspath(d)) == "oh-telegram" and os.path.isfile(q):
+    if os.path.basename(os.path.abspath(d)) == bridge_stack() and os.path.isfile(q):
         cmd = [q, "run", "--"] + cmd
     return subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=1800)
 
@@ -1096,7 +1096,7 @@ def c_panel(p):
     (measured 2026-09-26 on CT 109: answers 200) and the oh-telegram container (bridges rig-notify to
     Telegram when the gateway itself cannot be reached - notify()'s own fallback route)."""
     code, _ = http("http://127.0.0.1:8099/", timeout=10)
-    state = next((v for k, v in containers().items() if "oh-telegram" in k), "")
+    state = next((v for k, v in containers().items() if bridge_stack() in k), "")
     result(ok=True, panel_code=code, oh_telegram=state.lower().startswith("up"), oh_telegram_state=state)
 
 def _replace_pin(path, repo, old, new, note):
@@ -1619,7 +1619,7 @@ def notify(hosts, args, text, urgent=True):
     script = (r'''
 import json, subprocess, sys
 try:
-    paired = (json.load(open("/opt/stacks/oh-telegram/data/state.json")) or {}).get("paired") or []
+    paired = (json.load(open("@STATE@")) or {}).get("paired") or []
 except Exception:
     paired = []
 groups = [c for c in paired if str(c).startswith("-")]
@@ -1627,8 +1627,8 @@ chat = str((groups or paired or [""])[0])
 if not chat:
     sys.exit(1)
 sys.exit(subprocess.run(["/usr/local/bin/rig-notify", "--to", chat] + sys.argv[1:],
-                        env={"LITELLM_ENV": "/opt/stacks/oh-telegram/.env", "PATH": "/usr/bin:/bin"}).returncode)
-''')
+                        env={"LITELLM_ENV": "@ENV@", "PATH": "/usr/bin:/bin"}).returncode)
+''').replace("@STATE@", bridge_dir("data", "state.json")).replace("@ENV@", bridge_dir(".env"))
     rc, _, _ = hosts["devtools"].run(["python3", "-"] + flags + [text], stdin=script, timeout=60)
     return rc == 0
 

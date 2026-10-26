@@ -28,7 +28,7 @@ import rigconf  # noqa: E402  - /etc/rig.conf: one reader
 if not os.environ.get("LITELLM_URL"):
     os.environ["LITELLM_URL"] = rigconf.get("LITELLM_URL", "")
 if not os.environ.get("LITELLM_KEY"):
-    os.environ["LITELLM_KEY"] = envfile.get(os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env"), "LITELLM_KEY")
+    os.environ["LITELLM_KEY"] = envfile.get(os.environ.get("LITELLM_KEY_FILE", rigconf.bridge_dir(".env")), "LITELLM_KEY")
 
 import ai_command  # noqa: E402
 

@@ -13,6 +13,9 @@ import os
 import subprocess
 import urllib.request
 import sys
+
+sys.path.append("/usr/local/lib")                  # appended: a checkout's own rigconf still wins
+import rigconf  # noqa: E402 - the bridge's stack name is one setting
 from datetime import datetime, timedelta, timezone
 
 LOG = "/var/log/oh-conversation-monitor.log"
@@ -56,8 +59,8 @@ def api(backend, path):
         return None
 
 
-BRIDGE_ENV = "/opt/stacks/oh-telegram/.env"
-BRIDGE_STATE = "/opt/stacks/oh-telegram/data/state.json"
+BRIDGE_ENV = rigconf.bridge_dir(".env")
+BRIDGE_STATE = rigconf.bridge_dir("data", "state.json")
 
 
 def tell(line):

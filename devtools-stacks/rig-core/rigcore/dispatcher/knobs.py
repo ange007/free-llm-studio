@@ -33,7 +33,7 @@ SPLIT_MODE = os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower()
 
 ROOM_FAILURES = os.environ.get("ROOM_FAILURES_OUT", os.path.join(PANEL_STATE, "room-failures.jsonl"))
 
-SPLIT_KEY_FILE = os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env")
+SPLIT_KEY_FILE = os.environ.get("LITELLM_KEY_FILE", _config.bridge_dir(".env"))
 
 SPLIT_RETRY_H = float(os.environ.get("AUTODISPATCH_SPLIT_RETRY_H", "6"))
 

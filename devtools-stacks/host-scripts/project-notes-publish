@@ -18,7 +18,7 @@ sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
 
 MANUAL_MARK = "<!-- нижче — вручну; генератор нічого тут не змінює -->"
-OUT = "/opt/stacks/oh-telegram/data/project-notes.json"
+OUT = rigconf.bridge_dir("data", "project-notes.json")
 
 
 def projects_root():

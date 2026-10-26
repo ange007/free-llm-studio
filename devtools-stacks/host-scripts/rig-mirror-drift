@@ -8,7 +8,7 @@ set -u
 
 REPO="${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}/${KIT_DIR:-free-llm-studio}"
 MIRROR="$REPO/devtools-stacks"
-BRIDGE_ENV=/opt/stacks/oh-telegram/.env
+BRIDGE_ENV="/opt/stacks/$(python3 /usr/local/lib/rigconf.py bridge)/.env"
 NTFY=http://localhost:8934/openhands
 STALE_HOURS=3
 

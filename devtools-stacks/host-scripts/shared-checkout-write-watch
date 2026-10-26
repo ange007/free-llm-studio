@@ -59,7 +59,7 @@ NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
 # override it already documents is pointed at them rather than a second copy of the credentials being
 # made. Without this every call from here returns 1 and nobody is told anything.
 NOTIFY_ENV = os.environ.get("LITELLM_ENV", "")
-BRIDGE_ENV = "/opt/stacks/oh-telegram/.env"
+BRIDGE_ENV = rigconf.bridge_dir(".env")
 STATE = os.environ.get("SHARED_WRITE_STATE", "/var/lib/shared-checkout-write-watch/state.json")
 # The canvas calls the projects root /workspace; the panel reports a room's directory in that spelling.
 CANVAS_ROOT = rigconf.canvas_root()

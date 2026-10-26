@@ -28,6 +28,8 @@ import subprocess
 import sys
 
 QUIESCE = "/usr/local/bin/goal-watch-quiesce"
+sys.path.append("/usr/local/lib")                  # appended: a checkout's own rigconf still wins
+import rigconf  # noqa: E402 - the bridge's stack name is one setting
 
 
 # ---- Dockerfile ----------------------------------------------------------------------------
@@ -331,7 +333,7 @@ def sync_stack(stack_dir, log=print):
     stale = sorted({r["service"] for r in rows if r["state"] in ("differ_in_container", "missing_in_container")})
     for service in stale:
         cmd = ["docker", "compose", "up", "-d", "--build", service]
-        if stack == "oh-telegram" and os.path.isfile(QUIESCE):
+        if stack == rigconf.bridge_stack() and os.path.isfile(QUIESCE):
             cmd = [QUIESCE, "run", "--"] + cmd
         log("%s/%s: a baked file differs in the container - rebuilding" % (stack, service))
         r = _run(cmd, cwd=stack_dir, timeout=1800)

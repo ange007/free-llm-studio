@@ -136,7 +136,7 @@ LANES = (rigconf.get("CANVAS_LANES", "reasoning code review plan fast bulk")
          .replace(",", " ").split())
 
 # The gateway key lives with the bridge's other secrets; there is no second copy to keep in step.
-KEY_FILE = os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env")
+KEY_FILE = os.environ.get("LITELLM_KEY_FILE", rigconf.bridge_dir(".env"))
 # The canvas's own compose environment: `OH_SECRET_KEY` is what makes the stored key ciphertext, and
 # `LOCAL_BACKEND_API_KEY` is the one user-facing name the image turns into a session key.
 CANVAS_ENV = os.environ.get("CANVAS_ENV_FILE", "/opt/stacks/agent-canvas/.env")

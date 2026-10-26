@@ -71,6 +71,7 @@ import envfile                     # every KEY=value file: one reader, one write
 
 
 STACKS = os.environ.get("STACKS_DIR", "/opt/stacks")
+BRIDGE = rigconf.bridge_stack()       # the bridge's stack: directory, service and container (rig.conf BRIDGE_STACK)
 APPLY = "--apply" in sys.argv[1:]
 
 # Ports our own compose files publish, so the derived addresses cannot drift from them by hand.
@@ -254,34 +255,34 @@ def plan():
         ("agent-canvas", "OPENROUTER_API_KEY", "declare", "",
          "yours: `gen-image` is the only user, and we have no free image model"),
 
-        ("oh-telegram", "LITELLM_URL", "fill", gateway, "rig.conf LITELLM_URL"),
-        ("oh-telegram", "DEFAULT_LANG", "fill", lang,
+        (BRIDGE, "LITELLM_URL", "fill", gateway, "rig.conf LITELLM_URL"),
+        (BRIDGE, "DEFAULT_LANG", "fill", lang,
          "rig.conf DEFAULT_LANG (or \"en\" when unset) - bridge.py's fallback language until /lang picks one"),
-        ("oh-telegram", "RIG_TZ", "fill", owner_tz(),
+        (BRIDGE, "RIG_TZ", "fill", owner_tz(),
          "rig.conf RIG_TZ (or this host's own zone) - the bridge container is UTC; rigcore.common.clock reads every time and day in this zone"),
-        ("oh-telegram", "LITELLM_KEY", "mint", None,
+        (BRIDGE, "LITELLM_KEY", "mint", None,
          "issued by this rig's own gateway; nothing else on this host can supply it"),
-        ("oh-telegram", "SK_MCP_URL", "fill", sk_mcp, "rig.conf SK_MCP_URL"),
-        ("oh-telegram", "OH_BASE_URL", "fill", "http://%s:%d" % (addr, LEGACY_OH_PORT),
+        (BRIDGE, "SK_MCP_URL", "fill", sk_mcp, "rig.conf SK_MCP_URL"),
+        (BRIDGE, "OH_BASE_URL", "fill", "http://%s:%d" % (addr, LEGACY_OH_PORT),
          "the legacy openhands server on this host (openhands-serve.service)"),
-        ("oh-telegram", "CANVAS_URL", "fill", "http://agent-canvas:8000",
+        (BRIDGE, "CANVAS_URL", "fill", "http://agent-canvas:8000",
          "a docker service name: the bridge shares proxy_default with the canvas"),
-        ("oh-telegram", "PANEL_BASE_URL", "fill", panel_url,
+        (BRIDGE, "PANEL_BASE_URL", "fill", panel_url,
          "the panel: create_room asks it for a room's own gateway key (rig.conf PANEL_URL, else this host's address and the panel port)"),
-        ("oh-telegram", "APP_HOST_PROJECTS_ROOT", "fill", app_root,
+        (BRIDGE, "APP_HOST_PROJECTS_ROOT", "fill", app_root,
          "rig.conf APP_HOST_PROJECTS_ROOT - the spelling of every room tree (rigcore.common.config.CANON_ROOT)"),
-        ("oh-telegram", "KIT_MIRROR", "fill", os.path.join(root, rigconf.get("KIT_DIR", "free-llm-studio"), "devtools-stacks"),
+        (BRIDGE, "KIT_MIRROR", "fill", os.path.join(root, rigconf.get("KIT_DIR", "free-llm-studio"), "devtools-stacks"),
          "rig.conf PROJECTS_ROOT + KIT_DIR - the repository mirror the bridge reads usage.json, quality-index.json and guard.json from"),
-        ("oh-telegram", "CANVAS_PROJECT_ROOT", "fill", rigconf.canvas_root(),
+        (BRIDGE, "CANVAS_PROJECT_ROOT", "fill", rigconf.canvas_root(),
          "the canonical path inside a room, fixed by agent-canvas's own mount"),
-        ("oh-telegram", "CANVAS_SESSION_KEY", "fill", session_key,
+        (BRIDGE, "CANVAS_SESSION_KEY", "fill", session_key,
          "mirrored from agent-canvas/.env (oh-provision step 5b) - one key, not a second one"),
-        ("oh-telegram", "WEBHOOK_PORT", "fill", str(BRIDGE_HOOK_PORT), "bridge.py's own default"),
-        ("oh-telegram", "WEBHOOK_TOKEN", "fill", bridge_token(),
+        (BRIDGE, "WEBHOOK_PORT", "fill", str(BRIDGE_HOOK_PORT), "bridge.py's own default"),
+        (BRIDGE, "WEBHOOK_TOKEN", "fill", bridge_token(),
          "the token agent-canvas's compose already sends as X-Bridge-Token"),
-        ("oh-telegram", "TG_BOT_TOKEN", "declare", "",
+        (BRIDGE, "TG_BOT_TOKEN", "declare", "",
          "yours: BotFather issues it, and two bridges must never poll one bot"),
-        ("oh-telegram", "TG_ALLOWED_CHATS", "declare", "",
+        (BRIDGE, "TG_ALLOWED_CHATS", "declare", "",
          "yours: empty is the safe default - the bridge answers no chat until you name one"),
 
         ("playwright-mcp", "PLAYWRIGHT_ALLOWED_HOSTS", "fill", allowed_hosts(addr),
@@ -377,7 +378,7 @@ def main():
                 continue
         elif how == "mirror-litellm-key":
             value = (minted.get("LITELLM_KEY")
-                     or env_read(os.path.join(STACKS, "oh-telegram", ".env")).get("LITELLM_KEY", ""))
+                     or env_read(os.path.join(STACKS, BRIDGE, ".env")).get("LITELLM_KEY", ""))
             if not value and not APPLY:
                 # Nothing was minted, because a dry run mints nothing. Not a failure: say what would
                 # follow from the step above rather than reporting the absence of its own side effect.

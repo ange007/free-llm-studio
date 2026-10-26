@@ -38,6 +38,9 @@ import subprocess
 import sys
 import time
 
+sys.path.append("/usr/local/lib")                  # appended: a checkout's own rigconf still wins
+import rigconf  # noqa: E402 - the bridge's stack name is one setting
+
 # The rig's one store helper (the persisted-writes ratchet): rigcore's copy on 109, or the single file installed by name.
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")
@@ -48,7 +51,7 @@ except ImportError:
 
 DOCKER = os.environ.get("DOCKER", "docker")
 SYSTEMCTL = os.environ.get("SYSTEMCTL", "systemctl")
-CONTAINER = os.environ.get("GOAL_WATCH_CONTAINER", "oh-telegram")
+CONTAINER = os.environ.get("GOAL_WATCH_CONTAINER") or rigconf.bridge_stack()
 SCRIPT = os.environ.get("GOAL_WATCH_SCRIPT", "/data/tools/goal-watch.py")
 START_WAIT = float(os.environ.get("GOAL_WATCH_START_WAIT", "90"))
 POLL = float(os.environ.get("GOAL_WATCH_START_POLL", "3"))

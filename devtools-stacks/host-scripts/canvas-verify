@@ -126,7 +126,7 @@ subagents_legacy = count_files("/root/oh-subagents", "*.md")
 r = subprocess.run(
     ["bash", "-c",
      "docker run --rm -e OH_FLAVOUR=canvas -e TG_BOT_TOKEN=x -e STATE_PATH=/tmp/s.json "
-     "-v /root/oh-subagents:/subagents:ro --entrypoint python3 oh-telegram-oh-telegram "
+     "-v /root/oh-subagents:/subagents:ro --entrypoint python3 %s-%s " % ((rigconf.bridge_stack(),) * 2) +
      "-c 'import bridge; print(len(bridge.canvas_agent_definitions()))' 2>/dev/null | tail -1"],
     capture_output=True, text=True, timeout=180)
 add("subagents (files / sent by the bridge)", subagents_legacy,

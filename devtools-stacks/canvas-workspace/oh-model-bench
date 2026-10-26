@@ -33,14 +33,14 @@ def _gateway_key():
     and in MEGA's version history. `/opt/stacks/oh-telegram/.env` is where the bridge reads the same key
     from, it is 0600, and it is not mirrored.
     """
-    for path in ("/opt/stacks/oh-telegram/.env", "/root/keys.md"):
+    for path in (rigconf.bridge_dir(".env"), "/root/keys.md"):
         try:
             for line in io.open(path, encoding="utf-8"):
                 if line.startswith("LITELLM_KEY=") or line.startswith("LITELLM_MASTER_KEY="):
                     return line.split("=", 1)[1].strip().strip('"').strip("'")
         except OSError:
             continue
-    raise SystemExit("no LITELLM_KEY in /opt/stacks/oh-telegram/.env - the bench has nothing to send")
+    raise SystemExit("no LITELLM_KEY in %s - the bench has nothing to send" % rigconf.bridge_dir(".env"))
 
 
 def _this_host_address():

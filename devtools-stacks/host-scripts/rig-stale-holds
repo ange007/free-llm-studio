@@ -116,7 +116,7 @@ MODEL_DAILY_CAP_BIN = _env("RIG_STALE_HOLDS_MODEL_DAILY_CAP_BIN", "/usr/local/bi
 MODEL_REPAIR_BIN = _env("RIG_STALE_HOLDS_MODEL_REPAIR_BIN", "/usr/local/bin/model-repair")
 
 # devtools (109)
-BRIDGE_STATE = _env("RIG_STALE_HOLDS_BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json")
+BRIDGE_STATE = _env("RIG_STALE_HOLDS_BRIDGE_STATE", _config.bridge_dir("data", "state.json") if _config else "")
 GOAL_SNAP_DIR = _config.goal_dir() if _config else ""                 # RIG_GOAL_DIR (RIG_STALE_HOLDS_GOAL_DIR is an old name of it); no rigcore (104): no goal records are read here
 PROJECTS_ROOT = _env("RIG_STALE_HOLDS_PROJECTS_ROOT", _config.projects_root() if _config else "")      # no rigcore (104): no project trees here
 AUTODISPATCH_STATE = _env("RIG_STALE_HOLDS_AUTODISPATCH_STATE", "/var/lib/rig-autodispatch/state.json")

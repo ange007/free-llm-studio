@@ -47,8 +47,8 @@ OK_CODES = {200, 301, 302, 303, 307, 308, 401, 403}
 DEFAULTS = {
     "mcp": "http://localhost:8933/mcp",
     "ntfy": "http://localhost:8934/openhands",
-    "bridge_env": "/opt/stacks/oh-telegram/.env",
-    "bridge_state": "/opt/stacks/oh-telegram/data/state.json",
+    "bridge_env": rigconf.bridge_dir(".env"),
+    "bridge_state": rigconf.bridge_dir("data", "state.json"),
     "chat": "",                      # empty: take the group the bridge is already paired with
 }
 

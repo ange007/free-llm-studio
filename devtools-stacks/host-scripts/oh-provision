@@ -26,6 +26,7 @@ MIRROR=${MIRROR:-${PROJECTS_ROOT}/${KIT_DIR:-free-llm-studio}/devtools-stacks}  
 # 2026-10-18, step 2): its tools and modules are in $CORE_DIR/litellm, its shared libraries in $CORE_DIR/lib, its units in $CORE_DIR/systemd.
 CORE_DIR=${CORE_DIR:-$(dirname "$MIRROR")/core}
 STACKS_DIR=/opt/stacks
+BRIDGE_STACK="${BRIDGE_STACK:-$(python3 /usr/local/lib/rigconf.py bridge)}"   # the bridge's stack: one name, rig.conf BRIDGE_STACK
 # The set of stacks is whatever `stacks-backup` mirrors — read it from there so the two cannot drift.
 # Only the order is ours: agent-canvas serves the API the bridge talks to, so it comes up first.
 BACKUP=/usr/local/bin/stacks-backup
@@ -40,11 +41,12 @@ KNOWN=$(awk '
     if (match($0, /"/)) { print substr($0, 1, RSTART-1); exit }
     print
   }' "$BACKUP" 2>/dev/null | tr '\n\t' '  ' | tr -s ' ' | sed -e 's/^ //' -e 's/ $//')
+KNOWN=${KNOWN//\$BRIDGE_STACK/$BRIDGE_STACK}   # stacks-backup spells the bridge as the word $BRIDGE_STACK in its list
 if [ -z "$KNOWN" ]; then
   # Still a fallback rather than a failure: a host whose stacks-backup cannot be read should provision
   # something. But it says so now, because an unreadable list and a short one look identical in the
   # log otherwise, and it names conversation-mcp, which the old copy of this list predated.
-  KNOWN="oh-telegram serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy"
+  KNOWN="$BRIDGE_STACK serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy"
   echo "  [!!] no STACKS= could be read from $BACKUP - using the built-in list instead."
   echo "       a stack named in neither list is never provisioned, and nothing else reports it."
 fi
@@ -142,12 +144,12 @@ for name in $ORDER; do
 done
 
 step "1b. tools the bridge's timers run inside its container"
-# conv-retire.service and mcp-health.service run `docker exec oh-telegram python3 /data/tools/<name>`, and the container sees
+# conv-retire.service and mcp-health.service run `docker exec <the bridge> python3 /data/tools/<name>`, and the container sees
 # ./data as /data. goal-watch.py gets there through the rigcore installer (step 5e); these two had no installer at all.
 for t in conv-retire.py mcp-health.py; do
-  [ -f "$MIRROR/oh-telegram/$t" ] || continue
-  act "$t -> $STACKS_DIR/oh-telegram/data/tools/" install -D -m 0644 "$MIRROR/oh-telegram/$t" \
-    "$STACKS_DIR/oh-telegram/data/tools/$t"
+  [ -f "$MIRROR/$BRIDGE_STACK/$t" ] || continue
+  act "$t -> $STACKS_DIR/$BRIDGE_STACK/data/tools/" install -D -m 0644 "$MIRROR/$BRIDGE_STACK/$t" \
+    "$STACKS_DIR/$BRIDGE_STACK/data/tools/$t"
 done
 
 step "2. host scripts"
@@ -848,8 +850,8 @@ if [ -d "$RIG_ROOT/devtools-stacks/rig-core/rigcore" ]; then
   act "rigcore package -> /usr/local/lib/free-llm" \
     python3 "$RIG_ROOT/devtools-stacks/rig-core/install" \
       --ref provision --source-dir "$RIG_ROOT" --root /usr/local/lib/free-llm \
-      --bridge-path "$STACKS_DIR/oh-telegram/bridge.py" \
-      --goal-watch-path "$STACKS_DIR/oh-telegram/data/tools/goal-watch.py" \
+      --bridge-path "$STACKS_DIR/$BRIDGE_STACK/bridge.py" \
+      --goal-watch-path "$STACKS_DIR/$BRIDGE_STACK/data/tools/goal-watch.py" \
       --no-restart
 else
   echo "  skipped: no devtools-stacks/rig-core/rigcore under $RIG_ROOT (an older mirror?)"
@@ -905,7 +907,7 @@ for name in $ORDER; do
   [ -n "$compose" ] || { echo "  skipped: $name (no compose file)"; continue; }
   # the bridge's stack: a recreate kills a running goal-watch pass, so it goes through the one quiesce helper
   quiesce=""
-  [ "$name" = oh-telegram ] && [ -x /usr/local/bin/goal-watch-quiesce ] && quiesce="/usr/local/bin/goal-watch-quiesce run --"
+  [ "$name" = "$BRIDGE_STACK" ] && [ -x /usr/local/bin/goal-watch-quiesce ] && quiesce="/usr/local/bin/goal-watch-quiesce run --"
   act "$name up -d --build" $quiesce docker compose -f "$compose" up -d --build
 done
 

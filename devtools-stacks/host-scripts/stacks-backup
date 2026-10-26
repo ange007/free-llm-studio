@@ -14,9 +14,10 @@ SRC=/opt/stacks
 _rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
 [ -r /etc/rig.conf ] && . /etc/rig.conf
 PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
+BRIDGE_STACK="${BRIDGE_STACK:-$(python3 /usr/local/lib/rigconf.py bridge)}"   # the bridge's stack: one name, rig.conf BRIDGE_STACK
 # Inside the kit, not hidden beside it: what we share and what we restore from are one tree.
 DEST="${PROJECTS_ROOT}/${KIT_DIR:-free-llm-studio}/devtools-stacks"  # rig-host-56: KIT_DIR, so oh-provision's MIRROR default cannot drift from this again
-STACKS="oh-telegram serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy
+STACKS="$BRIDGE_STACK serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy
         playwright-mcp"
 
 mkdir -p "$DEST"
@@ -54,8 +55,8 @@ for name in $STACKS; do
 done
 # conv-retire.py is run from data/tools by conv-retire.service, and nothing else keeps a copy of it (oh-provision step 1b
 # puts it back; goal-watch.py and mcp-health.py are in the stack directory itself or placed by the rigcore installer).
-[ -f "$SRC/oh-telegram/data/tools/conv-retire.py" ] && cp -a "$SRC/oh-telegram/data/tools/conv-retire.py" \
-  "$DEST/oh-telegram/conv-retire.py" && copied=$((copied + 1))
+[ -f "$SRC/$BRIDGE_STACK/data/tools/conv-retire.py" ] && cp -a "$SRC/$BRIDGE_STACK/data/tools/conv-retire.py" \
+  "$DEST/$BRIDGE_STACK/conv-retire.py" && copied=$((copied + 1))
 
 # the pieces that live outside /opt/stacks
 #

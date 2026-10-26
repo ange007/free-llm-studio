@@ -27,7 +27,7 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 
 ROOT = rigconf.projects_root()
-OUT = os.environ.get("SHAPES_OUT", "/opt/stacks/oh-telegram/data/project-shapes.json")
+OUT = os.environ.get("SHAPES_OUT", rigconf.bridge_dir("data", "project-shapes.json"))
 E2E_MARKERS = ("playwright.config.ts", "playwright.config.js", "tests/e2e", "__tests__/e2e")
 
 # The project's own declaration directory. `sk-run` has read `.rig/toolchain` from here since the

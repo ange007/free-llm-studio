@@ -978,7 +978,7 @@ def main():
     threading.Thread(target=_guard, args=("gate:", 120, _policy.republish_unpublished_gates), daemon=True).start()
     if not _config.TOKEN:
         _common.log("TG_BOT_TOKEN не заданий — місток не може працювати.")
-        _common.log("Візьми токен у @BotFather, впиши у /opt/stacks/oh-telegram/.env і перезапусти.")
+        _common.log("Візьми токен у @BotFather, впиши у " + _config.bridge_dir(".env") + " і перезапусти.")
         _common.log("Вебхук усе одно слухає: канвас не платить ~20 с за кожну подію, поки токена немає.")
         # the-panel-is-where-a-card-lives: the rooms' endings, the panel's decisions and the cards do not
         # need Telegram - only the messages do.

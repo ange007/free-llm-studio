@@ -78,8 +78,8 @@ def host_env(**override):
     root = _config.projects_root()
     snap = _config.goal_dir()
     panel = os.environ.get("PANEL_STATE", "/var/lib/review-server")
-    env = {"root": root, "snap": snap, "reviews": os.environ.get("REVIEW_DIR", "/opt/stacks/oh-telegram/data/reviews"), "panel_state": panel,
-           "bridge_state": os.environ.get("BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json"),
+    env = {"root": root, "snap": snap, "reviews": os.environ.get("REVIEW_DIR", _config.bridge_dir("data", "reviews")), "panel_state": panel,
+           "bridge_state": os.environ.get("BRIDGE_STATE", _config.bridge_dir("data", "state.json")),
            "dispatch_state": os.environ.get("AUTODISPATCH_STATE", "/var/lib/rig-autodispatch"),
            "mirror": _config.litellm_mirror(),
            "canvas": _config.rig_setting("CANVAS_URL", "http://localhost:8000").rstrip("/"),

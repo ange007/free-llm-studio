@@ -64,11 +64,13 @@ from pkginstall import (InstallError, KEEP_RELEASES, iter_py_files, live_matches
                         md5_file, precheck, print_md5_table, prune_old_releases, read_current_manifest,
                         run_visible, verify_compileall)
 import pkginstall  # noqa: E402
+sys.path.append("/usr/local/lib")                  # appended: a checkout's own rigconf still wins
+import rigconf  # noqa: E402 - the bridge's stack name is one setting
 
 DEFAULT_ROOT = "/usr/local/lib/free-llm"
-DEFAULT_BRIDGE_PATH = "/opt/stacks/oh-telegram/bridge.py"
-DEFAULT_GOAL_WATCH_PATH = "/opt/stacks/oh-telegram/data/tools/goal-watch.py"
-DEFAULT_CONTAINER = "oh-telegram"
+DEFAULT_BRIDGE_PATH = rigconf.bridge_dir("bridge.py")
+DEFAULT_GOAL_WATCH_PATH = rigconf.bridge_dir("data", "tools", "goal-watch.py")
+DEFAULT_CONTAINER = rigconf.bridge_stack()
 DEFAULT_CONTAINER_PYTHON = "python3"
 DEFAULT_REVIEW_SERVER_UNIT = "review-server"
 DEFAULT_GOAL_WATCH_TIMER = "goal-watch.timer"
@@ -300,7 +302,7 @@ def do_install(args):
                 if restart_container:
                     run_visible(["docker", "restart", args.container])
                 else:
-                    print("  (oh-telegram not restarted: nothing it imports changed)")
+                    print("  (%s not restarted: nothing it imports changed)" % args.container)
                 if restart_review_server:
                     run_visible(["systemctl", "restart", DEFAULT_REVIEW_SERVER_UNIT])
         finally:

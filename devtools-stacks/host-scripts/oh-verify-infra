@@ -10,6 +10,7 @@ KEY=/opt/stacks/serverkit-mcp/id_sk
 # so it gets no address fallback at all — silently defaulting it to this rig's own app host is exactly
 # what sent a fresh rig's verification step at somebody else's VM.
 [ -r /etc/rig.conf ] && . /etc/rig.conf
+BRIDGE_STACK="${BRIDGE_STACK:-$(python3 /usr/local/lib/rigconf.py bridge)}"   # the bridge's stack: one name, rig.conf BRIDGE_STACK
 APPHOST=${APPHOST:-}
 # This script runs on the host that publishes 8933, so loopback is the derivation - the same
 # answer the NTFY line below already gives, and not an address any other rig can inherit.
@@ -106,14 +107,14 @@ rm -f "$hdr2"
 
 echo
 echo "-- the Telegram bridge --"
-st=$(docker inspect oh-telegram --format '{{.State.Status}}' 2>/dev/null)
-[ "$st" = "running" ] && ok "the oh-telegram container is running" || bad "oh-telegram: ${st:-none}"
-if grep -qE '^TG_BOT_TOKEN=.+' /opt/stacks/oh-telegram/.env 2>/dev/null; then
+st=$(docker inspect "$BRIDGE_STACK" --format '{{.State.Status}}' 2>/dev/null)
+[ "$st" = "running" ] && ok "the $BRIDGE_STACK container is running" || bad "$BRIDGE_STACK: ${st:-none}"
+if grep -qE '^TG_BOT_TOKEN=.+' /opt/stacks/$BRIDGE_STACK/.env 2>/dev/null; then
   ok "token is set"
   # The bridge admits ALLOWED | paired, and pairing via /pair is how chats get in here,
   # so an empty allowlist is only a problem when nothing is paired either.
-  paired=$(docker exec oh-telegram python3 -c 'import json,os;p=os.environ.get("STATE_PATH","/data/state.json");print(len(json.load(open(p)).get("paired") or []) if os.path.exists(p) else 0)' 2>/dev/null || echo 0)
-  if grep -qE '^TG_ALLOWED_CHATS=.+' /opt/stacks/oh-telegram/.env; then
+  paired=$(docker exec "$BRIDGE_STACK" python3 -c 'import json,os;p=os.environ.get("STATE_PATH","/data/state.json");print(len(json.load(open(p)).get("paired") or []) if os.path.exists(p) else 0)' 2>/dev/null || echo 0)
+  if grep -qE '^TG_ALLOWED_CHATS=.+' /opt/stacks/$BRIDGE_STACK/.env; then
     ok "the chat allow list is set (plus paired: ${paired})"
   elif [ "${paired:-0}" -gt 0 ] 2>/dev/null; then
     ok "chats added through /pair: ${paired}"

@@ -17,8 +17,11 @@ import subprocess
 import sys
 import tempfile
 
-BRIDGE = "/opt/stacks/oh-telegram/bridge.py"
-CONTAINER = "oh-telegram"
+sys.path.append("/usr/local/lib")                  # appended: a checkout's own rigconf still wins
+import rigconf  # noqa: E402 - the bridge's stack name is one setting
+
+BRIDGE = rigconf.bridge_dir("bridge.py")
+CONTAINER = rigconf.bridge_stack()
 # the one helper that holds goal-watch still around a restart (waits for a running pass); absent -> plain restart
 QUIESCE = "/usr/local/bin/goal-watch-quiesce"
 

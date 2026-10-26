@@ -62,7 +62,7 @@ sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
 import envfile                     # every KEY=value file: one reader, one writer
 
-REVIEW_DIR = os.environ.get("REVIEW_DIR", "/opt/stacks/oh-telegram/data/reviews")
+REVIEW_DIR = os.environ.get("REVIEW_DIR", rigconf.bridge_dir("data", "reviews"))
 # Where `salvage_broken_worktree()` tars a broken attempt's worktree before it is released - "/root"
 # in production (this process runs as root), overridable so a test never has to touch the real one.
 SALVAGE_DIR = os.environ.get("SALVAGE_DIR", "/root")
@@ -722,7 +722,7 @@ CANVAS = rigconf.get("CANVAS_URL", "http://localhost:8000")
 # from the one file that is allowed to know.
 LITELLM = rigconf.get("LITELLM_URL", "http://127.0.0.1:4000")
 # The gateway key lives with the bridge's other secrets; there is no second copy to keep in step.
-KEY_FILE = os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env")
+KEY_FILE = os.environ.get("LITELLM_KEY_FILE", rigconf.bridge_dir(".env"))
 DASH_TTL = 60
 GZIP_MIN_BYTES = 16384          # a JSON answer bigger than this is sent gzipped to a client that accepts it (`Handler._json`)
 
@@ -1186,7 +1186,7 @@ def canvas(path, timeout=60):
 
 # The bridge's state: which chat and topic a conversation is bound to, so a room can be opened where the
 # conversation about it happens.
-BRIDGE_STATE = os.environ.get("BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json")
+BRIDGE_STATE = os.environ.get("BRIDGE_STATE", rigconf.bridge_dir("data", "state.json"))
 
 
 
@@ -1417,7 +1417,7 @@ def starting_instruction():
 # a list of kinds - `php`, `js`, `e2e` from its files, and `deploy` when it carries a `.rig/deploy`
 # declaration asking to be run as an application.
 SHAPES_FILE = os.environ.get("PANEL_SHAPES_FILE",
-                             "/opt/stacks/oh-telegram/data/project-shapes.json")
+                             rigconf.bridge_dir("data", "project-shapes.json"))
 
 
 # The page's fields come from the registry (`rigcore.common.settings`), which is the one owner of every value in
@@ -1715,7 +1715,7 @@ def dash_routes():
     }
 
 
-BRIDGE_ENV = os.environ.get("BRIDGE_ENV", "/opt/stacks/oh-telegram/.env")
+BRIDGE_ENV = os.environ.get("BRIDGE_ENV", rigconf.bridge_dir(".env"))
 NEWLINE = chr(10)
 # What the tools actually read today, so the page can say so rather than implying more.
 MESSENGER_READERS = {

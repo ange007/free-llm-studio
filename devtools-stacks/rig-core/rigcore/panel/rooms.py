@@ -12,6 +12,7 @@ import time
 
 import rigcore.admission as _admission
 import rigcore.common.cause as _cause
+import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.endfacts as _endfacts
 import rigcore.common.holds as _holds
@@ -486,5 +487,5 @@ def cause_voided(project, task, newest, gate):
     return out
 
 
-BRIDGE_STATE = os.environ.get("BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json")
+BRIDGE_STATE = os.environ.get("BRIDGE_STATE") or _config.bridge_dir("data", "state.json")
 __all__ = ['reconcile_due', 'BRIDGE_STATE', 'CANVAS_UI', 'FIX_INPUTS_TTL', 'MAIN_TIERS', 'ROOMS_NO', 'ROOMS_REFUSAL', 'ROOMS_STATUS', 'ROOMS_SWITCH', 'ROOMS_YES', 'ROOM_ALIVE', 'ROOM_FAIL_TTL', 'ROOM_PATHS', 'ROOM_PENDING_TTL', 'ROOM_WORK_TAGS', 'RoomsAbsent', '_FIX_INPUTS', 'cause_stores', 'cause_voided', 'fix_inputs_of', 'remember_fix_inputs', 'room_fail', 'room_lane', 'room_origin', 'room_pending', 'rooms_page', 'rooms_present', 'rooms_refusal', 'rooms_state', 'task_cause_fields', 'topic_links']

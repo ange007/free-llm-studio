@@ -156,8 +156,8 @@ LLM_TIMEOUT = 600
 # says that even a correct pass does not get to leave a reading list. `major` findings are kept first.
 MAX_DRAFTS = 3
 
-TG_ENV = ("/opt/stacks/oh-telegram/.env", "/etc/litellm/.env")
-TG_STATE = "/opt/stacks/oh-telegram/data/state.json"
+TG_ENV = (rigconf.bridge_dir(".env"), "/etc/litellm/.env")
+TG_STATE = rigconf.bridge_dir("data", "state.json")
 TG_LIMIT = 3800                                                    # Telegram's own cap is 4096
 
 

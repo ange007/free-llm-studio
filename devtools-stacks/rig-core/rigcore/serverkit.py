@@ -81,7 +81,7 @@ def sk_call(tool, args, timeout=1000):
         # fault. Nothing on this host names its own address (see `rig_host_address`), so there is no
         # serverkit to call - name the variable that fixes it instead of failing obscurely.
         _common.log("run:", "SK_MCP_URL is not set and there is no way to find this rig's address - "
-                       "add SK_MCP_URL to /etc/rig.conf and restart oh-telegram")
+                       "add SK_MCP_URL to /etc/rig.conf and restart " + _config.bridge_stack())
         return None
     head = {"Content-Type": "application/json",
             "Accept": "application/json, text/event-stream"}

@@ -60,7 +60,7 @@ for dir in /opt/stacks/*/; do
     # `up -d` recreates the container when its image or config changed: for the bridge's stack that kills a running
     # goal-watch pass (status 137, 39 of 54 failed passes 2026-10), so it goes through the one quiesce helper.
     quiesce=""
-    if [ "$stack" = oh-telegram ] && [ -x /usr/local/bin/goal-watch-quiesce ]; then
+    if [ "$stack" = "$(python3 /usr/local/lib/rigconf.py bridge)" ] && [ -x /usr/local/bin/goal-watch-quiesce ]; then
         quiesce="/usr/local/bin/goal-watch-quiesce run --"
     fi
     if ( cd "$dir" && docker compose pull -q && $quiesce docker compose up -d ) >> "$LOG" 2>&1; then
