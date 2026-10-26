@@ -635,7 +635,7 @@ model_list:
     max_input_tokens: 1048576
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: review-fb1
@@ -649,7 +649,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
 - model_name: review-fb3
   litellm_params:
@@ -662,7 +662,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: review-fb4
@@ -676,7 +676,7 @@ model_list:
     max_input_tokens: 1000000
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: reasoning
@@ -735,7 +735,7 @@ model_list:
 - model_name: plan
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
-    timeout: 300
+    timeout: 150
     api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
@@ -745,7 +745,7 @@ model_list:
     max_input_tokens: 1048576
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
 - model_name: plan-fb1
   litellm_params:
@@ -758,7 +758,7 @@ model_list:
     max_input_tokens: 1048576
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: plan-fb2
@@ -772,7 +772,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: plan-fb3
@@ -786,7 +786,7 @@ model_list:
     max_input_tokens: 1000000
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: plan-paid
@@ -1515,7 +1515,7 @@ model_list:
     max_input_tokens: 1048576
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: review
@@ -1531,7 +1531,7 @@ model_list:
     max_input_tokens: 1048576
     price_class: free
     client: 'no'
-    chain_budget: 450
+    chain_budget: 300
     free: true
     since: 1788791400
 - model_name: reasoning
