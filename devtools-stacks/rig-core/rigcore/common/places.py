@@ -25,6 +25,7 @@ import calendar
 import os
 import time
 
+import rigcore.common.ladder as _ladder
 import rigcore.common.mergetruth as _mergetruth
 
 # A room in one of these states holds its place; a paused one only while it is neither handed over nor stale.
@@ -204,10 +205,26 @@ def holds_nothing_why(held, tags=None, task_done=False, tree_gone=False):
     return why
 
 
+LADDER_ENDS = (_ladder.RUNG_SPLIT, _ladder.RUNG_PARK)      # the rungs that end a task's ladder: no room of it goes on
+
+
+def ended_by_rig(held):
+    """True when the rig ended this room on purpose and FINISHED that ending: the calls ceiling, the action budget or a repeat cut it
+    (`ceiling_cut`), its ladder ended (`ladder_state` rung split or park) and the end was told (`told`: `lanes.end_ladder` ran after the
+    room stopped, its work was committed and its claims freed). Its task goes on as smaller stages or as the owner's card, never in this
+    room, so a silent such room holds nothing (`stale`). 2026-10-26: 689747e6, cut at 262 actions, held one of pie-js's two places
+    paused - the split its own task needed and every other pie-js task waited on it. While the end is not finished (the stop not seen
+    yet) the room still holds: its uncommitted work is not on the branch the stages are briefed from."""
+    held = held or {}
+    state = held.get("ladder_state") if isinstance(held.get("ladder_state"), dict) else {}
+    return bool(held.get("ceiling_cut") and state.get("rung") in LADDER_ENDS and state.get("told"))
+
+
 def rig_stopped(held):
     """True when the rig itself ended or stopped this room on purpose (`abandoned`, or the calls ceiling cut it: `ceiling_cut`), or the
     operator did (`operator_stopped`): never a room to resume on the strength of an outage, a nudge or a queued round. Unlike
-    `abandoned` it does not free the room's place: a stopped room still belongs to its task."""
+    `abandoned` it does not free the room's place: a stopped room still belongs to its task - until the rig's own ending of it is finished
+    (`ended_by_rig`): then its task goes on elsewhere and a silent such room holds nothing."""
     return abandoned(held) or bool((held or {}).get("ceiling_cut")) or operator_stopped(held)
 
 
@@ -277,7 +294,7 @@ def stale(held, step_at, now=None):
     when the answer needs it (a read of the canvas); None is a room whose age is unknown: it holds. The same call for admission,
     review-server and rig-autodispatch."""
     held = held or {}
-    if abandoned(held) or task_moved_on(held):
+    if abandoned(held) or task_moved_on(held) or ended_by_rig(held):
         return True
     if step_in_flight(held, now):
         return False
@@ -459,5 +476,5 @@ def named(refusal):
     return ", ".join(str(entry["cid"])[:8] for entry in refusal["rooms"])
 
 
-__all__ = ['superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
+__all__ = ['ended_by_rig', 'LADDER_ENDS', 'superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
            'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_LIST_LIMIT', 'SILENT_STATES']

@@ -27,6 +27,7 @@ import rigcore.common.ladder as _ladder
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.handover_note as _note
 import rigcore.common.parked as _parked
+import rigcore.common.places as _places
 import rigcore.common.prompts as _prompts
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.scrub as _scrub
@@ -583,6 +584,9 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
         return None
     if row.get("handed_over"):
         return None
+    if status != "running" and end_unfinished(row):
+        finish_end(cid, row)                                      # the rig ended it, the stop came late: committed, claims freed, the end told now
+        return None
     if not _hold.ready(row, time.time())[0]:
         return None                                               # a failed attempt is not repeated every pass
     # Merged work needs no hand-over: the branch is in master, and the conversation over it is history. This check
@@ -781,12 +785,14 @@ def _stopped(cid, tries=3):
     return False
 
 
-def _end_over_ceiling(cid, row, projects, branch, rung, why, stop_why=None):
+def _end_over_ceiling(cid, row, projects, branch, rung, why, stop_why=None, stop=True):
     """The ladder ended for a room over the calls ceiling (`split`, or `park` for a stage of a stage): the room is stopped and the stop is checked
     before anything is released - a room still running keeps its claims and the next pass asks again (the ladder is already recorded and
-    is told once). Then its work is committed, its claims freed, and `lanes.end_ladder` says what happens next (the dispatcher reads the
-    `ladder_state` and cuts or parks the task: no new room opens on it)."""
-    _stop_and_pause(cid, **({"why": stop_why} if stop_why else {}))
+    is told once; `finish_end` is that pass for a room that stopped late). Then its work is committed, its claims freed, and `lanes.end_ladder`
+    says what happens next (the dispatcher reads the `ladder_state` and cuts or parks the task: no new room opens on it). `stop=False`: the
+    caller saw the room stopped already, so it is not paused (and its pause recorded) a second time."""
+    if stop:
+        _stop_and_pause(cid, **({"why": stop_why} if stop_why else {}))
     if not _stopped(cid):
         _common.log("передача:", "%s: стеля викликів - кімната не зупинилась, claim не звільняю" % str(cid)[:8])
         return False
@@ -799,6 +805,29 @@ def _end_over_ceiling(cid, row, projects, branch, rung, why, stop_why=None):
     _lanes.end_ladder(cid, row, rung)
     _common.log("передача:", "%s: стеля викликів (%s) - драбина закінчилась: %s" % (str(cid)[:8], why, rung))
     return True
+
+
+def end_unfinished(row):
+    """True when the rig ended this room on purpose (`ceiling_cut`: the calls ceiling, the action budget, a repeat), its ladder's end is
+    recorded (`ladder_state` rung split or park) and that ending never finished: the stop was not seen in time, so the work was not committed,
+    the claims not freed and the end not told (`lanes.end_ladder` sets `told`). A handed-over room is its heir's business."""
+    state = (row or {}).get("ladder_state")
+    state = state if isinstance(state, dict) else {}
+    return bool((row or {}).get("ceiling_cut") and state.get("rung") in _places.LADDER_ENDS and not state.get("told")
+                and not (row or {}).get("handed_over"))
+
+
+def finish_end(cid, row):
+    """Finish the ending `end_unfinished` names, now that the room is not running (`maybe_auto_handover`, every poll of the room): its work
+    committed, its claims freed, the end told. Every ending of this kind waited for "the next step" of the room to try again (`nudge_budget`
+    counts actions), and a room paused by the ending takes none: 689747e6 (pie-js, 2026-10-26 20:18) was paused at 262 actions, the canvas
+    showed the stop 16 minutes later, and its claims, its uncommitted work and its place stayed with it. True when the ending finished."""
+    state = row.get("ladder_state") or {}
+    projects = row.get("projects") or []
+    done = _end_over_ceiling(cid, row, projects, task_branch_of(cid, row, projects), state.get("rung"), str(state.get("why") or ""), stop=False)
+    if done:
+        _common.log("handover:", "%s: the end of its ladder finished after the stop (%s)" % (str(cid)[:8], state.get("rung")))
+    return done
 
 
 def action_budget():
@@ -1377,4 +1406,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", str(_waits.WATCH_DEBOUNCE_S)))
 
-__all__ = ['BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
