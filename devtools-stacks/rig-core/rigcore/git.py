@@ -417,6 +417,32 @@ def merge_state(root):
     return "MERGING" in lines, [ln[len("MARKED:"):] for ln in lines if ln.startswith("MARKED:")]
 
 
+UNTRACK_MAX = 500        # the most index removals one commit makes for files the branch's .gitignore newly ignores
+
+
+def untrack_newly_ignored_cmd(root):
+    """The shell that stages the index removal (`git rm --cached`: the file stays on disk) of every tracked file the BRANCH newly ignores:
+    a tracked file the ignore rules match now (`ls-files -ci --exclude-standard`) whose matching rule (`check-ignore -v --no-index`) is a line
+    of a `.gitignore` in the tree that the branch's merge-base with the base branch (`base_branch_cmd`, the one rule) does not have. A file
+    tracked and ignored on the base already, a rule from outside the tree (`info/exclude`, `core.excludesFile`) and a quoted path are left
+    alone; at most `UNTRACK_MAX`. Prints `UNTRACKED:<path>` per file. A room cannot do this (`deny-git-writes` refuses every git write, `git
+    rm --cached` too), so before this no room could stop tracking a file it had just put in `.gitignore` (0e114731, pie-js-untrack-example-
+    bundles, 2026-10-26: 7 bundles, `blocked`)."""
+    quoted = shlex.quote(str(root))
+    return (base_branch_cmd(root) +
+            "cd %s 2>/dev/null || exit 0; MB=$(git merge-base HEAD \"$BASE\" 2>/dev/null) || exit 0; [ -n \"$MB\" ] || exit 0; "
+            "TAB=$(printf '\\t'); "
+            "git ls-files -ci --exclude-standard 2>/dev/null | git check-ignore -v --no-index --stdin 2>/dev/null | "
+            "while IFS=\"$TAB\" read -r src path; do "
+            "case \"$path\" in '\"'*|'') continue;; esac; "
+            "file=${src%%%%:*}; rest=${src#*:}; pat=${rest#*:}; "
+            "case \"$file\" in ''|/*|../*|.git/*) continue;; esac; "
+            "git show \"$MB:$file\" 2>/dev/null | tr -d '\\r' | sed 's/[[:space:]]*$//' | grep -Fxq -- \"$pat\" && continue; "
+            "printf '%%s\\n' \"$path\"; "
+            "done | head -n %d | while IFS= read -r path; do git rm --cached -q --ignore-unmatch -- \"$path\" >/dev/null 2>&1 && echo \"UNTRACKED:$path\"; done"
+            % (quoted, UNTRACK_MAX))
+
+
 def git_commit_task(projects, title, cid=None, extra=None):
     """A local commit per project. It sends nothing: origin is not mentioned here at all.
 
@@ -458,6 +484,13 @@ def git_commit_task(projects, title, cid=None, extra=None):
                     {"command": "git -C %s reset -q -- %s"
                                 % (root, junk_pathspecs(project=project, cid=cid)),
                      "timeout": 90})
+            # A file the branch's own .gitignore now ignores leaves the index (it stays on disk): the one index removal a room needs and
+            # cannot make itself. After the junk reset above, which would put a removed path back.
+            gone = _canvas.oh_post("/bash/execute_bash_command", {"command": untrack_newly_ignored_cmd(root), "timeout": 120}) or {}
+            untracked = [line[len("UNTRACKED:"):] for line in str(gone.get("stdout") or "").splitlines() if line.startswith("UNTRACKED:")]
+            if untracked:
+                _common.log("commit:", "%s: %d tracked file(s) the branch newly ignores left the index (kept on disk): %s"
+                            % (project, len(untracked), ", ".join(untracked[:5])))
             staged = _canvas.oh_post("/bash/execute_bash_command",
                              {"command": "git -C %s diff --cached --numstat | wc -l" % root,
                               "timeout": 90}) or {}
@@ -1650,4 +1683,4 @@ HYGIENE_JUNK_DEFAULT = (
 HYGIENE_TASK_AWARE = ("PROJECT-MAP.md",)
 BASE_RULE_SH = _basebranch.RULE_SH          # the one base-branch rule (rigcore.common.basebranch): its shell form, for the canvas shell
 _hooks.set_task_done(task_done_sentence)
-__all__ = ['VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'merge_state', 'git_secrets_in_staged', 'git_start_branch', 'head_contains', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'row_head', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']
+__all__ = ['UNTRACK_MAX', 'untrack_newly_ignored_cmd', 'VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'merge_state', 'git_secrets_in_staged', 'git_start_branch', 'head_contains', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'row_head', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']

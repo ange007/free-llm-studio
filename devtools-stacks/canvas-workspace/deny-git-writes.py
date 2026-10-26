@@ -127,6 +127,13 @@ def reason_git(what):
             "Keep working." % what.strip()[:160])
 
 
+def reason_untrack(what):
+    # 0e114731 (2026-10-26) reported `blocked` on `git rm --cached`: stopping tracking a file is the rig's commit's job, by the .gitignore.
+    return ("git write refused by hook: `%s` writes git. To stop tracking a file and keep it on disk, add it to .gitignore: "
+            "when the rig commits your work it also removes from the index every tracked file your branch's .gitignore newly ignores.\n"
+            "Keep working." % what.strip()[:160])
+
+
 def reason_init(what, where):
     return ("git init refused by hook: `%s` would make %s a repository of its own. A project's tree "
             "under /workspace already is one (or was released on purpose), and a second `.git` there "
@@ -409,6 +416,8 @@ def judge_git(args, whole):
     if sub in ALWAYS:
         if sub == "apply" and flags and set(f.split("=")[0] for f in flags) <= READ_ONLY_FLAGS_APPLY:
             return
+        if sub == "rm" and "--cached" in flags:
+            raise Refuse(reason_untrack(shown))
         deny()
     if sub == "branch":
         writes = {"-d", "-D", "-m", "-M", "-c", "-C", "-f", "--force", "--delete", "--move", "--copy",
