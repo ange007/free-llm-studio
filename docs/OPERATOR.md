@@ -2768,3 +2768,21 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   were opened after the second failure; 2 of the 12 merged.
 - Apply: nothing to migrate - a record that says `park` for a stage is read under the current rule. To watch it: the dispatcher log says `splitting <project>/<stage>
   before dispatch: its ladder ended: ...`; the new stage files are `<stage>-s<N>-<slug>.md`.
+
+### Four answers that disagreed with themselves (operator triage of parked tasks, 2026-10-26)
+- Rule: the round guard (`gate.rounds`, s1 and s2) counts a deleted or emptied test only when the BASE has that file (`worse_reasons` asks the round's own
+  diff over the base, `current["deleted_tests"]`/`["emptied_tests"]`), and reads every diff with rename detection (`-M`): a test the branch itself added and
+  later removed, and a `git mv` of a spec, are not deletions. Why: room 38d600cf (vbb-tests-schema-roundtrip-fixtures) was reset twice to round 1 for removing
+  the stray `tests/fixtures/roundtrip.spec.ts` it had added and its reviewer asked it to remove.
+- Rule: "з нуля" (`dispatch_task(from_scratch=True)`) means the base: the reset branch is continued as it is, never a `refs/rig/best` checkpoint of the
+  abandoned head (`redispatch_base` is not asked). It lifts what the owner's "clear" lifts (one `cleared_on`, `dispatching.clear_task`, the same write as
+  "start anyway") and the room is the owner's own start (`owner_started`), which the parked-rooms sweep leaves running. Why: f9ace640 (pie-js-30-s4) started
+  from 7da63aad's checkpoint 7b9f8b7 after the owner's scratch, and the red_gate_same park the dispatch had skipped paused it after 7 calls.
+- Rule: a piece of work that waits for the owner - a stage-0 branch carried to the last stage, a green, approved, unmerged branch (`ready_unmerged`) - outranks
+  every park and cap in `parked.owner_hold_detail`: a counted failure does not undo a branch that works. It still holds every new room. Why:
+  vbb-ux-delete-confirm-to-undo-toast showed as given up (the `attempts` cap) while room cbb5cab3 was green, approved and mergeable.
+- Rule: the queue's door (`taskready.check_ready`) and the splitter's stage validator (`split.validate_plan`) refuse a `check:` that runs only test files
+  already in the tree unless `check_expect: red` says the test fails on the base now (`measure.existing_on_base`, the static half of the dispatcher's
+  `check_green_on_base`, which stays as the backstop); the door also refuses a `check:` test file the project's runner never collects
+  (`collected.collected_by_runner`, which now follows a vitest config that re-exports another and its `root:`). Why: 3 of 11 parked owner cards on
+  2026-10-26 (33-89 h) were checks on an existing test; two efi tasks named `tests/vitest/<id>.spec.ts`, outside the runner's `unit/**`.
