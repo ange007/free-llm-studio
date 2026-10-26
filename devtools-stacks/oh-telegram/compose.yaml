@@ -96,14 +96,14 @@ services:
       # rig-bridge-2026-09-15: read-only spend numbers litellm-usage-push already carries off
       # the gateway every 15 minutes - budget_watch() reads this instead of the admin-only
       # /spend/logs its virtual key was never allowed to call.
-      - /mnt/mega/free-llm/devtools-stacks/litellm/usage.json:/usage.json:ro
+      - /mnt/mega/free-llm-studio/devtools-stacks/litellm/usage.json:/usage.json:ro
       # rig-bridge-2026-10-03-the-reviewer-is-the-authors-model: the ratings the reviewer choice compares
       # (`rigcore.review.independence`), carried by litellm-usage-push beside usage.json.
-      - /mnt/mega/free-llm/devtools-stacks/litellm/quality-index.json:/quality-index.json:ro
+      - /mnt/mega/free-llm-studio/devtools-stacks/litellm/quality-index.json:/quality-index.json:ro
       # rig-model-2026-10-21-the-planner-publishes-each-lanes-derived-floor: guard.json carries the floor each lane admits a head by (`lane_floors`,
       # written by the planner), the review lane's bar for the strength of an approval (`independence.published_floor`). Missing or older than a day:
       # the reader keeps its own quantile.
-      - /mnt/mega/free-llm/devtools-stacks/litellm/guard.json:/guard.json:ro
+      - /mnt/mega/free-llm-studio/devtools-stacks/litellm/guard.json:/guard.json:ro
     logging:
       driver: json-file
       options:

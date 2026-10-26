@@ -1126,7 +1126,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - rig-ship installs a baked file itself (toolchain packs G1, 2026-10-25): a changed file that `baked-files check` lists
   as baked is written into the stack's build context on CT 109 (`/opt/stacks/<stack>/<file>`, backed up like any
   write), then `baked-files sync --stack <stack>` rebuilds the service, and VERIFY reads the container's md5. A failed
-  sync fails the ship. The stack's Dockerfile or compose file is still refused (`docker compose up -d --build`).
+  sync fails the ship. The stack's Dockerfile or compose file is still refused (`docker compose up -d --build`)
+  unless its live copy already holds the change: a stack file of a `docker compose` stack on CT 109 (oh-telegram, agent-canvas, proxy,
+  searxng, ntfy, playwright-mcp) whose `/opt/stacks/<stack>/<file>` md5 equals the blob, and `host-scripts/rig.conf` when every KEY=value line
+  the commit adds or changes is in `/etc/rig.conf` on every host, are settled as `already live` (a `skip` line of the plan, read-only checks;
+  2026-10-26). A stale or unread copy still refuses the ship, with the reason. The legacy `openhands/skills/` is a skip: its live twin is
+  `openhands-canvas/skills/`, which oh-provision lays over it. `systemd/openhands-serve.service` (the retired server's unit, disabled) is a plain
+  write to CT 109.
 
 ### Client tools are versioned by name
 - Rule: when a canvas client tool's parameter schema changes in `bridge.py`, bump the version in its name

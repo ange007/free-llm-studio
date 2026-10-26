@@ -206,7 +206,7 @@ TARGET_LISTS = {
             rig-backup-verify.service rig-backup-verify.timer rig-backup.service rig-backup.timer rig-carry-tools
             rig-gateway-watch rig-guest-trim rig-guest-trim.service rig-guest-trim.timer rig-health-daily
             rig-health-daily.service rig-health-daily.timer rig-health-morning.service rig-health-morning.timer
-            rig-host-memory rig-hv-pull rig-inventory
+            rig-host-memory rig-hv-pull rig-inventory model-audit-report
             rig-nfs-stall-proof rig-notify-unit-failed rig-rest-server.service rig-serial-log rig-serial-log@.service rig-storage-guard
             rig-storage-guard.service rig-storage-guard.timer rig-test-cap rig-update rig-update-status.service
             rig-update-status.timer rig-vhost-nfs-guard rig-watchdog-module.service rigguests.py
@@ -220,7 +220,7 @@ TARGET_LISTS = {
             pilot-room-flag plan-coverage project-brief project-map project-notes-publish project-shapes
             review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service
             rig-backup-verify.timer rig-backup.service rig-backup.timer rig-dirt rig-idle-alarm
-            rig-inventory-local rig-mirror-drift rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
+            rig-inventory rig-inventory-local rig-mirror-drift rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
             rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py room-failures
             room-failures-digest.service room-failures-digest.timer room-failures.service room-failures.timer
             room-outcome-audit room-preview-gc room-superseded-close room-superseded-close.service
@@ -369,13 +369,15 @@ RUNS_FROM_CHECKOUT = {"host-scripts/rig-stack-env": "runs from the CT 109 kit ch
 # `baked-files check` proves the container holds the new blob. The reason below is what is left refused: a file of the stack that is not
 # baked (its Dockerfile, its compose file). The other rows (the sandbox image's /usr/local/lib/rig, ...) have no such check at all.
 BAKED = "baked"
+STACK_FILE = "stack-file"      # a compose stack of CT 109: its file is settled "already live" when /opt/stacks/<rel> holds the blob (settle_procedure)
+CONF_LINES = "conf-lines"      # a per-host config: settled "already live" when every changed KEY=value line is in each host's /etc/rig.conf
 MANUAL_PREFIXES = (
     ("serverkit-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
     ("conversation-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
     ("websearch-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
     ("snippet-mcp/", "a file of a stack whose code is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
-    ("oh-telegram/Dockerfile", "the oh-telegram image: `docker compose up -d --build` on CT 109"),
-    ("oh-telegram/compose.yaml", "the oh-telegram stack: `docker compose up -d` on CT 109"),
+    ("oh-telegram/Dockerfile", "the oh-telegram image: `docker compose up -d --build` on CT 109", STACK_FILE),
+    ("oh-telegram/compose.yaml", "the oh-telegram stack: `docker compose up -d` on CT 109", STACK_FILE),
     ("oh-telegram/data/", "runtime state of the bridge, not code"),
     ("canvas-workspace/ai_command.py", "baked into the agent sandbox image (/usr/local/lib/rig)"),
     ("canvas-workspace/ai-tasks.json", "baked into the agent sandbox image (/usr/local/lib/rig)"),
@@ -383,7 +385,7 @@ MANUAL_PREFIXES = (
     ("canvas-workspace/ctags-into-sandbox", "baked into the agent sandbox image"),
     ("canvas-workspace/sudoers-openhands", "a sudoers file: visudo-check it and place it by hand"),
     ("etc-openhands/", "a per-host config the rig renders; ship by hand"),
-    ("host-scripts/rig.conf", "per-host /etc/rig.conf (differs on every host)"),
+    ("host-scripts/rig.conf", "per-host /etc/rig.conf (differs on every host)", CONF_LINES),
     ("host-scripts/rig-backup-verify-store.conf", "per-host backup config"),
     ("litellm/90-timeout-stop.conf", "a systemd drop-in of litellm.service on 104: place and daemon-reload by hand"),
     ("litellm/92-memory-max.conf", "a systemd drop-in of litellm.service on 104: place and daemon-reload by hand"),
@@ -391,13 +393,13 @@ MANUAL_PREFIXES = (
     ("litellm/ollama-watchdog", "lives on local-model CT 110, outside rig-ship"),
     ("systemd/ollama", "lives on local-model CT 110, outside rig-ship"),
     ("app-stacks/", "compose stacks on VM 105: `docker compose` there"),
-    ("agent-canvas/", "a compose stack: `docker compose` on CT 109"),
+    ("agent-canvas/", "a compose stack: `docker compose` on CT 109", STACK_FILE),
     ("openhands/", "a compose stack: `docker compose` on CT 109"),
     ("openhands-canvas/", "canvas skills, installed by oh-provision"),
-    ("playwright-mcp/", "a compose stack: `docker compose` on CT 109"),
-    ("proxy/", "the traefik stack: `docker compose` on CT 109"),
-    ("searxng/", "a compose stack: `docker compose` on CT 109"),
-    ("ntfy/", "a compose stack: `docker compose` on CT 109"),
+    ("playwright-mcp/", "a compose stack: `docker compose` on CT 109", STACK_FILE),
+    ("proxy/", "the traefik stack: `docker compose` on CT 109", STACK_FILE),
+    ("searxng/", "a compose stack: `docker compose` on CT 109", STACK_FILE),
+    ("ntfy/", "a compose stack: `docker compose` on CT 109", STACK_FILE),
     ("local-model/", "local-model CT 110, outside rig-ship"),
     ("rig-backup.d/", "backup definitions under /etc on each host: ship by hand"),
 )
@@ -545,6 +547,10 @@ for _n in ("set.json", "review.json"):
 for _n in ("env.py", "notify.py"):
     EXACT[ROOT_PREFIX + "litellm/lib/" + _n] = Res("files", [Target("104", LITELLM_LIB_DIR + "/" + _n, "write")], (), "")
 EXACT[ROOT_PREFIX + "litellm/hooks.env"] = Res("files", [Target("104", "/etc/litellm/hooks.env", "write")], (), "")
+# The legacy agent server's unit: retired (disabled and inactive on CT 109 since the canvas replaced it) but still installed there, so it is
+# a plain write like any unit. Not a name of TARGET_LISTS on purpose: those names also get a failure hook (ONFAILURE_SHARED), which a unit
+# that never runs does not need. An inactive unit is only daemon-reloaded, never restarted.
+EXACT[ROOT_PREFIX + "systemd/openhands-serve.service"] = Res("files", [Target("109", SD + "/openhands-serve.service", "write")], (), "")
 # The rig's half of the core's units (design 2026-10-18, W6): a core unit does not name who to tell when it fails; this
 # rig adds `OnFailure=rig-notify@%n.service` as a drop-in. The drop-in directory does not exist until the first ship.
 ONFAILURE_DROPIN_UNITS = ("last-chance-scrub", "litellm-memory-watch", "litellm-reload-recheck", "quota-replan",
@@ -785,6 +791,10 @@ def resolve(path):
         return Res("files", [Target("109", SUBAGENTS_SOURCE + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
     if rel.startswith("openhands/oh-subagents/") and rel.endswith(".md") and rel.count("/") == 2:
         return Res("skip", [], (), "the twin of oh-subagents/ that oh-provision copies (tests hold the two equal); rig-ship installs oh-subagents/")
+    if rel.startswith("openhands/skills/"):
+        # The legacy skills tree is what oh-provision copies FIRST into /root/.openhands-canvas/skills; openhands-canvas/skills/ is copied over it
+        # and wins, so every file here has a live twin that rig-ship installs from there (CT 109 has no /root/.openhands/skills at all).
+        return Res("skip", [], (), "the legacy twin of openhands-canvas/skills/ that oh-provision copies first (the canvas copy is laid over it and is the live one); rig-ship installs openhands-canvas/skills/")
     if rel == "canvas-workspace/hooks.json":
         return Res("files", [Target("109", "/root/canvas-workspace/hooks.json", "write")], (), "")   # oh-hooks-apply's HOOKS_SOURCE
     if rel.startswith("openhands-canvas/skills/") and rel.endswith(".md"):
@@ -1062,6 +1072,102 @@ def settle_baked(refusals, statuses, new_md5, facts):
             installed = entry.get("context_md5") == want and entry.get("container_md5") == want
             done.append(BakedDone(path, stack, file, entry.get("service") or stack, entry.get("container_path") or "?", want, not installed))
     return done, kept
+
+
+RIG_CONF_LIVE = "/etc/rig.conf"
+
+
+def procedure_row(path):
+    """A repo path under a STACK_FILE or CONF_LINES row of MANUAL_PREFIXES -> ("stack", host, live path) / ("conf", None, None), else None. A
+    stack file lives at /opt/stacks/<the path under the row's directory> on CT 109: the first segment of the path is the stack. Pure."""
+    if not path.startswith(ROOT_PREFIX):
+        return None
+    rel = path[len(ROOT_PREFIX):]
+    for prefix, _why, *kind in MANUAL_PREFIXES:
+        whole = rel == prefix if not prefix.endswith("/") else rel.startswith(prefix) and len(rel) > len(prefix)
+        if STACK_FILE in kind and whole:
+            return "stack", "109", "%s/%s" % (BAKED_STACKS_DIR, rel)
+        if CONF_LINES in kind and rel == prefix:
+            return "conf", None, None
+    return None
+
+
+def parse_conf_lines(text):
+    """`KEY=value` lines of a rig.conf-style text (comments and blanks left out, one pair of quotes off a value, the last line of a key wins)
+    -> {key: value}. Pure."""
+    out = {}
+    for raw in (text or "").replace("\r", "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        out[key.strip()] = value
+    return out
+
+
+def changed_conf_lines(old_text, new_text):
+    """The KEY=value lines a commit adds or changes in a rig.conf-style file -> [(key, value)] (a key it removes is no line to prove). Pure."""
+    old = parse_conf_lines(old_text)
+    return [(k, v) for k, v in parse_conf_lines(new_text).items() if old.get(k) != v]
+
+
+def procedure_wants(refusals, statuses):
+    """What settle_procedure must read: ({(host, live path)} of stack files to md5, True when a rig.conf line is to be proved). Pure."""
+    stack, conf = set(), False
+    for path, why in refusals:
+        row = procedure_row(path)
+        if row is None or statuses.get(path) == "D" or why != resolve(path).reason:
+            continue
+        if row[0] == "stack":
+            stack.add(row[1:])
+        else:
+            conf = True
+    return stack, conf
+
+
+def settle_procedure(refusals, statuses, blobs, md5_live, conf_live):
+    """A file another procedure installs (a compose stack's file, the per-host rig.conf) whose live copy ALREADY holds the change is not a
+    refusal: it is settled as "already live" and named in the plan. blobs(path) -> (old bytes or None, new bytes or None); md5_live
+    {(host, live): md5 | None | str (why it could not be read)}; conf_live {host: {key: value} | str (why it could not be read)}.
+    A stack file is settled when the md5 of /opt/stacks/<stack>/<file> on CT 109 equals the blob; rig.conf when every KEY=value line the
+    commit adds or changes is in /etc/rig.conf of EVERY host. A deleted file, a stale or unread copy stays refused (the reason says why).
+    -> (skips [(path, why)], refusals). Pure."""
+    skips, kept = [], []
+    for path, why in refusals:
+        row = procedure_row(path)
+        if row is None or statuses.get(path) == "D" or why != resolve(path).reason:
+            kept.append((path, why))
+            continue
+        old, new = blobs(path)
+        if new is None:
+            kept.append((path, why))
+        elif row[0] == "stack":
+            host, live = row[1:]
+            got = md5_live.get((host, live))
+            if got == md5_of(new):
+                skips.append((path, "already live: the md5 of %s:%s equals the blob" % (host, live)))
+            else:
+                state = ("is absent" if got is None else "differs from the blob" if re.fullmatch(r"[0-9a-f]{32}", got or "")
+                         else "could not be read: %s" % (got or "no answer"))
+                kept.append((path, "%s\n      (the live copy %s:%s %s)" % (why, host, live, state)))
+        else:
+            lines = changed_conf_lines((old or b"").decode("utf-8", "replace"), new.decode("utf-8", "replace"))
+            lacking = []
+            for host in HOST_ORDER:
+                have = conf_live.get(host)
+                if not isinstance(have, dict):
+                    lacking.append("%s: could not be read (%s)" % (host, have or "no answer"))
+                    continue
+                lacking += ["%s: %s=%s" % (host, k, v) for k, v in lines if have.get(k) != v]
+            if lacking:
+                kept.append((path, "%s\n      (%s of this change is not live: %s)" % (why, RIG_CONF_LIVE, "; ".join(lacking))))
+            else:
+                skips.append((path, "already live: %s on every host holds %s" % (
+                    RIG_CONF_LIVE, ", ".join("%s=%s" % kv for kv in lines) if lines else "the change (no KEY=value line changed)")))
+    return skips, kept
 
 
 def base_table_resolver(source):
@@ -1657,6 +1763,29 @@ def live_baked(tr, stacks):
     return out
 
 
+def live_procedure(tr, stack_files, conf):
+    """Read-only facts for settle_procedure -> ({(host, live): md5 | None | str why}, {host: {key: value} | str why}). stack_files:
+    {(host, live path)}; conf: True to read /etc/rig.conf on every host. Never raises: what cannot be read stays refused, with the reason."""
+    md5s, confs = {}, {}
+    for host in HOST_ORDER:
+        paths = sorted(live for h, live in stack_files if h == host)
+        if paths:
+            try:
+                rc, text = tr.run(host, script_md5(paths), timeout=60)
+                got = parse_md5_output(text)
+            except Exception as exc:
+                rc, got, text = 1, {}, "%s: %s" % (type(exc).__name__, exc)
+            for p in paths:
+                md5s[(host, p)] = got[p] if rc == 0 and p in got else "rc=%s: %s" % (rc, text.strip()[-120:])
+        if conf:
+            try:
+                rc, text = tr.run(host, "cat -- %s" % shlex.quote(RIG_CONF_LIVE), timeout=60)
+                confs[host] = parse_conf_lines(text) if rc == 0 else "rc=%s: %s" % (rc, text.strip()[-120:])
+            except Exception as exc:
+                confs[host] = "%s: %s" % (type(exc).__name__, exc)
+    return md5s, confs
+
+
 def live_core_pin(tr, tolerant=False):
     """The commit CORE_PIN holds on 104: a sha, None (no file) or UNREACHABLE (a dry run that could not ask). Read-only."""
     rc, text = tr.run("104", script_core_pin_read(), timeout=60)
@@ -1968,6 +2097,13 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     retired, refusals = settle_retired(refusals, {p: st for st, p in changes}, old_targets,
                                        retired_rows((g.blob(sha, RETIRED_LIST) or b"").decode("utf-8", "replace")))
     plan = plan._replace(skips=list(plan.skips) + retired)
+    # A file another procedure installs (a compose stack's file, the per-host rig.conf): when its live copy already holds the change (a rename
+    # tool or a hand step got there first) it is settled as "already live" and named in the plan; a stale or unread copy stays refused.
+    # Read-only, and asked only when such a file changed.
+    proc_files, proc_conf = procedure_wants(refusals, {p: st for st, p in changes})
+    proc_md5, proc_confs = live_procedure(tr, proc_files, proc_conf) if proc_files or proc_conf else ({}, {})
+    settled, refusals = settle_procedure(refusals, {p: st for st, p in changes}, lambda p: (base_blob.get(p), new_blob.get(p)), proc_md5, proc_confs)
+    plan = plan._replace(skips=list(plan.skips) + settled)
     removal_items = [Item(path, "D", host, live_path, "check") for path, targets in removal for host, live_path in targets]
     # The files of a failed ship (journal): also drift-checked, whatever this commit changes - an unrecorded file must not ride along.
     pending = j.pending_ships(entries)

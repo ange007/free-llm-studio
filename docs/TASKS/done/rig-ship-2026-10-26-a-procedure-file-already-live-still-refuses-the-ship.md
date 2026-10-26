@@ -1,6 +1,9 @@
 ---
 id: rig-ship-2026-10-26-a-procedure-file-already-live-still-refuses-the-ship
 project: free-llm-studio
+status: done
+resolved_on: 2026-10-26
+outcome: "rig-ship settles a compose-stack file and rig.conf whose live copy already holds the change as already live; the six files take the new name, PROCEDURE_PENDING is empty, the legacy skills are a skip, the three installed literals have table rows (the first ship needs a hand placement of three files)"
 source: operator
 severity: major
 depends_on: []

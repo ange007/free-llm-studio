@@ -486,7 +486,7 @@ _REAL = {"record": rs.record, "record_refusal": rs.record_refusal, "stack_env_st
 
 
 def run_main(monkeypatch, git, argv, live=None, record=None, tty=False, pin_live=None, core_repo=None, baked=None, state_dir=None,
-             record_refusal=None, stack_env=None):
+             record_refusal=None, stack_env=None, procedure=None):
     # The core repository the pin is checked against: by default it holds the pinned commit at the pinned tree, on its main.
     monkeypatch.setattr(rs, "core_repo_facts", core_repo or (lambda commit: rs.CoreRepo(True, "/core", CORE_TREE, True)))
     monkeypatch.setattr(rs, "repo_root", lambda: "/fake")
@@ -494,6 +494,7 @@ def run_main(monkeypatch, git, argv, live=None, record=None, tty=False, pin_live
     monkeypatch.setattr(rs, "live_md5s", live or (lambda *a, **k: pytest.fail("a host was asked")))
     monkeypatch.setattr(rs, "live_core_pin", pin_live or (lambda *a, **k: pytest.fail("CORE_PIN was read")))
     monkeypatch.setattr(rs, "live_baked", baked or (lambda *a, **k: pytest.fail("baked-files was asked")))
+    monkeypatch.setattr(rs, "live_procedure", procedure or (lambda *a, **k: pytest.fail("a procedure file was read on a host")))
     rec = record or (lambda *a, **k: pytest.fail("record was called"))
     # record() returns its status table; a stand-in that only notes the call is a clean record. record="real": the real record() (a test with a
     # real repository); record_refusal="real": the real look at the main checkout.
@@ -1360,4 +1361,151 @@ def test_the_sync_data_and_its_reader_reach_the_app_host_and_the_rigcore_release
         assert [(t.host, t.live) for t in res.targets] == [("105", "/usr/local/lib/rig-sync/" + name)]
     assert targets("rig-core/rigcore/common/projectsource.py") == [("105", "/usr/local/lib/projectsource.py", "write")]
     assert targets("host-scripts/rig-mega-mount-guard") == [("serv1", "/usr/local/bin/rig-mega-mount-guard", "write")]
+
+
+# ---- a procedure file whose live copy already holds the change is "already live", not a refusal (task rig-ship-2026-10-26-a-procedure-file-...) ----
+
+COMPOSE = DS + "oh-telegram/compose.yaml"
+RIG_CONF = DS + "host-scripts/rig.conf"
+OLD_COMPOSE = b"bind: /mnt/mega/old-name/x\n"
+NEW_COMPOSE = b"bind: /mnt/mega/free-llm-studio/x\n"
+OLD_CONF = b"# per host\nKIT_DIR=old-name\nROOT=/opt/data\n"
+NEW_CONF = b"# per host\nKIT_DIR=free-llm-studio\nROOT=/opt/data\n"
+COMPOSE_LIVE = ("109", "/opt/stacks/oh-telegram/compose.yaml")
+
+
+def _reasons(*paths):
+    return [(p, rs.resolve(p).reason) for p in paths]
+
+
+def _blobs(path):
+    return {COMPOSE: (OLD_COMPOSE, NEW_COMPOSE), RIG_CONF: (OLD_CONF, NEW_CONF)}[path]
+
+
+def test_the_procedure_rows_name_where_a_stack_file_lives_and_nothing_else_does():
+    assert rs.procedure_row(COMPOSE) == ("stack", "109", "/opt/stacks/oh-telegram/compose.yaml")
+    assert rs.procedure_row(DS + "oh-telegram/Dockerfile") == ("stack", "109", "/opt/stacks/oh-telegram/Dockerfile")
+    assert rs.procedure_row(DS + "searxng/settings.yml") == ("stack", "109", "/opt/stacks/searxng/settings.yml")
+    assert rs.procedure_row(RIG_CONF) == ("conf", None, None)
+    for path in (DS + "oh-telegram/data/state.json", DS + "serverkit-mcp/server.py", DS + "app-stacks/x/compose.yaml", DS + "searxng/",   # a directory is no file
+                 DS + "oh-telegram/compose.yaml.bak", "oh-telegram/compose.yaml", DS + "host-scripts/rig.confx"):
+        assert rs.procedure_row(path) is None, path
+
+
+def test_changed_conf_lines_are_the_added_and_changed_pairs_only():
+    assert rs.changed_conf_lines(OLD_CONF.decode(), NEW_CONF.decode()) == [("KIT_DIR", "free-llm-studio")]
+    assert rs.changed_conf_lines(None, "A=1\n# c\nB='two'\n") == [("A", "1"), ("B", "two")]
+    assert rs.changed_conf_lines("A=1\nB=2\n", "A=1\n") == [], "a removed key is no line to prove"
+    assert rs.changed_conf_lines("A=1\n", "# only a comment\nA=1\n") == []
+
+
+def test_a_stack_file_whose_live_md5_equals_the_blob_is_settled_already_live_and_named():
+    skips, kept = rs.settle_procedure(_reasons(COMPOSE), {COMPOSE: "M"}, _blobs, {COMPOSE_LIVE: rs.md5_of(NEW_COMPOSE)}, {})
+    assert kept == [] and [p for p, _w in skips] == [COMPOSE] and "already live" in skips[0][1] and "/opt/stacks/oh-telegram/compose.yaml" in skips[0][1]
+
+
+def test_a_stack_file_that_is_stale_absent_or_unread_stays_refused_with_the_reason():
+    why = rs.resolve(COMPOSE).reason
+    for got, word in ((rs.md5_of(OLD_COMPOSE), "differs from the blob"), (None, "is absent"), ("rc=255: no route", "could not be read: rc=255")):
+        skips, kept = rs.settle_procedure([(COMPOSE, why)], {COMPOSE: "M"}, _blobs, {COMPOSE_LIVE: got}, {})
+        assert skips == [] and kept[0][1].startswith(why) and word in kept[0][1], (got, kept)
+    skips, kept = rs.settle_procedure([(COMPOSE, why)], {COMPOSE: "M"}, _blobs, {}, {})
+    assert skips == [] and "is absent" in kept[0][1], "a file nobody read is not settled"
+
+
+def test_rig_conf_is_settled_when_every_changed_line_is_in_every_hosts_etc_rig_conf():
+    have = {h: {"KIT_DIR": "free-llm-studio", "ROOT": "/elsewhere"} for h in rs.HOST_ORDER}      # other keys differ per host and are not asked
+    skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, _blobs, {}, have)
+    assert kept == [] and "KIT_DIR=free-llm-studio" in skips[0][1] and "already live" in skips[0][1]
+    for bad in ({"KIT_DIR": "old-name"}, {}, "rc=1: gone"):                                       # one host stale, missing the key, unreadable
+        skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, _blobs, {}, dict(have, **{"104": bad}))
+        assert skips == [] and "104" in kept[0][1] and kept[0][1].startswith(rs.resolve(RIG_CONF).reason), bad
+    skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, _blobs, {}, {h: have[h] for h in rs.HOST_ORDER[:3]})
+    assert skips == [] and rs.HOST_ORDER[3] in kept[0][1], "a host nobody read is not settled"
+
+
+def test_a_comment_only_change_of_rig_conf_has_nothing_to_prove_and_is_settled():
+    blobs = lambda p: (OLD_CONF, OLD_CONF + b"# note\n")   # noqa: E731
+    skips, kept = rs.settle_procedure(_reasons(RIG_CONF), {RIG_CONF: "M"}, blobs, {}, {h: {} for h in rs.HOST_ORDER})
+    assert kept == [] and "no KEY=value line changed" in skips[0][1]
+
+
+def test_a_deletion_and_a_refusal_the_settlement_does_not_own_are_never_settled():
+    why = rs.resolve(COMPOSE).reason
+    live = {COMPOSE_LIVE: rs.md5_of(NEW_COMPOSE)}
+    assert rs.settle_procedure([(COMPOSE, why)], {COMPOSE: "D"}, _blobs, live, {}) == ([], [(COMPOSE, why)])
+    assert rs.settle_procedure([(COMPOSE, "other")], {COMPOSE: "M"}, _blobs, live, {}) == ([], [(COMPOSE, "other")])
+    other = (DS + "oh-telegram/data/state.json", rs.resolve(DS + "oh-telegram/data/state.json").reason)
+    assert rs.settle_procedure([other], {other[0]: "M"}, _blobs, live, {}) == ([], [other])
+    assert rs.procedure_wants([(COMPOSE, why), other, (RIG_CONF, rs.resolve(RIG_CONF).reason)], {COMPOSE: "M", RIG_CONF: "D"}) == ({COMPOSE_LIVE}, False)
+
+
+def test_the_procedure_reads_are_read_only_one_call_per_host_and_never_raise():
+    seen = []
+
+    class Tr:
+        def run(self, host, script, stdin=None, timeout=0):
+            seen.append((host, script))
+            if host == "104":
+                raise OSError("no route")
+            return (0, "%s  /opt/stacks/oh-telegram/compose.yaml\n" % rs.md5_of(NEW_COMPOSE)) if "md5sum" in script else (0, "KIT_DIR='free-llm-studio'\n")
+
+    md5s, confs = rs.live_procedure(Tr(), {COMPOSE_LIVE}, True)
+    assert md5s == {COMPOSE_LIVE: rs.md5_of(NEW_COMPOSE)}
+    assert confs["serv1"] == {"KIT_DIR": "free-llm-studio"} and confs["109"] == {"KIT_DIR": "free-llm-studio"} and "OSError" in confs["104"]
+    assert [h for h, _s in seen].count("109") == 2 and all("rm " not in s and ">" not in s for _h, s in seen)
+
+
+def _procedure_git(changes):
+    blobs = {(BASE_SHA, COMPOSE): OLD_COMPOSE, (NEW_SHA, COMPOSE): NEW_COMPOSE, (BASE_SHA, RIG_CONF): OLD_CONF, (NEW_SHA, RIG_CONF): NEW_CONF,
+             (BASE_SHA, SCRIPT): b"old\n", (NEW_SHA, SCRIPT): b"new\n"}
+    return FakeGit(changes, blobs)
+
+
+def test_a_commit_with_procedure_files_already_live_plans_them_as_skips_and_ships_the_rest(monkeypatch, capsys):
+    live = lambda tr, items, tolerant=False: {(i.host, i.live): rs.md5_of(b"old\n") for i in items}   # noqa: E731
+    asked = []
+
+    def procedure(tr, stack, conf):
+        asked.append((sorted(stack), conf))
+        return {COMPOSE_LIVE: rs.md5_of(NEW_COMPOSE)}, {h: {"KIT_DIR": "free-llm-studio"} for h in rs.HOST_ORDER}
+    rc = run_main(monkeypatch, _procedure_git([("M", COMPOSE), ("M", RIG_CONF), ("M", SCRIPT)]), ["NEW", "--dry-run"], live=live, procedure=procedure)
+    out = capsys.readouterr().out
+    assert rc == 0 and "REFUSED" not in out and asked == [([COMPOSE_LIVE], True)]
+    assert any(ln.lstrip().startswith("skip " + COMPOSE) and "already live" in ln for ln in out.splitlines())
+    assert any(ln.lstrip().startswith("skip " + RIG_CONF) and "already live" in ln for ln in out.splitlines())
+    assert any("host-scripts/review-server" in ln and "write" in ln for ln in out.splitlines())
+
+
+def test_a_commit_with_a_stale_procedure_file_is_still_refused_before_anything_is_touched(monkeypatch, capsys):
+    procedure = lambda tr, stack, conf: ({COMPOSE_LIVE: rs.md5_of(OLD_COMPOSE)}, {h: {"KIT_DIR": "old-name"} for h in rs.HOST_ORDER})   # noqa: E731
+    rc = run_main(monkeypatch, _procedure_git([("M", COMPOSE), ("M", RIG_CONF)]), ["NEW", "--dry-run"], procedure=procedure)
+    out = capsys.readouterr().out
+    assert rc != 0 and "REFUSED - nothing was touched" in out and "differs from the blob" in out and "KIT_DIR=free-llm-studio" in out
+
+
+def test_the_legacy_openhands_skills_are_skips_with_a_live_twin_and_the_unit_has_a_destination():
+    res = rs.resolve(DS + "openhands/skills/00-defaults.md")
+    assert res.kind == "skip" and "openhands-canvas/skills" in res.reason
+    assert rs.resolve(DS + "openhands/skills/project-selection/SKILL.md").kind == "skip"
+    assert rs.resolve(DS + "openhands/oh-subagents/x.md").kind == "skip"
+    assert targets("systemd/openhands-serve.service") == [("109", "/etc/systemd/system/openhands-serve.service", "write")]
+    assert targets("host-scripts/rig-inventory") == [("109", "/usr/local/bin/rig-inventory", "write"), ("serv1", "/usr/local/bin/rig-inventory", "write")]
+    assert targets("host-scripts/model-audit-report") == [("serv1", "/usr/local/bin/model-audit-report", "write")]
+    assert not any(n == "openhands-serve.service" for hosts in rs.TARGET_LISTS["systemd"].values() for n in hosts.split()), "no failure hook for a retired unit"
+
+
+def test_every_legacy_skill_has_a_canvas_twin_rig_ship_installs_and_the_two_are_byte_equal():
+    """The legacy file is a skip because its twin is the live one: a legacy-only file, or a legacy edit the twin lacks, would reach no host."""
+    base = os.path.join(conftest.REPO_ROOT, "devtools-stacks")
+    legacy, canvas = os.path.join(base, "openhands", "skills"), os.path.join(base, "openhands-canvas", "skills")
+    for here, _dirs, files in os.walk(legacy):
+        for name in files:
+            mine = os.path.join(here, name)
+            rel = os.path.relpath(mine, legacy).replace(os.sep, "/")
+            twin = os.path.join(canvas, rel)
+            assert os.path.exists(twin), "%s has no twin in openhands-canvas/skills" % mine
+            if rs.resolve(DS + "openhands-canvas/skills/" + rel).kind == "skip":
+                continue                                       # the rendered 01-workspace.md keeps its own row (its canvas copy is generated)
+            assert open(mine, "rb").read() == open(twin, "rb").read(), "%s differs from its canvas twin" % mine
     assert targets("canvas-workspace/canvasroots.py") == [("109", "/root/.openhands-canvas/hooks/canvasroots.py", "write")]
