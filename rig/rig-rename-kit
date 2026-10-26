@@ -51,6 +51,7 @@ MEGA_UNIT = "mega-cmd.service"
 MEGA_START = "start %s for the pair steps" % MEGA_UNIT
 GUEST = "109"
 GUEST_START = "pct start %s (the dev part runs inside it)" % GUEST
+MOUNT_START = "start the projects mount %s (CT 109 waits for it before it starts)"       # % the unit, read through rigconf: no literal name here
 STACK_FILES = ("docker-compose.yml", "docker-compose.worktree.yml", "compose.yaml", "compose.yml", "docker-compose.yaml")
 # Host files that name the kit by path. On VM 105 two daily scripts are in no repository (task
 # rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository):
@@ -367,12 +368,21 @@ def git_link_steps(host, root, here, new):
 
 
 def plan_hv(host, blockers=None):
-    """serv1: KIT_DIR; CT 109 started when the quiesce stopped it (the dev part runs inside it)."""
+    """serv1: KIT_DIR; CT 109 started when the quiesce stopped it (the dev part runs inside it) - and only after the projects mount is active:
+    CT 109's start waits for that mount, which the quiesce holds masked, so without it the start times out and the window stops with the
+    devtools host down (2026-10-26). The mount comes first, journaled with its undo (stopped + masked again after the guest is shut down)."""
+    import rigconf
     steps = [conf_step(host)]
     for path in CONFIGS["hv"]:
         steps.append(rewrite(host, path, "%s: the kit's path -> %s" % (path, NEW)))
     _rc, status = host.run(["pct", "status", GUEST])
     if "stopped" in status:
+        unit = rigconf.mount_unit(rigconf.projects_mount())
+        if host.run(["systemctl", "is-active", "--quiet", unit])[0] != 0:
+            q = shlex.quote(unit)
+            steps.append({"say": MOUNT_START % unit,
+                          "do": ["run", ["sh", "-c", "systemctl unmask %s 2>/dev/null; systemctl start %s" % (q, q)]],
+                          "undo": ["run", ["sh", "-c", "systemctl stop %s; systemctl mask %s 2>/dev/null || systemctl disable %s" % (q, q, q)]]})
         steps.append({"say": GUEST_START, "do": ["run", ["pct", "start", GUEST]], "undo": ["run", ["sh", "-c", "pct shutdown %s" % GUEST]]})
     return [s for s in steps if s]
 
@@ -461,11 +471,14 @@ def status(host, role):
         facts["mega_cmd"] = "masked"                      # this segment started it for the pair steps; the quiesce had it masked
     if role == "hv":
         facts["kit_started_guest"] = GUEST_START in done
+        facts["kit_started_mount"] = any(s.startswith(MOUNT_START.split("%s")[0]) for s in done)
     return facts
 
 
 def refusal(role, facts, hv):
     hv = dict(hv or {})
+    if hv.get("kit_started_mount"):
+        hv["mount_masked"] = True                         # it was, until this segment started it for CT 109
     if hv.get("kit_started_guest"):
         hv["guest"] = "stopped"                           # it was, until this segment started it for the dev part
     return layout().refusal(role, facts, hv)

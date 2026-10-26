@@ -186,6 +186,44 @@ def test_a_resumed_app_move_has_nothing_left_to_do(scratch):
     assert mod.plan_app(host) == []
 
 
+def test_the_hypervisor_part_starts_the_projects_mount_before_ct_109_and_undoes_it_after(scratch):
+    """2026-10-26: CT 109's start waits for the projects mount, which the quiesce holds masked; the move started the CT first, the start timed
+    out after 90 s and the window stopped with the devtools host down. The mount (unmasked + started, journaled with its undo) comes first."""
+    root, answers = scratch("hv", QUIESCED)
+    _write(root, "/etc/rig.conf", "PROJECTS_ROOT=%s\nAPP_HOST_PROJECTS_ROOT=%s\n" % (ROOT, ROOT))
+    unit = rigconf.mount_unit(rigconf.projects_mount())
+    said = dict(QUIESCED, **{"systemctl is-active --quiet %s" % unit: [3, ""]})           # the quiesce stopped it
+    with open(answers, "w") as fh:
+        json.dump(said, fh)
+    mod = _kit()
+    host = mod.layout().Host(str(root), said, False)
+    says = [s["say"] for s in mod.plan_hv(host)]
+    mount, guest = [i for i, s in enumerate(says) if unit in s], says.index(mod.GUEST_START)
+    assert len(mount) == 1 and mount[0] < guest, says
+    step = next(s for s in mod.plan_hv(host) if unit in s["say"])
+    assert "unmask" in step["do"][1][2] and "start" in step["do"][1][2], "the mount is unmasked and started"
+    assert "stop" in step["undo"][1][2] and "mask" in step["undo"][1][2], "its undo stops and masks it again"
+    before = _snapshot(root)
+    _quiesce(mod, root, answers, "hv")
+    assert _run(mod, root, answers, "hv", "move", "--apply", "--hv", HV_OK) == 0
+    done = [s["say"] for s in mod.layout().journal_load(mod.layout().Host(str(root), said, False))["segments"][mod.SEGMENT]]
+    assert [i for i, s in enumerate(done) if unit in s] and done.index(mod.MOUNT_START % unit) < done.index(mod.GUEST_START)
+    facts = mod.status(mod.layout().Host(str(root), said, False), "hv")
+    assert facts["kit_started_mount"] is True
+    held = {"quiesced": True, "timers_unmasked": [], "mount_masked": False, "guest": "running", "kit_started_guest": True}
+    assert mod.refusal("hv", {"quiesced": True, "timers_unmasked": []}, dict(held, kit_started_mount=True)) == ""
+    assert "not quiesced" in mod.refusal("hv", {"quiesced": True, "timers_unmasked": []}, held), "a mount nobody here started is still a refusal"
+    assert _run(mod, root, answers, "hv", "rollback", "--apply") == 0
+    assert _snapshot(root) == before
+    active = dict(said, **{"systemctl is-active --quiet %s" % unit: [0, ""]})
+    assert [s["say"] for s in mod.plan_hv(mod.layout().Host(str(root), active, False)) if unit in s["say"]] == [], "an active mount needs no step"
+
+
+def test_the_tool_names_the_mount_unit_through_rigconf_and_spells_no_unit_name():
+    text = open(KIT, encoding="utf-8").read()
+    assert "rigconf.mount_unit(rigconf.projects_mount())" in text and "mnt-pve" not in text
+
+
 def test_the_hypervisor_and_devtools_parts_roll_back_and_keep_no_secret_in_the_journal(scratch):
     root, answers = scratch("hv", QUIESCED)
     _write(root, "/etc/rig.conf", "PROJECTS_ROOT=%s\nAPP_HOST_PROJECTS_ROOT=%s\n" % (ROOT, ROOT))

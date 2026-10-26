@@ -54,7 +54,14 @@ Every piece installs through a script of this repository:
      5. `mv -T`;
      6. the links, the mirror, the key, the config and KIT_DIR;
      7. the pair again, with the proof (up to 20 min): Running/Synced, the remote file and folder counts as before, no transfer seen.
+   - On serv1 (hv) the tool starts the projects mount before CT 109. The quiesce holds the mount unit masked, and CT 109's start waits for
+     it (`pve-container@109.service.d/10-wait-for-mega.conf`, 90 s). Two journaled steps, in this order, each with its undo:
+     1. unmask and start the projects mount (the unit name comes from rigconf, `rigconf.mount_unit(rigconf.projects_mount())`);
+     2. `pct start 109`.
    - If the proof fails, **stop**. Look at `mega-transfers` and the debris before deciding anything. The rollback is below.
+   - **A window script's desktop popups** (the operator's script outside this repository, `msg.exe`): keep each popup to one short line. On
+     2026-10-26 `msg.exe` answered "Invalid parameter(s)" and nothing showed, because the message was longer than it accepts. The detail
+     goes to the script's log, never into the popup.
 10. The owner's PC: wait until `~/Domains/free-llm-studio` exists, `~/Domains/free-llm` is gone, and `~/Domains/free-llm-studio/.git` is there.
     `.git` is excluded from MEGA, but it moves with the folder.
     If the MEGA client stalls on the rename: pause the sync, run `mv ~/Domains/free-llm ~/Domains/free-llm-studio` in WSL, then resume it.
@@ -79,6 +86,23 @@ Every piece installs through a script of this repository:
     - `rig/slot-test kitrename --full` passes, and `test_no_old_kit_literal_outside_history_once_the_window_has_run` now runs instead of skipping.
 15. Panel: `dispatch.mode` back to the recorded value.
 16. Update the memory notes and CLAUDE.md lines listed below.
+
+## If CT 109 does not come up
+
+Panel, bridge and canvas are off until it does. Run these on serv1 (`ssh root@<hv>`), in order, and stop at the first that fixes it:
+
+1. `pct status 109`, then `journalctl -u pve-container@109 -n 40`. A `start-pre` timeout after 90 s means the projects mount is not active.
+2. The mount unit, read through rigconf and never typed from memory:
+   `U=$(python3 -c "import sys; sys.path.insert(0, '/usr/local/lib'); import rigconf; print(rigconf.mount_unit(rigconf.projects_mount()))")`,
+   then `systemctl is-active $U`.
+3. If it is masked or stopped (the quiesce's state): `systemctl unmask $U; systemctl start $U`, then `findmnt $(python3 /usr/local/lib/rigconf.py mount)`.
+   If the start hangs, the app host's NFS export is down: fix VM 105 first (see the memory note "NFS hard deadlock" before any reboot).
+4. `pct start 109`, then `pct exec 109 -- systemctl is-system-running`.
+5. When it is up: `rig/rig-layout unquiesce --apply` (step 12) or, to retry the tool, `rig/rig-rename-kit move --apply` again. It sees the
+   mount active and CT 109 running and has nothing left to do for them.
+
+Do **not** run `rollback --apply` for a CT that merely did not start. Its journaled undo of the mount step stops and masks the mount
+again, which is right only when the whole move is being undone.
 
 ## Rollback (the rig still quiesced)
 

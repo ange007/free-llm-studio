@@ -1,6 +1,9 @@
 ---
 id: rig-host-2026-10-26-the-kit-move-starts-ct-109-before-its-mount
 project: free-llm-studio
+status: done
+resolved_on: 2026-10-26
+outcome: "rig-rename-kit starts the projects mount (named through rigconf, journaled with its undo) before pct start 109; the runbook has the popup limit and the CT 109 recovery"
 source: operator
 severity: major
 depends_on: []
