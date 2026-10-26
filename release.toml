@@ -7,6 +7,28 @@ core     = ""                 # the core tag core/ is pinned to; empty until the
 engine   = { writes = 1, reads = [1] }
 side_effects = []
 
+# The third-party pins (docs/design/2026-10-26-third-party-updates-litellm-openhands.md, 4.1). rig-ship installs this file on serv1 as
+# /usr/local/lib/rig-update/pins/studio.toml (the lock beside it); `rig-update litellm|canvas` with no version installs the pin, and
+# anything else needs --off-pin --why (journaled as drift). A pin moves only by a commit here.
+[third_party.agent_canvas]
+image    = "ghcr.io/openhands/agent-canvas"
+digest   = "sha256:37575e4ece410efb267bee5a8e3119591a54e611fa0f75e06107f5d889e05c4c"
+version  = "1.21.0"
+revision = "fc6d890f7b21c71a17de60d50597c00355e235ea"
+staged   = ""                 # installed before staging existed; the first staged record comes with t9
+
+# INTERIM: LiteLLM's pin belongs in the core's release.toml (design 4.1); it lives here until the core release carries it
+# (docs/TASKS/proposed/free-llm-core-2026-10-26-the-litellm-pin-schema-switch-and-lock-move-into-the-core.md). rig-update refuses a
+# component pinned in both manifests, so the core release that adds it must delete this table and the lock in the same studio commit.
+[third_party.litellm]
+spec        = "litellm[proxy]==1.99.0"                 # what 104 runs: the uv receipt, measured 2026-10-26
+with        = ["prisma", "google-cloud-aiplatform"]
+python      = "3.12"
+lock        = "devtools-stacks/rig-update/pins/litellm.lock"   # `rig-update litellm --freeze-lock` of 104's live env: 131 packages
+staged      = ""                                       # installed before staging existed (t8)
+migrations  = { head = "20260819000000_shadow_eval_max_budget", rollback = "" }
+drift_allow = []                                       # regexes of schema-diff statements the drift rule may ignore (design 5.2)
+
 # Steps rig-ship only prints today, which the updater runs inside quiesce. One table per step; `role` is a host role
 # (hypervisor, devtools, gateway, apphost); the verb is enable, disable, restart or recreate:
 #

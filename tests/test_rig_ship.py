@@ -153,7 +153,7 @@ def test_a_canvas_room_skill_goes_where_oh_provision_puts_it_and_its_new_folder_
         ("109", "/root/.openhands-canvas/skills/task-writing/SKILL.md", "write")]
     assert targets("openhands-canvas/skills/ws-plans/SKILL.md") == [("109", "/root/.openhands-canvas/skills/ws-plans/SKILL.md", "write")]
     assert rs.resolve(DS + "openhands-canvas/skills/01-workspace.md").kind == "skip", "the rendered one keeps its own row"
-    assert "/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*) mkdir -p" in rs.script_write("0" * 40, [])
+    assert "/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*) mkdir -p" in rs.script_write("0" * 40, [])
     assert targets("app-host-scripts/toolchains/node22/Dockerfile") == [("105", "/usr/local/lib/sk-toolchains/node22/Dockerfile", "write")]
 
 
@@ -972,7 +972,7 @@ def test_the_real_git_diff_and_tree_look_at_core_too(monkeypatch):
 
     monkeypatch.setattr(rs.Git, "run", fake_run)
     g = rs.Git("/fake")
-    assert g.changes("a", "b") == [("M", "core/x")] and seen[0][-3:] == ("--", "devtools-stacks", "core")
+    assert g.changes("a", "b") == [("M", "core/x")] and seen[0][-4:] == ("--", "devtools-stacks", "core", "release.toml")
     assert g.tree("b", "core") == "abc" and seen[1][:2] == ("rev-parse", "--verify")
 
 
@@ -1087,7 +1087,7 @@ def test_git_tree_files_reads_one_nul_separated_listing(monkeypatch):
 
     monkeypatch.setattr(rs.Git, "run", fake_run)
     assert rs.Git("/fake").tree_files("abc") == ["core/a.py", "devtools-stacks/b c.py"]
-    assert seen == [("ls-tree", "-r", "--name-only", "-z", "abc", "--", "devtools-stacks", "core")]
+    assert seen == [("ls-tree", "-r", "--name-only", "-z", "abc", "--", "devtools-stacks", "core", "release.toml")]
 
 
 # -- 4. the record step removes what the commit deleted (design step 2 deleted 155 files that then stayed on disk as untracked copies)

@@ -13,7 +13,8 @@ string, and the script refuses to start on a native Windows python.
 
 It replaces the hand-written per-change install scripts (5-10 minutes each, wrong twice). What it does:
 
-  1 plan      `git diff <base>..<sha> -- devtools-stacks` -> each changed file -> its live target(s), through
+  1 plan      `git diff <base>..<sha> -- devtools-stacks core release.toml` (the manifest: its [third_party] pins go to serv1's
+              /usr/local/lib/rig-update/pins, PINS_LIVE) -> each changed file -> its live target(s), through
               the ONE table below (TARGET_LISTS and friends). A file the table does not know is REFUSED, with a
               list - it never guesses a destination. A live-owned state file, a baked image file and the like
               are refused with the procedure that does own them. Exception: a file COPY'd into a compose stack's
@@ -432,6 +433,7 @@ CORE_TO_OLD = (
     ("lib/envfile.py", "host-scripts/envfile.py"),
     ("lib/filestore.py", "rig-core/rigcore/common/filestore.py"),
     ("lib/pkginstall.py", "rig-core/pkginstall.py"),
+    ("litellm/litellm.lock", "rig-update/pins/litellm.lock"),      # the core's lock lands where the studio's interim copy does
     ("litellm/", "litellm/"),
     ("lib/", "litellm/"),
     ("systemd/", "systemd/"),
@@ -619,6 +621,13 @@ EXACT[ROOT_PREFIX + "rig-backup.d/panel.toml"] = Res("files", [Target("109", "/e
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
+# The third-party pins (design 2026-10-26-third-party-updates 4.1, t1): the release manifests' [third_party] tables and the LiteLLM
+# lock, read on serv1 by rig-update as the one writer of what `rig-update litellm|canvas` installs. The core's release.toml lands as
+# core.toml (resolve_core), the core's litellm/litellm.lock on the studio's interim copy's target (CORE_TO_OLD).
+PINS_LIVE = "/usr/local/lib/rig-update/pins"
+STUDIO_MANIFEST = "release.toml"
+PINS_PREFIX = "rig-update/pins/"
+EXACT[STUDIO_MANIFEST] = Res("files", [Target("serv1", PINS_LIVE + "/studio.toml", "write")], (), "")
 
 
 def core_to_old(path):
@@ -676,6 +685,8 @@ def resolve_core(path):
     name = rel.rsplit("/", 1)[-1]
     if ".bak-" in name or "__pycache__/" in rel or name.endswith(".pyc"):
         return Res("skip", [], (), "a backup copy or bytecode, not installed")
+    if rel == "release.toml":
+        return Res("files", [Target("serv1", PINS_LIVE + "/core.toml", "write")], (), "")   # its [third_party] pins (design 4.1)
     if "/" not in rel or rel.startswith(CORE_NOT_INSTALLED):
         return Res("skip", [], (), "a core document, test or record, not installed on a host")
     if rel in CORE_NOT_SHIPPED:
@@ -785,6 +796,8 @@ def resolve(path):
     rel = path[len(ROOT_PREFIX):]
     if rel.startswith("rig-core/"):
         return Res("files", [], ("rigcore",), "")
+    if rel.startswith(PINS_PREFIX) and rel.count("/") == 2:
+        return Res("files", [Target("serv1", PINS_LIVE + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
     if rel.startswith("litellm/modelplan/"):
         return Res("files", [], ("modelplan",), "")
     if rel.startswith("review-panel/pages/") and rel.endswith(".html") and rel.count("/") == 2:
@@ -1495,7 +1508,7 @@ def script_write(sha, writes):
         "  src=\"$S/$1\"; dst=\"$2\"; mode=\"$3\"\n"
         "  [ -f \"$src\" ] || { echo \"NOSRC $src\"; return 1; }\n"
         "  [ -d \"$(dirname \"$dst\")\" ] || case \"$dst\" in\n"
-        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
+        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
         "    *) echo \"NODIR $dst\"; return 1 ;;\n"
         "  esac\n"
         "  if [ -e \"$dst\" ]; then cp -p -- \"$dst\" \"$dst.bak-$D-$K\" || return 1; fi\n"
@@ -1662,7 +1675,7 @@ class Git:
 
     def changes(self, base, sha):
         return parse_name_status(self.run("diff", "--no-renames", "--name-status", "-z", "%s..%s" % (base, sha),
-                                          "--", "devtools-stacks", "core").stdout)
+                                          "--", "devtools-stacks", "core", STUDIO_MANIFEST).stdout)
 
     def tree(self, rev, path):
         """git's tree hash of <rev>:<path>, or None when the commit has no such directory."""
@@ -1676,7 +1689,7 @@ class Git:
 
     def tree_files(self, rev):
         """Every file of <rev> under the two shipped trees, as git names them (one call, NUL-separated: no quoting)."""
-        raw = self.run("ls-tree", "-r", "--name-only", "-z", rev, "--", "devtools-stacks", "core").stdout
+        raw = self.run("ls-tree", "-r", "--name-only", "-z", rev, "--", "devtools-stacks", "core", STUDIO_MANIFEST).stdout
         return [p for p in raw.decode("utf-8", "surrogateescape").split("\0") if p]
 
     def archive_stream(self, sha, paths, prefix="", subtree=""):

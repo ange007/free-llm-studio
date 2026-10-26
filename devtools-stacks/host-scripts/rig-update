@@ -3,8 +3,10 @@
 """rig-update - what is out of date on this rig, and one guarded command per component to update it.
 
     rig-update status [--json] [--no-refresh] [--notify]    read-only: installed vs latest, age, idle
-    rig-update litellm [<version>]  [--dry-run]              the gateway (LiteLLM + its Postgres schema)
-    rig-update canvas  [<tag|sha256:...>] [--dry-run]        agent-canvas, by digest
+    rig-update litellm [<version> --off-pin --why ..] [--dry-run]   the gateway (LiteLLM + its Postgres schema), to its pin
+    rig-update litellm --schema-switch [--dry-run]           DISABLE_SCHEMA_UPDATE=true in the gateway .env, no restart
+    rig-update litellm --freeze-lock FILE                    the full lock of the live environment (read-only on the gateway)
+    rig-update canvas  [<tag|sha256:...> --off-pin --why ..] [--dry-run]   agent-canvas, by digest, to its pin
     rig-update image <stack> [<tag|sha256:...>] [--dry-run]  any other digest-pinned compose stack
     rig-update ollama  [<version>]  [--dry-run]              the local model runtime
     rig-update os <host> [--dry-run]                         apt dist-upgrade of one container / the VM
@@ -89,6 +91,11 @@ RENOTIFY_DAYS = int(os.environ.get("RIG_UPDATE_RENOTIFY_DAYS", "7"))
 # `os` backs up to here with vzdump when a guest cannot be pct/qm-snapshotted (a bind mount) - see
 # bind_mounts() and vzdump_backup() below.
 DUMP_STORAGE = os.environ.get("RIG_UPDATE_DUMP_STORAGE", "local")
+# The third-party pins (design 2026-10-26-third-party-updates, 4.1): rig-ship installs the release manifests' [third_party]
+# tables here (the studio's release.toml as studio.toml, the core's as core.toml) and the lock beside them. The one writer of
+# what `rig-update litellm|canvas` installs; anything else needs --off-pin --why and is journaled as drift.
+PINS = os.environ.get("RIG_UPDATE_PINS", "/usr/local/lib/rig-update/pins")
+PIN_FILES = ("core.toml", "studio.toml")
 
 
 class Refuse(Exception):
@@ -362,6 +369,173 @@ def notes_url(old, new):
     return source
 
 
+# ------------------------------------------------------------------------------------------------ pins and the lock
+def load_pins(where=None):
+    """{component: table} of the manifests' [third_party] tables installed in PINS, each with `_source` and, when it names a
+    lock, `_lock_path` (the lock's basename beside it). A component in both manifests is refused: one writer per pin."""
+    import tomllib
+    where = where or PINS
+    pins = {}
+    for name in PIN_FILES:
+        path = os.path.join(where, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            data = tomllib.loads(io.open(path, encoding="utf-8").read())
+        except (OSError, ValueError) as exc:
+            raise Refuse("the pin file %s does not parse: %s" % (path, exc))
+        for comp, table in (data.get("third_party") or {}).items():
+            if comp in pins:
+                raise Refuse("the %s pin is in both %s and %s: a pin has one writer - remove it from one manifest"
+                             % (comp, pins[comp]["_source"], path))
+            table = dict(table, _source=path)
+            if table.get("lock"):
+                table["_lock_path"] = os.path.join(where, os.path.basename(table["lock"]))
+            pins[comp] = table
+    return pins
+
+
+def pin_version(table):
+    """`litellm[proxy]==1.99.0` -> '1.99.0'; '' when the spec pins no exact version."""
+    found = re.search(r"==\s*([0-9][^\s,;\]]*)", str((table or {}).get("spec") or ""))
+    return found.group(1) if found else ""
+
+
+def choose_target(pinned, asked, off_pin, why, what="litellm"):
+    """(target, drift): the pin unless a different version was asked for, which needs --off-pin and a --why. Pure."""
+    if not pinned:
+        if asked and off_pin and why:
+            return asked, True
+        raise Refuse("no %s pin is installed in %s (rig-ship installs it from the release manifest). Without one, a run needs "
+                     "an explicit version with --off-pin --why \"...\", recorded as drift" % (what, PINS))
+    if not asked or asked == pinned:
+        return pinned, False
+    if not off_pin:
+        raise Refuse("%s %s is not the pin (%s). The pin is the one writer: bump it in the release manifest, or run this "
+                     "version with --off-pin --why \"...\" (recorded as components.%s.drift; the next release must pin >= it)"
+                     % (what, asked, pinned, what))
+    if not (why or "").strip():
+        raise Refuse("--off-pin needs --why \"...\": the drift record says why the rig left its pin")
+    return asked, True
+
+
+def canon(name):
+    """PEP 503 name: what a lock and `uv pip freeze` are compared by."""
+    return re.sub(r"[-_.]+", "-", str(name)).lower()
+
+
+def parse_freeze(text):
+    """`uv pip freeze` -> {canon name: version}; a line that is not `name==version` (an editable, a URL) -> version ''."""
+    out = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, sep, version = line.partition("==")
+        out[canon(name.split("[")[0].strip())] = version.strip() if sep else ""
+    return out
+
+
+def parse_lock(text):
+    """The reader of a lock (pip's requirements-with-hashes format, `\\` continuations): {canon name: {name, version,
+    hashes}}. A requirement without an exact version or without a hash is refused: then it is not a lock."""
+    joined, out = re.sub(r"\\\s*\n", " ", text or ""), {}
+    for raw in joined.splitlines():
+        line = raw.split(" #", 1)[0].strip()
+        if not line or line.startswith("#"):
+            continue
+        found = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)((?:\s+--hash=sha256:[0-9a-f]{64})*)\s*$", line)
+        if not found or not found.group(3):
+            raise Refuse("not a lock line (name==version --hash=sha256:...): %s" % line[:120])
+        out[canon(found.group(1))] = {"name": found.group(1), "version": found.group(2),
+                                      "hashes": re.findall(r"sha256:([0-9a-f]{64})", found.group(3))}
+    return out
+
+
+def lock_vs_freeze(lock, freeze_text):
+    """Where an environment differs from its lock: [text], empty when they agree. Pure."""
+    env = parse_freeze(freeze_text)
+    out = []
+    for name in sorted(set(lock) | set(env)):
+        if name not in env:
+            out.append("%s==%s is in the lock, not in the environment" % (lock[name]["name"], lock[name]["version"]))
+        elif name not in lock:
+            out.append("%s==%s is in the environment, not in the lock" % (name, env[name]))
+        elif env[name] != lock[name]["version"]:
+            out.append("%s: environment %s, lock %s" % (name, env[name], lock[name]["version"]))
+    return out
+
+
+def build_lock(freeze_text, hashes, header):
+    """The lock text: every `name==version` of the freeze with its PyPI sha256 hashes (hashes(name, version) -> [hex]),
+    under `header` comment lines. A package with no hash, or a line that is not name==version, is refused. Pure given hashes."""
+    rows = []
+    for line in (freeze_text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        found = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)$", line)
+        if not found:
+            raise Refuse("the environment holds a package that is not name==version, so it cannot be locked: %s" % line[:120])
+        got = sorted(set(hashes(found.group(1), found.group(2)) or []))
+        if not got:
+            raise Refuse("PyPI lists no file for %s==%s, so the lock would not install it" % found.groups())
+        rows.append("%s==%s \\\n%s" % (found.group(1), found.group(2),
+                                       " \\\n".join("    --hash=sha256:%s" % h for h in got)))
+    if not rows:
+        raise Refuse("the environment's freeze is empty")
+    return "".join("# %s\n" % h for h in header) + "\n".join(rows) + "\n"
+
+
+def wheel_fits(filename, python="3.12"):
+    """Can this file install into CPython `python` on linux x86_64? An sdist always can; a wheel by its tags. Pure."""
+    if not filename.endswith(".whl"):
+        return True
+    parts = filename[:-4].split("-")
+    if len(parts) < 5:
+        return False
+    pys, abis, plats = parts[-3].split("."), parts[-2].split("."), parts[-1].split(".")
+    cp = "cp" + python.replace(".", "")
+    plat_ok = any(p == "any" or ("linux" in p and p.endswith("x86_64")) for p in plats)
+    def py_ok(tag):
+        if tag in ("py3", "py2.py3", cp, "py" + python.replace(".", "")):
+            return True
+        found = re.match(r"^cp3(\d+)$", tag)
+        return bool(found) and "abi3" in abis and int(found.group(1)) <= int(python.split(".")[1])
+    abi_ok = any(a in ("none", "abi3", cp) for a in abis)
+    return plat_ok and abi_ok and any(py_ok(t) for t in pys)
+
+
+def pypi_hashes(name, version, python="3.12"):
+    """The sha256 of every file PyPI has for name==version that can install here (wheel_fits): what --require-hashes accepts."""
+    _, _, body = fetch("https://pypi.org/pypi/%s/%s/json" % (name, version))
+    return [u["digests"]["sha256"] for u in json.loads(body).get("urls") or []
+            if (u.get("digests") or {}).get("sha256") and wheel_fits(u.get("filename") or "", python)]
+
+
+def file_sha256(path):
+    import hashlib
+    with io.open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def lock_line(pin, freeze_text=None):
+    """One line naming the pin's lock and, given the environment's freeze, whether the environment agrees with it."""
+    path = (pin or {}).get("_lock_path")
+    if not path:
+        return "the pin names no lock"
+    if not os.path.isfile(path):
+        return "the pin's lock %s is MISSING (rig-ship installs it)" % path
+    lock = parse_lock(io.open(path, encoding="utf-8").read())
+    words = "lock %s (sha256 %s, %d packages)" % (path, file_sha256(path)[:12], len(lock))
+    if freeze_text is None:
+        return words
+    diffs = lock_vs_freeze(lock, freeze_text)
+    return words + ("; the live environment agrees with it" if not diffs else
+                    "; the live environment DIFFERS in %d: %s" % (len(diffs), "; ".join(diffs[:6])))
+
+
+
 # ------------------------------------------------------------------------------------------------ agents
 # Shared prelude for every agent: how it prints progress (stderr) and its answer (one RESULT line).
 COMMON = r'''
@@ -576,10 +750,64 @@ def c_probe(p):
            "last_migration": names[-1] if names else "", "has_reload": os.path.exists("/usr/local/bin/litellm-reload"),
            "has_llm_verify": os.path.exists("/usr/local/bin/llm-verify"), "uv": uv(),
            "free_mb": shutil.disk_usage("/").free // 1048576, "db_local": local_db() if dburl() else None,
-           "backups": sorted(glob.glob(BACKUPS + "/litellm-*"))[-3:]}
+           "backups": sorted(glob.glob(BACKUPS + "/litellm-*"))[-3:],
+           "schema_switch": envfile(ENV, "DISABLE_SCHEMA_UPDATE")}
     if p.get("patches"):
         out["patched"] = patched()
+    if p.get("freeze"):
+        out["freeze"] = freeze_text()
     result(**out)
+
+def freeze_text(root=T):
+    done = run([uv(), "pip", "freeze", "--python", root + "/bin/python"], timeout=120)
+    return done.stdout if done.returncode == 0 else ""
+
+def c_freeze(p):
+    """Read-only: `uv pip freeze` of the tool environment - what the lock is built from."""
+    text = freeze_text()
+    result(ok=bool(text.strip()), text=text, packages=len([l for l in text.splitlines() if l.strip()]),
+           error="" if text.strip() else "uv pip freeze gave nothing")
+
+def c_schema_switch(p):
+    """DISABLE_SCHEMA_UPDATE=true in /etc/litellm/.env, through the gateway's own envfile.py (design 5.0): the proxy then never
+    migrates at boot, the updater is the one migrator. `apply` false reads only. Says names, counts, md5s and the mode - never
+    a value. Idempotent: set already, nothing is written."""
+    import hashlib
+    sys.path.insert(0, ETC)
+    try:
+        import envfile as ef
+    except ImportError as exc:
+        result(ok=False, error="no envfile.py in %s (rig-ship installs it): %s" % (ETC, exc))
+        return
+    if not os.path.isfile(ENV):
+        result(ok=False, error="%s does not exist" % ENV)
+        return
+    def state():
+        text = io.open(ENV, encoding="utf-8").read()
+        values = ef.parse(text)
+        return text, values, {"keys": len(values), "md5": hashlib.md5(text.encode("utf-8")).hexdigest(),
+                              "mode": "%04o" % (os.stat(ENV).st_mode & 0o777), "present": "DISABLE_SCHEMA_UPDATE" in values,
+                              "is_true": values.get("DISABLE_SCHEMA_UPDATE") == "true",
+                              "assignments": sum(1 for l in text.splitlines() if ef.key_of(l) == "DISABLE_SCHEMA_UPDATE")}
+    text, before, now = state()
+    if now["is_true"] and now["assignments"] == 1:
+        result(ok=True, already=True, **now)
+        return
+    if not p.get("apply"):
+        result(ok=True, would_write=True, **now)
+        return
+    error = ef.set_values(ENV, {"DISABLE_SCHEMA_UPDATE": "true"}, backup=".bak-schema-switch")
+    if error:
+        result(ok=False, error="envfile refused: %s" % error, **now)
+        return
+    _, after, then = state()
+    others = {k: v for k, v in after.items() if k != "DISABLE_SCHEMA_UPDATE"} == \
+             {k: v for k, v in before.items() if k != "DISABLE_SCHEMA_UPDATE"}
+    ok = then["is_true"] and then["assignments"] == 1 and others and int(then["mode"], 8) & 0o077 == 0
+    result(ok=ok, written=True, md5_before=now["md5"], md5_after=then["md5"], keys_before=now["keys"], keys_after=then["keys"],
+           mode=then["mode"], other_keys_unchanged=others, backup=ENV + ".bak-schema-switch",
+           error="" if ok else "after the write: set=%s, assignments=%d, other keys unchanged=%s, mode %s"
+           % (then["is_true"], then["assignments"], others, then["mode"]))
 
 def c_inflight(p):
     result(ok=True, in_flight=in_flight())
@@ -1817,22 +2045,48 @@ def cmd_status(args, hosts):
 
 
 # ------------------------------------------------------------------------------------------------ litellm
+LEDGER_MODES = ("schema_switch", "freeze_lock")
+
+
 def cmd_litellm(args, hosts):
+    modes = [m for m in LEDGER_MODES if getattr(args, m, None)]
+    if len(modes) > 1:
+        raise Refuse("one of --%s at a time" % ", --".join(m.replace("_", "-") for m in LEDGER_MODES))
+    if modes and (args.version or args.off_pin):
+        raise Refuse("--%s takes no version and no --off-pin: it works on the installed one" % modes[0].replace("_", "-"))
+    if modes:
+        return {"schema_switch": cmd_schema_switch, "freeze_lock": cmd_freeze_lock}[modes[0]](args, hosts)
     gw = hosts["gateway"]
     log("== litellm on %s" % gw.label)
-    info = need(gw.agent(GATEWAY, "probe", {"patches": True}, timeout=300, stream=False), "probe")
+    pin = load_pins().get("litellm")
+    info = need(gw.agent(GATEWAY, "probe", {"patches": True, "freeze": bool(pin)}, timeout=300, stream=False), "probe")
     have = info["version"]
     releases, latest = pypi("litellm")
-    target = args.version or latest
+    target, drift = choose_target(pin_version(pin), args.version, args.off_pin, args.why)
+    if pin:
+        log("   pin: %s (python %s%s) from %s" % (pin.get("spec"), pin.get("python") or "?",
+                                                 ", with " + ", ".join(pin.get("with") or []) if pin.get("with") else "",
+                                                 pin["_source"]))
+        log("   " + lock_line(pin, info.get("freeze")))
+    if drift:
+        log("   OFF PIN: %s instead of the pin %s - %s components.litellm.drift (%s): %s"
+            % (target, pin_version(pin) or "(none)", "a real run records" if args.dry_run else "recording",
+               "history.tsv", args.why))
     if target not in releases:
         raise Refuse("litellm %s is not a final release on PyPI (latest is %s)" % (target, latest))
     log("   installed %s (%s), target %s (%s); extras %s, %d migrations; python %s"
         % (have, fmt_date(releases.get(have)), target, fmt_date(releases.get(target)), info.get("extras"),
            info.get("migrations", 0), info.get("python")))
+    log("   schema switch: DISABLE_SCHEMA_UPDATE %s in /etc/litellm/.env"
+        % ("=true" if info.get("schema_switch") == "true" else "is NOT set to true"))
     if target == have and not args.reinstall:
-        log("   already at %s - nothing to do" % have)
+        log("   already at %s%s - nothing to do" % (have, " (the pin)" if not drift and pin else ""))
         return 0
     blockers = []
+    if info.get("schema_switch") != "true":
+        blockers.append("DISABLE_SCHEMA_UPDATE=true is not in /etc/litellm/.env: a newer LiteLLM migrates its own database at "
+                        "every boot unless told not to, and the updater must be the one migrator (design 5.0). Run "
+                        "`rig-update litellm --schema-switch` first")
     if vkey(target) < vkey(have) and not args.allow_downgrade:
         blockers.append("%s is older than the installed %s. Migrations do not run backwards; a downgrade is a "
                         "restore of an old backup, not an update (--allow-downgrade if you really mean it)."
@@ -1870,7 +2124,8 @@ def cmd_litellm(args, hosts):
              "hold litellm-reload's lock so no guard restarts the proxy mid-update",
              "backup to /var/backups/rig-update/litellm-<stamp>: pg_dump -Fc, config.yaml, .env, providers.yaml, "
              "the tool environment (cp -al)",
-             "install in place (uv tool install --force, same --with/--python) + prisma generate"
+             "install in place (uv tool install --force, same --with/--python) + prisma generate - from the spec: installing "
+             "from the lock in a side directory is design step t5"
              + ("; then %s inside the gateway" % ", ".join(os.path.basename(s) for s in args.post_install)
                 if args.post_install else ""),
              "prisma migrate deploy with the new extras (the proxy never does it itself here)",
@@ -1898,6 +2153,8 @@ def cmd_litellm(args, hosts):
         return 3 if blockers else 0
     with Lock():
         t0 = time.time()
+        if drift:
+            history("components.litellm.drift", gw.label, pin_version(pin) or "-", target, "off-pin: %s" % args.why)
         staged = need(gw.agent(GATEWAY, "stage", payload, timeout=2400), "stage")
         log("   staged %s in %ds; it brings %d migration(s) this database lacks"
             % (staged["version"], staged["seconds"], len(staged.get("will_apply") or [])))
@@ -1982,6 +2239,73 @@ def cmd_litellm(args, hosts):
     return 0
 
 
+def print_plan(plan, refusals=(), dry_run=True):
+    log("   plan:")
+    for i, step in enumerate(plan, 1):
+        log("    %2d. %s" % (i, step))
+    for why in refusals:
+        log("   a real run would REFUSE: %s" % why)
+    if dry_run:
+        log("   --dry-run: nothing was changed")
+
+
+def cmd_schema_switch(args, hosts):
+    """t1: DISABLE_SCHEMA_UPDATE=true in the gateway's .env - no restart, journaled, idempotent, never a value printed."""
+    gw = hosts["gateway"]
+    log("== litellm schema switch on %s" % gw.label)
+    now = need(gw.agent(GATEWAY, "schema_switch", {"apply": False}, timeout=60, stream=False), "read /etc/litellm/.env")
+    log("   /etc/litellm/.env: %d keys, mode %s, md5 %s; DISABLE_SCHEMA_UPDATE %s"
+        % (now["keys"], now["mode"], now["md5"], "=true (%d assignment)" % now["assignments"] if now["is_true"]
+           else "present, not true" if now["present"] else "absent"))
+    if now.get("already"):
+        log("   already set - nothing to do")
+        return 0
+    plan = ["write DISABLE_SCHEMA_UPDATE=true through the gateway's /etc/litellm/envfile.py: every other line kept, atomic, "
+            "mode kept (0600), the old file kept as .env.bak-schema-switch",
+            "check: exactly one assignment, every other key's value unchanged, the mode no wider than 0600",
+            "no restart: it takes effect at the proxy's next start, and 1.99.0 never migrates at boot, so nothing changes until "
+            "a version move (design 5.0)",
+            "journal: history.tsv litellm.env, /var/log/rig-update.log"]
+    if args.dry_run:
+        print_plan(plan)
+        return 0
+    with Lock():
+        done = need(gw.agent(GATEWAY, "schema_switch", {"apply": True}, timeout=60, stream=False), "write the switch")
+        log("   written: md5 %s -> %s, %d -> %d keys, mode %s, other keys unchanged: %s; backup %s"
+            % (done["md5_before"], done["md5_after"], done["keys_before"], done["keys_after"], done["mode"],
+               done["other_keys_unchanged"], done["backup"]))
+        history("litellm.env", gw.label, "DISABLE_SCHEMA_UPDATE %s" % ("not true" if now["present"] else "absent"),
+                "DISABLE_SCHEMA_UPDATE=true", "ok, no restart (md5 %s -> %s)" % (done["md5_before"][:8], done["md5_after"][:8]))
+    return 0
+
+
+def cmd_freeze_lock(args, hosts):
+    """t1: the full lock of the gateway's live environment - `uv pip freeze` on the gateway (read-only), every package's
+    sha256 from PyPI - written to a file on this host, to be committed beside the pin."""
+    gw = hosts["gateway"]
+    log("== litellm lock of the live environment on %s" % gw.label)
+    info = need(gw.agent(GATEWAY, "probe", {}, timeout=300, stream=False), "probe")
+    frozen = need(gw.agent(GATEWAY, "freeze", timeout=180, stream=False), "uv pip freeze")
+    rows = [l.strip() for l in frozen["text"].splitlines() if l.strip() and not l.startswith("#")]
+    log("   %d packages in litellm %s's environment (python %s); hashes from PyPI" % (len(rows), info["version"], info.get("python")))
+    pairs = [tuple(r.split("==", 1)) for r in rows if "==" in r]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        got = dict(zip(pairs, pool.map(lambda nv: pypi_hashes(nv[0], nv[1], info.get("python") or "3.12"), pairs)))
+    reqs = ", ".join("%s%s%s" % (r["name"], "[%s]" % ",".join(r["extras"]) if r.get("extras") else "", r.get("specifier") or "")
+                     for r in info.get("requirements") or [])
+    text = build_lock(frozen["text"], lambda n, v: got.get((n, v)), [
+        "The full lock of the gateway's LiteLLM environment (design 2026-10-26-third-party-updates, 4.1, t1).",
+        "Generated by `rig-update litellm --freeze-lock` on %s from %s: `uv pip freeze` of %s," % (
+            datetime.date.today().isoformat(), gw.label, "/root/.local/share/uv/tools/litellm"),
+        "the PyPI sha256 of each file that installs on CPython %s, linux x86_64. uv receipt: %s." % (info.get("python"), reqs),
+        "Read by rig-update (parse_lock, lock_vs_freeze). Never edited by hand: regenerate it."])
+    parse_lock(text)                                                     # what is written must read back
+    with io.open(args.freeze_lock, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    log("   wrote %s: %d packages, sha256 %s" % (args.freeze_lock, len(pairs), file_sha256(args.freeze_lock)))
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ images
 def cmd_image(args, hosts, stack):
     dv = hosts["devtools"]
@@ -1992,8 +2316,26 @@ def cmd_image(args, hosts, stack):
         raise Refuse("stack %s has no digest-pinned image; unpinned stacks are stack-update's job" % stack)
     reg = Registry(pin["repo"])
     ref = args.tag or "latest"
+    drift, third = False, None
+    if stack == "agent-canvas":
+        # The canvas pin (design 4.1): no tag installs the pin; anything else needs --off-pin --why.
+        third = load_pins().get("agent_canvas")
+        if third and third.get("image") and third["image"] != pin["repo"]:
+            raise Refuse("the canvas pin names %s, the compose file runs %s" % (third["image"], pin["repo"]))
+        if not args.tag:
+            if not third:
+                raise Refuse("no agent_canvas pin is installed in %s (rig-ship installs it from release.toml); give a tag "
+                             "or digest with --off-pin --why \"...\"" % PINS)
+            ref = third["digest"]
+        log("   pin: %s %s (%s) from %s" % (third.get("version") or "?", third["digest"][:19], (third.get("revision") or "")[:12],
+                                           third["_source"]) if third else "   pin: none installed")
     old = reg.info(pin["digest"])
     new = reg.info(ref)
+    if stack == "agent-canvas":
+        _, drift = choose_target(third["digest"] if third else "", new["digest"], args.off_pin, args.why, "agent_canvas")
+        if drift:
+            log("   OFF PIN: %s (%s) instead of the pin - %s components.agent_canvas.drift: %s"
+                % (new["digest"][:19], new.get("version") or ref, "a real run records" if args.dry_run else "recording", args.why))
     log("   pinned  %s@%s  %s %s" % (pin["repo"], pin["digest"][:19], old.get("version") or "?", fmt_date(old.get("created"))))
     log("   %-7s %s@%s  %s %s" % (ref[:7], pin["repo"], new["digest"][:19], new.get("version") or "?", fmt_date(new.get("created"))))
     url = notes_url(old, new)
@@ -2029,6 +2371,9 @@ def cmd_image(args, hosts, stack):
         log("   --dry-run: nothing was changed")
         return 0
     with Lock():
+        if drift:
+            history("components.agent_canvas.drift", dv.label, third["digest"][:19] if third else "-", new["digest"][:19],
+                    "off-pin: %s" % args.why)
         backup = need(dv.agent(DEVTOOLS, "backup", {"stack": stack, "stamp": stamp()}, timeout=2400), "backup")
         log("   backup %s (state %s MB, old image local: %s)" % (backup["dir"], backup.get("state_mb", "-"),
                                                                  backup.get("old_image_local")))
@@ -2055,8 +2400,12 @@ def cmd_image(args, hosts, stack):
         history(stack, dv.label, pin["digest"][:19], new["digest"][:19], "ok")
         notify(hosts, args, "rig-update: %s %s -> %s, verified. %s" % (stack, old.get("version") or "?",
                                                                        new.get("version") or "?", url), urgent=False)
-        log("   done; the compose file in the repo still names the old digest - copy the new line into "
-            "devtools-stacks/%s/ (stacks-backup collects it otherwise)" % stack)
+        if stack == "agent-canvas":
+            log("   done; %s" % ("OFF the pin: drift recorded, and the next release must pin this digest or a newer one" if drift
+                                 else "the pin in release.toml is the record (the compose file takes it from the pin from t10)"))
+        else:
+            log("   done; the compose file in the repo still names the old digest - copy the new line into "
+                "devtools-stacks/%s/ (stacks-backup collects it otherwise)" % stack)
     return 0
 
 
@@ -2457,6 +2806,12 @@ def cmd_os(args, hosts, word):
 
 
 # ------------------------------------------------------------------------------------------------ main
+def off_pin_args(p):
+    p.add_argument("--off-pin", action="store_true",
+                   help="allow a version other than the pin; needs --why, and is journaled as components.<name>.drift")
+    p.add_argument("--why", default="", help="why the rig leaves its pin (with --off-pin)")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="rig-update", description=__doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -2492,12 +2847,18 @@ def main(argv=None):
     p.add_argument("--allow-downgrade", action="store_true")
     p.add_argument("--reinstall", action="store_true", help="reinstall even at the same version")
     p.add_argument("--boot-wait", type=int, default=600, help="seconds a boot may take (default 600)")
+    off_pin_args(p)
+    p.add_argument("--schema-switch", action="store_true",
+                   help="t1: DISABLE_SCHEMA_UPDATE=true in the gateway's .env (no restart; the updater is the one migrator)")
+    p.add_argument("--freeze-lock", metavar="FILE",
+                   help="t1: write the full lock (uv pip freeze + PyPI hashes) of the live environment to FILE on this host")
     for name in ("canvas", "image"):
         p = update_parser(name, "move a digest-pinned compose image" if name == "image" else "move agent-canvas's pin")
         if name == "image":
             p.add_argument("stack")
-        p.add_argument("tag", nargs="?", help="a tag (default latest) or sha256:<digest>")
+        p.add_argument("tag", nargs="?", help="a tag or sha256:<digest> (default: the canvas's pin; latest for other stacks)")
         p.add_argument("--test-copy", action="store_true", help="prove the pin edit + rollback on a copy, touching nothing live")
+        off_pin_args(p)
     p = update_parser("ollama", "upgrade Ollama on the local model host")
     p.add_argument("version", nargs="?")
     p.add_argument("--model", help="the model the verify answer is asked of (default: the watchdog's)")
