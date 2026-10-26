@@ -690,6 +690,25 @@ def merge_allowed(cid):
     return allowed, why
 
 
+OWNER_SOURCES = ("panel", "telegram", "telegram-command")     # where a PERSON pressed or typed "merge"; `auto` (the auto-merge pass) never speaks for the owner
+
+
+def owner_merge_allowed(cid, source):
+    """`merge_allowed` for a merge a PERSON asked for (`source` in `OWNER_SOURCES`: the panel's card or task page, the Telegram card, `/merge`). A refusal
+    that hands the decision to the owner (`mergecode.OWNER_DECIDES`: a weak approval) is answered by that very press: the owner's word is recorded on the
+    approved head (`reviewstrength.owner_accepts`), the gate is published again and asked again - every other gate (run, validate, hygiene, overlap ...)
+    still stands. Any other source, or any other refusal, is `merge_allowed` unchanged. 2026-10-26: "merge" on 5f91db9d's and 1e09d3a4's weak-approval cards
+    was refused by the same weak clause that asked the owner to decide; the card stayed and the task page's merge stayed disabled."""
+    allowed, why = merge_allowed(cid)
+    if allowed or source not in OWNER_SOURCES or _code.gate_code(allowed, why) not in _code.OWNER_DECIDES:
+        return allowed, why
+    head = str((_records.recall_goal(cid) or {}).get("review_ok_head") or "")
+    _records.update_goal(cid, lambda fresh: _strength.owner_accepts(fresh, head, source, time.time()))
+    _common.log("merge:", "%s: the owner's merge (%s) accepts the weak approval of head %s" % (str(cid)[:8], source, head[:8] or "?"))
+    publish_merge_gate(cid)
+    return merge_allowed(cid)
+
+
 def publish_merge_gate(cid):
     """Write `merge_allowed`'s own answer into the task's record, so another process can read the gate.
 
@@ -1093,4 +1112,4 @@ AUTOMERGE_DENY_RE = re.compile(
 # edit worth blocking a merge over.
 _CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
 
-__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'JUNK_REFUSAL', 'MEASURE_RETRY_S', 'NO_GREEN_RUN', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', 'REMEASURABLE_REFUSALS', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']
+__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'JUNK_REFUSAL', 'MEASURE_RETRY_S', 'NO_GREEN_RUN', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', 'REMEASURABLE_REFUSALS', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'owner_merge_allowed', 'OWNER_SOURCES', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']

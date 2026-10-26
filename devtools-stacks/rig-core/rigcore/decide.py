@@ -15,6 +15,7 @@ import rigcore.common.waits as _waits
 import rigcore.common.backoff as _backoff
 import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
+import rigcore.common.holds as _holds
 import rigcore.common.i18n as _i18n
 import rigcore.common.mailbox as _mailbox
 import rigcore.common.mergecode as _code
@@ -539,10 +540,11 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
 
 
 def card_merge(cid, row, projects, branch, title, source=""):
-    """The merge button: git_finish_branch()'s own results decide what is recorded and said."""
+    """The merge button: git_finish_branch()'s own results decide what is recorded and said. A person's press on a refusal that is the owner's
+    to decide (a weak approval) is that decision (`policy.owner_merge_allowed`)."""
     if not branch:
         return "refused", "Гілки в цієї задачі немає - зливати нічого."
-    allowed, why = _policy.merge_allowed(cid)
+    allowed, why = _policy.owner_merge_allowed(cid, source)
     if not allowed and _code.gate_code(allowed, why) == _code.NEEDS_REVIEW:
         # Unchanged from the Telegram button: a missing review is a step, not a dead end.
         rcid = row.get("review_cid")
@@ -830,6 +832,20 @@ def merge_ask_key(cid, projects, branch):
     return "%s:%s" % (head or "?", "ok" if allowed else "no")
 
 
+def automerge_why_not(projects, task=None):
+    """Why the rig does not merge a room on `projects` by itself, as the owner reads it, or "" when it does: the projects' level is not `auto-merge`
+    (`records.project_policy`, the reader the auto-merge pass uses) or a pause or hold stops the automatic merge (`projectmode.merge_hold`, the same).
+    2026-10-26: c843943a's merge card said the gate was open and nothing more; its project's level was `auto-review` and the owner waited for auto-merge."""
+    projects = list(projects or [])
+    level = _records.project_policy(projects)
+    if level != _projectmode.AUTOMERGE:
+        return _i18n.t("automerge.ask.level", project=", ".join(projects) or "?", level=level)
+    held = _projectmode.merge_hold(_config.SNAP_DIR, projects, task or None)
+    if held:
+        return _i18n.t("automerge.ask.held", project=", ".join(projects), why=_holds.sentence(held))
+    return ""
+
+
 def ask_merge(cid, projects, branch, title):
     """Ask about merging into master. Buttons, because this is a decision about master, not about an agent's step."""
     # A room whose own outcome is blocked/partial/wrong-task did not close the plan (merge gate, same rule).
@@ -887,6 +903,9 @@ def ask_merge(cid, projects, branch, title):
     try:
         allowed, why = _policy.merge_allowed(cid)
         parts.append("Ворота злиття: %s - %s" % ("відкриті" if allowed else "зачинені", why))
+        manual = automerge_why_not(projects, (_records.recall_goal(cid) or {}).get("task")) if allowed else ""
+        if manual:                                               # an open gate the rig will not merge by itself: say why it is the owner's
+            parts.append(manual)
     except Exception as e:                                       # noqa: BLE001
         _common.log("картка:", "ворота не порахував: %s" % str(e)[:80])
     parts.append("Злити в %s і видалити гілку?" % into)
@@ -1014,4 +1033,4 @@ def maybe_offer_merge(key, cid, chat_id, thread):
     return True
 
 
-__all__ = ['AUTOMERGE_PASS_BUDGET', 'CARD_ACTIONS', 'CARD_KEEP', 'OWNER_OVERLAP_PREFIX', 'RERAISE_MERGE_AFTER_S', '_REVIEW_WAIT', '_auto_merge_pass', '_automerge_cursor', '_automerge_breaker_hold', '_automerge_facts', '_automerge_hand_to_owner', '_automerge_needs_head', '_automerge_rows', '_automerge_run_due', 'ask_merge', 'auto_merge_pass', 'card_act', 'card_merge', 'maybe_offer_merge', 'maybe_reraise_merge_card', 'merge_ask_key', 'merge_unblock', 'take_reviews']
+__all__ = ['AUTOMERGE_PASS_BUDGET', 'CARD_ACTIONS', 'CARD_KEEP', 'OWNER_OVERLAP_PREFIX', 'RERAISE_MERGE_AFTER_S', '_REVIEW_WAIT', '_auto_merge_pass', '_automerge_cursor', '_automerge_breaker_hold', '_automerge_facts', '_automerge_hand_to_owner', '_automerge_needs_head', '_automerge_rows', '_automerge_run_due', 'ask_merge', 'automerge_why_not', 'auto_merge_pass', 'card_act', 'card_merge', 'maybe_offer_merge', 'maybe_reraise_merge_card', 'merge_ask_key', 'merge_unblock', 'take_reviews']

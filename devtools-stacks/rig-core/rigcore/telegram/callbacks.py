@@ -362,7 +362,7 @@ def cb_mrg_nomrg(tap):
     if data.startswith("mrg:"):
         # A refusal must be a step, not a dead end: if what is missing is the review — we set a reviewer going
         # and come back with the question ourselves, instead of teaching a person that the button sometimes fails.
-        allowed, why = _policy.merge_allowed(cid)
+        allowed, why = _policy.owner_merge_allowed(cid, "telegram")      # (unreached: `cb_card` takes `mrg:` first) the same owner's rule as every merge door
         if not allowed:
             toast("Не зливаю", True)
             if _code.gate_code(allowed, why) == _code.NEEDS_REVIEW:

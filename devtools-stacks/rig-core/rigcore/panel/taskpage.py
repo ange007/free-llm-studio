@@ -17,6 +17,7 @@ import time
 
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.ladder as _ladder
+import rigcore.common.mergecode as _mergecode
 import rigcore.common.parked as _parked
 import rigcore.panel.inbox as _inbox
 import rigcore.common.scrub as _scrub
@@ -156,7 +157,10 @@ def checklist(room, goal, card, automerge, has_room, findings=None, merged=False
              _card_item("validate", card.get("validate")),
              _item("gate", "ok" if open_ else "no", "open" if open_ else "shut", why=why), auto]
     items = [i for i in items if i]
-    return {"items": items, "gate": {"open": open_, "why": why}, "merge": _merge_line(items, open_, why, automerge, merged)}
+    shown = {"open": open_, "why": why}
+    if not open_ and room.get("merge_code"):
+        shown["code"] = str(room["merge_code"])           # which gate refused, as a code: `decide_of` keeps the merge live on one the owner decides
+    return {"items": items, "gate": shown, "merge": _merge_line(items, open_, why, automerge, merged)}
 
 
 def _finding(item):
@@ -310,13 +314,15 @@ def decide_of(has_room, gate, deciding=None, working=False, writing=None):
     says why (the gate's own words are in `review.gate.why`) and the page draws a real `disabled` button. While a decision
     is being carried out (`deciding`) none can be used: a second click would be a second decision. While a room works on the
     task (`working`) its work is not decided on - the merge only while a room that can change the branch does (`writing`,
-    `panel.working.working_key_off`): a running reviewer does not hold it."""
+    `panel.working.working_key_off`): a running reviewer does not hold it. A gate shut by a refusal that is the owner's to decide
+    (`mergecode.OWNER_DECIDES`: a weak approval) keeps the merge live: pressing it IS that decision (`decide.card_merge`), as on the inbox card."""
     if not has_room:
         return {k: {"on": False, "off": "no_room"} for k in DECISIONS}
     if deciding:
         return {k: {"on": False, "off": "deciding"} for k in DECISIONS}
     shut = not gate["open"]
-    out = {"merge": {"on": not shut, "off": "gate" if shut else None}, "fix": {"on": True, "off": None},
+    merge_shut = shut and gate.get("code") not in _mergecode.OWNER_DECIDES
+    out = {"merge": {"on": not merge_shut, "off": "gate" if merge_shut else None}, "fix": {"on": True, "off": None},
            "overrule": {"on": shut, "off": None if shut else "gate_open"}, "park": {"on": True, "off": None}}
     for key in DECISIONS:
         if _working.working_key_off(key, working, writing):

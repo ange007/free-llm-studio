@@ -1730,6 +1730,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   is `done` and the owner's card as before. A first round that landed so only records the model (the second review is asked as always, without it). Records that landed before
   this are not judged again (the three that showed it were overruled by the owner); an
   overruled one is left alone. A static review keeps the lane head (no key of its own; the completion's served model is not read).
+- The owner's "merge" on a weak approval IS the owner's decision (2026-10-26). A refusal that hands the decision to the owner is listed in
+  `mergecode.OWNER_DECIDES` (today only `weak_approval`); a merge a PERSON asked for (`policy.OWNER_SOURCES`: the panel's card and task page, the Telegram
+  card, `/merge`) goes through `policy.owner_merge_allowed`, which on such a refusal records the owner's word on the approved head
+  (`reviewstrength.owner_accepts`: `review_strength` becomes `strong`, clause `owner_accepted`, `accepted_by`/`accepted_at`, the second review's state
+  dropped), publishes the gate and asks it again; every other gate (run, validate, hygiene, overlap, consumer) still stands, auto-merge (`auto`) never
+  speaks for the owner, and a later head is judged anew. The task page keeps "merge" live on such a gate (`taskpage.decide_of` reads `gate.code`), as the
+  inbox card always did. Why: 5f91db9d and 1e09d3a4 - the owner pressed "merge" on their cards, the bridge refused it with the same weak clause that asked
+  him to decide (`reviews/<cid>.decision.result` state `refused`), the cards stayed and the task page's merge stayed disabled; the card had also said
+  "Done." at the hand-over (`cards.js` now says "handed over", watches `/api/decide/result` up to 5 min and says the outcome, a refusal in red).
+- A merge card whose gate is open but whose project does not merge by itself says why (`decide.automerge_why_not`: the level from `records.project_policy`
+  or the hold from `projectmode.merge_hold`, the two readers the auto-merge pass uses). Why: c843943a (components/vue-edit-form-inputs, level `auto-review`
+  in `/var/lib/rig/settings.json`) was carded, not auto-merged, and the Telegram card did not say why.
+- Check: `rig/slot-test <slot> tests/test_the_owners_merge_decides_a_weak_approval_2026_10_26.py`.
 
 ### A record superseded on its branch gets no review, and a reviewer never holds the merge (2026-10-24)
 - Rule: a review of a record is moot when a NEWER record on the same branch (created after it, not a reviewer) holds a STRONG approval (`review_ok`,

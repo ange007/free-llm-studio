@@ -505,7 +505,7 @@ def cmd_merge_park_fix(chat_id, text, thread, cmd, rest):
         _notify.say2(chat_id, thread, "Гілку `%s` лишила як є. Проект відпущено (%s)."
              % (branch, ", ".join(freed) or "нічого"))
         return
-    allowed, why = _policy.merge_allowed(cid)
+    allowed, why = _policy.owner_merge_allowed(cid, "telegram-command")      # the owner's `/merge` on a weak approval is the owner's word on it
     if not allowed:
         _notify.say2(chat_id, thread, "Не зливаю: %s." % why)
         return

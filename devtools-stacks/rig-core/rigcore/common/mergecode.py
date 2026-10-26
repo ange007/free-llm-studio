@@ -49,6 +49,10 @@ BLOCKED = "blocked"
 OTHER = "other"
 CONSUMER = "consumer"
 GATE_CODES = (GATE_OK, NEEDS_REVIEW, WEAK_APPROVAL, RED, NO_RUN, BLOCKED, CONSUMER, OTHER)
+# The refusals the OWNER'S own merge press answers (the card's, the task page's, the Telegram card's "merge"): the refusal hands the decision to the owner,
+# so the press is that decision (`decide.card_merge` -> `reviewstrength.owner_accepts`). The merge button is live on them (`panel.taskpage.decide_of`);
+# auto-merge never presses it for the owner.
+OWNER_DECIDES = (WEAK_APPROVAL,)
 
 
 class GateWhy(str):
@@ -79,6 +83,6 @@ def result_words(code):
     return _i18n.t("merge.result.%s" % code) if code in CODES else code
 
 
-__all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "CONSUMER", "GATE_CODES", "GateWhy", "gate_code",
+__all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "CONSUMER", "GATE_CODES", "OWNER_DECIDES", "GateWhy", "gate_code",
            "CODES", "LANDED","MERGED", "ALREADY", "MISSING", "NO_GREEN", "NO_TASK", "NO_STATE", "DIRTY", "OVERLAP", "CONFLICT",
            "NOT_MERGED", "PATCH_FAILED", "TREE_BUSY", "landed", "result_words"]

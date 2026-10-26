@@ -10,6 +10,8 @@ addDict({
     i_ago: "{t} тому", i_default: "за замовчуванням", i_deadline: "без відповіді за {n} хв кімната візьме: {d}",
     i_textPh: "або свою відповідь…", i_reasonPh: "причина відмови (необов'язково)", i_tgNote: "Повідомлення в Telegram буде оновлено.",
     i_delivered: "Передано кімнаті.", i_failed: "Не вдалося: {e}", i_done: "Зроблено.", i_refused: "Кімната не прийняла: {e}",
+    i_handed: "Передано rig. Виконує - результат скажу тут.", i_decDone: "Виконано: {e}", i_decRefused: "Не виконано: {e}",
+    i_decSlow: "rig не відповів за 5 хв - рішення не втрачено, стан на сторінці задачі.",
     i_min: "{n} хв", i_hour: "{n} год", i_day: "{n} д",
     i_splitting: "Lead розбиває задачу. Це кілька хвилин.", i_split_split: "Розбито на {n} етапів.",
     i_split_person: "Lead не зміг розбити надійно: {why}", i_split_other: "Розбиття: {s} {why}", i_split_lost: "Результат розбиття не з'явився.",
@@ -93,6 +95,8 @@ addDict({
     i_ago: "{t} ago", i_default: "default", i_deadline: "with no answer in {n} min the room takes: {d}",
     i_textPh: "or your own answer…", i_reasonPh: "reason for refusing (optional)", i_tgNote: "The Telegram message will be updated.",
     i_delivered: "Passed to the room.", i_failed: "Failed: {e}", i_done: "Done.", i_refused: "The room did not take it: {e}",
+    i_handed: "Passed to the rig. It is carrying it out - the outcome will show here.", i_decDone: "Done: {e}", i_decRefused: "Not done: {e}",
+    i_decSlow: "The rig has not answered in 5 min - the decision is not lost; the task page shows where it stands.",
     i_min: "{n} min", i_hour: "{n} h", i_day: "{n} d",
     i_splitting: "The lead is splitting the task. It takes a few minutes.", i_split_split: "Split into {n} stages.",
     i_split_person: "The lead could not split it reliably: {why}", i_split_other: "Split: {s} {why}", i_split_lost: "No split result appeared.",
@@ -360,6 +364,24 @@ const Cards = (() => {
     }
   }
 
+  // A decision (/api/decide) is carried out by the bridge on its next tick, which takes seconds to minutes: the page says it was handed
+  // over, never "done", and says the outcome when the bridge has written it (`/api/decide/result`, the task page's own reading) - a refusal
+  // in red with its reason. 2026-10-26: "merge" on two weak-approval cards answered "Done." and the refusal 96 s later was never shown.
+  const DECIDE_OK = ["merged", "parked", "done", "confirmed"];
+  async function watchDecision(c, pending, host){
+    for(let i = 0; i < 100; i++){
+      await new Promise(done => setTimeout(done, 3000));
+      let got;
+      try{ got = await get("/api/decide/result?cid=" + encodeURIComponent(c.room)); } catch(error){ continue; }
+      const r = got && got.result;
+      if(!r || r.id !== pending) continue;
+      const said = String(r.text || "").replace(/[`*]/g, "").slice(0, 400);
+      toast(t(DECIDE_OK.indexOf(r.state) >= 0 ? "i_decDone" : "i_decRefused", {e: said || r.state}), DECIDE_OK.indexOf(r.state) >= 0 ? "" : "bad");
+      return host.reload();
+    }
+    toast(t("i_decSlow"), "bad");
+  }
+
   // The split runs on the lead lane for minutes: say how it ended when it has.
   async function watchSplit(c, host){
     toast(t("i_splitting"));
@@ -413,9 +435,9 @@ const Cards = (() => {
     try{ reply = await SEND[key](c, el, text, index); } catch(error){ reply = {ok: false, error: String(error)}; }
     button.disabled = false;
     if(!reply || !reply.ok){ toast(t("i_failed", {e: (reply && reply.error) || "?"}), "bad"); return host.reload(); }
+    if(reply.pending && (key === "resplit" || key === "split")){ toast(t("i_done")); return watchSplit(c, host); }
+    if(reply.pending){ toast(t("i_handed")); host.reload(); return watchDecision(c, reply.pending, host); }
     toast(t("i_done"));
-    if(reply.pending && (key === "resplit" || key === "split")) return watchSplit(c, host);
-    if(reply.pending) watchResult(c, reply.pending);
     host.reload();
   }
 

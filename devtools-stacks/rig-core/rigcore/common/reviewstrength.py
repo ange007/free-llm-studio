@@ -19,7 +19,8 @@ record) and that approval is strong, its clause `SAME_FRESH`; only when neither 
 A weak `no` blocks exactly as any `no` does. A weak `ok` is not merged on: `weak_refusal` is the merge gate's refusal for it (read by the
 button, the command, auto-merge and the watchdog alike), and `start.second_review` asks once for a review on a model rated at or above
 `needed_rating` (the larger of the floor and the author's rating less the tolerance); with none to ask, the refusal is what the owner reads - the reviewer's model, its
-rating against the bar that failed and the findings still open. The owner's overrule (`review_overruled`) is as it always was. A round whose pick
+rating against the bar that failed and the findings still open. The owner's overrule (`review_overruled`) is as it always was, and the owner's own merge of a
+weak approval is the owner's word on that head (`owner_accepts`, from `merge.policy.owner_merge_allowed`: it makes the approval strong, clause `OWNER`). A round whose pick
 carries no `overall` at all was chosen before this was installed: it is not judged (the record is as one from before, `note_strength`).
 
 rig-review-2026-10-24-a-reviewer-answered-by-a-fallback. A reviewer room is sent to a LANE; the pick is judged by the lane's head, the landed round by the
@@ -37,6 +38,7 @@ STRONG, WEAK = "strong", "weak"
 BELOW_FLOOR, BELOW_AUTHOR, UNKNOWN = "below_floor", "below_author", "unknown"
 SAME_FRESH = "same_model_fresh"     # not a weakness: the clause of a strong approval whose reader is the author's own model, in a room that holds none of the author's context
 SAME_FIRST = "same_model_first"   # weak: a FIRST review a lane handed to the author's own model through a fallback link - the author approving its own work
+OWNER = "owner_accepted"          # not a weakness: a weak approval the owner merged on (`owner_accepts`) - the owner's word on that head
 AUTHOR_TOLERANCE = 5.0    # `overall` points a reviewer may stand under the author's and still count (`tolerance_of`); data: the planner's `lane_floors` entry or RIG_AUTHOR_TOLERANCE override it (`independence.author_tolerance`)
 OPEN_SHOWN = 3            # findings the refusal names
 REASK_MAX = 2             # times one head's second review is asked again because the model asked did not answer it (`reask_second`)
@@ -222,18 +224,31 @@ def give_up_second(row):
     return row
 
 
-def lift_refusal(row, head, got, rejudged_at):
+def lift_refusal(row, head, got, rejudged_at, stamp=None):
     """In place, on a goal record (a `records.update_goal` function): the weak approval of `head` is strong by the rule in force (`got`: `assess` of the recorded
-    reviewer) - the record says `strong`, its info takes the new clause, reason and tolerance (`rejudged`: when) and loses the second review's state, which belonged
-    to a refusal that is no more. Touches nothing when the record is no longer a weak approval of that head. The history row of the round keeps what was judged then."""
+    reviewer) - the record says `strong`, its info takes the new clause, reason and tolerance (`rejudged`: when; `stamp` replaces that mark) and loses the second
+    review's state, which belonged to a refusal that is no more. Touches nothing when the record is no longer a weak approval of that head. The history row of the
+    round keeps what was judged then."""
     if row.get("review_strength") != WEAK or str(row.get("review_ok_head") or "") != str(head):
         return row
     row["review_strength"] = STRONG
     row["review_strength_info"] = dict(row.get("review_strength_info") or {}, strength=STRONG, clause=got.get("clause") or "", why=got.get("why") or "",
-                                       author_tolerance=got.get("author_tolerance"), rejudged=rejudged_at)
+                                       author_tolerance=got.get("author_tolerance"), **(stamp if stamp is not None else {"rejudged": rejudged_at}))
     for key in ("review_second", "review_second_head", "review_second_since", "review_second_tried_at", "review_second_same", "review_min_rating", "review_unanswered"):
         row.pop(key, None)
     return row
+
+
+def owner_accepts(row, head, by, at):
+    """In place, on a goal record (a `records.update_goal` function): the owner's own merge of the weak approval of `head` (the card's, the task page's,
+    the Telegram card's "merge" or `/merge`: `merge.policy.owner_merge_allowed`; `by` is where it was asked) is the owner's word on that approval - the one decision the weak refusal hands over (2026-10-26:
+    5f91db9d and 1e09d3a4, "merge" pressed on the card, refused again by the same weak clause, card and disabled button left in place). The approval becomes
+    strong with clause `OWNER` (`accepted_by`, `accepted_at`) through `lift_refusal`, so every reader of the strength - the gate, the second-review sweep, the
+    card, the superseded-review rule - reads the same answer. Bound to `head`: a later head is judged anew. Not an overrule: the review's verdict and the other
+    gates (validate, hygiene, the run) still stand."""
+    info = row.get("review_strength_info") or {}
+    return lift_refusal(row, head, {"clause": OWNER, "why": "the owner merged on this approval (%s)" % (by or "?"),
+                                    "author_tolerance": info.get("author_tolerance")}, at, stamp={"accepted_by": str(by or ""), "accepted_at": at})
 
 
 def waiting_for_second(row):
@@ -244,6 +259,6 @@ def waiting_for_second(row):
                 and second_state(row) in ("asked", "pending"))
 
 
-__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "REASK_MAX", "SAME_FIRST", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "answered_under_ask", "assess", "bar_text",
-           "give_up_second", "lift_refusal", "needed_rating", "next_key", "note_strength", "reask_second", "second_state", "still_open",
+__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "OWNER", "REASK_MAX", "SAME_FIRST", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "answered_under_ask", "assess",
+           "bar_text", "give_up_second", "lift_refusal", "needed_rating", "next_key", "note_strength", "owner_accepts", "reask_second", "second_state", "still_open",
            "tolerance_of", "unanswered_models", "waiting_for_second", "weak_refusal"]
