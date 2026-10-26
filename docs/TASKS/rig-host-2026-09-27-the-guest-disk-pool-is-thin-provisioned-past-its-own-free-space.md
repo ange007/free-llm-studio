@@ -56,3 +56,5 @@ the backup task that happened to surface it.
 ## Audit 2026-10-26 (REAL)
 
 Measured 2026-10-26 on serv1: pve/data 337.86 GB at 73.16 % data and 3.02 % metadata; thin volumes provisioned 150 (backup) + 32 + 25 + 40 + 72 + 70 + 40 + 4 + 4 = about 440 GB on a 338 GB pool, about 130 % overcommit; VG free 16 GB so autoextend has little to extend into. rig-storage-guard warns at 80 %/60 % but neither the overcommit nor an autoextend setting changed.
+
+**Owner, 2026-10-26:** "поки нічого" - asked with the measured state (pve/data 73.26%, ~440 GB promised on 338 GB; the backup LV 150 GB is a thin volume in the same pool, 41% used; rig-backup offsite to MEGA built but not enabled: no owner passphrase slot). Left as is by the owner; do not ask again without a new measurement (pool past 85%, or a backup failure).

@@ -32,3 +32,5 @@ The backups that should protect the guests were what filled the pool and took th
 ## Audit 2026-10-26 (REAL)
 
 Measured 2026-10-26: /mnt/backup is still the LV pve/backup (150 GB, 42 % used, 58 GB) inside the same thin pool as every guest (pool 73 % full), so a pool-full event takes the backups with the guests. The restic state backup and keep-last=1 exist; no off-pool disk, no guest restore drill, infra-mute decision still open.
+
+**Owner, 2026-10-26:** "поки нічого" - asked with the measured state (pve/data 73.26%, ~440 GB promised on 338 GB; the backup LV 150 GB is a thin volume in the same pool, 41% used; rig-backup offsite to MEGA built but not enabled: no owner passphrase slot). Left as is by the owner; do not ask again without a new measurement (pool past 85%, or a backup failure).
