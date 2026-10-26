@@ -651,12 +651,23 @@ def old_to_core(path):
     return out
 
 
+# A devtools-stacks/ folder renamed by a window (old, new): the commit that renames it deletes every file under the old name and adds it under the
+# new one, so each is the same file at its other place (a deletion is a skip "moved to ...", the base blob of the new file is the old one). The old
+# name is spelled in two parts on purpose: `rig-rename-bridge repo --apply` rewrites every live literal of it, and this row must keep it.
+FOLDER_MOVES = (("oh" + "-telegram", "studio-bridge"),)
+
+
 def counterparts(path):
-    """The same file at its other place: core/<p> -> [its old path], devtools-stacks/<p> -> [its core paths]. Pure."""
+    """The same file at its other place: core/<p> -> [its old path], devtools-stacks/<p> -> [its core paths or its folder's other name]. Pure."""
     if path.startswith(CORE_PREFIX):
         old = core_to_old(path)
         return [old] if old else []
-    return old_to_core(path)
+    twins = old_to_core(path)
+    for old, new in FOLDER_MOVES:
+        for here, there in ((old, new), (new, old)):
+            if path.startswith(ROOT_PREFIX + here + "/"):
+                twins = twins + [ROOT_PREFIX + there + "/" + path[len(ROOT_PREFIX + here + "/"):]]
+    return twins
 
 
 def resolve_core(path):

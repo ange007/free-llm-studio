@@ -170,7 +170,7 @@ def test_move_renames_the_stack_with_its_data_then_rollback_gives_the_same_tree_
     assert "http://studio-bridge:8099/hook" in _read(root, "/opt/stacks/agent-canvas/compose.yaml")
     assert _read(root, "/opt/stacks/code-server/compose.yaml") == "services:\n  code-server:\n    image: x\n"
     assert "RUN_SNAP_DIR=/opt/stacks/studio-bridge/data/run-snapshots\n" in _read(root, "/etc/rig.conf")
-    assert _read(root, "/etc/rig.conf").endswith("BRIDGE_STACK=studio-bridge\n")
+    assert "\nBRIDGE_STACK=studio-bridge\n" in _read(root, "/etc/rig.conf") and "BRIDGE_STACK=oh-telegram" not in _read(root, "/etc/rig.conf")
     assert "docker exec -e A=1 studio-bridge python3" in _read(root, "/etc/systemd/system/conv-retire.service")
     assert 'path = "/opt/stacks/studio-bridge/data"' in _read(root, "/etc/rig-backup.d/bridge.toml") and '"restart", "studio-bridge"' in _read(root, "/etc/rig-backup.d/bridge.toml")
     assert _read(root, "/var/lib/rig/secret-files-are-narrow.json") == '{"/opt/stacks/oh-telegram/.env": "0600"}\n', "the record of old modes is history"
@@ -403,3 +403,23 @@ def test_the_tool_reads_the_stack_through_the_kit_and_rigconf_and_spells_no_othe
     assert 'STACKS = "/opt/stacks"' in text and "kit().STACK_FILES" in text and "layout().on(" in text
     for forbidden in ("/mnt/mega", "/opt/data", "free-llm-studio/"):
         assert forbidden not in text.replace("%s" % ROOT, ""), forbidden
+
+
+def test_rig_ship_reads_the_renamed_repo_folder_as_the_same_files(monkeypatch):
+    """The window's change set deletes `devtools-stacks/oh-telegram/*` and adds `devtools-stacks/studio-bridge/*`: a ship of it must not refuse the
+    deletions, and the base of each new file is the old one."""
+    import importlib.machinery
+    import importlib.util
+    monkeypatch.setenv("BRIDGE_STACK", NEW)
+    loader = importlib.machinery.SourceFileLoader("rig_ship_bridge", os.path.join(conftest.REPO_ROOT, "rig", "rig-ship"))
+    ship = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(ship)
+    old, new = "devtools-stacks/%s/" % OLD, "devtools-stacks/%s/" % NEW
+    assert ship.counterparts(new + "bridge.py") == [old + "bridge.py"] and ship.counterparts(old + "compose.yaml") == [new + "compose.yaml"]
+    assert ship.counterparts("devtools-stacks/host-scripts/ai") == []
+    changes = [("D", old + "bridge.py"), ("A", new + "bridge.py"), ("D", old + "compose.yaml"), ("A", new + "compose.yaml"), ("D", old + "data/state.json")]
+    here = {new + "bridge.py", new + "compose.yaml"}                              # the files that exist at the shipped commit
+    plan = ship.build_plan(changes, moved_to=lambda p: next((c for c in ship.counterparts(p) if c in here), None))
+    assert sorted(p for p, _why in plan.skips if p.startswith(old)) == [old + "bridge.py", old + "compose.yaml"]
+    assert [p for p, _why in plan.refusals if p.startswith(old)] == [old + "data/state.json"], "a file the new folder lacks is still refused: nothing is lost silently"
+    assert ship.BRIDGE_LIVE == "/opt/stacks/studio-bridge/bridge.py" and ship.resolve(new + "bridge.py").targets[0].live == ship.BRIDGE_LIVE
