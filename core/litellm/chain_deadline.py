@@ -34,15 +34,17 @@ can carry it):
     real attempt raised (same class and status, message prefixed with what the clock did), or a Timeout when
     there is none. The clone carries no `failed_deployment_id`, so ending the walk cools nothing down.
   * a retry that the router would sleep before is not slept before once the clock has stopped it.
+  * an attempt that failed and was followed by another (a timeout, a stream with no first token, a 5xx) is stamped on the request's
+    `spend_logs_metadata.rig_failed_links` (`_stamp_failed_link`): the spend log keeps one row per request, so this is the only record of it.
   * every attempt's timeout is capped at what is left of the budget (`Router._get_timeout`), so a link opened
     at 200 s cannot hold the request past 240 s. The head's first attempt starts with 240 s left, so a
     120 s row is untouched; only a row asking for more than the budget (the 300 s local rows) is shortened.
     The row's timeout is first taken from config.yaml (`live_timeout.py`: `model-plan --adapt` moves it with
     the deployment's measured latency without a restart) and THEN capped here, so the planner's value can
     never outlive the remaining budget - the cap is the last step, whatever any other module adds.
-  * a stream: stream_deadline.py asks `chain_deadline_of()` and cuts a stream that has not produced an answer
-    by the chain deadline - head or link - into the same fallback path, which then stops here. A stream that
-    has started answering is never cut.
+  * a stream: stream_deadline.py cuts a stream that has not produced an answer by its row's timeout - on a link,
+    or on the head of a lane with a clock of its own - into the same fallback path, which then stops here once the
+    budget is spent. A stream that has started answering is never cut.
 
 It never refuses a first attempt and changes nothing for a request that finishes inside the budget.
 """
@@ -214,7 +216,10 @@ async def _make_call(self, original_function, *args, **kwargs):
     if state is not None:
         if (state.get("attempts") or 0) > 0 and time.time() > state["deadline"] - MIN_LINK_SECONDS:
             raise _stopped(state, kwargs)
+        if (state.get("attempts") or 0) > 0:
+            _stamp_failed_link(state, kwargs)
         state["attempts"] = (state.get("attempts") or 0) + 1
+        state["link_start"] = time.time()
         _stamp_link_start(kwargs)
     try:
         result = await _original_make_call(self, original_function, *args, **kwargs)
@@ -241,6 +246,60 @@ def _stamp_link_start(kwargs):
             if not isinstance(tag, dict):
                 tag = meta["spend_logs_metadata"] = {}
             tag["rig_link_start"] = round(time.time(), 3)
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
+FAILED_LINKS = "rig_failed_links"
+FAILED_LINKS_MAX = 8
+
+
+def _stamp_failed_link(state, kwargs):
+    """Append the attempt that just failed to `spend_logs_metadata.rig_failed_links` of the request: `{model, group, api_base, seconds, error,
+    code}` (and `capped` when the chain's budget had shortened its timeout). Called when the NEXT attempt opens - an attempt is only followed by
+    another when it failed, the first token missing included (`stream_deadline` or the row's timeout, answered by the router's fallback walk) - so
+    the attempt that ends the request is never stamped twice: it is the row itself.
+
+    The spend log has one row per request, the one of the attempt that ended it, so a link that failed before it left no row at all. Measured
+    2026-10-26 on one gateway: a lane's head that took its whole 300 s timeout on 363 calls in a day was in no row, and the next link, opened
+    when the room hung up, was charged with a 0-token "success" every time. This stamp is the failed attempt's own row: `model-health` and
+    `latency_plan` read it."""
+    try:
+        link = state.pop("link", None)
+        if not isinstance(link, dict) or not link.get("model"):
+            return
+        error = _LAST.get(state["id"])
+        inner = getattr(error, "original_exception", None)
+        if inner is not None and type(error).__name__ == "MidStreamFallbackError":      # a stream cut before its first token: the cause is the inner error
+            error = inner
+        record = {"model": str(link.get("model") or ""), "group": str(link.get("group") or ""),
+                  "api_base": str(link.get("api_base") or ""),
+                  "seconds": round(max(0.0, time.time() - float(state.get("link_start") or time.time())), 1),
+                  "error": type(error).__name__ if error is not None else "",
+                  "code": str(getattr(error, "status_code", "") or "") if error is not None else ""}
+        if link.get("capped"):
+            record["capped"] = True
+        meta = _metadata(kwargs)
+        if not isinstance(meta, dict):
+            return
+        tag = meta.get("spend_logs_metadata")
+        if not isinstance(tag, dict):
+            tag = meta["spend_logs_metadata"] = {}
+        links = tag.get(FAILED_LINKS)
+        if not isinstance(links, list):
+            links = tag[FAILED_LINKS] = []
+        if len(links) < FAILED_LINKS_MAX:
+            links.append(record)
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
+def _note_link(state, kwargs, data, capped):
+    """Remember which deployment this attempt opened (for `_stamp_failed_link`, should it fail)."""
+    try:
+        meta = _metadata(kwargs) or {}
+        state["link"] = {"group": meta.get("deployment_model_name") or "", "model": meta.get("deployment") or (data or {}).get("model") or "",
+                         "api_base": (data or {}).get("api_base") or "", "capped": bool(capped)}
     except Exception:                                             # noqa: BLE001 - never break a request
         pass
 
@@ -304,6 +363,7 @@ def _get_timeout(self, kwargs, data):
         if left <= 0:
             left = 1.0
         capped = value is None or (isinstance(value, (int, float)) and float(value) > left)
+        _note_link(state, kwargs, data, capped)
         # The spend log carries `spend_logs_metadata` on every row: tag the attempt whose timeout the chain's own
         # budget shortened, so `model-plan --adapt` does not charge that timeout to the deployment (latency_plan).
         meta = _metadata(kwargs)

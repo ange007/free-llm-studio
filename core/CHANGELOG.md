@@ -3,6 +3,23 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-26 — a room's lane cuts a silent head in time, and the hang is charged to the route that hung
+
+* **`lane_roles.first_token_budget`: the head of a lane that waits for its answer and that a room runs steps on (`plan`, `review`) is cut at the room's patience less the
+  margin and one link (300 - 30 - 120 = 150 s), with a 300 s budget; `stream_deadline` now also bounds the head of a lane with a clock of its own (`chain_budget` on its rows).**
+  Measured 2026-10-26 on one gateway: the head of `review` gave its first token at p50 197 s and p90 253 s (217 of 271 answers in 7 days after 150 s; every other head of `plan`
+  and `review` at p90 60 s or less). Its row's timeout was 300 s, the room client's own, so a slower call fell to the next link at ~300 s - the moment the room hung up. LiteLLM
+  logged that link as `success` with 0 tokens and error class `ClientDisconnected`: 363 such rows in a day, the link open about a second in each; six rooms gave up and three
+  stalled. A lane whose caller is patient (`review-static`, `arbiter`, `plan-paid`) keeps 300 s / 450 s; a host whose room client waits longer states the lane's `patience`.
+* **`chain_deadline`: an attempt that failed and was followed by another is stamped on its request's row (`spend_logs_metadata.rig_failed_links`: model, group, api_base,
+  seconds, error class and code, `capped`).** The spend log keeps one row per request, so the head above was in no row at all.
+* **`model-health`: kinds `empty` (3 tokens or fewer back for a question of 2000 or more, from a text model) and `hung` (the client hung up with nothing while this route's own link
+  held the call, at least 60 s and half of the request) count against yield and blame, with `broken`; a stamped `broken` attempt counts for the route that failed it; a client gone
+  while an earlier link held the call is charged to nobody (`client_gone_24h`). The short-answer note (`answer_note`) is gone.** The note was only a note because the short answers
+  were mostly the client hanging up on the wrong link: of 411 such rows in that day, 392 were those. `latency_plan` reads the same: the stamped timeouts and a held hang are
+  failures of the lane's failing mark, an empty answer is a failure of the mark but no timeout, a client gone on another link's time is no sample, and none of them is a latency.
+  `tests/hung-head-first-token.py` holds it; `tests/lane-needs-by-role.py` holds the new clock of `plan` and `review`.
+
 ## 2026-10-25 (j) — health.json names the window its client-fault count covers
 
 * **`model-health`: `client_faults.window_minutes`, the fast step whose result `client_faults.window` holds (0 when no fast step read ok).**

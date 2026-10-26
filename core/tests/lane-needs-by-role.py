@@ -284,21 +284,24 @@ try:
     live_timeout = importlib.import_module("live_timeout")
     spec = lambda lane, p=None: lane_roles.role_of(lane, p)      # noqa: E731
     clock = {lane: (lane_roles.head_timeout(spec(lane)), lane_roles.chain_budget(spec(lane))) for lane in table}
-    check("a lane that waits (plan, review, review-static, arbiter, plan-paid) gets a head timeout of its bound and a budget for it, one link and the margin (300 s, 450 s)",
-          all(clock[lane] == (300.0, 450.0) for lane in ("plan", "review", "review-static", "arbiter", "plan-paid")), str(clock))
+    check("a lane that waits and that no room runs steps on (review-static, arbiter, plan-paid) gets a head timeout of its bound and a budget for it, one link and the margin (300 s, 450 s)",
+          all(clock[lane] == (300.0, 450.0) for lane in ("review-static", "arbiter", "plan-paid")), str(clock))
+    check("a lane that waits and that a room runs steps on (plan, review) cuts its head at the room's first-token budget, 300 - 30 - 120 = 150 s, and gets a 300 s budget"
+          " (measured 2026-10-26: a 300 s head fell to its next link the moment the room hung up)",
+          all(clock[lane] == (150.0, 300.0) for lane in ("plan", "review")), str(clock))
     check("a lane held to half the chain or to the room's bound has no clock of its own: the usual 120 s link timeout and 240 s budget stand",
           all(clock[lane] == (None, None) for lane in ("code", "strong", "reasoning", "fast", "bulk", "condense")), str(clock))
-    check("it follows the policy: a bound of 200 s is a 200 s head and a 350 s budget, no bound or one inside the link timeout none",
+    check("it follows the policy: a bound of 200 s is still a 150 s head on a room's lane and a 300 s budget, no bound or one inside the link timeout none",
           (lane_roles.head_timeout(spec("review", {"roles": {"review": {"head_p95_max": 200}}})), lane_roles.chain_budget(spec("review", {"roles": {"review": {"head_p95_max": 200}}})))
-          == (200.0, 350.0) and lane_roles.chain_budget(spec("review", {"roles": {"review": {"head_p95_max": 0}}})) is None
+          == (150.0, 300.0) and lane_roles.chain_budget(spec("review", {"roles": {"review": {"head_p95_max": 0}}})) is None
           and lane_roles.chain_budget(spec("review", {"roles": {"review": {"head_p95_max": 100}}})) is None)
     state.POLICY_CACHE.clear()
     state.POLICY_CACHE.update(pol)
     item = model("nim", "slow-x", 74.0)
     head, link, work = writer.as_entry("review", item), writer.as_entry("review", item, link=True), writer.as_entry("code", item)
-    check("the planner writes the head row of such a lane with the bound as its timeout, every row of it with the budget, and a work lane's rows as they were",
-          head["litellm_params"]["timeout"] == 300 and link["litellm_params"]["timeout"] == 120 and work["litellm_params"]["timeout"] == 120
-          and head["model_info"]["chain_budget"] == link["model_info"]["chain_budget"] == 450 and "chain_budget" not in (work.get("model_info") or {}),
+    check("the planner writes the head row of such a lane with its first-token cut as its timeout, every row of it with the budget, and a work lane's rows as they were",
+          head["litellm_params"]["timeout"] == 150 and link["litellm_params"]["timeout"] == 120 and work["litellm_params"]["timeout"] == 120
+          and head["model_info"]["chain_budget"] == link["model_info"]["chain_budget"] == 300 and "chain_budget" not in (work.get("model_info") or {}),
           str((head, link, work)))
     check("the gateway reads a lane's budget from its rows (`live_timeout.budgets_of`): the largest of the lane's rows, the `-fbN` links counted in",
           live_timeout.budgets_of({"model_list": [head, link, work, {"model_name": "review-fb2", "model_info": {"chain_budget": 500}}]}) == {"review": 500.0})

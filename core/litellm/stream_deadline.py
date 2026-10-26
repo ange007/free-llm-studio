@@ -16,7 +16,7 @@ Measured on the live gateway (LXC 104, litellm 1.99.0), 2026-09-23:
     that is already streaming. None of that is what a chain needs.
 
 So this module adds the wall clock, per deployment, and only where a chain can still use it: on a chain
-link (a group named `<lane>-fbN` - why not a head is under LINKS_ONLY below), when a stream has been open
+link (a group named `<lane>-fbN` - why not a head, and the one head it does bind, is under LINKS_ONLY below), when a stream has been open
 longer than its deployment's own `timeout` and has produced no answer yet - no
 `content`, no `tool_calls` - it ends with `MidStreamFallbackError(is_pre_first_chunk=True)`, which
 `Router._acompletion_streaming_iterator` answers by walking the group's fallbacks, the same way it answers
@@ -53,7 +53,21 @@ _original = CustomStreamWrapper.__anext__
 # A head is the lane's best model and the step's likeliest answer; cutting it throws the thinking away and
 # restarts from zero on a worse one. A link is where the call already arrived by failing, and a link that
 # thinks past its row's timeout is what held a pilot room for 469 s.
+# The one head it binds on: the head of a lane with a clock of its own (its rows carry `model_info.chain_budget`,
+# `live_timeout.lane_budget`). There the head's timeout is the planner's own cut, chosen so the next link still answers
+# inside the caller's patience (`lane_roles.head_timeout`: 25 s of a 60 s client, 150 s of a room's 300 s on a lane
+# that waits for its answer); a head that is still thinking at that cut is past the point where its answer can reach
+# the caller. Measured 2026-10-26: such a head gave its first token at p50 197 s, and every call slower than its 300 s
+# row fell to the next link at the moment the room hung up.
 LINK = re.compile(r"-fb\d+$")
+
+
+def _governed(group):
+    """True for a group whose stream this module bounds: a chain link, or the head of a lane with a clock of its own."""
+    group = str(group or "")
+    if LINK.search(group):
+        return True
+    return bool(live_timeout is not None and live_timeout.lane_budget(group))
 
 
 def _say(text):
@@ -84,8 +98,8 @@ def _deadline_of(wrapper):
         model_id = info.get("id") if isinstance(info, dict) else None
         router = _router()
         deployment = router.get_deployment(model_id=model_id) if (router is not None and model_id) else None
-        # A chain link only (`<lane>-fbN`): see LINKS_ONLY.
-        if deployment is not None and LINK.search(str(getattr(deployment, "model_name", "") or "")):
+        # A chain link (`<lane>-fbN`) or the head of a lane with a clock of its own: see LINKS_ONLY.
+        if deployment is not None and _governed(getattr(deployment, "model_name", "")):
             value = getattr(deployment.litellm_params, "timeout", None)
             if live_timeout is not None:         # the row as config.yaml has it now (model-plan --adapt)
                 value = live_timeout.row_timeout(getattr(deployment, "model_name", ""),

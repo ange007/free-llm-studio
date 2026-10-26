@@ -141,18 +141,27 @@ routes            { "<basket>|<model>": {
   yield        answers / attempts          **what orders the queue**: a route that answers nothing is
                                            worth nothing, whoever's fault that is
   blame        broken / (answers+broken)   **what may rest it**: only failures the model or its
-                                           endpoint caused
+                                           endpoint caused (`broken`, `empty`, `hung`)
   blame_lower  the Wilson lower bound of blame, so a small sample cannot produce a verdict
   factor       0.5 + 0.5 * yield           what `model-plan` multiplies a score by
   ceiling      an upper bound on the input this route accepts, from a provider-side 413 only
-  mean_completion, tiny_answers, answers_chat, answer_note
-                                           the "answers but may not be working" signal
+  mean_completion, tiny_answers, answers_chat
+                                           the short answers (`tiny_answers` are the `empty` ones);
+                                           `answer_note` is no longer written (2026-10-26)
+  client_gone_24h                          calls the client hung up on while an earlier link held
+                                           them: charged to nobody (optional)
   rest_until, rest_reason, rests_today, rest_day
 } }
 ```
 
 The failure kinds are the log's own classification, not a text match: `throttled`, `too_big`, `payment`,
-`entitlement`, `auth`, `gone`, `broken`, `other`. Only `broken` counts against a model.
+`entitlement`, `auth`, `gone`, `broken`, `other`. Two more come from rows the log calls `success`: `empty` (3
+tokens or fewer back for a question of 2000 or more, from a text model) and `hung` (the client hung up with
+nothing back while this route's own link held the call). `broken`, `empty` and `hung` count against a model.
+A failed attempt that was followed by another leaves no row of its own in the spend log; the gateway stamps it
+on the request's row (`spend_logs_metadata.rig_failed_links`) and its `broken` ones count for the route that
+failed. All of this is additive under version 2: new kinds in the open `kinds` maps, one optional field, and
+`answer_note`, which was only ever written for an outlier, is no longer written.
 
 A consumer must check `version` and refuse rather than guess. Version 1 existed briefly and was wrong in
 two ways worth recording, because both are easy to reintroduce: it classified failures by regexing

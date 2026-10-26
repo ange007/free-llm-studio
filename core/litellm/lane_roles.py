@@ -45,7 +45,9 @@ Fields (each role takes `BASE` for a field it does not state):
                                        its failure share; p50 after it); a route under the floor never leads for its speed
     patience       seconds the lane's caller waits for one answer, when it is a person's client and shorter than a room's (None: the room's 300 s).
                    It gives the lane a clock of its own (`hurries`): the chain budget is the patience less `CLIENT_MARGIN`, the head's timeout
-                   `HEAD_SHARE` of it (also the p95 a head may have), and every link the rest, so a slow head hands over to the next link in time
+                   `HEAD_SHARE` of it (also the p95 a head may have), and every link the rest, so a slow head hands over to the next link in time.
+                   On a lane a room runs steps on that waits for its answer it is the room client's patience, which bounds the head's first token
+                   (`first_token_budget`)
     rooms          False: no room may call the lane (a room key's caller class, `agent`, is refused by `room_gate`)
     prefer_vision  True: among routes equally fast, one that states image input goes first
     category       the rating category the lane is judged on
@@ -284,20 +286,46 @@ def hurries(spec):
     return _count(patience) and patience > CLIENT_MARGIN + MIN_LINK and patience - CLIENT_MARGIN < CHAIN_SECONDS
 
 
+def room_runs(spec):
+    """True for a role a room runs its steps on (shape `loop`, a room's conversation, rooms not refused): its caller is a room's client."""
+    return spec.get("shape") == "loop" and bool(spec.get("steps")) and spec.get("rooms") is not False
+
+
+# The first token of the head of a lane that waits for its answer AND that a room runs steps on (`plan`, `review`). The room's client hangs up at its
+# patience (`patience`, else ROOM_PATIENCE) whatever the lane's bound, so a head with no first token by then hands the step to nobody. Measured 2026-10-26
+# on one gateway: the head of `review` gave its first token at p50 197 s and p90 253 s (217 of its 271 answers in 7 days after 150 s; every other head of
+# `plan` and `review` at p90 60 s or less), and with its row's timeout at 300 s a slower call fell to the next link at 300 s - the moment the room hung
+# up: 363 calls in a day ended as a 0-token "success" of that link and the rooms on the lane stalled. So the head's row timeout - the wait for the first
+# byte, and what `stream_deadline` holds a streamed head of a lane with a clock of its own to - leaves the next link its turn inside that patience: the
+# patience less the margin and one link (150 s). The bound heads are picked by (`head_p95_max`, a whole answer's p95) stays: a head that has started
+# answering is never cut, and may stream a long answer.
+def first_token_budget(spec):
+    """Seconds the head of a lane a room runs steps on may wait for its first token so the next link can still answer inside the room's patience, else
+    None (no room's client waits on the lane)."""
+    if not room_runs(spec):
+        return None
+    patience = spec.get("patience") if _count(spec.get("patience")) else ROOM_PATIENCE
+    return max(MIN_LINK, float(patience) - CHAIN_MARGIN - LINK_SECONDS)
+
+
 def chain_budget(spec):
     """The wall clock of one request on a lane with a clock of its own, else None: the gateway's own budget (`chain_deadline.CHAIN_SECONDS`) stands.
     A lane that hurries: its caller's patience less `CLIENT_MARGIN`. A lane that waits: its head's timeout, one link at the usual timeout and the margin."""
     if hurries(spec):
         return float(spec["patience"]) - CLIENT_MARGIN
-    return float(spec["head_p95_max"]) + LINK_SECONDS + CHAIN_MARGIN if waits(spec) else None
+    return head_timeout(spec) + LINK_SECONDS + CHAIN_MARGIN if waits(spec) else None
 
 
 def head_timeout(spec):
     """The `timeout` of the head row of a lane with a clock of its own, else None: the usual link timeout stands. A lane that hurries: `HEAD_SHARE` of
-    its chain budget (60 s of patience: a 50 s chain, the head cut at 25 s and the next link given the other 25 s). A lane that waits: its `head_p95_max`."""
+    its chain budget (60 s of patience: a 50 s chain, the head cut at 25 s and the next link given the other 25 s). A lane that waits: its `head_p95_max`,
+    and no more than the first-token budget where a room runs steps on it (`first_token_budget`: 150 s)."""
     if hurries(spec):
         return round(HEAD_SHARE * chain_budget(spec), 1)
-    return float(spec["head_p95_max"]) if waits(spec) else None
+    if not waits(spec):
+        return None
+    first = first_token_budget(spec)
+    return min(float(spec["head_p95_max"]), first) if first is not None else float(spec["head_p95_max"])
 
 
 def link_timeout(spec):

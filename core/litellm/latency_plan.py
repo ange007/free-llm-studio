@@ -37,7 +37,9 @@ fixed timeout is wrong. These are the pure rules; `model-plan` calls them and ow
     - or, with fewer calls there than `min_calls`, whose last `streak` (two) all failed: a room pins the link that answered after a few falls, so a failing head is asked
     seldom (measured 2026-10-24: a review lane's head failed 2 calls of 2 in one reviewer while two links answered 28 and 27, and it stayed head) -
     (`adapt.failing` and `failing_at` on the rows of the lane): the spend log's rows carry the lane of a failure as they do of a success, and what counts as a failure is
-    the same query's: a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest, not this). Measured 2026-10-23: a lane's head timed out on 36 of 37 calls and
+    the same query's: a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest, not this) - a row's own, or one stamped on the
+    request by the link that failed before it (`rig_failed_links`) - a call this deployment held until the client hung up with nothing, and an empty
+    answer to a long question (`RECENT_SQL`). Measured 2026-10-23: a lane's head timed out on 36 of 37 calls and
     another's on 27 of 28 and both stayed head all day. The planner's `ordering.head_blocked` then does not let a failing route lead that lane, and `stability.step_off_failing_head` puts it
     behind the links that work - unless it is the lane's last live link. Hysteresis and dwell like the slow flag, from the same rules the planner's demotion of a head that did not
     serve reads (`modelplan.answering.head_failing_rules`; policy `head_failing:`; `adapt_cfg` takes them as `fail_rules=`, with none it marks nothing): the mark is set at once, cleared
@@ -483,26 +485,56 @@ LINK_SECONDS = (
     r"""least(extract(epoch from ("endTime" - "startTime")), coalesce(case when metadata->'spend_logs_metadata'->>'rig_link_start' ~ '^[0-9]+([.][0-9]+)?$' """
     r"""then greatest(0, extract(epoch from "endTime") - (metadata->'spend_logs_metadata'->>'rig_link_start')::float8) end, """
     r"""extract(epoch from ("endTime" - "startTime"))))""")
+# A "success" that is no answer. LiteLLM (1.99) logs a streamed call whose client hung up as status `success` with error class `ClientDisconnected`
+# (499) and the tokens it had: measured 2026-10-26 on one gateway, 735 such rows in 7 days with 3 tokens or fewer, the room's client gone at ~300 s. Who
+# is to blame is the link that HELD the call: the row's deployment when its own seconds (<link>) are at least HANG_FLOOR and HUNG_SHARE of the request's
+# (it was open for most of the wait and gave nothing: a hang, counted as a timeout); otherwise an earlier link spent the clock - in those 735 rows the
+# row's link had been open 13 s of 305 s on average, opened when the head's 300 s timeout ran out - and the row says nothing about this deployment, so it
+# is no sample at all (`rig_failed_links` names the link that did spend it). A completed answer of 3 tokens or fewer to a question of 2000 or more,
+# from a text model, is EMPTY (measured the same week: one route returned 0 tokens to 152 room-sized questions in a few seconds each). The markers of a
+# model whose answers are not text are model-health's (`NON_CHAT`).
+HUNG_SHARE = 0.5
+NON_CHAT = ("whisper", "transcribe", "embed", "image", "rerank", "tts", "audio")
+GONE_EMPTY_SQL = ("""(coalesce(metadata->'error_information'->>'error_class', '') = 'ClientDisconnected' """
+                  """and coalesce(completion_tokens, 0) <= 3)""")
+HELD_SQL = ("""((<link>) >= %g and (<link>) >= %g * extract(epoch from ("endTime" - "startTime")))"""
+            % (HANG_FLOOR, HUNG_SHARE)).replace("<link>", LINK_SECONDS)
+EMPTY_SQL = ("""(coalesce(completion_tokens, 0) <= 3 and coalesce(prompt_tokens, 0) >= 2000 and model !~* '(%s)' """
+             """and coalesce(metadata->'error_information'->>'error_class', '') <> 'ClientDisconnected')""" % "|".join(NON_CHAT))
+# The attempts that failed before the one that ended a request (`chain_deadline._stamp_failed_link`), one row each.
+FAILED_LINKS_FROM = (""""LiteLLM_SpendLogs", jsonb_array_elements(case when jsonb_typeof(metadata::jsonb->'spend_logs_metadata'->'rig_failed_links') = 'array' """
+                     """then metadata::jsonb->'spend_logs_metadata'->'rig_failed_links' else '[]'::jsonb end) link""")
 RECENT_SQL = """
-select coalesce(json_agg(json_build_array(model, extract(epoch from "startTime")::float8,
-       case when status = 'success' then (<link>)::float8 end,
-       regexp_replace(coalesce(model_group, ''), '-fb[0-9]+$', ''))), '[]'::json)
-from "LiteLLM_SpendLogs"
-where "startTime" > (now() at time zone 'UTC') - interval '%(seconds)d seconds'
-  and coalesce(model_id, '') <> '' and position('/' in model) > 0
-  and (status = 'success' or (metadata->'error_information'->>'error_class' in (%(classes)s)
-       and coalesce(metadata->'spend_logs_metadata'->>'rig_capped', '') <> 'true'))   -- not a chain-budget cap
-""".replace("<link>", LINK_SECONDS)
+select coalesce(json_agg(json_build_array(model, at, seconds, lane, kind)), '[]'::json) from (
+  select model, extract(epoch from "startTime")::float8 at,
+         case when status = 'success' and not <gone> and not <empty> then (<link>)::float8 end seconds,
+         regexp_replace(coalesce(model_group, ''), '-fb[0-9]+$', '') lane,
+         case when status = 'success' and <empty> then 'empty' when status = 'success' and not <gone> then 'ok' else 'timeout' end kind
+  from "LiteLLM_SpendLogs"
+  where "startTime" > (now() at time zone 'UTC') - interval '%(seconds)d seconds'
+    and coalesce(model_id, '') <> '' and position('/' in model) > 0
+    and ((status = 'success' and not (<gone> and not <held>))      -- a client gone while another link held the call is no sample
+         or (metadata->'error_information'->>'error_class' in (%(classes)s)
+             and coalesce(metadata->'spend_logs_metadata'->>'rig_capped', '') <> 'true'))   -- not a chain-budget cap
+  union all
+  select link->>'model', extract(epoch from "startTime")::float8, null::float8,
+         regexp_replace(coalesce(link->>'group', ''), '-fb[0-9]+$', ''), 'timeout'
+  from <failed_links>
+  where "startTime" > (now() at time zone 'UTC') - interval '%(seconds)d seconds'
+    and link->>'error' in (%(classes)s) and coalesce(link->>'capped', '') <> 'true' and position('/' in coalesce(link->>'model', '')) > 0
+) t
+""".replace("<gone>", GONE_EMPTY_SQL).replace("<held>", HELD_SQL).replace("<empty>", EMPTY_SQL).replace(
+    "<failed_links>", FAILED_LINKS_FROM).replace("<link>", LINK_SECONDS)
 MEDIAN_SQL = """
 select coalesce(json_object_agg(model, json_build_array(n, med, p90)), '{}'::json) from (
   select model, count(*) n,
          percentile_cont(0.5) within group (order by <link>) med,
          percentile_cont(0.9) within group (order by <link>) p90
   from "LiteLLM_SpendLogs"
-  where "startTime" > (now() at time zone 'UTC') - interval '24 hours' and status = 'success'
+  where "startTime" > (now() at time zone 'UTC') - interval '24 hours' and status = 'success' and not <gone> and not <empty>
     and coalesce(model_id, '') <> '' and position('/' in model) > 0
   group by 1) t
-""".replace("<link>", LINK_SECONDS)
+""".replace("<gone>", GONE_EMPTY_SQL).replace("<empty>", EMPTY_SQL).replace("<link>", LINK_SECONDS)
 # The same successes per (deployment, lane): the lane is the request's `model_group` without its `-fbN` link suffix,
 # so `strong` and `strong-fb1` ... are one. A deployment is fast in one lane and slow in another (its hang timeout is
 # per lane), and a row carries no lane in the log's `model` column. `-- per-lane` marks the query for the golden stub.
@@ -512,11 +544,11 @@ select coalesce(json_object_agg(model, lanes), '{}'::json) from (
     select model, regexp_replace(model_group, '-fb[0-9]+$', '') lane, count(*) n,
            percentile_cont(0.9) within group (order by <link>) p90
     from "LiteLLM_SpendLogs"
-    where "startTime" > (now() at time zone 'UTC') - interval '24 hours' and status = 'success'
+    where "startTime" > (now() at time zone 'UTC') - interval '24 hours' and status = 'success' and not <gone> and not <empty>
       and coalesce(model_id, '') <> '' and position('/' in model) > 0 and coalesce(model_group, '') <> ''
     group by 1, 2) t
   group by 1) u
-""".replace("<link>", LINK_SECONDS)
+""".replace("<gone>", GONE_EMPTY_SQL).replace("<empty>", EMPTY_SQL).replace("<link>", LINK_SECONDS)
 
 
 def _psql(url, sql):
@@ -536,15 +568,17 @@ def _psql(url, sql):
 
 
 def build_stats(recent_rows, medians, lanes=None):
-    """stats for `adapt_cfg` from the queries' rows: [model, epoch, seconds-or-null, lane] (lane optional),
-    {model: [n, med, p90]} and {model: {lane: [n, p90]}}."""
+    """stats for `adapt_cfg` from the queries' rows: [model, epoch, seconds-or-null, lane, kind] (lane and kind optional),
+    {model: [n, med, p90]} and {model: {lane: [n, p90]}}. `kind` `empty` (an answer of 3 tokens or fewer to a long question) is a failure of the
+    lane's failing mark, never a timeout: it does not grow the row's timeout or mark the route slow."""
     stats = {}
     for entry in recent_rows or []:
         model, epoch, seconds = entry[0], entry[1], entry[2]
         row = stats.setdefault(str(model), {"ok": [], "timeouts": [], "median24": None, "n24": 0})
         info = row.setdefault("lanes", {}).setdefault(str(entry[3]), {"ok": [], "fail": []}) if len(entry) > 3 and entry[3] else None
         if seconds is None:
-            row["timeouts"].append(float(epoch))
+            if not (len(entry) > 4 and entry[4] == "empty"):
+                row["timeouts"].append(float(epoch))
             if info is not None:                     # the lane of a failure is kept too: the failing mark is per (lane, deployment)
                 info.setdefault("fail", []).append(float(epoch))
         else:
