@@ -39,7 +39,7 @@ TARGET_MOUNT_DIR = "/mnt/pve"                 # the hypervisor's mount of it: /m
 JOURNAL = "/var/lib/rig-layout/journal.json"
 RIG_CONF = "/etc/rig.conf"
 STACKS = "/opt/stacks"
-DEV_STACKS = ("agent-canvas", "oh-telegram", "code-server")          # the 109 stacks that bind the tree (8.3 step 1, step 4)
+DEV_STACK_OTHERS = ("agent-canvas", "code-server")          # the 109 stacks that bind the tree (8.3 step 1, step 4), beside the bridge's (rig.conf BRIDGE_STACK)
 DEV_SERVICES = ("review-server.service",)
 GUEST = "109"
 QUIESCE_HOLD = "/var/lib/rig/quiesce-hold.json"          # rigcore.common.quiescehold.QUIESCE_HOLD_FILE: the hold the bridge obeys (a test pins the two together)
@@ -48,6 +48,15 @@ PANEL_ROOM_URL = "http://127.0.0.1:8099/api/dash/room"
 
 
 # ---------------------------------------------------------------------------------------------------- one host's context
+
+def dev_stacks():
+    """The 109 stacks that bind the tree: the canvas, the bridge (its name is rigconf's `bridge_stack()`, never a literal here) and code-server."""
+    import rigconf
+    return (DEV_STACK_OTHERS[0], rigconf.bridge_stack()) + DEV_STACK_OTHERS[1:]
+
+
+BRIDGE_DIR_SH = "$(python3 /usr/local/lib/rigconf.py bridge-dir)"       # the bridge's directory resolved when an undo RUNS: a window may rename the stack between a quiesce and its unquiesce
+
 
 class Host:
     """Paths through `prefix` (a fixture tree), commands through `answers` (a fixture's recorded answers) or the real system."""
@@ -474,7 +483,7 @@ def plan_dev(host):
     text = host.read(RIG_CONF) or ""
     steps.append(write_step(host, RIG_CONF, conf_set(text, {"PROJECTS_ROOT": target, "WORKSPACE_ROOT": target, "APP_HOST_PROJECTS_ROOT": target}),
                             "rig.conf PROJECTS_ROOT=WORKSPACE_ROOT=APP_HOST_PROJECTS_ROOT=%s" % target))
-    for stack in DEV_STACKS:
+    for stack in dev_stacks():
         for name in (".env", "compose.yaml"):
             path = "%s/%s/%s" % (STACKS, stack, name)
             body = host.read(path)
@@ -553,10 +562,13 @@ def quiesce_steps(host, role):
                 print("  wait  %s live room(s) still running after the pause: run quiesce again" % ("?" if left is None else len(left)))
                 return steps, False
         steps += unit_steps(host, [t for t in rig_timers(host) if t != "rig-autodispatch.timer"] + list(DEV_SERVICES))
-        for stack in DEV_STACKS:
+        for stack in dev_stacks():
             if os.path.isdir(host.p("%s/%s" % (STACKS, stack))):
-                steps.append({"say": "docker compose stop %s" % stack, "do": ["run", ["docker", "compose", "--project-directory", "%s/%s" % (STACKS, stack), "stop"]],
-                              "undo": ["run", ["docker", "compose", "--project-directory", "%s/%s" % (STACKS, stack), "up", "-d", "--force-recreate"]]})
+                folder = "%s/%s" % (STACKS, stack)
+                steps.append({"say": "docker compose stop %s" % stack, "do": ["run", ["docker", "compose", "--project-directory", folder, "stop"]],
+                              "undo": ["run", ["docker", "compose", "--project-directory", folder, "up", "-d", "--force-recreate"]]
+                              if stack != dev_stacks()[1] else
+                              ["run", ["sh", "-c", 'docker compose --project-directory "%s" up -d --force-recreate' % BRIDGE_DIR_SH]]})
         return steps, True
     if role == "hv":
         steps = unit_steps(host, rig_timers(host))

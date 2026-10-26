@@ -154,6 +154,10 @@ import sys
 import time
 from collections import namedtuple
 
+# The bridge's stack: directory under /opt/stacks, compose service, container AND the devtools-stacks/ folder that mirrors it (the table below keys a stack's files
+# by that folder). The same setting and default as rigconf's `bridge_stack()` (this file runs isolated, so it cannot import it; tests/test_rig_rename_bridge_2026_10_26.py
+# holds the two equal). `rig/rig-rename-bridge repo --apply` rewrites the default in the window's commit.
+BRIDGE_STACK = os.environ.get("BRIDGE_STACK") or "oh-telegram"
 HV_ADDR = os.environ.get("RIG_SHIP_HV", "192.168.1.152")
 APP_ADDR = os.environ.get("RIG_SHIP_APPHOST", "192.168.1.247")
 HOST_ORDER = ("serv1", "105", "104", "109")           # the order a ship touches them; 109 (rigcore) last
@@ -181,8 +185,8 @@ SYNC_LIVE_105 = "/usr/local/lib/rig-sync"     # beside the app host's projectsou
 SUBAGENTS_SOURCE = "/root/oh-subagents"     # oh-hooks-apply's SUBAGENTS_SRC: it renders the canvas's agents from here
 RETIRED_LIST = "devtools-stacks/app-host-scripts/rig-retired.conf"      # what the shipped code moves away on a host (G5)
 CANVAS_SKILLS = "/root/.openhands-canvas/skills"   # the rooms' skills: oh-provision copies openhands-canvas/skills here last, so this tree wins
-BRIDGE_LIVE = "/opt/stacks/oh-telegram/bridge.py"
-TOOLS_LIVE = "/opt/stacks/oh-telegram/data/tools"
+BRIDGE_LIVE = "/opt/stacks/%s/bridge.py" % BRIDGE_STACK
+TOOLS_LIVE = "/opt/stacks/%s/data/tools" % BRIDGE_STACK
 PKGINSTALL_104 = "/usr/local/lib/free-llm/pkginstall.py"
 AUTODISPATCH_TIMER = "rig-autodispatch.timer"
 PROXY_PORT_LIVELINESS = "http://127.0.0.1:4000/health/liveliness"
@@ -377,9 +381,9 @@ MANUAL_PREFIXES = (
     ("conversation-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
     ("websearch-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
     ("snippet-mcp/", "a file of a stack whose code is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
-    ("oh-telegram/Dockerfile", "the oh-telegram image: `docker compose up -d --build` on CT 109", STACK_FILE),
-    ("oh-telegram/compose.yaml", "the oh-telegram stack: `docker compose up -d` on CT 109", STACK_FILE),
-    ("oh-telegram/data/", "runtime state of the bridge, not code"),
+    (BRIDGE_STACK + "/Dockerfile", "the %s image: `docker compose up -d --build` on CT 109" % BRIDGE_STACK, STACK_FILE),
+    (BRIDGE_STACK + "/compose.yaml", "the %s stack: `docker compose up -d` on CT 109" % BRIDGE_STACK, STACK_FILE),
+    (BRIDGE_STACK + "/data/", "runtime state of the bridge, not code"),
     ("canvas-workspace/ai_command.py", "baked into the agent sandbox image (/usr/local/lib/rig)"),
     ("canvas-workspace/ai-tasks.json", "baked into the agent sandbox image (/usr/local/lib/rig)"),
     ("canvas-workspace/gen-image", "baked into the agent sandbox image"),
@@ -522,8 +526,8 @@ NAME_INDEX = _build_name_index()
 
 # Single files that more than one thing owns.
 EXACT = {
-    ROOT_PREFIX + "oh-telegram/bridge.py": Res("files", [Target("109", BRIDGE_LIVE, "check")], ("rigcore",), ""),
-    ROOT_PREFIX + "oh-telegram/goal-watch.py": Res("files", [Target("109", TOOLS_LIVE + "/goal-watch.py", "check")], ("rigcore",), ""),
+    ROOT_PREFIX + BRIDGE_STACK + "/bridge.py": Res("files", [Target("109", BRIDGE_LIVE, "check")], ("rigcore",), ""),
+    ROOT_PREFIX + BRIDGE_STACK + "/goal-watch.py": Res("files", [Target("109", TOOLS_LIVE + "/goal-watch.py", "check")], ("rigcore",), ""),
     ROOT_PREFIX + "rig-core/pkginstall.py": Res("files", [Target("104", PKGINSTALL_104, "write")], ("rigcore",), ""),
     ROOT_PREFIX + "litellm/model-plan": Res("files", [Target("104", "/usr/local/lib/free-llm/modelplan/_entry.py", "check")], ("modelplan",), ""),
     ROOT_PREFIX + "litellm/model-plan-launcher": Res("files", [Target("104", "/usr/local/bin/model-plan", "write")], (), ""),
@@ -535,7 +539,7 @@ for _n, _why in (("_movelib.py", "the library of rig/rigcore-move, a development
                  ("shared-copies.json", "the list of places a shared helper is copied to: data that tests read, installed nowhere")):
     EXACT[ROOT_PREFIX + "rig-core/" + _n] = Res("skip", [], (), "%s; not part of the rigcore release" % _why)
 for _n in OH_TELEGRAM_TOOLS:
-    EXACT[ROOT_PREFIX + "oh-telegram/" + _n] = Res("files", [Target("109", TOOLS_LIVE + "/" + _n, "write")], (), "")
+    EXACT[ROOT_PREFIX + BRIDGE_STACK + "/" + _n] = Res("files", [Target("109", TOOLS_LIVE + "/" + _n, "write")], (), "")
 for _n in REVIEW_PANEL_ASSETS:
     EXACT[ROOT_PREFIX + "review-panel/" + _n] = Res("files", [Target("109", PANEL_STATIC + "/" + _n, "write")], (), "")
 for _n in ETC_OPENHANDS:
@@ -1566,7 +1570,9 @@ def script_verify_109(t0):
     return (
         "T0=%d\n"
         "since=$(date -d @$T0 '+%%Y-%%m-%%d %%H:%%M:%%S')\n"
-        "echo \"TB-oh-telegram $(docker logs --since $T0 oh-telegram 2>&1 | grep -c Traceback)\"\n"
+        "B=$(python3 /usr/local/lib/rigconf.py bridge)\n"
+        "echo \"TB-bridge $(docker logs --since $T0 \"$B\" 2>&1 | grep -c Traceback)\"\n"
+        "echo \"BRIDGE-NAME $B\"\n"
         "echo \"TB-review-server $(journalctl -u review-server --since \"$since\" --no-pager 2>/dev/null | grep -c Traceback)\"\n"
         "T=$(cat %s 2>/dev/null)\n"
         "for i in $(seq 1 %d); do c=$(curl -s -o /dev/null -w '%%{http_code}' --max-time 10 -H \"X-Panel-Token: $T\" %s); "
@@ -2277,7 +2283,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
             "already live (nothing to do)" if pin_live == plan.core_pin else "write core commit %s (live %s)" % (
                 plan.core_pin[:12], (pin_live or "-")[:12] if pin_live != UNREACHABLE else "UNREACHABLE")))
     for inst in plan.installers:
-        say("  installer: %s" % {"rigcore": "CT 109: quiesce goal-watch, rig-core/install --ref %s (also restarts review-server + oh-telegram)" % sha[:12],
+        say("  installer: %s" % {"rigcore": "CT 109: quiesce goal-watch, rig-core/install --ref %s (also restarts review-server + %s)" % (sha[:12], BRIDGE_STACK),
                                  "modelplan": "LXC 104: modelplan-install --ref %s" % sha[:12]}[inst])
     for path, why in plan.skips:
         say("  skip %s (%s)" % (path, why))
@@ -2536,7 +2542,7 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
         paths = sorted({p for p, _l in writes.get(host, [])})
         extra, core_tree = [], None
         if host == "109" and "rigcore" in plan.installers:
-            extra = [ROOT_PREFIX + "rig-core", ROOT_PREFIX + "oh-telegram/bridge.py", ROOT_PREFIX + "oh-telegram/goal-watch.py"]
+            extra = [ROOT_PREFIX + "rig-core", ROOT_PREFIX + BRIDGE_STACK + "/bridge.py", ROOT_PREFIX + BRIDGE_STACK + "/goal-watch.py"]
             if g.tree(sha, TOOLCHAINS_SOURCE) is not None:
                 extra.append(TOOLCHAINS_SOURCE)            # the packs' manifests: package data of the release (rig-core/install)
             if g.tree(sha, SYNC_SOURCE) is not None:
@@ -2761,7 +2767,7 @@ def verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, 
     v = dict(l.split(" ", 1) for l in out.splitlines() if " " in l)
     rc2, out2 = tr.run("104", script_verify_104(), timeout=330)
     v.update(dict(l.split(" ", 1) for l in out2.splitlines() if " " in l))
-    say("  Tracebacks since ship: oh-telegram %s, review-server %s" % (v.get("TB-oh-telegram", "?").strip(), v.get("TB-review-server", "?").strip()))
+    say("  Tracebacks since ship: %s %s, review-server %s" % (v.get("BRIDGE-NAME", BRIDGE_STACK).strip(), v.get("TB-bridge", "?").strip(), v.get("TB-review-server", "?").strip()))
     say("  panel /api/now HTTP %s | gateway liveliness HTTP %s" % (v.get("NOW-HTTP", "?").strip(), v.get("GATEWAY-HTTP", "?").strip()))
     if plan.core_pin:
         got = v.get("CORE_PIN", "?").strip()
@@ -2773,7 +2779,7 @@ def verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, 
             ok = sha[:12] in link
             bad += 0 if ok else 1
             say("  %s release link: %s %s" % (inst, link, "OK" if ok else "NOT the shipped commit"))
-    if v.get("TB-oh-telegram", "0").strip() != "0" or v.get("TB-review-server", "0").strip() != "0":
+    if v.get("TB-bridge", "0").strip() != "0" or v.get("TB-review-server", "0").strip() != "0":
         bad += 1
     if v.get("NOW-HTTP", "").strip() != "200" or v.get("GATEWAY-HTTP", "").strip() != "200":
         bad += 1
@@ -2945,7 +2951,7 @@ def record(g, sha, base, tr):
 STACK_ENV_REL = "devtools-stacks/host-scripts/rig-stack-env"
 STACK_ENV_WAIT = 12                    # polls of 5 s: MEGA may still be carrying the file into the checkout after the commit moved
 STACKS_109 = "/opt/stacks"
-BRIDGE_STACK, CANVAS_STACK = "oh-telegram", "agent-canvas"
+CANVAS_STACK = "agent-canvas"                     # BRIDGE_STACK is read at the top of this file
 
 
 def script_stack_env(apply, want_md5=None):
