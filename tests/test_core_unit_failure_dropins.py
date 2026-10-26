@@ -84,6 +84,6 @@ def test_a_dropin_alone_makes_rig_ship_reload_systemd_and_a_plain_file_does_not(
 
 def test_rig_ship_creates_the_dropin_directory_but_no_other_missing_directory():
     script = _ship().script_write("0123456789ab", [("x", SD + "/quota-replan.service.d/10-rig-onfailure.conf", "0644")])
-    assert "/etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*) mkdir -p" in script   # and a new room skill's folder (2026-10-23), the sync data
+    assert "/etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*) mkdir -p" in script   # and a new room skill's folder (2026-10-23), the sync data, the release pins
     assert 'echo "NODIR $dst"' in script          # a missing /usr/local/bin is still an error, not a mkdir -p
     assert script.index("NODIR") > script.index("mkdir -p")
