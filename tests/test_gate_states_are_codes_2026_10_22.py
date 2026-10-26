@@ -124,24 +124,34 @@ def test_a_sentence_with_the_old_word_but_another_code_starts_no_reviewer(monkey
 
 
 def test_the_telegram_button_reads_the_same_code(monkeypatch):
-    started, said = [], []
-    monkeypatch.setattr(callbacks._records, "goal_row_by_short", lambda short: ("cid-tg", {"branch": "task/x", "projects": ["p"], "title": "t"}))
-    monkeypatch.setattr(callbacks._records, "save_goal", lambda cid, r: None)
-    monkeypatch.setattr(callbacks._revstart, "start_reviewer", lambda cid, projects, branch, title: started.append(cid) or "rev-room")
-    monkeypatch.setattr(callbacks._notify, "say2", lambda chat, thread, text, *a, **kw: said.append(text))
-    monkeypatch.setattr(callbacks._finish, "git_finish_branch", lambda *a, **kw: pytest.fail("a refused merge must not be attempted"))
+    """The Telegram card's merge is `cb_card` -> `decide.card_act` -> `card_merge`: the code the panel's button reads, no copy of its own
+    (2026-10-26: `cb_mrg_nomrg`, unreachable behind `cb_card`, is deleted)."""
+    d = callbacks._decide
+    row = {"branch": "task/x", "projects": ["p"], "title": "t"}
+    started, attempted, outcomes = [], [], []
+    monkeypatch.setattr(callbacks._records, "goal_row_by_short", lambda short: ("cid-tg", dict(row)))
+    monkeypatch.setattr(d._records, "recall_goal", lambda cid: dict(row))
+    monkeypatch.setattr(d._records, "save_goal", lambda cid, r: None)
+    monkeypatch.setattr(d._records, "card_record_outcome", lambda cid, action, state, text, source, payload=None: outcomes.append((action, state, source)))
+    monkeypatch.setattr(d._cards, "card_resolved", lambda *a, **kw: None)
+    monkeypatch.setattr(d._notify, "card_note", lambda *a, **kw: True)
+    monkeypatch.setattr(d._revstart, "start_reviewer", lambda cid, projects, branch, title: started.append(cid) or "rev-room")
+    # a gate that is shut for another reason goes on to `git_finish_branch`, which asks the gate again and answers `no_green`
+    monkeypatch.setattr(d._finish, "git_finish_branch", lambda *a, **kw: attempted.append(a) or [("p", mc.NO_GREEN, "the gate is shut")])
 
     class Tap:
-        data, msg, chat_id, thread, cid = "mrg:abcd1234", {}, "1", None, "cid-tg"
+        data, prefix, msg, chat_id, thread = "mrg:abcd1234", "mrg", {}, "1", None
 
         def toast(self, *a, **kw):
             pass
 
     for sentence in REVIEW_WORDS:
-        monkeypatch.setattr(callbacks._policy, "merge_allowed", lambda cid, s=sentence: (False, mc.GateWhy(s, mc.NEEDS_REVIEW)))
-        callbacks.cb_mrg_nomrg(Tap())
-    assert started == ["cid-tg"] * len(REVIEW_WORDS)
+        monkeypatch.setattr(d._policy, "merge_allowed", lambda cid, s=sentence: (False, mc.GateWhy(s, mc.NEEDS_REVIEW)))
+        callbacks.cb_card(Tap())
+    assert started == ["cid-tg"] * len(REVIEW_WORDS) and attempted == [], "the code, not the sentence, asks for a reviewer; nothing is merged"
+    assert outcomes == [("merge", "refused", "telegram")] * len(REVIEW_WORDS)
     started.clear()
-    monkeypatch.setattr(callbacks._policy, "merge_allowed", lambda cid: (False, mc.GateWhy("рев'ю ok, але немає прогону", mc.NO_RUN)))
-    callbacks.cb_mrg_nomrg(Tap())
+    monkeypatch.setattr(d._policy, "merge_allowed", lambda cid: (False, mc.GateWhy("рев'ю ok, але немає прогону", mc.NO_RUN)))
+    callbacks.cb_card(Tap())
     assert started == [], "a missing run is not a missing review"
+    assert outcomes[-1] == ("merge", "refused", "telegram")

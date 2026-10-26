@@ -26,10 +26,7 @@ import rigcore.merge.finish as _finish
 import rigcore.merge.policy as _policy
 from rigcore import notify as _notify
 from rigcore import records as _records
-import rigcore.review.fixround as _revfixround
-import rigcore.review.start as _revstart
 import rigcore.review.watch as _revwatch
-from rigcore import room as _room
 import rigcore.telegram.access as _access
 import rigcore.telegram.ask as _ask
 import rigcore.telegram.commands as _commands
@@ -147,126 +144,6 @@ def cb_drop(tap):
     _notify.say2(chat_id, thread, "Прибрала розмову %s." % short)
 
 
-def cb_rvtask(tap):
-    """The button `rvtask:`."""
-    data, msg, chat_id, thread, cid, toast = tap.data, tap.msg, tap.chat_id, tap.thread, tap.cid, tap.toast
-    message_id = msg.get("message_id")
-    if message_id:
-        _transport.tg("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id,
-           reply_markup={"inline_keyboard": []})
-    short = data.split(":", 1)[1]
-    cid, row = _records.goal_row_by_short(short)
-    if not row:
-        toast("Не знайшла цю задачу", True)
-        return
-    toast("Роблю задачу")
-    heir = _revfixround.findings_task(cid)
-    if heir:
-        _notify.say2(chat_id, thread,
-             "Завів окрему задачу з знахідок рев'ю (%s). План ляже у файл, тож сторож рахуватиме " % str(heir)[:8]
-             + "пункти як звичайну роботу.")
-    else:
-        _notify.say2(chat_id, thread,
-             "Задачу не завів: або знахідок немає в памʼяті, або проект зайнятий - тоді вона в черзі.")
-
-
-def cb_rvmin(tap):
-    """The button `rvmin:`."""
-    data, msg, chat_id, thread, cid, toast = tap.data, tap.msg, tap.chat_id, tap.thread, tap.cid, tap.toast
-    message_id = msg.get("message_id")
-    if message_id:
-        _transport.tg("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id,
-           reply_markup={"inline_keyboard": []})
-    short = data.split(":", 1)[1]
-    cid, row = _records.goal_row_by_short(short)
-    if not row:
-        toast("Не знайшла цю задачу", True)
-        return
-    toast("Віддаю дрібниці")
-    branch = row.get("branch")
-    minors = _revfixround.review_minors(cid)
-    smells = list(row.get("merge_smells") or [])
-    _room.deliver_review(cid, branch, _revfixround.minors_fix_note(minors, smells))
-    # The question will come back by itself: its key changes together with the branch's head.
-    row["merge_asked"] = False
-    row["merge_asked_key"] = ""
-    _records.save_goal(cid, row)
-    _notify.say2(chat_id, thread,
-         "Віддав задачі %d пункт(ів) на розбір. Питання про злиття повернеться, коли гілка зміниться." % (len(minors) + len(smells)))
-
-
-def cb_rvfix_rvskip(tap):
-    """The button `rvfix:`, `rvskip:`."""
-    data, msg, chat_id, thread, cid, toast = tap.data, tap.msg, tap.chat_id, tap.thread, tap.cid, tap.toast
-    message_id = msg.get("message_id")
-    if message_id:
-        _transport.tg("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id,
-           reply_markup={"inline_keyboard": []})
-    short = data.split(":", 1)[1]
-    cid, row = _records.goal_row_by_short(short)
-    if not row:
-        toast("Не знайшла цю задачу", True)
-        return
-    branch = row.get("branch")
-    note = str(row.get("review_note") or "")
-    if data.startswith("rvfix:"):
-        toast("Віддаю задачі")
-        _room.deliver_review(cid, branch, note)
-        _notify.say2(chat_id, thread,
-             "Віддав дефекти задачі. Вона працює над ними, і коли гілка зміниться - рев'ю буде "
-             "знову (на ту саму голову двічі не ходимо).")
-        return
-    # I disagree: the reviewer could be wrong, and that is information too. We lift the block on merging but
-    # leave a trace — who exactly overrode the verdict is visible in the goal memory.
-    toast("Записала")
-    row["review_ok"] = True
-    row["review_overruled"] = True
-    _records.save_goal(cid, row)
-    _notify.say2(chat_id, thread,
-         "Записав: вердикт перекрито тобою, злиття розблоковано. Гілка `%s`." % (branch or "-"))
-
-
-def cb_revsub(tap):
-    """The button `revsub:`."""
-    data, chat_id, thread, cid, toast = tap.data, tap.chat_id, tap.thread, tap.cid, tap.toast
-    short = data.split(":", 1)[1]
-    cid, row = _records.goal_row_by_short(short)
-    if not row:
-        toast("Не знайшла цю задачу", True)
-        return
-    branch = row.get("branch")
-    projects = _records.row_projects(row)
-    title = row.get("title") or row.get("objective") or "задача"
-    if not branch:
-        toast("Гілки в цієї задачі немає", True)
-        return
-    existing = row.get("review_cid")
-    if existing:
-        toast("Рев'ювер уже працює")
-        _notify.say2(chat_id, thread,
-             "Незалежний рев'ювер уже читає гілку `%s` (%s) - чекаю вердикт."
-             % (branch, str(existing)[:8]))
-        return
-    # Asked before starting rather than read off a None afterwards: a refusal has a reason, and
-    # "не вдалось запустити - спробуй ще раз пізніше" is the wrong thing to tell somebody about a
-    # branch that carries nothing or has already had three readers say nothing.
-    stop = _revstart.review_refused(cid, projects, branch)
-    if stop:
-        toast("Не ставлю", True)
-        _notify.say2(chat_id, thread, "Рев'ювера не ставлю: %s." % stop)
-        return
-    toast("Запускаю рев'ювера")
-    rcid = _revstart.start_reviewer(cid, projects, branch, title)
-    if not rcid:
-        _notify.say2(chat_id, thread, "Рев'ювера не вдалось запустити - спробуй ще раз пізніше.")
-        return
-    row["review_cid"] = str(rcid)
-    _records.save_goal(cid, row)
-    _notify.say2(chat_id, thread,
-         "Поставив незалежного рев'ювера на гілку `%s` - окрема розмова, читає дифф з нуля, "
-         "не та, що робила задачу. Вердикт повернеться сюди ж." % branch)
-
-
 def cb_cfapply_cfreject(tap):
     """The button `cfapply:`, `cfreject:`."""
     data, msg, chat_id, thread, cid, toast = tap.data, tap.msg, tap.chat_id, tap.thread, tap.cid, tap.toast
@@ -339,88 +216,6 @@ def cb_cfapply_cfreject(tap):
     stuck = [r for r in results if r[1] != _code.MERGED]
     if stuck:
         _notify.say2(chat_id, thread, _policy.merge_failure_text(results, branch))
-
-
-def cb_mrg_nomrg(tap):
-    """The button `mrg:`, `nomrg:`."""
-    data, msg, chat_id, thread, cid, toast = tap.data, tap.msg, tap.chat_id, tap.thread, tap.cid, tap.toast
-    message_id = msg.get("message_id")
-    if message_id:
-        _transport.tg("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id,
-           reply_markup={"inline_keyboard": []})
-    short = data.split(":", 1)[1]
-    cid, row = _records.goal_row_by_short(short)
-    if not row:
-        toast("Не знайшла цю задачу", True)
-        return
-    branch = row.get("branch")
-    projects = row.get("projects") or []
-    title = row.get("title") or row.get("objective") or "задача"
-    if not branch:
-        toast("Гілки в цієї задачі немає", True)
-        return
-    if data.startswith("mrg:"):
-        # A refusal must be a step, not a dead end: if what is missing is the review — we set a reviewer going
-        # and come back with the question ourselves, instead of teaching a person that the button sometimes fails.
-        allowed, why = _policy.owner_merge_allowed(cid, "telegram")      # (unreached: `cb_card` takes `mrg:` first) the same owner's rule as every merge door
-        if not allowed:
-            toast("Не зливаю", True)
-            if _code.gate_code(allowed, why) == _code.NEEDS_REVIEW:
-                rcid = row.get("review_cid")
-                if not rcid:
-                    rcid = _revstart.start_reviewer(cid, projects, branch, title)
-                    if rcid:
-                        row["review_cid"] = str(rcid)
-                        _records.save_goal(cid, row)
-                # The claim used to be unconditional, and was already untrue whenever
-                # `start_reviewer` returned None. With a refusal rule in front of it that stops
-                # being rare, and a person told a reviewer is reading waits for a verdict that
-                # nobody is coming to give.
-                if rcid:
-                    _notify.say2(chat_id, thread,
-                         "Не зливаю: %s.\n\nПоставив незалежного рев'ювера на `%s` - він читає дифф з "
-                         "нуля. Спитаю про злиття, коли буде вердикт." % (why, branch))
-                else:
-                    _notify.say2(chat_id, thread,
-                         "Не зливаю: %s.\n\nІ рев'ювера не ставлю: %s. Вердикту сам собою не буде - "
-                         "або дай гілці коміт, або перекрий вердикт кнопкою."
-                         % (why, _revstart.review_refused(cid, projects, branch) or "не створився"))
-            else:
-                _notify.say2(chat_id, thread,
-                     "Не зливаю: %s. Потрібен зафіксований зелений прогін - невідоме не є зеленим."
-                     % why)
-            return
-        toast("Зливаю")
-        results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(title).split())[:110], source="telegram-button")
-        row = _records.recall_goal(cid) or row            # the merge wrote to the record (merged, merge_missing ...): save over THAT, not the row read before it
-        merged = ["%s %s" % (p, h) for p, state, h in results if state == _code.MERGED]
-        already = [p for p, state, _h in results if state == _code.ALREADY]
-        stuck = [p for p, state, _h in results if not _code.landed(state)]
-        if already and not merged and not stuck:
-            row["merged"] = True
-            row.pop("branch", None)
-            _records.save_goal(cid, row)
-            _notify.say2(chat_id, thread,
-                 "Цю гілку вже злито раніше - нічого робити. Запис закрив, більше не питаю."
-                 )
-            return
-        row["committed"] = True
-        row["merged"] = bool(merged) or bool(row.get("merged"))        # never False over the merge step's own True
-        _records.save_goal(cid, row)
-        if merged:
-            _notify.say2(chat_id, thread, "Злито в %s: %s. Гілку видалено, проект відпущено."
-                 % (_git.merge_target(projects), ", ".join(merged)))
-        if stuck:
-            _notify.say2(chat_id, thread, _policy.merge_failure_text(results, branch))
-        return
-    toast("Лишаю гілку")
-    done, freed = _git.detach_branch(cid, projects)
-    row["parked"] = branch
-    row.pop("branch", None)
-    _records.save_goal(cid, row)
-    _notify.say2(chat_id, thread,
-         "Гілку `%s` лишила як є — робота в ній збережена. Дерево на %s (%s), проект відпущено (%s), тож наступні задачі можуть починати." % (branch, _git.merge_target(projects), ", ".join("%s -> %s" % p for p in done),
-                                      ", ".join(freed) or "нічого"))
 
 
 def cb_ok_no(tap):
@@ -762,12 +557,7 @@ def cb_confirmation(tap):
 CALLBACKS_ANY = (
     (lambda data, prefix: prefix in CARD_BUTTONS, cb_card),
     (lambda data, prefix: data.startswith("drop:"), cb_drop),
-    (lambda data, prefix: data.startswith("rvtask:"), cb_rvtask),
-    (lambda data, prefix: data.startswith("rvmin:"), cb_rvmin),
-    (lambda data, prefix: data.startswith("rvfix:") or data.startswith("rvskip:"), cb_rvfix_rvskip),
-    (lambda data, prefix: data.startswith("revsub:"), cb_revsub),
     (lambda data, prefix: data.startswith("cfapply:") or data.startswith("cfreject:"), cb_cfapply_cfreject),
-    (lambda data, prefix: data.startswith("mrg:") or data.startswith("nomrg:"), cb_mrg_nomrg),
     (lambda data, prefix: data.startswith("ok:") or data.startswith("no:"), cb_ok_no),
     (lambda data, prefix: data.startswith("heavy:"), cb_heavy),
     (lambda data, prefix: data.startswith("use:"), cb_use),
@@ -818,7 +608,8 @@ def handle_callback(cq):
 
     b = _records.binding(chat_id, thread)
     # the-panel-is-where-a-card-lives: a card's button runs card_act - the code the panel's button runs.
-    # The per-button branches further down are no longer reached for these prefixes.
+    # Every prefix of `CARD_BUTTONS` is `cb_card`'s alone (the per-button copies of merge, park, overrule, fix, task, minors and reviewer are
+    # deleted, 2026-10-26: unreachable behind `cb_card`, and a second copy of the merge and overrule rules).
     prefix = data.split(":", 1)[0]
     tap.b, tap.prefix = b, prefix
 
@@ -844,4 +635,4 @@ def handle_callback(cq):
     toast("")
 
 
-__all__ = ['CALLBACKS_ANY', 'CALLBACKS_BOUND', 'CARD_BUTTONS', 'CARD_TOASTS', 'Tap', 'cb_a_back', 'cb_a_checknow', 'cb_a_cost', 'cb_a_diff', 'cb_a_pause_resume_stop', 'cb_a_profiles', 'cb_a_retry', 'cb_card', 'cb_cfapply_cfreject', 'cb_confirmation', 'cb_drop', 'cb_heavy', 'cb_mrg_nomrg', 'cb_multi_toggle', 'cb_ok_no', 'cb_profile_pick', 'cb_project_group', 'cb_project_new', 'cb_project_pick', 'cb_reply_option', 'cb_revsub', 'cb_rvfix_rvskip', 'cb_rvmin', 'cb_rvtask', 'cb_use', 'handle_callback', 'inbound_thread']
+__all__ = ['CALLBACKS_ANY', 'CALLBACKS_BOUND', 'CARD_BUTTONS', 'CARD_TOASTS', 'Tap', 'cb_a_back', 'cb_a_checknow', 'cb_a_cost', 'cb_a_diff', 'cb_a_pause_resume_stop', 'cb_a_profiles', 'cb_a_retry', 'cb_card', 'cb_cfapply_cfreject', 'cb_confirmation', 'cb_drop', 'cb_heavy', 'cb_multi_toggle', 'cb_ok_no', 'cb_profile_pick', 'cb_project_group', 'cb_project_new', 'cb_project_pick', 'cb_reply_option', 'cb_use', 'handle_callback', 'inbound_thread']

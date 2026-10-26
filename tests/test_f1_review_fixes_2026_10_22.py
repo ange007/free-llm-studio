@@ -60,18 +60,61 @@ def _stub_telegram(monkeypatch, mod, row, result):
     return saved
 
 
-def test_the_telegram_merge_button_never_writes_false_over_the_merge_steps_true(monkeypatch):
-    row = {"branch": "task/x", "projects": ["p"], "title": "t", "merged": True}
-    saved = _stub_telegram(monkeypatch, callbacks, row, [("p", mergecode.MISSING, "task/x")])
-
+def _card_tap(data):
+    """A press of a Telegram card button: `cb_card` reads `data`, `msg`, `chat_id`, `prefix` and `toast`."""
     class Tap:
-        data, msg, chat_id, thread, cid = "mrg:abcd1234", {}, "1", None, "cid-flag"
+        msg, chat_id, thread = {}, "1", None
 
         def toast(self, *a, **kw):
             pass
+    tap = Tap()
+    tap.data, tap.prefix = data, data.split(":", 1)[0]
+    return tap
 
-    callbacks.cb_mrg_nomrg(Tap())
-    assert saved and all(r.get("merged") is True for r in saved), saved
+
+def _stub_card_plumbing(monkeypatch):
+    """What `decide.card_act` writes beside the action (the card's outcome, its note, its resolved mark): `[(action, state, source)]`."""
+    d = callbacks._decide
+    outcomes = []
+    monkeypatch.setattr(d._records, "card_record_outcome", lambda cid, action, state, text, source, payload=None: outcomes.append((action, state, source)))
+    monkeypatch.setattr(d._records, "card_update", lambda cid, change: None)
+    monkeypatch.setattr(d._cards, "card_resolved", lambda *a, **kw: None)
+    monkeypatch.setattr(d._notify, "card_note", lambda *a, **kw: True)
+    return outcomes
+
+
+def test_the_telegram_merge_button_never_writes_false_over_the_merge_steps_true(monkeypatch):
+    """The Telegram card's merge is `cb_card` -> `decide.card_act` -> `card_merge`, the panel's own code (2026-10-26: its copy, `cb_mrg_nomrg`, was unreachable and is gone)."""
+    row = {"branch": "task/x", "projects": ["p"], "title": "t", "merged": True}
+    saved = _stub_telegram(monkeypatch, callbacks, row, [("p", mergecode.MISSING, "task/x")])
+    outcomes = _stub_card_plumbing(monkeypatch)
+    callbacks.cb_card(_card_tap("mrg:abcd1234"))
+    assert outcomes == [("merge", "refused", "telegram")]
+    assert not any(r.get("merged") is False for r in saved), saved
+    saved.clear()
+    monkeypatch.setattr(callbacks._finish, "git_finish_branch", lambda *a, **kw: [("p", mergecode.ALREADY, "task/x")])
+    monkeypatch.setattr(callbacks._decide._git, "merge_target", lambda projects: "master")
+    callbacks.cb_card(_card_tap("mrg:abcd1234"))
+    assert outcomes[-1] == ("merge", "merged", "telegram") and saved and all(r.get("merged") is True for r in saved), saved
+
+
+def test_the_telegram_overrule_button_is_the_panels_overrule(monkeypatch):
+    """`rvskip:` is `card_act("overrule")`: who overruled and the hygiene override are recorded (the deleted `cb_rvfix_rvskip` wrote neither)."""
+    row = {"branch": "task/x", "projects": ["p"], "title": "t", "review_ok": False, "hygiene_findings": ["junk.log"]}
+    saved = _stub_telegram(monkeypatch, callbacks, row, [])
+    outcomes = _stub_card_plumbing(monkeypatch)
+    callbacks.cb_card(_card_tap("rvskip:abcd1234"))
+    assert outcomes == [("overrule", "done", "telegram")]
+    assert saved[-1]["review_ok"] is True and saved[-1]["review_overruled"] is True
+    assert saved[-1]["review_overruled_by"] == "telegram" and saved[-1]["hygiene_overruled"] is True
+
+
+def test_every_card_button_is_cb_cards_alone():
+    """No per-button copy is left behind `cb_card` for a prefix of `CARD_BUTTONS`: the first match of the table is the only handler."""
+    for prefix in callbacks.CARD_BUTTONS:
+        data = prefix + ":abcd1234"
+        handlers = [h for matches, h in callbacks.CALLBACKS_ANY if matches(data, prefix)]
+        assert handlers == [callbacks.cb_card], (prefix, handlers)
 
 
 def test_the_merge_command_never_writes_false_over_the_merge_steps_true(monkeypatch):

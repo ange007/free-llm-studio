@@ -192,6 +192,21 @@ def task_scope(cid, row):
     return files, _brief.contract_block(facts.get("acceptance"), facts.get("check"), files, str(facts.get("check_expect") or "").strip().lower())
 
 
+def second_reader_short(cid, row, pick):
+    """"" when `pick` may read the head, else why not (logged): while a second review is asked (`review_min_rating` on the record) the reader a room is
+    STARTED for must reach that bar (`reviewstrength.reaches_bar`; the author's own model only with `review_second_same`), whichever door asked for
+    the room. `second_review` tests its own pick by the same rule, but the pick that runs is made here again - and after a static read that did not land,
+    on the agent pool, where `choose_reviewer_lane` falls back to its ranking when no head reaches the bar (1e09d3a4, 5f91db9d, aa54c740: a 61.1 head
+    read heads whose bar was 72 and 65.6). A first review (no `review_min_rating`) is not touched: its weak round is what asks the second review."""
+    need = (row or {}).get("review_min_rating")
+    if need is None or _strength.reaches_bar(pick, need, bool((row or {}).get("review_second_same"))):
+        return ""
+    why = "the second review's reader %s on lane %s is rated %s, under the bar %g" % (
+        (pick or {}).get("model") or "-", (pick or {}).get("lane") or "-", (pick or {}).get("overall"), float(need))
+    _common.log("review:", "%s: not starting a reviewer - %s" % (str(cid)[:8], why))
+    return why
+
+
 def start_reviewer(cid, projects, branch, title=None):
     """Create a separate reviewer conversation over a finished branch. Returns its id or None.
 
@@ -240,6 +255,8 @@ def start_reviewer(cid, projects, branch, title=None):
     lane = pick["lane"]
     _common.log("review:", "%s: lane %s (%s; author %s per %s)" % (str(cid)[:8], lane, pick["reason"],
                                                           pick["author_model"] or "?", pick["author_source"]))
+    if second_reader_short(cid, row, pick):
+        return None
     if lane in (_static.STATIC_REVIEW_LANE, _independence.LEAD_LANE):
         # The presiding lane `lead` is single-shot: a review on it is the same one-completion static review,
         # sent on the bridge key (an agent room's key is refused by the lane's gate). rig-model-2026-10-04.
@@ -254,6 +271,10 @@ def start_reviewer(cid, projects, branch, title=None):
         row = _records.recall_goal(cid) or row
         pick = _independence.first_review_pick(cid, row, pool=_independence.AGENT_POOL)
         lane = pick["lane"]
+        if second_reader_short(cid, row, pick):
+            # 1e09d3a4, 5f91db9d, aa54c740: the static read on the author's own model did not land, the agent pool held no head at the bar, its ranking
+            # stood and a 61.1 head read the second review. Now nothing starts: `second_review` keeps it `pending` and asks again (`sweep_second_review`)
+            return None
     # A project's memory is written by the same agents that later believe it. The only thing holding it together is
     # a reader who opens the named files: a claim without a reference is not a claim. Said only when the diff
     # touches PROJECT-BRIEF.md (rig-prompts-2026-10-04-review-prompts-disagree-on-what-a-finding-is).
@@ -485,9 +506,7 @@ def second_review(cid, prow, now=None, retry=False, rejudge=False):
             return None
 
     def reaches(pick, same_ok):
-        """The pick is a reader the second review may ask: strong by the rule in force, at or over the bar, and not the author's own model unless `same_ok`."""
-        return bool(pick.get("model") and pick.get("overall") is not None and float(pick["overall"]) >= need
-                    and _strength.assess(pick)["strength"] == _strength.STRONG and (same_ok or not pick.get("same_model")))
+        return _strength.reaches_bar(pick, need, same_ok)      # the one test of a second review's reader; `start_reviewer` asks it of the pick it starts
 
     mark("pending", need)                                         # before anything starts: a static review lands inside `start_reviewer` and reads this
     pick, same = pick_now(False), False
@@ -583,4 +602,4 @@ def sweep_second_review(cid, row, now=None):
     return 1
 
 
-__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'rejudge_refusal', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']
+__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'rejudge_refusal', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_reader_short', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']

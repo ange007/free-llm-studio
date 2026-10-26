@@ -310,7 +310,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         strength = _strength.note_strength(prow, entry, judged)
         if prow.get("review_second") in ("asked", "pending"):
             second_landed = True
-            prow["review_second"] = "done"                      # the second review that was asked has landed; the gate reads its strength (unless `reask_second` below)
+            prow["review_second"] = "done"                      # the second review that was asked has landed; the gate reads its strength (unless it landed short, `reask_second` below)
     if filter_counts:
         entry["filter"] = {k: v for k, v in filter_counts.items() if v and k != "anchor_checked"}
         entry["anchor_checked"] = bool(filter_counts.get("anchor_checked"))
@@ -370,12 +370,14 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
     else:
         prow.pop("review_ok_head", None)
     reasked = False
-    if prow["review_ok"] and judged and _strength.answered_under_ask(strength):
-        # rig-review-2026-10-24: the lane fell to a link under the bar while the head it was sent to would have cleared it - the review did not happen on the
-        # asked model. The head is remembered as one that did not answer, and a second review that landed so is asked again (bounded, `reask_second`)
+    if prow["review_ok"] and judged and _strength.lands_short(strength, second_landed):
+        # rig-review-2026-10-24: the lane fell to a link under the bar while the head it was sent to would have cleared it; 2026-10-26: a second review
+        # counts only when the model that ANSWERED it reaches the bar. The asked model is left out of the next ask, and a second review that landed
+        # short is asked again (bounded, `reask_second`)
         reasked = _strength.reask_second(prow, judged, strength, second_landed, time.time())
-        _common.log("review:", "%s: answered by %s, not by %s that was asked (rated %s, the bar %g)%s" % (
-            str(cid)[:8], strength.get("model") or "?", strength.get("picked_model") or "?", strength.get("picked_rating"), _strength.needed_rating(strength),
+        _common.log("review:", "%s: %s answered by %s (rated %s), asked of %s (rated %s), the bar %g%s" % (
+            str(cid)[:8], "a second review" if second_landed else "a round", strength.get("model") or "?", strength.get("rating"),
+            strength.get("picked_model") or "?", strength.get("picked_rating"), _strength.needed_rating(strength),
             " - the second review is asked again" if reasked else ""))
     _records.save_goal(cid, prow)
     try:

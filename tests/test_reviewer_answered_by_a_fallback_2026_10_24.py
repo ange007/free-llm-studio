@@ -105,14 +105,97 @@ def test_the_second_review_is_asked_again_at_most_reask_max_times_per_head(bridg
     _got, saved = _land(bridge, monkeypatch, dict(FELL, picked_model="p/third-head"), review_unanswered=spent, **SECOND_ASKED)
     assert saved["review_second"] == "done" and asked["started"] == []                              # the bound is reached: the owner's
     assert saved["review_unanswered"]["asks"] == stg.REASK_MAX and saved["review_unanswered"]["models"][-1] == "p/third-head"
-    assert stg.next_key(saved) == "merge.weak_none"
+    assert stg.next_key(saved) == "merge.weak_short"                                                # and the card says every answer stayed under the bar
 
 
-def test_a_second_review_answered_by_the_model_asked_is_done_as_before(bridge, monkeypatch, asked):
+def test_a_second_review_answered_at_the_bar_is_done(bridge, monkeypatch, asked):
     _ind, _stg, start = mods_of(asked)
     monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: AT_BAR)
-    _got, saved = _land(bridge, monkeypatch, pick_of("q/link-mid", 70.7, floor=FLOOR, author_overall=77.0), **SECOND_ASKED)
-    assert saved["review_second"] == "done" and asked["started"] == [] and "review_unanswered" not in saved
+    _got, saved = _land(bridge, monkeypatch, AT_BAR, **SECOND_ASKED)
+    assert saved["review_strength"] == "strong" and saved["review_second"] == "done" and asked["started"] == [] and "review_unanswered" not in saved
+
+
+# ---------------------------------------------------------------------------------------------------- 2026-10-26: a second review counts only at the bar
+# 1e09d3a4 (bar 72: the author's 77 less 5) and 5f91db9d (bar 65.6: 70.6 less 5): the second review was sent to a 61.1 head and answered by it (1e09d3a4)
+# or by the author's own model through a fallback link (5f91db9d) - `answered_under_ask` saw a head under the bar and the round was `done`, `asks: 0`.
+LOW = pick_of("n/low-head", 61.1, floor=57.5, author_overall=77.0, author_model="s/author-top", lane="strong")
+
+
+def test_a_second_review_answered_by_the_model_asked_under_the_bar_is_asked_again(bridge, monkeypatch, asked):
+    """1e09d3a4: round 2 answered by the 61.1 model it was sent to (picked_model == model), bar 72; `review_second: done`, `asks: 0`."""
+    _ind, stg, start = mods_of(asked)
+    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: AT_BAR)
+    answered = dict(LOW, picked_model="n/low-head", picked_overall=61.1, reviewer_source="spend", answered_other=False)
+    _got, saved = _land(bridge, monkeypatch, answered, **SECOND_ASKED)
+    assert saved["review_strength"] == "weak" and stg.lands_short(saved["review_strength_info"], True)
+    assert saved["review_second"] == "asked" and saved["review_cid"] == "rev2" and len(asked["started"]) == 1
+    assert saved["review_unanswered"] == {"head": HEAD, "models": ["n/low-head"], "asks": 1}
+
+
+def test_a_second_review_the_authors_model_answered_through_a_fallback_is_asked_again(bridge, monkeypatch, asked):
+    """5f91db9d: sent to the 61.1 head, answered by the author's own model (70.6) through a link - weak `same_model_first`, `done`, `asks: 0`."""
+    _ind, _stg, start = mods_of(asked)
+    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: AT_BAR)
+    own = dict(LOW, model="q/author-mid", overall=70.6, author_overall=70.6, author_model="q/author-mid", same_model=True,
+               picked_model="n/low-head", picked_overall=61.1, reviewer_source="spend", answered_other=True)
+    _got, saved = _land(bridge, monkeypatch, own, **dict(SECOND_ASKED, review_min_rating=65.6))
+    assert saved["review_strength_info"]["clause"] == "same_model_first"
+    assert saved["review_second"] == "asked" and len(asked["started"]) == 1 and saved["review_unanswered"]["asks"] == 1
+
+
+def test_a_first_round_under_the_bar_asked_of_a_head_under_it_is_only_weak(mods):
+    """The landing rule for a FIRST round is unchanged: it asks the second review, it is not asked again itself."""
+    _ind, stg, _start = mods
+    got = stg.assess(dict(LOW, picked_model="n/low-head", picked_overall=61.1))
+    assert got["strength"] == stg.WEAK and stg.lands_short(got, False) is False and stg.lands_short(got, True) is True
+    assert stg.lands_short(stg.assess(AT_BAR), True) is False and stg.lands_short(None, True) is False
+
+
+def test_whether_another_model_answered_is_read_through_the_one_identity(mods):
+    """`judged_pick` says `answered_other` by `canonical`: a lane head and the spend log that spell one model two ways are one model."""
+    ind, stg, _start = mods
+    index = dict(INDEX, qwen3827b={"overall": 70.6})
+    rows = lambda alias: [{"served": "openai/Qwen3.8-27B", "t": 10 ** 9 + i, "ok": True, "lane": "review"} for i in range(5)]     # noqa: E731
+    asked_pick = pick_of("openai/Qwen/Qwen3.8-27B", 70.6, floor=FLOOR, author_overall=77.0)
+    judged = ind.judged_pick("rv1", asked_pick, index, rows_fn=rows)
+    assert judged["answered_other"] is False
+    got = stg.assess(judged)
+    assert got["answered_other"] is False and stg.answered_under_ask(got) is False      # weak (70.6 < 72) as itself, not "answered under the ask"
+
+
+def test_the_reader_a_second_review_starts_must_reach_the_bar(mods):
+    _ind, stg, start = mods
+    assert stg.reaches_bar(AT_BAR, 72.0) is True and stg.reaches_bar(LOW, 72.0) is False
+    own = pick_of("s/author-top", 77.0, floor=FLOOR, author_overall=77.0, same_model=True, lane="lead")
+    assert stg.reaches_bar(own, 72.0) is False and stg.reaches_bar(own, 72.0, same_ok=True) is True
+    second = {"review_min_rating": 72.0}
+    assert start.second_reader_short("c1", second, LOW) and not start.second_reader_short("c1", second, AT_BAR)
+    assert start.second_reader_short("c1", dict(second, review_second_same=True), own) == ""
+    assert start.second_reader_short("c1", {}, LOW) == "", "a first review is not held to the second review's bar"
+
+
+def test_a_static_second_read_that_does_not_land_starts_no_room_under_the_bar(mods, monkeypatch):
+    """1e09d3a4 (11:03 UTC 2026-10-26) and aa54c740 (19:26 UTC 2026-10-25): the second review's pick was the author's own model on `lead` (77, bar 72);
+    the static read did not land (one and two `lead` calls on the bridge key), the agent-pool pick fell back to its ranking and a room was started on
+    `strong`, headed by the 61.1 model. Now nothing starts: `second_review` keeps the ask `pending` and asks again."""
+    _ind, _stg, start = mods
+    row = {"branch": "task/x", "projects": ["demo"], "review_min_rating": 72.0, "review_second": "pending", "review_second_head": HEAD,
+           "review_second_same": True, "review_ok_head": HEAD}
+    own = pick_of("s/author-top", 77.0, floor=FLOOR, author_overall=77.0, same_model=True, lane="lead", reason="same-model review",
+                  author_model="s/author-top", author_source="spend")
+    picks = [own, dict(LOW, reason="lower-rated reviewer", author_source="spend")]
+    pools = []
+    monkeypatch.setattr(start, "drop_review_if_subject_over", lambda cid: "")
+    monkeypatch.setattr(start, "review_refused", lambda cid, projects, branch: "")
+    monkeypatch.setattr(start._records, "recall_goal", lambda cid: dict(row))
+    monkeypatch.setattr(start._records, "update_goal", lambda cid, fn: fn(dict(row)))
+    monkeypatch.setattr(start._git, "branch_head", lambda cid, project: HEAD)
+    monkeypatch.setattr(start._recheck, "state", lambda r, head: None)
+    monkeypatch.setattr(start._independence, "first_review_pick", lambda cid, r, pool=None: pools.append(pool) or picks[len(pools) - 1])
+    monkeypatch.setattr(start._static, "run_static_review", lambda *a, **kw: None)
+    monkeypatch.setattr(start._dispatch, "start_conversation", lambda *a, **kw: pytest.fail("no reviewer room under the bar"))
+    assert start.start_reviewer("c1", ["demo"], "task/x", "t") is None
+    assert pools == [None, start._independence.AGENT_POOL]
 
 
 def test_the_wait_for_a_reader_does_not_count_a_head_that_did_not_answer(bridge, monkeypatch, asked):

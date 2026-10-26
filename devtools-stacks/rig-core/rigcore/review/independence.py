@@ -570,7 +570,8 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     that fell to a weak `-fbN` link is judged by that link. Every model with a real share (AUTHOR_SHARE_MIN) of the reviewer's calls counts and the WEAKEST
     decides (an unrated one makes the rating unknown). With no call known, or a pick that carries no `overall` (chosen before this existed) or none at
     all, the pick stands. The answer says where it was read (`reviewer_source`: "spend") and what the lane head was and how it is rated (`picked_model`,
-    `picked_overall`: a weak round whose asked head would have cleared the bar is asked again, `reviewstrength.answered_under_ask`)."""
+    `picked_overall`: a weak round whose asked head would have cleared the bar is asked again, `reviewstrength.answered_under_ask`), and whether the model that
+    answered is another than the one asked (`answered_other`, by `canonical`)."""
     if not isinstance(pick, dict) or "overall" not in pick or not rcid:
         return pick
     index = index if index is not None else load_ratings()
@@ -581,8 +582,11 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     rated = [(rating_of(m, index, ("overall",)), m) for m in real]
     unrated = [m for r, m in rated if r is None]
     overall, model = (None, unrated[0]) if unrated else min(rated)
-    out = dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"), picked_overall=pick.get("overall"))
-    if pick.get("model") and canonical(model, index) != canonical(pick["model"], index):
+    other = bool(pick.get("model")) and canonical(model, index) != canonical(pick["model"], index)
+    # `answered_other`: whether another model answered than the one asked, read through the one identity (`canonical`), never by comparing names downstream
+    out = dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"), picked_overall=pick.get("overall"),
+               answered_other=other)
+    if other:
         # another model answered than the one picked (a lane that fell to a link): whether it is the author's own is read again, not carried over
         out["same_model"] = bool(pick.get("author_model")) and canonical(model, index) == canonical(pick["author_model"], index)
     return out

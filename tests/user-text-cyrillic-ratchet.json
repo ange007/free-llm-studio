@@ -46,7 +46,7 @@
 "devtools-stacks/rig-core/rigcore/supervise/stall.py": 62,
 "devtools-stacks/rig-core/rigcore/telegram/access.py": 1,
 "devtools-stacks/rig-core/rigcore/telegram/ask.py": 57,
-"devtools-stacks/rig-core/rigcore/telegram/callbacks.py": 122,
+"devtools-stacks/rig-core/rigcore/telegram/callbacks.py": 80,
 "devtools-stacks/rig-core/rigcore/telegram/commands.py": 78,
 "devtools-stacks/rig-core/rigcore/telegram/commands_room.py": 96,
 "devtools-stacks/rig-core/rigcore/telegram/commands_settings.py": 68,

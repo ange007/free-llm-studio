@@ -1730,6 +1730,23 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   is `done` and the owner's card as before. A first round that landed so only records the model (the second review is asked as always, without it). Records that landed before
   this are not judged again (the three that showed it were overruled by the owner); an
   overruled one is left alone. A static review keeps the lane head (no key of its own; the completion's served model is not read).
+- A second review counts only at the bar (2026-10-26, `reviewstrength.reaches_bar` / `lands_short`). Live: 1e09d3a4 (bar 72), 5f91db9d (bar 65.6) and aa54c740 (bar 72)
+  had their second review read by a room on `strong`, headed by a 61.1 model: `second_review`'s pick reached the bar on a one-shot lane, the static read
+  did not land (1e09d3a4 and aa54c740: one and two `lead` calls on the bridge key, the author's own model; 5f91db9d: no static call at all, refused before
+  it), and `start_reviewer`'s agent-pool fallback picked
+  again - `choose_reviewer_lane` keeps its ranking when no head reaches `min_rating` - and started that room unchecked. It answered as asked (1e09d3a4) or fell
+  to the author's own model (5f91db9d), so `answered_under_ask` saw a head under the bar and the round was `done`, `asks: 0`, the owner's card. Two rules,
+  one predicate each. (1) The reader a room is STARTED for, while a second review is asked (`review_min_rating` on the record), must reach that bar
+  (`reaches_bar`; the author's own model only with `review_second_same`): `second_review` tests its pick and `start.second_reader_short` tests the pick
+  `start_reviewer` really starts (first and agent-pool fallback, whichever door asked); none: nothing starts, the ask stays `pending` and
+  `sweep_second_review` asks again until `SECOND_PENDING_MAX_S`. (2) A second review whose ANSWERING model (`judged_pick`) is not strong is asked again
+  like the fallback case (`lands_short` -> `reask_second`, the model it was asked of left out, at most `REASK_MAX` per head); past the bound it is `done`
+  and the card says every answer stayed under the bar (`merge.weak_short`), not that none could be asked. Whether another model answered is
+  `answered_other` from `judged_pick` (`canonical`, the one identity), not a name comparison. Check:
+  `rig/slot-test <slot> tests/test_reviewer_answered_by_a_fallback_2026_10_24.py`.
+- The Telegram card's buttons are `cb_card` -> `decide.card_act` alone (2026-10-26): the per-button copies behind it (`cb_mrg_nomrg`, `cb_rvfix_rvskip`,
+  `cb_rvtask`, `cb_rvmin`, `cb_revsub`) could never run - every prefix of `CARD_BUTTONS` matches `cb_card` first - and held a second copy of the merge
+  and overrule rules (the overrule wrote no `review_overruled_by` and no `hygiene_overruled`); they are deleted.
 - The owner's "merge" on a weak approval IS the owner's decision (2026-10-26). A refusal that hands the decision to the owner is listed in
   `mergecode.OWNER_DECIDES` (today only `weak_approval`); a merge a PERSON asked for (`policy.OWNER_SOURCES`: the panel's card and task page, the Telegram
   card, `/merge`) goes through `policy.owner_merge_allowed`, which on such a refusal records the owner's word on the approved head

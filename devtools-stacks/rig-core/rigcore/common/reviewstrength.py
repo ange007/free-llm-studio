@@ -31,6 +31,14 @@ ends in a weaker or unrated link), so the cure is not at the pick but at the lan
 would have cleared the bar (`answered_under_ask`) is not the reviewer's word on the head. The asked model is remembered as one that did not answer the head
 (`review_unanswered`, `unanswered_models`: the next pick and `bar_reachable` leave it out) and a second review that landed that way is asked again (`reask_second`),
 at most `REASK_MAX` times per head - each time on another model, since each leaves one more out - and only then is it `done` and the owner's.
+
+rig-review-2026-10-26-second-reviews-landed-under-the-bar. 1e09d3a4, 5f91db9d and aa54c740: the second review's pick (the author's own model, fresh, on
+the one-shot `lead`/`review-static` lane) reached the bar, the static read did not land, and `start_reviewer`'s agent-pool fallback picked again with
+nothing at the bar - the ranking stood and a 61.1 head (bar 72 and 65.6) read the head. It answered as asked, so `answered_under_ask` saw nothing and the
+round was `done`. Two rules now, one predicate each: a reader starts a second review only when it reaches the bar (`reaches_bar`, asked by
+`second_review` AND by `start_reviewer` for whichever pick it really starts), and a second review counts only when the model that ANSWERED it is
+strong (`lands_short`): a weak one is asked again like the fallback case, at most `REASK_MAX` times, then `done` and the card says that every
+answer stayed under the bar (`merge.weak_short`).
 Pure functions over a record: no I/O."""
 import rigcore.common.i18n as _i18n
 
@@ -41,7 +49,7 @@ SAME_FIRST = "same_model_first"   # weak: a FIRST review a lane handed to the au
 OWNER = "owner_accepted"          # not a weakness: a weak approval the owner merged on (`owner_accepts`) - the owner's word on that head
 AUTHOR_TOLERANCE = 5.0    # `overall` points a reviewer may stand under the author's and still count (`tolerance_of`); data: the planner's `lane_floors` entry or RIG_AUTHOR_TOLERANCE override it (`independence.author_tolerance`)
 OPEN_SHOWN = 3            # findings the refusal names
-REASK_MAX = 2             # times one head's second review is asked again because the model asked did not answer it (`reask_second`)
+REASK_MAX = 2             # times one head's second review is asked again because it was answered under the bar (`reask_second`)
 REJECTED_VERDICTS = ("changes", "diagnosis")    # `parked.REJECTED_VERDICTS`; not imported from there (parked imports cause, cause imports refusal, refusal imports this)
 
 
@@ -66,6 +74,8 @@ def assess(pick):
     out = {"model": str(pick.get("model") or ""), "rating": rating, "floor": floor, "floor_source": str(pick.get("floor_source") or ""),
            "author_rating": author, "author_tolerance": tol, "source": str(pick.get("reviewer_source") or "lane head"),
            "picked_model": str(pick.get("picked_model") or ""), "picked_rating": pick.get("picked_overall")}
+    if "answered_other" in pick:
+        out["answered_other"] = bool(pick["answered_other"])     # `independence.judged_pick`'s canonical answer: another model than the one asked
     if rating is None:
         return dict(out, strength=WEAK, clause=UNKNOWN, why="the reviewer's rating is unknown" if out["model"] else "the round names no reviewer model")
     if floor is not None and float(rating) < float(floor):
@@ -88,12 +98,33 @@ def answered_under_ask(info):
     """True when a weak round is weak only because another model answered it than the one it was asked of: `model` (who answered the reviewer room,
     `independence.judged_pick`) is not `picked_model` (the lane head the room was sent to) and the asked one, rated `picked_rating`, would have cleared the bar
     (`needed_rating`). Such a round is not the reviewer's word on the head: the review did not happen on the asked model (`reask_second`). A round judged by
-    its head (a static review, a round with no call known) or one whose asked model was under the bar too is weak as it is."""
+    its head (a static review, a round with no call known) or one whose asked model was under the bar too is weak as it is. Whether another model answered is
+    `answered_other` (`independence.judged_pick`, by the canonical model identity); a record from before it compares the names."""
     info = info or {}
     asked, rating = str(info.get("picked_model") or ""), info.get("picked_rating")
-    if info.get("strength") != WEAK or not asked or asked == str(info.get("model") or "") or rating is None:
+    other = info.get("answered_other")
+    other = asked != str(info.get("model") or "") if other is None else bool(other)
+    if info.get("strength") != WEAK or not asked or not other or rating is None:
         return False
     return float(rating) >= needed_rating(info)
+
+
+def lands_short(info, second):
+    """True when a weak `ok` round is not the word the bar asks for, so the head is asked again (`reask_second`): a SECOND review (`second`) whose
+    answering model is not strong (`info`: `assess` of `independence.judged_pick`, the model that answered, whoever it was asked of - 1e09d3a4 and 5f91db9d
+    were answered by the very 61.1 model they were sent to, under bars of 72 and 65.6), or any round answered under the ask (`answered_under_ask`)."""
+    info = info or {}
+    return bool(second and info.get("strength") == WEAK) or answered_under_ask(info)
+
+
+def reaches_bar(pick, need, same_ok=False):
+    """Whether a reviewer choice (`independence.pick_for_task`: `model`, `overall`, floor, author) may read a head for its second review: a known `overall`
+    at or over `need` (`needed_rating`, the record's `review_min_rating`), strong by the rule in force, and not the author's own model unless `same_ok` (the
+    second review's last resort, `review_second_same`). The one test of the reader: `start.second_review` asks it of its pick and `start.start_reviewer` of
+    the pick it really starts a room for (a static read that did not land and an agent-pool pick that fell back to the ranking are not the pick that was asked)."""
+    pick = pick if isinstance(pick, dict) else {}
+    return bool(pick.get("model") and pick.get("overall") is not None and float(pick["overall"]) >= float(need or 0.0)
+                and assess(pick)["strength"] == STRONG and (same_ok or not pick.get("same_model")))
 
 
 def unanswered_models(row):
@@ -107,11 +138,12 @@ def unanswered_models(row):
 
 
 def reask_second(row, head, info, second, now):
-    """In place, on a goal record: a weak `ok` of `head` was answered by another model than the one asked (`answered_under_ask` of its `info`). The asked model is
-    remembered as one that did not answer this head (`review_unanswered`: head, models, asks), and when the round was itself a second review (`second`) and fewer than
+    """In place, on a goal record: a weak `ok` of `head` is not the word the bar asks for (`lands_short` of its `info`: answered under the ask, or a second
+    review answered under the bar). The asked model is remembered as one not to send this head to again (`review_unanswered`: head, models, asks - it did not
+    answer, or it answered under the bar), and when the round was itself a second review (`second`) and fewer than
     `REASK_MAX` were asked again for this head, the second review is `pending` again - its wait starts anew (`review_second_since`) - instead of `done`:
-    `start.second_review` asks once more, the unanswered models left out. Returns True when it is to be asked again; past the bound the state is left as it is
-    (`done`: the refusal is the owner's)."""
+    `start.second_review` asks once more, those models left out. Returns True when it is to be asked again; past the bound the state is left as it is
+    (`done`: the refusal is the owner's, and says every answer stayed under the bar, `next_key`)."""
     got = row.get("review_unanswered") if isinstance(row.get("review_unanswered"), dict) else {}
     got = got if str(got.get("head") or "") == str(head) else {}
     models = [str(m) for m in (got.get("models") or []) if m]
@@ -154,7 +186,7 @@ def note_strength(prow, entry, pick):
             and not pick.get("fresh_same"):
         # SAME_FRESH is the deliberate choice only: the second review's last resort (`review_second_same`) or a first review started on the author's own model in a
         # fresh room because no other model reached the bar (`pick.fresh_same`, `independence.first_review_pick`); a first round that fell to the author's model goes to the second review
-        got = dict(got, strength=WEAK, clause=SAME_FIRST, why="the author's own model answered a first review (a lane fell to it)")
+        got = dict(got, strength=WEAK, clause=SAME_FIRST, why="the author's own model answered through a fallback link, not chosen as a fresh reader")
     entry["strength"] = got["strength"]
     entry.update(reviewer_rating=got["rating"], floor=got["floor"], author_rating=got["author_rating"], strength_clause=got["clause"])
     prow["review_strength"] = got["strength"]
@@ -196,11 +228,12 @@ def weak_refusal(row):
 
 def next_key(row):
     """The catalogue id of the sentence that says what happens next to a weak `ok` (`second_state` of the CURRENT head): a second review is `asked` - on the
-    author's own model in a fresh room when no other model reached the bar (`review_second_same`) - or `pending`; anything else: none could be asked."""
+    author's own model in a fresh room when no other model reached the bar (`review_second_same`) - or `pending`; `done` with the approval still weak: the
+    second review was asked (and asked again, `reask_second`) and every answer stayed under the bar; anything else: none could be asked."""
     state = second_state(row)
     if state == "asked" and row.get("review_second_same"):
         return "merge.weak_asked_same"
-    return {"asked": "merge.weak_asked", "pending": "merge.weak_pending"}.get(state, "merge.weak_none")
+    return {"asked": "merge.weak_asked", "pending": "merge.weak_pending", "done": "merge.weak_short"}.get(state, "merge.weak_none")
 
 
 def second_state(row):
@@ -260,5 +293,6 @@ def waiting_for_second(row):
 
 
 __all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "OWNER", "REASK_MAX", "SAME_FIRST", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "answered_under_ask", "assess",
-           "bar_text", "give_up_second", "lift_refusal", "needed_rating", "next_key", "note_strength", "owner_accepts", "reask_second", "second_state", "still_open",
+           "bar_text", "give_up_second", "lands_short", "lift_refusal", "needed_rating", "next_key", "note_strength", "owner_accepts", "reaches_bar", "reask_second",
+           "second_state", "still_open",
            "tolerance_of", "unanswered_models", "waiting_for_second", "weak_refusal"]

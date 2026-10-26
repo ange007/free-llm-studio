@@ -20,3 +20,21 @@ estimate_h: 3
 Found while fixing rig-merge-2026-10-26-the-owners-merge-decides-a-weak-approval. Not measured further: which pick the second review of 1e09d3a4 and
 5f91db9d actually asked (the `review:` log lines of goal-watch around 2026-10-26 03:00-11:00Z and 2026-10-25 17:30-18:30Z) and why `reask_second`
 did not fire.
+
+## Done (2026-10-26)
+
+Measured: the bridge's own `review:` lines were lost with its restart at 12:22; the gateway spend log answers instead. 1e09d3a4: one `lead` call on the
+bridge key at 11:03:23 (step-5-preview, the author's own model), then reviewer room 8927cd11 on `strong` served by nemotron-3.5-super-vl (61.1) from
+11:05. aa54c740 (same pattern, a third room): two `lead` calls 19:26-19:33 on 2026-10-25, then room 8f5ea6b7 on `strong`. 5f91db9d: room 5f261a3a on
+`strong` at 22:14, served by Qwen3.8-27B (the author's own model), with no static call before it (a static read refused before calling - lane missing
+or bundle over the cap - is the reading that fits; its log line is gone). Cause: `second_review` (review/start.py) tested only ITS pick; `start_reviewer` picked
+again, the static read on `lead` did not land, and the agent-pool fallback (`first_review_pick(pool=AGENT_POOL)`) took `choose_reviewer_lane`'s ranking
+when no head reached `min_rating` (`cands = [meets] or cands`) and started that room unchecked. At the landing `answered_under_ask` saw a head under the
+bar, so the round was `done` with `asks: 0`.
+
+Fix: `reviewstrength.reaches_bar` is the one test of a second review's reader, asked by `second_review` and by `start.second_reader_short` for the pick a
+room is really started for; `reviewstrength.lands_short` makes a second review whose answering model is weak be asked again (`reask_second`, bounded),
+past the bound the card says `merge.weak_short`; `judged_pick` carries `answered_other` by `canonical`. The five unreachable card handlers are deleted and
+the two tests go through `cb_card` -> `decide.card_act`. Rule: docs/OPERATOR.md (weak approval section).
+
+Not changed: a static read on `lead` that keeps failing is retried with every `sweep_second_review` pass (5 min) until `SECOND_PENDING_MAX_S` (6 h).
