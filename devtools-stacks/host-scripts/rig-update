@@ -87,6 +87,7 @@ LOCK = "/run/rig-update.lock"
 LOCAL_FIXES = "/usr/local/lib/rig-update/litellm-local-fixes"
 UA ="free-llm/rig-update (+https://github.com/free-llm)"
 STALE_DAYS = int(os.environ.get("RIG_UPDATE_STALE_DAYS", "14"))       # a release this old is settled
+SETTLE_DAYS = int(os.environ.get("RIG_UPDATE_SETTLE_DAYS", "7"))    # updates.third_party.settle_days: a churn filter, not a safety check
 RENOTIFY_DAYS = int(os.environ.get("RIG_UPDATE_RENOTIFY_DAYS", "7"))
 # `os` backs up to here with vzdump when a guest cannot be pct/qm-snapshotted (a bind mount) - see
 # bind_mounts() and vzdump_backup() below.
@@ -253,16 +254,21 @@ def stable(text):
     return bool(re.match(r"^v?\d+(\.\d+)*$", str(text)))
 
 
-def days_since(stamp):
+def parse_stamp(stamp):
     if not stamp:
         return None
     try:
         when = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
     except ValueError:
         return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=datetime.timezone.utc)
-    return (datetime.datetime.now(datetime.timezone.utc) - when).days
+    return when if when.tzinfo else when.replace(tzinfo=datetime.timezone.utc)
+
+
+def days_since(stamp, now=None):
+    when = parse_stamp(stamp)
+    if when is None:
+        return None
+    return ((now or datetime.datetime.now(datetime.timezone.utc)) - when).days
 
 
 def pypi(package):
@@ -357,6 +363,116 @@ class Registry:
                 "version": labels.get("org.opencontainers.image.version") or "",
                 "revision": labels.get("org.opencontainers.image.revision") or "",
                 "source": labels.get("org.opencontainers.image.source") or ""}
+
+
+# ------------------------------------------------------------------------------------------------ third-party detection
+# Design 2026-10-26-third-party-updates-litellm-openhands, section 2 (t0). The settle rule is a churn filter: it keeps the
+# operator from staging what upstream replaces within days. Staging, not age, is the safety check.
+def settle_days(where=None):
+    """`updates.third_party.settle_days` of the installed studio manifest, else RIG_UPDATE_SETTLE_DAYS, else 7."""
+    import tomllib
+    try:
+        data = tomllib.loads(io.open(os.path.join(where or PINS, "studio.toml"), encoding="utf-8").read())
+        return int(((data.get("updates") or {}).get("third_party") or {}).get("settle_days"))
+    except (OSError, ValueError, TypeError):
+        return SETTLE_DAYS
+
+
+def is_settled(stamp, days, now=None):
+    age = days_since(stamp, now)
+    return age is not None and age >= days
+
+
+def pick_litellm(releases, days, now=None, advisories=(), installed=""):
+    """The settled candidate: the newest patch of the newest minor line that has a settled release. An advisory against the
+    installed version skips the settle rule for the newest fixing release. -> {version, date, security, skipped_settle}"""
+    ok = [v for v, d in releases.items() if is_settled(d, days, now)]
+    pick = ""
+    if ok:
+        line = max(vkey(v)[:2] for v in ok)
+        pick = max((v for v in ok if vkey(v)[:2] == line), key=vkey)
+    out = {"version": pick, "date": releases.get(pick, ""), "security": False, "skipped_settle": False}
+    if not advisories:
+        return out
+    fixed = [vkey(f) for a in advisories for f in (a.get("fixed_in") or []) if vkey(f)]
+    need = max(fixed) if fixed else vkey(installed)
+    fixes = (lambda v: vkey(v) >= need) if fixed else (lambda v: vkey(v) > need)
+    out["security"] = True
+    if not (pick and fixes(pick)):
+        newest = max((v for v in releases if fixes(v)), key=vkey, default="")
+        if newest:
+            out.update(version=newest, date=releases[newest], skipped_settle=True)
+    return out
+
+
+def pypi_advisories(package, version):
+    """The advisories PyPI carries against one installed version (withdrawn ones left out)."""
+    _, _, body = fetch("https://pypi.org/pypi/%s/%s/json" % (package, version))
+    return [{"id": v.get("id") or "", "aliases": v.get("aliases") or [], "fixed_in": v.get("fixed_in") or [],
+             "summary": (v.get("summary") or v.get("details") or "")[:160]}
+            for v in json.loads(body).get("vulnerabilities") or [] if not v.get("withdrawn")]
+
+
+def behind_by_age(installed, installed_date, candidate, candidate_date, stale):
+    """The status finding: the installed version is older than the candidate, and its release more than `stale` days older
+    than the candidate's (an unknown date counts as old)."""
+    if not installed or not candidate or vkey(installed) >= vkey(candidate):
+        return False
+    a, b = parse_stamp(installed_date), parse_stamp(candidate_date)
+    return a is None or b is None or (b - a).days > stale
+
+
+def canvas_triple(repo, image, tag):
+    """Where one canvas release's identities land: the tag's commit C, the digests of ghcr `sha-<C[:7]>` and `X.Y.Z`, and the
+    image's revision label. Never reads `:latest`."""
+    api = {"Accept": "application/vnd.github+json"}
+    _, _, body = fetch("https://api.github.com/repos/%s/git/ref/tags/%s" % (repo, tag), headers=api)
+    obj = json.loads(body).get("object") or {}
+    for _ in range(3):                                   # an annotated tag points at a tag object, not the commit
+        if obj.get("type") != "tag":
+            break
+        _, _, body = fetch(obj["url"], headers=api)
+        obj = json.loads(body).get("object") or {}
+    commit = obj.get("sha") or ""
+    reg = Registry(image)
+    by_sha, by_tag = reg.info("sha-" + commit[:7]), reg.info(tag.lstrip("v"))
+    return {"commit": commit, "sha_digest": by_sha["digest"], "tag_digest": by_tag["digest"],
+            "revision": by_tag.get("revision") or by_sha.get("revision") or ""}
+
+
+def triple_refusal(triple):
+    """'' when the commit, both digests and the revision label agree, else what disagrees."""
+    if not triple.get("commit"):
+        return "the tag names no commit"
+    if not triple.get("tag_digest") or triple.get("sha_digest") != triple["tag_digest"]:
+        return "ghcr sha-%s is %s but the version tag is %s" % (
+            triple["commit"][:7], (triple.get("sha_digest") or "absent")[:19], (triple.get("tag_digest") or "absent")[:19])
+    if triple.get("revision") != triple["commit"]:
+        return "the image revision label %s is not the tag's commit %s" % (
+            (triple.get("revision") or "absent")[:12], triple["commit"][:12])
+    return ""
+
+
+def pick_canvas(rows, days, resolve, now=None, tries=3):
+    """The newest settled canvas release whose triple agrees, from `rows` [(tag, published_at, url)]. A release whose triple
+    disagrees is refused (and named) and the next older settled one is tried."""
+    ok = sorted([(t, d, u) for t, d, u in rows if stable(t) and is_settled(d, days, now)],
+                key=lambda r: vkey(r[0]), reverse=True)    # the raw tag: git names it `v1.33.0`, the registry `1.33.0`
+    refused = []
+    for tag, date, url in ok[:tries]:
+        version = tag.lstrip("v")
+        try:
+            triple = resolve(tag)
+        except Exception as exc:                                         # noqa: BLE001
+            refused.append("%s: %s" % (version, str(exc)[:120]))
+            continue
+        why = triple_refusal(triple)
+        if why:
+            refused.append("%s: %s" % (version, why))
+            continue
+        return {"version": version, "date": date, "url": url, "digest": triple["tag_digest"],
+                "revision": triple["commit"], "refused": refused}
+    return {"version": "", "date": "", "url": "", "digest": "", "revision": "", "refused": refused}
 
 
 def notes_url(old, new):
@@ -2163,11 +2279,28 @@ def st_litellm(hosts):
         releases, latest = {}, ""
         row["note"] = "PyPI unreachable: %s" % exc
     have = info["version"]
-    row.update(installed=have, installed_date=releases.get(have, ""), latest=latest,
-               latest_date=releases.get(latest, ""),
-               behind=len([v for v in releases if vkey(have) < vkey(v) <= vkey(latest)]) if latest else None,
-               url="https://github.com/BerriAI/litellm/releases/tag/v%s" % latest if latest else "")
+    advisories = []
+    try:
+        advisories = pypi_advisories("litellm", have) if releases else []
+    except Exception as exc:                                             # noqa: BLE001
+        row["note"] = (row.get("note", "") + "; advisories unreadable: %s" % str(exc)[:80]).strip("; ")
+    days = settle_days()
+    cand = pick_litellm(releases, days, advisories=advisories, installed=have) if releases else \
+        {"version": "", "date": "", "security": False, "skipped_settle": False}
+    target = cand["version"]
+    row.update(installed=have, installed_date=releases.get(have, ""), latest=target, latest_date=cand["date"],
+               newest=latest, newest_date=releases.get(latest, ""), settle_days=days,
+               behind=len([v for v in releases if vkey(have) < vkey(v) <= vkey(target)]) if target else None,
+               stale=behind_by_age(have, releases.get(have, ""), target, cand["date"], STALE_DAYS) or bool(advisories),
+               advisories=advisories, security_skips_settle=cand["skipped_settle"],
+               url="https://github.com/BerriAI/litellm/releases/tag/v%s" % target if target else "")
     notes = []
+    if advisories:
+        notes.append("SECURITY: %d advisory(ies) against %s (%s)%s" % (
+            len(advisories), have, ", ".join(a["id"] or "?" for a in advisories[:3]),
+            "; the newest fixing release %s skips the %d-day settle rule" % (target, days) if cand["skipped_settle"] else ""))
+    if latest and latest != target:
+        notes.append("newest %s is not settled (%d-day rule)" % (latest, days))
     if info.get("running_version") and info["running_version"] != have:
         notes.append("running %s, installed %s (restart pending)" % (info["running_version"], have))
     led = info.get("ledger") or {}
@@ -2187,6 +2320,29 @@ def st_litellm(hosts):
     return row
 
 
+def canvas_row(row, pin, old, rows=None, resolve=None):
+    """The agent canvas: installed (the compose digest) against the newest settled GitHub release whose tag, ghcr digests and
+    revision label agree. Refused triples are named in the note."""
+    days = settle_days()
+    try:
+        rows = github_releases("OpenHands/OpenHands") if rows is None else rows
+    except Exception as exc:                                             # noqa: BLE001
+        row.update(installed="%s %s" % (old.get("version") or "?", pin["digest"][7:19]), installed_date=old.get("created", ""),
+                   note="GitHub unreachable: %s" % str(exc)[:100])
+        return row
+    cand = pick_canvas(rows, days, resolve or (lambda tag: canvas_triple("OpenHands/OpenHands", pin["repo"], tag)))
+    have = old.get("version") or "?"
+    behind = bool(cand["digest"]) and cand["digest"] != pin["digest"] and (not old.get("version")
+                                                                           or vkey(have) < vkey(cand["version"]))
+    row.update(image=pin["repo"], installed="%s %s" % (have, pin["digest"][7:19]), installed_date=old.get("created", ""),
+               latest="%s %s" % (cand["version"], cand["digest"][7:19]) if cand["version"] else "none settled",
+               latest_date=cand["date"], behind=1 if behind else 0, settle_days=days, target=cand["digest"],
+               stale=behind and behind_by_age(have, old.get("created", ""), cand["version"], cand["date"], STALE_DAYS),
+               url=cand["url"], refused=cand["refused"],
+               note="; ".join("refused %s" % r for r in cand["refused"]))
+    return row
+
+
 def st_images(hosts):
     dv = hosts["devtools"]
     answer = dv.agent(DEVTOOLS, "status", timeout=120, stream=False)
@@ -2198,7 +2354,10 @@ def st_images(hosts):
         row = {"component": pin["stack"], "host": dv.label, "image": pin["repo"]}
         try:
             reg = Registry(pin["repo"])
-            old, new = reg.info(pin["digest"]), reg.info("latest")
+            old = reg.info(pin["digest"])
+            if pin["stack"] == "agent-canvas":                # never :latest: a settled release whose triple agrees
+                return canvas_row(row, pin, old)
+            new = reg.info("latest")
         except Exception as exc:                                         # noqa: BLE001
             row.update(installed=pin["digest"][7:19], note="registry: %s" % str(exc)[:120])
             return row
@@ -2262,6 +2421,23 @@ def fmt_date(stamp_):
     return "%s (%dd)" % (str(stamp_)[:10], d) if d is not None else ""
 
 
+THIRD_PARTY = {"litellm": "litellm", "agent-canvas": "agent_canvas"}
+
+
+def third_party_block(rows):
+    """The `third_party` block of `status --json`, which the panel's updates.json carries (design section 2): per component the
+    installed and settled-candidate versions, whether it is behind, security advisories and refused candidates."""
+    block = {}
+    for row in rows:
+        key = THIRD_PARTY.get(row.get("component"))
+        if key:
+            block[key] = {k: row.get(k) for k in ("host", "installed", "installed_date", "latest", "latest_date", "newest",
+                                                   "settle_days", "behind", "stale", "advisories", "security_skips_settle",
+                                                   "refused", "target", "url") if row.get(k) not in (None, "", [])}
+            block[key]["behind"] = bool(row.get("stale"))
+    return block
+
+
 def cmd_status(args, hosts):
     t0 = time.time()
     jobs = {}
@@ -2284,15 +2460,26 @@ def cmd_status(args, hosts):
     for row in rows:
         if row.get("security"):
             findings.append("%s: %d security update(s) pending" % (row["host"], row["security"]))
+        elif row.get("component") in THIRD_PARTY:
+            if row.get("advisories"):
+                findings.append("%s on %s: SECURITY advisory against %s (%s); fix %s%s" % (
+                    row["component"], row["host"], row.get("installed"),
+                    ", ".join(a["id"] or "?" for a in row["advisories"][:3]), row.get("latest"),
+                    ", skipping the settle rule" if row.get("security_skips_settle") else ""))
+            elif row.get("stale"):
+                findings.append("%s on %s: %s installed, settled release %s (%d-day rule)%s" % (
+                    row["component"], row["host"], row.get("installed"), row.get("latest"), row.get("settle_days", 0),
+                    ", out since " + str(row["latest_date"])[:10] if row.get("latest_date") else ""))
         elif row.get("component") != "os" and row.get("behind") and \
                 (days_since(row.get("latest_date")) or 0) >= STALE_DAYS:
             findings.append("%s on %s: %s installed, %s out for %d days"
                             % (row["component"], row["host"], row.get("installed"), row.get("latest"),
                                days_since(row["latest_date"])))
+    third = third_party_block(rows)
     if args.json:
         for row in rows:
             row.pop("detail", None)
-        print(json.dumps({"rows": rows, "idle": idle, "findings": findings,
+        print(json.dumps({"rows": rows, "third_party": third, "idle": idle, "findings": findings,
                           "seconds": round(time.time() - t0, 1)}, indent=1, default=str))
     else:
         for row in rows:

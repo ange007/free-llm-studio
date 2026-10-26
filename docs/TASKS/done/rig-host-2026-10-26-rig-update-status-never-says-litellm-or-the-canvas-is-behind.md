@@ -3,6 +3,7 @@ id: rig-host-2026-10-26-rig-update-status-never-says-litellm-or-the-canvas-is-be
 project: free-llm-studio
 source: operator
 severity: major
+status: done
 depends_on: []
 evidence:
   - "Design docs/design/2026-10-26-third-party-updates-litellm-openhands.md (found 2026-10-26): `rig-update status` reports a component behind only when the newest upstream release is at least 14 days old. LiteLLM published 38 final releases in 30 days and the canvas 14, so the newest is never 14 days old and status never says behind - while the rig runs LiteLLM 1.99.0 (latest 1.106.4) and canvas 1.21.0 (latest 1.33.0)."
