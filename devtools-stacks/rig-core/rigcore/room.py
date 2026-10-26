@@ -469,13 +469,15 @@ def stop_conversation(cid, why=None):
     return done
 
 
-def deliver_review(cid, branch, text, projects=None):
-    """Hand the defects to the task by the same path the review page hands them."""
+def deliver_review(cid, branch, text, projects=None, owner=False):
+    """Hand the defects to the task by the same path the review page hands them. `owner`: the owner's own act (a card's "fix"): the mailbox
+    pass wakes the room with a person's authority (`admission.may_resume(operator=True)`), the same the decide door checked before it answered."""
+    note = {"cid": cid, "branch": branch, "title": _i18n.t("room.review_note_title"),
+            "comments": [], "note": _findings.strip_machine_blocks(text)[:6000]}
+    if owner:
+        note["owner"] = True
     try:
-        _mailbox.post_note(_config.REVIEW_DIR, cid, {
-            "cid": cid, "branch": branch, "title": _i18n.t("room.review_note_title"),
-            "comments": [], "note": _findings.strip_machine_blocks(text)[:6000],
-        })
+        _mailbox.post_note(_config.REVIEW_DIR, cid, note)
         return True
     except Exception as e:                                        # noqa: BLE001
         _common.log("review:", "the defects were not handed over: %s" % str(e)[:120])

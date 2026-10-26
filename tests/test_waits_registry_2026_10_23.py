@@ -235,6 +235,7 @@ ALLOWED = (
     ("host-scripts/rig-worktree-gc", "plumbing", "keep", "BASH_EVENTS_EVERY_S RESTORED_GRACE_S"),
     ("host-scripts/shared-checkout-write-watch", "plumbing", "keep", "LOOKBACK_H SLACK_S"),
     ("rigcore/admission.py", "H08", "keep", "GRANT_LOCK_WAIT_S PLACE_GRANT_S TASKLESS_GRANT_S"),
+    ("rigcore/admission.py", "plumbing", "keep", "TASK_VIEW_TTL_S"),     # a cache of a task file read through the canvas shell (the bridge has no tree)
     ("rigcore/audit/config.py", "F23", "keep", "WATCHER_STALE_S"),
     ("rigcore/audit/migrate.py", "plumbing", "keep", "EDIT_GRACE_S"),
     ("rigcore/canvas.py", "F31", "keep", "CONFIRM_WAIT_S"),
@@ -314,6 +315,7 @@ ALLOWED = (
     ("rigcore/review/start.py", "V06", "keep", "SECOND_PENDING_MAX_S SECOND_RETRY_S"),
     ("rigcore/review/sweeps.py", "F02", "fold", "FIX_ROUNDS_CHECK_SECONDS UNSTARTED_ROUND_GRACE_S"),
     ("rigcore/review/sweeps.py", "M11", "keep", "UNKNOWN_DIRT_SWEEP_SECONDS"),
+    ("rigcore/review/sweeps.py", "plumbing", "keep", "RECOMMENDED_TTL_S"),     # a cache of the panel's current attempt per task
     ("rigcore/split.py", "P13", "keep", "MIN_ATTEMPT_S"),
     ("rigcore/split.py", "plumbing", "keep", "STALE_INDEX_LOCK_S"),
     ("rigcore/split.py", "plumbing", "keep", "ADVANCE_WAIT_S"),

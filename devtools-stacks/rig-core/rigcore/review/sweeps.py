@@ -71,6 +71,15 @@ def recommended_attempt_cids():
     return out
 
 
+RECOMMENDED_TTL_S = 120     # the panel's current attempt per task, reused this long by the callers that ask per press or per waiting note
+
+
+def recommended_attempt_cids_cached():
+    """`recommended_attempt_cids()` read at most once in `RECOMMENDED_TTL_S`: the owner's fix on a card and every fix note waiting in the
+    mailbox ask it (`admission.not_current_attempt`), and the panel builds it from every task's cards."""
+    return _common.cached("recommended-attempts", RECOMMENDED_TTL_S, recommended_attempt_cids)
+
+
 def stale_changes_candidates():
     """Every task room whose last verdict is `changes`, with real findings, that the fix loop never
     touched - `review fix rounds none - and that is safe to hand a fresh goal to right now:
@@ -539,4 +548,4 @@ def maybe_sweep_stale_runs():
     return sweep_stale_runs()
 
 
-__all__ = ['check_unstarted_fix_rounds', 'red_gate_candidates', 'sweep_red_gate_rounds', 'maybe_check_unstarted_fix_rounds', 'maybe_sweep_unknown_dirt', 'sweep_unknown_dirt', 'GAVE_UP_EARLY_OUTCOMES', 'GAVE_UP_EARLY_RULE', '_GAVE_UP_EARLY_SWEPT_AT', '_PANEL_BASE_URL_WARNED', '_STALE_CHANGES_SWEPT_AT', '_STALE_RUN_SWEPT_AT', 'continue_gave_up_early', 'gave_up_early', 'maybe_sweep_gave_up_early', 'maybe_sweep_stale_changes_verdicts', 'maybe_sweep_stale_runs', 'recommended_attempt_cids', 'stale_changes_candidates', 'sweep_gave_up_early', 'sweep_stale_changes_verdicts', 'sweep_stale_runs']
+__all__ = ['RECOMMENDED_TTL_S', 'recommended_attempt_cids_cached', 'check_unstarted_fix_rounds', 'red_gate_candidates', 'sweep_red_gate_rounds', 'maybe_check_unstarted_fix_rounds', 'maybe_sweep_unknown_dirt', 'sweep_unknown_dirt', 'GAVE_UP_EARLY_OUTCOMES', 'GAVE_UP_EARLY_RULE', '_GAVE_UP_EARLY_SWEPT_AT', '_PANEL_BASE_URL_WARNED', '_STALE_CHANGES_SWEPT_AT', '_STALE_RUN_SWEPT_AT', 'continue_gave_up_early', 'gave_up_early', 'maybe_sweep_gave_up_early', 'maybe_sweep_stale_changes_verdicts', 'maybe_sweep_stale_runs', 'recommended_attempt_cids', 'stale_changes_candidates', 'sweep_gave_up_early', 'sweep_stale_changes_verdicts', 'sweep_stale_runs']

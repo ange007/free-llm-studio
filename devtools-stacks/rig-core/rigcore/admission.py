@@ -160,6 +160,17 @@ def task_done_refusal(projects, task, replaces="", reviewer=False, root=""):
     return _hooks.task_done_why(projects, task, str(row.get("branch") or row.get("parked") or ""), root)
 
 
+def not_current_attempt(cid, task, recommended):
+    """"" when room `cid` is its task's current attempt - or nothing names one (`recommended`, `{task: cid}`, is the panel's
+    `taskrows.pick_recommended_attempt` per task: the attempt the owner's card names) - else why not. The one reading the fix sweep
+    (`fix_round_startable`), the owner's fix on a card (`decide.card_fix`) and the fix notes waiting in the mailbox ask, so a fix is
+    never accepted for a room no round will be sent to."""
+    rec = (recommended or {}).get(task) if task else None
+    if rec and str(rec) != str(cid or ""):
+        return "not the recommended attempt of task %s (the panel recommends %s)" % (task, str(rec)[:8])
+    return ""
+
+
 def fix_round_startable(entry, recommended=None, root="", rooms=None, policy=None):
     """`(ok, why)`: would the fix loop start the round waiting as `entry` (`{"cid", "task", "projects"}`, the shape of
     `parked.waiting_rounds`)? THE one test the bridge's fix sweep, the dispatcher and the panel share, so a lane is held only for
@@ -170,9 +181,9 @@ def fix_round_startable(entry, recommended=None, root="", rooms=None, policy=Non
     rule): a lane kept for a round that cannot take a place there is kept for nothing (2026-10-16: 139 refusals "kept for
     the fix round" against 23 skips of the same rounds, "no place - limit 3"). A lane being full is not a reason: the round waits for it."""
     cid, task = str(entry.get("cid") or ""), str(entry.get("task") or "")
-    rec = (recommended or {}).get(task) if task else None
-    if rec and str(rec) != cid:
-        return False, "not the recommended attempt of task %s (the panel recommends %s)" % (task, str(rec)[:8])
+    other = not_current_attempt(cid, task, recommended)
+    if other:
+        return False, other
     projects = [p for p in entry.get("projects") or [] if p]
     done = task_done_refusal(projects, task, replaces=cid, root=root)
     if done:
@@ -203,6 +214,27 @@ def task_file_state(project, task):
         return {}, "", True
     meta, _body = _taskfile.parse(said) if said.strip() else (None, "")
     return (_taskfile.flat(meta) if meta is not None else None), said, False
+
+
+TASK_VIEW_TTL_S = 60          # a task file read through the canvas shell is reused this long: the gate asks it once per start, a sweep per room
+
+
+def task_file_remote(project, task):
+    """`(text, has_stages)` of `<project>/docs/TASKS/<task>.md` read through the canvas shell - this host has no projects tree - for
+    `parked.cut_state` (`hooks.set_task_file_reader`, registered by the bridge's own processes). `text` is None when the file is not there; the stage
+    files are `<task>-s<N>...` open or under `done/` (`taskfile.has_stages`). Raises when the shell cannot be asked: unknown, never "no file"."""
+    def read():
+        tasks = "%s/%s/docs/TASKS" % (_config.CANVAS_PROJECT_ROOT, project)
+        one = shlex.quote(str(task) + ".md")
+        stages = shlex.quote("^%s-s[0-9]+(-|\\.md$)" % str(task))      # task ids are [a-z0-9-]: nothing to escape
+        script = ("cd %s 2>/dev/null || { echo @@NO-TREE@@; exit 0; }; ls -1 . done 2>/dev/null | grep -Eq %s && echo @@STAGES@@; "
+                  "if [ -f %s ]; then echo @@TEXT@@; cat %s; else echo @@NO-FILE@@; fi" % (shlex.quote(tasks), stages, one, one))
+        said = str((_canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 30}) or {}).get("stdout") or "")
+        if "@@NO-TREE@@" in said or ("@@TEXT@@" not in said and "@@NO-FILE@@" not in said):
+            raise RuntimeError("the task folder of %s could not be read through the canvas" % project)
+        staged = "@@STAGES@@" in said.split("@@TEXT@@", 1)[0]
+        return (said.split("@@TEXT@@", 1)[1].lstrip("\n") if "@@TEXT@@" in said else None), staged
+    return _common.cached("task-view:%s/%s" % (project, task), TASK_VIEW_TTL_S, read)
 
 
 def task_hold_detail(project, task, fields, in_done, predecessor, parks, rows, text="", parent_done="", continuing=""):
@@ -450,4 +482,4 @@ def room_holds_nothing_why(held, tags, project, task, workdir, projects_root):
     return _places.holds_nothing_why(held, tags, task_done=done, tree_gone=worktree_missing_on_disk(workdir))
 
 
-__all__ = ['HELD_MARK', 'held_mark_lifted', 'fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']
+__all__ = ['not_current_attempt', 'task_file_remote', 'TASK_VIEW_TTL_S', 'HELD_MARK', 'held_mark_lifted', 'fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']

@@ -221,6 +221,34 @@ def before_resume(cid, row=None):
         return ""
 
 
+_task_file_reader = None
+
+
+def set_task_file_reader(fn):
+    """A process that has no projects tree of its own (the bridge's container: `/workspace` is the canvas's) registers how it reads a task
+    file elsewhere (`admission.task_file_remote`, through the canvas shell): `parked.cut_state` asks `task_file_read` below when the tree is not on
+    this host. Registered by the bridge's `loop.main`, never at import, so a test or a host process reads its own tree as before."""
+    global _task_file_reader
+    _task_file_reader = fn
+
+
+def has_task_file_reader():
+    """True when this process registered a reader of task files kept elsewhere: it has no projects tree of its own."""
+    return _task_file_reader is not None
+
+
+def task_file_read(project, task):
+    """`(text, has_stages)` of `<project>/docs/TASKS/<task>.md` read where the tree is (`text` None: no such file), or None when nothing is
+    registered or the read failed - unknown, never "no file"."""
+    if _task_file_reader is None:
+        return None
+    try:
+        got = _task_file_reader(project, task)
+    except Exception:                                            # noqa: BLE001
+        return None
+    return got if isinstance(got, tuple) and len(got) == 2 else None
+
+
 __all__ = ["set_on_conversation_gone", "on_conversation_gone", "set_transport", "get_transport",
            "set_clean_round", "request_clean_round", "set_task_done", "task_done_why", "set_room_gate", "room_gate",
-           "set_before_resume", "before_resume"]
+           "set_before_resume", "before_resume", "set_task_file_reader", "has_task_file_reader", "task_file_read"]

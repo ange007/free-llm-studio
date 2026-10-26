@@ -38,6 +38,7 @@ from rigcore import records as _records
 import rigcore.review.fixround as _revfixround
 import rigcore.review.start as _revstart
 import rigcore.review.static as _static
+import rigcore.review.sweeps as _sweeps
 from rigcore import room as _room
 
 
@@ -386,9 +387,7 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
         text = "Записав: вердикт перекрито тобою, злиття розблоковано.%s Гілка `%s`." % (
             " Сміття в гілці теж перекрито." if had_hygiene else "", branch or "-")
     elif action == "fix":
-        _room.deliver_review(cid, branch, _revfixround.review_fix_note(row))
-        text = ("Віддав дефекти задачі. Вона працює над ними, і коли гілка зміниться - рев'ю буде знову "
-                "(на ту саму голову двічі не ходимо).")
+        state, text = card_fix(cid, row, projects, branch)
     elif action == "buildfix":
         # rig-panel-2026-09-27-no-dead-ends: the card's own "did not build" text used to end with "so
         # there is no button" - measured on pie-js-15 (902c23b8), a `changes` verdict was never
@@ -537,6 +536,33 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
     if not _notify.card_note(cid, text, note_kb):
         _notify.say_conv(cid, text, note_kb)
     return state, text
+
+
+def card_fix(cid, row, projects, branch):
+    """The owner's "fix" on a card: `(state, text)`. It acts on THIS card's room, or it refuses and says why - never "done" for a fix that
+    no pass would send (2026-10-26: 859ef521's fix answered "done", then waited behind a park and a "not the recommended attempt" skip).
+    Refused: the room is not its task's current attempt (`admission.not_current_attempt`, the fix sweep's own reading), the task is done
+    on the base, there is no branch. Accepted: the findings go to the room as a note marked as the owner's, which the mailbox pass wakes
+    with the owner's authority (`may_resume(operator=True)`: a park or an operator stop does not hold a person's own act; the park stays for
+    the rig's own rooms and the text says so). `done` when the room may resume now, `queued` with the reason (lanes, places, its tree)
+    when it must wait - the same gate the pass asks."""
+    task = str(row.get("task") or "")
+    recommended = _sweeps.recommended_attempt_cids_cached()
+    if _admission.not_current_attempt(cid, task, recommended):
+        return "refused", _i18n.t("decide.fix.not_current", room=str(cid)[:8], task=task, current=str(recommended.get(task) or "?")[:8])
+    done_why = _admission.task_done_refusal(projects, task, replaces=cid)
+    if done_why:
+        return "refused", _i18n.t("decide.fix.task_done", why=done_why[:200])
+    if not branch:
+        return "refused", _i18n.t("decide.fix.no_branch")
+    if not _room.deliver_review(cid, branch, _revfixround.review_fix_note(row), owner=True):
+        return "refused", _i18n.t("decide.fix.not_delivered")
+    _kind, park_why = _admission.parked_hold(projects, task, continuing=cid)
+    over_park = _i18n.t("decide.fix.over_park", why=park_why[:200]) if park_why else ""
+    may, wait_why = _admission.may_resume(cid, grant=False, operator=True)
+    if not may:
+        return "queued", _i18n.t("decide.fix.waits", why=str(wait_why)[:200]) + over_park
+    return "done", _i18n.t("decide.fix.handed") + over_park
 
 
 def card_merge(cid, row, projects, branch, title, source=""):
@@ -741,6 +767,18 @@ def take_reviews():
                 # the fixes are made.
                 # rig-prompts-2026-10-04-a-fix-round-forgets-the-task-and-restates-old-fixes: the goal is the task
                 # block plus this round's items, replacing the last one - never appended to it.
+                # A note for a room that is not its task's current attempt any more (a heir took its branch over, a newer attempt replaced
+                # it) never goes out: it is moved aside once and the card says so, the same reading the fix sweep and the door use.
+                row = _records.recall_goal(cid) or {}
+                task = str(row.get("task") or "")
+                recommended = _sweeps.recommended_attempt_cids_cached()
+                if task and _admission.not_current_attempt(cid, task, recommended):
+                    _mailbox.finish(_config.REVIEW_DIR, name, into=os.path.join(_config.REVIEW_DIR, "failed"))
+                    _records.card_record_outcome(cid, "fix", "refused", _i18n.t("decide.fix.not_current", room=str(cid)[:8], task=task,
+                                                 current=str(recommended.get(task) or "?")[:8]), "bridge")
+                    _common.log("review:", "%s: the fix note is for an attempt that is not its task's current one (%s) - moved to failed/"
+                                % (str(cid)[:8], str(recommended.get(task) or "?")[:8]))
+                    continue
                 tree_ok, tree_why = _tree.room_tree_ready(cid)
                 if not tree_ok:
                     _mailbox.put_back(_config.REVIEW_DIR, name)   # the file stays: the fix goes out once the tree is back
@@ -752,7 +790,8 @@ def take_reviews():
                 if not _REVIEW_WAIT.due(name):
                     _mailbox.put_back(_config.REVIEW_DIR, name)   # the file stays; its wait is not over
                     continue
-                place_ok, place_why = _admission.may_resume(cid)           # a fix goal wakes the room: the one gate
+                # a fix goal wakes the room: the one gate; the owner's own fix (`card_fix`) with a person's authority, as the door told him
+                place_ok, place_why = _admission.may_resume(cid, operator=bool(payload.get("owner")))
                 if not place_ok:
                     if place_why == _admission.UNREADABLE:
                         _REVIEW_WAIT.miss(name, place_why)

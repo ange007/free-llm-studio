@@ -2786,3 +2786,31 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `check_green_on_base`, which stays as the backstop); the door also refuses a `check:` test file the project's runner never collects
   (`collected.collected_by_runner`, which now follows a vitest config that re-exports another and its `root:`). Why: 3 of 11 parked owner cards on
   2026-10-26 (33-89 h) were checks on an existing test; two efi tasks named `tests/vitest/<id>.spec.ts`, outside the runner's `unit/**`.
+
+### The owner's fix lands on the card's attempt, a room the rig ended frees its place, a room can untrack a file (owner report, 2026-10-27)
+- Rule: a task has ONE current attempt, `taskrows.pick_recommended_attempt` (served to the bridge by `/api/tasks`, to the inbox by
+  `dash_tables`): after the dead ones, an attempt a newer one REPLACED is out (`replaced_by_newer`: an attempt that is not dead began - the
+  goal record's `created`, never the file's mtime - after the older one last worked - the canvas's `updated`, else its start - and the older
+  one is neither mergeable nor green); then the old ranking. The
+  fix sweep (`admission.fix_round_startable`), the owner's fix (`decide.card_fix`) and a fix note waiting in the mailbox (`take_reviews`) ask
+  the same `admission.not_current_attempt`. `records.latest_attempt` stays the "newest open record" reading for re-gating and re-identifying a
+  branch's continuation (it answers which record continues a branch, not which attempt the card names).
+- Rule: the owner's "fix" acts on the card's room or refuses with the reason (not the current attempt - which one is; done on the base; no
+  branch). Accepted findings go as a note marked `owner`, and the mailbox pass wakes the room with a person's authority
+  (`may_resume(operator=True)`: a park or an operator stop does not hold the owner's own act; the park stays for the rig's own rooms and the
+  answer says so). The door says `done` only when that same gate lets the room resume now, else `queued` with the reason; a note for an attempt
+  that is not the current one is moved to `reviews/failed/` and the card says so.
+- Rule: a process with no projects tree (the bridge's container and goal-watch: `/workspace` is the canvas's) reads a task file through the
+  canvas shell (`hooks.set_task_file_reader(admission.task_file_remote)`, registered in `loop.main` and goal-watch, never at import);
+  `parked.cut_state` answers `unknown` when even that fails - never "no file".
+- Rule: a silent room the rig ended on purpose holds nothing once that ending finished (`places.ended_by_rig`: `ceiling_cut`, `ladder_state`
+  rung split or park, `told`); an ending whose stop came late (`_end_over_ceiling` saw it running) is finished on the room's next poll
+  (`handover.finish_end` from `maybe_auto_handover`, without a second pause): work committed, claims freed, the end told.
+- Rule: the rig's commit (`git.git_commit_task`) takes out of the index every tracked file the branch's own `.gitignore` newly ignores
+  (`git.untrack_newly_ignored_cmd`: the matching rule is a line the branch's merge-base with the base does not have; at most `UNTRACK_MAX`;
+  the files stay on disk). A room still cannot write git; `deny-git-writes` answers `git rm --cached` with "add it to .gitignore".
+- Why: the owner's fix on 859ef521 answered "done" and then waited behind a `stage_not_cut` park the bridge made because it read "no file"
+  under `/workspace`, while the fix sweep skipped it for 10 h as "not the recommended attempt" (the panel recommended b2ed8f46, approved and
+  red, which 859ef521 had been cut from); 689747e6, cut by the action budget at 262 actions, stopped 16 min after the 3 s the ending waited,
+  and held a pie-js place and its claims; 0e114731 ended `blocked` because `git rm --cached` is a git write.
+- Check: `rig/slot-test <slot> tests/test_owner_fix_lands_2026_10_27.py`. Task files: `docs/TASKS/done/rig-bridge-2026-10-27-*`.

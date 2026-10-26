@@ -30,6 +30,7 @@ import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.holds as _holds
+import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
 import rigcore.common.mergetruth as _mergetruth
@@ -267,16 +268,36 @@ def cut_state(root, project, task):
     """Whether the splitter can cut `task`, read from its file under `root`: `yes`; `done` (it is already split: `blocked_on`, stage files open or
     done - its rooms were rejected by design); `no` (a stage of a stage - `ladder.cuttable`, the bound of the re-split -, no file, `run_whole`, a
     `carried_from:` or a stage-0 check - `check_expect: runs` - whose cut would break the stage-0 carry, the splitter switched off with
-    `AUTODISPATCH_SPLIT=off`). A stage whose rooms burned is cut once more (owner, 2026-10-24)."""
+    `AUTODISPATCH_SPLIT=off`). A stage whose rooms burned is cut once more (owner, 2026-10-24).
+
+    A host that has no projects tree (the bridge's container: `root` is the canvas's `/workspace`) reads the file where the tree is
+    (`hooks.task_file_read`, registered by the bridge); when that cannot be read either the answer is `unknown` - neither "cut it" nor "it cannot be cut".
+    2026-10-26: the bridge read "no file" there for every stage, so every stage ladder that ended in `split` became the owner's `ladder` park
+    (`lanes.end_ladder`, "the splitter cannot cut this stage's file") while the panel and the dispatcher, which read the file, said "cut it"; the
+    owner's fix on efi-a11y-...-s2 (8a21936a) was accepted and then held by that park for good."""
     if not root or not _ladder.cuttable(task) or os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower() == "off":
         return "no"
     tasks_dir = os.path.join(root, project, "docs", "TASKS")
+    if not os.path.isdir(tasks_dir):
+        seen = _hooks.task_file_read(project, task)
+        if seen is not None:
+            text, staged = seen
+            if text is None:
+                return "no"
+            return _cut_state_of(str(text), bool(staged))
+        if _hooks.has_task_file_reader():
+            return "unknown"
     try:
         with open(os.path.join(tasks_dir, task + ".md"), encoding="utf-8", errors="replace") as fh:
             text = fh.read(200000)
     except OSError:
         return "no"
-    if _taskfile.has_stages(tasks_dir, task) or _taskfile.says_split(text):
+    return _cut_state_of(text, _taskfile.has_stages(tasks_dir, task))
+
+
+def _cut_state_of(text, has_stages):
+    """`cut_state`'s answer from the task file's text and whether its stage files exist."""
+    if has_stages or _taskfile.says_split(text):
         return "done"
     if _taskfile.owner_runs_whole(text) or _taskfile.field(text, "carried_from").strip() or _taskfile.field(text, "check_expect").strip() == STAGE0_EXPECT:
         return "no"

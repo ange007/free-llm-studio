@@ -8,7 +8,7 @@
 "devtools-stacks/rig-core/rigcore/cards.py": 42,
 "devtools-stacks/rig-core/rigcore/common/config.py": 1,
 "devtools-stacks/rig-core/rigcore/common/text.py": 1,
-"devtools-stacks/rig-core/rigcore/decide.py": 107,
+"devtools-stacks/rig-core/rigcore/decide.py": 105,
 "devtools-stacks/rig-core/rigcore/dispatch.py": 2,
 "devtools-stacks/rig-core/rigcore/dispatcher/scouting.py": 1,
 "devtools-stacks/rig-core/rigcore/findings.py": 6,

@@ -24,7 +24,10 @@ def _combine(older, newer):
     comments += [c for c in newer.get("comments") or [] if c not in comments]
     before, now = str(older.get("note") or "").strip(), str(newer.get("note") or "").strip()
     note = before if (not now or now in before) else (before + "\n\n" + now if before else now)
-    return dict(newer, comments=comments, note=note)
+    merged = dict(newer, comments=comments, note=note)
+    if older.get("owner") or newer.get("owner"):
+        merged["owner"] = True                     # the owner's fix (`decide.card_fix`) keeps its authority when another note joins it
+    return merged
 
 
 def post_note(review_dir, cid, payload):

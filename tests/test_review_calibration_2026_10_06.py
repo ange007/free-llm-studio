@@ -336,7 +336,7 @@ def test_a_fix_round_waiting_on_an_unreadable_room_is_asked_once_and_said_once(b
     (review_dir / "72a17170.json").write_text(json.dumps({"cid": "72a17170-aaaa", "comments": [{"text": "x"}]}))
     monkeypatch.setattr(b, "REVIEW_DIR", str(review_dir))
     asked, said = [], []
-    monkeypatch.setattr(b, "may_resume", lambda cid: asked.append(cid) or (False, "кімната не читається"))
+    monkeypatch.setattr(b, "may_resume", lambda cid, **kw: asked.append(cid) or (False, "кімната не читається"))
     monkeypatch.setattr(b._rigcore_tree, "room_tree_ready", lambda cid: (True, ""))
     monkeypatch.setattr(b, "log", lambda *a: said.append(" ".join(str(x) for x in a)))
     for _ in range(5):
@@ -446,7 +446,7 @@ def test_a_fix_round_waiting_for_a_place_is_asked_every_pass_and_said_once(bridg
     (review_dir / "ab12cd34.json").write_text(json.dumps({"cid": "ab12cd34-aaaa", "comments": [{"text": "x"}]}))
     monkeypatch.setattr(b, "REVIEW_DIR", str(review_dir))
     asked, said = [], []
-    monkeypatch.setattr(b, "may_resume", lambda cid: asked.append(cid) or (False, "лейни зайняті: 2 з 2"))
+    monkeypatch.setattr(b, "may_resume", lambda cid, **kw: asked.append(cid) or (False, "лейни зайняті: 2 з 2"))
     monkeypatch.setattr(b._rigcore_tree, "room_tree_ready", lambda cid: (True, ""))
     monkeypatch.setattr(b, "log", lambda *a: said.append(" ".join(str(x) for x in a)))
     for _ in range(4):

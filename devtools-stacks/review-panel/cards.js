@@ -10,7 +10,7 @@ addDict({
     i_ago: "{t} тому", i_default: "за замовчуванням", i_deadline: "без відповіді за {n} хв кімната візьме: {d}",
     i_textPh: "або свою відповідь…", i_reasonPh: "причина відмови (необов'язково)", i_tgNote: "Повідомлення в Telegram буде оновлено.",
     i_delivered: "Передано кімнаті.", i_failed: "Не вдалося: {e}", i_done: "Зроблено.", i_refused: "Кімната не прийняла: {e}",
-    i_handed: "Передано rig. Виконує - результат скажу тут.", i_decDone: "Виконано: {e}", i_decRefused: "Не виконано: {e}",
+    i_handed: "Передано rig. Виконує - результат скажу тут.", i_decDone: "Виконано: {e}", i_decQueued: "Прийнято, чекає: {e}", i_decRefused: "Не виконано: {e}",
     i_decSlow: "rig не відповів за 5 хв - рішення не втрачено, стан на сторінці задачі.",
     i_min: "{n} хв", i_hour: "{n} год", i_day: "{n} д",
     i_splitting: "Lead розбиває задачу. Це кілька хвилин.", i_split_split: "Розбито на {n} етапів.",
@@ -95,7 +95,7 @@ addDict({
     i_ago: "{t} ago", i_default: "default", i_deadline: "with no answer in {n} min the room takes: {d}",
     i_textPh: "or your own answer…", i_reasonPh: "reason for refusing (optional)", i_tgNote: "The Telegram message will be updated.",
     i_delivered: "Passed to the room.", i_failed: "Failed: {e}", i_done: "Done.", i_refused: "The room did not take it: {e}",
-    i_handed: "Passed to the rig. It is carrying it out - the outcome will show here.", i_decDone: "Done: {e}", i_decRefused: "Not done: {e}",
+    i_handed: "Passed to the rig. It is carrying it out - the outcome will show here.", i_decDone: "Done: {e}", i_decQueued: "Accepted, waiting: {e}", i_decRefused: "Not done: {e}",
     i_decSlow: "The rig has not answered in 5 min - the decision is not lost; the task page shows where it stands.",
     i_min: "{n} min", i_hour: "{n} h", i_day: "{n} d",
     i_splitting: "The lead is splitting the task. It takes a few minutes.", i_split_split: "Split into {n} stages.",
@@ -376,7 +376,9 @@ const Cards = (() => {
       const r = got && got.result;
       if(!r || r.id !== pending) continue;
       const said = String(r.text || "").replace(/[`*]/g, "").slice(0, 400);
-      toast(t(DECIDE_OK.indexOf(r.state) >= 0 ? "i_decDone" : "i_decRefused", {e: said || r.state}), DECIDE_OK.indexOf(r.state) >= 0 ? "" : "bad");
+      // `queued`: accepted, and it waits for something the text names (a lane, a place) - neither done nor refused (decide.card_fix)
+      const word = r.state === "queued" ? "i_decQueued" : (DECIDE_OK.indexOf(r.state) >= 0 ? "i_decDone" : "i_decRefused");
+      toast(t(word, {e: said || r.state}), word === "i_decRefused" ? "bad" : "");
       return host.reload();
     }
     toast(t("i_decSlow"), "bad");

@@ -18,6 +18,7 @@ import time
 import traceback
 from datetime import datetime, timedelta
 
+from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import cards as _cards
 from rigcore import common as _common
@@ -26,6 +27,7 @@ import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.due as _due
+import rigcore.common.hooks as _hooks
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.state as _state
@@ -974,6 +976,8 @@ def main():
     # needs (`STATE`, line 331) is built at import - so there is nothing to gain by refusing one. The
     # *processing* is what needs a token, and that is gated in `do_POST` instead.
     threading.Thread(target=hook_server, daemon=True).start()
+    # This container has no projects tree (`/workspace` is the canvas's): a task file is read through the canvas shell (`parked.cut_state`).
+    _hooks.set_task_file_reader(_admission.task_file_remote)
     # Rooms whose gate was published before it carried a code get one now (once, beside the work loops): the panel reads the code only.
     threading.Thread(target=_guard, args=("gate:", 120, _policy.republish_unpublished_gates), daemon=True).start()
     if not _config.TOKEN:

@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.common.filestore as _fs
+import rigcore.common.places as _places
 import rigcore.panel.roomadmission as _roomadmission
 import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.stores as _stores
@@ -77,6 +78,9 @@ def item_of(cid, row, created, updated):
         "projects": projects,
         "created": int(created),
         "updated": int(updated),
+        # when the attempt began: the goal record's own `created` (the file's ctime and mtime move with every write) - which attempt
+        # replaced which is read from it (`pick_recommended_attempt`); 0 when the record does not say
+        "started": started_of(row),
         "state": mark,
         "execution_status": str(row.get("execution_status") or ""),
         "merged_into_base": state["merged_into_base"],
@@ -276,6 +280,7 @@ def tasks():
         _reidentify_to_latest_attempt(card, latest_by_task)
         dash_row = dash_by_cid.get(card["cid"]) or {}
         refresh_live_status(card, dash_row)
+        card["active"] = _places.epoch(dash_row.get("updated")) or 0.0     # the canvas's last activity of the room (`replaced_by_newer`)
         card["reason"] = _legacy_panel.reason_of(card, dash_row)
         card["large_deletion"] = bool(card.get("removed") and
                                       card["removed"] > max(200, (card.get("added") or 0) * 3))
@@ -350,8 +355,37 @@ def tree_health(card):
     return ""
 
 
+def started_of(row):
+    """When an attempt began, as an epoch: its goal record's `created` (an ISO stamp, or a number), 0 when the record does not say."""
+    value = (row or {}).get("created")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return (_places.epoch(value) or 0.0) if value else 0.0
+
+
+def replaced_by_newer(card, group):
+    """True when a newer attempt of the task replaced `card`: one that is not dead BEGAN (`started`) after `card` last worked (`active`, the
+    canvas's last activity; its own start when the canvas no longer has it), and `card` holds nothing a merge could use: no open merge gate
+    (`merge_ok`) and no green run of its own. The rig opens a newer attempt when the older one ended badly (a `done` over a red run, a hand-over,
+    the ladder's next rung - `worktrees.redispatch_base`); an older room that worked again after it (a fix round) was not replaced. Ranking a
+    replaced one by its review again named a room nobody continues: 2026-10-26, efi-a11y-...-s2's b2ed8f46 (approved, red, last active
+    10-25 02:48) stayed recommended over 859ef521, cut from its head at 10-25 19:08, and 859ef521's heir 8a21936a; the fix sweep skipped
+    their rounds for 10 h while the owner's card named 859ef521. An attempt whose times are unknown (0) is never replaced and never replaces."""
+    last = float(card.get("active") or 0) or float(card.get("started") or 0)
+    if not last or card.get("merge_ok") or card.get("test_green") is True:
+        return False
+    return any(other is not card and float(other.get("started") or 0) > last and not _dead_attempt(other) for other in group)
+
+
+def _dead_attempt(card):
+    """An `error`/`stuck` attempt with no review of its own: out of the recommendation first of all."""
+    return card.get("execution_status") in ("error", "stuck") and not card.get("review_verdict")
+
+
 def pick_recommended_attempt(group):
-    """The stated rule, in the order the owner gave it: a red run never beats a green one (once any
+    """THE task's current attempt - the one the card names, the fix sweep starts rounds for and the decide door acts on (`/api/tasks`
+    carries it to the bridge, `dash_tables` to the inbox). An attempt a newer one replaced (`replaced_by_newer`) is out, after the dead
+    ones. Then the stated rule, in the order the owner gave it: a red run never beats a green one (once any
     attempt has a recorded green run, a recorded red one is out - pie-js-24-s15: the panel
     recommended red a4f8069b over green 96a5463c, 526/526, and the bridge then skipped the fix
     rounds of the green one); mergeable first; then the reviewer's own ok; then a recorded green
@@ -364,11 +398,9 @@ def pick_recommended_attempt(group):
     the two must never say something different."""
     any_green = any(card.get("test_green") is True for card in group)
 
-    def dead(card):
-        return card.get("execution_status") in ("error", "stuck") and not card.get("review_verdict")
-
     def key(card):
-        return (0 if dead(card) else 1,
+        return (0 if _dead_attempt(card) else 1,
+                0 if replaced_by_newer(card, group) else 1,
                 0 if (any_green and card.get("test_green") is False) else 1,
                 1 if card.get("merge_ok") else 0,
                 1 if card.get("reviewed") else 0,
@@ -635,4 +667,4 @@ def save_draft(cid, draft):
     _fs.write_json(draft_path(cid), draft, ensure_ascii=False, indent=1)
 
 
-__all__ = ['HUNK', '_latest_open_attempt_cid', '_reidentify_to_latest_attempt', 'attempt_preview_state', 'attempt_summary', 'changed_files', 'conversation_confirmed_gone', 'diff_rows', 'draft_path', 'fold_continuation', 'fold_task_attempts', 'item_of', 'load_draft', 'overlay_fix_loop_fields', 'pick_recommended_attempt', 'save_draft', 'task_by_cid', 'tasks', 'tree_health']
+__all__ = ['started_of', 'replaced_by_newer', '_dead_attempt', 'HUNK', '_latest_open_attempt_cid', '_reidentify_to_latest_attempt', 'attempt_preview_state', 'attempt_summary', 'changed_files', 'conversation_confirmed_gone', 'diff_rows', 'draft_path', 'fold_continuation', 'fold_task_attempts', 'item_of', 'load_draft', 'overlay_fix_loop_fields', 'pick_recommended_attempt', 'save_draft', 'task_by_cid', 'tasks', 'tree_health']
