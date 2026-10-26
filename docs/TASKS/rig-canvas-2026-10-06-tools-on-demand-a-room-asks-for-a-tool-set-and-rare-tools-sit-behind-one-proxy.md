@@ -164,6 +164,19 @@ caching, the long list as the safe default, every `check:`-mapped runner in both
 `tests/test_need_tools.py`: per-profile sets, the library escape (every unguarded target for both library trees), the not-offered-again heir,
 None from the canvas. The numbers above do not change (the short list is what a room gets once the new image is up).
 
+## Measurement 2026-10-27 (full tables: rig-room-2026-10-13-shrink-the-fixed-prompt-prefix)
+
+78 rooms since 2026-10-19 (events on 109). Worker profiles carry 15-18 tool schemas, 23.5k chars (about 6.2k tokens, 42% of the fixed prefix): the worker
+profiles do not use the proxy (`proxy` is unset in `profiles`; only the bridge-built `rooms` entries have `proxy_serverkit`), and no room called
+find_tool or call_tool in the period, so there is no failure rate to compare. need_tools_v1 is offered to 72 rooms and was called 0 times.
+Offered / rooms that called it (calls): task 74/26 (63), run_e2e 74/3 (15), run_tests 78/5 (23), run_phpunit 74/2 (4), lint_code 74/11 (19),
+install_deps 74/7 (12), run_suite 32/1 (4), list_suites 32/1 (9), inspect_image_with_vision 56/1 (1), run_npm_script 74/36, validate_code 78/52,
+run_unit_spec 78/55. Behind the proxy, run_e2e, run_tests, run_phpunit, lint_code and install_deps (5.9k chars, about 1.4k tokens; the proxy pair
+costs about 0.5k) would save about 900 tokens a call: simulated -2.2M of 105M uncached tokens on the reported routes (-2.1%), up to -8.2M more on
+routes that report nothing. Not done: the acceptance wants the failure rate per model on the proxy first, and a runner a task's `check:` maps to must
+stay direct. The cheaper first step is the stack split: PHP runners (run_tests, run_phpunit) reach JS libraries that never call them; run_suite and
+list_suites reach every project though only declarative packs use them (570 tokens). Stays open.
+
 ## Audit 2026-10-26 (PARTLY)
 
 Code is on installed since the 2026-10-20 squash (need_tools_v1 and find_tool/call_tool in rigcore/needtools.py, supervise/needtools.py, dispatch.py, host-scripts/canvas-worker-profiles, room-tool-block). Remains acceptance 4: the first-call prompt tokens per profile and the tool-call failure rate per model on the proxied families, before and after (target: full-profile floor down 5k tokens with no rise in failed calls); not measured.

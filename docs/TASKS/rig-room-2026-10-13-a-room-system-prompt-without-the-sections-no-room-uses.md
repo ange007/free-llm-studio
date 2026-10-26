@@ -56,6 +56,17 @@ dynamic tier - suffix, skills, secrets, date - still comes from the registry).
    fewer tokens per turn: widen to the other worker profiles (`... on worker-lib`, `... on worker-site`). Otherwise
    `rig/room-prompt-ab.sh off worker-app --apply`; new rooms are back on the SDK prompt, running rooms are unaffected.
 
+## Measurement 2026-10-27 (full tables: rig-room-2026-10-13-shrink-the-fixed-prompt-prefix)
+
+The template was installed on 109 but reached 2 of 78 rooms in 7 days: the setting named `worker-app` only and 72 of 78 rooms run `worker-lib`
+(SystemPromptEvent: 16,093 chars in 76 rooms, 10,078 in 2). The one-profile A/B never accumulated 20 rooms. Changed 2026-10-27: `rooms.lean_prompt_profiles`
+defaults to `*` (settings.py, room_prompt_switch.py, hints, tests, OPERATOR); live the setting is absent from /rig/settings.json, so the new
+default reaches new rooms once room_prompt_switch.py is installed on the canvas (rig/room-prompt-ab.sh install; rigcore first, restart agent-canvas
+between rooms). Simulated: -1,115 tokens on every cold call and every call of a non-caching route: -2.7M uncached tokens of 105M on the reported
+routes, up to -10.1M more on routes that report nothing; warm calls unchanged. Check after a day: `rig/prompt-prefix-ab.py all --since <day>` now
+prints uncached tokens and the cold share by arm. Still open: the 20-room first-round ok-rate against the control (the arms are now a
+before/after by date, since every profile moves together), and the 6k-char target (-5.7k reached).
+
 ## Audit 2026-10-26 (PARTLY)
 
 Merged to installed (7b42b345, template room-system-prompt.j2, lean_prompt_profiles). Remains: the 6k-character target (reached -5150 chars) and the first-round ok-rate over 20 rooms against the control (rig/prompt-prefix-ab.py not read).

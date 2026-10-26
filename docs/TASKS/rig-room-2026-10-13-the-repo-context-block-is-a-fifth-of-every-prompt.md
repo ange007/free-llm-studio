@@ -20,6 +20,18 @@ Wanted:
 
 Acceptance: `dynamic_context` share down by half on worker rooms, with no fall in the review first-round ok-rate over about 20 rooms.
 
+## Measurement 2026-10-27 (full tables: rig-room-2026-10-13-shrink-the-fixed-prompt-prefix)
+
+The pointer is in 74 of 78 rooms since 2026-10-19, yet `dynamic_context` is not smaller: p50 14.7k chars since 10-19 against 11.3k (10-14..10-18) and
+19.6k (before 10-14, a different project mix). Same project, before and after: pie-js 10.8k -> 12.9k, kontrl 18.7k -> 18.2k. A worker-lib room's
+block (16.3k chars, about 4.0k tokens): project AGENTS 2.8k chars, workspace skill 4.3k, user memory 5.9k (1,601 tokens, the largest part, written by
+the rooms themselves into `~/.openhands/memory/MEMORY.md`, 8.2k bytes and growing, with the specifics of three other projects in every room),
+secrets 1.9k. So the next cut is the memory file, not the project files: the SDK loads it whole (`AgentContext.load_memory`, `load_memory(working_dir)`);
+a cap or an on-demand index (heading plus one line plus the file path) would take about 1,000-1,600 tokens off every call. Simulated effect of 1,600
+tokens: -3.7% of all uncached tokens (-5.3% with the non-reporting routes counted as uncached), nothing lost from the cached prefix because the file
+is read once at room start. The share target (-50 percent on worker rooms) is not met and is not reachable by marking project files: they are 704
+tokens. Stays open.
+
 ## Audit 2026-10-26 (PARTLY)
 
 Reference section behind one pointer (7b42b345, on_demand_sections.py). Remains: project files (kontrl, vicus, libs) not marked on-demand, and the -50 percent repo-context share measurement.
