@@ -257,7 +257,7 @@ for _shared in ("host-scripts", "app-host-scripts"):
         sys.path.remove(_shared_dir)
     sys.path.insert(1, _shared_dir)
 
-# The gateway half of the rig is the pinned copy of free-llm-core at `core/` (design 2026-10-18, step 2), read-only here: the tools and
+# The gateway half of the rig is the pinned copy of free-llm at `core/` (design 2026-10-18, step 2), read-only here: the tools and
 # modules of the gateway are in core/litellm, its stdlib helpers and shared libraries (env, notify, envfile, filestore, pkginstall,
 # budget_gate, tool_probe, ...) in core/lib, its units in core/systemd. What the rig keeps in devtools-stacks/litellm is its own: the
 # live records (config.yaml, providers.yaml, *.json), the rig-* tools, hooks.env and the drop-ins. A test names the core path of a

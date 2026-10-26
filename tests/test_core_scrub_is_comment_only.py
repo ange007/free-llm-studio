@@ -200,12 +200,12 @@ def test_every_core_bound_file_changed_since_the_base_is_a_comment_only_change()
     if _git("rev-parse", "--verify", "--quiet", base + "^{commit}").returncode != 0:
         pytest.skip("no git revision %r here" % base)
     # Since the switch (design step 2) core/ changes only through a re-pin, and a re-pin carries reviewed behaviour
-    # changes made in free-llm-core: the comment-only rule guards the scrub of the old copies, not a new pin.
+    # changes made in free-llm: the comment-only rule guards the scrub of the old copies, not a new pin.
     pin_then = _git("show", "%s:core.pin" % base).stdout.decode("utf-8", "replace")
     pin_now = open(os.path.join(REPO_ROOT, "core.pin"), encoding="utf-8").read() if os.path.exists(
         os.path.join(REPO_ROOT, "core.pin")) else ""
     if pin_then and pin_now and pin_then != pin_now:
-        pytest.skip("core.pin moved since %s: a re-pin, reviewed in free-llm-core" % base)
+        pytest.skip("core.pin moved since %s: a re-pin, reviewed in free-llm" % base)
     checked, changed, failures = check_all(lambda rel: old_text_from_git(base, rel))
     assert not failures, "files changed beyond comments and docstrings since %s:\n%s" % (
         base, "\n".join("  %s: %s" % row for row in failures))

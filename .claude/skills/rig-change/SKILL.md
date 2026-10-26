@@ -139,10 +139,10 @@ unchanged while a name lives in `rigcore` but is still reached the old way:**
   `git push origin HEAD:main`. Never force, never `git add -A`.
 - Message: `fix:` / `feat:` / `file:` / `docs:` / `sync:` plus a plain sentence that says what changed
   for the rig. The body carries the measurement. End it with the attribution line the session gives.
-- A gateway change is made in `free-llm-core`, not here. The gateway files (the `model-*`, `provider-*`, `quota-*`, `litellm-*` and
+- A gateway change is made in `free-llm`, not here. The gateway files (the `model-*`, `provider-*`, `quota-*`, `litellm-*` and
   `llm-*` tools, every proxy callback module, the planner, their units and shared libraries) are the pinned, read-only copy at `core/`
   (`rig/core-bound.txt` lists them; `tests/test_core_pin.py` and the merge gate refuse a hand edit). The flow
-  (`docs/OPERATOR.md`, "Changing a gateway file"): fix it in a worktree of `~/Domains/free-llm-core`, merge to the core's `main`, push to the
+  (`docs/OPERATOR.md`, "Changing a gateway file"): fix it in a worktree of `~/Domains/free-llm`, merge to the core's `main`, push to the
   mirror, then on a rig branch from `installed` run `rig/core-pin origin/main`, test in a CT 109 slot and `rig/rig-ship`. A rig-only
   coupling does not go into a core file: the core never notifies, never names a host, and takes its settings from `hooks.env`
   (`rig/core-greps` and `tests/test_core_greps.py` hold that line). `tests/test_core_copy_parity.py` fails when a copy of a core file

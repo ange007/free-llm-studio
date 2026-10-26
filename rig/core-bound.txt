@@ -1,4 +1,4 @@
-# The gateway files of the pinned core (core/, a read-only copy of free-llm-core: docs/research/2026-10-18-core-as-a-dependency-design.md,
+# The gateway files of the pinned core (core/, a read-only copy of free-llm: docs/research/2026-10-18-core-as-a-dependency-design.md,
 # section 1, expanded to files). They stood under devtools-stacks/ until step 2 of that design deleted the copies; the list names them where
 # they are now.
 #

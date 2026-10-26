@@ -3,7 +3,7 @@
 **What is here now is the rig's own side of the gateway: the live records (`config.yaml`, `providers.yaml`, `*.json`), the `rig-*` tools
 (`rig-notify`, `rig-api`, `rig-health`, `rig-run`, `rig-unit-failed`, `rig-inventory-local`), `oh-model-bench`, `oh-model-audit`, `hooks.env`
 and the drop-ins.** The gateway's tools and modules named below (`model-*`, `provider-*`, `quota-*`, `gateway_store.py`, the planner, their
-units) are the pinned core at `../../core/` (`core/litellm`, `core/lib`, `core/systemd`): a change to one is made in `free-llm-core` and
+units) are the pinned core at `../../core/` (`core/litellm`, `core/lib`, `core/systemd`): a change to one is made in `free-llm` and
 arrives by `rig/core-pin` (`docs/OPERATOR.md`, "Changing a gateway file"). Read the text below with that in mind.
 
 The model-routing configuration and the catalogue tools from LXC 104 (192.168.1.162).

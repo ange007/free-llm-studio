@@ -333,7 +333,7 @@
  "review.reviewer.superseded_ended": "Reviewer {room} is ended: its review is moot - {why}. Nothing is lost: the newer record's strong approval stands for the branch.",
  "review.reviewer.weak_none": "The approval came from {model}, {bar}: it does not merge alone, and no model rated at or over both the floor and the author's rating less the tolerance could be asked for a second review, nor the author's own model in a fresh room. The merge waits for your decision.",
  "merge.carry_stale": "This is the last stage of a split, and its branch does not contain the approved stage-0 head {sha} of {stage0} (it was redone since, or this could not be checked): the branch must take the current head in first.",
- "merge.core_pin_unpinned": "This branch changes core/ ({files}) but not core.pin. core/ is a pinned, read-only copy of the free-llm-core repository: change the code there, then run rig/core-pin <ref>, which rewrites core/ and core.pin together.",
+ "merge.core_pin_unpinned": "This branch changes core/ ({files}) but not core.pin. core/ is a pinned, read-only copy of the free-llm repository: change the code there, then run rig/core-pin <ref>, which rewrites core/ and core.pin together.",
  "merge.core_pin_deleted": "This branch deletes core.pin. A pinned core/ is never unpinned: only rig/core-pin rewrites core.pin.",
  "merge.core_pin_tree": "In this branch core/ is tree {have} but core.pin pins {pinned}. core/ is a pinned, read-only copy: it is written only by rig/core-pin, together with core.pin. Run rig/core-pin <ref>, or restore core/.",
  "merge.result.merged": "merged",

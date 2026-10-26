@@ -1,6 +1,6 @@
 """`core/` is exactly the commit `core.pin` names (docs/research/2026-10-18-core-as-a-dependency-design.md, guard 1 of section 3).
 
-`core/` is a pinned copy of the free-llm-core repo, written by `rig/core-pin` and never edited here. `core.pin` holds the core commit and
+`core/` is a pinned copy of the free-llm repo, written by `rig/core-pin` and never edited here. `core.pin` holds the core commit and
 the git tree hash of the whole directory. This test recomputes that hash from the files on disk, in plain Python (tests/coretree.py), so
 it works in a tar-loaded test slot that has no `.git`, and compares it with the pin: a hand edit, a stray file or a half-finished re-pin
 fails here, with the way out in the message. Before step 1c there is no `core.pin`: the check skips (it asserts nothing about a switch
@@ -42,7 +42,7 @@ def test_core_is_the_pinned_commit():
     assert got == pin["tree"], (
         "core/ is tree %s but core.pin pins %s (core commit %s). core/ is read-only here: it changes only through "
         "`rig/core-pin <core-ref>`, which rewrites core/ and core.pin together. Undo a hand edit with `git checkout -- core`, or change the "
-        "code in the free-llm-core repo and re-pin." % (got, pin["tree"], pin["commit"]))
+        "code in the free-llm repo and re-pin." % (got, pin["tree"], pin["commit"]))
 
 
 def test_a_blob_and_the_empty_tree_hash_as_git_does(tmp_path):

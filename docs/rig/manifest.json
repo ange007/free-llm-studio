@@ -692,7 +692,7 @@
   },
   {
    "what": "devtools-stacks/litellm, quickstart, install.sh, install.ps1, SETUP-CORE.md, SETUP-PC.md, models.md, models-paid.md, providers.md, docs/contract.md, docs/providers-registry.json, docs/core",
-   "why": "the core half: published separately, as `free-llm-core`, with its own real history. Three tools are taken out of `litellm` individually - see `litellm_tools`"
+   "why": "the core half: published separately, as `free-llm`, with its own real history. Three tools are taken out of `litellm` individually - see `litellm_tools`"
   },
   {
    "what": "devtools-stacks/host-scripts/review-server, devtools-stacks/review-panel/, devtools-stacks/systemd/review-server.service, devtools-stacks/host-scripts/provider-request-carry, devtools-stacks/host-scripts/dash-page.html",

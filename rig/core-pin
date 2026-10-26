@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# rig/core-pin - pin this repo's core/ to one commit of the free-llm-core repo.
+# rig/core-pin - pin this repo's core/ to one commit of the free-llm repo.
 #
 #     rig/core-pin [--dry-run] [--rehearse] [--allow-unmerged] [--no-fetch] [--no-goldens] [--core DIR] [--from REF] <core-ref>
 #
 # core/ is a read-only copy of the whole core repo at one commit (docs/research/2026-10-18-core-as-a-dependency-design.md, section 2).
 # This is the one tool that writes it, and core.pin with it. Run it inside WSL, at the root of a rig branch, with no uncommitted change.
 #
-#   1 find      <core-ref> (a sha, a branch, a tag) in the LOCAL core checkout, $CORE_PIN_REPO or ~/Domains/free-llm-core, after
+#   1 find      <core-ref> (a sha, a branch, a tag) in the LOCAL core checkout, $CORE_PIN_REPO or ~/Domains/free-llm, after
 #               `git fetch origin` there. The rig cannot reach the core mirror (/srv/git/free-llm.git on the app host); the checkout
 #               can, and is the only place the commit is read from.
 #   2 refuse    a commit that is not on origin/main of the core, unless --allow-unmerged (an integration branch: "change the core in a
@@ -25,7 +25,7 @@
 #               `--from` default installed) and run `rig-ship <that commit> --from <base> --dry-run` on it (with --allow-unmerged-core
 #               when --allow-unmerged is given): the table of what the
 #               switch would do on the hosts. Nothing is written anywhere; the commit is left for git gc.
-#   --core DIR  the core checkout (default $CORE_PIN_REPO, else ~/Domains/free-llm-core)
+#   --core DIR  the core checkout (default $CORE_PIN_REPO, else ~/Domains/free-llm)
 #   --no-fetch  do not run `git fetch origin` in the core checkout first
 #   --no-goldens  pin without the golden check (step 3b), to re-record them after: the next commit must hold the re-recorded goldens.
 #               $CORE_PIN_SLOT_TEST names another slot-test (tests).
@@ -44,7 +44,9 @@ usage() {
 guard_flag=; for a in "$@"; do if [ "$a" = --from-synced-tree ]; then guard_flag=--from-synced-tree; fi; done
 bash "$(dirname "$0")/guard-committed" "$0" $guard_flag || exit 2
 dry=0; goldens=1; rehearse=0; unmerged=0; fetch=1; ref=""; base="installed"
-core="${CORE_PIN_REPO:-$HOME/Domains/free-llm-core}"
+core="${CORE_PIN_REPO:-$HOME/Domains/free-llm}"
+# alias until the next release: the core checkout used to have another name; use the old directory while the new one does not exist (rig/releasecut.py and rig/rig-ship say the same)
+if [ -z "${CORE_PIN_REPO:-}" ] && [ ! -d "$HOME/Domains/free-llm" ] && [ -d "$HOME/Domains/free-llm-core" ]; then core="$HOME/Domains/free-llm-core"; fi  # alias until the next release
 ship="${CORE_PIN_RIG_SHIP:-$(dirname "$0")/rig-ship}"
 slot_test="${CORE_PIN_SLOT_TEST:-$(dirname "$0")/slot-test}"
 while [ $# -gt 0 ]; do
@@ -176,7 +178,7 @@ elif [ "$goldens" = 0 ]; then
 fi
 {
     printf 'core: pin %s\n\n' "$short"
-    printf 'free-llm-core %s\ntree %s\n' "$sha" "$tree"
+    printf 'free-llm %s\ntree %s\n' "$sha" "$tree"
     if [ -n "$since" ]; then printf '\nCore commits since the previous pin:\n%s\n' "$since"; fi
     printf '\n%s\n' "$files"
 } | git commit -q -F -

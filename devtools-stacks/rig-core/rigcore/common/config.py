@@ -682,7 +682,7 @@ STALE_CHANGES_SWEEP_SECONDS = float(_setting("STALE_CHANGES_SWEEP_SECONDS", "360
 # attempt differently than the card the owner is actually looking at.
 #
 # rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: no default here - this file is
-# published (free-llm-core) and a hardcoded LAN address would be this rig's own, wrong on any other
+# published (free-llm) and a hardcoded LAN address would be this rig's own, wrong on any other
 # one. Set through the same `.env` every other address in this container comes through
 # (`compose.yaml`'s own `PANEL_BASE_URL=${PANEL_BASE_URL:-}`) - on 109 that is
 # `http://192.168.1.232:8099`, this rig's own panel; unset anywhere else, the feature it gates just

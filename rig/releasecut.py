@@ -42,6 +42,13 @@ def run_program(argv, cwd=None, input=None):
     return p.returncode, p.stdout.decode("utf-8", "replace")
 
 
+def default_core_checkout(home):
+    """The core checkout: ~/Domains/free-llm. rig/rig-ship (core_repo_facts) carries the same rule."""
+    new = os.path.join(home, "Domains", "free-llm")
+    old = os.path.join(home, "Domains", "free-llm-core")  # alias until the next release
+    return old if not os.path.isdir(new) and os.path.isdir(old) else new  # alias until the next release
+
+
 class Ctx:
     """What the machine says: the repository, the library, how to run a program, the signing key, the allowed-signers file, the mirror."""
 
@@ -53,7 +60,7 @@ class Ctx:
         self.key = key or os.path.join(home, ".ssh", "free-llm-release")
         self.allowed = allowed or os.path.join(home, ".config", "free-llm", "allowed_signers")
         self.remote, self.upstream, self.record = remote, upstream, record
-        self.core_repo = core_repo or os.environ.get("CORE_PIN_REPO") or os.path.join(home, "Domains", "free-llm-core")
+        self.core_repo = core_repo or os.environ.get("CORE_PIN_REPO") or default_core_checkout(home)
         self.today = today or datetime.date.today().isoformat()
 
     def read(self, rev, path):

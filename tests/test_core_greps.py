@@ -1,7 +1,7 @@
 """The ratchet on what the core-bound gateway files still say about this rig.
 
 docs/research/2026-10-18-core-as-a-dependency-design.md (section 6, W0). The gateway files listed in
-`rig/core-bound.txt` move to `free-llm-core`, and the core's CI refuses a key, a private address, a private
+`rig/core-bound.txt` move to `free-llm`, and the core's CI refuses a key, a private address, a private
 path, a project name, a call to `rig-notify` and a citation of a rig task id. Those greps are data in
 `rig/core-greps`; this test counts every pattern in every core-bound file and compares the counts with
 `tests/core-greps-ratchet.json`:

@@ -553,7 +553,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   through the bare mirrors on the app host, `/srv/git/<project>.git`.
 - Why: without them the server and local copies drift into unrelated histories (vicus once had a 20-day gap and
   no common ancestor). GitHub is deliberately not in the path.
-- Apply: this repo (the rig) pushes to `free-llm-studio.git` (`origin`, verified). The core is `free-llm-core`, mirrored at
+- Apply: this repo (the rig) pushes to `free-llm-studio.git` (`origin`, verified). The core is `free-llm`, mirrored at
   `free-llm.git`. Other mirrors: vicus, kontrl, php-foundation, pie-js, vue-block-builder (unverified, from memory,
   2026-09-09). `mirror-sync` keeps them level (next section). If histories are unrelated, never use
   `--allow-unrelated-histories`; branch the local state aside and `git checkout -B master rig/master`.
@@ -748,27 +748,27 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### The core/rig split
 - Rule: `free-llm` (this repo) is the private rig; the publishable core (gateway, `providers.yaml`, catalogue,
-  `model-*` tools) is `free-llm-core`. The seam is `docs/contract.md` (version 1). The core measures and writes;
+  `model-*` tools) is `free-llm`. The seam is `docs/contract.md` (version 1). The core measures and writes;
   it never notifies.
 - Why: the rig carries one person's opinions, host addresses and inventories; a publication audit over one repo
   would have to cover the private half forever.
 - Apply: the split is done (2026-09-15) and, since design step 2 (2026-10-19), the core is a dependency of this rig, not a second
-  copy: `core/` is a read-only copy of `free-llm-core` pinned to one commit (`core.pin`), and the old gateway copies under
+  copy: `core/` is a read-only copy of `free-llm` pinned to one commit (`core.pin`), and the old gateway copies under
   `devtools-stacks/` are deleted. Compare against the core's `origin/main`, not working files. The old drift test
   (`tests/test_core_parity.py` and its allow-list) is gone with the copies it compared. Do not touch `/mnt/mega/free-llm-core` on the
   server (a partial mirror; deleting it would spread through MEGA to the owner's machine). Unverified: that server path (from memory,
   2026-09-28).
-- Changing a gateway file (the rule, 2026-10-19): **fix it in `free-llm-core` first, then re-pin.** A file listed in `rig/core-bound.txt`
+- Changing a gateway file (the rule, 2026-10-19): **fix it in `free-llm` first, then re-pin.** A file listed in `rig/core-bound.txt`
   (every gateway tool, proxy callback module, the planner, their units and shared libraries: `core/litellm`, `core/lib`, `core/systemd`,
   `core/policy`) is never edited in this repo: `tests/test_core_pin.py` and the merge gate refuse a hand edit of `core/`, and
   `tests/test_core_copy_parity.py` refuses a second copy under `devtools-stacks/` (the only two that exist are the checked copies rigcore
   keeps of `filestore.py` and `pkginstall.py`, which the rigcore package and its installer import by name; after a re-pin that changes
-  one, copy the bytes into `devtools-stacks/rig-core/` in the same commit). The steps: (1) a worktree of `~/Domains/free-llm-core`
+  one, copy the bytes into `devtools-stacks/rig-core/` in the same commit). The steps: (1) a worktree of `~/Domains/free-llm`
   branched from its `main`, the change and its test there; (2) a rig branch from `installed`, `rig/core-pin <core-branch>
   --allow-unmerged`, plus any rig-side change, then a CT 109 slot with `pytest core/tests` where the core has them and the rig's gateway tests;
   (3) merge the core branch to the core's `main`, push it to the mirror (`free-llm.git`), `rig/core-pin origin/main` again; (4)
   `rig/rig-ship <sha>` (it maps `core/<p>` onto the live targets of the old path through `CORE_TO_OLD` and writes `/etc/litellm/CORE_PIN`).
-  Briefs for gateway work say so and carry `project: free-llm-core`. The rig's own gateway-side files stay in `devtools-stacks/litellm/`:
+  Briefs for gateway work say so and carry `project: free-llm-core` (the project name of the existing task files). The rig's own gateway-side files stay in `devtools-stacks/litellm/`:
   the live records (`config.yaml`, `providers.yaml`, `*.json`), the `rig-*` tools (`rig-notify`, `rig-api`, `rig-health`, `rig-run`,
   `rig-unit-failed`, `rig-inventory-local`), `oh-model-bench`, `oh-model-audit`, `hooks.env` and the drop-ins; they are changed here as before.
 - Core-bound files: the gateway files listed in `rig/core-bound.txt` (now core/ paths) are the core's
@@ -819,7 +819,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Rule: every timer unit in the repo with `OnUnitActiveSec=` or `OnUnitInactiveSec=` also has `OnActiveSec=` (relative to the timer's own
   activation; the value of its `OnBootSec=`, or `1min` when it has none). The existing lines stay. A new timer is a repo file
   (`*.timer`), never text inside an installer script: only a repo file is held by the test below. The ten timers of the pinned `core/`
-  are owed the line in the free-llm-core repo (`core/` is never edited here); the test lists them and the list only shrinks at a re-pin.
+  are owed the line in the free-llm repo (`core/` is never edited here); the test lists them and the list only shrinks at a re-pin.
 - Why: a timer started mid-uptime (rig-layout quiesce/unquiesce, a ship) has its boot point behind it, and when its service has not run
   since there is nothing for `OnUnitActiveSec` to count from: `SubState=elapsed`, no next elapse, never again. On 2026-10-25
   `rig-gateway-watch`, `rig-hv-pull` and `mega-revert-watch` sat like that for hours. `OnActiveSec` makes every restart a base.
@@ -855,7 +855,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   is repo-owned and lives in /etc/litellm. A changed service is only reported unless `--restart-units` is given (then
   every active Type=simple one is restarted and named; never litellm.service). rig-ship writes to stdout only and no
   child reads its stdin: `| tee log` is fine, never put it in a pipeline that feeds ssh.
-  Moved source (core design step 1d): a path under `core/` (the pinned copy of free-llm-core) is the same file as
+  Moved source (core design step 1d): a path under `core/` (the pinned copy of free-llm) is the same file as
   the old `devtools-stacks/` path, through the one table `CORE_TO_OLD` in rig-ship. Its targets come from the old
   path, its base blob is read from whichever place held it at the base, so a byte-equal move reads `already`, a move
   with a change is a `write`, and deleting the old copy is a skip ("moved to ..."), not a refusal (a file really
@@ -865,7 +865,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   Refused before any host is read or written (dry runs too): a commit that does not contain `installed` (nor its `--from`
   base) - a branch cut before a newer ship would put the older files back, so `git rebase installed` into it first; a commit
   with `core/` and no `core.pin` (a rollback removes both and passes); a `core.pin` whose commit is not in the core
-  checkout (`$CORE_PIN_REPO`, else `~/Domains/free-llm-core`), whose tree there is not the tree it names, or which is not
+  checkout (`$CORE_PIN_REPO`, else `~/Domains/free-llm`; until the next release the old directory name `free-llm-core` when the new directory is missing), whose tree there is not the tree it names, or which is not
   on that checkout's `origin/main`. `--allow-unmerged-core` waives the last test, and the whole core check when there is no
   core checkout on the machine. Tests: `tests/test_core_pin_guards.py`. The rig's own base branch is `installed`
   (`.freellm/branch`), so the merge gate judges a rig branch against the live line, not against the stale `main`; the gate
@@ -939,7 +939,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
     of deleting live files; an existing file with no backup is left alone, and a rollback with no stamp is not attempted.
 
 ### Switching the gateway to the pinned core (design step 1c)
-- Rule: the gateway half of the rig becomes a pinned, read-only copy of `free-llm-core` at `core/`, written only by
+- Rule: the gateway half of the rig becomes a pinned, read-only copy of `free-llm` at `core/`, written only by
   `rig/core-pin <core-ref>` (it rewrites `core/` and `core.pin` together and commits `core: pin <sha8>`). The switch is that
   one commit, shipped once. That commit kept the old copies under `devtools-stacks/`, byte-equal, so nothing on any host
   changed: rig-ship read every file `already`, and its only write was `/etc/litellm/CORE_PIN` on 104. Step 2 deleted the copies
@@ -1010,14 +1010,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the old path, so the deletions are skips, not refusals), then remove the stale record by hand
   (`ssh root@192.168.1.152 "pct exec 104 -- rm /etc/litellm/CORE_PIN"`). Nothing else was changed on any host, and the timer was
   never touched, so nothing needs re-enabling.
-- Day to day afterwards: change gateway code in a worktree of `free-llm-core`, merge to core `main`, push to the mirror, then
+- Day to day afterwards: change gateway code in a worktree of `free-llm`, merge to core `main`, push to the mirror, then
   `rig/core-pin origin/main` on a rig branch. Never edit `core/` by hand: the tests and the merge gate stop it. The rule and the steps
   are under "The core/rig split" (section 3), "Changing a gateway file".
 
 ### The rig stops carrying its own copies of core files (design step 2)
 - Rule: after the pin, the gateway files exist in this repo once, at `core/`. The 155 copies that `rig/core-bound.txt` listed under
   `devtools-stacks/` are deleted (blob and mode of each were checked equal to its `core/` file before), and every reader of them reads the
-  `core/` path. The list now names `core/` paths. A change to a gateway file is made in `free-llm-core` and arrives by re-pinning.
+  `core/` path. The list now names `core/` paths. A change to a gateway file is made in `free-llm` and arrives by re-pinning.
 - Why: two copies drifted once (49 shared names, 48 different) and a copy that is edited and never reaches the core is lost at the next
   pin. With one copy a stale gateway cannot be tested, shipped or read by an agent by accident.
 - What moved: the test suite (`conftest.GATEWAY_DIR` = `core/litellm`, `GATEWAY_LIB` = `core/lib`, `CORE_SYSTEMD`, `RIG_GATEWAY_DIR` for what the

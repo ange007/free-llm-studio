@@ -303,7 +303,7 @@ EXCLUDE_NOTES = [
      "how this rig is driven and the debris of driving it"),
     ("devtools-stacks/litellm, quickstart, install.sh, install.ps1, SETUP-CORE.md, SETUP-PC.md, "
      "models.md, models-paid.md, providers.md, docs/contract.md, docs/providers-registry.json, docs/core",
-     "the core half: published separately, as `free-llm-core`, with its own real history. Three tools are "
+     "the core half: published separately, as `free-llm`, with its own real history. Three tools are "
      "taken out of `litellm` individually - see `litellm_tools`"),
     ("devtools-stacks/host-scripts/review-server, devtools-stacks/review-panel/, "
      "devtools-stacks/systemd/review-server.service, devtools-stacks/host-scripts/provider-request-carry, "

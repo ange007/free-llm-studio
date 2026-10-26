@@ -29,3 +29,12 @@ directory moves:
 2. **free-llm-core -> free-llm.** Move ~/Domains/free-llm-core to ~/Domains/free-llm, update `rig/core-pin`'s default
    (`CORE_PIN_REPO`), docs/contract.md and the 40 `Domains/free-llm-core` mentions; the core's own 4 mentions.
 3. Memory notes, CLAUDE.md files and the VS Code workspace follow; aliases dropped after one clean release.
+
+## Step 2 done 2026-10-26 (code side)
+
+The core checkout's default name is `~/Domains/free-llm` in `rig/core-pin`, `rig/rig-ship` (`core_repo_facts`) and `rig/releasecut.py`
+(`default_core_checkout`); the `units.json` key and every live mention of the core repo by name follow. Alias rule, marked `alias until
+the next release`: when `~/Domains/free-llm` does not exist and `~/Domains/free-llm-core` does, the old one is used (`$CORE_PIN_REPO`
+always wins). The operator moves the directory after the commit ships; the next release drops the alias lines.
+`tests/test_core_checkout_is_free_llm_2026_10_26.py` pins the rule and that no other live line names the old path. Left on purpose: task ids
+and `project: free-llm-core` of existing task files, `/mnt/mega/free-llm-core`, the project-selection skill trigger lists, history.

@@ -306,6 +306,10 @@ def test_repo_renames_the_live_literals_and_keeps_history_and_other_names(tmp_pa
     assert mod.repo_main(["--tree", str(tree)]) == 0, "nothing left to rename"
 
 
+# Files that now name the CORE checkout `~/Domains/free-llm` (task rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm, step 2):
+# the kit's old name is the core's name since 2026-10-26, so the scan cannot tell them apart. Do not run `rig-rename-kit repo --apply` again.
+CORE_NAMED = {".claude/skills/rig-architecture/SKILL.md", ".claude/skills/rig-change/SKILL.md", "devtools-stacks/sync/units.json", "docs/OPERATOR.md",
+              "rig/core-pin", "rig/releasecut.py", "rig/rig-ship", "tests/test_core_checkout_is_free_llm_2026_10_26.py"}
 PROCEDURE_PENDING = ()          # files rig-ship installs by another procedure that kept the old name until it could settle them; empty since 2026-10-26
 
 
@@ -320,7 +324,8 @@ def test_no_old_kit_literal_outside_history_once_the_window_has_run(monkeypatch,
         # rig-ship now settles such a file whose live copy already holds the change (task
         # rig-ship-2026-10-26-a-procedure-file-already-live-still-refuses-the-ship). The list only shrinks, and it is empty.
         pending = set(PROCEDURE_PENDING)
-        assert set(plan) - pending == set(), "old literals of the kit's name left: %s" % sorted(set(plan) - pending)
+        left = set(plan) - CORE_NAMED
+        assert left - pending == set(), "old literals of the kit's name left: %s" % sorted(left - pending)
         assert pending <= set(plan), "a pending file has the new name now: drop it from PROCEDURE_PENDING"
         return
     assert "devtools-stacks/host-scripts/rigconf.py" in plan and "devtools-stacks/rig-core/rigcore/common/config.py" in plan

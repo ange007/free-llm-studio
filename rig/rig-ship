@@ -51,7 +51,7 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
               (live rooms): the ship says it needs `up -d --force-recreate` between rooms, and says the same of any other stack. A dry
               run runs rig-stack-env without --apply and only says what it would do.
 
-Moved source: a path under core/ (the pinned copy of the free-llm-core repo) and its old devtools-stacks/ path are one file
+Moved source: a path under core/ (the pinned copy of the free-llm repo) and its old devtools-stacks/ path are one file
 (CORE_TO_OLD). Targets resolve from the old path; the base blob is read from whichever place held the file at <base>; a deleted
 copy whose twin exists at <sha> is a skip. If `core.pin` exists at <sha>, `<sha>:core` must be the tree it names (else exit 2),
 and when core/ changes the pinned commit is written to /etc/litellm/CORE_PIN on LXC 104 and read back. The three stdlib helpers of
@@ -68,7 +68,7 @@ Refused (exit 2) before any host is read or written, dry runs included:
   - `installed` (and the `--from` base) is not an ancestor of <sha>: the commit was cut before a newer ship and would put the older
     files back on the hosts. Merge `installed` into the branch, then ship the new head.
   - `<sha>:core` exists and `core.pin` does not (a rollback removes both, and passes).
-  - core.pin's `commit` is not in the core checkout ($CORE_PIN_REPO, else ~/Domains/free-llm-core, found as rig/core-pin finds it), or its
+  - core.pin's `commit` is not in the core checkout ($CORE_PIN_REPO, else ~/Domains/free-llm, found as rig/core-pin finds it), or its
     tree is not the tree core.pin names, or it is not on that checkout's origin/main. `--allow-unmerged-core` waives the last test, and
     the whole core-repository check when the checkout is not on this machine (an integration pin, or a ship from serv1).
 
@@ -420,12 +420,12 @@ SKIP_NAME_REASON = {"inventory-devtools.json": "generated inventory record", "in
 ROOT_PREFIX = "devtools-stacks/"
 
 # ---- the core at core/ (design 2026-10-18, step 1d) -------------------------------------------------------------
-# The gateway half of the rig is moving from devtools-stacks/ to a pinned copy of the free-llm-core repo at core/. Until the
+# The gateway half of the rig is moving from devtools-stacks/ to a pinned copy of the free-llm repo at core/. Until the
 # switch is done a file exists at ONE of two places, and rig-ship must treat both as the same file: its targets come from the old
 # path, its base blob is read from whichever place held it at <base>, and a deleted copy whose twin exists at <sha> is a skip.
 CORE_PREFIX = "core/"
 # THE mapping, core layout -> the old rig layout (paths under core/ and under devtools-stacks/). The longest matching core side
-# wins; a core side that does not end in "/" names one file. It matches the tree of the free-llm-core repo: litellm/ (tools and
+# wins; a core side that does not end in "/" names one file. It matches the tree of the free-llm repo: litellm/ (tools and
 # gateway modules), lib/ (shared helpers), systemd/ (units), policy/ (the example registry). The helpers env.py and notify.py
 # of lib/ sat in litellm/lib/ in the rig; three more lib/ files (envfile, filestore, pkginstall) sat with the rig's own code, where the
 # rig keeps them as checked copies after the switch; every other lib/ file sat beside the tools in litellm/.
@@ -1718,8 +1718,12 @@ class Git:
 
 def core_repo_facts(commit):
     """Ask the core checkout about the pinned commit -> CoreRepo. Found the way rig/core-pin finds it: $CORE_PIN_REPO, else
-    ~/Domains/free-llm-core; main is $CORE_PIN_MAIN, else origin/main. Read-only and offline (no fetch: rig/core-pin did that)."""
-    where = os.environ.get("CORE_PIN_REPO") or os.path.expanduser("~/Domains/free-llm-core")
+    ~/Domains/free-llm; main is $CORE_PIN_MAIN, else origin/main. Read-only and offline (no fetch: rig/core-pin did that)."""
+    home = os.path.expanduser("~")
+    where = os.environ.get("CORE_PIN_REPO") or os.path.join(home, "Domains", "free-llm")
+    old = os.path.join(home, "Domains", "free-llm-core")  # alias until the next release (rig/releasecut.py default_core_checkout: same rule)
+    if not os.environ.get("CORE_PIN_REPO") and not os.path.isdir(where) and os.path.isdir(old):  # alias until the next release
+        where = old
     if not (os.path.isdir(os.path.join(where, ".git")) or os.path.isfile(os.path.join(where, ".git")) or os.path.isfile(os.path.join(where, "HEAD"))):
         return CoreRepo(False, where, None, None)
 

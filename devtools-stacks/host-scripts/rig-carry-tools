@@ -8,7 +8,7 @@
 #
 # It used to carry the gateway's TOOLS as well (the live copy of every `model-*` tool into the mirror's devtools-stacks/litellm/), so a
 # review read today's code. The tools are the pinned core now (core/, core-as-a-dependency design step 2): the code an agent reads is
-# core/ in the repo, and a change to it is made in free-llm-core and arrives by re-pinning, so nothing carries a tool back and the
+# core/ in the repo, and a change to it is made in free-llm and arrives by re-pinning, so nothing carries a tool back and the
 # list is empty (RIG_CARRY_TOOLS names one for a test). What stays is the RECORDS below, which only the gateway writes. The registry,
 # providers-registry.json, is not one of them: litellm-usage-push carries the gateway's installed copy.
 #

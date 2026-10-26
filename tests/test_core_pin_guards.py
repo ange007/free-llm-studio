@@ -281,7 +281,8 @@ class TestCoreRepoFacts:
         monkeypatch.setenv("CORE_PIN_REPO", str(tmp_path / "nowhere"))
         assert rs.core_repo_facts(OTHER) == rs.CoreRepo(False, str(tmp_path / "nowhere"), None, None)
         monkeypatch.delenv("CORE_PIN_REPO")
-        assert rs.core_repo_facts(OTHER).where == os.path.expanduser("~/Domains/free-llm-core")
+        monkeypatch.setenv("HOME", str(tmp_path))
+        assert rs.core_repo_facts(OTHER).where == str(tmp_path / "Domains" / "free-llm")
 
 
 # ---- 3. the rehearsal passes the flag on
