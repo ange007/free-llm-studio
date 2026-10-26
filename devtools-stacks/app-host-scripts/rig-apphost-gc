@@ -20,6 +20,9 @@ Every run (hourly), as before:
                   to put back by hand). Only under /usr/local/lib and /usr/local/bin, never a link out of them; or a whole stack directory
                   /opt/stacks/<name> (no compose file left in it, no container of its project): deleted with its compose networks, since a
                   retired stack's credentials go with it (design 2026-10-25 s1: the old rclone stack).
+     debris      the secret-shaped files (`secretmask.is_secret_file`: `.env`, `*.env`, `*.key`, `*.pem`, `id_*`, `keys.md`) in the `.debris` folder of a synced
+                  unit that are older than `sync.debris_secret_keep_days` (default 7; DEBRIS_SECRET_KEEP_DAYS of rig.conf here). Nothing else of the
+                  trash, no link, no directory; each removal is one line on stdout and one in /var/log/rig-apphost-gc-debris.log (names, never content).
      pack volumes the toolchain packs' volumes no container uses: a `rigcache_<pack>_<name>` over its pack's cap_mb (or of a pack
                   that is gone), and the room-tree overlays `rigtree_*`, least recently used first, until they fit in OVERLAYS_MAX_GB.
 
@@ -52,8 +55,9 @@ Settings (/etc/rig.conf, environment wins; documented in rig.conf.example):
   DISK_GC_IMAGE_MIN_AGE_DAYS=2   an image tagged more recently than this is not removed
   OVERLAYS_MAX_GB=2              the room-tree overlays of the toolchain packs, all together
 
-    rig-apphost-gc [--dry-run] [--deep]
+    rig-apphost-gc [--dry-run] [--deep] [--debris]
 
+--debris runs only the debris step: `rig-apphost-gc --debris --dry-run` lists the secret copies that would go (the check for the 2026-10-25 task).
 --dry-run says what would go (slots, previews, images, volumes) and removes nothing, runs no docker prune, writes no state, sends no notice.
 Exit: 0 everything ran; 1 a step failed (the rest still ran).
 """
@@ -64,6 +68,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -80,6 +85,10 @@ DEFAULT_CRIT_FREE_GB = 5
 DEFAULT_DEEP_DAYS = 7
 DEFAULT_IMAGE_AGE_DAYS = 2
 DEFAULT_OVERLAYS_GB = 2        # the room-tree overlays of the toolchain packs (rigtree_*), all together
+DEFAULT_DEBRIS_DAYS = 7        # the registry default of sync.debris_secret_keep_days
+DEBRIS = ".debris"             # MEGA's local recycle folder, one in every synced unit
+CONTAINERS = ("libs", "components")                              # rigcore.common.projectsource.CONTAINERS: their projects have their own `.debris`
+DEBRIS_JOURNAL = os.environ.get("RIG_APPHOST_GC_DEBRIS_JOURNAL", "/var/log/rig-apphost-gc-debris.log")
 TRIM_AFTER_GB = 1.0           # a run that freed this much hands it back to the thin pool at once (see main)
 STACKS = os.environ.get("STACKS_ROOT", "/opt/stacks")
 STATE = os.environ.get("RIG_APPHOST_GC_STATE", "/var/lib/rig-apphost-gc/last-deep")
@@ -453,6 +462,123 @@ def apply_retired(dry_run=False, now=None):
     return failed
 
 
+# ---- secret copies in MEGA's local trash (task rig-host-2026-10-25-secret-shaped-files-in-project-trees-are-world-readable) ---------
+
+def _listdir(path):
+    try:
+        return os.listdir(path)
+    except OSError:
+        return []
+
+
+def _real_dir(path):
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def debris_dirs(root):
+    """[path] of the `.debris` folders of the sync units under `root` (MEGA's local recycle folder, one per synced unit): the root's own, each
+    directory of it, and each project of a container (`libs/`, `components/`). A listing, not a walk of the trees; a link is never followed."""
+    bases = [root]
+    for name in sorted(_listdir(root)):
+        path = os.path.join(root, name)
+        if _real_dir(path):
+            bases.append(path)
+            if name in CONTAINERS:
+                bases += [os.path.join(path, sub) for sub in sorted(_listdir(path)) if _real_dir(os.path.join(path, sub))]
+    return [os.path.join(base, DEBRIS) for base in bases if _real_dir(os.path.join(base, DEBRIS))]
+
+
+def debris_age_days(st, now, folder_date=None):
+    """Days since this copy last changed, from the youngest evidence: its mtime, its ctime (MEGA moving it in) and the end of the date folder MEGA
+    put it in (`.debris/2026-10-18/`). The youngest, so that a copy is never judged older than it is."""
+    return max(0.0, (now - max(st.st_mtime, st.st_ctime, folder_date or 0)) / 86400.0)
+
+
+def plan_debris(root, keep_days, now, is_secret=None):
+    """[(path, days)] of the secret-shaped files in the `.debris` folders under `root` that are older than `keep_days`. Only a regular file whose
+    NAME has a secret's shape (`secretmask.is_secret_file`: the shapes shared-perms-guard narrows and a sync never carries); never a link, a directory
+    or any other file of the trash. Names only: no file is opened."""
+    if is_secret is None:
+        import secretmask
+        is_secret = secretmask.is_secret_file
+    out = []
+    for trash in debris_dirs(root):
+        for base, dirs, files in os.walk(trash, followlinks=False):
+            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+            try:
+                day = calendar.timegm(time.strptime(os.path.relpath(base, trash).split(os.sep)[0], "%Y-%m-%d")) + 86400
+            except ValueError:
+                day = None
+            for name in files:
+                path = os.path.join(base, name)
+                if not is_secret(name):
+                    continue
+                try:
+                    st = os.lstat(path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and debris_age_days(st, now, day) >= keep_days:
+                    out.append((path, debris_age_days(st, now, day)))
+    return sorted(out)
+
+
+def debris_keep_days():
+    """Days a secret copy stays in `.debris`: the settings registry's `sync.debris_secret_keep_days`, else DEBRIS_SECRET_KEEP_DAYS of rig.conf (this
+    host has no registry), else the default - through slotenv, the one reader of both."""
+    import slotenv
+    return slotenv.setting("sync.debris_secret_keep_days", DEFAULT_DEBRIS_DAYS)
+
+
+def journal_debris(line, journal=None):
+    """Append one removal to the journal file (best effort: the line is also on stdout, so journald has it either way). A name and a time, never content."""
+    path = journal or DEBRIS_JOURNAL
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), line))
+    except OSError:
+        pass
+
+
+def _prune_empty(path):
+    """Remove the emptied date folders of a trash, up to (never including) its `.debris`."""
+    while os.path.basename(path) != DEBRIS and DEBRIS in path.split(os.sep):
+        try:
+            os.rmdir(path)
+        except OSError:
+            return
+        path = os.path.dirname(path)
+
+
+def gc_debris(dry_run=False, now=None, root=None, keep_days=None):
+    """Every run: delete the secret-shaped files of MEGA's `.debris` that are older than the retention setting, and nothing else. One line per file
+    (its path under the projects root: a name, never content), each removal journaled, then the count. True when a step failed."""
+    now = time.time() if now is None else now
+    root = root or projects_root()
+    try:
+        plan = plan_debris(root, keep_days or debris_keep_days(), now)
+    except ImportError as error:
+        print("rig-apphost-gc: debris step skipped: %s" % error, file=sys.stderr)
+        return True
+    failed = False
+    for path, days in plan:
+        shown = os.path.relpath(path, root)
+        print("rig-apphost-gc: %s secret copy %s (%d days in .debris)" % ("would remove" if dry_run else "removed", shown, int(days)))
+        if dry_run:
+            continue
+        try:
+            os.remove(path)
+        except OSError as error:
+            print("rig-apphost-gc: cannot remove %s: %s" % (shown, error), file=sys.stderr)
+            failed = True
+            continue
+        journal_debris("removed %s (%d days in .debris)" % (shown, int(days)))
+        _prune_empty(os.path.dirname(path))
+    if plan:
+        print("rig-apphost-gc: %d secret copies %s in .debris" % (len(plan), "would go" if dry_run else "removed"))
+    return failed
+
+
 # ---- the deep run ----------------------------------------------------------------------------------------------------------
 
 def deep(dry_run=False, now=None):
@@ -509,7 +635,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="say what would go (slots, previews, images, volumes); remove nothing, notify nobody")
     ap.add_argument("--deep", action="store_true", help="run the deep steps now, whatever the free space and the last run say")
+    ap.add_argument("--debris", action="store_true", help="run only the debris step (secret-shaped copies in MEGA's .debris older than the retention): with --dry-run, list them")
     opts = ap.parse_args(argv)
+    if opts.debris:
+        return 1 if gc_debris(opts.dry_run) else 0
     failed = False
     before = free_gb()
     try:
@@ -519,6 +648,7 @@ def main(argv=None):
         print("rig-apphost-gc: slot gc failed: %s" % error, file=sys.stderr)
         failed = True
     failed = apply_retired(opts.dry_run) or failed
+    failed = gc_debris(opts.dry_run) or failed
     if shutil.which("docker"):
         failed = gc_pack_volumes(opts.dry_run) or failed
     deep_ran, why_deep = False, ""

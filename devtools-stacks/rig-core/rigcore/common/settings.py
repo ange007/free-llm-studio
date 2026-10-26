@@ -134,6 +134,11 @@ SETTINGS = (
     Setting("tests.slots_max_gb", "int", 8, "operator", min=1, max=60, owner="slotenv.gc, run by every rig-test-env call and hourly",
             page={"section": "operator", "widget": "stepper"}),
     # 1.04 M terminal-log files (7.1 GB) older than five days sat in the canvas's bash_events on 2026-10-05; rig-worktree-gc prunes them daily.
+    # A secret-shaped file (`.env`, `*.key`, `keys.md` ...) in MEGA's local trash `.debris` is a copy nobody reads and every backup carries (2026-10-25: five hooks.env
+    # copies); rig-apphost-gc deletes those, and only those, once they are older than this.
+    Setting("sync.debris_secret_keep_days", "int", 7, "operator", min=1, max=365,
+            owner="rig-apphost-gc (hourly), its debris step",
+            page={"section": "operator", "widget": "stepper"}),
     Setting("canvas.bash_events_keep_days", "int", 5, "operator", min=1, max=365,
             owner="rig-worktree-gc, once a day (prune_bash_events)",
             page={"section": "operator", "widget": "stepper"}),

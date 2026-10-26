@@ -587,6 +587,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Rule: a secret-shaped file (`secretmask.FILE_SHAPES`: `.env`, `.env.*`, `*.env`, `*.key`, `*.pem`, `id_*`, `keys.md`; not an example,
   not an ssh `.pub`) under the projects root is never open to other users: shared-perms-guard narrows it to owner rw + group (www-data) r,
   0640 at most, copies in MEGA's `.debris` too. `shared-perms-guard --secrets --dry-run` lists every one still open.
+- Rule: a secret-shaped file in a unit's `.debris` is deleted by rig-apphost-gc (hourly, VM 105) once it is older than `sync.debris_secret_keep_days`
+  (default 7); nothing else of the trash. Each removal is journaled by name in /var/log/rig-apphost-gc-debris.log. `rig-apphost-gc --debris --dry-run` lists them.
+- Rule: a rig writer into a project tree takes the tree lease first (`rigcore.common.treelease.held`, the lease project sync takes); a sync is never waited for
+  (a merge answers `tree_busy` and retries next pass, a panel write 409 with the seconds left); no other lock on a checkout.
 - Rule: a retired stack (a whole `/opt/stacks/<name>` on VM 105) is a row of `rig-retired.conf`; rig-apphost-gc deletes it with its compose
   networks once no compose file and no container of it is left, credentials included (the old rclone stack, owner Q10).
 - Rule: the root rename is `rig/rig-layout` and nothing else (check / quiesce / move / rollback / unquiesce, each host journaled in

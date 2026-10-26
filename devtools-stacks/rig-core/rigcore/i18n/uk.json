@@ -65,6 +65,8 @@
  "common.settings.ai.room_daily_cap.hint": "Скільки разів за добу одна кімната може звернутися до малої моделі без підкімнати. 0 - заборонено.",
  "common.settings.ai.room_daily_cap.label": "Викликів ai_command на кімнату за добу",
  "common.settings.canvas.bash_events_keep_days.hint": "Файли bash_events канвасу старші за це число днів видаляються раз на добу. Журнал кімнати, яка зараз жива, не чіпається.",
+ "common.settings.sync.debris_secret_keep_days.hint": "Файл у формі секрету (.env, *.key, keys.md ...) у кошику синхронізації .debris видаляє rig-apphost-gc, коли він старший за це число днів. Решта .debris не чіпається.",
+ "common.settings.sync.debris_secret_keep_days.label": "Скільки днів копія секрету лежить у кошику синхронізації",
  "common.settings.canvas.bash_events_keep_days.label": "Скільки днів живе журнал терміналу",
  "common.settings.density.choice.comfortable": "звичайна",
  "common.settings.density.choice.compact": "щільна",

@@ -117,6 +117,9 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 #SLOTS_MAX_GB=8
 # App host, proj-test: how many e2e suites (e2e-*) may run at once; the next waits for a seat. Default 2.
 #E2E_SEATS=2
+# App host, rig-apphost-gc: a secret-shaped file (.env, *.key, keys.md ...) in a unit's MEGA trash `.debris` is deleted once it is older than this many
+# days (the registry key sync.debris_secret_keep_days is the owner of the number; this is for a host without it, VM 105). Default 7.
+#DEBRIS_SECRET_KEEP_DAYS=7
 # Docker build cache kept on the app host, GB. Images in use and volumes are never pruned; dangling images are.
 #DOCKER_BUILD_CACHE_GB=1
 # App host, the toolchain packs' room-tree overlays (rigtree_* volumes: a room's .dart_tool, build ...) together, GB; least recently used out first.

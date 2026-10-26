@@ -65,6 +65,8 @@
  "common.settings.ai.room_daily_cap.hint": "How many times one room may ask a small model directly, with no sub-room, per day. 0 forbids it.",
  "common.settings.ai.room_daily_cap.label": "ai_command calls per room per day",
  "common.settings.canvas.bash_events_keep_days.hint": "The canvas's bash_events files older than this are deleted once a day. A live room's own log is never touched.",
+ "common.settings.sync.debris_secret_keep_days.hint": "A secret-shaped file (.env, *.key, keys.md ...) in the sync recycle folder .debris is deleted by rig-apphost-gc once it is older than this. Nothing else in .debris is touched.",
+ "common.settings.sync.debris_secret_keep_days.label": "Days a secret copy stays in the sync trash",
  "common.settings.canvas.bash_events_keep_days.label": "Days the terminal log is kept",
  "common.settings.density.choice.comfortable": "comfortable",
  "common.settings.density.choice.compact": "compact",

@@ -140,7 +140,7 @@ MIN_FREE_GB = 10
 # The same two limits as keys of /etc/rig.conf for a host with no settings registry (VM 105 has none): documented in
 # rig.conf.example, an environment variable of the same name wins over the file.
 _RIG_CONF_KEYS = {"tests.slot_ttl_hours": "SLOT_IDLE_HOURS", "tests.slots_max_gb": "SLOTS_MAX_GB",
-                  "tests.e2e_seats": "E2E_SEATS"}
+                  "tests.e2e_seats": "E2E_SEATS", "sync.debris_secret_keep_days": "DEBRIS_SECRET_KEEP_DAYS"}
 
 
 def _rig_conf_number(key, fallback):
