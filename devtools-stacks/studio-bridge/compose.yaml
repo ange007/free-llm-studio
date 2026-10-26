@@ -56,7 +56,7 @@ services:
       - POLL_DONE=30
       - ASK_BUTTONS=on
       # rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: this file is published
-      # (free-llm) - no default here is this rig's own address. The stale-changes sweep's own
+      # (free-llm-core) - no default here is this rig's own address. The stale-changes sweep's own
       # "which attempt does the panel recommend" check (bridge.py's `recommended_attempt_cids()`)
       # reads the panel's `/api/tasks` at this address; empty skips that one check and logs once,
       # rather than guessing this rig's own `http://192.168.1.232:8099`. Set the real value in this
