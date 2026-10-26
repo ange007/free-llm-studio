@@ -1176,6 +1176,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   sees the file as it is now. Open: a script that reads a store with `read_json` and later writes it with `write_json` is safe only while it
   is the store's one owner and runs one at a time (own lock); a second writer of such a store must move to `update_json` first.
 
+### LiteLLM and the canvas move only to their pin; the updater is the one migrator (design 2026-10-26 third-party updates, t1-t3)
+- Rule: `rig-update litellm` and `rig-update canvas` with no version install the pin, the `[third_party]` tables of the release manifests
+  that rig-ship installs on serv1 in `/usr/local/lib/rig-update/pins/` (with the LiteLLM lock). A pin moves only by a commit to the
+  manifest. Another version needs `--off-pin --why "..."` and is journaled in `history.tsv` as `components.<name>.drift`; the next
+  release pins it or a newer one. `DISABLE_SCHEMA_UPDATE=true` stays in 104's `/etc/litellm/.env` (`rig-update litellm --schema-switch`),
+  and a version move refuses without it. The ledger is made once with `--baseline-only` and the drift repaired with `--migrate-only`, a dump
+  before each, no restart. A LiteLLM lock is regenerated with `rig-update litellm --freeze-lock FILE`, never edited by hand.
+- Why: LiteLLM after 1.99.0 migrates its own database at every boot unless told not to, and an unlocked reinstall re-resolves ~130
+  packages under the core's patches (design sections 0.1, 5.0).
+
 ---
 
 ## 5. Rooms and agents

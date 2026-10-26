@@ -4,7 +4,7 @@
 
     rig-update status [--json] [--no-refresh] [--notify]    read-only: installed vs latest, age, idle
     rig-update litellm [<version> --off-pin --why ..] [--dry-run]   the gateway (LiteLLM + its Postgres schema), to its pin
-    rig-update litellm --schema-switch | --baseline-only [--dry-run]   the ledger steps, no restart
+    rig-update litellm --schema-switch | --baseline-only | --migrate-only [--dry-run]   the ledger steps, no restart
     rig-update litellm --freeze-lock FILE                    the full lock of the live environment (read-only on the gateway)
     rig-update canvas  [<tag|sha256:...> --off-pin --why ..] [--dry-run]   agent-canvas, by digest, to its pin
     rig-update image <stack> [<tag|sha256:...>] [--dry-run]  any other digest-pinned compose stack
@@ -782,6 +782,9 @@ def c_freeze(p):
     result(ok=bool(text.strip()), text=text, packages=len([l for l in text.splitlines() if l.strip()]),
            error="" if text.strip() else "uv pip freeze gave nothing")
 
+def main_pid():
+    return run(["systemctl", "show", "litellm", "-p", "MainPID", "--value"]).stdout.strip()
+
 def c_schema_switch(p):
     """DISABLE_SCHEMA_UPDATE=true in /etc/litellm/.env, through the gateway's own envfile.py (design 5.0): the proxy then never
     migrates at boot, the updater is the one migrator. `apply` false reads only. Says names, counts, md5s and the mode - never
@@ -1035,6 +1038,126 @@ def c_dump(p):
         shutil.rmtree(old, ignore_errors=True)
     result(ok=listed.returncode == 0 and entries > 0, error="" if listed.returncode == 0 and entries else
            "the dump does not list any table data: " + tail(listed.stderr, 2), **made)
+
+def _statements(sql):
+    """SQL text -> its statements, comments dropped (prisma's scripts and migration.sql files)."""
+    text = "\n".join(l for l in sql.splitlines() if not l.strip().startswith("--"))
+    return [s.strip() for s in re.split(r";\s*(?:\n|$)", text) if s.strip()]
+
+def _kind(stmt):
+    """What one migration statement does, for the plan; a kind in brackets is not purely additive."""
+    s = " ".join(stmt.split())
+    if re.match(r'(?i)^CREATE TABLE', s):
+        return "create table"
+    if re.match(r'(?i)^CREATE UNIQUE INDEX', s):
+        return "[create unique index]"
+    if re.match(r'(?i)^CREATE INDEX', s):
+        return "create index"
+    if re.match(r'(?i)^ALTER TABLE .* ADD COLUMN', s):
+        if re.search(r'(?i)NOT NULL', s) and not re.search(r'(?i)DEFAULT', s):
+            return "[add column NOT NULL, no default]"
+        return "add column " + ("with default" if re.search(r'(?i)DEFAULT', s) else "nullable")
+    if re.match(r'(?i)^ALTER TABLE .* ALTER COLUMN .* SET NOT NULL', s):
+        return "[set not null]"
+    if re.match(r'(?i)^UPDATE ', s):
+        return "update rows"
+    return "[%s]" % " ".join(s.split()[:3]).lower()
+
+def _known_to_client(sql, schema_text):
+    """Tables and columns a migration creates that the installed generated client does not know (its schema.prisma)."""
+    unknown = []
+    for kind, name in sorted(_objects(sql, "CREATE")):
+        if kind == "table" and not re.search(r'(?m)^model\s+%s\s*\{' % re.escape(name), schema_text):
+            unknown.append("table " + name)
+        if kind == "column":
+            table, col = name.split(".", 1)
+            body = re.search(r'(?ms)^model\s+%s\s*\{(.*?)^\}' % re.escape(table), schema_text)
+            if not body or not re.search(r'(?m)^\s*%s\s' % re.escape(col), body.group(1)):
+                unknown.append("column " + name)
+    return unknown
+
+def _pending_plan():
+    """(ledger, pending, plan rows, problems) - read-only."""
+    schema, mig, names = extras()
+    led = ledger()
+    if not led.get("exists"):
+        return led, [], [], ["no _prisma_migrations ledger in %s: run --baseline-only first (t2)" % pgenv()["PGDATABASE"]]
+    problems = ["failed migrations in the ledger: %s" % ", ".join(led["failed"])] if led.get("failed") else []
+    applied = set(led.get("applied") or [])
+    pending = [n for n in names if n not in applied]
+    record = _read_record()
+    if pending and record is None:
+        problems.append("no baseline record %s: the pending set was not proven by --baseline-only" % _record_path())
+    elif pending and sorted(record.get("pending") or []) != sorted(pending):
+        problems.append("pending now %s is not the set the baseline left pending %s" % (pending, record.get("pending")))
+    client = io.open(proxy_schema() if os.path.exists(proxy_schema()) else schema, encoding="utf-8").read()
+    rows = []
+    for n in pending:
+        sql = io.open(os.path.join(mig, n, "migration.sql"), encoding="utf-8", errors="replace").read()
+        kinds = [_kind(s) for s in _statements(sql)]
+        unknown = _known_to_client(sql, client)
+        if unknown:
+            problems.append("%s creates what the running client does not know: %s" % (n, ", ".join(unknown)))
+        tables = sorted(set(re.findall(r'\b(?:TABLE|UPDATE|ON)\s+"([^"]+)"', sql)))
+        counts = {}
+        for t in tables:
+            try:
+                counts[t] = int(psql('select count(*) from "%s"' % t.replace('"', ''))) if psql("select to_regclass('public.\"%s\"') is not null" % t.replace('"', '')) == "t" else None
+            except Exception:
+                counts[t] = "?"
+        rows.append({"name": n, "statements": kinds, "rows": counts})
+    return led, pending, rows, problems
+
+def c_pending_plan(p):
+    """Read-only: what --migrate-only would apply, each migration's statements classified, and the rows of the tables they touch."""
+    led, pending, rows, problems = _pending_plan()
+    result(ok=True, ledger=led.get("exists"), applied=len(led.get("applied") or []), pending=pending, plan=rows, problems=problems,
+           db=pgenv()["PGDATABASE"], extras=dist("litellm_proxy_extras")[0], version=dist("litellm")[0],
+           pid=main_pid(), ready=readiness()[0])
+
+def c_migrate_only(p):
+    """The one-time drift repair at the installed version (design 5.2, t3): `prisma migrate deploy` with the installed env's own
+    extras, of exactly the migrations the baseline left pending - no reinstall, no restart. The proxy's MainPID and readiness
+    are read before and after: the running 1.99.0 client already knows every object these create."""
+    schema, mig, names = extras()
+    led, pending, rows, problems = _pending_plan()
+    if not pending and not problems:
+        result(ok=True, skipped="nothing is pending", applied=[])
+        return
+    if problems:
+        result(ok=False, error="; ".join(problems), pending=pending)
+        return
+    pid0, ready0 = main_pid(), readiness()[0]
+    t0 = time.time()
+    done = prisma(["migrate", "deploy", "--schema", schema], timeout=1800)
+    after = ledger()
+    applied = sorted(set(after.get("applied") or []) - set(led.get("applied") or []))
+    pid1, ready1 = main_pid(), readiness()[0]
+    ok = done.returncode == 0 and set(applied) == set(pending) and not after.get("failed")
+    result(ok=ok, applied=applied, pending_before=pending, failed=after.get("failed") or [], seconds=int(time.time() - t0),
+           pid_before=pid0, pid_after=pid1, ready_before=ready0, ready_after=ready1,
+           error="" if ok else "migrate deploy rc %s, applied %s of %s, failed %s: %s" % (
+               done.returncode, applied, pending, after.get("failed"), tail(done.stdout + done.stderr, 5)))
+
+def c_drift(p):
+    """Read-only: the drift rule (design 5.2). `prisma migrate status` (nothing pending, nothing failed) and the schema diff from
+    the live database to the installed client's schema.prisma, filtered by the pin's `drift_allow` patterns (each a regex
+    a statement may match). Never a raw --exit-code: what the allowlist drops is listed, not hidden."""
+    schema, mig, names = extras()
+    target = proxy_schema() if os.path.exists(proxy_schema()) else schema
+    status = prisma(["migrate", "status", "--schema", schema], timeout=300) if ledger().get("exists") else None
+    done = prisma(["migrate", "diff", "--from-schema-datasource", target, "--to-schema-datamodel", target, "--script"], timeout=300)
+    if done.returncode != 0:
+        result(ok=False, error="migrate diff failed: " + tail(done.stdout + done.stderr, 4))
+        return
+    allow = [re.compile(a) for a in p.get("allow") or []]
+    stmts = _statements(done.stdout)
+    kept = [s for s in stmts if not any(a.search(s) for a in allow)]
+    filtered = [s for s in stmts if s not in kept]
+    status_ok = status is not None and status.returncode == 0
+    result(ok=True, clean=status_ok and not kept, status_ok=status_ok,
+           status=tail((status.stdout + status.stderr) if status else "no ledger", 3), drift=[" ".join(s.split())[:240] for s in kept],
+           filtered=[" ".join(s.split())[:160] for s in filtered], db=pgenv()["PGDATABASE"])
 
 def _synthetic_sql(table, columns, n):
     """INSERT of `n` synthetic rows into `table`: every NOT NULL column without a default gets a value made from its type and
@@ -2210,7 +2333,7 @@ def cmd_status(args, hosts):
 
 
 # ------------------------------------------------------------------------------------------------ litellm
-LEDGER_MODES = ("schema_switch", "freeze_lock", "baseline_only", "scratch_db")
+LEDGER_MODES = ("schema_switch", "freeze_lock", "baseline_only", "migrate_only", "scratch_db")
 
 
 def journal(args, component, host, was, now, outcome):
@@ -2227,13 +2350,13 @@ def cmd_litellm(args, hosts):
         raise Refuse("one of --%s at a time" % ", --".join(m.replace("_", "-") for m in LEDGER_MODES))
     if modes and (args.version or args.off_pin):
         raise Refuse("--%s takes no version and no --off-pin: it works on the installed one" % modes[0].replace("_", "-"))
-    if args.db and not (args.baseline_only or args.scratch_db):
-        raise Refuse("--db (a scratch database) goes only with --baseline-only or --scratch-db")
+    if args.db and not (args.baseline_only or args.migrate_only or args.scratch_db):
+        raise Refuse("--db (a scratch database) goes only with --baseline-only, --migrate-only or --scratch-db")
     if args.db and not SCRATCH_DB.match(args.db):
         raise Refuse("--db %r: only a scratch database (litellm_rigupdate_scratch*) can be named" % args.db)
     if modes:
         return {"schema_switch": cmd_schema_switch, "freeze_lock": cmd_freeze_lock, "baseline_only": cmd_baseline,
-                "scratch_db": cmd_scratch_db}[modes[0]](args, hosts)
+                "migrate_only": cmd_migrate_only, "scratch_db": cmd_scratch_db}[modes[0]](args, hosts)
     gw = hosts["gateway"]
     log("== litellm on %s" % gw.label)
     pin = load_pins().get("litellm")
@@ -2554,6 +2677,86 @@ def cmd_baseline(args, hosts):
         log("   after: %s; record %s" % (ledger_words(after), base.get("record")))
         journal(args, "litellm.ledger", gw.label, "none", "%d/%d applied" % (base["baselined"], base["total"]),
                 "ok in %ds, pending %s, dump %s" % (time.time() - t0, ",".join(base["pending"]) or "-", dump["dir"]))
+    return 0
+
+
+def cmd_migrate_only(args, hosts):
+    """t3: the one-time drift repair at the installed version (design 5.2): dump, hold, `migrate deploy` of exactly the
+    migrations the baseline left pending, with the installed extras; then the drift rule; release. No reinstall, restart or
+    room pause; the proxy's PID is read before and after."""
+    gw, db = hosts["gateway"], {"db": args.db} if args.db else {}
+    log("== litellm --migrate-only on %s%s" % (gw.label, " (scratch database %s)" % args.db if args.db else ""))
+    pin = load_pins().get("litellm") or {}
+    allow = list(pin.get("drift_allow") or [])
+    info = need(gw.agent(GATEWAY, "probe", dict(db, sizes=True), timeout=300, stream=False), "probe")
+    plan_now = need(gw.agent(GATEWAY, "pending_plan", db, timeout=300, stream=False), "pending plan")
+    log("   litellm %s, extras %s; database %s, %s MB; %s; proxy MainPID %s, readiness %s"
+        % (plan_now["version"], plan_now["extras"], plan_now["db"], info.get("db_mb", "?"), ledger_words(info),
+           plan_now["pid"], plan_now["ready"]))
+    for row in plan_now.get("plan") or []:
+        log("   pending %s: %s; rows now %s" % (row["name"], ", ".join(row["statements"]),
+                                                ", ".join("%s=%s" % kv for kv in sorted(row["rows"].items()))))
+    drift = gw.agent(GATEWAY, "drift", dict(db, allow=allow), timeout=600, stream=False)
+    log("   drift now (live -> the installed schema.prisma, %d allowlisted pattern(s)): %s" % (
+        len(allow), drift.get("error") or ("none" if not drift.get("drift") else "%d statement(s): %s"
+                                           % (len(drift["drift"]), " | ".join(drift["drift"][:8])))))
+    refusals = list(plan_now.get("problems") or [])
+    if plan_now.get("ledger") and not plan_now.get("pending") and not refusals:
+        log("   nothing is pending - nothing to do")
+        return 0
+    names = ", ".join(plan_now.get("pending") or []) or "the migrations the baseline left pending"
+    plan = ["dump: pg_dump -Fc of %s to /var/backups/rig-update/dump-%s-migrate-<stamp>/" % (plan_now["db"], plan_now["db"]),
+            ("hold litellm-reload's lock (rig-update-hold)" if not args.db else "no hold: a scratch database"),
+            "prisma migrate deploy --schema <extras %s schema.prisma> with the installed env's own prisma: exactly %s"
+            % (plan_now["extras"], names),
+            "verify: the ledger lists them applied and none failed; prisma migrate status clean; the drift from the live "
+            "schema to the installed client's schema.prisma, after the pin's drift_allow, EMPTY; the proxy's MainPID and "
+            "readiness the same before and after",
+            "release the hold; journal history.tsv litellm.ledger; rig-notify on failure",
+            "no reinstall, no restart, no room pause. Nothing is rolled back automatically (that would need the proxy "
+            "stopped): a failure names the dump and the failed row (prisma migrate resolve --rolled-back <name>)"]
+    if args.dry_run:
+        print_plan(plan, refusals)
+        return 3 if refusals else 0
+    if refusals:
+        raise Refuse(" / ".join(refusals))
+    with Lock():
+        t0 = time.time()
+        dump = need(gw.agent(GATEWAY, "dump", dict(db, stamp=stamp(), what="migrate"), timeout=3700), "dump")
+        log("   dump %s: %s MB, %d tables with data, %ds" % (dump["dir"], dump["dump_mb"], dump["table_data"], dump["seconds"]))
+        if not args.db:
+            need(gw.agent(GATEWAY, "hold", {"seconds": 3600}, timeout=120, stream=False), "hold the reload lock")
+        try:
+            mig = gw.agent(GATEWAY, "migrate_only", db, timeout=2400)
+            after = gw.agent(GATEWAY, "drift", dict(db, allow=allow), timeout=600, stream=False)
+        finally:
+            if not args.db:
+                gw.agent(GATEWAY, "release", timeout=60, stream=False)
+        log("   applied %s in %ss; MainPID %s -> %s, readiness %s -> %s" % (
+            ", ".join(mig.get("applied") or []) or "nothing", mig.get("seconds"), mig.get("pid_before"), mig.get("pid_after"),
+            mig.get("ready_before"), mig.get("ready_after")))
+        log("   migrate status: %s" % after.get("status"))
+        log("   drift after: %s%s" % ("none" if not after.get("drift") else " | ".join(after["drift"][:8]),
+                                      "; allowlisted: %s" % " | ".join(after["filtered"][:4]) if after.get("filtered") else ""))
+        problems = []
+        if not mig.get("ok"):
+            problems.append(mig.get("error") or "migrate deploy failed")
+        if not after.get("clean"):
+            problems.append("the drift rule is not clean: status ok=%s, %d statement(s) of drift"
+                            % (after.get("status_ok"), len(after.get("drift") or [])))
+        if mig.get("pid_before") != mig.get("pid_after") or mig.get("ready_after") != 200:
+            problems.append("the proxy changed under the migration: MainPID %s -> %s, readiness %s"
+                            % (mig.get("pid_before"), mig.get("pid_after"), mig.get("ready_after")))
+        outcome = "ok in %ds" % (time.time() - t0) if not problems else "FAILED: %s" % "; ".join(problems)
+        journal(args, "litellm.ledger", gw.label, "%d pending" % len(plan_now["pending"]),
+                "applied %s" % (",".join(mig.get("applied") or []) or "-"), outcome + "; dump %s" % dump["dir"])
+        if problems:
+            if not args.db:
+                notify(hosts, args, "rig-update: litellm --migrate-only on %s FAILED.\n%s\nDump: %s\nNothing was rolled back; "
+                       "the proxy was not restarted." % (gw.label, "; ".join(problems)[:600], dump["dir"]))
+            log("   [!!] %s" % "; ".join(problems))
+            return 1
+        log("   done: %d migration(s) applied, the drift rule is clean, the proxy never restarted" % len(mig.get("applied") or []))
     return 0
 
 
@@ -3125,7 +3328,9 @@ def main(argv=None):
                    help="t1: write the full lock (uv pip freeze + PyPI hashes) of the live environment to FILE on this host")
     p.add_argument("--baseline-only", action="store_true",
                    help="t2: dump, hold, prove and record the migration ledger; no restart")
-    p.add_argument("--db", metavar="NAME", help="TEST ONLY: run --baseline-only against a scratch database "
+    p.add_argument("--migrate-only", action="store_true",
+                   help="t3: dump, hold, migrate deploy exactly what the baseline left pending, the drift rule; no restart")
+    p.add_argument("--db", metavar="NAME", help="TEST ONLY: run --baseline-only/--migrate-only against a scratch database "
                                                  "(litellm_rigupdate_scratch*) on the gateway's Postgres")
     p.add_argument("--scratch-db", choices=["create", "drop"],
                    help="TEST ONLY: a scratch database from the live schema (no rows of it) plus synthetic rows, or drop it")

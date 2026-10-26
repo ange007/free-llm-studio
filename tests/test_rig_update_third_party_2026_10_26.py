@@ -172,6 +172,110 @@ def test_a_switch_set_to_something_else_is_corrected_in_its_place(ru, tmp_path, 
     assert said["ok"] and env.read_text() == "A=1\nDISABLE_SCHEMA_UPDATE=true\nB=2\n"
 
 
+MIGRATIONS = {
+    "20260814000000_add_proxy_worker_heartbeat": 'CREATE TABLE "LiteLLM_ProxyWorkerHeartbeat" ("worker_id" TEXT NOT NULL);\n',
+    "20260818000000_add_spend_log_timestamps": 'ALTER TABLE "LiteLLM_SpendLogs" ADD COLUMN "x" TEXT;\n',
+    "20260819000000_shadow_eval_max_budget": '-- AlterTable\nALTER TABLE "LiteLLM_ShadowEvalJob" ADD COLUMN     "max_budget" DOUBLE PRECISION;\n',
+}
+CLIENT = ('model LiteLLM_ProxyWorkerHeartbeat {\n  worker_id String @id\n}\n\nmodel LiteLLM_ShadowEvalJob {\n  id String @id\n'
+          '  max_budget Float?\n}\n\nmodel LiteLLM_SpendLogs {\n  x String?\n}\n')
+
+
+def _ledger_world(ru, tmp_path, applied_after, record_pending, client=CLIENT):
+    mig = tmp_path / "migrations"
+    for name, sql in MIGRATIONS.items():
+        (mig / name).mkdir(parents=True)
+        (mig / name / "migration.sql").write_text(sql)
+    (tmp_path / "schema.prisma").write_text(client)
+    ledgers = [{"exists": True, "applied": ["20260818000000_add_spend_log_timestamps"], "failed": []},
+               {"exists": True, "applied": applied_after, "failed": []}]
+    ran = []
+
+    def ledger():
+        return ledgers[0] if len(ran) == 0 or not any(r[:2] == ["migrate", "deploy"] for r in ran) else ledgers[1]
+
+    def prisma(args, env=None, timeout=900, root=None):
+        ran.append(list(args))
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    ns, said = _agent(ru, tmp_path, extras=lambda root=None: (str(tmp_path / "schema.prisma"), str(mig), sorted(MIGRATIONS)),
+                      proxy_schema=lambda root=None: str(tmp_path / "schema.prisma"), ledger=ledger, prisma=prisma,
+                      psql=lambda sql, db=None: "t" if "to_regclass" in sql else "0",
+                      dist=lambda name, root=None: ("1.99.0", ""))
+    if record_pending is not None:
+        (tmp_path / "backups" / "ledger-baseline-litellm.json").write_text(json.dumps({"pending": record_pending}))
+    return ns, said, ran
+
+
+def test_migrate_only_applies_exactly_what_the_baseline_left_pending_without_a_restart(ru, tmp_path):
+    ns, said, ran = _ledger_world(ru, tmp_path, applied_after=sorted(MIGRATIONS), record_pending=PENDING)
+    ns["c_pending_plan"]({})
+    assert said["pending"] == PENDING and not said["problems"] and ran == []                 # the plan reads only
+    assert said["plan"][1]["statements"] == ["add column nullable"] and said["plan"][0]["statements"] == ["create table"]
+    said.clear()
+    ns["c_migrate_only"]({})
+    assert said["ok"] and said["applied"] == PENDING and said["pid_before"] == said["pid_after"] == "4242"
+    assert ran == [["migrate", "deploy", "--schema", str(tmp_path / "schema.prisma")]]
+
+
+def test_migrate_only_refuses_a_pending_set_the_baseline_did_not_prove(ru, tmp_path):
+    ns, said, ran = _ledger_world(ru, tmp_path, applied_after=sorted(MIGRATIONS), record_pending=PENDING[:1])
+    ns["c_migrate_only"]({})
+    assert not said["ok"] and "is not the set the baseline left pending" in said["error"] and ran == []
+    ns, said, ran = _ledger_world(ru, tmp_path / "b", applied_after=sorted(MIGRATIONS), record_pending=None)
+    ns["c_migrate_only"]({})
+    assert not said["ok"] and "no baseline record" in said["error"] and ran == []
+
+
+def test_migrate_only_refuses_a_migration_the_running_client_does_not_know(ru, tmp_path):
+    client = CLIENT.replace("  max_budget Float?\n", "")
+    ns, said, ran = _ledger_world(ru, tmp_path, applied_after=sorted(MIGRATIONS), record_pending=PENDING, client=client)
+    ns["c_migrate_only"]({})
+    assert not said["ok"] and "column LiteLLM_ShadowEvalJob.max_budget" in said["error"] and ran == []
+
+
+def test_migrate_only_says_so_when_a_migration_does_not_land(ru, tmp_path):
+    ns, said, ran = _ledger_world(ru, tmp_path, applied_after=["20260818000000_add_spend_log_timestamps", PENDING[0]],
+                                  record_pending=PENDING)
+    ns["c_migrate_only"]({})
+    assert not said["ok"] and "applied ['20260814000000_add_proxy_worker_heartbeat'] of" in said["error"]
+
+
+def test_migrate_only_without_a_ledger_points_at_the_baseline(ru, tmp_path):
+    ns, said = _agent(ru, tmp_path, extras=lambda root=None: ("/x/schema.prisma", "/x", []),
+                      ledger=lambda: {"exists": False, "applied": [], "failed": []})
+    ns["c_migrate_only"]({})
+    assert not said["ok"] and "run --baseline-only first" in said["error"]
+
+
+def test_a_second_migrate_only_finds_nothing_pending_and_refuses_nothing(ru, tmp_path):
+    ns, said, ran = _ledger_world(ru, tmp_path, applied_after=sorted(MIGRATIONS), record_pending=PENDING)
+    ns["ledger"] = lambda: {"exists": True, "applied": sorted(MIGRATIONS), "failed": []}
+    ns["c_pending_plan"]({})
+    assert said["pending"] == [] and said["problems"] == []
+    said.clear()
+    ns["c_migrate_only"]({})
+    assert said["ok"] and said["skipped"] == "nothing is pending" and ran == []
+
+
+def test_the_drift_rule_is_migrate_status_plus_the_filtered_diff(ru, tmp_path):
+    outs = {"status": (0, "Database schema is up to date!"),
+            "diff": (0, '-- CreateIndex\nCREATE INDEX "a_idx" ON "T"("a");\n\n-- AlterTable\nALTER TABLE "T" ADD COLUMN "b" TEXT;\n')}
+
+    def prisma(args, env=None, timeout=900, root=None):
+        rc, out = outs[args[1]]
+        return types.SimpleNamespace(returncode=rc, stdout=out, stderr="")
+
+    ns, said = _agent(ru, tmp_path, prisma=prisma, extras=lambda root=None: ("/x/schema.prisma", "/x", []),
+                      proxy_schema=lambda root=None: "/nonexistent", ledger=lambda: {"exists": True, "applied": [], "failed": []})
+    ns["c_drift"]({"allow": [r'^CREATE INDEX "a_idx"']})
+    assert not said["clean"] and said["drift"] == ['ALTER TABLE "T" ADD COLUMN "b" TEXT'] and len(said["filtered"]) == 1
+    outs["diff"] = (0, "-- This is an empty migration.\n")
+    said.clear()
+    ns["c_drift"]({})
+    assert said["clean"] and said["drift"] == [] and said["status_ok"]
+
+
 def test_synthetic_rows_are_made_up_from_the_column_types_never_copied(ru, tmp_path):
     ns, _ = _agent(ru, tmp_path)
     cols = [("id", "text", "text", "NO", False), ("n", "integer", "int4", "NO", False), ("note", "text", "text", "YES", False),
@@ -260,6 +364,7 @@ def _commands(host):
     ["litellm", "1.106.4", "--off-pin", "--why", "a proof", "--dry-run"],
     ["litellm", "--schema-switch", "--dry-run"],
     ["litellm", "--baseline-only", "--dry-run"],
+    ["litellm", "--migrate-only", "--dry-run"],
     ["litellm", "--baseline-only", "--db", "litellm_rigupdate_scratch", "--dry-run"],
     ["litellm", "--scratch-db", "create", "--dry-run"],
 ])
@@ -327,6 +432,31 @@ def test_a_refused_baseline_releases_the_hold_and_stops(ru, world):
     assert ru.main(["--no-notify", "litellm", "--baseline-only"]) == 3
     assert [c for c in _commands(world.gw) if c not in READ_ONLY] == ["dump", "hold", "baseline", "release"]
     assert "baseline refused" in world.history.read_text()
+
+
+def test_migrate_only_runs_dump_hold_deploy_drift_release_and_checks_the_pid(ru, world):
+    assert ru.main(["--no-notify", "litellm", "--migrate-only"]) == 0
+    assert [c for c in _commands(world.gw) if c not in ("probe", "pending_plan")] == \
+        ["drift", "dump", "hold", "migrate_only", "drift", "release"]
+    row = world.history.read_text().splitlines()[1].split("\t")
+    assert row[1] == "litellm.ledger" and row[3] == "2 pending" and row[5].startswith("ok in")
+
+
+def test_migrate_only_fails_loudly_when_the_proxy_restarted_or_drift_remains(ru, world):
+    world.gw.answers["migrate_only"] = dict(world.gw.answers["migrate_only"], pid_after="5151")
+    drifts = iter([{"ok": True, "clean": False, "drift": ["x"]}, {"ok": True, "clean": False, "status_ok": True, "drift": ["CREATE TABLE y"],
+                                                                    "filtered": [], "status": "ok"}])
+    world.gw.answers["drift"] = lambda p: next(drifts)
+    assert ru.main(["--no-notify", "litellm", "--migrate-only"]) == 1
+    assert "release" in _commands(world.gw)
+    assert "MainPID 4242 -> 5151" in world.notes[0] and "drift" in world.notes[0]
+    assert "FAILED" in world.history.read_text()
+
+
+def test_migrate_only_refuses_what_the_plan_found_wrong(ru, world):
+    world.gw.answers["pending_plan"] = dict(world.gw.answers["pending_plan"], problems=["no _prisma_migrations ledger in litellm"])
+    assert ru.main(["--no-notify", "litellm", "--migrate-only"]) == 3
+    assert "dump" not in _commands(world.gw)
 
 
 def test_the_canvas_installs_its_pin_and_anything_else_is_drift(ru, world, monkeypatch, capsys):
