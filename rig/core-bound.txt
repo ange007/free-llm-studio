@@ -198,3 +198,4 @@ core/litellm/session_header.py
 core/litellm/room_switches.py
 core/lib/pins.py
 core/litellm/litellm.lock
+core/litellm/rig_hookstate.py
