@@ -709,7 +709,7 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     Causes: a park (lifted by a once-used `cleared_on`; the kinds tied to the file's version also by an owner edit, a `ladder` one by an edit
     too), the caps, a ladder that ended in `park` (or in `split` for a stage the splitter cannot cut), `MAX_REJECTED` rooms rejected by their own review
     since the last approval - these burn decisions count the rooms since the brief last changed (`brief_since`), so a `cleared_on` alone never reopens
-    a brief its rooms burned -, a stage-0 branch carried to the last stage, and a branch that is
+    a brief its rooms burned. Before them, the work that waits for the owner: a stage-0 branch carried to the last stage, and a branch that is
     green, approved and unmerged; before all of them, a hold by a person or an agent that took the task by hand (`common.holds`, kind `held`)."""
     now = time.time() if now is None else now
     key = "%s/%s" % (project, task)
@@ -720,6 +720,17 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     if folder:
         sig = sig or (_editsig.file_sig(root, project, task) if root else "")
         entry = _editsig.observe(folder, project, task, sig, now, write=write) if sig else (_editsig.read_sig_store(folder).get(key) or {})
+    # a piece of work that waits for the owner outranks every park and cap: a counted failure does not undo a branch that works
+    # (vbb-ux-delete-confirm-to-undo-toast, 2026-10-26: room cbb5cab3 green, approved, mergeable - shown as given up on the attempts cap)
+    carried = carried_room(rows, project, task, root or None)
+    if carried:                          # a stage 0 that passed its gate is never merged alone, and another room on it would only redo it
+        # (a stage 0 whose approved head is gone is no carry: it is released here and gets a new room; the last stage waits on it)
+        return "carried", ("room %s's stage-0 branch %s is approved and carried to the last stage: it is not merged on its own and gets no new room"
+                           % (str(carried.get("_cid") or "?")[:8], carried.get("branch")))
+    ready = ready_unmerged(rows, project, task)
+    if ready:
+        return READY, ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
+                                  "not another attempt" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
     park = (parks or {}).get(key)
     if entry.get("_new") and park and park.get("kind") in SIG_KINDS and str(park.get("sig") or "").startswith("v") and write:
         # the store has no entry for the task (lost, or never written): that is "version unknown", never an edit - the park's own version stands
@@ -775,15 +786,6 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         rejected = ("rejected", decision["why"]) if decision["action"] == _attempts.PARK else rejected_hold(rows, project, task, since=burned)
     if rejected:
         return "rejected", "parked for the owner (%s): %s" % rejected
-    carried = carried_room(rows, project, task, root or None)
-    if carried:                          # a stage 0 that passed its gate is never merged alone, and another room on it would only redo it
-        # (a stage 0 whose approved head is gone is no carry: it is released here and gets a new room; the last stage waits on it)
-        return "carried", ("room %s's stage-0 branch %s is approved and carried to the last stage: it is not merged on its own and gets no new room"
-                           % (str(carried.get("_cid") or "?")[:8], carried.get("branch")))
-    ready = ready_unmerged(rows, project, task)
-    if ready:
-        return READY, ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
-                                  "not another attempt" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
     return "", ""
 
 
