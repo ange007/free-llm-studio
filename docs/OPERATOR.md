@@ -2853,6 +2853,27 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   and held a pie-js place and its claims; 0e114731 ended `blocked` because `git rm --cached` is a git write.
 - Check: `rig/slot-test <slot> tests/test_owner_fix_lands_2026_10_27.py`. Task files: `docs/TASKS/done/rig-bridge-2026-10-27-*`.
 
+### A paused holder past the hold holds no place; a fix round may add a test; the operator's hand split (2026-10-27)
+- Rule: whether a room holds its project's place and file claims is ONE answer, `places.holds_place` (working: yes; silent - paused, idle, stuck - only
+  until `places.released`: `places.stale` lets it go, i.e. handed over, ended by the rig, or silent past `HOLD_SILENT_MIN`, env
+  `AUTODISPATCH_PAUSED_HOLD_H`, 6 h; an heir 1 h; never while a rig step is in flight; an unreadable age holds). The dispatcher
+  (`room_still_holds`), the state model (`roles.holds_a_place`: a released holder stays the task's holder and holds no place) and the pages' room
+  rows (`released`) read it, and such a task reads `queued` / `released` - the next room continues its branch, nothing is asked of the owner. The
+  6 h is not a settings-registry knob: `places.stale` is pure and read on three hosts; the env stays its one owner (waits registry H01).
+- Why: CT 109, rig-state build 21955: 15 open tasks were held by `current` attempts paused 30-100 h (e953d752 39 h, 19a8e666 101 h); the model gave
+  every current attempt a place while the dispatcher had let them go after 6 h, and step 8 (the dispatcher reads `holds_place`) would have kept
+  them for good. The design's step 12 keeps `HOLD_SILENT_MIN` (it IS this rule now).
+- Rule: the round guard (`gate.rounds.worse_reasons`) never counts a test file the round CREATED as "outside the task" (`parse_diff`
+  `added_tests`); an edited or new source file outside the scope still is. Why: room 2c5428a0's round 2 (beca221) added the unit and e2e tests
+  its review asked for, ran green (1211 unit, 50 e2e) and was reset to round 0 for `packages/element/e2e/panel-zoom.spec.ts`.
+- The operator's hand split goes through the splitter's own door: `rig/operator-split` on CT 109 (`python3 - <project> <task> <plan.json>
+  [--write] [--branch <b>]`, the script on stdin, the plan a file on CT 109 in `split.SCHEMA`'s shape plus an optional `note`) runs
+  `split.run_split` with the plan instead of the lead lane: `validate_plan` judges it, `render_stage` writes the stages with the burned rooms'
+  sections, the parent gets `blocked_on: split into ...`, `commit_files` commits (dry run first, always). `rig/operator-task-edit` edits task
+  files through the same commit door (`--rig` for a stage the operator just wrote; without it the edit reads as the owner's and starts the
+  task's ladder afresh). Use them when the lead lane times out or its plans are refused (15 `split_person` parks on 2026-10-27).
+- Check: `rig/slot-test <slot> tests/test_stale_holder_releases_its_place_2026_10_27.py tests/test_round_guard_a_new_test_is_in_scope_2026_10_27.py`.
+
 ## 8. Shadow modes and pending switches (the register)
 
 A change that could hurt runs in shadow first: it measures and records what it would do, and changes nothing. This register is the one list of

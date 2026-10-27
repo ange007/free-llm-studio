@@ -20,3 +20,22 @@ The page fixes of 2026-10-27 made the pages and the model agree that these tasks
 agree (the room is stale after 6 h and holds nothing, so the task is dispatchable and the next room continues the same branch). That split is
 outside the page shadow (it compares pages, not the dispatcher), and step 8 would resolve it the wrong way: `holds_place` is true for every
 `current` attempt, live or not. Decide the rule here, with the owner's 6 h hold and the stall guard's ladder in view.
+
+## Outcome (operator, 2026-10-27, owner-delegated)
+
+The rule: a silent room (paused, idle, stuck) holds its place and file claims only until `places.released` - `places.stale` lets it go (handed
+over, ended by the rig, silent past `HOLD_SILENT_MIN` = `AUTODISPATCH_PAUSED_HOLD_H`, 6 h; an heir 1 h; never while a rig step is in flight).
+The stall guard's ladder works inside those 6 h; the close plan closes the room later. One function, `places.holds_place`, answers "does it
+hold": the dispatcher's `room_still_holds` reads it (`DISPATCH_HOLD_STATES` deleted), the model's `roles.holds_a_place` reads `released` (the
+released holder stays the task's holder with `holds_place: false`), and the pages' room rows (`dash_rooms`, `dash_tables`) carry `released`,
+so `states.task_state` answers `queued` / `released` on the pages and in the model alike (card text `tr_released`, uk and en). The 6 h stays
+the env knob: `places.stale` is pure and read on three hosts. The design's step 12 keeps `HOLD_SILENT_MIN` (it is this rule now; the design
+doc says so).
+
+Evidence: `tests/test_stale_holder_releases_its_place_2026_10_27.py` replays e953d752 (paused, silent 39 h, current): the model keeps it as the
+holder with `holds_place` false and the task `queued` / `released`, and the dispatcher's `room_still_holds` is false; the same room paused 1 h
+holds and reads `paused`. Slot run on CT 109 with the related suites (test_state_model, test_state_corpus, test_panel_states,
+test_rig_autodispatch_refusal_backoff, test_paused_project_lock, test_rig_stale_holds, test_project_parallel_dispatch, test_state_producer,
+test_one_state_shadow_causes_2026_10_27, test_inbox_says_who_acts_2026_10_21, test_waits_registry_2026_10_23, test_rigcore_layers,
+test_user_text_catalogue): 296 passed. The 17 current holders paused 5-101 h were each decided the same day (docs/OPERATOR.md section 7,
+"A paused holder past the hold holds no place").
