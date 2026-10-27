@@ -63,9 +63,9 @@ def is_test_path(path):
 
 def parse_diff(name_status, sizes=""):
     """`git diff --name-status` text (renames detected: `R<n>\\told\\tnew`) plus `<bytes>\\t<path>` size rows of the modified
-    test-like files -> {"changed": [...], "deleted_tests": [...], "emptied_tests": [...]}. Emptied = still there, 0 bytes.
-    A moved test is not a deleted one; both of its paths are changed."""
-    changed, deleted, emptied = [], [], []
+    test-like files -> {"changed": [...], "deleted_tests": [...], "emptied_tests": [...], "added_tests": [...]}. Emptied = still there,
+    0 bytes. A moved test is not a deleted one; both of its paths are changed. Added = a test file the round created (`A`)."""
+    changed, deleted, emptied, added = [], [], [], []
     for line in str(name_status or "").splitlines():
         bits = line.split("\t")
         if len(bits) < 2:
@@ -75,11 +75,13 @@ def parse_diff(name_status, sizes=""):
         changed.append(bits[-1])
         if bits[0][:1] == "D" and is_test_path(bits[-1]):
             deleted.append(bits[-1])
+        if bits[0][:1] == "A" and is_test_path(bits[-1]):
+            added.append(bits[-1])
     for line in str(sizes or "").splitlines():
         size, _, path = line.partition("\t")
         if size.strip() == "0" and path and is_test_path(path):
             emptied.append(path)
-    return {"changed": changed, "deleted_tests": deleted, "emptied_tests": emptied}
+    return {"changed": changed, "deleted_tests": deleted, "emptied_tests": emptied, "added_tests": added}
 
 
 def task_named(row):
@@ -157,7 +159,10 @@ def worse_reasons(best, current, round_facts, row, lang="uk"):
     if dead:
         reasons.append("test files deleted or emptied: " + ", ".join(dead[:5]) if en
                        else _i18n.t("gate.rounds.tests_deleted", files=", ".join(dead[:5])))
-    outside = [p for p in outside_task(round_facts.get("changed") or [], best, row) if p not in dead]
+    # A test file the round CREATED adds proof and touches nothing else: never "outside the task" (2026-10-27, room 2c5428a0: round 2 added the
+    # e2e and unit tests its review asked for, ran green - 1211 unit, 50 e2e - and was reset to round 0 for packages/element/e2e/panel-zoom.spec.ts).
+    added = set(round_facts.get("added_tests") or ())
+    outside = [p for p in outside_task(round_facts.get("changed") or [], best, row) if p not in dead and p not in added]
     if outside:
         reasons.append("files outside the task (%d): %s" % (len(outside), ", ".join(outside[:5])) if en
                        else _i18n.t("gate.rounds.files_outside", n=len(outside), files=", ".join(outside[:5])))
