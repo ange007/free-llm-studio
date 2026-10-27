@@ -52,7 +52,6 @@
 "devtools-stacks/host-scripts/rig-vhost-nfs-guard": 5,
 "devtools-stacks/host-scripts/rig-worktree-gc": 2,
 "devtools-stacks/host-scripts/shared-checkout-write-watch": 2,
-"devtools-stacks/host-scripts/shared-map-gen": 1,
 "devtools-stacks/host-scripts/shared-perms-guard": 1,
 "devtools-stacks/host-scripts/site-watch": 3,
 "devtools-stacks/host-scripts/sk-worktree-rooms": 3,
