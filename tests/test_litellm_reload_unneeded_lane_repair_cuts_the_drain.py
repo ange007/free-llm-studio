@@ -57,7 +57,7 @@ def _wire(module, monkeypatch, missing_lane, calls_in_window, in_flight, restart
     monkeypatch.setattr(module, "ready", lambda seconds: True)
     monkeypatch.setattr(module.subprocess, "run", _stub_run(calls_in_window, restarted))
 
-    def schedule(seconds, reasons, force=False):
+    def schedule(seconds, reasons, force=False, urgent=False):
         scheduled.append((seconds, list(reasons), force))
         return True
     monkeypatch.setattr(module, "schedule", schedule)
@@ -113,7 +113,7 @@ def test_pre_fix_litellm_reload_cuts_the_drain_for_an_unneeded_lane(tmp_path, mo
     monkeypatch.setattr(module, "ready", lambda seconds: True)
     monkeypatch.setattr(module.subprocess, "run", _stub_run(0, restarted))
 
-    def schedule(seconds, reasons, force=False):
+    def schedule(seconds, reasons, force=False, urgent=False):
         scheduled.append((seconds, list(reasons), force))
         return True
     monkeypatch.setattr(module, "schedule", schedule)

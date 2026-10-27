@@ -24,7 +24,7 @@ def _wire(module, monkeypatch, restarted, scheduled):
     monkeypatch.setattr(module, "lanes_missing_from_router", lambda: [])
     monkeypatch.setattr(module, "requests_in_flight", lambda: 3)
     monkeypatch.setattr(module, "ready", lambda seconds: True)
-    monkeypatch.setattr(module, "schedule", lambda s, r, force=False: scheduled.append(s) or True)
+    monkeypatch.setattr(module, "schedule", lambda s, r, force=False, urgent=False: scheduled.append(s) or True)
 
 
 def test_patience_ignores_the_unit_stop_timeout(litellm_reload, monkeypatch):
