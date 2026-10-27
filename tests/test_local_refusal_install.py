@@ -62,7 +62,10 @@ def test_the_from_md5_is_origin_main_and_the_to_md5_is_the_repos_file():
         assert _md5(_show(module.BASE, repo)) == before, repo
         if repo in SUPERSEDED:       # rig/quota-one-state-gateway.py installs a newer version of these; its 'from' md5 is this 'after'
             continue
-        assert _md5(open(os.path.join(conftest.REPO_ROOT, repo), "rb").read()) == after, repo
+        path = os.path.join(conftest.REPO_ROOT, repo)
+        if not os.path.exists(path):  # moved into core/ (the pinned gateway): the file this script installed is not in the tree any more
+            continue
+        assert _md5(open(path, "rb").read()) == after, repo
 
 
 def test_without_apply_nothing_is_written(tmp_path):

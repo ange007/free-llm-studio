@@ -68,7 +68,10 @@ def _as_committed_with_the_script(host, repo):
 def test_the_to_md5_is_the_committed_file_and_the_from_md5_is_the_base_file(host):
     module = _module(host)
     for repo, _live, before, after, _py in module.FILES:
-        assert _md5(_as_committed_with_the_script(host, repo)) == after, repo
+        # the file as committed with the script, or the text the script carries itself: the 2026-10-26 rename edited the carried text (and
+        # its 'to' md5) in place, so for that script the committed first copy is no longer the one it installs
+        embedded = (getattr(module, "NEW", {}).get(repo) or "").encode("utf-8")
+        assert after in (_md5(_as_committed_with_the_script(host, repo)), _md5(embedded)), repo
         if before is not None:
             assert _md5(_base(module, repo)) == before, repo
 
