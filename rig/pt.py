@@ -6,6 +6,8 @@
         bundle: a git bundle of <sha> is on stdin, fetched into the shared repo first.
         args:   --affected [pytest args]   testmon selection against the installed baseline (+ the static rule for blind files)
                 --full [pytest args]       the whole suite (the single full seat)
+                --full --coverage          the same, measured (coverage 7.x of the venv, subprocesses too); prints total, per area, the delta
+                                           against the newest <sha>.coverage.json in the baselines directory and the files that dropped, then stores its own
                 --baseline                 operator: full suite WITH testmon on <sha>; keeps the testmon database for --affected
                 --tier3 [files]            the panel's browser tests (tests/tier3, headless Chromium), one worker, one browser
                 --panel-smoke              this tree's rig/panel-smoke against the LIVE panel (read-only), run from this host
@@ -16,6 +18,7 @@ One shared bare repository (/srv/rig-test.git); a slot is `git worktree add --de
 one virtualenv (/root/rig-test-venv). Seats and timeouts as before: full/baseline one seat, narrow/affected two seats, -n 2.
 """
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -134,6 +137,99 @@ def summary_of(text):
 def failures_not_in(failed, baseline):
     """Sorted failures (FAILED/ERROR lines already cut to the test id) that the baseline does not hold."""
     return sorted(set(failed) - set(baseline))
+
+
+# ---------------------------------------------------------------- coverage (--full --coverage)
+
+# the area of a repo path: first matching prefix wins; the rest is "other"
+AREAS = (("rigcore", "devtools-stacks/rig-core/"), ("host-scripts", "devtools-stacks/host-scripts/"),
+         ("app-host-scripts", "devtools-stacks/app-host-scripts/"), ("canvas-workspace", "devtools-stacks/canvas-workspace/"),
+         ("studio-bridge", "devtools-stacks/studio-bridge/"), ("litellm", "devtools-stacks/litellm/"),
+         ("rig/ tools", "rig/"), ("core/", "core/"))
+# never measured: the tests themselves, hidden one-shot patch scripts, applied scripts, retired code, docs
+COV_OMIT = ("*/tests/*", "*/core/tests/*", "*/test_*.py", "*/conftest.py", "*/rig/.*.py", "*/rig/applied/*", "*/attic/*", "*/docs/*",
+            "*/node_modules/*", "*/__pycache__/*")
+COV_KEEP = 5          # coverage records kept next to the testmon baselines
+COV_DROP_PTS = 0.5    # a file "dropped" when its coverage fell by at least this many points
+COV_DROP_LIST = 15
+
+
+def split_coverage(args):
+    """(--coverage asked, args without it). The flag goes with --full: a partial selection measures only what it ran."""
+    args = list(args)
+    if "--coverage" in args:
+        args.remove("--coverage")
+        return True, args
+    return False, args
+
+
+def area_of(path):
+    for name, prefix in AREAS:
+        if path.startswith(prefix):
+            return name
+    return "other"
+
+
+def pct(covered, lines):
+    return 100.0 * covered / lines if lines else 0.0
+
+
+def cov_table(data, root):
+    """`coverage json` output -> {"total": [lines, covered], "areas": {name: [lines, covered]}, "files": {repo path: [lines, covered]}}.
+    Files with no statements are left out."""
+    root = root.rstrip("/") + "/"
+    files, areas = {}, {}
+    for p, f in data.get("files", {}).items():
+        s = f.get("summary", {})
+        n, c = int(s.get("num_statements", 0)), int(s.get("covered_lines", 0))
+        if not n:
+            continue
+        rel = p[len(root):] if p.startswith(root) else p
+        files[rel] = [n, c]
+        a = areas.setdefault(area_of(rel), [0, 0])
+        a[0] += n
+        a[1] += c
+    return {"total": [sum(v[0] for v in files.values()), sum(v[1] for v in files.values())], "areas": areas, "files": files}
+
+
+def dropped_files(now, prev, min_pts=COV_DROP_PTS, limit=COV_DROP_LIST):
+    """Files in both records whose coverage fell by >= min_pts: [(path, was %, now %, missed lines more)], worst first."""
+    out = []
+    for p, (n, c) in now["files"].items():
+        old = prev["files"].get(p)
+        if not old:
+            continue
+        was, is_ = pct(old[1], old[0]), pct(c, n)
+        if was - is_ >= min_pts:
+            out.append((p, was, is_, (n - c) - (old[0] - old[1])))
+    out.sort(key=lambda r: (r[1] - r[2]), reverse=True)
+    return out[:limit]
+
+
+def cov_summary(now, prev=None, prev_sha=None):
+    """The short report of a coverage run, as lines: total, per area, and against the previous record when there is one."""
+    def delta(cur, old):
+        return "" if old is None else " (%+.2f)" % (pct(cur[1], cur[0]) - pct(old[1], old[0]))
+    tot = now["total"]
+    old_tot = prev["total"] if prev else None
+    lines = ["coverage: %.2f%% of %d lines in %d files%s%s" % (
+        pct(tot[1], tot[0]), tot[0], len(now["files"]), delta(tot, old_tot),
+        " against %s" % prev_sha[:8] if prev else " (no earlier record: nothing to compare)")]
+    for name in sorted(now["areas"], key=lambda k: -now["areas"][k][0]):
+        a = now["areas"][name]
+        old = prev["areas"].get(name) if prev else None
+        lines.append("  %-18s %6.1f%%  %7d lines%s" % (name, pct(a[1], a[0]), a[0], delta(a, old) if old else (" (new)" if prev else "")))
+    if prev:
+        drops = dropped_files(now, prev)
+        lines.append("files that dropped (>= %.1f points): %s" % (COV_DROP_PTS, "none" if not drops else len(drops)))
+        for p, was, is_, more in drops:
+            lines.append("  %-60s %5.1f%% -> %5.1f%%  (%+d missed lines)" % (p, was, is_, more))
+    return lines
+
+
+def cov_record(sha, now, tests, stamp):
+    """What is kept per commit: /var/lib/rig-test-base/<sha>.coverage.json."""
+    return {"version": 1, "sha": sha, "time": stamp, "tests": tests, "total": now["total"], "areas": now["areas"], "files": now["files"]}
 
 
 # ---------------------------------------------------------------- host work
@@ -441,8 +537,83 @@ def report(mode, d, log, rc, t0):
     return failed
 
 
+def cov_dir(slot):
+    return os.path.join(TMPROOT, slot + "-cov")
+
+
+def cov_setup(d, slot):
+    """Everything a measured run needs, outside the slot tree (removed by cov_cleanup): a coverage config, and a sitecustomize that
+    starts coverage in every Python process of the run (pytest, its xdist workers, the scripts the tests start). -> env for the run."""
+    cd = cov_dir(slot)
+    shutil.rmtree(cd, ignore_errors=True)
+    os.makedirs(os.path.join(cd, "site"))
+    os.makedirs(os.path.join(cd, "data"))
+    rc = os.path.join(cd, "coveragerc")
+    with open(rc, "w") as f:
+        f.write("[run]\nparallel = True\nsigterm = True\nsource = %s\ndata_file = %s\nomit =\n%s\n" % (
+            d, os.path.join(cd, "data", ".coverage"), "".join("    %s\n" % o for o in COV_OMIT)))
+    with open(os.path.join(cd, "site", "sitecustomize.py"), "w") as f:
+        f.write("try:\n    import coverage\n    coverage.process_startup()\nexcept Exception:\n    pass\n")
+    pp = os.environ.get("PYTHONPATH")
+    return {"COVERAGE_PROCESS_START": rc, "PYTHONPATH": os.path.join(cd, "site") + (os.pathsep + pp if pp else "")}
+
+
+def cov_cleanup(slot, d):
+    shutil.rmtree(cov_dir(slot), ignore_errors=True)
+    for f in (os.listdir(d) if d and os.path.isdir(d) else []):   # a stray data file of a process that ignored the config
+        if f.startswith(".coverage"):
+            os.unlink(os.path.join(d, f))
+
+
+def newest_cov_record():
+    """(sha, record) of the newest stored coverage record, or (None, None)."""
+    names = [f for f in os.listdir(BASES) if f.endswith(".coverage.json")] if os.path.isdir(BASES) else []
+    for name in sorted(names, key=lambda f: os.path.getmtime(os.path.join(BASES, f)), reverse=True):
+        try:
+            with open(os.path.join(BASES, name), encoding="utf-8") as f:
+                return name[:-len(".coverage.json")], json.load(f)
+        except (OSError, ValueError):
+            continue
+    return None, None
+
+
+def cov_finish(d, slot, sha, rc, log):
+    """Combine the data files, print the summary against the previous record, store this one (a run that did not finish is not stored:
+    its numbers are a part of the suite)."""
+    cd = cov_dir(slot)
+    rcfile = os.path.join(cd, "coveragerc")
+    out = os.path.join(cd, "cov.json")
+    for sub in (["combine", "--rcfile", rcfile, os.path.join(cd, "data")], ["json", "-q", "--ignore-errors", "--rcfile", rcfile, "-o", out]):
+        p = subprocess.run([PY, "-m", "coverage"] + sub, cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+        if p.returncode:
+            say("coverage: `coverage %s` failed: %s" % (sub[0], p.stdout.decode("utf-8", "replace").strip()[-400:]))
+            return
+    with open(out, encoding="utf-8") as f:
+        now = cov_table(json.load(f), d)
+    prev_sha, prev = newest_cov_record()
+    for l in cov_summary(now, prev, prev_sha):
+        say(l)
+    text = open(log, encoding="utf-8", errors="replace").read() if os.path.exists(log) else ""
+    if rc not in (0, 1):
+        say("coverage: the run did not finish (exit %d): not recorded" % rc)
+        return
+    os.makedirs(BASES, exist_ok=True)
+    path = os.path.join(BASES, sha + ".coverage.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(cov_record(sha, now, summary_of(text), time.strftime("%Y-%m-%dT%H:%M:%S%z")), f, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    say("coverage record: %s (%d KB)" % (path, os.path.getsize(path) // 1024))
+    old = sorted((f for f in os.listdir(BASES) if f.endswith(".coverage.json")), key=lambda f: os.path.getmtime(os.path.join(BASES, f)))
+    for f in old[:-COV_KEEP]:
+        os.unlink(os.path.join(BASES, f))
+    say("note: a test that passes alone and fails here may be a coverage artefact (PYTHONPATH carries the sitecustomize): rerun it narrow")
+
+
 def run(slot, sha, args):
+    cov, args = split_coverage(args)
     mode, pargs = parse_args(args)
+    if cov and mode != "full":
+        raise SystemExit("--coverage goes with --full (a partial selection would show the untouched code as uncovered)")
     if mode == "baseline":
         # the baseline is of the installed commit (or of the commit named after --baseline) whatever tree the caller stands in
         sync_installed()
@@ -453,6 +624,7 @@ def run(slot, sha, args):
             sha = repo_git("rev-parse", "refs/heads/installed").stdout.decode().strip()
         say("baseline of %s" % sha[:8])
     lock = take_seat(mode)
+    d = None
     try:
         await_cap()
         d = prepare_slot(slot, sha)
@@ -476,7 +648,7 @@ def run(slot, sha, args):
                 for old in sorted(baselines(), key=lambda b: os.path.getmtime(base_db(b)))[:-KEEP_BASES]:
                     os.unlink(base_db(old))
         elif mode == "full":
-            rc = run_full(d, mode, pargs, log, testmon=False)
+            rc = run_full(d, mode, pargs, log, testmon=False, env_extra=cov_setup(d, slot) if cov else None)
         elif mode == "tier3":
             rc = run_pytest(d, mode, tier3_args(pargs), log)
         elif mode == "smoke":
@@ -484,12 +656,18 @@ def run(slot, sha, args):
         else:
             rc = run_pytest(d, mode, pargs, log)
         failed = report(mode, d, log, rc, t0)
+        if cov:
+            t1 = time.time()
+            cov_finish(d, slot, sha, rc, log)
+            say("coverage report: %ds" % (time.time() - t1))
         if mode == "baseline" and rc in (0, 1):
             with open(base_db(sha)[:-len(".testmondata")] + ".failed", "w") as f:
                 f.write("".join(l + "\n" for l in failed))
         return rc
     finally:
         shutil.rmtree(os.path.join(TMPROOT, slot), ignore_errors=True)   # this run's temp files (see run_pytest)
+        if cov:
+            cov_cleanup(slot, d)
         for lk in lock:
             lk.release()
 
@@ -523,7 +701,7 @@ def chunks_of(items, per):
     return [items[i:i + per] for i in range(0, len(items), per)]
 
 
-def run_full(d, mode, pargs, log, testmon):
+def run_full(d, mode, pargs, log, testmon, env_extra=None):
     """The whole suite as one pytest process per directory (tier2 apart, see by_dir), every module of it in one run: a failure that
     needs modules far apart in one worker is seen. It fits the test cap since 2026-10-19 (workers were 1-2.2 GB, they are ~0.4 GB:
     the suite no longer keeps every rigcore it ever imported alive, see tests/conftest.py `_forget_atexit`), and tests/suitehealth.py
@@ -531,24 +709,24 @@ def run_full(d, mode, pargs, log, testmon):
     A run that is killed or does not end within WHOLE_SHARE of the time is run again in chunks (`run_chunked`, the fallback), and so is
     every run with RIG_TEST_CHUNKED set. A testmon baseline stays chunked: its workers carry the coverage tracer, not re-measured here."""
     if testmon or os.environ.get("RIG_TEST_CHUNKED"):
-        return run_chunked(d, mode, pargs, log, testmon)
+        return run_chunked(d, mode, pargs, log, testmon, env_extra=env_extra)
     deadline = time.time() + SEATS[mode][2]
     worst = 0
     for group in by_dir(sorted(read_tests(d))):
         t0 = time.time()
-        rc = run_pytest(d, mode, group + pargs + ["--worker-rss-limit-mb=%d" % WORKER_RSS_LIMIT_MB], log,
+        rc = run_pytest(d, mode, group + pargs + ["--worker-rss-limit-mb=%d" % WORKER_RSS_LIMIT_MB], log, env_extra=env_extra,
                         timeout=max(1, (deadline - t0) * WHOLE_SHARE))
         say("  whole run of %d modules: %ds, exit %d" % (len(group), time.time() - t0, rc))
         if rc not in (0, 1):
             say("  it did not finish (exit %d): the same modules again, in chunks of %d" % (rc, CHUNK_FULL))
-            rc = run_chunked(d, mode, pargs, log, False, groups=[group], deadline=deadline)
+            rc = run_chunked(d, mode, pargs, log, False, groups=[group], deadline=deadline, env_extra=env_extra)
             if rc not in (0, 1):
                 return rc
         worst = max(worst, rc)
     return worst
 
 
-def run_chunked(d, mode, pargs, log, testmon, groups=None, deadline=None):
+def run_chunked(d, mode, pargs, log, testmon, groups=None, deadline=None, env_extra=None):
     """The suite as a series of pytest processes over chunks of test modules (tier2 apart, see by_dir): the way a testmon baseline is
     built, and the fallback of `run_full`. One process over all 7.2k tests used to grow to 1.5-2.2 GB per worker, so `-n 3` did not
     fit the 4.8 GB test cap: it stalled at memory.high and timed out (measured 2026-10-19, three full runs in a row); a chunk of 100-150
@@ -564,7 +742,7 @@ def run_chunked(d, mode, pargs, log, testmon, groups=None, deadline=None):
         if left <= 0:
             return 124
         t0 = time.time()
-        rc = run_pytest(d, mode, part + pargs, log, testmon=testmon, noselect=testmon, timeout=left)
+        rc = run_pytest(d, mode, part + pargs, log, testmon=testmon, noselect=testmon, timeout=left, env_extra=env_extra)
         say("  chunk %d/%d: %d modules, %ds, exit %d" % (i, len(parts), len(part), time.time() - t0, rc))
         if rc not in (0, 1):
             return rc
@@ -653,7 +831,11 @@ def main(argv):
         say("bad slot or sha")
         return 2
     try:
-        parse_args(rest)
+        cov, plain = split_coverage(rest)
+        if cov and parse_args(plain)[0] != "full":
+            say("usage: rig/slot-test <slot> --full --coverage   (coverage goes with the full suite only)")
+            return 2
+        parse_args(plain)
     except ValueError as e:
         say("usage: rig/slot-test <slot> " + str(e))
         return 2

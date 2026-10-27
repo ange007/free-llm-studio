@@ -200,6 +200,15 @@ Where things are:
     never read or printed (findings mask long token-like strings). It checks no console error, no raw i18n key, no overflow, no `NaN`,
     no future date except a reset/pause/"until" date, and the layout lint (below). ~40 s; prints "N finding(s)" and exits 1 when there are any. It uses a
     narrow seat, so it may wait behind running tests. Never run `rig/panel-smoke` itself on the operator machine (no Playwright there).
+  - `--full --coverage` (operator, with every install batch, 2026-10-27): the same whole-suite run measured by the venv's `coverage`
+    (pytest-cov is not installed; `-n 3` as `--full`; a `sitecustomize` outside the tree starts coverage in every Python process, so
+    xdist workers and scripts the tests run as subprocesses are counted). It prints the total line coverage, per area (rigcore,
+    host-scripts, app-host-scripts, canvas-workspace, studio-bridge, litellm, rig/ tools, core/), the delta against the newest
+    `/var/lib/rig-test-base/<sha>.coverage.json` (the last five are kept; a run that did not finish is not recorded) and the files
+    whose coverage fell by half a point or more. Not measured: the tests, hidden one-shot `rig/.*.py`, `rig/applied`, `attic`. Only with
+    `--full` (a partial run would show what it did not select as uncovered). Normal runs are untouched; the measured one takes ~1.6x
+    the time. A test that fails only here is usually a coverage artefact (the sitecustomize rides on PYTHONPATH): rerun it narrow.
+    All data files are deleted afterwards.
   - `--affected`: test impact selection against the installed commit. The baseline is a full testmon run of `installed`
     (`/var/lib/rig-test-base/<sha>.testmondata`, newest three kept); the run diffs your tree against the nearest baseline, reads
     from the database which test modules have a test that depends on a changed file, and runs those with testmon's own

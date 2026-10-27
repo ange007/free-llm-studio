@@ -205,3 +205,94 @@ def test_a_full_run_says_tier3_did_not_run_and_a_tier3_run_does_not(tmp_path, ca
     assert "NOT RUN" in capsys.readouterr().out
     pt.report("tier3", str(tmp_path), str(log), 0, 0)
     assert "NOT RUN" not in capsys.readouterr().out
+
+
+# ---- --full --coverage: the summary, the delta and the dropped files (the measured run itself is proven live on CT 109)
+
+def _data(root, files):
+    return {"files": {"%s/%s" % (root, p): {"summary": {"num_statements": n, "covered_lines": c}} for p, (n, c) in files.items()}}
+
+
+def test_the_coverage_flag_is_split_off_and_only_goes_with_the_full_suite():
+    assert pt.split_coverage(["--full", "--coverage", "-x"]) == (True, ["--full", "-x"])
+    assert pt.split_coverage(["--full"]) == (False, ["--full"])
+    assert pt.parse_args(pt.split_coverage(["--coverage", "--full"])[1]) == ("full", [])
+    with pytest.raises(SystemExit):
+        pt.run("s", "0" * 40, ["--affected", "--coverage"])
+
+
+@pytest.mark.parametrize("path,area", [
+    ("devtools-stacks/rig-core/rigcore/git.py", "rigcore"),
+    ("devtools-stacks/host-scripts/review-server", "host-scripts"),
+    ("devtools-stacks/app-host-scripts/sk-run", "app-host-scripts"),
+    ("devtools-stacks/canvas-workspace/hooks/x.py", "canvas-workspace"),
+    ("devtools-stacks/studio-bridge/goal-watch.py", "studio-bridge"),
+    ("rig/pt.py", "rig/ tools"),
+    ("core/litellm/model-guard", "core/"),
+    ("measurements/x.py", "other"),
+])
+def test_a_path_belongs_to_one_area(path, area):
+    assert pt.area_of(path) == area
+
+
+def test_the_table_is_cut_to_repo_paths_and_adds_up_per_area():
+    t = pt.cov_table(_data("/var/lib/rig-slots/s", {"rig/pt.py": (100, 40), "rig/slot-test": (10, 10), "core/a.py": (50, 25), "rig/empty.py": (0, 0)}),
+                     "/var/lib/rig-slots/s")
+    assert t["files"] == {"rig/pt.py": [100, 40], "rig/slot-test": [10, 10], "core/a.py": [50, 25]}
+    assert t["areas"] == {"rig/ tools": [110, 50], "core/": [50, 25]}
+    assert t["total"] == [160, 75]
+
+
+def test_the_summary_gives_the_total_the_areas_and_the_delta_against_the_last_record():
+    prev = pt.cov_table(_data("/r", {"rig/a.py": (100, 80), "core/b.py": (100, 50)}), "/r")
+    now = pt.cov_table(_data("/r", {"rig/a.py": (100, 60), "core/b.py": (100, 60), "rig/new.py": (10, 0)}), "/r")
+    text = "\n".join(pt.cov_summary(now, prev, "abcdef0123456789"))
+    assert "coverage: 57.14% of 210 lines in 3 files (-7.86) against abcdef01" in text   # 120/210 against 130/200
+    assert "(+10.00)" in text                                                          # core/ went from 50 to 60
+    assert "rig/a.py" in text and "80.0% ->  60.0%" in text and "(+20 missed lines)" in text
+    assert "core/b.py" not in text.split("files that dropped")[1]
+
+
+def test_without_an_earlier_record_there_is_nothing_to_compare_and_nothing_dropped():
+    now = pt.cov_table(_data("/r", {"rig/a.py": (10, 5)}), "/r")
+    text = "\n".join(pt.cov_summary(now))
+    assert "no earlier record" in text and "dropped" not in text
+
+
+def test_a_file_drops_only_when_it_lost_half_a_point_and_the_worst_come_first():
+    prev = {"files": {"a": [1000, 900], "b": [100, 90], "c": [100, 90], "gone": [10, 10]}}
+    now = {"files": {"a": [1000, 896], "b": [100, 50], "c": [100, 95], "new": [5, 0]}}
+    assert [r[0] for r in pt.dropped_files(now, prev)] == ["b"]
+    assert [r[0] for r in pt.dropped_files(now, prev, min_pts=0.3)] == ["b", "a"]
+    assert pt.dropped_files(now, prev, limit=1) == [("b", 90.0, 50.0, 40)]
+
+
+def test_the_record_carries_the_sha_the_totals_and_every_file():
+    now = pt.cov_table(_data("/r", {"rig/a.py": (10, 5)}), "/r")
+    rec = pt.cov_record("f" * 40, now, "3 passed", "2026-10-27T10:00:00+0000")
+    assert rec["version"] == 1 and rec["sha"] == "f" * 40 and rec["total"] == [10, 5] and rec["files"] == {"rig/a.py": [10, 5]}
+    assert set(rec) == {"version", "sha", "time", "tests", "total", "areas", "files"}
+
+
+def test_the_measured_run_keeps_its_files_outside_the_tree_and_leaves_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(pt, "TMPROOT", str(tmp_path / "tmp"))
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    env = pt.cov_setup(str(tree), "s")
+    rc = open(env["COVERAGE_PROCESS_START"]).read()
+    assert "parallel = True" in rc and "source = %s" % tree in rc and "*/rig/.*.py" in rc and "*/tests/*" in rc
+    assert os.path.exists(os.path.join(env["PYTHONPATH"].split(os.pathsep)[0], "sitecustomize.py"))
+    (tree / ".coverage.host.1").write_text("x")
+    pt.cov_cleanup("s", str(tree))
+    assert not os.path.exists(pt.cov_dir("s")) and os.listdir(str(tree)) == []
+
+
+def test_the_previous_record_is_the_newest_one_stored(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(pt, "BASES", str(tmp_path))
+    assert pt.newest_cov_record() == (None, None)
+    for i in range(7):
+        p = tmp_path / ("%040d.coverage.json" % i)
+        p.write_text(json.dumps({"total": [1, 1], "areas": {}, "files": {}}))
+        os.utime(str(p), (1000 + i, 1000 + i))
+    assert pt.newest_cov_record()[0] == "%040d" % 6

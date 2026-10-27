@@ -4,7 +4,9 @@
 #   rig/slot-test mytask tests/test_foo.py tests/test_bar.py   narrow: two seats, -n 2, 10 min, short tracebacks   (iterate with this)
 #   rig/slot-test mytask --affected                            testmon selection against the installed baseline  (finish with this)
 #   rig/slot-test mytask --full                                the whole suite, the single full seat, 15 min     (operator, once per install batch)
-#   rig/slot-test mytask --baseline                            operator: rebuild the testmon baseline on the installed commit
+#   rig/slot-test mytask --full --coverage                     the same full run measured (coverage incl. subprocesses, -n 3, ~1.6x the time): total, per area and
+#                                                              the delta against the last record, the files that dropped; the record is /var/lib/rig-test-base/<sha>.coverage.json
+#   rig/slot-test mytask --baseline                           operator: rebuild the testmon baseline on the installed commit
 #   rig/slot-test mytask --tier3 [tests/tier3/test_x.py ...]   the panel's browser tests (headless Chromium, one worker); no files = all of tests/tier3
 #   rig/slot-test mytask --panel-smoke                         this tree's rig/panel-smoke against the LIVE panel (read-only): the operator's post-ship check
 # What is tested is your working tree: commit-less edits and new files included (a snapshot commit, never on your branch).
