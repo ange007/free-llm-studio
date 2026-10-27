@@ -120,3 +120,9 @@ When asked to analyse or redesign a part of the rig:
 2. **Name the seam.** For every behaviour, name which host, process and file owns it, and who reads its output. Most failures here were two components disagreeing about a state: a room `error` that holds a project lock, an `error` reviewer read as "still speaking", a task merged but still open.
 3. **Check the shared-tree consequences above.** Every new writer on NFS or MEGA is a new failure path.
 4. **Prefer a measured, reversible lever** over a redesign. Write the finding as a task: `docs/TASKS/proposed/`, the format described in the `rig-change` skill.
+
+## Shadow modes
+
+What runs in shadow now (settings with a `shadow` option, policy `*_shadow` keys, manual compare tools such as `identity-shadow`), since when, how to read
+it and when it is decided: `docs/OPERATOR.md` section 8, the register. Read it before switching any mode; a new shadow adds its row there
+(`tests/test_shadow_register_2026_10_27.py` refuses a shadow setting without one).

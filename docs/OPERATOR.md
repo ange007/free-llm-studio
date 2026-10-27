@@ -15,6 +15,7 @@ Where things are:
 - `docs/contract.md` is the core/rig seam. `.claude/skills/rig-*` are the working procedures (architecture,
   change, triage, proposals, room analysis).
 - `shared-map.md` is the generated map of which project uses which shared package.
+- Section 8 is the register of everything running in shadow, and the date each is decided: read it before switching any mode.
 
 ---
 
@@ -2844,3 +2845,27 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   red, which 859ef521 had been cut from); 689747e6, cut by the action budget at 262 actions, stopped 16 min after the 3 s the ending waited,
   and held a pie-js place and its claims; 0e114731 ended `blocked` because `git rm --cached` is a git write.
 - Check: `rig/slot-test <slot> tests/test_owner_fix_lands_2026_10_27.py`. Task files: `docs/TASKS/done/rig-bridge-2026-10-27-*`.
+
+## 8. Shadow modes and pending switches (the register)
+
+A change that could hurt runs in shadow first: it measures and records what it would do, and changes nothing. This register is the one list of
+what runs in shadow now, since when, what it records, and the rule that switches it. Every new shadow (a setting with a `shadow` option, a policy
+`*_shadow` key, a manual compare tool) adds its row here in the commit that adds it; switching it moves the row to "Switched" with the date and the
+evidence. `tests/test_shadow_register_2026_10_27.py` refuses a settings-registry entry whose options include `shadow` and that has no row here.
+A date in "decide" is the operator's to keep: on that day read the evidence and switch, extend with a reason, or remove the shadow.
+
+| name | where it is set | mode now | since | records | how to read it | switch when | decide |
+|---|---|---|---|---|---|---|---|
+| `review.patch_apply` | settings registry (panel, operator card) | `shadow` | 2026-10-27 | per review round: each finding patch's verdict, `author_round_saved` | `rig/review-rounds-report --days 7` on CT 109 | >= 10 rounds carried a patch and a third or more were clean; 14 days after switching, repeat the 14-day measurement | 2026-11-03 |
+| `consumer_checks` | settings registry | `shadow` | 2026-10-26 | a library merge's consumer suites, on the goal record (`consumer_checks`) | goal records; the merge card | a clean week: no consumer red the hold would have wrongly blocked | 2026-11-02 |
+| `tasks.queue_check` | settings registry | `shadow` | 2026-10-27 | queued tasks re-checked by the readiness rules (a check on an existing test, an uncollected test, ...) | the dispatcher journal on CT 109 | the findings are real (no false refusal) for a week | 2026-11-03 |
+| `outcome_rank` | policy, providers.yaml on 104 (unset means `shadow`) | `shadow` | 2026-10-19 | `[outcome shadow]` lines and the "outcome rank" table of `model-plan`: heads it would reorder inside the rating band | `model-plan --check` on 104 | the reorderings are ones the room outcomes support (it never lifts a route over a higher rating) | overdue: the rule said "not before 2026-10-26" |
+| `rig-state` | always on beside the pages | shadow of the one state model | 2026-10-22 | `shadow: N of M open tasks differ from the pages`, `/var/lib/rig-state/shadow.jsonl` | `journalctl -u rig-state` on CT 109, lines with `shadow:` | 0 differences for a week; then the pages read `/api/state` only | when the count is 0 (20 of 185 on 2026-10-27, being worked) |
+| `identity-shadow` | manual tool on 104, `/usr/local/bin/identity-shadow`; no timer by design | manual gate | 2026-10-21 | old against new answers: provider, price class, last-chance, panel chips, spend | run it before and after each identity step (C6, C8c, C7/C10, R4/R5, C11) | the step's run shows only intended differences | per step: `docs/TASKS/proposed/free-llm-2026-10-27-finish-the-identity-cutover-c6-to-c8c.md` |
+| `rig-taskstore shadow` | manual dry run, `rig-taskstore shadow <project>` | manual gate | task store design, step 3 | a scratch store against the base, commit by commit | its output | before the task store's cutover step | with that step |
+
+Switched (kept for the record):
+
+| name | switched | to | evidence |
+|---|---|---|---|
+| `measured_rating_shadow` | before 2026-10-27 | `false` (live) | providers.yaml on 104 |
