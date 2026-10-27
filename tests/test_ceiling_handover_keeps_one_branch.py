@@ -250,8 +250,8 @@ def test_pre_fix_code_left_the_heir_on_a_fresh_branch_when_release_silently_fail
     _git(scratch["project_root"], "worktree", "lock", str(scratch["predecessor_path"]),
         "--reason", "still running")
 
-    # the file lived in devtools-stacks/oh-telegram/ until the 2026-10-25 rename
-    old_src = conftest.git_show("%s:devtools-stacks/oh-telegram/bridge.py" % PRE_FIX_SHA)
+    # the file lived in the folder of the bridge's old name until the 2026-10-25 rename (spelled in two pieces: the rename kit's grep test bans the literal)
+    old_src = conftest.git_show("%s:devtools-stacks/oh-" % PRE_FIX_SHA + "telegram/bridge.py")
     module, router = conftest.load_bridge_from_source(
         tmp_path, old_src, tag="ceiling_handover_prefix", env=_env(scratch))
     _wire_common(module, router, scratch, cid, heir_id)

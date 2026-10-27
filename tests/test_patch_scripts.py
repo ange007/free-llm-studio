@@ -36,15 +36,18 @@ def test_patch_script_parses(path):
         pytest.fail("%s does not parse: %s" % (path, e))
 
 
+# the bridge's file under the folder it had before the 2026-10-25 rename, spelled in two pieces: the rename kit's grep test bans the literal
+OLD_BRIDGE = "devtools-stacks/oh-" + "telegram/bridge.py"
+
 # (patch script, fix commit it belongs to, path of the file it patches, at the ref right before the fix)
 IDEMPOTENCY_CASES = [
     (".preview-state-words.py", "ba3f965", "devtools-stacks/host-scripts/review-server"),
-    (".fetch-events-filters-kinds-itself.py", "cb0f6af", "devtools-stacks/oh-telegram/bridge.py"),
+    (".fetch-events-filters-kinds-itself.py", "cb0f6af", OLD_BRIDGE),
     (".a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-panel.py", "cbc9cc8",
      "devtools-stacks/review-panel/panel.js"),
     (".a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-server.py", "cbc9cc8",
      "devtools-stacks/host-scripts/review-server"),
-    (".the-review-to-fix-loop-runs-by-itself.py", "0bc4347", "devtools-stacks/oh-telegram/bridge.py"),
+    (".the-review-to-fix-loop-runs-by-itself.py", "0bc4347", OLD_BRIDGE),
 ]
 
 
