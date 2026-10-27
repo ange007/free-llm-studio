@@ -8,6 +8,7 @@ written. Once the window has run (rigconf's default is the new name), no old lit
 """
 import json
 import os
+import re
 import subprocess
 
 import pytest
@@ -313,6 +314,17 @@ CORE_NAMED = {".claude/skills/rig-architecture/SKILL.md", ".claude/skills/rig-ch
 PROCEDURE_PENDING = ()          # files rig-ship installs by another procedure that kept the old name until it could settle them; empty since 2026-10-26
 
 
+def _core_task_files(paths):
+    """Task files of the core (`project: free-llm`, the core's name since 2026-10-26): they name the core, not the old kit."""
+    out = set()
+    for path in paths:
+        if path.startswith("docs/TASKS/") and path.endswith(".md"):
+            with open(os.path.join(conftest.REPO_ROOT, path), encoding="utf-8") as fh:
+                if re.search(r"^project: *free-llm *$", fh.read(), re.M):
+                    out.add(path)
+    return out
+
+
 def test_no_old_kit_literal_outside_history_once_the_window_has_run(monkeypatch, tmp_path):
     """The acceptance's grep test. Before the window it checks that `repo` finds the readers it must flip; after it (the window's commit
     makes the new name rigconf's default) it fails on any old literal left outside history and the alias list."""
@@ -324,7 +336,7 @@ def test_no_old_kit_literal_outside_history_once_the_window_has_run(monkeypatch,
         # rig-ship now settles such a file whose live copy already holds the change (task
         # rig-ship-2026-10-26-a-procedure-file-already-live-still-refuses-the-ship). The list only shrinks, and it is empty.
         pending = set(PROCEDURE_PENDING)
-        left = set(plan) - CORE_NAMED
+        left = set(plan) - CORE_NAMED - _core_task_files(plan)
         assert left - pending == set(), "old literals of the kit's name left: %s" % sorted(left - pending)
         assert pending <= set(plan), "a pending file has the new name now: drop it from PROCEDURE_PENDING"
         return
