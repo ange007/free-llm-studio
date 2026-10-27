@@ -30,6 +30,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 import rigpacks  # noqa: E402 - the packs' owner on this host: which image, built how
 from rigpacks import packspec  # noqa: E402 - the manifest reader rigpacks loaded (beside it on the host, the repo's copy in a checkout)
 
@@ -137,8 +138,7 @@ def fresh(root, pack, name, overlay_key=""):
 def mark(root, pack, name, overlay_key=""):
     path = stamp_path(root, pack, name, overlay_key)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(inputs_sha(root, pack["suite"][name]["inputs"]) + "\n")
+    fs.atomic_write(path, inputs_sha(root, pack["suite"][name]["inputs"]) + "\n")
 
 
 # ---- the container ----------------------------------------------------------------------------------------------------------------
@@ -442,10 +442,7 @@ def write_record(pack, ok, why, **extra):
     path = record_path(pack["name"])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     body = dict({"pack": pack["name"], "md5": pack["md5"], "tag": packspec.tag(pack), "ok": ok, "why": why, "at": int(time.time())}, **extra)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(body, handle, indent=1, sort_keys=True)
-    os.replace(tmp, path)
+    fs.write_json(path, body, indent=1, sort_keys=True)
     return body
 
 

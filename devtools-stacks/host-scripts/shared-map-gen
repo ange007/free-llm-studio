@@ -28,6 +28,7 @@ Writes <PROJECTS_ROOT>/<KIT_DIR>/shared-map.md, both from /etc/rig.conf — whic
 rigcore.gate.consumers).
 """
 import rigconf                      # /etc/rig.conf: where this rig keeps its project root
+import filestore as fs              # the one way a file of the rig is written
 import json
 import os
 import re
@@ -245,10 +246,7 @@ def write_json(path, data, stamp):
     if isinstance(old, dict) and old.get("nodes") == data["nodes"]:
         return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(dict(data, generated=stamp), f, indent=1, sort_keys=True)
-    os.replace(tmp, path)
+    fs.write_json(path, dict(data, generated=stamp), indent=1, sort_keys=True)
     return True
 
 
@@ -357,7 +355,7 @@ def main():
     if strip_stamp(old) == strip_stamp(body):
         print("  [ok] map unchanged: %s" % OUT)
         return 0
-    open(OUT, "w", encoding="utf-8").write(body)
+    fs.atomic_write(OUT, body)
     print("  [->] map updated: %s (%d characters)" % (OUT, len(body)))
     print("       nodes %d (applications %d), packages with no consumers %d"
           % (len(nodes), len(apps), len(orphans)))

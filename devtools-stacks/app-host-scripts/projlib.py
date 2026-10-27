@@ -9,6 +9,8 @@ import json
 import os
 import subprocess
 
+import filestore as fs
+
 STATE = os.environ.get("RIG_PROJECTS_STATE", "/var/lib/rig/projsync")
 CREDSTORE = os.environ.get("RIG_CREDSTORE", "/etc/credstore.encrypted")
 HOST_KEY = "/var/lib/systemd/credential.secret"
@@ -26,13 +28,7 @@ def run(argv, stdin=None, timeout=120, env=None):
 
 
 def write_atomic(path, text, mode=0o644):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "%s.tmp-%d" % (path, os.getpid())
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    fs.atomic_write(path, text, mode=mode, keep=False)
 
 
 def read_json(path, default=None):
@@ -76,7 +72,7 @@ def cred_put(name, value, runner=run):
     if rc != 0:
         return "systemd-creds encrypt: %s" % err[:200]
     os.chmod(tmp, 0o600)
-    os.replace(tmp, cred_path(name))
+    fs.move(tmp, os.path.dirname(cred_path(name)), os.path.basename(cred_path(name)))
     return ""
 
 

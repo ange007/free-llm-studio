@@ -37,6 +37,11 @@ import os
 import re
 import sys
 
+try:
+    import rigcore.common.filestore as _fs
+except ImportError:                                          # the app host: filestore.py beside this file, imported by bare name
+    import filestore as _fs
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 STORE = "/var/lib/rig/settings.json"                         # the settings store (rigcore.common.settings.STORE); no import: stdlib only
 COPY = os.environ.get("RIG_SYNC_COPY", "/var/lib/rig/sync-registry.json")   # the app host's copy of the panel's members (rig-projects writes it)
@@ -272,8 +277,7 @@ def lease_take(root, key, holder, run="", minutes=10, now=None):
         # The body is written to a private file first and LINKED into place: link fails if the lease exists (atomic, also on NFS) and the lease
         # is never seen half-written (an empty file read as "unreadable" let a second taker break the first one's fresh lease).
         tmp = "%s.%d.%s.tmp" % (path, os.getpid(), uuid.uuid4().hex[:8])
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(body)
+        _fs.atomic_write(tmp, body)
         try:
             os.link(tmp, path)
             return ""

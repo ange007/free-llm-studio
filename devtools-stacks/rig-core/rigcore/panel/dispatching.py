@@ -670,7 +670,13 @@ def rekey_before_resume(cid, info):
     `error`), mint one and switch the room onto it with the same `provision_room` a new room goes through.
     "" when nothing was needed or it worked, else the reason. Measured 2026-10-10: cef83df6 was resumed twice
     on its revoked key and ended `LLMAuthenticationError` within seconds each time."""
-    if _legacy_panel.room_keys is None or cid.replace("-", "")[:8] in _legacy_panel.room_keys.by_room():
+    if _legacy_panel.room_keys is None:
+        return ""
+    try:
+        held = cid.replace("-", "")[:8] in _legacy_panel.room_keys.by_room()
+    except Exception as error:                                     # noqa: BLE001 - a gateway that does not answer is a refusal, not a dropped connection
+        return "the gateway is not answering, so the room's key could not be checked and the resume is refused: %s" % str(error)[:160]
+    if held:
         return ""
     tags = info.get("tags") or {}
     try:

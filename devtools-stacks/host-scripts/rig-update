@@ -75,6 +75,8 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.path.append("/usr/local/lib")                                  # filestore: a host has it there, a checkout has it on the test path
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 from rigguests import ROLES, bridge_dir, bridge_stack, conf  # noqa: E402,F401  (the one role/id lookup the hypervisor scripts share)
 
 LOG = "/var/log/rig-update.log"
@@ -2241,15 +2243,15 @@ class Lock:
     """One update at a time, rig-wide: two would each wait for the other's idle."""
 
     def __enter__(self):
-        self.fh = io.open(LOCK, "w")
+        self.fh = io.open(LOCK, "w")  # kernel-interface: the one-update lock file, a flock target
         try:
-            fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)  # kernel-interface: the one-update lock
         except OSError:
             raise Refuse("another rig-update is running (%s)" % LOCK)
         return self
 
     def __exit__(self, *exc):
-        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        fcntl.flock(self.fh, fcntl.LOCK_UN)  # kernel-interface: the one-update lock
         self.fh.close()
 
 
@@ -2614,7 +2616,7 @@ def cmd_status(args, hosts):
                 for f in fresh:
                     state[f] = time.time()
                 os.makedirs(STATE_DIR, exist_ok=True)
-                io.open(NOTIFIED, "w", encoding="utf-8").write(json.dumps(state, indent=1))
+                fs.write_json(NOTIFIED, state, indent=1)
     return 0
 
 
@@ -2887,8 +2889,7 @@ def cmd_freeze_lock(args, hosts):
         "the PyPI sha256 of each file that installs on CPython %s, linux x86_64. uv receipt: %s." % (info.get("python"), reqs),
         "Read by rig-update (parse_lock, lock_vs_freeze). Never edited by hand: regenerate it."])
     parse_lock(text)                                                     # what is written must read back
-    with io.open(args.freeze_lock, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    fs.atomic_write(args.freeze_lock, text)
     log("   wrote %s: %d packages, sha256 %s" % (args.freeze_lock, len(pairs), file_sha256(args.freeze_lock)))
     return 0
 

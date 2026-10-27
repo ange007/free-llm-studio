@@ -33,6 +33,7 @@ import time
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects tree is mounted
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 MOUNTPOINT = os.environ.get("RIG_MOUNTPOINT") or rigconf.projects_mount()
 UNIT = rigconf.mount_unit(MOUNTPOINT)
@@ -214,9 +215,7 @@ def load():
 def save(data):
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
-        with io.open(STATE + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump(data, handle, indent=1, sort_keys=True)
-        os.replace(STATE + ".tmp", STATE)
+        fs.write_json(STATE, data, indent=1, sort_keys=True)
     except OSError as error:
         print("could not write %s: %s" % (STATE, error), file=sys.stderr)
 

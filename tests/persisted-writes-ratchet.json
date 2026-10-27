@@ -1,6 +1,9 @@
 {
 "files": {
+"devtools-stacks/app-host-scripts/packsandbox.py": 1,
 "devtools-stacks/app-host-scripts/proj-test": 1,
+"devtools-stacks/app-host-scripts/rig-apphost-gc": 1,
+"devtools-stacks/app-host-scripts/rig-projects": 1,
 "devtools-stacks/app-host-scripts/projects-root-watch": 3,
 "devtools-stacks/app-host-scripts/rig-test-env": 2,
 "devtools-stacks/app-host-scripts/shared-perms-guard": 1,
@@ -9,8 +12,9 @@
 "devtools-stacks/app-host-scripts/sk-run-newapp.sh": 1,
 "devtools-stacks/app-host-scripts/sk-traefik-route.py": 3,
 "devtools-stacks/app-host-scripts/sk_wsprep.py": 4,
-"devtools-stacks/app-host-scripts/slotenv.py": 24,
+"devtools-stacks/app-host-scripts/slotenv.py": 22,
 "devtools-stacks/canvas-workspace/ai_command.py": 4,
+"devtools-stacks/canvas-workspace/rig-tools/canvas_ui_tool.py": 3,
 "devtools-stacks/canvas-workspace/big-read-guard.py": 2,
 "devtools-stacks/canvas-workspace/dedupe-reads.py": 2,
 "devtools-stacks/canvas-workspace/git-guard.py": 2,
@@ -44,7 +48,7 @@
 "devtools-stacks/host-scripts/rig-overseer": 5,
 "devtools-stacks/host-scripts/rig-stack-env": 1,
 "devtools-stacks/host-scripts/rig-serial-log": 3,
-"devtools-stacks/host-scripts/rig-update": 6,
+"devtools-stacks/host-scripts/rig-update": 2,
 "devtools-stacks/host-scripts/rig-vhost-nfs-guard": 5,
 "devtools-stacks/host-scripts/rig-worktree-gc": 2,
 "devtools-stacks/host-scripts/shared-checkout-write-watch": 2,
@@ -52,7 +56,9 @@
 "devtools-stacks/host-scripts/shared-perms-guard": 1,
 "devtools-stacks/host-scripts/site-watch": 3,
 "devtools-stacks/host-scripts/sk-worktree-rooms": 3,
+"core/litellm/caller_classes.py": 2,
 "core/litellm/copilot-signin": 7,
+"core/litellm/identity-shadow": 2,
 "core/litellm/litellm-engine-watch": 2,
 "core/litellm/litellm-local-fixes": 5,
 "core/litellm/litellm-reload": 2,
@@ -84,5 +90,14 @@
 "devtools-stacks/rig-core/rigcore/panel/worktrees.py": 1,
 "rig/mcp/rig_ops.py": 2
 },
-"total": 242
+"total": 246,
+"why": {
+"core/litellm/caller_classes.py": "a core file (pinned copy, read-only here): fixed in free-llm-core and re-pinned; 2026-10-27 count of the pin",
+"core/litellm/identity-shadow": "a core file (pinned copy, read-only here): fixed in free-llm-core and re-pinned; 2026-10-27 count of the pin",
+"devtools-stacks/app-host-scripts/packsandbox.py": "one line-buffered log handle that a candidate's whole run streams stdout/stderr into: a stream, not a store write",
+"devtools-stacks/app-host-scripts/rig-apphost-gc": "the debris journal is an append-only text journal, best effort; a tmp + rename of the whole file per line is worse",
+"devtools-stacks/app-host-scripts/rig-projects": "open(..., 'x'): create-only, must fail when the file appeared meanwhile; atomic_write replaces, so it is not a drop-in",
+"devtools-stacks/canvas-workspace/rig-tools/canvas_ui_tool.py": "runs inside the OpenHands container from a read-only mount that carries no filestore.py; it already writes tmp + replace once per start. Moves when filestore is laid into rig-tools",
+"devtools-stacks/host-scripts/rig-update": "the two text appends (the log and the history tsv) are append-only journals; the lock file and flock are marked kernel-interface"
+}
 }

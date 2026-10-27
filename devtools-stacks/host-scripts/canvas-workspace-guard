@@ -24,6 +24,7 @@ import time
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs (the one reader of where the projects are)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 ROOT = rigconf.projects_root()
 
 MARKER = os.environ.get("CANVAS_GUARD_MARKER", ".keepme")
@@ -134,9 +135,7 @@ def load_state():
 def save_state(state):
     try:
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
-        with open(STATE + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump(state, handle)
-        os.replace(STATE + ".tmp", STATE)
+        fs.write_json(STATE, state)
     except OSError:
         pass
 

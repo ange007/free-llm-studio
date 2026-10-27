@@ -27,6 +27,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 import rigpacks  # noqa: E402 - the packs' owner on this host
 from rigpacks import packspec  # noqa: E402
 
@@ -52,10 +53,7 @@ def read(name):
 
 def write(record):
     os.makedirs(ROOT, exist_ok=True)
-    tmp = _path(record["name"], ".json.tmp")
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(record, handle, indent=1, sort_keys=True)
-    os.replace(tmp, _path(record["name"]))
+    fs.write_json(_path(record["name"]), record, indent=1, sort_keys=True)
     return record
 
 
@@ -107,7 +105,7 @@ def start(name, token, spawn=None, now=None):
     record = write({"name": name, "template": spec["name"], "family": spec["family"], "values": values, "state": "queued",
                     "phase": "queued", "at": int(now or time.time()), "ok": None, "why": ""})
     try:
-        open(_path(name, ".log"), "w").close()
+        fs.atomic_write(_path(name, ".log"), "")
         (spawn or _spawn)(name)
     except (OSError, subprocess.SubprocessError) as error:
         record.update(state="done", ok=False, why="the job did not start: %s" % str(error)[:200])

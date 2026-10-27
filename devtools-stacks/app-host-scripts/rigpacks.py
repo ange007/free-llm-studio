@@ -110,7 +110,7 @@ def _lock(handle):
     deadline = time.time() + LOCK_TIMEOUT
     while True:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # kernel-interface: the image build lock
             return
         except OSError:
             if time.time() > deadline:
@@ -137,7 +137,7 @@ def ensure(name, log=lambda text: None, packs=None, stable=False):
     built = bool(packspec.dockerfile(pack))
     if built and not has_image(image):
         lock_dir = os.environ.get("SK_IMAGE_LOCKDIR") or "/var/lock"
-        with open(os.path.join(lock_dir, "sk-image-%s.lock" % pack["name"]), "a+") as lock:
+        with open(os.path.join(lock_dir, "sk-image-%s.lock" % pack["name"]), "a+") as lock:  # kernel-interface: the image build lock file, a flock target
             _lock(lock)
             if not has_image(image):                       # another caller built it while this one waited
                 own = os.path.join(pack["dir"], "context")

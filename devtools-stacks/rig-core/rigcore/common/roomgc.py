@@ -15,6 +15,7 @@ import shutil
 import tarfile
 import time
 
+import rigcore.common.filestore as _fs
 import rigcore.common.treekeep as _treekeep
 
 PATCH, UNTRACKED, TAR = "work.patch", "untracked", "tree.tar.gz"
@@ -82,8 +83,7 @@ def save(tree, kind, lines, dest, junk=_treekeep.INSTALL_ONLY, git=None):
     if code != 0:
         raise OSError("git diff HEAD failed in the tree")
     if patch.strip():
-        with open(os.path.join(dest, PATCH), "w", encoding="utf-8", newline="") as handle:
-            handle.write(patch)
+        _fs.atomic_write(os.path.join(dest, PATCH), patch)
         names.append(PATCH)
     for name in _untracked(lines, junk):
         names += [UNTRACKED + "/" + one for one in _copy_untracked(tree, name, os.path.join(dest, UNTRACKED), junk)]

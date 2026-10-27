@@ -24,6 +24,10 @@ try:
     import rigcore.common.packspec as packspec
 except ImportError:                       # the app host: beside packspec.py, imported by bare name
     import packspec  # noqa: F401
+try:
+    import rigcore.common.filestore as _fs
+except ImportError:                       # the app host: filestore.py is installed beside it (/usr/local/lib), imported by bare name
+    import filestore as _fs
 
 TEMPLATE_FILE = "template.toml"
 TEMPLATES = "_templates"
@@ -339,9 +343,7 @@ def write_pack(files, target):
         if rel.startswith(("/", "../")) or "/../" in rel:
             raise Refused("%r leaves the pack folder" % rel)
         path = os.path.join(target, *rel.split("/"))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+        _fs.atomic_write(path, text)
     return target
 
 

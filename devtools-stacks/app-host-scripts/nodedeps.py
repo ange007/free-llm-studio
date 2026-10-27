@@ -27,6 +27,8 @@ import subprocess
 import sys
 import time
 
+import filestore as fs  # the one way a file of the rig is written
+
 STATE = os.environ.get("NODEDEPS_STATE", "/var/lib/rig-nodedeps")       # a lock per volume, and the mark of a refresh that failed
 STAMP = ".sk-lock-sha"
 RETRY_S = 3600
@@ -67,12 +69,12 @@ def _locked(volume):
     """One refresh of a volume at a time: a second call waits, then finds the volume fresh. Without a state directory (not root) nothing is locked."""
     try:
         os.makedirs(STATE, exist_ok=True)
-        fh = open(os.path.join(STATE, volume + ".lock"), "w")
+        fh = open(os.path.join(STATE, volume + ".lock"), "w")  # kernel-interface: the refresh lock file, a flock target
     except OSError:
         yield
         return
     with fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        fcntl.flock(fh, fcntl.LOCK_EX)  # kernel-interface: the refresh lock
         yield
 
 
@@ -87,8 +89,7 @@ def _failed_recently(volume, want, now):
 
 def _mark_failed(volume, want):
     with contextlib.suppress(OSError):
-        with open(os.path.join(STATE, volume + ".failed"), "w", encoding="utf-8") as fh:
-            fh.write(want + "\n")
+        fs.atomic_write(os.path.join(STATE, volume + ".failed"), want + "\n")
 
 
 def _refresh(projects, group, pkg, volume, image, run):

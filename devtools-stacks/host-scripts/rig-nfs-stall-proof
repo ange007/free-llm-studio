@@ -36,6 +36,7 @@ import time
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib"]
 import rigguests  # noqa: E402  the guest ids
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 STATE_DIR = os.environ.get("RIG_NFS_STALL_DIR", "/var/lib/rig-nfs-stall")
 DAYS_FILE = "days.tsv"
@@ -137,11 +138,7 @@ def read_days(path):
 
 
 def write_atomic(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with io.open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+    fs.atomic_write(path, text)
 
 
 def meminfo():

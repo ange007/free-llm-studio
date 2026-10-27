@@ -172,6 +172,22 @@ def test_a_finished_room_that_gave_up_is_continued_and_a_running_one_is_refused(
     assert status == 409 and answer["code"] == "working", answer      # a running room is refused (the refusal was worded "not continued" before the working-room check)
 
 
+def test_a_resume_with_the_gateway_down_is_refused_with_the_reason_not_dropped(review_server_live, monkeypatch):
+    """`rekey_before_resume` asked the gateway for the key list unguarded: while the gateway restarted, run/continue closed the connection."""
+    base_url, token, rs, tmp_path = review_server_live
+
+    def down():
+        raise rs.room_keys.RoomKeyError("GET /key/list: Connection refused")
+
+    monkeypatch.setattr(rs.room_keys, "by_room", down)
+    _task(tmp_path, "demo", "demo-down")
+    now = time.time()
+    add_conversation(CID2, "finished", tags={"task": "demo-down", "project": "demo"}, created_at=_iso(now - 7200), updated_at=_iso(now - 3600))
+    for action in ("continue", "run"):
+        status, answer = _post(base_url, "/api/dash/room", {"action": action, "cid": CID2, "steps": 20}, token)
+        assert status == 409 and answer["code"] == "key" and "gateway is not answering" in answer["error"], (action, status, answer)
+
+
 def test_a_question_with_no_text_from_a_finished_room_is_closed_and_left_to_the_info_fold(review_server_live):
     base_url, _token, rs, tmp_path = review_server_live
     _task(tmp_path, "demo", "demo-stale")

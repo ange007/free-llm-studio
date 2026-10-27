@@ -30,6 +30,7 @@ import re
 import shutil
 import time
 
+import filestore as fs
 import projectsource
 import projlib
 import projstore
@@ -192,8 +193,7 @@ def git_exclude(local):
     have = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
     missing = [p for p in projectsource.CONTROL_GIT if p not in have.splitlines()]
     if missing:
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(("" if not have or have.endswith("\n") else "\n") + "# rig-projsync: bisync's control files\n" + "\n".join(missing) + "\n")
+        fs.atomic_write(path, have + ("" if not have or have.endswith("\n") else "\n") + "# rig-projsync: bisync's control files\n" + "\n".join(missing) + "\n")
 
 
 # ---------------------------------------------------------------------------------------------------- one run, inside its unit
@@ -233,7 +233,8 @@ def execute(key, op, runner=projlib.run, now=None, sleep=time.sleep):
     local, rc, err, pruned = os.path.join(root, key), 0, "", False
     try:
         if op.startswith("resync") and not dry:
-            open(os.path.join(local, "RCLONE_TEST"), "a").close()        # the access check's file, this side (the plan touches the far one)
+            if not os.path.exists(os.path.join(local, "RCLONE_TEST")):   # the access check's file, this side (the plan touches the far one)
+                fs.atomic_write(os.path.join(local, "RCLONE_TEST"), "")
         for argv in plan(key, unit, op, root, storage, date, log):
             rc, _out, err = runner(argv, timeout=timeout * 60)
             if rc != 0:
@@ -358,14 +359,15 @@ def resolve(key, choice, runner=projlib.run, now=None):
             path, base = os.path.join(local, rel), os.path.join(local, CONFLICT.sub("", rel, count=1))
             if choice == "keep-both":
                 stem, ext = os.path.splitext(base)
-                os.replace(path, "%s.far-%s%s" % (stem, datetime.datetime.fromtimestamp(now).strftime("%Y%m%d-%H%M"), ext))
+                both = "%s.far-%s%s" % (stem, datetime.datetime.fromtimestamp(now).strftime("%Y%m%d-%H%M"), ext)
+                fs.move(path, os.path.dirname(both), os.path.basename(both))
             else:
                 loser = path if choice == "keep-server" else base
                 if os.path.exists(loser):
                     os.makedirs(os.path.dirname(os.path.join(keep, rel)), exist_ok=True)
                     shutil.move(loser, os.path.join(keep, os.path.relpath(loser, local)))
                 if choice == "keep-far":
-                    os.replace(path, base)
+                    fs.move(path, os.path.dirname(base), os.path.basename(base))
             done.append(rel)
     finally:
         projectsource.lease_drop(root, key, str(os.getpid()))
