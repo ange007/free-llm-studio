@@ -43,8 +43,11 @@ def state(row, head=None):
 
 
 def prior_text(prior):
-    return "\n".join("- %s | %s | %s" % (f.get("severity") or "?", f.get("where") or "?",
-                                         " ".join(str(f.get("what") or "").split())[:PRIOR_CHARS])
+    """The previous findings, one per line; one whose patch the rig applied (`review.patchapply`) says in which commit, so the re-check judges that diff."""
+    return "\n".join("- %s | %s | %s%s" % (f.get("severity") or "?", f.get("where") or "?",
+                                           " ".join(str(f.get("what") or "").split())[:PRIOR_CHARS],
+                                           " (the rig applied the reviewer's patch in %s: check that it fixes this and breaks nothing)"
+                                           % str(f["applied"])[:12] if f.get("applied") else "")
                      for f in (prior or [])) or "(none - the last verdict had no findings)"
 
 

@@ -3,7 +3,8 @@
 rig-bridge-2026-10-03-the-reviewer-is-the-authors-model, s2, and rig-prompts-2026-10-04-review-prompts-disagree-on-
 what-a-finding-is (R5). `FINDING_RULE` is the one definition of a finding: the agent brief, the static reviewer
 (`review.static`) and the review tool (`verdict.REVIEW_TOOL_SPEC`) all state it, `review.anchors` enforces it and
-`findings.parse_findings` reads its text form. A defect outside the diff and outside the task's `files` is not a
+`findings.parse_findings` reads its text form. A finding may carry its fix as a `patch` (`PATCH_RULE`, a unified diff against the head read), which goes to
+the author as a patch and may be applied by the rig (`review.patchapply`). A defect outside the diff and outside the task's `files` is not a
 finding: the author may not change it (`anchors.split_scope`) - except a caller the diff broke, which is named at the
 caller's own line and kept.
 """
@@ -18,7 +19,7 @@ from rigcore import findings as _findings
 
 ACCEPTANCE_CHARS = 700
 OBJECTIVE_FALLBACK_CHARS = 500
-REVIEW_TOOL_NAME = "submit_review_v3"     # v3 adds `improvements`; the canvas registers a client tool globally by name, so a changed schema is a new name (v2 and v1 are still read)
+REVIEW_TOOL_NAME = "submit_review_v4"     # v4 adds a finding's `patch`, v3 `improvements`; the canvas registers a client tool globally by name, so a changed schema is a new name (v3, v2 and v1 are still read)
 MAX_FINDINGS = 5
 MAX_IMPROVEMENTS = _findings.MAX_IMPROVEMENTS
 
@@ -32,6 +33,11 @@ FINDING_RULE = "\n".join([
     "Style, naming and \"could be better\" are not findings.",
     "At most %d findings. No findings is a valid result." % MAX_FINDINGS,
 ])
+# A finding may carry its fix (rig-review-2026-10-27-a-finding-carries-its-fix). Stated by the review tool's `patch` field (an agent reviewer reads the
+# tool's schema) and by the static prompt; not by the agent brief, which is held to a word count (`test_reviewer_independence`). The text form is a
+# ```patch N``` block (`findings.text_patches`).
+PATCH_RULE = ("Optional: the fix as a unified diff against the head you read (--- a/path, +++ b/path, @@ hunks), when it is a few lines you are sure of. "
+              "The rig may apply it as written; leave it out otherwise.")
 # What a reviewer may say beside its findings (rig-review-2026-10-22-non-blocking-findings-become-improvement-tasks). Improvements never block a merge and
 # never reach the author as findings: the rig files them as one improvement task for the owner (`review.improvements`). Free to give, never worth a call.
 # One sentence: the brief is held to a word count (`test_reviewer_independence`), and the fields (kind, where, what) are the tool's own schema.
@@ -256,6 +262,6 @@ def build(base, branch, projects, acceptance, test, check="", project_brief=Fals
             + ("\n" + carried if carried else "") + note + inline)
 
 
-__all__ = ["IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
+__all__ = ["IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "PATCH_RULE", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
            "packet_steps", "DIFF_FILES_SHOWN", "contract_block", "GENERATED_SPEC_MAX", "diff_command", "CHECK_STATES", "FINDING_EXAMPLE", "FINDING_RULE", "MAX_FINDINGS", "PROJECT_BRIEF_LINE", "REVIEW_BRIEF", "STAGE0", "STAGE0_DONE", "MEASURE_DONE",
            "REVIEW_TOOL_NAME", "acceptance_of", "build", "check_result"]

@@ -28,8 +28,9 @@ from rigcore import room as _room
 
 def review_text(payload):
     """This round's fix items, numbered: a line comment is `path:line - what`, the producer's note follows as it
-    was written (the rig's own notes are already numbered items). No header and no order line: the goal around
-    it (`fix_round_objective`) carries the task and the one order. rig-prompts-2026-10-04."""
+    was written (the rig's own notes are already numbered items, and a review's carries the reviewer's patches as diffs after them,
+    `patches_block`). No header and no order line: the goal around it (`fix_round_objective`) carries the task and the one order.
+    rig-prompts-2026-10-04."""
     items = []
     for note in (payload.get("comments") or []):
         where = "%s:%s" % (note.get("file"), note.get("line"))
@@ -146,8 +147,10 @@ def review_fix_note(row, extra_text=None, conflict=""):
     """
     # rig-prompts-2026-10-04: one numbered line per open finding, English, nothing else - the reviewer's prose is
     # for the person, and the fix-round goal around this text carries the task and the order.
-    items = [_prompts.finding_item(f) for f in (row.get("review_findings") or [])
-             if isinstance(f, dict) and str(f.get("what") or "").strip()]
+    # A finding the rig already applied the reviewer's patch for is not the author's (`review.patchapply`); one that carries a patch says so, and the
+    # patch follows the list as a diff to apply (rig-review-2026-10-27-a-finding-carries-its-fix).
+    found = [f for f in _findings.unapplied(row.get("review_findings")) if str(f.get("what") or "").strip()]
+    items = [_prompts.finding_item(f) + (" (the reviewer's patch P%d below)" % (n + 1) if f.get("patch") else "") for n, f in enumerate(found)]
     # rig-bridge-2026-09-29-changed-files-are-not-checked-before-review: a validate FAIL goes into the
     # SAME message a review's own findings do, verbatim (first ~20 lines) - a room fixing a reviewer's
     # complaint but not the compile error the gate already caught would otherwise never see it named.
@@ -167,7 +170,30 @@ def review_fix_note(row, extra_text=None, conflict=""):
     if failing:
         note += (_common.NL + "```" + _common.NL
                  + _common.NL.join(str(row.get("validate_excerpt")).splitlines()[:20]) + _common.NL + "```")
-    return note
+    return note + patches_block(found, row.get("review_last_head") or row.get("review_head"))
+
+
+PATCHES_CHARS = 3500                # the note goes through a 6000-character mailbox (`room.deliver_review`): the patches get this much of it
+
+
+def patches_block(found, head=""):
+    """The reviewer's patches of the numbered findings, each as a diff the author applies with the file editor (the room's terminal refuses git apply);
+    "" when none carries one. A patch that does not fit `PATCHES_CHARS` is named, not cut: half a diff is no patch."""
+    parts, used = [], 0
+    for n, f in enumerate(found or []):
+        patch = str((f or {}).get("patch") or "")
+        if not patch:
+            continue
+        if used + len(patch) > PATCHES_CHARS:
+            parts.append("P%d: too long to carry here - make the fix the finding names." % (n + 1))
+            continue
+        used += len(patch)
+        parts.append("P%d:%s```diff%s%s```" % (n + 1, _common.NL, _common.NL, patch if patch.endswith(_common.NL) else patch + _common.NL))
+    if not parts:
+        return ""
+    lead = ("The reviewer's patches, against the head it read%s. Apply each with your file editor (your terminal may not run git apply); where a patch "
+            "no longer fits the file, make the change it shows." % (" (%s)" % str(head)[:8] if head else ""))
+    return _common.NL + _common.NL + lead + _common.NL + _common.NL.join(parts)
 
 
 def has_place(cid, prow):
@@ -351,4 +377,4 @@ def review_minors(cid):
     return out[:5]
 
 
-__all__ = ['auto_fix_round', 'build_fix_note', 'findings_task', 'fix_round_objective', 'has_place', 'minors_fix_note', 'review_fix_note', 'review_minors', 'review_text', 'round_entry', 'settle_fix_round']
+__all__ = ['PATCHES_CHARS', 'auto_fix_round', 'build_fix_note', 'findings_task', 'fix_round_objective', 'has_place', 'minors_fix_note', 'patches_block', 'review_fix_note', 'review_minors', 'review_text', 'round_entry', 'settle_fix_round']

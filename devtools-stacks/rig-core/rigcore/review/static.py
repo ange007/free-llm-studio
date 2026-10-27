@@ -223,10 +223,11 @@ STATIC_REVIEW_SYSTEM = "\n".join([
     "the touched files.",
     "Judge only against the task's DONE line.",
     _brief.FINDING_RULE,
+    "A finding's patch - " + _brief.PATCH_RULE,
     _brief.IMPROVEMENT_RULE,
     "Answer one JSON object and nothing else:",
     '{"verdict": "ok" or "changes" or "diagnosis", "findings": [{"severity": "blocker" or "major", '
-    '"where": "path:line", "what": "what is wrong -> the exact fix"}], "improvements": [{"kind": "refactor", '
+    '"where": "path:line", "what": "what is wrong -> the exact fix", "patch": "a unified diff, or leave it out"}], "improvements": [{"kind": "refactor", '
     '"where": "path:line", "what": "the weak spot -> the exact change"}], "need_more": ["path"]}',
     "diagnosis: the diff and the task describe different things.",
     "need_more: only paths you must see to decide. Otherwise leave it out.",

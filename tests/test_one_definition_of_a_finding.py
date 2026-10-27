@@ -27,7 +27,7 @@ def test_the_three_reviewer_texts_state_one_rule(bridge):
         assert "blocker|major" not in text
     spec = m.REVIEW_TOOL_SPEC
     item = spec["parameters"]["properties"]["findings"]["items"]
-    assert spec["name"] == "submit_review_v3" and m.REVIEW_TOOL_NAMES == ("submit_review_v3", "submit_review_v2", "submit_review_v1")
+    assert spec["name"] == "submit_review_v4" and m.REVIEW_TOOL_NAMES == ("submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
     assert item["properties"]["severity"]["enum"] == ["blocker", "major"]
     assert "path:line" in item["properties"]["where"]["description"] and "where" in item["required"]
     assert "the file alone" not in json.dumps(spec)
@@ -45,7 +45,7 @@ def test_the_briefs_own_example_line_parses_to_a_path_and_line(bridge):
 
 def test_a_v1_a_v2_and_a_v3_verdict_call_are_all_read(bridge):
     m = bridge.module
-    for name in ("submit_review_v3", "submit_review_v2", "submit_review_v1"):
+    for name in ("submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1"):
         ev = {"kind": "ActionEvent", "tool_name": name,
               "action": {"state": "changes", "findings": [{"severity": "major", "where": "a.ts:3", "what": "x"}]}}
         state, _summary, findings = m.review_tool_call(ev)
@@ -91,4 +91,4 @@ def test_done_is_the_check_when_there_is_one_and_big_files_are_read_with_sed():
 
 def test_verdict_as_text_is_english_and_names_the_v3_tool(bridge):
     m = bridge.module
-    assert "submit_review_v3" in m.MSG_EN["verdict_as_text"] and "verdict_as_text" in m.MODEL_KEYS
+    assert "submit_review_v4" in m.MSG_EN["verdict_as_text"] and "verdict_as_text" in m.MODEL_KEYS

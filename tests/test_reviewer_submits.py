@@ -26,7 +26,7 @@ def _current_modules():
     testruns = importlib.import_module("rigcore.common.testruns")
     nudges = importlib.import_module("rigcore.supervise.nudges")
 
-REVIEW_TOOL = "submit_review_v3"
+REVIEW_TOOL = "submit_review_v4"
 SPECS = ([("Tests\\Feature\\DApi\\TaskChatTest", 420), ("Tests\\Feature\\DApi\\TaskChatTest", 600)] + [("TaskChatTest", 600)] * 10
          + [("TmpPushProbeTest", 420)] * 2 + [("DeviceTokenGuardTest", 420)] + [("TmpPushProbeTest --in=1f8e8dfe", 420)] * 7)
 

@@ -170,7 +170,7 @@ def after(argv):
     sets = {"terminal": ["terminal"], "file_editor": ["file_editor"], "task_tool_set": ["task"],
             "task_tracker": ["task_tracker"]}
     keep_builtin = {"finish", "think", "submit_task_outcome_v1", "submit_task_outcome_v2", "submit_review_v1",
-                    "submit_review_v2", "submit_review_v3"}
+                    "submit_review_v2", "submit_review_v3", "submit_review_v4"}
     for name in profile.get("tools") or []:
         keep_builtin.update(sets.get(name, [name]))
     browser = "browser_tool_set" in (profile.get("tools") or [])

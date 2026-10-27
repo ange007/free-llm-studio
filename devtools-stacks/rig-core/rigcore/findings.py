@@ -103,8 +103,8 @@ def parse_static_review(text):
         what = str(item.get("what") or "").strip()
         if not what:
             continue
-        findings.append({"severity": sev_key(item),
-                         "where": str(item.get("where") or "").strip()[:120], "what": what[:400]})
+        findings.append(with_patch({"severity": sev_key(item),
+                                    "where": str(item.get("where") or "").strip()[:120], "what": what[:400]}, item.get("patch")))
     need_more_raw = data.get("need_more")
     need_more = [str(p).strip() for p in need_more_raw if str(p or "").strip()][:20] \
         if isinstance(need_more_raw, list) else []
@@ -132,6 +132,88 @@ def improvement_findings(items):
         out.append({"severity": "minor", "kind": kind if kind in IMPROVEMENT_KINDS else "other",
                     "where": str(item.get("where") or "").strip()[:120], "what": what[:400]})
     return out[:MAX_IMPROVEMENTS]
+
+
+# A finding may carry the reviewer's own fix as a unified diff against the head it read (rig-review-2026-10-27-a-finding-carries-its-fix). It goes to the
+# author as a patch to apply, and a small clean one is applied by the rig (`review.patchapply`). A finding without one works as before.
+PATCH_CHARS = 6000
+_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
+_DIFF_LINES = (" ", "+", "-", "@@", "\\", "diff --git ", "index ", "new file mode", "deleted file mode", "old mode", "new mode", "similarity", "rename ")
+
+
+def clean_patch(text):
+    """`text` as a unified diff `git apply` can read, or "": fences and prose around it dropped, a `---`/`+++` path without `a/`/`b/` given one
+    (`git apply` strips one component), and nothing kept that has no file header, no hunk, a binary part or more than `PATCH_CHARS`."""
+    body = str(text or "").replace("\r\n", "\n")
+    if "```" in body:
+        fenced = [c for c in body.split("```")[1::2] if "@@" in c]
+        body = fenced[0].split("\n", 1)[1] if fenced and "\n" in fenced[0] else body
+    lines = body.split("\n")
+    start = next((i for i, ln in enumerate(lines) if ln.startswith(("diff --git ", "--- "))), None)
+    if start is None or "GIT binary patch" in body:
+        return ""
+    out = []
+    for line in lines[start:]:
+        if line and not line.startswith(_DIFF_LINES):
+            break                                         # prose after the diff is not part of it
+        pair = line[len("diff --git "):].split(" ") if line.startswith("diff --git ") else []
+        if len(pair) == 2 and not (pair[0].startswith("a/") and pair[1].startswith("b/")):
+            line = "diff --git a/%s b/%s" % (pair[0].lstrip("/"), pair[1].lstrip("/"))
+        for mark, prefix in (("--- ", "a/"), ("+++ ", "b/")):
+            if line.startswith(mark):
+                path = line[4:].split("\t")[0].strip()
+                if path != "/dev/null" and not path.startswith(prefix):
+                    line = mark + prefix + path.lstrip("/")
+        out.append(line)
+    patch = "\n".join(out).rstrip() + "\n"
+    if len(patch) > PATCH_CHARS or not any(ln.startswith("+++ ") for ln in out) or not any(_HUNK.match(ln) for ln in out):
+        return ""
+    return patch
+
+
+def patch_stats(patch):
+    """{"files": [paths the patch writes], "lines": added + removed lines} of a `clean_patch` text. A deleted file is named by its old path."""
+    files, lines, old = [], 0, ""
+    for line in str(patch or "").split("\n"):
+        if line.startswith("--- "):
+            old = line[4:].strip()
+        elif line.startswith("+++ "):
+            new = line[4:].strip()
+            path = (old if new == "/dev/null" else new)
+            path = path[2:] if path[:2] in ("a/", "b/") else path
+            if path and path != "/dev/null" and path not in files:
+                files.append(path)
+        elif line[:1] in ("+", "-") and not line.startswith(("+++", "---")):
+            lines += 1
+    return {"files": files, "lines": lines}
+
+
+def with_patch(finding, raw_patch):
+    """`finding` with its `patch` when `raw_patch` cleans to one (`clean_patch`), else `finding` as it is."""
+    patch = clean_patch(raw_patch)
+    return dict(finding, patch=patch) if patch else finding
+
+
+def without_patch(finding):
+    """A finding as the round history keeps it: the patch's size instead of its text (a record keeps five rounds)."""
+    if not isinstance(finding, dict) or not finding.get("patch"):
+        return finding
+    return dict({k: v for k, v in finding.items() if k != "patch"}, patch_lines=patch_stats(finding["patch"])["lines"])
+
+
+PATCH_AUTHORS_KEY = "review_patch_by"         # {models, commit, head} on the task record: who wrote the patches the rig applied (`review.patchapply`)
+
+
+def patch_authors(row):
+    """The models that may not read the re-check of the rig's patch commit: the reviewer that wrote the patches (`independence.pick_for_task` leaves them
+    out), until a round lands on a later head (`review.landing` drops the key)."""
+    got = (row or {}).get(PATCH_AUTHORS_KEY)
+    return [str(m) for m in (got.get("models") or []) if m] if isinstance(got, dict) else []
+
+
+def unapplied(findings):
+    """The findings the author still has to answer: every one the rig has not applied the reviewer's patch for (`applied`, `review.patchapply`)."""
+    return [f for f in (findings or []) if isinstance(f, dict) and not f.get("applied")]
 
 
 HASH_WORDS = 7
@@ -241,8 +323,8 @@ def parse_findings(text):
         chunk = body.split("```findings", 1)[1]
         chunk = chunk.split("```", 1)[0]
     else:
-        # The model may have forgotten the fence: we take the lines that look like a finding themselves.
-        chunk = body
+        # The model may have forgotten the fence: we take the lines that look like a finding themselves (a patch's lines are not findings).
+        chunk = body.split("```patch", 1)[0]
     out = []
     for raw in chunk.splitlines():
         line = raw.strip().strip("-*• ")
@@ -261,7 +343,22 @@ def parse_findings(text):
         if not what:
             continue
         out.append({"severity": level, "where": where[:120], "what": what[:400]})
-    return out[:20]
+    out = out[:20]
+    for number, patch in text_patches(body).items():
+        if 1 <= number <= len(out):
+            out[number - 1] = with_patch(out[number - 1], patch)
+    return out
+
+
+def text_patches(text):
+    """{N: diff} from the ```patch N``` blocks a review written as text carries: finding N's suggested fix (the tool's `patch` field, as text)."""
+    found = {}
+    for chunk in str(text or "").split("```patch")[1:]:
+        head, _, rest = chunk.partition("\n")
+        number = head.strip()
+        if number.isdigit():
+            found.setdefault(int(number), rest.split("```", 1)[0])
+    return found
 
 
 def findings_text(items, levels=None):
@@ -290,7 +387,7 @@ def strip_machine_blocks(text):
         flat = line.strip()
         if flat.startswith("```"):
             tag = flat.strip("`").strip().lower()
-            if not skipping and tag in ("state", "findings"):
+            if not skipping and tag.split(" ")[0] in ("state", "findings", "patch"):
                 skipping = True
                 continue
             if skipping:
@@ -328,4 +425,5 @@ SEVERITY_HUMAN = {"blocker": "findings.severity_blocker", "major": "findings.sev
 # the verdict word of a review round that gave none (void round)
 VERDICT_NONE = "no_verdict"
 
-__all__ = ['BLOCKING', 'IMPROVEMENT_KINDS', 'MAX_IMPROVEMENTS', 'improvement_findings', 'HASH_WORDS', 'SEEN_KEEP', 'SEVERITIES', 'SEVERITY_ALIAS', 'SEVERITY_HUMAN', 'STATE_TOKENS', 'VERDICT_CHANGES', 'VERDICT_DIAGNOSIS', 'VERDICT_NONE', 'VERDICT_OK', '_extract_json_object', '_normalize_finding_text', 'clean_test_line', 'finding_hash', 'findings_text', 'mark_repeats', 'parse_arbiter_rulings', 'parse_findings', 'parse_state', 'parse_static_review', 'sev_key', 'strip_machine_blocks', 'verdict_by_rule']
+__all__ = ['BLOCKING', 'IMPROVEMENT_KINDS', 'MAX_IMPROVEMENTS', 'PATCH_AUTHORS_KEY', 'PATCH_CHARS', 'patch_authors', 'clean_patch', 'improvement_findings', 'patch_stats', 'text_patches', 'unapplied',
+           'with_patch', 'without_patch', 'HASH_WORDS', 'SEEN_KEEP', 'SEVERITIES', 'SEVERITY_ALIAS', 'SEVERITY_HUMAN', 'STATE_TOKENS', 'VERDICT_CHANGES', 'VERDICT_DIAGNOSIS', 'VERDICT_NONE', 'VERDICT_OK', '_extract_json_object', '_normalize_finding_text', 'clean_test_line', 'finding_hash', 'findings_text', 'mark_repeats', 'parse_arbiter_rulings', 'parse_findings', 'parse_state', 'parse_static_review', 'sev_key', 'strip_machine_blocks', 'verdict_by_rule']
