@@ -20,7 +20,7 @@ MAX_HEIRS = 3                     # handovers of one task in its lifetime; the 4
 
 # ---------------------------------------------------------------------------------------------------- fix rounds (F07)
 AUTO_FIX_ROUNDS_MAX = 2           # automatic fix rounds the review's changes get (setting `AUTO_FIX_ROUNDS_MAX` overrides)
-SIDE_CAP = 2                      # rounds of each side kind (hygiene, regression, prereview, check, done_refused, build); a round that did not move the head is refunded at most this often (`common.fixbudget`)
+SIDE_CAP = 2                      # rounds of each side kind (hygiene, regression, prereview, check, done_refused, build, patch - the rig applying a reviewer's patch); a round that did not move the head is refunded at most this often (`common.fixbudget`)
 
 # ---------------------------------------------------------------------------------------------------- "N tries, then a person" (F16)
 RECOVERY_LIMIT = 4                # times per assignment the rig changes the model itself (`supervise.stall`)

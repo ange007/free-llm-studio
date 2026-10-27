@@ -1303,7 +1303,7 @@ def clean_round_reason(events, switched):
 
 def open_findings(row):
     """The findings a fresh room must still fix: the review's own, plus a failing validate as one more."""
-    out = [f for f in (row.get("review_findings") or []) if isinstance(f, dict)]
+    out = _findings.unapplied(row.get("review_findings"))          # a finding whose patch the rig applied is not the room's to fix
     if row.get("validate_ok") is False and row.get("validate_line"):
         out.append({"where": "validate_code", "what": "fails: %s" % row.get("validate_line"), "severity": "blocker"})
     return out

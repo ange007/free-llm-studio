@@ -121,6 +121,15 @@ def scope_paths(best, row):
     return set((best or {}).get("files") or []), task_named(row)
 
 
+def outside_task(paths, best, row):
+    """The paths of `paths` outside the task: not touched by the best round (`best`, a snapshot, None: none yet), not named by the task text or
+    an open finding, not a lock file, not the room's own task or plan file. The one scope rule of a round: the round guard (`worse_reasons`) and
+    the rig's own application of a reviewer's patch (`review.patchapply`) both ask it."""
+    files, names = scope_paths(best, row)
+    return [p for p in (paths or []) if p not in files and not path_named(p, names)
+            and p.rsplit("/", 1)[-1] not in LOCK_NAMES and not own_doc(p, row)]
+
+
 def best_snapshot(snaps):
     """The best round so far: fewest failed tests among rounds not judged worse, an unmeasured round
     ranking last, ties going to the later round (it carries the review fixes)."""
@@ -148,10 +157,7 @@ def worse_reasons(best, current, round_facts, row, lang="uk"):
     if dead:
         reasons.append("test files deleted or emptied: " + ", ".join(dead[:5]) if en
                        else _i18n.t("gate.rounds.tests_deleted", files=", ".join(dead[:5])))
-    files, names = scope_paths(best, row)
-    outside = [p for p in (round_facts.get("changed") or [])
-               if p not in files and not path_named(p, names)
-               and p.rsplit("/", 1)[-1] not in LOCK_NAMES and p not in dead and not own_doc(p, row)]
+    outside = [p for p in outside_task(round_facts.get("changed") or [], best, row) if p not in dead]
     if outside:
         reasons.append("files outside the task (%d): %s" % (len(outside), ", ".join(outside[:5])) if en
                        else _i18n.t("gate.rounds.files_outside", n=len(outside), files=", ".join(outside[:5])))
@@ -468,6 +474,6 @@ def pre_review_gate(cid):
     return True
 
 
-__all__ = ['pre_review_fix_note', 'best_snapshot', 'checkpoint_sha', 'copy_checkpoint', 'paths_on_branch', 'failed_count', 'in_lock', 'is_test_path', 'manifest_packages', 'parse_diff',
+__all__ = ['pre_review_fix_note', 'best_snapshot', 'outside_task', 'checkpoint_sha', 'copy_checkpoint', 'paths_on_branch', 'failed_count', 'in_lock', 'is_test_path', 'manifest_packages', 'parse_diff',
            'path_named', 'pre_review_blockers', 'pre_review_gate', 'round_regression_check', 'scan_branch',
            'scan_dependencies', 'scope_paths', 'task_named', 'worse_reasons']

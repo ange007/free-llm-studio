@@ -48,7 +48,7 @@ def test_a_split_record_shows_every_counter_on_its_own(review_server_live):
           prereview_rounds=0, done_refused_rounds=1)
     attempt = _attempt(base_url)
     assert attempt["fix_rounds"] == 1
-    assert attempt["side_rounds"] == {"hygiene": 2, "regression": 1, "prereview": 0, "check": 0, "done_refused": 1, "build": 1}
+    assert attempt["side_rounds"] == {"hygiene": 2, "regression": 1, "prereview": 0, "check": 0, "done_refused": 1, "build": 1, "patch": 0}
 
 
 def test_a_switch_that_did_not_take_is_shown_as_failed(review_server_live):

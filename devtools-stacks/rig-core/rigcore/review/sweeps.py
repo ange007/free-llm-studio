@@ -108,7 +108,7 @@ def stale_changes_candidates():
             verdict = _findings.verdict_by_rule(verdict, row.get("review_findings") or [])
         if verdict != _findings.VERDICT_CHANGES:
             continue                              # a `diagnosis` recorded before it counted as `changes` is swept too
-        if not row.get("review_findings"):
+        if not _findings.unapplied(row.get("review_findings")):     # every finding applied by the rig (`review.patchapply`): its re-check is due, not a round
             continue
         if not _parked.has_own_review(row):
             continue                              # an heir's `changes` is its predecessor's: the findings are in its brief, the round it would start is not its rejection

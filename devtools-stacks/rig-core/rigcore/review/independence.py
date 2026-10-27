@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 
 from rigcore import common as _common
+from rigcore import findings as _findings
 import rigcore.common.config as _config
 import rigcore.common.ladder as _ladder
 import rigcore.common.reviewstrength as _strength
@@ -618,7 +619,8 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
                                 last=str(history[-1].get("model") or "") if history else "",
                                 rotate=bool((row or {}).get("review_rotate")),
                                 # a model that gave no verdict, and one a reviewer room of this head was sent to and that did not answer it (`reviewstrength.unanswered_models`)
-                                exclude=list((row or {}).get("review_void_models") or ()) + _strength.unanswered_models(row), also_authors=also,
+                                exclude=list((row or {}).get("review_void_models") or ()) + _strength.unanswered_models(row) + _findings.patch_authors(row),
+                                also_authors=also,
                                 min_rating=min_rating if min_rating is not None else (row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models,
                                 tolerance=tolerance,
                                 # a second review's last resort (`start.second_review` sets both while it asks), or the first review's deliberate one (`first_review_pick`)

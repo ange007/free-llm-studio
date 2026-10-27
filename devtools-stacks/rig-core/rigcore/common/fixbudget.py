@@ -20,7 +20,7 @@ import rigcore.common.config as _config
 REVIEW = "review"
 SIDE_CAP = _budgets.SIDE_CAP
 SIDE_FIELDS = {"hygiene": "hygiene_rounds", "regression": "regression_rounds", "prereview": "prereview_rounds", "check": "check_fix_rounds",
-               "done_refused": "done_refused_rounds", "build": "build_fix_rounds"}
+               "done_refused": "done_refused_rounds", "build": "build_fix_rounds", "patch": "patch_rounds"}
 MARK = "rounds_split"
 # Every goal-record key of the budget - what a handover to a fresh room must carry.
 COUNTER_KEYS = ("auto_fix_rounds", MARK, "fix_rounds_refunded") + tuple(SIDE_FIELDS.values())

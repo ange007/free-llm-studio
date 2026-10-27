@@ -30,6 +30,7 @@ from rigcore import cards as _cards
 import rigcore.review.escalate as _revescalate
 import rigcore.review.fixround as _revfixround
 import rigcore.review.improvements as _improve
+import rigcore.review.patchapply as _patchapply
 import rigcore.review.start as _revstart
 import rigcore.common.reviewstrength as _strength
 import rigcore.review.verdict as _revverdict
@@ -260,6 +261,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
     else:
         prow["review_rounds"] = int(prow.get("review_rounds") or 0) + 1
         prow.pop("review_void_models", None)
+        prow.pop(_patchapply.AUTHORS_KEY, None)       # a reader other than the patch's author has judged the head it made (`review.patchapply`)
         prow.pop(_revspent.CARRIED_KEY, None)         # a real verdict ends the streak: a later round starts from its own reading
         prow["review_void"] = 0
     shown_round = int(prow.get("review_rounds") or 0) + (1 if void_round else 0)
@@ -326,6 +328,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         entry["findings"] = [{k: v for k, v in f.items() if k != "repeat_of"} for f in entry["findings"]]
         repeats = 0
         entry["unchanged_head"] = True
+    entry["findings"] = [_findings.without_patch(f) for f in entry["findings"]]      # a patch is kept on `review_findings` only, for the round it serves
     if no_commit:
         entry["fix_round_no_commit"] = True
     prow["review_repeats"] = repeats
@@ -393,9 +396,20 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
             _common.log("review:", "%s: the second review after a weak approval did not go: %s" % (str(cid)[:8], str(e)[:100]))
     auto_ran = False
     if verdict == _findings.VERDICT_CHANGES and prow.get("review_findings"):
-        auto_ran = _revfixround.auto_fix_round(cid, prow, spoken)
-        if not auto_ran:
-            auto_ran = _revescalate.escalate_implementer(cid, prow)
+        # a reviewer's small clean patch is applied by the rig (setting `review.patch_apply`; `shadow` only records it): its finding gets no author round,
+        # the moved head gets the gate and a re-check by another reader (rig-review-2026-10-27-a-finding-carries-its-fix)
+        try:
+            patched = _patchapply.apply_round(cid, prow, judged, [entry.get("reviewer_model"), (strength or {}).get("model")], shown_round)
+        except Exception as e:                                    # noqa: BLE001 - the round goes to the author as before
+            patched = None
+            _common.log("review:", "%s: the reviewer's patches were not judged: %s" % (str(cid)[:8], str(e)[:100]))
+        prow = _records.recall_goal(cid) or prow
+        if _findings.unapplied(prow.get("review_findings")):
+            auto_ran = _revfixround.auto_fix_round(cid, prow, spoken)
+            if not auto_ran:
+                auto_ran = _revescalate.escalate_implementer(cid, prow)
+        else:
+            auto_ran = bool(patched and patched.get("commit"))   # every finding applied: the ending pass measures the new head and asks the re-check
     if auto_ran:
         pass
     elif verdict == _findings.VERDICT_NONE and not prow.get("review_stop"):

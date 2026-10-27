@@ -247,6 +247,15 @@ SETTINGS = (
     Setting("consumer_checks", "choice", "off", "operator", options=("off", "shadow", "on"), reload="room",
             owner="rigcore.common.prompts (the library room's consumers sentence)",
             page={"section": "operator", "widget": "segmented"}),
+    # rig-review-2026-10-27-a-finding-carries-its-fix: a reviewer's finding may carry its fix as a patch. `shadow` records which patches the rig would apply
+    # (clean on the reviewed head, inside the task, at most `review.patch_max_lines`) and applies none; `on` applies them in a commit of the rig's own, the gate
+    # and a re-check by another reader follow, and those findings get no author round. Measure the shadow first.
+    Setting("review.patch_apply", "choice", "shadow", "operator", options=("off", "shadow", "on"), reload="read",
+            owner="rigcore.review.patchapply, when a review round that asks for changes lands",
+            page={"section": "operator", "widget": "segmented"}),
+    Setting("review.patch_max_lines", "int", 12, "operator", min=1, max=60, reload="read",
+            owner="rigcore.review.patchapply: the most added plus removed lines of a patch the rig applies itself",
+            page={"section": "operator", "widget": "stepper"}),
     Setting("theme", "choice", "system", "look", scope="browser",
             options=("dark", "light", "system"),
             page={"section": "appearance"}),
