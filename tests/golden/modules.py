@@ -62,8 +62,8 @@ MODULES = {
     "served": """model_family read_served demote_non_serving_head lane_degraded _dominant_rating served_view write_guard""",
     "stability": """_widen_ok widen_blocker widen_lane widen_report widen_notice settle_ties head_failed clearly_better clearly_faster
         hold_head member_dead hold_members parse_urgent urgent_order step_off_failing_head may_lead""",
-    "chain": """chain_for candidates select tail finish plan_lane PASSES _score_the_top _cut_midchain _reorder _widen _settle _hold _step_off _serve _audition _book
-        audition_candidates add_auditions""",
+    "chain": """chain_for candidates select tail finish plan_lane PASSES _score_the_top _cut_midchain _reorder _widen _settle _hold _step_off _serve _audition _book""",
+    "audition": """measured_candidates audition_candidates add_auditions""",
     "writer": """stepped_off load_stepped_off step_off_routes write_stepped_off _twin_fits twin_first leading_deployments lead_rank
         paid_fallback_violations _payload_of _put_payload paid_to_the_tail pinned_head resolve_pinned_candidate pin_admitted route_missing
         as_entry add_standbys alias_stale_links""",

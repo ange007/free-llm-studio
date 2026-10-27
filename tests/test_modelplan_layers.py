@@ -83,7 +83,7 @@ def violations(name, path, layers):
 def test_the_table_is_a_layering_of_twenty_five_modules_and_agrees_with_the_coverage_table():
     import modules as coverage_modules
     layers = _layers()
-    assert len(layers) == 25 and all(isinstance(level, int) and level >= 0 for level in layers.values())
+    assert len(layers) == 26 and all(isinstance(level, int) and level >= 0 for level in layers.values())
     assert set(layers) == set(coverage_modules.MODULES), \
         "tests/golden/modules.py (what the coverage list is cut by) and modelplan.LAYERS name different modules"
     assert max(layers.values()) == layers["cli"] and layers["settings"] == layers["state"] == 0
