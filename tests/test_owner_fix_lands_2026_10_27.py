@@ -27,8 +27,20 @@ import rigcore.common.hooks as hooks
 import rigcore.common.parked as parked
 import rigcore.common.places as places
 
+@pytest.fixture(autouse=True)
+def _this_checkouts_rigcore():
+    """Every test reads this checkout's rigcore: a host script another test loaded can put the INSTALLED release first on the
+    path, and a later `import rigcore.X` would then take that older copy (no `not_current_attempt`, no `started_of`)."""
+    global hooks, parked, places
+    conftest._purge_rigcore()
+    import rigcore.common.hooks as hooks
+    import rigcore.common.parked as parked
+    import rigcore.common.places as places
+    yield
+
+
 ROOT = conftest.REPO_ROOT
-B2ED = "b2ed8f46-6bb8-4405-99d6-c70501977f62"
+B2ED ="b2ed8f46-6bb8-4405-99d6-c70501977f62"
 H859 = "859ef521-ce0c-463b-8ce0-33e567e796fe"
 H8A2 = "8a21936a-26f6-4107-aa59-86e50db1c296"
 TASK = "efi-a11y-combobox-label-and-focus-s2-combobox-trigger-aria"
