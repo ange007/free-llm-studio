@@ -63,8 +63,8 @@ MIN_CALLS = 100
 
 
 def agent_lanes(pol=None):
-    """The lanes a room runs its steps on: every role whose shape is `loop`, in the roles table's order."""
-    return list(lane_roles.lanes_where(pol or {}, "shape", "loop"))
+    """The lanes a room runs its steps on: every loop role a room may run on (`lane_roles.loop_lanes`), in the roles table's order."""
+    return lane_roles.loop_lanes(pol or {})
 
 
 def sql(lanes, hours=WINDOW_HOURS, min_prompt=MIN_PROMPT_TOKENS, gap_minutes=GAP_MINUTES):

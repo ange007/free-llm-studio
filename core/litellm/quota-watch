@@ -334,7 +334,10 @@ def step_lanes(text):
 
     def clean(names):
         return tuple(str(n) for n in names if re.fullmatch(r"[A-Za-z0-9_-]+", str(n)))
-    return clean(lane_roles.lanes_where(pol, "tools", True)) or clean(lane_roles.lanes_where({}, "tools", True))
+
+    def rooms(where):
+        return [n for n in lane_roles.lanes_where(where, "tools", True) if lane_roles.room_may_run(lane_roles.role_of(n, where))]
+    return clean(rooms(pol)) or clean(rooms({}))
 
 
 def asked_rows(lanes, hours):

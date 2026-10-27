@@ -260,6 +260,16 @@ def lanes_where(pol, field, value=True):
     return [lane for lane, spec in table(pol).items() if spec.get(field) == value]
 
 
+def room_may_run(spec):
+    """True for a role a room may call (`rooms` not refused): the one rule that keeps a person's lane (`interactive`) out of what a room's statistics count."""
+    return spec.get("rooms") is not False
+
+
+def loop_lanes(pol=None):
+    """The lanes of a room's own agent loop: shape `loop` and `room_may_run`. A loop lane a person's tool uses (`interactive`) is not among them."""
+    return [lane for lane, spec in table(pol).items() if spec.get("shape") == "loop" and room_may_run(spec)]
+
+
 # The clock of a lane that waits for its answer (`head_p95_max` over the link timeout): the head's row is given the bound as its timeout, and the chain
 # a budget for the head and one more link, so the bound the planner picks heads by is a bound the gateway holds them to (a head the planner admits at p95
 # 250 s and the gateway cuts at 120 s would burn 120 s and fall to the next link on every slow call).

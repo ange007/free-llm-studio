@@ -141,6 +141,7 @@ litellm/workstation-key	{prefix}/bin/workstation-key	755	tool	-
 # the planner: one release of the modelplan package, its entry and its launcher
 litellm/model-plan	{lib}/modelplan/_entry.py	644	planner	-
 litellm/modelplan/answering.py	{lib}/modelplan/answering.py	644	planner	-
+litellm/modelplan/audition.py	{lib}/modelplan/audition.py	644	planner	-
 litellm/modelplan/candidates.py	{lib}/modelplan/candidates.py	644	planner	-
 litellm/modelplan/chain.py	{lib}/modelplan/chain.py	644	planner	-
 litellm/modelplan/cli.py	{lib}/modelplan/cli.py	644	planner	-

@@ -74,6 +74,7 @@ from modelplan.cli import *  # noqa: F401,F403
 from modelplan.write import *  # noqa: F401,F403
 from modelplan.preview import *  # noqa: F401,F403
 from modelplan.chain import *  # noqa: F401,F403
+from modelplan.audition import *  # noqa: F401,F403
 from modelplan.writer import *  # noqa: F401,F403
 from modelplan.stability import *  # noqa: F401,F403
 from modelplan.served import *  # noqa: F401,F403

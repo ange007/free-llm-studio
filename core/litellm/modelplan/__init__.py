@@ -49,6 +49,7 @@ LAYERS = {
     "lane_order": 7,    # the order of an agent lane's chain by rating class and band, who of the head group leads it, and what the outcome class changes there (shadow report)
     "served": 7,        # read_served, demote_non_serving_head, lane_degraded, write_guard: who really answers a lane (the spend log) and what the plan does about it
     "stability": 7,     # widen_lane, settle_ties, hold_head, hold_members, urgent order
+    "audition": 7,     # the late links a lane auditions: measured passes, unrated providers, add_auditions (the last pass of plan_lane)
     "chain": 8,         # chain_for as stages, plan_lane as a pass list
     "writer": 8,        # step-off, twin, pin, as_entry, standbys, alias repair, paid_to_the_tail
     "preview": 9,       # the read-only phases of main(): pool, check, --dry-run, the agent-lane printer

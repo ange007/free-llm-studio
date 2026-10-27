@@ -399,6 +399,10 @@ try:
     lane_served = importlib.import_module("lane_served")
     check("no room lane counts it (`lane_served.room_lanes`: the lanes a room's conversation runs on)", LANE not in lane_served.room_lanes() and "code" in lane_served.room_lanes(),
           str(lane_served.room_lanes()))
+    cache_share, lane_roles_mod = importlib.import_module("cache_share"), importlib.import_module("lane_roles")
+    check("...nor the room statistics (`cache_share.agent_lanes`, the step lanes of quota-watch: one rule, `lane_roles.loop_lanes`)",
+          LANE not in cache_share.agent_lanes({}) and "code" in cache_share.agent_lanes({}) and cache_share.agent_lanes({}) == lane_roles_mod.loop_lanes({}),
+          str(cache_share.agent_lanes({})))
     room_gate = importlib.import_module("room_gate")
 
     def caller(alias):
