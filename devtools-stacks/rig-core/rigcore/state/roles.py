@@ -74,9 +74,13 @@ def live_of(row, silent, limits, fresh):
 
 
 def holds_a_place(room):
-    """True when the room holds a place of its project: the holder, or an attempt that is working (the owner's second room, a resumed room).
-    A helper is a lane and never a place; an attempt that is done or an orphan holds nothing."""
-    return room["kind"] == "attempt" and room["role"] not in ("done", "orphan") and (room["role"] == "current" or room["live"] in NEEDS_PLACE)
+    """True when the room holds a place of its project: the holder, unless it is a silent room the dispatcher has let go (`released`:
+    `places.released`, the one hold rule - it stays the task's holder and its card says the next room continues its branch), or an attempt
+    that is working (the owner's second room, a resumed room). A helper is a lane and never a place; an attempt that is done or an orphan holds
+    nothing."""
+    if room["kind"] != "attempt" or room["role"] in ("done", "orphan"):
+        return False
+    return room["live"] in NEEDS_PLACE or (room["role"] == "current" and not room.get("released"))
 
 
 def task_filed_as(bundle, project, task):
@@ -142,7 +146,8 @@ def _base_room(row, goal, now, limits, fresh, bundle):
             "holds_place": False, "last_step": row["last_step"], "branch": row["branch"], "inherit_of": row.get("inherit_of") or "", "branch_shared_with": [], "ahead": (refs.get("ahead") or {}).get(row["branch"]),
             "created": at_of(row["created"]), "updated": row["updated"], "merged": bool(row["merged"]), "merge_ok": bool(row["merge_ok"]),
             "reviewed": bool(row["reviewed"]), "review_verdict": row["review_verdict"], "test_green": (goal or {}).get("test_green"),
-            "record_at": float((goal or {}).get("written_at") or 0), "card": None, "close": None}
+            "record_at": float((goal or {}).get("written_at") or 0), "card": None, "close": None,
+            "released": _places.released(row["status"], goal, row["last_step"], now)}
 
 
 def _eligible(room, goal, edit, bundle):

@@ -16,7 +16,7 @@ Covers:
     four refusals in a row.
   * `project_usable()`: a project mid-backoff is held with how long is left; once the window has
     passed, it is usable again.
-  * `room_still_holds()`: empty, merged, a status outside DISPATCH_HOLD_STATES, and a non-recommended
+  * `room_still_holds()`: empty, merged, a status `places.holds_place` refuses, and a non-recommended
     attempt when a recommended one is known, all read as "does not hold"; an active, recommended (or
     unranked) room still holds.
   * `judge_task()`: a task whose only room is merged and finished, or superseded and finished, is
@@ -134,7 +134,7 @@ def test_room_still_holds_merged_room_holds_nothing_pie_js_19(tmp_path):
 
 
 def test_room_still_holds_finished_status_holds_nothing_pie_js_15(tmp_path):
-    """pie-js-15: room 0c6429f5, status finished (not merged) - outside DISPATCH_HOLD_STATES."""
+    """pie-js-15: room 0c6429f5, status finished (not merged) - holds no place by `places.holds_place`."""
     ad = conftest.load_autodispatch(tmp_path)
     assert ad.room_still_holds(_room(status="finished", cid="0c6429f5")) is False
 

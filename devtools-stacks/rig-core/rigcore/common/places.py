@@ -341,6 +341,23 @@ def stale(held, step_at, now=None):
 WORKING_STATES = ("running", "starting", "waiting_for_confirmation")      # a room in one of these is doing (or is about to do) its task's work
 
 
+def released(status, held, step_at, now=None):
+    """True when a silent room (`SILENT_STATES`) is `stale`: it holds no place and no file claim, however it ranks among its task's attempts.
+    Its task is dispatchable again, and the next room continues its branch. THE answer the dispatcher (`holds_place`), the state model
+    (`roles.holds_a_place`) and the pages' card (`states.task_state`, reason `released`) all give for a paused holder past `HOLD_SILENT_MIN`
+    (2026-10-27: the model kept 15 tasks' places for paused rooms silent 30-100 h while the dispatcher had let them go after 6 h)."""
+    return str(status or "").lower() in SILENT_STATES and stale(held, step_at, now)
+
+
+def holds_place(status, held, step_at, now=None):
+    """Whether a room of an open task holds its project's place (and its file claims): a working room does; a silent one only until it is
+    `released`; any other state (error, finished) does not. `step_at` as for `stale` (an epoch, a function, or None for an unknown age)."""
+    status = str(status or "").lower()
+    if status in WORKING_STATES:
+        return True
+    return status in SILENT_STATES and not released(status, held, step_at, now)
+
+
 def _row_projects(row):
     """The projects of a room row: `room_row`'s list, or the panel row's `project` and comma-separated `projects`."""
     projects = row.get("projects")
@@ -508,5 +525,5 @@ def named(refusal):
     return ", ".join(str(entry["cid"])[:8] for entry in refusal["rooms"])
 
 
-__all__ = ['ended_by_rig', 'LADDER_ENDS', 'superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
+__all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
            'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'SILENT_STATES']

@@ -89,7 +89,6 @@
   "DENIED_TEXT": "telegram.access",
   "DENY_PROJECTS": "dispatcher.knobs",
   "DIFF_SMELLS": "review.static",
-  "DISPATCH_HOLD_STATES": "dispatcher.rooms",
   "DOCS_ONLY_EXT": "gate.validate",
   "ECHO_WINDOW": "common.config",
   "EVENT_PAGES": "common.config",

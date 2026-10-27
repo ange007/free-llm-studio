@@ -182,6 +182,10 @@ def dash_rooms():
                 # which the hourly sweep resumes once (`rigcore.unexplained`). Read for a paused room only.
                 "pause_why": (_places.pause_why(_stores.goal(conv["id"]), step, tags)
                               if conv.get("execution_status") == "paused" else ""),
+                # A silent room past the hold (`places.released`, the rule the dispatcher and the state model read): it holds no place, and the
+                # task's card says the next room continues its branch (`states.task_state`, reason `released`).
+                "released": (_places.released(conv.get("execution_status"), _stores.goal(conv["id"]), step)
+                             if conv.get("execution_status") in _places.SILENT_STATES else False),
                 # Tokens come from the gateway for a keyed room and from the canvas for one
                 # without a key, and the reason is a regression this change caused and then repaired.
                 # Installing a room's key means calling `switch_llm`, and a switched conversation

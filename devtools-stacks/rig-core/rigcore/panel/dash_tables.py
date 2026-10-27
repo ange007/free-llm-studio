@@ -233,6 +233,9 @@ def dash_tasks():
                               last_step=(_roomadmission.room_last_step(cid, str(room.get("created_at") or ""))
                                          if exec_status in _places.SILENT_STATES else None),
                               **(_stores.stall_of(cid, bridge) if exec_status in ("running", "idle", "paused") else {}))
+                    # silent past the hold: no place, the next room continues the branch (`places.released`, the dispatcher's and the model's rule)
+                    row["released"] = (_places.released(exec_status, _stores.goal(cid), row["last_step"])
+                                       if exec_status in _places.SILENT_STATES else False)
                     room_candidates.setdefault(tag, {})[cid] = row
                     if _places.speaks_for_task(room.get("tags") or {}, _stores.goal(cid)):     # never a reviewer, never a room whose task moved on
                         speakers.setdefault(tag, {})[cid] = row

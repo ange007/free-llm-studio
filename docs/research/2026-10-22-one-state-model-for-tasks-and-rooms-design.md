@@ -190,6 +190,11 @@ Spend, tokens and event counts are not state. They stay in `dash_rooms`, joined 
 
 `places.HOLD_SILENT_MIN` (6 h) stops being a second rule. Its job, keeping a place while a room is quiet, is done by `holds_place` below together with the holder rule.
 
+Ruled 2026-10-27 (`docs/TASKS/done/rig-state-2026-10-27-a-stale-current-room-would-hold-its-place-forever.md`): `HOLD_SILENT_MIN` is not deleted, it
+became THE one rule. `places.released` (a silent room that `places.stale` lets go) / `places.holds_place` are read by the dispatcher
+(`room_still_holds`), the model (`roles.holds_a_place`: a released holder stays the task's holder and holds no place) and the pages' room rows; the
+task reads `queued` / `released` (the next room continues its branch). Without it step 8 would have kept 15 tasks' places for rooms paused 30-100 h.
+
 **Room kinds and roles.** A room's `kind` is `attempt`, `reviewer`, `resolver` or `service`, read from its tags. Roles are decided in this order, first match wins:
 
 1. `done`: the attempt is merged and that merge is newer than the task's last re-open; or the task's file is in `done/` on the base.
@@ -418,7 +423,7 @@ The model gives every non-`current` room a `close` plan. It is shown only from s
 - `stale_room`;
 - the room choices inside `fix_round_startable`, `recommended_of_tasks` and `fix_round_will_start`;
 - `superseded.run` / `candidates` / `done_candidates` / `stale_candidates`, with `run`'s revoke pass;
-- the `HOLD_SILENT_MIN` rule.
+- ~~the `HOLD_SILENT_MIN` rule~~ - kept: it is `places.released`, the one hold rule (ruling of 2026-10-27, above).
 
 **Installs** come in five batches: 1-3, 4-7a, 7b, 8-9 and 10-12. Each batch gets one full suite, and the other steps run `--affected`.
 

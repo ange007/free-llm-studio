@@ -3,7 +3,6 @@
 "BASE_BROKEN_RECHECK_S": "value",
 "BUSY_STATES": "value",
 "DENY_PROJECTS": "value",
-"DISPATCH_HOLD_STATES": "value",
 "FAILURE_MIN_CALLS": "value",
 "FAILURE_RETRY_COOLOFF_MIN": "value",
 "GOAL_DIR": "value",

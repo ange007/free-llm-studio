@@ -207,19 +207,18 @@ def streak_all_bad(judged):
 # own status or the bridge's own `merged` tag - measured live, pie-js-19's room 0b043ca4 was `merged:
 # true` and `status: finished` and still refused a re-dispatch with "room 0b043ca4 is on it", and
 # pie-js-15's room 0c6429f5 - the legacy attempt, its own worktree broken, superseded by 902c23b8 - held
-# the task the same way. `DISPATCH_HOLD_STATES` mirrors review-server's own `dispatch_room_holds()` (the
-# guard the panel's own dispatch button already obeys) exactly, so the two never disagree about the same
-# room; `recommended_cid`, when review-server knows one (`row["recommended_cid"]`, dash_tasks()'s own
+# the task the same way. The status rule is `places.holds_place` (review-server's `dispatch_room_holds()` and the state
+# model's `roles.holds_a_place` read the same `places.stale`), so none of them disagree about the same room;
+# `recommended_cid`, when review-server knows one (`row["recommended_cid"]`, dash_tasks()'s own
 # `pick_recommended_attempt()` result), makes a non-recommended attempt hold nothing either.
-DISPATCH_HOLD_STATES = _places.HOLD_STATES
 
 
 def room_still_holds(room_row, recommended_cid=""):
     """True while `row["room"]` (dash_tasks()'s own per-task room dict) is a room this rig should still
     treat as "on it". False for an empty dict (no room at all), a room the bridge recorded as `merged`,
-    a room that is not the task's recommended attempt when one is known, and a room whose own status is
-    not one of DISPATCH_HOLD_STATES (a silent one only while places.stale() says it has not handed
-    over or gone silent)."""
+    a room that is not the task's recommended attempt when one is known, and a room that holds no place by
+    `places.holds_place` (a silent one only until `places.released`: handed over, ended, or silent past
+    HOLD_SILENT_MIN) - the rule the state model's holder reads too."""
     if not room_row:
         return False
     if str(room_row.get("merged") or "").strip().lower() in _places.TRUE_TAGS:
@@ -228,9 +227,8 @@ def room_still_holds(room_row, recommended_cid=""):
     if recommended_cid and cid8 and recommended_cid != cid8:
         return False
     status = str(room_row.get("status") or "")
-    if status in _places.SILENT_STATES:
-        return not _places.stale(_records.peek_goal(str(room_row.get("cid") or ""), _knobs.GOAL_DIR), room_row.get("last_step"))
-    return status in DISPATCH_HOLD_STATES
+    held = _records.peek_goal(str(room_row.get("cid") or ""), _knobs.GOAL_DIR) if status in _places.SILENT_STATES else None
+    return _places.holds_place(status, held, room_row.get("last_step"))
 
 
 def fix_round_will_start(project, task, room):
@@ -379,4 +377,4 @@ def project_locks(rows):
     return busy, troubled, released_pauses, released_errors
 
 
-__all__ = ['DISPATCH_HOLD_STATES', 'lost_call_why', 'merged_tasks', 'task_merged', 'RUNAWAY_CALLS', 'RUNAWAY_HOURS', 'STALE_IDLE_MIN', 'fix_round_will_start', 'place_rows', 'project_locks', 'retried_empties', 'room_ended_badly', 'room_holds_nothing', 'room_still_holds', 'round_task_hold', 'rounds_that_may_start', 'scheduler_failure_streak', 'stale_room', 'streak_all_bad', 'stuck_still_calling']
+__all__ = ['lost_call_why', 'merged_tasks', 'task_merged', 'RUNAWAY_CALLS', 'RUNAWAY_HOURS', 'STALE_IDLE_MIN', 'fix_round_will_start', 'place_rows', 'project_locks', 'retried_empties', 'room_ended_badly', 'room_holds_nothing', 'room_still_holds', 'round_task_hold', 'rounds_that_may_start', 'scheduler_failure_streak', 'stale_room', 'streak_all_bad', 'stuck_still_calling']

@@ -71,7 +71,8 @@ def _room_dict(row, room, bundle, ask):
             "outcome", "outcome_note", "fail_code", "pending_action", "auto_fix_rounds", "review_rounds", "review_cid", "review_verdict", "held", "held_attempts",
             "held_gave_up")
     out = {key: row[key] for key in keys}
-    out.update(room_id=row["cid"], cid=row["cid"][:8], merged=room["merged"], deciding=dec, dead=room["live"] == "stuck", ask_open=bool(ask))
+    out.update(room_id=row["cid"], cid=row["cid"][:8], merged=room["merged"], deciding=dec, dead=room["live"] == "stuck", ask_open=bool(ask),
+               released=room["released"])
     return out
 
 
@@ -240,6 +241,6 @@ def _rooms_out(bundle, rooms, tasks, now):
         ctx = {"now": now, "grace_h": policy.get("close_grace_h"), "holder": holder, "holder_since": task.get("holder_since"), "stop": stop,
                "heirs": heirs.get(_roles.short_id(cid), [])}
         room["close"] = _closeplan.close_plan(room, goals.get(cid), ctx)
-        out[cid] = {key: room[key] for key in ("project", "task", "kind", "role", "of", "origin", "status", "live", "silent_min", "holds_place", "branch",
+        out[cid] = {key: room[key] for key in ("project", "task", "kind", "role", "of", "origin", "status", "live", "silent_min", "holds_place", "released", "branch",
                                                "branch_shared_with", "ahead", "card", "close")}
     return out

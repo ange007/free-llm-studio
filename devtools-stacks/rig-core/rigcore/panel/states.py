@@ -65,7 +65,7 @@ STOP_CODES = ("own_repo", "project_paused", "project_held", "project_off", "take
 DISPATCHER_ONLY = ("own_repo", "project_off")
 # What such a task waits for when the rig would be the one to move it: a room to be started on it. A hold also refuses a fix round (`admission.task_hold_refusal`),
 # the dispatcher's own refusal (`own_repo`) does not: the bridge still runs a fix round there. Everything else (a review, a look, a merge) is the bridge's and goes on.
-WAITS_FOR_A_ROOM = ("queued", "depends_on", "blocked_on", "retry_rung")
+WAITS_FOR_A_ROOM = ("queued", "depends_on", "blocked_on", "retry_rung", "released")
 WAITS_FOR_A_ROOM_HELD = WAITS_FOR_A_ROOM + ("gate_failing", "fix_round_pending")
 
 
@@ -208,6 +208,8 @@ def _judge(task, room, open_ids, automerge):
     if status == "paused":
         if room.get("stall_gave_up"):                       # the guard's ladder is spent and it stopped the room: a person has to look
             return _answer("gaveup", "stall_gave_up", tries=int(room.get("stall_tries") or room.get("stall_of") or 0))
+        if room.get("released"):                            # silent past the hold (`places.released`): it holds no place, the next room continues its branch
+            return _answer("queued", "released")
         return _answer("paused", "paused")
     revive = reviving(room)
     if revive:                                              # silent, and the stall guard is still reviving it: the rig's turn, try n of N
