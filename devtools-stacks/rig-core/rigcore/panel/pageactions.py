@@ -13,7 +13,6 @@ import rigcore.common.filestore as _fs
 import rigcore.common.holds as _holds
 import rigcore.common.parkclose as _parkclose
 import rigcore.common.parked as _parked
-import rigcore.common.places as _places
 import rigcore.common.projectmode as _projectmode
 import rigcore.common.settings as rig_settings
 import rigcore.common.taskdone as _taskdone
@@ -221,7 +220,7 @@ def _room_ref(asked):
 def working_rows():
     """The conversations as `rigcore.panel.working` reads them, fresh from the canvas (not the 30 s `dash_rooms` cache: a refusal must see
     a room that started a moment ago)."""
-    items = (_legacy_panel.canvas("/api/conversations/search?limit=%d" % _places.ROOM_LIST_LIMIT, timeout=30) or {}).get("items") or []
+    items = _legacy_panel.canvas_rooms(timeout=30)
     return [{"cid": str(i.get("id") or ""), "status": str(i.get("execution_status") or ""), "project": str((i.get("tags") or {}).get("project") or ""),
              "task": str((i.get("tags") or {}).get("task") or (i.get("title") or "")[:60]), "review_of": str((i.get("tags") or {}).get("reviewof") or "")}
             for i in items]

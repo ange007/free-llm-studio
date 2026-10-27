@@ -16,6 +16,7 @@ import types
 import pytest
 
 import conftest
+import rigcore.common.attemptrank as _rank
 
 TOOL = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "canvas-workspace", "rig-tools", "canvas_ui_tool.py")
 TIERS = [{"alias": "code", "model": "x"}, {"alias": "strong", "model": "y"}]
@@ -86,23 +87,21 @@ def test_no_heir_means_the_old_behaviour_the_round_on_the_current_lane(bridge, m
 # ---------------------------------------------------------------------------------------------- 2. attempts
 
 def test_a_red_attempt_never_beats_a_green_one(tmp_path):
-    rs = conftest.load_review_server(tmp_path)
     red = {"cid": "a4f8069b", "merge_ok": False, "reviewed": True, "test_green": False, "updated": 900, "ahead": 3}
     green = {"cid": "96a5463c", "merge_ok": False, "reviewed": False, "test_green": True, "updated": 100, "ahead": 2}
-    assert rs.pick_recommended_attempt([red, green])["cid"] == "96a5463c"
-    assert rs.pick_recommended_attempt([green, red])["cid"] == "96a5463c"
+    assert _rank.pick_recommended_attempt([red, green])["cid"] == "96a5463c"
+    assert _rank.pick_recommended_attempt([green, red])["cid"] == "96a5463c"
 
 
 def test_a_green_run_outranks_recency_and_unmeasured_rules_are_unchanged(tmp_path):
-    rs = conftest.load_review_server(tmp_path)
     new = {"cid": "new", "test_green": None, "updated": 900}
     old_green = {"cid": "old", "test_green": True, "updated": 100}
-    assert rs.pick_recommended_attempt([new, old_green])["cid"] == "old"
-    assert rs.pick_recommended_attempt([new, {"cid": "old2", "test_green": None, "updated": 100}])["cid"] == "new"
+    assert _rank.pick_recommended_attempt([new, old_green])["cid"] == "old"
+    assert _rank.pick_recommended_attempt([new, {"cid": "old2", "test_green": None, "updated": 100}])["cid"] == "new"
     mergeable = {"cid": "m", "merge_ok": True, "test_green": None, "updated": 1}
-    assert rs.pick_recommended_attempt([old_green, mergeable])["cid"] == "m"
+    assert _rank.pick_recommended_attempt([old_green, mergeable])["cid"] == "m"
     only_red = [{"cid": "r1", "test_green": False, "updated": 1}, {"cid": "r2", "test_green": False, "updated": 2}]
-    assert rs.pick_recommended_attempt(only_red)["cid"] == "r2", "with no green anywhere, red is not penalised"
+    assert _rank.pick_recommended_attempt(only_red)["cid"] == "r2", "with no green anywhere, red is not penalised"
 
 
 # ---------------------------------------------------------------------------------------------- 3. condenser

@@ -92,9 +92,11 @@ def shadow_pass(folder, snapshot, memory, pages, say=print):
     """Read the pages, log the tasks on which the model answers otherwise. `pages()` returns what `shadow.read_pages` does."""
     diffs = _shadow.diff_answers(snapshot, _shadow.page_answers(pages()))
     count = _shadow.log_new_differences(folder, diffs, memory.setdefault("shadow_last", {}), snapshot["at"], snapshot["build"], say)
-    if count != memory.get("shadow_count"):
-        say("shadow: %d of %d open tasks differ from the pages" % (count, len(snapshot["tasks"])))
-        memory["shadow_count"] = count
+    standing = _shadow.standing_count(diffs, memory.setdefault("shadow_age", {}))
+    if (count, standing) != memory.get("shadow_count"):
+        say("shadow: %d of %d open tasks differ from the pages, %d standing (the same for %d passes)" % (count, len(snapshot["tasks"]), standing,
+                                                                                                        _shadow.STANDING_PASSES))
+        memory["shadow_count"] = (count, standing)
     return count
 
 

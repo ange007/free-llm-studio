@@ -1088,7 +1088,7 @@ def child_room_ids(cid):
         where = str((info.get("workspace") or {}).get("working_dir") or "")
         if (info.get("tags") or {}).get("reviewof"):
             where = ""                                            # a reviewer has no tree of its own: the one it stands in is its subject's
-        listed = oh_get("/conversations/search", limit=_places.ROOM_LIST_LIMIT).get("items") or []
+        listed = _places.every_room(lambda params: oh_get("/conversations/search", **params))
     except Exception as e:                                        # noqa: BLE001
         _common.log("stop:", "%s: its child rooms not listed - %s" % (str(cid)[:8], str(e)[:100]))
         return []

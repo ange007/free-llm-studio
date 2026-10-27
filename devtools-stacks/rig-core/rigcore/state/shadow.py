@@ -12,6 +12,7 @@ import rigcore.common.filestore as _fs
 
 PANEL = "http://localhost:8099"
 SHADOW_EVERY_S = 60
+STANDING_PASSES = 3                # a difference the same for this many passes (3 min, past every page cache) is a rule difference
 SHADOW_FILE = "shadow.jsonl"
 KEEP_ROWS = 20000
 FIELDS = ("state", "next_actor", "code", "room", "dash_room")
@@ -75,6 +76,20 @@ def log_new_differences(folder, diffs, last, at, build, say=print):
     last.clear()
     last.update(seen)
     return len(diffs)
+
+
+def standing_count(diffs, age):
+    """How many differences have stood unchanged for STANDING_PASSES passes in a row (`age`: `{key: [signature, passes]}`, updated in place). The pages
+    are cached up to 120 s and the model is rebuilt every 20 s, so a difference younger than that is the two reading at different moments, not two
+    rules: only a standing one says a rule differs (2026-10-27: 529 rows in a day, most of them a step the pages had not caught up with yet)."""
+    seen = {}
+    for diff in diffs:
+        signature = json.dumps([diff["new"], diff["old"]], sort_keys=True)
+        before = age.get(diff["key"])
+        seen[diff["key"]] = [signature, before[1] + 1 if before and before[0] == signature else 1]
+    age.clear()
+    age.update(seen)
+    return sum(1 for _sig, passes in seen.values() if passes >= STANDING_PASSES)
 
 
 def _brief_answer(answer):

@@ -10,6 +10,7 @@ import os
 from importlib.machinery import SourceFileLoader
 
 import conftest  # noqa: F401 - puts rigcore on the path
+import rigcore.common.attemptrank as _rank
 from rigcore.common import parked
 from rigcore.review import fixround
 
@@ -29,20 +30,20 @@ def _card(cid, status="", verdict="", **extra):
 def test_a_dead_newer_attempt_does_not_outrank_the_reviewed_one_with_a_blocker():
     reviewed = _card("60c7b25c", "idle", "changes", updated=1)
     dead = _card("4eafa5e6", "error", updated=9)
-    assert server.pick_recommended_attempt([dead, reviewed]) is reviewed
+    assert _rank.pick_recommended_attempt([dead, reviewed]) is reviewed
     stuck = _card("461f2e75", "stuck", updated=9)
-    assert server.pick_recommended_attempt([stuck, reviewed]) is reviewed
+    assert _rank.pick_recommended_attempt([stuck, reviewed]) is reviewed
 
 
 def test_open_findings_beat_a_newer_attempt_that_is_merely_alive():
     reviewed = _card("a", "idle", "changes", updated=1)
     fresh = _card("b", "running", updated=9)
-    assert server.pick_recommended_attempt([fresh, reviewed]) is reviewed
+    assert _rank.pick_recommended_attempt([fresh, reviewed]) is reviewed
 
 
 def test_a_dead_attempt_is_still_recommended_when_it_is_the_only_one():
     only = _card("a", "error")
-    assert server.pick_recommended_attempt([only]) is only
+    assert _rank.pick_recommended_attempt([only]) is only
 
 
 def _waiting(**extra):

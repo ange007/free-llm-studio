@@ -38,10 +38,24 @@ SILENT_STATES = ("paused", "idle", "stuck")
 # yes/no is not.
 LANE_STATES = ("running",)
 PARALLEL_MIN, PARALLEL_MAX, PARALLEL_DEFAULT = 1, 3, 1
-# How many conversations a reader of "who holds a place" asks the canvas for: the panel's admission and the room list the dispatcher counts from
-# must see the same rooms (a waiting room past a shorter list held its project for the panel and for nobody else).
-ROOM_LIST_LIMIT = 100
+ROOM_PAGE = 100                   # conversations per page of the canvas list (`every_room`)
+ROOM_PAGES = 10                   # ... and the most pages read: past this a room is invisible to every reader alike
 TRUE_TAGS = ("1", "true", "yes")
+
+
+def every_room(get_page, pages=ROOM_PAGES):
+    """Every conversation the canvas lists, a page at a time: THE room list. `get_page(params)` answers the canvas's `conversations/search` with
+    `params` (`{"limit": ROOM_PAGE}`, then `page_id`); it raises when the canvas does, and so does this. Every reader of "which rooms exist" reads it,
+    so none sees a room another misses: 2026-10-27, the canvas held 126 rooms, the state model read them all, the task list read the newest 40 and
+    admission 100, and 15 open tasks whose only attempt was an older paused room had no room on the pages (the rig-state shadow)."""
+    items, page = [], ""
+    for _n in range(pages):
+        body = get_page(dict({"limit": ROOM_PAGE}, **({"page_id": page} if page else {}))) or {}
+        items += [i for i in (body.get("items") or []) if isinstance(i, dict)]
+        page = str(body.get("next_page_id") or "")
+        if not page:
+            break
+    return items
 
 
 def abandoned(held):
@@ -79,6 +93,24 @@ def task_moved_on(held):
     from the park at 00:35 on 2026-10-21 and no automatic path could ever wake it. A stop whose reason is unknown or a person's is not one."""
     stop = (held or {}).get(OPERATOR_STOP)
     return isinstance(stop, dict) and str(stop.get("why") or "").startswith(TASK_MOVED_ON_WHY)
+
+
+def room_kind(tags, held):
+    """`reviewer | resolver | attempt | service`: what a room is for its task, from its canvas tags and its goal record - THE reading the state model
+    (`state.inputs`) and the task list (`panel.dash_tables`) share. A reviewer or a resolver is a helper: it never speaks for the task it is tagged with
+    (2026-10-27: the task list named reviewer ac04d4c6 as efi-i18n's room, the canvas listing it after the attempt it reviewed)."""
+    tags, held = tags or {}, held or {}
+    if tags.get("reviewof") or held.get("review_of"):
+        return "reviewer"
+    if held.get("conflict_of"):
+        return "resolver"
+    return "attempt" if tags.get("task") else "service"
+
+
+def speaks_for_task(tags, held):
+    """True when a room tagged with a task may be the room that task is judged by: an attempt (`room_kind`) the rig did not stop because its task moved
+    on (`task_moved_on`: nobody comes back to it). The state model's holder rules and the task list's room both start from it."""
+    return room_kind(tags, held) == "attempt" and not task_moved_on(held)
 
 
 def stopped_by_hand(held):
@@ -477,4 +509,4 @@ def named(refusal):
 
 
 __all__ = ['ended_by_rig', 'LADDER_ENDS', 'superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
-           'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_LIST_LIMIT', 'SILENT_STATES']
+           'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'SILENT_STATES']

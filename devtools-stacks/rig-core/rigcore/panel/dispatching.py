@@ -105,7 +105,7 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
         # The row carries the short id; the API wants the whole one.
         full = held_by
         try:
-            for room in (_legacy_panel.canvas("/api/conversations/search?limit=40", timeout=45).get("items") or []):
+            for room in _legacy_panel.canvas_rooms(timeout=45):
                 if str(room.get("id") or "").startswith(held_by):
                     full = str(room["id"])
                     break

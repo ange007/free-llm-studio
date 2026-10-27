@@ -25,7 +25,7 @@ def dash_rooms():
     """The conversations the server holds, with what they cost and how far they got."""
     def produce():
         try:
-            items = _legacy_panel.canvas("/api/conversations/search?limit=%d" % _places.ROOM_LIST_LIMIT)["items"]
+            items = _legacy_panel.canvas_rooms(timeout=60)
         except Exception as error:                                # noqa: BLE001
             return {"error": str(error)[:120], "rows": []}
 

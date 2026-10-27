@@ -503,7 +503,7 @@ def canvas_rows():
     """
     def produce():
         try:
-            items = canvas("/api/conversations/search?limit=40", timeout=45).get("items") or []
+            items = canvas_rooms(timeout=45)
         except Exception:                                              # noqa: BLE001
             return []                                                  # the bridge's records still show
         rows = []
@@ -549,7 +549,7 @@ def room_workdirs():
     """
     def produce():
         try:
-            items = canvas("/api/conversations/search?limit=40", timeout=45).get("items") or []
+            items = canvas_rooms(timeout=45)
         except Exception:                                              # noqa: BLE001
             return {}
         return {str(room.get("id") or ""):
@@ -1184,6 +1184,11 @@ def canvas(path, timeout=60):
     return fetch(CANVAS + path, timeout=timeout)
 
 
+def canvas_rooms(timeout=45):
+    """Every room the canvas holds (`places.every_room`, THE room list): every page reader that asks which rooms exist sees all of them."""
+    return _places.every_room(lambda params: canvas("/api/conversations/search?" + urllib.parse.urlencode(params), timeout=timeout))
+
+
 # The bridge's state: which chat and topic a conversation is bound to, so a room can be opened where the
 # conversation about it happens.
 BRIDGE_STATE = os.environ.get("BRIDGE_STATE", rigconf.bridge_dir("data", "state.json"))
@@ -1197,7 +1202,7 @@ def child_room_ids(cid):
     try:
         info = canvas("/api/conversations/%s" % cid, timeout=20) or {}
         where = "" if (info.get("tags") or {}).get("reviewof") else str((info.get("workspace") or {}).get("working_dir") or "")
-        items = canvas("/api/conversations/search?limit=%d" % _places.ROOM_LIST_LIMIT, timeout=45).get("items") or []
+        items = canvas_rooms(timeout=45)
     except Exception:                                              # noqa: BLE001
         return []
     return _places.child_rooms(cid, items, where)

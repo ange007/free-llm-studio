@@ -26,6 +26,7 @@ import os
 import re
 import time
 import types
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -51,8 +52,6 @@ import rigcore.panel.stages as _stages
 import rigcore.panel.states as _states
 import rigcore.state as _state
 
-CANVAS_PAGE = 100                 # conversations per page of the canvas list
-CANVAS_PAGES = 10                 # ... and the most pages read: past this a room is invisible to every reader alike
 CANVAS_TIMEOUT = 30
 GIT_TIMEOUT = 25
 REOPEN_COMMITS = 3000             # the newest commits whose added or renamed task files say when a task last entered the open folder
@@ -174,15 +173,8 @@ def _room_extra(env, cache, conv, status):
 
 
 def _canvas_items(env):
-    """Every conversation the canvas lists, a page at a time."""
-    items, page = [], ""
-    for _n in range(CANVAS_PAGES):
-        body = env.canvas_get("/api/conversations/search?limit=%d%s" % (CANVAS_PAGE, "&page_id=" + page if page else ""), CANVAS_TIMEOUT)
-        items += [i for i in (body.get("items") or []) if isinstance(i, dict)]
-        page = str(body.get("next_page_id") or "")
-        if not page:
-            break
-    return items
+    """Every conversation the canvas lists (`places.every_room`, the one room list the pages read too)."""
+    return _places.every_room(lambda params: env.canvas_get("/api/conversations/search?" + urllib.parse.urlencode(params), CANVAS_TIMEOUT))
 
 
 def _tag_on(tags, key):
@@ -209,10 +201,9 @@ def _room_row(env, cache, conv, goal, audit, ledger):
     fail, pending, step = _room_extra(env, cache, conv, status)
     projects = _places.room_projects(tags.get("project"), tags.get("projects"))
     review_of = tags.get("reviewof") or str(goal.get("review_of") or "")
-    resolver = bool(goal.get("conflict_of"))
     task = tags.get("task") or ""
     held = (audit.get("held") or {}).get(cid) or {}
-    kind = "reviewer" if review_of else "resolver" if resolver else "attempt" if task else "service"
+    kind = _places.room_kind(tags, goal)
     return {"cid": cid, "kind": kind, "project": tags.get("project") or (projects[0] if projects else ""), "projects": projects, "task": task,
             "review_of": review_of, "of": review_of or str(goal.get("conflict_of") or ""), "status": status, "queue": _queue_of(conv), "created": str(conv.get("created_at") or ""),
             "updated": str(conv.get("updated_at") or conv.get("created_at") or ""), "last_step": step,
@@ -258,7 +249,7 @@ def _goal_rows(env, cache):
             row, status = _fs.read_status(entry.path, None, dict)
             if status != "ok":
                 continue
-            hit = memo[cid] = (stamp, row)
+            hit = memo[cid] = (stamp, dict(row, _written_at=stat.st_mtime))      # when the record was last written: the ranking's recency
         rows.append((cid, hit[1]))
     for cid in set(memo) - seen:
         memo.pop(cid, None)
@@ -280,6 +271,7 @@ def _goal_view(row):
         elif isinstance(value, dict):
             out[key] = {k: (_scrub.scrub(v, 160) if isinstance(v, str) else v) for k, v in value.items() if isinstance(v, (str, int, float, bool))}
     out["fix_coming"] = _fix_coming(row)
+    out["written_at"] = float(row.get("_written_at") or 0)        # the record's mtime: the recency `attemptrank` ranks by, as the panel reads it
     return out
 
 

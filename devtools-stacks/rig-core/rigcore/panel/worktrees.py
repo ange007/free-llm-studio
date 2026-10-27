@@ -10,6 +10,7 @@ import subprocess
 import time
 
 import rigcore.common.basebranch as _basebranch
+import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -23,7 +24,6 @@ import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.roomguard as _roomguard
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.taskrelations as _taskrelations
-import rigcore.panel.taskrows as _taskrows
 
 
 def own_checkout(workdir, project):
@@ -360,12 +360,12 @@ def existing_task_branch(project, task):
                     "execution_status": str(dash_row.get("status") or ""),
                     "review_verdict": str(dash_row.get("review_verdict") or "")}
 
-        best = _taskrows.pick_recommended_attempt([candidate(entry) for entry in seen])
+        best = _attemptrank.pick_recommended_attempt([candidate(entry) for entry in seen])
         best_branch, best_cid = best["branch"], best["cid"]
     if best_branch:
         return best_branch, best_cid
     try:
-        for room in (_legacy_panel.canvas("/api/conversations/search?limit=80", timeout=45).get("items") or []):
+        for room in _legacy_panel.canvas_rooms(timeout=45):
             tags = room.get("tags") or {}
             if str(tags.get("task") or "") != task or str(tags.get("project") or "") != project:
                 continue

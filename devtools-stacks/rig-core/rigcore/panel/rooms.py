@@ -417,7 +417,11 @@ def task_cause_fields(project, task, cleared_on, room, now=None, recommended=Non
         kind, why = "", ""
     owner_hold = {"kind": kind, "reason": why[:300]} if kind else None
     rooms = _parked.task_rooms(goal_rows, project, task)
-    newest = rooms[-1] if rooms else {}
+    # the cause is the record of the room the row speaks for (`room`, as the state model reads its holder's), the newest record only when the row
+    # names no room with one: 2026-10-27, pie-js-untrack-example-bundles read 26a4895e's (newer, another branch) and said "changes returned, yours"
+    # while its room 0e114731 had its fix round coming
+    spoken = str((room or {}).get("room_id") or "")
+    newest = next((r for r in rooms if spoken and str(r.get("_cid") or "") == spoken), None) or (rooms[-1] if rooms else {})
     ready = _parked.ready_unmerged(goal_rows, project, task) if kind == _parked.READY else None
     if ready:                                                      # the task waits on THAT branch: its room is judged (`states.task_room`), its gate is the cause
         owner_hold["cid"] = str(ready.get("_cid") or "")

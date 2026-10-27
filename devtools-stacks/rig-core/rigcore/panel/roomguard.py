@@ -187,7 +187,7 @@ def dispatch_project_guard(project, task, recommended_cid="", owner=False):
     a room that changed state a second ago must be seen as it is now).
     """
     try:
-        items = _legacy_panel.canvas("/api/conversations/search?limit=100", timeout=45).get("items") or []
+        items = _legacy_panel.canvas_rooms(timeout=45)
     except Exception:                                              # noqa: BLE001 - cannot see: refuse nothing
         return None                                                # here; the task-row hygiene check still ran
     holding = []

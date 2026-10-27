@@ -15,15 +15,16 @@ The holder of an open task, first match wins:
     a  a merged attempt whose merge is newer than the file's last re-open (the owner's edit, or the file entering the open folder) while the file
        is still open: the task reads `merged`
     b  an attempt carrying the owner's decision the rig is carrying out
-    c  an attempt that is working or waiting, or quiet: the newest by `created`
-    d  the recommended attempt (`recommend`) of those eligible: not a helper, not moved on, not superseded, created after the owner's last edit of
-       the brief, its approved head on its branch and not only under an `attempt/` tag. When it is older than the newest eligible attempt the
-       holder is `outranked_newer`
+    c  an attempt that is working or waiting, or quiet, and whose task the rig did not stop it for as moved on: the newest by `created`
+    d  the recommended attempt (`recommend`, the panel's one ranking `attemptrank`) of those eligible: the last room of its branch (`branch_tips`), not a helper,
+       not moved on, not superseded, created after the owner's last edit of the brief, its approved head on its branch and not only under an
+       `attempt/` tag. When it is older than the newest eligible attempt the holder is `outranked_newer`
     e  none
 
 `live` of a room is one reading of its status and silence: working, waiting, quiet (idle or paused, silent less than its lane's stuck limit),
 stuck (past it), stopped (error), ended, unknown (a status nobody can read, or a canvas list older than CANVAS_FRESH_S).
 """
+import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.places as _places
 import rigcore.panel.states as _states
 
@@ -105,15 +106,31 @@ def attempt_only(bundle, project, goal):
 
 
 def recommend(attempts):
-    """The attempt a person would pick, by the panel's own order (`taskrows.pick_recommended_attempt`): a dead one is out first of all, a red run
-    never beats a green one, then mergeable, reviewed, a green run, one with open findings, the most recent, the one with more work."""
-    any_green = any(a["test_green"] is True for a in attempts)
+    """The attempt a person would pick: the panel's own ranking (`attemptrank.pick_recommended_attempt`, the one rule), over the rooms as the panel
+    reads them - recency is when the room's record was last written (`written_at`), the canvas's stamp only for a room with no record."""
+    cards = [{"room": a, "execution_status": a["status"], "test_green": a["test_green"], "merge_ok": a["merge_ok"], "reviewed": a["reviewed"],
+              "review_verdict": a["review_verdict"], "updated": a.get("record_at") or at_of(a["updated"]), "ahead": a["ahead"] or 0, "started": _attemptrank.started_of(a),
+              "active": at_of(a["updated"])} for a in attempts]
+    return _attemptrank.pick_recommended_attempt(cards)["room"]
 
-    def key(a):
-        dead = a["status"] in ("error", "stuck") and not a["review_verdict"]
-        return (0 if dead else 1, 0 if (any_green and a["test_green"] is False) else 1, 1 if a["merge_ok"] else 0, 1 if a["reviewed"] else 0,
-                1 if a["test_green"] is True else 0, 1 if a["review_verdict"] in ("changes", "diagnosis") else 0, at_of(a["updated"]), a["ahead"] or 0)
-    return max(attempts, key=key)
+
+def branch_tips(attempts):
+    """The attempts that may speak for their branch. One branch is one attempt, continued (owner rule 2026-09-27, one branch per task): a hand-over's
+    heir, a fix round or a re-dispatch works on in a fresh room, so of the rooms on one branch only the one that continued it last is a candidate -
+    a room no other names as its predecessor (`inherit_of`), the newest by `created` (`taskrows`' own fold of a task's records by branch). A room with
+    no branch is its own. 2026-10-27: the model named the reviewed predecessor of four hand-overs (d9c92fe5, ae0d1120, 12b6e647, 5c3003c4) while
+    their heirs held the branch, and read a fix round as pending that the heir already was."""
+    by_branch, out = {}, []
+    for room in attempts:
+        if room["branch"]:
+            by_branch.setdefault(room["branch"], []).append(room)
+        else:
+            out.append(room)
+    for rooms in by_branch.values():
+        named = {short_id(r.get("inherit_of")) for r in rooms if r.get("inherit_of")}
+        last = [r for r in rooms if short_id(r["cid"]) not in named] or rooms
+        out.append(max(last, key=lambda r: r["created"]))
+    return out
 
 
 def _base_room(row, goal, now, limits, fresh, bundle):
@@ -122,10 +139,10 @@ def _base_room(row, goal, now, limits, fresh, bundle):
     kind = row["kind"]
     return {"cid": row["cid"], "project": row["project"], "task": row["task"], "kind": kind, "role": "", "of": row.get("of") or "", "origin": row["origin"],
             "status": row["status"], "live": live_of(row, silent, limits, fresh), "silent_min": None if silent is None else round(silent, 1),
-            "holds_place": False, "last_step": row["last_step"], "branch": row["branch"], "branch_shared_with": [], "ahead": (refs.get("ahead") or {}).get(row["branch"]),
+            "holds_place": False, "last_step": row["last_step"], "branch": row["branch"], "inherit_of": row.get("inherit_of") or "", "branch_shared_with": [], "ahead": (refs.get("ahead") or {}).get(row["branch"]),
             "created": at_of(row["created"]), "updated": row["updated"], "merged": bool(row["merged"]), "merge_ok": bool(row["merge_ok"]),
             "reviewed": bool(row["reviewed"]), "review_verdict": row["review_verdict"], "test_green": (goal or {}).get("test_green"),
-            "card": None, "close": None}
+            "record_at": float((goal or {}).get("written_at") or 0), "card": None, "close": None}
 
 
 def _eligible(room, goal, edit, bundle):
@@ -149,10 +166,10 @@ def pick_holder(attempts, goals, ctx, bundle, deciding):
     for room in live:
         if room["cid"] in deciding:
             return {"cid": room["cid"], "rule": "b", "outranked_newer": False}
-    working = [a for a in live if a["live"] in NEEDS_PLACE + ("quiet",)]
+    working = [a for a in live if a["live"] in NEEDS_PLACE + ("quiet",) and not _places.task_moved_on(goals.get(a["cid"]))]
     if working:
         return {"cid": max(working, key=lambda a: a["created"])["cid"], "rule": "c", "outranked_newer": False}
-    eligible = [a for a in live if _eligible(a, goals.get(a["cid"]), ctx["edit"], bundle)]
+    eligible = [a for a in branch_tips(live) if _eligible(a, goals.get(a["cid"]), ctx["edit"], bundle)]
     if not eligible:
         return None
     pick, newest = recommend(eligible), max(eligible, key=lambda a: a["created"])

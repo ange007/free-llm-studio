@@ -48,7 +48,7 @@ PROJECT = "components/vue-edit-form-inputs"
 
 
 def _taskrows():
-    import rigcore.panel.taskrows as taskrows
+    import rigcore.common.attemptrank as taskrows      # the one ranking (moved out of panel.taskrows, 2026-10-27)
     return taskrows
 
 

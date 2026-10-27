@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.admission as _admission
+import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.config as _config
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
@@ -119,7 +120,7 @@ def recommended_of_tasks(tasks_wanted):
         row = args[1]
         if row.get("task") in tasks_wanted and not row.get("review_of"):
             group_of.setdefault(row["task"], []).append(args)
-    return {task: _taskrows.pick_recommended_attempt([_taskrows.item_of(*args) for args in group])["cid"]
+    return {task: _attemptrank.pick_recommended_attempt([_taskrows.item_of(*args) for args in group])["cid"]
             for task, group in group_of.items() if len(group) > 1}
 
 
@@ -132,7 +133,7 @@ def admit_room(projects, task, replaces="", reviewer=False, owner=False, recomme
         return done
     if items is None:
         try:
-            items = _legacy_panel.canvas("/api/conversations/search?limit=%d" % _places.ROOM_LIST_LIMIT, timeout=45).get("items") or []
+            items = _legacy_panel.canvas_rooms(timeout=45)
         except Exception:                                          # noqa: BLE001
             return None
     now = time.time()
