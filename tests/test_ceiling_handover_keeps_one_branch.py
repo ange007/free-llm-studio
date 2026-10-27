@@ -250,7 +250,8 @@ def test_pre_fix_code_left_the_heir_on_a_fresh_branch_when_release_silently_fail
     _git(scratch["project_root"], "worktree", "lock", str(scratch["predecessor_path"]),
         "--reason", "still running")
 
-    old_src = conftest.git_show("%s:devtools-stacks/studio-bridge/bridge.py" % PRE_FIX_SHA)
+    # the file lived in devtools-stacks/oh-telegram/ until the 2026-10-25 rename
+    old_src = conftest.git_show("%s:devtools-stacks/oh-telegram/bridge.py" % PRE_FIX_SHA)
     module, router = conftest.load_bridge_from_source(
         tmp_path, old_src, tag="ceiling_handover_prefix", env=_env(scratch))
     _wire_common(module, router, scratch, cid, heir_id)
@@ -258,7 +259,8 @@ def test_pre_fix_code_left_the_heir_on_a_fresh_branch_when_release_silently_fail
         lambda text, title=None, projects=None, tools_profile=None, tier=None, force=False,
                needs_claim=True, parent=None, work_dir=None, extra_tools=None, no_topic=False,
                inherit_from=None, **kw: {"id": heir_id})
-    module.second_ceiling_reached = lambda cid, row: ("600 головних викликів (>= 600)", "age")
+    # the pre-fix source answers with the reason alone; the (reason, kind) pair is the current code's
+    module.second_ceiling_reached = lambda cid, row: "600 головних викликів (>= 600)"
 
     module.save_goal(cid, _base_row(scratch))
 

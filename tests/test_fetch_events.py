@@ -70,7 +70,7 @@ def test_fetch_events_sends_kind_eq_hint_for_one_kind(bridge):
 def test_fetch_events_pre_fix_reproduces_the_bug(tmp_path):
     """Proof (task item 'fail-before'): the identical scenario against `cb0f6af^`'s bridge.py leaks
     other kinds through for a single-kind ask - the bug the fix commit removed."""
-    old_src = conftest.git_show("cb0f6af^:devtools-stacks/studio-bridge/bridge.py")
+    old_src = conftest.git_show("cb0f6af^:devtools-stacks/oh-telegram/bridge.py")
     module, router = conftest.load_bridge_from_source(tmp_path, old_src, tag="fetch_events_prefix")
     cid = "room-one-kind-old"
     _wire_mixed_kind_server(router, cid)
