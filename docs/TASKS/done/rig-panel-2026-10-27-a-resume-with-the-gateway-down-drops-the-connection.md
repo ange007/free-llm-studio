@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-10-27-a-resume-with-the-gateway-down-drops-the-connection
 project: free-llm-studio
+status: done
+resolved_on: 2026-10-27
+outcome: "rekey_before_resume answers a refusal (409, code key, the gateway is not answering) when the key list raises; tier-2 test test_a_resume_with_the_gateway_down_is_refused_with_the_reason_not_dropped passes on CT 109 (branch test-bugs-1027)"
 source: measurement
 severity: minor
 depends_on: []

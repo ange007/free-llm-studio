@@ -1,6 +1,9 @@
 ---
 id: rig-tests-2026-10-27-twenty-files-write-a-store-by-hand-and-the-ratchet-is-red
 project: free-llm-studio
+status: done
+resolved_on: 2026-10-27
+outcome: "13 of the 20 files now write through filestore, lock files and flocks carry the kernel-interface mark; what cannot move (rig-apphost-gc journal, rig-projects create-only, packsandbox stream, canvas_ui_tool in the container, two core files) is in the baseline with a reason under why; the ratchet passes on CT 109 (branch test-bugs-1027)"
 source: measurement
 severity: minor
 depends_on: []
