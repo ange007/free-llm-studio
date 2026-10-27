@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""rig/operator-split - the operator's hand split through the splitter's own door (docs/OPERATOR.md, "A paused holder past the hold ...").
+The plan is validated by `split.validate_plan` (via `run_split`), rendered by `split.render_stage` with the burned rooms' sections, the parent
+marked `blocked_on: split into ...` and committed by `split.commit_files` (the tree lease), exactly as the dispatcher's split - only the plan
+comes from the operator instead of the lead lane. A dry run is made first; `--write` writes only when it splits.
+Runs on CT 109: ssh root@192.168.1.152 "pct exec 109 -- python3 - <project> <task> <plan.json on CT 109> [--write] [--show] [--branch <b>]" < rig/operator-split
+plan.json: split.SCHEMA ({"stages": [{slug, title, files, new_files, check, acceptance, steps, complexity, complexity_why}]}) plus an optional
+"note" (the operator's words, put in every stage's body)."""
+import json, os, sys, time
+sys.path.insert(0, "/usr/local/lib/free-llm")
+import rigcore.split as S
+import rigcore.common.parked as P
+import rigcore.common.basebranch as BB
+import rigcore.common.handover_note as HN
+import rigcore.dispatcher.knobs as K
+
+args = sys.argv[1:]
+project, task, plan_path = args[0], args[1], args[2]
+write = "--write" in args
+branch = args[args.index("--branch") + 1] if "--branch" in args else ""
+plan = json.load(open(plan_path))
+note = plan.pop("note", "")
+root = os.path.join(K.PROJECTS_ROOT, project)
+
+rows = P.load_rows(K.GOAL_DIR)
+found, source = P.carried_findings(rows, project, task, since=P.brief_since(K.GOAL_DIR, project, task))
+last = source or P.newest_rejected(rows, project, task) or {}
+branch = branch or str(last.get("branch") or "")
+work = BB.branch_work(BB.subprocess_runner(root), head=branch) if branch else None
+left = HN.burned_sections(task, branch, work, found, last.get("_cid") or "")
+burned = "\n\n".join(p for p in ("## The operator's split (2026-10-27, owner-delegated)\n\n" + note if note else "", left) if p)
+
+orig_commit = S.commit_files
+
+
+def commit_files(root_, scratch_base, key, files, message, rig=False, author=None):
+    message = message.replace("(rig-autodispatch)", "(operator, owner-delegated)")
+    return orig_commit(root_, scratch_base, key, files, message, rig=rig, author=("rig operator", "operator@rig.local"))
+
+
+S.commit_files = commit_files
+stage_lane = None
+try:
+    import rigcore.scout as SC
+    stage_lane = SC.stage_lane_for(root)
+except Exception as exc:  # noqa: BLE001
+    print("no stage lane:", exc)
+def run(w):
+    return S.run_split(root, project, task, lambda system, user: json.dumps(plan), K.PROJECTS_ROOT, write=w, force=True,
+                       role="operator", date=time.strftime("%Y-%m-%d", time.gmtime()), stage_lane=stage_lane, burned=burned)
+
+
+res = run(False)
+if write and res["status"] == "split":
+    res = run(True)
+elif write:
+    print("NOT WRITTEN: the dry run did not split")
+print("STATUS", res["status"], "|", res.get("why"))
+print("STAGES", res.get("stages"))
+print("WARN", res.get("warnings"), "COMMIT", res.get("commit"), res.get("commit_error"))
+if not write and res["status"] == "split" and "--show" in args:
+    for rel, text in res["files"].items():
+        print("=" * 20, rel)
+        print(text)

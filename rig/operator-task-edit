@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""rig/operator-task-edit - the operator's edit of task files through the rig's own commit door (`split.commit_files`: the tree lease, a
+scratch worktree, ff-only); prints what it would write unless `--write`.
+Runs on CT 109: ssh root@192.168.1.152 "pct exec 109 -- python3 - <project> <edits.json on CT 109> [--write] [--rig] [--show] [--message '...']" < rig/operator-task-edit
+edits.json: {"docs/TASKS/<id>.md": [[old, new], ...] | {"move_to": "docs/TASKS/rejected/<id>.md", "append": "..."} | {"text": "..."}}
+--rig registers the brief hash as the rig's own write (a stage the operator just wrote); without it the edit reads as the owner's
+(the owner delegated: a brief edit that should start the task afresh)."""
+import json, os, sys
+sys.path.insert(0, "/usr/local/lib/free-llm")
+import rigcore.split as S
+import rigcore.dispatcher.knobs as K
+
+args = sys.argv[1:]
+project, edits_path = args[0], args[1]
+write, rig = "--write" in args, "--rig" in args
+message = args[args.index("--message") + 1] if "--message" in args else "task: operator edit (owner-delegated 2026-10-27)"
+root = os.path.join(K.PROJECTS_ROOT, project)
+edits = json.load(open(edits_path))
+files = {}
+for rel, how in edits.items():
+    path = os.path.join(root, rel)
+    text = open(path, encoding="utf-8").read() if os.path.exists(path) else None
+    if isinstance(how, list):
+        for old, new in how:
+            if text is None or text.count(old) != 1:
+                sys.exit("%s: anchor found %s times: %r" % (rel, 0 if text is None else text.count(old), old[:80]))
+            text = text.replace(old, new)
+        files[rel] = text
+    elif "move_to" in how:
+        files[rel] = None
+        files[how["move_to"]] = text.rstrip("\n") + "\n" + how.get("append", "")
+    elif "text" in how:
+        files[rel] = how["text"]
+for rel, text in files.items():
+    print("=" * 10, rel, "DELETED" if text is None else "%d chars" % len(text))
+if not write:
+    for rel, text in files.items():
+        if text is not None and "--show" in args:
+            print(text)
+    sys.exit(0)
+sha, bad = S.commit_files(root, K.PROJECTS_ROOT, "operator-edit", files, message, rig=rig,
+                          author=("rig operator", "operator@rig.local"))
+print("COMMIT", sha, bad)
