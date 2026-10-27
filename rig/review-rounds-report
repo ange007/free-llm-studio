@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Review rounds, fix rounds and the reviewers' patches over the last N days. Read-only; runs on CT 109 (where the goal records are), stdlib only.
+
+    ssh root@192.168.1.152 "pct exec 109 -- python3 -I - --days 14" < rig/review-rounds-report
+
+rig-review-2026-10-27-a-finding-carries-its-fix, acceptance (1) and (4): the same measurement before and 14 days after. Task rooms (records with no
+`review_of`, live `*.goal.json` and retired `*.goal.json.gone`) with a review round or a fix round in the window. Prints one JSON object:
+  rooms / tasks reviewed and with >= 1 review fix round; rounds to the first approval (per room and per task over its rooms);
+  rounds the round guard reset as worse (`round_regressions`) and why; per reviewer kind (static: `review-static`, `lead`; agent: the rest) the
+  landed rounds, verdicts, findings, and what followed a `changes` round in the same room (another round, an ok, a repeat, a reset);
+  the findings by severity and place (code, test, doc) and a proxy of "small and mechanical" (one line named, a short exact fix after `->`);
+  what a fix round changed in git (its sent-at head to the next snapshot head: one file and <= --max-lines lines, more, unreadable);
+  the reviewers' patches (`review_patch_log`, `review.patchapply`): rounds, verdicts per finding, rounds that needed no author round
+  (`author_round_saved`), commits the rig made, and the verdict of the round after such a commit.
+The records keep five review rounds and five fix rounds per room: a long room's early rounds are not seen."""
+import argparse
+import calendar
+import glob
+import json
+import os
+import re
+import subprocess
+import time
+from collections import Counter, defaultdict
+
+STATIC = {"review-static", "lead"}
+
+
+def ts(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        try:
+            return calendar.timegm(time.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S"))
+        except ValueError:
+            return 0.0
+
+
+def kind_of(model):
+    return "static" if str(model or "").split("-fb")[0] in STATIC else "agent"
+
+
+def where_kind(where):
+    path = str(where or "").split(":")[0].lower()
+    if not path:
+        return "none"
+    if re.search(r"(^|/)(tests?|__tests__|spec)/|test_|_test\.|\.test\.|\.spec\.", path):
+        return "test"
+    return "doc" if path.endswith((".md", ".txt", ".rst")) else "code"
+
+
+def numstat(root, a, b):
+    """[(path, changed lines)] of `git diff a b` in `root`, the room's own plan and task notes left out; None when git cannot say."""
+    try:
+        out = subprocess.run(["git", "-C", root, "diff", "--numstat", a, b], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    files = []
+    for line in out.stdout.splitlines():
+        bits = line.split("\t")
+        if len(bits) >= 3 and not re.match(r"docs/(plans/PLAN-|TASKS/)", bits[2]):
+            files.append((bits[2], sum(int(b) for b in bits[:2] if b.isdigit())))
+    return files
+
+
+def load(snap, since):
+    rows = []
+    for path in glob.glob(os.path.join(snap, "*.goal.json")) + glob.glob(os.path.join(snap, "*.goal.json.gone")):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                row = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict) or row.get("review_of"):
+            continue
+        hist = [h for h in (row.get("review_rounds_history") or []) if isinstance(h, dict)]
+        fixes = [f for f in (row.get("fix_rounds_history") or []) if isinstance(f, dict)]
+        stamps = [ts(h.get("at")) for h in hist + fixes]
+        if not (hist or row.get("review_round_log")) or not ((stamps and max(stamps) >= since) or ts(row.get("created")) >= since):
+            continue
+        row["_cid"] = os.path.basename(path).split(".")[0]
+        rows.append(row)
+    return rows
+
+
+def landed(log):
+    return [e for e in (log or []) if isinstance(e, list) and len(e) >= 2 and e[1] in ("ok", "changes", "diagnosis")]
+
+
+def report(rows, since, max_lines, projects_root):
+    out = {"rooms_reviewed": len(rows)}
+    fix_rooms = {r["_cid"] for r in rows if r.get("fix_rounds_history") or int(r.get("auto_fix_rounds") or 0)}
+    tasks = defaultdict(list)
+    for r in rows:
+        tasks[str(r.get("task") or r["_cid"])].append(r)
+    out.update(rooms_with_fix_round=len(fix_rooms), tasks_reviewed=len(tasks),
+               tasks_with_fix_round=sum(1 for rs in tasks.values() if any(r["_cid"] in fix_rooms for r in rs)))
+    per_room = [next((i + 1 for i, e in enumerate(landed(r.get("review_round_log"))) if e[1] == "ok"), None) for r in rows]
+    approved = [n for n in per_room if n]
+    out.update(rooms_approved=len(approved), rooms_not_approved=len(per_room) - len(approved),
+               rounds_to_approval=dict(sorted(Counter(approved).items())),
+               rounds_to_approval_mean=round(sum(approved) / len(approved), 2) if approved else None)
+    per_task = []
+    for rs in tasks.values():
+        n = 0
+        for r in sorted(rs, key=lambda x: ts(x.get("created"))):
+            got = next((i for i, e in enumerate(landed(r.get("review_round_log"))) if e[1] == "ok"), None)
+            if got is not None:
+                per_task.append(n + got + 1)
+                break
+            n += len(landed(r.get("review_round_log")))
+    out.update(task_rounds_to_approval=dict(sorted(Counter(per_task).items())),
+               task_rounds_to_approval_mean=round(sum(per_task) / len(per_task), 2) if per_task else None)
+    resets = [(r, e) for r in rows for e in (r.get("round_regressions") or []) if isinstance(e, dict) and ts(e.get("at")) >= since]
+    why = Counter(re.sub(r"[:(].*", "", str(w)).strip() for _r, e in resets for w in (e.get("reasons_en") or e.get("reasons") or []))
+    out.update(rounds_reset_as_worse=len(resets), rooms_with_reset=len({r["_cid"] for r, _e in resets}), reset_reasons=dict(why),
+               fix_rounds_sent=sum(1 for r in rows for f in (r.get("fix_rounds_history") or []) if isinstance(f, dict) and ts(f.get("at")) >= since))
+    by_kind, kinds = defaultdict(Counter), defaultdict(Counter)
+    for r in rows:
+        hist = [h for h in (r.get("review_rounds_history") or []) if isinstance(h, dict) and ts(h.get("at")) >= since]
+        regs = [e for e in (r.get("round_regressions") or []) if isinstance(e, dict)]
+        for i, h in enumerate(hist):
+            k = kind_of(h.get("model"))
+            if h.get("void"):
+                by_kind[k]["void"] += 1
+                continue
+            by_kind[k]["rounds"] += 1
+            by_kind[k][str(h.get("verdict"))] += 1
+            found = [f for f in (h.get("findings") or []) if isinstance(f, dict) and not f.get("kind")]
+            by_kind[k]["findings"] += len(found)
+            if h.get("verdict") == "changes":
+                nxt = next((x for x in hist[i + 1:] if not x.get("void")), None)
+                if nxt:
+                    by_kind[k]["changes_then_next_round"] += 1
+                    by_kind[k]["changes_then_ok"] += nxt.get("verdict") == "ok"
+                    by_kind[k]["changes_then_repeat"] += bool(nxt.get("repeat_of"))
+                t0, t1 = ts(h.get("at")), ts(nxt.get("at")) if nxt else time.time()
+                by_kind[k]["changes_then_reset"] += any(t0 <= ts(e.get("at")) <= t1 for e in regs)
+                kinds["changes_rounds_by_findings"][str(min(len(found), 4)) + ("+" if len(found) >= 4 else "")] += 1
+            for f in found:
+                what = str(f.get("what") or "")
+                fix = what.split("->", 1)[1].strip() if "->" in what else ""
+                kinds["severity"][str(f.get("severity") or "?")] += 1
+                kinds["place"]["%s/%s" % (k, where_kind(f.get("where")))] += 1
+                kinds["small_proxy"]["%s/%s" % (k, "yes" if re.search(r":\d+$", str(f.get("where") or "")) and fix and len(fix) <= 160 else "no")] += 1
+                kinds["carried_patch"]["%s/%s" % (k, "yes" if f.get("patch_lines") or f.get("patch") else "no")] += 1
+    out.update(by_reviewer_kind={k: dict(v) for k, v in by_kind.items()}, finding_kinds={k: dict(v) for k, v in kinds.items()})
+    sizes, size = [], Counter()
+    for r in rows:
+        project = (r.get("projects") or [None])[0]
+        snaps = [s for s in (r.get("round_snapshots") or []) if isinstance(s, dict) and s.get("head")]
+        for fr in (r.get("fix_rounds_history") or []):
+            if not isinstance(fr, dict) or ts(fr.get("at")) < since or not fr.get("head") or not project:
+                continue
+            if fr.get("no_commit"):
+                size["no_commit"] += 1
+                continue
+            after = next((s for s in snaps if s["head"] != fr["head"] and ts(s.get("at")) >= ts(fr.get("at")) - 60), None)
+            files = numstat(os.path.join(projects_root, project), fr["head"], after["head"]) if after else None
+            if files is None:
+                size["unreadable" if after else "no_result_head"] += 1
+                continue
+            lines = sum(n for _p, n in files)
+            sizes.append(lines)
+            size["one_file_le_max" if len(files) == 1 and lines <= max_lines else "le_max" if lines <= max_lines else "bigger"] += 1
+    sizes.sort()
+    out.update(fix_round_size=dict(size), fix_round_lines_median=sizes[len(sizes) // 2] if sizes else None,
+               fix_round_lines_quartiles=[sizes[len(sizes) // 4], sizes[(3 * len(sizes)) // 4]] if len(sizes) >= 4 else sizes)
+    patches, verdicts = Counter(), Counter()
+    for r in rows:
+        hist = [h for h in (r.get("review_rounds_history") or []) if isinstance(h, dict)]
+        for e in (r.get("review_patch_log") or []):
+            if not isinstance(e, dict) or ts(e.get("at")) < since:
+                continue
+            patches["rounds_%s" % e.get("mode")] += 1
+            patches["state_%s" % e.get("state")] += 1
+            patches["author_round_saved"] += bool(e.get("author_round_saved"))
+            for item in (e.get("items") or []):
+                verdicts[str(item.get("verdict"))] += 1
+            if e.get("commit"):
+                patches["commits"] += 1
+                nxt = next((h for h in hist if ts(h.get("at")) > ts(e.get("at")) and not h.get("void")), None)
+                patches["recheck_%s" % (nxt.get("verdict") if nxt else "pending")] += 1
+    out.update(patch_rounds=dict(patches), patch_verdicts=dict(verdicts))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--max-lines", type=int, default=12, help="a fix round within this many changed lines in one file counts as small")
+    ap.add_argument("--snap", default="/opt/stacks/studio-bridge/data/run-snapshots")
+    ap.add_argument("--projects-root", default="/opt/data/projects")
+    args = ap.parse_args()
+    since = time.time() - args.days * 86400
+    out = report(load(args.snap, since), since, args.max_lines, args.projects_root)
+    out["days"] = args.days
+    print(json.dumps(out, indent=1, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

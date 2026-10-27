@@ -1144,6 +1144,27 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   Deploy = rigcore install (review, panel, gate, findings, common) + restart of review-server (`rig/rig-ship`); the bridge picks the new tool name up with its
   next reviewer (a reviewer created before the install keeps `submit_review_v2`: its verdict is read all the same).
 
+### A finding may carry its fix; the rig applies a small clean one itself, the reviewer never (`rigcore.review.patchapply`, setting `review.patch_apply`, 2026-10-27)
+- Rule: a reviewer's finding may carry `patch`, its fix as a unified diff against the head it read (`brief.PATCH_RULE`; tool `submit_review_v4` - v3, v2,
+  v1 still read; the static JSON has the same field; the text form is a ```patch N``` block). `findings.clean_patch` keeps only what `git apply` reads. The
+  author's fix round carries each patch as a ```diff block after the numbered items, to apply with the file editor (`fixround.patches_block`).
+- Rule: the REVIEWER IS NEVER THE FIXER (whoever wrote a change is never its only reviewer; a static reviewer cannot edit). The rig applies a reviewer's patch
+  only when it writes just the task's files (`gate.rounds.outside_task`, the round guard's own scope rule), changes at most `review.patch_max_lines` (12)
+  lines, and passes `git apply --check --recount` on the reviewed head in the room's own clean tree (room not working, one project). `review.patch_apply`:
+  `off` judges nothing; `shadow` (the default) records the verdicts on the task record (`review_patch_log`: per finding `no_patch`, `too_big`, `outside`,
+  `not_clean`, `clean`; `author_round_saved`) and applies nothing; `on` applies them in ONE commit by `rig-review`, marks the findings `applied` (no author
+  round for them; `findings.unapplied` is what the round, an heir's note and the stale-`changes` sweep read), records the reviewer as the patch's author
+  (`review_patch_by`, excluded from the next pick by `independence.pick_for_task` until a round lands on a later head), and the room's ending pass runs
+  the gate and a re-review of only that commit (`review.recheck`; the earlier findings say which the rig applied). At most `SIDE_CAP` such rounds a task
+  (`fixbudget` kind `patch`); a round guard reset still applies to the rig's commit like any round.
+- Why: 14 days to 2026-10-27 (`rig/review-rounds-report --days 14`, numbers in the task file): 45 of 198 reviewed rooms had a fix round, 163 rounds were
+  reset as worse in 51 rooms, a `changes` round was followed by an `ok` in the same room only half the time, and an author's fix round changed a median
+  172 lines while 30 % of the findings named one line and a short exact fix.
+- Apply: switch `review.patch_apply` to `on` (panel, operator card) after a week of shadow, when at least 10 rounds carried a patch and a third or more of
+  them were `clean`; repeat `rig/review-rounds-report --days 14` 14 days later. Deploy = `rig/rig-ship` (rigcore: findings, review, gate, common, i18n; review-server
+  restarts so the settings page lists the two keys); the bridge
+  picks `submit_review_v4` up with its next reviewer. Check: `rig/slot-test <slot> tests/test_a_finding_carries_its_fix_2026_10_27.py`.
+
 ### Baked-image stacks need a rebuild
 - Rule: a stack whose code is `COPY`'d into its image (serverkit-mcp, conversation-mcp, websearch-mcp, snippet-mcp)
   is not updated by copying the file and `docker compose restart`. Rebuild with `docker compose up -d --build`
