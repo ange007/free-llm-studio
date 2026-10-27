@@ -61,6 +61,7 @@ def _setup(litellm_reload, monkeypatch, tmp_path, wanted, cooling=None, snapshot
     monkeypatch.setattr(litellm_reload, "requests_in_flight", lambda: 0)
     monkeypatch.setattr(litellm_reload, "lanes_missing_from_router", lambda: [])
     monkeypatch.setattr(litellm_reload, "quiet_for", lambda seconds: False)
+    monkeypatch.setattr(litellm_reload, "LIVE_ASK_GAP", 0)       # a live apply asks the proxy 3 times, 5 s apart, before it gives up: 10 s of nothing per run, and nothing answers here
     return restarted, asked
 
 

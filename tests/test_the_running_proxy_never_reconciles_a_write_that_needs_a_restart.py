@@ -217,6 +217,7 @@ def _reload_after_restart_onto(litellm_reload, monkeypatch, cfg):
     monkeypatch.setattr(litellm_reload, "requests_in_flight", lambda: 0)
     monkeypatch.setattr(litellm_reload, "lanes_missing_from_router", lambda: [])
     monkeypatch.setattr(litellm_reload, "ready", lambda seconds: True)
+    monkeypatch.setattr(litellm_reload, "LIVE_ASK_GAP", 0)       # a live apply asks the proxy 3 times, 5 s apart, before it gives up: 10 s of nothing per run
     monkeypatch.setattr(sys, "argv", ["litellm-reload", "--now", "--why", "model-plan"])
     return path, restarted
 
