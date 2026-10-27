@@ -3116,14 +3116,30 @@ def refresh_checkout_files(main_checkout, old, sha):
                 except OSError:
                     break
                 folder = os.path.dirname(folder)
-        elif now is None or now == was or (now == b"" and was):
+        elif now is None or now == was or (now == b"" and was) or holds_nothing_new(git, path, now):
             # An empty file whose old version was not is a truncation (a sync, a crash), never an edit: it takes the new version too.
+            # So does a file every line of which some committed version of it had: an older or mixed copy (2026-10-27: the main
+            # checkout's OPERATOR.md lagged 557 lines behind for many ships, kept each time as "edited", and MEGA carried it to CT 109).
             wrong = write_from_installed(main_checkout, path)
             if wrong:
                 kept.append(path + wrong)
         else:
             kept.append(path)
     return removed, kept
+
+
+def holds_nothing_new(git, path, now, versions=300):
+    """True when every non-empty line of `now` is a line of some committed version of `path` (the newest `versions` commits that touched
+    it, on any ref): the file carries nothing a person wrote, only old text. One line never committed and it is an edit, left alone."""
+    lines = {ln.strip() for ln in now.replace(b"\r", b"").split(b"\n") if ln.strip()}
+    if not lines:
+        return False
+    seen = set()
+    for commit in git("log", "--all", "--format=%H", "-n", str(versions), "--", path).decode("ascii", "replace").split():
+        seen.update(ln.strip() for ln in git("show", "%s:%s" % (commit, path)).replace(b"\r", b"").split(b"\n"))
+        if lines <= seen:
+            return True
+    return False
 
 
 def write_from_installed(main_checkout, path):

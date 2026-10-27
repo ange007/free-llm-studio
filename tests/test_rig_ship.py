@@ -1166,6 +1166,24 @@ def test_a_changed_file_is_written_whole_through_a_rename_with_its_mode_and_no_t
     assert not [p for p in os.listdir(repo) if p.endswith(".rig-ship-tmp")]
 
 
+def test_a_copy_older_than_the_last_ship_takes_the_new_version_and_a_real_edit_is_still_kept(tmp_path):
+    """2026-10-27: the main checkout's OPERATOR.md lagged 557 lines behind; every ship compared it with the previous version only, called
+    it "edited" and kept it, and MEGA carried the old text to CT 109. A copy whose every line some committed version had is old text."""
+    repo, old, new = _two_commits(tmp_path)
+    (repo / "a.txt").write_text("3\nsecond line\n")
+    (repo / "keep.txt").write_text("k\nk2\n")
+    _g(repo, "commit", "-qam", "three")
+    newer = _g(repo, "rev-parse", "HEAD").decode().strip()
+    _g(repo, "branch", "-f", "installed", newer)
+    _g(repo, "checkout", "-q", "--detach", new)
+    (repo / "a.txt").write_text("1\n")                         # two versions old: nothing a person wrote
+    (repo / "keep.txt").write_text("k\nmy own line\n")         # a line no commit had: an edit
+    _g(repo, "reset", "-q", "--mixed", "installed")
+    removed, kept = rs.refresh_checkout_files(str(repo), new, newer)
+    assert (repo / "a.txt").read_text() == "3\nsecond line\n" and "a.txt" not in kept
+    assert kept == ["keep.txt"] and (repo / "keep.txt").read_text() == "k\nmy own line\n"
+
+
 def test_the_ct109_record_script_removes_the_deleted_files_the_same_way(tmp_path):
     repo, old, new = _two_commits(tmp_path)
     mega = tmp_path / "mega"
