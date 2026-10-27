@@ -148,25 +148,28 @@ CID2 = "bbbbbbbb-1111-2222-3333-444444444444"
 CID3 = "cccccccc-1111-2222-3333-444444444444"
 
 
-def test_a_finished_room_that_gave_up_is_continued_and_a_running_one_is_refused(review_server_live):
+def test_a_finished_room_that_gave_up_is_continued_and_a_running_one_is_refused(review_server_live, monkeypatch):
     """continue was greyed out with 'the room is working now' on rooms that had finished; the endpoint refused them too."""
     base_url, token, rs, tmp_path = review_server_live
+    # a resume looks for the room's gateway key (`rekey_before_resume`): no gateway is in this test, and without the stand-in the request dies on the
+    # connection refused (see docs/TASKS/proposed/rig-panel-2026-10-27-a-resume-with-the-gateway-down-drops-the-connection.md)
+    monkeypatch.setattr(rs.room_keys, "by_room", lambda: {CID2.replace("-", "")[:8]: {}, CID3.replace("-", "")[:8]: {}})
     _task(tmp_path, "demo", "demo-gone")
     now = time.time()
     add_conversation(CID2, "finished", tags={"task": "demo-gone", "project": "demo"}, created_at=_iso(now - 7200), updated_at=_iso(now - 3600))
     add_conversation(CID3, "running", tags={"task": "demo-busy", "project": "other"}, created_at=_iso(now - 600), updated_at=_iso(now - 20))
     os.makedirs(str(tmp_path / "panel-state"), exist_ok=True)
     (tmp_path / "panel-state" / "room-audit.json").write_text(json.dumps({"told": {"demo-gone": {"cid": CID2, "at": now - 3600}}}), encoding="utf-8")
+    # One told mark on a finished room no longer makes a given-up card with `ended: empty` (`ending.ended` has no such code any more, and
+    # `states.task_state` gives up on empty rooms only past `roomburn.EMPTY_MAX` in a day): the task reads `queued`, a line of `rig`, not a card.
+    # What stays is the endpoint's answer.
     _status, body = get_json(base_url, "/api/inbox")
-    card = next(c for c in body["cards"] if c["task"] == "demo-gone")
-    assert card["kind"] == "gaveup" and card["room_status"] == "finished"
-    assert {a["key"]: a["off"] for a in card["actions"]}["continue"] is None, "busy means running"
-    assert card["ended"] == {"code": "empty", "vars": {"marks": 1}}
-    assert body["gaveup"] == 1 and body["count"] == 0 and body["open"]["gaveup"] == 1
+    assert not [c for c in body["cards"] if c["task"] == "demo-gone"], body["cards"]
+    assert [r["state"] for r in body["rig"] if r["task"] == "demo-gone"] == ["queued"] and body["gaveup"] == 0
     status, answer = _post(base_url, "/api/dash/room", {"action": "continue", "cid": CID2, "steps": 20}, token)
     assert status == 200 and answer["ok"] is True, answer
     status, answer = _post(base_url, "/api/dash/room", {"action": "continue", "cid": CID3, "steps": 20}, token)
-    assert status == 409 and "not continued" in answer["error"], answer
+    assert status == 409 and answer["code"] == "working", answer      # a running room is refused (the refusal was worded "not continued" before the working-room check)
 
 
 def test_a_question_with_no_text_from_a_finished_room_is_closed_and_left_to_the_info_fold(review_server_live):
