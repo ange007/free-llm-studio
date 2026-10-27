@@ -87,4 +87,4 @@ def test_a_decisive_lane_with_no_candidate_left_is_empty_so_the_write_refuses_an
     assert module.LEAD_LANE in decisive and module.LAST_CHANCE_LANE in decisive
     for lane in ("lead", "plan-paid", "arbiter", "review-static", "last-chance"):
         assert module.role(lane, pol)["shape"] == "decisive", lane
-    assert set(module.lane_roles.lanes_where(pol, "shape", "loop")) == {"code", "plan", "review", "reasoning", "strong"}
+    assert set(module.lane_roles.lanes_where(pol, "shape", "loop")) == {"code", "plan", "review", "reasoning", "strong", "interactive"}

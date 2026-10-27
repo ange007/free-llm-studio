@@ -16,9 +16,10 @@ def _fast(**more):
 def test_every_install_has_the_condense_lane_unless_the_policy_defines_or_refuses_it(tmp_path):
     module = conftest.load_model_plan(tmp_path)
     tiers = {"code": {"want": "quality"}}
-    assert module.default_lanes({}, tiers) == [LANE] and "request_tokens" not in tiers[LANE], "the size is decided from data, not typed"
+    # `default_lanes` also adds the interactive lane since 2026-10-25; it is not this file's subject
+    assert [n for n in module.default_lanes({}, tiers) if n != "interactive"] == [LANE] and "request_tokens" not in tiers[LANE], "the size is decided from data, not typed"
     own = {LANE: {"want": "speed", "request_tokens": 2000}}
-    assert module.default_lanes({}, own) == [] and own[LANE]["want"] == "speed", "the policy's own lane stands"
+    assert [n for n in module.default_lanes({}, own) if n != "interactive"] == [] and own[LANE]["want"] == "speed", "the policy's own lane stands"
     assert module.default_lanes({"default_lanes": False}, {"code": {}}) == []
 
 

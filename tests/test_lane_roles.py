@@ -50,13 +50,13 @@ LIVE_LISTS = {
 def test_the_shipped_table_says_what_the_deleted_constants_said(roles):
     def where(field, value=True):
         return set(roles.lanes_where({}, field, value))
-    assert roles.lanes_where({}, "shape", "loop") == list(LOOP), "AGENT_LANES, in its order (a config written per lane keeps its order)"
+    assert roles.lanes_where({}, "shape", "loop") == list(LOOP) + ["interactive"], "AGENT_LANES, in its order (a config written per lane keeps its order), and since 2026-10-25 the interactive lane, which a room never runs on"
     assert where("shape", "decisive") == {"lead", "plan-paid", "review-static", "arbiter", "last-chance"}, "DECISIVE_LANES"
     assert where("steps") == {"code", "review", "reasoning", "plan", "plan-paid", "strong", "last-chance"}, "AGENT_TIERS"
     assert where("tools", False) == where("few_calls") == {"review-static", "arbiter"}, "STATIC_CHAT_TIERS / SINGLE_SHOT_LANES"
     assert where("strict_rating") == {"arbiter"} and where("paid_by_design") == {"plan-paid", "last-chance"}
     assert {lane: roles.role_of(lane)["floor_q"] for lane in roles.ROLES if roles.role_of(lane)["floor_q"] is not None} == \
-        {"code": 0.25, "review": 0.5, "reasoning": 0.5}, "FLOOR_QUANTILE"
+        {"code": 0.25, "review": 0.5, "reasoning": 0.5, "interactive": 0.5}, "FLOOR_QUANTILE (and the interactive lane's own, 2026-10-25)"
     assert where("evidence") == {"code"} and where("relax_first", "quality") == {"code"}
     assert {lane for lane in roles.ROLES if roles.role_of(lane)["head_p95_max"] is not None} == \
         {"strong", "review", "reasoning", "plan", "lead", "arbiter", "review-static", "plan-paid"}, "LONG_BOUND_LANES (strong, review, reasoning) and, since 2026-10-22, the lanes of few calls"

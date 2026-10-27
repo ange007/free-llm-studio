@@ -107,7 +107,8 @@ def test_a_local_model_the_runtime_answered_none_of_is_placed_nowhere_and_the_pl
 
 def test_a_local_model_that_answers_stays_the_floor_and_a_look_writes_no_verdict(tmp_path, monkeypatch, capsys):
     module, out = _plan(tmp_path, monkeypatch, capsys, ok=4, broken=18)
-    assert any(m.endswith("qwen3:4b") for m in _placed(module)) and "[!!]" not in out
+    # the fixture world is too small for the interactive lane (2 links on 1 provider, since 2026-10-25): its warning is not this test's subject
+    assert any(m.endswith("qwen3:4b") for m in _placed(module)) and not [l for l in out.splitlines() if "[!!]" in l and "interactive" not in l]
     assert not os.path.exists(module.plan_limits.FILE)
     other = tmp_path / "look"
     other.mkdir()

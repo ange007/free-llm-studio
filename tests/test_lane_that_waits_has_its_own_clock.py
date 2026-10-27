@@ -38,14 +38,14 @@ def test_the_budget_of_a_request_is_the_lanes_own_where_its_rows_carry_one(monke
     assert module.budget_for({"model": "nothing-here"}) == 240
 
 
-def test_a_lane_never_gets_less_than_the_rooms_clock(monkeypatch, tmp_path):
+def test_a_lane_may_carry_a_clock_shorter_than_the_rooms_for_a_client_that_hangs_up_sooner(monkeypatch, tmp_path):
     module = _gateway(monkeypatch, tmp_path)
     monkeypatch.setitem(CONFIG["model_list"][2]["model_info"], "chain_budget", 90)
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(CONFIG), encoding="utf-8")
     monkeypatch.setattr(module.live_timeout, "_stamp", None)
     monkeypatch.setattr(module.live_timeout, "_checked", 0.0)
-    assert module.budget_for({"model": "arbiter"}) == 240
+    assert module.budget_for({"model": "arbiter"}) == 90, "since 2026-10-25 a lane a person's client waits on may end the walk sooner than the room's 240 s"
 
 
 def test_a_config_that_cannot_be_read_leaves_the_rooms_clock(monkeypatch, tmp_path):

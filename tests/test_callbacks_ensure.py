@@ -14,7 +14,7 @@ def _plan(tmp_path, monkeypatch):
     here = tmp_path / "installed"
     here.mkdir()
     for name in ("LOCAL_WINDOW_MODULE", "STREAM_DEADLINE_MODULE", "CHAIN_DEADLINE_MODULE", "LANE_WAIT_MODULE", "QUOTA_GATE_MODULE",
-                 "LAST_CHANCE_GATE_MODULE", "LEAD_GATE_MODULE", "ROOM_STICKY_MODULE", "SESSION_HEADER_MODULE"):
+                 "LAST_CHANCE_GATE_MODULE", "LEAD_GATE_MODULE", "ROOM_GATE_MODULE", "ROOM_STICKY_MODULE", "SESSION_HEADER_MODULE"):
         path = here / (name.lower()[:-len("_module")] + ".py")
         path.write_text("handler = None\n")
         monkeypatch.setattr(module, name, str(path))
@@ -67,12 +67,12 @@ def test_one_callback_given_as_a_string_and_an_empty_section_are_lists_like_any_
     assert module.ensure_callback(empty, str(present), "gate.handler") is True and _callbacks(empty) == ["gate.handler"]
 
 
-def test_the_table_lists_the_nine_in_the_order_the_planner_always_did(tmp_path, monkeypatch):
+def test_the_table_lists_the_ten_in_the_order_the_planner_always_did(tmp_path, monkeypatch):
     module = _plan(tmp_path, monkeypatch)
     rows = module.callback_rows()
     assert [handler for _file, handler, _options, _sentence in rows] == [
         module.LOCAL_WINDOW_CALLBACK, module.STREAM_DEADLINE_CALLBACK, module.CHAIN_DEADLINE_CALLBACK, "last_chance_gate.handler",
-        "lead_gate.handler", module.LANE_WAIT_CALLBACK, module.ROOM_STICKY_CALLBACK, module.SESSION_HEADER_CALLBACK, module.QUOTA_GATE_CALLBACK]
+        "lead_gate.handler", module.ROOM_GATE_CALLBACK, module.LANE_WAIT_CALLBACK, module.ROOM_STICKY_CALLBACK, module.SESSION_HEADER_CALLBACK, module.QUOTA_GATE_CALLBACK]
     options = {handler: opts for _file, handler, opts, _sentence in rows}
     assert options["last_chance_gate.handler"] == {"first": True} and options["lead_gate.handler"] == {"first": True}
     assert options[module.LANE_WAIT_CALLBACK] == {"replace": module.RPM_GATE_CALLBACK}
@@ -87,9 +87,9 @@ def test_hooking_a_config_says_one_sentence_per_change_and_nothing_the_second_ti
     cfg = {"litellm_settings": {"callbacks": ["rpm_gate.handler", "strip_thinking.handler"]}}
     said = []
     module.hook_callbacks(cfg, say=said.append)
-    assert len(said) == 9
-    assert _callbacks(cfg)[:2] in (["last_chance_gate.handler", "lead_gate.handler"], ["lead_gate.handler", "last_chance_gate.handler"]), \
-        "both gates lead: they decide different lanes"
+    assert len(said) == 10
+    assert set(_callbacks(cfg)[:3]) == {"last_chance_gate.handler", "lead_gate.handler", module.ROOM_GATE_CALLBACK}, \
+        "the gates lead: they decide different lanes"
     assert "rpm_gate.handler" not in _callbacks(cfg) and "lane_wait.handler" in _callbacks(cfg)
     assert _callbacks(cfg)[-3:] == [module.LOCAL_WINDOW_CALLBACK, module.STREAM_DEADLINE_CALLBACK, module.CHAIN_DEADLINE_CALLBACK] \
         or all(h in _callbacks(cfg) for h in (module.LOCAL_WINDOW_CALLBACK, module.STREAM_DEADLINE_CALLBACK, module.CHAIN_DEADLINE_CALLBACK))
@@ -105,5 +105,5 @@ def test_a_gate_whose_rules_module_is_not_loaded_is_not_listed(tmp_path, monkeyp
     monkeypatch.setattr(module, "last_chance", lambda: None)
     monkeypatch.setattr(module, "lead", lambda: None)
     handlers = [handler for _file, handler, _options, _sentence in module.callback_rows()]
-    assert "last_chance_gate.handler" not in handlers and "lead_gate.handler" not in handlers and len(handlers) == 7
+    assert "last_chance_gate.handler" not in handlers and "lead_gate.handler" not in handlers and len(handlers) == 8
     assert os.path.basename(module.LANE_WAIT_MODULE) == "lane_wait.py"

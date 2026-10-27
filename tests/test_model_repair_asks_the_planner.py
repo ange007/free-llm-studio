@@ -173,5 +173,5 @@ def test_a_probe_that_fails_because_the_proxy_is_restarting_is_asked_again_and_n
                "proxy_ready": lambda: state.__setitem__("up", True) or True})
     assert world.run(ns, monkeypatch) == 0
     assert world.replans == []                                              # nothing was judged broken
-    assert state["asked"] == 2 * len(ns["TIERS"])                           # each tier: the refused ask, then the real one
+    assert state["asked"] == len(ns["TIERS"]) + 1                           # the first tier: the refused ask, then the real one; the proxy is back for the rest
     assert any("every tier calls" in s for s in world.said)
