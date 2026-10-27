@@ -2076,6 +2076,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Step 3 (now): NO page reads the snapshot. For a day the unit compares the model with `/api/inbox` and `/api/dash/tasks` every 60 s and logs every open task on
   which they differ (`journalctl -u rig-state | grep shadow:`, `/var/lib/rig-state/shadow.jsonl`: `{key, what, new, old, rule, role_of_old}`), and logs the act and close
   plans it WOULD run (`dry:` lines). Classify every difference before step 4. `rig-state --once --folder /tmp/x` is a trial build; `rig-state-check --capture` keeps the inputs.
+  The count line also says how many differences are STANDING (unchanged for `shadow.STANDING_PASSES` = 3 passes, longer than any page cache): only
+  a standing one is two rules disagreeing; the rest is the pages (cached up to 120 s) reading a moment later than the model. The target is 0 standing.
+- Rule (2026-10-27, the shadow's 22 standing differences classified, `docs/TASKS/done/rig-state-2026-10-27-drive-the-shadow-to-zero.md`): every
+  reader of "which rooms exist" reads ONE list, `places.every_room` (every page of the canvas; the panel's `canvas_rooms()`), never a `limit=40/80/100`
+  page; which room may speak for a task is `places.speaks_for_task` (an attempt, not a reviewer or resolver, not a room the rig stopped because its
+  task moved on); the rooms of one branch are one attempt continued, the last of them speaks (`roles.branch_tips`, the panel's own fold); attempts are
+  ranked by `attemptrank` alone; a task's cause is the record of the room its row speaks for (`rooms.task_cause_fields`).
 - Off switch: `systemctl disable --now rig-state` (nothing depends on it yet). A restart after an install is automatic: the unit exits when the rigcore release moves.
 - Install: `rig/rig-ship <sha> --restart-units` lays the scripts and the unit and daemon-reloads; a NEW unit is never enabled by rig-ship: `systemctl enable --now rig-state`.
 
@@ -2819,7 +2826,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   2026-10-26 (33-89 h) were checks on an existing test; two efi tasks named `tests/vitest/<id>.spec.ts`, outside the runner's `unit/**`.
 
 ### The owner's fix lands on the card's attempt, a room the rig ended frees its place, a room can untrack a file (owner report, 2026-10-27)
-- Rule: a task has ONE current attempt, `taskrows.pick_recommended_attempt` (served to the bridge by `/api/tasks`, to the inbox by
+- Rule: a task has ONE current attempt, `attemptrank.pick_recommended_attempt` (`rigcore.common.attemptrank`; the panel's cards, the state model's holder and the dispatcher's branch choice all rank by it; served to the bridge by `/api/tasks`, to the inbox by
   `dash_tables`): after the dead ones, an attempt a newer one REPLACED is out (`replaced_by_newer`: an attempt that is not dead began - the
   goal record's `created`, never the file's mtime - after the older one last worked - the canvas's `updated`, else its start - and the older
   one is neither mergeable nor green); then the old ranking. The
