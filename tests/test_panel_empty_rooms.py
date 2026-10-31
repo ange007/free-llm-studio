@@ -17,10 +17,13 @@ def row(task_id, room=None, **fields):
 
 def test_a_task_with_more_than_three_empty_rooms_a_day_is_a_rig_problem_whatever_its_room_says():
     assert st.task_state(row("t"), None).get("state") == "queued"
-    for room in ({}, {"status": "running"}, {"status": "finished", "merge_ok": True}):
+    for room in ({}, {"status": "running"}):
         got = st.task_state(row("t", room, empty_rooms=roomburn.EMPTY_MAX + 1, rooms_opened=5), None)
         assert (got["state"], got["next_actor"], got["reason"]) == (
             "gaveup", "owner", {"code": "empty_rooms", "vars": {"rooms": 4, "opened": 5}}), room
+    # 2026-10-31 (ebb293cb): a current attempt whose branch is merge_ok is the owner's merge, whatever else the task's rooms did
+    got = st.task_state(row("t", {"status": "finished", "merge_ok": True}, empty_rooms=roomburn.EMPTY_MAX + 1, rooms_opened=5), None)
+    assert got["reason"]["code"] == "merge_ok"
     assert st.task_state(row("t", {"status": "running"}, empty_rooms=roomburn.EMPTY_MAX), None)["state"] == "working"
 
 
