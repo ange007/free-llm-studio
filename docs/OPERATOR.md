@@ -1669,6 +1669,69 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   tests/tier3/test_panel_batch_5_pages.py`. Install: rigcore (presses, decide, loop, common/mailbox, panel/decisions, panel/states) on CT 109
   and the bridge restart; review-server restart; `review-panel/cards.js`, `review.js`, `pages/inbox.html`.
 
+### An owner's start is never refused for full lanes: one queue, one door, served first; a merge_ok attempt is a merge card (owner report 2026-10-31)
+- Rule: every owner's START - continue / run a room (`/api/dash/room`), dispatch / from scratch / run whole / "run now" a task
+  (`/api/dash/task`), Telegram's resume, retry and `/resume` - goes through ONE door, `common.ownerstarts.door_answer`, applied by
+  review-server's `_json` hook (`_owner_door`) to whatever the start path answered. A person's 409 `full` (`places.admit`) becomes HTTP 202
+  `{ok, queued, position, text: "queued: the next free lane is yours"}` and an entry in ONE queue (`<PANEL_STATE>/owner-starts.json`, press
+  order; a second press of the same room or task keeps its place and takes the newer request); a press while earlier presses wait goes behind
+  them untried (`wait_behind`). The rig's own timers (`roomstops.AUTOMATIC_AGENTS`) still hear 409 `full`; `admit` (a question) is never
+  queued; any other refusal passes unchanged. A `whole` that already cleared its split mark waits as a plain dispatch. Telegram's doors ask
+  `admission.queue_owner_resume` (the gate's refusal carries its code, `admission.CodedRefusal`), which POSTs the panel's door as the person.
+- Rule: rig-autodispatch serves the queue FIRST on every pass in `on` and `dry` (not `off`, not a manual `--dry-run`), before the breaker, the
+  caps, the fix rounds and its own picks (`dispatcher.panelio.serve_owner_starts`): `GET /api/dash/owner-starts`, then each entry POSTed back
+  to its own door with `queued: <id>` (`ownerstarts.door_caller` judges it as the person who pressed; a dispatch carries `override: owner`, so
+  it goes ahead of the fix rounds). Still full: it stays first and the rest wait; any other answer settles it (a refusal stays on the card,
+  `START_REFUSED_KEEP_S`, 6 h). While one waits, the pass opens nothing of its own. A queued press asks a dispatcher pass at once (`_nudge`).
+- Rule: the card says it: `/api/inbox` cards and rig lines carry `queued {state, action, at, position, text}` (`ownerstarts.by_target`), the
+  task page `queued`; `cards.js` draws «продовжити» у черзі (№1), N хв тому: наступний вільний лейн - твій (`queuedHtml`), a queued start its
+  door refused later in red; the toast after the press says «У черзі (№1)...»; the run dialog no longer shows `full` as a gate (`rungates.gates`
+  `queues`).
+- Rule: a task whose CURRENT attempt (`task["room"]`, `taskrows.current_attempts`) has its branch merge_ok (`parked.waits_for_merge`) is a merge
+  card whatever that room or an heir does next - idle, stuck, errored, out of steps, the task parked (`states.mergeable_attempt` in
+  `states.task_room`, and `_judge` asks it before every gave-up rule). Only a room that works right now (running, asking a yes) still speaks; a
+  merge conflict and a refusal the owner decides keep their own reason; a carried stage 0 and a merged room are not merge cards.
+- Why: 2026-10-31 21:00-21:30Z the owner's continue / scratch / whole answered "the rig's lanes are full: 4 of 4" six times (again for
+  fb221094 at 22:4x) while `/api/decide fix` answered "queued"; the doors were `review-server` `/api/dash/room` (`admit_existing_room`,
+  `roomadmission.py:178`), `/api/dash/task` dispatch/scratch (`roomguard.dispatch_project_guard` -> `dispatching.py:148`), `run_now`
+  (`rungates.py:99`), whole (`pageactions.task_owner_action`), and Telegram (`callbacks.py` resume/retry, `commands_room.py` `/resume`).
+  ebb293cb was merge_ok, approved three times, and carded `room_stuck` with scratch/continue and no merge (idle after one call -> `room_dead`).
+- Watch after shipping: `journalctl -t rig-autodispatch | grep "owner start"` - each queued start is served on the first pass with a free
+  lane; `grep "owner start queued" /var/lib/review-server/actions.log`; `cat /var/lib/review-server/owner-starts.json` must empty itself.
+  An entry that never leaves while lanes are free means the dispatcher is `off` or cannot reach the panel.
+- Check: `rig/slot-test <slot> tests/test_owner_starts_queue_2026_10_31.py tests/test_an_approved_mergeable_attempt_is_a_merge_card_2026_10_31.py
+  tests/test_one_start_gate.py`, `tests/tier2/test_owner_starts_queue_2026_10_31.py`, `--tier3 tests/tier3/test_owner_start_queued_card_2026_10_31.py`.
+  Install: rigcore (common/ownerstarts, common/waits, common/i18n, admission, panel/states, panel/inbox, panel/pageactions, panel/rungates,
+  dispatcher/panelio, telegram/callbacks, telegram/commands_room) on CT 109 + bridge restart; review-server and rig-autodispatch; the panel's
+  `cards.js`, `review.js`, `taskctl.js`, `panel.css`.
+
+### A stopped room's work is committed before its mark; a turn that ended without finishing is resumed once (owner report 2026-10-31)
+- Rule: a room the rig declares stuck, gave up on or ended has its tree committed by the rig's one commit path (`git.git_commit_task`: junk
+  unstaged, the untrack rule, the key scan, only on the room's own branch) BEFORE its record is marked: `git.commit_before_mark` in the stall
+  guard's give-up (before `stall_gave_up`), `handover._park_task` (stop, commit, then `task_parked`) and `handover._end_burned` (stop, commit,
+  then `ceiling_cut` + `ladder_state`; a stop seen late is committed by `finish_end` as before). goal-watch looks at the tree of a room the
+  canvas calls `stuck` or `error` (`commit_left_work`, the recorded look `left_work_state`) once per change of the room, so no reader - the
+  card, the dispatcher's attempts, the audit - meets it with the work still in the tree.
+- Rule: a turn that ended without finishing - the room's last agent event is a message with no tool call and no finish, or it is idle after
+  the brief with at most `CALLS_MAX` (2) tool calls - is resumed ONCE (`supervise.nofinish`, from goal-watch, BEFORE its tree is looked at):
+  the start gate (`admission.may_resume`; a full rig waits and is asked again next pass), the next link of its lane (`lanes.tier_chain`, read
+  back), the model-facing `nofinish_resume` nudge. The record keeps `nofinish {kind, at, resumed, lane_from, lane_to}`. Not for a reviewer, a
+  merged, handed-over, parked, cut, stopped or abandoned room, nor one whose branch waits for a merge; a stop fresher than
+  `NOFINISH_QUIET_S` (5 min) is left to the bridge's own turn nudges, and one older than `LOOK_GRACE_S` (2 h) or whose tree was already looked
+  at (`left_work_state`) is the audit's as it is - a ship never wakes the fleet's old rooms.
+- Rule: until that resume is spent the room is not judged (`cause.classify_end` reads `nofinish` as `deferred`, at most `LOOK_GRACE_S`), so
+  neither the `empty` park nor the attempts cap counts it; after it, the room is judged like any other - once, never a loop.
+- Why: fb221094 (components/vue-edit-form-inputs, efi-dx-no-served-playground) did the whole task (KitchenSink.vue, main.ts, index.html,
+  vite.config.ts, the spec, package.json, README; check and `npm test` exit 0) and it sat UNCOMMITTED for 3 days under the canvas's `stuck`
+  (its goal record had no look at all) while its task parked "attempts: 6 rooms" (the tree is backed up in
+  /var/backups/rig-operator-2026-10-31/ on CT 109). 4b895b9d: three malformed tool calls, then a plan as prose - "empty on the top rung";
+  2020406d and ebb293cb idle after the brief with one call.
+- Watch after shipping: goal-watch's journal on CT 109 - `ended without finishing (message|idle_brief) - resumed once on <link>` and `stopped
+  (stuck)` looks; a `nofinish` record that stays `resumed: false` for hours (`waits` names the gate) means the lanes never freed for it.
+- Check: `rig/slot-test <slot> tests/test_a_room_that_stops_without_finish_2026_10_31.py tests/test_no_lost_room_work.py
+  tests/test_goal_watch_stops_measuring_dead_rooms.py tests/test_cause_classify_end.py`. Install: rigcore (git, handover, supervise/stall,
+  supervise/nofinish, common/cause, common/i18n, common/waits) on CT 109 + bridge restart; goal-watch.py.
+
 ### Read the branch, never the status
 - Rule: a room's `finished` status, or a `branch` tag, does not prove work happened.
 - Why: specified tasks once produced zero commits across repeated runs while reporting `finished` mid-thought
