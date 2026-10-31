@@ -77,7 +77,7 @@ def stamp_since(before, cfg, now):
     return fresh
 
 
-def hold_members(picked, live, pool, route_of, dead_why, beats, rules, now, say, spent=None, head_ok=None):
+def hold_members(picked, live, pool, route_of, dead_why, beats, rules, now, say, spent=None, head_ok=None, lead=None):
     """The proposed chain `picked` with every live member put back that may not be replaced yet.
 
     `live` is the lane's live chain as `[(route, since)]`, head first; `pool` maps a route to the planner's candidate row
@@ -86,21 +86,30 @@ def hold_members(picked, live, pool, route_of, dead_why, beats, rules, now, say,
       * leaves when `picked` has no newcomer for its place (the chain only got shorter: the running proxy applies a
         dropped link by itself, no restart);
       * is replaced when the best newcomer `beats` it (margin) and it has served the dwell;
-      * otherwise is held: it takes back the slot of the weakest newcomer.
+      * otherwise is held: it takes back the slot of the weakest newcomer behind the head. The head slot is the live head's
+        alone: only the live head (the first of `live`) takes back a newcomer's head slot. A held fallback that took it decided the
+        head by a member's dwell, out of sight of the head hold: measured 2026-11-01 on one gateway, a fallback rated 17.5 (under
+        `strong`'s floor of 70) that entered the lane hours before took the slot of the only newcomer, the proposed head rated 78.2,
+        and the live head - over the lane's head bound - was then compared with it and stayed.
+
+    `lead(chain)` is the lane's head hold (`stability.hold_head`): the chain with the live head kept in front or the challenger
+    leading. It runs once - at the end, or first when a held fallback's only slot would be the proposed head: the head is then
+    decided between the newcomer and the live head, a newcomer that does not lead is a fallback's slot, and with no slot behind
+    the head left the held fallback leaves. Without `lead` (a lane with no head hold) the head is the proposal's.
 
     `spent(row)` says a member's allowance is used up until a reset (not dead: `dead_why` gives no reason for it). Such a member
     stays listed in its old place, never as the head, and takes the slot of the weakest newcomer only while the lane has an
     unspent live member; a lane with none keeps its newcomers - a substitute is added only then, and serves the dwell like any
     member. Taking it out and bringing it back after the reset was two restarts for nothing.
 
-    `head_ok(row)` False says the member may not lead (a live head over the lane's head bound): holding it must not put it back
-    at the head for the dwell. It may take a fallback's slot, never the first; when the only newcomer is the head, it leaves.
+    `head_ok(row)` False says the live head may not lead any more (`stability.may_lead`: under the floor, over the head bound, ...):
+    holding it must not put it back at the head for the dwell. It is held like a fallback - a slot behind the head, or it leaves.
     """
     live_routes = {route for route, _since in live}
     chosen = {route_of(row) for row in picked}
     out = list(picked)
     newcomers = [row for row in picked if route_of(row) not in live_routes]
-    stays = []
+    stays, led = [], False
     for place, (route, since) in enumerate(live):
         if route in chosen:
             continue
@@ -119,15 +128,19 @@ def hold_members(picked, live, pool, route_of, dead_why, beats, rules, now, say,
         if better and dwell_over(since, now, rules):
             say("%s is replaced by %s - %s" % (route[:50], route_of(newcomers.pop(0))[:50], better))
             continue
-        if head_ok is not None and not head_ok(row):
+        if place == 0 and (head_ok is None or head_ok(row)):
+            weakest = newcomers.pop()
+        else:
             slots = [item for item in newcomers if item is not out[0]]
+            if not slots and place and lead is not None and not led:     # the head first: a newcomer that does not lead is a fallback's slot
+                out, led = lead(out), True
+                slots = [item for item in newcomers if item is not out[0]]
             if not slots:
-                say("%s leaves - it is over the head bound and the only slot held for it is the head" % route[:50])
+                say("%s leaves - the only slot held for it is the head, %s" % (
+                    route[:50], "and it may not lead" if place == 0 else "and %s leads" % route_of(out[0])[:50]))
                 continue
             weakest = slots[-1]
             newcomers[:] = [item for item in newcomers if item is not weakest]
-        else:
-            weakest = newcomers.pop()
         out[next(i for i, item in enumerate(out) if item is weakest)] = row
         say("%s stays in place of %s - %s" % (
             route[:50], route_of(weakest)[:50],
@@ -145,4 +158,4 @@ def hold_members(picked, live, pool, route_of, dead_why, beats, rules, now, say,
         out.insert(at, row)
         floor = at + 1
         say("%s stays%s - its allowance is used up until a reset that restores it by itself" % (route[:50], swap))
-    return out
+    return out if led or lead is None else lead(out)

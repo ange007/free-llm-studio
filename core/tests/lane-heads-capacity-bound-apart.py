@@ -10,8 +10,9 @@ line as 0 while the provider's registry entry declares 2,000 a day. Once it coul
 
   1. capacity: the policy's line wins (a 0 too), then a `model_capacity` pattern, then the registry's declared day (`our_day`, else `day`), else 0;
      `lane_policy.recommend_for` sizes a provider by the same figure; no registry entry declares a request-size cap as a day
-  2. the head bound: a live head over the lane's bound gives way, after the dwell, to a challenger that meets it; not inside the dwell, not to a
-     challenger over the bound too, not on a lane that is not a room loop; the members behind the head are not judged by it
+  2. the head bound: a live head over the lane's bound gives way to a challenger that may lead inside it, inside the dwell too (a head that may
+     not lead is not held by the dwell: `plan_gate.hold_members` and `keep_head_tenure` agree); not to a challenger over the bound too, not on a
+     lane that is not a room loop; the members behind the head are not judged by it
   3. `strong` is kept apart from `code`: the model that heads `code`, or that really serves it (`lane_served.serves`), does not head `strong`
      where a peer of its rating band can; a share under the bar, or no peer, leaves the head alone
   4. the report's `providers with a head that passes` counts a route only when the lane's own head rules admit it (`preview.lead_block`):
@@ -142,7 +143,7 @@ try:
         return [m["id"] for m in stability.hold_head(lane, {}, [dict(fast), dict(slow)], POLICY, now=now)]
 
     check("over the bound, the challenger meets it, the dwell is over: the challenger leads", run(now - 30 * 3600)[0] == "vendor/fast-strong")
-    check("... inside the dwell the live head stays (the owner's one dwell for every member)", run(now - 3600)[0] == "vendor/slow-strong")
+    check("... inside the dwell too: a head that may not lead is not held by the dwell (2026-11-01)", run(now - 3600)[0] == "vendor/fast-strong")
     over.add("vendor/fast-strong")
     check("a challenger over the bound too is no improvement: the live head stays", run(now - 30 * 3600)[0] == "vendor/slow-strong")
     over.discard("vendor/fast-strong")

@@ -632,9 +632,9 @@ def _hold(lane, picked):
     name, tier, pol = lane.name, lane.tier, lane.pol
     if name in _state.URGENT:                                  # a caller measured it dead: nothing is held, the dead head does not lead
         picked = _stability.urgent_order(name, picked)
-    else:                                               # last: a live member leaves for a reason, not a swing
-        picked = _stability.hold_members(name, tier, picked, lane.models, pol)
-        picked = _stability.hold_head(name, tier, picked, pol, lane.heads_taken)
+    else:                                               # last: a live member leaves for a reason, not a swing; the head hold runs inside, once
+        picked = _stability.hold_members(name, tier, picked, lane.models, pol,
+                                         lead=lambda chain: _stability.hold_head(name, tier, chain, pol, lane.heads_taken))
         picked = _ordering.measured_head_first(name, tier, picked, pol)
         # a head that works keeps it for its tenure; `counted`: the provider this lane's head is counted on so far (this run's HEAD_COUNT delta)
         counted = next((p for p, n in _state.HEAD_COUNT.items() if n > lane.counts_before.get(p, 0)), None)

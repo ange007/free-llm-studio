@@ -97,7 +97,6 @@ def gather(run):
                           + ((" - " + rule["billing_url"]) if rule.get("billing_url") else ""))
                 elif rule.get("derived"):
                     print("    back at %s / next check %s" % (rule["back_at"], rule["check_at"]))
-        enabled -= set(on_pause)
 
     # And a provider that is answering every request with a permanent refusal. Measured today: cerebras
     # returns `402 Payment required` on every model, and the planner proposed one of them as the head of
@@ -107,12 +106,14 @@ def gather(run):
         if basket in enabled:
             print("  %s is refusing everything (%s) - out of the planning until that changes"
                   % (basket, why))
-    enabled -= set(broken_providers)
+    # Out of the planning: paused or refusing everything (`failing_providers`, the provider state's verdict; an invalid key is one), under every
+    # name its account goes by. ONE set, and nothing below brings a provider in it back - not the paid switch (`enabled` is the panel's list of
+    # free baskets, a subscription comes in by its switch), not a last-chance or lead mark. Measured 2026-11-01 on one gateway: a provider
+    # refusing every call (403) was said to be out, came back by its paid switch and headed `lead` and `last-chance` through its marks.
+    out = {name for basket in set(on_pause) | set(broken_providers) for name in provider_map.account_names(basket)}
+    enabled -= out
     paid_providers = {name for name, allowed in (pol.get("paid") or {}).items() if allowed}
-    # The paid switch does not bring back a provider whose KEY is refused: measured 2026-10-17, the OpenCode Go subscription (paid, so
-    # re-added here) stayed in every lane with an expired key. Only that: a subscription that answers 403 to an off-plan probe model is
-    # `failing`, not `key_invalid`, and stays in.
-    enabled |= paid_providers - set(_quota.key_invalid_providers())
+    enabled |= paid_providers - out
     # paid-money-is-spent-only-by-an-explicit-last-rung >>
     # A provider marked last-chance is planned for the `last-chance` lane whether or not `enabled` lists it:
     # the mark is the owner's instruction. It is still out of the planning when it is paused or refusing.
@@ -123,7 +124,7 @@ def gather(run):
         return 1
     if _marked.last_chance() is not None and _marked.last_chance_baskets(pol):
         lc_names = _marked.last_chance().names_of(pol, _marked.last_chance_registry())
-        enabled |= (lc_names - set(on_pause) - set(broken_providers))
+        enabled |= lc_names - out
         print("Last chance (queue order): %s" % ", ".join(
             "%d %s" % (n + 1, b) for n, b in enumerate(_marked.last_chance_baskets(pol))))
     _state.NO_FREE_LANES.clear()
@@ -136,7 +137,7 @@ def gather(run):
     if _marked.lead() is not None and _marked.lead_baskets(pol):
         lead_names = _marked.lead().names_of(pol, _marked.last_chance_registry())
         lead_only = lead_names - enabled
-        enabled |= (lead_names - set(on_pause) - set(broken_providers))
+        enabled |= lead_names - out
         print("Lead (presiding service, order): %s" % ", ".join(
             "%d %s" % (n + 1, b) for n, b in enumerate(_marked.lead_baskets(pol))))
     # << a-presiding-service-for-planning-and-review

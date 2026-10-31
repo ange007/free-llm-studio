@@ -3,6 +3,37 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-01 (b) — a provider out of the planning heads no lane, whatever its paid switch or marks say
+
+Measured on the reference gateway (`model-plan --check --no-verify`, read-only): the run printed that a provider was "refusing everything (HTTP
+403) - out of the planning", then put it straight back through its paid switch, and its model headed `lead` (the presiding service) and
+`last-chance` through the provider's marks. The previous change made it visible: until then a held fallback had taken `lead`'s head slot.
+
+* **`preview.gather`: one set of providers out of the planning - paused or refusing everything (`failing_providers`, an invalid key
+  included), under every name its account goes by - and nothing brings one back:** not the paid switch (it subtracted only an invalid key),
+  not a last-chance or lead mark (they subtracted the basket names only). A paused provider with its paid switch on is out too.
+* `tests/marked-lanes-skip-providers-out-of-planning.py`: through `gather`, `build_pool` and the marked lanes' selection, a provider marked first
+  that refuses everything, or is paused, heads neither `lead` nor `last-chance`; the next marked one does; answering, it heads both again.
+
+## 2026-11-01 — a held fallback no longer takes the head slot, and a head over its lane's bound is not held by the dwell
+
+Measured on the reference gateway (`model-plan --check --no-verify`, read-only): the planner proposed a newcomer rated 78.2 for the head of `strong`
+(floor 70, head bound 120 s). A live fallback rated 17.5 (3 measured calls), in the lane for under 24 h, took back the newcomer's slot - the head
+slot - so the head hold compared the live head (77.7, p95 219 s) with that fallback and kept it; the run after, the dwell kept it against the
+newcomer. Three rules decided "does the head keep its place" and disagreed: `plan_gate.hold_members` and `keep_head_tenure` never held a head
+that may not lead for the dwell, `hold_head` did.
+
+* **`plan_gate.hold_members`: the head slot is the live head's alone.** A held fallback takes the slot of the weakest newcomer behind the head;
+  when its only slot would be the proposed head, the head hold (`lead`, `stability.hold_head`, now run once inside) first decides between the
+  newcomer and the live head - a newcomer that does not lead is a fallback's slot, one that leads leaves the fallback out. The live head takes
+  its head slot back only while it `may_lead` (floor, head bound, answer evidence: the admission `keep_head_tenure` uses), not only inside the bound.
+* **`stability.hold_head`: a head over the lane's bound gives way at once to a challenger that `may_lead` inside it (`within_bound`, measured
+  tail), not after the dwell or by the margin.** A challenger under the floor or not timed does not move it.
+* **The plan names both head candidates with rating and latency and why the head held or moved** (`strong: head A (rated 78.2, p50 11.1 p95
+  130.6 s (3999)) against the live head B (rated 77.7, ...) - the challenger leads: ...`), the provider-diversity path included.
+* `tests/held-fallback-takes-no-head-slot.py`; `tests/lane-heads-capacity-bound-apart.py` no longer expects the dwell to hold a head over its bound.
+  After, read-only on the same gateway: `strong` is led by the 78.2 route (step p95 45 s inside its time-box), the slow head is its `-fb2`.
+
 ## 2026-10-31 (b) — `strong`'s head is cut at its own bound, and the plan says when the speed bound wins over keeping lanes apart
 
 Measured on the reference gateway (spend log, 7 days to 2026-10-31): the head of `strong` (p95 219 s against its 120 s bound) answered 500 of its
