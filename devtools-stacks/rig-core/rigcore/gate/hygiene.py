@@ -275,6 +275,12 @@ def hygiene_scan_project(cid, project, branch):
         'git -C "@ROOT@" diff --no-renames --name-only --diff-filter=AM @RANGE@ 2>/dev/null | grep -E "(^|/)package[.]json$" | '
         'while read -r p; do echo "@@FILE $p"; git -C "@ROOT@" show "$BASE:$p" 2>/dev/null; echo; echo "@@BRANCH"; '
         'git -C "@ROOT@" show "@BRANCH@:$p" 2>/dev/null; echo; done; '
+        # the files the branch deleted that its own .gitignore newly ignores: the rig's commit took them out of the index on purpose
+        # (`git.untrack_newly_ignored_cmd`, the same predicate `git.NEWLY_IGNORED_FN`), which is not a mass deletion
+        'echo ===NEWIGN===; MB=$(git -C "@ROOT@" merge-base "@BRANCH@" "$BASE" 2>/dev/null); '
+        'if [ -n "$MB" ]; then IGT=$(rig_ref_ignores "@ROOT@" "@BRANCH@"); '
+        'git -C "@ROOT@" diff --no-renames --name-only --diff-filter=D @RANGE@ 2>/dev/null | '
+        'rig_newly_ignored "$(git -C "@ROOT@" rev-parse --absolute-git-dir)" "$IGT" "$MB"; rm -rf "$IGT"; fi; '
         'echo ===END===; rm -f "$PATFILE"'
     )
     limit = big_file_limit()
@@ -289,13 +295,13 @@ def hygiene_scan_project(cid, project, branch):
                     .replace("@RANGE@", _git.diff_range("@BRANCH@"))
                     .replace("@ROOT@", root)
                     .replace("@BRANCH@", branch))
-    script = _git.base_branch_cmd(root) + body
+    script = _git.base_branch_cmd(root) + _git.NEWLY_IGNORED_FN + body
     try:
         out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 150}) or {}
     except Exception as e:                                        # noqa: BLE001
         return [], "%s: could not read the hygiene diff (%s)" % (project, str(e)[:80])
     text = str(out.get("stdout") or "")
-    markers = ("===STATUS===", "===NUMSTAT===", "===IGNORED===", "===SIZES===", "===READIGNORE===", "===PKG===", "===END===")
+    markers = ("===STATUS===", "===NUMSTAT===", "===IGNORED===", "===SIZES===", "===READIGNORE===", "===PKG===", "===NEWIGN===", "===END===")
     sections = {}
     for i, mark in enumerate(markers[:-1]):
         start = text.find(mark)
@@ -311,6 +317,12 @@ def hygiene_scan_project(cid, project, branch):
         if len(bits) < 2:
             continue
         status_map[unquote_path(bits[-1])] = bits[0][:1]
+    # A removal the rig's commit made because the branch's .gitignore newly ignores the file is not a deletion of work (2026-10-28, cdec7488:
+    # pie-js-untrack-example-bundles was refused as "mass deletion: 1" for the 7 bundles its own task untracked).
+    for line in sections.get("===NEWIGN===", "").splitlines():
+        path = unquote_path(line.strip())
+        if status_map.get(path) == "D":
+            status_map[path] = UNTRACKED_ON_PURPOSE
 
     # Counted, not just seen: a lone incidental edit beside a directory otherwise being gutted must
     # not read as "the branch touches this directory too" - measured live against pie-js-18's real
@@ -617,11 +629,19 @@ def hygiene_gate(cid, row=None):
         return True, _i18n.t("gate.hygiene.overruled")
     if not row.get("hygiene_head"):
         return True, _i18n.t("gate.hygiene.not_measured")
+    if str(row.get("hygiene_accepted_head") or "") == str(row["hygiene_head"]):       # the owner's merge press took these files (`policy.owner_merge_allowed`)
+        return True, _i18n.t("gate.hygiene.overruled")
     findings = split_findings(row.get("hygiene_findings"))[0]            # a flagged gate_config is for a person, not a block
     if not findings:
         return True, _i18n.t("gate.hygiene.clean")
-    # Not in the catalogue: merge.policy.JUNK_REFUSAL finds this refusal by its Ukrainian prefix (`in why`) to re-measure it.
-    return False, "у гілці сміття (%d): %s" % (len(findings), hygiene_summary_line(findings))
+    # Not in the catalogue: merge.policy.JUNK_REFUSAL finds this refusal by its Ukrainian prefix (`in why`) to re-measure it. The paths are named:
+    # the card shows them, and the owner's press merges them (`mergecode.OUTSIDE`).
+    named = ", ".join("%s%s" % (("%s/" % f["project"]) if f.get("project") else "", f.get("path") or "?") for f in findings[:HYGIENE_NAMED])
+    more = " +%d" % (len(findings) - HYGIENE_NAMED) if len(findings) > HYGIENE_NAMED else ""
+    return False, "у гілці сміття (%d): %s - %s%s" % (len(findings), hygiene_summary_line(findings), named, more)
+
+
+HYGIENE_NAMED = 6        # the files a hygiene refusal names on the card; the task page lists them all
 
 
 def hygiene_fix_note(findings, base_of=None):
@@ -672,6 +692,7 @@ def hygiene_auto_fix(cid, row, findings):
 
 
 HYGIENE_BINARY_CAP = 1024 * 1024                 # 1 MB - "binaries over 1 MB" in the diff
+UNTRACKED_ON_PURPOSE = "u"                       # a scan status: a deletion the branch's .gitignore newly ignores (`git.NEWLY_IGNORED_FN`)
 HYGIENE_MASS_DELETE_FILES = 20                   # "more than 20 files ... removed"
 HYGIENE_MASS_DELETE_LINES = 2000                 # "or more than 2,000 lines ... removed"
 # "new files at the project root that are not config the project already has a pattern for" - a

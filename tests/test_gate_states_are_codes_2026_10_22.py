@@ -78,7 +78,7 @@ def test_a_run_that_is_missing_stale_partial_or_unmeasured_is_no_run(monkeypatch
 
 def test_the_other_refusals_and_the_open_gate(monkeypatch):
     assert _gate(monkeypatch, {"outcome": "partial"})[2] == mc.BLOCKED
-    assert _gate(monkeypatch, {"review_ok": True, "test_green": True}, **{"_hygiene.hygiene_gate": lambda cid, r: (False, "junk")})[2] == mc.OTHER
+    assert _gate(monkeypatch, {"review_ok": True, "test_green": True}, **{"_hygiene.hygiene_gate": lambda cid, r: (False, "junk")})[2] == mc.OUTSIDE      # files outside the task: the owner decides (2026-10-27)
     assert _gate(monkeypatch, {"review_ok": True, "test_green": True}, **{"_validate.validate_gate": lambda cid, r: (False, "1 FAIL")})[2] == mc.OTHER
     allowed, why, code = _gate(monkeypatch, {"review_ok": True, "test_green": True, "test_line": "301 passed"})
     assert allowed is True and code == mc.GATE_OK

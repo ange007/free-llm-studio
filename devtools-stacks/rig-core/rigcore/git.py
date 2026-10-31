@@ -429,18 +429,33 @@ def untrack_newly_ignored_cmd(root):
     rm --cached` too), so before this no room could stop tracking a file it had just put in `.gitignore` (0e114731, pie-js-untrack-example-
     bundles, 2026-10-26: 7 bundles, `blocked`)."""
     quoted = shlex.quote(str(root))
-    return (base_branch_cmd(root) +
-            "cd %s 2>/dev/null || exit 0; MB=$(git merge-base HEAD \"$BASE\" 2>/dev/null) || exit 0; [ -n \"$MB\" ] || exit 0; "
-            "TAB=$(printf '\\t'); "
-            "git ls-files -ci --exclude-standard 2>/dev/null | git check-ignore -v --no-index --stdin 2>/dev/null | "
-            "while IFS=\"$TAB\" read -r src path; do "
-            "case \"$path\" in '\"'*|'') continue;; esac; "
-            "file=${src%%%%:*}; rest=${src#*:}; pat=${rest#*:}; "
-            "case \"$file\" in ''|/*|../*|.git/*) continue;; esac; "
-            "git show \"$MB:$file\" 2>/dev/null | tr -d '\\r' | sed 's/[[:space:]]*$//' | grep -Fxq -- \"$pat\" && continue; "
-            "printf '%%s\\n' \"$path\"; "
-            "done | head -n %d | while IFS= read -r path; do git rm --cached -q --ignore-unmatch -- \"$path\" >/dev/null 2>&1 && echo \"UNTRACKED:$path\"; done"
+    return (base_branch_cmd(root) + NEWLY_IGNORED_FN +
+            "cd %s 2>/dev/null || exit 0; cd \"$(git rev-parse --show-toplevel 2>/dev/null)\" || exit 0; "
+            "MB=$(git merge-base HEAD \"$BASE\" 2>/dev/null) || exit 0; [ -n \"$MB\" ] || exit 0; "
+            "git ls-files -ci --exclude-standard 2>/dev/null | rig_newly_ignored \"$(git rev-parse --absolute-git-dir)\" \"$PWD\" \"$MB\" | "
+            "head -n %d | while IFS= read -r path; do git rm --cached -q --ignore-unmatch -- \"$path\" >/dev/null 2>&1 && echo \"UNTRACKED:$path\"; done"
             % (quoted, UNTRACK_MAX))
+
+
+# THE predicate "the branch's .gitignore newly ignores this path", shared by the rig's commit (`untrack_newly_ignored_cmd`: it takes such a file out of
+# the index) and the hygiene gate (`gate.hygiene`: such a removal is not a mass deletion). Shell functions, defined once per script:
+#   rig_newly_ignored GITDIR TREE MB   stdin: paths; prints each path whose matching ignore rule (`check-ignore -v --no-index`, the rules of the
+#                                      `.gitignore` files under TREE) is a line the merge-base MB's copy of that `.gitignore` does not have. A rule
+#                                      from outside the tree (`info/exclude`, `core.excludesFile`), a negation and a quoted path are left out.
+#   rig_ref_ignores REPO REF           a scratch directory holding REF's `.gitignore` files, for TREE when the rules are a branch's, not a checkout's.
+NEWLY_IGNORED_FN = (
+    "rig_newly_ignored() { TAB=$(printf '\\t'); "
+    "(cd \"$2\" && git --git-dir=\"$1\" --work-tree=\"$2\" check-ignore -v --no-index --stdin 2>/dev/null) | "
+    "while IFS=\"$TAB\" read -r src path; do "
+    "case \"$path\" in '\"'*|'') continue;; esac; "
+    "file=${src%%:*}; rest=${src#*:}; pat=${rest#*:}; "
+    "case \"$file\" in ''|/*|~*|../*|.git/*) continue;; esac; "
+    "case \"$pat\" in '!'*) continue;; esac; "
+    "git --git-dir=\"$1\" show \"$3:$file\" 2>/dev/null | tr -d '\\r' | sed 's/[[:space:]]*$//' | grep -Fxq -- \"$pat\" && continue; "
+    "printf '%s\\n' \"$path\"; done; }; "
+    "rig_ref_ignores() { T=$(mktemp -d); git -C \"$1\" ls-tree -r --name-only \"$2\" 2>/dev/null | grep -E '(^|/)[.]gitignore$' | "
+    "while IFS= read -r g; do mkdir -p \"$T/$(dirname \"$g\")\"; git -C \"$1\" show \"$2:$g\" > \"$T/$g\" 2>/dev/null; done; printf '%s' \"$T\"; }; "
+)
 
 
 def git_commit_task(projects, title, cid=None, extra=None):

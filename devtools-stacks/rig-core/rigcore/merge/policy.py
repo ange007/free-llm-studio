@@ -513,7 +513,7 @@ def merge_gate(cid):
     if row.get("check_cmd") and row.get("check_expect") == _check.EXPECT_RUNS and row.get("check_green") is True:
         hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)
         if not hyg_ok:
-            return _shut_with(_code.OTHER, hyg_why)
+            return _shut_with(_code.OUTSIDE, hyg_why)
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
             return _shut_with(_code.OTHER, ov_why)
@@ -548,7 +548,7 @@ def merge_gate(cid):
         # right beside the run and the review - the owner can still overrule it (`hygiene_overruled`).
         hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)
         if not hyg_ok:
-            return _shut_with(_code.OTHER, hyg_why)
+            return _shut_with(_code.OUTSIDE, hyg_why)
         # rig-bridge-writeup-2026-09-28: the main checkout being merely dirty is no longer a reason to
         # refuse - only a file both the branch and the owner's own uncommitted work touch is
         # (`owner_merge_overlap`); `git merge --ff-only` in the main checkout enforces the identical
@@ -565,7 +565,7 @@ def merge_gate(cid):
     if docs_only is True:
         hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)
         if not hyg_ok:
-            return _shut_with(_code.OTHER, hyg_why)
+            return _shut_with(_code.OUTSIDE, hyg_why)
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
             return _shut_with(_code.OTHER, ov_why)
@@ -698,15 +698,26 @@ def owner_merge_allowed(cid, source):
     that hands the decision to the owner (`mergecode.OWNER_DECIDES`: a weak approval) is answered by that very press: the owner's word is recorded on the
     approved head (`reviewstrength.owner_accepts`), the gate is published again and asked again - every other gate (run, validate, hygiene, overlap ...)
     still stands. Any other source, or any other refusal, is `merge_allowed` unchanged. 2026-10-26: "merge" on 5f91db9d's and 1e09d3a4's weak-approval cards
-    was refused by the same weak clause that asked the owner to decide; the card stayed and the task page's merge stayed disabled."""
+    was refused by the same weak clause that asked the owner to decide; the card stayed and the task page's merge stayed disabled.
+    Files outside the task (`OUTSIDE`, the hygiene findings the card names) are accepted the same way, for the head they were measured on
+    (`hygiene_accepted_head`): they stop the automatic merge only (owner, 2026-10-27)."""
     allowed, why = merge_allowed(cid)
-    if allowed or source not in OWNER_SOURCES or _code.gate_code(allowed, why) not in _code.OWNER_DECIDES:
-        return allowed, why
-    head = str((_records.recall_goal(cid) or {}).get("review_ok_head") or "")
-    _records.update_goal(cid, lambda fresh: _strength.owner_accepts(fresh, head, source, time.time()))
-    _common.log("merge:", "%s: the owner's merge (%s) accepts the weak approval of head %s" % (str(cid)[:8], source, head[:8] or "?"))
-    publish_merge_gate(cid)
-    return merge_allowed(cid)
+    for _decision in _code.OWNER_DECIDES:                 # each kind the press decides is accepted once, then the gate is asked again
+        code = _code.gate_code(allowed, why)
+        if allowed or source not in OWNER_SOURCES or code not in _code.OWNER_DECIDES:
+            return allowed, why
+        row = _records.recall_goal(cid) or {}
+        if code == _code.OUTSIDE:
+            head = str(row.get("hygiene_head") or "")
+            _records.update_goal(cid, lambda fresh: fresh.update(hygiene_accepted_head=head, hygiene_accepted_by=source))
+            _common.log("merge:", "%s: the owner's merge (%s) accepts the files outside the task at head %s" % (str(cid)[:8], source, head[:8] or "?"))
+        else:
+            head = str(row.get("review_ok_head") or "")
+            _records.update_goal(cid, lambda fresh: _strength.owner_accepts(fresh, head, source, time.time()))
+            _common.log("merge:", "%s: the owner's merge (%s) accepts the weak approval of head %s" % (str(cid)[:8], source, head[:8] or "?"))
+        publish_merge_gate(cid)
+        allowed, why = merge_allowed(cid)
+    return allowed, why
 
 
 def publish_merge_gate(cid):

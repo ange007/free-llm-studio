@@ -39,7 +39,8 @@ LANDED = (MERGED, ALREADY)           # the work is in the base: nothing is left 
 # asked for changes, said nothing, an approval bound to an older head, an heir's approval). `WEAK_APPROVAL`: an `ok` from a reader the review
 # lane would not lead with; the rig asks the second review itself, so the button starts none. `RED`: the run or the task's check came out
 # red. `CONSUMER`: a library change not proven on its consumers (`gate.consumers`: one is red, or not measured). `NO_RUN`: no valid measured run of this head. `BLOCKED`: the room's own outcome stops it. `OTHER`: any other refusal (hygiene, validate,
-# overlap, core pin, a stage waiting for the last stage ...); the sentence says which. `OK`: the gate is open.
+# overlap, core pin, a stage waiting for the last stage ...); the sentence says which. `OUTSIDE`: the branch carries files outside the task (the
+# hygiene findings: junk, a mass deletion, a new root file ...), named in the sentence. `OK`: the gate is open.
 GATE_OK = "ok"
 NEEDS_REVIEW = "needs_review"
 WEAK_APPROVAL = "weak_approval"
@@ -48,11 +49,13 @@ NO_RUN = "no_run"
 BLOCKED = "blocked"
 OTHER = "other"
 CONSUMER = "consumer"
-GATE_CODES = (GATE_OK, NEEDS_REVIEW, WEAK_APPROVAL, RED, NO_RUN, BLOCKED, CONSUMER, OTHER)
+OUTSIDE = "outside"
+GATE_CODES = (GATE_OK, NEEDS_REVIEW, WEAK_APPROVAL, RED, NO_RUN, BLOCKED, CONSUMER, OUTSIDE, OTHER)
 # The refusals the OWNER'S own merge press answers (the card's, the task page's, the Telegram card's "merge"): the refusal hands the decision to the owner,
 # so the press is that decision (`decide.card_merge` -> `reviewstrength.owner_accepts`). The merge button is live on them (`panel.taskpage.decide_of`);
-# auto-merge never presses it for the owner.
-OWNER_DECIDES = (WEAK_APPROVAL,)
+# auto-merge never presses it for the owner. Files outside the task stop only the automatic merge (owner, 2026-10-27): the card shows them and the
+# owner's press merges them.
+OWNER_DECIDES = (WEAK_APPROVAL, OUTSIDE)
 
 
 class GateWhy(str):
@@ -83,6 +86,6 @@ def result_words(code):
     return _i18n.t("merge.result.%s" % code) if code in CODES else code
 
 
-__all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "CONSUMER", "GATE_CODES", "OWNER_DECIDES", "GateWhy", "gate_code",
+__all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "CONSUMER", "OUTSIDE", "GATE_CODES", "OWNER_DECIDES", "GateWhy", "gate_code",
            "CODES", "LANDED","MERGED", "ALREADY", "MISSING", "NO_GREEN", "NO_TASK", "NO_STATE", "DIRTY", "OVERLAP", "CONFLICT",
            "NOT_MERGED", "PATCH_FAILED", "TREE_BUSY", "landed", "result_words"]
