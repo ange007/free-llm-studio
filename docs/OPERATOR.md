@@ -1640,6 +1640,35 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   gate/hygiene, git, records, common/cardkey, common/mergecode, panel/decisions, inbox, taskpage, pageactions, throughput) on CT 109 and the bridge
   restart; review-server restart for the panel; `review-panel/cards.js`; `mirror-sync` + `mirror-sync.conf` on VM 105 (rig-ship).
 
+### An owner's press is taken within seconds; projects run side by side; the card says "taken" (`rigcore.presses`, owner report 2026-10-31)
+- Rule: the owner's mailbox (`reviews/<cid>.decision.json`, `.ask.json`, `.confirm.json`, `.reviewer.json`, a note `<cid>.json`) has ONE
+  consumer, `presses.serve_forever`, a thread of the bridge (`loop.start_work_loops`; `decisions_loop` is gone). It scans the folder every
+  `SCAN_S` (2 s, a listdir: no inotify in the stdlib) and wakes at once when a lane ends; each file runs `decide.take_reviews([name])` in a
+  thread of its own as soon as its keys are free: its room (`room:<cid>`: two files of one room never run at once) and, for a decision, each of
+  the room's projects (`project:<p>`: one project's decisions in PRESS order, i.e. file mtime, never name order). At most `LANES` presses
+  (env `RIG_PRESS_LANES`, default 2) run at once, different projects in parallel; the notes have one lane of their own (serial, as before), so
+  a press never queues behind a retried note nor a note behind a merge. A file put back (its room cannot take it yet) is looked at again after
+  `RETRY_S` (10 s), at once if something new was posted to it.
+- Rule: the locks are the ones the rig already had, now taken from separate threads: the claim (`common.mailbox.take`, a rename under the
+  file's lock: a file is carried out once), the tree lease of every project the merge writes (`merge.finish.git_finish_branch`; another
+  thread of the bridge is another writer, so the automatic merge sees `treelease.busy` and skips, or waits as a writer). A scan never puts a
+  claimed file back any more (`mailbox.waiting` lists only posted files); `mailbox.recover` does that once, when the bridge starts.
+- Rule: the card says whether the bridge has taken the press: `panel.decisions.pending` carries `taken` (the claimed `.taking` file; a
+  claimed one is read before a newer posted one), `/api/inbox` and `/api/state` give it in the deciding reason's vars, the task page's
+  `/api/decide/result` in `pending`; `cards.js` draws «рішення прийнято, rig ще не взяв його… 0:05» (`tr_deciding_queued`) until then and
+  «зливаю… 0:45» after; the inbox's rig line shows it too.
+- Why: four merges pressed at 20:30 on 2026-10-31 landed 20:34 (cdec7488, pie-js), 20:38 (52af3422), 20:43 (a5657902) and later
+  (ced26954): `decisions_loop` ran `take_reviews` over the whole folder in one thread, 3.5-5 min per merge, so each press waited behind every
+  merge before it, of any project, and the card said nothing about it ("the rooms do not react to my actions").
+- Watch after shipping: `docker logs studio-bridge | grep presses:` - every press logs `<file> taken after N s (M running)`; N over 10 is a
+  regression (a lane held by a slow decision of the same room or project is the expected exception). Two merges of different projects must
+  overlap in the `merge:` lines. A press stuck on «рішення прийнято...» for minutes means the worker thread is not running (a bridge without
+  the `presses:` lines).
+- Check: `rig/slot-test <slot> tests/test_an_owners_press_is_taken_at_once_2026_10_31.py tests/test_stores_wave2.py tests/test_panel_batch_5.py
+  tests/test_auto_merge_does_not_hold_the_events_loop.py` and `--tier3 tests/tier3/test_a_press_is_taken_at_once_page_2026_10_31.py
+  tests/tier3/test_panel_batch_5_pages.py`. Install: rigcore (presses, decide, loop, common/mailbox, panel/decisions, panel/states) on CT 109
+  and the bridge restart; review-server restart; `review-panel/cards.js`, `review.js`, `pages/inbox.html`.
+
 ### Read the branch, never the status
 - Rule: a room's `finished` status, or a `branch` tag, does not prove work happened.
 - Why: specified tasks once produced zero commits across repeated runs while reporting `finished` mid-thought
