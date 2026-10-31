@@ -36,7 +36,7 @@ Served share read from the spend log (24 h): nothing in the log
    code: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
    code: nvidia_nim/nvidia/nemotron-3-super-120b-a12b stays in place of openrouter/poolside/laguna-s-2.1:free - the challenger is not 5.0 points better
    code: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
-   code: nvidia/nemotron-3-super-120b-a12b stays - gemini-3.1-flash-lite is ahead of it, but not by the 5.0 points that replace a head
+   code: head gemini-3.1-flash-lite (rated 52.3, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the live head stays: the challenger is not 5.0 points better
    reserved at nim: 40 requests/day (40 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)

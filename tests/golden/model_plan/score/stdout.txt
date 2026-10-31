@@ -38,7 +38,7 @@ Served share read from the spend log (24 h): nothing in the log
    bulk: groq/openai/gpt-oss-120b is replaced by mistral/codestral-2508 - the head carries a heavier penalty
    bulk: nvidia_nim/poolside/laguna-xs-2.1 is replaced by nvidia_nim/meta/muse-glimmer-30b - a better quality class
    bulk: groq/openai/gpt-oss-20b leaves - the chain is shorter and nothing takes its place
-   bulk: nvidia/nemotron-3-nano-omni-30b-a3b-reas leads - replaces nvidia/nemotron-3-ultra-550b-a55b because its failure share is 42% (limit 40%)
+   bulk: head nvidia/nemotron-3-nano-omni-30b-a3b-reas (rated 46.0, p50/p95 -) against the live head nvidia/nemotron-3-ultra-550b-a55b (rated 49.0, p50/p95 -) - the challenger leads: its failure share is 42% (limit 40%)
    reserved at nim: 120 requests/day (120 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
@@ -66,7 +66,7 @@ Served share read from the spend log (24 h): nothing in the log
    fast: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b stays in place of openrouter/inclusionai/ling-3.0-flash-fin:free - the challenger is not 5.0 points better
    fast: groq/openai/gpt-oss-120b is replaced by mistral/codestral-2508 - the head carries a heavier penalty
    fast: nvidia_nim/moonshotai/kimi-k3 stays in place of nvidia_nim/meta/muse-glimmer-30b - the challenger is not 5.0 points better
-   fast: codestral-2508 leads - replaces nvidia/nemotron-3-ultra-550b-a55b because its failure share is 42% (limit 40%)
+   fast: head codestral-2508 (unrated, p50/p95 -) against the live head nvidia/nemotron-3-ultra-550b-a55b (rated 49.0, p50/p95 -) - the challenger leads: its failure share is 42% (limit 40%)
    fast: codestral-2508 does not lead - it has no rating above zero for overall
    reserved at nim: 90 requests/day (210 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
@@ -94,7 +94,7 @@ Served share read from the spend log (24 h): nothing in the log
    code: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
    code: nvidia_nim/nvidia/nemotron-3-super-120b-a12b stays in place of openrouter/poolside/laguna-s-2.1:free - the challenger is not 5.0 points better
    code: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
-   code: nvidia/nemotron-3-super-120b-a12b stays - gemini-3.1-flash-lite is ahead of it, but not by the 5.0 points that replace a head
+   code: head gemini-3.1-flash-lite (rated 52.3, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the live head stays: the challenger is not 5.0 points better
    reserved at nim: 40 requests/day (250 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
@@ -140,7 +140,7 @@ Served share read from the spend log (24 h): nothing in the log
    reasoning: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
    reasoning: no candidate on a provider outside google, nim leads with the same evidence - left alone
    reasoning: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
-   reasoning: gemini-3.5-flash-lite leads - replaces nvidia/nemotron-3-super-120b-a12b because a better quality class
+   reasoning: head gemini-3.5-flash-lite (rated 57.0, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the challenger leads: a better quality class
    reserved at google: 12 requests/day (22 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
@@ -247,7 +247,7 @@ Served share read from the spend log (24 h): nothing in the log
    smarter first: golden/inherits-tools-4                rating 64.0
    smarter first: gemini-3.5-flash-lite                  rating 60.1
    arbiter: 4 link(s) reordered so no two in a row share a provider (longest run now 1)
-   arbiter: meta/muse-glimmer-30b leads - replaces gemini-3.5-flash-lite because a better quality class
+   arbiter: head meta/muse-glimmer-30b (rated 78.3, p50/p95 -) against the live head gemini-3.5-flash-lite (rated 60.1, p50/p95 -) - the challenger leads: a better quality class
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
