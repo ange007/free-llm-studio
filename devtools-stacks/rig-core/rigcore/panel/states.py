@@ -163,6 +163,12 @@ def _judge(task, room, open_ids, automerge):
     # an umbrella is never run, reviewed or merged itself: its stages are judged, and it waits for them
     if _stages.is_umbrella(blocked) and status not in LIVE_STATUSES:
         return _answer("waiting", "umbrella")
+    # a branch the merge gate passed is the owner's merge, whatever its room does next unless it works right now: stopped, idle, stuck, out of
+    # steps, its task parked (`task_room` names the current attempt for it, `mergeable_attempt`). 2026-10-31: ebb293cb, merge_ok, carded `room_stuck`
+    said = task.get("cause") or {}                          # ... unless the merge itself said more: a conflict, a refusal the owner decides (below)
+    if (_parked.waits_for_merge(room) and not room.get("carried_ok") and status not in BUSY_STATUSES and not said.get("conflict")
+            and said.get("gate") != "merge_refused_other"):
+        return _answer("mergeable", "merge_ok", "rig" if automerge else "owner")
     # given up: a person has to look
     # rooms the rig opened on this task today and threw away empty (`common.roomburn`): a rig problem, whatever a room that
     # still runs on the task says - it is the one that keeps failing to hand the task over
@@ -287,15 +293,32 @@ def ready_room(task, rooms):
     return None
 
 
+def mergeable_attempt(task):
+    """The task's CURRENT attempt (`task["room"]`: `taskrows.current_attempts`, the `attemptrank` pick) when its branch waits for the owner's merge
+    (`parked.waits_for_merge`: the merge gate said `merge_ok`), else None. Not a merged one and not a stage 0 that a later stage carries."""
+    room = (task or {}).get("room") or {}
+    if room and not room.get("merged") and not room.get("carried_ok") and _parked.waits_for_merge(room):
+        return room
+    return None
+
+
 def task_room(task, project, speaking, rooms=None):
-    """The room a task is judged by (`speaking` is `speaking_rooms_by_task`): an active room (a newer attempt than the file's
-    recommended one), else the attempt whose green, approved branch waits for its merge (`ready_room`: a newer attempt that ran out of steps or
+    """The room a task is judged by (`speaking` is `speaking_rooms_by_task`): a room working now (running, or asking for a yes) - else the
+    current attempt when its branch is merge_ok (`mergeable_attempt`), whatever an heir that stopped, idled or failed says (2026-10-31, ebb293cb:
+    merge_ok, approved three times, carded `room_stuck` with no merge) - else an active room (a newer attempt than the file's recommended one),
+    else the attempt whose green, approved branch waits for its merge (`ready_room`: a newer attempt that ran out of steps or
     lost its tree does not hide the one decision that works - 2026-10-25, efi-api-server-errors-channel, pie-js-30-s4), else a failed room that is
     the recommended one or newer (the rooms list knows it is held for a retry, the task copy does not), else the recommended one. Every page
     that states a task's state asks this, so none can disagree."""
     row = speaking.get((project, (task or {}).get("id")))
     chosen = (task or {}).get("room") or {}
-    if row and str(row.get("status") or "").lower() in ACTIVE_STATUSES:
+    status = str((row or {}).get("status") or "").lower()
+    if row and status in BUSY_STATUSES:
+        return dict(row, room_id=str(row.get("cid") or ""))
+    merge = mergeable_attempt(task)
+    if merge:
+        return dict(merge, room_id=str(merge.get("room_id") or merge.get("cid") or ""))
+    if row and status in ACTIVE_STATUSES:
         return dict(row, room_id=str(row.get("cid") or ""))
     ready = ready_room(task, rooms)
     if ready:
