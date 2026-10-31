@@ -555,6 +555,22 @@ def git_commit_task(projects, title, cid=None, extra=None):
     return made
 
 
+def commit_before_mark(cid, row=None, why=""):
+    """Commit what a room left in its tree BEFORE the rig marks it ended (stuck, gave up, parked, its ladder ended): `git_commit_task`, the rig's
+    one commit path (junk unstaged, the untrack rule, the key scan, only on the room's own branch). A task branch of a non-reviewer room only.
+    Never raises: the mark follows whatever this answers. Returns the heads made. 2026-10-31: fb221094 did its whole task and the work sat
+    uncommitted in its tree for 3 days while its task parked 'attempts: 6 rooms'."""
+    try:
+        row = row if row is not None else (_records.recall_goal(cid) or {})
+        if not str(row.get("branch") or "").startswith("task/") or row.get("review_of"):
+            return []
+        made = git_commit_task(_records.row_projects(row), "work before the mark: %s" % (why or "the room ended"), cid=cid)
+        return [head for _project, head, _leak in made if head]
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("commit:", "%s: the tree was not committed before the mark (%s)" % (str(cid)[:8], str(e)[:120]))
+        return []
+
+
 def room_progress(cid, projects):
     """Whether a room has put anything into its work: True, False, or None when it cannot be told.
 

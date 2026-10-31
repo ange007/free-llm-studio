@@ -23,6 +23,8 @@ from rigcore.review import start as _revstart  # noqa: E402
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.due as _due  # noqa: E402
 import rigcore.common.mergetruth as _mergetruth  # noqa: E402
+import rigcore.common.places as _places  # noqa: E402
+import rigcore.supervise.nofinish as _nofinish  # noqa: E402  - a turn that ended without finishing: resumed once before it counts
 import rigcore.merge.seen as _mergeseen  # noqa: E402
 from rigcore import canvas as _canvas  # noqa: E402
 from rigcore import records as _records  # noqa: E402
@@ -511,8 +513,10 @@ for cid, row in b.iter_goals():                                        # a recor
         except Exception:                                              # noqa: BLE001
             print("%s рев'ювер без задачі, запис не прибрався" % cid[:8])
         continue
+    conv = {}
     try:
-        status = (b.oh_get("/conversations/" + cid) or {}).get("execution_status")
+        conv = b.oh_get("/conversations/" + cid) or {}
+        status = conv.get("execution_status")
     except Exception as e:                                             # noqa: BLE001
         # 404 - розмови немає. Запис про неї описує ніщо, тож іде геть - один раз, а не щопроходу.
         # Будь-яка інша помилка це «не дістався», а не «не існує»: запис лишається на місці.
@@ -630,6 +634,23 @@ for cid, row in b.iter_goals():                                        # a recor
                 print("%s контрольна точка не вийшла: %s" % (cid[:8], str(exc)[:80]))
         print("%s %s — не чіпаю" % (cid[:8], status))
         continue
+    unlooked = float(row.get("left_work_at") or 0) < float(_places.epoch(conv.get("updated_at")) or 1)     # no look at the tree since it last moved
+    if not gone_room and not row.get("review_of") and unlooked:
+        # rig-bridge-2026-10-31: a room the canvas calls stuck or errored is over for now - its work goes onto its branch (the one look,
+        # `left_work_state`) before the card, the dispatcher's attempts or the audit read it as ended; fb221094's whole task sat uncommitted 3 days.
+        if status in ("stuck", "error"):
+            commit_left_work(cid, row, "stopped (%s)" % status)
+        # A turn that ended without finishing (a message and no tool call, or idle after the brief) is resumed once on the next link of its
+        # lane BEFORE its tree is looked at: until then the audit does not judge it, so no `empty` park and no attempt is counted for it.
+        elif status in ("finished", "idle") and _nofinish.eligible(row):
+            try:
+                kind = _nofinish.stop_kind(b.fetch_events(cid, limit=_nofinish.WINDOW)[::-1], status)
+            except Exception as e:                                     # noqa: BLE001 - unread is not a stop without finish
+                kind = ""
+                print("%s events not read for the no-finish check: %s" % (cid[:8], str(e)[:80]))
+            if kind:
+                print("%s %s" % (cid[:8], _nofinish.resume_once(cid, row, kind)))
+                continue
     since = time.time() - float(row.get("last_try") or 0)
     if since < COOLDOWN:
         print("%s пауза ще %.0f с" % (cid[:8], COOLDOWN - since))

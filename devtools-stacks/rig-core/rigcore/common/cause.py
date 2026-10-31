@@ -35,6 +35,7 @@ NONE, FIX_ROUND, NEXT_RUNG, RETRY_RUNG, OWNER, WAIT_LOOK, REREAD, NOTICE, REREVI
 PARK_EMPTY, PARK_CHECK_UNMEASURABLE, PARK_UNREAD = "empty", "check_unmeasurable", "unread"
 PARK_RED_GATE_SAME = "red_gate_same"      # the same red gate verdict answered twice and red again: the owner's turn (an owner park, not lifted by a file edit)
 PARK_ATTEMPTS, PARK_ATTEMPTS_DAY = "attempts", "attempts_day"
+NOFINISH = "nofinish"                      # goal record: a room whose turn ended without finishing, resumed once before it counts (`supervise.nofinish`)
 PARK_BASE_RED = "base_red"                 # the task check is red on the BASE too, or dies in a file outside the task's FILES while loading: no room edit turns it green
 BASE_RED = "base_red"                      # `check_cause` of such a check: measured, neither the room's fault nor the rig's
 GATE_FIX = (RED, REVIEW_CHANGES)           # `review_stale` is not a fix: the rig reviews the new head (`REREVIEW`)
@@ -59,6 +60,15 @@ def _works(commits, is_junk):
     return any(is_work_commit(c, is_junk) for c in commits or [])
 
 
+def nofinish_waits(goal, now):
+    """True while the goal record says the room ended without finishing (`NOFINISH`, written by `supervise.nofinish`) and its one resume is
+    not spent - for at most `LOOK_GRACE_S` after it was seen. Such a room is not judged yet: the `empty` park and the attempts cap skip it."""
+    seen = (goal or {}).get(NOFINISH) or {}
+    if not isinstance(seen, dict) or not seen or seen.get("resumed"):
+        return False
+    return not now or float(now) - float(seen.get("at") or 0) < LOOK_GRACE_S
+
+
 def classify_end(room_row, goal_row, facts):
     """`{"kind", "why", "claim", "heads"}` for a finished room whose task file did not change.
 
@@ -76,6 +86,8 @@ def classify_end(room_row, goal_row, facts):
         return {"kind": kind, "why": why, "claim": claim, "heads": heads}
     now = float(facts.get("now") or 0)
     ended = float(facts.get("ended_at") or 0)
+    if nofinish_waits(goal, now):
+        return out(DEFERRED, "the room ended without finishing its task: the rig resumes it once before it counts")
     if facts.get("pending"):
         if not ended or now - ended < LOOK_GRACE_S:
             return out(DEFERRED, "the bridge has not yet looked at what the room left in its tree")
@@ -260,7 +272,7 @@ def red_gate_reason(goal_row):
 
 
 __all__ = ["AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
-           "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NONE", "NOTICE", "OK", "OWNER", "REREVIEW", "SECOND_REVIEW", "PARK_ATTEMPTS",
+           "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NOFINISH", "NONE", "NOTICE", "nofinish_waits", "OK", "OWNER", "REREVIEW", "SECOND_REVIEW", "PARK_ATTEMPTS",
            "PARK_ATTEMPTS_DAY", "PARK_BASE_RED", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
            "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "conflict_in_hand", "open_merge_conflicts", "decide_end", "empty_reason", "gate_of",
            "is_work_commit", "red_gate_reason"]

@@ -495,6 +495,7 @@ def stall_watch():
         # немає" every hour. The flag lets admission, review-server and rig-autodispatch call it stale at once, so the
         # waiting round or a fresh attempt of its task (which continues the branch) can run.
         if final != "running":
+            _git.commit_before_mark(cid, why="the stall guard gave up")       # its work is on the branch before anything reads it as given up
             _mark_stall_gave_up(cid, time.time())
         _save_stall_state(cid, row)
         _common.log("stall:", "%s здаюсь після %d спроб (%s), стан тепер %s%s"

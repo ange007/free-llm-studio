@@ -877,6 +877,9 @@ def _end_burned(cid, row, why, by, **stamps):
     if state.get("by") == by and state.get("told"):
         return False
     rung = _ladder.end_rung(row.get("task"))
+    _stop_and_pause(cid, why=why)                                # stopped and committed BEFORE the mark (`git.commit_before_mark`); a stop seen
+    if _stopped(cid):                                            # late is committed by `finish_end`, which the mark below arms
+        _git.commit_before_mark(cid, row, why)
 
     def mark(fresh):
         fresh["ceiling_cut"] = True
@@ -886,16 +889,19 @@ def _end_burned(cid, row, why, by, **stamps):
         return fresh
     row = _records.update_goal(cid, mark) or row
     projects = row.get("projects") or []
-    return _end_over_ceiling(cid, row, projects, task_branch_of(cid, row, projects), rung, why, stop_why=why)
+    return _end_over_ceiling(cid, row, projects, task_branch_of(cid, row, projects), rung, why, stop=False)
 
 
 def _park_task(cid, row, projects, branch, kind, why):
     """The task goes to the owner: the room stops, the park is recorded where rig-autodispatch reads it (so no new room
-    opens on the task), and the card says why. Once per room: `task_parked` also stops the next pass from asking again."""
+    opens on the task), and the card says why. Once per room: `task_parked` also stops the next pass from asking again. The room is stopped and
+    its tree committed (`git.commit_before_mark`) BEFORE the mark: a parked task's branch carries what its room did."""
+    _stop_and_pause(cid)
+    if _stopped(cid):
+        _git.commit_before_mark(cid, row, "its task is parked for the owner (%s)" % kind)
     row["task_parked"] = kind
     _records.save_goal(cid, row)
-    _stop_and_pause(cid)
-    _git.release_claims(cid)                                      # the room is given up on: its project is not refused for hours
+    _git.release_claims(cid)                                     # the room is given up on: its project is not refused for hours
     project = str((projects or [row.get("project") or ""])[0])
     task = str(row.get("task") or "")
     _parked.park(_config.SNAP_DIR, project, task, kind, why, cid, branch)
