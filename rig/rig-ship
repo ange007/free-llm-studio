@@ -304,7 +304,8 @@ TARGET_LISTS = {
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
             rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py packnode.py pwselect.py packsandbox.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
-            sk-worktree sk_wsprep.py slotenv.py sk_semgrep.py rig-semgrep-rules.yaml rig-semgrep-install""",
+            sk-worktree sk_wsprep.py slotenv.py sk_semgrep.py rig-semgrep-rules.yaml rig-semgrep-install
+            sk_riglint.py rig-phpstan-default.neon rig-lint-install""",
     },
     "canvas-workspace": {
         "109": """obs-cap.py hooks-dispatch.py skill-on-tool.py git-guard.py record-dirt.py deny-npm-install.py
@@ -317,6 +318,7 @@ TARGET_LISTS = {
 # Where a name lives when it is not the default of its kind. (repo dir, host, name) -> live directory.
 LIVE_DIR_OVERRIDE = {
     ("app-host-scripts", "105", "rig-semgrep-rules.yaml"): "/usr/local/lib",   # read beside sk_semgrep.py
+    ("app-host-scripts", "105", "rig-phpstan-default.neon"): "/usr/local/lib/rig-lint",   # sk_riglint.LIB, mounted into the container
     ("host-scripts", "109", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "109", "rigconf.py"): "/usr/local/lib",
     ("host-scripts", "109", "oh-skills-snapshot-patch.py"): "/usr/local/lib",
@@ -1528,7 +1530,7 @@ def script_write(sha, writes):
         "  src=\"$S/$1\"; dst=\"$2\"; mode=\"$3\"\n"
         "  [ -f \"$src\" ] || { echo \"NOSRC $src\"; return 1; }\n"
         "  [ -d \"$(dirname \"$dst\")\" ] || case \"$dst\" in\n"
-        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
+        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*|/usr/local/lib/rig-lint/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
         "    *) echo \"NODIR $dst\"; return 1 ;;\n"
         "  esac\n"
         "  if [ -e \"$dst\" ]; then cp -p -- \"$dst\" \"$dst.bak-$D-$K\" || return 1; fi\n"

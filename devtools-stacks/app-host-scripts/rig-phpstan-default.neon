@@ -1,0 +1,8 @@
+# The rig's PHPStan for a project with no PHPStan config of its own (sk_riglint.py, rig-gate-2026-10-31-php-without-its-own-linter-gets-no-lint).
+# Level 0: unknown classes, functions and methods, wrong argument counts, undefined variables. Laravel's facades and models pass at
+# this level (__callStatic/__get). The sandbox's /tmp is a 64 MB tmpfs; the cache of one changed-files run fits.
+parameters:
+    level: 0
+    tmpDir: /tmp/phpstan
+    reportUnmatchedIgnoredErrors: false
+    treatPhpDocTypesAsCertain: false

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Fill /usr/local/lib/rig-lint with the binaries of the rig's default linters (sk_riglint.py, rig-gate-2026-10-31-php-without-its-own-linter-gets-no-lint):
+# PHPStan's phar, pinned by version and sha256. Its config (rig-phpstan-default.neon) is laid beside it by rig-ship. sk-validate mounts
+# the directory read-only into the project's own container. Runs on the app host (VM 105), once per version; idempotent.
+
+set -e
+
+LIB=/usr/local/lib/rig-lint
+PHPSTAN=2.3.4
+PHPSTAN_SHA256=a961d12cc71941a31ad6560e6a330347d487612628c3202a718f71a59de21a7c
+
+mkdir -p "$LIB"
+if [ -f "$LIB/phpstan.phar" ] && echo "$PHPSTAN_SHA256  $LIB/phpstan.phar" | sha256sum -c - >/dev/null 2>&1; then
+    echo "already installed: phpstan $PHPSTAN"
+else
+    curl -fsSL "https://github.com/phpstan/phpstan/releases/download/$PHPSTAN/phpstan.phar" -o "$LIB/phpstan.phar.new"
+    echo "$PHPSTAN_SHA256  $LIB/phpstan.phar.new" | sha256sum -c - >/dev/null || { echo "FAILED: sha256 of phpstan $PHPSTAN" >&2; rm -f "$LIB/phpstan.phar.new"; exit 1; }
+    chmod 0644 "$LIB/phpstan.phar.new"
+    mv -f "$LIB/phpstan.phar.new" "$LIB/phpstan.phar"
+    echo "installed: phpstan $PHPSTAN in $LIB"
+fi
+[ -f "$LIB/rig-phpstan-default.neon" ] || echo "note: $LIB/rig-phpstan-default.neon is not there yet - rig-ship lays it"

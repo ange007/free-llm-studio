@@ -293,6 +293,34 @@ def lint_card_publish(cid, line, findings):
         _common.log("lint:", "%s: could not update the card: %s" % (str(cid)[:8], str(e)[:80]))
 
 
+# The tags sk-validate puts on a finding of a linter the rig runs for a project with none of its own (app-host-scripts/sk_riglint.py):
+# the project never agreed to those rules, so only what the branch added is shown (rig-gate-2026-10-31-php-without-its-own-linter-gets-no-lint).
+RIG_DEFAULT_TAGS = ("phpstan(rig):",)
+
+
+def _lint_key(path, what):
+    """A finding without its line and its `[checker]` suffix: the same complaint on the canonical tree reads the same."""
+    return str(path).strip(), str(what).split("  [", 1)[0].strip()
+
+
+def _keep_new_default_findings(project, findings):
+    """`findings` without the rig-default ones the canonical tree already has for the same file - one more `lint_code` there, only
+    when there is such a finding. No answer from it keeps every finding: unknown is not clean."""
+    tagged = [f for f in findings if str(f.get("what") or "").startswith(RIG_DEFAULT_TAGS)]
+    if not tagged:
+        return findings
+    paths = sorted({f["path"] for f in tagged})[:VALIDATE_CAP]
+    got = _serverkit.sk_call("lint_code", {"project": _records.project_leaf(project), "paths": paths, "ref": ""}, timeout=400)
+    if not isinstance(got, dict):
+        return findings
+    base = set()
+    for ln in str(got.get("output") or "").splitlines():
+        m = re.match(r"^WARN\s+([^:]+):?(\d*):?\d*:\s*(.*)$", ln.strip())
+        if m:
+            base.add(_lint_key(m.group(1), m.group(3).strip()[:300]))
+    return [f for f in findings if f not in tagged or _lint_key(f["path"], f["what"]) not in base]
+
+
 def lint_gate_run(cid, row=None):
     """The branch's changed files, run through the project's OWN linter where it configures one
     (eslint/phpstan/phpcs/ruff) - never invented here. Warnings only: this never blocks a merge and
@@ -330,6 +358,7 @@ def lint_gate_run(cid, row=None):
         if m:
             # the line is kept for the review packet (`review.packet.checks_section`): a lint note names the place it is about
             findings.append(dict({"path": m.group(1).strip(), "what": m.group(3).strip()[:300]}, **({"line": int(m.group(2))} if m.group(2) else {})))
+    findings = _keep_new_default_findings(project, findings)
     configured = [ln[5:].strip() for ln in said.splitlines() if ln.startswith("NOTE") and "не налаштовано" in ln]
     if findings:
         by_file = len({f["path"] for f in findings})
@@ -477,4 +506,4 @@ TS_VUE_EXT = (".ts", ".tsx", ".mts", ".cts", ".vue")
 # `git_commit_task` already runs at, after the room's own plan is closed.
 AUTOFIX_MAX_LINES = 200
 
-__all__ = ['AUTOFIX_MAX_LINES', 'DOCS_ONLY_EXT', 'TS_VUE_EXT', 'VALIDATE_CAP', 'VALIDATE_CHECKABLE_EXT', '_fail_key', '_validate_fail_lines', '_validate_new_errors_only', '_validate_refused_lines', 'autofix_card_publish', 'autofix_gate_run', 'changed_code_file_paths', 'changed_file_paths', 'lint_card_publish', 'lint_gate_run', 'validate_card_publish', 'validate_gate', 'validate_gate_run']
+__all__ = ['AUTOFIX_MAX_LINES', 'DOCS_ONLY_EXT', 'RIG_DEFAULT_TAGS', 'TS_VUE_EXT', 'VALIDATE_CAP', 'VALIDATE_CHECKABLE_EXT', '_fail_key', '_keep_new_default_findings', '_lint_key', '_validate_fail_lines', '_validate_new_errors_only', '_validate_refused_lines', 'autofix_card_publish', 'autofix_gate_run', 'changed_code_file_paths', 'changed_file_paths', 'lint_card_publish', 'lint_gate_run', 'validate_card_publish', 'validate_gate', 'validate_gate_run']

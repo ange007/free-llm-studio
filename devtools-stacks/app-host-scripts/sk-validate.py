@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sk_wsprep  # noqa: E402  (workspace packages' build output; sits beside this script)
 import rigpacks  # noqa: E402  (the toolchain packs; sits beside this script)
 import sk_semgrep  # noqa: E402  (the rig's own security patterns in lint mode; sits beside this script)
+import sk_riglint  # noqa: E402  (the rig's default linters for a project with none of its own; sits beside this script)
 
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are (beside this file)
 PROJECTS = rigconf.app_host_projects_root()
@@ -389,7 +390,8 @@ else:
 mount_args = None
 
 
-def container(image, argv, extra_env, timeout, label, user="0:0"):
+def container(image, argv, extra_env, timeout, label, user="0:0", extra_mounts=()):
+    """`extra_mounts`: (host dir, container dir) pairs added read-only - the rig's own tools (sk_riglint), never a project's file."""
     global mount_args
     if mount_args is None:
         mount_args = ro_mounts(raw, notes) if MODE == "validate" else scoped_mounts(raw, notes, MODE)
@@ -401,6 +403,8 @@ def container(image, argv, extra_env, timeout, label, user="0:0"):
            "-w", workdir, "--entrypoint", argv[0]]
     for k, v in extra_env.items():
         cmd += ["-e", "%s=%s" % (k, v)]
+    for src, dst in extra_mounts:
+        cmd += ["-v", "%s:%s:ro" % (src, dst)]
     cmd += mount_args + [image] + argv[1:]
     t0 = time.time()
     try:
@@ -860,10 +864,14 @@ if MODE in ("lint", "fix"):
                 if cfg:
                     break
             exe = os.path.join(root, bin_rel)
-            if not cfg:
+            # no PHPStan config of the project's own: the rig's level 0 (sk_riglint), lint mode only, findings tagged for the gate
+            rig_cmd = sk_riglint.phpstan_default(root, canon, cfg, MODE) if tool == "phpstan" else ""
+            if not cfg and not rig_cmd:
                 lint_notes.append("%s: не налаштовано (немає конфігу в проєкті)" % tool)
                 continue
-            if not os.path.isfile(exe):
+            if rig_cmd:
+                tool = sk_riglint.PHPSTAN_TAG
+            elif not os.path.isfile(exe):
                 lint_notes.append("%s: конфіг є (%s), але %s немає - не встановлено"
                                   % (tool, rel_of(cfg), bin_rel))
                 continue
@@ -873,7 +881,9 @@ if MODE in ("lint", "fix"):
                 lint_notes.append("phpcbf: %s немає - phpcs лишається лише перевіркою" % real_bin)
                 real_bin, fixer = bin_rel, False
             files_ctr = [ctr(f) for f in php_files]
-            if tool == "phpstan":
+            if rig_cmd:
+                cmd = rig_cmd
+            elif tool == "phpstan":
                 cmd = "./%s analyse --no-progress --error-format=raw" % real_bin
             else:
                 cmd = "./%s --report=emacs" % real_bin
@@ -884,7 +894,8 @@ if MODE in ("lint", "fix"):
             script = '%s "$@" 2>&1; printf "::skv-rc=%%s" "$?"' % cmd
             argv = ["sh", "-c", script, "sh"] + files_ctr
             out, rc, secs = container(php_image, argv, {}, GROUP_TIMEOUT["lint"],
-                                      ("%s-fix" % tool) if fixer else tool)
+                                      ("%s-fix" % tool) if fixer else ("phpstan-rig" if rig_cmd else tool),
+                                      extra_mounts=[(sk_riglint.LIB, sk_riglint.MOUNT)] if rig_cmd else ())
             body, marker_rc = parse_marker_rc(out)
             by_ctr = {ctr(f): f for f in php_files}
             php_ran.append(tool if not fixer else "phpcbf")
