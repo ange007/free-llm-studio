@@ -47,7 +47,7 @@ def _decision(tmp_path, cid=CID, action="merge", age=45, ident="1-abc"):
 def test_a_decision_file_that_is_still_there_is_the_decision_being_carried_out(tmp_path):
     _decision(tmp_path, age=45)
     got = dc.pending(str(tmp_path), CID, NOW)
-    assert got == {"id": "1-abc", "action": "merge", "since": NOW - 45, "age_s": 45, "slow": False}
+    assert got == {"id": "1-abc", "action": "merge", "since": NOW - 45, "age_s": 45, "slow": False, "taken": False}
     assert dc.pending(str(tmp_path), OLD, NOW) is None
     assert set(dc.pending_all(str(tmp_path), NOW)) == {CID}
 
@@ -74,14 +74,14 @@ def _task(**room):
             "room": dict({"room_id": CID, "status": "finished", "merge_ok": True, "updated": "2026-10-04T10:00:00Z"}, **room)}
 
 
-DECIDING = {"id": "1-abc", "action": "merge", "since": NOW - 45, "age_s": 45, "slow": False}
+DECIDING = {"id": "1-abc", "action": "merge", "since": NOW - 45, "age_s": 45, "slow": False, "taken": True}
 
 
 def test_a_task_being_decided_is_deciding_and_the_rigs_whatever_else_is_true():
     for extra in ({}, {"status": "waiting_for_confirmation"}, {"ask_open": True}, {"review_verdict": "changes"}):
         got = st.task_state(_task(**extra), dict(_task(**extra)["room"], deciding=DECIDING))
         assert (got["state"], got["next_actor"]) == ("deciding", "rig")
-        assert got["reason"] == {"code": "deciding", "vars": {"action": "merge", "age_s": 45, "slow": False}}
+        assert got["reason"] == {"code": "deciding", "vars": {"action": "merge", "age_s": 45, "slow": False, "taken": True}}
     merged = st.task_state(_task(merged=True), dict(_task()["room"], merged=True, deciding=DECIDING))
     assert merged["state"] == "merged", "a merged task is merged, whatever file is left behind"
 

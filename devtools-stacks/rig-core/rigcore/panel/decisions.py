@@ -1,6 +1,6 @@
 """`rigcore.panel.decisions` - the owner's decision (merge, send back, overrule ...) while the rig carries it out.
 
-The panel leaves `reviews/<cid>.decision.json` (`POST /api/decide`); the bridge picks it up on its next tick, does the work
+The panel leaves `reviews/<cid>.decision.json` (`POST /api/decide`); the bridge takes it within seconds (`rigcore.presses`), does the work
 (the gate, the validate run, the push: minutes) and only then removes the file and writes `reviews/<cid>.decision.result`.
 So a decision file that is still there IS the decision being carried out, whatever page asks and however often it reloads:
 this is the one place that reads it, for the task page's status row (`/api/decide/result`) and for `states.task_state`
@@ -41,14 +41,15 @@ def _pending(path, now):
     except OSError:
         return None
     return {"id": str(body.get("id") or ""), "action": str(body.get("action") or ""), "since": int(since),
-            "age_s": max(0, int(now - since)), "slow": now - since >= SLOW_S}
+            "age_s": max(0, int(now - since)), "slow": now - since >= SLOW_S, "taken": path.endswith(CLAIMED)}
 
 
 def pending(review_dir, cid, now=None):
-    """The decision being carried out for room `cid`, `{id, action, since, age_s, slow}`, or None."""
+    """The decision being carried out for room `cid`, `{id, action, since, age_s, slow, taken}`, or None. `taken`: the bridge has claimed
+    the file and is carrying it out (`rigcore.presses`); before that it is posted and waiting for a lane."""
     now = time.time() if now is None else now
-    return (_pending(os.path.join(review_dir, str(cid) + SUFFIX), now)
-            or _pending(os.path.join(review_dir, str(cid) + CLAIMED), now))
+    return (_pending(os.path.join(review_dir, str(cid) + CLAIMED), now)            # the one being carried out first, as `pending_all`
+            or _pending(os.path.join(review_dir, str(cid) + SUFFIX), now))
 
 
 def pending_all(review_dir, now=None):

@@ -145,7 +145,8 @@ def _judge(task, room, open_ids, automerge):
         return _answer("merged", "merged")
     if room.get("deciding"):                                  # the owner has decided: nothing is theirs until the rig is done
         return _answer("deciding", "deciding", action=str(room["deciding"].get("action") or ""),
-                       age_s=int(room["deciding"].get("age_s") or 0), slow=bool(room["deciding"].get("slow")))
+                       age_s=int(room["deciding"].get("age_s") or 0), slow=bool(room["deciding"].get("slow")),
+                       taken=bool(room["deciding"].get("taken")))
     # needs me: a question or a decision is the owner's, whatever else is true
     if status == "waiting_for_confirmation":
         return _answer("needs", "confirm", what=str(room.get("pending_action") or "")[:120])

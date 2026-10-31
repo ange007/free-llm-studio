@@ -193,9 +193,11 @@ def test_a_claim_left_by_a_pass_that_died_is_put_back_and_a_pending_decision_sta
     body, _why = mailbox.take(folder, "c1.decision.json")
     assert body["action"] == "merge"
     assert decisions.pending(folder, "c1")["action"] == "merge", "claimed is still being carried out"
-    assert list(decisions.pending_all(folder)) == ["c1"]
-    assert mailbox.waiting(folder) == ["c1.decision.json"], "the next pass finds it again"
-    assert decisions.pending(folder, "c1")["id"] == "d1"
+    assert list(decisions.pending_all(folder)) == ["c1"] and decisions.pending(folder, "c1")["taken"] is True
+    assert mailbox.waiting(folder) == [], "a claimed file is a lane at work (rigcore.presses), never put back by a scan"
+    assert mailbox.recover(folder) == ["c1.decision.json"], "the bridge's start puts back what a dead process had taken"
+    assert mailbox.waiting(folder) == ["c1.decision.json"]
+    assert decisions.pending(folder, "c1")["id"] == "d1" and decisions.pending(folder, "c1")["taken"] is False
 
 
 def test_a_file_that_cannot_be_read_stays_and_is_said_once_per_pass(tmp_path):

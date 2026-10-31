@@ -676,8 +676,9 @@ def card_mark_merged(cid, row, projects, source=""):
 _REVIEW_WAIT = _backoff.Backoff()    # review file name -> when a waiting fix round is looked at again
 
 
-def take_reviews():
-    """Collect the comments and decisions the review page left. Returns how many it did.
+def take_reviews(only=None):
+    """Carry out the comments and decisions the review page left: the files named in `only` (a lane of `rigcore.presses` passes its
+    one), else every waiting file in this thread. Returns how many it did.
 
     A file is CLAIMED before it is read (`rigcore.common.mailbox`: renamed, atomic), worked on for as long as it takes,
     then settled. What the panel posts meanwhile goes into a new file for the next pass; it used to be lost to the
@@ -686,7 +687,7 @@ def take_reviews():
     if not os.path.isdir(_config.REVIEW_DIR):
         return 0
     done = 0
-    for name in _mailbox.waiting(_config.REVIEW_DIR):
+    for name in (_mailbox.waiting(_config.REVIEW_DIR) if only is None else list(only)):
         payload, unreadable = _mailbox.take(_config.REVIEW_DIR, name)
         if payload is None:
             if unreadable:

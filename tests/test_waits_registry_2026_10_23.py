@@ -306,6 +306,7 @@ ALLOWED = (
     ("rigcore/panel/states.py", "H03", "fold", "ERROR_WINDOW_H"),
     ("rigcore/panel/states.py", "H09", "keep", "QUIET_MIN STUCK_MIN"),
     ("rigcore/panel/throughput.py", "plumbing", "keep", "THROUGHPUT_CYCLE_SECONDS"),
+    ("rigcore/presses.py", "plumbing", "keep", "RETRY_S SCAN_S"),     # the mailbox worker's scan and a put-back file's retry; decide no work
     ("rigcore/preview.py", "M13", "keep", "PREVIEW_RETRY_BACKOFF_S"),
     ("rigcore/previewgc.py", "H20", "keep", "DEFAULT_HOURS"),
     ("rigcore/review/independence.py", "P14", "keep", "AUTHOR_SHARE_MIN FLOOR_POOL_MIN LANE_FLOORS_FRESH_S"),

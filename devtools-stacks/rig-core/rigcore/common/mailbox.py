@@ -40,7 +40,7 @@ def post_note(review_dir, cid, payload):
 # The bridge claims a file by renaming it (`filestore.claim`), works on it for as long as it takes, then settles it. A
 # note the panel posts meanwhile goes into a NEW `<cid>.json`, so it is waiting for the next pass, not lost to the
 # removal at the end of this one. A file that is still being carried out is still there under its claimed name
-# (`CLAIMED`), which `rigcore.panel.decisions` reads as "pending".
+# (`CLAIMED`), which `rigcore.panel.decisions` reads as "pending" and "taken".
 CLAIMED = _fs.CLAIMED
 
 
@@ -49,16 +49,24 @@ def _is_note(name):
 
 
 def waiting(review_dir):
-    """The names of the files waiting for the bridge, in name order. A claimed file found here belongs to a pass that
-    died (passes do not overlap): it is put back first."""
+    """The names of the files waiting for the bridge, in name order. A claimed file is not waiting: a lane of `rigcore.presses` is
+    carrying it out (files run side by side now, so a scan never takes a claim for a dead one; `recover` does, once at start)."""
+    try:
+        return sorted(name for name in os.listdir(review_dir) if name.endswith(".json"))
+    except OSError:
+        return []
+
+
+def recover(review_dir):
+    """Put back every claimed file: called once when the bridge starts, so a claim is a process that died. The names put back."""
     try:
         names = sorted(os.listdir(review_dir))
     except OSError:
         return []
-    for name in names:
-        if name.endswith(CLAIMED):
-            put_back(review_dir, name[:-len(CLAIMED)])
-    return sorted(name for name in os.listdir(review_dir) if name.endswith(".json"))
+    back = [name[:-len(CLAIMED)] for name in names if name.endswith(CLAIMED)]
+    for name in back:
+        put_back(review_dir, name)
+    return back
 
 
 def take(review_dir, name):
