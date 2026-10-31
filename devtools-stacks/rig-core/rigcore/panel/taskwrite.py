@@ -17,7 +17,6 @@ import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
 import rigcore.common.text as _text
 import rigcore.common.treelease as _treelease
-import rigcore.merge.policy as _policy
 import rigcore.panel.taskclose as _taskclose
 import rigcore.panel.taskedit as _taskedit
 from rigcore import _legacy_panel
@@ -63,18 +62,6 @@ def project_task_prefix_and_next(project):
     prefix = max(counts, key=lambda p: (counts[p], p))
     return prefix, maxn[prefix] + 1
 
-
-def project_dirty_check(project):
-    """(safe, restore_paths) for this project's own tree - `crlf_only_dirt()` below decides, off the
-    same three git answers bridge.py's own `git_finish_branch` gathers before a merge."""
-    root = os.path.join(_legacy_panel.PROJECTS_ROOT, project)
-    status = _legacy_panel.git_in(root, "status", "--porcelain")
-    dirty = [line for line in status.splitlines() if line.strip()]
-    if not dirty:
-        return True, []
-    crdiff_ok = _legacy_panel.git_ok_in(root, "diff", "--ignore-cr-at-eol", "--quiet")
-    crdiff_cached_ok = _legacy_panel.git_ok_in(root, "diff", "--cached", "--ignore-cr-at-eol", "--quiet")
-    return _policy.crlf_only_dirt(dirty, crdiff_ok, crdiff_cached_ok)
 
 
 EXTRA_FIELDS = ("evidence", "estimate_h", "priority", "source", "files", "check", "check_expect", "generated_by", "steps", "assumptions")
@@ -123,9 +110,13 @@ def add_task_write(data):
     if not os.path.isdir(os.path.join(root, ".git")):
         return {"ok": False, "error": "%s не є git-репозиторієм" % project}, 400
 
-    safe, _restore = project_dirty_check(project)
-    if not safe:
-        return {"ok": False, "error": "основне дерево %s брудне (не лише CRLF) - не комічу поверх" % project}, 409
+    # The commit takes the task file alone (`git commit --only -- <file>`), so other dirt in the tree - a project's live records, a
+    # room's leftovers - neither blocks it nor rides along (owner, 2026-10-31: filing a task must not depend on a dirty tree). A checkout
+    # on no branch is the rig's own repository, held at the installed commit by rig-ship: a commit there would hang on nothing.
+    if subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "symbolic-ref", "-q", "HEAD"],
+                      capture_output=True, text=True, timeout=30).returncode != 0:
+        return {"ok": False, "error": "%s стоїть не на гілці (так rig-ship тримає власне дерево рига): задачу рига комітять у worktree "
+                                      "і ставлять через rig-ship, ці двері тут нічого не пишуть" % project}, 409
 
     slug = task_slug_of(title)
     if not slug:
@@ -188,7 +179,7 @@ def _write_and_commit(root, target_path, body, task_id, queue, rows):
     committed = subprocess.run(
         ["git", "-c", "safe.directory=" + root, "-C", root,
          "-c", "user.name=owner", "-c", "user.email=owner@panel",
-         "commit", "-q", "-m", "task: %s" % task_id],
+         "commit", "-q", "--only", "-m", "task: %s" % task_id, "--", rel],
         capture_output=True, text=True, timeout=30)
     if committed.returncode != 0:
         # a failed commit must not leave the file staged: a staged canonical index holds the whole project (canon_dirty)
@@ -506,4 +497,4 @@ def carried_close_loop():
         time.sleep(CARRIED_CLOSE_EVERY)
 
 
-__all__ = ['CARRIED_CLOSE_EVERY', 'CLOSING_OUTCOME', 'GATE_EMPTY', 'OUTCOME_TAG_MAX', 'TASK_ID_PREFIX_RE', 'add_task_write', 'carried_close_loop', 'close_carried_stage0s_once', 'close_task_on_verdict', 'existing_task_ids', 'gate_fields_missing', 'project_dirty_check', 'project_task_prefix_and_next', 'record_outcome', 'room_gate_of', 'room_outcome', 'task_file_of', 'task_slug_of', 'work_landed_in_base']
+__all__ = ['CARRIED_CLOSE_EVERY', 'CLOSING_OUTCOME', 'GATE_EMPTY', 'OUTCOME_TAG_MAX', 'TASK_ID_PREFIX_RE', 'add_task_write', 'carried_close_loop', 'close_carried_stage0s_once', 'close_task_on_verdict', 'existing_task_ids', 'gate_fields_missing', 'project_task_prefix_and_next', 'record_outcome', 'room_gate_of', 'room_outcome', 'task_file_of', 'task_slug_of', 'work_landed_in_base']

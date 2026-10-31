@@ -578,7 +578,6 @@ def test_a_failed_commit_of_a_new_task_does_not_leave_it_staged(tmp_path, monkey
     (root / ".git").mkdir(parents=True)
     rs.PROJECTS_ROOT = str(root.parent)
     monkeypatch.setattr(rs, "known_projects", lambda: ["kontrl"])
-    monkeypatch.setattr(rs, "project_dirty_check", lambda project: (True, None))
     monkeypatch.setattr(rs, "project_task_prefix_and_next", lambda project: ("kontrl", 1))
     calls = []
 

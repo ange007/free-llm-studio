@@ -1247,7 +1247,6 @@
   "progress_apply": "telegram.stream",
   "progress_body": "telegram.stream",
   "project_demo": "git",
-  "project_dirty_check": "panel.taskwrite",
   "project_hold_action": "panel.pageactions",
   "project_leaf": "records",
   "project_locks": "dispatcher.rooms",

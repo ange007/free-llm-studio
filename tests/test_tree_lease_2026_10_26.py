@@ -165,6 +165,7 @@ UNLEASED = {
     "git.py": "git helpers that run in the canvas sandbox on room worktrees; the canonical commit of a task is `commit_files`",
     "gate/validate.py": "a room's worktree", "gate/landing.py": "a room's worktree", "gate/rounds.py": "a room's worktree",
     "gate/refresh.py": "a room's worktree", "review/tree.py": "a reviewer's scratch tree",
+    "review/patchapply.py": "a room's own worktree (the reviewer's patch is applied there, in the canvas sandbox)",
     "merge/conflicts.py": "the conflict resolver's patch door: a later task",
     "common/newproject.py": "a project that does not exist yet (`git init`)",
 }
