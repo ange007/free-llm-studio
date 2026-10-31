@@ -538,6 +538,15 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
     return state, text
 
 
+def fix_door_attempts(cid, task):
+    """`{task: cid}` of the current attempts (the panel's `/api/tasks`) to judge room `cid` by: the cached reading, and when that says `cid`
+    is not its task's current attempt, a fresh one - a refusal is never made on a reading older than the card the owner pressed."""
+    recommended = _sweeps.recommended_attempt_cids_cached()
+    if _admission.not_current_attempt(cid, task, recommended):
+        recommended = _sweeps.recommended_attempt_cids_fresh() or recommended
+    return recommended
+
+
 def card_fix(cid, row, projects, branch):
     """The owner's "fix" on a card: `(state, text)`. It acts on THIS card's room, or it refuses and says why - never "done" for a fix that
     no pass would send (2026-10-26: 859ef521's fix answered "done", then waited behind a park and a "not the recommended attempt" skip).
@@ -547,7 +556,7 @@ def card_fix(cid, row, projects, branch):
     the rig's own rooms and the text says so). `done` when the room may resume now, `queued` with the reason (lanes, places, its tree)
     when it must wait - the same gate the pass asks."""
     task = str(row.get("task") or "")
-    recommended = _sweeps.recommended_attempt_cids_cached()
+    recommended = fix_door_attempts(cid, task)
     if _admission.not_current_attempt(cid, task, recommended):
         return "refused", _i18n.t("decide.fix.not_current", room=str(cid)[:8], task=task, current=str(recommended.get(task) or "?")[:8])
     done_why = _admission.task_done_refusal(projects, task, replaces=cid)
@@ -771,7 +780,7 @@ def take_reviews():
                 # it) never goes out: it is moved aside once and the card says so, the same reading the fix sweep and the door use.
                 row = _records.recall_goal(cid) or {}
                 task = str(row.get("task") or "")
-                recommended = _sweeps.recommended_attempt_cids_cached()
+                recommended = fix_door_attempts(cid, task)
                 if task and _admission.not_current_attempt(cid, task, recommended):
                     _mailbox.finish(_config.REVIEW_DIR, name, into=os.path.join(_config.REVIEW_DIR, "failed"))
                     _records.card_record_outcome(cid, "fix", "refused", _i18n.t("decide.fix.not_current", room=str(cid)[:8], task=task,

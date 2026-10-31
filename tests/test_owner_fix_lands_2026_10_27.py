@@ -119,6 +119,7 @@ def door(monkeypatch):
     from rigcore import decide
     calls = {"notes": [], "resume": []}
     monkeypatch.setattr(decide._sweeps, "recommended_attempt_cids_cached", lambda: {TASK: H8A2})
+    monkeypatch.setattr(decide._sweeps, "recommended_attempt_cids_fresh", lambda: {})      # the panel does not answer: the cached reading stands
     monkeypatch.setattr(decide._admission, "task_done_refusal", lambda *a, **k: "")
     monkeypatch.setattr(decide._revfixround, "review_fix_note", lambda row: "fix these")
     monkeypatch.setattr(decide._room, "deliver_review", lambda cid, branch, text, owner=False: calls["notes"].append((cid, owner)) or True)

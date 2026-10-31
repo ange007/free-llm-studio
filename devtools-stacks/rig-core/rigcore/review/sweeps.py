@@ -7,6 +7,7 @@ import requests
 from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.backend as _backend
 import rigcore.common.cause as _cause
 import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
@@ -78,6 +79,18 @@ def recommended_attempt_cids_cached():
     """`recommended_attempt_cids()` read at most once in `RECOMMENDED_TTL_S`: the owner's fix on a card and every fix note waiting in the
     mailbox ask it (`admission.not_current_attempt`), and the panel builds it from every task's cards."""
     return _common.cached("recommended-attempts", RECOMMENDED_TTL_S, recommended_attempt_cids)
+
+
+def recommended_attempt_cids_fresh():
+    """`recommended_attempt_cids()` read now, and kept for the cached callers when the panel answered ({} when it did not: the caller keeps
+    its cached reading). A door asks it before it REFUSES on the cached reading: the card the owner pressed was built on the panel's own
+    reading, up to `RECOMMENDED_TTL_S` newer than the cache (2026-10-31: fixes refused on the card's room, naming an attempt the card no
+    longer named)."""
+    got = recommended_attempt_cids()
+    if got:
+        _common.cache_drop(_backend.cur_backend() + ":recommended-attempts")
+        _common.cached("recommended-attempts", RECOMMENDED_TTL_S, lambda: got)
+    return got
 
 
 def stale_changes_candidates():
@@ -548,4 +561,4 @@ def maybe_sweep_stale_runs():
     return sweep_stale_runs()
 
 
-__all__ = ['RECOMMENDED_TTL_S', 'recommended_attempt_cids_cached', 'check_unstarted_fix_rounds', 'red_gate_candidates', 'sweep_red_gate_rounds', 'maybe_check_unstarted_fix_rounds', 'maybe_sweep_unknown_dirt', 'sweep_unknown_dirt', 'GAVE_UP_EARLY_OUTCOMES', 'GAVE_UP_EARLY_RULE', '_GAVE_UP_EARLY_SWEPT_AT', '_PANEL_BASE_URL_WARNED', '_STALE_CHANGES_SWEPT_AT', '_STALE_RUN_SWEPT_AT', 'continue_gave_up_early', 'gave_up_early', 'maybe_sweep_gave_up_early', 'maybe_sweep_stale_changes_verdicts', 'maybe_sweep_stale_runs', 'recommended_attempt_cids', 'stale_changes_candidates', 'sweep_gave_up_early', 'sweep_stale_changes_verdicts', 'sweep_stale_runs']
+__all__ = ['RECOMMENDED_TTL_S', 'recommended_attempt_cids_cached', 'recommended_attempt_cids_fresh', 'check_unstarted_fix_rounds', 'red_gate_candidates', 'sweep_red_gate_rounds', 'maybe_check_unstarted_fix_rounds', 'maybe_sweep_unknown_dirt', 'sweep_unknown_dirt', 'GAVE_UP_EARLY_OUTCOMES', 'GAVE_UP_EARLY_RULE', '_GAVE_UP_EARLY_SWEPT_AT', '_PANEL_BASE_URL_WARNED', '_STALE_CHANGES_SWEPT_AT', '_STALE_RUN_SWEPT_AT', 'continue_gave_up_early', 'gave_up_early', 'maybe_sweep_gave_up_early', 'maybe_sweep_stale_changes_verdicts', 'maybe_sweep_stale_runs', 'recommended_attempt_cids', 'stale_changes_candidates', 'sweep_gave_up_early', 'sweep_stale_changes_verdicts', 'sweep_stale_runs']
