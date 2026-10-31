@@ -2933,6 +2933,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   task's ladder afresh). Use them when the lead lane times out or its plans are refused (15 `split_person` parks on 2026-10-27).
 - Check: `rig/slot-test <slot> tests/test_stale_holder_releases_its_place_2026_10_27.py tests/test_round_guard_a_new_test_is_in_scope_2026_10_27.py`.
 
+
+### A stage check observes behaviour, never source text (2026-10-31)
+- Rule: a task's or stage's check observes the product (a DOM, a pixel, a return value, a file that exists or is gone). It never reads
+  another source or test file as text and asserts identifiers in it.
+- Why: pie-js-25 and pie-js-29 left two specs green forever that tested other specs' text, and a room repeated the pattern in
+  plugin-locales s3 (operator triage 2026-10-31).
+- Apply: the task-writing skill and the review packet reject a source-text assertion; a reviewer names it as a finding.
+
 ## 8. Shadow modes and pending switches (the register)
 
 A change that could hurt runs in shadow first: it measures and records what it would do, and changes nothing. This register is the one list of
