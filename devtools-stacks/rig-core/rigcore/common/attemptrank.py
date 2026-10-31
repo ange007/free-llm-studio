@@ -79,4 +79,13 @@ def pick_recommended_attempt(group):
     return max(group, key=key)
 
 
-__all__ = ['tree_health', 'started_of', 'replaced_by_newer', 'dead_attempt', 'pick_recommended_attempt']
+def is_current(cid, current):
+    """True when room `cid` is its task's current attempt `current` (`pick_recommended_attempt`'s pick, a whole id or its first 8
+    characters), or when nothing names one. THE comparison the decide door (`admission.not_current_attempt`) and every card and page that
+    offers an action on a room (`panel.inbox`, `panel.taskpage`) make, so a card never offers what the door refuses (2026-10-31: the
+    owner's fix was refused 8 times on rooms the cards named)."""
+    current, cid = str(current or "").replace("-", ""), str(cid or "").replace("-", "")
+    return not current or bool(cid) and cid[:8] == current[:8]
+
+
+__all__ = ['tree_health', 'started_of', 'replaced_by_newer', 'dead_attempt', 'pick_recommended_attempt', 'is_current']

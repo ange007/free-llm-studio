@@ -11,6 +11,7 @@ import threading
 import time
 
 from rigcore import canvas as _canvas
+import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
@@ -164,9 +165,9 @@ def not_current_attempt(cid, task, recommended):
     """"" when room `cid` is its task's current attempt - or nothing names one (`recommended`, `{task: cid}`, is the panel's
     `taskrows.pick_recommended_attempt` per task: the attempt the owner's card names) - else why not. The one reading the fix sweep
     (`fix_round_startable`), the owner's fix on a card (`decide.card_fix`) and the fix notes waiting in the mailbox ask, so a fix is
-    never accepted for a room no round will be sent to."""
+    never accepted for a room no round will be sent to; the cards compare the same way (`attemptrank.is_current`)."""
     rec = (recommended or {}).get(task) if task else None
-    if rec and str(rec) != str(cid or ""):
+    if rec and not _attemptrank.is_current(cid, rec):
         return "not the recommended attempt of task %s (the panel recommends %s)" % (task, str(rec)[:8])
     return ""
 
