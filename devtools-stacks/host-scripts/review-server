@@ -531,6 +531,9 @@ def canvas_rows():
                 # `*.goal.json` does not (or no longer does) - `item_of()` reads this key by the same
                 # name off either source.
                 "inherit_of": str(tags.get("inheritof") or ""),
+                # a reviewer the canvas holds and the bridge's records do not: its `reviewof` tag (`places.room_kind`) - without it the
+                # reviewer read as an attempt of its task, and the newest one (2026-10-31)
+                "review_of": str(tags.get("reviewof") or ""),
             }, stamp(room.get("created_at")),
                 stamp(room.get("updated_at") or room.get("created_at"))))
         return rows
