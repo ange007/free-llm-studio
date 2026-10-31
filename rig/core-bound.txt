@@ -64,6 +64,7 @@ core/litellm/litellm-reload-recheck.timer
 core/litellm/litellm-snapshot
 core/litellm/litellm-unpin
 core/litellm/live_timeout.py
+core/litellm/param_refusal.py
 core/litellm/llm-agent
 core/litellm/llm-stats
 core/litellm/llm-verify

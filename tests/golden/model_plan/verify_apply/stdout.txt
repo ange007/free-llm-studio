@@ -454,7 +454,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 2309 lines (the first 40)
+Difference: 2322 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
   @@ -5,12 +5,16 @@

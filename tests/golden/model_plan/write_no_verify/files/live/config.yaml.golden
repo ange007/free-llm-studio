@@ -694,6 +694,7 @@ model_list:
     max_input_tokens: 1048576
     price_class: free
     client: think
+    chain_budget: 270
     free: true
     since: 1788791400
     head_since: 1788791400
@@ -708,6 +709,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: think
+    chain_budget: 270
     free: true
 - model_name: reasoning-fb2
   litellm_params:
@@ -720,6 +722,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: think
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: reasoning-fb3
@@ -733,6 +736,7 @@ model_list:
     max_input_tokens: 1000000
     price_class: free
     client: think
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: plan
@@ -818,6 +822,7 @@ model_list:
     max_input_tokens: 131072
     price_class: free
     client: agent
+    chain_budget: 270
     free: true
     since: 1788791400
     head_since: 1788791400
@@ -832,6 +837,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: agent
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: strong-fb2
@@ -845,6 +851,7 @@ model_list:
     max_input_tokens: 131072
     price_class: free
     client: agent
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: strong-fb3
@@ -858,6 +865,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: agent
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: strong-fb4
@@ -871,6 +879,7 @@ model_list:
     max_input_tokens: 1000000
     price_class: free
     client: agent
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: strong-fb5
@@ -884,6 +893,7 @@ model_list:
     max_input_tokens: 1000000
     price_class: free
     client: agent
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: review-static
@@ -1556,6 +1566,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: think
+    chain_budget: 270
     free: true
 - model_name: strong
   litellm_params:
@@ -1569,6 +1580,7 @@ model_list:
     max_input_tokens: 262144
     price_class: free
     client: agent
+    chain_budget: 270
     free: true
     since: 1788791400
 - model_name: interactive
