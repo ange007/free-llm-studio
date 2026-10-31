@@ -46,9 +46,22 @@ can carry it):
     or on the head of a lane with a clock of its own - into the same fallback path, which then stops here once the
     budget is spent. A stream that has started answering is never cut.
 
+  * a caller that has stopped listening ends the walk (2026-10-31, `lead`: after a link hung for its 300 s the next one answered when the splitter had
+    hung up at its own 300 s deadline - paid in quota and thrown away, nine times in two days). Two signals, either one: the header
+    `x-rig-deadline: <epoch seconds>` of a client that says when it stops waiting (`caller_deadline`; the budget is the smaller of the lane's and that,
+    never under `CHAIN_MIN_LINK_SECONDS`), and, for a request that is not streamed, the HTTP disconnect itself (`_client_gone`: the proxy's request, kept in a
+    context variable by a wrapper of `base_process_llm_request`, asked `is_disconnected()` before every link after the first). LiteLLM already cancels a
+    STREAMED request when its client goes, so a stream is not probed. The stop is stamped `spend_logs_metadata.rig_client_gone` and said once.
+  * a deployment that refuses a parameter of the request (HTTP 400 naming it: `invalid temperature: only 1 is allowed`) is learned and fixed in place:
+    see param_refusal.py. `_get_timeout`, where the router has chosen the deployment, drops or coerces what is known for it; the first refusal is filed
+    and the SAME link is retried at once, so the chain does not fail over for a value the model would have answered without. Stamped on
+    `spend_logs_metadata.rig_param_fixes`.
+
 It never refuses a first attempt and changes nothing for a request that finishes inside the budget.
 """
 import collections
+import contextvars
+import math
 import os
 import sys
 import time
@@ -77,6 +90,16 @@ def _patched(name, state, why=""):
 if live_timeout is None:
     _patched("live_timeout import", "FAILED", "the rows own timeouts stand")
 
+try:
+    import param_refusal
+except Exception:                                                 # noqa: BLE001 - no refusal is learned or applied
+    param_refusal = None
+    _patched("param_refusal import", "FAILED", "a refused parameter fails over as before")
+
+DEADLINE_HEADER = "x-rig-deadline"
+MAX_PARAM_RETRIES = 3          # refused parameters fixed in place per request (one retry each, never the same link and parameter twice)
+_REQUEST = contextvars.ContextVar("rig_request", default=None)    # the proxy's HTTP request of the call being served
+
 CHAIN_SECONDS = float(os.environ.get("CHAIN_DEADLINE_SECONDS", "240"))
 LEAD_SECONDS = float(os.environ.get("LEAD_DEADLINE_SECONDS", "900"))
 MIN_LINK_SECONDS = float(os.environ.get("CHAIN_MIN_LINK_SECONDS", "20"))
@@ -104,8 +127,35 @@ def _metadata(kwargs):
     return None
 
 
+def caller_deadline(kwargs):
+    """The epoch second the caller says it stops waiting (`x-rig-deadline` header of the request), or None. A value more than a day from now is a clock
+    error, not a deadline, and is ignored."""
+    try:
+        headers = (_metadata(kwargs) or {}).get("headers")
+        if not isinstance(headers, dict):
+            return None
+        for name, value in headers.items():
+            if str(name).lower() == DEADLINE_HEADER:
+                stamp = float(str(value).strip())
+                if math.isfinite(stamp) and abs(stamp - time.time()) < 86400:
+                    return stamp
+    except Exception:                                             # noqa: BLE001 - no header read, no caller clock
+        pass
+    return None
+
+
 def budget_for(kwargs):
-    """The wall clock of the request: `CHAIN_SECONDS`, `LEAD_SECONDS` for the lane `lead` and its links, or the lane's own `model_info.chain_budget` (longer or shorter).
+    """The wall clock of the request: the lane's (`lane_budget_for`), or what is left until the caller's own `x-rig-deadline` when that is sooner
+    (never under `MIN_LINK_SECONDS`: the first link is always opened)."""
+    lane = lane_budget_for(kwargs)
+    stamp = caller_deadline(kwargs)
+    if stamp is None:
+        return lane
+    return min(lane, max(stamp - time.time(), MIN_LINK_SECONDS))
+
+
+def lane_budget_for(kwargs):
+    """The wall clock of the lane: `CHAIN_SECONDS`, `LEAD_SECONDS` for the lane `lead` and its links, or the lane's own `model_info.chain_budget` (longer or shorter).
 
     The `lead` lane (the presiding service for planning and review) is one single-shot answer from a
     slow strong model with a 300 s timeout per call. The room's 240 s patience (the reason for the figure above)
@@ -139,11 +189,12 @@ def _state(kwargs, create=False):
         if not create:
             return None
         now = time.time()
+        lane = lane_budget_for(kwargs)
         budget = budget_for(kwargs)
         # `patience`: how long a wait for a free link (lane_wait) may last - the room's 240 s, or the lane's own budget where it waits for its answer;
-        # never the 900 s of `lead`, whose callers wait for themselves.
+        # never the 900 s of `lead`, whose callers wait for themselves; never past the caller's own deadline.
         state = {"id": uuid.uuid4().hex[:16], "start": now, "deadline": now + budget, "attempts": 0,
-                 "patience": budget if budget != LEAD_SECONDS else CHAIN_SECONDS}
+                 "patience": min(budget, lane if lane != LEAD_SECONDS else CHAIN_SECONDS)}
         metadata[KEY] = state
     return state
 
@@ -190,11 +241,15 @@ def _clone(error, note):
     return clone
 
 
-def _stopped(state, kwargs):
+def _stopped(state, kwargs, gone=False):
     elapsed = time.time() - state["start"]
     note = ("chain_deadline: %.0f s of this request's %.0f s spent after %d attempt(s), %.0f s left - "
             "not opening %s" % (elapsed, state["deadline"] - state["start"], state.get("attempts") or 0,
                                 max(0.0, state["deadline"] - time.time()), kwargs.get("model") or "another link"))
+    if gone:
+        note = ("chain_deadline: the client disconnected %.0f s into its request, after %d attempt(s) - not opening %s"
+                % (elapsed, state.get("attempts") or 0, kwargs.get("model") or "another link"))
+        _stamp(kwargs, "rig_client_gone", {"seconds": round(elapsed, 1), "attempts": state.get("attempts") or 0})
     last = _LAST.get(state["id"])
     error = None
     if last is not None:
@@ -229,20 +284,86 @@ async def _make_call(self, original_function, *args, **kwargs):
     if state is not None:
         if (state.get("attempts") or 0) > 0 and time.time() > state["deadline"] - MIN_LINK_SECONDS:
             raise _stopped(state, kwargs)
+        if (state.get("attempts") or 0) > 0 and (state.get("gone") or await _client_gone(kwargs)):
+            state["gone"] = True
+            raise _stopped(state, kwargs, gone=True)
         if (state.get("attempts") or 0) > 0:
             _stamp_failed_link(state, kwargs)
         state["attempts"] = (state.get("attempts") or 0) + 1
         state["link_start"] = time.time()
         _stamp_link_start(kwargs)
-    try:
-        result = await _original_make_call(self, original_function, *args, **kwargs)
-    except Exception as error:
-        _remember(state, error)
-        _say_hang_cut(state, error, kwargs)
-        raise
+    fixed = 0
+    while True:
+        try:
+            result = await _original_make_call(self, original_function, *args, **kwargs)
+            break
+        except Exception as error:
+            if fixed < MAX_PARAM_RETRIES and _learn_refusal(state, error, kwargs):
+                fixed += 1                  # the same link again: `_get_timeout` now drops or coerces what it refused
+                continue
+            _remember(state, error)
+            _say_hang_cut(state, error, kwargs)
+            raise
     if state is not None:
         _PENDING_CUT.pop(state["id"], None)
     return result
+
+
+def _stamp(kwargs, name, record):
+    """Append `record` to the list `spend_logs_metadata.<name>` of the request (the spend log keeps it on the row that ends the request)."""
+    try:
+        meta = _metadata(kwargs)
+        if isinstance(meta, dict):
+            tag = meta.get("spend_logs_metadata")
+            if not isinstance(tag, dict):
+                tag = meta["spend_logs_metadata"] = {}
+            records = tag.get(name)
+            if isinstance(records, dict):
+                tag[name] = records = [records]
+            if not isinstance(records, list):
+                records = tag[name] = []
+            if len(records) < FAILED_LINKS_MAX:
+                records.append(record)
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
+async def _client_gone(kwargs):
+    """True when the HTTP client of this (not streamed) request has disconnected. A stream is cancelled by LiteLLM itself, and asking the request
+    for its disconnect while the proxy waits on it would take the message the proxy needs, so a stream is not probed."""
+    try:
+        request = _REQUEST.get()
+        if request is None or kwargs.get("stream"):
+            return False
+        return bool(await request.is_disconnected())
+    except Exception:                                             # noqa: BLE001 - unknown means "still listening"
+        return False
+
+
+def _learn_refusal(state, error, kwargs):
+    """True when `error` is a deployment's refusal of a parameter this request carried and it is now filed (param_refusal), so that the same link can
+    be tried again at once. Once per link and parameter in a request: a refusal that survives the fix is an ordinary failure."""
+    try:
+        if param_refusal is None or state is None or getattr(error, "_rig_chain_stop", False):
+            return False
+        link = state.get("link") or {}
+        if not link.get("model"):
+            return False
+        params = {"model": link["model"], "api_base": link.get("api_base") or ""}
+        text = str(getattr(error, "message", None) or error)
+        done = state.setdefault("refused", [])
+        learned = False
+        for param, fix in param_refusal.parse(getattr(error, "status_code", None), text, kwargs):
+            if (link["model"], param) in done:
+                continue
+            done.append((link["model"], param))
+            if param_refusal.note(params, param, fix, text):
+                learned = True
+                _stamp(kwargs, "rig_param_fixes", {"model": link["model"], "param": param, "action": fix[0], "value": fix[1]})
+                _say("%s refused %s (%s) - filed, the same link is tried again" % (link["model"], param, fix[0]))
+        return learned
+    except Exception:                                             # noqa: BLE001 - an ordinary failure then
+        return False
 
 
 def _stamp_link_start(kwargs):
@@ -375,6 +496,13 @@ def _get_timeout(self, kwargs, data):
     except Exception:                                             # noqa: BLE001 - keep the row's own value
         pass
     try:
+        # A parameter this deployment has refused is left out (or set to the one value it allows) before the call is made: `kwargs` is the very dict
+        # `_acompletion` spreads into the call, after this.
+        if param_refusal is not None:
+            param_refusal.apply(kwargs, data)
+    except Exception:                                             # noqa: BLE001 - the call goes as asked
+        pass
+    try:
         state = _state(kwargs)
         if state is None:
             return value
@@ -460,6 +588,28 @@ if not getattr(_original_make_call, "_rig_chain_deadline", False):
     _patched("router wrappers", "applied")
 else:
     _patched("router wrappers", "applied", "already wrapped")
+
+
+# The proxy's HTTP request, kept for the walk of the call it serves (`_client_gone`). LiteLLM hands the router no request: a wrapper around the one
+# function that holds both is the least that reaches it.
+try:
+    from litellm.proxy.common_request_processing import ProxyBaseLLMRequestProcessing
+    _original_process = ProxyBaseLLMRequestProcessing.base_process_llm_request
+
+    async def _process(self, *args, **kwargs):
+        token = _REQUEST.set(args[0] if args else kwargs.get("request"))
+        try:
+            return await _original_process(self, *args, **kwargs)
+        finally:
+            _REQUEST.reset(token)
+
+    if not getattr(_original_process, "_rig_keeps_request", False):
+        _process._rig_keeps_request = True
+        ProxyBaseLLMRequestProcessing.base_process_llm_request = _process
+    _patched("client disconnect probe", "applied")
+except Exception as _error:                                       # noqa: BLE001 - the deadline header still works
+    _say("could not keep the proxy's request for the disconnect probe: %s" % _error)
+    _patched("client disconnect probe", "FAILED", _error)
 
 
 class ChainDeadline(CustomLogger):

@@ -3,6 +3,13 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-31 — a deployment that refuses a parameter is learned and fixed in place, and a walk ends when its caller has gone
+
+Measured on the reference gateway (spend log, `rig_failed_links`, replayed read-only): 267 of the 960 `lead` calls of 10-26..31 (10 / 129 / 16 / 34 / 63 / 15 a day) failed their head in 0.5 s with HTTP 400 `invalid temperature: only 1 is allowed` and fell to the slow links; the row's `drop_params: true` did not drop it. After a link hung for its 300 s the chain also kept opening links while its caller (300 s deadline) had hung up.
+
+* **`param_refusal` (new), applied in `chain_deadline`: a 400/422 that names a tuning parameter the request sent is filed under `<basket>|<model>` (the identity layer's key; store `param-refusals`) and the same link is tried again at once without it.** The refusal's own words give the value: `only 1 is allowed` sets it, anything else drops it. Later calls to that deployment are fixed where the router has chosen it. A fact is believed for 3 days, then the parameter is sent again and relearned inside the call. No provider or model name in code; `rig_param_fixes` on the spend row.
+* **`chain_deadline`: the budget is the smaller of the lane's and the caller's `x-rig-deadline` (epoch seconds), and a request that is not streamed whose client has disconnected opens no further link (`rig_client_gone`).** Streams are left to LiteLLM, which cancels them itself.
+
 ## 2026-10-26 (d) — a provider the policy has no capacity line for plans at its declared day, and a head over its lane's bound gives way
 
 Measured on the reference gateway (`model-plan --check`, read-only, counted as below): providers with a head that passes - `strong` 0,

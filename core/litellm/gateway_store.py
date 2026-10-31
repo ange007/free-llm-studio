@@ -854,6 +854,7 @@ STORES = {
     "gateway-restarts": ("gateway-restarts.json", "GATEWAY_RESTARTS_FILE", {}),
     "providers-state": ("providers-state.json", "PROVIDERS_STATE_FILE", {"sort": False}),
     "key-health": ("key-health.json", "KEY_HEALTH_FILE", {}),        # key_health: per provider, the refusals of its key and the episode they opened
+    "param-refusals": ("param-refusals.json", "PARAM_REFUSALS_FILE", {}),     # param_refusal: per deployment, the request parameters it refused and the fix (drop or set)
     "model-catalog": ("model-catalog.json", "LITELLM_CATALOG", {"sort": False}),
     "quota-replan": ("quota-replan.json", "QUOTA_REPLAN_FILE", {}),
     "providers-registry-merged": ("providers-registry.merged.json", "PROVIDER_REGISTRY_MERGED", {}),   # provider_map.publish: shipped + overlay + `_hash`, the one registry the panel reads

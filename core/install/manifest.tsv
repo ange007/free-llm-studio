@@ -68,6 +68,7 @@ litellm/live_timeout.py	{etc}/live_timeout.py	644	module	-
 litellm/local_window.py	{etc}/local_window.py	644	module	-
 litellm/measured_rating.py	{etc}/measured_rating.py	644	module	-
 litellm/model_throttle.py	{etc}/model_throttle.py	644	module	-
+litellm/param_refusal.py	{etc}/param_refusal.py	644	module	-
 litellm/plan_gate.py	{etc}/plan_gate.py	644	module	-
 litellm/plan_limits.py	{etc}/plan_limits.py	644	module	-
 litellm/pool_limits.py	{etc}/pool_limits.py	644	module	-
