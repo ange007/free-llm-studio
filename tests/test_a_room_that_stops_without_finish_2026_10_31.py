@@ -110,6 +110,8 @@ def test_an_agent_message_with_no_tool_call_and_no_finish_is_a_stop_without_fini
     assert nofinish.stop_kind(_events(("ActionEvent", "agent", "submit_task_outcome_v2")), "finished") == ""
     assert nofinish.stop_kind(after_errors, "running") == "", "a room at work is not stopped"
     assert nofinish.stop_kind(_events(("MessageEvent", "agent"), ago=30), "finished") == "", "a fresh stop is left to the turn nudges first"
+    assert nofinish.stop_kind(_events(("MessageEvent", "agent"), ago=cause.LOOK_GRACE_S + 60), "finished") == "", \
+        "an old stop is the audit's as it is: shipping this never wakes the fleet's old rooms"
 
 
 def test_idle_after_the_brief_with_two_calls_or_fewer_is_a_stop_without_finish():
@@ -125,7 +127,7 @@ def test_who_is_resumed_once(monkeypatch):
     row = {"branch": "task/x", "task": "t"}
     assert nofinish.eligible(row)
     for extra in ({"review_of": "x"}, {"merged": True}, {"handed_over": "y"}, {"task_parked": "attempts"}, {"ceiling_cut": True},
-                  {"operator_stopped": True}, {"merge_ok": True}, {nofinish.KEY: {"resumed": True}}):
+                  {"operator_stopped": True}, {"merge_ok": True}, {nofinish.KEY: {"resumed": True}}, {"left_work_state": "clean"}):
         assert not nofinish.eligible(dict(row, **extra)), extra
     assert nofinish.next_link("strong", ["strong", "strong-fb1", "strong-fb2"]) == "strong-fb1"
     assert nofinish.next_link("strong-fb2", ["strong", "strong-fb1", "strong-fb2"]) == "strong-fb2"

@@ -30,14 +30,15 @@ _SPEAKS = ("MessageEvent", "ActionEvent", "AgentErrorEvent")
 
 def stop_kind(events, status, now=None):
     """`message`, `idle_brief` or "": how a room in `status` with `events` (newest first, as the canvas serves them) ended its turn without
-    finishing. "" for a room still working, one that called a tool last (a finish, an outcome, any action), or one silent less than `QUIET_S`."""
+    finishing. "" for a room still working, one that called a tool last (a finish, an outcome, any action), one silent less than `QUIET_S`, or
+    one that stopped longer than `cause.LOOK_GRACE_S` ago (the audit judges that one as it is: a ship never wakes the fleet's old rooms)."""
     if str(status or "").lower() not in ("finished", "idle"):
         return ""
     now = time.time() if now is None else now
     events = list(events or [])
     newest = max((_places.epoch(e.get("timestamp")) or 0.0 for e in events), default=0.0)
-    if newest and now - newest < QUIET_S:
-        return ""
+    if not newest or now - newest < QUIET_S or now - newest > _cause.LOOK_GRACE_S:
+        return ""                                                # too fresh, or old enough that the audit judges it as it is
     spoke = next((e for e in events if e.get("source") == "agent" and e.get("kind") in _SPEAKS), None)
     if spoke is not None and spoke.get("kind") == "MessageEvent":
         return MESSAGE
@@ -49,11 +50,12 @@ def stop_kind(events, status, now=None):
 
 def eligible(row):
     """True when the goal record `row` is a task room's whose no-finish ending is the rig's to answer: a task branch, not a reviewer, not merged,
-    handed over, parked, cut, stopped or abandoned, its branch not waiting for a merge, and its one resume not spent."""
+    handed over, parked, cut, stopped or abandoned, its tree not looked at yet (a looked-at ending is the audit's), its branch not waiting for a
+    merge, and its one resume not spent."""
     row = row or {}
     if not str(row.get("branch") or "").startswith("task/") or row.get("review_of"):
         return False
-    if any(row.get(k) for k in ("merged", "handed_over", "task_parked", "ceiling_cut")) or _places.rig_stopped(row):
+    if any(row.get(k) for k in ("merged", "handed_over", "task_parked", "ceiling_cut", "left_work_state")) or _places.rig_stopped(row):
         return False
     if _parked.waits_for_merge(row):
         return False
