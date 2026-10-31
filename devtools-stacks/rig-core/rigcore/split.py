@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 import urllib.error
@@ -52,6 +53,7 @@ MAX_STAGES = 8
 MIN_STAGES = 2
 LARGE_SOURCE_FILES = 3            # "more than 3 source files named"
 MAX_STEPS = 6
+MAX_STEP_CHARS = 240              # a step is one short line: the worker brief prints each under STEPS
 REDOS = 2                         # a plan the rules refuse is asked again this many times, each with what is still wrong
 MAX_ITER_SHARE = 0.9              # a room that spent this share of its step budget "hit max iterations"
 MAX_ITER_CALLS = int(_config.TASK_ITERATIONS * MAX_ITER_SHARE + 1e-9)      # 270 at the 300-step default: derived, not a second literal
@@ -330,7 +332,8 @@ def parse_plan(raw, finish=""):
     which is worded as such (the repair then asks for a shorter plan, not the same one again)."""
     body = str(raw or "").strip()
     if "{" not in body:
-        return None, "the answer holds no JSON object"
+        return None, ("the answer was cut off before the JSON ended (the token limit)" if finish == "length"
+                      else "the answer holds no JSON object")
     found, error, cut = _plan_candidates(body)
     for obj in found:
         if isinstance(obj, dict) and isinstance(obj.get("stages"), list):
@@ -462,14 +465,140 @@ def earlier_specs(stage, before):
     return out
 
 
+# ------------------------------------------------------------------------ form, not substance: what a rule mends before a person is asked
+# Measured 2026-10-27..30 (CT 109 journal, `split result: person`): "steps must be 1-6 short lines" (4 stages of 2 tasks), a check written with a pipe,
+# `;` or a redirect, and `grep -q <text> <file>` (no runner) sent tasks to the owner. The plan was right; its FORM was not the rig's.
+
+_NUMBERED = re.compile(r"^\s*(?:\d{1,2}[.)]|[-*])\s+")
+STEPS_IN_FULL = "Steps in full (as planned)"
+
+
+def _trim_step(text, width=MAX_STEP_CHARS):
+    """`text` cut at a word boundary to at most `width` characters, saying where the rest is."""
+    if len(text) <= width:
+        return text
+    tail = " ... (see %s)" % STEPS_IN_FULL
+    head = text[:width - len(tail)]
+    head = head[:head.rfind(" ")] if " " in head else head
+    return head.rstrip(" ,;:.") + tail
+
+
+def _grouped(items, lines):
+    """`items` joined into at most `lines` lines, in order, each line the same number of consecutive items (the last one fewer)."""
+    per = -(-len(items) // max(1, lines))
+    return ["; then ".join(items[i:i + per]) for i in range(0, len(items), per)]
+
+
+def normal_steps(steps, keep=()):
+    """`(short, full)`: the steps as at most MAX_STEPS lines of at most MAX_STEP_CHARS (consecutive steps merged, a long line cut at a word),
+    and the steps as the model wrote them (`full`, None when nothing had to change), which the stage file keeps under `STEPS_IN_FULL`: nothing
+    the plan said is lost. A file name in `keep` (a new test the check runs) that a cut would hide gets a first line of its own.
+    A step list that is not there at all is not invented: `short` is then what was given."""
+    raw = steps.splitlines() if isinstance(steps, str) else steps if isinstance(steps, list) else []
+    items = [_NUMBERED.sub("", " ".join(str(s).split())) for s in raw]
+    items = [s for s in items if s]
+    if not items:
+        return raw, None
+    if len(items) <= MAX_STEPS and all(len(s) <= MAX_STEP_CHARS for s in items):
+        return items, None
+    short = [_trim_step(s) for s in _grouped(items, MAX_STEPS)]
+    lost = [k for k in keep if any(k in s for s in items) and not any(k in s for s in short)]
+    if lost:
+        short = [_trim_step("Write %s (see %s)." % (", ".join(lost), STEPS_IN_FULL))] + [_trim_step(s) for s in _grouped(items, MAX_STEPS - 1)]
+    return short, items
+
+
+_REDIRECT = re.compile(r"\s+(?:[12]?>&[12]|&>\s*/dev/null|[12]?>\s*/dev/null)(?=\s|$)")
+_TRIMMER = re.compile(r"^\s*(?:tail|head|cat)(?:\s+-{1,2}[A-Za-z0-9=-]+(?:\s+\d+)?)*\s*$")
+_GREP_FLAGS = re.compile(r"^-[qEFiwx]+$")
+
+
+def _grep_expectation(seg):
+    """`{"file", "pattern", "regex", "case", "negated"}` for one `[!] grep [-qEFiwx] <pattern> <file>` step, or None for anything else."""
+    try:
+        tokens = shlex.split(seg)
+    except ValueError:
+        return None
+    negated = tokens[:1] == ["!"]
+    tokens = tokens[1:] if negated else tokens
+    if tokens[:1] != ["grep"]:
+        return None
+    flags = "".join(t[1:] for t in tokens[1:] if _GREP_FLAGS.match(t))
+    rest = [t for t in tokens[1:] if not _GREP_FLAGS.match(t)]
+    if len(rest) != 2 or not _clean_path(rest[1]) or not rest[0] or "w" in flags or "x" in flags:
+        return None
+    pattern = rest[0]
+    if "F" not in flags and "E" not in flags and re.search(r"[+?(){}|\\]", pattern):
+        return None                         # a basic grep reads these differently from a test's regular expression: not a rule's call
+    regex = "F" not in flags and bool(re.search(r"[.*+?^$\[\](){}|\\]", pattern))
+    return {"file": rest[1], "pattern": pattern, "regex": regex, "case": "i" not in flags, "negated": negated}
+
+
+def _expect_words(want):
+    verb = ("not " if want["negated"] else "") + ("to match the regular expression /%s/m" % want["pattern"] if want["regex"]
+                                                  else "to contain the text `%s`" % want["pattern"])
+    return "%s %s%s" % (want["file"], verb, "" if want["case"] else " (ignoring case)")
+
+
+def runnable_check(stage, project, exists, root="", isdir=None):
+    """`stage` with a check written in a form the runner cannot take rewritten into one it can, where the meaning is not in doubt (else
+    `stage` as it was): a redirect (`2>&1`, `>/dev/null`) is dropped, an output trimmer piped after a step (`| tail -n 20`, `| head`, `| cat`)
+    is dropped, `;` between steps is `&&`, and `grep -q <text> <file>` (also `-E`/`-F`/`-i`, and `! grep`) becomes a NEW spec in the
+    project's runner (`collected.collected_spec_path`) that reads the file and expects what the grep asked, with a first step that writes
+    it - only where a vitest spec runs and the stage still has room for one more file. Nothing is run."""
+    check = " ".join(str(stage.get("check") or "").split())
+    if not check or _plan.plan_check(check)[0]:
+        return stage
+    line = _REDIRECT.sub("", " " + check).strip()
+    segs, greps = [], []
+    for seg in re.split(r"\s*(?:&&|;)\s*", line):
+        if not seg:
+            continue
+        if "|" in seg and "||" not in seg:
+            first, *after = seg.split("|")
+            if not all(_TRIMMER.match(part) for part in after):
+                return stage
+            seg = first.strip()
+        want = _grep_expectation(seg)
+        if want:
+            greps.append(want)
+        else:
+            segs.append(seg)
+    new = list(stage.get("new_files") or [])
+    steps = list(stage.get("steps") or []) if isinstance(stage.get("steps"), list) else stage.get("steps")
+    if greps:
+        files = list(stage.get("files") or [])
+        stem = re.sub(r"[^a-z0-9]+", "-", str(stage.get("slug") or "stage").lower()).strip("-")[:40] or "stage"
+        near = next((p for p in files + new if _is_source(p) and not _is_test(p)), "")         # the spec sits with the stage's code
+        spec = _collected.collected_spec_path(project, near, stem + "-content", root, kind="js")
+        known = set(files + new)
+        isdir = isdir or (lambda p: bool(root) and os.path.isdir(os.path.join(root, *p.split("/"))))
+        if len(files) + len(new) >= MAX_FILES_PER_STAGE or exists(spec) or spec in new or not _anchored(spec, isdir) \
+                or not all(exists(w["file"]) or w["file"] in known for w in greps) or not isinstance(steps, list):
+            return stage
+        run = "npx vitest run " + spec
+        if _measure.unmeasurable(run, project, _measure.runner_facts(root) if root else None):
+            return stage
+        new.append(spec)
+        steps = ["Write %s: a test that reads (from the project root) and expects %s - the plan's check, as a test." % (
+            spec, "; and ".join(_expect_words(w) for w in greps))] + steps
+        segs.append(run)
+    rewritten = " && ".join(segs)
+    if not segs or not _plan.plan_check(rewritten)[0]:
+        return stage
+    return dict(stage, check=rewritten, new_files=new, steps=steps)
+
+
 def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=None):
     """`stage` with the mechanical faults mended, no model: a test file listed as an existing file that is not there is a new file, and so
     is any other absent file whose directory exists and that a step names (the model meant to create it); `npm run <script> -- <spec>` is
-    written as the runner's direct form (`scripts`: the package.json's); a stage that carries the whole task's check gets the check of its
-    own spec (one derived from a source it names when it names no spec: `derive_spec`); and every new test file gets a first step that
-    writes it."""
-    files, new = list(stage["files"]), list(stage["new_files"])
+    written as the runner's direct form (`scripts`: the package.json's); a check in a form the runner cannot take is rewritten into one it
+    can where its meaning is clear (`runnable_check`); a stage that carries the whole task's check gets the check of its
+    own spec (one derived from a source it names when it names no spec: `derive_spec`); every new test file gets a first step that
+    writes it; and steps that are too many or too long are merged and cut by rule, the full text kept (`normal_steps`)."""
     isdir = isdir or (lambda p: bool(root) and os.path.isdir(os.path.join(root, *p.split("/"))))
+    stage = runnable_check(stage, project, exists, root, isdir)
+    files, new = list(stage["files"]), list(stage["new_files"])
     for path in [p for p in files if not exists(p) and (_is_test(p) or (isdir(os.path.dirname(p)) and any(os.path.basename(p) in str(s) for s in stage["steps"])))]:
         files.remove(path)
         new.append(path)
@@ -498,6 +627,9 @@ def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=No
     steps = list(stage["steps"])
     for path in reversed([p for p in new if _is_test(p) and not any(os.path.basename(p) in str(step) for step in steps)]):
         steps.insert(0, _writes(path))
+    steps, full = normal_steps(steps, keep=[os.path.basename(p) for p in new if _is_test(p)])
+    if full:
+        fixed["steps_full"] = list(stage.get("steps_full") or full)
     return dict(fixed, steps=steps)
 
 
@@ -532,7 +664,8 @@ def _fix_slugs(stages, flagged):
 def repair_plan(plan, problems, project, exists, root="", isdir=None):
     """`plan` with the stages `problems` name mended (the validator's own messages say what is wrong, and these are the ones a rule can fix:
     `_repair_stage`'s - a check that runs a spec no step writes, a spec or another file not yet there that a step writes, `npm run <script>
-    -- <spec>`, the whole task's check on an early stage - and a slug that is too long or repeated, `_fix_slugs`). `isdir` answers for the
+    -- <spec>`, the whole task's check on an early stage, a check in a form the runner cannot take (`runnable_check`), steps too many or too
+    long (`normal_steps`) - and a slug that is too long or repeated, `_fix_slugs`). `isdir` answers for the
     directories a new file may sit in (default: those under `root`); `root` also gives the package.json the npm mend reads."""
     mine = {}
     for problem in problems:
@@ -541,6 +674,11 @@ def repair_plan(plan, problems, project, exists, root="", isdir=None):
     scripts = _package_scripts(root) if root else {}
     stages = []
     for number, stage in enumerate(plan.get("stages") or [], 1):
+        if number in mine and isinstance(stage, dict):
+            # the same lists in the shape the rules read: a step text in one string is its lines, an absent file list is empty
+            stage = dict(stage, **{k: [] for k in ("files", "new_files") if stage.get(k) is None})
+            if isinstance(stage.get("steps"), str):
+                stage["steps"] = stage["steps"].splitlines()
         if number in mine and isinstance(stage, dict) and all(isinstance(stage.get(k), list) for k in ("files", "new_files", "steps")) \
                 and all(isinstance(p, str) for k in ("files", "new_files") for p in stage[k]):
             stage = _repair_stage(stage, mine[number], project, exists, root, isdir, scripts)
@@ -646,7 +784,7 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
             problems.append("%s: acceptance is empty or too long" % tag)
         steps_list = stage.get("steps")
         if not isinstance(steps_list, list) or not 1 <= len(steps_list) <= MAX_STEPS \
-                or any(not str(s).strip() or len(str(s)) > 240 for s in steps_list):
+                or any(not str(s).strip() or len(str(s)) > MAX_STEP_CHARS for s in steps_list):
             problems.append("%s: steps must be 1-%d short lines" % (tag, MAX_STEPS))
         else:
             for n, step in enumerate(steps_list, 1):
@@ -754,6 +892,8 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
             "Split from %s by rig-autodispatch on %s (%s). The check above is the definition of done; touch only "
             "the files listed." % (task, date, "; ".join(reasons) or "large scope"), "", "## Steps"]
     body += ["%d. %s" % (i, str(s).strip()) for i, s in enumerate(stage["steps"], 1)]
+    if stage.get("steps_full"):                  # the plan's own steps, which `normal_steps` merged or cut into the short lines above
+        body += ["", "## %s" % STEPS_IN_FULL, ""] + ["%d. %s" % (i, str(s).strip()) for i, s in enumerate(stage["steps_full"], 1)]
     if carried:
         body += ["", "The approved branch of %s is merged into this stage's branch: its test is red on purpose, it is not merged alone and reaches the base "
                      "together with this stage. Make it green; do not change what it asserts." % carried["id"]]
@@ -983,14 +1123,28 @@ def gateway_complete(url, key, system, user, task="", lane=LANE, max_tokens=MAX_
 
 
 MIN_ATTEMPT_S = 20          # under this many seconds left of a `deadline` no attempt starts: a lane cannot answer in less
+LINKS_IN_WAIT = 2           # an attempt asks the gateway to give each link of the lane at most 1/LINKS_IN_WAIT of the attempt's own wait
+MIN_LINK_S = 60             # ... but never less than this: a strong model's plan takes a minute (kimi-k3.1-pro, 59-95 s on a 20k-character split prompt)
+
+
+def link_timeout(wait):
+    """The per-link timeout an attempt that waits `wait` seconds sends the gateway (the request's `timeout`, which the router puts above the row's own
+    and the chain's clock still caps). Measured 2026-10-28..31 (CT 109 journal, spend log): 11 of 16 `lead lane did not answer: timed out` splits had
+    one link that hung for its row's whole 300 s timeout (step-5-preview, glm-5.3-flash, gemini-3.8-flash) while the split waited 300 s: the gateway
+    moved to the next link just as the splitter hung up, and that link's answer was produced and thrown away. With LINKS_IN_WAIT links in the wait a
+    hung link leaves time for the next one."""
+    return int(max(min(MIN_LINK_S, wait), wait // LINKS_IN_WAIT))
 
 
 def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok=True, deadline=None):
-    body = json.dumps({"model": lane, "temperature": 0, "max_tokens": max_tokens,
-                       "messages": [{"role": "system", "content": system},
-                                    {"role": "user", "content": user}]}).encode("utf-8")
+    # No `temperature`: a model that allows only its own refuses the call (2026-10-26..31: the head of `lead`, kimi-k3.1-pro, answered every split,
+    # scout and lead review with HTTP 400 "invalid temperature: only 1 is allowed for this model", so every one fell to the free fallbacks).
+    request_body = {"model": lane, "max_tokens": max_tokens,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     # The strong lane is a reasoning model: measured 2026-10-04, it sometimes finishes with `stop`, an empty `content`
-    # and only `reasoning_content`. One more try, then the reasoning text if it holds the JSON, then a clear error.
+    # and only `reasoning_content`. One more try, then the reasoning text if it holds the JSON, then a clear error. An empty answer the
+    # token limit cut (`length`: the reasoning spent all of `max_tokens`, 60-250 s a time, measured 2026-10-28) is not asked again here:
+    # the same ask is cut the same way, so the caller gets it as a cut-off answer and asks shorter (or another lane).
     last = ""
     for _attempt in range(attempts):
         wait = timeout
@@ -998,6 +1152,7 @@ def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, 
             wait = min(timeout, int(deadline - time.time()))
             if wait < MIN_ATTEMPT_S:
                 raise TimeoutError("%s: the call's deadline is spent" % lane)
+        body = json.dumps(dict(request_body, timeout=link_timeout(wait))).encode("utf-8")
         request = urllib.request.Request(
             url.rstrip("/") + "/v1/chat/completions", data=body, method="POST",
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + key,
@@ -1012,13 +1167,19 @@ def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, 
                 last = ""
                 continue
             raise
-        message = (data.get("choices") or [{}])[0].get("message") or {}
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
         content = str(message.get("content") or "").strip()
+        finish = str(choice.get("finish_reason") or "")
         if content:
             out = Answer(content)
-            out.finish = str((data.get("choices") or [{}])[0].get("finish_reason") or "")
+            out.finish = finish
             return out
         last = str(message.get("reasoning_content") or "")
+        if finish == "length":
+            out = Answer(last if reasoning_ok and "{" in last and "}" in last else "")
+            out.finish = finish
+            return out
     if reasoning_ok and "{" in last and "}" in last:
         return last
     raise RuntimeError("%s answered with nothing (%d tries)" % (lane, attempts))
@@ -1083,13 +1244,68 @@ def save_plan_record(directory, record):
         return ""
 
 
+# What a person must decide when a refusal is left after every mend: the first rule a problem matches names it (one line per kind of question).
+_DECISIONS = (
+    (("does not exist", "listed as new but already exists", "directory of new file"),
+     "which existing files each stage changes and which it creates"),
+    (("check is not runnable",), "a check the rig can run for each stage (one spec through vitest or playwright, a phpunit test, or an allowed npm script)"),
+    (("never collected",), "where each stage's test goes so that the project's runner collects it"),
+    (("not one of the stage's own files", "whole task", "already exists on the base", "no step writes", "check_expect"),
+     "which new test proves each stage on its own"),
+    (("touches", "stages (at most"), "how to cut the work into stages of at most %d files" % MAX_FILES_PER_STAGE),
+    (("steps must be",), "what each stage's steps are"),
+    (("which the rig does",), "the stages' steps without commits, installs or artisan runs (the rig does those)"),
+    (("acceptance",), "each stage's acceptance"),
+)
+
+
+def person_decides(problems, unreadable=False):
+    """`a person decides: ...` for the refusals left after every mend - what the owner must settle, not the rule that refused."""
+    if unreadable:
+        return ("a person decides: nothing about the task - no lane gave a readable plan; press `resplit` to ask again, "
+                "or split it by hand (rig/operator-split)")
+    said = []
+    for problem in problems:
+        for needles, question in _DECISIONS:
+            if any(n in problem for n in needles) and question not in said:
+                said.append(question)
+                break
+    return "a person decides: " + ("; ".join(said[:3]) if said else "how to split it")
+
+
+def _run_whole(res, root, scratch_base, task, text, date, write):
+    """The plan was one stage where a split was asked for: the task is not cut. Its file gets `run_whole:` (what the card's `whole` door writes,
+    said to be the splitter's) and loses a `wants a split by a person` mark of ours, so the dispatcher sends it to a room as it is."""
+    fields = {RUN_WHOLE: "%s by the splitter (its plan was one stage)" % date}
+    if str(_taskfile.parse(text)[0].get("blocked_on") or "").startswith(PERSON_MARK):
+        fields["blocked_on"] = None
+    marked = _taskfile.set_fields(text, fields)
+    parent_rel = "docs/TASKS/%s.md" % task
+    res["status"], res["why"] = "whole", "the plan was one stage: the task runs whole"
+    res["files"] = {parent_rel: marked}
+    if write:
+        sha, bad = commit_files(root, scratch_base, "whole-" + task, {parent_rel: marked},
+                                "split: %s runs whole - the plan was one stage (rig-autodispatch)" % task, rig=True)
+        res["commit"] = sha
+        if not sha:
+            res["status"], res["why"] = "failed", bad
+    return res
+
+
 def run_split(root, project, task, complete, scratch_base, write=False, records=None, date="", now=None,
               force=False, min_stages=MIN_STAGES, extra="", role="split", first_stage=None, assumptions=None,
-              complete_alt=None, stage_lane=None, burned=""):
+              complete_alt=None, stage_lane=None, burned="", ended=False):
     """Decide, and when `write`, perform, the split of one task. Never raises for a model/IO problem.
 
     `burned` is what the task's burned rooms left (`handover_note.burned_sections`: their branch and the review's findings), written into the
     body of EVERY stage, so each stage's room starts from it (a task or a stage cut after its ladder ended, owner 2026-10-24).
+    `ended`: the task's ladder ended (its rooms burned) - the split is its next rung.
+
+    ONE STAGE (owner, 2026-10-31: "one stage is not a split" sent tasks to the owner): a valid plan of one stage, where at least two were asked
+    for, says the task need not be cut. A task whose ladder `ended` (and whose id may still be cut, `ladder.cuttable`) gets that one stage
+    written as its next brief - a new stage file with its own check, steps and the burned rooms' sections, so its next room is not the burned
+    brief again; any other task is marked to run whole (`run_whole: <date> by the splitter`, what the card's `whole` door writes) and
+    dispatched as it is: status `whole`. Neither asks a person.
 
     `force` plans a task the size rules call small (a scout plans every task; `min_stages=1` lets it answer with one
     stage); `extra` is more context a scout gathered; `role` is only recorded in the plan record.
@@ -1110,6 +1326,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
                      `res["gap"]`/`res["why"]` name it and the dispatcher holds the task, asking again every pass;
       `person`     - any doubt: the parent is marked `wants a split by a person` (when `write`);
       `split`      - stage files written (when `write`) or ready to be (`dry`);
+      `whole`      - the plan was one stage: the parent says `run_whole` (when `write`) and is dispatched as it is;
       `failed`     - the plan was fine but could not be committed (transient, nothing marked).
     plus `reasons`, `why`, `stages` (ids), `files` ({rel: text}) and `plan`.
     """
@@ -1135,7 +1352,8 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         return res
     severity = _taskfile.severity(_plan.field(text, "severity")) or "major"
 
-    def person(why):
+    def person(why, decide=""):
+        why = "%s - %s" % (why, decide) if decide else why
         res["status"], res["why"] = "person", why
         marked = mark_parent(text, blocked_line("person", [], why, date))
         if write and marked is not None:
@@ -1172,7 +1390,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         del gaps[:]
         return validate_plan(
             candidate, project, est["files"], exists=exists, isdir=isdir,
-            min_stages=min_stages, known_specs=(first_stage or {}).get("spec") and (first_stage["spec"],) or (),
+            min_stages=1, known_specs=(first_stage or {}).get("spec") and (first_stage["spec"],) or (),        # one stage: decided below
             facts=None if first_stage else _measure.runner_facts(root), gaps=gaps, whole=whole, root=root)        # stage 0 builds the runner
 
     for attempt in range(1, REDOS + 2):
@@ -1218,9 +1436,11 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         res["status"], res["gap"], res["why"] = "rig_gap", gaps[0], _measure.gap_sentence(gaps[0])
         return res
     if problems and unreadable:
-        return person(attempts_sentence(history))
+        return person(attempts_sentence(history), person_decides([], unreadable=True))
     if problems:
-        return person("; ".join(problems[:4]) + (" (+%d more)" % (len(problems) - 4) if len(problems) > 4 else ""))
+        return person("; ".join(problems[:4]) + (" (+%d more)" % (len(problems) - 4) if len(problems) > 4 else ""), person_decides(problems))
+    if len(plan["stages"]) == 1 and min_stages > 1 and not first_stage and not (ended and _ladder.cuttable(task)):
+        return _run_whole(res, root, scratch_base, task, text, date, write)
     files, ids, previous = {}, [], ""
     left_out = uncovered(plan, est["files"])
     res["warnings"] = ["%s is named by the task but in no stage" % p for p in left_out]

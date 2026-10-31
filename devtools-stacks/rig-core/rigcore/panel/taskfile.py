@@ -12,6 +12,7 @@ import io
 import os
 import time
 
+import rigcore.common.ladder as _ladder
 import rigcore.common.taskfile as _taskfile
 from rigcore import split as _split
 
@@ -107,8 +108,10 @@ def edit(root, how, task, scratch_base, date="", **args):
 
 def resplit(root, project, task, complete, scratch_base, date=""):
     """The owner asks for the split again: the person-mark goes (when there is one), then `rigcore.split.run_split`
-    plans it afresh, forced. Returns run_split's answer (`status`, `why`, `stages`)."""
+    plans it afresh, forced. Returns run_split's answer (`status`, `why`, `stages`). A stage is split only when its ladder ended (its rooms
+    burned), so its split is that ladder's next rung (`ended`): a one-stage plan becomes its next brief, not the burned one again."""
     mark, _why = edit(root, "unmark", task, scratch_base, date)
-    out = _split.run_split(root, project, task, complete, scratch_base, write=True, force=True, role="panel", date=date)
+    out = _split.run_split(root, project, task, complete, scratch_base, write=True, force=True, role="panel", date=date,
+                           ended=_ladder.is_stage(task))
     out["cleared"] = bool(mark)
     return out

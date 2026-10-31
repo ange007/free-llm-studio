@@ -160,7 +160,8 @@ def pick_after_split(candidates, state, live):
                                      records=records, force=forced, extra=extra,
                                      role="scout" if forced else "split", first_stage=stage0,
                                      min_stages=1 if stage0 else _optional.rig_split.MIN_STAGES,
-                                     assumptions=mine.get("assumptions") or None, stage_lane=_scouting.stage_lane_fn(root), burned=left)
+                                     assumptions=mine.get("assumptions") or None, stage_lane=_scouting.stage_lane_fn(root), burned=left,
+                                     ended=bool(ladder))
         status = result["status"]
         kept[task] = {"status": status, "at": time.time(), "why": str(result.get("why") or "")[:300],
                       "stages": result.get("stages") or [], "gap": result.get("gap") or None}
@@ -188,7 +189,7 @@ def pick_after_split(candidates, state, live):
                 _taskstate._RUN_READ.pop("parks", None)
             _explain.tell(sentence, urgent=(status == "person"), kind="split-%s" % task, state=state, category="rooms",
                  every_h=24 * 365, task=task)
-        if status == "small" or status == "has-stages":
+        if status in ("small", "has-stages", "whole"):          # `whole`: the plan was one stage - the task runs as it is (`run_whole`)
             if _eligibility.check_on_base(entry, state, live):
                 return entry
             continue

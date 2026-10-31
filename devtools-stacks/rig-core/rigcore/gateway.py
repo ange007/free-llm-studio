@@ -111,7 +111,7 @@ def gateway_chat_completion(lane, system_prompt, user_prompt, room=None, task=No
             {"role": "user", "content": user_prompt},
         ],
         "max_tokens": max_tokens,
-        "temperature": 0,
+        # no `temperature`: a model that allows only its own refuses the call (`rigcore.split._complete_once`, the head of `lead` 2026-10-26..31)
     }
     headers = dict({"Authorization": "Bearer " + _config.LITELLM_KEY, "Content-Type": "application/json"},
                    **spend_metadata(caller, room=room or "", task=task or ""))

@@ -330,11 +330,12 @@ def test_a_scout_reuses_the_planner_for_a_small_task_with_one_stage_and_its_own_
     assert res["status"] == "split" and len(res["stages"]) == 1 and res["role"] == "scout"
     assert "MORE CONTEXT" in model.calls[0][1] and "rg hit: src/a.ts:1" in model.calls[0][1]
     assert s.plan_record(res)["role"] == "scout"
-    # without force the same task is "small" and never reaches the model; with the default minimum, one stage is refused
+    # without force the same task is "small" and never reaches the model; with the default minimum, one stage means the task runs whole
+    # (2026-10-31: it was a person's card)
     assert _run(tmp_path, root, _model(one), task="small-1")["status"] == "small"
     res2 = s.run_split(str(root), PROJECT, "small-1", _model(one), str(tmp_path / "projects"), force=True,
                        date="2026-10-04")
-    assert res2["status"] == "person" and "one stage is not a split" in res2["why"]
+    assert res2["status"] == "whole" and "one stage" in res2["why"]
 
 
 def test_the_planner_is_one_script_gathered_input_not_an_agent(tmp_path):

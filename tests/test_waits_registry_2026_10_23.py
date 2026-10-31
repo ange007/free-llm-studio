@@ -317,7 +317,7 @@ ALLOWED = (
     ("rigcore/review/sweeps.py", "F02", "fold", "FIX_ROUNDS_CHECK_SECONDS UNSTARTED_ROUND_GRACE_S"),
     ("rigcore/review/sweeps.py", "M11", "keep", "UNKNOWN_DIRT_SWEEP_SECONDS"),
     ("rigcore/review/sweeps.py", "plumbing", "keep", "RECOMMENDED_TTL_S"),     # a cache of the panel's current attempt per task
-    ("rigcore/split.py", "P13", "keep", "MIN_ATTEMPT_S"),
+    ("rigcore/split.py", "P13", "keep", "MIN_ATTEMPT_S MIN_LINK_S"),
     ("rigcore/split.py", "plumbing", "keep", "STALE_INDEX_LOCK_S"),
     ("rigcore/split.py", "plumbing", "keep", "ADVANCE_WAIT_S"),
     ("rigcore/state/closeplan.py", "H18", "keep", "GRACE_H TASK_DONE_CLOSE_H"),
