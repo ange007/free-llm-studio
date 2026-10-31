@@ -147,18 +147,19 @@ def throughput_done_commits(days=30):
         history = _taskfile.history_rev(root, "")
         revs = [history] if _taskfile.uses_store(history) else ["--exclude=" + _taskfile.TASKS_REF, "--all"]
         text = _legacy_panel.git_in(root, "log", *revs, "--since=%d days ago" % (days + 1),
-                      "--grep=task moved to done/", "--format=%H%x01%ct%x01%s", timeout=20)
+                      "--grep=task moved to done/", "--format=%x02%H%x01%ct%x01%B", timeout=20)
         base = _legacy_panel.base_branch(project)
-        for line in text.splitlines():
-            parts = line.split("\x01")
+        for record in text.split("\x02"):
+            parts = record.split("\x01")
             if len(parts) != 3:
                 continue
-            sha, ct, subject = parts
+            sha, ct, body = parts[0].strip(), parts[1], parts[2]
             try:
                 at = int(ct)
             except ValueError:
                 continue
-            match = _TP_DONE_COMMIT_RE.match(subject.strip())
+            # the close line is the subject of a close commit of its own, or a line of the body of a squashed merge (`merge.squash`)
+            match = next((m for m in (_TP_DONE_COMMIT_RE.match(ln.strip()) for ln in body.splitlines()) if m), None)
             # `in_base`: a closing commit that is not contained in the base branch is a close nobody merged
             # (rig-review-2026-10-12) - reported by whoever reads this list, never reverted here.
             reached = bool(base) and _legacy_panel.git_ok_in(root, "merge-base", "--is-ancestor", sha, base)

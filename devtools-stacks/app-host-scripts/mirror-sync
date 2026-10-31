@@ -17,7 +17,7 @@ Rules:
   * the canonical tree wins. A branch or tag the mirror holds at another commit is moved to the tree's. The tip it overwrote is
     kept in the mirror as refs/overwritten/<utc time>/<ref> (an operator commit pushed only to the mirror is recoverable, never lost);
   * a branch or tag only the mirror has is left alone; nothing is ever deleted from a mirror;
-  * the rig's own refs (`refs/rig/tasks`, the task store, and `refs/rig/best/*`; the conf's `@carry` line, data) are carried by the TIMER and
+  * the rig's own refs (`refs/rig/tasks`, the task store, `refs/rig/best/*` and `refs/rig/merged/*`, a merged room's own commits; the conf's `@carry` line, data) are carried by the TIMER and
     by a plain run only, never by the hook (`--git-dir`): a store write runs on CT 109 over NFS and on this host, and must not wait for a
     push. The mirror is what restic backs up (/srv/git), so carrying them is what puts them in the backup;
   * the list of trees and mirror names is DATA (/etc/mirror-sync.conf, `<tree relative to the projects root> <mirror name>` per line);
@@ -51,7 +51,7 @@ LINES = 8                                          # refs named per tree in the 
 MARK = "# mirror-sync hook"                       # first-line marker: a hook that carries it is ours to rewrite
 OLD_POST_COMMIT = "git push --quiet mirror --all"  # the hand-written hook this replaces (same text in every tree)
 CARRY_KEY = "@carry"                               # the conf line that lists the rig's own refs the timer carries: `@carry refs/rig/tasks,refs/rig/best`
-CARRY_DEFAULT = ("refs/rig/tasks", "refs/rig/best")
+CARRY_DEFAULT = ("refs/rig/tasks", "refs/rig/best", "refs/rig/merged")
 
 HOOK_TEXT = """#!/bin/sh
 %s - installed by mirror-sync, rewritten by it: do not edit.

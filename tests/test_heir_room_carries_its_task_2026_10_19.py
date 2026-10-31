@@ -112,7 +112,7 @@ def test_an_heir_merge_moves_the_task_file_to_done_and_names_the_task(tmp_path, 
     root = scratch["project_root"]
     assert (root / "docs" / "TASKS" / "done" / (SLUG + ".md")).exists(), "the task file is in done/"
     assert not (root / "docs" / "TASKS" / (SLUG + ".md")).exists()
-    assert "file: %s merged, task moved to done/" % SLUG in base._git(root, "log", "-3", "--format=%s")
+    assert "file: %s merged, task moved to done/" % SLUG in base._git(root, "log", "-1", "--format=%B")      # the squashed commit carries the close line
     done_text = (root / "docs" / "TASKS" / "done" / (SLUG + ".md")).read_text(encoding="utf-8")
     assert HEIR[:8] in done_text and ANCESTOR[:8] in done_text, "the outcome note names the heir and the room it continues"
     [line] = [json.loads(ln) for ln in open(ledger, encoding="utf-8") if ln.strip()]

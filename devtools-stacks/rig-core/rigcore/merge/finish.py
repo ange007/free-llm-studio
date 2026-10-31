@@ -1,7 +1,7 @@
-"""`rigcore.merge.finish` - `git_finish_branch` (539 lines) and the salvage/cleanup helpers around it:
+"""`rigcore.merge.finish` - `git_finish_branch`, the one advance of the base (`advance_base`) and the salvage/cleanup helpers around it:
 a failed fast-forward that leaves untracked, byte-identical files behind, sibling-attempt supersede,
 the task-file close-move commands (design section 4.2, step 05 - the merge itself, straight after
-merge.policy)."""
+merge.policy). The commit a merge lands is built by `merge.squash`."""
 import base64
 import contextlib
 import json
@@ -22,6 +22,7 @@ import rigcore.common.stageclose as _stageclose
 from rigcore import git as _git
 import rigcore.merge.dirt as _dirt
 import rigcore.merge.policy as _policy
+import rigcore.merge.squash as _squash
 from rigcore import outcome as _outcome
 import rigcore.merge.conflicts as _conflicts
 from rigcore import canvas as _canvas
@@ -226,13 +227,14 @@ def parents_closed_by(task_slug, checkout):
     return _stageclose.finished_in(open_tasks, done_tasks, [task_slug])
 
 
-def _task_close_move_commands(task_slug, ident, message, outcome_text="", parents=()):
+def _task_close_move_commands(task_slug, ident, message, outcome_text="", parents=(), into=""):
     """The shell fragment `git_finish_branch()` and `apply_conflict_patch()` both use to move a task
-    file into `done/` as its own commit inside the integration worktree they already built - appending
+    file into `done/` inside the integration worktree they already built - appending
     an `## Outcome` section (base64-piped, never a heredoc, so the room's own closing note can hold any
     quote or backtick without breaking the script) into the same commit when `outcome_text` is given,
     and never twice (`grep` against the marker first, same idempotence rule `append_outcome_section()`
-    (review-server) keeps)."""
+    (review-server) keeps). `into`: the shell word of a message file - the move is staged, not committed, and `message` is added to that
+    file as a line (the squashed merge commit carries the move, `merge.squash`); without it the move is its own commit."""
     lines = [
         "if [ -f docs/TASKS/%s.md ]; then" % task_slug,
         "  mkdir -p docs/TASKS/done",
@@ -265,8 +267,11 @@ def _task_close_move_commands(task_slug, ident, message, outcome_text="", parent
             % (ident, parent, parent, _stageclose.STAGES_DONE_NOTE % ", ".join(stage_ids), parent, ident, parent),
             "  fi",
         ]
+    if into:
+        lines.append("  printf '\\n%%s\\n' %s >> %s" % (_crlf_sh_quote(message), into))
+    else:
+        lines.append("  git %s commit -q -m \"%s\"" % (ident, message))
     lines += [
-        "  git %s commit -q -m \"%s\"" % (ident, message),
         "  echo ЗАДАЧА-ПЕРЕНЕСЕНА",
         "fi",
     ]
@@ -501,17 +506,208 @@ def _note_missing(cid, branch, row=None):
         _common.log("merge:", "%s: merge_missing not written: %s" % (str(cid)[:8], str(e)[:80]))
 
 
+MERGE_ATTEMPTS = 3        # builds of one merge on a base that keeps moving under it (another rig writer committing into it) before it says so
+BASE_MOVED = "base_moved"  # `advance_base`'s answer when the base is no longer the head the commit was built on: built again, never shown
+
+
+def base_head(root, base_name):
+    """The base branch's head in `root` (the checkout the advance writes), "" when it cannot be read."""
+    out = _canvas.oh_post("/bash/execute_bash_command",
+                          {"command": "git -C %s rev-parse --verify -q %s 2>/dev/null" % (root, base_name), "timeout": 60}) or {}
+    return (str(out.get("stdout") or "").split() or [""])[0]
+
+
+def _ff_overlap(text):
+    """The files git's refused `merge --ff-only` names as "would be overwritten" (tracked-and-modified or untracked), in its order."""
+    files, capture = [], False
+    for line in str(text or "").splitlines():
+        if "would be overwritten" in line:
+            capture = True
+            continue
+        if capture:
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("Please commit", "Please move", "Aborting")):
+                capture = False
+                continue
+            files.append(stripped)
+    return files
+
+
+def advance_base(project, root, canon, base_name, here, final_sha, old_target, write_targets, cid, branch, note="merge fast-forward"):
+    """Move the base from `old_target` (the head the commit was built on) to `final_sha`, the one advance of both doors (`git_finish_branch`,
+    `conflicts.apply_conflict_patch`). `(code, detail)`: `MERGED`; `BASE_MOVED` when the base is no longer `old_target` (the caller builds
+    again); `OVERLAP` for a person's uncommitted edit git would overwrite (a room's or the rig's own leftover is saved and cleared, `dirt`);
+    `NOT_MERGED` otherwise. Not checked out: a compare-and-swap on the ref. Checked out: `merge --ff-only` in the owner's checkout, which
+    keeps every non-overlapping local edit byte for byte."""
+    if here and here != base_name:
+        adv = _canvas.oh_post("/bash/execute_bash_command",
+                              {"command": "export LC_ALL=C; git -C %s update-ref refs/heads/%s %s %s 2>&1; echo \"RC:$?\""
+                               % (canon, base_name, final_sha, old_target), "timeout": 60}) or {}
+        atext = str(adv.get("stdout") or "") + str(adv.get("stderr") or "")
+        if "RC:0" in atext.split():
+            return _code.MERGED, "update-ref, %s не в чекауті" % base_name
+        now = base_head(root, base_name)
+        if now and now != old_target:
+            return BASE_MOVED, now
+        return _code.NOT_MERGED, "update-ref не пройшов: %s" % " ".join(atext.split())[:160]
+    now = base_head(root, base_name)
+    if now and now != old_target:
+        return BASE_MOVED, now
+    # a directory this uid cannot write into is refused by name before git writes anything (@foundation, 2026-09-28: 0755 root-owned
+    # directories over NFS, and a fast-forward that failed half way)
+    bad_dirs = unwritable_target_dirs(root, write_targets)
+    if bad_dirs:
+        return _code.NOT_MERGED, "каталоги без права запису: %s" % ", ".join(bad_dirs[:12])
+    # the advance writes these files into the owner's checkout: the ledger says so first, so a half-done advance's leftovers read as the
+    # rig's own (`tool`), saved and cleared - never as somebody's edit
+    _dirt.record_writes(project, sorted(write_targets), "tool", cid=cid, note=note)
+
+    def _run_ff():
+        out = _canvas.oh_post("/bash/execute_bash_command",
+                              {"command": "export LC_ALL=C; git -C %s %s merge --ff-only %s 2>&1; echo \"RC:$?\""
+                               % (root, _squash.IDENT, final_sha), "timeout": 180}) or {}
+        text = str(out.get("stdout") or "") + str(out.get("stderr") or "")
+        return ("RC:0" in text.split()), text
+
+    done, ftext = _run_ff()
+    overlap_files = []
+    if not done:
+        # One retry, after the files git named are dealt with: an untracked file that is byte for byte the incoming one is moved to the
+        # salvage directory; a room's or the rig's own leftover is saved as a patch and cleared; a person's change ends it here.
+        overlap_files = _ff_overlap(ftext)
+        same = _identical_untracked_paths(root, final_sha, overlap_files) if overlap_files else []
+        moved = _salvage_identical_untracked(root, cid, same) if same else []
+        if moved:
+            _common.log("merge:", "%s: ff-only назвав untracked %s, ідентичні гілці - прибрано в salvage" % (project, ", ".join(moved)))
+        remaining = sorted(set(overlap_files) - set(moved))
+        if overlap_files and (not remaining or _dirt.clear_blocked(project, root, cid, branch, remaining)):
+            done, ftext = _run_ff()
+            overlap_files = _ff_overlap(ftext) if not done else []
+        else:
+            overlap_files = remaining
+    if done:
+        return _code.MERGED, ""
+    if overlap_files:
+        return _code.OVERLAP, _dirt.say_dirt(project, _dirt.attribute_dirt(project, root, overlap_files, cid, branch), overlap_files)
+    # whatever the failed attempt already wrote, still untracked and byte for byte the incoming copy, goes: the next attempt sees the tree as
+    # it was (template-project/, 13 files, 2026-09-28)
+    removed = _cleanup_failed_ff(root, final_sha, write_targets)
+    if removed:
+        _common.log("merge:", "%s: після невдалого ff-only прибрано залишені файли: %s" % (project, ", ".join(removed)))
+    now = base_head(root, base_name)
+    if now and now != old_target:
+        return BASE_MOVED, now
+    return _code.NOT_MERGED, " ".join(ftext.split())[:200]
+
+
+def _conflict_result(cid, project, branch, title, conflict_files):
+    """`(code, detail)` for a squash that conflicts on `conflict_files`: the resolver room is asked once per (branch, base) key - an entry
+    already in hand answers - and when none starts the room's reconcile round takes it (`cause.open_merge_conflicts`). The branch stays."""
+    bconf = " ".join(conflict_files)
+    key = _conflicts.conflict_dispatch_key(project, branch)
+    fresh_row = _records.recall_goal(cid) or {}
+    conflicts = dict(fresh_row.get("conflicts") or {})
+    entry = dict(conflicts.get(project) or {})
+    # a `pending` entry with no resolver room is NOT "still working" (2e79ccc0, 2026-10-24): it is asked again
+    if entry.get("key") == key and (_cause.conflict_in_hand(entry) or entry.get("state") == "rejected"):
+        state_word = {"pending": "розв'язувач ще працює", "proposed": "пропозиція вже чекає",
+                      "rejected": "пропозицію вже відхилено"}[entry["state"]]
+        _common.log("merge:", "%s конфлікт у %s, стан %s - не дублюю" % (project, bconf, entry["state"]))
+        return _code.CONFLICT, "розійшлись: %s (%s)" % (bconf, state_word)
+    conflicts[project] = {"key": key, "files": list(conflict_files), "state": "pending"}
+    fresh_row["conflicts"] = conflicts
+    _records.save_goal(cid, fresh_row)
+    rcid = _conflicts.dispatch_conflict_resolver(cid, project, branch, title, list(conflict_files), key)
+
+    def mark(fresh):
+        held = dict(fresh.get("conflicts") or {})
+        held[project] = dict(held.get(project) or {}, **({"rcid": rcid} if rcid else {"state": "unstarted"}))
+        fresh["conflicts"] = held
+    _records.update_goal(cid, mark)
+    if rcid:
+        _common.log("merge:", "%s конфлікт у %s - розв'язувач %s поставлений" % (project, bconf, str(rcid)[:8]))
+        return _code.CONFLICT, "розійшлись: %s - поставив розв'язувача %s" % (bconf, str(rcid)[:8])
+    _common.log("merge:", "%s: conflict in %s, the resolver did not start - the branch stays, the room gets a reconcile round" % (project, bconf))
+    return _code.CONFLICT, "розійшлись: %s" % bconf
+
+
+def _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row, task_slug, merge_root, merge_checkout, diffstat,
+                 write_targets, prune):
+    """Build the task's ONE squashed commit on the base's head as it is now and advance the base to it (`merge.squash`); a base that moved
+    meanwhile is built on again, `MERGE_ATTEMPTS` times. `{code, detail, sha, branch_head, base, autogen}`; the scratch tree is pruned."""
+    generated = generated_paths_for(project)
+    moved_to = ""
+    for attempt in range(1, MERGE_ATTEMPTS + 1):
+        old_target = base_head(root, base_name)
+        if not old_target:
+            return {"code": _code.NOT_MERGED, "detail": "не визначив голову базової гілки (%s)" % base_name}
+        built = _canvas.oh_post("/bash/execute_bash_command",
+                                {"command": _squash.build_script(canon, merge_root, merge_checkout, old_target, branch, generated), "timeout": 300}) or {}
+        btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
+        got = _squash.read_build(btext)
+        if got["added"] != "0":
+            prune()
+            _common.log("merge:", "%s: інтеграційне дерево не створилось: %s" % (project, " ".join(btext.split())[:160]))
+            return {"code": _code.NOT_MERGED, "detail": "інтеграційне дерево не створилось: %s" % " ".join(btext.split())[:180]}
+        if got["conflicts"]:
+            prune()
+            code, detail = _conflict_result(cid, project, branch, title, [f for f in got["conflicts"].split() if f])
+            return {"code": code, "detail": detail}
+        if not got["done"] or not got["head"]:
+            prune()
+            return {"code": _code.NOT_MERGED, "detail": "squash не зібрався: %s" % " ".join(btext.split())[:160]}
+        if got["autogen"]:
+            _common.log("merge:", "%s: конфлікт лише у згенерованих файлах, розв'язав автоматично: %s" % (project, got["autogen"]))
+        ref = _squash.archive_ref(task_slug, branch, cid)
+        rooms = [str(cid)] + ([str(row.get("inherit_of"))] if row.get("inherit_of") else [])
+        text = _squash.message(task_slug or _policy.readable_subject(cid, branch, title), title, rooms, branch, got["head"], ref, why)
+        move = []
+        if task_slug:
+            outcome_text = _outcome.render_outcome_section({
+                "how": "merged as one squashed commit; the room's commits are kept as %s" % ref,
+                "target_branch": base_name, "rooms": [r[:8] for r in rooms], "diffstat": diffstat, "test_summary": why,
+                "review_verdict": row.get("review_verdict") or "", "reviewer": row.get("review_verdict_model") or "",
+                "closing_note": row.get("outcome_note") or "",
+            })
+            move = _task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
+                                             parents_closed_by(task_slug, merge_checkout), into='"$RIGMSG"')
+        committed = _canvas.oh_post("/bash/execute_bash_command",
+                                    {"command": _squash.commit_script(merge_checkout, text, move), "timeout": 120}) or {}
+        ctext = str(committed.get("stdout") or "") + str(committed.get("stderr") or "")
+        final_sha = _squash.read_commit(ctext)
+        if not final_sha:
+            prune()
+            return {"code": _code.NOT_MERGED, "detail": "коміт злиття не створився: %s" % " ".join(ctext.split())[:160]}
+        if "ЗАДАЧА-ПЕРЕНЕСЕНА" in ctext:
+            _common.log("merge:", "%s: задачу %s перенесено в done/ (в тому ж коміті)" % (project, task_slug))
+        code, detail = advance_base(project, root, canon, base_name, here, final_sha, old_target, write_targets, cid, branch)
+        prune()
+        if code == BASE_MOVED:
+            moved_to = detail
+            _common.log("merge:", "%s: %s moved %s -> %s while the merge was built - building again (%d of %d)"
+                        % (project, base_name, old_target[:8], str(detail)[:8], attempt, MERGE_ATTEMPTS))
+            continue
+        if code != _code.MERGED:
+            _common.log("merge:", "%s: the advance refused: %s" % (project, " ".join(str(detail).split())[:160]))
+            return {"code": code, "detail": detail}
+        archived = _canvas.oh_post("/bash/execute_bash_command",
+                                   {"command": "git -C %s update-ref %s %s 2>&1; echo \"RC:$?\"" % (canon, ref, got["head"]), "timeout": 60}) or {}
+        if "RC:0" not in str(archived.get("stdout") or "").split():
+            _common.log("merge:", "%s: the branch head %s was NOT archived as %s: %s"
+                        % (project, got["head"][:12], ref, " ".join(str(archived.get("stdout") or "").split())[:120]))
+        _common.log("merge:", "%s: %s landed as %s on %s (one commit; the branch kept as %s)" % (project, branch, final_sha[:12], base_name, ref))
+        return {"code": _code.MERGED, "detail": detail, "sha": final_sha, "branch_head": got["head"], "base": old_target,
+                "autogen": got["autogen"]}
+    return {"code": _code.NOT_MERGED,
+            "detail": "%s рухалась під час злиття %d рази поспіль (тепер %s) - натисни «злити» ще раз" % (base_name, MERGE_ATTEMPTS, str(moved_to)[:12])}
+
+
 @_records.rig_step("merge", ttl_s=1800)      # its calls total a few minutes: a stamp that outlives a dead process by half an hour at most
 def git_finish_branch(cid, projects, branch, title, source=""):
-    """Merge the task's branch into master and release the project. We do not "fix" a conflict: we abort the
-    merge, keep the branch and say so — pulling somebody else's changes apart by guesswork is worse than stopping.
-
-    The one exception (rig-bridge-2026-09-28, design item 2): a merge whose *only* conflicts are paths
-    `generated_paths_for()` names is resolved automatically inside the same integration worktree - the
-    target's own version is kept, and the rig's own generator (`project-map`, if this host has it on
-    PATH) is re-run on top, exactly mirroring the "project map: regenerated" commits that already land
-    on `future` on their own timer. Any conflict that touches even one file *outside* that set still
-    aborts and dispatches a resolver room, unchanged.
+    """Merge the task's branch into its base as ONE squashed commit (`merge.squash`: the work and the task file's move, the room's commits
+    kept as `refs/rig/merged/<task>/<cid8>`) and release the project. We do not "fix" a conflict: the branch is kept and the resolver
+    room (or the room's reconcile round) is asked - pulling somebody else's changes apart by guesswork is worse than stopping. A conflict
+    only in paths `generated_paths_for()` names takes the base's copy. A base that moves while the commit is built is built on again.
 
     THE merge function: the panel button, the Telegram button, auto-merge and the fix loop all end here (`source` names which),
     the gate (`merge_allowed`) is asked here, and every merge that lands leaves one line in the merge ledger and in the goal
@@ -705,315 +901,35 @@ def _git_finish_branch_locked(cid, projects, branch, title, source=""):
                 _common.log("merge:", "%s відмова (перетин): %s" % (project, detail))
                 continue
         _git.git_commit_task([project], title, cid=cid, extra="Гілка %s. Прогін: %s" % (branch, why))
-        # Step 1 (design): build the merge away from the owner's tree - a fresh, detached worktree of
-        # our own, under a rig-owned path next to the room worktrees themselves. `--no-ff`, not a
-        # squash: this tree is scratch, thrown away either way, so there is no reason to flatten history
-        # here the way the old squash-in-place did.
-        message = _policy.readable_subject(cid, branch, title).replace(chr(34), chr(39))
-        ident = "-c user.name=agent -c user.email=agent@local"
+        # The task lands as ONE squashed commit on the base as it is now (`merge.squash`), built in a scratch worktree of our own: the
+        # owner's checkout is never switched, reset or stashed. A base that moved before the advance (another rig writer committed into it)
+        # is not a refusal: the commit is built again on the new head, at most MERGE_ATTEMPTS times.
         cid8 = str(cid)[:8]
         merge_root = "%s/.worktrees/_merge-%s" % (_config.CANON_ROOT, cid8)
         merge_checkout = _records.tree_checkout(merge_root, project)
 
         def _prune_merge_worktree(canon=canon, merge_checkout=merge_checkout):
-            # rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: never a
-            # bare `git worktree prune` on `canon` - it is the project's whole registry, shared with
-            # every other room's own worktree, not just this merge's own scratch one. See
-            # rigcore.git.safe_prune_command's own docstring.
+            # never a bare `git worktree prune` on `canon`: it is the registry of every room's tree (`git.safe_prune_command`)
             _canvas.oh_post("/bash/execute_bash_command",
                     {"command": "git -C %s worktree remove --force %s 2>&1 | tail -1; %s"
                                  % (canon, merge_checkout, _git.safe_prune_command(canon)),
                      "timeout": 90})
 
-        generated = generated_paths_for(project)
-        genset_sh = " ".join(_crlf_sh_quote(g) for g in generated)
-        build_script = _common.NL.join([
-            "export LC_ALL=C",
-            "mkdir -p %s" % merge_root,
-            "git -C %s worktree remove --force %s >/dev/null 2>&1 || true" % (canon, merge_checkout),
-            "git -C %s worktree add --detach %s %s 2>&1 | tail -3" % (canon, merge_checkout, old_target),
-            'echo "ДОДАВ:$?"',
-            "cd %s" % merge_checkout,
-            "git %s merge --no-ff -m \"%s\" %s 2>&1 | tail -5" % (ident, message, branch),
-            'CONF=$(git diff --name-only --diff-filter=U | tr "\\n" " ")',
-            'if [ -n "$CONF" ]; then',
-            # design item 2: a conflict resolves itself here, silently, only when every single
-            # conflicted path is one `generated_paths_for()` named - never for a mix of a generated
-            # and a real file, which still falls through to the resolver-room path below unchanged.
-            '  ALLGEN=1',
-            '  for f in $CONF; do',
-            '    HIT=0',
-            "    for g in %s; do" % (genset_sh or "''"),
-            '      if [ "$f" = "$g" ]; then HIT=1; fi',
-            '    done',
-            '    if [ "$HIT" = "0" ]; then ALLGEN=0; fi',
-            '  done',
-            '  if [ "$ALLGEN" = "1" ]; then',
-            '    if git checkout --ours -- $CONF && git add -- $CONF '
-            '&& git %s commit --no-edit -q; then' % ident,
-            '      echo "АВТОГЕН:$CONF"',
-            # Best-effort regeneration on top of the target's kept version - the same generator
-            # (`project-map`) that already leaves "project map: regenerated" commits on `future`
-            # unattended. Its own absence, or its own failure, never blocks the merge that already
-            # landed above: the target's version was already an acceptable, committed answer.
-            '      if printf "%%s\\n" $CONF | grep -qx "PROJECT-MAP.md" '
-            '&& command -v project-map >/dev/null 2>&1; then',
-            '        project-map --path . >/dev/null 2>&1 || true',
-            '      fi',
-            '      echo "ГОЛОВА:$(git rev-parse HEAD)"',
-            '    else',
-            '      echo "КОНФЛІКТИ:$CONF"',
-            '      git merge --abort >/dev/null 2>&1',
-            '    fi',
-            '  else',
-            '    echo "КОНФЛІКТИ:$CONF"',
-            '    git merge --abort >/dev/null 2>&1',
-            '  fi',
-            "else",
-            '  echo "ГОЛОВА:$(git rev-parse HEAD)"',
-            "fi",
-        ])
-        built = _canvas.oh_post("/bash/execute_bash_command", {"command": build_script, "timeout": 300}) or {}
-        btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
-        badd, bconf, bhead, bautogen = "", "", "", ""
-        for line in btext.splitlines():
-            if line.startswith("ДОДАВ:"):
-                badd = line.split(":", 1)[1].strip()
-            elif line.startswith("КОНФЛІКТИ:"):
-                bconf = line.split(":", 1)[1].strip()
-            elif line.startswith("АВТОГЕН:"):
-                bautogen = line.split(":", 1)[1].strip()
-            elif line.startswith("ГОЛОВА:"):
-                bhead = line.split(":", 1)[1].strip()
-        if badd != "0":
-            results.append((project, _code.NOT_MERGED,
-                            "інтеграційне дерево не створилось: %s" % " ".join(btext.split())[:180]))
-            _common.log("merge:", "%s: інтеграційне дерево не створилось: %s" % (project, " ".join(btext.split())[:160]))
-            _prune_merge_worktree()
+        write_targets = set(candidate_files) | ({"docs/TASKS/done/%s.md" % task_slug} if task_slug else set())
+        landed = _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row_now, task_slug,
+                              merge_root, merge_checkout, merge_diffstat, write_targets, _prune_merge_worktree)
+        if landed["code"] != _code.MERGED:
+            results.append((project, landed["code"], landed["detail"]))
             continue
-        if bconf:
-            # Step 1 (design), conflict branch: handled exactly the way it was before - the resolver
-            # dispatch and its dedup key neither know nor care which worktree the conflict was found
-            # in (`conflict_dispatch_key`/`conflict_context` read refs and diffs, never a working
-            # directory). The integration worktree itself is discarded either way: a resolver gets its
-            # own separate tree, cut fresh from the branch.
-            conflict_files = [f for f in bconf.split() if f]
-            key = _conflicts.conflict_dispatch_key(project, branch)
-            fresh_row = _records.recall_goal(cid) or {}
-            conflicts = dict(fresh_row.get("conflicts") or {})
-            entry = dict(conflicts.get(project) or {})
-            # a `pending` entry with no resolver room is NOT "still working": the resolver never started, and that entry used to answer every
-            # later merge press for nobody (2e79ccc0, 2026-10-24) - it is asked again, and meanwhile the room gets the reconcile round
-            # (`cause.open_merge_conflicts`)
-            if entry.get("key") == key and (_cause.conflict_in_hand(entry) or entry.get("state") == "rejected"):
-                state_word = {"pending": "розв'язувач ще працює", "proposed": "пропозиція вже чекає",
-                             "rejected": "пропозицію вже відхилено"}[entry["state"]]
-                results.append((project, _code.CONFLICT,
-                                "розійшлись: %s (%s)" % (bconf, state_word)))
-                _common.log("merge:", "%s конфлікт у %s, стан %s - не дублюю"
-                    % (project, bconf, entry["state"]))
-                _prune_merge_worktree()
-                continue
-            conflicts[project] = {"key": key, "files": conflict_files, "state": "pending"}
-            fresh_row["conflicts"] = conflicts
-            _records.save_goal(cid, fresh_row)
-            rcid = _conflicts.dispatch_conflict_resolver(cid, project, branch, title, conflict_files, key)
-            if rcid:
-                fresh_row = _records.recall_goal(cid) or {}
-                conflicts = dict(fresh_row.get("conflicts") or {})
-                entry = dict(conflicts.get(project) or {})
-                entry["rcid"] = rcid
-                conflicts[project] = entry
-                fresh_row["conflicts"] = conflicts
-                _records.save_goal(cid, fresh_row)
-                results.append((project, _code.CONFLICT,
-                                "розійшлись: %s - поставив розв'язувача %s"
-                                % (bconf, str(rcid)[:8])))
-                _common.log("merge:", "%s конфлікт у %s - розв'язувач %s поставлений"
-                    % (project, bconf, str(rcid)[:8]))
-            else:
-                fresh_row = _records.recall_goal(cid) or {}
-                conflicts = dict(fresh_row.get("conflicts") or {})
-                conflicts[project] = dict(conflicts.get(project) or {}, state="unstarted")      # nobody has it: the room's reconcile round does
-                fresh_row["conflicts"] = conflicts
-                _records.save_goal(cid, fresh_row)
-                results.append((project, _code.CONFLICT, "розійшлись: %s" % bconf))
-                _common.log("merge:", "%s: conflict in %s, the resolver did not start - the branch stays, the room gets a reconcile round"
-                            % (project, bconf))
-            _prune_merge_worktree()
-            continue
-        if not bhead:
-            results.append((project, _code.NOT_MERGED,
-                            "інтеграційне злиття не дало голови: %s" % " ".join(btext.split())[:160]))
-            _prune_merge_worktree()
-            continue
-        final_sha = bhead
-        moved_detail = ""
-        if bautogen:
-            _common.log("merge:", "%s: конфлікт лише у згенерованих файлах, розв'язав автоматично: %s"
-                % (project, bautogen))
-        # Design item 4: the task file's move to done/ is its own commit, made here in the same
-        # integration worktree, and advanced by exactly the same safe path as the merge itself right
-        # below - if the owner's tree has that file dirty, `candidate_files` above already refused on
-        # it before any of this ran.
-        if task_slug:
-            # rig-panel-2026-09-28-a-closed-task-says-nothing-about-what-was-done: everything here is
-            # already in hand - no extra call. `row_now` is the goal record read at the top of this
-            # function; `why` is `merge_allowed()`'s own gate text, the test summary it recorded.
-            outcome_text = _outcome.render_outcome_section({
-                "how": "merged",
-                "merged_sha": bhead,
-                "target_branch": base_name,
-                "rooms": [str(cid)[:8]] + ([str(row_now.get("inherit_of"))[:8]]
-                                           if row_now.get("inherit_of") else []),
-                "diffstat": merge_diffstat,
-                "test_summary": why,
-                "review_verdict": row_now.get("review_verdict") or "",
-                "reviewer": row_now.get("review_verdict_model") or "",
-                "closing_note": row_now.get("outcome_note") or "",
-            })
-            move_script = _common.NL.join([
-                "export LC_ALL=C",
-                "cd %s" % merge_checkout,
-            ] + _task_close_move_commands(
-                task_slug, ident, "file: %s merged, task moved to done/" % task_slug, outcome_text,
-                parents_closed_by(task_slug, merge_checkout)
-            ) + [
-                'echo "ГОЛОВА2:$(git rev-parse HEAD)"',
-            ])
-            moved = _canvas.oh_post("/bash/execute_bash_command", {"command": move_script, "timeout": 90}) or {}
-            mtext = str(moved.get("stdout") or "") + str(moved.get("stderr") or "")
-            for line in mtext.splitlines():
-                if line.startswith("ГОЛОВА2:"):
-                    final_sha = line.split(":", 1)[1].strip() or final_sha
-            if "ЗАДАЧА-ПЕРЕНЕСЕНА" in mtext:
-                _common.log("merge:", "%s: задачу %s перенесено в done/ (в інтеграційному дереві)" % (project, task_slug))
-        # Step 2 (design): advance the target branch safely.
-        if here and here != base_name:
-            # Not checked out in the main checkout - nobody's working tree stands on it, so there is
-            # nothing to conflict with. A plain compare-and-swap on the ref itself.
-            adv = _canvas.oh_post("/bash/execute_bash_command",
-                         {"command": "export LC_ALL=C; git -C %s update-ref refs/heads/%s %s %s; echo \"RC:$?\""
-                          % (canon, base_name, final_sha, old_target), "timeout": 60}) or {}
-            atext = str(adv.get("stdout") or "") + str(adv.get("stderr") or "")
-            arc = ""
-            for line in atext.splitlines():
-                if line.startswith("RC:"):
-                    arc = line.split(":", 1)[1].strip()
-            if arc != "0":
-                results.append((project, _code.NOT_MERGED,
-                                "update-ref не пройшов (%s тим часом зрушила?): %s"
-                                % (base_name, " ".join(atext.split())[:160])))
-                _common.log("merge:", "%s update-ref відмовив: %s" % (project, " ".join(atext.split())[:160]))
-                _prune_merge_worktree()
-                continue
-            moved_detail = "update-ref, %s не в чекауті" % base_name
-        else:
-            # Step 2 (design), normal case: `git merge --ff-only` in the main checkout - git itself
-            # refuses when a local uncommitted change touches a file the merge changes, and keeps
-            # every non-overlapping local change intact, byte for byte.
-            #
-            # acceptance 1 (rig-bridge-2026-09-28): checked before git ever runs - a directory this
-            # uid cannot write into is refused by name, and nothing in the tree is touched. Measured
-            # on @foundation: 15 directories were 0755, root-owned, while 109 writes over NFS as a
-            # mapped uid - `merge --ff-only` failed part-way through with `Permission denied`,
-            # already having written some files by the time it did.
-            write_targets = set(candidate_files)
-            if task_slug:
-                write_targets.add("docs/TASKS/done/%s.md" % task_slug)
-            bad_dirs = unwritable_target_dirs(root, write_targets)
-            if bad_dirs:
-                detail = "каталоги без права запису: %s" % ", ".join(bad_dirs[:12])
-                results.append((project, _code.NOT_MERGED, detail))
-                _common.log("merge:", "%s відмова (каталоги без права запису): %s" % (project, detail))
-                _prune_merge_worktree()
-                continue
-
-            # The advance writes these files into the owner's checkout: say so in the ledger first, so a half-done
-            # advance's leftovers read as the rig's own (`tool`), saved and cleared - never as somebody's edit.
-            _dirt.record_writes(project, sorted(write_targets), "tool", cid=cid, note="merge fast-forward")
-
-            def _run_ff():
-                out = _canvas.oh_post("/bash/execute_bash_command",
-                              {"command": "export LC_ALL=C; cd %s && git %s merge --ff-only %s 2>&1; echo \"RC:$?\""
-                               % (root, ident, final_sha), "timeout": 180}) or {}
-                text = str(out.get("stdout") or "") + str(out.get("stderr") or "")
-                rc = ""
-                for line in text.splitlines():
-                    if line.startswith("RC:"):
-                        rc = line.split(":", 1)[1].strip()
-                return rc, text
-
-            frc, ftext = _run_ff()
-            overlap_files = []
-            # Up to one retry: git's own ff-only can name an untracked file as "would be
-            # overwritten" that turns out to be `final_sha`'s own content already sitting there
-            # (typically the task file's own move to docs/TASKS/done/<slug>.md, a path this same
-            # merge only just created, or a leftover from an earlier incomplete attempt) - acceptance
-            # 2 salvages exactly that, and the second call is the only retry this ever does.
-            for attempt in range(2):
-                if frc == "0":
-                    break
-                overlap_files, capture = [], False
-                for line in ftext.splitlines():
-                    if "would be overwritten" in line:
-                        capture = True
-                        continue
-                    if capture:
-                        stripped = line.strip()
-                        # git phrases this two ways depending on whether the colliding path is
-                        # tracked-and-modified ("Please commit your changes or stash them...") or
-                        # untracked ("Please move or remove them...") - both end the file list the
-                        # same way this loop needs to recognise, or "Aborting" (and everything after
-                        # it) is read as if it were a path.
-                        if not stripped or stripped.startswith(("Please commit", "Please move", "Aborting")):
-                            capture = False
-                            continue
-                        overlap_files.append(stripped)
-                if attempt == 1 or not overlap_files:
-                    break
-                same = _identical_untracked_paths(root, final_sha, overlap_files)
-                moved = _salvage_identical_untracked(root, cid, same) if same else []
-                if moved:
-                    _common.log("merge:", "%s: ff-only назвав untracked %s, ідентичні гілці - прибрано в "
-                        "salvage, повторюю" % (project, ", ".join(moved)))
-                remaining = sorted(set(overlap_files) - set(moved))
-                # what a room or a rig tool left among the rest is saved as a patch and cleared too (dirt.py);
-                # a person's change, or one nobody can name, still ends the attempt here
-                if remaining and not _dirt.clear_blocked(project, root, cid, branch, remaining):
-                    overlap_files = remaining
-                    break
-                frc, ftext = _run_ff()
-            if frc != "0":
-                # Step 3 (design): on this refusal the merge is NOT done - the branch and the
-                # integration commit are left exactly alone, only the scratch worktree is pruned.
-                if overlap_files:
-                    detail = _dirt.say_dirt(project, _dirt.attribute_dirt(project, root, overlap_files, cid, branch),
-                                            overlap_files)
-                    results.append((project, _code.OVERLAP, detail))
-                    _common.log("merge:", "%s відмова при ff-only (перетин): %s" % (project, detail))
-                else:
-                    # acceptance 3: whatever this failed attempt had already written into `root`
-                    # that is still untracked there and byte-identical to `final_sha`'s own copy is
-                    # removed, so the next attempt sees the tree exactly as it was before this one
-                    # ran - not refused a second time, over files it created itself.
-                    removed = _cleanup_failed_ff(root, final_sha, candidate_files)
-                    if removed:
-                        _common.log("merge:", "%s: після невдалого ff-only прибрано залишені файли: %s"
-                            % (project, ", ".join(removed)))
-                    results.append((project, _code.NOT_MERGED, " ".join(ftext.split())[:200]))
-                    _common.log("merge:", "%s ff-only не пройшов: %s" % (project, " ".join(ftext.split())[:160]))
-                _prune_merge_worktree()
-                continue
-        _prune_merge_worktree()
-        short_sha = final_sha[:12] if final_sha else "?"
+        final_sha, bhead, old_target, bautogen = landed["sha"], landed["branch_head"], landed["base"], landed["autogen"]
+        short_sha = final_sha[:12]
         detail_out = short_sha
         if crlf_note:
             detail_out = "%s (%s)" % (detail_out, crlf_note)
         if bautogen:
             detail_out = "%s (згенеровані файли розв'язано автоматично: %s)" % (detail_out, bautogen)
-        if moved_detail:
-            detail_out = "%s (%s)" % (detail_out, moved_detail)
+        if landed["detail"]:
+            detail_out = "%s (%s)" % (detail_out, landed["detail"])
         results.append((project, _code.MERGED, detail_out))
         merged_projects.add(project)
         # We record the head that was merged and master's commit — without them the next press has nothing to
@@ -1140,4 +1056,4 @@ TASK_DONE_PATH_RE = re.compile(r"^docs/TASKS/done/[^/]+\.md$")
 # - the same convention `.freellm/hygiene` already uses (`hygiene_project_overrides()`).
 GENERATED_PATHS_DEFAULT = ("PROJECT-MAP.md",)
 
-__all__ = ['GENERATED_PATHS_DEFAULT', 'MANIFESTS', 'TASK_DONE_PATH_RE', '_cleanup_failed_ff', '_crlf_sh_quote', '_identical_untracked_paths', '_salvage_identical_untracked', '_target_dirs_for_paths', '_task_close_move_commands', '_task_file_slug_for', 'after_merge_landed', 'generated_paths_for', 'git_finish_branch', 'parents_closed_by', 'record_merge', 'refresh_deps_after_merge', 'refresh_failure', 'sibling_attempts', 'supersede_sibling_attempts', 'unwritable_target_dirs']
+__all__ = ['GENERATED_PATHS_DEFAULT', 'MANIFESTS', 'TASK_DONE_PATH_RE', 'BASE_MOVED', 'MERGE_ATTEMPTS', '_cleanup_failed_ff', '_crlf_sh_quote', '_identical_untracked_paths', '_salvage_identical_untracked', '_target_dirs_for_paths', '_task_close_move_commands', '_task_file_slug_for', 'advance_base', 'after_merge_landed', 'base_head', 'generated_paths_for', 'git_finish_branch', 'parents_closed_by', 'record_merge', 'refresh_deps_after_merge', 'refresh_failure', 'sibling_attempts', 'supersede_sibling_attempts', 'unwritable_target_dirs']

@@ -167,6 +167,8 @@ UNLEASED = {
     "gate/refresh.py": "a room's worktree", "review/tree.py": "a reviewer's scratch tree",
     "review/patchapply.py": "a room's own worktree (the reviewer's patch is applied there, in the canvas sandbox)",
     "merge/conflicts.py": "the conflict resolver's patch door: a later task",
+    "merge/squash.py": "the squashed commit is built in a scratch tree; the base moves only in `finish.advance_base`, under the merge's lease",
+    "review/patchapply.py": "a room's worktree (a reviewer's patch on the reviewed head)",
     "common/newproject.py": "a project that does not exist yet (`git init`)",
 }
 

@@ -16,10 +16,12 @@ import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.mergecode as _code
 from rigcore import git as _git
 import rigcore.merge.dirt as _dirt
 import rigcore.merge.finish as _finish
 import rigcore.merge.policy as _policy
+import rigcore.merge.squash as _squash
 from rigcore import outcome as _outcome
 from rigcore import canvas as _canvas
 from rigcore import records as _records
@@ -473,11 +475,10 @@ def apply_conflict_patch(cid, project, branch, entry, title):
 
     rig-bridge-2026-09-28: same design `git_finish_branch()` got (rig-bridge-writeup-2026-09-28) -
     the patch is applied in a temporary, detached integration worktree of our own, never the owner's
-    main checkout (`root`). Nothing there is switched, reset or stashed to get here. The target then
-    advances safely: `git update-ref` (compare-and-swap) when it is not checked out in `root`, or
-    `git merge --ff-only` in `root` itself when it is - which lets git refuse, named, only when a
-    real uncommitted edit of the owner's overlaps a file the patch (or the task-file move riding
-    with it) actually touches, and leaves every non-overlapping local edit untouched.
+    main checkout (`root`). Nothing there is switched, reset or stashed to get here. The patch and the
+    task-file move land as ONE squashed commit (`merge.squash`), and the base advances by the merge's
+    own step (`finish.advance_base`): a real uncommitted edit of the owner's on a file it touches
+    refuses named; a base that moved since the resolver read it refuses (the patch was made for that head).
 
     Returns (ok, detail, master_commit).
     """
@@ -570,74 +571,64 @@ def apply_conflict_patch(cid, project, branch, entry, title):
         elif safe:
             crlf_note = "лише реген. untracked-файли (CR-only)"
             dirty = []
-    ident = "-c user.name=agent -c user.email=agent@local"
-    message = _policy.readable_subject(cid, branch, title).replace(chr(34), chr(39))
     cid8 = str(cid)[:8]
     merge_root = "%s/.worktrees/_cfapply-%s" % (_config.CANON_ROOT, cid8)
     merge_checkout = _records.tree_checkout(merge_root, project)
 
     def _prune_merge_worktree():
-        # rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: never a bare
-        # `git worktree prune` on `canon` - it is the project's whole registry, shared with every
-        # other room's own worktree, not just this apply's own scratch one. See
-        # rigcore.git.safe_prune_command's own docstring.
+        # never a bare `git worktree prune` on `canon`: it is the registry of every room's tree (`git.safe_prune_command`)
         _canvas.oh_post("/bash/execute_bash_command",
                 {"command": "git -C %s worktree remove --force %s 2>&1 | tail -1; %s"
                              % (canon, merge_checkout, _git.safe_prune_command(canon)),
                  "timeout": 90})
 
-    # Step 1 (design): build away from the owner's tree - a fresh, detached worktree of our own,
-    # cut from master's current head, under the same rig-owned path family the room worktrees use.
+    # Build away from the owner's tree: a fresh, detached worktree of our own cut from the base's current head, the patch applied to its
+    # index and NOT committed yet - the task lands as one squashed commit with its task file's move (`merge.squash`), as every merge does.
     patch_path = "/tmp/.conflict-apply-%s.patch" % cid8
     b64 = base64.b64encode(patch.encode("utf-8")).decode("ascii")
     build_script = _common.NL.join([
         "export LC_ALL=C",
         "mkdir -p %s" % merge_root,
         "git -C %s worktree remove --force %s >/dev/null 2>&1 || true" % (canon, merge_checkout),
-        "git -C %s worktree add --detach %s %s 2>&1 | tail -3" % (canon, merge_checkout, master_head_full),
-        'echo "ДОДАВ:$?"',
+        "OUT=$(git -C %s worktree add --detach %s %s 2>&1); RC=$?; printf '%%s\\n' \"$OUT\" | tail -3; echo \"ДОДАВ:$RC\"" % (canon, merge_checkout, master_head_full),
+        "[ \"$RC\" = 0 ] || exit 0",
         "cd %s" % merge_checkout,
+        'echo "ГІЛКА:$(git rev-parse --verify -q %s)"' % branch,
         "echo %s | base64 -d > %s" % (b64, patch_path),
         "if git apply --index %s 2>%s.err; then" % (patch_path, patch_path),
-        "  git %s commit -q -m \"%s\" -m \"розв'язання конфлікту, гілка %s\" 2>&1 | tail -2"
-        % (ident, message, branch),
         '  echo "ЗАСТОСУВАВ:так"',
         "else",
         '  echo "ЗАСТОСУВАВ:ні"',
         "  tail -c 2000 %s.err" % patch_path,
         "fi",
         "rm -f %s %s.err" % (patch_path, patch_path),
+        'echo "===ФАЙЛИ==="',
+        "git diff --cached --name-only",
+        'echo "===СТАТИСТИКА==="',
+        "git diff --cached --shortstat",
     ])
     built = _canvas.oh_post("/bash/execute_bash_command", {"command": build_script, "timeout": 180}) or {}
     btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
-    badd, applied = "", False
+    badd, applied, branch_head = "", False, ""
     for line in btext.splitlines():
         if line.startswith("ДОДАВ:"):
             badd = line.split(":", 1)[1].strip()
         elif line.startswith("ЗАСТОСУВАВ:"):
             applied = line.split(":", 1)[1].strip() == "так"
+        elif line.startswith("ГІЛКА:"):
+            branch_head = line.split(":", 1)[1].strip()
     if badd != "0":
         _prune_merge_worktree()
         return False, "інтеграційне дерево не створилось: %s" % " ".join(btext.split())[:180], None
     if not applied:
         _prune_merge_worktree()
         return False, "патч не застосувався: %s" % " ".join(btext.split())[-300:], None
-    # The files the patch itself really touches, read off the commit it just made - the same idea
-    # git_finish_branch() uses for the merge's own "candidate_files", just built from a diff instead
-    # of a branch merge.
-    files_out = _canvas.oh_post("/bash/execute_bash_command",
-                        {"command": _common.NL.join([
-                            "export LC_ALL=C",
-                            "git -C %s diff --name-only %s..HEAD" % (merge_checkout, master_head_full),
-                            'echo "===СТАТИСТИКА==="',
-                            "git -C %s diff --shortstat %s..HEAD" % (merge_checkout, master_head_full),
-                        ]), "timeout": 60}) or {}
-    files_text, _, patch_diffstat = str(files_out.get("stdout") or "").partition("===СТАТИСТИКА===")
+    # The files the patch itself touches, read off the index it staged - the same idea as the merge's own `candidate_files`.
+    _before, _, files_and_stat = btext.partition("===ФАЙЛИ===")
+    files_text, _, patch_diffstat = files_and_stat.partition("===СТАТИСТИКА===")
     patch_diffstat = patch_diffstat.strip()
     patch_files = set(ln.strip() for ln in files_text.splitlines() if ln.strip())
-    # Design item 4 (same as git_finish_branch): the task file's move to done/ rides in the same
-    # integration worktree, before the target ever advances - an overlap on it refuses exactly like
-    # any other file the patch touches.
+    # The task file's move to done/ rides in the same commit: an overlap on it refuses exactly like any other file the patch touches.
     task_slug = _finish._task_file_slug_for(cid, project)
     if task_slug:
         patch_files.add("docs/TASKS/%s.md" % task_slug)
@@ -651,104 +642,39 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     if overlap:
         _prune_merge_worktree()
         return False, _dirt.say_dirt(project, writers, overlap[:12]), None
-    final_out = _canvas.oh_post("/bash/execute_bash_command",
-                        {"command": "export LC_ALL=C; git -C %s rev-parse HEAD" % merge_checkout,
-                         "timeout": 60}) or {}
-    final_sha = str(final_out.get("stdout") or "").strip()
+    row_now = _records.recall_goal(cid) or {}
+    ref = _squash.archive_ref(task_slug, branch, cid)
+    rooms = [str(cid)] + ([str(row_now.get("inherit_of"))] if row_now.get("inherit_of") else [])
+    text = _squash.message(task_slug or _policy.readable_subject(cid, branch, title), title, rooms, branch, branch_head, ref,
+                           "%s; the conflict resolved by the resolver's patch" % why)
+    move = []
+    if task_slug:
+        outcome_text = _outcome.render_outcome_section({
+            "how": "merged as one squashed commit (conflict resolved by patch); the room's commits are kept as %s" % ref,
+            "target_branch": base_name, "rooms": [r[:8] for r in rooms], "diffstat": patch_diffstat,
+            "review_verdict": row_now.get("review_verdict") or "", "reviewer": row_now.get("review_verdict_model") or "",
+            "closing_note": row_now.get("outcome_note") or "",
+        })
+        move = _finish._task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
+                                                 _finish.parents_closed_by(task_slug, merge_checkout), into='"$RIGMSG"')
+    committed = _canvas.oh_post("/bash/execute_bash_command",
+                                {"command": _squash.commit_script(merge_checkout, text, move), "timeout": 120}) or {}
+    final_sha = _squash.read_commit(str(committed.get("stdout") or "") + str(committed.get("stderr") or ""))
     if not final_sha:
         _prune_merge_worktree()
         return False, "не визначив голову інтеграційного дерева", None
-    if task_slug:
-        # rig-panel-2026-09-28-a-closed-task-says-nothing-about-what-was-done: same rationale as
-        # `git_finish_branch()`'s own copy of this block - `recall_goal()` is a local read (the
-        # bridge's own goal store), not a network call, so this costs nothing extra.
-        row_now = _records.recall_goal(cid) or {}
-        outcome_text = _outcome.render_outcome_section({
-            "how": "merged (conflict resolved by patch)",
-            "merged_sha": final_sha,
-            "target_branch": base_name,
-            "rooms": [str(cid)[:8]] + ([str(row_now.get("inherit_of"))[:8]]
-                                       if row_now.get("inherit_of") else []),
-            "diffstat": patch_diffstat,
-            "review_verdict": row_now.get("review_verdict") or "",
-            "reviewer": row_now.get("review_verdict_model") or "",
-            "closing_note": row_now.get("outcome_note") or "",
-        })
-        move_script = _common.NL.join([
-            "export LC_ALL=C",
-            "cd %s" % merge_checkout,
-        ] + _finish._task_close_move_commands(
-            task_slug, ident, "file: %s merged, task moved to done/" % task_slug, outcome_text,
-            _finish.parents_closed_by(task_slug, merge_checkout)
-        ) + [
-            'echo "ГОЛОВА2:$(git rev-parse HEAD)"',
-        ])
-        moved = _canvas.oh_post("/bash/execute_bash_command", {"command": move_script, "timeout": 90}) or {}
-        mtext = str(moved.get("stdout") or "") + str(moved.get("stderr") or "")
-        for line in mtext.splitlines():
-            if line.startswith("ГОЛОВА2:"):
-                final_sha = line.split(":", 1)[1].strip() or final_sha
-        if "ЗАДАЧА-ПЕРЕНЕСЕНА" in mtext:
-            _common.log("merge:", "%s: задачу %s перенесено в done/ (патч, в інтеграційному дереві)" % (project, task_slug))
-    # Step 2 (design): advance the target branch safely.
-    if here and here != base_name:
-        # Not checked out in the owner's tree - nobody's working tree stands on it, so there is
-        # nothing to conflict with. A plain compare-and-swap on the ref itself.
-        adv = _canvas.oh_post("/bash/execute_bash_command",
-                     {"command": "export LC_ALL=C; git -C %s update-ref refs/heads/%s %s %s; echo \"RC:$?\""
-                      % (canon, base_name, final_sha, master_head_full), "timeout": 60}) or {}
-        atext = str(adv.get("stdout") or "") + str(adv.get("stderr") or "")
-        arc = ""
-        for line in atext.splitlines():
-            if line.startswith("RC:"):
-                arc = line.split(":", 1)[1].strip()
-        if arc != "0":
-            _prune_merge_worktree()
-            return False, ("update-ref не пройшов (%s тим часом зрушила?): %s"
-                           % (base_name, " ".join(atext.split())[:160])), None
-    else:
-        # Step 2 (design), normal case: `git merge --ff-only` in the owner's own checkout - git
-        # itself refuses when a local uncommitted change touches a file the patch changes, and
-        # keeps every non-overlapping local change intact, byte for byte.
-        _dirt.record_writes(project, sorted(patch_files), "tool", cid=cid, note="conflict patch fast-forward")
-
-        def _run_ff():
-            out = _canvas.oh_post("/bash/execute_bash_command",
-                        {"command": "export LC_ALL=C; cd %s && git %s merge --ff-only %s 2>&1; echo \"RC:$?\""
-                         % (root, ident, final_sha), "timeout": 180}) or {}
-            text = str(out.get("stdout") or "") + str(out.get("stderr") or "")
-            rc = ""
-            for line in text.splitlines():
-                if line.startswith("RC:"):
-                    rc = line.split(":", 1)[1].strip()
-            return rc, text
-
-        frc, ftext = _run_ff()
-        # git names the files a local change blocks. What a room or a rig tool left there is saved as a patch and
-        # cleared, then the advance is tried once more; a person's change (or one nobody can name) still stops it.
-        if frc != "0" and _dirt.clear_blocked(project, root, cid, branch, ftext):
-            frc, ftext = _run_ff()
-        if frc != "0":
-            # Step 3 (design): on this refusal nothing is done - the integration commit is left
-            # exactly alone, only the scratch worktree is pruned.
-            overlap_files, capture = [], False
-            for line in ftext.splitlines():
-                if "would be overwritten" in line:
-                    capture = True
-                    continue
-                if capture:
-                    stripped = line.strip()
-                    if not stripped or stripped.startswith(("Please commit", "Aborting")):
-                        capture = False
-                        continue
-                    overlap_files.append(stripped)
-            _prune_merge_worktree()
-            if overlap_files:
-                detail = _dirt.say_dirt(project, _dirt.attribute_dirt(project, root, overlap_files, cid, branch),
-                                        overlap_files)
-                return False, detail, None
-            return False, "не злилось: %s" % " ".join(ftext.split())[:200], None
+    write_targets = set(patch_files) | ({"docs/TASKS/done/%s.md" % task_slug} if task_slug else set())
+    code, said = _finish.advance_base(project, root, canon, base_name, here, final_sha, master_head_full, write_targets, cid, branch,
+                                      note="conflict patch fast-forward")
     _prune_merge_worktree()
+    if code == _finish.BASE_MOVED:
+        into = _git.base_branch_name(project) or "master"
+        return False, ("%s зрушив з %s на %s, поки патч застосовувався - натисни «злити в %s» ще раз, це перевірить конфлікт заново"
+                       % (into, master_head_full[:8], str(said)[:8], into)), None
+    if code != _code.MERGED:
+        return False, ("не злилось: %s" % said) if code == _code.NOT_MERGED else said, None
+    if branch_head:
+        _canvas.oh_post("/bash/execute_bash_command", {"command": "git -C %s update-ref %s %s" % (canon, ref, branch_head), "timeout": 60})
     detail = "застосовано"
     if crlf_note:
         detail = "%s (%s)" % (detail, crlf_note)
