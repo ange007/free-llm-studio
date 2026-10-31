@@ -62,8 +62,8 @@ check("`review` and `plan` (a room runs steps on them, they wait for the answer)
       clock["review"] == clock["plan"] == (150.0, 300.0), clock)
 check("a lane that waits for a caller that is no room (`review-static`, `arbiter`) keeps its 300 s head and 450 s budget",
       clock["review-static"] == clock["arbiter"] == (300.0, 450.0), clock)
-check("a person's lane keeps 25 s and 50 s; a room's work lanes have no clock of their own",
-      clock["interactive"] == (25.0, 50.0) and clock["code"] == clock["strong"] == (None, None), clock)
+check("a person's lane keeps 25 s and 50 s; `code` has no clock of its own; `strong` cuts its head at its own 120 s bound with a 270 s budget",
+      clock["interactive"] == (25.0, 50.0) and clock["code"] == (None, None) and clock["strong"] == (120.0, 270.0), clock)
 check("the first-token budget leaves the next link its 120 s and the 30 s margin inside the room's 300 s",
       lane_roles.first_token_budget(role("review")) + lane_roles.LINK_SECONDS + lane_roles.CHAIN_MARGIN == lane_roles.ROOM_PATIENCE
       and lane_roles.first_token_budget(role("review-static")) is None and lane_roles.first_token_budget(role("interactive")) is None)

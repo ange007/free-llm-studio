@@ -286,10 +286,14 @@ HEAD_SHARE = 0.5              # the share of a chain's clock its head may take (
 MIN_LINK = 20.0               # the seconds a new link needs to be opened at all (`chain_deadline.MIN_LINK_SECONDS`)
 
 
+# A bound of exactly one link's turn (`HALF_CHAIN`: `strong`, `reasoning`) is a clock too. The row's 120 s `timeout` is a per-read timeout, so it never
+# cut a streamed head that thinks (`stream_deadline`'s docstring), and `stream_deadline` holds a head to its row only on a lane with a clock of its own.
+# Measured 2026-10-31 on one gateway, 7 days: the head of `strong` answered 500 of its 3,989 calls after 120 s (p90 138 s; p90 275 s in the 6 h the rooms
+# were slowest) while the lane picks heads by a 120 s p95; with no cut a silent head took the whole 240 s chain and left its links nothing.
 def waits(spec):
-    """True for a role whose head bound is a finite number of seconds over the link timeout: its lane has a clock of its own."""
+    """True for a role whose head bound is a finite number of seconds at or over the link timeout: its lane has a clock of its own."""
     bound = spec.get("head_p95_max")
-    return isinstance(bound, (int, float)) and not isinstance(bound, bool) and LINK_SECONDS < bound < float("inf")
+    return isinstance(bound, (int, float)) and not isinstance(bound, bool) and LINK_SECONDS <= bound < float("inf")
 
 
 def hurries(spec):
@@ -303,7 +307,8 @@ def room_runs(spec):
     return spec.get("shape") == "loop" and bool(spec.get("steps")) and spec.get("rooms") is not False
 
 
-# The first token of the head of a lane that waits for its answer AND that a room runs steps on (`plan`, `review`). The room's client hangs up at its
+# The first token of the head of a lane that waits for its answer AND that a room runs steps on (`plan`, `review`, and at its own 120 s bound
+# `strong` and `reasoning`: the cut is the lower of the bound and this budget, `head_timeout`). The room's client hangs up at its
 # patience (`patience`, else ROOM_PATIENCE) whatever the lane's bound, so a head with no first token by then hands the step to nobody. Measured 2026-10-26
 # on one gateway: the head of `review` gave its first token at p50 197 s and p90 253 s (217 of its 271 answers in 7 days after 150 s; every other head of
 # `plan` and `review` at p90 60 s or less), and with its row's timeout at 300 s a slower call fell to the next link at 300 s - the moment the room hung
@@ -331,7 +336,7 @@ def chain_budget(spec):
 def head_timeout(spec):
     """The `timeout` of the head row of a lane with a clock of its own, else None: the usual link timeout stands. A lane that hurries: `HEAD_SHARE` of
     its chain budget (60 s of patience: a 50 s chain, the head cut at 25 s and the next link given the other 25 s). A lane that waits: its `head_p95_max`,
-    and no more than the first-token budget where a room runs steps on it (`first_token_budget`: 150 s)."""
+    and no more than the first-token budget where a room runs steps on it (`first_token_budget`: 150 s; `strong` at its 120 s bound, a 270 s chain)."""
     if hurries(spec):
         return round(HEAD_SHARE * chain_budget(spec), 1)
     if not waits(spec):

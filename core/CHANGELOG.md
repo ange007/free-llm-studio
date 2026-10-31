@@ -3,6 +3,20 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-31 (b) — `strong`'s head is cut at its own bound, and the plan says when the speed bound wins over keeping lanes apart
+
+Measured on the reference gateway (spend log, 7 days to 2026-10-31): the head of `strong` (p95 219 s against its 120 s bound) answered 500 of its
+3,989 calls after 120 s, p90 138 s; a room waited 69 s on it on average against 35 s on the model heading `code`. Its row's 120 s `timeout` is per read
+and `stream_deadline` held only links and the heads of lanes with a clock of their own, so a head that streams its thinking was never cut.
+
+* **`lane_roles.waits`: a head bound AT the link timeout is a clock too.** `strong` and `reasoning` (bound 120 s) cut their head at the lower of the
+  bound and the room's first-token budget (120 s) and carry a 270 s chain budget on their rows (head + one link + 30 s, inside the room's 300 s);
+  the gateway's `stream_deadline` then hands a head with no answer by 120 s to the next link.
+* **`lane_order.bound_wins`: where every other model of a lane's rating band is over its head bound, the lane kept apart (`apart_from`) takes the same
+  model and the report says so.** The rule already chose only among heads inside the bound (`head_order`); the report said only "no other model of
+  its rating band may lead here".
+* `tests/strong-speed-bound-over-apart.py`; `tests/lane-needs-by-role.py` and `tests/hung-head-first-token.py` know `strong`'s and `reasoning`'s clock.
+
 ## 2026-10-31 — a deployment that refuses a parameter is learned and fixed in place, and a walk ends when its caller has gone
 
 Measured on the reference gateway (spend log, `rig_failed_links`, replayed read-only): 267 of the 960 `lead` calls of 10-26..31 (10 / 129 / 16 / 34 / 63 / 15 a day) failed their head in 0.5 s with HTTP 400 `invalid temperature: only 1 is allowed` and fell to the slow links; the row's `drop_params: true` did not drop it. After a link hung for its 300 s the chain also kept opening links while its caller (300 s deadline) had hung up.

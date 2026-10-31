@@ -118,6 +118,21 @@ def apart_models(lanes, rows=()):
     return out
 
 
+def bound_wins(name, tier, head, rows, taken, pol):
+    """Why the head of `name` stays the model of the lane it is kept apart from, when the lane's speed bound is the reason, else "": the other models
+    of its rating band (rated within `TIE_WINDOW` points of it, at the lane's floor, not the model kept apart) are over the lane's head bound. In words,
+    for the plan's report."""
+    rated = _scoring.published_rating(head, name, tier)
+    if rated is None or _ordering.over_lane_bound(head, name, pol):
+        return ""
+    slow = [r for r in rows if model_key(r) not in taken and _scoring.quality_class(r, name, tier) == 0
+            and (_scoring.published_rating(r, name, tier) or 0.0) >= rated - _settings.TIE_WINDOW and _ordering.over_lane_bound(r, name, pol)]
+    if not slow:
+        return ""
+    return ("every other model of its rating band is over the lane's %.0f s head bound (%s): the speed bound wins over keeping the lanes apart, "
+            "it leads both" % (_ordering.lane_head_bound(name, pol), ", ".join("%s %s" % (str(r.get("id"))[:30], _evidence.latency_text(r)) for r in slow[:3])))
+
+
 def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
     """Role `apart_from`: the model that heads, or really serves (`apart_models`), a lane this one is kept apart from does not head it, and stands behind the other models of its rating band in
     its first links, where such a model can lead (one model should not carry every lane on top of its own work). The band is the planner's own notion of
@@ -127,7 +142,13 @@ def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
     the head to buy a different one. Nothing leaves the chain: the model moves behind. `pool`: the lane's whole candidate list (`chain_for`'s output,
     which a mid-chain cut may have thinned). A head that changes provider moves its count (`HEAD_COUNT`, `heads_taken`). The order the lanes are planned in is the
     demand order and stays (a lane planned earlier is booked first; moving one moves every lane between): a lane the run has not planned yet is read from the
-    live config (`apart_models`), so its head of the previous run stands for it until it is planned."""
+    live config (`apart_models`), so its head of the previous run stands for it until it is planned.
+
+    The lane's speed bound wins over keeping it apart: the band holds only routes that may lead by the lane's head rules, its head bound
+    (`ordering.over_lane_bound`) included, so the rule picks among the heads within the bound and never hands the head to a model over it. Where the
+    only other models of the rating band are over the bound, the lane takes the model of the lane it is kept apart from, and the report says so
+    (`bound_wins`). Measured 2026-10-31 on one gateway: `strong`'s band was the model heading `code` (step p95 45-55 s inside its time-box) and two
+    routes over the 120 s bound (p95 219 s and 186 s); a head over the bound is a slow room on every step, one model on two lanes is not."""
     apart = tuple(_scoring.role(name, pol)["apart_from"])
     if not apart or pol is None or not picked or not _scoring.is_loop(name, pol):
         return picked
@@ -147,7 +168,8 @@ def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
         print("   %s: %s (rated %s) %s" % (name, str(head.get("id"))[:40], _rated_text(head, name, tier), what))
     if not same or not other:
         if model_key(head) in taken:
-            said("heads %s as well and no other model of its rating band may lead here - left alone" % taken[model_key(head)])
+            slow = bound_wins(name, tier, head, movable + more, taken, pol)
+            said("heads %s as well and %s - left alone" % (taken[model_key(head)], slow or "no other model of its rating band may lead here"))
         else:
             said("leads, and is not the model that heads %s" % ", ".join(sorted(set(taken.values()))))
         return picked
@@ -183,4 +205,4 @@ def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
     return out[:1] + rest
 
 
-__all__ = ['apart_models', 'keep_apart', 'model_key', 'outcome_notes', 'quality_order']
+__all__ = ['apart_models', 'bound_wins', 'keep_apart', 'model_key', 'outcome_notes', 'quality_order']

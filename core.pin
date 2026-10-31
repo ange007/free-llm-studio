@@ -1,3 +1,3 @@
-commit e0644a1b374e41b108941a38196b112496a15e86
-tree 010899a6585c78cbf9459b95a06eda61ee120eae
-subject gateway: a refused parameter is learned and fixed in place; the walk ends when its caller has gone
+commit cf3e38a0401a4e203b720cb21ad16c176901e627
+tree c8b465a5c0f79769bdf054f760a60d185ada2bc0
+subject strong: head cut at its own bound, and the plan says when the speed bound wins over apart

@@ -289,8 +289,10 @@ try:
     check("a lane that waits and that a room runs steps on (plan, review) cuts its head at the room's first-token budget, 300 - 30 - 120 = 150 s, and gets a 300 s budget"
           " (measured 2026-10-26: a 300 s head fell to its next link the moment the room hung up)",
           all(clock[lane] == (150.0, 300.0) for lane in ("plan", "review")), str(clock))
-    check("a lane held to half the chain or to the room's bound has no clock of its own: the usual 120 s link timeout and 240 s budget stand",
-          all(clock[lane] == (None, None) for lane in ("code", "strong", "reasoning", "fast", "bulk", "condense")), str(clock))
+    check("a room lane held to half the chain (strong, reasoning) cuts its head at that 120 s bound, under the room's first-token budget, with a 270 s budget",
+          all(clock[lane] == (120.0, 270.0) for lane in ("strong", "reasoning")), str(clock))
+    check("a lane held to the room's bound has no clock of its own: the usual 120 s link timeout and 240 s budget stand",
+          all(clock[lane] == (None, None) for lane in ("code", "fast", "bulk", "condense")), str(clock))
     check("it follows the policy: a bound of 200 s is still a 150 s head on a room's lane and a 300 s budget, no bound or one inside the link timeout none",
           (lane_roles.head_timeout(spec("review", {"roles": {"review": {"head_p95_max": 200}}})), lane_roles.chain_budget(spec("review", {"roles": {"review": {"head_p95_max": 200}}})))
           == (150.0, 300.0) and lane_roles.chain_budget(spec("review", {"roles": {"review": {"head_p95_max": 0}}})) is None
