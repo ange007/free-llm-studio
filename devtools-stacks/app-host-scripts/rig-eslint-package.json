@@ -1,0 +1,14 @@
+{
+  "name": "rig-lint-eslint",
+  "private": true,
+  "description": "The rig's ESLint for a project with no ESLint config of its own (sk_riglint.py); rig-lint-install builds node_modules from it",
+  "dependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.14.0",
+    "eslint-plugin-vue": "10.12.0",
+    "globals": "17.13.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vue-eslint-parser": "10.4.1"
+  }
+}

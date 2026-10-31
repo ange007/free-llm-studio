@@ -295,7 +295,7 @@ def lint_card_publish(cid, line, findings):
 
 # The tags sk-validate puts on a finding of a linter the rig runs for a project with none of its own (app-host-scripts/sk_riglint.py):
 # the project never agreed to those rules, so only what the branch added is shown (rig-gate-2026-10-31-php-without-its-own-linter-gets-no-lint).
-RIG_DEFAULT_TAGS = ("phpstan(rig):",)
+RIG_DEFAULT_TAGS = ("phpstan(rig):", "eslint(rig):")
 
 
 def _lint_key(path, what):

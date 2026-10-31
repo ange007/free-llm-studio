@@ -784,22 +784,26 @@ if MODE in ("lint", "fix"):
             if cfg:
                 break
         exe = os.path.join(root, "node_modules", ".bin", "eslint")
-        if not cfg:
+        # no ESLint config of the project's own: the rig's (sk_riglint), lint mode only, findings tagged for the gate
+        rig_eslint = sk_riglint.eslint_default(cfg, MODE)
+        checker = sk_riglint.ESLINT_TAG if rig_eslint else "eslint"
+        if not cfg and not rig_eslint:
             lint_notes.append("eslint: не налаштовано (немає eslint.config.*/.eslintrc* у проєкті)")
             for f in eslint_files:
                 record(f, "skip", note="eslint: не налаштовано")
-        elif not os.path.isfile(exe):
+        elif cfg and not os.path.isfile(exe):
             lint_notes.append("eslint: конфіг є (%s), але node_modules/.bin/eslint немає - не встановлено"
                                % rel_of(cfg))
             for f in eslint_files:
                 record(f, "skip", note="eslint: конфіг є, не встановлено")
         else:
             fix_flag = ["--fix"] if MODE == "fix" else []
-            script = ('./node_modules/.bin/eslint --no-color -f json %s "$@" 2>/tmp/skv-eslint.err; '
-                      'printf "::skv-rc=%%s" "$?"' % " ".join(fix_flag))
+            script = ('%s --no-color -f json %s "$@" 2>/tmp/skv-eslint.err; '
+                      'printf "::skv-rc=%%s" "$?"' % (rig_eslint or "./node_modules/.bin/eslint", " ".join(fix_flag)))
             argv = ["sh", "-c", script, "sh"] + [ctr(f) for f in eslint_files]
             out, rc, secs = container(node_image, argv, {}, GROUP_TIMEOUT["lint"],
-                                      "eslint-fix" if MODE == "fix" else "eslint")
+                                      "eslint-fix" if MODE == "fix" else ("eslint-rig" if rig_eslint else "eslint"),
+                                      extra_mounts=[(sk_riglint.LIB, sk_riglint.MOUNT)] if rig_eslint else ())
             body, marker_rc = parse_marker_rc(out)
             by_ctr = {ctr(f): f for f in eslint_files}
             seen = set()
@@ -809,26 +813,28 @@ if MODE in ("lint", "fix"):
                 reports = None
             if reports is None:
                 for f in eslint_files:
-                    record(f, "warn", checker="eslint",
+                    record(f, "warn", checker=checker,
                           note="eslint не віддав JSON (код %s): %s" % (marker_rc, body.strip()[-300:]))
             else:
+                prefix = (checker + ": ") if rig_eslint else ""
                 for rep in reports:
                     fp = rep.get("filePath", "")
                     f = by_ctr.get(fp)
                     if not f:
                         continue
                     seen.add(f)
-                    msgs = rep.get("messages") or []
+                    msgs = [m for m in rep.get("messages") or []
+                            if not (rig_eslint and str(m.get("message", "")).startswith(sk_riglint.UNKNOWN_RULE))]
                     if not msgs:
-                        record(f, "ok", checker="eslint")
+                        record(f, "ok", checker=checker)
                         continue
                     errs = [(m.get("line", 0), m.get("column", 0),
-                            "%s%s" % (m.get("message", ""), (" [%s]" % m["ruleId"]) if m.get("ruleId") else ""))
+                            "%s%s%s" % (prefix, m.get("message", ""), (" [%s]" % m["ruleId"]) if m.get("ruleId") else ""))
                            for m in msgs]
-                    record(f, "warn", errs, checker="eslint", more=max(0, len(errs) - MAX_ERR))
+                    record(f, "warn", errs, checker=checker, more=max(0, len(errs) - MAX_ERR))
                 for f in eslint_files:
                     if f not in seen:
-                        record(f, "ok", checker="eslint")
+                        record(f, "ok", checker=checker)
             timing.append("TIMING eslint%s: %d file(s) %.2fs" % (" --fix" if MODE == "fix" else "",
                                                                   len(eslint_files), secs))
 

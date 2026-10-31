@@ -20,3 +20,20 @@ else
     echo "installed: phpstan $PHPSTAN in $LIB"
 fi
 [ -f "$LIB/rig-phpstan-default.neon" ] || echo "note: $LIB/rig-phpstan-default.neon is not there yet - rig-ship lays it"
+
+# ESLint (rig-gate-2026-10-31-js-without-its-own-eslint-gets-no-lint): rig-ship lays rig-eslint-package.json, its lock and
+# rig-eslint-default.mjs in $LIB/eslint; npm ci builds node_modules from the lock in the node pack's own image (~50 MB).
+ESL=$LIB/eslint
+if [ ! -f "$ESL/rig-eslint-package-lock.json" ]; then
+    echo "note: $ESL/rig-eslint-package-lock.json is not there yet - rig-ship lays it; eslint not built"
+elif cmp -s "$ESL/rig-eslint-package-lock.json" "$ESL/package-lock.json" && [ -f "$ESL/node_modules/eslint/bin/eslint.js" ]; then
+    echo "already installed: eslint from the same lock in $ESL"
+else
+    image=$(python3 -c "import sys; sys.path.insert(0, '/usr/local/lib'); import rigpacks; print(rigpacks.ref('node'))")
+    cp "$ESL/rig-eslint-package.json" "$ESL/package.json"
+    cp "$ESL/rig-eslint-package-lock.json" "$ESL/package-lock.json"
+    rm -rf "$ESL/node_modules"
+    docker run --rm -v "$ESL:/w" -w /w -e HOME=/tmp --entrypoint npm "$image" ci --omit=dev --no-audit --no-fund --loglevel=error
+    got=$(docker run --rm -v "$ESL:/w:ro" -w /w --entrypoint node "$image" node_modules/eslint/bin/eslint.js --version)
+    echo "installed: eslint $got in $ESL (built in $image)"
+fi

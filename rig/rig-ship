@@ -305,7 +305,8 @@ TARGET_LISTS = {
             rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py packnode.py pwselect.py packsandbox.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
             sk-worktree sk_wsprep.py slotenv.py sk_semgrep.py rig-semgrep-rules.yaml rig-semgrep-install
-            sk_riglint.py rig-phpstan-default.neon rig-lint-install""",
+            sk_riglint.py rig-phpstan-default.neon rig-lint-install rig-eslint-default.mjs rig-eslint-package.json
+            rig-eslint-package-lock.json""",
     },
     "canvas-workspace": {
         "109": """obs-cap.py hooks-dispatch.py skill-on-tool.py git-guard.py record-dirt.py deny-npm-install.py
@@ -319,6 +320,9 @@ TARGET_LISTS = {
 LIVE_DIR_OVERRIDE = {
     ("app-host-scripts", "105", "rig-semgrep-rules.yaml"): "/usr/local/lib",   # read beside sk_semgrep.py
     ("app-host-scripts", "105", "rig-phpstan-default.neon"): "/usr/local/lib/rig-lint",   # sk_riglint.LIB, mounted into the container
+    ("app-host-scripts", "105", "rig-eslint-default.mjs"): "/usr/local/lib/rig-lint/eslint",   # beside the node_modules rig-lint-install builds
+    ("app-host-scripts", "105", "rig-eslint-package.json"): "/usr/local/lib/rig-lint/eslint",
+    ("app-host-scripts", "105", "rig-eslint-package-lock.json"): "/usr/local/lib/rig-lint/eslint",
     ("host-scripts", "109", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "109", "rigconf.py"): "/usr/local/lib",
     ("host-scripts", "109", "oh-skills-snapshot-patch.py"): "/usr/local/lib",
