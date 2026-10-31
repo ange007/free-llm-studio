@@ -35,7 +35,7 @@
 "devtools-stacks/rig-core/rigcore/panel/taskpage.py": 2,
 "devtools-stacks/rig-core/rigcore/panel/taskrelations.py": 4,
 "devtools-stacks/rig-core/rigcore/panel/taskrows.py": 5,
-"devtools-stacks/rig-core/rigcore/panel/taskwrite.py": 10,
+"devtools-stacks/rig-core/rigcore/panel/taskwrite.py": 9,
 "devtools-stacks/rig-core/rigcore/panel/throughput.py": 7,
 "devtools-stacks/rig-core/rigcore/panel/worktrees.py": 15,
 "devtools-stacks/rig-core/rigcore/records.py": 25,

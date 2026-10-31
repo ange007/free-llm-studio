@@ -11,6 +11,7 @@ import time
 
 from rigcore import outcome as _outcome
 import rigcore.common.filestore as _fs
+import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
@@ -115,8 +116,7 @@ def add_task_write(data):
     # on no branch is the rig's own repository, held at the installed commit by rig-ship: a commit there would hang on nothing.
     if subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "symbolic-ref", "-q", "HEAD"],
                       capture_output=True, text=True, timeout=30).returncode != 0:
-        return {"ok": False, "error": "%s стоїть не на гілці (так rig-ship тримає власне дерево рига): задачу рига комітять у worktree "
-                                      "і ставлять через rig-ship, ці двері тут нічого не пишуть" % project}, 409
+        return {"ok": False, "error": _i18n.t("panel.taskwrite.no_branch", project=project)}, 409
 
     slug = task_slug_of(title)
     if not slug:
