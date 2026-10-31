@@ -393,7 +393,7 @@ const Review = (() => {
     const p = S.dec.pending, r = S.dec.result;
     if(p){
       const slow = p.slow || elapsed(p) >= 300;
-      return "<div class='rv-dec run" + (slow ? " slow" : "") + "'><span class='st chip deciding'><span data-dec-text>" + esc(Cards.deciding({action: p.action, age_s: elapsed(p), slow})) + "</span></span>" +
+      return "<div class='rv-dec run" + (slow ? " slow" : "") + "'><span class='st chip deciding'><span data-dec-text>" + esc(Cards.deciding({action: p.action, age_s: elapsed(p), slow, taken: p.taken})) + "</span></span>" +
         (slow ? "<button type=button class=rv-btn data-recheck>" + esc(t("rv_recheck")) + "</button>" : "") + "</div>";
     }
     if(r && r.fresh && r.text){
@@ -410,7 +410,7 @@ const Review = (() => {
       const el = S.el && S.el.querySelector("[data-dec-text]");
       if(!el) return;
       if(elapsed(S.dec.pending) >= 300 && !S.dec.pending.slow) { S.dec.pending.slow = true; return paintHead(); }
-      el.textContent = Cards.deciding({action: S.dec.pending.action, age_s: elapsed(S.dec.pending), slow: S.dec.pending.slow});
+      el.textContent = Cards.deciding({action: S.dec.pending.action, age_s: elapsed(S.dec.pending), slow: S.dec.pending.slow, taken: S.dec.pending.taken});
     }, 1000);
     if(elapsed(p) < 300) S.poll = setTimeout(syncDecision, 3000);
   }
@@ -425,7 +425,7 @@ const Review = (() => {
     if(was && !S.dec.pending) S.host.reload();
   }
   function startPending(p){
-    S.dec = {pending: Object.assign({t0: Date.now(), age_s: 0, slow: false}, p), result: null};
+    S.dec = {pending: Object.assign({t0: Date.now(), age_s: 0, slow: false, taken: false}, p), result: null};
     paintHead();
     arm();
   }

@@ -1,6 +1,6 @@
 """Tier 3: panel batch 5 (2026-10-04), rendered by a real browser against the real review-server.
 
-* the decision status row: a stubbed, slow `/api/decide/result`. After a confirmed merge the row «зливаю… 0:45» is there at
+* the decision status row: a stubbed, slow `/api/decide/result`. After a confirmed merge the row says the decision is received at once, «зливаю… 0:45» once the bridge took it; it is there at
   once, the buttons are disabled, a reload keeps it (it is read from the server, not from page memory), and it resolves in
   place to «злито» and to «відмовлено» (the decision row is back). Five minutes without an outcome is said in place, with
   "check again". Desk 1440, phone 390 and 360;
@@ -41,7 +41,7 @@ def _decision_stub(page, phase, calls):
         out = {"ok": True, "result": None, "pending": None}
         if mode in ("running", "slow"):
             age = 301 if mode == "slow" else int(time.time() - phase["t0"]) + 45
-            out["pending"] = {"id": "p1", "action": "merge", "since": 0, "age_s": age, "slow": mode == "slow"}
+            out["pending"] = {"id": "p1", "action": "merge", "since": 0, "age_s": age, "slow": mode == "slow", "taken": phase.get("taken", True)}
         elif mode == "merged":
             out["result"] = {"id": "p1", "action": "merge", "state": "merged", "text": "Злито в main: 4f2a9c1, гілку видалено.", "fresh": True, "age_s": 2}
         elif mode == "refused":
@@ -89,7 +89,8 @@ def test_a_confirmed_merge_shows_a_lasting_status_row_at_once_it_survives_a_relo
     page.wait_for_selector("#review [data-dec] .rv-dec.run", timeout=1500)               # at once: not after a poll
     assert calls == [{"cid": tt.READY, "action": "merge"}]
     text = page.inner_text("#review [data-dec]")
-    assert text.startswith("зливаю…") and re.search(r"\d:\d\d", text), text
+    assert text.startswith("рішення прийнято, rig ще не взяв його…") and re.search(r"\d:\d\d", text), text      # posted, not taken yet
+    page.wait_for_function("() => document.querySelector('#review [data-dec]').innerText.startsWith('зливаю…')", timeout=6000)   # the bridge took it
     assert page.locator("#review [data-d]:not([disabled])").count() == 0, "every decision is off while it is carried out"
     assert "рішення виконується" in (page.get_attribute("#review [data-d=merge]", "title") or "")
     # the same task on the page's own card says the same: one vocabulary

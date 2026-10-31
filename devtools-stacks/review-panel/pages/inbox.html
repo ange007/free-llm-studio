@@ -97,13 +97,13 @@ function drawFilters(){
 }
 
 // The tasks the rig acts on, or does not, one line each. A stage stands under its umbrella (`parent`), and a line that waits says what for
-// (the umbrella says which stages: "s1, s2"): the umbrella is not a piece of work of its own.
+// (the umbrella says which stages: "s1, s2"): the umbrella is not a piece of work of its own. A decision says whether the bridge took it yet.
 function lines(rows){
   const key = (project, task) => project + "/" + task, ids = new Set(rows.map(r => key(r.project, r.task))), kids = {};
   const nested = r => r.parent && ids.has(key(r.project, r.parent));
   rows.forEach(r => { if(nested(r)) (kids[key(r.project, r.parent)] = kids[key(r.project, r.parent)] || []).push(r); });
   const line = (r, kid) => "<div class='prow" + (kid ? " kid" : "") + "'>" + stateChip(r.state, "", t("st_" + r.state)) + "<span>" + esc(r.project) + " / <a href='" +
-    Cards.href(r) + "'>" + esc(r.task) + "</a>" + (r.state === "waiting" || (r.state === "paused" && r.reason.code !== r.stop) ? "<div class=sub>" + Cards.reasonWords(r.reason) + "</div>" : "") + "</span></div>";
+    Cards.href(r) + "'>" + esc(r.task) + "</a>" + (r.state === "waiting" || r.state === "deciding" || (r.state === "paused" && r.reason.code !== r.stop) ? "<div class=sub>" + Cards.reasonWords(r.reason) + "</div>" : "") + "</span></div>";
   return rows.filter(r => !nested(r)).map(r => line(r, false) + (kids[key(r.project, r.task)] || []).map(k => line(k, true)).join("")).join("");
 }
 // What the rig does not act on, by project and why (`stop`: the rig's own repository, a paused project, a task taken by hand): the reason once, over its tasks.

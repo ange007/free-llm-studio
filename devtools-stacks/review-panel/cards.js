@@ -26,7 +26,7 @@ addDict({
     e_red: "Кімната закінчила, але прогін або перевірка червоні.",
     i_taskSays: "слова задачі",
     dc_merge: "зливаю", dc_fix: "передаю правки задачі", dc_overrule: "перекриваю рев'ю", dc_park: "лишаю гілку", dc_other: "виконую рішення",
-    tr_deciding: "{verb}… {t}", tr_deciding_slow: "{verb}… {t}: rig не відповів понад 5 хв, але рішення не втрачено",
+    tr_deciding: "{verb}… {t}", tr_deciding_queued: "рішення прийнято, rig ще не взяв його… {t}", tr_deciding_slow: "{verb}… {t}: rig не відповів понад 5 хв, але рішення не втрачено",
     i_infoLine: "Scout вибрав це сам; перевизнач, якщо не згоден:", i_assume: "змінити", i_noteTitle: "Рішення для задачі", i_notePh: "Що вирішено? Це піде в файл задачі.",
     i_reopenTitle: "Що не зроблено?", i_reopenPh: "Примітка: з неї стане відкритий пункт у файлі задачі.",
     i_assumeTitle: "Нове припущення", i_assumePh: "Що має бути замість цього?",
@@ -112,7 +112,7 @@ addDict({
     e_red: "The room finished, but its run or check is red.",
     i_taskSays: "the task's words",
     dc_merge: "merging", dc_fix: "handing the changes to the task", dc_overrule: "overruling the review", dc_park: "keeping the branch", dc_other: "carrying out the decision",
-    tr_deciding: "{verb}… {t}", tr_deciding_slow: "{verb}… {t}: the rig has not answered in over 5 min, but the decision is not lost",
+    tr_deciding: "{verb}… {t}", tr_deciding_queued: "decision received, the rig has not taken it yet… {t}", tr_deciding_slow: "{verb}… {t}: the rig has not answered in over 5 min, but the decision is not lost",
     i_infoLine: "The scout chose these itself; override one if you disagree:", i_assume: "change", i_noteTitle: "Decision for the task", i_notePh: "What is decided? It goes into the task file.",
     i_reopenTitle: "What is not done?", i_reopenPh: "A note: it becomes an open box in the task file.",
     i_assumeTitle: "New assumption", i_assumePh: "What should it be instead?",
@@ -197,11 +197,13 @@ const Cards = (() => {
   }
 
   // A decision the rig is carrying out (`rigcore.panel.decisions`): «зливаю… 0:45». The one sentence for it, on every page and in the
-  // Review section's status row. `age_s` is the server's, `slow` is true after five minutes.
+  // Review section's status row. `age_s` is the server's, `slow` is true after five minutes; `taken` false is a press the bridge has not
+  // picked up yet (`rigcore.presses` takes it within seconds), said as such rather than as work in progress.
   const clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   function deciding(p){
     const key = "dc_" + p.action, verb = t(t(key) === key ? "dc_other" : key), age = Number(p.age_s) || 0;
-    return t(p.slow || age >= 300 ? "tr_deciding_slow" : "tr_deciding", {verb, t: clock(age)});
+    if(p.slow || age >= 300) return t("tr_deciding_slow", {verb, t: clock(age)});
+    return t(p.taken === false ? "tr_deciding_queued" : "tr_deciding", {verb, t: clock(age)});
   }
 
   // A reason the server gave as a code and numbers, as a sentence: a task's own (`tr_`: the states the rig works on) or a
