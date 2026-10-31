@@ -43,6 +43,7 @@ Pure rules, no I/O: the host hands over the task rows, the bridge's open questio
 import time
 from collections import Counter
 
+import rigcore.common.attemptrank as _attemptrank
 import rigcore.panel.ending as _ending
 import rigcore.common.parked as _parked
 import rigcore.common.projectmode as _projectmode
@@ -91,7 +92,10 @@ MARK_MERGED = ("mark_merged", "", "decide")      # offered beside a merge or cha
 # is not built, a `cleared_on` does not lift this park. Such an action is not offered at all (2026-10-25: given-up cards showed "continue" greyed
 # out as "no room" / "its tree is gone" and the owner saw buttons that let him do nothing); a passing reason (a room works, a hold) stays a
 # greyed-out button with its why.
-NEVER = ("no_room", "no_task", "no_tree", "room_over", "later", "no_clear")
+NEVER = ("no_room", "no_task", "no_tree", "room_over", "later", "no_clear", "not_current")
+# The actions whose door acts on the task's CURRENT attempt only (`decide.card_fix`, `admission.not_current_attempt`): on a card whose room is
+# another attempt (a newer room asking, a ready branch, a newer room that failed - `states.task_room`) they are not offered (`not_current`).
+CURRENT_ONLY = ("fix",)
 # A card of an open task none of whose own actions can work (a merge card whose room is gone): start the task again from a clean base, edit it, close it.
 WAY_OUT = (("scratch", "pri", "task"), ("open", "", "task"), ("close", "warn", "task"))
 MISSING_KINDS = ("merge", "changes")
@@ -142,6 +146,8 @@ def _off(needs, card, gates, key="", hold=""):
         return "no_task", ""
     if needs in ("room", "decide", "continue", "answer") and not room:
         return "no_room", ""
+    if key in CURRENT_ONLY and not _attemptrank.is_current(room, card.get("current")):
+        return "not_current", ""
     if needs == "continue" and card["room_status"] in _states.BUSY_STATUSES:     # busy means running, nothing else
         return "room_busy", ""
     if needs in ("continue", "answer"):
@@ -215,7 +221,8 @@ def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gat
             "task": row.get("id") or "", "room": str(room.get("room_id") or ""),
             "room_status": str(room.get("status") or "").lower(), "waiting_min": _waiting_min(row, room, now),
             "why": _why(room), "blocked_on": _scrub.scrub(row.get("blocked_on"), WHY_LIMIT), "task_open": task_open,
-            "working": bool(working), "writing": bool(working if writing is None else writing), "merge_missing": str(room.get("merge_missing") or "")}
+            "working": bool(working), "writing": bool(working if writing is None else writing), "merge_missing": str(room.get("merge_missing") or ""),
+            "current": str(row.get("recommended_cid") or "")}     # the task's current attempt (`taskrows.current_attempts`): what a CURRENT_ONLY action needs
     last = last or room                   # the task's newest room: how the last attempt ended is its fact, not the file's mark
     if last.get("fail_detail") or room.get("fail_detail"):
         card["error"] = _scrub.error(last.get("fail_detail") or room["fail_detail"])

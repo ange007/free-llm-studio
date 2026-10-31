@@ -25,6 +25,7 @@ addDict({
     d_more: "ще дії", d_no_room: "У задачі немає кімнати: вирішувати нічого.", d_gate_off: "умови злиття не виконані{why}",
     d_why_shut: "«Злити» вимкнене і нічого не надсилає{why}. «Злити попри рев'ю» лишається видимим у картці й у списку кімнат як перекрите.",
     d_why_open: "Умови злиття виконані: «Злити» працює.", d_gate_open: "рев'ю не відмовляло: перекривати нічого",
+    d_not_current: "це не поточна спроба задачі: правки йдуть поточній ({c})",
     rv_c_park: "Лишити гілку й відпустити проєкт?", rv_c_extra: "{a}? Це піде мосту як рішення.", rv_sent: "передано в задачу",
     rv_decided: "рішення передано містку", rv_failed: "не вийшло: {e}",
     x_task: "знахідки окремою задачею", x_minors: "спершу дрібниці", x_preview: "підняти прев'ю",
@@ -58,6 +59,7 @@ addDict({
     d_more: "more actions", d_no_room: "The task has no room: nothing to decide.", d_gate_off: "merge conditions not met{why}",
     d_why_shut: "\"Merge\" is off and sends nothing{why}. \"Merge despite review\" stays visible on the card and in the room list as overruled.",
     d_why_open: "The merge conditions are met: \"Merge\" works.", d_gate_open: "review did not refuse: nothing to overrule",
+    d_not_current: "not the task's current attempt: fixes go to the current one ({c})",
     rv_c_park: "Keep the branch and release the project?", rv_c_extra: "{a}? It goes to the bridge as a decision.", rv_sent: "sent to the task",
     rv_decided: "decision passed to the bridge", rv_failed: "failed: {e}",
     x_task: "findings as a separate task", x_minors: "minors first", x_preview: "raise the preview",
@@ -94,7 +96,8 @@ const Review = (() => {
     const d = rv().decide;
     return DECIDE.map(k => {
       const busy = !!S.dec.pending, off = !d[k].on || busy;
-      const title = busy ? t("d_deciding") : d[k].off === "working" ? t("off_working") : off ? (k === "merge" ? t("d_gate_off", {why: rv().gate.why ? ": " + rv().gate.why : ""}) :
+      const title = busy ? t("d_deciding") : d[k].off === "working" ? t("off_working") : d[k].off === "not_current" ? t("d_not_current", {c: rv().current_attempt || "?"}) :
+                          off ? (k === "merge" ? t("d_gate_off", {why: rv().gate.why ? ": " + rv().gate.why : ""}) :
                           k === "overrule" ? t("d_gate_open") : t("d_no_room")) : "";
       return "<button type=button class='rv-btn " + CLS[k] + "' data-d=" + k + (off ? " disabled" : "") + (title ? " title='" + esc(title) + "'" : "") +
         ">" + esc(actionWord(k)) + "</button>";

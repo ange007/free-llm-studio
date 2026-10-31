@@ -163,11 +163,14 @@ def test_the_page_says_the_reviewer_it_came_from_and_the_attempts_list_agrees_wi
     assert out["from_reviewer"] == REV[:8] and _page(current=CID)["from_reviewer"] == ""
     rooms = [{"room_id": OLD, "cid": OLD, "status": "finished", "created": "2026-10-03T10:00:00Z"},
              {"room_id": CID, "cid": CID, "status": "finished", "created": "2026-10-03T21:00:00Z"}]
-    assert tp.default_room({"room": rooms[0]}, rooms) == CID, "the row names the older attempt; the page is about the newest"
+    # 2026-10-31: the page is about the task's current attempt (the row's `recommended_cid`), the room the card names and the door acts on
+    assert tp.default_room({"room": rooms[0], "recommended_cid": CID[:8]}, rooms) == CID
     running = rooms + [{"room_id": "cccccccc-0", "cid": "cccccccc-0", "status": "running", "created": "2026-10-03T12:00:00Z"}]
-    assert tp.default_room({"room": rooms[0]}, running) == "cccccccc-0", "unless one is live"
+    assert tp.default_room({"room": rooms[0], "recommended_cid": OLD[:8]}, running) == OLD, "a running room that is not the current attempt"
+    assert tp.default_room({"room": rooms[0]}, rooms) == OLD, "nothing ranked: the room the row names"
+    assert tp.default_room({}, rooms) == CID, "no row room either: the newest attempt"
     assert tp.default_room({"room": {"room_id": OLD}}, [{"room_id": REV, "review_of": CID}]) == OLD, "a reviewer's room is not an attempt"
-    shown = _page(rooms=rooms, current=tp.default_room({"room": rooms[0]}, rooms))
+    shown = _page(rooms=rooms, current=tp.default_room({"room": rooms[1], "recommended_cid": CID[:8]}, rooms))
     assert [a["current"] for a in shown["attempts"]] == [True, False], "newest on top is the current one"
 
 

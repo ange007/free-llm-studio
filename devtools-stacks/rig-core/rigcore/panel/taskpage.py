@@ -15,6 +15,7 @@ Pure rules: the host hands over the open task row, the task's rooms, the goal re
 import re
 import time
 
+import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.ladder as _ladder
 import rigcore.common.mergecode as _mergecode
@@ -201,12 +202,16 @@ def rounds_of(goal):
 
 
 def default_room(row, rooms):
-    """The room a page is about when no link names one: the newest task room that is running now, else the newest one, else the
-    room the task row names. The attempts list is newest first, so "current", the review and the diff agree with its top row."""
+    """The room a page is about when no link names one: the task's current attempt (`recommended_cid` of the row,
+    `taskrows.current_attempts` - the room the inbox card names and the decide door acts on), else the room the task row names, else
+    the newest attempt (a task nothing ranks yet). It was the newest running room, else the newest: a page about another attempt than
+    the card's, whose fix the door refused (2026-10-31)."""
     own = [r for r in rooms or [] if not r.get("review_of")]
-    live = [r for r in own if str(r.get("status") or "").lower() in _states.LIVE_STATUSES]
-    pick = sorted(live or own, key=lambda r: str(r.get("created") or ""), reverse=True)
-    return str(pick[0].get("room_id") or "") if pick else str((row.get("room") or {}).get("room_id") or "")
+    current = str((row or {}).get("recommended_cid") or "")
+    hit = next((r for r in own if current and _attemptrank.is_current(r.get("room_id") or r.get("cid"), current)), None)
+    named = str(((row or {}).get("room") or {}).get("room_id") or "")
+    newest = sorted(own, key=lambda r: str(r.get("created") or ""), reverse=True)
+    return str((hit or {}).get("room_id") or "") or named or (str(newest[0].get("room_id") or "") if newest else "")
 
 
 def _ladder_view(goal, room):
@@ -309,13 +314,15 @@ def card_of(card, working=False, writing=None):
                       for n in card.get("notes") or [] if isinstance(n, dict)][-6:]}
 
 
-def decide_of(has_room, gate, deciding=None, working=False, writing=None):
+def decide_of(has_room, gate, deciding=None, working=False, writing=None, not_current=False):
     """The four decisions and whether each can be used now, `{key: {on, off}}`. A disabled merge sends nothing: its `off`
     says why (the gate's own words are in `review.gate.why`) and the page draws a real `disabled` button. While a decision
     is being carried out (`deciding`) none can be used: a second click would be a second decision. While a room works on the
     task (`working`) its work is not decided on - the merge only while a room that can change the branch does (`writing`,
     `panel.working.working_key_off`): a running reviewer does not hold it. A gate shut by a refusal that is the owner's to decide
-    (`mergecode.OWNER_DECIDES`: a weak approval) keeps the merge live: pressing it IS that decision (`decide.card_merge`), as on the inbox card."""
+    (`mergecode.OWNER_DECIDES`: a weak approval) keeps the merge live: pressing it IS that decision (`decide.card_merge`), as on the inbox card.
+    The fix acts on the task's current attempt only (`inbox.CURRENT_ONLY`, the door's `admission.not_current_attempt`): on a page about
+    another attempt (`not_current`) it is off, `not_current`."""
     if not has_room:
         return {k: {"on": False, "off": "no_room"} for k in DECISIONS}
     if deciding:
@@ -324,6 +331,8 @@ def decide_of(has_room, gate, deciding=None, working=False, writing=None):
     merge_shut = shut and gate.get("code") not in _mergecode.OWNER_DECIDES
     out = {"merge": {"on": not merge_shut, "off": "gate" if merge_shut else None}, "fix": {"on": True, "off": None},
            "overrule": {"on": shut, "off": None if shut else "gate_open"}, "park": {"on": True, "off": None}}
+    for key in _inbox.CURRENT_ONLY if not_current else ():
+        out[key] = {"on": False, "off": "not_current"}
     for key in DECISIONS:
         if _working.working_key_off(key, working, writing):
             out[key] = {"on": False, "off": _working.WORKING_OFF}
@@ -350,6 +359,8 @@ def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), au
     room = by_id.get(current) or dict(row.get("room") or {})
     goal = goals.get(current) or {}
     has_room = bool(current)
+    attempt = str(row.get("recommended_cid") or "")          # the task's current attempt (`taskrows.current_attempts`)
+    not_current = has_room and not _attemptrank.is_current(current, attempt)
     live = dict(row, room=dict(row.get("room") or room)) if row else {}
     if row:
         card_out = _inbox.inbox_answer({project: {"open": [live]}}, {c: a for c, a in asks.items() if c == current}, rooms,
@@ -398,6 +409,7 @@ def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), au
                    "verdict": verdict_of(goal, room),
                    "overruled": bool(goal.get("review_overruled")), "rounds": rounds, "rounds_shown": ROUNDS_SHOWN,
                    "same_model": sum(1 for r in rounds if r["same_model"]), "findings": findings,
-                   "gate": checks["gate"], "decide": decide_of(has_room and not umbrella, checks["gate"], deciding, working, writing), "pending": deciding, "card": card_of(card, working, writing),
+                   "gate": checks["gate"], "decide": decide_of(has_room and not umbrella, checks["gate"], deciding, working, writing, not_current),
+                   "current_attempt": attempt[:8], "pending": deciding, "card": card_of(card, working, writing),
                    "comments": len(draft.get("comments") or []), "note": str(draft.get("note") or "")},
     }

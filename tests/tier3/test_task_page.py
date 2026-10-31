@@ -53,7 +53,9 @@ def _room(tmp_path, cid, task, tags, goal, card, age=600, created=3 * 3600):
                               created_at=iso(now - created), updated_at=iso(now - age))
     snap = tmp_path / "run-snapshots"
     (snap / "cards").mkdir(parents=True, exist_ok=True)
-    (snap / (cid + ".goal.json")).write_text(json.dumps(dict(goal, task=task, projects=["demo"], branch="task/x")), encoding="utf-8")
+    # `created` as the bridge writes it: which room continued the branch last (the task's current attempt) is read from it, not the file's ctime
+    (snap / (cid + ".goal.json")).write_text(json.dumps(dict(goal, task=task, projects=["demo"], branch="task/x", created=iso(now - created))),
+                                             encoding="utf-8")
     if card:
         (snap / "cards" / (cid + ".json")).write_text(json.dumps(card), encoding="utf-8")
 
@@ -359,6 +361,24 @@ def test_the_decision_buttons_send_what_was_chosen_and_a_disabled_merge_sends_no
     assert calls[2][1] == {"cid": CID, "note": "Please make manual wait for the admin."} and calls[3][1] == {"cid": CID, "action": "fix"}
     # the card's own extra actions are there too
     assert page.locator(".rv-menu button[data-x=reviewer]").count() == 1 and page.locator(".rv-menu button[data-x=buildfix]").count() == 1
+    context.close()
+
+
+def test_a_page_about_an_older_attempt_offers_no_fix_and_says_which_attempt_takes_it(browser, review_server_live):
+    # 2026-10-31: the door refuses a fix on a room that is not the task's current attempt; the page never offers what it refuses
+    base_url, _token, rs, tmp_path = review_server_live
+    _serve(rs, tmp_path)
+    context, page = _context(browser, "desk", "light")
+    calls = []
+    _open(page, base_url, cid=OLD, calls=calls)
+    _open_review(page)
+    fix = page.locator(".rv-headacts [data-d=fix]")
+    assert fix.is_disabled() and CID[:8] in (fix.get_attribute("title") or "")
+    fix.click(force=True)
+    fix.evaluate("b => b.click()")
+    page.wait_for_timeout(400)
+    assert calls == [], "a disabled fix sends nothing: %s" % calls
+    assert page.locator(".rv-headacts [data-d=park]").is_enabled(), "only the fix's door wants the current attempt"
     context.close()
 
 

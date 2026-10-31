@@ -25,7 +25,6 @@
 "devtools-stacks/rig-core/rigcore/merge/policy.py": 74,
 "devtools-stacks/rig-core/rigcore/outcome.py": 1,
 "devtools-stacks/rig-core/rigcore/panel/brief.py": 1,
-"devtools-stacks/rig-core/rigcore/panel/dash_tables.py": 1,
 "devtools-stacks/rig-core/rigcore/panel/dispatching.py": 4,
 "devtools-stacks/rig-core/rigcore/panel/ending.py": 1,
 "devtools-stacks/rig-core/rigcore/panel/rooms.py": 9,
@@ -57,5 +56,5 @@
 "devtools-stacks/rig-core/rigcore/telegram/topics.py": 49,
 "devtools-stacks/rig-core/rigcore/telegram/transport.py": 5
 },
-"total": 1729
+"total": 1728
 }
