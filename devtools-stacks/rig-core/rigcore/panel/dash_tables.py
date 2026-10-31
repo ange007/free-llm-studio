@@ -91,9 +91,9 @@ def _done_recent_for(done_dir, limit=20):
 
 def pick_task_room(rooms_by_cid, recommended_cid):
     """The room `dash_tasks()` shows for a task: its current attempt's own (`taskrows.current_attempts`, the reading the decide door
-    asks), when it is among `rooms_by_cid` (the rooms that may speak, listed this pass), else `None` - and then the task has no room on
-    its row, never another attempt's (2026-10-31: the row named the predecessor 58150580 while the current attempt was its heir 5b803737,
-    parked; the owner's fixes on rooms the cards named were refused 8 times).
+    asks), when it is among `rooms_by_cid` (the rooms that may speak as the current attempt, listed this pass), else `None` - and then the
+    task has no room on its row, never another attempt's (2026-10-31: the row named the predecessor 58150580 while the current attempt was
+    its heir 5b803737, parked; the owner's fixes on rooms the cards named were refused 8 times).
 
     rig-panel-2026-09-27-a-folded-item-reads-the-wrong-attempts-status: measured on pie-js-15 -
     `dash_tasks()` let whichever room the canvas happened to answer with last for a task's own `task`
@@ -176,6 +176,7 @@ def dash_tasks():
         # reached production (see the commit message).
         room_candidates = {}
         speakers = {}                                              # the same, only the rooms that may speak for their task
+        if_current = {}                                            # ... and those that speak when they are its current attempt
         by_tag_project = {}
         # rig-panel-34 (c): what this pass moved into `done/`, so the answer it returns is not the
         # list it read a moment before the move. Outside the `try` below, which rebinds `taken` on a
@@ -240,24 +241,26 @@ def dash_tasks():
                     room_candidates.setdefault(tag, {})[cid] = row
                     if _places.speaks_for_task(room.get("tags") or {}, _stores.goal(cid)):     # never a reviewer, never a room whose task moved on
                         speakers.setdefault(tag, {})[cid] = row
+                    if _places.speaks_for_task(room.get("tags") or {}, _stores.goal(cid), current=True):   # ... unless it is the current attempt, parked
+                        if_current.setdefault(tag, {})[cid] = row
                     by_tag_project[tag] = str((room.get("tags") or {}).get("project") or "")
                     if _taskwrite.close_task_on_verdict(cid, seen):
                         closed.add((str((room.get("tags") or {}).get("project") or ""), tag))
             # The task's current attempt (`taskrows.current_attempts`: `tasks()`'s fold, `attemptrank`, the reading `/api/tasks` serves the
-            # decide door) is the task's room when it may speak (`places.speaks_for_task`); when it may not (its task moved on) or the canvas
-            # does not list it, the row has NO room - never another attempt's: a card names the room its actions act on (2026-10-31, 8
-            # refused fixes). Only when nothing names a current attempt does the speaking room that worked last stand in.
+            # decide door) is the task's room, parked for the owner too (`places.speaks_for_task(current=True)`, owner decision 2026-10-31: the
+            # card names it and offers what its doors accept); when the canvas does not list it the row has NO room - never another attempt's
+            # (2026-10-31, 8 refused fixes). Only when nothing names a current attempt does the speaking room that worked last stand in.
             try:
                 recommended_cid = _taskrows.current_attempts()
             except Exception:                                    # noqa: BLE001 - falls back to the room that worked last
                 recommended_cid = {}
-            for tag, rooms_by_cid in speakers.items():
+            for tag, rooms_by_cid in if_current.items():
                 best = recommended_cid.get((by_tag_project.get(tag, ""), tag))
                 picked = pick_task_room(rooms_by_cid, best)
                 if picked is not None:
                     taken[tag] = picked
-                elif not best:
-                    taken[tag] = max(rooms_by_cid.values(), key=lambda r: str(r.get("updated") or ""))
+                elif not best and speakers.get(tag):
+                    taken[tag] = max(speakers[tag].values(), key=lambda r: str(r.get("updated") or ""))
         except Exception:                                          # noqa: BLE001 - the list is still useful
             taken = {}
         fix_recommended = {}                                       # {project: {task: cid}}: once per request, shared through remember_fix_inputs

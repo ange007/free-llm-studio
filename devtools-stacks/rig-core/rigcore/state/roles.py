@@ -17,7 +17,7 @@ The holder of an open task, first match wins:
     b  an attempt carrying the owner's decision the rig is carrying out
     c  an attempt that is working or waiting, or quiet, and whose task the rig did not stop it for as moved on: the newest by `created`
     d  the recommended attempt (`recommend`, the panel's one ranking `attemptrank`) of those eligible: the last room of its branch (`branch_tips`), not a helper,
-       not moved on, not superseded, created after the owner's last edit of the brief, its approved head on its branch and not only under an
+       not moved on (parked for the owner may: the pages name a parked current attempt), not superseded, created after the owner's last edit of the brief, its approved head on its branch and not only under an
        `attempt/` tag. When it is older than the newest eligible attempt the holder is `outranked_newer`
     e  none
 
@@ -151,10 +151,11 @@ def _base_room(row, goal, now, limits, fresh, bundle):
 
 
 def _eligible(room, goal, edit, bundle):
-    """May the room be the task's holder by `recommend`: not moved on or superseded, made after the owner's last edit of the brief, its approved
-    head on its branch."""
+    """May the room be the task's holder by `recommend`: not superseded, not moved on - except parked for the owner, which the current attempt
+    may be (`places.speaks_for_task(current=True)`, the pages' rule: owner decision 2026-10-31) - made after the owner's last edit of the brief,
+    its approved head on its branch."""
     goal = goal or {}
-    if _places.task_moved_on(goal) or goal.get("superseded_by"):
+    if (_places.task_moved_on(goal) and not _places.parked_for_owner(goal)) or goal.get("superseded_by"):
         return False
     if edit and room["created"] <= edit:
         return False

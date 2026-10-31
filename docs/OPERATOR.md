@@ -2895,8 +2895,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 ### A card names the task's current attempt and never offers what the door refuses (owner report, 2026-10-31)
 - Rule: every card and page that names "the room of a task" reads ONE answer, `taskrows.current_attempts` (`tasks()`'s fold, `attemptrank`: the list
   `/api/tasks` serves the decide door), and compares with ONE function, `attemptrank.is_current` (the door's `admission.not_current_attempt` too).
-  `dash_tables` puts the current attempt on the task row when it may speak (`places.speaks_for_task`), else NO room - never another attempt's;
-  the room that worked last stands in only when nothing names a current attempt. The task page opens on the current attempt (`taskpage.default_room`).
+  `dash_tables` puts the current attempt on the task row, else NO room - never another attempt's; the room that worked last stands in only when
+  nothing names a current attempt. The task page opens on the current attempt (`taskpage.default_room`).
+- Rule (owner decision 2026-10-31, narrowing the 2026-10-27 "a room whose task moved on speaks for nothing"): the task's CURRENT attempt speaks for
+  its task even when the rig parked it for the owner (`places.speaks_for_task(current=True)`, `places.parked_for_owner`: a "parked ..." stop); the card
+  names it and offers what its doors accept ("continue" through the resume door's own `room_run_check`, the fix). A superseded or older room, and
+  an attempt the owner abandoned ("abandoned ..."), still speak for nothing. The state model agrees: `roles._eligible` lets a parked attempt be the
+  holder by rank (rule d; rule c still never counts it as working), and it holds no place (`places.stale`).
 - Rule: an action whose door acts on the current attempt only (`inbox.CURRENT_ONLY`: the fix) is not offered on a card whose room is another attempt
   (`states.task_room`'s real reasons: a newer room asking or waiting for a yes, a ready branch, a newer room that failed - their own doors take any
   attempt), and is off on a task page about another attempt (`not_current`, the title names the current one).

@@ -80,14 +80,35 @@ def _dash(tmp_path, monkeypatch, current, rooms):
     return next(r for r in rs.dash_tasks()["demo-proj"]["open"] if r["id"] == DX)
 
 
-def test_the_row_never_names_the_predecessor_its_parked_current_attempt_superseded(tmp_path, monkeypatch):
+def test_the_row_names_the_parked_current_attempt_not_the_predecessor_it_superseded(tmp_path, monkeypatch):
     # live 2026-10-31: /api/tasks named 5b803737 (the heir, `operator_stopped: parked attempts_day`), the row and the gave-up card named
-    # 58150580 (the predecessor, `superseded_by` 5b803737) - the speaking room that worked last, because a parked room does not speak.
-    # A room whose task moved on still speaks for nothing (2026-10-27), so the row has no room; once the heir speaks again it is the room.
+    # 58150580 (the predecessor, `superseded_by` 5b803737) - the speaking room that worked last, because a parked room did not speak.
+    # Owner decision 2026-10-31: the current attempt speaks for its task even parked; the predecessor never does.
     _goal(tmp_path, PRED, {"task": DX, "superseded_by": HEIR[:8], "test_green": True})
     _goal(tmp_path, HEIR, {"task": DX, "inherit_of": PRED, "test_green": True, "operator_stopped": {"at": 1.0, "why": "parked attempts_day"}})
     row = _dash(tmp_path, monkeypatch, {("demo-proj", DX): HEIR}, _rooms((PRED, "paused", 60), (HEIR, "paused", 3600)))
-    assert row["room"] == {} and row["recommended_cid"] == HEIR[:8]
+    assert row["room"]["cid"] == HEIR[:8] and row["recommended_cid"] == HEIR[:8]
+
+
+def test_a_current_attempt_the_owner_abandoned_never_speaks(tmp_path, monkeypatch):
+    _goal(tmp_path, PRED, {"task": DX})
+    _goal(tmp_path, HEIR, {"task": DX, "operator_stopped": {"at": 1.0, "why": "abandoned 12345678"}})
+    row = _dash(tmp_path, monkeypatch, {("demo-proj", DX): HEIR}, _rooms((PRED, "finished", 60), (HEIR, "paused", 3600)))
+    assert row["room"] == {}, "no room - never the other attempt"
+
+
+def test_the_gave_up_card_of_a_parked_task_names_its_current_attempt_and_offers_continue_on_it():
+    from rigcore.panel import inbox as ib
+    room = {"room_id": HEIR, "cid": HEIR[:8], "status": "paused", "updated": "2026-10-30T16:40:00Z"}
+    row = {"id": DX, "boxes": 0, "todo": 0, "blocked_on": "", "depends_on": "", "age": 0.5, "room": room, "recommended_cid": HEIR[:8],
+           "owner_hold": {"kind": "attempts_day", "reason": "parked for the owner (attempts_day)"}}
+    asked = []
+    gates = {"room_run": lambda cid: asked.append(cid) or ("", "")}             # the resume door's own predicate (`room_run_check`)
+    card = ib.inbox_answer({"demo": {"open": [row]}}, gates=gates)["cards"][0]
+    assert (card["kind"], card["room"]) == ("gaveup", HEIR)
+    assert "continue" in [a["key"] for a in card["actions"] if a["on"]] and asked == [HEIR]
+    shut = ib.inbox_answer({"demo": {"open": [row]}}, gates={"room_run": lambda cid: ("no_tree", "its tree is gone")})["cards"][0]
+    assert "continue" not in [a["key"] for a in shut["actions"]], "offered only when its door would take it"
 
 
 def test_the_row_names_the_current_attempt_over_a_room_that_worked_later(tmp_path, monkeypatch):

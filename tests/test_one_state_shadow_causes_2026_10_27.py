@@ -5,7 +5,8 @@ A. One room list (`places.every_room`): the canvas held 126 rooms; the model rea
 B. A hand-over's heir holds the branch (`roles.branch_tips`): the model named the reviewed predecessor of four hand-overs and read a fix round as
    pending that the heir already was (the pages were right).
 C. A helper never speaks for a task, nor does a room whose task moved on (`places.speaks_for_task`): the task list named reviewer ac04d4c6 as
-   efi-i18n's room, and a room the rig stopped for a park as efi-dx's (the model was right).
+   efi-i18n's room, and a room the rig stopped for a park as efi-dx's (the model was right). Narrowed 2026-10-31 (owner): the task's CURRENT
+   attempt parked for the owner speaks, on the pages and in the model.
 D. The cause is the record of the room the row speaks for (`rooms.task_cause_fields`), not the task's newest record (the model was right).
 E. One ranking of attempts (`attemptrank.pick_recommended_attempt`): the model's copy had lost `replaced_by_newer`.
 """
@@ -57,12 +58,20 @@ def test_a_helper_and_a_room_whose_task_moved_on_never_speak_for_the_task():
     assert not places.speaks_for_task(dict(task, reviewof="abcd1234"), {})
     assert not places.speaks_for_task(task, {"operator_stopped": {"at": 1, "why": "parked split_person"}})
     assert places.speaks_for_task(task, {"operator_stopped": {"at": 1, "why": "panel stop"}}), "a person's pause is not a task that moved on"
+    # owner decision 2026-10-31: the task's CURRENT attempt parked for the owner speaks (its card names it); one the owner abandoned never does
+    assert places.speaks_for_task(task, {"operator_stopped": {"at": 1, "why": "parked split_person"}}, current=True)
+    assert not places.speaks_for_task(task, {"operator_stopped": {"at": 1, "why": "abandoned 12345678"}}, current=True)
+    assert not places.speaks_for_task(dict(task, reviewof="abcd1234"), {}, current=True)
 
 
-def test_a_quiet_room_the_rig_stopped_because_its_task_moved_on_is_not_the_holder():
+def test_a_quiet_room_the_rig_stopped_because_its_task_moved_on_is_not_working_but_a_parked_one_may_hold_by_rank():
     stopped = w.room(w.uid(1), T, status="paused", ago=60, created_ago=600)
     goals = {w.uid(1): w.goal(task=T, operator_stopped={"at": 1, "why": "parked split_person"})}
-    assert roles.classify_rooms(w.world([stopped], [T], goals), {}, w.NOW)[1] == {}
+    rooms, holders, _absent = roles.classify_rooms(w.world([stopped], [T], goals), {}, w.NOW)
+    assert holders[KEY]["cid"] == w.uid(1) and holders[KEY]["rule"] == "d", "parked for the owner: the current attempt by rank (2026-10-31)"
+    assert rooms[w.uid(1)]["holds_place"] is False, "it holds no place: its task moved on"
+    goals = {w.uid(1): w.goal(task=T, operator_stopped={"at": 1, "why": "abandoned 12345678"})}
+    assert roles.classify_rooms(w.world([stopped], [T], goals), {}, w.NOW)[1] == {}, "an attempt the owner abandoned never holds"
 
 
 # --------------------------------------------------------------------------------------- B. the heir holds the branch
@@ -161,7 +170,7 @@ def test_the_task_list_sees_a_room_past_the_first_page_and_never_names_a_reviewe
     rows = {r["id"]: r for r in rs.dash_tasks()["demo-proj"]["open"]}
     assert rows["old-one"]["room"].get("room_id") == old, "a room on the second page of the canvas list is the task's room"
     assert rows["reviewed"]["room"].get("room_id") == attempt, "a reviewer is never the task's room"
-    assert rows["parked"]["room"] == {}, "a room the rig stopped because its task moved on speaks for nothing"
+    assert rows["parked"]["room"].get("room_id") == moved, "the current attempt parked for the owner is the task's room (owner decision 2026-10-31)"
 
 
 # ------------------------------------------------------------------------------------------ the shadow's standing count

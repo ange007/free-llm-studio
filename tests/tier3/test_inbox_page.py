@@ -354,6 +354,47 @@ def test_the_gave_up_group_shows_three_folds_the_rest_and_says_the_reason_in_ukr
 FINISHED = "ffffffff-1111-2222-3333-444444444444"
 
 
+PARKED, PREDECESSOR = "5b803737-1111-2222-3333-444444444444", "58150580-1111-2222-3333-444444444444"
+
+
+def test_a_parked_tasks_card_names_its_current_attempt_and_continue_goes_to_it(browser, review_server_live):
+    # owner decision 2026-10-31 (vbb-dx-...-s1): the card named 58150580, the predecessor its heir 5b803737 superseded; the heir, parked for
+    # the owner, is the task's current attempt and the card's room, and "continue" acts on it
+    base_url, _token, rs, tmp_path = review_server_live
+    _serve(rs, tmp_path)
+    _task(tmp_path, "demo", "demo-parked")
+    now, branch = time.time(), "task/demo-parked-58150580"
+    tags = {"task": "demo-parked", "project": "demo", "branch": branch}
+    conftest.add_conversation(PREDECESSOR, "paused", tags=tags, created_at=iso(now - 5 * 3600), updated_at=iso(now - 60))
+    conftest.add_conversation(PARKED, "paused", tags=dict(tags, inheritof=PREDECESSOR[:8]), created_at=iso(now - 3 * 3600), updated_at=iso(now - 3600))
+    _park(rs, tmp_path, "demo", "demo-parked", PARKED)
+    snaps = tmp_path / "run-snapshots"
+    for cid, goal in ((PREDECESSOR, {"superseded_by": PARKED[:8], "created": iso(now - 5 * 3600)}),
+                      (PARKED, {"inherit_of": PREDECESSOR, "created": iso(now - 3 * 3600),
+                                "operator_stopped": {"at": now - 3600, "why": "parked attempts_day"}})):
+        (snaps / (cid + ".goal.json")).write_text(json.dumps(dict(goal, task="demo-parked", projects=["demo"], branch=branch)), encoding="utf-8")
+    rs._CACHE.clear()
+    calls = []
+    context, page = _context(browser, "desk", "light")
+    page.route(re.compile(r".*/api/dash/room$"), lambda route: calls.append(json.loads(route.request.post_data or "{}")) or
+               route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True})))
+    _open(page, base_url)
+    card = page.locator(".pcard.kind-gaveup", has_text="demo-parked")
+    card.wait_for(timeout=8000)
+    named = page.evaluate("async () => (await (await fetch('/api/inbox')).json()).cards.filter(c => c.task === 'demo-parked').map(c => c.room)")
+    assert named == [PARKED], named
+    assert card.locator("[data-a=continue]").is_enabled()
+    page.on("dialog", lambda dialog: dialog.accept("150"))
+    card.locator("[data-a=continue]").click()
+    if page.locator("dialog.ask[open]").count():
+        page.click("dialog.ask button[value=yes]")
+    deadline = time.time() + 4
+    while not calls and time.time() < deadline:
+        page.wait_for_timeout(50)
+    assert calls and calls[0].get("cid") == PARKED and calls[0].get("action") == "continue", calls
+    context.close()
+
+
 @pytest.mark.parametrize("size", ["desk", "p390"])
 def test_a_given_up_card_of_a_finished_room_can_be_continued_and_keeps_the_rooms_own_words_folded_without_markdown(browser, review_server_live, size):
     base_url, _token, rs, tmp_path = review_server_live

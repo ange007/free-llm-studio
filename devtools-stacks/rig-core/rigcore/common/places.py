@@ -107,10 +107,21 @@ def room_kind(tags, held):
     return "attempt" if tags.get("task") else "service"
 
 
-def speaks_for_task(tags, held):
+def parked_for_owner(held):
+    """True when the rig stopped this room because its task was parked for the owner (`review.parkhold`, a "parked ..." stop) - not because the owner
+    threw it away (`records.park_siblings`, "abandoned ...")."""
+    stop = (held or {}).get(OPERATOR_STOP)
+    return isinstance(stop, dict) and str(stop.get("why") or "").startswith("parked ")
+
+
+def speaks_for_task(tags, held, current=False):
     """True when a room tagged with a task may be the room that task is judged by: an attempt (`room_kind`) the rig did not stop because its task moved
-    on (`task_moved_on`: nobody comes back to it). The state model's holder rules and the task list's room both start from it."""
-    return room_kind(tags, held) == "attempt" and not task_moved_on(held)
+    on (`task_moved_on`: nobody comes back to it) - except the task's CURRENT attempt (`current`, `attemptrank.is_current`) parked for the owner
+    (`parked_for_owner`): it speaks, so the owner's card names it and offers what its doors accept (owner decision 2026-10-31). An attempt the owner
+    abandoned never speaks. The state model's holder rules and the task list's room both start from it."""
+    if room_kind(tags, held) != "attempt":
+        return False
+    return not task_moved_on(held) or (bool(current) and parked_for_owner(held))
 
 
 def stopped_by_hand(held):
@@ -526,4 +537,4 @@ def named(refusal):
 
 
 __all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
-           'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'SILENT_STATES']
+           'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'parked_for_owner', 'SILENT_STATES']
