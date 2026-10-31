@@ -1601,6 +1601,45 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `taskdone BRANCH:merged`, `breaker._landed`, `policy.REMEASURABLE_REFUSALS`, `panel/ending.RED`, `common/refusal.REFUSAL_TABLE`,
   `throughput._TP_MERGE_TEXT_RE`, the dispatcher's `blocked_code`.
 
+### A task lands as ONE squashed commit; a moved base is built on again; a refusal stays on its card (owner report, 2026-10-31)
+- Rule: every merge (`merge.finish.git_finish_branch`: the panel, Telegram, auto-merge, the fix loop) and the resolver's patch
+  (`merge.conflicts.apply_conflict_patch`) land as ONE commit on the base (`merge.squash`, owner decision 2026-10-27): `git merge --squash` of the
+  branch plus the task file's move to `done/` (with its Outcome section) in a scratch worktree cut from the base's head AS IT IS NOW, one commit
+  whose subject is the task id, whose body names the rooms, the branch at its head, the gate it passed and `file: <task> merged, task moved to
+  done/` (the line `mergetruth`'s probe and the throughput page find). The room's own commits are kept as `refs/rig/merged/<task>/<cid8>` (the
+  branch head, written after the advance; mirror-sync's `@carry` takes `refs/rig/merged` to the /srv/git mirror and so into the backup), then
+  the branch is deleted as before. A squash that adds nothing (only a generated file the base's copy won) is still the task's one, empty, commit.
+- Rule: the base advances in ONE place, `finish.advance_base` (both doors): a compare-and-swap of the ref when the base is not checked out,
+  else `git merge --ff-only` in the owner's checkout after checking the base is still the head the commit was built on. A base that moved
+  (another rig writer committed into it) is `BASE_MOVED`, never a refusal: the merge builds again on the new head, up to `MERGE_ATTEMPTS` (3).
+  A conflict is refused naming its files, the branch kept, the resolver or the room's reconcile round asked (`_conflict_result`, unchanged rule).
+  The canonical tree is the base's truth; the /srv/git mirror follows it (mirror-sync, within a minute; CT 109 runs no hook) - a merge is never
+  built "from the mirror", which can only be behind.
+- Why: the owner's merges of ced26954 (vue-block-builder, 2026-10-31 19:23:29), f389ff8c, 5737d2a7, 1b7a15f6, 7d25cc45 (2026-10-28) were refused
+  "не злилось (hint: Diverging branches can't be fast-forwarded ...)" by the old `_run_ff` (`merge/finish.py:938` on installed 2f702197): the merge
+  read the base at the start, built a `--no-ff` merge commit on it, and fast-forwarded minutes later. Between the two, review-server's
+  improvement task of the PREVIOUS merge ("task: <slug>-improvements proposed by the review of <slug>", `panel.improvefile` through
+  `split.commit_files`) landed on the base (7295edb at 19:23:06, 3da27b9 at 22:03:13). The tree lease did not stop it: in the bridge's container
+  the lease file is `/mnt/mega/.rig-leases/components.json`, which no host process sees
+  (`docs/TASKS/proposed/rig-bridge-2026-10-31-the-bridges-tree-lease-is-a-file-only-it-sees.md`).
+- Rule: a refused or failed owner's action stays on its card, in red, until the card moves on. The bridge writes `card_key`
+  (`common.cardkey.of(goal)`: branch, settled/test head, review verdict and head, merge gate and code, fix rounds, hygiene head, merged) beside
+  `reviews/<cid>.decision.result`; ONE reader, `panel.decisions.last_refusal` / `refusals_all`, gives the inbox and the task page the refusal while
+  the record's key is the same (a result from before the key: while fresh, 6 h), the card carries it as `refused {action, state, text, at}`
+  and `cards.js` draws «злити» не виконано, N хв тому: <why> (`i_lastRefused`) with the danger colour. The toast is unchanged.
+- Rule: files outside the task (the hygiene findings: junk, a mass deletion, a new root file, a big binary) are named on the merge card (the
+  refusal lists them) and stop only the AUTOMATIC merge: the gate's code is `mergecode.OUTSIDE`, one of `OWNER_DECIDES`, so the owner's press
+  merges them (`policy.owner_merge_allowed` records `hygiene_accepted_head`; a new head is judged afresh).
+- Rule: an index removal of a file whose matching ignore rule the BRANCH added is not a mass deletion: the rig's commit
+  (`git.untrack_newly_ignored_cmd`) and the hygiene gate ask the same predicate, `git.NEWLY_IGNORED_FN` (the gate reads the branch's own
+  `.gitignore` blobs, `rig_ref_ignores`). Why: cdec7488's pie-js-untrack-example-bundles was refused "масове видалення: 1" for the 7 bundles its
+  own task untracked.
+- Check: `rig/slot-test <slot> tests/test_merge_is_one_squashed_commit_2026_10_31.py tests/test_untracked_on_purpose_is_not_a_mass_deletion_2026_10_31.py
+  tests/test_a_refused_action_stays_on_its_card_2026_10_31.py tests/tier2/test_a_refused_action_on_its_card_api_2026_10_31.py`, and `--tier3
+  tests/tier3/test_a_refused_action_on_its_card_page_2026_10_31.py`. Install: rigcore (merge/finish, merge/squash, merge/conflicts, merge/policy,
+  gate/hygiene, git, records, common/cardkey, common/mergecode, panel/decisions, inbox, taskpage, pageactions, throughput) on CT 109 and the bridge
+  restart; review-server restart for the panel; `review-panel/cards.js`; `mirror-sync` + `mirror-sync.conf` on VM 105 (rig-ship).
+
 ### Read the branch, never the status
 - Rule: a room's `finished` status, or a `branch` tag, does not prove work happened.
 - Why: specified tasks once produced zero commits across repeated runs while reporting `finished` mid-thought
