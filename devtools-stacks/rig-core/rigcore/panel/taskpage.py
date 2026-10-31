@@ -331,14 +331,14 @@ def decide_of(has_room, gate, deciding=None, working=False, writing=None):
 
 
 def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), automerge=False, asks=None, current="",
-              draft=None, deciding=None, reviewer="", gates=None, working=None, limits=None, writing=None):
+              draft=None, deciding=None, reviewer="", gates=None, working=None, limits=None, writing=None, refusals=None):
     """The whole answer. `row` is the open task's `/api/dash/tasks` row (`{}` for a task already closed), `rooms` the task's
     rooms (`/api/dash/rooms` rows), `goals` `{room id: goal record}`, `card` the current room's card record (`/api/card`),
     `siblings` the project's open rows (stages, dependencies), `closed` the ids closed lately, `asks` the bridge's open
     questions (`inbox.asks_from_state`), `current` the room the page is about, `draft` the owner's unsent comments, `deciding` the owner's decision the rig is
     carrying out for `current` (`decisions.pending`), `reviewer` the reviewer's room the link came from (`roomref`), `gates` the host's questions the card's actions
     obey (`inbox` module text). `working`/`writing`: a room of the task is active / one that can change the branch is (`panel.working`), read
-    from `rooms` when not given."""
+    from `rooms` when not given. `refusals`: `{room id: refusal}` of the task's rooms (`decisions.last_refusal`), shown on the owner's card as on the inbox."""
     row, card, draft, goals, asks = row or {}, card or {}, draft or {}, goals or {}, asks or {}
     if working is None:
         working, writing = any(_working.room_active(r) for r in rooms or []), any(_working.room_writes(r) for r in rooms or [])
@@ -353,7 +353,8 @@ def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), au
     live = dict(row, room=dict(row.get("room") or room)) if row else {}
     if row:
         card_out = _inbox.inbox_answer({project: {"open": [live]}}, {c: a for c, a in asks.items() if c == current}, rooms,
-                                       [project] if automerge else (), deciding={current: deciding} if deciding else None, gates=gates, limits=limits)
+                                       [project] if automerge else (), deciding={current: deciding} if deciding else None, gates=gates, limits=limits,
+                                       refusals=refusals)
         asked = {**(row.get("room") or {}), "deciding": deciding, "ask_open": current in asks and not _inbox.ask_is_stale(asks[current], (row.get("room") or {}).get("status"))}
         asked["dead"] = _states.room_dead(asked, time.time(), limits)
         answer = _states.task_state(row, asked, [r.get("id") for r in siblings], automerge)

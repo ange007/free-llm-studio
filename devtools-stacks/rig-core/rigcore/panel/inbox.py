@@ -208,7 +208,8 @@ def _tried(rooms):
                                           "note": _scrub.plain(r.get("outcome_note") or r.get("merge_why") or "", 160)} for r in rows[:TRIED_SHOWN]]}
 
 
-def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False, tried=None, writing=None):
+def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False, tried=None, writing=None,
+          refused=None):
     card = {"id": "%s:%s/%s" % (kind, project, row.get("id") or room.get("room_id") or ""), "kind": kind,
             "group": group, "state": answer["state"], "reason": answer["reason"], "project": project,
             "task": row.get("id") or "", "room": str(room.get("room_id") or ""),
@@ -218,6 +219,8 @@ def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gat
     last = last or room                   # the task's newest room: how the last attempt ended is its fact, not the file's mark
     if last.get("fail_detail") or room.get("fail_detail"):
         card["error"] = _scrub.error(last.get("fail_detail") or room["fail_detail"])
+    if refused:                         # the owner's last action on this room was refused and the card has not moved on (`decisions.last_refusal`)
+        card["refused"] = dict(refused, text=_scrub.scrub(refused.get("text"), 400))
     if ask:
         card["ask"] = {key: ask[key] for key in ("question", "options", "multi", "default", "wait_minutes", "chosen")}
         # a question the bridge kept no text for (a prose one) is said to be missing, never shown as empty; a
@@ -287,7 +290,7 @@ def _line(project, row, answer, cid, parent_of, stages_of):
     return line
 
 
-def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None, extra=()):
+def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None, extra=(), refusals=None):
     """`{cards, info, rig, stopped, closed, count, gaveup, open, groups}`.
 
     `tasks` is `/api/dash/tasks` (`{project: {open: [row...]}}`), `asks` the open questions
@@ -302,6 +305,8 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     the rig's room limits (`states.room_limits`): past the stuck one, a room that says it runs does not speak for its task. `stopped` is the tasks the rig opens
     no room on by itself, a line each like `rig`'s (`states.STOP_CODES`, `stop` the code), and `rig` holds only the tasks the rig acts on.
     `extra` are cards of the owner's that are not a task's (a toolchain pack to admit, `panel.packforms.cards`): sorted and counted with the rest.
+    `refusals` is `{room id: refusal}` (`decisions.refusals_all`): the owner's last action on that room was refused and the card has not moved on
+    since - the card carries it as `refused` and says it in red.
     """
     gates = gates or {}
     now = time.time() if now is None else now
@@ -346,7 +351,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
                 cards.append(_card(kind, group, row, room, project, answer, now, ask, newest.get((project, row.get("id"))), gates,
                               working=(project, row.get("id") or "") in busy or _working.room_active(room),
                               writing=(project, row.get("id") or "") in writing or _working.room_writes(room),
-                              tried=tried.get((project, row.get("id")))))
+                              tried=tried.get((project, row.get("id"))), refused=(refusals or {}).get(cid) if cid else None))
             else:
                 line = _line(project, row, answer, cid, parent_of, stages_of)
                 umbrella = answer["reason"]["code"] in ("umbrella", "umbrella_stuck")
@@ -369,7 +374,8 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
             continue
         answer = {"state": "needs", "next_actor": "owner", "reason": {"code": "ask", "vars": {}}}
         card = _card("ask", "ask", {"id": task}, {"room_id": cid, "status": status_of.get(cid, "")}, project, answer, now, ask,
-                     gates=gates, task_open=False, working=(project, task) in busy, writing=(project, task) in writing)
+                     gates=gates, task_open=False, working=(project, task) in busy, writing=(project, task) in writing,
+                     refused=(refusals or {}).get(cid))
         if not card["actions"]:                            # a room that cannot take the answer, on no open task: nothing to decide
             info.append(_stale_ask(project, task, cid, ask))
             continue

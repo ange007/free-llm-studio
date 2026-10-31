@@ -10,7 +10,7 @@ addDict({
     i_ago: "{t} тому", i_default: "за замовчуванням", i_deadline: "без відповіді за {n} хв кімната візьме: {d}",
     i_textPh: "або свою відповідь…", i_reasonPh: "причина відмови (необов'язково)", i_tgNote: "Повідомлення в Telegram буде оновлено.",
     i_delivered: "Передано кімнаті.", i_failed: "Не вдалося: {e}", i_done: "Зроблено.", i_refused: "Кімната не прийняла: {e}",
-    i_handed: "Передано rig. Виконує - результат скажу тут.", i_decDone: "Виконано: {e}", i_decQueued: "Прийнято, чекає: {e}", i_decRefused: "Не виконано: {e}",
+    i_handed: "Передано rig. Виконує - результат скажу тут.", i_decDone: "Виконано: {e}", i_decQueued: "Прийнято, чекає: {e}", i_decRefused: "Не виконано: {e}", i_lastRefused: "«{a}» не виконано, {t}: {e}",
     i_decSlow: "rig не відповів за 5 хв - рішення не втрачено, стан на сторінці задачі.",
     i_min: "{n} хв", i_hour: "{n} год", i_day: "{n} д",
     i_splitting: "Lead розбиває задачу. Це кілька хвилин.", i_split_split: "Розбито на {n} етапів.",
@@ -96,7 +96,7 @@ addDict({
     i_ago: "{t} ago", i_default: "default", i_deadline: "with no answer in {n} min the room takes: {d}",
     i_textPh: "or your own answer…", i_reasonPh: "reason for refusing (optional)", i_tgNote: "The Telegram message will be updated.",
     i_delivered: "Passed to the room.", i_failed: "Failed: {e}", i_done: "Done.", i_refused: "The room did not take it: {e}",
-    i_handed: "Passed to the rig. It is carrying it out - the outcome will show here.", i_decDone: "Done: {e}", i_decQueued: "Accepted, waiting: {e}", i_decRefused: "Not done: {e}",
+    i_handed: "Passed to the rig. It is carrying it out - the outcome will show here.", i_decDone: "Done: {e}", i_decQueued: "Accepted, waiting: {e}", i_decRefused: "Not done: {e}", i_lastRefused: "\"{a}\" was not done, {t}: {e}",
     i_decSlow: "The rig has not answered in 5 min - the decision is not lost; the task page shows where it stands.",
     i_min: "{n} min", i_hour: "{n} h", i_day: "{n} d",
     i_splitting: "The lead is splitting the task. It takes a few minutes.", i_split_split: "Split into {n} stages.",
@@ -225,6 +225,14 @@ const Cards = (() => {
 
   // The room's own words, in the language it wrote them, folded: they are evidence, not the card's message.
   const says = c => c.why ? "<details class=says><summary>" + esc(t("i_roomSays")) + "</summary><div class=why>" + foreign(c.why) + "</div></details>" : "";
+  // The owner's last action on this room that was refused or failed (`c.refused`, rigcore.panel.decisions): a red line on the card until the
+  // card's state moves on - a refusal is never only a toast that came and went (2026-10-31: refused merges came back as the same card).
+  function refusedHtml(r){
+    if(!r) return "";
+    const key = "a_" + r.action, label = t(key) === key ? r.action : t(key);
+    const at = Date.parse(r.at || ""), when = isNaN(at) ? "" : t("i_ago", {t: ageWord(Math.max(0, Math.round((Date.now() - at) / 60000)))});
+    return "<div class='ferr t-bad' data-refused>" + esc(t("i_lastRefused", {a: label, t: when, e: r.text || r.state || ""})) + "</div>";
+  }
   // The task file's own words a reason quotes (a decision's, a contradiction's, what blocks it): foreign text, folded.
   const fold = (summary, raw) => raw ? "<details class=says><summary>" + esc(summary) + "</summary><div class=why>" + foreign(raw) + "</div></details>" : "";
   const taskSays = reason => { const v = (reason && reason.vars) || {}; return fold(t("i_taskSays"), v.what || v.why); };
@@ -279,7 +287,7 @@ const Cards = (() => {
     const text = reasonText(c);
     const body = (c.kind === "confirm" && c.pending ? "<div class=q><code>" + esc(c.pending) + "</code></div>" : "") +
       (text ? "<div class=rs>" + text + "</div>" : "") + (c.kind !== "confirm" ? taskSays(c.reason) : "") +
-      (c.kind !== "confirm" ? says(c) : "") + (c.kind === "gaveup" ? triedHtml(c) : "") + failHtml(c.error);
+      (c.kind !== "confirm" ? says(c) : "") + (c.kind === "gaveup" ? triedHtml(c) : "") + failHtml(c.error) + refusedHtml(c.refused);
     const reason = c.kind === "confirm"
       ? "<input type=text data-reason placeholder='" + esc(t("i_reasonPh")) + "' aria-label='" + esc(t("i_reasonPh")) + "'>" : "";
     const acts = actionsHtml(c.actions.filter(x => !own || DECISIONS.indexOf(x.key) < 0), x => t("a_" + x.key));

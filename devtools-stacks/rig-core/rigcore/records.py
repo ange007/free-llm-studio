@@ -16,6 +16,7 @@ import requests
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
+import rigcore.common.cardkey as _cardkey
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.waits as _waits
@@ -444,9 +445,14 @@ def set_binding_tier(key, name):
 
 
 def decision_result(cid, payload, state, text, results=None):
-    """The outcome for the panel: reviews/<cid>.decision.result - not *.json, which take_reviews reads."""
+    """The outcome for the panel: reviews/<cid>.decision.result - not *.json, which take_reviews reads. `card_key` is the card's state the
+    outcome was given in (`common.cardkey`): the panel shows a refusal on the card until the card's state moves on (`panel.decisions`)."""
+    try:
+        card_key = _cardkey.of(recall_goal(cid))
+    except Exception:                                            # noqa: BLE001 - an unread record shows the refusal for its fresh hours
+        card_key = None
     body = {"cid": cid, "id": str((payload or {}).get("id") or ""), "action": (payload or {}).get("action"),
-            "state": state, "text": text, "at": datetime.utcnow().isoformat() + "Z",
+            "state": state, "text": text, "at": datetime.utcnow().isoformat() + "Z", "card_key": card_key,
             "results": [[str(p), str(s), str(d)[:300]] for p, s, d in (results or [])]}
     try:
         _fs.write_json(os.path.join(_config.REVIEW_DIR, "%s.decision.result" % cid), body, keep=False,

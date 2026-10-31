@@ -48,6 +48,17 @@ def deciding_now():
     return _legacy_panel._rigcore_decisions.pending_all(_legacy_panel.REVIEW_DIR) if _legacy_panel._rigcore_decisions else {}
 
 
+def refusals_now():
+    """`{room id: refusal}`: the owner's refused actions their cards still show (`rigcore.panel.decisions.refusals_all`), for the inbox."""
+    if not _legacy_panel._rigcore_decisions:
+        return {}
+    try:
+        return _legacy_panel._rigcore_decisions.refusals_all(_legacy_panel.REVIEW_DIR, _stores.goal)
+    except Exception as error:                                 # noqa: BLE001 - an unread result costs its red line, never the inbox
+        _legacy_panel.note_action("decision results NOT read", "-", str(error)[:160])
+        return {}
+
+
 def room_limits_now():
     """The rig's room limits (`states.room_limits` of the policy's `panel:` block), what `/api/now` judges a quiet or stuck room by: every page that states
     a task reads it, so the inbox, projects and the task page say what Now says of a room that says it runs and has said nothing for a day."""
@@ -133,7 +144,8 @@ def panel_inbox():
         return {"error": "rigcore.panel.inbox is not installed on this host: " + _legacy_panel.RIGCORE_NOW_WHY}
     answer = _legacy_panel._rigcore_inbox.inbox_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"),
-        automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now(), extra=owner_pack_cards() + owner_sync_cards())
+        automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now(), extra=owner_pack_cards() + owner_sync_cards(),
+        refusals=refusals_now())
     inbox_say_closed(answer.get("closed"))
     return answer
 
@@ -255,7 +267,9 @@ def task_page_answer(query):
         project in (automerging_now() if _legacy_panel._rigcore_inbox else ()), bridge_asks(), current,
         _taskrows.load_draft(current) if current else {}, _legacy_panel._rigcore_decisions.pending(_legacy_panel.REVIEW_DIR, current) if current else None, reviewer,
         inbox_gates(), _legacy_panel._rigcore_working.task_working(live, project, task), limits=room_limits_now(),
-        writing=_legacy_panel._rigcore_working.task_working(live, project, task, writers_only=True))
+        writing=_legacy_panel._rigcore_working.task_working(live, project, task, writers_only=True),
+        refusals={i: got for i in goals for got in [_legacy_panel._rigcore_decisions.last_refusal(_legacy_panel.REVIEW_DIR, i, goals[i])] if got}
+        if _legacy_panel._rigcore_decisions else None)
     page["held"] = hold_of(project, task)
     return page, 200
 
