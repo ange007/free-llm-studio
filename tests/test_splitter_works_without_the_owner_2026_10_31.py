@@ -256,6 +256,23 @@ def test_a_grep_whose_meaning_is_not_plain_or_that_has_no_room_is_left_to_the_ru
     assert sp.runnable_check(full, PROJECT, exists) == full, "three files already: no room for the spec"
 
 
+def test_a_new_spec_the_check_runs_but_the_stage_forgot_to_list_is_its_new_file(tmp_path):
+    """2026-10-27, 6 parks: 'the check's test X is not one of the stage's own files'."""
+    root = _repo(tmp_path, {"big-1": BIG})
+    plan = _first(new_files=[], steps=["Change src/a.ts", "Change src/b.ts"])
+    model = _model(plan)
+    res = _go(tmp_path, root, model)
+    stage = res["plan"]["stages"][0]
+    assert res["status"] == "split" and len(model.calls) == 1, res.get("why")
+    assert stage["new_files"] == ["src/__tests__/ab.test.ts"] and "ab.test.ts" in stage["steps"][0]
+    # a spec that is already on the base is not this case: it passes before the stage and proves nothing
+    (root / "src" / "__tests__" / "ab.test.ts").write_text("test('x', () => {})\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "spec")
+    again = _go(tmp_path, root, _model(plan))
+    assert again["status"] == "person"
+
+
 # ------------------------------------------------------------------------------------------ 5. a refusal that is left says what to decide
 
 def test_a_refusal_that_is_left_names_what_a_person_decides(tmp_path):

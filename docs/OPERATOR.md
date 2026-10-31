@@ -2969,6 +2969,39 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: pie-js-25 and pie-js-29 left two specs green forever that tested other specs' text, and a room repeated the pattern in
   plugin-locales s3 (operator triage 2026-10-31).
 - Apply: the task-writing skill and the review packet reject a source-text assertion; a reviewer names it as a finding.
+### The splitter works without the owner (2026-10-31)
+- Measured (CT 109 journal 2026-10-27..31, gateway spend log on 104): 42 splitter calls - 19 split, 19 "the lead lane did not answer", 4
+  refused by the rules for their form; each failure was an owner `split` card. Causes: (1) the head of `lead` (kimi-k3.1-pro, opencode-go)
+  answered EVERY call that carried `temperature: 0` with HTTP 400 "invalid temperature: only 1 is allowed for this model" (0.5 s; 129 requests
+  on 2026-10-27 alone; the row's `drop_params: true` does not drop it), so every split, scout and lead review fell to the free fallbacks;
+  (2) those are reasoning models that often spend the whole `max_tokens` thinking (minimax-m3.1-flash: 86 of 162 split answers at the 12000
+  cap, 60-70 s each; Qwen3.8-27B 22 of 29, 200-290 s), and an empty answer cut by the limit was asked again twice on the same lane;
+  (3) 11 of the 16 timeouts had one link that hung for its row's whole 300 s (step-5-preview, glm-5.3-flash, gemini-3.8-flash) while the
+  split's own deadline (`SPLIT_DEADLINE_S`) was 300 s: the gateway moved to the next link as the splitter hung up, and that answer was paid
+  and thrown away. With the head answering, kimi-k3.1-pro returns a 1.2-2.4 k-token plan in 59-95 s (probe on two real split prompts).
+- Rule: the rig's single completions (`split.gateway_complete`: splitter, scout, plan; `gateway.gateway_chat_completion`: review-static,
+  arbiter, lead review) send NO `temperature`. Each attempt asks the gateway for a per-link timeout of half its wait (`split.link_timeout`,
+  the request's `timeout`, which the router takes over the row's and the chain clock still caps; at least `MIN_LINK_S` 60 s), so a hung
+  link leaves time for the next one inside the split's 300 s. An empty answer with `finish_reason: length` is returned at once as a
+  cut-off answer (`Answer.finish`): the splitter asks for a shorter plan, then the other lane; the planner asks once shorter.
+- Rule: "one stage is not a split" no longer asks a person. A valid one-stage plan where two were asked for: a task whose ladder ENDED (the
+  dispatcher passes `ended`, the panel's resplit door passes it for a stage) and whose id may still be cut gets that one stage as its next
+  brief (`<task>-sN-...-s1-<slug>`, the burned rooms' sections in it, a fresh ladder - not the burned brief again); any other task gets
+  `run_whole: <date> by the splitter (its plan was one stage)` - what the card's `whole` door writes - loses a person mark of ours, and is
+  dispatched as it is (status `whole`). A stage of a stage is never cut again: it runs whole.
+- Rule: form refusals are mended by rule in `split.repair_plan`/`_repair_stage` before the model is asked again, one rule per question:
+  steps too many or too long -> `split.normal_steps` merges consecutive steps into at most 6 lines and cuts a line at a word (at most
+  `MAX_STEP_CHARS` 240), the plan's own steps kept whole in the stage file under `## Steps in full (as planned)`; a check the runner cannot
+  read -> `split.runnable_check` drops a redirect (`2>&1`, `>/dev/null`), an output trimmer piped after a step (`| tail`, `| head`, `| cat`),
+  reads `;` as `&&`, and turns `[!] grep -q[EFi] <text> <file>` into a NEW vitest spec beside the stage's code that reads the file and
+  expects the same (a first step writes it), only where vitest runs and the stage has room for a third file; a basic grep with `\|` or `+`,
+  a pipe into anything else, or `||` is not a rule's call. What is still refused names what a person decides (`split.person_decides`:
+  "a person decides: ..." in the `blocked_on` mark and the card).
+- The waiting `split` cards are re-attempted through their own door, never by hand-editing the file: the card's `resplit` button
+  (Ukrainian label on the page), or `POST /api/dash/task {"action": "split", "project": ..., "task": ...}` - the panel unmarks the person
+  mark and runs `rigcore.panel.taskfile.resplit` with the installed splitter; `GET /api/dash/task-job` says how it went.
+- Check: `rig/slot-test <slot> tests/test_splitter_works_without_the_owner_2026_10_31.py tests/test_task_split.py tests/test_split_mends_plan_faults.py`.
+  Task: `docs/TASKS/done/rig-dispatch-2026-10-27-the-lead-splitter-ends-most-splits-with-a-person.md`.
 
 ## 8. Shadow modes and pending switches (the register)
 

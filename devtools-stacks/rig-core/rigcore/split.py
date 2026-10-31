@@ -602,6 +602,13 @@ def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=No
     for path in [p for p in files if not exists(p) and (_is_test(p) or (isdir(os.path.dirname(p)) and any(os.path.basename(p) in str(s) for s in stage["steps"])))]:
         files.remove(path)
         new.append(path)
+    # the check runs a NEW spec the stage forgot to list (6 parks on 2026-10-27, "the check's test X is not one of the stage's own files"): it is the
+    # stage's new file - a spec that already exists on the base stays refused (it proves nothing), and so does one with no room or no directory
+    for step in _plan.plan_check(stage.get("check"))[0]:
+        spec = str(step["args"].get("spec") or "")
+        if spec and _is_test(spec) and spec not in files + new and not exists(spec) and len(files) + len(new) < MAX_FILES_PER_STAGE \
+                and _anchored(spec, isdir):
+            new.append(spec)
     if scripts:
         stage = dict(stage, check=_plan.direct_check(stage.get("check"), scripts))
     renames = {}
