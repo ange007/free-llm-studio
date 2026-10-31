@@ -4,7 +4,7 @@ project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:
-  - "measured 2026-10-31 over the 28 projects under ~/Domains the rooms work in (kontrl, vicus, koopa, ohorona, ohorona-online, piaro*, shariki, tj, auctia, vagonka, omnipay-interkassa, php-foundation, libs/*, components/*): none ships phpstan.neon, phpcs.xml, .php-cs-fixer.php or pint.json; eslint config in 7; prettier in none"
+  - "measured 2026-10-31 over the 28 projects the rooms work in (kontrl, vicus, koopa, ohorona, ohorona-online, piaro*, shariki, tj, auctia, vagonka, omnipay-interkassa, php-foundation, libs/*, components/*): none ships a PHPStan, PHP_CodeSniffer, PHP-CS-Fixer or Laravel Pint config; an ESLint config in 7; a Prettier config in none"
   - "devtools-stacks/app-host-scripts/sk-validate.py:850-905 runs phpstan/phpcs only when find_up finds the project's own config and vendor/bin/phpstan exists; otherwise it adds the NOTE 'phpstan: не налаштовано' and the PHP file is checked by php -l only"
   - "PHPStan level 0 reports unknown classes, functions and methods, wrong argument counts and undefined variables; classes with __callStatic/__get (Laravel facades, Eloquent models) are accepted at level 0, so a Laravel project is quiet enough without Larastan"
   - "devtools-stacks/rig-core/rigcore/gate/validate.py:126 _validate_new_errors_only already compares a branch's TS/Vue errors with the same files on the canonical tree and keeps only new ones; lint_gate_run (validate.py:296) has no such comparison"
