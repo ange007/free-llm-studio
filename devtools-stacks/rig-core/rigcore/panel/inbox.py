@@ -215,7 +215,7 @@ def _tried(rooms):
 
 
 def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False, tried=None, writing=None,
-          refused=None):
+          refused=None, queued=None):
     card = {"id": "%s:%s/%s" % (kind, project, row.get("id") or room.get("room_id") or ""), "kind": kind,
             "group": group, "state": answer["state"], "reason": answer["reason"], "project": project,
             "task": row.get("id") or "", "room": str(room.get("room_id") or ""),
@@ -228,6 +228,8 @@ def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gat
         card["error"] = _scrub.error(last.get("fail_detail") or room["fail_detail"])
     if refused:                         # the owner's last action on this room was refused and the card has not moved on (`decisions.last_refusal`)
         card["refused"] = dict(refused, text=_scrub.scrub(refused.get("text"), 400))
+    if queued:                          # the owner's start that met a full rig waits for the next free lane, or the door refused it then (`ownerstarts`)
+        card["queued"] = dict(queued, text=_scrub.scrub(queued.get("text"), 400))
     if ask:
         card["ask"] = {key: ask[key] for key in ("question", "options", "multi", "default", "wait_minutes", "chosen")}
         # a question the bridge kept no text for (a prose one) is said to be missing, never shown as empty; a
@@ -297,7 +299,13 @@ def _line(project, row, answer, cid, parent_of, stages_of):
     return line
 
 
-def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None, extra=(), refusals=None):
+def starts_of(starts, project, task, cid):
+    """The owner's start recorded for this task or its room (`ownerstarts.by_target`), else None."""
+    starts = starts or {}
+    return starts.get("task:%s/%s" % (project, task)) or (starts.get("room:" + str(cid)[:8]) if cid else None)
+
+
+def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None, extra=(), refusals=None, starts=None):
     """`{cards, info, rig, stopped, closed, count, gaveup, open, groups}`.
 
     `tasks` is `/api/dash/tasks` (`{project: {open: [row...]}}`), `asks` the open questions
@@ -313,7 +321,8 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     no room on by itself, a line each like `rig`'s (`states.STOP_CODES`, `stop` the code), and `rig` holds only the tasks the rig acts on.
     `extra` are cards of the owner's that are not a task's (a toolchain pack to admit, `panel.packforms.cards`): sorted and counted with the rest.
     `refusals` is `{room id: refusal}` (`decisions.refusals_all`): the owner's last action on that room was refused and the card has not moved on
-    since - the card carries it as `refused` and says it in red.
+    since - the card carries it as `refused` and says it in red. `starts` is `ownerstarts.by_target`: the owner's start that met a full rig waits
+    for the next free lane - the card (or the rig's line) carries it as `queued`.
     """
     gates = gates or {}
     now = time.time() if now is None else now
@@ -358,9 +367,13 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
                 cards.append(_card(kind, group, row, room, project, answer, now, ask, newest.get((project, row.get("id"))), gates,
                               working=(project, row.get("id") or "") in busy or _working.room_active(room),
                               writing=(project, row.get("id") or "") in writing or _working.room_writes(room),
-                              tried=tried.get((project, row.get("id"))), refused=(refusals or {}).get(cid) if cid else None))
+                              tried=tried.get((project, row.get("id"))), refused=(refusals or {}).get(cid) if cid else None,
+                              queued=starts_of(starts, project, row.get("id") or "", cid)))
             else:
                 line = _line(project, row, answer, cid, parent_of, stages_of)
+                queued = starts_of(starts, project, row.get("id") or "", cid)
+                if queued:
+                    line["queued"] = queued
                 umbrella = answer["reason"]["code"] in ("umbrella", "umbrella_stuck")
                 stop = _states.stop_of(row) if _states.is_stopped(answer) or umbrella else {}
                 if stop:                                   # the rig does not act on it, and nobody has to: not the rig's work (an umbrella goes where its project goes)

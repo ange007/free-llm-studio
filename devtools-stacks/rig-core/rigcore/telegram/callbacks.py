@@ -419,7 +419,7 @@ def cb_a_pause_resume_stop(tap):
     if action == "resume":
         ok, why = _admission.may_resume(cid, operator=True)         # a resume is a start: the one gate (a person's own: it lifts their stop)
         if not ok:
-            toast("Не можна: %s" % why[:150])
+            toast(_admission.queue_owner_resume(cid, why) or "Не можна: %s" % why[:150])      # a full rig queues it (`common.ownerstarts`)
             return
     _canvas.agent_control(cid, action)
     if action != "resume":
@@ -443,7 +443,7 @@ def cb_a_retry(tap):
         # take the button away first: a second tap would run the task twice
         ok, why = _admission.may_resume(cid, operator=True)
         if not ok:
-            toast("Не можна: %s" % why[:150])
+            toast(_admission.queue_owner_resume(cid, why) or "Не можна: %s" % why[:150])
             return
         if not _ask.clear_retry(key, chat_id, "🔁 Повторив: " + previous[:300]):
             _notify.say(chat_id, "🔁 Повторив: " + previous[:200], thread=thread)
@@ -458,7 +458,7 @@ def cb_a_retry(tap):
     # the room stopped (`canvas_run`) - that needs no prior message at all.
     ok, why = _admission.may_resume(cid, operator=True)   # a resume is a start: the same gate as every other (a person's own)
     if not ok:
-        toast("Не можна: %s" % why[:150])
+        toast(_admission.queue_owner_resume(cid, why) or "Не можна: %s" % why[:150])
         return
     _canvas.canvas_run(cid)
     if not _ask.clear_retry(key, chat_id, "🔁 Відновив без повідомлення — нічого було повторювати"):

@@ -552,6 +552,7 @@ details.fold .pcard{margin:var(--s-3) 0}
 }
 .pcard .woff{flex-basis:100%;font-size:var(--fs-xs);color:var(--dim)}
 .ferr{font-size:var(--fs-sm);margin:var(--s-2) 0 0}
+.fq{font-size:var(--fs-sm);margin:var(--s-2) 0 0;color:var(--accent)}
 /* One disclosure marker for every <details> on the panel (owner, 2026-10-06: nothing says there is more to see).
  * Measured on the live panel: the native triangle disappears wherever a page gives its summary `display:flex` (a
  * flex summary is not a list-item, so it has no marker box) and most summary rules here do exactly that. A ::before

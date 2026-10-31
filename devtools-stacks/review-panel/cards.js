@@ -11,6 +11,7 @@ addDict({
     i_textPh: "або свою відповідь…", i_reasonPh: "причина відмови (необов'язково)", i_tgNote: "Повідомлення в Telegram буде оновлено.",
     i_delivered: "Передано кімнаті.", i_failed: "Не вдалося: {e}", i_done: "Зроблено.", i_refused: "Кімната не прийняла: {e}",
     i_handed: "Передано rig. Виконує - результат скажу тут.", i_decDone: "Виконано: {e}", i_decQueued: "Прийнято, чекає: {e}", i_decRefused: "Не виконано: {e}", i_lastRefused: "«{a}» не виконано, {t}: {e}",
+    i_queued: "У черзі (№{n}): наступний вільний лейн - твій.", i_queuedLine: "«{a}» у черзі (№{n}), {t}: наступний вільний лейн - твій",
     i_decSlow: "rig не відповів за 5 хв - рішення не втрачено, стан на сторінці задачі.",
     i_min: "{n} хв", i_hour: "{n} год", i_day: "{n} д",
     i_splitting: "Lead розбиває задачу. Це кілька хвилин.", i_split_split: "Розбито на {n} етапів.",
@@ -97,6 +98,7 @@ addDict({
     i_textPh: "or your own answer…", i_reasonPh: "reason for refusing (optional)", i_tgNote: "The Telegram message will be updated.",
     i_delivered: "Passed to the room.", i_failed: "Failed: {e}", i_done: "Done.", i_refused: "The room did not take it: {e}",
     i_handed: "Passed to the rig. It is carrying it out - the outcome will show here.", i_decDone: "Done: {e}", i_decQueued: "Accepted, waiting: {e}", i_decRefused: "Not done: {e}", i_lastRefused: "\"{a}\" was not done, {t}: {e}",
+    i_queued: "Queued (#{n}): the next free lane is yours.", i_queuedLine: "\"{a}\" is queued (#{n}), {t}: the next free lane is yours",
     i_decSlow: "The rig has not answered in 5 min - the decision is not lost; the task page shows where it stands.",
     i_min: "{n} min", i_hour: "{n} h", i_day: "{n} d",
     i_splitting: "The lead is splitting the task. It takes a few minutes.", i_split_split: "Split into {n} stages.",
@@ -235,6 +237,15 @@ const Cards = (() => {
     const at = Date.parse(r.at || ""), when = isNaN(at) ? "" : t("i_ago", {t: ageWord(Math.max(0, Math.round((Date.now() - at) / 60000)))});
     return "<div class='ferr t-bad' data-refused>" + esc(t("i_lastRefused", {a: label, t: when, e: r.text || r.state || ""})) + "</div>";
   }
+  // The owner's start that met a full rig (`c.queued`, rigcore.common.ownerstarts): «продовжити» у черзі (№1) - the next free lane is his; a queued
+  // start the door refused when its lane came is said like any refusal.
+  function queuedHtml(q){
+    if(!q) return "";
+    if(q.state !== "queued") return refusedHtml(q);
+    const key = "a_" + q.action, label = t(key) === key ? q.action : t(key);
+    const at = Date.parse(q.at || ""), when = isNaN(at) ? "" : t("i_ago", {t: ageWord(Math.max(0, Math.round((Date.now() - at) / 60000)))});
+    return "<div class='fq' data-queued>" + esc(t("i_queuedLine", {a: label, n: q.position || 1, t: when})) + "</div>";
+  }
   // The task file's own words a reason quotes (a decision's, a contradiction's, what blocks it): foreign text, folded.
   const fold = (summary, raw) => raw ? "<details class=says><summary>" + esc(summary) + "</summary><div class=why>" + foreign(raw) + "</div></details>" : "";
   const taskSays = reason => { const v = (reason && reason.vars) || {}; return fold(t("i_taskSays"), v.what || v.why); };
@@ -289,7 +300,7 @@ const Cards = (() => {
     const text = reasonText(c);
     const body = (c.kind === "confirm" && c.pending ? "<div class=q><code>" + esc(c.pending) + "</code></div>" : "") +
       (text ? "<div class=rs>" + text + "</div>" : "") + (c.kind !== "confirm" ? taskSays(c.reason) : "") +
-      (c.kind !== "confirm" ? says(c) : "") + (c.kind === "gaveup" ? triedHtml(c) : "") + failHtml(c.error) + refusedHtml(c.refused);
+      (c.kind !== "confirm" ? says(c) : "") + (c.kind === "gaveup" ? triedHtml(c) : "") + failHtml(c.error) + refusedHtml(c.refused) + queuedHtml(c.queued);
     const reason = c.kind === "confirm"
       ? "<input type=text data-reason placeholder='" + esc(t("i_reasonPh")) + "' aria-label='" + esc(t("i_reasonPh")) + "'>" : "";
     const acts = actionsHtml(c.actions.filter(x => !own || DECISIONS.indexOf(x.key) < 0), x => t("a_" + x.key));
@@ -449,6 +460,7 @@ const Cards = (() => {
     try{ reply = await SEND[key](c, el, text, index); } catch(error){ reply = {ok: false, error: String(error)}; }
     button.disabled = false;
     if(!reply || !reply.ok){ toast(t("i_failed", {e: (reply && reply.error) || "?"}), "bad"); return host.reload(); }
+    if(reply.queued){ toast(t("i_queued", {n: reply.position || 1})); return host.reload(); }     // a full rig: queued (202), the card says so
     if(reply.pending && (key === "resplit" || key === "split")){ toast(t("i_done")); return watchSplit(c, host); }
     if(reply.pending){ toast(t("i_handed")); host.reload(); return watchDecision(c, reply.pending, host); }
     toast(t("i_done"));

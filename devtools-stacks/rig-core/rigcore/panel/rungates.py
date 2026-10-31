@@ -9,7 +9,8 @@ and, only when the owner pressed "start anyway", one override:
              `clear`, the same write as the card's "clear"). It lifts what the owner's `cleared_on` lifts and nothing the file or a person holds.
     `owner`  `places.admit`'s `owner`: the owner's start goes ahead of the fix rounds waiting for a lane (`fix_first`) and past nothing else.
 
-A gate with no override (the lanes are full, the project's room limit, a hold taken by hand, a blocked file, a check that cannot be measured, a
+The lanes being full is no gate for the owner: the press is queued for the next free lane (`common.ownerstarts`, the `room` gate says `queues`).
+A gate with no override (the project's room limit, a hold taken by hand, a blocked file, a check that cannot be measured, a
 gateway with no lane) refuses with its reason and offers none. Quiet hours and the same-task cool-off are the machine dispatcher's alone: the panel's
 manual dispatch never asked them, and the cool-off is the dispatcher's, not a thing a click may be asked to wait out.
 """
@@ -17,6 +18,7 @@ import os
 import time
 
 import rigcore.common.filestore as _fs
+import rigcore.common.ownerstarts as _ownerstarts
 import rigcore.common.parked as _parked
 import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.dispatching as _dispatching
@@ -65,7 +67,8 @@ def gates(project, task):
         code, text, _mark = _legacy_panel._onbase.dispatch_verdict(project, root, said, None, run=False)
     out.append(_gate("check", text if code else "", hold=code))
     denied = _roomguard.dispatch_project_guard(project, task, str(row.get("recommended_cid") or ""))
-    out.append(_gate("room", (denied or {}).get("error", "") if denied else "", code=(denied or {}).get("code")))
+    full = (denied or {}).get("code") == _ownerstarts.FULL                 # a full rig refuses no owner's start: the press waits for the next free lane
+    out.append(_gate("room", (denied or {}).get("error", "") if denied and not full else "", code=(denied or {}).get("code"), queues=full))
     blocking, _warnings = _worktrees.room_preflight(project)
     out.append(_gate("preflight", blocking[0] if blocking else ""))
     return out

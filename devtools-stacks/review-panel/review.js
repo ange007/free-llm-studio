@@ -466,7 +466,7 @@ const Review = (() => {
       const what = t(key === "continue" ? "roomAskContinue" : key === "requeue" ? "roomAskRequeue" : key === "stop" ? "rv_c_stop" : "rv_c_abandon", {cid: cid.slice(0, 8)});
       if(!(await ask({action: xWord(key), target: rv().branch || S.page.task, what, danger: key !== "continue"}))) return;
       const r = await post("/api/dash/room", {action: key, cid, steps});
-      toast(r.ok ? t("rv_decided") : t("rv_failed", {e: r.error || "?"}), r.ok ? "" : "bad");
+      toast(r.queued ? t("i_queued", {n: r.position || 1}) : r.ok ? t("rv_decided") : t("rv_failed", {e: r.error || "?"}), r.ok ? "" : "bad");
       if(r.ok) S.host.reload();
       return;
     }

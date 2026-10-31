@@ -43,6 +43,8 @@ NUDGE_BUSY_RECHECK_S = 5          # how often the nudge asks whether the running
 NUDGE_MAX_WAIT_S = 300            # past this a nudge is dropped; the timer is the fallback
 NUDGE_STALE_S = 900               # a nudge file older than this was never consumed in time: said, not trusted
 WATCH_DEBOUNCE_S = 45             # a room's early pass (`due` mark) is asked at most this often (`handover.kick_watchdog`, `loop.wake_watcher`)
+NOFINISH_QUIET_S = 300            # a turn that ended without finishing is left to the bridge's own turn nudges this long before its one resume (`supervise.nofinish`)
+START_REFUSED_KEEP_S = 6 * 3600   # a queued owner start its door refused when the lane came stays on the card this long (`common.ownerstarts`)
 
 # name -> (kind, value, reason). The test reads this: every time constant defined above is here with a kind and a reason.
 TABLE = {
@@ -62,4 +64,6 @@ TABLE = {
     "NUDGE_MAX_WAIT_S": (SPACING, NUDGE_MAX_WAIT_S, "past this a nudge is dropped and the timer stands"),
     "NUDGE_STALE_S": (SPACING, NUDGE_STALE_S, "a nudge file older than this was not consumed in time"),
     "WATCH_DEBOUNCE_S": (SPACING, WATCH_DEBOUNCE_S, "a room's early pass is asked at most this often"),
+    "NOFINISH_QUIET_S": (SPACING, NOFINISH_QUIET_S, "a turn that ended without finishing waits this long for the bridge's own nudges first"),
+    "START_REFUSED_KEEP_S": (OWNER_VETO, START_REFUSED_KEEP_S, "a queued owner start the door refused stays on its card this long"),
 }

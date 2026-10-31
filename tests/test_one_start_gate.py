@@ -316,17 +316,18 @@ def panel(review_server, monkeypatch):
         thread.join(timeout=5)
 
 
-def _post(server, payload, token):
+def _post(server, payload, token, ua="rig-autodispatch/1"):
     conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
     conn.request("POST", "/api/dash/room", body=json.dumps(payload).encode("utf-8"),
-                 headers={"Content-Type": "application/json", "X-Panel-Token": token})
+                 headers={"Content-Type": "application/json", "X-Panel-Token": token, "User-Agent": ua})
     resp = conn.getresponse()
     data = json.loads(resp.read().decode("utf-8"))
     conn.close()
     return resp.status, data
 
 
-def test_the_panels_run_and_continue_are_refused_when_the_lanes_are_full(panel):
+def test_the_panels_run_and_continue_are_refused_to_the_rigs_timers_when_the_lanes_are_full(panel):
+    """The rig's own timers still hear "full"; a person's run or continue is queued instead (tests/tier2/test_owner_starts_queue_2026_10_31.py)."""
     server, rs, world = panel
     token = rs.panel_token()
     world["items"] = ([_conv("aaaaaaaa-0000", "vicus", "t1", "running"), _conv("bbbbbbbb-0000", "libs/@foundation", "t2", "running")]
@@ -334,6 +335,8 @@ def test_the_panels_run_and_continue_are_refused_when_the_lanes_are_full(panel):
     for action in ("run", "continue", "admit"):
         status, body = _post(server, {"action": action, "cid": "b76e8411-0000"}, token)
         assert status == 409 and body["code"] == "full" and "lanes are full" in body["error"], (action, body)
+    status, body = _post(server, {"action": "admit", "cid": "b76e8411-0000"}, token, ua="Mozilla/5.0")
+    assert status == 409 and body["code"] == "full", "`admit` only asks: it is never queued"
 
 
 def test_the_panel_refuses_a_second_room_on_a_task_that_is_held(panel):

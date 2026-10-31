@@ -203,7 +203,7 @@ def cmd_stop_pause_resume(chat_id, text, thread, cmd, rest):
         if action == "resume":
             ok, why = _admission.may_resume(b["conversation_id"], operator=True)   # a resume is a start: the one gate (a person's own: it lifts their stop)
             if not ok:
-                _notify.say2(chat_id, thread, "Не можна продовжити: %s" % why[:300])
+                _notify.say2(chat_id, thread, _admission.queue_owner_resume(b["conversation_id"], why) or "Не можна продовжити: %s" % why[:300])
                 return
         _canvas.agent_control(b["conversation_id"], action)
         if action != "resume":

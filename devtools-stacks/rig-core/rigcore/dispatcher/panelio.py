@@ -76,6 +76,45 @@ def panel_run(cid, token, timeout=240):
         return False, str(error)[:200], None
 
 
+def serve_owner_starts(token, timeout=240):
+    """The owner's starts that met a full rig (`common.ownerstarts`), served first, in press order: each is POSTed back to its own door with
+    `queued: <id>` (the door judges it as the person who pressed). Stops at the first one the lanes still refuse (`full`): the rest wait behind
+    it. `(served, waiting, lines)`: how many started or were settled, how many still wait, one journal line each. The queue unread is `(0, 0, [why])`
+    - the dispatcher's own picks are not held back by a panel that does not answer."""
+    try:
+        entries = panel_get("/api/dash/owner-starts", timeout=60).get("queued") or []
+    except Exception as error:                                       # noqa: BLE001
+        return 0, 0, ["owner starts not read: %s" % str(error)[:120]]
+    served, lines = 0, []
+    if entries and not token:
+        return 0, len(entries), ["owner starts: %d waiting, but there is no panel token to serve them with" % len(entries)]
+    for left, entry in enumerate(entries):
+        what = "%s %s" % (entry.get("action") or "?", str(entry.get("cid") or "")[:8] or "%s/%s" % (entry.get("project"), entry.get("task")))
+        body = dict(entry.get("body") or {}, queued=entry.get("id"))
+        if str(body.get("action") or "") in ("dispatch",) and not body.get("override"):
+            body["override"] = "owner"                               # the owner's start goes ahead of the fix rounds waiting for a lane (`places.admit` `owner`)
+        request = urllib.request.Request(_knobs.PANEL + str(entry.get("path") or ""), data=json.dumps(body).encode("utf-8"), method="POST",
+                                         headers={"Content-Type": "application/json", "X-Panel-Token": token, "User-Agent": _knobs.USER_AGENT})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as answer:
+                said, status = json.loads(answer.read().decode("utf-8") or "{}"), answer.status
+        except urllib.error.HTTPError as error:
+            try:
+                said = json.loads(error.read().decode("utf-8", "replace") or "{}")
+            except ValueError:
+                said = {}
+            status = error.code
+        except Exception as error:                                   # noqa: BLE001 - not answered: it stays queued, tried next pass
+            return served, len(entries) - left, lines + ["owner start %s: the panel did not answer (%s) - it stays first" % (what, str(error)[:100])]
+        if said.get("queued") and status == 409:
+            return served, len(entries) - left, lines + ["owner start %s: every lane still taken - it is next (%d waiting)" % (what, len(entries) - left)]
+        if status in (401, 403) or status >= 500:                     # the door never saw it (a token, a panel error): it stays queued
+            return served, len(entries) - left, lines + ["owner start %s: the panel did not take it (HTTP %s) - it stays first" % (what, status)]
+        served += 1
+        lines.append("owner start %s: %s" % (what, "started" if said.get("ok") else "refused by its door: %s" % str(said.get("error") or status)[:160]))
+    return served, 0, lines
+
+
 def maybe_enable_pilot_canary(project, cid):
     """Best-effort `pilot-room-flag <cid> on --trim --cache` for a freshly dispatched canary room.
 
@@ -282,4 +321,4 @@ def read_room_failures(limit=3000):
     return out
 
 
-__all__ = ['OCCUPIED_CODES', 'OCCUPIED_REFUSAL', 'Refusal', '_dispatch_line_made_a_room', 'apply_dispatch_refusal', 'audit_verdicts', 'classify_dispatch_failure', 'dispatch', 'lane_paused', 'last_dispatch_age_min', 'maybe_enable_pilot_canary', 'panel_get', 'panel_run', 'read_room_failures', 'recently_dispatched_tasks', 'recommended_attempts']
+__all__ = ['OCCUPIED_CODES', 'OCCUPIED_REFUSAL', 'Refusal', '_dispatch_line_made_a_room', 'apply_dispatch_refusal', 'audit_verdicts', 'classify_dispatch_failure', 'dispatch', 'lane_paused', 'last_dispatch_age_min', 'maybe_enable_pilot_canary', 'panel_get', 'panel_run', 'read_room_failures', 'recently_dispatched_tasks', 'recommended_attempts', 'serve_owner_starts']

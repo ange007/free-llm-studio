@@ -263,6 +263,18 @@ def run(force_dry):
         say_line("refusing: the switch is off. Nothing else was read.")
         write_state(state)                          # remember last_mode="off" for the next off->on check
         return 0
+    # The owner's starts that met a full rig come first, in press order, in `on` and `dry` alike (they are the owner's acts, not this scheduler's
+    # picks) and before the breaker, the caps and the fix rounds: each goes back to its own panel door (`serve_owner_starts`). While one still
+    # waits, this pass opens nothing of its own - the next free lane is the owner's. A manual --dry-run serves nothing; `off` stops this too.
+    if not force_dry:
+        served, waiting, lines = serve_owner_starts(panel_token())
+        for line in lines:
+            say_line(line)
+        if served or waiting:
+            say_line("refusing: %s" % ("%d owner start(s) still wait for a free lane - they go first" % waiting if waiting
+                                       else "this pass served %d owner start(s); its own picks wait for the next pass" % served))
+            write_state(state)
+            return 0
 
     probing = False                              # True for the one pass a tripped breaker lets through (BREAKER_PROBE_H): it must not re-trip itself below
     if state["breaker"].get("tripped"):

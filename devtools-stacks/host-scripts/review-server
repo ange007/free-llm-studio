@@ -898,6 +898,7 @@ import rigcore.common.lanepause as _lanepause
 import rigcore.common.parked as _parked
 import rigcore.common.holds as _holds                  # a task taken by hand: the panel's `hold` / `release`
 import rigcore.common.dispatchnudge as _nudge          # a room ended, a merge landed: one dispatcher pass now, not at the timer's next tick
+import rigcore.common.ownerstarts as _ownerstarts      # the owner's starts that met a full rig: one queue, one door (`_owner_door`)
 import rigcore.common.i18n as _i18n
 import rigcore.common.handover_note as _handover_note
 import rigcore.common.places as _places
@@ -1787,6 +1788,26 @@ PROVIDER_KEY_PIN = os.environ.get(
 _KEY_BLOCK = {}
 
 
+def _owner_target(data):
+    """`<cid8>` or `<project>/<task>`: what an owner's start names, for the actions log."""
+    return str(data.get("cid") or "")[:8] or "%s/%s" % (data.get("project") or "", data.get("task") or "")
+
+
+def _owner_door(door, payload, code):
+    """THE door of an owner's start (`ownerstarts.door_answer`) on the answer its path built: a person's `full` becomes a 202 `queued` and a
+    dispatcher pass is asked for; a served queued start is settled. Every other answer passes unchanged."""
+    path, data, caller = door
+    try:
+        body, status = _ownerstarts.door_answer(STATE_DIR, path, data, caller, payload, code, _is_automatic(caller))
+    except Exception as error:                                     # noqa: BLE001 - a broken queue must not lose the door's own answer
+        note_action("owner start queue NOT written", _owner_target(data), str(error)[:160], caller=caller)
+        return payload, code
+    if status == 202 and body.get("queued"):
+        note_action("owner start queued (lanes full)", _owner_target(data), body, caller=caller)
+        _nudge.schedule_pass("owner start queued")
+    return body, status
+
+
 def caller_of(handler):
     """The address and shape of whoever is asking, for the one line `note_action` already writes.
 
@@ -1966,6 +1987,9 @@ class Handler(BaseHTTPRequestHandler):
         # The last guard on every answer: a secret this host holds (an upstream error that quotes its URL, a notice that carries one)
         # never leaves in clear, whatever built the payload. `unmasked` is for the one answer whose whole point is a key the owner
         # asked to see (`/api/dash/ide-key` `reveal`); it is never set by anything that builds its payload from outside input.
+        door, self._owner_door = getattr(self, "_owner_door", None), None
+        if door:
+            payload, code = _owner_door(door, payload, code)
         text = json.dumps(payload, ensure_ascii=False)
         body = (text if unmasked else _scrub.mask_known(text, known_secret_values())).encode()
         # A big answer (the models table: ~235 KB of repeating small keys) crosses the wire as gzip to a client that asks for it (every browser):
@@ -2167,6 +2191,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):                                                  # noqa: N802
         parts = urllib.parse.urlparse(self.path)
+        self._owner_door = None
         query = urllib.parse.parse_qs(parts.query)
         # rig-panel-70: the room half, answered before anything else looks at this path. Ahead of the
         # TLS hand-over below on purpose - sending a person to :8100 so they can be refused there is
@@ -2317,6 +2342,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "this rigcore release has no such control: " + RIGCORE_CONTROLS_WHY}, 501)
             ask = (str((query.get("project") or [""])[0]), str((query.get("task") or [""])[0]))
             return self._json(*(module.options(*ask) if module is _rigcore_rungates else module.read_form(*ask)))
+        if parts.path == "/api/dash/owner-starts":
+            # The owner's starts waiting for a free lane, in press order (`rigcore.common.ownerstarts`): what rig-autodispatch serves first.
+            return self._json({"ok": True, "queued": _ownerstarts.queued(STATE_DIR)})
         if parts.path == "/api/dash/task":
             # One task file, opened by a click: it needs a query, and the table below takes no arguments.
             body, status = task_detail(str((query.get("project") or [""])[0]),
@@ -2395,6 +2423,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):                                                 # noqa: N802
         parts = urllib.parse.urlparse(self.path)
+        self._owner_door = None                    # set below for an owner's start only (`_owner_door`): never carried over a kept-alive connection
         # Captured once, ahead of the decision it has nothing to do with: whether this write is
         # refused or accepted, the log line either path writes gets to say where it came from.
         caller = caller_of(self)
@@ -2417,6 +2446,17 @@ class Handler(BaseHTTPRequestHandler):
         data = self._body()
         if _auth is not None and parts.path.startswith("/api/auth/") and self.auth_post(parts.path, data, caller):
             return
+        if parts.path in _ownerstarts.PATHS:
+            # An owner's start goes through ONE door (`rigcore.common.ownerstarts`): a full rig queues it (202) instead of refusing, a press waits
+            # behind earlier ones, and a queued one the dispatcher serves is judged as the person who pressed it. `_json` applies the door's answer.
+            caller = _ownerstarts.door_caller(STATE_DIR, parts.path, data, caller)
+            self._owner_door = (parts.path, data, caller)
+            waits = _ownerstarts.wait_behind(STATE_DIR, parts.path, data, caller, _is_automatic(caller))
+            if waits:
+                self._owner_door = None
+                note_action("owner start queued (behind earlier presses)", _owner_target(data), waits[0], caller=caller)
+                _nudge.schedule_pass("owner start queued")
+                return self._json(*waits)
         if parts.path == "/api/dash/ide-key":
             return self.ide_key(data, caller)
         if parts.path == "/api/dash/notices":

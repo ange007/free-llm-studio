@@ -19,6 +19,7 @@ import rigcore.common.holds as _holds
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.ownerstarts as _ownerstarts
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.quiescehold as _quiesce
@@ -121,10 +122,37 @@ def _with_grants(rows, task=""):
     return rows
 
 
+class CodedRefusal(str):
+    """A refusal sentence that also carries `places.admit`'s code (`code`), so a caller asks the code, never the words (`lanes_full`)."""
+    code = ""
+
+
+def _coded(text, code):
+    said = CodedRefusal(text)
+    said.code = code
+    return said
+
+
+def lanes_full(why):
+    """True when a refusal of this module's gate is "every lane is taken" (`places.admit` code `full`)."""
+    return getattr(why, "code", "") == _ownerstarts.FULL
+
+
+def queue_owner_resume(cid, why):
+    """A person's resume (Telegram's buttons and `/resume`) that the lanes refused goes to the owner-start queue through the panel's one door
+    (`common.ownerstarts`): the sentence to say when it was queued, else "" (refused for another reason, or no panel: the caller says `why`)."""
+    if not lanes_full(why):
+        return ""
+    got = _ownerstarts.post_room_start(_config.PANEL_BASE_URL, _config.PANEL_TOKEN_FILE, str(cid or ""), "run")
+    if got.get("queued"):
+        return _i18n.tr("owner_start_queued", "#%s" % (got.get("position") or 1))
+    return _i18n.tr("owner_start_started") if got.get("ok") else ""          # a lane freed meanwhile: the door started it
+
+
 def _sentence(refusal):
     code, limit, named = refusal["code"], refusal["limit"], _places.named(refusal)
     if code == "full":
-        return "лейни зайняті: %d з %d (%s)" % (len(refusal["rooms"]), limit, named)
+        return _coded("лейни зайняті: %d з %d (%s)" % (len(refusal["rooms"]), limit, named), code)
     if code == "fix_first":
         return "лейн потрібен раундам правок, що чекають (%s): завершення перевіреної роботи йде перед новою задачею" % named
     if code == "on_it":

@@ -245,6 +245,11 @@ MSG_EN = {
     "lang_status": "Bot language: **%s** (this rig's default is %s). Change it: /lang uk or /lang en.",
     "lang_set": "Bot language: **%s**.",
     "lang_bad_value": "Only these: uk, en.",
+    "owner_start_queued": "Queued: the next free lane is yours (%s).",
+    "owner_start_started": "Started: a lane was free.",
+    # a room whose turn ended without `finish` (`supervise.nofinish`): resumed once on the next link of its lane
+    "nofinish_resume": ("Your turn ended without finishing the task: %s. The task is not done and nothing was submitted. Continue now: act "
+                        "through tool calls, run the task's check, and call submit_task_outcome_v2 only when it is done."),
 }
 MSG_UK = {
     "handoff_request": (
@@ -328,6 +333,8 @@ MSG_UK = {
     "lang_status": "Мова бота: **%s** (типова для цього рига — %s). Змінити: /lang uk або /lang en.",
     "lang_set": "Мова бота: **%s**.",
     "lang_bad_value": "Є лише: uk, en.",
+    "owner_start_queued": "У черзі: наступний вільний лейн - твій (%s).",
+    "owner_start_started": "Запущено: лейн звільнився.",
 }
 # rig-prompts-2026-10-04-injected-hints-contradict-the-brief: what the bridge says *to a model* in a task room is
 # English whatever DEFAULT_LANG is, like the brief, the skill and the tool descriptions it sits next to. These keys
@@ -349,7 +356,7 @@ MODEL_KEYS = frozenset({
     "worktree_on_branch", "worktree_only_there_counts", "worktree_shared_folder", "worktree_test_key_note",
     "worktree_vendor_note", "project_brief_commission", "reviewer_no_test_run", "verdict_as_text",
     "reviewer_retry_nudge", "undetermined", "unclosed_items_note", "continue_where_stopped_full",
-    "continue_where_stopped_short",
+    "continue_where_stopped_short", "nofinish_resume",
 })
 _CATALOGUE_DIR = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "i18n")
 _CATALOGUES = {}

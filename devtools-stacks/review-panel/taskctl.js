@@ -11,7 +11,7 @@ addDict({
     tc_run_btn: "запустити", tc_edit_btn: "редагувати", tc_pause: "пауза", tc_resume: "відновити", tc_resume_project: "відновити проєкт",
     tc_run_title: "Запустити задачу зараз", tc_lane: "Лінія (lane)", tc_lane_auto: "автоматично ({lane})",
     tc_gates_ok: "Усі перевірки диспетчера пройдено: {n}.", tc_run: "запустити", tc_anyway: "запустити попри це", tc_starting: "Запускаю…",
-    tc_started: "{task}: відкрито кімнату {cid}.", tc_cleared_note: "Позначку знято (cleared_on записано), але запуск відхилено далі.",
+    tc_started: "{task}: відкрито кімнату {cid}.", tc_queued: "{task}: у черзі (№{n}) - наступний вільний лейн твій.", tc_cleared_note: "Позначку знято (cleared_on записано), але запуск відхилено далі.",
     tc_g_paused: "Шлюз", tc_g_task: "Файл задачі", tc_g_hold: "Утримання або парк", tc_g_ticked: "Чекбокси", tc_g_check: "Перевірка задачі",
     tc_g_room: "Кімнати й лінії", tc_g_preflight: "Проєкт готовий", tc_g_lane: "Лінія", tc_g_carry: "Тест етапу 0", tc_g_origin: "Основа гілки",
     tc_g_override: "Дозвіл", tc_g_other: "Відмова",
@@ -72,7 +72,7 @@ addDict({
     tc_run_btn: "run", tc_edit_btn: "edit", tc_pause: "pause", tc_resume: "resume", tc_resume_project: "resume the project",
     tc_run_title: "Run the task now", tc_lane: "Lane", tc_lane_auto: "automatic ({lane})",
     tc_gates_ok: "Every dispatcher check passed: {n}.", tc_run: "run", tc_anyway: "start anyway", tc_starting: "Starting…",
-    tc_started: "{task}: room {cid} opened.", tc_cleared_note: "The mark is cleared (cleared_on written), but the start was refused further on.",
+    tc_started: "{task}: room {cid} opened.", tc_queued: "{task}: queued (#{n}) - the next free lane is yours.", tc_cleared_note: "The mark is cleared (cleared_on written), but the start was refused further on.",
     tc_g_paused: "Gateway", tc_g_task: "Task file", tc_g_hold: "Hold or park", tc_g_ticked: "Boxes", tc_g_check: "The task's check",
     tc_g_room: "Rooms and lanes", tc_g_preflight: "Project ready", tc_g_lane: "Lane", tc_g_carry: "Stage-0 test", tc_g_origin: "Branch base",
     tc_g_override: "Override", tc_g_other: "Refused",
@@ -196,6 +196,7 @@ const TaskCtl = (() => {
     let reply;
     try{ reply = await post("/api/dash/task", Object.assign({action: "dispatch", project, task}, lane ? {lane} : {}, override ? {override} : {})); }
     catch(error){ return box.say(esc(t("tc_load_fail"))); }
+    if(reply.queued){ box.close(); return done(opts, t("tc_queued", {task, n: reply.position || 1})); }    // a full rig: the owner-start queue (202)
     if(reply.ok){ box.close(); return done(opts, t("tc_started", {task, cid: String(reply.cid || "").slice(0, 8)})); }
     // refused: which gate said no, and "start anyway" only where the dispatcher has an owner override for it
     const refused = reply.gate ? {gate: reply.gate, ok: false, why: reply.error || "", override: reply.override || ""} : null;

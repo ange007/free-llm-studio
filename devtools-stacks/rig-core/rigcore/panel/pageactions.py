@@ -11,6 +11,7 @@ import time
 
 import rigcore.common.filestore as _fs
 import rigcore.common.holds as _holds
+import rigcore.common.ownerstarts as _ownerstarts
 import rigcore.common.parkclose as _parkclose
 import rigcore.common.parked as _parked
 import rigcore.common.projectmode as _projectmode
@@ -46,6 +47,14 @@ def bridge_asks():
 def deciding_now():
     """`{room id: decision being carried out}` (rigcore.panel.decisions): every page that states a task's state reads it."""
     return _legacy_panel._rigcore_decisions.pending_all(_legacy_panel.REVIEW_DIR) if _legacy_panel._rigcore_decisions else {}
+
+
+def owner_starts_now():
+    """`ownerstarts.by_target`: the owner's starts that wait for a free lane (or that the door refused when their lane came), for the inbox."""
+    try:
+        return _ownerstarts.by_target(_legacy_panel.STATE_DIR)
+    except Exception:                                          # noqa: BLE001 - an unreadable queue costs the line, never the inbox
+        return {}
 
 
 def refusals_now():
@@ -145,7 +154,7 @@ def panel_inbox():
     answer = _legacy_panel._rigcore_inbox.inbox_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"),
         automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now(), extra=owner_pack_cards() + owner_sync_cards(),
-        refusals=refusals_now())
+        refusals=refusals_now(), starts=owner_starts_now())
     inbox_say_closed(answer.get("closed"))
     return answer
 
@@ -271,6 +280,7 @@ def task_page_answer(query):
         refusals={i: got for i in goals for got in [_legacy_panel._rigcore_decisions.last_refusal(_legacy_panel.REVIEW_DIR, i, goals[i])] if got}
         if _legacy_panel._rigcore_decisions else None)
     page["held"] = hold_of(project, task)
+    page["queued"] = _legacy_panel._rigcore_inbox.starts_of(owner_starts_now(), project, task, current) if _legacy_panel._rigcore_inbox else None
     return page, 200
 
 
@@ -383,8 +393,8 @@ def task_owner_action(data):
     out = {"ok": True, "commit": sha[:12]}
     if action == "whole":
         body, status = _dispatching.dispatch_task(task, project)
-        if not body.get("ok"):
-            return {"ok": False, "cleared": True, "error": "the split mark is gone, but the dispatch was refused: %s"
+        if not body.get("ok"):         # `code` goes on: a full rig is the owner-start door's to queue (`common.ownerstarts`), as a plain dispatch
+            return {"ok": False, "cleared": True, "code": body.get("code") or "", "error": "the split mark is gone, but the dispatch was refused: %s"
                     % body.get("error")}, status
         out["dispatched"] = True
     return out, 200
