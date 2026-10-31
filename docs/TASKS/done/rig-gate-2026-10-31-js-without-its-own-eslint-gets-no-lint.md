@@ -37,3 +37,10 @@ The test file and tests/test_changed_files_gate.py on CT 109; after shipping, `s
 ## Out of scope
 
 prettier, Biome or any formatter; `--fix`; projects with their own ESLint config; blocking a merge.
+
+## Outcome (2026-10-31)
+
+Done, installed 4d8b94ed (4d8b94ed). ESLint 10.14 with rig-eslint-default.mjs, packages pinned by rig-eslint-package(-lock).json and
+built by rig-lint-install with npm ci in the node pack image. Tuned live: typescript-eslint registered (never enabled) so a project's
+own disable comments resolve, Vue 3 migration rules off (Vue 2 components), top-level names of concatenated scripts not counted as
+unused. Live `sk-run lint`: pie-js 3 files OK, JQueryFormStyler-Modern real no-undef findings tagged eslint(rig), ~3 s.

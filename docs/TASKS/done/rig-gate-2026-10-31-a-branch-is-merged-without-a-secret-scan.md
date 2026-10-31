@@ -39,3 +39,13 @@ The hygiene gate promises to catch secrets (evidence 1) but has no rule for them
 ## Out of scope
 
 TruffleHog or any second scanner; scanning the whole repository history (only the branch's own commits); auto-removing a secret; a project allowlist beyond what gitleaks reads itself (`.gitleaksignore` / `.gitleaks.toml` at the project root are honoured by gitleaks, nothing to add); the other hygiene kinds.
+
+## Outcome (2026-10-31)
+
+Done, installed 4d8b94ed (b55ef62a). Changed from the brief, on purpose: a task now merges as one squashed commit (e20d56c9, the same
+day), so the scan reads what the merge lands - one unreferenced commit of the branch's tree on the merge-base - not the branch's
+history; a key added and removed inside the branch is not flagged, and the room can clear a finding by itself. A missing or failing
+scanner is logged, not an advisory finding (six tests hold "a clean branch has no findings"). Proof: the new test red before / green
+after; real gitleaks 8.30.1 on a throwaway repo: added-then-removed -> [], kept -> app.py:2 (a history scan said 1 hit for both);
+inside agent-canvas on kontrl's newest task branch (9 files) -> [] in ~1 s. Installed with gitleaks-into-sandbox from the CT 109 kit
+checkout (idempotent: "already installed").

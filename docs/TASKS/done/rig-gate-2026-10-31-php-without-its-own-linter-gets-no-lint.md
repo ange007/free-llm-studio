@@ -38,3 +38,9 @@ The test file and tests/test_changed_files_gate.py on CT 109. After shipping, th
 ## Out of scope
 
 Levels above 0; Larastan or any composer change in a project; phpcs/phpcbf defaults or any formatter (a rig-owned formatter would rewrite whole files); blocking a merge on a lint finding; JS defaults (a separate task).
+
+## Outcome (2026-10-31)
+
+Done, installed 4d8b94ed (705b29ac). The chooser is sk_riglint.phpstan_default; PHPStan 2.3.4's phar and rig-phpstan-default.neon
+live in /usr/local/lib/rig-lint (rig-lint-install; rig-ship may now create that directory). Live `sk-run lint kontrl`:
+EnforceTariffExpiry.php:134 and :183 "unknown class Log" tagged phpstan(rig), 5-7 s for two files; vicus 40 files 0 findings.

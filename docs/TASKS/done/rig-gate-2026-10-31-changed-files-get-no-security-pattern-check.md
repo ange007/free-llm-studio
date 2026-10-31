@@ -37,3 +37,11 @@ Rooms write PHP, Vue/TS and Python with free models, and nothing in the gate loo
 ## Out of scope
 
 Auto-fix of any finding; making semgrep block a merge; the Semgrep registry or any rule fetched over the network; MegaLinter, Biome or any style linter the project did not choose; changes to rigcore/gate/validate.py (lint_gate_run already reads WARN lines).
+
+## Outcome (2026-10-31)
+
+Done, installed 4d8b94ed (eaeccb4d) and 238ce3d2 (rig-semgrep-install built its venv elsewhere and moved it, which a venv does not
+survive; now built in place). Semgrep CE 1.183.0 in /opt/rig-semgrep, 12 rules in rig-semgrep-rules.yaml; the JSON-to-lines step is
+sk_semgrep.py (sk-validate runs at import, so the test cannot load it). `semgrep --test` with the fixtures of tests/semgrep/ copied
+beside the rules: 12/12 (semgrep 1.183 trips over rules kept in another directory than their targets). Live `sk-run lint kontrl`:
+Detail.vue's project eslint warnings kept and `rig-vue-v-html` added after them, 2-3 s per call.
