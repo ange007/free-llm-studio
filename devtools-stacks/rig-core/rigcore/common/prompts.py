@@ -217,6 +217,10 @@ def hygiene_item(kind, path, base=""):
                 % (path, base or "<base>", path, base or "<base>"))
     if kind == "binary":
         return "%s: binary file over 1 MB. Delete it with `rm %s`." % (path, path)
+    if kind == "secret":
+        return ("%s: a key, token or password is written into the code. Remove the value and read it from the environment or the "
+                "project's config instead, then commit. The merge squashes the branch, so a value no file holds any more never lands."
+                % path)
     return "%s: generated or ignored file. Delete it with `rm %s`." % (path, path)
 
 

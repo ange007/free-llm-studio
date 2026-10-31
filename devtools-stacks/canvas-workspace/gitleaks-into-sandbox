@@ -1,0 +1,39 @@
+#!/bin/sh
+# Put gitleaks where the hygiene gate runs it: agent-canvas, through the rig-tools bind mount ctags-into-sandbox already uses
+# (no image change, no container restart, survives a recreation). rigcore.gate.hygiene reads it at /opt/rig-tools/gitleaks
+# (rig-gate-2026-10-31-a-branch-is-merged-without-a-secret-scan). One static Go binary, pinned by version and sha256.
+#
+# Runs on CT 109 from the kit checkout (rig-ship lists it in RUNS_FROM_CHECKOUT): sh devtools-stacks/canvas-workspace/gitleaks-into-sandbox
+# Idempotent: the pinned version already in place prints "already installed".
+
+set -e
+
+VERSION=8.30.1
+SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+URL=https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz
+MOUNT_SRC=/root/canvas-workspace/rig-tools
+IN_CONTAINER=/opt/rig-tools/gitleaks
+CONTAINER=agent-canvas
+
+[ -d "$MOUNT_SRC" ] || { echo "$MOUNT_SRC does not exist - this is not CT 109, or the mount moved" >&2; exit 1; }
+
+if [ -x "$MOUNT_SRC/gitleaks" ] && [ "$("$MOUNT_SRC/gitleaks" version 2>/dev/null)" = "$VERSION" ]; then
+    echo "already installed: gitleaks $VERSION"
+else
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    curl -fsSL "$URL" -o "$tmp/gitleaks.tar.gz"
+    echo "$SHA256  $tmp/gitleaks.tar.gz" | sha256sum -c - >/dev/null || { echo "FAILED: sha256 of $URL is not $SHA256" >&2; exit 1; }
+    tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks
+    install -m 0755 "$tmp/gitleaks" "$MOUNT_SRC/gitleaks.new"
+    mv -f "$MOUNT_SRC/gitleaks.new" "$MOUNT_SRC/gitleaks"
+    echo "installed: gitleaks $("$MOUNT_SRC/gitleaks" version)"
+fi
+
+if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
+    got=$(docker exec "$CONTAINER" "$IN_CONTAINER" version 2>&1 | head -1)
+    [ "$got" = "$VERSION" ] || { echo "FAILED: $IN_CONTAINER in $CONTAINER says '$got', not $VERSION" >&2; exit 1; }
+    echo "container: $IN_CONTAINER $got"
+else
+    echo "container: $CONTAINER is not running - binary installed, not verified"
+fi

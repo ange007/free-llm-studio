@@ -204,6 +204,34 @@ def big_file_findings(project, limit, status_map, grew, sizes_text, readignore_t
     return sorted(found, key=lambda f: -f["lines"])
 
 
+# Where canvas-workspace/gitleaks-into-sandbox puts the binary, as agent-canvas sees it; RIG_GITLEAKS overrides it (tests).
+GITLEAKS = "/opt/rig-tools/gitleaks"
+
+
+def secret_findings(project, text):
+    """(findings, trouble) from the scan's SECRETS section: one blocking `secret` per gitleaks hit, never carrying the value
+    (`--redact`, and only the rule, the commit, the file and the line are kept). A scan that could not run is not a clean branch
+    but not a finding either: `trouble` says why, for the log."""
+    raw = str(text or "").strip()
+    if raw == "NO_SCANNER":
+        return [], "no gitleaks at %s: the branch's commits were not scanned for secrets" % GITLEAKS
+    if "SCAN_FAILED" in raw or not raw:
+        return [], "gitleaks failed: the branch's commits were not scanned for secrets"
+    try:
+        hits = json.loads(raw)
+    except ValueError:
+        return [], "gitleaks answered no JSON: the branch's commits were not scanned for secrets"
+    found, seen = [], set()
+    for hit in hits if isinstance(hits, list) else []:
+        path, rule, line = str(hit.get("File") or ""), str(hit.get("RuleID") or "?"), int(hit.get("StartLine") or 0)
+        if (path, rule, line) in seen:
+            continue
+        seen.add((path, rule, line))
+        found.append({"project": project, "path": path, "kind": "secret", "line": line,
+                      "what": _i18n.t("gate.hygiene.secret", rule=rule, line=line)})
+    return found, ""
+
+
 def big_file_note(findings, shown=6):
     """The card's lines for the `big_file` findings: a heading that says it blocks nothing, the biggest `shown` files, the rest counted."""
     items = [f for f in (findings or []) if f.get("kind") == "big_file"]
@@ -281,6 +309,14 @@ def hygiene_scan_project(cid, project, branch):
         'if [ -n "$MB" ]; then IGT=$(rig_ref_ignores "@ROOT@" "@BRANCH@"); '
         'git -C "@ROOT@" diff --no-renames --name-only --diff-filter=D @RANGE@ 2>/dev/null | '
         'rig_newly_ignored "$(git -C "@ROOT@" rev-parse --absolute-git-dir)" "$IGT" "$MB"; rm -rf "$IGT"; fi; '
+        # gitleaks over what the merge lands (rig-gate-2026-10-31-a-branch-is-merged-without-a-secret-scan): a task merges as one squashed
+        # commit (`merge.squash`), so the scan reads one unreferenced commit of the branch's tree on the merge-base - a key added and removed
+        # again inside the branch never lands. The root stands on the base: its .gitleaks.toml/.gitleaksignore are the base's.
+        'echo ===SECRETS===; GLK="${RIG_GITLEAKS:-@GITLEAKS@}"; if [ ! -x "$GLK" ]; then echo NO_SCANNER; '
+        'elif SQ=$(git -C "@ROOT@" -c user.name=rig -c user.email=rig@free-llm.local commit-tree "@BRANCH@^{tree}" -p "$MB" '
+        '-m "hygiene: the branch as its merge lands" 2>/dev/null) && [ -n "$MB" ]; then '
+        '"$GLK" git "@ROOT@" --log-opts="-1 $SQ" -i "@ROOT@" --redact --no-banner --log-level error --exit-code 0 '
+        '-f json -r - 2>/dev/null || echo SCAN_FAILED; else echo SCAN_FAILED; fi; '
         'echo ===END===; rm -f "$PATFILE"'
     )
     limit = big_file_limit()
@@ -292,6 +328,7 @@ def hygiene_scan_project(cid, project, branch):
     template = template.replace("@SIZES@", sizes_cmd)
     template = template.replace('git -C "@ROOT@"', 'git -C "@ROOT@" -c core.quotepath=false')   # names stay names; `unquote_path` covers the rest
     body = (template.replace("@PATFILE_BODY@", patfile_body)
+                    .replace("@GITLEAKS@", GITLEAKS)
                     .replace("@RANGE@", _git.diff_range("@BRANCH@"))
                     .replace("@ROOT@", root)
                     .replace("@BRANCH@", branch))
@@ -301,7 +338,8 @@ def hygiene_scan_project(cid, project, branch):
     except Exception as e:                                        # noqa: BLE001
         return [], "%s: could not read the hygiene diff (%s)" % (project, str(e)[:80])
     text = str(out.get("stdout") or "")
-    markers = ("===STATUS===", "===NUMSTAT===", "===IGNORED===", "===SIZES===", "===READIGNORE===", "===PKG===", "===NEWIGN===", "===END===")
+    markers = ("===STATUS===", "===NUMSTAT===", "===IGNORED===", "===SIZES===", "===READIGNORE===", "===PKG===", "===NEWIGN===", "===SECRETS===",
+               "===END===")
     sections = {}
     for i, mark in enumerate(markers[:-1]):
         start = text.find(mark)
@@ -395,6 +433,11 @@ def hygiene_scan_project(cid, project, branch):
                          "what": _i18n.t("gate.hygiene.root_file")})
     findings.extend(gate_config_findings(project, status_map, sections.get("===PKG===", "")))
     findings.extend(big_file_findings(project, limit, status_map, grew, sections.get("===SIZES===", ""), sections.get("===READIGNORE===", "")))
+    if "===SECRETS===" in sections:
+        found, trouble = secret_findings(project, sections["===SECRETS==="])
+        findings.extend(found)
+        if trouble:
+            _common.log("hygiene:", "%s: %s" % (project, trouble))
     return findings, None
 
 
@@ -409,7 +452,7 @@ def hygiene_summary_line(findings):
     labels = {"junk": _i18n.t("gate.hygiene.kind_junk"), "binary": _i18n.t("gate.hygiene.kind_binary"),
               "mass_delete": _i18n.t("gate.hygiene.kind_mass_delete"),
               "root_file": _i18n.t("gate.hygiene.kind_root_file"), "gate_config": _i18n.t("gate.hygiene.kind_gate_config"),
-              "big_file": _i18n.t("gate.hygiene.kind_big_file")}
+              "big_file": _i18n.t("gate.hygiene.kind_big_file"), "secret": _i18n.t("gate.hygiene.kind_secret")}
     parts = ["%s: %d" % (labels.get(k, k), n) for k, n in by_kind.items()]
     return "; ".join(parts)
 

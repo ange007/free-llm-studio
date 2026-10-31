@@ -367,7 +367,8 @@ NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/oh-pendi
 NOT_LIVE_REASON = "no live copy on serv1/109/104/105 (retired or never installed, scan 2026-10-18)"
 
 # Not copied to a host, but live: it runs from the CT 109 kit checkout, which every ship moves to the shipped commit (stack_env_step below).
-RUNS_FROM_CHECKOUT = {"host-scripts/rig-stack-env": "runs from the CT 109 kit checkout, not from /usr/local/bin: every ship runs it after the checkout moves"}
+RUNS_FROM_CHECKOUT = {"host-scripts/rig-stack-env": "runs from the CT 109 kit checkout, not from /usr/local/bin: every ship runs it after the checkout moves",
+                      "canvas-workspace/gitleaks-into-sandbox": "runs from the CT 109 kit checkout once per gitleaks version: it puts the binary into rig-tools"}
 
 # Known and refused: a procedure other than "copy the file" owns these. path prefix (under devtools-stacks/) -> why.
 # A row marked BAKED names a compose stack under /opt/stacks on CT 109 whose files are COPY'd into its image: a file `baked-files check`

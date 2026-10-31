@@ -224,7 +224,7 @@ function groupToggled(page, project, open){
 // shared, rather than duplicated inline, so a node test can prove the order and the counts without a
 // browser. Kinds not in the fixed order (none exist today; a future bridge kind falls back here rather
 // than vanishing) sort after it, alphabetically.
-const HYGIENE_KIND_ORDER = ["junk", "binary", "mass_delete", "root_file"];
+const HYGIENE_KIND_ORDER = ["secret", "junk", "binary", "mass_delete", "root_file"];
 function hygieneGroups(items){
   const byKind = {};
   (items || []).forEach(it => {
