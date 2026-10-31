@@ -329,7 +329,9 @@ def rows_from_log(minutes):
         # The monitoring is not work: 3,938 of today's 12,627 requests came from LiteLLM's own health
         # check, and for six Gemini models it was 100% of the traffic the daily cap then denied them for.
         "  and coalesce(metadata->>'user_api_key_alias','') <> 'litellm-internal-health-check' "
-        "group by 1, 2, 3, 4, 5, 6, 7, 13;" % (size_markers_sql(), latency_plan.HELD_SQL, int(minutes)))
+        # A timeout the gateway made itself (the chain's budget, the head's time-box) is no attempt of the route's: latency_plan.OWN_CUT_ROW_SQL.
+        "  and not (status <> 'success' and coalesce(metadata->'error_information'->>'error_class','') in (%s) and %s) "
+        "group by 1, 2, 3, 4, 5, 6, 7, 13;" % (size_markers_sql(), latency_plan.HELD_SQL, int(minutes), latency_plan.TIMEOUT_CLASSES_SQL, latency_plan.OWN_CUT_ROW_SQL))
     result = subprocess.run(["psql", "-h", host, "-p", port or "5432", "-U", user, "-d", database,
                              "-tAc", query], capture_output=True, text=True,
                             env={"PGPASSWORD": password, "PATH": "/usr/bin:/bin"}, timeout=300)
@@ -372,7 +374,8 @@ def failed_links_from_log(minutes, user, password, host, port, database):
         "from %s "
         "where \"startTime\" >= (now() at time zone 'UTC') - interval '%d minutes' "
         "  and coalesce(metadata->>'user_api_key_alias','') <> 'litellm-internal-health-check' "
-        "group by 1, 2, 3, 4, 5, 6, 7;" % (latency_plan.FAILED_LINKS_FROM, int(minutes)))
+        "  and not (coalesce(link->>'error','') in (%s) and %s) "          # the gateway's own cut: latency_plan.OWN_CUT_LINK_SQL
+        "group by 1, 2, 3, 4, 5, 6, 7;" % (latency_plan.FAILED_LINKS_FROM, int(minutes), latency_plan.TIMEOUT_CLASSES_SQL, latency_plan.OWN_CUT_LINK_SQL))
     result = subprocess.run(["psql", "-h", host, "-p", port or "5432", "-U", user, "-d", database,
                              "-tAc", query], capture_output=True, text=True,
                             env={"PGPASSWORD": password, "PATH": "/usr/bin:/bin"}, timeout=300)

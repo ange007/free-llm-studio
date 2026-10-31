@@ -37,7 +37,8 @@ fixed timeout is wrong. These are the pure rules; `model-plan` calls them and ow
     - or, with fewer calls there than `min_calls`, whose last `streak` (two) all failed: a room pins the link that answered after a few falls, so a failing head is asked
     seldom (measured 2026-10-24: a review lane's head failed 2 calls of 2 in one reviewer while two links answered 28 and 27, and it stayed head) -
     (`adapt.failing` and `failing_at` on the rows of the lane): the spend log's rows carry the lane of a failure as they do of a success, and what counts as a failure is
-    the same query's: a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest, not this) - a row's own, or one stamped on the
+    the same query's: a timeout that was not the gateway's own cut, a chain-budget cap or the head's time-box (`OWN_CUT_ROW_SQL`; a 429 or a 5xx is
+    `model-health`'s rest, not this) - a row's own, or one stamped on the
     request by the link that failed before it (`rig_failed_links`) - a call this deployment held until the client hung up with nothing, and an empty
     answer to a long question (`RECENT_SQL`). Measured 2026-10-23: a lane's head timed out on 36 of 37 calls and
     another's on 27 of 28 and both stayed head all day. The planner's `ordering.head_blocked` then does not let a failing route lead that lane, and `stability.step_off_failing_head` puts it
@@ -94,6 +95,7 @@ TIMEOUT_RETRIES = 0             # config.yaml router_settings.retry_policy.Timeo
 QUIET = 3 * WINDOW              # no timeout for this long before a slow mark is cleared; the demotion's evidence
 TIMEOUTS_TO_DEMOTE = 2          # timeouts within QUIET that mark a deployment slow (one in 90 minutes is noise)
 TIMEOUT_CLASSES = ("Timeout", "APITimeoutError", "ReadTimeout", "TimeoutError")
+TIMEOUT_CLASSES_SQL = ", ".join("'%s'" % name for name in TIMEOUT_CLASSES)     # the same, as an SQL list
 LINK = re.compile(r"-fb\d+$")
 ENV_FILE = os.environ.get("LATENCY_PLAN_ENV", "/etc/litellm/.env")
 # The contract between `model-plan --adapt` and its caller `quota-replan`, written here once: the exit code of a run in which a slow mark
@@ -504,6 +506,18 @@ EMPTY_SQL = ("""(coalesce(completion_tokens, 0) <= 3 and coalesce(prompt_tokens,
 # The attempts that failed before the one that ended a request (`chain_deadline._stamp_failed_link`), one row each.
 FAILED_LINKS_FROM = (""""LiteLLM_SpendLogs", jsonb_array_elements(case when jsonb_typeof(metadata::jsonb->'spend_logs_metadata'->'rig_failed_links') = 'array' """
                      """then metadata::jsonb->'spend_logs_metadata'->'rig_failed_links' else '[]'::jsonb end) link""")
+# A timeout the gateway made itself is no failure of the deployment: the chain's budget had shortened the attempt's timeout (`rig_capped` on the row,
+# `capped` on a stamped link), or the planner's time-box cut the lane's head (`rig_box_cuts` on the request names the model). The box is a trade the
+# planner chose - lose the tail, reach the next link sooner - and `evidence.timebox` already weighs its cuts; counted again as failures here they marked
+# the boxed head failing and rested its route (measured 2026-10-25..31 on one gateway: 459 box cuts of one head, every one also a failed link; the
+# replay of the week gave its strong lane 12 h failing and the route 10.5 h resting; without the gateway's own cuts, 0 h and 0.5 h). One rule for
+# `latency_plan` (the failing mark, the slow flag) and `model-health` (the rest): they measure the deployment's answers.
+BOX_CUTS_OF_ROW = ("""jsonb_array_elements(case when jsonb_typeof(metadata::jsonb->'spend_logs_metadata'->'rig_box_cuts') = 'array' """
+                   """then metadata::jsonb->'spend_logs_metadata'->'rig_box_cuts' else '[]'::jsonb end)""")
+OWN_CUT_ROW_SQL = ("""(coalesce(metadata->'spend_logs_metadata'->>'rig_capped', '') = 'true' """
+                   """or exists (select 1 from %s cut where cut->>'model' = model))""" % BOX_CUTS_OF_ROW)
+OWN_CUT_LINK_SQL = ("""(coalesce(link->>'capped', '') = 'true' """
+                    """or exists (select 1 from %s cut where cut->>'model' = link->>'model'))""" % BOX_CUTS_OF_ROW)
 RECENT_SQL = """
 select coalesce(json_agg(json_build_array(model, at, seconds, lane, kind)), '[]'::json) from (
   select model, extract(epoch from "startTime")::float8 at,
@@ -515,16 +529,17 @@ select coalesce(json_agg(json_build_array(model, at, seconds, lane, kind)), '[]'
     and coalesce(model_id, '') <> '' and position('/' in model) > 0
     and ((status = 'success' and not (<gone> and not <held>))      -- a client gone while another link held the call is no sample
          or (metadata->'error_information'->>'error_class' in (%(classes)s)
-             and coalesce(metadata->'spend_logs_metadata'->>'rig_capped', '') <> 'true'))   -- not a chain-budget cap
+             and not <own_cut_row>))                                -- not a chain-budget cap, not a cut at the box
   union all
   select link->>'model', extract(epoch from "startTime")::float8, null::float8,
          regexp_replace(coalesce(link->>'group', ''), '-fb[0-9]+$', ''), 'timeout'
   from <failed_links>
   where "startTime" > (now() at time zone 'UTC') - interval '%(seconds)d seconds'
-    and link->>'error' in (%(classes)s) and coalesce(link->>'capped', '') <> 'true' and position('/' in coalesce(link->>'model', '')) > 0
+    and link->>'error' in (%(classes)s) and not <own_cut_link> and position('/' in coalesce(link->>'model', '')) > 0
 ) t
 """.replace("<gone>", GONE_EMPTY_SQL).replace("<held>", HELD_SQL).replace("<empty>", EMPTY_SQL).replace(
-    "<failed_links>", FAILED_LINKS_FROM).replace("<link>", LINK_SECONDS)
+    "<failed_links>", FAILED_LINKS_FROM).replace("<own_cut_row>", OWN_CUT_ROW_SQL).replace("<own_cut_link>", OWN_CUT_LINK_SQL).replace(
+    "<link>", LINK_SECONDS)
 MEDIAN_SQL = """
 select coalesce(json_object_agg(model, json_build_array(n, med, p90)), '{}'::json) from (
   select model, count(*) n,
@@ -604,6 +619,6 @@ def load_stats(url=None, now=None, run=_psql, window=0):
     url = url or database_url()
     if not url:
         raise RuntimeError("no DATABASE_URL in %s" % ENV_FILE)
-    classes = ", ".join("'%s'" % name for name in TIMEOUT_CLASSES)
+    classes = TIMEOUT_CLASSES_SQL
     recent = run(url, RECENT_SQL % {"seconds": int(max(QUIET, window)) + 60, "classes": classes})     # `window`: the failing mark's, when a policy makes it longer than the slow flag's evidence
     return build_stats(recent, run(url, MEDIAN_SQL), run(url, LANE_SQL))
