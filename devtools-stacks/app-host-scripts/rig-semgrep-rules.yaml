@@ -1,0 +1,142 @@
+# The rig's own security patterns, run by sk-validate's `lint` mode on a branch's changed files with Semgrep CE
+# (rig-gate-2026-10-31-changed-files-get-no-security-pattern-check). Warnings only, never a merge block, never a fix: each
+# message says what to write instead. Proof: `semgrep --test --config <this file> tests/semgrep/` on the app host.
+rules:
+  # ---- PHP -----------------------------------------------------------------------------------------------------------
+  - id: rig-php-eval
+    languages: [php]
+    severity: WARNING
+    message: eval() runs a string as PHP code. Call the code directly, or map the input to a fixed set of handlers.
+    pattern: eval(...);
+
+  - id: rig-php-unserialize
+    languages: [php]
+    severity: WARNING
+    message: unserialize() of data that can come from outside builds arbitrary objects. Use json_decode(), or pass ['allowed_classes' => false].
+    patterns:
+      - pattern: unserialize($X)
+      - pattern-not: unserialize("...")
+
+  - id: rig-php-shell-with-variable
+    languages: [php]
+    severity: WARNING
+    message: A shell command built from a variable can run anything the variable holds. Use Symfony Process with an argument array, or escapeshellarg() every part.
+    patterns:
+      - pattern-either:
+          - pattern: exec($CMD, ...)
+          - pattern: shell_exec($CMD)
+          - pattern: system($CMD, ...)
+          - pattern: passthru($CMD, ...)
+          - pattern: popen($CMD, ...)
+          - pattern: proc_open($CMD, ...)
+      - pattern-not: $F("...", ...)
+
+  - id: rig-php-raw-sql-built-from-strings
+    languages: [php]
+    severity: WARNING
+    message: Raw SQL built by concatenation or interpolation is open to injection. Pass the values as bindings ('... = ?', [$value]) or use the query builder.
+    patterns:
+      - pattern-either:
+          - pattern: DB::$M($A . $B, ...)
+          - pattern: DB::$M("...$X...", ...)
+          - pattern: $Q->$M($A . $B, ...)
+          - pattern: $Q->$M("...$X...", ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(raw|select|selectOne|statement|unprepared|insert|update|delete|affectingStatement|whereRaw|orWhereRaw|havingRaw|orHavingRaw|orderByRaw|selectRaw|groupByRaw|fromRaw)$
+
+  # ---- JavaScript / TypeScript ------------------------------------------------------------------------------------------
+  - id: rig-js-eval
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: eval() and new Function() run a string as code. Call the code directly, or parse the data with JSON.parse().
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+
+  - id: rig-js-child-process-with-variable
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A shell command built from a variable can run anything the variable holds. Use execFile/spawn with an argument array instead of exec.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $CP.exec($CMD, ...)
+                  - pattern: $CP.execSync($CMD, ...)
+              - metavariable-regex:
+                  metavariable: $CP
+                  regex: (?i)^(cp|proc|child_?process|childProcess)$
+          - pattern: exec($CMD, ...)
+          - pattern: execSync($CMD, ...)
+      - metavariable-regex:
+          metavariable: $CMD
+          regex: ^(?!(['"])[^'"]*\1$)
+
+  - id: rig-js-html-from-variable
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: HTML written from a variable runs any script it holds (XSS). Set textContent, or build the elements with createElement.
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.outerHTML = $X
+          - pattern: $EL.insertAdjacentHTML($POS, $X)
+          - pattern: document.write($X)
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.outerHTML = "..."
+      - pattern-not: $EL.insertAdjacentHTML($POS, "...")
+      - pattern-not: document.write("...")
+
+  # ---- Vue templates (Semgrep has no Vue template parser: a regex over the file) -----------------------------------
+  - id: rig-vue-v-html
+    languages: [generic]
+    severity: WARNING
+    message: v-html renders any script the value holds (XSS). Use {{ }} interpolation, or sanitize the value with DOMPurify first.
+    paths:
+      include: ["*.vue"]
+    pattern-regex: v-html="[^"']
+
+  # ---- Python ----------------------------------------------------------------------------------------------------------
+  - id: rig-py-eval-exec
+    languages: [python]
+    severity: WARNING
+    message: eval()/exec() run a string as code. Call the code directly, or parse literals with ast.literal_eval().
+    patterns:
+      - pattern-either:
+          - pattern: eval($X, ...)
+          - pattern: exec($X, ...)
+      - pattern-not: eval("...", ...)
+      - pattern-not: exec("...", ...)
+
+  - id: rig-py-pickle-load
+    languages: [python]
+    severity: WARNING
+    message: pickle can run code while loading. Load data from outside with json instead.
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: cPickle.loads(...)
+      - pattern: cPickle.load(...)
+
+  - id: rig-py-yaml-unsafe-load
+    languages: [python]
+    severity: WARNING
+    message: yaml.load without a safe loader can build arbitrary objects. Use yaml.safe_load().
+    pattern-either:
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+      - pattern: yaml.unsafe_load(...)
+
+  - id: rig-py-shell-with-variable
+    languages: [python]
+    severity: WARNING
+    message: A shell command built from a variable can run anything the variable holds. Pass an argument list with shell=False.
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - patterns:
+          - pattern: os.system($CMD)
+          - pattern-not: os.system("...")

@@ -304,7 +304,7 @@ TARGET_LISTS = {
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
             rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py packnode.py pwselect.py packsandbox.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
-            sk-worktree sk_wsprep.py slotenv.py""",
+            sk-worktree sk_wsprep.py slotenv.py sk_semgrep.py rig-semgrep-rules.yaml rig-semgrep-install""",
     },
     "canvas-workspace": {
         "109": """obs-cap.py hooks-dispatch.py skill-on-tool.py git-guard.py record-dirt.py deny-npm-install.py
@@ -316,6 +316,7 @@ TARGET_LISTS = {
 
 # Where a name lives when it is not the default of its kind. (repo dir, host, name) -> live directory.
 LIVE_DIR_OVERRIDE = {
+    ("app-host-scripts", "105", "rig-semgrep-rules.yaml"): "/usr/local/lib",   # read beside sk_semgrep.py
     ("host-scripts", "109", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "109", "rigconf.py"): "/usr/local/lib",
     ("host-scripts", "109", "oh-skills-snapshot-patch.py"): "/usr/local/lib",

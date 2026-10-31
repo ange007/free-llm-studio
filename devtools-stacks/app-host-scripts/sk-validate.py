@@ -38,6 +38,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sk_wsprep  # noqa: E402  (workspace packages' build output; sits beside this script)
 import rigpacks  # noqa: E402  (the toolchain packs; sits beside this script)
+import sk_semgrep  # noqa: E402  (the rig's own security patterns in lint mode; sits beside this script)
 
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are (beside this file)
 PROJECTS = rigconf.app_host_projects_root()
@@ -952,6 +953,22 @@ if MODE in ("lint", "fix"):
                         pass
                 timing.append("TIMING ruff%s: %d file(s) %.2fs" % (" --fix" if MODE == "fix" else "",
                                                                     len(py_files), time.time() - t0))
+
+    # ---- semgrep (the rig's own security rules, every language it parses) - lint only, never fix; here like ruff -------
+    # rig-gate-2026-10-31-changed-files-get-no-security-pattern-check: warnings added to whatever the project's own linter said
+    sg_files = [f for f in files if os.path.splitext(f)[1].lower() in sk_semgrep.EXTS]
+    if MODE == "lint" and sg_files:
+        sg_hits, sg_notes, sg_secs = sk_semgrep.run(sg_files, root)
+        lint_notes.extend(sg_notes)
+        for f in sg_files:
+            before = results.get(f)
+            if f in sg_hits:
+                record(f, "warn", sg_hits[f], checker="semgrep", more=max(0, len(sg_hits[f]) - MAX_ERR))
+                results[f] = sk_semgrep.merge(before, results[f])
+            elif not sg_notes and (not before or before[0] == "skip"):
+                record(f, "ok", checker="semgrep")
+        if sg_secs:
+            timing.append("TIMING semgrep: %d file(s) %.2fs" % (len(sg_files), sg_secs))
 
 # ------------------------------------------------------------------ 7. the answer
 head = "%s %s %s" % ({"validate": "VALIDATE", "lint": "LINT", "fix": "FIX"}[MODE], project,
