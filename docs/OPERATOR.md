@@ -2892,6 +2892,21 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   and held a pie-js place and its claims; 0e114731 ended `blocked` because `git rm --cached` is a git write.
 - Check: `rig/slot-test <slot> tests/test_owner_fix_lands_2026_10_27.py`. Task files: `docs/TASKS/done/rig-bridge-2026-10-27-*`.
 
+### A card names the task's current attempt and never offers what the door refuses (owner report, 2026-10-31)
+- Rule: every card and page that names "the room of a task" reads ONE answer, `taskrows.current_attempts` (`tasks()`'s fold, `attemptrank`: the list
+  `/api/tasks` serves the decide door), and compares with ONE function, `attemptrank.is_current` (the door's `admission.not_current_attempt` too).
+  `dash_tables` puts the current attempt on the task row when it may speak (`places.speaks_for_task`), else NO room - never another attempt's;
+  the room that worked last stands in only when nothing names a current attempt. The task page opens on the current attempt (`taskpage.default_room`).
+- Rule: an action whose door acts on the current attempt only (`inbox.CURRENT_ONLY`: the fix) is not offered on a card whose room is another attempt
+  (`states.task_room`'s real reasons: a newer room asking or waiting for a yes, a ready branch, a newer room that failed - their own doors take any
+  attempt), and is off on a task page about another attempt (`not_current`, the title names the current one).
+- Rule: a helper - a conflict resolver (`conflict_of`), a reviewer (`review_of`, from the `reviewof` tag for a room with no record) - is never a
+  task's current attempt (`taskrows.fold_task_attempts`). The door refuses only on a fresh reading (`decide.fix_door_attempts`: the 120 s cache, then
+  `sweeps.recommended_attempt_cids_fresh` before a refusal).
+- Why: the owner's fix was refused 8 times since 10-28 ("not the current attempt"): the row named predecessor 58150580 while the current attempt
+  was its parked heir 5b803737 (vbb-dx-...-s1), `/api/tasks` named resolver 5c87b1aa over attempt 0061c36f (vbb-api-emits-...-s2), and the door's
+  reading could be 120 s older than the card. Check: `rig/slot-test <slot> tests/test_card_names_the_current_attempt_2026_10_31.py`.
+
 ### A paused holder past the hold holds no place; a fix round may add a test; the operator's hand split (2026-10-27)
 - Rule: whether a room holds its project's place and file claims is ONE answer, `places.holds_place` (working: yes; silent - paused, idle, stuck - only
   until `places.released`: `places.stale` lets it go, i.e. handed over, ended by the rig, or silent past `HOLD_SILENT_MIN`, env
