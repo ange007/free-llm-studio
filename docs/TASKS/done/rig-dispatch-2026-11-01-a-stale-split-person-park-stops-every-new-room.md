@@ -1,7 +1,7 @@
 ---
 id: rig-dispatch-2026-11-01-a-stale-split-person-park-stops-every-new-room
 project: free-llm-studio
-status: proposed
+status: done
 priority: P1
 severity: major
 source: measurement
