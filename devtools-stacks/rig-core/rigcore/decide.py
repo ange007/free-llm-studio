@@ -807,6 +807,9 @@ def take_reviews(only=None):
                         _REVIEW_WAIT.miss(name, place_why)
                     if _REVIEW_WAIT.changed("said:" + name, place_why):
                         _common.log("рев'ю:", "%s: правки чекають - %s" % (str(cid)[:8], place_why))
+                    if payload.get("owner") and _admission.lanes_full(place_why):
+                        # the owner's fix goes first to the next free lane: it waits in the owner-start queue the dispatcher serves before its own picks
+                        _admission.queue_owner_resume(cid, place_why, fix=True)
                     _mailbox.put_back(_config.REVIEW_DIR, name)   # the file stays, like for a broken tree
                     continue
                 _REVIEW_WAIT.clear(name)

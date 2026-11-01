@@ -15,11 +15,14 @@ import time
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.mailbox as _mailbox
+from rigcore import admission as _admission
 from rigcore import decide as _decide
 from rigcore import records as _records
 
 SCAN_S = 2.0
-RETRY_S = 10                    # a file put back (its room cannot take it yet) is looked at again after this long
+RETRY_S = 10                    # a press put back (its room cannot take it yet) is looked at again after this long
+NOTE_RETRY_S = 60               # a note put back waits for a lane: asked again on the lane-free signal (`FREE_PROBE_S`), or after this long
+FREE_PROBE_S = 10               # how often the lane-free signal is read while a note waits
 LANES = max(1, int(os.environ.get("RIG_PRESS_LANES") or 2))
 NOTE_LANES = 1                  # the notes go one at a time, as they always did
 PRESSES = (".decision.json", ".ask.json", ".confirm.json", ".reviewer.json")     # the owner's acts on a card: first in line
@@ -45,12 +48,16 @@ def keys_of(name, goal_of=None):
 class Lanes:
     """The scheduler: `pump` starts what may start, a finished file frees its keys and wakes `serve`. `take(name)` carries one file out."""
 
-    def __init__(self, review_dir, take=None, lanes=None, keys=keys_of, clock=time.time):
+    def __init__(self, review_dir, take=None, lanes=None, keys=keys_of, clock=time.time, lane_free=None):
         self.dir, self.lanes, self.keys, self.clock = review_dir, LANES if lanes is None else lanes, keys, clock
         self.take = take or (lambda name: _decide.take_reviews([name]))
+        self.lane_free = lane_free or _admission.lane_free      # `(room ids) -> bool`: a lane is free, or one of those rooms holds one
         self.cond = threading.Condition()
         self.busy = {}                          # name -> its keys, while its thread runs
         self.later = {}                         # name -> (not before, mtime): put back, not asked again before then unless it changed
+        self.back = {}                          # name -> (when, mtime): the last put-back; "taken after N s" counts from it, not from the file's time
+        self.probed = 0.0                       # when the lane-free signal was last read
+        self.was_free = False                   # ...and what it said: the notes are woken on the change to free, not on every read
         self._keys = {}                         # name -> (mtime, keys): a waiting file's record is read once, not every scan
         self.woke = False                       # a lane ended since the last pump: no wait
 
@@ -66,15 +73,35 @@ class Lanes:
             got = self._keys[name] = (mtime, self.keys(name))
         return got[1]
 
+    def _lane_signal(self, names, stamps):
+        """A note put back waits for a lane, quietly: it is asked again when the lane-free signal turns on (a lane is free, or its own room holds
+        one - the owner-start queue served it) and otherwise only after `NOTE_RETRY_S`. The signal is read every `FREE_PROBE_S` while one waits."""
+        now = self.clock()
+        waiting = [n for n in names if not is_press(n) and n in self.later and now < self.later[n][0] and self.later[n][1] == stamps[n]]
+        if not waiting or now - self.probed < FREE_PROBE_S:
+            return
+        self.probed = now
+        try:
+            free = bool(self.lane_free({n.split(".", 1)[0] for n in waiting}))
+        except Exception:                                         # noqa: BLE001 - an unreadable signal wakes nobody: the recheck stands
+            free = False
+        if free and not self.was_free:
+            with self.cond:
+                for n in waiting:
+                    self.later.pop(n, None)
+        self.was_free = free
+
     def pump(self):
         """Start every waiting file whose keys are free, presses first and each class in press order. The names started."""
         names = _mailbox.waiting(self.dir)
         stamps = {n: self._mtime(n) for n in names}
         names = sorted((n for n in names if stamps[n] is not None), key=lambda n: (not is_press(n), stamps[n], n))
+        self._lane_signal(names, stamps)
         started = []
         with self.cond:
             for gone in set(self._keys) - set(names):
                 self._keys.pop(gone, None)
+                self.back.pop(gone, None)
             held = set().union(*self.busy.values()) if self.busy else set()
             running = {True: sum(map(is_press, self.busy)), False: sum(not is_press(n) for n in self.busy)}
             for name in names:
@@ -93,7 +120,9 @@ class Lanes:
                 held |= keys
                 started.append(name)
         for name in started:
-            _common.log("presses:", "%s taken after %d s (%d running)" % (name, max(0, self.clock() - stamps[name]), len(self.busy)))
+            put_back = self.back.pop(name, None)
+            since = put_back[0] if put_back and put_back[1] == stamps[name] else stamps[name]      # counted from the last put-back, not from the file's time
+            _common.log("presses:", "%s taken after %d s (%d running)" % (name, max(0, self.clock() - since), len(self.busy)))
             threading.Thread(target=self._run, args=(name, stamps[name]), daemon=True).start()
         return started
 
@@ -106,10 +135,12 @@ class Lanes:
             mtime = self._mtime(name)
             with self.cond:
                 self.busy.pop(name, None)
-                if mtime is not None and mtime == posted:      # put back as it was (a rename keeps the time): not before RETRY_S
-                    self.later[name] = (self.clock() + RETRY_S, mtime)
+                if mtime is not None and mtime == posted:      # put back as it was (a rename keeps the time): not before RETRY_S (a note: NOTE_RETRY_S)
+                    self.later[name] = (self.clock() + (RETRY_S if is_press(name) else NOTE_RETRY_S), mtime)
+                    self.back[name] = (self.clock(), mtime)
                 else:                                          # done, or something new was posted meanwhile: due now
                     self.later.pop(name, None)
+                    self.back.pop(name, None)
                 self.woke = True
                 self.cond.notify_all()
 
@@ -136,4 +167,4 @@ def serve_forever():
     Lanes(_config.REVIEW_DIR).serve()
 
 
-__all__ = ["LANES", "Lanes", "NOTE_LANES", "PRESSES", "RETRY_S", "SCAN_S", "is_press", "keys_of", "serve_forever"]
+__all__ = ["FREE_PROBE_S", "LANES", "Lanes", "NOTE_LANES", "NOTE_RETRY_S", "PRESSES", "RETRY_S", "SCAN_S", "is_press", "keys_of", "serve_forever"]

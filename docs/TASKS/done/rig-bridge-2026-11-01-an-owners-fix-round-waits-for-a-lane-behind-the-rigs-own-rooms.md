@@ -1,7 +1,9 @@
 ---
 id: rig-bridge-2026-11-01-an-owners-fix-round-waits-for-a-lane-behind-the-rigs-own-rooms
 project: free-llm-studio
-status: proposed
+status: done
+resolved_on: 2026-11-01
+outcome: "an owner's fix note refused for a full rig joins the owner-start queue (for: fix), served before the dispatcher's own picks and ahead of the rig's own resumes; the worker waits for a lane-free signal or 60 s and counts its log from the last put-back; the card says 'fix accepted - waiting for a lane (N ahead of it)'. Branch fix/owner-fix-first, tests/test_an_owners_fix_note_goes_first_2026_11_01.py"
 priority: P1
 evidence:
   - "2026-10-31 22:06-22:09 (CT 109 clock): bridge log 'presses: 67e5b99d-....json taken after 2334..2481 s', '9dd48d20-....json taken after 2389..2506 s' - the presses worker (bc25a4a0) takes each fix note every ~20 s, finds no lane, puts it back; 40 min of that while the cards (changes_returned: 67e5b99d, 9dd48d20, 91e32427, a4a59a89) look idle to the owner"

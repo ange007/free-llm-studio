@@ -242,6 +242,7 @@ const Cards = (() => {
   function queuedHtml(q){
     if(!q) return "";
     if(q.state !== "queued") return refusedHtml(q);
+    if(q.kind === "fix") return "<div class='fq' data-queued data-fix>" + esc(q.text) + "</div>";     // the owner's fix note: the server says it, with the live place
     const key = "a_" + q.action, label = t(key) === key ? q.action : t(key);
     const at = Date.parse(q.at || ""), when = isNaN(at) ? "" : t("i_ago", {t: ageWord(Math.max(0, Math.round((Date.now() - at) / 60000)))});
     return "<div class='fq' data-queued>" + esc(t("i_queuedLine", {a: label, n: q.position || 1, t: when})) + "</div>";

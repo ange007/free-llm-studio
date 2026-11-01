@@ -61,6 +61,7 @@ def _post(folder, cid, ago, suffix=".decision.json"):
 
 
 def _lanes(folder, rec, **kw):
+    kw.setdefault("lane_free", lambda cids: False)        # no canvas in a tier-1 test: the lane-free signal is off unless a test turns it on
     return presses.Lanes(folder, take=rec.take, keys=lambda n: presses.keys_of(n, goal_of=lambda cid: {"projects": PROJECTS.get(cid, [])}), **kw)
 
 
@@ -166,6 +167,8 @@ def test_a_note_put_back_waits_the_retry_unless_something_new_is_posted(tmp_path
     _until(lambda: not lanes.busy)
     assert os.path.exists(os.path.join(folder, note)) and lanes.pump() == [], "put back: not asked again at once"
     now[0] += presses.RETRY_S + 1
+    assert lanes.pump() == [], "a note waits for a lane longer than a press does (2026-11-01: re-taken every 20 s for 40 min)"
+    now[0] += presses.NOTE_RETRY_S
     assert lanes.pump() == [note], "asked again after the retry wait"
     _until(lambda: not lanes.busy)
     os.utime(os.path.join(folder, note), (time.time() + 5, time.time() + 5))  # the panel merged a new note into it

@@ -1,6 +1,8 @@
 {
  "admission.quiesce_hold": "The rig is on a maintenance hold (rig-layout quiesce): no room of any kind starts or resumes until the window ends.",
  "admission.task_held": "No further room on this task: {why}. The task waits for the owner; a person's own run or a dated `cleared_on:` in the task file lifts it.",
+ "admission.owner_first": "An owner's start is waiting for the next free lane ({ahead} ahead): the rig's own resumes go after it.",
+ "ownerstarts.fix_waiting": "fix accepted - waiting for a lane ({ahead} ahead of it)",
  "decide.fix.not_current": "Fixes not sent: room {room} is not the current attempt of task {task} - the current one is {current}. Open that attempt's card.",
  "decide.fix.task_done": "Fixes not sent: the task is already done on the base branch ({why}).",
  "decide.fix.no_branch": "This task has no branch - there is nothing to hand over.",

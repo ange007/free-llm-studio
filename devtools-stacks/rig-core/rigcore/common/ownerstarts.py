@@ -16,10 +16,12 @@ import urllib.error
 import urllib.request
 
 import rigcore.common.filestore as _fs
+import rigcore.common.i18n as _i18n
 import rigcore.common.waits as _waits
 
 FILE = "owner-starts.json"
 FULL = "full"                                   # `places.admit`'s code for "every lane is taken"
+FIX = "fix"                                     # an entry's `for`: the owner's fix note waits for the lane its room needs (the room is woken, the note goes out once it runs)
 QUEUED_TEXT = "queued: the next free lane is yours"
 PATHS = ("/api/dash/room", "/api/dash/task")     # the doors of an owner's start
 STARTS = {"/api/dash/room": ("run", "continue"), "/api/dash/task": ("dispatch", "whole")}
@@ -71,14 +73,14 @@ def enqueue(folder, path, data, caller, project="", task="", now=None):
     body = {k: v for k, v in (data or {}).items() if k not in ("queued", "token")}
     entry = {"id": "%d-%s" % (int(now * 1000), _start_key(body)[-12:].replace("/", "-")), "at": now, "path": path, "body": body,
              "project": project or str(body.get("project") or ""), "task": task or str(body.get("task") or ""), "cid": str(body.get("cid") or ""),
-             "action": str(body.get("action") or ""), "caller": dict(caller or {}), "state": "queued"}
+             "action": str(body.get("action") or ""), "caller": dict(caller or {}), "state": "queued", "for": str(body.get("for") or "")}
     out = {}
 
     def put(rows):
         same = next((e for e in rows if e.get("state") == "queued" and _start_key(e.get("body") or {}) == _start_key(body)), None)
         if same:
             same.update(body=body, action=entry["action"], caller=entry["caller"], project=entry["project"] or same.get("project"),
-                        task=entry["task"] or same.get("task"))
+                        task=entry["task"] or same.get("task"), **{"for": entry["for"]})
             out.update(same)
         else:
             rows = [e for e in rows if _start_key(e.get("body") or {}) != _start_key(body)] + [entry]
@@ -171,26 +173,52 @@ def by_target(folder):
         if e.get("state") == "queued":
             place += 1
         stamp = float(e.get("settled_at") or e.get("at") or 0)
+        fix = e.get("for") == FIX and e.get("state") == "queued"       # the owner's fix note: the card says it, with the live place
         item = {"state": e.get("state"), "action": e.get("action"), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp)) if stamp else "",
-                "position": place if e.get("state") == "queued" else 0,
-                "text": QUEUED_TEXT if e.get("state") == "queued" else str(e.get("text") or "")}
+                "position": place if e.get("state") == "queued" else 0, "kind": FIX if fix else "",
+                "text": _i18n.t("ownerstarts.fix_waiting", ahead=place - 1) if fix else
+                QUEUED_TEXT if e.get("state") == "queued" else str(e.get("text") or "")}
         out["task:%s/%s" % (e.get("project") or "", e.get("task") or "")] = item
         if e.get("cid"):
             out["room:" + str(e["cid"])[:8]] = item
     return out
 
 
-def post_room_start(panel_url, token_file, cid, action="run", timeout=30):
-    """A person's Telegram resume that the lanes refused, handed to the panel's door: the door's answer (`queued`, `position`, or `ok` /
-    `error`), or {} when the panel cannot be reached (the caller says its own refusal)."""
+def _panel_token(panel_url, token_file):
     try:
         with open(token_file, encoding="utf-8") as handle:
             token = handle.read().strip()
     except OSError:
+        return ""
+    return token if panel_url else ""
+
+
+def waiting_from_panel(panel_url, token_file, timeout=5):
+    """`[entry]` the panel's queue holds now (`GET /api/dash/owner-starts`), for a process that does not share the panel's state folder; [] when
+    the panel cannot be reached - the rig's own resumes are never held back by a panel that does not answer."""
+    token = _panel_token(panel_url, token_file)
+    if not token:
+        return []
+    request = urllib.request.Request(panel_url.rstrip("/") + "/api/dash/owner-starts", headers={"X-Panel-Token": token, "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            got = json.loads(response.read().decode("utf-8") or "{}")
+    except Exception:                                               # noqa: BLE001
+        return []
+    rows = got.get("queued") if isinstance(got, dict) else None
+    return [e for e in rows if isinstance(e, dict)] if isinstance(rows, list) else []
+
+
+def post_room_start(panel_url, token_file, cid, action="run", timeout=30, reason=""):
+    """A person's resume that the lanes refused, handed to the panel's door: the door's answer (`queued`, `position`, or `ok` /
+    `error`), or {} when the panel cannot be reached (the caller says its own refusal). `reason` is the entry's `for` (`FIX`: the owner's fix note)."""
+    token = _panel_token(panel_url, token_file)
+    if not token:
         return {}
-    if not panel_url or not token:
-        return {}
-    request = urllib.request.Request(panel_url.rstrip("/") + "/api/dash/room", data=json.dumps({"action": action, "cid": cid}).encode("utf-8"),
+    body = {"action": action, "cid": cid}
+    if reason:
+        body["for"] = reason
+    request = urllib.request.Request(panel_url.rstrip("/") + "/api/dash/room", data=json.dumps(body).encode("utf-8"),
                                      method="POST", headers={"Content-Type": "application/json", "X-Panel-Token": token, "User-Agent": UA})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -205,5 +233,5 @@ def post_room_start(panel_url, token_file, cid, action="run", timeout=30):
     return got if isinstance(got, dict) else {}
 
 
-__all__ = ["FILE", "FULL", "PATHS", "QUEUED_TEXT", "REFUSED_KEEP_S", "STARTS", "UA", "answer_queued", "by_target", "door_answer", "door_caller",
-           "enqueue", "entry_of", "is_start", "load", "path_of", "post_room_start", "queued", "settle", "wait_behind"]
+__all__ = ["FILE", "FIX", "FULL", "PATHS", "QUEUED_TEXT", "REFUSED_KEEP_S", "STARTS", "UA", "answer_queued", "by_target", "door_answer", "door_caller",
+           "enqueue", "entry_of", "is_start", "load", "path_of", "post_room_start", "queued", "settle", "wait_behind", "waiting_from_panel"]

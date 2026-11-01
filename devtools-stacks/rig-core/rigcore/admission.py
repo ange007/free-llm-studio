@@ -138,12 +138,39 @@ def lanes_full(why):
     return getattr(why, "code", "") == _ownerstarts.FULL
 
 
-def queue_owner_resume(cid, why):
-    """A person's resume (Telegram's buttons and `/resume`) that the lanes refused goes to the owner-start queue through the panel's one door
-    (`common.ownerstarts`): the sentence to say when it was queued, else "" (refused for another reason, or no panel: the caller says `why`)."""
+OWNER_QUEUE_TTL_S = 5        # the panel's owner-start queue is read at most this often by the rig's own resumes
+OWNER_FIRST_MAX_S = 1800     # an owner's start older than this no longer holds the rig's own resumes: a queue nobody serves must not starve the rig
+_OWNER_QUEUE = {"at": 0.0, "rows": []}
+
+
+def owner_waiting(now=None):
+    """The owner's starts waiting for a lane (`common.ownerstarts`, the panel's queue read over HTTP, cached `OWNER_QUEUE_TTL_S`); [] when it
+    cannot be read. The rig's own resumes go after them (`may_start`), as the dispatcher's own picks do (`dispatcher.panelio.serve_owner_starts`).
+    Only entries younger than `OWNER_FIRST_MAX_S` count: the dispatcher serves the queue every tick, so an older one means it is not being served."""
+    now = time.time() if now is None else now
+    if now - _OWNER_QUEUE["at"] >= OWNER_QUEUE_TTL_S or now < _OWNER_QUEUE["at"]:
+        _OWNER_QUEUE.update(at=now, rows=_ownerstarts.waiting_from_panel(_config.PANEL_BASE_URL, _config.PANEL_TOKEN_FILE))
+    return [e for e in _OWNER_QUEUE["rows"] if now - float(e.get("at") or now) < OWNER_FIRST_MAX_S]
+
+
+def lane_free(cids=()):
+    """True when a lane is free, or one of the rooms `cids` already holds one (its start was served): the signal a note waiting for a lane
+    is asked again on (`presses.Lanes`). An unreadable canvas is False."""
+    try:
+        held = _places.lanes_of(rooms(), _settings.get("rooms.count_reviewers"))
+        return len(held) < _settings.get("rooms.max_running") or any(r["cid"] in set(cids) for r in held)
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
+def queue_owner_resume(cid, why, fix=False):
+    """A person's resume (Telegram's buttons and `/resume`, or the owner's fix note: `fix`) that the lanes refused goes to the owner-start queue
+    through the panel's one door (`common.ownerstarts`): the sentence to say when it was queued, else "" (refused for another reason, or no
+    panel: the caller says `why`)."""
     if not lanes_full(why):
         return ""
-    got = _ownerstarts.post_room_start(_config.PANEL_BASE_URL, _config.PANEL_TOKEN_FILE, str(cid or ""), "run")
+    got = _ownerstarts.post_room_start(_config.PANEL_BASE_URL, _config.PANEL_TOKEN_FILE, str(cid or ""), "run",
+                                       reason=_ownerstarts.FIX if fix else "")
     if got.get("queued"):
         return _i18n.tr("owner_start_queued", "#%s" % (got.get("position") or 1))
     return _i18n.tr("owner_start_started") if got.get("ok") else ""          # a lane freed meanwhile: the door started it
@@ -411,6 +438,10 @@ def may_start(projects, task, replaces="", reviewer=False, owner=False, grant=Tr
     done_why = task_done_refusal(wanted, task, replaces, reviewer)
     if done_why:
         return False, done_why
+    if not (reviewer or owner or operator):                      # the owner's starts waiting for a lane go before every resume of the rig's own
+        queued_ahead = owner_waiting()
+        if queued_ahead:
+            return False, _coded(_i18n.t("admission.owner_first", ahead=len(queued_ahead)), "owner_first")
     if not (reviewer or owner or operator):                      # a parked task gets no start or resume, whoever asks (a person's own act may override)
         held_kind, held_why = parked_hold(wanted, task, replaces)
         if held_kind:
@@ -521,4 +552,4 @@ def room_holds_nothing_why(held, tags, project, task, workdir, projects_root):
     return _places.holds_nothing_why(held, tags, task_done=done, tree_gone=worktree_missing_on_disk(workdir))
 
 
-__all__ = ['not_current_attempt', 'task_file_remote', 'task_sig_remote', 'TASK_VIEW_TTL_S', 'HELD_MARK', 'held_mark_lifted', 'fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']
+__all__ = ['not_current_attempt', 'owner_waiting', 'lane_free', 'queue_owner_resume', 'lanes_full', 'task_file_remote', 'task_sig_remote', 'TASK_VIEW_TTL_S', 'HELD_MARK', 'held_mark_lifted', 'fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']

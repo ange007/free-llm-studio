@@ -1705,6 +1705,26 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   dispatcher/panelio, telegram/callbacks, telegram/commands_room) on CT 109 + bridge restart; review-server and rig-autodispatch; the panel's
   `cards.js`, `review.js`, `taskctl.js`, `panel.css`.
 
+### An owner's fix note goes first to the next free lane, waits quietly, and the card says where it stands (owner report 2026-11-01)
+- Rule: a fix note marked `owner` (`decide.card_fix`) that the mailbox pass cannot start for a full rig (`admission.lanes_full`) is an entry of the
+  ONE owner-start queue above (`admission.queue_owner_resume(cid, why, fix=True)`: a `run` of the room posted to the panel's door with `for: fix`),
+  not a second queue. rig-autodispatch serves it before its own picks like any owner start; it wakes the room, and the note goes out on the next
+  look (`may_resume` of a running room passes). Who gets the next free lane, in order: (1) the owner's queue (`dispatcher.panelio.serve_owner_starts`,
+  `host-scripts/rig-autodispatch` pass top); (2) the rig's own resumes - fix sweep, fix round, nofinish resume, stall redrive, all `admission.may_start` -
+  are refused `owner_first` while the queue is not empty (`admission.owner_waiting`, the panel's queue over HTTP, cached 5 s, unreadable = no hold);
+  (3) the dispatcher's new rooms, behind the waiting verified rounds (`places.admit` `fix_first`). A person's own act (`operator`, `owner`) and reviewers never wait for it.
+- Rule: a note put back waits (`presses.NOTE_RETRY_S`, 60 s; a press keeps `RETRY_S`, 10 s) and is asked again on the lane-free signal
+  (`admission.lane_free`: a lane is free, or the note's room already holds one), read every `FREE_PROBE_S` (10 s) only while a note waits and acting on
+  the change to free. `presses: <file> taken after N s` counts from the last put-back, not from the file's time.
+- Rule: the card says "fix accepted - waiting for a lane (N ahead of it)" (`ownerstarts.by_target`: `kind: fix`, text `ownerstarts.fix_waiting` in
+  `rigcore/i18n/{en,uk}.json`, N = the entries ahead, live on every read; `cards.js` `queuedHtml` shows `q.text` for `kind: fix`).
+- Watch after shipping: `docker logs studio-bridge | grep presses:` - a waiting note logs a take about once a minute with N counted from the last put-back,
+  not every 20 s; `cat /var/lib/review-server/owner-starts.json` shows the entry with `"for": "fix"` and it empties when the room runs. An entry that never
+  leaves while lanes are free means the dispatcher is off: the rig's own resumes are held behind it (`owner_first` in the bridge log).
+- Check: `rig/slot-test <slot> tests/test_an_owners_fix_note_goes_first_2026_11_01.py tests/test_an_owners_press_is_taken_at_once_2026_10_31.py
+  tests/test_owner_starts_queue_2026_10_31.py tests/test_waits_registry_2026_10_23.py tests/test_user_text_catalogue.py`. Install: rigcore (presses,
+  admission, decide, common/ownerstarts, i18n catalogues) on CT 109 + bridge restart; review-server (queue read) unchanged; `review-panel/cards.js`.
+
 ### A stopped room's work is committed before its mark; a turn that ended without finishing is resumed once (owner report 2026-10-31)
 - Rule: a room the rig declares stuck, gave up on or ended has its tree committed by the rig's one commit path (`git.git_commit_task`: junk
   unstaged, the untrack rule, the key scan, only on the room's own branch) BEFORE its record is marked: `git.commit_before_mark` in the stall

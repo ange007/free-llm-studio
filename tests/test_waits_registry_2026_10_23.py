@@ -235,7 +235,8 @@ ALLOWED = (
     ("host-scripts/rig-worktree-gc", "plumbing", "keep", "BASH_EVENTS_EVERY_S RESTORED_GRACE_S"),
     ("host-scripts/shared-checkout-write-watch", "plumbing", "keep", "LOOKBACK_H SLACK_S"),
     ("rigcore/admission.py", "H08", "keep", "GRANT_LOCK_WAIT_S PLACE_GRANT_S TASKLESS_GRANT_S"),
-    ("rigcore/admission.py", "plumbing", "keep", "TASK_VIEW_TTL_S"),     # a cache of a task file read through the canvas shell (the bridge has no tree)
+    ("rigcore/admission.py", "plumbing", "keep", "OWNER_QUEUE_TTL_S OWNER_FIRST_MAX_S"),     # a cache of the panel's owner-start queue, and the age after which a queued owner start stops holding the rig's own resumes
+    ("rigcore/admission.py", "plumbing", "keep", "TASK_VIEW_TTL_S"),    # a cache of a task file read through the canvas shell (the bridge has no tree)
     ("rigcore/audit/config.py", "F23", "keep", "WATCHER_STALE_S"),
     ("rigcore/audit/migrate.py", "plumbing", "keep", "EDIT_GRACE_S"),
     ("rigcore/canvas.py", "F31", "keep", "CONFIRM_WAIT_S"),
@@ -306,7 +307,7 @@ ALLOWED = (
     ("rigcore/panel/states.py", "H03", "fold", "ERROR_WINDOW_H"),
     ("rigcore/panel/states.py", "H09", "keep", "QUIET_MIN STUCK_MIN"),
     ("rigcore/panel/throughput.py", "plumbing", "keep", "THROUGHPUT_CYCLE_SECONDS"),
-    ("rigcore/presses.py", "plumbing", "keep", "RETRY_S SCAN_S"),     # the mailbox worker's scan and a put-back file's retry; decide no work
+    ("rigcore/presses.py", "plumbing", "keep", "RETRY_S SCAN_S NOTE_RETRY_S FREE_PROBE_S"),     # the mailbox worker's scan, a put-back press's retry, a put-back note's recheck and how often the lane-free signal is read; decide no work
     ("rigcore/preview.py", "M13", "keep", "PREVIEW_RETRY_BACKOFF_S"),
     ("rigcore/previewgc.py", "H20", "keep", "DEFAULT_HOURS"),
     ("rigcore/review/independence.py", "P14", "keep", "AUTHOR_SHARE_MIN FLOOR_POOL_MIN LANE_FLOORS_FRESH_S"),
