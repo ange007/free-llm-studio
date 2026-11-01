@@ -814,13 +814,14 @@ def take_reviews(only=None):
                 # a fix goal wakes the room: the one gate; the owner's own fix (`card_fix`) with a person's authority, as the door told him
                 place_ok, place_why = _admission.may_resume(cid, operator=bool(payload.get("owner")))
                 if not place_ok:
-                    if place_why == _admission.UNREADABLE and _note_age(name) > NOTE_GIVE_UP_S:
+                    age = _note_age(name)
+                    if place_why == _admission.UNREADABLE and age > NOTE_GIVE_UP_S:
                         # a room unreadable for days is gone (deleted from the canvas): its note would be re-taken forever (16 such notes, 2-7 days
                         # old, 2026-11-01) - it is moved aside once and the card says so, as a note for a superseded attempt is
                         _mailbox.finish(_config.REVIEW_DIR, name, into=os.path.join(_config.REVIEW_DIR, "failed"))
                         _records.card_record_outcome(cid, "fix", "refused", _i18n.t("decide.fix.room_gone", room=str(cid)[:8]), "bridge")
                         _common.log("review:", "%s: the fix note waited %d h for a room that cannot be read - moved to failed/"
-                                    % (str(cid)[:8], _note_age(name) // 3600))
+                                    % (str(cid)[:8], age // 3600))
                         continue
                     if place_why == _admission.UNREADABLE:
                         _REVIEW_WAIT.miss(name, place_why)
