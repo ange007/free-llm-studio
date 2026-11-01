@@ -630,9 +630,13 @@ def _progress_stamp(cid, fresh, steps):
     that holds an edit."""
     if _actions.green_run_in(fresh):
         return {_actions.PROGRESS_KEY: steps}
+    row = _records.recall_goal(cid) or {}
+    if _actions.PROGRESS_KEY not in row:
+        # a room this rule sees for the first time (it started before the rule was installed) has no record of its progress: it gets a whole
+        # window from now, never a cut on its first look for want of a stamp nobody could have written
+        return {_actions.PROGRESS_KEY: steps}
     if not _actions.edit_in(fresh):
         return {}
-    row = _records.recall_goal(cid) or {}
     sig = _git.diff_signature(cid, _records.row_projects(row))
     if sig is not None and sig == row.get(_actions.PROGRESS_SIG_KEY):
         return {}

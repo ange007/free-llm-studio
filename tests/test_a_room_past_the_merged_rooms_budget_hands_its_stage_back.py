@@ -186,7 +186,7 @@ def test_nudge_budget_stamps_the_actions_and_ends_the_room_the_handover_ends(mon
     stage, stamped, ended = {}, {}, []
     monkeypatch.setattr(nudges._records, "_stage", lambda key: stage)
     monkeypatch.setattr(nudges._records, "_set_stage", lambda key, **kw: stage.update(kw))
-    monkeypatch.setattr(nudges._records, "recall_goal", lambda cid: {"task": "demo-1"})
+    monkeypatch.setattr(nudges._records, "recall_goal", lambda cid: {"task": "demo-1", "progress_at": 0})
     monkeypatch.setattr(nudges._records, "update_goal", lambda cid, fn, light=False: stamped.update(fn({})))
     monkeypatch.setattr(nudges._canvas, "conversation_details", lambda cid: {"max_iterations": 300})
     monkeypatch.setattr(nudges._handover, "calls_budget", lambda cid, row: None)

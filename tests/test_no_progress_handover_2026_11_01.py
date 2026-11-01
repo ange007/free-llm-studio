@@ -117,7 +117,7 @@ def _run(code):
 @pytest.fixture
 def nudges(monkeypatch):
     from rigcore.supervise import nudges
-    row = {"projects": ["demo"]}
+    row = {"projects": ["demo"], "progress_at": 0}       # a room the rule has seen before
     sigs = []
     monkeypatch.setattr(nudges._records, "recall_goal", lambda cid: dict(row))
     monkeypatch.setattr(nudges._git, "diff_signature", lambda cid, projects: sigs.pop(0))
@@ -128,6 +128,13 @@ def test_a_green_run_is_progress_and_a_red_one_or_a_read_is_not(nudges):
     n, row, sigs = nudges
     assert n._progress_stamp("c", _run(0), 40) == {"progress_at": 40}
     assert n._progress_stamp("c", _run(1) + [_read()], 40) == {}
+
+
+def test_a_room_the_rule_sees_first_gets_a_whole_window_from_now(nudges):
+    n, row, sigs = nudges
+    del row["progress_at"]                  # started before the rule was installed: no stamp anybody could have written
+    assert n._progress_stamp("c", [_read()], 200) == {"progress_at": 200}
+    assert not A.stalled(200, 240, 300, 200, 60, 33), "so its first look past 60 % does not cut it"
 
 
 def test_an_edit_is_progress_only_when_the_diff_of_the_tree_moved(nudges):
