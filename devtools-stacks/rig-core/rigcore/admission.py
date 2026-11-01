@@ -245,7 +245,17 @@ def task_file_state(project, task):
     return (_taskfile.flat(meta) if meta is not None else None), said, False
 
 
-TASK_VIEW_TTL_S = 60          # a task file read through the canvas shell is reused this long: the gate asks it once per start, a sweep per room
+def task_sig_remote(project, task):
+    """`parked.task_sig` of the task file read through the canvas shell (`hooks.set_task_sig_reader`, registered by the bridge's own processes): this
+    host has no projects tree and `/workspace` is the canvas's, so without it a park tied to the file's version never saw the file change and held
+    every room opened for the edited file (pie-js-custom-field-renderer-...-s1, 2026-10-31: four rooms, each stopped "parked split_person"). "" when the file cannot be hashed."""
+    path = "%s/%s/docs/TASKS/%s.md" % (_config.CANVAS_PROJECT_ROOT, project, task)
+    script = "[ -f %s ] && sha1sum %s | cut -c1-16" % (shlex.quote(path), shlex.quote(path))
+    said = str((_canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 30}) or {}).get("stdout") or "").strip()
+    return said if len(said) == 16 and all(c in "0123456789abcdef" for c in said) else ""
+
+
+TASK_VIEW_TTL_S = 60         # a task file read through the canvas shell is reused this long: the gate asks it once per start, a sweep per room
 
 
 def task_file_remote(project, task):
@@ -511,4 +521,4 @@ def room_holds_nothing_why(held, tags, project, task, workdir, projects_root):
     return _places.holds_nothing_why(held, tags, task_done=done, tree_gone=worktree_missing_on_disk(workdir))
 
 
-__all__ = ['not_current_attempt', 'task_file_remote', 'TASK_VIEW_TTL_S', 'HELD_MARK', 'held_mark_lifted', 'fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']
+__all__ = ['not_current_attempt', 'task_file_remote', 'task_sig_remote', 'TASK_VIEW_TTL_S', 'HELD_MARK', 'held_mark_lifted', 'fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']

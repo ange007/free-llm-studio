@@ -969,6 +969,7 @@ def main():
     threading.Thread(target=hook_server, daemon=True).start()
     # This container has no projects tree (`/workspace` is the canvas's): a task file is read through the canvas shell (`parked.cut_state`).
     _hooks.set_task_file_reader(_admission.task_file_remote)
+    _hooks.set_task_sig_reader(_admission.task_sig_remote)
     # Rooms whose gate was published before it carried a code get one now (once, beside the work loops): the panel reads the code only.
     threading.Thread(target=_guard, args=("gate:", 120, _policy.republish_unpublished_gates), daemon=True).start()
     if not _config.TOKEN:

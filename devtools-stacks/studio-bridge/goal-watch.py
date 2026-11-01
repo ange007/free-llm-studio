@@ -33,6 +33,7 @@ import rigcore.common.hooks as _hooks  # noqa: E402
 
 # The bridge's container has no projects tree: a task file is read through the canvas shell (`parked.cut_state`), as in the bridge itself.
 _hooks.set_task_file_reader(_admission.task_file_remote)
+_hooks.set_task_sig_reader(_admission.task_sig_remote)
 
 # Timer-driven: an unreachable or 5xx canvas (restart, "No space left on device") skips this pass with one line
 # instead of failing the unit - 15 failed runs in 7 days on 109 were exactly that; the next pass retries.

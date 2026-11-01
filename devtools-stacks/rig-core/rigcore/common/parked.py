@@ -479,7 +479,7 @@ def task_sig(root, project, task):
         with open(os.path.join(root, project, "docs", "TASKS", task + ".md"), "rb") as fh:
             return hashlib.sha1(fh.read()).hexdigest()[:16]
     except OSError:
-        return ""
+        return _hooks.task_sig_read(project, task)      # a process with no projects tree (the bridge's container) asks where the tree is: the SAME hash
 
 
 def lifted(entry, cleared_at):

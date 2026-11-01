@@ -28,7 +28,7 @@ def _bridge(tmp_path, monkeypatch, file_text, parked_text):
     os.makedirs(snap)
     monkeypatch.setattr(config, "SNAP_DIR", snap)
     monkeypatch.setattr(config, "CANVAS_PROJECT_ROOT", str(tmp_path / "no-such-canvas-root"))
-    monkeypatch.setattr(hooks, "_task_sig_reader", lambda project, task: parked.task_sig(tree, project, task))
+    monkeypatch.setattr(hooks, "_task_sig_reader", lambda project, task: parked.task_sig(tree, project, task), raising=False)
     _write(tree, parked_text)
     parked.park(snap, PROJECT, TASK, parked.SPLIT_PERSON, "one stage is not a split", sig=parked.task_sig(tree, PROJECT, TASK))
     _write(tree, file_text)

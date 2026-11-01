@@ -249,6 +249,26 @@ def task_file_read(project, task):
     return got if isinstance(got, tuple) and len(got) == 2 else None
 
 
-__all__ = ["set_on_conversation_gone", "on_conversation_gone", "set_transport", "get_transport",
+_task_sig_reader = None
+
+
+def set_task_sig_reader(fn):
+    """The same process registers how it hashes a task file elsewhere (`admission.task_sig_remote`): `parked.task_sig` asks `task_sig_read` when the tree is
+    not on this host, so a park tied to the file's version (`parked.FILE_KINDS`) is judged by the bridge exactly as the dispatcher judges it."""
+    global _task_sig_reader
+    _task_sig_reader = fn
+
+
+def task_sig_read(project, task):
+    """`parked.task_sig` of the file read where the tree is; "" when nothing is registered, the file is not there or the read failed."""
+    if _task_sig_reader is None:
+        return ""
+    try:
+        return str(_task_sig_reader(project, task) or "")
+    except Exception:                                            # noqa: BLE001
+        return ""
+
+
+__all__ = ["set_task_sig_reader", "task_sig_read", "set_on_conversation_gone", "on_conversation_gone", "set_transport", "get_transport",
            "set_clean_round", "request_clean_round", "set_task_done", "task_done_why", "set_room_gate", "room_gate",
            "set_before_resume", "before_resume", "set_task_file_reader", "has_task_file_reader", "task_file_read"]
