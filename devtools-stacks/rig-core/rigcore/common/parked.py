@@ -498,7 +498,12 @@ def _projects_of(row):
 
 def waits_for_merge(row):
     """The merge gate's own answer when it has given one (`merge_ok` True or False: False means junk files, no green run, the room says
-    blocked - live 2026-10-06, all five tasks this would have held had it False), else the three facts it is made of."""
+    blocked - live 2026-10-06, all five tasks this would have held had it False), else the three facts it is made of.
+    A task check recorded red after the gate was written outranks it: the fail-to-pass retry turns a green check red (its new test passes on the
+    base) without the gate being computed again, and 7b8a776a's card said "auto-merge is on: the rig merges it itself" for a room the merge pass
+    skipped as red (2026-11-01)."""
+    if row.get("check_cmd") and row.get("check_green") is False and str(row.get("check_expect") or "") != STAGE0_EXPECT:
+        return False                      # (a stage 0's test is red on purpose: its gate stands)
     if "merge_ok" in row and row["merge_ok"] is not None:
         return row["merge_ok"] is True
     return bool(row.get("test_green") and row.get("review_ok") and row.get("merge_asked"))
