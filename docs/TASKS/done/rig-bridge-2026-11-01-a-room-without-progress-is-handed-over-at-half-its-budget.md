@@ -1,7 +1,7 @@
 ---
 id: rig-bridge-2026-11-01-a-room-without-progress-is-handed-over-at-half-its-budget
 project: free-llm-studio
-status: proposed
+status: done
 priority: P1
 severity: major
 source: measurement
