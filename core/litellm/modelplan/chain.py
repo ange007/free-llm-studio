@@ -341,17 +341,6 @@ def tail(name, tier, models, pol, picked):
     patient = _ordering.lane_head_bound(name, pol) > _settings.LINK_TIMEOUT_SECONDS
     fast, slow = [], []
     for m in picked:
-        # probe_slow comes from the catalog, _slow from a live verify pass: the same verdict from two
-        # places. Only the second one demoted anything before, so a 40-second model kept a tier.
-        per_task = _stores.step_seconds(m)
-        ceiling = _stores.patience_for(name, tier, tier.get("want") if isinstance(tier, dict) else None)
-        # The ceiling decides who may LEAD a tier. For fallbacks it is different: a free model is better
-        # both than a local one that cannot call tools and than a paid one that costs money.
-        tail_ceiling = float((tier or {}).get("tail_step_seconds") or pol.get("tail_step_seconds") or 0) or None
-        limit = max(ceiling or 0, tail_ceiling or 0) or ceiling
-        over_budget = per_task is not None and limit and per_task > limit
-        if over_budget:
-            m["_over_budget"] = round(per_task, 1)
         # A tier where every step is a tool call does not put a model with no measured call ahead of the
         # local one: banning by name will not work, the catalogue holds 200 models and few have measurements.
         tools_needed = _scoring.needs_tools(name, pol)
@@ -360,7 +349,7 @@ def tail(name, tier, models, pol, picked):
         # tool in two cases out of three will waste a third of a hundred steps.
         rate = big.get("tools_rate")
         floor_rate = pol.get("min_tool_rate")
-        # The threshold is split, like the patience ceiling: to LEAD a tier a model needs 1.0 — one that
+        # The threshold is split: to LEAD a tier a model needs 1.0 — one that
         # narrates instead of acting in one case out of three will waste a third of the steps. In the tail
         # of a chain it is still more useful than a paid or a local one, so `min_tool_rate_tail` is enough there.
         tail_rate = pol.get("min_tool_rate_tail")
@@ -373,7 +362,11 @@ def tail(name, tier, models, pol, picked):
         if tools_unknown:
             m["_tools_unknown"] = True
         size_matters = _eligibility.size_evidence_applies(tier, pol)
-        if ((not patient and (m.get("_slow") or m.get("probe_slow") or (m.get("latency") or 0) > local_ms)) or over_budget
+        # probe_slow comes from the catalog, _slow from a live verify pass: the same verdict from two places.
+        # The probe is one call; it speaks only for a route real traffic has not timed (`evidence.timed`). Measured 2026-10-31: a catalogue
+        # `probe_slow` kept a route with 2,840 answered calls (p50 3.3 s) `_unproven` and off the head of every lane that hurries.
+        probed_slow = _evidence.timed(m) is None and (m.get("_slow") or m.get("probe_slow") or (m.get("latency") or 0) > local_ms)
+        if ((not patient and probed_slow)
                 or (size_matters and _evidence.big_unusable(m)) or tools_unknown):
             slow.append(m)
         else:
@@ -537,9 +530,7 @@ def finish(name, tier, pol, picked, slow):
             else "the tool call was never measured — `model-context-bench %s:%s`" % (m["provider"], m["id"])
             if m.get("_tools_unknown")
             else "we did not wait long enough" if (m.get("_slow") or m.get("probe_slow"))
-            else ("%s s per task — the tier's limit is %s s" % (m["_over_budget"],
-                  _stores.patience_for(name, tier, tier.get("want") if isinstance(tier, dict) else None))
-                  if m.get("_over_budget") else "%d ms" % (m.get("latency") or 0))))
+            else "%d ms" % (m.get("latency") or 0)))
     return picked
 
 

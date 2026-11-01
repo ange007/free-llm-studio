@@ -12,7 +12,7 @@ and the name a client sends keeps working through all of it.
 | `reasoning` | the hard turn: a plan, a design decision, a long diff | quality at full request size, with tools |
 | `code` | ordinary agent work, the default | tool-call rate and latency at full size |
 | `review` | reading a change and judging it | quality; one call, so speed matters least |
-| `plan` | planning and short reasoning | quality, with a `max_step_seconds` ceiling |
+| `plan` | planning and short reasoning | quality |
 | `fast` | titles, summaries, one-liners | speed only, judged at a small request size |
 | `interactive` | a person's own client: an IDE agent, a browser assistant that hangs up at 60 s | tool calls; at or above an agentic floor (the median of the tool-calling routes), the shortest measured wait leads; the chain ends inside the client's 60 s; no room may call it |
 | `bulk` | mass, unattended, tolerant of a bad answer | throughput |

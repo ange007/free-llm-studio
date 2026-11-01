@@ -62,6 +62,11 @@ try:
     import free_tier                                               # noqa: E402  (a free tier behind a card or a top-up: which models, which limits)
 except Exception:                                                  # noqa: BLE001 - without it a probe asks with the catalogue's first model
     free_tier = None
+try:
+    import plan_limits                                             # noqa: E402  (a model ONE account refuses: the one reading, and the store the planner reads)
+except Exception:                                                  # noqa: BLE001 - without it every failure counts against the account, as before
+    plan_limits = None
+PROBE_TRIES = 3                    # models one probe may ask when the first ones are refused by the account (each refusal is filed)
 
 # One identity for every outbound request in this process. `urllib` otherwise announces
 # `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
@@ -289,6 +294,14 @@ def spend_today():
         except ValueError:
             continue
         row["calls"] += number
+        if status != "success" and refused_model(detail):
+            # The account answered that it does not serve THIS model (a 402 "not included in your plan", a 400 "no provider"): a fact
+            # about the model, not the account - counted apart, and its words are not the account's last error, so the account is
+            # judged by the calls of the models it serves (the gateway's quota gate refuses the model itself, `plan_limits.refuse`).
+            row["failed"] += number
+            row["model_refused"] = row.get("model_refused", 0) + number
+            row.setdefault("refused_models", []).append(route.split("/")[-1])
+            continue
         if status != "success":
             row["failed"] += number
             if sample and not row.get("error_text"):
@@ -302,6 +315,17 @@ def spend_today():
                 else:
                     row["last_error"] = detail[:60]
     return out, ""
+
+
+def refused_model(detail):
+    """`plan_limits.model_refusal` of one failed spend-log group's metadata: its `error_information` code and message, else the text."""
+    if plan_limits is None:
+        return ""
+    try:
+        info = (json.loads(detail) or {}).get("error_information") or {}
+        return plan_limits.model_refusal(info.get("error_code"), info.get("error_message"))
+    except Exception:                                             # noqa: BLE001 - not JSON: the words alone
+        return plan_limits.model_refusal(None, detail)
 
 
 def refusal_402(*texts):
@@ -332,8 +356,8 @@ def probe(item, basket, catalogue_ids):
 def probe_full(item, basket, catalogue_ids):
     """`probe`, and as a third value what a refusal said: `(status, body text)`, else None. Returns (ok, note, refusal).
 
-    `basket` is only used to attribute the tokens this call spends, in `record_probe_spend` below - it
-    does not change what gets asked or where.
+    The first catalogue model the account has not refused is asked (`catalogue_ids` in their order); `basket` attributes the tokens
+    (`record_probe_spend`) and files a refusal of one model (`plan_limits.refuse`).
     """
     base = item.get("api_base")
     if str(base or "").startswith("os.environ/"):
@@ -341,8 +365,7 @@ def probe_full(item, basket, catalogue_ids):
         base = env_value(str(base).split("/", 1)[1])
     if not base:
         return None, "", None
-    model = (catalogue_ids or [None])[0]
-    if not model:
+    if not catalogue_ids:
         return None, "no model to ask with", None
     key = ""
     for name in item.get("env") or []:
@@ -351,7 +374,27 @@ def probe_full(item, basket, catalogue_ids):
             break
     if not key and item.get("secret") is not False:
         return None, "", None
+    # A model the account refuses (a 402 "not included in your plan", a 400 "no provider") says nothing about the account: it is
+    # not asked, and a refusal of that kind met here is filed (`plan_limits.refuse`) and the next model is asked, PROBE_TRIES at most.
+    owner = provider_map.env_of(basket) if plan_limits is not None else None
+    store = plan_limits.load() if owner else None
+    now = time.time()
+    models = [m for m in catalogue_ids if not (store and plan_limits.unusable(plan_limits.row_for(store, owner, m, now), now))]
+    if not models:
+        return None, "the account refuses every catalogued model it was asked", None
+    result = (None, "", None)
+    for model in models[:PROBE_TRIES]:
+        result = ask_once(base, key, model, basket)
+        why = plan_limits.model_refusal(*result[2]) if owner and result[2] else ""
+        if not why:
+            return result
+        plan_limits.update(lambda rows, model=model, why=why: plan_limits.refuse(rows, owner, model, basket, why, now))
+        say("  %s: the account refuses %s (%s) - filed, the next model is asked" % (basket, model, why[:80]))
+    return result
 
+
+def ask_once(base, key, model, basket):
+    """One ten-token completion of `model` at `base`: `(ok, note, refusal)` as `probe_full` returns them."""
     body = json.dumps({"model": model, "max_tokens": 10,
                        "messages": [{"role": "user", "content": "say ready"}]}).encode()
     request = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=body,
@@ -609,6 +652,8 @@ def main():
             # could have called this provider, so the counters are zero regardless of what matched.
             row = {}
         calls, failed = int(row.get("calls") or 0), int(row.get("failed") or 0)
+        refused = int(row.get("model_refused") or 0)       # calls refused for a model outside the account's plan: not the account's failures
+        served_calls, served_failed = calls - refused, failed - refused
 
         note = ""
         answers = False                    # a real call or a probe has been answered: what a free tier behind a card waits for
@@ -643,8 +688,8 @@ def main():
                 note = "%s; but all %d call(s) today failed - the runtime answers and refuses the model" % (note, calls)
         elif not key_present:
             state = "not_added"
-        elif calls == 0:
-            # Nothing has routed here, so ask once: `waiting` for ever is as unhelpful as `not added`.
+        elif served_calls == 0:
+            # Nothing has routed here (or only to models the account refuses), so ask once: `waiting` for ever is as unhelpful as `not added`.
             ok, note, refusal = probe_full(item, basket, tier_first(item, catalogue_ids_for(basket)))
             if ok is False:
                 state = "failing"
@@ -654,7 +699,7 @@ def main():
                 note = note or "answered a probe; nothing has routed here yet"
             else:
                 state = "waiting"
-        elif failed and failed >= calls:
+        elif served_failed and served_failed >= served_calls:
             state = "failing"
             if needs_owner_text(row.get("last_error"), row.get("error_text")):
                 # Today's calls all failed with a 402 that asked for the owner (a payment method). The owner may have done it
@@ -664,7 +709,10 @@ def main():
                     state, note, answers = "working", "answers a probe after today's 402 (%s)" % (again or "ok"), True
         else:
             state = "working"
-            answers = calls > failed
+            answers = served_calls > served_failed
+        if refused:
+            note = "; ".join(part for part in (note, "%d call(s) refused for model(s) outside the account's plan: %s"
+                                               % (refused, ", ".join(sorted(set(row.get("refused_models") or []))[:4]))) if part)
 
         held = None
         if key_health and needs_key and key_present and not signin_state and not local_state:

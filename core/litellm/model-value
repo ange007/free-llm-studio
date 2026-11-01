@@ -14,15 +14,13 @@ Two numbers per row, deliberately not merged into one:
                model can hold a twenty-step task together at all.
 
 They answer different questions. The ratio says how long you wait per unit of work done on small tasks; the
-agentic score predicts how many steps the whole job will take. A tier picks with both: a floor on `smarts`, then the
-best ratio under the tier's patience ceiling.
+agentic score predicts how many steps the whole job will take. A report only: the planner judges speed on real traffic
+(`modelplan.ordering.read_p95` against a lane's bound), not on these four tasks.
 
 Usage:
   model-value              every benched model, best ratio first
-  model-value --tier plan  add the tier's ceiling and show who passes it
 """
 import argparse
-import io
 import json
 import os
 import sys
@@ -36,7 +34,6 @@ import gateway_store                                               # noqa: E402 
 BENCH = "bench"                    # store names: `gateway_store` knows where they live
 CATALOG = "model-catalog"
 INDEX = "quality-index"
-POLICY = "/etc/litellm/providers.yaml"
 
 
 def load(where, default):
@@ -59,33 +56,12 @@ def agentic_of(index, model_id):
     return None, None
 
 
-def ceilings():
-    """Per-tier patience, in seconds per step. Read from policy so it stays in one place."""
-    text = ""
-    if os.path.exists(POLICY):
-        text = io.open(POLICY, encoding="utf-8").read()
-    found, tier = {}, None
-    for line in text.splitlines():
-        stripped = line.strip()
-        if line.startswith("  ") and stripped.endswith(":") and not line.startswith("    "):
-            tier = stripped[:-1]
-        elif stripped.startswith("max_step_seconds:") and tier:
-            try:
-                found[tier] = float(stripped.split(":", 1)[1].strip())
-            except ValueError:
-                pass
-    return found
-
-
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--tier", help="show this tier's patience limit")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description="Rank benched models by seconds per solved task.").parse_args()
 
     bench = load(BENCH, {})
     index = load(INDEX, {})
     catalog = load(CATALOG, {})
-    limit = ceilings().get(args.tier) if args.tier else None
 
     rows = []
     for key, entry in bench.items():
@@ -109,18 +85,10 @@ def main():
 
     print("%-42s %-10s %9s %8s %7s %7s %s" % ("model", "service", "s/task", "score", "smarts", "overall", "when"))
     for r in rows:
-        mark = ""
-        if limit:
-            mark = "  ok" if r["per_solved"] <= limit else "  over"
-        print("%-42s %-10s %8.1f %5d/%-2d %7s %7s %s%s"
+        print("%-42s %-10s %8.1f %5d/%-2d %7s %7s %s"
               % (r["model"][:42], r["provider"], r["per_solved"], r["score"], r["checked"],
                  r["agentic"] if r["agentic"] else "—", r["overall"] if r["overall"] else "—",
-                 r["when"][:10], mark))
-
-    if args.tier:
-        print()
-        print("the patience limit of tier %s: %s"
-              % (args.tier, ("%.0f s per step" % limit) if limit else "not set"))
+                 r["when"][:10]))
 
     benched = {"%s|%s" % (r["provider"], r["model"]) for r in rows}
     missing = []

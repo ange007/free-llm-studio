@@ -338,6 +338,42 @@ def plan_lead(free_pool, marked_pool, pol, hope=()):
                     if (str(row.get("provider") or ""), str(row.get("id") or "")) not in seen]
 
 
+# The ONE live question the marked lanes ask (owner, 2026-11-01): their chains are never verified link by link (a probe of a priced
+# model is a small purchase), so a model its account does not serve could head them - measured the same day: a model answering
+# 400 "has no provider supported" headed `lead` and `last-chance`. The head is asked once, with the planner's own prober (a tiny
+# call, cached a day; a preview reads the stored verdicts and asks nobody), only when nothing shows it answering and only when the
+# call costs nothing the lane does not already pay for. A refusal of that model by its account (`plan_limits.model_refusal`) is
+# filed where every lane reads it (model-probe's `file_refusal`) and the next link heads; HEAD_PROBES heads at most per lane and run.
+def may_ask(row, pol):
+    """True when asking `row` once costs nothing the lane does not already pay for: a free row, an included one, an account paid in
+    advance, or a priced row of an account whose paid switch is on (the lane spends there anyway)."""
+    paid = {str(name) for name, on in (pol.get("paid") or {}).items() if on}
+    names = provider_map.names_of(str(row.get("provider") or ""))
+    return bool(row.get("free") or row.get("_prepaid") or names & (paid | _quota.flat_rate_baskets()))
+
+
+def head_answers(name, rows, pol, prober, store=None, timeout=30):
+    """`rows` (a marked lane's chain, head first) without the heads the account refuses: see the note above. No prober: as given."""
+    limits = _evidence.plan_limits
+    asked = 0
+    while rows and prober is not None and limits is not None and asked < _settings.HEAD_PROBES:
+        head = rows[0]
+        if _evidence.answered_now(head, pol) or not may_ask(head, pol):
+            break
+        asked += 1
+        answer = prober.probe_cached(head["provider"], head["id"], timeout=timeout, store=store) or {}
+        why = limits.model_refusal(None, answer.get("error")) if answer.get("ok") is False and not answer.get("skipped") else ""
+        if answer.get("cached") is False:
+            print("   %s: asked its head %s/%s once (nothing shows it answering): %s"
+                  % (name, head.get("provider"), str(head.get("id"))[:40], "refused" if why else "answered" if answer.get("ok") else
+                     (answer.get("error") or "no answer")[:60]))
+        if not why:
+            break
+        print("   %s: %s/%s is refused by its account (%s) - the next link heads" % (name, head.get("provider"), str(head.get("id"))[:40], why[:80]))
+        rows = rows[1:]
+    return rows
+
+
 def tail_tier(tier, pol):
     """The `last-chance` tier as the tail rows are judged by: the queue's request size, but the rating and the floor
     of `lead` (`overall`, 40). The queue's own `agentic` rating suits the marked providers' long agent loops; for a
@@ -346,4 +382,4 @@ def tail_tier(tier, pol):
     lead = lead_tier(pol)
     return dict(tier, rating_category=lead["rating_category"], min_quality=lead["min_quality"])
 
-__all__ = ['_lead_lane_fits', 'last_chance', 'last_chance_baskets', 'last_chance_broken', 'last_chance_registry', 'last_chance_tier', 'last_chance_violations', 'lead', 'lead_baskets', 'lead_eligible', 'lead_tier', 'no_free_head', 'plan_last_chance', 'plan_lead', 'split_by_last_chance', 'tail_tier']
+__all__ = ['_lead_lane_fits', 'head_answers', 'may_ask', 'last_chance', 'last_chance_baskets', 'last_chance_broken', 'last_chance_registry', 'last_chance_tier', 'last_chance_violations', 'lead', 'lead_baskets', 'lead_eligible', 'lead_tier', 'no_free_head', 'plan_last_chance', 'plan_lead', 'split_by_last_chance', 'tail_tier']

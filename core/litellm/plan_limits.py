@@ -5,7 +5,8 @@ A row per (key env var NAME, upstream model): `limits` {unit: {window: value}} (
 as the provider's own 429 named them (`quota_gate.limits_from_429` writes them), and `usable` - False when the plan does not give the
 model at all (a learned per-day limit of 0, or a call the plan refused), True when a call was answered. `model-plan` plans a model at its
 learned capacity and never places an unusable one; `quota_gate` writes, the panel and the planner read. The file is carried to the panel
-host by `litellm-usage-push`.
+host by `litellm-usage-push`. A model ONE account refuses while it answers others (`model_refusal`: a 402 "not included in your plan", a 400
+"no provider supported") is `usable` False for REFUSED_HOLD (`refuse`), then offered again.
 
 `plans[key]` names the plan a key's rows were learned under (a Copilot sku and its month): a different plan drops that key's rows, and a
 row nobody has confirmed for RECHECK seconds is no longer believed - a plan changes, and a model refused once is asked again.
@@ -14,6 +15,7 @@ Pure rules over a dict (`load` / `save` are the only I/O); the key is only ever 
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -129,8 +131,66 @@ def throttle_of(store, key, model, now):
     return model_throttle.active(_find(store, key, model), now)
 
 
-def unusable(row):
-    return bool(row) and row.get("usable") is False
+def unusable(row, now=None):
+    """True when the row says the plan does not give the model: a learned per-day 0, or a refusal - a held one (`refused_until`) only
+    until its hold ends, when the model is offered again and the next refusal holds it again."""
+    if not row or row.get("usable") is not False:
+        return False
+    until = row.get("refused_until")
+    return not until or (time.time() if now is None else now) < float(until)
+
+
+# ONE MODEL REFUSED BY AN ACCOUNT THAT ANSWERS. Measured 2026-11-01: an account answered one model 200 and two others 402 "this model is
+# not included in your free usage"; another answered one model 200 and another 400 "Model id : ... , has no provider supported". The
+# refusal is about the model on this account, not about the account: the model leaves every lane (`usable` False on its row, the
+# verdict the planner already reads) for REFUSED_HOLD and the account stays open. One reading of such an answer for every writer -
+# the gateway's real calls (`quota_gate`), the direct probes (`model-probe`, `provider-state`) and the planner's head check - by the
+# answer's code and words, never by who sent it. An answer that names the account (a balance, a budget, a key) is not this.
+REFUSED_HOLD = 24 * 3600.0
+MODEL_REFUSAL_CODES = (400, 402, 403, 404, 410)
+MODEL_REFUSED_RE = re.compile(
+    r"\bmodel\b(?![ _-]?groups?\b)[^\n]{0,120}?(?:\bnot (?:supported|available|included|enabled|allowed|served|found)\b|\bunavailable\b|"
+    r"\bunsupported\b|\bdoes(?:n't| not) exist\b|\bno provider\b)"
+    r"|\b(?:unknown|invalid|unsupported|no such)[ _-]model\b|\bmodel[ _-]not[ _-](?:supported|found|available)\b", re.I)
+ACCOUNT_WORDS_RE = re.compile(
+    r"insufficient|\bbalance\b|budget|out of credits?|credits? (?:are |is )?(?:exhausted|spent|depleted|used up)|exceeded your current quota|"
+    r"payment[ _-]?method|invalid[ _-]?api[ _-]?key|incorrect api key|api[ _-]?key (?:is )?(?:invalid|expired|revoked|missing)|unauthori[sz]ed",
+    re.I)
+GONE_SUBJECT_RE = re.compile(r"\b(?:model(?![ _-]?groups?\b)|function|deployment)\b", re.I)     # what a 404 must name: not a page of a wrong address
+STATUS_RE = re.compile(r"(?:error[ _]?code|status[ _]?code|status|http)\W{0,4}(\d{3})\b", re.I)
+NOT_REFUSALS = (401, 408, 429)          # a status that says something else, whatever the words
+
+
+def model_refusal(code, text):
+    """The answer's words, cut short, when it says this account does not serve this ONE model, else "": a 404 or 410 that names a
+    model (a bare "page not found" is a wrong address, not a model), or a 400, 402 or 403 whose words say the model is not supported,
+    not included, unavailable, has no provider or does not exist - and no word of the account (a balance, a budget, a key). `code` is
+    the HTTP status when the caller has it, else it is read from the text."""
+    text = str(text or "")
+    try:
+        code = int(code) if code is not None else None
+    except (TypeError, ValueError):
+        code = None
+    if code not in MODEL_REFUSAL_CODES and code not in NOT_REFUSALS:
+        code = next((int(c) for c in STATUS_RE.findall(text) if int(c) in MODEL_REFUSAL_CODES), None)
+    if code not in MODEL_REFUSAL_CODES or ACCOUNT_WORDS_RE.search(text):
+        return ""
+    if MODEL_REFUSED_RE.search(text) or (code in (404, 410) and GONE_SUBJECT_RE.search(text)):
+        words = " ".join(text.split())[:160]
+        return words if words.upper().startswith("HTTP %d" % code) else "HTTP %d %s" % (code, words)
+    return ""
+
+
+def refuse(store, key, model, provider, why, now, hold=REFUSED_HOLD):
+    """Remember that the account behind `key` refused `model` (`model_refusal`'s words in `why`), held for `hold` seconds; True when
+    the store changed. A refusal on file whose hold has not ended is left as it is: a burst of refused calls writes once."""
+    row = store["models"].setdefault("%s|%s" % (key, model), {"key": key, "model": model})
+    if unusable(row, now):
+        return False                                        # held already, or refused without a hold (a learned 0, a plan verdict)
+    row.update(usable=False, at=round(now, 1), refused_until=round(now + hold, 1), refused_why=str(why)[:200])
+    if provider:
+        row["provider"] = provider
+    return True
 
 
 def _zero_a_day(limits):

@@ -560,7 +560,12 @@ def recommend_for(basket, pol, stores=None, now=None):
         per_day = int(max(learned)) if learned else provider_map.declared_day(entry)
     flat = (isinstance(adapter_quota, dict) and adapter_quota.get("billing") in FLAT_BILLING) \
         or (quota_row or {}).get("billing") in FLAT_BILLING
-    unusable = {str(r.get("model")) for r in owned if r.get("usable") is False or r.get("tools") is False}
+    try:
+        import plan_limits                                        # the one reading of a refused model: a held refusal ends with its hold
+        refused = lambda row: plan_limits.unusable(row, now)      # noqa: E731
+    except Exception:                                             # noqa: BLE001 - without it, the verdict as written
+        refused = lambda row: row.get("usable") is False          # noqa: E731
+    unusable = {str(r.get("model")) for r in owned if refused(r) or r.get("tools") is False}
     free_account = bool(names & {str(n) for n in ((pol or {}).get("free_providers") or [])}) and not is_metered(basket)
     return recommend(facts_of(rows, per_day, scarce, free_account, flat, unusable), pol)
 

@@ -3,6 +3,60 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-01 (e) — a model one account refuses is refused on that account, not the account; the marked lanes ask their head once
+
+Measured the same day: an account answered one model 200 and two others 402 "this model is not included in your free usage" - the quota gate
+read the 402 as a spent allowance and took the whole account out of every lane for 6 h; another account answered one model 200 and another
+400 "Model id : ... , has no provider supported", and the planner headed `lead` and `last-chance` with that model (a per-model "not served"
+came only from probes, and those two lanes are never probed).
+
+* **`plan_limits.model_refusal` is the one reading** of "this account does not serve this model": a 404/410 naming a model, or a 400/402/403
+  whose words say the model is not supported, not included, unavailable, has no provider or does not exist - and no word of the account (a
+  balance, a budget, a key). By code and words, no provider named.
+* **The verdict lives where the planner already reads a refused route**: `usable` False on the model's row of the learned-limits store
+  (`plan_limits.refuse`), held `REFUSED_HOLD` (24 h), then offered again (`plan_limits.unusable` reads the hold; the planner's pool, the widen
+  and audition rules and the provider recommendation all read it there). Written by the gateway's real calls (`quota_gate`, which also holds
+  the model out of the candidate lists at once), by `model-probe`, and by `provider-state`'s account probe (which skips refused models and
+  asks the next, three at most). `evidence.probe_verdict` reads the same words on a stored probe.
+* **The quota gate holds no account for a model's refusal**: `classify_402` says `model`, `quota_402` skips it; `provider-state` judges an
+  account by the calls of the models it serves, so such a refusal neither makes it `failing` nor becomes its last error.
+* **`lead` and `last-chance` ask their head once** (owner, 2026-11-01; `marked.head_answers`): with the planner's prober, only when nothing
+  shows the head answering and only when the call costs nothing the lane does not already pay for; a refusal of that model files the verdict
+  and the next link heads; `HEAD_PROBES` (3) heads at most per lane and run. A preview reads the stored verdicts and asks nobody.
+* `tests/model-outside-plan-402.py`, `tests/model-refused-by-account.py`.
+
+## 2026-11-01 (d) — one reading of a route's speed per lane, and a head bound soft by 20% for a well-timed route
+
+Measured on the reference gateway (`reliability.json` 3-day `_latency`, 2026-10-31, and `model-plan --check --no-verify`, read-only): a route
+with 2,840 timed calls (p50 3.3 s, p95 28.0 s) was kept off `interactive` (25 s bound) by a 12% excess and by a one-call catalogue probe
+(`_unproven`, +8 lead penalty); an untimed route rated under the lane's floor took that lane's standby from it; and "is this route fast enough
+here" was answered by several rules that disagreed (a box read on lanes that never write one, a p50 leg in one rule only).
+
+* **`ordering.read_p95` is the one reading of a route's speed for a lane** (the step p95 inside a time-box only on a room loop lane, which is
+  where a box is written) **and `ordering.bound_leg` the one answer** (p95, p50, late - the late leg however few answers the route has).
+  `over_lane_bound`, `tail_of`, the speed-first rank, `lead_reasons`, `clearly_faster`, the stalled pick and the tie groups read them;
+  `evidence.slow_tail`, `_slow_by_p95` and `ordering.measured_p95` are gone. At `bound_tolerance: 0` no chain moved on the reference gateway.
+* **A route timed by real traffic (`LATENCY_MIN_CALLS`) is not judged by its probe**: no `_unproven`, no zero speed score.
+* **`fast_second` hands the standby only to a timed route at or above the lane's floor.**
+* **The bench patience rules are gone** (`max_step_seconds`, `tail_step_seconds`, `stores.step_seconds` / `patience_for`,
+  `settings.DEFAULT_PATIENCE`, the `_over_budget` flag); `model-value` keeps its report without a tier ceiling.
+* **Policy `bound_tolerance` (default 0.2; 0 = the strict bound)**: a route with `TIMEBOX_MIN_CALLS` (100) timed calls whose p95 is at most that
+  share over a lane's head bound counts as inside it. Only the p95 leg; no row timeout moves. On the reference gateway it admits the route
+  above to lead `interactive` (it still does not lead: another route's expected wait is shorter) and changes no chain.
+* `tests/soft-time-bounds.py`.
+
+## 2026-11-01 (c) — a provider failing on its probe models stays planned where its paid switch or a mark names it
+
+(b) below took a `failing` provider out of every lane. The verdict was its probe models': on the same gateway a direct call of another model on
+the same key answered 200 with the account's allowance untouched, and `tests/test_key_health.py` holds the owner's rule that a subscription
+answering 403 to an off-plan probe model stays planned.
+
+* **`preview.gather`: out of the planning everywhere = paused or its key refused (account facts); `failing` takes out only a provider that the
+  panel's free list alone names.** A paid switch or a lead / last-chance mark keeps a failing provider, its models judged one by one by their own
+  verdicts; the run says "fails its probe models - planned still" instead of "out of the planning".
+* `tests/marked-lanes-skip-providers-out-of-planning.py`: key refused and paused are out of `lead` and `last-chance`; failing with a paid switch
+  and marks stays and heads both; an unmarked free provider failing is out.
+
 ## 2026-11-01 (b) — a provider out of the planning heads no lane, whatever its paid switch or marks say
 
 Measured on the reference gateway (`model-plan --check --no-verify`, read-only): the run printed that a provider was "refusing everything (HTTP

@@ -23,7 +23,6 @@ enabled:
 tiers:
   plan:
     want: quality
-    max_step_seconds: 45
     min_quality: 60
   # code / review / reasoning carry no `min_quality` or `rating_category`: model-plan derives the floor each run as a quantile of the pool
   # that passes the hard checks (`floor_quantile:` is the knob, 0.25 for code and 0.5 for the others; `min_quality:` pins it by hand).
@@ -45,7 +44,6 @@ tiers:
     want: quality
     rating_category: agentic
     min_quality: 80
-    max_step_seconds: 60
   bulk:
     want: throughput
     request_tokens: 6000
@@ -53,6 +51,9 @@ tiers:
 chain_depth: 6
 quality_relief: 10
 prefer_rating_above: 60
+# How far a route's measured p95 may run over a lane's head bound and still count as inside it (0.2 = 20%; 0 = the strict bound). Only for a route
+# with 100+ timed calls; no timeout moves.
+bound_tolerance: 0.2
 local_floor: qwen3:8b
 midchain_unsafe:
 - google
@@ -74,7 +75,6 @@ smart_first_tiers:
 # measured (quota-watch writes step-size.json: the p90 of the room lanes' prompt tokens, 46k / 53k on 2026-10-06) and 55000 until it
 # has; this only caps that figure. `step_context_pin: true` makes it the figure as it stands. `max_step_cost` still prices a step here.
 step_context_tokens: 100000
-tail_step_seconds: 40
 max_step_cost: 0.004
 unknown_capacity_grace: 20
 volume_reserve:

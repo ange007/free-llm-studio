@@ -15,9 +15,6 @@ import provider_map
 LITELLM_DIR = "/etc/litellm"        # the gateway's config directory: its stores, its installed modules and its .env. The one place this file names it
 LIB_DIR = "/usr/local/lib/free-llm"  # the shared library directory: the `modelplan` package (this file is its `_entry` once installed), tool_probe, ...
 CATALOG = gateway_store.store_path("model-catalog")
-# How long one step may take, per tier, measured as seconds per solved bench task. A tier can override with
-# `tiers.<name>.max_step_seconds`; these are the defaults by what the tier is for.
-DEFAULT_PATIENCE = {"quality": 45.0, "balance": 15.0, "speed": 3.0, "throughput": 10.0}
 # Weight sets per role. A tier may override any of these in providers.yaml.
 # Our own bench is deliberately absent here: it is a check on the shortlist, not a ranking signal.
 # Four small tasks cannot order models that a capability index already separates.
@@ -68,8 +65,6 @@ RELIABILITY_MIN_EVIDENCE = 0.5      # below this the figure is the provider's, a
 # Measured 2026-09-24, three days, successful rows: `openrouter/openrouter/free` (head of `plan`) p95 107.4 s,
 # `nvidia_nim/deepseek-ai/deepseek-v4.1-flash` (`plan-fb1` and standby) p95 198.5 s, while
 # `nvidia_nim/nvidia/nemotron-3-super-120b-a12b` (head of code, review, reasoning) p95 56.7 s.
-# The lane step budgets (`max_step_seconds` 45, `tail_step_seconds` 40) are seconds per solved bench task,
-# a different quantity; a real step is a 40k-token prompt, so they are not reused as this bound.
 # `head_p95_seconds` in the policy overrides it. Never a quality floor: the slow tail only breaks a tie
 # between routes whose `lead_penalty` is already equal.
 #
@@ -102,6 +97,12 @@ TIMEBOX_MIN_CALLS = 100
 TIMEBOX_PACE_RATIO = 4.0
 TIMEBOX_FALL_SECONDS = 10.0
 TIMEBOX_STALL_RATIO = 0.0
+# A head bound is soft by BOUND_TOLERANCE (policy `bound_tolerance`; 0 = the strict bound): a route whose p95 as the lane reads it is at most that
+# share over the lane's bound counts as inside it and is ranked by its rating like any other. Only the p95 leg (not the p50 leg, not the link-timeout
+# class) and only for a route with TIMEBOX_MIN_CALLS timed calls. Measured 2026-10-31 on one gateway: the one-sided 95% sampling error of a 3-day p95
+# is 7.5-9.4% for routes with 700+ calls and 17-35% under 650, and the same steady route moved 1-15% between adjacent windows; a band under ~10%
+# flips on noise, and a thin record is not given one. The cost stays bounded: no row timeout moves, so a head in the band is still cut at the lane's cut.
+BOUND_TOLERANCE = 0.2
 # A route whose calls mostly came back late (timeout, 408, 504 - `model-refusals` `failure_class`) is
 # slow, not refusing: it is written to slow-routes.json beside the config and read here as a slow tail, never as a deny.
 SLOW_ROUTES_MAX_AGE = 6 * 3600
@@ -185,7 +186,7 @@ LAST_CHANCE_GATE_MODULE = os.path.join(LITELLM_DIR, "last_chance_gate.py")
 # The queue's own request size is a room lane's: `room_window` (`last_chance_tier` sets it; the queue is a room lane).
 # `providers.yaml` may override any key under `last_chance_tier:`.
 LAST_CHANCE_TIER = {"want": "quality", "rating_category": "agentic",
-                    "min_quality": 50, "max_step_seconds": 90}
+                    "min_quality": 50}
 LAST_CHANCE_PER_PROVIDER = 3          # models taken from one provider before the next provider's turn
 LEAD_LANE = "lead"
 LEAD_GATE_MODULE = os.path.join(LITELLM_DIR, "lead_gate.py")
@@ -194,10 +195,11 @@ ROOM_GATE_CALLBACK = "room_gate.handler"
 # One single-shot request is about 80k tokens in; a slow strong model gets 300 s per call. `providers.yaml`
 # may override any key under `lead_tier:`.
 LEAD_TIER = {"want": "quality", "rating_category": "overall", "request_tokens": 80000, "min_quality": 40,
-             "max_step_seconds": 300, "timeout": 300, "exclude_providers": ["cloudflare", "opencode-go"]}
+             "timeout": 300, "exclude_providers": ["cloudflare", "opencode-go"]}
 LEAD_PER_PROVIDER = 3          # models taken from one marked provider before the next provider's turn
 LEAD_FREE_PER_PROVIDER = 2     # models taken from one provider for the free part of the chain
 LEAD_CHAIN_MAX = 8
+HEAD_PROBES = 3                  # heads a marked lane (`lead`, `last-chance`) may ask once per run (`marked.head_answers`)
 TAIL_PER_LANE = 2                # models of the scarce members taken into one lane (policy `tail_per_lane`)
 WINDOW_ROOM_SHARE = 0.5
 PROBE_STORE_FILE = gateway_store.store_path("probe")
@@ -282,7 +284,7 @@ BUSY_WORDS = re.compile(r"rate[ _-]?limit|too many requests|quota|resource[ _]?e
                         r"requests? per (?:minute|day)|try again (?:later|in)|daily (?:limit|band)", re.I)
 # agent-lanes-survive-one-provider >>
 LANE_FLAGS = ("_below_room_floor", "_low_capacity","_low_tpm", "_weak_tools", "_tools_unknown", "_unproven", "_reserve",
-              "_reserve_strength", "_over_budget", "_busy")
+              "_reserve_strength", "_busy")
 LANE_BOOKING_SHARE = 0.5      # one lane books at most this share of its head's daily band (policy `lane_booking_share`)
 # A subscription that stepped off paid used to leave six routes behind it. Where the
 # hand-written ones wait for the subscription to come back, and what their names resolve to meanwhile.
@@ -370,4 +372,4 @@ def plan_membership_path():
 def answer_seen_path():
     return gateway_store.store_path("answer-seen", plan_membership_path())      # ANSWER_SEEN_FILE, else beside the plan-membership file
 
-__all__ = ['APART_PENALTY_SLACK', 'AUDITIONS_PER_LANE', 'AUDITIONS_PER_PROVIDER_DAY', 'BEST_INDEX', 'BEST_SCORE', 'BIG_BENCH', 'BIG_DIRECT_FIELDS', 'BIG_SIZE_FIELDS', 'BIG_TOOL_FIELDS', 'BILLING_WORDS', 'BUSY_WORDS', 'CANVAS_MIN_WINDOW', 'CATALOG', 'CHAIN_DEADLINE_CALLBACK', 'CHAIN_DEADLINE_MODULE', 'CONDENSE_HEADROOM', 'CONDENSE_LANE', 'DEFAULT_PATIENCE', 'DEFAULT_TIERS', 'DEFAULT_WEIGHTS', 'ENV_FILE', 'FIM_MARK_RE', 'FLOOR_POOL_MIN', 'HEAD_EVIDENCE_HOURS', 'HEAD_FAILING_DWELL_MINUTES', 'HEAD_FAILING_MAX_AGE_HOURS', 'HEAD_FAILING_STREAK', 'HEAD_FAILING_WINDOW_MINUTES', 'HEAD_P95_SECONDS', 'HEAD_WEIGHT', 'HEALTH_FILE', 'INCAPACITY_WORDS', 'INDEX_META', 'INDEX_VENDORS', 'LANE_BOOKING_SHARE', 'LANE_FLAGS', 'LANE_WAIT_CALLBACK', 'LANE_WAIT_MODULE', 'LAST_CHANCE_GATE_MODULE', 'LAST_CHANCE_LANE', 'LAST_CHANCE_PER_PROVIDER', 'LAST_CHANCE_TIER', 'LATENCY_MIN_CALLS', 'CHAIN_BUDGET_SECONDS', 'TIMEOUT_RETRIES', 'HEAD_BUDGET_SHARE', 'LEAD_CHAIN_MAX', 'LEAD_FREE_PER_PROVIDER', 'LEAD_GATE_MODULE', 'LEAD_LANE', 'LEAD_PER_PROVIDER', 'LEAD_TIER', 'LIB_DIR', 'LINK_TIMEOUT_SECONDS', 'LITELLM_DIR', 'LOCAL_ENV_FILE', 'LOCAL_WINDOW_CALLBACK', 'LOCAL_WINDOW_MODULE', 'NO_EVIDENCE', 'OBSERVED_CAPACITY_CAP', 'OBSERVED_CAPACITY_HALF_LIFE', 'OTHER_MODALITY', 'OUTCOMES_FILE', 'OUTCOMES_FRESH_HOURS', 'OUTCOME_MIN_ROOMS', 'OUTCOME_RANK_MODE', 'OUTCOME_RANK_MODES', 'OUTCOME_Z', 'ROUTE_VERDICTS_FILE', 'VERDICTS_FRESH_HOURS', 'PERMANENT_PROBE', 'PERMANENT_PROVIDER', 'POOL_KEYS', 'PROBE_STORE_FILE', 'PROBE_TRUST_HOURS', 'PROVIDER_STATE_FILE', 'QUALITY_INDEX', 'QUANT_VARIANT_SUFFIXES', 'QUOTA_GATE_CALLBACK', 'QUOTA_GATE_MODULE', 'RELIABILITY', 'RELIABILITY_HALF_LIFE_DAYS', 'RELIABILITY_MIN_EVIDENCE', 'RELIABILITY_PRIOR_WEIGHT', 'RELIABILITY_VOLUME_FLOOR', 'RELIABILITY_WINDOW_DAYS', 'ROOM_LANE_MIN_DAILY', 'ROOM_STICKY_CALLBACK', 'ROOM_STICKY_MODULE', 'ROOM_WINDOW_FILE', 'ROOM_GATE_CALLBACK', 'ROOM_GATE_MODULE', 'RPM_GATE_CALLBACK', 'SESSION_HEADER_CALLBACK', 'SESSION_HEADER_MODULE', 'SERVED_MIN_ANSWERED', 'SERVED_MIN_ATTEMPTS', 'SERVED_RESTORE_MARGIN', 'SLOW_ROUTES_MAX_AGE', 'STANDBY_WEIGHT', 'STEPPED_OFF', 'STREAM_DEADLINE_CALLBACK', 'STREAM_DEADLINE_MODULE', 'TAIL_PER_LANE', 'TIE_WINDOW', 'TIMEBOX_FALL_SECONDS', 'TIMEBOX_GRID', 'TIMEBOX_MAX_CUT_SHARE', 'TIMEBOX_MIN_CALLS', 'TIMEBOX_PACE_RATIO', 'TIMEBOX_STALL_RATIO', 'TOKENS', 'USAGE', 'WHY_NONE_CODES', 'WHY_NO_TOOLS', 'WHY_TOOLS_NOT_SHOWN', 'WIDEN_EVIDENCE_DAYS', 'WIDEN_FLOOR_STEPS', 'WIDEN_LINKS', 'WIDEN_PROVIDERS', 'WINDOW_ROOM_SHARE', '_FLAT_QUANT', '_FLAT_QUANT_VARIANT', '_FLAT_SIZE_TAIL', '_NOISE_TAIL', '_SIZE_TAIL', 'answer_seen_path', 'local_window', 'plan_membership_path']
+__all__ = ['APART_PENALTY_SLACK', 'AUDITIONS_PER_LANE', 'AUDITIONS_PER_PROVIDER_DAY', 'BEST_INDEX', 'BEST_SCORE', 'BIG_BENCH', 'BIG_DIRECT_FIELDS', 'BIG_SIZE_FIELDS', 'BIG_TOOL_FIELDS', 'BILLING_WORDS', 'BOUND_TOLERANCE', 'BUSY_WORDS', 'CANVAS_MIN_WINDOW', 'CATALOG', 'CHAIN_DEADLINE_CALLBACK', 'CHAIN_DEADLINE_MODULE', 'CONDENSE_HEADROOM', 'CONDENSE_LANE', 'DEFAULT_TIERS', 'DEFAULT_WEIGHTS', 'ENV_FILE', 'FIM_MARK_RE', 'FLOOR_POOL_MIN', 'HEAD_EVIDENCE_HOURS', 'HEAD_FAILING_DWELL_MINUTES', 'HEAD_FAILING_MAX_AGE_HOURS', 'HEAD_FAILING_STREAK', 'HEAD_FAILING_WINDOW_MINUTES', 'HEAD_P95_SECONDS', 'HEAD_PROBES', 'HEAD_WEIGHT', 'HEALTH_FILE', 'INCAPACITY_WORDS', 'INDEX_META', 'INDEX_VENDORS', 'LANE_BOOKING_SHARE', 'LANE_FLAGS', 'LANE_WAIT_CALLBACK', 'LANE_WAIT_MODULE', 'LAST_CHANCE_GATE_MODULE', 'LAST_CHANCE_LANE', 'LAST_CHANCE_PER_PROVIDER', 'LAST_CHANCE_TIER', 'LATENCY_MIN_CALLS', 'CHAIN_BUDGET_SECONDS', 'TIMEOUT_RETRIES', 'HEAD_BUDGET_SHARE', 'LEAD_CHAIN_MAX', 'LEAD_FREE_PER_PROVIDER', 'LEAD_GATE_MODULE', 'LEAD_LANE', 'LEAD_PER_PROVIDER', 'LEAD_TIER', 'LIB_DIR', 'LINK_TIMEOUT_SECONDS', 'LITELLM_DIR', 'LOCAL_ENV_FILE', 'LOCAL_WINDOW_CALLBACK', 'LOCAL_WINDOW_MODULE', 'NO_EVIDENCE', 'OBSERVED_CAPACITY_CAP', 'OBSERVED_CAPACITY_HALF_LIFE', 'OTHER_MODALITY', 'OUTCOMES_FILE', 'OUTCOMES_FRESH_HOURS', 'OUTCOME_MIN_ROOMS', 'OUTCOME_RANK_MODE', 'OUTCOME_RANK_MODES', 'OUTCOME_Z', 'ROUTE_VERDICTS_FILE', 'VERDICTS_FRESH_HOURS', 'PERMANENT_PROBE', 'PERMANENT_PROVIDER', 'POOL_KEYS', 'PROBE_STORE_FILE', 'PROBE_TRUST_HOURS', 'PROVIDER_STATE_FILE', 'QUALITY_INDEX', 'QUANT_VARIANT_SUFFIXES', 'QUOTA_GATE_CALLBACK', 'QUOTA_GATE_MODULE', 'RELIABILITY', 'RELIABILITY_HALF_LIFE_DAYS', 'RELIABILITY_MIN_EVIDENCE', 'RELIABILITY_PRIOR_WEIGHT', 'RELIABILITY_VOLUME_FLOOR', 'RELIABILITY_WINDOW_DAYS', 'ROOM_LANE_MIN_DAILY', 'ROOM_STICKY_CALLBACK', 'ROOM_STICKY_MODULE', 'ROOM_WINDOW_FILE', 'ROOM_GATE_CALLBACK', 'ROOM_GATE_MODULE', 'RPM_GATE_CALLBACK', 'SESSION_HEADER_CALLBACK', 'SESSION_HEADER_MODULE', 'SERVED_MIN_ANSWERED', 'SERVED_MIN_ATTEMPTS', 'SERVED_RESTORE_MARGIN', 'SLOW_ROUTES_MAX_AGE', 'STANDBY_WEIGHT', 'STEPPED_OFF', 'STREAM_DEADLINE_CALLBACK', 'STREAM_DEADLINE_MODULE', 'TAIL_PER_LANE', 'TIE_WINDOW', 'TIMEBOX_FALL_SECONDS', 'TIMEBOX_GRID', 'TIMEBOX_MAX_CUT_SHARE', 'TIMEBOX_MIN_CALLS', 'TIMEBOX_PACE_RATIO', 'TIMEBOX_STALL_RATIO', 'TOKENS', 'USAGE', 'WHY_NONE_CODES', 'WHY_NO_TOOLS', 'WHY_TOOLS_NOT_SHOWN', 'WIDEN_EVIDENCE_DAYS', 'WIDEN_FLOOR_STEPS', 'WIDEN_LINKS', 'WIDEN_PROVIDERS', 'WINDOW_ROOM_SHARE', '_FLAT_QUANT', '_FLAT_QUANT_VARIANT', '_FLAT_SIZE_TAIL', '_NOISE_TAIL', '_SIZE_TAIL', 'answer_seen_path', 'local_window', 'plan_membership_path']

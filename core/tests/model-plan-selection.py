@@ -457,7 +457,7 @@ try:
     check("the lane reads it inside its bound and heads code with it, though its raw p95 is 88 s",
           inside and chain_ids[0] == "strong-model", str(chain_ids))
     check("no tie-break and no slow-tail penalty is left on it, and the table says what is done to it",
-          module.slow_tail(pool[0], code_pol) == 0 and "boxed at 45 s (14% cut, step p95 55 s)" in module.latency_text(pool[0], code_pol),
+          module.tail_of(pool[0], "code", code_pol) == 0 and "boxed at 45 s (14% cut, step p95 55 s)" in module.latency_text(pool[0], code_pol),
           module.latency_text(pool[0], code_pol))
     entry = module.box_head(module.as_entry("code", pool[0]), "code", pool[0], code_pol)
     check("its head row is written cut at the box, with the decision in `model_info.adapt` for latency_plan and chain_deadline to hold it to",

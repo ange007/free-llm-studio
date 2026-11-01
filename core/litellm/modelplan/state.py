@@ -153,7 +153,7 @@ SINGLETONS = ('_USAGE_CACHE', '_JSON_CACHE', 'BOOKED', 'LANE_SUMMARY', 'HEAD_COU
 # and held equal to the code by tests/test_model_plan_golden.py (test_the_state_map_is_current).
 FLOWS = {
     'ADAPT_FAILING': {"writers": ['gather'], "readers": ['head_failing']},
-    'ADAPT_SLOW': {"writers": ['gather'], "readers": ['slow_tail']},
+    'ADAPT_SLOW': {"writers": ['gather'], "readers": ['tail_of']},
     'BOOKED': {"writers": ['_book'], "readers": ['lead_reasons', 'measures', 'provider_headroom', 'select']},
     'DEGRADED': {"writers": ['demote_non_serving_head', 'lane_report', 'read_served'], "readers": ['commit']},
     'DERIVED_FLOOR': {"writers": ['resolve_lane_rules'], "readers": ['eligible', 'lane_floors']},

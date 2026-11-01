@@ -57,7 +57,7 @@ def gather(run):
     cat = provider_map.rename_tree(gateway_store.read_json(_settings.CATALOG, strict=True))    # a basket still filed under a former name (registry `aliases`) is the account it names
     pol = _stores.load_policy()
     _state.POLICY_CACHE.update(pol)
-    # The slow marks `--adapt` left on the live rows reach `slow_tail`.
+    # The slow marks `--adapt` left on the live rows reach `ordering.tail_of`.
     lp = _stores.load_module("latency_plan", _stores.installed("latency_plan.py"))    # the latency rules; None: nothing latency-driven happens
     _state.ADAPT_SLOW.clear()
     _state.ADAPT_FAILING.clear()
@@ -102,21 +102,34 @@ def gather(run):
     # returns `402 Payment required` on every model, and the planner proposed one of them as the head of
     # three agent lanes because only one of them happened to have a probe entry.
     broken_providers = _quota.failing_providers()
-    for basket, why in sorted(broken_providers.items()):
-        if basket in enabled:
-            print("  %s is refusing everything (%s) - out of the planning until that changes"
-                  % (basket, why))
-    # Out of the planning: paused or refusing everything (`failing_providers`, the provider state's verdict; an invalid key is one), under every
-    # name its account goes by. ONE set, and nothing below brings a provider in it back - not the paid switch (`enabled` is the panel's list of
-    # free baskets, a subscription comes in by its switch), not a last-chance or lead mark. Measured 2026-11-01 on one gateway: a provider
-    # refusing every call (403) was said to be out, came back by its paid switch and headed `lead` and `last-chance` through its marks.
-    out = {name for basket in set(on_pause) | set(broken_providers) for name in provider_map.account_names(basket)}
-    enabled -= out
+    # Two strengths of evidence, one rule each, under every name an account goes by:
+    #   * out of the planning - paused (a window with a return time) or its key refused (`key_invalid_providers`): a fact about the ACCOUNT.
+    #     Nothing below brings it back: not the paid switch, not a last-chance or lead mark.
+    #   * failing (`failing_providers` beyond an invalid key) - the provider state's verdict, read from the calls of its probe models: a
+    #     provider only the panel's free list (`enabled`) names leaves the planning; one the owner's paid switch or a mark names stays, and each
+    #     of its models is judged by its own verdicts (probe, triage, learned limits). Measured 2026-11-01 on one gateway: a provider "failing"
+    #     with 403 answered 200 to a direct call of another model on the same key, its account's allowance untouched.
+    out = {name for basket in set(on_pause) | set(_quota.key_invalid_providers()) for name in provider_map.account_names(basket)}
+    failing = {name for basket in broken_providers for name in provider_map.account_names(basket)}
     paid_providers = {name for name, allowed in (pol.get("paid") or {}).items() if allowed}
+    marked_names = set()
+    if _marked.last_chance() is not None and _marked.last_chance_baskets(pol):
+        marked_names |= _marked.last_chance().names_of(pol, _marked.last_chance_registry())
+    if _marked.lead() is not None and _marked.lead_baskets(pol):
+        marked_names |= _marked.lead().names_of(pol, _marked.last_chance_registry())
+    for basket, why in sorted(broken_providers.items()):
+        names = provider_map.account_names(basket)
+        if names & out or not names & (paid_providers | marked_names):
+            if names & (enabled | paid_providers | marked_names):
+                print("  %s is refusing everything (%s) - out of the planning until that changes" % (basket, why))
+        else:
+            print("  %s fails its probe models (%s) - planned still: its paid switch or a mark names it, and each model is judged by its own "
+                  "verdicts" % (basket, why))
+    enabled -= out | failing
     enabled |= paid_providers - out
     # paid-money-is-spent-only-by-an-explicit-last-rung >>
     # A provider marked last-chance is planned for the `last-chance` lane whether or not `enabled` lists it:
-    # the mark is the owner's instruction. It is still out of the planning when it is paused or refusing.
+    # the mark is the owner's instruction. It is still out of the planning when it is paused or its key is refused (`out`).
     lc_names = set()
     lc_broken = _marked.last_chance_broken(pol)
     if lc_broken:
@@ -131,7 +144,7 @@ def gather(run):
     # << paid-money-is-spent-only-by-an-explicit-last-rung
     # a-presiding-service-for-planning-and-review >>
     # A provider marked lead is planned for the lane `lead` whether or not `enabled` lists it (the mark is the
-    # owner's instruction; it is out when paused or refusing). One that no ordinary lane plans from stays out
+    # owner's instruction; it is out when paused or its key is refused). One that no ordinary lane plans from stays out
     # of every ordinary lane: the mark opens the lane `lead`, not the room lanes.
     lead_names, lead_only = set(), set()
     if _marked.lead() is not None and _marked.lead_baskets(pol):
@@ -231,7 +244,7 @@ def build_pool(run):
                 unserved.append((prov, m["id"], refused_why))
                 continue                              # the local runtime has answered none of its calls: not placed until the hold ends
             learned = _evidence.learned_row(prov, m["id"])
-            if learned and plan_limits.unusable(learned):
+            if _evidence.learned_refused(learned):
                 not_on_plan.append("%s/%s" % (prov, m["id"]))
                 continue                                # a learned per-day limit of 0, or a refusal: not on this plan
             # a prompt-cache hit saves something only where the price or a limit counts tokens (`evidence.cache_held_class` reads this)
@@ -513,23 +526,25 @@ def plan_lanes(run):
                 reliab(), money, _evidence.latency_text(m, pol, _ordering.lane_head_bound(name, pol), name) if n == 0 and _scoring.is_loop(name, pol) else _evidence.latency_text(m)) + _report.evidence_note(m, name))    # the-planner-reads-a-heads-latency-tail
         print()
 def plan_marked(run):
-    """The lead lane and the last-chance queue: built from the marked providers' rows alone, never probed."""
+    """The lead lane and the last-chance queue: built from the marked providers' rows alone; only a head nothing shows answering is asked,
+    once (`marked.head_answers`)."""
     only = run.only
+    ask = dict(prober=run.plan.prober, store=run.plan.store, timeout=getattr(run.args, "probe_timeout", 30))
     lc_models, lead_pool, lead_tail, models, plan, pol, queue_tail, scarce = run.pool.lc_models, run.pool.lead_pool, run.pool.lead_tail, run.pool.models, run.plan.plan, run.inputs.pol, run.pool.queue_tail, run.inputs.scarce
     # paid-money-is-spent-only-by-an-explicit-last-rung >>
-    # The queue. Built from the marked providers' models alone, in the configured order, and never verified
-    # with a live call: a probe of a pay-as-you-go model is a small purchase, and nothing is sold here without
-    # the ladder asking for it.
+    # The queue. Built from the marked providers' models alone, in the configured order, and not verified
+    # link by link: a probe of a pay-as-you-go model is a small purchase, and nothing is sold here without
+    # the ladder asking for it. Only its head, when nothing shows it answering, is asked once (`head_answers`).
     # a-presiding-service-for-planning-and-review >>
     # The presiding service. Lead providers' models first, in the owner's order; then the strongest FREE
-    # models by rating (nothing marked: that is the whole lane). Never probed - a probe of a paid lead model
-    # is a small purchase, and the free ones are rated, not raced.
+    # models by rating (nothing marked: that is the whole lane). Not probed link by link - a probe of a paid
+    # lead model is a small purchase, and the free ones are rated, not raced; the head is asked as the queue's is.
     if _marked.lead() is not None and (not only or _settings.LEAD_LANE in only):
         lead_t = _marked.lead_tier(pol)
         print("== %s  (presiding service: %s; request %d tokens; %d s per call; not probed)"
               % (_settings.LEAD_LANE, ", ".join(_marked.lead_baskets(pol)) or "nothing marked - the strongest free models",
                  int(lead_t["request_tokens"]), int(lead_t["timeout"])))
-        lead_rows = _marked.plan_lead(models, lead_pool, pol, lead_tail)
+        lead_rows = _marked.head_answers(_settings.LEAD_LANE, _marked.plan_lead(models, lead_pool, pol, lead_tail), pol, **ask)
         if lead_rows:
             plan[_settings.LEAD_LANE] = lead_rows
             for n, m in enumerate(lead_rows):
@@ -550,7 +565,7 @@ def plan_marked(run):
             and (not only or _settings.LAST_CHANCE_LANE in only)):
         print("== %s  (queue: %s; request %d tokens; not probed - a probe would spend money)"
               % (_settings.LAST_CHANCE_LANE, queue_names, int(_marked.last_chance_tier(pol)["request_tokens"])))
-        queue_rows = _marked.plan_last_chance(lc_models, pol, queue_tail)
+        queue_rows = _marked.head_answers(_settings.LAST_CHANCE_LANE, _marked.plan_last_chance(lc_models, pol, queue_tail), pol, **ask)
         if queue_rows:
             plan[_settings.LAST_CHANCE_LANE] = queue_rows
             for n, m in enumerate(queue_rows):

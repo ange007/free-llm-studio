@@ -102,7 +102,7 @@ PROBE_PATIENCE = 60
 #   refusal   - the model said no (4xx content / auth / unsupported): the only class that can deny a route;
 #   throttled - a 429: the provider's meter;
 #   slow      - a timeout, 408 or 504: the route answered too late. It is written to SLOW_FILE for the planner's latency
-#               penalty (`model-plan` `slow_tail`), never to the deny block; a single-shot lane may still use the route.
+#               penalty (`model-plan` `tail_of`), never to the deny block; a single-shot lane may still use the route.
 SQL = """
 SELECT model,
        count(*),

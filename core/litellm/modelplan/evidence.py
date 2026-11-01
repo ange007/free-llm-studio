@@ -209,6 +209,13 @@ def head_p95_limit(pol):
         return _settings.HEAD_P95_SECONDS
 
 
+def bound_tolerance(pol):
+    """The share a route's p95 may run over a lane's head bound and still count as inside it: policy `bound_tolerance` (0 is the strict bound), else
+    `BOUND_TOLERANCE`; a negative or non-numeric value is the default."""
+    value = _policy_number(pol, "bound_tolerance", _settings.BOUND_TOLERANCE)
+    return value if value >= 0 else _settings.BOUND_TOLERANCE
+
+
 def _tail_count(table, at):
     """How many calls a `{seconds: count}` table of `model-reliability` counts as taking at least `at` seconds (a call cut at a longer box took longer)."""
     total = 0
@@ -291,16 +298,11 @@ def box_text(item, pol, bound=None, lane=None):
     return " boxed at %d s (%s, step p95 %.0f s)" % (box["seconds"], ("TTFT over %d s: %d%%" % (box["seconds"], round(100 * box["cut"])) if box["basis"] == "ttft" else "%d%% cut" % round(100 * box["cut"])), box["p95"]) if box else ""
 
 
-def slow_tail(item, pol, bound=None):
-    """How slow real traffic says this route's tail is: 0 inside the head bound (or unknown - too few calls
-    is not evidence of slowness), 1 over it but inside the link timeout, 2 beyond the link timeout. `bound`: that of the lane the route is asked to
-    lead (`ordering.lane_head_bound`: a lane of few calls that must be right has a longer one), else the policy's `head_p95_seconds`.
-
-    A deployment the live config marks `slow` (`model-plan --adapt`, latency_plan.py: its last 30 minutes' p90 is
-    over twice its own 24 h median, or it timed out) counts as 1 at least: the same tie-break, the same
-    `fast_second`, nothing removed, and it returns to its quality position when the mark is cleared."""
-    route = provider_map.route_prefix(item.get("provider")) + str(item.get("id") or "")
-    return max(_slow_by_p95(item, pol, bound), 1 if (_state.ADAPT_SLOW.get(route) or _state.ADAPT_SLOW.get(str(item.get("id") or ""))) else 0)
+def timed(item):
+    """The route's `latency_record` when enough successful calls make its latency known (`LATENCY_MIN_CALLS`), else None: too few calls is
+    not evidence of speed either way."""
+    row = latency_record(item)
+    return row if row and int(row.get("n") or 0) >= _settings.LATENCY_MIN_CALLS else None
 
 
 def late_routes(now=None):
@@ -310,16 +312,6 @@ def late_routes(now=None):
     routes = (data.get("routes") if isinstance(data, dict) else None) or {}
     return {str(name): True for name, row in routes.items()
             if isinstance(row, dict) and now - float(row.get("at") or 0) <= _settings.SLOW_ROUTES_MAX_AGE}
-
-
-def _slow_by_p95(item, pol, bound=None):
-    row = latency_record(item)
-    if not row or int(row.get("n") or 0) < _settings.LATENCY_MIN_CALLS:
-        return 0
-    limit = head_p95_limit(pol) if bound is None else float(bound)
-    box = timebox(item, pol, bound=bound)     # a route a time-box bounds is as slow as its box, not as its tail
-    p95 = box["p95"] if box else float(row.get("p95") or 0)
-    return 0 if p95 <= limit else 1 if p95 <= max(_settings.LINK_TIMEOUT_SECONDS, limit) else 2
 
 
 def latency_text(item, pol=None, bound=None, lane=None):
@@ -525,6 +517,11 @@ def learned_row(prov, model_id):
     return plan_limits.row_for(_state.LEARNED, provider_map.env_of(prov) or plan_limits.KEYLESS, model_id, time.time())
 
 
+def learned_refused(row):
+    """True when a learned row says the plan does not give the model (`plan_limits.unusable`: a learned 0, a refusal while its hold lasts)."""
+    return bool(row) and plan_limits is not None and plan_limits.unusable(row)
+
+
 def _find_row(key, model_id):
     return (_state.LEARNED.get("models") or {}).get("%s|%s" % (key, model_id))
 
@@ -601,6 +598,11 @@ def probe_verdict(item):
     for code, why in _settings.PERMANENT_PROBE:
         if code in error:
             return code, why
+    refused = plan_limits.model_refusal(None, error) if plan_limits is not None else ""
+    if refused:
+        # The account answered that it does not serve this model (a 400 "has no provider supported", a 403 "not on this plan"): the
+        # same reading the gateway and the probes file a refusal by (`plan_limits.refuse`), so a probe verdict written before it agrees.
+        return refused.split()[1], "the account does not serve this model"
     return "", ""
 
 
@@ -787,11 +789,10 @@ def audition_refused(item):
     limit of 0), or its fresh probe was refused for a reason that is not "busy now". An audition measures the unmeasured, not the disproved."""
     if big_unusable(item):
         return True
-    learned = learned_row(item.get("provider"), item.get("id"))
-    if learned and learned.get("usable") is False:
+    if learned_refused(learned_row(item.get("provider"), item.get("id"))):
         return True
     row = stored_probe(item)
     return bool(isinstance(row, dict) and row.get("ok") is False and not row.get("slow") and not row.get("unprobed") and _probe_fresh(row)
                 and probe_failure_kind(row.get("error") or "") != "busy")
 
-__all__ = ['StoredProbes', '_big_bench', '_find_row', '_policy_number', '_probe_fresh', '_reliability_daily', '_reliability_days', '_reliability_rate', '_slow_by_p95', '_spend_log_successes', '_tail_count', 'answer_evidence', 'answer_share', 'answered_now', 'audition_refused', 'big_for', 'big_latency', 'big_unusable', 'box_text', 'cache_held_class', 'confirmed_by_probe', 'head_evidence_hours', 'head_p95_limit', 'health_factor', 'health_record', 'late_routes', 'latency_record', 'latency_text', 'learned_row', 'link_evidence', 'observed_capacity', 'probe_failure_kind', 'probe_verdict', 'raise_capacity_by_observation', 'reliability_legend', 'reliability_of', 'reliability_record', 'resting', 'route_measured', 'slow_tail', 'stall_ratio', 'stored_probe', 'timebox', 'tools_evidence']
+__all__ = ['StoredProbes', '_big_bench', '_find_row', '_policy_number', '_probe_fresh', '_reliability_daily', '_reliability_days', '_reliability_rate', '_spend_log_successes', '_tail_count', 'answer_evidence', 'answer_share', 'answered_now', 'audition_refused', 'big_for', 'big_latency', 'big_unusable', 'bound_tolerance', 'box_text', 'cache_held_class', 'confirmed_by_probe', 'head_evidence_hours', 'head_p95_limit', 'health_factor', 'health_record', 'late_routes', 'latency_record', 'latency_text', 'learned_refused', 'learned_row', 'link_evidence', 'observed_capacity', 'probe_failure_kind', 'probe_verdict', 'raise_capacity_by_observation', 'reliability_legend', 'reliability_of', 'reliability_record', 'resting', 'route_measured', 'stall_ratio', 'stored_probe', 'timebox', 'timed', 'tools_evidence']

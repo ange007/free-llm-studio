@@ -195,8 +195,8 @@ def measures(item, tier_name="", tier=None):
         # A slow verdict is a measurement, not a gap: scoring it as unknown lets the weights rescale and a
         # 40-second model wins a thinking tier on rating alone. That is how it happened.
         # Latency at ~30k matters more than a two-token probe: that one said 0.53 s for a route which
-        # then spent 250 s on a step. Unusable at our size — speed 0.
-        "speed": (0.0 if item.get("probe_slow") or _evidence.big_unusable(item)
+        # then spent 250 s on a step. Unusable at our size — speed 0. The probe speaks only for a route real traffic has not timed (`evidence.timed`).
+        "speed": (0.0 if (item.get("probe_slow") and _evidence.timed(item) is None) or _evidence.big_unusable(item)
                   else ((1 - _log_scale(_relevant_latency(item, tier), 200, 60000))
                         if _relevant_latency(item, tier) else None)),
         "capacity": _log_scale(cap, 50, 100000) if cap else None,

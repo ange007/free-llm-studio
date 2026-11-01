@@ -171,9 +171,9 @@ try:
     check("a route with p95 151 s and p50 86 s is over the bound of a room lane and of `strong`, and inside a planner's",
           ordering.over_lane_bound(slow, "code", pol) and ordering.over_lane_bound(slow, "strong", pol) and not ordering.over_lane_bound(slow, "review", pol)
           and not ordering.over_lane_bound(slow, "arbiter", pol))
-    check("`slow_tail` reads the lane's bound: beyond the link timeout for `code`, inside for `review`",
-          ordering.tail_of(slow, "code", pol) == 2 and ordering.tail_of(slow, "review", pol) == 0 and evidence.slow_tail(slow, pol) == 2,
-          str((ordering.tail_of(slow, "code", pol), ordering.tail_of(slow, "review", pol), evidence.slow_tail(slow, pol))))
+    check("`tail_of` reads the lane's bound: beyond the link timeout for `code` and `strong`, inside for `review`",
+          ordering.tail_of(slow, "code", pol) == 2 and ordering.tail_of(slow, "review", pol) == 0 and ordering.tail_of(slow, "strong", pol) == 2,
+          str((ordering.tail_of(slow, "code", pol), ordering.tail_of(slow, "review", pol), ordering.tail_of(slow, "strong", pol))))
     module = load_model_plan(scratch, latency={route: {"n": 100, "p50": 130.0, "p95": 200.0}})
     ordering = importlib.import_module("modelplan.ordering")
     check("a typical call over the link timeout that cuts it is too slow for any lane, a planner's included", ordering.over_lane_bound(slow, "review", pol))

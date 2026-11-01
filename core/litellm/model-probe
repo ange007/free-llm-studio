@@ -39,6 +39,10 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.append(_base)
 import tool_probe                                                # noqa: E402  (the one owner of probe.json and the probe-spend ledger)
 import provider_map                                              # noqa: E402  (tool_probe has put it on sys.path; `serving_headers`)
+try:
+    import plan_limits                                           # noqa: E402  (a model ONE account refuses: the one reading, and the store the planner reads)
+except Exception:                                                # noqa: BLE001 - without it a refusal stays a probe verdict only
+    plan_limits = None
 
 ENV = "/etc/litellm/.env"
 OUT = tool_probe.PROBE_STORE
@@ -193,7 +197,7 @@ def probe(provider, model, timeout=30, max_tokens=32):
     except urllib.error.HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode()[:200]
+            detail = e.read().decode()[:400]
         except Exception:
             pass
         # Kimi K3 answers "only 1 is allowed for this model" to temperature=0. Insisting on determinism
@@ -218,7 +222,7 @@ def probe(provider, model, timeout=30, max_tokens=32):
             except Exception:  # noqa: BLE001 — the second attempt failed too; keep the first error
                 pass
         return {"ok": False, "latency": int((time.time() - t0) * 1000),
-                "error": "HTTP %s %s" % (e.code, " ".join(detail.split())[:90])}
+                "error": "HTTP %s %s" % (e.code, " ".join(detail.split())[:200])}
     except TimeoutError:
         # not a failure: the model may well answer, just later than anything else we route to
         return {"ok": False, "slow": True, "latency": int((time.time() - t0) * 1000),
@@ -254,7 +258,18 @@ def probe_cached(provider, model, timeout=30, max_age=86400, force=False, store=
         tool_probe.update_probes({key_: r}, OUT)           # this verdict only: what model-watch wrote since we loaded stays
     except OSError as e:
         print("  [!!] could not write %s: %s" % (OUT, e), file=sys.stderr)
+    file_refusal(provider, model, r)
     return dict(r, cached=False)
+
+
+def file_refusal(provider, model, result):
+    """A probe refused because the account does not serve THIS model (`plan_limits.model_refusal`) is filed where the planner and the
+    gateway read a refused model (`plan_limits.refuse`, under the provider's key NAME). A keyless (local) endpoint files nothing."""
+    keyvar = (ENDPOINTS.get(provider) or ("", ""))[1]
+    why = plan_limits.model_refusal(None, result.get("error")) if plan_limits is not None and keyvar and result.get("ok") is False else ""
+    if why:
+        now = time.time()
+        plan_limits.update(lambda store: plan_limits.refuse(store, keyvar, model, provider, why, now))
 
 
 def main():

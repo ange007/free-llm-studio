@@ -66,7 +66,8 @@ is `room` for a lane a room runs steps on, the lane's busiest-day volume raised 
 fallbacks' calls counted, with the same headroom and no bar of its own - the shipped `plan` and `review`; a number is that many; a tier's own `min_capacity` decides first) and
 `short_quota` (what a model whose allowance is under that need may do: `none` puts it behind in the chain, `link` keeps it in the chain at its rating's place without letting it lead, `head`
 lets it lead, and the gateway's quota gate hands the lane to the next link when it is spent - the shipped `plan` and `review`). A route that answered the planner's probe slowly is
-not sent to the tail of a lane whose head bound is longer than the standard one: what its real calls take is read against the lane's own bound.
+not sent to the tail of a lane whose head bound is longer than the standard one: what its real calls take is read against the lane's own bound. On any lane a
+route that real traffic has timed (`LATENCY_MIN_CALLS`, 20 answered calls) is judged by those calls, never by its probe.
 `roles: {review: {head_p95_max: null, needs_calls_per_day: room, short_quota: none}}` puts the review lane back to a work lane's bars. `measured_rating_shadow`
 (default `true`) keeps `measured-rating` a record-only run; `measured_rating_included_daily` is the daily calls it may
 spend per subscription account.
@@ -80,7 +81,6 @@ Under `tiers:`, one block per lane. Three keys are read:
 | `want` | `quality`, `speed`, `balance` or `throughput` — what the sort optimises for. |
 | `min_quality` | the floor a model must clear to **lead** the lane. `model-guard` may lower this one step, once per window, and puts it back. |
 | `rating_category` | which score to sort by — `agentic` for anything that calls tools. |
-| `max_step_seconds` | above this a model may answer and still be useless: an iteration limit arrives before an acceptance does. |
 | `request_tokens` | the request size this lane is judged at. `fast` and `bulk` are judged small on purpose. |
 
 ## What makes a candidate acceptable at all
@@ -92,7 +92,6 @@ Under `tiers:`, one block per lane. Three keys are read:
 | `min_tool_rate`, `min_tool_rate_tail` | the share of requests that must come back as a real tool call — full rate for a chain head, `_tail` for the rest of the chain. |
 | `require_tool_calls` | the lanes where a model that writes a tool call as prose is a failure, not a style. |
 | `min_steps_per_minute` | throughput floor. |
-| `tail_step_seconds` | the latency a fallback may have, as opposed to a head. |
 | `prefer_rating_above` | above this rating, quality wins over speed in a tie. |
 | `quality_relief` | how far the floor may bend for a **free** model, because the alternative is nothing. |
 | `max_step_cost` | dollars per step, for anything paid. |
@@ -200,6 +199,13 @@ looks for the splice point, so a fresh install can record its first deny without
 policy first. Each also anchors the search on a line start (`^deny:`), not just the bytes `deny:`
 anywhere in the file - `model-daily-cap` once matched a comment merely mentioning `deny:` and spliced an
 entry into the wrong section entirely; all four carry that anchor.
+
+## A head bound is soft by `bound_tolerance`
+
+A head bound is soft by `bound_tolerance` (default 0.2; 0 is the strict bound): a route with 100 or more timed calls whose p95, as the lane reads it
+(the step p95 inside its time-box where the lane boxes it), is at most that share over the bound counts as inside it, and is ranked by its rating like
+any other. Only the p95 leg: the typical-call (p50) leg and the link-timeout class stay strict, and no row timeout moves, so a head in the band is still cut
+at the lane's cut. A thinner record gets no band: its p95 carries a sampling error of 17-35%.
 
 ## The time-box cuts a link with no first token; a slow stream is a proposal (not built)
 

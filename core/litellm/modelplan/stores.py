@@ -39,29 +39,6 @@ def prefix_word(provider):
     return provider_map.prefix_of(provider) or provider
 
 
-def step_seconds(item):
-    """Seconds per solved bench task, or None when the model has never been benched.
-
-    The bench total covers four tasks and a model that solved two of them took the whole time to do it, so the
-    divisor is the score, not the task count: this is time per unit of work that came out right.
-    """
-    total = item.get("bench_latency")
-    score = item.get("bench")
-    if not total or not score:
-        return None
-    return (total / 1000.0) / score
-
-
-def patience_for(tier_name, tier, want):
-    """The tier's ceiling in seconds, from policy or from the default for its profile."""
-    if isinstance(tier, dict) and tier.get("max_step_seconds") is not None:
-        try:
-            return float(tier["max_step_seconds"])
-        except (TypeError, ValueError):
-            pass
-    return _settings.DEFAULT_PATIENCE.get(want, 30.0)
-
-
 def load_yaml(path):
     import yaml
     with open(path, encoding="utf-8") as fh:
@@ -272,4 +249,4 @@ def measured_pass_expiry(pol, lane):
     except Exception:                                             # noqa: BLE001 - the planner never fails on a side store
         return {}
 
-__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'lane_demand', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'patience_for', 'prefix_word', 'step_seconds', 'step_tokens']
+__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'lane_demand', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'prefix_word', 'step_tokens']

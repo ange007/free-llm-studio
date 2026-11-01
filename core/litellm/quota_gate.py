@@ -27,6 +27,11 @@ A provider is spent when, and only until its own reset:
     month), not a ban: out until its
     return time (`quota_402`), unless `quota-replan` has since seen it answer. Only a 402 that is still there
     after the return time is permanent (`permanent` in quota-replan.json); `model-plan` reads the same facts.
+    A 402 whose words say ONE model is outside the plan ("this model is not included in your free usage") is not this: see below.
+  * a MODEL its account refuses while the account answers others (`plan_limits.model_refusal`, by the answer's code and words: a 402
+    "not included in your plan", a 400 "has no provider supported", a 404; measured 2026-11-01 on two accounts): out of every lane for
+    `plan_limits.REFUSED_HOLD` (a hold with its reason, `hold_refused`), and refused on its row of the learned-limits store
+    (`plan_limits.refuse`, which the planner reads), so the next plan leaves it out. The account stays in the candidate lists.
   * openrouter, learned from the 429 itself: a body naming `free-models-per-day` says the band is spent now,
     whatever the quota state (refreshed every few minutes) still claims; out until the reset header, or the next
     the end of the provider's day. Held in memory only - a restart forgets it, which fails open.
@@ -273,11 +278,14 @@ OWNER_RECHECK_HOURS = 1                 # a provider that needs the owner is ask
 
 
 def classify_402(text):
-    """`{"kind": "needs_owner" | "spent", "billing_url": str, "reason": str}` for the words of one 402.
+    """`{"kind": "model" | "needs_owner" | "spent", "billing_url": str, "reason": str}` for the words of one 402.
 
-    needs_owner: the refusal names a payment method, a card, an invoice or a billing page (or carries a billing URL and says nothing
-    about a reset). Anything else is a spent allowance, as before."""
+    model: the refusal says this ONE model is outside the account's plan (`plan_limits.model_refusal`) - the account stays open and
+    the model is refused on it. needs_owner: the refusal names a payment method, a card, an invoice or a billing page (or carries a
+    billing URL and says nothing about a reset). Anything else is a spent allowance, as before."""
     text = str(text or "")
+    if plan_limits is not None and plan_limits.model_refusal(402, text):
+        return {"kind": "model", "billing_url": "", "reason": "the model is outside the account's plan", "budget": False}
     found = BILLING_KEY_URL_RE.search(text)
     url = found.group(1) if found else next(
         (u.rstrip(".") for u in ANY_URL_RE.findall(text) if any(w in u.lower() for w in BILLING_URL_WORDS)), "")
@@ -325,6 +333,8 @@ def quota_402(now=None, pstate=None, state=None, quota=None):
         if (_number((state.get("cleared") or {}).get(basket)) or 0) >= anchor:
             continue
         info = classify_402("%s %s" % (detail, row.get("error_text") or ""))
+        if info["kind"] == "model" or row.get("error_kind") == "model":
+            continue                                         # one model outside the plan: refused on its own row (`plan_limits.refuse`), not the account
         if row.get("error_kind") in ("needs_owner", "spent"):
             info["kind"] = row["error_kind"]                # provider-state read the whole body: its reading stands
         info["billing_url"] = row.get("billing_url") or info["billing_url"]
@@ -728,17 +738,30 @@ def hold_on_429(pool, now, until=None):
     return until - now, until
 
 
+def hold_refused(pool, now, until, why):
+    """Hold `pool` until `until` because its account refused the model (`plan_limits.model_refusal`); True when the hold is new. The
+    planner's next run leaves the model out (`plan_limits.refuse`); this keeps it out of the candidate lists until then."""
+    row = HOLDS.get(pool)
+    if row and (row[0] >= until - 1.0 or (len(row) > 2 and now < row[0])):
+        return False                                         # held as long already, or refused already: a burst of refused calls says it once
+    HOLDS[pool] = (until, until - now, why)
+    return True
+
+
 def hold_released(pool):
     """Forget `pool` after a success; True when it was held (or had a step to forget)."""
     return HOLDS.pop(pool, None) is not None
+
+
+def _hold_why(pool, row):
+    return row[2] if len(row) > 2 else "%s answered 429, held until %s" % (pool[1], time.strftime("%H:%M UTC", time.gmtime(row[0])))
 
 
 def holds_now(now):
     """{label: (until, why, False)} for every hold still running; one a whole step past its end is dropped."""
     for pool in [p for p, row in HOLDS.items() if row[0] + row[1] <= now]:
         del HOLDS[pool]
-    out = {hold_label(p): (row[0], "%s answered 429, held until %s" % (p[1], time.strftime("%H:%M UTC", time.gmtime(row[0]))), False)
-           for p, row in list(HOLDS.items()) if now < row[0]}
+    out = {hold_label(p): (row[0], _hold_why(p, row), False) for p, row in list(HOLDS.items()) if now < row[0]}
     try:
         for block in (call_meter.holds(now) if call_meter is not None else ()):          # a key at its account limit: held until its oldest call leaves the minute
             label = meter_label(block)
@@ -757,7 +780,7 @@ def publish_holds(now=None, path=None):
     now = time.time() if now is None else now
     path = path or HOLDS_FILE
     try:
-        rows = [{"key": pool[0], "model": pool[1], "until": round(row[0], 1), "step": row[1]}
+        rows = [dict({"key": pool[0], "model": pool[1], "until": round(row[0], 1), "step": row[1]}, **({"why": row[2]} if len(row) > 2 else {}))
                 for pool, row in sorted(HOLDS.items()) if now < row[0]]
         rows += [{"key": block.key, "model": block.model, "until": round(block.until, 1), "step": 0, "why": block.why}
                  for block in (call_meter.holds(now) if call_meter is not None else ())]
@@ -946,6 +969,7 @@ class QuotaGate(CustomLogger):
         self._published = 0.0                           # when the holds file was last written by `_verdict`
         self._limits = {}                                    # pool -> (the limits its last 429 named, when): an unchanged one costs no file read
         self._kinds = {}                                     # pool -> the allowance kind its last refusal named: an unchanged one costs no file read
+        self._refused = {}                                   # pool -> until when its account's refusal of the model is on file: a burst writes once
         # A fresh proxy publishes at once: until it does, the holds file names the dead pid and the dispatcher
         # refuses every tick ("the gateway has not said"), for as long as no hold changes - hours on a quiet night.
         # Only the proxy itself: model-cooldowns, model-plan, llm-stats and model-daily-cap import this module too,
@@ -974,7 +998,7 @@ class QuotaGate(CustomLogger):
             if found:
                 self._learned[found[0]] = (found[1], "a 429 said the day's band is spent", True)
                 self._read_at = 0.0                          # the next request re-reads and says so once
-            spent = learn_balance(params, text, time.time())
+            spent = None if self._learn_refusal(kwargs, params, text) else learn_balance(params, text, time.time())
             if spent and spent[0] not in self._learned:
                 self._learned[spent[0]] = (spent[1], "a refusal said the account's balance is spent (until %s)"
                                            % time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(spent[1])), False)
@@ -1053,6 +1077,33 @@ class QuotaGate(CustomLogger):
             print("quota_gate: hold %s %s for %d s until %s (429%s)"
                   % (pool[0], pool[1], changed[0], time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(changed[1])),
                      ", as the 429 said" if hint else ""))
+
+    def _learn_refusal(self, kwargs, params, text, now=None):
+        """A refusal that says this account does not serve this ONE model (`plan_limits.model_refusal`: a 402 "not included in your plan",
+        a 400 "no provider supported", a 404): the model is held out of every lane at once (`hold_refused`) and refused on its row of the
+        plan-availability store, which the planner reads, for `plan_limits.REFUSED_HOLD`. The account stays open. True when it was one."""
+        if plan_limits is None:
+            return False
+        error = kwargs.get("exception")
+        why = plan_limits.model_refusal(getattr(error, "status_code", None), text)
+        if not why:
+            return False
+        pool = event_pool(kwargs, params)
+        if pool is None or pool[0] == "-":                  # no key: a refusal of the proxy itself, or a keyless runtime with rules of its own
+            return True
+        now = time.time() if now is None else now
+        until = now + plan_limits.REFUSED_HOLD
+        if hold_refused(pool, now, until, "its account refused it (%s)" % why[:80]):
+            self._read_at = 0.0
+            publish_holds()
+        if self._refused.get(pool, 0) > now:
+            return True
+        self._refused[pool] = until
+        provider = provider_map.basket_of_params(params) or ""
+        if plan_limits.update(lambda store: plan_limits.refuse(store, pool[0], pool[1], provider, why, now)):
+            print("quota_gate: %s %s is refused by its account until %s - %s; the account stays in the candidate lists"
+                  % (pool[0], pool[1], time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until)), why[:120]))
+        return True
 
     def _learn_limits(self, pool, provider, limits, now):
         """Write the limits a 429 named for `pool` to the one limits file (`plan_limits`); one journal line when they changed."""

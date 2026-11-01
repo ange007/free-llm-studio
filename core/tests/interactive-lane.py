@@ -271,7 +271,7 @@ try:
     check("...on that lane only: `code` still offers the provider's best scored route first", [m["id"] for m in by_provider.get("nim", [])][:1] == ["slow-star"],
           str({p: [m["id"] for m in q] for p, q in by_provider.items()}))
     module = load_model_plan(scratch, POOL)
-    chain, _tiers = plan(module, POOL, pol, lane="code")
+    chain, _tiers = plan(module, POOL, dict(pol, bound_tolerance=0), lane="code")          # the strict bound: mid-x (p95 70 s) is 17% over code's 60 s
     check("another lane on the same pool is untouched: `code` keeps its own rule - the fastest of the routes within 5 points of the best rated one that may lead, "
           "so the 3.4 s route rated 6.5 points under that one does not lead it", ids(chain)[:1] == ["quick-x"], str(ids(chain)))
 

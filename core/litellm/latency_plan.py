@@ -29,7 +29,7 @@ fixed timeout is wrong. These are the pure rules; `model-plan` calls them and ow
     timeout, no rise with the p90, no decay under it, so a boxed row's timeout moves only when the planner writes a new box. Like the hang cap, a
     cut at the box leaves no failure row; `chain_deadline` stamps it on the answering row (`rig_box_cuts`), `model-reliability` counts those.
   * a deployment whose p90 is over SLOW_FACTOR x its own 24 h median (and over SLOW_FLOOR seconds), or that
-    timed out twice in 90 minutes (TIMEOUTS_TO_DEMOTE within QUIET), is flagged `slow`; the planner's own slow-route logic (`slow_tail`, `fast_second`)
+    timed out twice in 90 minutes (TIMEOUTS_TO_DEMOTE within QUIET), is flagged `slow`; the planner's own slow-route logic (`tail_of`, `fast_second`)
     then moves it later among equally fit routes. It returns to its quality position when its p90 is back under
     CLEAR_FACTOR x median with no timeout for QUIET. Never a removal: a flag is a tie-break, nothing here
     deletes a row or a link, and a lane's last live link is untouched by construction.
@@ -214,7 +214,7 @@ def slow_verdict(was_slow, p90, samples, median, timeouts_recent, age=0.0, usual
     In: p90 over SLOW_FACTOR x the 24 h median (from at least SLOW_MIN_SAMPLES calls - a p90 of five calls is
     noise) and, where the deployment's own 24 h p90 (`usual`) is known, over that too - a heavy-tailed model
     (kimi-k3: p90 3.4 x its median) is not "degrading" every time it behaves as usual; its chronic tail is the
-    planner's p95 rule (`slow_tail`) - or TIMEOUTS_TO_DEMOTE timeouts in the last QUIET seconds.
+    planner's p95 rule (`tail_of`) - or TIMEOUTS_TO_DEMOTE timeouts in the last QUIET seconds.
     Out: positive evidence - p90 known and under CLEAR_FACTOR x median - and no timeout at all in QUIET.
     No evidence either way (too few calls: a demoted deployment is asked less) keeps the mark, until it is
     SLOW_MAX_AGE old: then it is let go so the deployment gets a fresh look. Between the two factors it stays
@@ -283,7 +283,7 @@ def _adapt(row):
 
 
 def flags(cfg):
-    """{litellm model: True} for every deployment the config marks slow: the planner's input to `slow_tail`."""
+    """{litellm model: True} for every deployment the config marks slow: the planner's input to `tail_of`."""
     out = {}
     for row in adaptive_rows(cfg):
         if _adapt(row).get("slow"):

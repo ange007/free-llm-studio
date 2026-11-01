@@ -39,7 +39,7 @@ def widen_blocker(m, tier, pol, name):
     if _evidence.big_unusable(m):
         return "it does not answer at 30k, or answers wrongly"
     learned = _evidence.learned_row(m.get("provider"), m.get("id"))
-    if learned and learned.get("usable") is False:
+    if _evidence.learned_refused(learned):
         return "not on this plan (a learned limit of 0, or a call the plan refused)"
     if not _evidence.link_evidence(m):
         return _settings.NO_EVIDENCE
@@ -313,7 +313,7 @@ def clearly_faster(challenger, head, name, tier, pol, rules):
     rc, rh = _scoring.published_rating(challenger, name, tier), _scoring.published_rating(head, name, tier)
     if rc is None or (rh is not None and rc < rh - rules["margin"]):
         return ""
-    pc, ph = _ordering.measured_p95(challenger, pol), _ordering.measured_p95(head, pol)
+    pc, ph = _ordering.read_p95(challenger, name, pol), _ordering.read_p95(head, name, pol)
     if pc is None or ph is None or pc > ph * (1.0 - rules["speed_margin"]):
         return ""
     return "p95 %.0f s against %.0f s, rated within %g points" % (pc, ph, rules["margin"])
@@ -329,8 +329,7 @@ def within_bound(challenger, head, name, pol):
     a route nobody timed is not "inside the bound". A member behind the head is not judged by it: the bound is about who leads."""
     if not _scoring.is_loop(name, pol) or not _ordering.over_lane_bound(head, name, pol) or not may_lead(challenger, name, pol):
         return ""
-    timed = _evidence.latency_record(challenger) or {}
-    if int(timed.get("n") or 0) < _settings.LATENCY_MIN_CALLS:
+    if _evidence.timed(challenger) is None:
         return ""
     return "it is over the lane's %.0f s head bound and the challenger is not" % _ordering.lane_head_bound(name, pol)
 

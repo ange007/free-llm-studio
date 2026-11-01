@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
-"""A provider out of the planning (refusing everything, or paused) heads no lane: not through its paid switch, not through a lead or a
-last-chance mark.
+"""A provider out of the planning (its key refused, or paused) heads no lane: not through its paid switch, not through a lead or a
+last-chance mark. A provider merely `failing` on its probe models stays planned where the owner's paid switch or a mark names it.
 
-Measured 2026-11-01 on one gateway (`model-plan --check --no-verify`, read-only): the planner printed "<provider> is refusing everything
-(HTTP 403 - not available on this plan) - out of the planning until that changes", then put the provider straight back - its paid switch
-was on - and its model headed `lead` (the presiding service: planning, splitting, review) and `last-chance` through the provider's marks.
+Measured 2026-11-01 on one gateway: the planner printed "<provider> is refusing everything (HTTP 403 - not available on this plan) - out of
+the planning", yet the provider's paid switch put it back and its model headed `lead` and `last-chance`. The verdict was its probe models'
+(state `failing`): a direct call of another model on the same key answered 200, the account's allowance untouched. So an account fact
+(key refused, paused) is out everywhere; a probe-model verdict takes out only a provider nothing but the panel's free list names.
 Plain assertions, no pytest: `python3 tests/marked-lanes-skip-providers-out-of-planning.py`. Nothing under /etc/litellm is read: the
 planner's own first phases (`gather`, `build_pool`) and the marked lanes' selection run over a scratch world.
 
-  1. a provider marked first for `lead` and `last-chance`, paid on, refusing everything: in neither lane; the next marked provider heads both
-  2. the same provider answering: it heads both again (the rule removes only what is out)
-  3. paused (the policy's `paused:`) is out the same way
+  1. a provider marked first for `lead` and `last-chance`, paid on, its key refused: in neither lane; the next marked provider heads both
+  2. paused (the policy's `paused:`): the same
+  3. failing on its probe models (403): planned still, it heads both, and the run says so instead of "out of the planning"
+  4. answering: it heads both
+  5. an unmarked free provider failing: out of the planning
 """
 import argparse
 import contextlib
@@ -114,24 +117,34 @@ try:
         name = lambda rows: ["%s/%s" % (r.get("provider"), r.get("id")) for r in rows]
         return {"lead": name(lead), "last-chance": name(queue)}, said.getvalue()
 
-    refusing = {FIRST: {"basket": FIRST, "state": "failing", "last_error": "HTTP 403", "answers": False}}
-    print("1. the first marked provider refuses everything")
-    got, said = run_with(refusing)
+    def heads(got, provider):
+        return all((got.get(lane) or [""])[0].startswith(provider + "/") for lane in ("lead", "last-chance"))
+
+    def absent(got, provider):
+        return not any(r.startswith(provider + "/") for lane in ("lead", "last-chance") for r in got.get(lane) or [])
+
+    print("1. the first marked provider's key is refused")
+    got, said = run_with({FIRST: {"basket": FIRST, "state": "key_invalid", "key_error": {"code": "api_key_expired"}, "answers": False}})
     check("the run says it is out of the planning", "%s is refusing everything" % FIRST in said, said[-2000:])
-    check("`lead` is headed by the next marked provider", (got.get("lead") or [""])[0] == NEXT + "/vendor/next-good", got)
-    check("... and the refusing provider is nowhere in it", not any(r.startswith(FIRST + "/") for r in got.get("lead") or []), got)
-    check("`last-chance` too", (got.get("last-chance") or [""])[0] == NEXT + "/vendor/next-good"
-          and not any(r.startswith(FIRST + "/") for r in got.get("last-chance") or []), got)
+    check("`lead` and `last-chance` are headed by the next marked provider", heads(got, NEXT), got)
+    check("... and the refused provider is in neither", absent(got, FIRST), got)
 
-    print("2. the same provider answering")
-    got, said = run_with({FIRST: {"basket": FIRST, "state": "working", "answers": True}})
-    check("it heads `lead` again (marked first, rated higher)", (got.get("lead") or [""])[0] == FIRST + "/vendor/first-strong", got)
-    check("... and `last-chance`", (got.get("last-chance") or [""])[0] == FIRST + "/vendor/first-strong", got)
-
-    print("3. paused by the policy")
+    print("2. paused by the policy")
     got, said = run_with({}, paused={FIRST: {"retry_after": "2099-01-01", "reason": "the owner paused it"}})
-    check("a paused provider heads neither lane either",
-          (got.get("lead") or [""])[0] == NEXT + "/vendor/next-good" and (got.get("last-chance") or [""])[0] == NEXT + "/vendor/next-good", got)
+    check("a paused provider heads neither lane either", heads(got, NEXT) and absent(got, FIRST), got)
+
+    print("3. failing on its probe models (403), its paid switch on and marked")
+    got, said = run_with({FIRST: {"basket": FIRST, "state": "failing", "last_error": "HTTP 403", "answers": False}})
+    check("it stays planned, and the run says why", "%s fails its probe models" % FIRST in said and "is refusing everything" not in said, said[-2000:])
+    check("it heads both marked lanes (marked first, rated higher): each model is judged by its own verdicts", heads(got, FIRST), got)
+
+    print("4. the same provider answering")
+    got, said = run_with({FIRST: {"basket": FIRST, "state": "working", "answers": True}})
+    check("it heads both again", heads(got, FIRST), got)
+
+    print("5. an unmarked free provider failing on its probe models")
+    got, said = run_with({PLAIN: {"basket": PLAIN, "state": "failing", "last_error": "HTTP 403", "answers": False}})
+    check("only the panel's free list names it: out of the planning", "%s is refusing everything" % PLAIN in said, said[-2000:])
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 
