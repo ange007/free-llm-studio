@@ -4,6 +4,7 @@
  "admission.owner_first": "An owner's start is waiting for the next free lane ({ahead} ahead): the rig's own resumes go after it.",
  "ownerstarts.fix_waiting": "fix accepted - waiting for a lane ({ahead} ahead of it)",
  "decide.fix.not_current": "Fixes not sent: room {room} is not the current attempt of task {task} - the current one is {current}. Open that attempt's card.",
+ "decide.fix.room_gone": "Fixes not sent: room {room} could not be read for two days - it is gone from the canvas. The note is set aside; start the task again from its card if it is still wanted.",
  "decide.fix.task_done": "Fixes not sent: the task is already done on the base branch ({why}).",
  "decide.fix.no_branch": "This task has no branch - there is nothing to hand over.",
  "decide.fix.not_delivered": "The findings could not be handed to the task.",

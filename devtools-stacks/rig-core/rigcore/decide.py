@@ -674,6 +674,17 @@ def card_mark_merged(cid, row, projects, source=""):
 
 
 _REVIEW_WAIT = _backoff.Backoff()    # review file name -> when a waiting fix round is looked at again
+NOTE_GIVE_UP_S = 2 * 86400           # a fix note whose room cannot be read for this long is for a room that is gone: moved to failed/
+
+
+def _note_age(name):
+    """Seconds since the review note `name` was written (claimed or not: a claim renames it and keeps its time); 0 when it cannot be read."""
+    for path in (os.path.join(_config.REVIEW_DIR, name + _mailbox.CLAIMED), os.path.join(_config.REVIEW_DIR, name)):
+        try:
+            return int(time.time() - os.path.getmtime(path))
+        except OSError:
+            continue
+    return 0
 
 
 def take_reviews(only=None):
@@ -803,6 +814,14 @@ def take_reviews(only=None):
                 # a fix goal wakes the room: the one gate; the owner's own fix (`card_fix`) with a person's authority, as the door told him
                 place_ok, place_why = _admission.may_resume(cid, operator=bool(payload.get("owner")))
                 if not place_ok:
+                    if place_why == _admission.UNREADABLE and _note_age(name) > NOTE_GIVE_UP_S:
+                        # a room unreadable for days is gone (deleted from the canvas): its note would be re-taken forever (16 such notes, 2-7 days
+                        # old, 2026-11-01) - it is moved aside once and the card says so, as a note for a superseded attempt is
+                        _mailbox.finish(_config.REVIEW_DIR, name, into=os.path.join(_config.REVIEW_DIR, "failed"))
+                        _records.card_record_outcome(cid, "fix", "refused", _i18n.t("decide.fix.room_gone", room=str(cid)[:8]), "bridge")
+                        _common.log("review:", "%s: the fix note waited %d h for a room that cannot be read - moved to failed/"
+                                    % (str(cid)[:8], _note_age(name) // 3600))
+                        continue
                     if place_why == _admission.UNREADABLE:
                         _REVIEW_WAIT.miss(name, place_why)
                     if _REVIEW_WAIT.changed("said:" + name, place_why):

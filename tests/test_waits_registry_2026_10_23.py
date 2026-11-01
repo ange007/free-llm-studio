@@ -241,6 +241,7 @@ ALLOWED = (
     ("rigcore/audit/migrate.py", "plumbing", "keep", "EDIT_GRACE_S"),
     ("rigcore/canvas.py", "F31", "keep", "CONFIRM_WAIT_S"),
     ("rigcore/canvas.py", "plumbing", "keep", "PAGE_TOLD_TTL_S ROOM_STEP_DOWN_S ROOM_STEP_TIMEOUT_S ROOM_STEP_TTL_S"),
+    ("rigcore/decide.py", "plumbing", "keep", "NOTE_GIVE_UP_S"),     # a fix note whose room cannot be read this long is set aside: the room is gone
     ("rigcore/cards.py", "plumbing", "keep", "CARD_TICK_SECONDS"),
     ("rigcore/common/backoff.py", "F14", "fold", "BASE_SECONDS CAP_SECONDS"),
     ("rigcore/common/cause.py", "D07", "keep", "UNREAD_PARK_S"),
