@@ -1558,6 +1558,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: a task that sits in the inbox's `rig` list as `mergeable` for more than `AUTOMERGE_DELAY_MINUTES` plus a few minutes is a
   bug, not a wait: read `automerge_at`, `automerge_key`, `automerge_blocked` on its goal record and the `held=` count of the
   `auto-merge: pass` log line.
+- Rule (2026-11-01): a task check recorded red outranks a stale `merge_ok` (`parked.waits_for_merge`; a stage 0's `check_expect: runs` is
+  exempt). The fail-to-pass retry can turn a green check red (its new test passes on the base) after the gate was written, and nothing computes
+  the gate again: 7b8a776a held `merge_ok: True` with `check_state: red`, the pass skipped it as red, and the card said "the rig merges it itself".
+- Apply: "waits for auto-merge" on a project at `auto-review` is the owner's button by design (Settings → projects, `policy__<project>`);
+  check the project's level first. efi and vbb went to `auto-merge` on the owner's word, 2026-11-01.
 
 ### Auto-merge stops on a consequence, not on a count (the breaker, `rigcore.merge.breaker`)
 - Rule: there is no daily limit on automatic merges (the optional `AUTOMERGE_DAILY_CAP`, 0 = off, was removed 2026-10-23: the
