@@ -852,19 +852,23 @@ def stretch_limit():
 
 def end_over_action_budget(cid, row, steps):
     """A task room that has taken `steps` actions, past `action_budget()` with no green run of its own head, is ended and its task or stage handed back to the
-    re-split (`_end_burned`: the same ending as a ladder that ran out). A room with a green run is reporting and is left to finish. True when it ended the room
+    re-split (`_end_burned`: the same ending as a ladder that ran out) - at `ACTION_BUDGET_NO_PROGRESS_PERCENT` of the budget already when it made no progress
+    in its last `ACTION_BUDGET_PROGRESS_WINDOW_PERCENT` of its actions (`actionbudget.stalled`; the stamp `progress_at` is kept by `nudges.nudge_budget`).
+    A room with a green run is reporting and is left to finish. True when it ended the room
     now, False when it did nothing or the room did not stop yet (asked again on its next step). Not for a room the review approved, one waiting for a merge or
     merged, one in a fix round (its own budget), or one already ended this way."""
     state = (row or {}).get("ladder_state") or {}
     if _ceiling.skip(row) or _parked.waits_for_merge(row) or row.get("fix_rounds_history") or (state.get("by") == _actions.KEY and state.get("told")):
         return False
     limit = action_budget()
-    if not _actions.over(steps, limit, _config.TASK_ITERATIONS):
+    whole = _actions.over(steps, limit, _config.TASK_ITERATIONS)
+    if not whole and not _actions.stalled(steps, limit, _config.TASK_ITERATIONS, row.get(_actions.PROGRESS_KEY), _config.ACTION_BUDGET_NO_PROGRESS_PERCENT,
+                                          _config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT):
         return False
     if _outcome.gate_green(row, _git.row_head(cid, row)):
         return False                                             # a green run on its head: it is reporting, not exploring
-    why = _i18n.t("lanes.action_budget_why", steps=steps, budget=limit)
-    return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time()})
+    why = _i18n.t("lanes.action_budget_why" if whole else "lanes.action_budget_stalled_why", steps=steps, budget=limit, window=_config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT)
+    return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
 
 
 def _end_burned(cid, row, why, by, **stamps):

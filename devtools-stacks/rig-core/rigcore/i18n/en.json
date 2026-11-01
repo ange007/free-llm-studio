@@ -327,6 +327,7 @@
  "lanes.action_budget_park": "The room was ended over the action budget: {why}. This stage cannot be cut again, so it was handed to the owner. Branch `{branch}` stays as it is; for the rig to take it up again, edit the task file's brief or press \"let the lead split again\" (`cleared_on` alone does not reopen the same brief).",
  "lanes.action_budget_split": "The room was ended over the action budget: {why}. The task will be split into stages again, no new room will open on the same brief.",
  "lanes.action_budget_why": "{steps} actions taken; merged rooms needed at most {budget}, and the room's head has no green run",
+ "lanes.action_budget_stalled_why": "{steps} actions taken; merged rooms needed at most {budget}, and in the last {window}% of its actions the room neither changed the tree nor ran green",
  "lanes.budget_warn":"💸 `{alias}` ({model}) has spent {pct}% of its daily ceiling: ${used} of ${cap}.\nWhen the ceiling is exhausted, this model drops out of the chain - the rest will keep working.",
  "lanes.ladder_exhausted": "The task's ladder is exhausted: {why}. This stage cannot be cut again, so it was handed to the owner. Branch `{branch}` stays as it is; for the rig to take it up again, edit the task file's brief or press \"let the lead split again\" (`cleared_on` alone does not reopen the same brief).",
  "lanes.repeat_split": "Two rooms of this task failed the same way: {why}. It will be cut into smaller stages, each with its own check; no new room opens on the same brief.",

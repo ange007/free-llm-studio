@@ -115,8 +115,8 @@ def test_the_budget_is_read_from_the_merged_rooms_in_the_goal_store(world):
 
 def test_a_room_at_the_budget_with_no_green_run_is_ended_and_its_stage_goes_to_the_re_split(world):
     H, store, notes, state = world
-    _room(store, "r1")
-    assert H.end_over_action_budget("r1", store["r1"], 89) is False and "ladder_state" not in store["r1"], "one action under the budget: the room goes on"
+    _room(store, "r1", progress_at=85)         # it edited 4 actions ago: no early cut, only the whole budget
+    assert H.end_over_action_budget("r1", store["r1"], 89) is False and "ladder_state" not in store["r1"], "ten actions under the budget with progress in its last third: the room goes on"
     assert H.end_over_action_budget("r1", store["r1"], 99) is True
     ladder = store["r1"]["ladder_state"]
     assert ladder["rung"] == "split" and ladder["by"] == "actions" and ladder["told"], "the dispatcher reads this rung and cuts the task: no new room opens on the same brief"

@@ -2870,6 +2870,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (8) merged rooms say nothing, and the step limit stands. One owner of the number: `common.actionbudget` (pure) read by `handover.action_budget()`; the cut is `handover.end_over_action_budget` (the ending of a room over the calls
   ceiling: stopped, committed, claims freed, `ladder_state` rung `split`/`park` with `by: actions`, `ceiling_cut` set so it counts as a failed attempt). `supervise.nudges.nudge_budget` counts the room's actions, stamps them on its goal
   record as `actions` and asks. A room with a green run of its head, an approved one, one waiting for a merge and a fix round are left alone. The knobs are settings registered in `common/budgets.py`.
+- Earlier for a room that is not getting anywhere (2026-11-01, docs/research/2026-11-01-calls-per-merge.md): the same cut falls at `ACTION_BUDGET_NO_PROGRESS_PERCENT` (60) of the budget when the room made no progress in the last
+  `ACTION_BUDGET_PROGRESS_WINDOW_PERCENT` (33, "the last third") of its actions taken so far (`actionbudget.stalled`); a room that made progress in that window goes on to the whole budget. Progress is read by
+  `nudges._progress_stamp` and stamped on the goal record as `progress_at` (the action count): a green test run of the room's own in its fresh events (`testruns.last_run` exit code 0), or an edit event after which `git.diff_signature`
+  (the room tree's `--numstat` against its base, plus untracked files) differs from `progress_sig`, the signature at the last progress (an unread tree counts the edit). Same ending, same note; the why is `lanes.action_budget_stalled_why`
+  and the cut is stamped `action_budget_cut.stalled`. Other rules that end or warn a room for spending: the budget rungs (`BUDGET_RUNGS`, `nudges.nudge_budget`), the calls ceiling (`common.callceiling`, `handover.calls_ceiling`,
+  `SECOND_CEILING_CALLS`), `split.MAX_ITER_CALLS`, the stall and loop advice (`supervise.stall`).
 - Why: rooms over 200 actions were 81% of the prompt tokens of 2026-10-18..23 and 3 of 23 merged (two through an heir); 46% of all prompt tokens were spent after action 150; rooms told "wrap up now" at 150 ran on to 300.
 - Apply: a room's actions are stamped from its next step on, so the budget takes effect when 8 merged rooms carry the stamp. Read the budget on CT 109 as the `actions` of merged goal records; `rig/room-steps --json` shows each room's `heir` flag
   and the series to compare with.

@@ -25,6 +25,7 @@ import rigcore.common.text as _text
 import rigcore.gate.check as _check
 import rigcore.review.brief as _revbrief
 from rigcore import dispatch as _dispatch
+from rigcore import git as _git
 from rigcore import handover as _handover
 from rigcore import lanes as _lanes
 from rigcore import notify as _notify
@@ -622,6 +623,22 @@ def stage_set(key, cid, role=None, **kw):
         _records._set_stage(key, **kw)
 
 
+def _progress_stamp(cid, fresh, steps):
+    """The goal-record stamp for a room's progress in this cycle (`actionbudget.stalled` reads it): `{progress_at: steps}` (and the tree's diff signature) when its
+    fresh events hold a green test run of its own, or an edit after which the tree's diff against its base is not what it was at the last progress; `{}` otherwise.
+    An unknown diff (`git.diff_signature` None) counts an edit as progress - an unread tree is not "no progress" (`git.room_progress`). The diff is read only in a cycle
+    that holds an edit."""
+    if _actions.green_run_in(fresh):
+        return {_actions.PROGRESS_KEY: steps}
+    if not _actions.edit_in(fresh):
+        return {}
+    row = _records.recall_goal(cid) or {}
+    sig = _git.diff_signature(cid, _records.row_projects(row))
+    if sig is not None and sig == row.get(_actions.PROGRESS_SIG_KEY):
+        return {}
+    return {_actions.PROGRESS_KEY: steps, _actions.PROGRESS_SIG_KEY: sig}
+
+
 def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
     """Tell a working room where it stands against its step limit and its call ceiling, once at each rung of `BUDGET_RUNGS`. True when
     it said something.
@@ -644,7 +661,8 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
         if not reviewer:
             # The actions are stamped on the goal record (`common.actionbudget` reads them from the merged rooms), and a room past the budget
             # merged rooms needed, with no green run of its head, is ended and its stage handed back to the re-split instead of running to the step limit.
-            _records.update_goal(cid, lambda row: row.update({_actions.KEY: steps}) or row, light=True)
+            stamp = {_actions.KEY: steps, **_progress_stamp(cid, fresh, steps)}
+            _records.update_goal(cid, lambda row: row.update(stamp) or row, light=True)
             if _handover.end_over_action_budget(cid, _records.recall_goal(cid) or {}, steps):
                 _common.log("budget:", "%s ended at %d actions, over the action budget" % (str(cid)[:8], steps))
                 return True

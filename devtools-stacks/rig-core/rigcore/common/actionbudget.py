@@ -18,6 +18,7 @@ import math
 import time
 
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.testruns as _testruns
 
 KEY = "actions"          # the goal record's stamp: the actions the room has taken
 
@@ -90,3 +91,28 @@ def over(steps, limit, ceiling):
     """True when a room that has taken `steps` actions has used the budget `limit`: only a budget below the ceiling cuts (at the ceiling the step
     limit of the canvas ends the room, as it always did)."""
     return int(limit) < int(ceiling) and int(steps) >= int(limit)
+
+
+PROGRESS_KEY = "progress_at"      # the goal record's stamp: the action count at the room's last progress (0 = none yet)
+PROGRESS_SIG_KEY = "progress_sig"  # the goal record's stamp: the signature of the room's tree diff at its last progress
+
+
+def stalled(steps, limit, ceiling, progress_at, share, window):
+    """True when a room that has taken `steps` actions has used `share` percent of the budget `limit` (a budget below the ceiling, like `over`) and made no progress
+    in its last `window` percent of those actions: its last progress was at action `progress_at` (0 when it never made any). The same cut as `over`, earlier for a
+    room that is not getting anywhere; a room that made progress in the window goes on to the whole budget."""
+    steps = int(steps)
+    if int(limit) >= int(ceiling) or steps * 100 < int(limit) * int(share):
+        return False
+    return steps - int(progress_at or 0) >= math.ceil(steps * int(window) / 100.0)
+
+
+def green_run_in(events):
+    """True when the newest test run in `events` ran and passed (exit code 0): the room's own run, read from its events (`testruns.last_run`)."""
+    last = _testruns.last_run(events)
+    return bool(last) and last.get("exit_code") == 0
+
+
+def edit_in(events):
+    """True when an action in `events` may have changed a file (`testruns.is_edit`): the cue to ask whether the tree's diff really moved."""
+    return any(_testruns.is_edit(e) for e in events or [] if isinstance(e, dict))

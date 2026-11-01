@@ -25,6 +25,7 @@ canvas's bash tool - function-for-function the same as sk-worktree's own `safe_w
 each runs it a different way (a local `os.path.isdir` scan, a POSIX shell function, and a shell
 script text built by this module and shipped over `execute_bash_command`, respectively)."""
 
+import hashlib
 import json
 import os
 import re
@@ -399,7 +400,26 @@ def tree_dirty(cid, projects):
     return counts
 
 
-TREE_REPEAT_COMMITS = 20      # a commit whose tree equals one of the branch's last N is not made
+def diff_signature(cid, projects):
+    """What the room's own tree differs from its base by, as one short text that changes when the diff does (`--numstat` against the base, and the untracked
+    files; junk not counted): the same after a wip commit as before it, since the base is the reference. None means unknown (the shared tree, or a read that failed)."""
+    parts = []
+    for project in (projects or []):
+        root = _records.task_root(cid, project)
+        if not root or root == "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project):
+            return None
+        pathspec = "-- . %s" % junk_pathspecs(exclude=True, project=project, cid=cid)
+        try:
+            out = _canvas.oh_post("/bash/execute_bash_command",
+                          {"command": base_branch_cmd(root) + 'git -C %s diff --numstat "$BASE" %s; echo ---; git -C %s ls-files --others --exclude-standard %s'
+                                      % (root, pathspec, root, pathspec), "timeout": 120}) or {}
+        except Exception:                                        # noqa: BLE001
+            return None
+        parts.append(str(out.get("stdout") or ""))
+    return hashlib.md5("\n".join(parts).encode("utf-8")).hexdigest()[:16] if parts else None
+
+
+TREE_REPEAT_COMMITS = 20     # a commit whose tree equals one of the branch's last N is not made
 # The state of a merge the rig started in a room's tree (`gate.refresh.reconcile_branch`): `MERGING` when one is open, then one `MARKED:<file>` per file
 # of it that still holds a conflict marker line.
 MERGE_STATE_SH = ('cd %s || exit 0; git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || exit 0; echo MERGING; '
@@ -1714,4 +1734,4 @@ HYGIENE_JUNK_DEFAULT = (
 HYGIENE_TASK_AWARE = ("PROJECT-MAP.md",)
 BASE_RULE_SH = _basebranch.RULE_SH          # the one base-branch rule (rigcore.common.basebranch): its shell form, for the canvas shell
 _hooks.set_task_done(task_done_sentence)
-__all__ = ['UNTRACK_MAX', 'untrack_newly_ignored_cmd', 'VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'merge_state', 'git_secrets_in_staged', 'git_start_branch', 'head_contains', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'row_head', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']
+__all__ = ['UNTRACK_MAX', 'untrack_newly_ignored_cmd', 'VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'merge_state', 'git_secrets_in_staged', 'git_start_branch', 'head_contains', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'diff_signature', 'row_head', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']

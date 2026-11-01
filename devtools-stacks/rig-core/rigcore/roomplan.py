@@ -82,7 +82,9 @@ def failure_text(prior, findings, limit=1800):
             rows.append("The previous room ran out of its steps without a result (lane %s)." % (mark.get("lane") or "?"))
         elif prior.get("action_budget_cut"):
             cut = prior["action_budget_cut"] if isinstance(prior["action_budget_cut"], dict) else {}
-            rows.append("The previous room was ended at %s actions, over the %s that merged rooms needed, with no green run: the task is too big for one room." % (cut.get("steps") or "?", cut.get("budget") or "?"))
+            rows.append(("The previous room was ended at %s actions, short of the %s that merged rooms needed, because it had made no progress for a third of its work and had no green run: the task is too big for one room, or this approach does not work."
+                         if cut.get("stalled") else
+                         "The previous room was ended at %s actions, over the %s that merged rooms needed, with no green run: the task is too big for one room.") % (cut.get("steps") or "?", cut.get("budget") or "?"))
         elif prior.get("ceiling_cut"):
             rows.append("The previous room was cut by the calls ceiling before it finished.")
         else:
