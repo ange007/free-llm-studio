@@ -3094,3 +3094,10 @@ Evidence read on 2026-10-31 (4 days after the register was made): `tasks.queue_c
 missing evidence file; one of the tasks ended as a gave-up card) - on 2026-11-03 unless a false one shows. `review.patch_apply` 7 rounds
 carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - below the 10-round bar so far. `consumer_checks` 186 exempt,
 82 red, 153 unverified - the reds are being classified (real catch vs red on the base already) before 2026-11-02.
+
+### A park tied to the task file is judged by the file's current hash, in every process (2026-11-01)
+- Rule: a park of `parked.FILE_KINDS` (`split_person`, `check_green_on_base`) holds only while the task file is the version that was parked (`parked.task_sig`, the one check: the
+  dispatcher, `admission.task_hold_detail`/`parked_hold` and so the room-stop sweep `review.parkhold` all read it through `owner_hold_detail`); a park for an older version is inert
+  everywhere, with no second rule. The bridge's container has no projects tree (`/workspace` is the canvas's), so `task_sig` there asks the reader the process registered
+  (`hooks.set_task_sig_reader` = `admission.task_sig_remote`, `sha1sum` through the canvas shell: the dispatcher's hash, not one computed from shell text). Before this the bridge got "" and
+  kept the 10-28 park alive: four rooms opened for the edited pie-js s1 file were each paused "parked split_person" (2026-10-31, 21:16-22:04). A new process that reads parks without a tree must register the reader.
