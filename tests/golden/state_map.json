@@ -9,7 +9,7 @@
  },
  "ADAPT_SLOW": {
   "readers": [
-   "slow_tail"
+   "tail_of"
   ],
   "writers": [
    "gather"

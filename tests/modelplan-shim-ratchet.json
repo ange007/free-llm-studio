@@ -1,4 +1,4 @@
 {
-  "max": 44,
+  "max": 43,
   "why": "docs/research/2026-10-12-model-plan-split-design.md 4.3 (S3) and S13: the number of places in tests/ that assign to or monkeypatch a name of the planner module (tests/test_model_plan_shim.py counts them). Each is a patch the test shim (tests/conftest.py _PlannerModule) has to forward to the module that now owns the name. S13 rewrites them to patch `modelplan.<owner>` and then deletes the shim; until then the count may only fall. Measured at S3: 44 in 16 files (test_model_plan_selection 9, test_quota_replan 7, test_lane_roles 4, test_last_chance 4, test_model_prices 4, the rest 1-2)."
 }

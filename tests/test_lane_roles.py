@@ -106,7 +106,7 @@ def plan(tmp_path, monkeypatch):
     module = conftest.load_model_plan(tmp_path)
     monkeypatch.setattr(module, "head_blocked", lambda *a, **k: False)
     monkeypatch.setattr(module, "lead_penalty", lambda *a, **k: 0)
-    monkeypatch.setattr(module, "slow_tail", lambda *a, **k: 0)
+    monkeypatch.setattr(sys.modules["modelplan.ordering"], "tail_of", lambda *a, **k: 0)
     monkeypatch.setattr(module, "latency_record", lambda r: {"n": 50, "p95": r["_p95"]} if r.get("_p95") is not None else None)
     return module
 
@@ -152,7 +152,7 @@ def test_the_planner_holds_no_lane_constant_of_its_own():
 
 TOUCHED = {
     "lane_roles.py": None, "plan_gate.py": None, "lane_policy.py": None,
-    "model-plan": {"role", "is_loop", "needs_tools", "paid_tail", "head_order", "measured_p95", "p95_rank", "clearly_faster", "hold_head",
+    "model-plan": {"role", "is_loop", "needs_tools", "paid_tail", "head_order", "read_p95", "p95_rank", "clearly_faster", "hold_head",
                    "lane_pool", "resolve_lane_rules", "relax_first", "lane_head_bound", "head_blocked", "is_room_lane", "wrong_modality",
                    "no_free_head", "smart_first", "lead_penalty", "lead_reasons", "volume_reserve", "capability_barred",
                    "single_shot_order", "quality_order", "below_floor_head", "weighted_score", "rating_of", "published_rating"},

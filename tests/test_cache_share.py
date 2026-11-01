@@ -156,7 +156,7 @@ def ordering(tmp_path, monkeypatch):
     mod, evidence = sys.modules["modelplan.ordering"], sys.modules["modelplan.evidence"]
     monkeypatch.setattr(mod, "head_blocked", lambda *a, **k: False)
     monkeypatch.setattr(mod, "lead_penalty", lambda *a, **k: 0)
-    monkeypatch.setattr(evidence, "slow_tail", lambda *a, **k: 0)
+    monkeypatch.setattr(mod, "tail_of", lambda *a, **k: 0)
     monkeypatch.setattr(evidence, "cache_held_class", lambda r: r.get("_held", 2))
     return mod
 
@@ -306,7 +306,7 @@ def _real_cache_ordering(tmp_path, monkeypatch, held):
     monkeypatch.setattr(evidence.provider_map, "route_prefix", lambda provider: "")
     monkeypatch.setattr(mod, "head_blocked", lambda *a, **k: False)
     monkeypatch.setattr(mod, "lead_penalty", lambda *a, **k: 0)
-    monkeypatch.setattr(evidence, "slow_tail", lambda *a, **k: 0)
+    monkeypatch.setattr(mod, "tail_of", lambda *a, **k: 0)
     evidence._state._JSON_CACHE.clear()
     return mod
 

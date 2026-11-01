@@ -3,9 +3,10 @@ review): a deployment's timeout and place follow its own recent latency, never r
 
 Pure rules (`latency_plan.py`) with a fake clock and fabricated spend-log rows, then the planner's three uses of
 them: `--adapt` (`adapt_main`), the carry across a regenerated lane row (`snapshot`/`restore`) and the tie-break
-`slow_tail` / `fast_second`. No database, no host, no model is called.
+`tail_of` / `fast_second`. No database, no host, no model is called.
 """
 import importlib.util
+import json
 import os
 import random
 
@@ -422,9 +423,13 @@ def test_a_marked_deployment_is_slow_for_the_planner_and_a_faster_equal_takes_it
     pol = {"require_tool_calls": ["code"], "tiers": {}}
     head, slow, fast, last = (_item("nim", "nvidia/a"), _item("nim", "z-ai/glm-5.3"), _item("mistral", "m/fast"),
                               _item("groq", "g/last"))
-    assert module.slow_tail(slow, pol) == 0
+    # the faster equal is timed and rated for the lane: an untimed or unrated route does not take the standby (core `fast_second`)
+    fast["categories"]["coding"] = 70.0
+    (tmp_path / "not-etc-litellm" / "reliability.json").write_text(json.dumps({"_latency": {"deployments": {
+        module.provider_map.route_prefix("mistral") + "m/fast": {"n": 50, "p50": 1.0, "p95": 3.0}}}}))
+    assert module.tail_of(slow, "code", pol) == 0
     module.ADAPT_SLOW[M] = True
-    assert module.slow_tail(slow, pol) == 1 and module.slow_tail(fast, pol) == 0
+    assert module.tail_of(slow, "code", pol) == 1 and module.tail_of(fast, "code", pol) == 0
     chain = [head, slow, fast, last]
     again = module.fast_second("code", chain, pol)
     assert [m["id"] for m in again] == ["nvidia/a", "m/fast", "z-ai/glm-5.3", "g/last"], "demoted, not dropped"

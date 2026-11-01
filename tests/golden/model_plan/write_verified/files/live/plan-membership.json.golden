@@ -38,12 +38,12 @@
   "github_copilot": {
    "lanes": {
     "last-chance": [
-     "last-chance-fb6",
-     "last-chance-fb7"
+     "last-chance-fb5",
+     "last-chance-fb6"
     ],
     "lead": [
-     "lead-fb8",
-     "lead-fb9"
+     "lead-fb7",
+     "lead-fb8"
     ]
    },
    "why_none": null
@@ -63,7 +63,7 @@
      "interactive"
     ],
     "lead": [
-     "lead-fb7"
+     "lead-fb6"
     ],
     "plan": [
      "plan"
@@ -72,7 +72,8 @@
      "plan-paid"
     ],
     "reasoning": [
-     "reasoning"
+     "reasoning",
+     "reasoning-fb2"
     ],
     "review": [
      "review",
@@ -135,13 +136,11 @@
    "lanes": {
     "last-chance": [
      "last-chance",
-     "last-chance-fb1",
-     "last-chance-fb2"
+     "last-chance-fb1"
     ],
     "lead": [
      "lead",
-     "lead-fb1",
-     "lead-fb2"
+     "lead-fb1"
     ]
    },
    "why_none": null
@@ -177,7 +176,7 @@
      "interactive-fb5"
     ],
     "lead": [
-     "lead-fb6"
+     "lead-fb5"
     ],
     "plan": [
      "plan",
@@ -190,8 +189,8 @@
      "reasoning",
      "reasoning-fb1",
      "reasoning-fb3",
-     "reasoning-fb4",
-     "reasoning-fb5"
+     "reasoning-fb5",
+     "reasoning-fb6"
     ],
     "review": [
      "review-fb1",
@@ -239,14 +238,14 @@
   "opencode-go": {
    "lanes": {
     "last-chance": [
+     "last-chance-fb2",
      "last-chance-fb3",
-     "last-chance-fb4",
-     "last-chance-fb5"
+     "last-chance-fb4"
     ],
     "lead": [
+     "lead-fb2",
      "lead-fb3",
-     "lead-fb4",
-     "lead-fb5"
+     "lead-fb4"
     ]
    },
    "why_none": null
@@ -276,7 +275,7 @@
      "plan-fb2"
     ],
     "reasoning": [
-     "reasoning-fb2"
+     "reasoning-fb4"
     ],
     "review": [
      "review-fb5"

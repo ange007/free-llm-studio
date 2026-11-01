@@ -57,6 +57,6 @@ def test_the_planner_reads_a_late_route_as_a_slow_tail_and_forgets_a_stale_one(t
     path.write_text(json.dumps({"routes": {"z-ai/glm-5.3": {"calls": 8, "slow": 8, "at": now},
                                            "old/model": {"calls": 8, "slow": 8, "at": now - 86400}}}))
     module.ADAPT_SLOW.update(module.late_routes())
-    assert module.slow_tail(_row("nim", "z-ai/glm-5.3", agentic=70.0), {}) >= 1
-    assert module.slow_tail(_row("nim", "old/model", agentic=70.0), {}) == 0
-    assert module.slow_tail(_row("nim", "other", agentic=70.0), {}) == 0
+    assert module.tail_of(_row("nim", "z-ai/glm-5.3", agentic=70.0), "code", {}) >= 1
+    assert module.tail_of(_row("nim", "old/model", agentic=70.0), "code", {}) == 0
+    assert module.tail_of(_row("nim", "other", agentic=70.0), "code", {}) == 0

@@ -81,9 +81,6 @@
      "17-18",
      "24"
     ],
-    "_slow_by_p95": [
-     "4-7"
-    ],
     "_spend_log_successes": [
      "2-16"
     ],
@@ -315,9 +312,6 @@
     ],
     "measured_head_first": [
      "20-21"
-    ],
-    "measured_p95": [
-     "5"
     ],
     "one_head_per_provider": [
      "33-34",
@@ -655,9 +649,6 @@
     ],
     "notify_warn": [
      "2-7"
-    ],
-    "patience_for": [
-     "5-6"
     ],
     "step_tokens": [
      "7-8"

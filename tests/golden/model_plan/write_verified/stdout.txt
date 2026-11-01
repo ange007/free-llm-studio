@@ -157,17 +157,18 @@ Served share read from the spend log (24 h): nothing in the log
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    volume reserve: nvidia/nemotron-3-super-120b-a12b      57600 requests/day, the tool call is measured
    the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
+   smarter first: gemini-3.5-flash                       rating 66.0
    smarter first: golden/inherits-tools-5                rating 65.0
    smarter first: gemini-3-flash-preview                 rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
-   reasoning: 4 fallback position(s) dropped - midchain_unsafe google
+   reasoning: 3 fallback position(s) dropped - midchain_unsafe google
    reasoning: 4 link(s) reordered so no two in a row share a provider (longest run now 3)
-   reasoning: nvidia/nemotron-3-super-120b-a12b leads (48.8) - golden/inherits-tools-5 was ahead of it (65.0)
+   reasoning: nvidia/nemotron-3-super-120b-a12b leads (48.8) - gemini-3.5-flash was ahead of it (66.0)
    reasoning: gemini-3.5-flash-lite leads - nvidia/nemotron-3-super-120b-a12b had reached the head with a lower rating or none (penalty 1 against 0)
    reasoning: no candidate on a provider outside google, nim leads with the same evidence - left alone
-   reasoning: 3 link(s) reordered so no two in a row share a provider (longest run now 3)
+   reasoning: 2 link(s) reordered so no two in a row share a provider (longest run now 2)
    reasoning: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
    reasoning: head gemini-3.5-flash-lite (rated 57.0, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the challenger leads: a better quality class
    reserved at google: 12 requests/day (22 in total)
@@ -176,10 +177,11 @@ Served share read from the spend log (24 h): nothing in the log
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
    primary  gemini-3.5-flash-lite                google         score 0.56 | overall    21% bench  100% speed   84% limit   42% reliab 100%p free | p50/p95 -
    fallback 1 nvidia/nemotron-3-super-120b-a12b    nim            score 0.55 | overall    46% bench  100% speed   10% limit  100% reliab  64%d free | p50/p95 -
-   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.19 | overall     0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
+   fallback 2 gemini-3.5-flash                     google         score 0.48 | overall    53% bench   —  speed   14% limit    0% reliab 100%p free | p50/p95 -
    fallback 3 golden/inherits-tools-5              nim            score 0.54 | overall    47% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
-   fallback 4 golden/inherits-tools-4              nim            score 0.50 | overall    42% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
-   fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.38 | overall    42% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
+   fallback 4 poolside/laguna-s-2.1:free           openrouter     score 0.19 | overall     0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
+   fallback 5 golden/inherits-tools-4              nim            score 0.50 | overall    42% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
+   fallback 6 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.38 | overall    42% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == plan  (quality, minimum quality 60, 16 models pass the conditions)
    the primary's capacity: from 200 requests/day (the role's default (no measurements)) - a model with less may stand in the chain until its allowance is spent and lead it
@@ -352,27 +354,27 @@ Served share read from the spend log (24 h): nothing in the log
    lead: opencode-go/muse-spark-1.3-contributor skipped: collects our data for training — the owner's decision of 2026-09-04
    lead: opencode-go/muse-spark-1.2-contributor skipped: collects our data for training — the owner's decision of 2026-09-04
    lead: github_copilot refused on pro: gpt-4.1
-   first    Qwen/Qwen3-Coder-480B                    modelscope       rating 68.0  lead place 2
-   then 1   deepseek-ai/DeepSeek-V3.2                modelscope       rating 65.0  lead place 2
-   then 2   zai-org/GLM-5                            modelscope       rating 62.0  lead place 2
-   then 3   kimi-k3                                  opencode-go      rating 80.0  lead place 3
-   then 4   qwen3.8-max                              opencode-go      rating 77.0  lead place 3
-   then 5   qwen3.7-max                              opencode-go      rating 72.0  lead place 3
-   then 6   moonshotai/kimi-k3                       nim              rating 80.0  free
-   then 7   gemini-3.8-flash                         google           rating 75.0  free
-   then 8   kimi-k3                                  github_copilot   rating 74.0  scarce: the last links
-   then 9   gpt-5-mini                               github_copilot   rating 66.0  scarce: the last links
+   lead: modelscope/Qwen/Qwen3-Coder-480B is refused by its account (HTTP 404 model not found) - the next link heads
+   first    deepseek-ai/DeepSeek-V3.2                modelscope       rating 65.0  lead place 2
+   then 1   zai-org/GLM-5                            modelscope       rating 62.0  lead place 2
+   then 2   kimi-k3                                  opencode-go      rating 80.0  lead place 3
+   then 3   qwen3.8-max                              opencode-go      rating 77.0  lead place 3
+   then 4   qwen3.7-max                              opencode-go      rating 72.0  lead place 3
+   then 5   moonshotai/kimi-k3                       nim              rating 80.0  free
+   then 6   gemini-3.8-flash                         google           rating 75.0  free
+   then 7   kimi-k3                                  github_copilot   rating 74.0  scarce: the last links
+   then 8   gpt-5-mini                               github_copilot   rating 66.0  scarce: the last links
 
 == last-chance  (queue: github_copilot, modelscope, opencode-go; request 55000 tokens; not probed - a probe would spend money)
    last-chance: github_copilot refused on pro: gpt-4.1
-   first    Qwen/Qwen3-Coder-480B                    modelscope       (place 2 in the queue)
-   then 1   deepseek-ai/DeepSeek-V3.2                modelscope       (place 2 in the queue)
-   then 2   zai-org/GLM-5                            modelscope       (place 2 in the queue)
-   then 3   kimi-k3                                  opencode-go      (place 3 in the queue)
-   then 4   qwen3.8-max                              opencode-go      (place 3 in the queue)
-   then 5   grok-4.5                                 opencode-go      (place 3 in the queue)
-   then 6   kimi-k3                                  github_copilot   (scarce: after the free links, no money)
-   then 7   gpt-5-mini                               github_copilot   (scarce: after the free links, no money)
+   last-chance: modelscope/Qwen/Qwen3-Coder-480B is refused by its account (HTTP 404 model not found) - the next link heads
+   first    deepseek-ai/DeepSeek-V3.2                modelscope       (place 2 in the queue)
+   then 1   zai-org/GLM-5                            modelscope       (place 2 in the queue)
+   then 2   kimi-k3                                  opencode-go      (place 3 in the queue)
+   then 3   qwen3.8-max                              opencode-go      (place 3 in the queue)
+   then 4   grok-4.5                                 opencode-go      (place 3 in the queue)
+   then 5   kimi-k3                                  github_copilot   (scarce: after the free links, no money)
+   then 6   gpt-5-mini                               github_copilot   (scarce: after the free links, no money)
 
   [!!] llm7 is enabled and none of its 3 models is in any lane. Why, by lane checks:
           15  the key it reads, LLM7_API_KEY, is not in the environment
@@ -386,7 +388,7 @@ Served share read from the spend log (24 h): nothing in the log
 Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane head rules; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
    code       nim              nvidia/nemotron-3-super-120b-a12b        penalty 8  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b:fr p50/p95 - | first 3: nim, openrouter, nim (2 providers) - did not answer the probe in time
    review     google           gemini-3.5-flash                         penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, google (2 providers)
-   reasoning  google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
+   reasoning  google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, google (2 providers)
    plan       google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 golden/inherits-tools-5 p50/p95 - | first 3: google, nim, openrouter (3 providers)
    strong     nim              z-ai/glm-5.3-flash                       penalty 0  p50/p95 - | fb1 poolside/laguna-s-2.1:free p50/p95 - | first 3: nim, openrouter, nim (2 providers)
    interactive google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 z-ai/glm-5.3-flash p50/p95 - | first 3: google, nim, openrouter (3 providers)
@@ -423,7 +425,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
    google gemini-3-pro-image: 15 rpm -> by name: image-pro 15; lanes uncapped (none)
    google gemini-3.1-flash-lite: 15 rpm -> by name: flash-lite-31 7; lanes uncapped (review-static)
    google gemini-3.1-flash-lite-image: 15 rpm -> by name: image 15; lanes uncapped (none)
-   google gemini-3.5-flash: 15 rpm -> by name: gemini 3, vision 3, auto 3; lanes uncapped (review)
+   google gemini-3.5-flash: 15 rpm -> by name: gemini 3, vision 3, auto 3; lanes uncapped (reasoning, review)
    google gemini-3.5-flash-lite: 15 rpm -> by name: flash-lite 1, critic 1; lanes uncapped (arbiter, condense, interactive, plan, reasoning, review)
    google gemini-3.6-flash: 10 rpm -> by name: none; lanes uncapped (arbiter, plan-paid)
    google gemini-3.7-flash: 10 rpm -> by name: none; lanes uncapped (arbiter, review)
@@ -443,7 +445,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
    openrouter: 20 rpm -> by name: none; lanes uncapped (bulk, code, condense, fast, interactive, plan, reasoning, review, review-static, strong)
    3 deployment(s) given the policy's per-request cap as max_input_tokens: bulk-fb3 7000, bulk-fb5 7000, fast-fb3 7000
    7 stale chain link(s) now resolve to their lane: strong-fb5, strong-fb6, strong-fb7, strong-fb8, interactive-fb6, interactive-fb7, interactive-fb8
-   rig-model-54: 17 chain link(s) had a stale alias removed - a real deployment now fills that slot and no longer sits behind an alias shadowing it: code-fb2, code-fb3, code-fb4, plan-fb1, plan-fb2, plan-fb3, plan-fb4, plan-fb5 …
+   rig-model-54: 18 chain link(s) had a stale alias removed - a real deployment now fills that slot and no longer sits behind an alias shadowing it: code-fb2, code-fb3, code-fb4, plan-fb1, plan-fb2, plan-fb3, plan-fb4, plan-fb5 …
    ollama: 6 deployment(s) carry http://golden.invalid:11434 (6 changed)
    ollama: 2 deployment(s) set to ollama_chat/, num_ctx 8192, max_input_tokens 6144: bulk-fb4, fast-fb4
    general_settings.scheduled_job_stagger set to {"enabled": false}: the proxy's own job scheduler loops for the whole repeated hour when summer time ends
@@ -455,7 +457,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 2322 lines (the first 40)
+Difference: 2297 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
   @@ -5,12 +5,16 @@
@@ -496,7 +498,7 @@ Difference: 2322 lines (the first 40)
        tpm: 625000
        input_cost_per_token: 0
        output_cost_per_token: 0
-   79 row(s) entered their lane now (model_info.since)
+   78 row(s) entered their lane now (model_info.since)
 Wrote /etc/litellm/config.yaml in one step (a copy of the previous one: /etc/litellm/config.yaml.bak-plan)
 Wrote `lane_floors` (12 lane(s)) into guard.json
 Wrote `lane_roles` (14 lane(s), 5 open to a client) into guard.json
