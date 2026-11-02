@@ -241,7 +241,7 @@ def test_the_second_review_may_read_the_head_the_weak_one_judged(bridge, monkeyp
     start = asked["start"]
     row = {"branch": "task/x", "projects": ["demo"], "review_rounds": 1, "review_ok_head": HEAD, "review_last_head": HEAD}
     monkeypatch.setattr(start._records, "recall_goal", lambda cid: dict(row))
-    monkeypatch.setattr(start._git, "branch_is_empty", lambda cid, apps, branch: False)
+    monkeypatch.setattr(start._git, "branch_is_empty", lambda cid, apps, branch, **k: False)
     monkeypatch.setattr(start._git, "branch_head", lambda cid, project: HEAD)
     monkeypatch.setattr(start, "reviewers_of", lambda cid, branch: [])
     assert start.review_refused("cid") != ""                                                    # the same head is not read twice ...

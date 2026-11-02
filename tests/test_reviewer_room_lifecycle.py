@@ -68,7 +68,7 @@ def test_review_refused_says_the_verdict_stands_and_start_reviewer_creates_nothi
     row = {"review_rounds": 1, "review_head": "528f215aaaa", "review_verdict": "changes", "branch": "task/x",
            "projects": ["demo"]}
     monkeypatch.setattr(start._records, "recall_goal", lambda cid: dict(row))
-    monkeypatch.setattr(start._git, "branch_is_empty", lambda cid, apps, branch: False)
+    monkeypatch.setattr(start._git, "branch_is_empty", lambda cid, apps, branch, **k: False)
     monkeypatch.setattr(start._git, "branch_head", lambda cid, project: "528f215aaaa")
     monkeypatch.setattr(start, "reviewers_of", lambda cid, branch: [])
     assert "тій самій голові" in start.review_refused("cid")

@@ -444,7 +444,7 @@ def test_the_empty_branch_drop_keeps_the_tree_when_the_stop_is_not_confirmed(bri
     import rigcore.git as G
     bash = []
     monkeypatch.setattr(G._records, "recall_goal", lambda cid: {"branch": "task/demo-x"})
-    monkeypatch.setattr(G, "branch_is_empty", lambda cid, apps, branch: True)
+    monkeypatch.setattr(G, "branch_is_empty", lambda cid, apps, branch, **k: True)
     monkeypatch.setattr(G._canvas, "oh_post", lambda path, body=None, **kw: bash.append(body["command"]) or {"stdout": "0"})
     monkeypatch.setattr(G._canvas, "stop_before_removal", lambda cid, wait_s=10.0, children=True, who="": False)
     got = G.drop_empty_branch(CID, projects=["demo"])

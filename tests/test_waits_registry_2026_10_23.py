@@ -238,6 +238,7 @@ ALLOWED = (
     ("host-scripts/shared-checkout-write-watch", "plumbing", "keep", "LOOKBACK_H SLACK_S"),
     ("rigcore/admission.py", "H08", "keep", "GRANT_LOCK_WAIT_S PLACE_GRANT_S TASKLESS_GRANT_S"),
     ("rigcore/admission.py", "plumbing", "keep", "OWNER_QUEUE_TTL_S OWNER_FIRST_MAX_S"),     # a cache of the panel's owner-start queue, and the age after which a queued owner start stops holding the rig's own resumes
+    ("rigcore/admission.py", "plumbing", "keep", "TASK_FILE_STATE_TTL_S"),    # polling budget: how old a task file read (hold and gate readers) may be
     ("rigcore/admission.py", "plumbing", "keep", "TASK_VIEW_TTL_S"),    # a cache of a task file read through the canvas shell (the bridge has no tree)
     ("rigcore/audit/config.py", "F23", "keep", "WATCHER_STALE_S"),
     ("rigcore/audit/migrate.py", "plumbing", "keep", "EDIT_GRACE_S"),
@@ -246,7 +247,7 @@ ALLOWED = (
     ("rigcore/panel/dash_rooms.py", "plumbing", "keep", "LIVE_TTL_S"),      # polling budget: how old a live room's steps and activity may be before they are asked again
     ("rigcore/panel/taskrows.py", "plumbing", "keep", "TASKS_TTL_S"),       # polling budget: the age `/api/tasks` may serve
     ("rigcore/records.py", "plumbing", "keep", "PLAN_COUNT_TTL_S PLAN_PATH_TTL_S"),   # polling budget: how often a plan's open items are counted, how long its path is kept (both shared by every process)
-    ("rigcore/git.py", "plumbing", "keep", "BRANCH_HEAD_TTL_S HYGIENE_FILE_TTL_S"),    # polling budget: how old a branch head / a project's hygiene file read may be
+    ("rigcore/git.py", "plumbing", "keep", "BRANCH_HEAD_TTL_S BRANCH_LOAD_TTL_S HYGIENE_FILE_TTL_S"),    # polling budget: how old a branch head / a branch's commit count / a project's hygiene file read may be
     ("rigcore/common/diskcache.py", "plumbing", "keep", "PRUNE_AFTER_S"),             # polling budget: an entry of the shared cache folder nobody wrote in this long is deleted
     ("rigcore/review/independence.py", "plumbing", "keep", "SPEND_ROWS_TTL_S"),   # polling budget: a key alias's spend rows are read once per this
     ("rigcore/decide.py", "plumbing", "keep", "NOTE_GIVE_UP_S"),

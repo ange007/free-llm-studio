@@ -1125,10 +1125,21 @@ def attach_branch(cid, branch, projects, title=None):
     return switched, []
 
 
-def branch_load(project, branch):
-    """How many commits the branch holds over master. None means we did not find out (and that is not "zero")."""
+BRANCH_LOAD_TTL_S = 30      # a branch's commit count over the base is read through the canvas at most this often per branch, across all processes (16 calls a minute, in bursts of the same branch
+                            # within a second, before): a pass that sees a count 30 s old decides what it would have decided 30 s ago
+
+
+def branch_load(project, branch, fresh=False):
+    """How many commits the branch holds over master. None means we did not find out (and that is not "zero").
+
+    Kept `BRANCH_LOAD_TTL_S` across processes (`common.diskcache`); `fresh=True` for a reader that acts on the answer (removes a branch) or has just committed
+    to it. A failed read is not kept."""
     if not project or not branch:
         return None
+    return _diskcache.disk_cached("load:%s %s" % (project, branch), BRANCH_LOAD_TTL_S, lambda: _read_branch_load(project, branch), fresh=fresh)
+
+
+def _read_branch_load(project, branch):
     # Existence first: `rev-list` on a name that does not exist does not answer "zero", it complains that the name
     # looks like a path — and the answer becomes unknown where it is in fact defined.
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
@@ -1150,7 +1161,7 @@ def branch_load(project, branch):
     return None
 
 
-def branch_is_empty(cid, projects=None, branch=None):
+def branch_is_empty(cid, projects=None, branch=None, fresh=False):
     """Whether the branch holds no commit in any of its projects. None means unknown."""
     row = _records.recall_goal(cid) or {}
     branch = branch or row.get("branch")
@@ -1159,7 +1170,7 @@ def branch_is_empty(cid, projects=None, branch=None):
         return None
     total = 0
     for app in apps:
-        got = branch_load(app, branch)
+        got = branch_load(app, branch, fresh=fresh)
         if got is None:
             return None
         total += max(0, got)      # -1 означає «немає гілки», тобто нічого не тримає
@@ -1179,7 +1190,7 @@ def drop_empty_branch(cid, projects=None, branch=None):
         return "не прибираю: це запис рев'ювера, гілка не його"
     branch = branch or row.get("branch")
     apps = _records.row_projects(row) if projects is None else [str(p) for p in (projects or [])]
-    empty = branch_is_empty(cid, apps, branch)
+    empty = branch_is_empty(cid, apps, branch, fresh=True)        # it deletes: never on a count 30 s old
     if empty is not True:
         return "не прибираю: %s" % ("не порахував коміти" if empty is None else "гілка щось тримає")
     done = []

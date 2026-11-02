@@ -1072,7 +1072,7 @@ def maybe_offer_merge(key, cid, chat_id, thread):
     projects = _records.row_projects(row)
     if not projects:
         return False
-    empty = _git.branch_is_empty(cid, projects, branch)
+    empty = _git.branch_is_empty(cid, projects, branch, fresh=True)
     if empty is None:
         # Could not read the branch's own state this cycle (a bash call failed) - try again next poll
         # rather than guess, in either direction.

@@ -137,7 +137,7 @@ def review_refused(cid, projects=None, branch=None):
     apps = _records.row_projects(row) if projects is None else [str(p) for p in (projects or [])]
     if not branch:
         return _i18n.t("review.reviewer.refuse_no_branch")
-    if _git.branch_is_empty(cid, apps, branch) is True:
+    if _git.branch_is_empty(cid, apps, branch, fresh=True) is True:
         return _i18n.t("review.reviewer.refuse_empty_branch", branch=branch)
     # *Nothing new since the last verdict.* The verdict on this head stands; judging it again only repeats it.
     head = _git.branch_head(cid, apps[0] if apps else None)

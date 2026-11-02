@@ -13,6 +13,7 @@ import time
 from rigcore import canvas as _canvas
 import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.config as _config
+import rigcore.common.diskcache as _diskcache
 import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
 import rigcore.common.holds as _holds
@@ -255,21 +256,35 @@ HOLD_REFUSALS = "task-hold-refusals.json"      # `{"<project>/<task>": signature
 HELD_MARK = "held"                             # `task_parked` on the room whose heir a task hold refused (`task_hold_refusal`), until `held_mark_lifted`
 
 
-def task_file_state(project, task):
+TASK_FILE_STATE_TTL_S = 15       # a task file is read through the canvas at most this often per task, across all processes: the hold and gate readers ask the same file in bursts
+
+
+def task_file_state(project, task, fresh=False):
     """`(fields, text, in_done)` of the task file, read through the canvas shell (this host has no project tree): `in_done` when the
-    file sits under docs/TASKS/done/. `fields` is None when the file cannot be read - unknown holds nothing."""
+    file sits under docs/TASKS/done/. `fields` is None when the file cannot be read - unknown holds nothing.
+
+    Kept `TASK_FILE_STATE_TTL_S` across processes (`common.diskcache`); a read that failed is not kept; `fresh=True` re-reads."""
+    got = _diskcache.disk_cached("taskfile:%s/%s" % (project, task), TASK_FILE_STATE_TTL_S, lambda: _read_task_file(project, task), fresh=fresh)
+    return (got[0], got[1], got[2]) if got else (None, "", False)
+
+
+def _read_task_file(project, task):
+    """The canvas read behind `task_file_state`: `[fields, text, in_done]`, or None (not kept) when the shell could not be asked."""
     tasks = "%s/%s/docs/TASKS" % (_config.CANVAS_PROJECT_ROOT, project)
     one = shlex.quote(str(task) + ".md")
     script = ('cd %s 2>/dev/null || exit 0; if [ -f done/%s ]; then echo @@IN-DONE@@; elif [ -f %s ]; then cat %s; fi'
               % (shlex.quote(tasks), one, one, one))
     try:
-        said = str((_canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 30}) or {}).get("stdout") or "")
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 30})
     except Exception:                                            # noqa: BLE001
-        return None, "", False
+        return None                                              # the shell could not be asked: not kept
+    if not out:
+        return None
+    said = str(out.get("stdout") or "")
     if "@@IN-DONE@@" in said:
-        return {}, "", True
+        return [{}, "", True]
     meta, _body = _taskfile.parse(said) if said.strip() else (None, "")
-    return (_taskfile.flat(meta) if meta is not None else None), said, False
+    return [(_taskfile.flat(meta) if meta is not None else None), said, False]      # a file that is not there is an answer too (kept)
 
 
 def task_sig_remote(project, task):

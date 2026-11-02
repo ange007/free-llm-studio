@@ -30,7 +30,7 @@ def test_review_refused_names_the_red_check_and_start_reviewer_creates_nothing(b
     import rigcore.review.start as start
     row = _row()
     monkeypatch.setattr(start._records, "recall_goal", lambda cid: dict(row))
-    monkeypatch.setattr(start._git, "branch_is_empty", lambda cid, apps, branch: False)
+    monkeypatch.setattr(start._git, "branch_is_empty", lambda cid, apps, branch, **k: False)
     monkeypatch.setattr(start._git, "branch_head", lambda cid, project: HEAD)
     monkeypatch.setattr(start, "reviewers_of", lambda cid, branch: [])
     assert "червона" in start.review_refused("cid")

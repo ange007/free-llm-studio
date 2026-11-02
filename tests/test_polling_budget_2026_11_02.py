@@ -186,6 +186,65 @@ def test_a_projects_hygiene_file_is_read_once_per_ttl(monkeypatch):
     assert len(sent) == 1
 
 
+# ------------------------------------------------------------------ 4c. a branch's commit count and a task file are read once per burst, by every process
+
+def test_a_branch_load_is_read_once_per_ttl_and_shared_by_fresh_processes(monkeypatch):
+    sent = []
+
+    def post(path, body):
+        sent.append(body["command"])
+        return {"stdout": "%d\n" % (3 + len(sent))}
+    monkeypatch.setattr(git._canvas, "oh_post", post)
+    assert [git.branch_load("proj", "task/x") for _ in range(4)] == [4] * 4        # a burst: one shell call
+    git._common._CACHE.clear()                                                    # a fresh process: nothing in memory
+    assert git.branch_load("proj", "task/x") == 4
+    assert git.branch_load("other", "task/x") == 5                                # another project is another answer
+    assert len(sent) == 2
+    assert git.branch_load("proj", "task/x", fresh=True) == 6                    # a reader that acts on the count reads live, and it is what is kept now
+    assert git.branch_load("proj", "task/x") == 6
+    clock = [time.time() + git.BRANCH_LOAD_TTL_S + 1]
+    monkeypatch.setattr(diskcache.time, "time", lambda: clock[0])
+    assert git.branch_load("proj", "task/x") == 7
+
+
+def test_a_branch_load_that_could_not_be_read_is_not_kept_and_a_missing_branch_is(monkeypatch):
+    monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: None)
+    assert git.branch_load("proj", "task/x") is None
+    monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: {"stdout": "NEMAE\n"})
+    assert git.branch_load("proj", "task/x") == -1
+    monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: pytest.fail("a missing branch is an answer, kept"))
+    assert git.branch_load("proj", "task/x") == -1
+
+
+def test_branch_is_empty_passes_fresh_down(monkeypatch):
+    seen = []
+    monkeypatch.setattr(git, "branch_load", lambda project, branch, fresh=False: seen.append(fresh) or 0)
+    monkeypatch.setattr(git._records, "recall_goal", lambda cid: {"branch": "task/x", "projects": ["proj"]})
+    assert git.branch_is_empty("c", None, None) is True
+    assert git.branch_is_empty("c", None, None, fresh=True) is True
+    assert seen == [False, True]
+
+
+def test_a_task_file_is_read_once_per_ttl_shared_by_fresh_processes_and_a_failure_is_not_kept(monkeypatch):
+    from rigcore import admission
+    sent = []
+
+    def post(path, body):
+        sent.append(1)
+        return {"stdout": "---\nid: t\nstatus: open\n---\nbody\n"}
+    monkeypatch.setattr(admission._canvas, "oh_post", post)
+    first = admission.task_file_state("proj", "t")
+    assert first[0] and first[0].get("status") == "open" and first[2] is False
+    admission._common._CACHE.clear()                                              # a fresh process
+    assert admission.task_file_state("proj", "t") == first
+    assert len(sent) == 1
+    admission.task_file_state("proj", "t", fresh=True)
+    assert len(sent) == 2
+    monkeypatch.setattr(admission._canvas, "oh_post", lambda *a, **k: None)
+    assert admission.task_file_state("proj", "gone-away") == (None, "", False)
+    monkeypatch.setattr(admission._canvas, "oh_post", lambda *a, **k: {"stdout": "@@IN-DONE@@\n"})
+    assert admission.task_file_state("proj", "gone-away") == ({}, "", True)       # the failure above was not kept
+
 
 # ------------------------------------------------------------------ 5. a deleted room is not watched any more
 
