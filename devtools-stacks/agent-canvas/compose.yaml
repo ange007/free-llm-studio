@@ -45,6 +45,9 @@ services:
       - OH_WEBHOOKS=[{"base_url":"http://studio-bridge:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
       # The limit on concurrent steps belongs where the steps are. The bridge keeps its own task queue.
       - OH_MAX_CONCURRENT_RUNS=2
+      # One server instance: no lease to renew. With the default every resident conversation (~230) renewed its owner_lease
+      # file every 15 s (4 file operations and a thread hop each; measured 2026-11-02). 0 disables leasing (event_service.py).
+      - OH_LEASE_TTL_SECONDS=0
       - LOCAL_BACKEND_API_KEY=${LOCAL_BACKEND_API_KEY}
       - OH_SECRET_KEY=${OH_SECRET_KEY}
       # the key for gen-image: we have no free image models, only paid ones through OpenRouter
