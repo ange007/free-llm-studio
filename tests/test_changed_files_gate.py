@@ -34,7 +34,7 @@ def _no_head_lookup(bridge):
     """`branch_head()` shells out; every gate test below cares about the gate logic, not the head
     lookup, so it is pinned to a constant that never matches a cached `..._head` (forcing a fresh
     measurement) unless a test says otherwise."""
-    bridge.module.branch_head = lambda cid, project: "deadbeef"
+    bridge.module.branch_head = lambda cid, project, fresh=False: "deadbeef"
 
 
 # ------------------------------------------------------------------ changed_code_file_paths (real git)
