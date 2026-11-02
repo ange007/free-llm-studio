@@ -40,7 +40,7 @@ _PAGE_KIND = {"choice": "choice", "int": "number", "float": "number", "bool": "s
               "time": "text", "ids": "text"}
 # One page field per project and per project-scope key: its page key prefix and the registry key behind it.
 _PROJECT_FIELDS = (("policy__", "project.level"), ("parallel__", "project.parallel_rooms"),
-                   ("safe__", "project.parallel_safe"), ("priority__", "project.priority"))
+                   ("safe__", "project.parallel_safe"), ("priority__", "project.priority"), ("fixes__", "project.review_fixes"))
 
 
 def registry_schema():

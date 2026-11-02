@@ -6,9 +6,10 @@ in 21 rooms, 25 of 69 `changes` rounds followed by another landed round in the s
 1. a finding may carry its fix as a unified diff against the reviewed head - the v4 tool, the static JSON and the text form all read it, and
    an old finding (no patch) works as before;
 2. the author's round carries the patch as a diff to apply, after the numbered items, never a finding the rig already applied;
-3. `review.patch_apply`: `shadow` records which patches the rig would apply (clean on the reviewed head, only the task's files - the round
-   guard's own rule - and at most `review.patch_max_lines` lines) and applies none; `on` applies them in a commit of its own, marks their
-   findings, sends the author only the rest, and the re-check may not be read by the patch's author.
+3. the project's `project.review_fixes` (since 2026-11-02; it replaced the rig-wide `review.patch_apply`): off records which patches the rig
+   would apply (clean on the reviewed head, only the task's files - the round guard's own rule - and at most `review.patch_max_lines` lines)
+   and applies none; on (the default) applies them in a commit of its own, marks their findings, sends the author only the rest, and the
+   re-check may not be read by the patch's author.
 """
 import os
 import subprocess
@@ -67,8 +68,8 @@ def test_a_patch_counts_its_files_and_changed_lines():
 
 
 def test_the_v4_tool_carries_a_patch_and_the_older_tools_are_still_read():
-    assert verdict.REVIEW_TOOL == brief.REVIEW_TOOL_NAME == "submit_review_v4"
-    assert verdict.REVIEW_TOOL_NAMES == ("submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
+    assert verdict.REVIEW_TOOL == brief.REVIEW_TOOL_NAME == "submit_review_v5"
+    assert verdict.REVIEW_TOOL_NAMES == ("submit_review_v5", "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
     item = verdict.REVIEW_TOOL_SPEC["parameters"]["properties"]["findings"]["items"]
     assert "patch" in item["properties"] and "patch" not in item["required"], "optional: a finding without one is valid"
     ev = {"kind": "ActionEvent", "tool_name": "submit_review_v4", "action": {"state": "changes", "findings": [dict(FOUND, patch=PATCH)]}}
@@ -175,7 +176,8 @@ def test_shadow_records_what_would_be_applied_and_applies_nothing(bridge, monkey
     _rebind()
     calls = []
     _stub_tree(monkeypatch, "RIG_PATCH_ITEM:0:clean\nRIG_PATCH:done\n", calls)
-    assert patchapply.mode() == "shadow", "the registry's default: measure first"
+    conftest.registry().write({"project.review_fixes": False}, "test", "demo")
+    assert patchapply.mode(["demo"]) == "shadow", "the project's fixes off: measure only"
     bridge.module.save_goal("pa1", _row(review_findings=[dict(FOUND, patch=PATCH)]))
     entry = patchapply.apply_round("pa1", bridge.module.recall_goal("pa1"), "bbbbbbb2", ["m/reviewer"], 1)
     assert entry["state"] == "done" and entry["items"][0]["verdict"] == patchapply.CLEAN and entry["author_round_saved"] is True
@@ -185,22 +187,19 @@ def test_shadow_records_what_would_be_applied_and_applies_nothing(bridge, monkey
     assert not row["review_findings"][0].get("applied") and findings.patch_authors(row) == [] and not row.get("patch_rounds")
 
 
-def test_off_judges_nothing_and_a_round_with_no_patch_is_left_alone(bridge, monkeypatch):
+def test_a_round_with_no_patch_is_left_alone(bridge, monkeypatch):
     _rebind()
     calls = []
     _stub_tree(monkeypatch, "", calls)
     bridge.module.save_goal("pa2", _row(review_findings=[FOUND]))
-    assert patchapply.apply_round("pa2", bridge.module.recall_goal("pa2"), "bbbbbbb2", [], 1) is None
-    conftest.registry().write({"review.patch_apply": "off"}, "test")
-    bridge.module.save_goal("pa3", _row(review_findings=[dict(FOUND, patch=PATCH)]))
-    assert patchapply.apply_round("pa3", bridge.module.recall_goal("pa3"), "bbbbbbb2", [], 1) is None and calls == []
+    assert patchapply.apply_round("pa2", bridge.module.recall_goal("pa2"), "bbbbbbb2", [], 1) is None and calls == []
 
 
 def test_on_applies_marks_the_finding_names_the_author_and_counts_a_patch_round(bridge, monkeypatch):
     _rebind()
     calls = []
     _stub_tree(monkeypatch, "RIG_PATCH_ITEM:0:applied\nRIG_PATCH:committed:c0ffee1234\nRIG_PATCH:done\n", calls)
-    conftest.registry().write({"review.patch_apply": "on"}, "test")
+    assert patchapply.mode(["demo"]) == "on", "the default: every project applies its reviewers' fixes"
     other = {"severity": "blocker", "where": "app/b.py:4", "what": "the import fails -> import os"}
     bridge.module.save_goal("pa4", _row(review_findings=[dict(FOUND, patch=PATCH), other]))
     entry = patchapply.apply_round("pa4", bridge.module.recall_goal("pa4"), "bbbbbbb2", ["m/reviewer", "m/reviewer", ""], 2)
@@ -267,7 +266,6 @@ def test_a_landing_whose_every_finding_the_rig_applied_sends_no_round_and_the_ne
     sent = []
     _stub_landing(bridge, monkeypatch, sent)
     _stub_tree(monkeypatch, "RIG_PATCH_ITEM:0:applied\nRIG_PATCH:committed:c0ffee1234\nRIG_PATCH:done\n")
-    conftest.registry().write({"review.patch_apply": "on"}, "test")
     bridge.module.save_goal("pl1", _row(review_started_head="bbbbbbb2"))
     got = bridge.module.land_review_round("pl1", "review-static", bridge.module.VERDICT_CHANGES, [dict(FOUND, patch=PATCH)], "t",
                                           pick={"model": "m/reviewer", "lane": "review-static"})
@@ -287,6 +285,7 @@ def test_in_shadow_the_author_gets_the_round_with_the_patch_attached(bridge, mon
     sent = []
     _stub_landing(bridge, monkeypatch, sent)
     _stub_tree(monkeypatch, "RIG_PATCH_ITEM:0:clean\nRIG_PATCH:done\n")
+    conftest.registry().write({"project.review_fixes": False}, "test", "demo")
     bridge.module.save_goal("pl2", _row(review_started_head="bbbbbbb2"))
     bridge.module.land_review_round("pl2", "review", bridge.module.VERDICT_CHANGES, [dict(FOUND, patch=PATCH)], "t", pick={"model": "m/reviewer"})
     (note,) = sent

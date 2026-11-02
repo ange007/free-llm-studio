@@ -96,6 +96,7 @@ addDict({
     pol_auto: "Автоматизація", pol_off: "вимк", pol_auto_review: "авто-рев'ю", pol_auto_merge: "авто-злиття",
     pol_par: "Кімнат паралельно", pol_rooms1: "1 кімната", pol_rooms2: "2 кімнати", pol_rooms3: "3 кімнати", pol_safe: "безпечно паралельно",
     pol_prio: "Пріоритет", pol_prio_hint: "Вищий іде першим; нижчі проєкти отримують лінії лише тоді, коли вищим нічого диспетчеризувати.",
+    pol_fixes: "правки рев'ювера одразу", pol_fixes_hint: "Малі точні виправлення, які рев'ювер дав патчем (до знахідок і покращень), rig застосовує сам окремим комітом, а інший читач перевіряє цей коміт. Вимкнено: патчі лише записуються, знахідки йдуть автору, покращення - задачею після злиття.",
     pol_hint: "Автоматизація: «вимк» чекає твого рішення в панелі, «авто-рев'ю» запускає рев'ю саме, «авто-злиття» зливає саме. Кілька кімнат одразу можна, лише коли їхні дерева нічого не ділять, крім читання.",
     pol_askMerge: "Кімнати проєкту {project} зливатимуться самі, без рішення в панелі. Увімкнути?",
     pol_askSafe: "Позначити {project} як «безпечно паралельно»? Друга й третя кімнати працюватимуть одночасно, коли їхні задачі не перетинаються файлами, а npm install у спільний node_modules буде заборонено: залежності ставить rig.",
@@ -117,6 +118,7 @@ addDict({
     pol_auto: "Automation", pol_off: "off", pol_auto_review: "auto-review", pol_auto_merge: "auto-merge",
     pol_par: "Rooms in parallel", pol_rooms1: "1 room", pol_rooms2: "2 rooms", pol_rooms3: "3 rooms", pol_safe: "parallel-safe",
     pol_prio: "Priority", pol_prio_hint: "Higher goes first; lower projects get lanes only when higher ones have nothing to dispatch.",
+    pol_fixes: "reviewer's fixes at once", pol_fixes_hint: "The small exact fixes a reviewer gives as a patch (to findings and improvements) are applied by the rig itself in a commit of its own, and another reader checks that commit. Off: the patches are only recorded, findings go to the author, improvements become a task after the merge.",
     pol_hint: "Automation: \"off\" waits for your decision in the panel, \"auto-review\" starts the review by itself, \"auto-merge\" merges by itself. Several rooms at once only when their trees share nothing but read-only dependencies.",
     pol_askMerge: "Project {project}'s rooms will merge themselves, with no decision in the panel. Turn it on?",
     pol_askSafe: "Mark {project} as parallel-safe? A second and third room will work at once when their tasks do not overlap in files, and npm install into the shared node_modules is refused: the rig installs the dependencies.",
@@ -154,6 +156,11 @@ function summaryHtml(p, order){
     cell(t("pj_h_run"), run) + cell(t("pj_h_merge"), merge) + cell(t("pj_h_wait"), wait) + "</summary>";
 }
 
+// A project's on/off flag: a pressed button labelled with a tick (`parallel_safe`, `review_fixes`).
+const FLAG_WORD = {parallel_safe: "pol_safe", review_fixes: "pol_fixes"};
+const flagHtml = (field, on) => "<button type=button class=btn data-pf=" + field + " aria-pressed=" + on + (field === "review_fixes" ? " title='" + esc(t("pol_fixes_hint")) + "'" : "") + ">" +
+  (on ? "✓ " : "") + esc(t(FLAG_WORD[field])) + "</button>";
+
 function policyHtml(project){
   const p = PJ.policy[project];
   if(!p) return "";
@@ -162,9 +169,10 @@ function policyHtml(project){
   const rooms = [1, 2, 3].map(n => opt(n, t("pol_rooms" + n), p.parallel_rooms || 1)).join("");
   return "<details class=fold data-o='" + esc(project) + ":set'" + openAttr(project + ":set") + "><summary>" + esc(t("pj_settings")) + "</summary><div class=pset data-project='" + esc(project) + "'><label>" + esc(t("pol_auto")) + " <select data-pf=level data-was='" + esc(p.level) + "'>" + levels + "</select></label>" +
     "<label>" + esc(t("pol_par")) + " <select data-pf=parallel_rooms data-was='" + esc(p.parallel_rooms || 1) + "'" + (p.parallel_safe ? "" : " disabled") + ">" + rooms + "</select></label>" +
-    "<button type=button class=btn data-pf=parallel_safe aria-pressed=" + !!p.parallel_safe + ">" + (p.parallel_safe ? "✓ " : "") + esc(t("pol_safe")) + "</button>" +
+    flagHtml("parallel_safe", !!p.parallel_safe) +
+    flagHtml("review_fixes", p.review_fixes !== false) +
     "<label title='" + esc(t("pol_prio_hint")) + "'>" + esc(t("pol_prio")) + " <input type=number step=1 min=-1000 max=1000 data-pf=priority data-was='" + esc(p.priority || 0) + "' value='" + esc(p.priority || 0) + "'></label>" +
-    "<p class='sub hint'>" + esc(t("pol_hint")) + " " + esc(t("pol_prio_hint")) + "</p></div></details>";
+    "<p class='sub hint'>" + esc(t("pol_hint")) + " " + esc(t("pol_prio_hint")) + " " + esc(t("pol_fixes_hint")) + "</p></div></details>";
 }
 
 function taskHtml(p, k){
@@ -262,8 +270,8 @@ window.addEventListener("pagehide", keepPlace);
 document.addEventListener("visibilitychange", () => { if(document.hidden) keepPlace(); });
 
 // ---------------------------------------------------------------- a project's automation, kept where it was on /tasks
-// The same storage and the same endpoint as the settings schema's `where: "project"` items: `level`, `parallel_rooms`, `parallel_safe`, `priority`.
-const POLICY_KEY = {level: "policy__", parallel_rooms: "parallel__", parallel_safe: "safe__", priority: "priority__"};
+// The same storage and the same endpoint as the settings schema's `where: "project"` items: `level`, `parallel_rooms`, `parallel_safe`, `priority`, `review_fixes`.
+const POLICY_KEY = {level: "policy__", parallel_rooms: "parallel__", parallel_safe: "safe__", priority: "priority__", review_fixes: "fixes__"};
 async function loadPolicy(){
   let settings;
   try{ settings = await get("/api/dash/settings"); } catch(error){ return; }
@@ -288,7 +296,10 @@ async function setPolicy(el, value){
   if(!reply.ok){ undo(); return toast(t("pol_fail"), "bad"); }
   info[field] = value;
   if(el.dataset.was !== undefined) el.dataset.was = String(value);
-  else { el.setAttribute("aria-pressed", String(value)); el.textContent = (value ? "✓ " : "") + t("pol_safe"); box.querySelector("[data-pf=parallel_rooms]").disabled = !value; }
+  else {
+    el.setAttribute("aria-pressed", String(value)); el.textContent = (value ? "✓ " : "") + t(FLAG_WORD[field]);
+    if(field === "parallel_safe") box.querySelector("[data-pf=parallel_rooms]").disabled = !value;
+  }
   toast(t("pol_done", {project}));
 }
 document.body.addEventListener("change", event => {

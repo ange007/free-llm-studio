@@ -369,7 +369,7 @@ def review_minors(cid):
                 % str(cid)[:8])
         return []
     out = []
-    for f in saved:
+    for f in _findings.unapplied(saved):             # a note the rig already applied the reviewer's patch for (`review.patchapply`) is done
         if _findings.sev_key(f) != "minor":
             continue
         where = (f.get("where") or "").strip()

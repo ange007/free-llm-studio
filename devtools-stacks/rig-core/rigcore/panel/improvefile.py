@@ -110,8 +110,9 @@ def improvements_due(rows):
             continue
         group = groups.setdefault((project, task), {"merged": False, "items": [], "cids": []})
         group["merged"] = group["merged"] or _mergetruth.is_merged(row)
-        if row.get("review_improvements") and not row.get("improvements_filed"):
-            group["items"] = _improve.combine_improvement_items(group["items"], row["review_improvements"])
+        pending = _improve.to_file(row.get("review_improvements")) if row.get("review_improvements") else []      # what the rig applied is done
+        if pending and not row.get("improvements_filed"):
+            group["items"] = _improve.combine_improvement_items(group["items"], pending)
             group["cids"].append(str(row.get("_cid") or ""))
     return {key: group for key, group in groups.items() if group["merged"] and group["items"]}
 

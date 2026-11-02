@@ -8,6 +8,7 @@ else; a finding it raises must sit in that range or in a file the previous findi
 """
 import re
 
+from rigcore import findings as _findings
 import rigcore.review.anchors as _anchors
 
 _SHA = re.compile(r"^[0-9a-fA-F]{7,40}$")
@@ -37,6 +38,10 @@ def state(row, head=None):
     if not since or (head and str(head) == since):
         return None
     prior = [f for f in ((row or {}).get("review_findings") or []) if isinstance(f, dict)]
+    # ... and the improvements the rig applied in the commit this re-check reads (`review.patchapply`): the reader checks those lines too
+    by = (row or {}).get(_findings.PATCH_AUTHORS_KEY)
+    commit = str(by.get("commit") or "") if isinstance(by, dict) else ""
+    prior += [i for i in ((row or {}).get("review_improvements") or []) if commit and isinstance(i, dict) and i.get("applied") == commit]
     # After an `ok` the approval stands for everything that was judged: a later round may block only on the change
     # since it (`scope`), never on a file the minor notes of that approval happened to name.
     return {"since": since, "prior": prior, "approved": (row or {}).get("review_verdict") == "ok"}
@@ -44,7 +49,7 @@ def state(row, head=None):
 
 def prior_text(prior):
     """The previous findings, one per line; one whose patch the rig applied (`review.patchapply`) says in which commit, so the re-check judges that diff."""
-    return "\n".join("- %s | %s | %s%s" % (f.get("severity") or "?", f.get("where") or "?",
+    return "\n".join("- %s | %s | %s%s" % (f.get("severity") or f.get("kind") or "?", f.get("where") or "?",
                                            " ".join(str(f.get("what") or "").split())[:PRIOR_CHARS],
                                            " (the rig applied the reviewer's patch in %s: check that it fixes this and breaks nothing)"
                                            % str(f["applied"])[:12] if f.get("applied") else "")

@@ -7,10 +7,12 @@ useful notes (a refactor, a missing test for behaviour that was already there, r
 * `improvements_of` picks them out of a round's raw findings (the tagged `minor` items a tool call or a static answer returns, and any other non-blocking
   finding), `screen_improvements` keeps the ones that name a changed file at a line and are not about a place a finding or the arbiter's dismissal already
   covers, `merge_pending_improvements` adds them to the task's pending list (`review_improvements` on its record) by `finding_hash`, so a later round updates
-  an improvement and never repeats it;
+  an improvement and never repeats it. An improvement may carry its fix as a `patch` (the v5 tool, the static JSON): the round that saw it judges
+  it like a finding's (`review.patchapply`; with the project's `project.review_fixes` on, a small clean one is applied in the rig's commit and the item is
+  marked `applied`), then the patch text is dropped from the record;
 * when the task MERGES, `panel.improvefile` files the pending list as one task in the project's `docs/TASKS/proposed/` (`render_improvement_task`), after
   dropping what an improvement task already proposed, queued or rejected says (`parse_improvement_items`, `fresh_improvements`), and updates that file, not
-  a second one, when the task lands more (`combine_improvement_items`).
+  a second one, when the task lands more (`combine_improvement_items`). An item the rig already applied is not filed (`findings.unapplied`).
 
 Why at the merge and not at each round: a task that is abandoned, re-planned or split leaves no improvement task behind, and the improvements of a round
 that the next fix round rewrote are not filed as if they still stood. The pending list is a record of what was seen, the file is written once the work is
@@ -36,7 +38,7 @@ ITEM = re.compile(r"^\s*(?:\d+\.|[-*])\s+`(?P<where>[^`\s]+)`\s+\((?P<kind>[a-z]
 
 
 def improvements_of(findings):
-    """The improvements among a round's raw findings, as `{kind, where, what}`: the items a reviewer's `improvements` list became (tagged with their
+    """The improvements among a round's raw findings, as `{kind, where, what}` (and the reviewer's `patch` when it gave one): the items a reviewer's `improvements` list became (tagged with their
     `kind`) and any finding that is not blocking (a v2 reviewer's `minor`, a static reviewer's). A finding with no text is none."""
     out = []
     for item in (findings or []):
@@ -45,8 +47,8 @@ def improvements_of(findings):
         if not item.get("kind") and _anchors.finding_severity(item) in _anchors.KEEP_SEVERITIES:
             continue
         kind = str(item.get("kind") or "").strip().lower()
-        out.append({"kind": kind if kind in _findings.IMPROVEMENT_KINDS else "other", "where": str(item.get("where") or "").strip(),
-                    "what": " ".join(str(item["what"]).split())})
+        out.append(dict({"kind": kind if kind in _findings.IMPROVEMENT_KINDS else "other", "where": str(item.get("where") or "").strip(),
+                         "what": " ".join(str(item["what"]).split())}, **({"patch": item["patch"]} if item.get("patch") else {})))
     return out
 
 
@@ -75,9 +77,14 @@ def merge_pending_improvements(pending, items, round_no):
     for item in (items or []):
         digest = _findings.finding_hash(item)
         by_hash.pop(digest, None)                      # moved to the end: the newest sighting is the last
-        by_hash[digest] = {"hash": digest, "kind": item.get("kind") or "other", "where": item.get("where") or "", "what": item.get("what") or "",
-                           "round": int(round_no)}
+        by_hash[digest] = dict({"hash": digest, "kind": item.get("kind") or "other", "where": item.get("where") or "", "what": item.get("what") or "",
+                                "round": int(round_no)}, **({"patch": item["patch"]} if item.get("patch") else {}))
     return list(by_hash.values())[-MAX_PENDING:]
+
+
+def to_file(pending):
+    """The pending improvements an improvement task lists: every one whose patch the rig has not applied (`findings.unapplied`, `review.patchapply`)."""
+    return _findings.unapplied(pending)
 
 
 # ------------------------------------------------------------------------------------------------------ the task file
@@ -131,5 +138,5 @@ def render_improvement_task(project, parent, items, date, check=""):
     return _taskfile.render_task(fields, "# " + "\n".join(body) + "\n")
 
 
-__all__ = ["ACCEPTANCE", "GENERATED_BY", "MAX_PENDING", "SUFFIX", "TITLE", "combine_improvement_items", "fresh_improvements", "improvement_task_id",
+__all__ = ["ACCEPTANCE", "GENERATED_BY", "MAX_PENDING", "SUFFIX", "TITLE", "combine_improvement_items", "to_file", "fresh_improvements", "improvement_task_id",
            "improvements_of", "merge_pending_improvements", "parse_improvement_items", "render_improvement_task", "screen_improvements"]

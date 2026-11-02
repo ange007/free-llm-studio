@@ -51,8 +51,8 @@ NOTE = {"kind": "refactor", "where": "src/cart.py:30", "what": "the loop builds 
 # ------------------------------------------------------------------------------------------------- 1. the two lists
 
 def test_the_tool_is_a_new_name_and_the_old_names_are_still_read():
-    assert brief.REVIEW_TOOL_NAME == "submit_review_v4" == verdict.REVIEW_TOOL
-    assert verdict.REVIEW_TOOL_NAMES == ("submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
+    assert brief.REVIEW_TOOL_NAME == "submit_review_v5" == verdict.REVIEW_TOOL
+    assert verdict.REVIEW_TOOL_NAMES == ("submit_review_v5", "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
     for name in verdict.REVIEW_TOOL_NAMES:
         ev = dict(_call(findings=[MAJOR]), tool_name=name)
         state, _summary, got = verdict.review_tool_call(ev)

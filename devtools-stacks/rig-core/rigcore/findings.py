@@ -120,7 +120,8 @@ BLOCKING = ("blocker", "major")
 
 def improvement_findings(items):
     """A reviewer's `improvements` list as findings of severity `minor`, each tagged with its `kind` (an unknown kind is `other`; at most
-    `MAX_IMPROVEMENTS`; an item with no `what` is no item). The tag is what tells them from a finding the author must answer."""
+    `MAX_IMPROVEMENTS`; an item with no `what` is no item). The tag is what tells them from a finding the author must answer. An improvement may carry
+    its `patch` like a finding (`with_patch`; the v5 tool, the static JSON)."""
     out = []
     for item in (items if isinstance(items, list) else []):
         if not isinstance(item, dict):
@@ -129,8 +130,8 @@ def improvement_findings(items):
         if not what:
             continue
         kind = str(item.get("kind") or "").strip().lower()
-        out.append({"severity": "minor", "kind": kind if kind in IMPROVEMENT_KINDS else "other",
-                    "where": str(item.get("where") or "").strip()[:120], "what": what[:400]})
+        out.append(with_patch({"severity": "minor", "kind": kind if kind in IMPROVEMENT_KINDS else "other",
+                               "where": str(item.get("where") or "").strip()[:120], "what": what[:400]}, item.get("patch")))
     return out[:MAX_IMPROVEMENTS]
 
 

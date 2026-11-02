@@ -71,12 +71,13 @@ Scope: a finding is only about the task's files and the diff. A defect elsewhere
 What a finding is:
 
 A finding is a defect: wrong behaviour, a broken caller, a missing test for new behaviour, a red check.
-Each finding has three fields:
+Each finding has:
   severity: blocker or major.
-  where: path:line. Name a line inside the diff. For a caller the diff should have changed, name that caller's path:line.
+  where: path:line inside the diff, or of a caller the diff should have changed.
   what: what is wrong -> the exact fix.
+  patch: the fix as a unified diff when small and exact; improvements too.
 Style, naming and "could be better" are not findings.
-At most 5 findings. No findings is a valid result.
+At most 5 findings; none is a valid result.
 
 Stage 0 of a split task. This check is red BY DESIGN: the new test must load and FAIL by an assertion for the reason the acceptance names. Change no code outside the test file(s); do not make it pass. Do not ask for it to pass or for the task's code to be fixed.
 

@@ -10,7 +10,7 @@ rig-review-2026-10-27-a-finding-carries-its-fix, acceptance (1) and (4): the sam
   landed rounds, verdicts, findings, and what followed a `changes` round in the same room (another round, an ok, a repeat, a reset);
   the findings by severity and place (code, test, doc) and a proxy of "small and mechanical" (one line named, a short exact fix after `->`);
   what a fix round changed in git (its sent-at head to the next snapshot head: one file and <= --max-lines lines, more, unreadable);
-  the reviewers' patches (`review_patch_log`, `review.patchapply`): rounds, verdicts per finding, rounds that needed no author round
+  the reviewers' patches (`review_patch_log`, `review.patchapply`): rounds, verdicts per finding (an improvement's as `improvement_<verdict>`), rounds that needed no author round
   (`author_round_saved`), commits the rig made, and the verdict of the round after such a commit.
 The records keep five review rounds and five fix rounds per room: a long room's early rounds are not seen."""
 import argparse
@@ -178,7 +178,7 @@ def report(rows, since, max_lines, projects_root):
             patches["state_%s" % e.get("state")] += 1
             patches["author_round_saved"] += bool(e.get("author_round_saved"))
             for item in (e.get("items") or []):
-                verdicts[str(item.get("verdict"))] += 1
+                verdicts[("improvement_" if item.get("improvement") else "") + str(item.get("verdict"))] += 1
             if e.get("commit"):
                 patches["commits"] += 1
                 nxt = next((h for h in hist if ts(h.get("at")) > ts(e.get("at")) and not h.get("void")), None)

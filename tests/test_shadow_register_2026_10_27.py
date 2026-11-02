@@ -21,7 +21,7 @@ def _register():
 def test_every_setting_with_a_shadow_option_has_a_row_in_the_register():
     register = _register()
     shadowed = [s.key for s in registry.SETTINGS if "shadow" in (getattr(s, "options", None) or ())]
-    assert shadowed, "the registry has settings with a shadow option (review.patch_apply, consumer_checks, tasks.queue_check)"
+    assert shadowed, "the registry has settings with a shadow option (consumer_checks, tasks.queue_check)"
     missing = [key for key in shadowed if not re.search(r"^\| `%s` \|" % re.escape(key), register, re.M)]
     assert not missing, "add a row to docs/OPERATOR.md section 8 for: %s" % ", ".join(missing)
 

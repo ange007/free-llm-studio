@@ -25,10 +25,10 @@ from rigcore import room as _room
 # do not depend on the language of the report. A review in English, Ukrainian or any other gives the same state.
 # rig-prompts-2026-10-04-review-prompts-disagree-on-what-a-finding-is: v2 states the one finding rule
 # (`brief.FINDING_RULE`): blocker|major only, `where` a path:line. A changed schema is a new name; v1 is still read. v3 adds `improvements` (the
-# non-blocking list, `brief.IMPROVEMENT_RULE`); v4 a finding's optional `patch` (rig-review-2026-10-27-a-finding-carries-its-fix). v3, v2 and v1 are still read
-# for the reviewers that were created with them.
+# non-blocking list, `brief.IMPROVEMENT_RULE`); v4 a finding's optional `patch` (rig-review-2026-10-27-a-finding-carries-its-fix). v5 an improvement's `patch`
+# (rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default). v4, v3, v2 and v1 are still read for the reviewers that were created with them.
 REVIEW_TOOL = _brief.REVIEW_TOOL_NAME
-REVIEW_TOOL_NAMES = (REVIEW_TOOL, "submit_review_v3", "submit_review_v2", "submit_review_v1")
+REVIEW_TOOL_NAMES = (REVIEW_TOOL, "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
 REVIEW_TOOL_SPEC = {
     "name": REVIEW_TOOL,
     "description": "Submit the review verdict, once, as your last action. Only these fields are read.",
@@ -67,6 +67,7 @@ REVIEW_TOOL_SPEC = {
                         "kind": {"type": "string", "enum": list(_findings.IMPROVEMENT_KINDS)},
                         "where": {"type": "string", "description": "path:line of a changed file."},
                         "what": {"type": "string", "description": "The weak spot -> the exact change."},
+                        "patch": {"type": "string", "description": _brief.PATCH_RULE},
                     },
                     "required": ["kind", "where", "what"],
                 },

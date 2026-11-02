@@ -1,13 +1,16 @@
-"""`rigcore.review.patchapply` - a reviewer's small, clean patch is applied by the rig instead of sent to an author round.
+"""`rigcore.review.patchapply` - a reviewer's small, clean patch is applied by the rig instead of sent to an author round or filed as a task.
 
-rig-review-2026-10-27-a-finding-carries-its-fix. A finding may carry its fix as a unified diff against the head the reviewer read
-(`findings.clean_patch`). When a round that asks for changes lands, `apply_round` judges each patch: `judge` (pure) - it writes only the
-task's files (`gate.rounds.outside_task`, the round guard's own scope rule) and changes at most `review.patch_max_lines` lines; then, in the
-room's own tree, it applies cleanly on the reviewed head (`git apply --check --recount`). The setting `review.patch_apply` says what follows:
-`off` - nothing is judged; `shadow` - the verdicts are recorded (`review_patch_log`) and nothing is applied; `on` - the clean ones are applied in
-one commit of the rig's own, their findings are marked `applied` (`findings.unapplied` leaves them out of the author's round) and the head moves:
-the room's ending pass runs the gate and a re-review that reads only that commit (`review.recheck`), by a reader that is not the patch's author
-(`findings.patch_authors`, excluded by `independence.pick_for_task`). At most `SIDE_CAP` such rounds a task (`fixbudget`, kind `patch`).
+rig-review-2026-10-27-a-finding-carries-its-fix, rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default. A blocking finding and an
+improvement may carry their fix as a unified diff against the head the reviewer read (`findings.clean_patch`). When a round lands with a verdict (`ok`
+or `changes`), `apply_round` judges each patch of its blocking findings and of the improvements that round gave: `judge` (pure) - it writes only the
+task's files (`gate.rounds.outside_task`, the round guard's own scope rule) and changes at most `review.patch_max_lines` lines; then, in the room's own
+tree, it applies cleanly on the reviewed head (`git apply --check --recount`). The project's own setting `project.review_fixes` (on unless the owner
+turned it off) is the one switch: on - the clean ones are applied in ONE commit of the rig's own, their findings and improvements are marked `applied`
+(`findings.unapplied` leaves a finding out of the author's round and an improvement out of the improvement task) and the head moves: the gate measures
+it and a re-review reads only that commit (`review.recheck`), by a reader that is not the patch's author (`findings.patch_authors`, excluded by
+`independence.pick_for_task`); off - the same verdicts are recorded (`review_patch_log`, mode `shadow`) and nothing is applied. Either way every
+judged round is logged. The reviewer is never the fixer of record: it only wrote the diff. At most `SIDE_CAP` applied rounds a task (`fixbudget`,
+kind `patch`), which also ends the loop of an approval, a commit of its improvements, a re-check with new ones.
 """
 import base64
 import shlex
@@ -24,12 +27,14 @@ import rigcore.gate.rounds as _rounds
 from rigcore import notify as _notify
 from rigcore import records as _records
 
-MODE_SETTING = "review.patch_apply"                  # off | shadow | on
+SETTING = "project.review_fixes"                     # per project, on by default: on applies, off only records (`mode` shadow)
 LINES_SETTING = "review.patch_max_lines"
 AUTHORS_KEY = _findings.PATCH_AUTHORS_KEY            # the patch's author may not read the re-check (`findings.patch_authors`)
 LOG_KEY = "review_patch_log"
 LOG_KEEP = 10
-# A verdict per finding. `clean` is a patch that passed every rule and `git apply --check` (shadow: what would have been applied).
+# What this module changes on a task's record (`_persist`).
+KEYS = ("review_findings", "review_improvements", LOG_KEY, AUTHORS_KEY) + _fixbudget.COUNTER_KEYS
+# A verdict per finding or improvement. `clean` is a patch that passed every rule and `git apply --check` (shadow: what would have been applied).
 NO_PATCH, TOO_BIG, OUTSIDE, NOT_CLEAN, CLEAN, APPLIED = "no_patch", "too_big", "outside", "not_clean", "clean", "applied"
 SCRIPT = r'''t=@T@; b=@B@; h=@H@; mode=@M@; msg=@G@
 [ "$(git -C "$t" branch --show-current)" = "$b" ] || { echo "RIG_PATCH:skipped:the tree does not stand on $b"; exit 0; }
@@ -52,12 +57,14 @@ fi
 rm -rf "$d"; echo RIG_PATCH:done'''
 
 
-def mode():
-    """The setting in force: `off`, `shadow` or `on` (an unreadable store reads as the registry's default)."""
+def mode(projects):
+    """`on` when the task's one project applies its reviewers' fixes (`project.review_fixes`, on unless the owner turned it off), else `shadow`: the
+    verdicts are recorded and nothing is applied. A task over several projects reads `shadow` (`apply_round` skips it anyway)."""
+    projects = list(projects or [])
     try:
-        return str(_settings.get(MODE_SETTING))
-    except Exception:                                             # noqa: BLE001
-        return "off"
+        return "on" if len(projects) == 1 and _settings.get(SETTING, projects[0]) is True else "shadow"
+    except Exception:                                             # noqa: BLE001 - an unreadable store applies nothing
+        return "shadow"
 
 
 def max_lines():
@@ -67,15 +74,20 @@ def max_lines():
         return int(_settings.BY_KEY[LINES_SETTING].default)
 
 
-def judge(findings, row, limit):
-    """[{index, hash, where, lines, files, verdict}] for every blocking finding: `no_patch`, `too_big` (over `limit` changed lines), `outside` (a file
-    the round guard would call outside the task) or `candidate` (to be tried with `git apply --check`). Pure."""
+def judge(findings, row, limit, improvements=()):
+    """[{index, hash, where, lines, files, verdict}] for every blocking finding, then (`improvement` true, `index` counted on past the findings) every
+    improvement that carries a patch: `no_patch`, `too_big` (over `limit` changed lines), `outside` (a file the round guard would call outside the task)
+    or `candidate` (to be tried with `git apply --check`). Pure."""
     best = _rounds.best_snapshot((row or {}).get("round_snapshots"))
+    findings = list(findings or [])
+    pool = [(index, f, False) for index, f in enumerate(findings) if isinstance(f, dict) and not f.get("kind")]
+    pool += [(len(findings) + n, f, True) for n, f in enumerate(improvements or []) if isinstance(f, dict) and f.get("patch")]
     out = []
-    for index, f in enumerate(findings or []):
-        if not isinstance(f, dict) or f.get("kind") or f.get("applied"):
-            continue                                              # an improvement, or a finding already applied
-        item = {"index": index, "hash": _findings.finding_hash(f), "where": str(f.get("where") or "")[:120]}
+    for index, f, improvement in pool:
+        if f.get("applied"):
+            continue                                              # applied already
+        item = dict({"index": index, "hash": _findings.finding_hash(f), "where": str(f.get("where") or "")[:120]},
+                    **({"improvement": True} if improvement else {}))
         if not f.get("patch"):
             out.append(dict(item, verdict=NO_PATCH))
             continue
@@ -117,23 +129,34 @@ def apply_script(root, branch, head, run_mode, patches, message):
             .replace("@M@", shlex.quote(run_mode)).replace("@G@", shlex.quote(message)).replace("@ITEMS@", items))
 
 
-def _log(cid, entry):
-    _records.update_goal(cid, lambda fresh: fresh.update({LOG_KEY: (list(fresh.get(LOG_KEY) or []) + [entry])[-LOG_KEEP:]}) or fresh)
+def _persist(cid, prow):
+    """Write what this module changed on `prow` (`KEYS`) onto the stored record. `prow` itself is what the landing saves next, so the two agree."""
+    def put(fresh):
+        fresh.update({key: prow[key] for key in KEYS if key in prow})
+        return fresh
+    _records.update_goal(cid, put)
 
 
 def apply_round(cid, prow, judged, authors, round_no):
-    """Judge (and, `on`, apply) the patches of a landed `changes` round. Returns the log entry, or None when nothing was judged (the setting is `off`, no
-    finding carries a patch). The record keeps the entry (`review_patch_log`); on `on`, a commit marks its findings `applied`, names the patch's authors
-    (`review_patch_by`) and counts one `patch` round. A whole round is skipped, with the reason, when the task spans several projects, the room is
-    working, its tree is off the branch, dirty or past the reviewed head, or the task's patch rounds are spent; then everything goes to the author."""
-    run_mode = mode()
+    """Judge (and, with the project's `project.review_fixes` on, apply) the patches of a landed round: its blocking findings' and the improvements this
+    round gave (`round` == `round_no`). Changes `prow` in place and on the stored record (`_persist`). Returns the log entry, or None when no finding and
+    no improvement of the round carries a patch. The record keeps the entry (`review_patch_log`); on `on`, a commit marks its findings and improvements
+    `applied`, names the patch's authors (`review_patch_by`) and counts one `patch` round. An improvement's patch text is dropped once judged (it
+    served this round only). A whole round is skipped, with the reason, when the task spans several projects, the room is working, its tree is off the
+    branch, dirty or past the reviewed head, or the task's patch rounds are spent; then the findings go to the author and the improvements are filed."""
+    run_mode = mode(_records.row_projects(prow))
     findings = list((prow or {}).get("review_findings") or [])
-    if run_mode not in ("shadow", "on") or not any(isinstance(f, dict) and f.get("patch") and not f.get("kind") for f in findings):
+    # an improvement's patch is for the round that gave it: an older one (a round that failed half-way) is judged never again
+    pending = [i if not isinstance(i, dict) or int(i.get("round") or 0) == int(round_no) else _findings.without_patch(i)
+               for i in (prow or {}).get("review_improvements") or []]
+    if not any(isinstance(f, dict) and f.get("patch") and not f.get("kind") for f in findings) \
+            and not any(isinstance(i, dict) and i.get("patch") for i in pending):
         return None
-    items = judge(findings, prow, max_lines())
+    items = judge(findings, prow, max_lines(), pending)
     entry = {"round": round_no, "head": str(judged or ""), "mode": run_mode, "at": time.time(), "items": items, "state": "", "why": "", "commit": ""}
     projects = _records.row_projects(prow)
     candidates = [i for i in items if i["verdict"] == "candidate"]
+    patch_of = {i["index"]: (pending[i["index"] - len(findings)] if i.get("improvement") else findings[i["index"]])["patch"] for i in candidates}
     why = ""
     if len(projects) != 1 or not prow.get("branch") or not prow.get("worktree"):
         why = "the task has no tree of its own on one project"
@@ -143,56 +166,53 @@ def apply_round(cid, prow, judged, authors, round_no):
         why = "the reviewed head is not known"
     elif candidates and _refresh.working_now(cid, prow):
         why = "the room is working"
+    state, commit, answers = "", "", {}
     if why or not candidates:
-        entry.update(state="skipped" if why else "none", why=why)
-        _log(cid, entry)
-        return entry
-    message = "review: the reviewer's patch for %s (round %s)" % (", ".join(i["where"] for i in candidates)[:120], round_no)
-    try:
-        out = _canvas.oh_post("/bash/execute_bash_command", {"command": apply_script(_records.task_root(cid, projects[0]), str(prow["branch"]), str(judged),
-                                                                                run_mode, [(i["index"], findings[i["index"]]["patch"]) for i in candidates],
-                                                                                message), "timeout": 180}) or {}
-        state, why, commit, answers = read_answer(out.get("stdout"))
-    except Exception as e:                                        # noqa: BLE001
-        state, why, commit, answers = "failed", "git did not answer: %s" % str(e)[:100], "", {}
-    for item in candidates:
-        verdict, said = answers.get(item["index"], (NOT_CLEAN, why or "no answer"))
-        item["verdict"] = verdict if verdict in (CLEAN, APPLIED, NOT_CLEAN) else NOT_CLEAN
-        if said:
-            item["why"] = said[:160]
-    if commit and not any(i["verdict"] == APPLIED for i in candidates):
-        commit = ""
-    entry.update(state=state or "failed", why=why, commit=commit)
-    # what the author round would have been spared: every blocking finding clean (shadow) or applied (on)
-    entry["author_round_saved"] = bool(items) and all(i["verdict"] in (CLEAN, APPLIED) for i in items)
-    if run_mode == "on" and commit:
-        applied = {i["index"] for i in candidates if i["verdict"] == APPLIED}
-
-        def mark(fresh):
-            marked = list(fresh.get("review_findings") or [])
-            for index in applied:
-                if index < len(marked) and isinstance(marked[index], dict):
-                    marked[index] = dict(marked[index], applied=commit)
-            fresh["review_findings"] = marked
-            fresh[AUTHORS_KEY] = {"models": [m for m in dict.fromkeys(authors or []) if m], "commit": commit, "head": str(judged)}
-            fresh[LOG_KEY] = (list(fresh.get(LOG_KEY) or []) + [entry])[-LOG_KEEP:]
-            _fixbudget.bump(fresh, "patch")
-            return fresh
-        _records.update_goal(cid, mark)
-        rest = _findings.unapplied((_records.recall_goal(cid) or {}).get("review_findings"))
-        _common.log("review:", "%s: applied the reviewer's patch for %d finding(s) in %s; %d left for the author"
-                    % (str(cid)[:8], len(applied), commit[:12], len(rest)))
+        state = "skipped" if why else "none"
+    else:
+        message = "review: the reviewer's patch for %s (round %s)" % (", ".join(i["where"] for i in candidates)[:120], round_no)
         try:
-            _notify.card_note(cid, _i18n.t("review.patch.applied", n=len(applied), commit=commit[:12],
-                                           where=", ".join(i["where"] for i in candidates if i["verdict"] == APPLIED)[:200],
-                                           rest=_i18n.t("review.patch.rest") if rest else ""))
+            out = _canvas.oh_post("/bash/execute_bash_command", {"command": apply_script(_records.task_root(cid, projects[0]), str(prow["branch"]), str(judged),
+                                                                                    run_mode, sorted(patch_of.items()), message), "timeout": 180}) or {}
+            state, why, commit, answers = read_answer(out.get("stdout"))
         except Exception as e:                                    # noqa: BLE001
-            _common.log("review:", "%s: could not note the applied patch on the card: %s" % (str(cid)[:8], str(e)[:80]))
+            state, why = "failed", "git did not answer: %s" % str(e)[:100]
+        for item in candidates:
+            verdict, said = answers.get(item["index"], (NOT_CLEAN, why or "no answer"))
+            item["verdict"] = verdict if verdict in (CLEAN, APPLIED, NOT_CLEAN) else NOT_CLEAN
+            if said:
+                item["why"] = said[:160]
+        if commit and not any(i["verdict"] == APPLIED for i in candidates):
+            commit = ""
+        state = state or "failed"
+    entry.update(state=state, why=why, commit=commit)
+    # what the author round would have been spared: every blocking finding clean (shadow) or applied (on); improvements never had an author round
+    blocking = [i for i in items if not i.get("improvement")]
+    entry["author_round_saved"] = bool(blocking) and all(i["verdict"] in (CLEAN, APPLIED) for i in blocking)
+    applied = {i["index"] for i in candidates if i["verdict"] == APPLIED} if run_mode == "on" and commit else set()
+    prow["review_findings"] = [dict(f, applied=commit) if n in applied and isinstance(f, dict) else f for n, f in enumerate(findings)]
+    prow["review_improvements"] = [_findings.without_patch(dict(i, applied=commit) if len(findings) + n in applied else i) if isinstance(i, dict) else i
+                                   for n, i in enumerate(pending)]
+    prow[LOG_KEY] = (list(prow.get(LOG_KEY) or []) + [entry])[-LOG_KEEP:]
+    if applied:
+        prow[AUTHORS_KEY] = {"models": [m for m in dict.fromkeys(authors or []) if m], "commit": commit, "head": str(judged)}
+        _fixbudget.bump(prow, "patch")
+    _persist(cid, prow)
+    if not applied:
+        _common.log("review:", "%s: patches %s - %s" % (str(cid)[:8], run_mode, ", ".join("%s=%s" % (i["where"], i["verdict"]) for i in items)[:300]))
         return entry
-    _log(cid, entry)
-    _common.log("review:", "%s: patches %s - %s" % (str(cid)[:8], run_mode, ", ".join("%s=%s" % (i["where"], i["verdict"]) for i in items)[:300]))
+    fixed = [i for i in candidates if i["index"] in applied]
+    n_found = sum(1 for i in fixed if not i.get("improvement"))
+    rest = _findings.unapplied(prow["review_findings"])
+    _common.log("review:", "%s: applied the reviewer's patch for %d finding(s) and %d improvement(s) in %s; %d finding(s) left for the author"
+                % (str(cid)[:8], n_found, len(fixed) - n_found, commit[:12], len(rest)))
+    try:
+        _notify.card_note(cid, _i18n.t("review.patch.applied", n=n_found, m=len(fixed) - n_found, commit=commit[:12],
+                                       where=", ".join(i["where"] for i in fixed)[:200], rest=_i18n.t("review.patch.rest") if rest else ""))
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review:", "%s: could not note the applied patch on the card: %s" % (str(cid)[:8], str(e)[:80]))
     return entry
 
 
-__all__ = ["APPLIED", "AUTHORS_KEY", "CLEAN", "LINES_SETTING", "LOG_KEEP", "LOG_KEY", "MODE_SETTING", "NOT_CLEAN", "NO_PATCH", "OUTSIDE", "SCRIPT", "TOO_BIG",
+__all__ = ["APPLIED", "AUTHORS_KEY", "CLEAN", "KEYS", "LINES_SETTING", "LOG_KEEP", "LOG_KEY", "NOT_CLEAN", "NO_PATCH", "OUTSIDE", "SCRIPT", "SETTING", "TOO_BIG",
            "apply_round", "apply_script", "judge", "max_lines", "mode", "read_answer"]

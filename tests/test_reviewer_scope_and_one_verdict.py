@@ -112,7 +112,7 @@ def test_the_reviewer_brief_carries_the_files_the_diff_list_and_the_caller_claus
     text = brief.build("main", "task/x", ["demo"], "it works", "green", check="pytest -q", files=["app/a.py", "app/b.py"],
                        diff_paths=["app/a.py"])
     assert "may change only these files: app/a.py, app/b.py." in text and "The diff touches: app/a.py." in text
-    assert "name that caller's path:line" in brief.FINDING_RULE
+    assert "or of a caller the diff should have changed" in brief.FINDING_RULE
     assert "only these files" not in brief.build("main", "task/x", ["demo"], "it works", "green")
 
 

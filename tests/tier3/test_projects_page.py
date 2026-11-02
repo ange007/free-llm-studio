@@ -230,6 +230,25 @@ def test_a_projects_automation_is_labelled_and_the_parallel_select_waits_for_saf
     context.close()
 
 
+def test_a_project_applies_its_reviewers_fixes_by_default_and_one_press_turns_it_off(browser, review_server_live):
+    """rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default: the flag is on for a project nobody set, and off asks nothing."""
+    base_url, _token, rs, tmp_path = review_server_live
+    _serve_projects(rs, tmp_path)
+    context, page = _context(browser, "desk", "dark")
+    _open(page, base_url)
+    page.click("details.proj:has-text('demo') > summary")
+    page.click("details.proj[open] details.fold[data-o$=':set'] > summary")
+    flag = page.locator("details.proj[open] .pset button[data-pf=review_fixes]").first
+    assert flag.get_attribute("aria-pressed") == "true" and flag.inner_text().strip() == "✓ правки рев'ювера одразу"
+    with page.expect_response(lambda r: "/api/dash/settings" in r.url and r.request.method == "POST", timeout=8000) as answer:
+        flag.click()
+    assert "fixes__demo" in (answer.value.request.post_data or "")
+    page.wait_for_timeout(200)
+    assert flag.get_attribute("aria-pressed") == "false" and flag.inner_text().strip() == "правки рев'ювера одразу"
+    assert page.locator("dialog.ask[open]").count() == 0, "turning it off is not a danger: no question"
+    context.close()
+
+
 def test_a_new_task_asks_for_what_it_needs_and_offers_the_projects_open_tasks_as_parents(browser, review_server_live):
     base_url, _token, rs, tmp_path = review_server_live
     _serve_projects(rs, tmp_path)

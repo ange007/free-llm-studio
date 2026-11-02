@@ -372,8 +372,19 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         prow["review_ok_head"] = judged
     else:
         prow.pop("review_ok_head", None)
+    patched = None
+    if verdict in (_findings.VERDICT_OK, _findings.VERDICT_CHANGES):
+        # the reviewer's small clean patches - of its findings and of its improvements - are applied by the rig when the project's `project.review_fixes`
+        # is on (off: only recorded), BEFORE the verdict is saved and the gate published: an approval never stands alone for a head the rig is about to
+        # move. Applied findings get no author round, applied improvements no improvement task; the moved head gets the gate and a re-check by another
+        # reader (rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default)
+        try:
+            patched = _patchapply.apply_round(cid, prow, judged, [entry.get("reviewer_model"), (strength or {}).get("model")], shown_round)
+        except Exception as e:                                    # noqa: BLE001 - the round goes on as before: findings to the author, improvements filed
+            _common.log("review:", "%s: the reviewer's patches were not judged: %s" % (str(cid)[:8], str(e)[:100]))
+    moved = bool(patched and patched.get("commit"))    # the rig committed: this verdict is about the head before it
     reasked = False
-    if prow["review_ok"] and judged and _strength.lands_short(strength, second_landed):
+    if prow["review_ok"] and judged and not moved and _strength.lands_short(strength, second_landed):
         # rig-review-2026-10-24: the lane fell to a link under the bar while the head it was sent to would have cleared it; 2026-10-26: a second review
         # counts only when the model that ANSWERED it reaches the bar. The asked model is left out of the next ask, and a second review that landed
         # short is asked again (bounded, `reask_second`)
@@ -387,7 +398,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         _policy.publish_merge_gate(cid)
     except Exception as e:                                        # noqa: BLE001
         _common.log("gate:", "could not publish: %s" % str(e)[:100])
-    if verdict == _findings.VERDICT_OK and prow.get("review_strength") == _strength.WEAK:
+    if verdict == _findings.VERDICT_OK and prow.get("review_strength") == _strength.WEAK and not moved:
         # asked BEFORE the card below, so what the card and the gate say is already true (a second review running, or nobody left to ask)
         try:
             _revstart.second_review(cid, prow, retry=reasked)       # (`reasked`: `pending` again for this head, so the ask is a retry of it)
@@ -396,20 +407,16 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
             _common.log("review:", "%s: the second review after a weak approval did not go: %s" % (str(cid)[:8], str(e)[:100]))
     auto_ran = False
     if verdict == _findings.VERDICT_CHANGES and prow.get("review_findings"):
-        # a reviewer's small clean patch is applied by the rig (setting `review.patch_apply`; `shadow` only records it): its finding gets no author round,
-        # the moved head gets the gate and a re-check by another reader (rig-review-2026-10-27-a-finding-carries-its-fix)
-        try:
-            patched = _patchapply.apply_round(cid, prow, judged, [entry.get("reviewer_model"), (strength or {}).get("model")], shown_round)
-        except Exception as e:                                    # noqa: BLE001 - the round goes to the author as before
-            patched = None
-            _common.log("review:", "%s: the reviewer's patches were not judged: %s" % (str(cid)[:8], str(e)[:100]))
+        # the findings the rig did not apply (`apply_round` above) go to the author
         prow = _records.recall_goal(cid) or prow
         if _findings.unapplied(prow.get("review_findings")):
             auto_ran = _revfixround.auto_fix_round(cid, prow, spoken)
             if not auto_ran:
                 auto_ran = _revescalate.escalate_implementer(cid, prow)
         else:
-            auto_ran = bool(patched and patched.get("commit"))   # every finding applied: the ending pass measures the new head and asks the re-check
+            auto_ran = moved                                     # every finding applied: the ending pass measures the new head and asks the re-check
+    elif verdict == _findings.VERDICT_OK and moved:
+        auto_ran = True             # an approval of the head before the rig's commit: no verdict card, the card note and the re-check of that commit speak
     if auto_ran:
         pass
     elif verdict == _findings.VERDICT_NONE and not prow.get("review_stop"):

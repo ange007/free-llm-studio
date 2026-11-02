@@ -6,7 +6,7 @@ override for a registry key and no mirrored copy; `get()` never looks at `os.env
 panel, the bridge, rig-autodispatch and the canvas hook can all import it.
 
 The store is one JSON object. Its top level is the flat value of each rig-wide key, plus two reserved members:
-`projects` (a project's own level, parallel rooms and parallel-safe flag, in the shapes rig has always kept them) and
+`projects` (a project's own level, parallel rooms, parallel-safe flag, priority and review-fixes flag, in the shapes rig has always kept them) and
 `history` (the last `HISTORY_MAX` changes as `{at, who, key, was, now}`, which is what `undo()` reads).
 
 A setting is generic: key, kind, default, range, the file that reads it, when a change is seen, and its labels. Nothing
@@ -219,6 +219,11 @@ SETTINGS = (
             owner="rigcore.common.places.priority_of, rig-autodispatch rank()"),
     Setting("project.parallel_safe", "bool", False, scope="project", reload="tick",
             owner="rigcore.common.places, the canvas install guard"),
+    # rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default: the reviewer that knows the exact fix gives it as a patch; with this on
+    # the rig applies the small clean ones (findings and improvements) in a commit of its own, off only records what it would have applied. Stored only
+    # when off: every project that has no such field reads on.
+    Setting("project.review_fixes", "bool", True, scope="project", reload="read",
+            owner="rigcore.review.patchapply, when a review round lands"),
     # Appended, never prepended, into `agent_context.system_message_suffix` - the one field the canvas already carries
     # into a room's system prompt on every request - and only in the create request itself, never written back.
     Setting("starting_instruction", "text", "", "work", max=TEXT_MAX, reload="room",
@@ -251,12 +256,8 @@ SETTINGS = (
     Setting("consumer_checks", "choice", "off", "operator", options=("off", "shadow", "on"), reload="room",
             owner="rigcore.common.prompts (the library room's consumers sentence)",
             page={"section": "operator", "widget": "segmented"}),
-    # rig-review-2026-10-27-a-finding-carries-its-fix: a reviewer's finding may carry its fix as a patch. `shadow` records which patches the rig would apply
-    # (clean on the reviewed head, inside the task, at most `review.patch_max_lines`) and applies none; `on` applies them in a commit of the rig's own, the gate
-    # and a re-check by another reader follow, and those findings get no author round. Measure the shadow first.
-    Setting("review.patch_apply", "choice", "shadow", "operator", options=("off", "shadow", "on"), reload="read",
-            owner="rigcore.review.patchapply, when a review round that asks for changes lands",
-            page={"section": "operator", "widget": "segmented"}),
+    # rig-review-2026-10-27-a-finding-carries-its-fix: the most lines of a reviewer's patch the rig applies itself (whether it does is the project's
+    # `project.review_fixes`).
     Setting("review.patch_max_lines", "int", 12, "operator", min=1, max=60, reload="read",
             owner="rigcore.review.patchapply: the most added plus removed lines of a patch the rig applies itself",
             page={"section": "operator", "widget": "stepper"}),
@@ -300,7 +301,7 @@ def read_store():
 
 
 def projects():
-    """Every project's own entry as stored: a level string, or a dict with level, parallel_rooms, parallel_safe, priority."""
+    """Every project's own entry as stored: a level string, or a dict with level, parallel_rooms, parallel_safe, priority, review_fixes."""
     found = read_store().get("projects")
     return found if isinstance(found, dict) else {}
 
@@ -345,6 +346,9 @@ def _project_value(setting, entry):
         return _places.parallel_of(entry)[1]
     if setting.key == "project.priority":
         return _places.priority_of(entry)
+    if setting.kind == "bool":                 # a flag the entry keeps by its own name (`review_fixes`), the default when it is not a bool there
+        found = entry.get(setting.key.split(".", 1)[1]) if isinstance(entry, dict) else None
+        return found if isinstance(found, bool) else setting.default
     level = entry.get("level") if isinstance(entry, dict) else entry
     return level if level in setting.allowed() else setting.default
 
@@ -417,16 +421,20 @@ def _with_project_field(setting, entry, value):
     """The project's stored entry after one field changed, in the shape rig has always kept it: nothing at all when
     every field is at its default, the bare level when only the level differs, else a dict."""
     level, rooms, safe = project_entry(None, {None: entry})
-    now = {"level": level, "parallel_rooms": rooms, "parallel_safe": safe, "priority": _places.priority_of(entry)}
+    optional = {"priority": 0, "review_fixes": BY_KEY["project.review_fixes"].default}     # stored only when not the default
+    now = {"level": level, "parallel_rooms": rooms, "parallel_safe": safe, "priority": _places.priority_of(entry),
+           "review_fixes": _project_value(BY_KEY["project.review_fixes"], entry)}
     now[setting.key.split(".", 1)[1]] = value
     extra = {k: v for k, v in entry.items() if k not in now} if isinstance(entry, dict) else {}
-    if not extra and not now["priority"] and (now["level"], now["parallel_rooms"], now["parallel_safe"]) == tuple(
+    for name, default in optional.items():
+        if now[name] == default:
+            del now[name]                      # a project without one keeps the shape it always had
+    bare = not extra and not set(now) & set(optional)
+    if bare and (now["level"], now["parallel_rooms"], now["parallel_safe"]) == tuple(
             BY_KEY[k].default for k in ("project.level", "project.parallel_rooms", "project.parallel_safe")):
         return None
-    if not extra and not now["priority"] and now["parallel_rooms"] == _places.PARALLEL_DEFAULT and not now["parallel_safe"]:
+    if bare and now["parallel_rooms"] == _places.PARALLEL_DEFAULT and not now["parallel_safe"]:
         return now["level"]
-    if not now["priority"]:
-        del now["priority"]                    # stored only when set: a project without one keeps the shape it always had
     return dict(extra, **now)
 
 

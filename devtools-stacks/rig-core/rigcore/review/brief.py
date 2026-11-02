@@ -19,29 +19,30 @@ from rigcore import findings as _findings
 
 ACCEPTANCE_CHARS = 700
 OBJECTIVE_FALLBACK_CHARS = 500
-REVIEW_TOOL_NAME = "submit_review_v4"     # v4 adds a finding's `patch`, v3 `improvements`; the canvas registers a client tool globally by name, so a changed schema is a new name (v3, v2 and v1 are still read)
+REVIEW_TOOL_NAME = "submit_review_v5"     # v5 adds an improvement's `patch`, v4 a finding's, v3 `improvements`; the canvas registers a client tool globally by name, so a changed schema is a new name (v4 to v1 are still read)
 MAX_FINDINGS = 5
 MAX_IMPROVEMENTS = _findings.MAX_IMPROVEMENTS
 
 FINDING_RULE = "\n".join([
     "A finding is a defect: wrong behaviour, a broken caller, a missing test for new behaviour, a red check.",
-    "Each finding has three fields:",
+    "Each finding has:",
     "  severity: blocker or major.",
-    "  where: path:line. Name a line inside the diff. For a caller the diff should have changed, name that "
-    "caller's path:line.",
+    "  where: path:line inside the diff, or of a caller the diff should have changed.",
     "  what: what is wrong -> the exact fix.",
+    "  patch: the fix as a unified diff when small and exact; improvements too.",
     "Style, naming and \"could be better\" are not findings.",
-    "At most %d findings. No findings is a valid result." % MAX_FINDINGS,
+    "At most %d findings; none is a valid result." % MAX_FINDINGS,
 ])
-# A finding may carry its fix (rig-review-2026-10-27-a-finding-carries-its-fix). Stated by the review tool's `patch` field (an agent reviewer reads the
-# tool's schema) and by the static prompt; not by the agent brief, which is held to a word count (`test_reviewer_independence`). The text form is a
-# ```patch N``` block (`findings.text_patches`).
-PATCH_RULE = ("Optional: the fix as a unified diff against the head you read (--- a/path, +++ b/path, @@ hunks), when it is a few lines you are sure of. "
-              "The rig may apply it as written; leave it out otherwise.")
+# A finding and an improvement carry their fix (rig-review-2026-10-27-a-finding-carries-its-fix; 2026-11-02 the reviewers-own-fixes: asked for every small
+# exact fix, since 12 of 94 agent findings and 0 of 68 static ones carried one). Stated by the review tool's `patch` fields (an agent reviewer reads the
+# tool's schema), by the static prompt, and in one line of `FINDING_RULE` (the agent brief is held to a word count, `test_reviewer_independence`). The
+# text form is a ```patch N``` block (`findings.text_patches`).
+PATCH_RULE = ("The fix as a unified diff against the head you read (--- a/path, +++ b/path, @@ hunks). Give it whenever the fix is a few lines you are "
+              "sure of: the rig applies it as written, in a commit another reader checks, or hands it to the author. Leave it out only when you are not sure.")
 # What a reviewer may say beside its findings (rig-review-2026-10-22-non-blocking-findings-become-improvement-tasks). Improvements never block a merge and
 # never reach the author as findings: the rig files them as one improvement task for the owner (`review.improvements`). Free to give, never worth a call.
-# One sentence: the brief is held to a word count (`test_reviewer_independence`), and the fields (kind, where, what) are the tool's own schema.
-IMPROVEMENT_RULE = ("You may also list up to %d `improvements` (refactor, tests, readability, style) as you read: they never block, and no tool call is spent "
+# One sentence: the brief is held to a word count (`test_reviewer_independence`), and the fields (kind, where, what, patch) are the tool's own schema.
+IMPROVEMENT_RULE = ("List up to %d `improvements` (refactor, tests, readability, style) too: they never block, and no tool call is spent "
                     "looking for them." % MAX_IMPROVEMENTS)
 # The text form of one finding, used only when the tool is missing; `findings.parse_findings` reads it.
 FINDING_EXAMPLE = "major | src/cart/total.ts:42 | the discount is ignored -> subtract it before tax"
