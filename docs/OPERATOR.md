@@ -1156,7 +1156,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   turned it off; stored in the project's entry only when off). It replaced the rig-wide `review.patch_apply` (gone from the registry; a value left in a
   store is ignored). When a round lands with a verdict (`ok` or `changes`), `review.landing` asks `patchapply.apply_round` BEFORE it saves the verdict and
   publishes the gate. A patch qualifies only when it writes just the task's files (`gate.rounds.outside_task`, the round guard's own scope rule), changes
-  at most `review.patch_max_lines` (12) lines, and passes `git apply --check --recount` on the reviewed head in the room's own clean tree (room not working,
+  at most `review.patch_max_lines` (40 since 2026-11-02, the owner: the reviewer knows the fix; 7 days of shadow had no patch refused for size) lines, and passes `git apply --check --recount` on the reviewed head in the room's own clean tree (room not working,
   one project). On: the qualifying patches of the round's findings and of the improvements that round gave go in ONE commit by `rig-review`; the findings
   and improvements are marked `applied` - no author round for such a finding (`findings.unapplied` is what the round, an heir's note and the stale-`changes`
   sweep read), no improvement task for such an improvement (`improvements.to_file`, read by `panel.improvefile`). Off: the same verdicts are recorded and

@@ -258,7 +258,7 @@ SETTINGS = (
             page={"section": "operator", "widget": "segmented"}),
     # rig-review-2026-10-27-a-finding-carries-its-fix: the most lines of a reviewer's patch the rig applies itself (whether it does is the project's
     # `project.review_fixes`).
-    Setting("review.patch_max_lines", "int", 12, "operator", min=1, max=60, reload="read",
+    Setting("review.patch_max_lines", "int", 40, "operator", min=1, max=60, reload="read",
             owner="rigcore.review.patchapply: the most added plus removed lines of a patch the rig applies itself",
             page={"section": "operator", "widget": "stepper"}),
     Setting("theme", "choice", "system", "look", scope="browser",
