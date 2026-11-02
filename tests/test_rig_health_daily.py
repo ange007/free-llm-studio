@@ -142,3 +142,22 @@ def test_the_now_page_reads_the_newest_summary_line(tmp_path):
                     json.dumps({"day": "2026-10-04", "summary": ["b", "c"]}) + "\nnot json\n")
     assert now.last_day(str(path)) == {"day": "2026-10-04", "summary": ["b", "c"]}
     assert now.last_day(str(tmp_path / "missing")) == {}
+
+
+def test_a_squashed_merge_is_counted_by_its_close_line(tmp_path):
+    # 2026-11-02: the day said "Злито: 0" while 11 tasks merged - a merge is one squashed commit since 2026-10-31, not a merge commit
+    import subprocess
+    from rigcore.merge import squash
+    module = load()
+    assert module.MERGED_MARK in squash.MERGED_LINE % "x"
+    repo = tmp_path / "components" / "demo"
+    repo.mkdir(parents=True)
+    git = lambda *a, who="agent": subprocess.run(["git", "-C", str(repo), "-c", "user.name=" + who, "-c",
+                                                  "user.email=%s@local" % who, *a], check=True, capture_output=True)
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "start", who="owner")
+    git("commit", "-q", "--allow-empty", "-m", "demo-task\n\n" + squash.MERGED_LINE % "demo-task")
+    git("commit", "-q", "--allow-empty", "-m", "route: demo-task planned on strong")
+    out = subprocess.run(["sh", "-c", module.MERGES_SH.replace(module.PROJECTS_ROOT, str(tmp_path), 1)],
+                         capture_output=True, text=True).stdout
+    assert module.parse_merges(out) == {"components/demo": 1}

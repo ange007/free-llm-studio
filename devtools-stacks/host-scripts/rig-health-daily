@@ -7,7 +7,7 @@ usage snapshot, the devtools host (CT 109) has the rooms, the autodispatch journ
 and the thin pool is serv1's own. Every number comes from a reader that already exists; this program only asks
 and adds up:
 
-    merges per project     git log --merges by the merge identity, over the trees under PROJECTS_ROOT
+    merges per project     git log of the merge close line by the merge identity, over the trees under PROJECTS_ROOT
     rooms                  /api/dash/rooms (opened, finished, errored, stuck) and the roomburn ledger (empty)
     gateway                `llm-stats --stall 24`: caller-visible 429 share, lane_wait gave up
     model calls, tokens    /etc/litellm/usage.json, the file model-usage-json writes (day totals), per merge
@@ -58,10 +58,12 @@ MERGE_IDENT = "agent@local"                  # what rigcore.merge.finish commits
 DELETED_SH = ("log=/var/lib/review-server/actions.log; [ -r \"$log\" ] || exit 1; since=$(date -d '24 hours ago' '+%Y-%m-%d %H:%M:%S'); "
               "grep -h 'why=room-gc' \"$log\" | awk -v s=\"$since\" '($1 \" \" $2) >= s' | wc -l")
 
-# `<project>\t<merges in the window>` per git tree, one level or two under the root (libs/@foundation).
+# `<project>\t<merges in the window>` per git tree, one level or two under the root (libs/@foundation). A merge is one squashed commit
+# since 2026-10-31, not a merge commit, so it is found by the close line rigcore.merge.squash.MERGED_LINE writes (as the throughput page).
+MERGED_MARK = " merged, task moved to done/"
 MERGES_SH = ('cd "%s" || exit 1; for g in */.git */*/.git; do [ -e "$g" ] || continue; p=${g%%/.git}; '
-             'printf "%%s\\t%%s\\n" "$p" "$(git -C "$p" log --merges --author=%s --since="24 hours ago" '
-             '--format=%%h 2>/dev/null | wc -l)"; done' % (PROJECTS_ROOT, MERGE_IDENT))
+             'printf "%%s\\t%%s\\n" "$p" "$(git -C "$p" log -F --grep="%s" --author=%s --since="24 hours ago" '
+             '--format=%%h 2>/dev/null | wc -l)"; done' % (PROJECTS_ROOT, MERGED_MARK, MERGE_IDENT))
 
 
 # ───────────────────────────── readers: ask, never decide ─────────────────────────────
