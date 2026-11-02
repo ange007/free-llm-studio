@@ -213,7 +213,7 @@ def _task_file_slug_for(cid, project):
 
 def parents_closed_by(task_slug, checkout):
     """`[(parent id, [stage ids])]`: the open parents the move of `task_slug` into `done/` completes, read in `checkout` (the
-    integration worktree, before the move) through the sandbox shell - the bridge sees no project directly. `[]` when the
+    scratch directory `merge.squash` wrote `docs/TASKS` into, before the move) through the sandbox shell - the bridge sees no project directly. `[]` when the
     probe fails: the carried-close thread and the sweep (`review-server --close-finished-parents`) catch what this misses."""
     try:
         out = _canvas.oh_post("/bash/execute_bash_command",
@@ -229,7 +229,7 @@ def parents_closed_by(task_slug, checkout):
 
 def _task_close_move_commands(task_slug, ident, message, outcome_text="", parents=(), into=""):
     """The shell fragment `git_finish_branch()` and `apply_conflict_patch()` both use to move a task
-    file into `done/` inside the integration worktree they already built - appending
+    file into `done/` inside the scratch index and directory they already built (`merge.squash`) - appending
     an `## Outcome` section (base64-piped, never a heredoc, so the room's own closing note can hold any
     quote or backtick without breaking the script) into the same commit when `outcome_text` is given,
     and never twice (`grep` against the marker first, same idempotence rule `append_outcome_section()`
@@ -631,18 +631,23 @@ def _conflict_result(cid, project, branch, title, conflict_files):
     return _code.CONFLICT, "розійшлись: %s" % bconf
 
 
-def _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row, task_slug, merge_root, merge_checkout, diffstat,
-                 write_targets, prune):
-    """Build the task's ONE squashed commit on the base's head as it is now and advance the base to it (`merge.squash`); a base that moved
-    meanwhile is built on again, `MERGE_ATTEMPTS` times. `{code, detail, sha, branch_head, base, autogen}`; the scratch tree is pruned."""
+def _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row, task_slug, diffstat, write_targets):
+    """Build the task's ONE squashed commit on the base's head as it is now and advance the base to it (`merge.squash`: a scratch index, no
+    checkout); a base that moved meanwhile is built on again, `MERGE_ATTEMPTS` times. `{code, detail, sha, branch_head, base, autogen}`; the
+    scratch directory is removed."""
     generated = generated_paths_for(project)
+    scratch = _squash.scratch_dir("merge", cid, project)
+
+    def prune():
+        _canvas.oh_post("/bash/execute_bash_command", {"command": _squash.prune_script(scratch), "timeout": 60})
+
     moved_to = ""
     for attempt in range(1, MERGE_ATTEMPTS + 1):
         old_target = base_head(root, base_name)
         if not old_target:
             return {"code": _code.NOT_MERGED, "detail": "не визначив голову базової гілки (%s)" % base_name}
         built = _canvas.oh_post("/bash/execute_bash_command",
-                                {"command": _squash.build_script(canon, merge_root, merge_checkout, old_target, branch, generated), "timeout": 300}) or {}
+                                {"command": _squash.build_script(canon, scratch, old_target, branch, generated), "timeout": 300}) or {}
         btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
         got = _squash.read_build(btext)
         if got["added"] != "0":
@@ -670,9 +675,9 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
                 "closing_note": row.get("outcome_note") or "",
             })
             move = _task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
-                                             parents_closed_by(task_slug, merge_checkout), into='"$RIGMSG"')
+                                             parents_closed_by(task_slug, _squash.tree_of(scratch)), into='"$RIGMSG"')
         committed = _canvas.oh_post("/bash/execute_bash_command",
-                                    {"command": _squash.commit_script(merge_checkout, text, move), "timeout": 120}) or {}
+                                    {"command": _squash.commit_script(canon, scratch, old_target, text, move), "timeout": 120}) or {}
         ctext = str(committed.get("stdout") or "") + str(committed.get("stderr") or "")
         final_sha = _squash.read_commit(ctext)
         if not final_sha:
@@ -772,8 +777,8 @@ def _git_finish_branch_locked(cid, projects, branch, title, source=""):
             code, detail = gone_branch_result(cid, project, branch, row_now)
             results.append((project, code, detail))
             continue
-        # rig-bridge-writeup-2026-09-28: the merge is built away from the owner's tree - a temporary,
-        # detached integration worktree of our own, never the main checkout. We only read `root` here
+        # rig-bridge-writeup-2026-09-28: the merge is built away from the owner's tree - a scratch index of our own
+        # (`merge.squash`, no checkout), never the main checkout. We only read `root` here
         # (its base branch, its current branch, its uncommitted state) - nothing in it is switched,
         # reset or stashed at this stage.
         crlf_note = ""
@@ -901,23 +906,12 @@ def _git_finish_branch_locked(cid, projects, branch, title, source=""):
                 _common.log("merge:", "%s відмова (перетин): %s" % (project, detail))
                 continue
         _git.git_commit_task([project], title, cid=cid, extra="Гілка %s. Прогін: %s" % (branch, why))
-        # The task lands as ONE squashed commit on the base as it is now (`merge.squash`), built in a scratch worktree of our own: the
+        # The task lands as ONE squashed commit on the base as it is now (`merge.squash`), built with a scratch index and no checkout: the
         # owner's checkout is never switched, reset or stashed. A base that moved before the advance (another rig writer committed into it)
         # is not a refusal: the commit is built again on the new head, at most MERGE_ATTEMPTS times.
-        cid8 = str(cid)[:8]
-        merge_root = "%s/.worktrees/_merge-%s" % (_config.CANON_ROOT, cid8)
-        merge_checkout = _records.tree_checkout(merge_root, project)
-
-        def _prune_merge_worktree(canon=canon, merge_checkout=merge_checkout):
-            # never a bare `git worktree prune` on `canon`: it is the registry of every room's tree (`git.safe_prune_command`)
-            _canvas.oh_post("/bash/execute_bash_command",
-                    {"command": "git -C %s worktree remove --force %s 2>&1 | tail -1; %s"
-                                 % (canon, merge_checkout, _git.safe_prune_command(canon)),
-                     "timeout": 90})
-
         write_targets = set(candidate_files) | ({"docs/TASKS/done/%s.md" % task_slug} if task_slug else set())
         landed = _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row_now, task_slug,
-                              merge_root, merge_checkout, merge_diffstat, write_targets, _prune_merge_worktree)
+                              merge_diffstat, write_targets)
         if landed["code"] != _code.MERGED:
             results.append((project, landed["code"], landed["detail"]))
             continue

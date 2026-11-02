@@ -2,7 +2,7 @@
 close, and the room verdict a card reads (`room_verdict`).
 
 Moved out of `devtools-stacks/host-scripts/review-server` by `rig/rigcore-move` (review-server slim 1). The task file moves from
-`docs/TASKS` to `docs/TASKS/done` in a commit of its own, through a scratch checkout when the project tree is dirty. Review-server's
+`docs/TASKS` to `docs/TASKS/done` in a commit of its own, built with a scratch index (no checkout) and fast-forwarded. Review-server's
 own globals are reached lazily through `_legacy_panel`, always inside a function body."""
 
 import io
@@ -10,13 +10,16 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 
 from rigcore import outcome as _outcome
+from rigcore import split as _split
 import rigcore.common.filestore as _fs
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.stageclose as _stageclose
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskstore as _taskstore
 import rigcore.common.treelease as _treelease
 import rigcore.panel.stores as _stores
 import rigcore.panel.taskwrite as _taskwrite
@@ -31,15 +34,54 @@ def task_file_facts_raw_front_matter(project, task):
     return _taskfile.read_flat(os.path.join(_legacy_panel.PROJECTS_ROOT, project, "docs", "TASKS", task + ".md"))
 
 
-def _task_close_scratch_checkout(project, task):
-    """Where the scratch integration worktree for one task-file close lives: a rig-owned path under
-    `PROJECTS_ROOT/.worktrees`, the same family room worktrees use (`<tree>/.worktrees/<id>/<project>`
-    per the architecture doc) - never inside the project's own tracked tree, so it can never itself
-    show up as dirt in `git status`. `<leaf>` is the project's last path segment (`tree_leaf()`'s own
-    rule in bridge.py: a project name can hold a slash, e.g. `components/pie-js`)."""
-    safe_task = re.sub(r"[^A-Za-z0-9_.-]", "_", str(task or ""))[:120] or "task"
-    leaf = str(project or "").strip("/").rsplit("/", 1)[-1] or "project"
-    return os.path.join(_legacy_panel.PROJECTS_ROOT, ".worktrees", "_taskclose-%s" % safe_task, leaf)
+TASKS_REL = "docs/TASKS"
+
+
+def _tasks_at(root, head, scratch):
+    """`(directory, why)`: `docs/TASKS` of `head` written into `<scratch>/tree` as a checkout writes it (filters, line endings), through a
+    scratch index - the project's checkout, its index and its worktree registry are not touched. `why` is "" on success."""
+    gitdir = _taskstore.git_dir(root)
+    if not gitdir:
+        return "", "not a git repository"
+    tree = os.path.join(scratch, "tree")
+    os.makedirs(tree, exist_ok=True)
+    env = {"GIT_DIR": gitdir, "GIT_INDEX_FILE": os.path.join(scratch, "index"), "GIT_WORK_TREE": tree}
+    code, _out, err = _taskstore.git(tree, "read-tree", head, env=env)
+    if code != 0:
+        return "", "read-tree: %s" % err.strip()[:160]
+    code, listing, err = _taskstore.git(tree, "ls-files", "-z", "--", TASKS_REL, env=env)
+    if code != 0:
+        return "", "ls-files: %s" % err.strip()[:160]
+    code, _out, err = _taskstore.git(tree, "checkout-index", "-f", "-z", "--stdin", data=listing, env=env)
+    if code != 0:
+        return "", "checkout-index: %s" % err.strip()[:160]
+    return tree, ""
+
+
+def _files_under(tree):
+    """`{repo-relative path: bytes}` of every file under `<tree>/docs/TASKS`."""
+    out = {}
+    for here, _dirs, names in os.walk(os.path.join(tree, *TASKS_REL.split("/"))):
+        for name in names:
+            path = os.path.join(here, name)
+            data = _fs.read_bytes(path)
+            if data is not None:
+                out[os.path.relpath(path, tree).replace(os.sep, "/")] = data
+    return out
+
+
+def _move_in(tree, src_rel, dst_rel):
+    """`git mv` of the written-out task files: False (nothing moved) when the source is not there or the destination already is."""
+    src = os.path.join(tree, *src_rel.split("/"))
+    dst = os.path.join(tree, *dst_rel.split("/"))
+    if not os.path.isfile(src) or os.path.exists(dst):
+        return False
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        os.replace(src, dst)
+    except OSError:
+        return False
+    return True
 
 
 def _nearest_existing_ancestor(path):
@@ -167,9 +209,10 @@ def move_task_file_committed(project, task, message, name="owner", email="owner@
 
 
 def _move_task_file_committed_locked(project, task, message, name="owner", email="owner@panel", outcome=None, stages_merged=None):
-    """Move `docs/TASKS/<task>.md` into `done/` **as a commit**, through a scratch integration
-    worktree cut from the project's own current HEAD - never a bare filesystem rename in the owner's
-    live main checkout, and never a commit made directly in it either.
+    """Move `docs/TASKS/<task>.md` into `done/` **as a commit** built on the project's own current
+    HEAD with a scratch index (HEAD's `docs/TASKS` written out beside it, `split.commit_object`, no
+    checkout) - never a bare filesystem rename in the owner's live main checkout, and never a commit
+    made directly in it either.
 
     Ports bridge.py's `git_finish_branch()`/`apply_conflict_patch()` design ("design item 4",
     rig-bridge-writeup-2026-09-28) to review-server, which runs on the host directly rather than
@@ -177,7 +220,7 @@ def _move_task_file_committed_locked(project, task, message, name="owner", email
     rename+commit away from the owner's tree, then advance the owner's tree with a plain
     `git merge --ff-only` - which itself refuses, named, if the move would overwrite a real
     uncommitted edit of the owner's (including the source file never having been committed at all, so
-    the scratch worktree - cut from HEAD - never had it to `git mv` in the first place). A path that
+    HEAD never had it to move in the first place). A path that
     cannot land as a commit never moves the file.
 
     Measured 2026-09-28 (rig-panel/rig-bridge): the old plain `os.replace()` this replaces left
@@ -224,7 +267,7 @@ def _move_task_file_committed_locked(project, task, message, name="owner", email
     if not head:
         return "", "could not read HEAD"
 
-    # acceptance 1: checked before any scratch worktree is even built - a directory this uid cannot
+    # acceptance 1: checked before any commit is even built - a directory this uid cannot
     # write into is refused by name, and nothing is touched. Measured on @foundation
     # (rig-bridge-2026-09-28): 15 directories were 0755, root-owned, while 109 writes over NFS as a
     # mapped uid, and a bare `git merge --ff-only` failed part-way through with `Permission denied`.
@@ -233,115 +276,84 @@ def _move_task_file_committed_locked(project, task, message, name="owner", email
         return "", ("каталог без права запису: %s"
                     % (os.path.relpath(write_probe, root).replace(os.sep, "/") or "."))
 
-    merge_checkout = _task_close_scratch_checkout(project, task)
     ident = ["-c", "user.name=" + name, "-c", "user.email=" + email]
 
-    def _prune():
-        # rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: NEVER a bare
-        # `git worktree prune` here - that sweeps every registration in the whole project, and a
-        # registration recorded under a different host's own path view (109's /mnt/mega, the app
-        # host's /opt/data/cloud/mega/Domains, the canvas container's /workspace) reads as gone from
-        # THIS process's view even while it is a live room's own worktree, still being written to.
-        # `worktree remove --force <merge_checkout>` above already deregisters this scratch worktree's
-        # own entry on its own - even when the directory is already gone (measured live on 109) - so
-        # nothing here needs to touch any other project's entry at all.
-        subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root,
-                         "worktree", "remove", "--force", merge_checkout],
-                       capture_output=True, text=True, timeout=60)
+    def _fast_forward(sha):
+        return subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root] + ident + ["merge", "--ff-only", sha], capture_output=True, text=True, timeout=90)
 
-    _prune()
-    added = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root,
-                            "worktree", "add", "--detach", merge_checkout, head],
-                           capture_output=True, text=True, timeout=90)
-    if added.returncode != 0:
-        return "", "integration worktree did not build: %s" % (added.stderr or "").strip()[:160]
-    # `git mv` does not create the destination directory itself (measured: it fails "No such file or
-    # directory" renaming into a `done/` that does not exist yet) - bridge.py's own move script always
-    # `mkdir -p`s first, and this needs the same.
-    os.makedirs(os.path.join(merge_checkout, "docs", "TASKS", "done"), exist_ok=True)
-    mv = subprocess.run(["git", "-c", "safe.directory=" + merge_checkout, "-C", merge_checkout,
-                         "mv", source_rel, done_rel],
-                        capture_output=True, text=True, timeout=60)
-    if mv.returncode != 0:
-        _prune()
-        return "", "git mv failed (source not committed?): %s" % (mv.stderr or "").strip()[:160]
-    # the stages of this task still open in the tree: a parent closed whole leaves them pointless, so they go in the same commit
-    tasks_in_checkout = os.path.join(merge_checkout, "docs", "TASKS")
-    own_stages = _taskfile.open_stages_of(tasks_in_checkout, task)
-    for stage in own_stages:
-        stage_rel = "docs/TASKS/%s.md" % stage
-        stage_done = "docs/TASKS/done/%s.md" % stage
-        if os.path.exists(os.path.join(merge_checkout, *stage_done.split("/"))):
-            continue
-        if subprocess.run(["git", "-c", "safe.directory=" + merge_checkout, "-C", merge_checkout, "mv", stage_rel, stage_done],
-                          capture_output=True, text=True, timeout=60).returncode != 0:
-            continue                                  # best-effort: the parent's own move still lands
-        stage_path = os.path.join(merge_checkout, *stage_done.split("/"))
-        before = _fs.read_text(stage_path, None, None)
-        if before is not None:
-            try:
-                _taskfile.write_task(stage_path, _taskfile.with_closed_note(before, task))
-            except OSError:
-                pass
-        subprocess.run(["git", "-c", "safe.directory=" + merge_checkout, "-C", merge_checkout, "add", stage_done],
-                       capture_output=True, text=True, timeout=30)
-    # the parents this close completes (every stage of theirs now in done/), in the same commit, upward
-    notes = [(task, stages_merged)] if stages_merged else []
-    notes += _stageclose.finished_parents(tasks_in_checkout, [task] + own_stages)
-    for parent, stage_ids in notes:
-        parent_done = "docs/TASKS/done/%s.md" % parent
-        if parent != task and subprocess.run(["git", "-c", "safe.directory=" + merge_checkout, "-C", merge_checkout, "mv",
-                                              "docs/TASKS/%s.md" % parent, parent_done],
-                                             capture_output=True, text=True, timeout=60).returncode != 0:
-            continue                                  # best-effort: the task's own move still lands
-        parent_path = os.path.join(merge_checkout, *parent_done.split("/"))
-        before = _fs.read_text(parent_path, None, None)
-        if before is not None:
-            try:
-                _taskfile.write_task(parent_path, _stageclose.with_stages_note(before, stage_ids))
-            except OSError:
-                pass
-        subprocess.run(["git", "-c", "safe.directory=" + merge_checkout, "-C", merge_checkout, "add", parent_done],
-                       capture_output=True, text=True, timeout=30)
-    if outcome is not None:
-        done_path = os.path.join(merge_checkout, "docs", "TASKS", "done", task + ".md")
-        before = _fs.read_text(done_path, None, None)
-        if before is not None:
-            after = append_outcome_section(before, outcome)
-            if after != before:
+    # The move is built without a checkout (2026-11-02): HEAD's `docs/TASKS` written out into a scratch directory through a scratch index,
+    # the same moves and notes made there, and the files that changed committed on HEAD by `split.commit_object` (the one "commit these files
+    # onto that head" of the rig). The scratch worktree this replaces checked the whole project out over the NFS share first (kontrl 82 s
+    # to add, 21 s to remove).
+    scratch = tempfile.mkdtemp(prefix="rig-taskclose-")
+    try:
+        tree, why = _tasks_at(root, head, scratch)
+        if why:
+            return "", "the task files of HEAD were not read: %s" % why
+        before = _files_under(tree)
+        if source_rel not in before:
+            return "", "git mv failed (source not committed?): %s is not in HEAD" % source_rel
+        if not _move_in(tree, source_rel, done_rel):
+            return "", "git mv failed: %s is already in HEAD" % done_rel
+        # the stages of this task still open in the tree: a parent closed whole leaves them pointless, so they go in the same commit
+        tasks_in_checkout = os.path.join(tree, "docs", "TASKS")
+        own_stages = _taskfile.open_stages_of(tasks_in_checkout, task)
+        for stage in own_stages:
+            stage_done = "docs/TASKS/done/%s.md" % stage
+            if not _move_in(tree, "docs/TASKS/%s.md" % stage, stage_done):
+                continue                                  # best-effort: the parent's own move still lands
+            stage_path = os.path.join(tree, *stage_done.split("/"))
+            before_text = _fs.read_text(stage_path, None, None)
+            if before_text is not None:
                 try:
-                    with io.open(done_path, "w", encoding="utf-8") as fh:
-                        fh.write(after)
-                    subprocess.run(["git", "-c", "safe.directory=" + merge_checkout, "-C", merge_checkout,
-                                    "add", done_rel], capture_output=True, text=True, timeout=30)
+                    _taskfile.write_task(stage_path, _taskfile.with_closed_note(before_text, task))
                 except OSError:
-                    pass                              # best-effort: the move itself still lands
-    commit = subprocess.run(["git", "-c", "safe.directory=" + merge_checkout, "-C", merge_checkout]
-                            + ident + ["commit", "-q", "-m", message],
-                           capture_output=True, text=True, timeout=60)
-    if commit.returncode != 0:
-        _prune()
-        return "", "git commit failed: %s" % (commit.stderr or "").strip()[:160]
-    final_sha = _legacy_panel.git_in(merge_checkout, "rev-parse", "HEAD").strip()
-    _prune()
+                    pass
+        # the parents this close completes (every stage of theirs now in done/), in the same commit, upward
+        notes = [(task, stages_merged)] if stages_merged else []
+        notes += _stageclose.finished_parents(tasks_in_checkout, [task] + own_stages)
+        for parent, stage_ids in notes:
+            parent_done = "docs/TASKS/done/%s.md" % parent
+            if parent != task and not _move_in(tree, "docs/TASKS/%s.md" % parent, parent_done):
+                continue                                  # best-effort: the task's own move still lands
+            parent_path = os.path.join(tree, *parent_done.split("/"))
+            before_text = _fs.read_text(parent_path, None, None)
+            if before_text is not None:
+                try:
+                    _taskfile.write_task(parent_path, _stageclose.with_stages_note(before_text, stage_ids))
+                except OSError:
+                    pass
+        if outcome is not None:
+            done_path = os.path.join(tree, *done_rel.split("/"))
+            before_text = _fs.read_text(done_path, None, None)
+            if before_text is not None:
+                after_text = append_outcome_section(before_text, outcome)
+                if after_text != before_text:
+                    try:
+                        with io.open(done_path, "w", encoding="utf-8") as fh:
+                            fh.write(after_text)
+                    except OSError:
+                        pass                              # best-effort: the move itself still lands
+        after = _files_under(tree)
+        files = {rel: None for rel in before if rel not in after}
+        files.update({rel: data for rel, data in after.items() if before.get(rel) != data})
+        final_sha, why = _split.commit_object(root, head, files, message, (name, email), key="taskclose-" + task)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
     if not final_sha:
-        return "", "could not read the integration worktree's new head"
+        return "", "git commit failed: %s" % why[:160]
 
-    ff = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root]
-                        + ident + ["merge", "--ff-only", final_sha],
-                       capture_output=True, text=True, timeout=90)
+    ff = _fast_forward(final_sha)
     if ff.returncode != 0:
         # acceptance 2, at the ff-only step itself: git may name `done_rel` here as "would be
         # overwritten" because an untracked file identical to what this same commit carries is
-        # already sitting there (the check above only sees this *before* the scratch worktree
+        # already sitting there (the check above only sees this *before* the commit
         # builds - a race with another process can still land one in between) - salvage it and
         # retry exactly once.
         if _identical_untracked_file(root, done_rel, final_sha):
             salvaged = _salvage_task_close_file(root, done_rel)
             if salvaged:
-                ff = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root]
-                                    + ident + ["merge", "--ff-only", final_sha],
-                                   capture_output=True, text=True, timeout=90)
+                ff = _fast_forward(final_sha)
         if ff.returncode != 0:
             # acceptance 3: whatever this failed attempt had already written into `root` that is
             # still untracked there and byte-identical to `final_sha`'s own copy is removed, so the
@@ -555,4 +567,4 @@ def room_verdict(row):
                                    else "the canvas gave this room no execution_status")
 
 
-__all__ = ['OUTCOME_HEAD_RE', '_identical_untracked_file', '_merge_diffstat', '_nearest_existing_ancestor', '_salvage_task_close_file', '_strip_outcome_stanza', '_task_close_scratch_checkout', 'append_outcome_section', 'clear_audit_mark', 'close_finished_parents', 'close_finished_parents_main', 'close_task_by_hand', 'move_task_file_committed', 'room_verdict', 'task_file_facts_raw_front_matter']
+__all__ = ['OUTCOME_HEAD_RE', '_identical_untracked_file', '_merge_diffstat', '_nearest_existing_ancestor', '_salvage_task_close_file', '_strip_outcome_stanza', '_files_under', '_move_in', '_tasks_at', 'TASKS_REL', 'append_outcome_section', 'clear_audit_mark', 'close_finished_parents', 'close_finished_parents_main', 'close_task_by_hand', 'move_task_file_committed', 'room_verdict', 'task_file_facts_raw_front_matter']

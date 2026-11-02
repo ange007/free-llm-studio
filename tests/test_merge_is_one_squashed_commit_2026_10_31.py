@@ -119,7 +119,7 @@ def test_a_base_that_moves_under_the_merge_is_built_on_again_not_refused(tmp_pat
     _wire_both(module, router, scratch, a, b)
     root = scratch["project_root"]
     real = router.routes["oh_post:/bash/execute_bash_command"]
-    marker = "--allow-empty -F" if when == "before_the_advance" else "merge --ff-only"
+    marker = "commit-tree" if when == "before_the_advance" else "merge --ff-only"
     moved = []
 
     def racing(body):

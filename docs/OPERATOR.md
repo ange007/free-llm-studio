@@ -1616,7 +1616,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`landing.run_in_tree`; sk-run seeds it from its lock-keyed cache when it can). One merge-tree and one checkout per gate pass of a stale branch.
 - A red verdict carries the target head it was measured against (`test_target`) and is measured again once the target moves (`landing.target_moved`); a
   green one stands for its head as every run does.
-- A tree whose key starts with `_` is the rig's own scratch tree (`_merge-`, `_cfapply-`, `_<cid7>`): `rig-worktree-gc`, `rig-tree-skeletons` and
+- A tree whose key starts with `_` is the rig's own scratch tree (`_<cid7>`; `_merge-`, `_cfapply-` and `_taskclose-` are left by builds before 2026-11-02): `rig-worktree-gc`, `rig-tree-skeletons` and
   `sk-worktree gc` never judge, link or remove it (`panel.roomstops._room_of_tree` reads the same mark).
 - Why: rooms 413ca6a2 and c6cffa54 (pie-js-document-source-by-reference-s1) were refused "said done, but the run is red: e2e 464 passed 12 failed": 6 were the
   project's known-red, 6 the `[wrappers]` playground tests, because the branch was cut before `packages/playground` was restored on `future`. And the record
@@ -1693,12 +1693,26 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### A task lands as ONE squashed commit; a moved base is built on again; a refusal stays on its card (owner report, 2026-10-31)
 - Rule: every merge (`merge.finish.git_finish_branch`: the panel, Telegram, auto-merge, the fix loop) and the resolver's patch
-  (`merge.conflicts.apply_conflict_patch`) land as ONE commit on the base (`merge.squash`, owner decision 2026-10-27): `git merge --squash` of the
-  branch plus the task file's move to `done/` (with its Outcome section) in a scratch worktree cut from the base's head AS IT IS NOW, one commit
+  (`merge.conflicts.apply_conflict_patch`) land as ONE commit on the base (`merge.squash`, owner decision 2026-10-27): the squash of the branch
+  plus the task file's move to `done/` (with its Outcome section) built on the base's head AS IT IS NOW with NO checkout (2026-11-02, below), one commit
   whose subject is the task id, whose body names the rooms, the branch at its head, the gate it passed and `file: <task> merged, task moved to
   done/` (the line `mergetruth`'s probe and the throughput page find). The room's own commits are kept as `refs/rig/merged/<task>/<cid8>` (the
   branch head, written after the advance; mirror-sync's `@carry` takes `refs/rig/merged` to the /srv/git mirror and so into the backup), then
   the branch is deleted as before. A squash that adds nothing (only a generated file the base's copy won) is still the task's one, empty, commit.
+- Rule: a merge and a close by hand never check a project out (2026-11-02). The merge builds in a scratch index under `/tmp` of the canvas container
+  (`squash.scratch_dir`, removed after; nothing registered, no ref moved): the squash is `git --attr-source=<base> merge-tree --write-tree` (the
+  attributes the old checkout of the base gave the merge: a `merge=` driver or `binary` reads the same), the resolver's patch `git apply --cached`; only
+  `docs/TASKS` of the result is written out (the move and `parents_closed_by` read it); the commit is `commit-tree -p <base>`, the message cleaned
+  by `git stripspace` as `git commit -F` cleaned it, author/committer `agent`. A conflict is merge-tree's conflicted list (exit 1) - the same paths, the
+  same `CONFLICT` code and resolver; a merge git cannot make (no branch, unrelated histories) is `NOT_MERGED`, never an empty commit. The close
+  (`panel.taskclose`) writes HEAD's `docs/TASKS` into a temp dir through a scratch index, moves there, and commits the changed files with
+  `split.commit_object` - the one "commit these files onto that head" helper (`commit_files` lands it the same way). Measured on CT 109 over the NFS
+  share (throwaway `--shared` clones): the old scratch worktree cost kontrl 82 s to add + 21 s to remove (pie-js 26 + 8 s) per merge or close,
+  plus again per rebuild on a moved base; now a kontrl merge builds in 0.34 s and commits in 0.08 s in the canvas container (pie-js 0.3 + 0.8 s), a close
+  0.7 s (pie-js 0.3 s), same tree. ~10-20 merges a day (`/opt/stacks/studio-bridge/data/merges.jsonl`: 146 from 2026-10-14 to 11-02, 100 in the
+  last week). Needs git >= 2.40 where the merge runs (2.47.3 on CT 109 and in agent-canvas). Tests:
+  `tests/test_merge_squash_without_checkout_2026_11_02.py`. The scratch worktrees that stay are those something runs in: the gate's merged tree
+  (`gate.landing`), the fail-to-pass tree (`gate.base`), room and reviewer trees (`git.py`, `review/tree.py`).
 - Rule: the base advances in ONE place, `finish.advance_base` (both doors): a compare-and-swap of the ref when the base is not checked out,
   else `git merge --ff-only` in the owner's checkout after checking the base is still the head the commit was built on. A base that moved
   (another rig writer committed into it) is `BASE_MOVED`, never a refusal: the merge builds again on the new head, up to `MERGE_ATTEMPTS` (3).

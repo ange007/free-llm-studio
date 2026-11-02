@@ -1,7 +1,7 @@
 ---
 id: rig-merge-2026-11-02-a-merge-and-a-close-by-hand-check-the-whole-tree-out-over-nfs
 project: free-llm-studio
-status: proposed
+status: done
 priority: P2
 severity: major
 source: measurement
@@ -32,3 +32,21 @@ file (evidence 1, 2); that path is fixed. The merge (evidence 3) and the owner's
 ## Out of scope
 
 The resolver's conflict flow, the archive refs, the squash message format.
+
+## Outcome (2026-11-02, branch perf/merge-no-checkout)
+
+Measured on CT 109 over the NFS share, on throwaway `--shared` clones (no live ref moved), the old build per merge or close:
+
+| step | kontrl (1878 files) | pie-js (960 files) |
+|---|---|---|
+| worktree add | 82.1 s | 25.9 s |
+| merge --squash | 0.8 s | 0.5 s |
+| move + commit | 0.1 s | 0.2 s |
+| worktree remove | 20.6 s | 8.1 s |
+| new merge build (canvas container, real scripts) | 0.34 s + commit 0.08 s | 0.30 s + commit 0.80 s |
+| new close build (CT 109) | 0.39 + 0.28 s | 0.15 + 0.19 s |
+
+Same tree as the old build (probe: `SAME TREE` for both). ~10-20 merges a day (`merges.jsonl`: 146 from 10-14 to 11-02, 100 in the last
+week); closes by hand are rare (11 since 10-08). Done: `merge/squash.py` builds with `git --attr-source=<base> merge-tree --write-tree` /
+`git apply --cached` in a scratch index under /tmp, writes out only `docs/TASKS`, commits with `commit-tree`; `panel/taskclose.py` commits through
+`split.commit_object`. The conflict flow kept its codes; the scratch worktree is not used for a conflict either (the resolver works in its own tree).

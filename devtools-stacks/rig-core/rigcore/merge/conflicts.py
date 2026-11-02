@@ -2,7 +2,6 @@
 section 4.2, step 06 - the last piece of the merge package, straight after merge.finish):
 `dispatch_conflict_resolver`, `collect_conflict_resolutions` and `apply_conflict_patch` (256
 lines)."""
-import base64
 import io
 import json
 import os
@@ -474,7 +473,7 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     explicit "apply" step a person takes separately from the resolver's own proposal.
 
     rig-bridge-2026-09-28: same design `git_finish_branch()` got (rig-bridge-writeup-2026-09-28) -
-    the patch is applied in a temporary, detached integration worktree of our own, never the owner's
+    the patch is applied to a scratch index of our own (`merge.squash`, no checkout), never the owner's
     main checkout (`root`). Nothing there is switched, reset or stashed to get here. The patch and the
     task-file move land as ONE squashed commit (`merge.squash`), and the base advances by the merge's
     own step (`finish.advance_base`): a real uncommitted edit of the owner's on a file it touches
@@ -571,43 +570,15 @@ def apply_conflict_patch(cid, project, branch, entry, title):
         elif safe:
             crlf_note = "лише реген. untracked-файли (CR-only)"
             dirty = []
-    cid8 = str(cid)[:8]
-    merge_root = "%s/.worktrees/_cfapply-%s" % (_config.CANON_ROOT, cid8)
-    merge_checkout = _records.tree_checkout(merge_root, project)
+    scratch = _squash.scratch_dir("cfapply", cid, project)
 
     def _prune_merge_worktree():
-        # never a bare `git worktree prune` on `canon`: it is the registry of every room's tree (`git.safe_prune_command`)
-        _canvas.oh_post("/bash/execute_bash_command",
-                {"command": "git -C %s worktree remove --force %s 2>&1 | tail -1; %s"
-                             % (canon, merge_checkout, _git.safe_prune_command(canon)),
-                 "timeout": 90})
+        _canvas.oh_post("/bash/execute_bash_command", {"command": _squash.prune_script(scratch), "timeout": 60})
 
-    # Build away from the owner's tree: a fresh, detached worktree of our own cut from the base's current head, the patch applied to its
-    # index and NOT committed yet - the task lands as one squashed commit with its task file's move (`merge.squash`), as every merge does.
-    patch_path = "/tmp/.conflict-apply-%s.patch" % cid8
-    b64 = base64.b64encode(patch.encode("utf-8")).decode("ascii")
-    build_script = _common.NL.join([
-        "export LC_ALL=C",
-        "mkdir -p %s" % merge_root,
-        "git -C %s worktree remove --force %s >/dev/null 2>&1 || true" % (canon, merge_checkout),
-        "OUT=$(git -C %s worktree add --detach %s %s 2>&1); RC=$?; printf '%%s\\n' \"$OUT\" | tail -3; echo \"ДОДАВ:$RC\"" % (canon, merge_checkout, master_head_full),
-        "[ \"$RC\" = 0 ] || exit 0",
-        "cd %s" % merge_checkout,
-        'echo "ГІЛКА:$(git rev-parse --verify -q %s)"' % branch,
-        "echo %s | base64 -d > %s" % (b64, patch_path),
-        "if git apply --index %s 2>%s.err; then" % (patch_path, patch_path),
-        '  echo "ЗАСТОСУВАВ:так"',
-        "else",
-        '  echo "ЗАСТОСУВАВ:ні"',
-        "  tail -c 2000 %s.err" % patch_path,
-        "fi",
-        "rm -f %s %s.err" % (patch_path, patch_path),
-        'echo "===ФАЙЛИ==="',
-        "git diff --cached --name-only",
-        'echo "===СТАТИСТИКА==="',
-        "git diff --cached --shortstat",
-    ])
-    built = _canvas.oh_post("/bash/execute_bash_command", {"command": build_script, "timeout": 180}) or {}
+    # Build away from the owner's tree: a scratch index of our own at the base's current head (`merge.squash`, no checkout), the patch
+    # applied to it and NOT committed yet - the task lands as one squashed commit with its task file's move, as every merge does.
+    built = _canvas.oh_post("/bash/execute_bash_command",
+                            {"command": _squash.apply_script(canon, scratch, master_head_full, branch, patch), "timeout": 180}) or {}
     btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
     badd, applied, branch_head = "", False, ""
     for line in btext.splitlines():
@@ -656,9 +627,9 @@ def apply_conflict_patch(cid, project, branch, entry, title):
             "closing_note": row_now.get("outcome_note") or "",
         })
         move = _finish._task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
-                                                 _finish.parents_closed_by(task_slug, merge_checkout), into='"$RIGMSG"')
+                                                 _finish.parents_closed_by(task_slug, _squash.tree_of(scratch)), into='"$RIGMSG"')
     committed = _canvas.oh_post("/bash/execute_bash_command",
-                                {"command": _squash.commit_script(merge_checkout, text, move), "timeout": 120}) or {}
+                                {"command": _squash.commit_script(canon, scratch, master_head_full, text, move), "timeout": 120}) or {}
     final_sha = _squash.read_commit(str(committed.get("stdout") or "") + str(committed.get("stderr") or ""))
     if not final_sha:
         _prune_merge_worktree()
