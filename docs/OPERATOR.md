@@ -1166,6 +1166,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   prompt; tool `submit_review_v5` - v4 to v1 still read; the static JSON has the field on both lists; the text form is a ```patch N``` block).
   `findings.clean_patch` keeps only what `git apply` reads. An author's fix round carries each unapplied finding's patch as a ```diff block after the
   numbered items (`fixround.patches_block`).
+- Rule (2026-11-02, later): the fix is asked for as `edits`, not as a diff. The first day both patches that came were `not_clean` ("patch does not apply":
+  models get a diff's line numbers and context wrong), so tool `submit_review_v6` (v5 to v1 still read, `patch` included) carries `edits: [{file, find, replace}]`
+  on a finding and on an improvement (`brief.EDITS_RULE`; the agent brief's one `edits:` line, the static JSON). `find` is an exact snippet of the file at the
+  reviewed head that occurs ONCE; the rig reads the files at that head (`patchapply.read_files`), builds the diff itself (`findings.build_patch`), counts its
+  changed lines against `review.patch_max_lines` and takes it the same way as a diff (task's files only, `git apply --check --recount`, one commit, a re-check
+  by another reader). A `find` that is not there or is there twice is `not_clean` with `find_missing` / `find_ambiguous` (also `file_missing`, `no_change`,
+  `unreadable`) in the item's `why` of `review_patch_log`; `rig/review-rounds-report` counts them in `patch_verdicts` as `edits_<verdict>` and
+  `edits_not_clean_<reason>`. A finding keeps the built diff, not its edits. A reviewer created before the install keeps its tool version (v5 `patch`) and is read
+  as before. Check: `rig/slot-test <slot> tests/test_review_fix_find_replace_2026_11_02.py`. Task:
+  `docs/TASKS/done/rig-review-2026-11-02-a-reviewers-fix-is-a-find-and-replace-not-a-diff.md`.
 - Rule: ONE switch, the project's own `project.review_fixes` (Projects page, a project's settings: the flag "reviewer's fixes at once"; on unless the owner
   turned it off; stored in the project's entry only when off). It replaced the rig-wide `review.patch_apply` (gone from the registry; a value left in a
   store is ignored). When a round lands with a verdict (`ok` or `changes`), `review.landing` asks `patchapply.apply_round` BEFORE it saves the verdict and

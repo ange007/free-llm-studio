@@ -12,8 +12,8 @@ import pytest
 
 # sha256 of json.dumps(REVIEW_TOOL_SPEC, sort_keys=True, ensure_ascii=False) evaluated from bridge.py at
 # e4f2f79, the parent of the step 13 move.
-# rig-review-2026-11-02: submit_review_v5 (v4 was dcdc8c99..., v3 29343bec..., v2 c5568f76..., v1 bb214be7...)
-REVIEW_TOOL_SPEC_SHA256 = "3982e60dd09d18935883faac0de53eab2e8fe0bc6dc492e8cb957e947df841ee"
+# rig-review-2026-11-02: submit_review_v6 (v5 was 3982e60d...; v4 was dcdc8c99..., v3 29343bec..., v2 c5568f76..., v1 bb214be7...)
+REVIEW_TOOL_SPEC_SHA256 = "7de00dac2302a0e946f1c17b42bcd0aa43972236075e31d97eda27ef6be31714"
 
 
 @pytest.mark.parametrize("module_name,name", [
@@ -40,7 +40,7 @@ def test_the_review_tool_spec_is_byte_identical_after_the_move(tmp_path):
     import rigcore.review.verdict as verdict
 
     # rig-prompts-2026-10-04-review-prompts-disagree-on-what-a-finding-is: v2 (one finding rule); v1 still read
-    assert verdict.REVIEW_TOOL == "submit_review_v5" and {"submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1"} <= set(verdict.REVIEW_TOOL_NAMES)
+    assert verdict.REVIEW_TOOL == "submit_review_v6" and {"submit_review_v5", "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1"} <= set(verdict.REVIEW_TOOL_NAMES)
     assert verdict.REVIEW_TOOL_SPEC is module.REVIEW_TOOL_SPEC
     digest = hashlib.sha256(json.dumps(verdict.REVIEW_TOOL_SPEC, sort_keys=True,
                                        ensure_ascii=False).encode("utf-8")).hexdigest()

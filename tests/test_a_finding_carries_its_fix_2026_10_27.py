@@ -68,10 +68,10 @@ def test_a_patch_counts_its_files_and_changed_lines():
 
 
 def test_the_v4_tool_carries_a_patch_and_the_older_tools_are_still_read():
-    assert verdict.REVIEW_TOOL == brief.REVIEW_TOOL_NAME == "submit_review_v5"
-    assert verdict.REVIEW_TOOL_NAMES == ("submit_review_v5", "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
+    assert verdict.REVIEW_TOOL == brief.REVIEW_TOOL_NAME == "submit_review_v6"
+    assert verdict.REVIEW_TOOL_NAMES == ("submit_review_v6", "submit_review_v5", "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
     item = verdict.REVIEW_TOOL_SPEC["parameters"]["properties"]["findings"]["items"]
-    assert "patch" in item["properties"] and "patch" not in item["required"], "optional: a finding without one is valid"
+    assert "edits" in item["properties"] and "edits" not in item["required"], "optional: a finding without one is valid"
     ev = {"kind": "ActionEvent", "tool_name": "submit_review_v4", "action": {"state": "changes", "findings": [dict(FOUND, patch=PATCH)]}}
     _state, _summary, (one,) = verdict.review_tool_call(ev)
     assert one["patch"] == PATCH and one["where"] == "app/a.py:2"
@@ -94,9 +94,9 @@ def test_the_static_json_and_the_text_form_carry_a_patch_too():
 
 def test_one_patch_rule_is_stated_by_the_tool_and_the_static_prompt_and_the_brief_stays_short():
     import rigcore.review.static as static
-    assert "unified diff" in brief.PATCH_RULE and brief.PATCH_RULE in static.STATIC_REVIEW_SYSTEM and '"patch"' in static.STATIC_REVIEW_SYSTEM
+    assert "find" in brief.EDITS_RULE and brief.EDITS_RULE in static.STATIC_REVIEW_SYSTEM and '"edits"' in static.STATIC_REVIEW_SYSTEM
     item = verdict.REVIEW_TOOL_SPEC["parameters"]["properties"]["findings"]["items"]
-    assert item["properties"]["patch"]["description"] == brief.PATCH_RULE, "an agent reviewer reads the rule in the tool's schema"
+    assert item["properties"]["edits"]["description"] == brief.EDITS_RULE, "an agent reviewer reads the rule in the tool's schema"
     text = brief.build("main", "task/x-1", ["demo"], "the page lists three rows", "pytest: 12 passed")
     assert len(text.split()) <= 260, len(text.split())          # the same bar as test_reviewer_independence
 

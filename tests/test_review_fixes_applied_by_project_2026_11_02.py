@@ -101,10 +101,10 @@ def test_the_projects_page_shows_the_flag_in_both_languages():
 
 def test_an_improvement_carries_its_patch_in_the_v5_tool_and_the_static_json():
     import json
-    assert verdict.REVIEW_TOOL == brief.REVIEW_TOOL_NAME == "submit_review_v5"
-    assert verdict.REVIEW_TOOL_NAMES[:2] == ("submit_review_v5", "submit_review_v4"), "the older tools are still read"
+    assert verdict.REVIEW_TOOL == brief.REVIEW_TOOL_NAME == "submit_review_v6"
+    assert verdict.REVIEW_TOOL_NAMES[:2] == ("submit_review_v6", "submit_review_v5"), "the older tools are still read"
     item = verdict.REVIEW_TOOL_SPEC["parameters"]["properties"]["improvements"]["items"]
-    assert item["properties"]["patch"]["description"] == brief.PATCH_RULE and "patch" not in item["required"]
+    assert item["properties"]["edits"]["description"] == brief.EDITS_RULE and "edits" not in item["required"] and "patch" not in item["properties"]
     ev = {"kind": "ActionEvent", "tool_name": "submit_review_v5", "action": {"state": "ok", "improvements": [dict(NOTE, patch=NICER)]}}
     (one,) = verdict.review_tool_call(ev)[2]
     assert one["kind"] == "readability" and one["patch"] == NICER
@@ -114,11 +114,11 @@ def test_an_improvement_carries_its_patch_in_the_v5_tool_and_the_static_json():
 
 def test_every_reviewer_is_asked_for_a_patch_with_every_small_exact_fix():
     import rigcore.review.static as static
-    assert "Give it whenever" in brief.PATCH_RULE and "Optional" not in brief.PATCH_RULE
-    assert "patch:" in brief.FINDING_RULE and "improvements too" in brief.FINDING_RULE
+    assert "Give edits whenever" in brief.EDITS_RULE and "Optional" not in brief.EDITS_RULE
+    assert "edits:" in brief.FINDING_RULE and "improvements too" in brief.FINDING_RULE
     text = brief.build("main", "task/x-1", ["demo"], "the page lists three rows", "pytest: 12 passed")
     assert brief.FINDING_RULE in text and len(text.split()) <= 260, len(text.split())
-    assert brief.PATCH_RULE in static.STATIC_REVIEW_SYSTEM and static.STATIC_REVIEW_SYSTEM.count('"patch"') == 2, "findings and improvements"
+    assert brief.EDITS_RULE in static.STATIC_REVIEW_SYSTEM and static.STATIC_REVIEW_SYSTEM.count('"edits"') == 2, "findings and improvements"
 
 
 # ------------------------------------------------------------------------------------------------- 3. the landing

@@ -1,6 +1,7 @@
 """`rigcore.findings` - pure severity/findings parsing: `sev_key`, `parse_findings`, `findings_text`,
 `verdict_by_rule`, `strip_machine_blocks`, `parse_static_review`, `parse_arbiter_rulings` and their
 helpers (design section 3.1, docs/research/2026-09-29-rig-core-module-design.md, step 08)."""
+import difflib
 import hashlib
 import json
 import re
@@ -104,7 +105,7 @@ def parse_static_review(text):
         if not what:
             continue
         findings.append(with_patch({"severity": sev_key(item),
-                                    "where": str(item.get("where") or "").strip()[:120], "what": what[:400]}, item.get("patch")))
+                                    "where": str(item.get("where") or "").strip()[:120], "what": what[:400]}, item.get("patch"), item.get("edits")))
     need_more_raw = data.get("need_more")
     need_more = [str(p).strip() for p in need_more_raw if str(p or "").strip()][:20] \
         if isinstance(need_more_raw, list) else []
@@ -131,7 +132,7 @@ def improvement_findings(items):
             continue
         kind = str(item.get("kind") or "").strip().lower()
         out.append(with_patch({"severity": "minor", "kind": kind if kind in IMPROVEMENT_KINDS else "other",
-                               "where": str(item.get("where") or "").strip()[:120], "what": what[:400]}, item.get("patch")))
+                               "where": str(item.get("where") or "").strip()[:120], "what": what[:400]}, item.get("patch"), item.get("edits")))
     return out[:MAX_IMPROVEMENTS]
 
 
@@ -189,17 +190,73 @@ def patch_stats(patch):
     return {"files": files, "lines": lines}
 
 
-def with_patch(finding, raw_patch):
-    """`finding` with its `patch` when `raw_patch` cleans to one (`clean_patch`), else `finding` as it is."""
-    patch = clean_patch(raw_patch)
-    return dict(finding, patch=patch) if patch else finding
+MAX_EDITS = 8
+
+
+def clean_edits(raw):
+    """A reviewer's `edits` as `[{file, find, replace}]` (rig-review-2026-11-02-a-reviewers-fix-is-a-find-and-replace-not-a-diff): an item with no file or an
+    empty `find` is dropped, at most `MAX_EDITS`, and the whole list is [] when its text is over `PATCH_CHARS`."""
+    out = []
+    for e in (raw if isinstance(raw, list) else []):
+        if not isinstance(e, dict) or not isinstance(e.get("find"), str) or not isinstance(e.get("replace"), str):
+            continue
+        path = str(e.get("file") or "").strip()
+        if path and e["find"].strip():
+            out.append({"file": path, "find": e["find"], "replace": e["replace"]})
+    out = out[:MAX_EDITS]
+    return out if sum(len(e["find"]) + len(e["replace"]) for e in out) <= PATCH_CHARS else []
+
+
+def _lines_of(text):
+    parts = text.split("\n")
+    return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
+def build_patch(edits, read):
+    """`(patch, why)`: the unified diff of `edits` against the files `read(path)` gives (the text at the reviewed head, None when the file is not there).
+    `find` must occur exactly once in its file (the edits of one file apply one after the other); else `patch` is "" and `why` is `find_missing` or
+    `find_ambiguous` (or `file_missing`, `no_change`) with the file. The diff is built here, so no line number or context line is the model's."""
+    texts, out = {}, []
+    for e in edits or []:
+        path = e["file"].replace("\\", "/")
+        if path.startswith("/") or ".." in path.split("/"):
+            return "", "file_missing: %s" % path[:80]
+        if path not in texts:
+            got = read(path)
+            if got is None:
+                return "", "file_missing: %s" % path[:80]
+            texts[path] = [got, got]
+        cur, find, repl = texts[path][1], e["find"], e["replace"]
+        if find not in cur and "\r\n" in cur:
+            find, repl = find.replace("\r\n", "\n").replace("\n", "\r\n"), repl.replace("\r\n", "\n").replace("\n", "\r\n")
+        n = cur.count(find)
+        if n != 1:
+            return "", "%s: %s%s" % ("find_missing" if n == 0 else "find_ambiguous", path[:80], "" if n == 0 else " (%d times)" % n)
+        texts[path][1] = cur.replace(find, repl, 1)
+    for path, (old, new) in texts.items():
+        if old == new:
+            continue
+        for line in difflib.unified_diff(_lines_of(old), _lines_of(new), "a/" + path, "b/" + path, n=3):
+            out.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
+    return ("".join(out), "") if out else ("", "no_change")
+
+
+def with_patch(finding, raw_patch, raw_edits=None):
+    """`finding` with its `patch` when `raw_patch` cleans to one (`clean_patch`) and its `edits` (`clean_edits`), else `finding` as it is."""
+    patch, edits = clean_patch(raw_patch), clean_edits(raw_edits)
+    return dict(finding, **({"patch": patch} if patch else {}), **({"edits": edits} if edits else {}))
 
 
 def without_patch(finding):
-    """A finding as the round history keeps it: the patch's size instead of its text (a record keeps five rounds)."""
-    if not isinstance(finding, dict) or not finding.get("patch"):
+    """A finding as the round history keeps it: the patch's size instead of its text (a record keeps five rounds); `edits` go with it."""
+    if not isinstance(finding, dict) or not (finding.get("patch") or finding.get("edits")):
         return finding
-    return dict({k: v for k, v in finding.items() if k != "patch"}, patch_lines=patch_stats(finding["patch"])["lines"])
+    out = {k: v for k, v in finding.items() if k not in ("patch", "edits")}
+    if finding.get("patch"):
+        out["patch_lines"] = patch_stats(finding["patch"])["lines"]
+    elif finding.get("edits"):
+        out["edits_n"] = len(finding["edits"])
+    return out
 
 
 PATCH_AUTHORS_KEY = "review_patch_by"         # {models, commit, head} on the task record: who wrote the patches the rig applied (`review.patchapply`)
@@ -426,5 +483,5 @@ SEVERITY_HUMAN = {"blocker": "findings.severity_blocker", "major": "findings.sev
 # the verdict word of a review round that gave none (void round)
 VERDICT_NONE = "no_verdict"
 
-__all__ = ['BLOCKING', 'IMPROVEMENT_KINDS', 'MAX_IMPROVEMENTS', 'PATCH_AUTHORS_KEY', 'PATCH_CHARS', 'patch_authors', 'clean_patch', 'improvement_findings', 'patch_stats', 'text_patches', 'unapplied',
+__all__ = ['BLOCKING', 'IMPROVEMENT_KINDS', 'MAX_IMPROVEMENTS', 'PATCH_AUTHORS_KEY', 'PATCH_CHARS', 'MAX_EDITS', 'build_patch', 'clean_edits', 'patch_authors', 'clean_patch', 'improvement_findings', 'patch_stats', 'text_patches', 'unapplied',
            'with_patch', 'without_patch', 'HASH_WORDS', 'SEEN_KEEP', 'SEVERITIES', 'SEVERITY_ALIAS', 'SEVERITY_HUMAN', 'STATE_TOKENS', 'VERDICT_CHANGES', 'VERDICT_DIAGNOSIS', 'VERDICT_NONE', 'VERDICT_OK', '_extract_json_object', '_normalize_finding_text', 'clean_test_line', 'finding_hash', 'findings_text', 'mark_repeats', 'parse_arbiter_rulings', 'parse_findings', 'parse_state', 'parse_static_review', 'sev_key', 'strip_machine_blocks', 'verdict_by_rule']

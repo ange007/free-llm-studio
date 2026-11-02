@@ -75,7 +75,7 @@ Each finding has:
   severity: blocker or major.
   where: path:line inside the diff, or of a caller the diff should have changed.
   what: what is wrong -> the exact fix.
-  patch: the fix as a unified diff when small and exact; improvements too.
+  edits: [{file, find, replace}] when the fix is small and exact; improvements too.
 Style, naming and "could be better" are not findings.
 At most 5 findings; none is a valid result.
 

@@ -48,7 +48,7 @@ def improvements_of(findings):
             continue
         kind = str(item.get("kind") or "").strip().lower()
         out.append(dict({"kind": kind if kind in _findings.IMPROVEMENT_KINDS else "other", "where": str(item.get("where") or "").strip(),
-                         "what": " ".join(str(item["what"]).split())}, **({"patch": item["patch"]} if item.get("patch") else {})))
+                         "what": " ".join(str(item["what"]).split())}, **{k: item[k] for k in ("patch", "edits") if item.get(k)}))
     return out
 
 
@@ -78,7 +78,7 @@ def merge_pending_improvements(pending, items, round_no):
         digest = _findings.finding_hash(item)
         by_hash.pop(digest, None)                      # moved to the end: the newest sighting is the last
         by_hash[digest] = dict({"hash": digest, "kind": item.get("kind") or "other", "where": item.get("where") or "", "what": item.get("what") or "",
-                                "round": int(round_no)}, **({"patch": item["patch"]} if item.get("patch") else {}))
+                                "round": int(round_no)}, **{k: item[k] for k in ("patch", "edits") if item.get(k)})
     return list(by_hash.values())[-MAX_PENDING:]
 
 

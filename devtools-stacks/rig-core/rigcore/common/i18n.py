@@ -215,8 +215,8 @@ MSG_EN = {
         "so a lie here is more costly than not knowing."
     ),
     "reviewer_no_test_run": "no run recorded",
-    'verdict_as_text': 'Your verdict was text. The pipeline reads only the tool. Call submit_review_v5 once with the same verdict.',
-    'reviewer_retry_nudge': 'A gateway error cut your last turn. Continue where you stopped, then call submit_review_v5 once with your verdict.',
+    'verdict_as_text': 'Your verdict was text. The pipeline reads only the tool. Call submit_review_v6 once with the same verdict.',
+    'reviewer_retry_nudge': 'A gateway error cut your last turn. Continue where you stopped, then call submit_review_v6 once with your verdict.',
     "undetermined": "(undetermined)",
     'unclosed_items_note': '%s%s%d plan items are still open (`- [ ]`). The work is not finished: take the next item, make the change, mark it `- [x]`, check it with a run.',
     'continue_where_stopped_full': 'Continue the task. Do not redo finished work. Check DONE WHEN, then call submit_task_outcome_v2.',

@@ -19,7 +19,7 @@ from rigcore import findings as _findings
 
 ACCEPTANCE_CHARS = 700
 OBJECTIVE_FALLBACK_CHARS = 500
-REVIEW_TOOL_NAME = "submit_review_v5"     # v5 adds an improvement's `patch`, v4 a finding's, v3 `improvements`; the canvas registers a client tool globally by name, so a changed schema is a new name (v4 to v1 are still read)
+REVIEW_TOOL_NAME = "submit_review_v6"     # v6 adds `edits` (a find-and-replace fix), v5 adds an improvement's `patch`, v4 a finding's, v3 `improvements`; the canvas registers a client tool globally by name, so a changed schema is a new name (v4 to v1 are still read)
 MAX_FINDINGS = 5
 MAX_IMPROVEMENTS = _findings.MAX_IMPROVEMENTS
 
@@ -29,7 +29,7 @@ FINDING_RULE = "\n".join([
     "  severity: blocker or major.",
     "  where: path:line inside the diff, or of a caller the diff should have changed.",
     "  what: what is wrong -> the exact fix.",
-    "  patch: the fix as a unified diff when small and exact; improvements too.",
+    "  edits: [{file, find, replace}] when the fix is small and exact; improvements too.",
     "Style, naming and \"could be better\" are not findings.",
     "At most %d findings; none is a valid result." % MAX_FINDINGS,
 ])
@@ -39,6 +39,11 @@ FINDING_RULE = "\n".join([
 # text form is a ```patch N``` block (`findings.text_patches`).
 PATCH_RULE = ("The fix as a unified diff against the head you read (--- a/path, +++ b/path, @@ hunks). Give it whenever the fix is a few lines you are "
               "sure of: the rig applies it as written, in a commit another reader checks, or hands it to the author. Leave it out only when you are not sure.")
+# The fix as a find-and-replace (rig-review-2026-11-02-a-reviewers-fix-is-a-find-and-replace-not-a-diff): models get a diff's line numbers and context wrong
+# (both patches the first day were "patch does not apply"), so the reviewer gives an exact snippet and the rig builds the diff itself (`findings.build_patch`).
+EDITS_RULE = ("The fix as edits: each {file, find, replace}. `find` is an exact snippet of the file at the head you read (copy it, with its indentation) "
+              "that occurs once in that file, `replace` is what stands there instead. Give edits whenever the fix is a few lines you are sure of: the rig "
+              "builds the diff, applies it in a commit another reader checks, or hands it to the author. Leave them out only when you are not sure.")
 # What a reviewer may say beside its findings (rig-review-2026-10-22-non-blocking-findings-become-improvement-tasks). Improvements never block a merge and
 # never reach the author as findings: the rig files them as one improvement task for the owner (`review.improvements`). Free to give, never worth a call.
 # One sentence: the brief is held to a word count (`test_reviewer_independence`), and the fields (kind, where, what, patch) are the tool's own schema.
@@ -263,6 +268,6 @@ def build(base, branch, projects, acceptance, test, check="", project_brief=Fals
             + ("\n" + carried if carried else "") + note + inline)
 
 
-__all__ = ["IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "PATCH_RULE", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
+__all__ = ["EDITS_RULE", "IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "PATCH_RULE", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
            "packet_steps", "DIFF_FILES_SHOWN", "contract_block", "GENERATED_SPEC_MAX", "diff_command", "CHECK_STATES", "FINDING_EXAMPLE", "FINDING_RULE", "MAX_FINDINGS", "PROJECT_BRIEF_LINE", "REVIEW_BRIEF", "STAGE0", "STAGE0_DONE", "MEASURE_DONE",
            "REVIEW_TOOL_NAME", "acceptance_of", "build", "check_result"]

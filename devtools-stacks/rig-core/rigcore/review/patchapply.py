@@ -9,7 +9,9 @@ turned it off) is the one switch: on - the clean ones are applied in ONE commit 
 (`findings.unapplied` leaves a finding out of the author's round and an improvement out of the improvement task) and the head moves: the gate measures
 it and a re-review reads only that commit (`review.recheck`), by a reader that is not the patch's author (`findings.patch_authors`, excluded by
 `independence.pick_for_task`); off - the same verdicts are recorded (`review_patch_log`, mode `shadow`) and nothing is applied. Either way every
-judged round is logged. The reviewer is never the fixer of record: it only wrote the diff. At most `SIDE_CAP` applied rounds a task (`fixbudget`,
+judged round is logged. A fix may come as `edits` `[{file, find, replace}]` instead (v6 tool; rig-review-2026-11-02-a-reviewers-fix-is-a-find-and-replace-not-a-diff):
+`build_edits` reads the files at the reviewed head and `findings.build_patch` builds the diff (`find` exactly once, else `find_missing` / `find_ambiguous`,
+a `not_clean` verdict), and it goes the same way as a diff. The reviewer is never the fixer of record: it only wrote the diff. At most `SIDE_CAP` applied rounds a task (`fixbudget`,
 kind `patch`), which also ends the loop of an approval, a commit of its improvements, a re-check with new ones.
 """
 import base64
@@ -81,13 +83,16 @@ def judge(findings, row, limit, improvements=()):
     best = _rounds.best_snapshot((row or {}).get("round_snapshots"))
     findings = list(findings or [])
     pool = [(index, f, False) for index, f in enumerate(findings) if isinstance(f, dict) and not f.get("kind")]
-    pool += [(len(findings) + n, f, True) for n, f in enumerate(improvements or []) if isinstance(f, dict) and f.get("patch")]
+    pool += [(len(findings) + n, f, True) for n, f in enumerate(improvements or []) if isinstance(f, dict) and (f.get("patch") or f.get("edits"))]
     out = []
     for index, f, improvement in pool:
         if f.get("applied"):
             continue                                              # applied already
         item = dict({"index": index, "hash": _findings.finding_hash(f), "where": str(f.get("where") or "")[:120]},
-                    **({"improvement": True} if improvement else {}))
+                    **({"improvement": True} if improvement else {}), **({"edits": True} if f.get("edits") else {}))
+        if f.get("edit_error"):                                   # the diff could not be built from the edits (`build_edits`): find_missing, find_ambiguous
+            out.append(dict(item, verdict=NOT_CLEAN, why=str(f["edit_error"])[:160]))
+            continue
         if not f.get("patch"):
             out.append(dict(item, verdict=NO_PATCH))
             continue
@@ -122,6 +127,55 @@ def read_answer(text):
     return state, why, commit, items
 
 
+READ_SCRIPT = r'''t=@T@; h=@H@
+rd() { s=$(git -C "$t" cat-file -s "$h:$2" 2>/dev/null) || { echo "RIG_FILE:$1:missing"; return; }
+  if [ "$s" -gt 400000 ]; then echo "RIG_FILE:$1:missing"; else echo "RIG_FILE:$1:=$(git -C "$t" show "$h:$2" | base64 | tr -d '\n')"; fi; }
+@ITEMS@
+echo RIG_FILE:done'''
+
+
+def read_files(root, head, paths):
+    """{path: text or None} of `paths` as the reviewed `head` has them (one shell round-trip; a missing or over-400 kB file is None). Raises when git did not answer."""
+    paths = list(paths)
+    items = "\n".join("rd %d %s" % (n, shlex.quote(p)) for n, p in enumerate(paths))
+    command = READ_SCRIPT.replace("@T@", shlex.quote(root)).replace("@H@", shlex.quote(head)).replace("@ITEMS@", items)
+    out = _canvas.oh_post("/bash/execute_bash_command", {"command": command, "timeout": 60}) or {}
+    got, done = {}, False
+    for line in str(out.get("stdout") or "").splitlines():
+        if line.startswith("RIG_FILE:"):
+            bits = line.split(":", 2)
+            if bits[1] == "done":
+                done = True
+            elif bits[1].isdigit() and int(bits[1]) < len(paths) and len(bits) == 3:
+                got[paths[int(bits[1])]] = base64.b64decode(bits[2][1:]).decode("utf-8", "replace") if bits[2].startswith("=") else None
+    if not done:
+        raise RuntimeError("no answer")
+    return got
+
+
+def build_edits(root, head, entries):
+    """`entries` (findings or improvements) with a `patch` built from every `edits` that has none yet (`findings.build_patch` on the files of the reviewed
+    `head`), or an `edit_error` (`find_missing`, `find_ambiguous`, `file_missing`, `unreadable`) when the diff could not be built."""
+    need = [e for e in entries if isinstance(e, dict) and e.get("edits") and not e.get("patch") and not e.get("applied")]
+    if not need:
+        return list(entries)
+    paths = sorted({ed["file"].replace("\\", "/") for e in need for ed in e["edits"]})
+    try:
+        files, err = read_files(root, head, paths), ""
+    except Exception as e:                                        # noqa: BLE001
+        files, err = {}, "unreadable: git did not answer: %s" % str(e)[:80]
+    out = []
+    for e in entries:
+        if not (isinstance(e, dict) and e in need):
+            out.append(e)
+        elif err:
+            out.append(dict(e, edit_error=err))
+        else:
+            patch, why = _findings.build_patch(e["edits"], files.get)
+            out.append(dict(e, patch=patch) if patch else dict(e, edit_error=why))
+    return out
+
+
 def apply_script(root, branch, head, run_mode, patches, message):
     """The one shell round-trip: the checks on the tree, then `git apply --check` (and, `on`, the apply) of each `(index, patch)`, then one commit."""
     items = "\n".join("one %d %s" % (index, shlex.quote(base64.b64encode(patch.encode("utf-8")).decode("ascii"))) for index, patch in patches)
@@ -149,12 +203,15 @@ def apply_round(cid, prow, judged, authors, round_no):
     # an improvement's patch is for the round that gave it: an older one (a round that failed half-way) is judged never again
     pending = [i if not isinstance(i, dict) or int(i.get("round") or 0) == int(round_no) else _findings.without_patch(i)
                for i in (prow or {}).get("review_improvements") or []]
-    if not any(isinstance(f, dict) and f.get("patch") and not f.get("kind") for f in findings) \
-            and not any(isinstance(i, dict) and i.get("patch") for i in pending):
+    if not any(isinstance(f, dict) and (f.get("patch") or f.get("edits")) and not f.get("kind") for f in findings) \
+            and not any(isinstance(i, dict) and (i.get("patch") or i.get("edits")) for i in pending):
         return None
+    projects = _records.row_projects(prow)
+    if len(projects) == 1 and prow.get("branch") and prow.get("worktree") and judged:
+        root = _records.task_root(cid, projects[0])               # the diff of an `edits` fix is built from the reviewed head's own files
+        findings, pending = build_edits(root, str(judged), findings), build_edits(root, str(judged), pending)
     items = judge(findings, prow, max_lines(), pending)
     entry = {"round": round_no, "head": str(judged or ""), "mode": run_mode, "at": time.time(), "items": items, "state": "", "why": "", "commit": ""}
-    projects = _records.row_projects(prow)
     candidates = [i for i in items if i["verdict"] == "candidate"]
     patch_of = {i["index"]: (pending[i["index"] - len(findings)] if i.get("improvement") else findings[i["index"]])["patch"] for i in candidates}
     why = ""
@@ -190,7 +247,9 @@ def apply_round(cid, prow, judged, authors, round_no):
     blocking = [i for i in items if not i.get("improvement")]
     entry["author_round_saved"] = bool(blocking) and all(i["verdict"] in (CLEAN, APPLIED) for i in blocking)
     applied = {i["index"] for i in candidates if i["verdict"] == APPLIED} if run_mode == "on" and commit else set()
-    prow["review_findings"] = [dict(f, applied=commit) if n in applied and isinstance(f, dict) else f for n, f in enumerate(findings)]
+    # a finding keeps the diff built from its edits (the author's round reads it) and not the edits themselves
+    prow["review_findings"] = [dict({k: v for k, v in f.items() if k != "edits"}, **({"applied": commit} if n in applied else {})) if isinstance(f, dict) else f
+                               for n, f in enumerate(findings)]
     prow["review_improvements"] = [_findings.without_patch(dict(i, applied=commit) if len(findings) + n in applied else i) if isinstance(i, dict) else i
                                    for n, i in enumerate(pending)]
     prow[LOG_KEY] = (list(prow.get(LOG_KEY) or []) + [entry])[-LOG_KEEP:]
@@ -214,5 +273,5 @@ def apply_round(cid, prow, judged, authors, round_no):
     return entry
 
 
-__all__ = ["APPLIED", "AUTHORS_KEY", "CLEAN", "KEYS", "LINES_SETTING", "LOG_KEEP", "LOG_KEY", "NOT_CLEAN", "NO_PATCH", "OUTSIDE", "SCRIPT", "SETTING", "TOO_BIG",
-           "apply_round", "apply_script", "judge", "max_lines", "mode", "read_answer"]
+__all__ = ["APPLIED", "AUTHORS_KEY", "CLEAN", "KEYS", "LINES_SETTING", "LOG_KEEP", "LOG_KEY", "NOT_CLEAN", "NO_PATCH", "OUTSIDE", "READ_SCRIPT", "SCRIPT", "SETTING", "TOO_BIG",
+           "apply_round", "apply_script", "build_edits", "judge", "max_lines", "mode", "read_answer", "read_files"]

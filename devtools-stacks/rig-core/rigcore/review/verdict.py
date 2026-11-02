@@ -26,9 +26,20 @@ from rigcore import room as _room
 # rig-prompts-2026-10-04-review-prompts-disagree-on-what-a-finding-is: v2 states the one finding rule
 # (`brief.FINDING_RULE`): blocker|major only, `where` a path:line. A changed schema is a new name; v1 is still read. v3 adds `improvements` (the
 # non-blocking list, `brief.IMPROVEMENT_RULE`); v4 a finding's optional `patch` (rig-review-2026-10-27-a-finding-carries-its-fix). v5 an improvement's `patch`
-# (rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default). v4, v3, v2 and v1 are still read for the reviewers that were created with them.
+# (rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default). v6 `edits` (rig-review-2026-11-02-a-reviewers-fix-is-a-find-and-replace-not-a-diff). v5, v4, v3, v2 and v1 are still read for the reviewers that were created with them.
 REVIEW_TOOL = _brief.REVIEW_TOOL_NAME
-REVIEW_TOOL_NAMES = (REVIEW_TOOL, "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
+REVIEW_TOOL_NAMES = (REVIEW_TOOL, "submit_review_v5", "submit_review_v4", "submit_review_v3", "submit_review_v2", "submit_review_v1")
+_EDITS_SPEC = {
+    "type": "array",
+    "description": _brief.EDITS_RULE,
+    "items": {
+        "type": "object",
+        "properties": {"file": {"type": "string", "description": "Path of the file, as in the repo."},
+                       "find": {"type": "string", "description": "The exact text to replace; occurs once in the file."},
+                       "replace": {"type": "string", "description": "The text that stands there instead."}},
+        "required": ["file", "find", "replace"],
+    },
+}
 REVIEW_TOOL_SPEC = {
     "name": REVIEW_TOOL,
     "description": "Submit the review verdict, once, as your last action. Only these fields are read.",
@@ -51,7 +62,7 @@ REVIEW_TOOL_SPEC = {
                                   "description": ("path:line of a line inside the diff, or of a caller the diff "
                                                   "should have changed.")},
                         "what": {"type": "string", "description": "What is wrong -> the exact fix."},
-                        "patch": {"type": "string", "description": _brief.PATCH_RULE},
+                        "edits": _EDITS_SPEC,
                     },
                     "required": ["severity", "where", "what"],
                 },
@@ -67,7 +78,7 @@ REVIEW_TOOL_SPEC = {
                         "kind": {"type": "string", "enum": list(_findings.IMPROVEMENT_KINDS)},
                         "where": {"type": "string", "description": "path:line of a changed file."},
                         "what": {"type": "string", "description": "The weak spot -> the exact change."},
-                        "patch": {"type": "string", "description": _brief.PATCH_RULE},
+                        "edits": _EDITS_SPEC,
                     },
                     "required": ["kind", "where", "what"],
                 },
@@ -121,7 +132,7 @@ def review_tool_call(ev):
         if not what:
             continue
         findings.append(_findings.with_patch({"severity": severity, "where": str(item.get("where") or "").strip()[:120],
-                                              "what": what[:400]}, item.get("patch")))
+                                              "what": what[:400]}, item.get("patch"), item.get("edits")))
     # the v3 tool's `improvements` ride after the findings as `minor` items tagged with their `kind`: the landing tells them from a finding by that
     # tag and files them (`review.improvements`); they are never shown to the author as findings (`blocking`)
     findings += _findings.improvement_findings(args.get("improvements"))
