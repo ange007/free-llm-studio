@@ -2117,14 +2117,29 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   by itself: a move is `POST /api/dash/task-edit` (the owner's commit path above, one commit per task, a draft with no acceptance or no known severity is
   refused by name and the rest still go).
 - Read: `GET /api/dash/proposed` (`rigcore.panel.proposed`, read-only, no token, cached 20 s; `taskedit.apply` drops the entry) answers `{total, projects:
-  [{project, count, tasks}], severities}`. A row: id, title, `severity` (canonical; the file's own word in `severity_given`) and the file's `priority`
+  [{project, count, held, tasks}], severities, stale_days}`. A row: id, title, `severity` (canonical; the file's own word in `severity_given`) and the file's `priority`
   (`P3`), `source` (else `generated_by`), `proposed_on`, `depends_on`, `parent` (a `parent:` or a title "Improvements after <task>"), the first paragraph,
-  `age_days` (from `proposed_on`, else the file's mtime, `age_from` says which) and `missing` (`acceptance`, `severity`: what the queue would refuse).
+  `age_days` (`age_from` says from what: see the 2026-11-02 rule below), `held`, `ready` and `missing` (`acceptance`, `severity`: what the queue would refuse).
   It reads the project's canonical tree the way the tasks page does (`docs/TASKS/proposed/*.md` through `rigcore.common.taskfile`); `README.md` and names
   that are not task ids are skipped. `/api/now` carries `proposed` (the total) for the badge. Both routes are rooms-only (`ROOM_PATHS`).
+- Rule (2026-11-02, owner report "the buttons do nothing, drafts are stale, «не готова» says what is not so"):
+  - A project whose checkout stands on no working branch is `held` (`taskedit.held`: the rig's own tree, which rig-ship keeps at the installed commit). Its
+    drafts are listed with no «у чергу»/«відхилити», no tick box and no readiness mark, under one sentence saying why; `task-edit` answers `409 held` before
+    anything else. They are decided in the rig repository (rig-ops `proposal_decide`, the `rig-proposals` skill) and shipped. Measured: 205 of 381 drafts
+    were there, every press on them failed at the commit; no room ever takes a rig task, so their 160 `no_check` and 114 `outside_project` marks meant nothing.
+  - A write that changes what a cached answer reads drops its key (`_CACHE.pop`); review-server's cache counts the drops and never stores an answer whose
+    key was dropped while it was produced (the list takes ~2 s, a move 1-4 s: a list read before the move was stored after it and the card came back).
+    A new draft (`add-task`) drops `dash_proposed` too.
+  - Age: `proposed_on:`, else the day git added the file to `proposed/` (`age_from: git`; 66 rig drafts had a file time from the last checkout), else the
+    file's time. A draft older than the setting `tasks.proposal_stale_days` (30) is marked «застаріла» and the «старші за N дн» chip shows only those
+    (`#stale=1`). Nothing is closed by itself: a stale draft is re-measured and decided by the `rig-proposals` skill.
+  - The readiness check (`taskready`) counts an exact command in the acceptance as a check (`npm|pnpm|yarn run <script>`, `npx <tool>`, `sk-run`, and
+    `grep`/`git`/`node`/`find`/... written as code or after `run:`), and calls a file of another project (`libs/php-foundation/...` from kontrl, or a path
+    labelled `[project X]`) `other_repo`, not `evidence_missing`. On the 176 drafts of the application projects: `no_check` 35 -> 23, `evidence_missing`
+    33 -> 11, ready 122 -> 130.
 - Deploy set: `rigcore` (`rig-core/install --ref <sha>`), `review-server` (route wiring; rig-ship), `review-panel/{panel.js,panel.css,taskctl.js}` and
   `pages/{proposed,projects,now}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_proposed.py`,
-  `tests/tier2/test_proposed_api.py`, `tests/tier3/test_proposed_page.py`.
+  `tests/tier2/test_proposed_api.py`, `tests/tier3/test_proposed_page.py`, `tests/test_proposals_page_2026_11_02.py`.
 
 ### The panel's optional password and the IDE key (2026-10-21)
 - Rule: the panel has an optional password (off until the owner sets one on `/settings`, "Access") and a separate gateway key for IDEs (on `/providers`,
