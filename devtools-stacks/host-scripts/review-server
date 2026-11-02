@@ -2773,6 +2773,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:                                      # noqa: BLE001
                 info, status = {}, ""
             tags = info.get("tags") or {}
+            already = _ownerstarts.noop_answer(data, status, ROOM_BUSY)     # a queued start whose room resumed while it waited: done, not refused
+            if already:
+                return self._json(*already)
             held = working_refusal(parts.path, action, str(tags.get("project") or ""), str(tags.get("task") or ""), cid)
             if held:
                 return self._json(*held)
