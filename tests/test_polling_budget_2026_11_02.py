@@ -34,37 +34,37 @@ def test_a_stopped_room_that_did_not_change_costs_no_request_on_the_next_build(m
     calls = _panel(monkeypatch)
     conv = {"id": "aaaa1111", "updated_at": "2026-11-02T10:00:00Z", "execution_status": "finished"}
     mine = {"token": "tok"}
-    assert dr._asked(conv, mine) == (7, {"spend": 1.5})
-    assert dr._asked(conv, mine) == (7, {"spend": 1.5})
+    assert dr._room_counts(conv, mine) == (7, {"spend": 1.5})
+    assert dr._room_counts(conv, mine) == (7, {"spend": 1.5})
     assert calls == {"count": 1, "activity": 1}
-    dr._asked(dict(conv, updated_at="2026-11-02T10:05:00Z"), mine)           # it moved: asked again
+    dr._room_counts(dict(conv, updated_at="2026-11-02T10:05:00Z"), mine)           # it moved: asked again
     assert calls == {"count": 2, "activity": 2}
-    dr._asked(dict(conv, execution_status="paused"), mine)                    # its status moved too
+    dr._room_counts(dict(conv, execution_status="paused"), mine)                    # its status moved too
     assert calls["count"] == 3
 
 
 def test_a_live_room_is_asked_at_most_once_a_minute_and_a_failed_answer_is_not_kept(monkeypatch):
     calls = _panel(monkeypatch)
     live = {"id": "bbbb2222", "updated_at": "t1", "execution_status": "running"}
-    dr._asked(live, {})
-    dr._asked(dict(live, updated_at="t2"), {})                                # newer, but within the minute
+    dr._room_counts(live, {})
+    dr._room_counts(dict(live, updated_at="t2"), {})                                # newer, but within the minute
     assert calls["count"] == 1
     seen, _at, steps, did = dr._ASKED["bbbb2222"]
     dr._ASKED["bbbb2222"] = (seen, time.time() - dr.LIVE_TTL_S - 1, steps, did)
-    dr._asked(live, {})
+    dr._room_counts(live, {})
     assert calls["count"] == 2
 
     def refuse(token):
         raise RuntimeError("gateway down")
     _panel(monkeypatch, activity=refuse)
-    dr._asked({"id": "cccc3333", "updated_at": "t", "execution_status": "finished"}, {"token": "k"})
+    dr._room_counts({"id": "cccc3333", "updated_at": "t", "execution_status": "finished"}, {"token": "k"})
     assert "cccc3333" not in dr._ASKED
 
 
 def test_the_room_memory_is_bounded(monkeypatch):
     _panel(monkeypatch)
     for number in range(dr._ASKED_MAX + 50):
-        dr._asked({"id": "r%d" % number, "updated_at": "t", "execution_status": "finished"}, {})
+        dr._room_counts({"id": "r%d" % number, "updated_at": "t", "execution_status": "finished"}, {})
     assert len(dr._ASKED) <= dr._ASKED_MAX
 
 

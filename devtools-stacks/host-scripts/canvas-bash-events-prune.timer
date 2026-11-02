@@ -2,6 +2,7 @@
 Description=Prune the agent-server bash event files every 30 minutes
 
 [Timer]
+OnActiveSec=5min
 OnBootSec=5min
 OnUnitActiveSec=30min
 

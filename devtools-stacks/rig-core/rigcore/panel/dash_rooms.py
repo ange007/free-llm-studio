@@ -27,7 +27,7 @@ _ASKED_MAX = 1000
 _ASKED = {}      # cid -> (what the answer was read at, when, steps, did): the panel process's one memory of what each room did
 
 
-def _asked(conv, mine):
+def _room_counts(conv, mine):
     """`(steps, did)` of one room: the canvas's `/events/count` and, for a room with its own key, the gateway's `/user/daily/activity`
     (one request each; 2026-11-02: 1281 activity calls in 3 min, each a ~1 s spend query in the gateway's database). A room that is not
     live and whose `updated_at`, status and key are what they were when last read reuses that answer; a live room reuses it for
@@ -138,10 +138,10 @@ def dash_rooms():
                 duration = max(0, int(ended - started))
             except Exception:                                     # noqa: BLE001
                 duration = None
-            # What the canvas and the gateway say a room did is asked once per change (`_asked`): a stopped room whose
+            # What the canvas and the gateway say a room did is asked once per change (`_room_counts`): a stopped room whose
             # `updated_at` has not moved costs no request on the next build, a live one at most one per `LIVE_TTL_S`.
             mine = keys.get(str(conv["id"]).replace("-", "")[:8]) or {}
-            steps, did = _asked(conv, mine)
+            steps, did = _room_counts(conv, mine)
             # rig-panel-53: kind and the gate, from the same kind_of()/room_gate() the other two views use.
             # A reviewer's own tags carry `reviewof` (bridge.py's TAG_FIELDS mirrors the goal record's
             # `review_of` under that compacted name); a task room carries none - `kind_of()` itself is

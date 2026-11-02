@@ -2,6 +2,7 @@
 Description=Apply the last quiet mode Home Assistant asked for: at boot (the CPU comes up at full speed) and hourly
 
 [Timer]
+OnActiveSec=30s
 OnBootSec=30s
 OnUnitActiveSec=1h
 
