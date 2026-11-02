@@ -248,7 +248,8 @@ ALLOWED = (
     ("rigcore/git.py", "plumbing", "keep", "BRANCH_HEAD_TTL_S HYGIENE_FILE_TTL_S"),    # polling budget: how old a branch head / a project's hygiene file read may be
     ("rigcore/common/diskcache.py", "plumbing", "keep", "PRUNE_AFTER_S"),             # polling budget: an entry of the shared cache folder nobody wrote in this long is deleted
     ("rigcore/review/independence.py", "plumbing", "keep", "SPEND_ROWS_TTL_S"),   # polling budget: a key alias's spend rows are read once per this
-    ("rigcore/decide.py", "plumbing", "keep", "NOTE_GIVE_UP_S"),    # a fix note whose room cannot be read this long is set aside: the room is gone
+    ("rigcore/decide.py", "plumbing", "keep", "NOTE_GIVE_UP_S"),
+    ("rigcore/panel/taskfix.py", "plumbing", "keep", "DEADLINE_S ROUND_MIN_S"),     # how long the suggest-a-fix call to the lead lane may take in all, and the least one round gets; decides no work    # a fix note whose room cannot be read this long is set aside: the room is gone
     ("rigcore/cards.py", "plumbing", "keep", "CARD_TICK_SECONDS"),
     ("rigcore/common/backoff.py", "F14", "fold", "BASE_SECONDS CAP_SECONDS"),
     ("rigcore/common/cause.py", "D07", "keep", "UNREAD_PARK_S"),
