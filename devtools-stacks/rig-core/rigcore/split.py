@@ -16,7 +16,9 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -34,6 +36,7 @@ import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
+import rigcore.common.taskstore as _taskstore
 import rigcore.common.treelease as _treelease
 
 # rig-model-2026-10-04-a-presiding-service-for-planning-and-review: the split asks the presiding lane `lead`
@@ -987,12 +990,54 @@ def _note_rig_writes(root, files):
 
 # one rig write into a checkout at a time: the tree lease (`rigcore.common.treelease`), see commit_files
 ADVANCE_WAIT_S = 300
+RIG_IDENT = ("rig-autodispatch", "rig-autodispatch@rig")       # the author of a commit no person asked for
+
+
+def commit_object(root, head, files, message, author, key="commit"):
+    """`(sha, why)`: a commit of `files` ({rel path: text or bytes; None removes it}) on top of `head`, made with a scratch index and git's object
+    plumbing - nothing is checked out and no ref moves (the caller lands it). Measured 2026-11-02 on CT 109 over the NFS projects share: the scratch
+    worktree this replaces took 88 s to check out kontrl's 1878 files and 22 s to remove them (pie-js 28 + 16 s), while the commit itself took 1 s, so
+    every panel edit of a kontrl task took about two minutes. A blob is hashed with its path (`--path`: the project's clean filters and line endings,
+    as `git add`), a file keeps its mode, a new one is 100644. No commit hook runs: none of the projects defines one (yorkie hooks with no
+    `gitHooks` in package.json), and a task file is never a project's code."""
+    scratch = tempfile.mkdtemp(prefix="rig-%s-" % (re.sub(r"[^A-Za-z0-9_.-]", "_", key)[:60] or "commit"))
+    env = {"GIT_INDEX_FILE": os.path.join(scratch, "index")}
+    fail = lambda step, err: ("", "%s failed: %s" % (step, str(err).strip()[:160]))          # noqa: E731
+    try:
+        code, _out, err = _taskstore.git(root, "read-tree", head, env=env)
+        if code != 0:
+            return fail("read-tree", err)
+        code, out, _err = _taskstore.git(root, "ls-files", "-s", "-z", "--", *files.keys(), env=env)
+        modes = {row.split("\t", 1)[1]: row.split(" ", 1)[0] for row in out.decode("utf-8", "replace").split("\0") if "\t" in row} if code == 0 else {}
+        rows = []
+        for rel, body in files.items():
+            if body is None:                       # a file the commit removes (a task closed by moving it to done/)
+                rows.append("0 %s\t%s\n" % (_taskstore.ZERO, rel))
+                continue
+            code, out, err = _taskstore.git(root, "hash-object", "-w", "--stdin", "--path", rel, data=body if isinstance(body, bytes) else str(body).encode("utf-8"))
+            if code != 0:
+                return fail("hash-object", err)
+            rows.append("%s %s\t%s\n" % (modes.get(rel, "100644"), out.decode("ascii", "replace").strip(), rel))
+        code, _out, err = _taskstore.git(root, "update-index", "--index-info", data="".join(rows).encode("utf-8"), env=env)
+        if code != 0:
+            return fail("update-index", err)
+        code, out, err = _taskstore.git(root, "write-tree", env=env)
+        if code != 0:
+            return fail("write-tree", err)
+        tree = out.decode("ascii", "replace").strip()
+        if tree == _taskstore.git(root, "rev-parse", head + "^{tree}")[1].decode("ascii", "replace").strip():
+            return "", "git commit failed: nothing to commit, the files are as the branch has them"
+        text = str(message)
+        return _taskstore.make_commit(root, tree, [head], text if text.endswith("\n") else text + "\n", tuple(author)[:2])
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def commit_files(root, scratch_base, key, files, message, rig=False, author=None):
-    """Write `files` ({rel path: text; None removes the file}) into the project's working branch as ONE commit, through a scratch
-    worktree and `merge --ff-only` - the owner's checkout is never written by hand. Returns (sha, "") or ("", why).
-    `author` is a (name, email) pair for a commit that is a person's (the panel's `owner`); none: the dispatcher's own name.
+    """Write `files` ({rel path: text; None removes the file}) into the project's working branch as ONE commit, built beside the checkout
+    (`commit_object`: a scratch index, no checkout) and landed by `merge --ff-only` - the owner's checkout is never written by hand. Returns (sha, "")
+    or ("", why). `author` is a (name, email) pair for a commit that is a person's (the panel's `owner`); none: the dispatcher's own name.
+    `scratch_base` names nothing on disk any more (kept for the callers); `key` names the scratch index's folder.
 
     `rig` is the CALLER's word that this write is the rig's (the scout, the splitter): the brief hash it produces is registered
     (`editsig.note_rig_write`), so only a hash nobody registered reads as an owner edit. This function is shared with the owner's panel edit,
@@ -1031,31 +1076,9 @@ def _commit_files_unlocked(root, scratch_base, key, files, message, rig, author)
     code, head = _git(root, "rev-parse", "HEAD")
     if code != 0:
         return "", "could not read HEAD"
-    head = head.strip()
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", key)[:100] or "split"
-    leaf = root.rstrip("/").rsplit("/", 1)[-1]
-    scratch = os.path.join(scratch_base, ".worktrees", "_split-%s" % safe, leaf)
-    _git(root, "worktree", "remove", "--force", scratch)
-    code, out = _git(root, "worktree", "add", "--detach", scratch, head, timeout=120)
-    if code != 0:
-        return "", "scratch worktree did not build: %s" % out.strip()[:160]
-    try:
-        for rel, body in files.items():
-            target = os.path.join(scratch, *rel.split("/"))
-            if body is None:                       # a file the commit removes (a task closed by moving it to done/)
-                os.remove(target)
-            else:
-                _fs.atomic_write(target, body)
-        code, out = _git(scratch, "add", "--", *files.keys())
-        if code != 0:
-            return "", "git add failed: %s" % out.strip()[:160]
-        code, out = _git(scratch, "commit", "-q", "-m", message, ident=tuple(author) if author else True)
-        if code != 0:
-            return "", "git commit failed: %s" % out.strip()[:160]
-        code, sha = _git(scratch, "rev-parse", "HEAD")
-        sha = sha.strip()
-    finally:
-        _git(root, "worktree", "remove", "--force", scratch)
+    sha, why = commit_object(root, head.strip(), files, message, author or RIG_IDENT, key)
+    if not sha:
+        return "", why
     _clear_stale_index_lock(root)
     # The advance writes these files into the owner's checkout: the ledger says the rig did it, so a leftover of a
     # refused advance reads as the rig's own (rigcore.merge.dirt), not as somebody's edit.
