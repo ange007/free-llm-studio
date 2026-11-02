@@ -627,7 +627,7 @@ def apply_conflict_patch(cid, project, branch, entry, title):
             "closing_note": row_now.get("outcome_note") or "",
         })
         move = _finish._task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
-                                                 _finish.parents_closed_by(task_slug, _squash.tree_of(scratch)), into='"$RIGMSG"')
+                                                 _finish.parents_closed_by(task_slug, _squash.scratch_tree(scratch)), into='"$RIGMSG"')
     committed = _canvas.oh_post("/bash/execute_bash_command",
                                 {"command": _squash.commit_script(canon, scratch, master_head_full, text, move), "timeout": 120}) or {}
     final_sha = _squash.read_commit(str(committed.get("stdout") or "") + str(committed.get("stderr") or ""))

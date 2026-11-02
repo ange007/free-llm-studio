@@ -675,7 +675,7 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
                 "closing_note": row.get("outcome_note") or "",
             })
             move = _task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
-                                             parents_closed_by(task_slug, _squash.tree_of(scratch)), into='"$RIGMSG"')
+                                             parents_closed_by(task_slug, _squash.scratch_tree(scratch)), into='"$RIGMSG"')
         committed = _canvas.oh_post("/bash/execute_bash_command",
                                     {"command": _squash.commit_script(canon, scratch, old_target, text, move), "timeout": 120}) or {}
         ctext = str(committed.get("stdout") or "") + str(committed.get("stderr") or "")

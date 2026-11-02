@@ -63,7 +63,7 @@ def scratch_dir(kind, cid, project):
                                    uuid.uuid4().hex[:8])
 
 
-def tree_of(scratch):
+def scratch_tree(scratch):
     """The directory a build wrote `docs/TASKS` into: where the task file moves and where the parents' facts are read."""
     return scratch + "/tree"
 
@@ -108,7 +108,7 @@ fi'''
 
 def build_script(canon, scratch, base_sha, branch, generated):
     """The scratch index at `base_sha` with the branch squashed onto it (`git merge-tree --write-tree`, nothing checked out), `docs/TASKS` of
-    the result written into `tree_of(scratch)`, NOT committed. A conflict whose every path is a generated one (`finish.generated_paths_for`)
+    the result written into `scratch_tree(scratch)`, NOT committed. A conflict whose every path is a generated one (`finish.generated_paths_for`)
     takes the base's copy; any other prints its paths. Prints `RIG_ADDED:<rc>` (the scratch index), `RIG_BRANCH:<branch head>`,
     `RIG_AUTOGEN:<paths>` or `RIG_CONFLICTS:<paths>`, then `RIG_BUILT`; a merge git cannot make at all (no such branch, unrelated
     histories) ends before `RIG_BUILT`."""
@@ -184,4 +184,4 @@ def prune_script(scratch):
 
 
 __all__ = ["ARCHIVE_PREFIX", "IDENT", "MERGED_LINE", "SCRATCH_PARENT", "TASKS_OUT", "apply_script", "archive_ref", "build_script",
-           "commit_script", "message", "prune_script", "read_build", "read_commit", "scratch_dir", "scratch_lines", "tree_of"]
+           "commit_script", "message", "prune_script", "read_build", "read_commit", "scratch_dir", "scratch_lines", "scratch_tree"]

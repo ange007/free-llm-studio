@@ -78,7 +78,7 @@ def _move_in(tree, src_rel, dst_rel):
         return False
     try:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        os.replace(src, dst)
+        shutil.move(src, dst)                                   # a file of the scratch tree, not a store
     except OSError:
         return False
     return True
