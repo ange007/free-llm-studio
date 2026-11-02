@@ -1118,6 +1118,12 @@ try:
 except Exception as _rigcore_proposed_error:                       # noqa: BLE001
     _rigcore_proposed = None
     RIGCORE_PROPOSED_WHY = str(_rigcore_proposed_error)[:200]
+# The Changelog page's answer (`GET /api/dash/changelog`), rigcore.panel.changelog: what each project's git history says was done. Its own guard too.
+try:
+    import rigcore.panel.changelog as _rigcore_changelog
+except Exception as _rigcore_changelog_error:                      # noqa: BLE001
+    _rigcore_changelog = None
+    RIGCORE_CHANGELOG_WHY = str(_rigcore_changelog_error)[:200]
 # The improvement tasks of merged tasks (rigcore.panel.improvefile): what the reviewers noticed that did not block, filed as ONE proposed task per merged task. Its own guard too.
 try:
     import rigcore.panel.improvefile as _rigcore_improvefile
@@ -2301,6 +2307,14 @@ class Handler(BaseHTTPRequestHandler):
             if _rigcore_proposed is None:
                 return self._json({"error": "rigcore.panel.proposed is not installed on this host: " + RIGCORE_PROPOSED_WHY}, 501)
             return self._json(_rigcore_proposed.proposed_answer())
+        if parts.path == "/changelog":
+            return self.send_page("changelog")
+        if parts.path == "/api/dash/changelog":
+            # What each project's git history says was done, read-only (rigcore.panel.changelog): one git log per project, kept 30 s.
+            if _rigcore_changelog is None:
+                return self._json({"error": "rigcore.panel.changelog is not installed on this host: " + RIGCORE_CHANGELOG_WHY}, 501)
+            body, status = _rigcore_changelog.changelog_answer(query)
+            return self._json(body, status)
         if parts.path == "/dash":
             return self.send_page("dash")
         if parts.path == "/api/dash/task-page":

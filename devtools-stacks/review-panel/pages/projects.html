@@ -90,7 +90,7 @@ addDict({
     pj_h_proj: "Проєкт", pj_h_open: "Відкриті задачі", pj_h_run: "Зараз працює", pj_h_merge: "Останнє злиття", pj_h_wait: "Найдовше чекає на мене",
     pj_held_pause: "кімнати призупинено", pj_open: "відкритих: {n}",pj_noopen: "відкритих немає", pj_noproject: "без проєкту", pj_empty: "Проєктів із задачами немає.",
     pj_more: "і ще {n}", pj_you: "тобі", pj_umbrella: "парасолька, етапів: {n}", pj_now: "щойно", pj_changed: "змінено {t}",
-    pj_closed: "Закриті: {week} за 7 днів, усього {total}", pj_closedShown: "Показано останні {shown} із {total}.",
+    pj_closed: "Закриті: {week} за 7 днів, усього {total}", pj_closedShown: "Показано останні {shown} із {total}.", pj_changelog: "повний журнал змін",
     pj_merged: "злито", pj_byHand: "закрито вручну", pj_summary: "що зроблено", pj_settings: "налаштування проєкту", pj_emptyN: "ще {n} без задач",
     pj_loadFail: "Не вдалося прочитати проєкти.", pj_proposed: "пропозицій: {n}", pj_proposedTitle: "Відкрити пропозиції цього проєкту",
     pol_auto: "Автоматизація", pol_off: "вимк", pol_auto_review: "авто-рев'ю", pol_auto_merge: "авто-злиття",
@@ -111,7 +111,7 @@ addDict({
     pj_h_proj: "Project", pj_h_open: "Open tasks", pj_h_run: "Running now", pj_h_merge: "Last merge", pj_h_wait: "Waiting longest for me",
     pj_held_pause: "running rooms paused", pj_open: "open: {n}",pj_noopen: "nothing open", pj_noproject: "no project", pj_empty: "No project has tasks.",
     pj_more: "and {n} more", pj_you: "you", pj_umbrella: "umbrella, stages: {n}", pj_now: "just now", pj_changed: "changed {t}",
-    pj_closed: "Closed: {week} in 7 days, {total} in all", pj_closedShown: "Showing the latest {shown} of {total}.",
+    pj_closed: "Closed: {week} in 7 days, {total} in all", pj_closedShown: "Showing the latest {shown} of {total}.", pj_changelog: "full changelog",
     pj_merged: "merged", pj_byHand: "closed by hand", pj_summary: "what was done", pj_settings: "project settings", pj_emptyN: "{n} more with no tasks",
     pj_loadFail: "Could not read the projects.", pj_proposed: "proposed: {n}", pj_proposedTitle: "Open this project's proposals",
     pol_auto: "Automation", pol_off: "off", pol_auto_review: "auto-review", pol_auto_merge: "auto-merge",
@@ -186,7 +186,8 @@ function closedHtml(p){
   const c = p.closed;
   if(!c.rows.length) return "";
   return "<details class=fold data-o='" + esc(p.project) + ":closed'" + openAttr(p.project + ":closed") + "><summary>" + esc(t("pj_closed", {week: c.week, total: c.total})) + "</summary>" +
-    c.rows.map(r => closedRowHtml(p, r)).join("") + (c.total > c.rows.length ? "<p class=sub>" + esc(t("pj_closedShown", {shown: c.rows.length, total: c.total})) + "</p>" : "") + "</details>";
+    c.rows.map(r => closedRowHtml(p, r)).join("") + (c.total > c.rows.length ? "<p class=sub>" + esc(t("pj_closedShown", {shown: c.rows.length, total: c.total})) + "</p>" : "") +
+    "<p class=sub><a href='/changelog#project=" + encodeURIComponent(p.project) + "'>" + esc(t("pj_changelog")) + "</a></p></details>";
 }
 
 const projectHtml = p => "<details class=proj data-o='" + esc(p.project) + "'" + openAttr(p.project) + ">" + summaryHtml(p, PJ.data.order) + "<div class=pbody>" + policyHtml(p.project) +

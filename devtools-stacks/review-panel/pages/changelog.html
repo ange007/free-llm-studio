@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>журнал змін</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout; the pills, folds and the phone bar are panel.css and panel.js's. */
+.cfilt{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;margin:0 0 var(--s-3)}
+.cfilt label{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;font-size:var(--fs-xs);color:var(--dim)}
+.cfilt select,.cfilt input{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-1) var(--s-2);min-height:32px;max-width:100%}
+.crow{display:grid;grid-template-columns:7em minmax(0,1fr);gap:0 var(--s-3);padding:var(--s-2) var(--s-3);border-top:1px solid var(--line)}
+#list>.crow:first-child{border-top:0}
+.cd{font-size:var(--fs-sm);color:var(--dim)}
+.ct{font-size:var(--fs-md);overflow-wrap:anywhere;max-width:var(--measure)}
+.cm{font-size:var(--fs-xs);color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
+.cm span+span::before{content:" \00B7 "}
+.tid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-sm);font-weight:600;color:var(--ink);text-decoration:none}
+.tid:hover{text-decoration:underline}
+.crow details.raw{margin-top:var(--s-1)}
+.crow details.raw>summary{cursor:pointer;font-size:var(--fs-sm);color:var(--dim);min-height:32px;display:flex;align-items:center}
+.crow .tab{font-size:var(--fs-sm);color:var(--dim);overflow-wrap:anywhere;max-width:var(--measure);white-space:pre-wrap}
+@media (pointer:coarse),(max-width:720px){
+  .cfilt select,.cfilt input{min-height:44px}
+  .crow{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <header class=page-head><div><h1 id=h1></h1>
+    <p class=sub id=sub></p></div></header>
+  <div class=err id=err hidden></div>
+  <div class=cfilt id=cfilt></div>
+  <div id=list><div class=sk></div><div class=sk style="width:62%"></div></div>
+  <p class=sub id=empty hidden></p>
+</main>
+
+<script>
+addDict({
+  uk: {
+    cl_title: "Журнал змін", cl_sub: "Що зроблено: коміти основної гілки кожного проєкту, найновіші першими. Одна злита задача: один коміт.",
+    cl_project: "Проєкт", cl_all: "усі проєкти", cl_since: "з", cl_until: "по", cl_empty: "За цим фільтром комітів немає.",
+    cl_loadFail: "Не вдалося прочитати журнал змін.", cl_notTask: "не задача", cl_summary: "що зроблено", cl_shown: "Показано: {n}.",
+    cl_merge: "злиття", cl_plain: "звичайний коміт",
+  },
+  en: {
+    cl_title: "Changelog", cl_sub: "What was done: the commits on each project's main branch, newest first. One merged task is one commit.",
+    cl_project: "Project", cl_all: "all projects", cl_since: "from", cl_until: "to", cl_empty: "No commit matches this filter.",
+    cl_loadFail: "Could not read the changelog.", cl_notTask: "not a task", cl_summary: "what was done", cl_shown: "Shown: {n}.",
+    cl_merge: "merge commit", cl_plain: "plain commit",
+  },
+});
+
+// The view is in the URL fragment (`#project=<name>&since=2026-10-01&until=2026-10-31`), so the Projects page can link to one project.
+const CL = {data: null, projects: [], f: {project: "", since: "", until: ""}};
+const list = $("list");
+
+function readHash(){
+  const q = new URLSearchParams(location.hash.replace(/^#/, ""));
+  CL.f = {project: q.get("project") || "", since: q.get("since") || "", until: q.get("until") || ""};
+}
+function writeHash(){
+  const q = new URLSearchParams();
+  Object.keys(CL.f).forEach(k => { if(CL.f[k]) q.set(k, CL.f[k]); });
+  history.replaceState(null, "", location.pathname + location.search + (q.toString() ? "#" + q.toString() : ""));
+}
+
+function filterHtml(){
+  const opts = ["<option value=''>" + esc(t("cl_all")) + "</option>"].concat(CL.projects.map(p => "<option" + (p === CL.f.project ? " selected" : "") + ">" + esc(p) + "</option>"));
+  return "<label>" + esc(t("cl_project")) + " <select data-f=project>" + opts.join("") + "</select></label>" +
+    "<label>" + esc(t("cl_since")) + " <input type=date data-f=since value='" + esc(CL.f.since) + "'></label>" +
+    "<label>" + esc(t("cl_until")) + " <input type=date data-f=until value='" + esc(CL.f.until) + "'></label>";
+}
+
+function rowHtml(r){
+  const what = r.kind === "task" ? "<a class=tid href='/task?project=" + encodeURIComponent(r.project) + "&task=" + encodeURIComponent(r.task) + "'>" + esc(r.task) + "</a>"
+    : "<span>" + esc(t("cl_notTask")) + " (" + esc(t(r.kind === "merge" ? "cl_merge" : "cl_plain")) + ")</span>";
+  return "<div class=crow data-sha='" + esc(r.sha) + "'><div class=cd>" + esc(r.date) + "</div><div><div class=ct>" + esc(r.title) + "</div>" +
+    "<div class=cm><span>" + esc(r.project) + "</span><span>" + what + "</span><span><code>" + esc(r.sha.slice(0, 8)) + "</code></span></div>" +
+    (r.summary ? "<details class=raw><summary>" + esc(t("cl_summary")) + "</summary><div class=tab>" + foreign(r.summary) + "</div></details>" : "") + "</div></div>";
+}
+
+function draw(){
+  const d = CL.data;
+  $("h1").textContent = t("cl_title");
+  $("sub").textContent = t("cl_sub") + (d ? " " + t("cl_shown", {n: d.count}) : "");
+  if(!$("cfilt").innerHTML) $("cfilt").innerHTML = filterHtml();
+  if(!d) return;
+  list.innerHTML = d.rows.map(rowHtml).join("");
+  $("empty").hidden = d.rows.length > 0;
+  $("empty").textContent = t("cl_empty");
+  applyTitle();
+}
+
+async function load(){
+  try{
+    const q = new URLSearchParams(CL.f);
+    const d = await get("/api/dash/changelog?" + q.toString());
+    if(d.error){ $("err").hidden = false; $("err").innerHTML = esc(t("cl_loadFail")) + " " + foreign(d.error); return; }
+    $("err").hidden = true;
+    if(!CL.f.project) CL.projects = d.projects;           // the project list is what the unfiltered answer has a history for
+    if(CL.f.project && !CL.projects.includes(CL.f.project)) CL.projects.push(CL.f.project);
+    CL.data = d;
+    $("cfilt").innerHTML = filterHtml();
+    draw();
+  } catch(error){
+    $("err").hidden = false; $("err").textContent = t("cl_loadFail");
+  }
+}
+function onLang(){ $("cfilt").innerHTML = filterHtml(); draw(); }
+
+document.body.addEventListener("change", event => {
+  const el = event.target.closest("[data-f]");
+  if(!el) return;
+  CL.f[el.dataset.f] = el.value;
+  writeHash();
+  load();
+});
+window.addEventListener("hashchange", () => { readHash(); load(); });
+
+readHash();
+applyAppearance();
+drawTopbar();
+load();
+</script>
