@@ -432,7 +432,7 @@ def gave_up_early(cid, row=None):
     branch = row.get("branch")
     if not branch or not projects:
         return False
-    if _git.branch_load(projects[0], branch) != 0:
+    if _git.branch_load(projects[0], branch, fresh=True) != 0:                 # decides a relaunch: never on a cached count
         return False
     return True
 

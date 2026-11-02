@@ -681,7 +681,7 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
         # A half-written tree is exactly the work a plan-less room has (nobody can commit before the end), so
         # there is no "wait for a boundary" here: no plan item exists whose closing would mark one.
         if not dirty:
-            empty = _git.branch_is_empty(cid, projects, row.get("branch"))
+            empty = _git.branch_is_empty(cid, projects, row.get("branch"), fresh=True)   # decides: never on a cached count
             if empty is not False:
                 return None                                      # empty branch, clean tree: nothing to hand over
     seen = row.get("handover_left")
