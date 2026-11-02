@@ -1090,6 +1090,10 @@ def plan_names(text):
     return found
 
 
+PLAN_COUNT_TTL_S = 60        # a plan's open-item count is read at most this often (goal-watch asked every 5 s per room: 2 shell calls each, ~1.3 a second)
+_PLAN_PATHS = {}             # (project, plan name) -> the path `find` resolved; dropped when the file is not there any more (a closed plan moves once)
+
+
 def open_plan_items(projects, names):
     """How many `- [ ]` are left in the named plans. None if the count could not be made."""
     if not names:
@@ -1098,6 +1102,19 @@ def open_plan_items(projects, names):
     counted = False
     for project in (projects or []):
         for name in names:
+            value = _common.cached("plan-left:%s/%s" % (project, name), PLAN_COUNT_TTL_S, lambda p=project, n=name: _plan_left(p, n))
+            if value is None:
+                continue
+            counted = True
+            total += value
+    return total if counted else None
+
+
+def _plan_left(project, name):
+    """The open `- [ ]` in one plan of one project: an int, or None when there is no plan file or it could not be read."""
+    for attempt in (0, 1):
+        path = _PLAN_PATHS.get((project, name))
+        if not path:
             # The name, not the path: closed plans move from the root into `docs/plans/`, and a hard path would
             # turn this into a silent "cannot count".
             found = _canvas.oh_post("/bash/execute_bash_command",
@@ -1107,25 +1124,33 @@ def open_plan_items(projects, names):
                              % (_config.CANVAS_PROJECT_ROOT, project, name), "timeout": 60}) or {}
             path = str(found.get("stdout") or "").strip().splitlines()
             path = path[0] if path else "%s/%s/%s" % (_config.CANVAS_PROJECT_ROOT, project, name)
-            try:
-                # grep -c exits with code 1 when it found zero lines, so `||` turned a closed plan into "did not
-                # read". We distinguish: no file — skip, no items — zero.
-                # We do not count what was deliberately deferred: a decision written into the plan is not a task.
-                # Otherwise the watchdog drives a run in circles over items we ourselves decided not to do.
-                command = ("if [ -f %s ]; then grep '^- \\[ \\]' %s | grep -civ -e відкладено -e deferred -e '(людина)' -e 'чекає людину' -e 'user:' || echo 0; else echo skip; fi"
-                           % (path, path))
-                out = _canvas.oh_post("/bash/execute_bash_command",
-                              {"command": command, "timeout": 40}) or {}
-                text = str(out.get("stdout") or out.get("output") or "").strip().splitlines()
-                value = (text or ["skip"])[-1].strip()
-            except Exception as e:                                # noqa: BLE001
-                _common.log("план:", str(e)[:100])
-                continue
-            if value == "skip" or not value.isdigit():
-                continue
-            counted = True
-            total += int(value)
-    return total if counted else None
+        value = _count_plan_items(path)
+        if value == "skip" and attempt == 0 and (project, name) in _PLAN_PATHS:
+            _PLAN_PATHS.pop((project, name), None)                # the plan moved: resolve it again, once
+            continue
+        if value.isdigit():
+            _PLAN_PATHS[(project, name)] = path
+            return int(value)
+        return None
+    return None
+
+
+def _count_plan_items(path):
+    """The grep's last output line for one plan file: a digit string, `skip` (no such file) or `` (could not read)."""
+    try:
+        # grep -c exits with code 1 when it found zero lines, so `||` turned a closed plan into "did not
+        # read". We distinguish: no file — skip, no items — zero.
+        # We do not count what was deliberately deferred: a decision written into the plan is not a task.
+        # Otherwise the watchdog drives a run in circles over items we ourselves decided not to do.
+        command = ("if [ -f %s ]; then grep '^- \\[ \\]' %s | grep -civ -e відкладено -e deferred -e '(людина)' -e 'чекає людину' -e 'user:' || echo 0; else echo skip; fi"
+                   % (path, path))
+        out = _canvas.oh_post("/bash/execute_bash_command",
+                      {"command": command, "timeout": 40}) or {}
+        text = str(out.get("stdout") or out.get("output") or "").strip().splitlines()
+        return (text or ["skip"])[-1].strip()
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("план:", str(e)[:100])
+        return ""
 
 
 def task_root(cid, project):
@@ -1419,6 +1444,19 @@ def chat_binding_exists(key):
     """Whether `STATE["bindings"]` (a chat or topic - never `STATE["rooms"]`) holds a truthy entry for
     `key`. Step 11's `dispatch._profile_for` used to read the dict directly; only records may."""
     return bool((_state.STATE.get("bindings") or {}).get(key))
+
+
+def drop_room_entries(cid):
+    """Stop supervising `cid`: remove every `STATE["rooms"]` entry that watches it (marked, so another process's older memory does not
+    bring it back). The canvas said 404 for it; `adopt_rooms` lists only the newest 100 and never lets go of the rest, so the bridge asked
+    for ~280 ids every 75 s, deleted rooms included (measured 2026-11-02). Returns how many were dropped."""
+    cid = str(cid or "")
+    keys = [k for k, v in list((_state.STATE.get("rooms") or {}).items()) if str((v or {}).get("conversation_id") or "") == cid]
+    for key in keys:                      # no LOCK here: `conversation_gone` (the caller) edits the state without it, and a read may be under it
+        _state.forget_key(_state.STATE, "rooms", key)
+    if keys:
+        _state.save_state(_state.STATE)
+    return len(keys)
 
 
 def drop_binding(key):
@@ -1742,4 +1780,4 @@ def migrate_chat(old_id, new_id):
     _common.log("chat", old_id, "-> supergroup", new_id, "| привʼязок перенесено:", moved)
 
 
-__all__ = ['PAUSE_SWEEP', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_is_open', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'conv_working_dir', 'decision_result', 'drop_binding', 'goal_ids', 'goal_lock', 'goal_path', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']
+__all__ = ['PAUSE_SWEEP', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_is_open', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'conv_working_dir', 'decision_result', 'drop_binding', 'drop_room_entries', 'goal_ids', 'goal_lock', 'goal_path', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']

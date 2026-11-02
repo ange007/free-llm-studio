@@ -35,6 +35,7 @@ def conversation_gone(cid):
     invisible and the topic turns into a stream of "conversation not found".
     """
     cid = str(cid)
+    _records.drop_room_entries(cid)       # a room watched without a topic is not asked about again (the canvas lists only 100, so nothing else lets it go)
     if cid in _GONE_TOLD:
         return
     _GONE_TOLD.add(cid)
