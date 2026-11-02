@@ -234,7 +234,7 @@ TARGET_LISTS = {
             room-superseded-close.timer room-tool-block room_keys.py shadow-diff shadow-log shadow-mirror shadow-resolve
             shadow-restore shadow-snap shadow-status shared-checkout-write-watch shared-map-gen site-watch
             sk-worktree-rooms sk-worktree-rooms.service sk-worktree-rooms.timer stack-update.sh stacks-backup
-            state-backup rig-state rig-state-check task-forge rig-taskstore""",
+            state-backup rig-state rig-state-check task-forge rig-taskstore canvas-bash-events-prune canvas-bash-events-prune.service canvas-bash-events-prune.timer""",
         "104": """envfile.py rig-failed-units rig-backup rig-backup-verify.service rig-backup-verify.timer rig-backup.service
             rig-backup.timer rig-inventory-local rig-stale-holds rigconf.py""",
         "105": """envfile.py mega-revert-watch rig-failed-units rig-backup rig-backup-offsite-watch.service rig-backup-offsite-watch.timer

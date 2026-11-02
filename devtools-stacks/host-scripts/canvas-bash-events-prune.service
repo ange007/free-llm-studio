@@ -1,0 +1,6 @@
+[Unit]
+Description=Delete the agent-server bash event files older than an hour (a full directory costs a core)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/canvas-bash-events-prune

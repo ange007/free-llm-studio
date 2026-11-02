@@ -1,0 +1,15 @@
+#!/bin/sh
+# canvas-bash-events-prune - delete the agent-server's bash event files older than KEEP_MIN minutes (CT 109).
+#
+# Measured 2026-11-02 (docs/research/2026-11-02-cpu-burners.md): /root/.openhands-canvas/agent-canvas/bash_events held 523,961 files
+# (2.6 GB, kept since 2026-10-19, ~260,000 new a day); every execute_bash_command scans the whole directory (0.94 s a scan), so the
+# agent-server burned one core around the clock and a bash call of `true` took 3-5 s. Nothing reads a finished command's file again;
+# the rooms' own conversation events keep their output.
+set -u
+DIR="${CANVAS_BASH_EVENTS:-/root/.openhands-canvas/agent-canvas/bash_events}"
+KEEP_MIN="${KEEP_MIN:-60}"
+[ -d "$DIR" ] || exit 0
+before=$(ls -f "$DIR" | wc -l)
+nice -n 19 ionice -c3 find "$DIR" -maxdepth 1 -type f -mmin +"$KEEP_MIN" -delete
+after=$(ls -f "$DIR" | wc -l)
+logger -t canvas-bash-events-prune "removed $((before - after)) bash event files older than ${KEEP_MIN} min, $after left"
