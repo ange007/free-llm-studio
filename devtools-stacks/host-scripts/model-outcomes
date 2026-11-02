@@ -131,6 +131,8 @@ def merged_from_git(rows):
     Returns how many were marked. A repository that cannot be read leaves a room as the record says (`rigcore.merge.seen.ask`)."""
     marked = 0
     for cid, row in rows.items():
+        if row.get("merged_git_key") == _seen.check_key(row):
+            continue                    # goal-watch already wrote git's answer for these heads (2026-11-02: 307 s a run to mark 0)
         merged, how = _seen.ask(cid, row, PROJECTS_ROOT)
         if merged:
             row["merged_git"], row["merged_via"] = True, "git:" + how
@@ -469,6 +471,11 @@ def lanes_left(row):
 # if one ever appears, is still read first; the spend log only fills the rooms it does not hold.
 SPEND_DAYS_ALL = 180
 _RF = None
+# A room's spend rows are kept here between runs. Measured 2026-11-02: one paged spend-log query per room took 4.3 s, 296 rooms ran past
+# the unit's 20 min timeout and every run failed. A room whose record has not changed since its rows were read, and whose last call was
+# already SPEND_QUIET_S old then, is not asked again.
+SPEND_CACHE = os.environ.get("MODEL_OUTCOMES_SPEND_CACHE", "/var/lib/review-server/model-outcomes-spend.json")
+SPEND_QUIET_S = 3600
 
 
 def room_failures_module():
@@ -501,6 +508,32 @@ def fetch_room_spend(cid, row):
     if rf is None:
         return None
     return rf.fetch_spend(rf.alias_of(cid, row, row.get("task")), days=SPEND_DAYS_ALL)
+
+
+def cached_spend_fetch(cache, now=None, changed_at=None, fetch=None):
+    """A `fetch(cid, row)` over `cache` ({cid: {"at", "last", "rows"}}, updated in place). `changed_at(cid)` is when the room's
+    record last changed (default: the goal file's mtime). Rows older than what a new read returns are kept: the log ages out."""
+    now = time.time() if now is None else now
+    fetch = fetch or fetch_room_spend
+    changed_at = changed_at or (lambda cid: os.path.getmtime(os.path.join(GOAL_DIR, cid + ".goal.json")))
+
+    def get(cid, row):
+        entry = cache.get(cid)
+        if entry:
+            try:
+                changed = changed_at(cid)
+            except OSError:
+                changed = now
+            if changed <= entry["at"] and entry["at"] - entry["last"] >= SPEND_QUIET_S:
+                return entry["rows"]
+        got = fetch(cid, row)
+        if got is None:
+            return entry["rows"] if entry else None
+        cut = min([t for t in (spend_time(r) for r in got) if t] or [float("inf")])
+        got = list(got) + [r for r in (entry or {}).get("rows") or [] if (spend_time(r) or 0) < cut]
+        cache[cid] = {"at": now, "last": max([t for t in (spend_time(r) for r in got) if t] or [0]), "rows": got}
+        return got
+    return get
 
 
 def spend_deployment(spend_row):
@@ -734,7 +767,9 @@ def main():
     print("  %d room(s) merged by git that the record's flag does not say" % merged_from_git(rows))
     usage = load_json(ROOM_MODEL_USAGE, {})
     if os.environ.get("MODEL_OUTCOMES_SPEND", "1") != "0":
-        spend = usage_from_spend(rows, since_days)
+        cache = load_json(SPEND_CACHE, {})
+        spend = usage_from_spend(rows, since_days, fetch=cached_spend_fetch(cache))
+        _fs.write_json(SPEND_CACHE, {cid: entry for cid, entry in cache.items() if cid in rows})
         for window in ("since", "all_time"):
             filled = dict(spend[window])
             filled.update(usage.get(window) or {})                 # a real usage file wins per room
