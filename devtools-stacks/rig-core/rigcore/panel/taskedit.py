@@ -62,7 +62,7 @@ def readiness(root, text, tree=None):
     return finding_rows(_taskready.check_ready_text(root, text, tree=tree))
 
 
-def held(root):
+def tree_held(root):
     """Whether this door can never commit in the tree at `root`: a git checkout that stands on no working branch (`split.working_branch`) - the rig's own
     tree, which rig-ship holds at the installed commit. Its tasks are moved in the rig's repository (rig-ops `proposal_decide`) and shipped; asked first, so
     a press there is told that at once instead of after the readiness question and a failed commit (2026-11-02: 205 of 381 drafts were there)."""
@@ -185,7 +185,7 @@ def apply(data):
     found = where(root, task)
     if not found:
         return _say("no_task")
-    if held(root):
+    if tree_held(root):
         return _say("held", project=project)
     if len(found) > 1:
         return _say("duplicate", names=", ".join("%s (%s)" % (state, rel) for state, rel in found))

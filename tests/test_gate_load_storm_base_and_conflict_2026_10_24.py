@@ -199,4 +199,4 @@ def test_the_red_gate_key_names_the_conflict_so_it_is_answered_once():
 def test_the_merge_no_longer_dedups_on_a_resolver_that_never_started():
     src = conftest.read_source(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "merge", "finish.py"))
     assert '(_cause.conflict_in_hand(entry) or entry.get("state") == "rejected")' in src
-    assert 'state="unstarted"' in src
+    assert '"state": "unstarted"' in src

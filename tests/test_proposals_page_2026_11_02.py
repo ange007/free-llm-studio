@@ -62,10 +62,10 @@ def test_an_answer_produced_while_its_key_was_dropped_is_handed_out_but_never_st
 
 def test_a_checkout_on_no_branch_is_held_and_its_drafts_carry_no_move_and_no_readiness(tmp_path):
     root = _repo(tmp_path / "rig", {"docs/TASKS/proposed/rig-a.md": _draft("rig-a", "evidence:\n  - \"/etc/rig.conf holds it\"\n")})
-    assert taskedit.held(str(root)) is False, "a checkout on its branch is not held"
+    assert taskedit.tree_held(str(root)) is False, "a checkout on its branch is not held"
     _git(root, "checkout", "-q", "--detach")
-    assert taskedit.held(str(root)) is True
-    assert taskedit.held(str(tmp_path / "plain")) is False, "a folder that is no git checkout is not what rig-ship holds"
+    assert taskedit.tree_held(str(root)) is True
+    assert taskedit.tree_held(str(tmp_path / "plain")) is False, "a folder that is no git checkout is not what rig-ship holds"
     [row] = pp.read_project(str(root), "rig", NOW)
     assert (row["held"], row["ready"]) == (True, []), "no room takes a rig task: the readiness of a room is not its mark"
     answer = pp.read_all(str(tmp_path), ["rig"], NOW, stale=30)

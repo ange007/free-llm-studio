@@ -97,7 +97,7 @@ def _added_epochs(root):
 def read_row(path, project, task, now, root=None, tree=None, added=None, held=False):
     """The row of one proposed task file at `path`, or None when the file cannot be read. `root` is the project's tree (the readiness check reads it; without
     it the row carries no `ready`), `tree` its `taskready.project_tree` when the caller makes many rows of one project. `added`: a function answering when
-    git added the file (`_added_epochs`), asked only for a draft with no `proposed_on:`. `held`: the project's tree is one the panel commits nothing in (`taskedit.held`): the row
+    git added the file (`_added_epochs`), asked only for a draft with no `proposed_on:`. `held`: the project's tree is one the panel commits nothing in (`taskedit.tree_held`): the row
     carries no `ready` (no room takes it from there) and no move."""
     meta, text = _taskfile.read_task(path, READ_LIMIT)
     if text == "" and meta is None:
@@ -142,7 +142,7 @@ def read_project(root, project, now):
     names = [name for name in _fs.names(folder, ".md") if _taskedit.ID_RE.match(name[:-3]) and name != "README.md"]
     if not names:
         return []
-    rows, tree, held, epochs = [], _taskready.project_tree(root), _taskedit.held(root), []
+    rows, tree, held, epochs = [], _taskready.project_tree(root), _taskedit.tree_held(root), []
 
     def added_of(name):
         def at():
@@ -169,7 +169,7 @@ def stale_days():
 
 def read_all(projects_root, projects, now=None, stale=None):
     """`{total, projects: [{project, count, held, tasks}], severities, stale_days}`: every project of `projects` (names under `projects_root`) that has a
-    proposed task, the project with the most first. `held`: its tree is one the panel commits nothing in (`taskedit.held`, the rig's own)."""
+    proposed task, the project with the most first. `held`: its tree is one the panel commits nothing in (`taskedit.tree_held`, the rig's own)."""
     now = time.time() if now is None else now
     found = []
     for project in projects:

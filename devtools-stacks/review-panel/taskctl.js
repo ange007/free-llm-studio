@@ -464,7 +464,7 @@ const TaskCtl = (() => {
     (held ? "<span class=sub data-held>" + esc(heldLine(held)) + "</span>" : "") + "</div>";
 
   // The three controls of a proposed task: queue it, reject it (asks why), open its task page (`href`: the page's own link to it). `held`: its project's tree
-  // is one the panel commits nothing in (the rig's own, `taskedit.held`): only "open" - a queue or reject there could never land.
+  // is one the panel commits nothing in (the rig's own, `taskedit.tree_held`): only "open" - a queue or reject there could never land.
   const proposalButtons = (project, task, href, held) => "<div class=tbtns>" + (held ? "" : button("queue", project, task, t("tc_q_btn")) + button("reject", project, task, t("tc_rj_btn"))) +
     "<a class=btn data-open href='" + esc(href) + "'>" + esc(t("tc_open_btn")) + "</a></div>";
 
