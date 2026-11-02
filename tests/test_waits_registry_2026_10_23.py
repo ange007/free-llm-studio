@@ -244,9 +244,7 @@ ALLOWED = (
     ("rigcore/canvas.py", "plumbing", "keep", "PAGE_TOLD_TTL_S ROOM_STEP_DOWN_S ROOM_STEP_TIMEOUT_S ROOM_STEP_TTL_S"),
     ("rigcore/panel/dash_rooms.py", "plumbing", "keep", "LIVE_TTL_S"),      # polling budget: how old a live room's steps and activity may be before they are asked again
     ("rigcore/panel/taskrows.py", "plumbing", "keep", "TASKS_TTL_S"),       # polling budget: the age `/api/tasks` may serve
-    ("rigcore/records.py", "plumbing", "keep", "PLAN_COUNT_TTL_S PLAN_PATH_TTL_S"),   # polling budget: how often a plan's open items are counted, how long its path is kept (both shared by every process)
-    ("rigcore/git.py", "plumbing", "keep", "BRANCH_HEAD_TTL_S HYGIENE_FILE_TTL_S"),    # polling budget: how old a branch head / a project's hygiene file read may be
-    ("rigcore/common/diskcache.py", "plumbing", "keep", "PRUNE_AFTER_S"),             # polling budget: an entry of the shared cache folder nobody wrote in this long is deleted
+    ("rigcore/records.py", "plumbing", "keep", "PLAN_COUNT_TTL_S"),         # polling budget: how often a plan's open items are counted
     ("rigcore/review/independence.py", "plumbing", "keep", "SPEND_ROWS_TTL_S"),   # polling budget: a key alias's spend rows are read once per this
     ("rigcore/decide.py", "plumbing", "keep", "NOTE_GIVE_UP_S"),    # a fix note whose room cannot be read this long is set aside: the room is gone
     ("rigcore/cards.py", "plumbing", "keep", "CARD_TICK_SECONDS"),

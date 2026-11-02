@@ -552,7 +552,7 @@ def _rebind_approval(cid, before, project):
     """The rig's own clean-up commit only takes junk off the branch, so a review that approved the head before it still
     approves the head after it: without this the clean-up would make the approval stale ("a new review is needed") and a
     reviewed room would wait for a second review of a diff that got smaller."""
-    after = str(_git.branch_head(cid, project, fresh=True) or "")
+    after = str(_git.branch_head(cid, project) or "")
     if not before or not after or before == after:
         return
     row = _records.recall_goal(cid) or {}
@@ -583,7 +583,7 @@ def hygiene_clean_branch(cid, row, project, findings):
             hit = next((l for l in lines if l and not l.startswith("!") and path_is_junk(p, [l])), None)
             if hit:
                 patterns[p] = hit
-    before = str(_git.branch_head(cid, project, fresh=True) or "")
+    before = str(_git.branch_head(cid, project) or "")
     try:
         out = _canvas.oh_post("/bash/execute_bash_command",
                               {"command": _clean_script(root, branch, paths, patterns), "timeout": 180}) or {}
@@ -639,7 +639,7 @@ def hygiene_check(cid):
         if any(c for c in cleaned):
             findings = _scan_all(cid, projects, branch)
             try:
-                head_now = str(_git.branch_head(cid, projects[0], fresh=True) or "")
+                head_now = str(_git.branch_head(cid, projects[0]) or "")
             except Exception:                                     # noqa: BLE001
                 pass
     line = hygiene_summary_line(findings)

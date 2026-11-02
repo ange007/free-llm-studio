@@ -47,7 +47,6 @@ import rigcore.common.attemptrank as _attemptrank
 import rigcore.panel.ending as _ending
 import rigcore.common.parked as _parked
 import rigcore.common.projectmode as _projectmode
-import rigcore.common.places as _places
 import rigcore.common.scrub as _scrub
 import rigcore.panel.stages as _stages
 import rigcore.panel.working as _working
@@ -215,15 +214,6 @@ def _tried(rooms):
                                           "note": _scrub.plain(r.get("outcome_note") or r.get("merge_why") or "", 160)} for r in rows[:TRIED_SHOWN]]}
 
 
-def _ran_since(refusal, *rooms):
-    """Whether a room moved on after the owner's start was refused (`refusal["at"]`): its `updated` stamp is later, so it ran or was acted on since and the
-    refusal is no longer the news (a refused decision is not judged like this: its card key says when its card moved on). An unreadable stamp keeps it."""
-    at = _places.epoch(refusal.get("at"))
-    if at is None:
-        return False
-    return any(stamp is not None and stamp > at for stamp in (_places.epoch((room or {}).get("updated")) for room in rooms))
-
-
 def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False, tried=None, writing=None,
           refused=None, queued=None):
     card = {"id": "%s:%s/%s" % (kind, project, row.get("id") or room.get("room_id") or ""), "kind": kind,
@@ -236,13 +226,10 @@ def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gat
     last = last or room                   # the task's newest room: how the last attempt ended is its fact, not the file's mark
     if last.get("fail_detail") or room.get("fail_detail"):
         card["error"] = _scrub.error(last.get("fail_detail") or room["fail_detail"])
-    about = _scrub.plain(row.get("about"), 400)          # what the task was to do: its own file's summary, so the card says it without a trip to the task page
-    if about:
-        card["about"] = about
     if refused:                         # the owner's last action on this room was refused and the card has not moved on (`decisions.last_refusal`)
         card["refused"] = dict(refused, text=_scrub.scrub(refused.get("text"), 400))
-    if queued and not (queued.get("state") == "refused" and _ran_since(queued, last, room)):
-        card["queued"] = dict(queued, text=_scrub.scrub(queued.get("text"), 400))   # the owner's start that met a full rig waits for the next free lane, or the door refused it then (`ownerstarts`)
+    if queued:                          # the owner's start that met a full rig waits for the next free lane, or the door refused it then (`ownerstarts`)
+        card["queued"] = dict(queued, text=_scrub.scrub(queued.get("text"), 400))
     if ask:
         card["ask"] = {key: ask[key] for key in ("question", "options", "multi", "default", "wait_minutes", "chosen")}
         # a question the bridge kept no text for (a prose one) is said to be missing, never shown as empty; a

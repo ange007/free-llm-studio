@@ -25,7 +25,7 @@ addDict({
     e_review: "Кімната закінчила, але рев'ю просило правки. Їх уже {rounds} {rounds|раз|рази|разів} віддавали кімнаті, і rig далі не йде.",
     e_partial: "Кімната сама сказала, що зробила лише частину. Її слова нижче.", e_blocked: "Кімната сама сказала, що не змогла продовжити. Її слова нижче.",
     e_red: "Кімната закінчила, але прогін або перевірка червоні.",
-    i_taskSays: "слова задачі", i_reasonWhy: "чому", i_taskIs: "Що задача мала зробити",
+    i_taskSays: "слова задачі",
     dc_merge: "зливаю", dc_fix: "передаю правки задачі", dc_overrule: "перекриваю рев'ю", dc_park: "лишаю гілку", dc_other: "виконую рішення",
     tr_deciding: "{verb}… {t}", tr_deciding_queued: "рішення прийнято, rig ще не взяв його… {t}", tr_deciding_slow: "{verb}… {t}: rig не відповів понад 5 хв, але рішення не втрачено",
     i_infoLine: "Scout вибрав це сам; перевизнач, якщо не згоден:", i_assume: "змінити", i_noteTitle: "Рішення для задачі", i_notePh: "Що вирішено? Це піде в файл задачі.",
@@ -113,7 +113,7 @@ addDict({
     e_review: "The room finished, but the review asked for changes. They were handed to the room {rounds} time(s) already, and the rig goes no further.",
     e_partial: "The room itself said it did only part of the work. Its words are below.", e_blocked: "The room itself said it could not go on. Its words are below.",
     e_red: "The room finished, but its run or check is red.",
-    i_taskSays: "the task's words", i_reasonWhy: "why", i_taskIs: "What the task was to do",
+    i_taskSays: "the task's words",
     dc_merge: "merging", dc_fix: "handing the changes to the task", dc_overrule: "overruling the review", dc_park: "keeping the branch", dc_other: "carrying out the decision",
     tr_deciding: "{verb}… {t}", tr_deciding_queued: "decision received, the rig has not taken it yet… {t}", tr_deciding_slow: "{verb}… {t}: the rig has not answered in over 5 min, but the decision is not lost",
     i_infoLine: "The scout chose these itself; override one if you disagree:", i_assume: "change", i_noteTitle: "Decision for the task", i_notePh: "What is decided? It goes into the task file.",
@@ -230,9 +230,7 @@ const Cards = (() => {
   const href = c => c.href || (c.room ? "/task?cid=" + encodeURIComponent(c.room) : "/task?" + new URLSearchParams({project: c.project, task: c.task}));
 
   // The room's own words, in the language it wrote them, folded: they are evidence, not the card's message.
-  const flat = x => String(x || "").split(/\s+/).join(" ").trim();
-  // the gate's reason (`reason.vars.why`) is shown once, as the reason: the room's own words are not folded again when they say the same
-  const says = c => c.why && flat(c.why) !== flat(((c.reason || {}).vars || {}).why) ? "<details class=says><summary>" + esc(t("i_roomSays")) + "</summary><div class=why>" + foreign(c.why) + "</div></details>" : "";
+  const says = c => c.why ? "<details class=says><summary>" + esc(t("i_roomSays")) + "</summary><div class=why>" + foreign(c.why) + "</div></details>" : "";
   // The owner's last action on this room that was refused or failed (`c.refused`, rigcore.panel.decisions): a red line on the card until the
   // card's state moves on - a refusal is never only a toast that came and went (2026-10-31: refused merges came back as the same card).
   function refusedHtml(r){
@@ -253,9 +251,7 @@ const Cards = (() => {
   }
   // The task file's own words a reason quotes (a decision's, a contradiction's, what blocks it): foreign text, folded.
   const fold = (summary, raw) => raw ? "<details class=says><summary>" + esc(summary) + "</summary><div class=why>" + foreign(raw) + "</div></details>" : "";
-  const taskSays = reason => { const v = (reason && reason.vars) || {}; return v.what ? fold(t("i_taskSays"), v.what) : fold(t("i_reasonWhy"), v.why); };
-  // What the task was to do: the task file's own summary (`c.about`), a link to the task page.
-  const aboutHtml = (c, href) => c.about ? "<div class=about data-about>" + esc(t("i_taskIs")) + ": <a href='" + esc(href) + "'>" + esc(c.about) + "</a></div>" : "";
+  const taskSays = reason => { const v = (reason && reason.vars) || {}; return fold(t("i_taskSays"), v.what || v.why); };
   // What a task page offers elsewhere: the decisions in its Review section, "open the file" in its header. It shows each once.
   const DECISIONS = ["merge", "fix", "overrule", "park", "reviewer", "open"];
 
@@ -306,7 +302,7 @@ const Cards = (() => {
     }
     const text = reasonText(c);
     const body = (c.kind === "confirm" && c.pending ? "<div class=q><code>" + esc(c.pending) + "</code></div>" : "") +
-      (text ? "<div class=rs>" + text + "</div>" : "") + aboutHtml(c, href) + (c.kind !== "confirm" ? taskSays(c.reason) : "") +
+      (text ? "<div class=rs>" + text + "</div>" : "") + (c.kind !== "confirm" ? taskSays(c.reason) : "") +
       (c.kind !== "confirm" ? says(c) : "") + (c.kind === "gaveup" ? triedHtml(c) : "") + failHtml(c.error) + refusedHtml(c.refused) + queuedHtml(c.queued);
     const reason = c.kind === "confirm"
       ? "<input type=text data-reason placeholder='" + esc(t("i_reasonPh")) + "' aria-label='" + esc(t("i_reasonPh")) + "'>" : "";

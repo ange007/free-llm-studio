@@ -473,7 +473,7 @@ def autofix_gate_run(cid, row=None):
                                  files=len(touched), n=total_lines, sha=head_sha or "?")
     row["autofix_files"] = ",".join(touched)
     row["autofix_committed"] = True
-    row["autofix_head"] = str(_git.branch_head(cid, project, fresh=True) or head_now)  # the commit moved the head on
+    row["autofix_head"] = str(_git.branch_head(cid, project) or head_now)  # the commit moved the head on
     _records.save_goal(cid, row)
     autofix_card_publish(cid, row["autofix_line"], tools_used, touched, total_lines, True)
     _common.log("autofix:", "%s: %s" % (str(cid)[:8], row["autofix_line"][:160]))

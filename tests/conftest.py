@@ -474,14 +474,6 @@ def _empty_snapshots():
 
 
 @pytest.fixture(autouse=True)
-def _disk_cache_folder(tmp_path, monkeypatch):
-    """`rigcore.common.diskcache` keeps what processes share in a folder: a test names its own, empty, so one test's reads never answer the next."""
-    folder = str(tmp_path) + "-disk-cache"
-    os.makedirs(folder, exist_ok=True)
-    monkeypatch.setenv("RIG_CACHE_DIR", folder)
-
-
-@pytest.fixture(autouse=True)
 def _goal_watch_files(tmp_path, monkeypatch):
     """goal-watch.py keeps its run locks and the reviewer-window file at fixed host paths; a test names its own."""
     folder = str(tmp_path) + "-goal-watch"                       # beside tmp_path, so a test that lists tmp_path sees nothing

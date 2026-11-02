@@ -1,13 +1,9 @@
 """The polling budget (2026-11-02, docs/research/2026-11-02-cpu-burners.md): what the rig may ask per room per refresh. Tier 1, no network."""
 import time
-
-import pytest
 from types import SimpleNamespace
 
 import conftest  # noqa: F401
-from rigcore import git
 from rigcore import records
-from rigcore.common import diskcache
 from rigcore import room as room_mod
 from rigcore.common import state as _state
 from rigcore.panel import dash_rooms as dr
@@ -104,87 +100,37 @@ def test_tasks_cached_builds_once_through_the_panels_warm_cache(monkeypatch):
     assert len(built) == 1
 
 
-# ------------------------------------------------------------------ 4. a plan is counted once a minute, by every process
-
-def _plan_post(sent, counted="3\n", found="/p/proj/docs/plans/PLAN-a.md\n"):
-    def post(path, body):
-        sent.append(body["command"])
-        return {"stdout": found} if body["command"].startswith("find") else {"stdout": counted}
-    return post
-
+# ------------------------------------------------------------------ 4. a plan is counted once a minute
 
 def test_open_plan_items_resolves_the_path_once_and_counts_once_per_ttl(monkeypatch):
     sent = []
-    monkeypatch.setattr(records._canvas, "oh_post", _plan_post(sent))
+
+    def post(path, body):
+        sent.append(body["command"])
+        return {"stdout": "/p/proj/docs/plans/PLAN-a.md\n"} if body["command"].startswith("find") else {"stdout": "3\n"}
+    monkeypatch.setattr(records._canvas, "oh_post", post)
+    records._PLAN_PATHS.clear()
+    records._common._CACHE.clear()
     assert records.open_plan_items(["proj"], ["PLAN-a.md"]) == 3
     assert records.open_plan_items(["proj"], ["PLAN-a.md"]) == 3
     assert len(sent) == 2                                                     # one find + one grep for any number of asks
-    monkeypatch.setattr(records, "PLAN_COUNT_TTL_S", 0)                       # the count expired: the path is still known
+    records._common._CACHE.clear()                                            # the count expired: the path is still known
     assert records.open_plan_items(["proj"], ["PLAN-a.md"]) == 3
     assert len(sent) == 3 and sent[2].startswith("if [ -f")
 
 
-def test_two_fresh_processes_share_the_plan_count(monkeypatch):
-    """goal-watch is a new process every few seconds: nothing in memory survives, so the second ask must be answered from the state folder."""
-    sent = []
-    monkeypatch.setattr(records._canvas, "oh_post", _plan_post(sent))
-    assert records.open_plan_items(["proj"], ["PLAN-a.md"]) == 3
-    records._common._CACHE.clear()                                            # a fresh process: no memory at all
-    monkeypatch.setattr(records._canvas, "oh_post", lambda *a, **k: pytest.fail("a shell call for an answer the state folder holds"))
-    assert records.open_plan_items(["proj"], ["PLAN-a.md"]) == 3
-
-
 def test_a_plan_that_moved_is_found_again_once(monkeypatch):
-    sent = []
-    monkeypatch.setattr(records._canvas, "oh_post", _plan_post(sent))
-    diskcache.disk_cached("plan-path:proj/PLAN-a.md", 3600, lambda: "/p/proj/PLAN-a.md")        # it lived in the root before it was closed
-
     def post(path, body):
         cmd = body["command"]
         if cmd.startswith("find"):
             return {"stdout": "/p/proj/docs/plans/PLAN-a.md\n"}
         return {"stdout": "skip\n" if "/p/proj/PLAN-a.md" in cmd else "0\n"}
     monkeypatch.setattr(records._canvas, "oh_post", post)
+    records._common._CACHE.clear()
+    records._PLAN_PATHS.clear()
+    records._PLAN_PATHS[("proj", "PLAN-a.md")] = "/p/proj/PLAN-a.md"        # it lived in the root before it was closed
     assert records.open_plan_items(["proj"], ["PLAN-a.md"]) == 0
-    assert diskcache.disk_cached("plan-path:proj/PLAN-a.md", 3600, lambda: None) == "/p/proj/docs/plans/PLAN-a.md"
-
-
-# ------------------------------------------------------------------ 4b. a head and a hygiene file are read once per burst, by every process
-
-def test_a_branch_head_is_read_once_per_ttl_and_fresh_reads_again(monkeypatch):
-    sent = []
-
-    def post(path, body):
-        sent.append(body["command"])
-        return {"stdout": "h%d\n" % len(sent)}
-    monkeypatch.setattr(git._canvas, "oh_post", post)
-    assert [git.branch_head(None, "proj") for _ in range(5)] == ["h1"] * 5     # a burst of gate readers: one shell call
-    assert len(sent) == 1
-    assert git.branch_head(None, "proj", fresh=True) == "h2"                   # the rig just committed: the live head, and it is what is kept now
-    assert git.branch_head(None, "proj") == "h2"
-    clock = [time.time() + git.BRANCH_HEAD_TTL_S + 1]
-    monkeypatch.setattr(diskcache.time, "time", lambda: clock[0])              # the TTL passed: a moved head is seen
-    assert git.branch_head(None, "proj") == "h3"
-
-
-def test_a_failed_head_read_is_not_kept(monkeypatch):
-    monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: None)
-    assert git.branch_head(None, "proj") is None
-    monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: {"stdout": "abc\n"})
-    assert git.branch_head(None, "proj") == "abc"
-
-
-def test_a_projects_hygiene_file_is_read_once_per_ttl(monkeypatch):
-    sent = []
-
-    def post(path, body):
-        sent.append(body["command"])
-        return {"stdout": "# note\n*.tmp\n"}
-    monkeypatch.setattr(git._canvas, "oh_post", post)
-    assert git.hygiene_project_overrides("proj") == ["*.tmp"]
-    assert git.hygiene_project_overrides("proj") == ["*.tmp"]
-    assert len(sent) == 1
-
+    assert records._PLAN_PATHS[("proj", "PLAN-a.md")] == "/p/proj/docs/plans/PLAN-a.md"
 
 
 # ------------------------------------------------------------------ 5. a deleted room is not watched any more
