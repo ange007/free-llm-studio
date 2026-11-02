@@ -21,6 +21,46 @@ import rigcore.panel.roomadmission as _roomadmission
 import rigcore.panel.taskclose as _taskclose
 
 
+LIVE_STATES = ("running", "idle")
+LIVE_TTL_S = 60
+_ASKED_MAX = 1000
+_ASKED = {}      # cid -> (what the answer was read at, when, steps, did): the panel process's one memory of what each room did
+
+
+def _asked(conv, mine):
+    """`(steps, did)` of one room: the canvas's `/events/count` and, for a room with its own key, the gateway's `/user/daily/activity`
+    (one request each; 2026-11-02: 1281 activity calls in 3 min, each a ~1 s spend query in the gateway's database). A room that is not
+    live and whose `updated_at`, status and key are what they were when last read reuses that answer; a live room reuses it for
+    `LIVE_TTL_S`. An answer that failed is not kept."""
+    cid = str(conv["id"])
+    token = mine.get("token") or ""
+    seen = (str(conv.get("updated_at") or ""), str(conv.get("execution_status") or ""), token)
+    now = time.time()
+    hit = _ASKED.get(cid)
+    if hit:
+        live = seen[1] in LIVE_STATES
+        if (live and now - hit[1] < LIVE_TTL_S and hit[0][2] == token) or (not live and hit[0] == seen):
+            return hit[2], hit[3]
+    steps, did, whole = 0, {}, True
+    try:
+        answer = _legacy_panel.canvas("/api/conversations/%s/events/count" % cid, timeout=30)
+        steps = int(answer) if isinstance(answer, (int, float)) else int(answer.get("count") or 0)
+    except Exception:                                             # noqa: BLE001
+        whole = False
+    # `/user/daily/activity` answers spend, tokens, successes and refusals together, where `/key/spend/report` and
+    # `/global/spend/report` are both Enterprise-gated on this licence.
+    if token and _legacy_panel.room_keys is not None:
+        try:
+            did = _legacy_panel.room_keys.activity(token)
+        except Exception:                                         # noqa: BLE001 - a count is not worth failing the whole page for
+            whole = False
+    if whole:
+        if len(_ASKED) >= _ASKED_MAX:                             # bounded: the canvas holds ~270, a deleted room's entry is the one to go
+            _ASKED.pop(next(iter(_ASKED)), None)
+        _ASKED[cid] = (seen, now, steps, did)
+    return steps, did
+
+
 def dash_rooms():
     """The conversations the server holds, with what they cost and how far they got."""
     def produce():
@@ -98,23 +138,10 @@ def dash_rooms():
                 duration = max(0, int(ended - started))
             except Exception:                                     # noqa: BLE001
                 duration = None
-            steps = 0
-            try:
-                answer = _legacy_panel.canvas("/api/conversations/%s/events/count" % conv["id"], timeout=30)
-                steps = int(answer) if isinstance(answer, (int, float)) else int(answer.get("count") or 0)
-            except Exception:                                     # noqa: BLE001
-                steps = 0
-            # This room's own key, if it has one, and what the gateway says it did. One request per
-            # room: `/user/daily/activity` answers spend, tokens, successes and refusals together,
-            # where `/key/spend/report` and `/global/spend/report` are both Enterprise-gated on this
-            # licence (`403 … You must be a LiteLLM Enterprise user to use this feature`).
+            # What the canvas and the gateway say a room did is asked once per change (`_asked`): a stopped room whose
+            # `updated_at` has not moved costs no request on the next build, a live one at most one per `LIVE_TTL_S`.
             mine = keys.get(str(conv["id"]).replace("-", "")[:8]) or {}
-            did = {}
-            if mine.get("token") and _legacy_panel.room_keys is not None:
-                try:
-                    did = _legacy_panel.room_keys.activity(mine["token"])
-                except Exception:                                 # noqa: BLE001 - a count is not worth
-                    did = {}                                      # failing the whole page for
+            steps, did = _asked(conv, mine)
             # rig-panel-53: kind and the gate, from the same kind_of()/room_gate() the other two views use.
             # A reviewer's own tags carry `reviewof` (bridge.py's TAG_FIELDS mirrors the goal record's
             # `review_of` under that compacted name); a task room carries none - `kind_of()` itself is
