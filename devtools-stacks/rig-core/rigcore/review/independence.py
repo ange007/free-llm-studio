@@ -404,7 +404,28 @@ def last_round_at(row):
     return max(stamps) if stamps else None
 
 
+SPEND_ROWS_TTL_S = 120
+_SPEND_ROWS = {}       # (alias, days) -> (read at, rows): one alias is not read twice within a review pass
+
+
 def fetch_spend_rows(alias, days=3, call=None):
+    """`_read_spend_rows`, kept `SPEND_ROWS_TTL_S` per (alias, days): each read is a ~1 s `LIKE` query in the gateway's database (54 in 3 min,
+    2026-11-02). A read that failed (None) is not kept; a caller that passes its own `call` (tests) is never served from the keep."""
+    if call is not None or not alias:
+        return _read_spend_rows(alias, days=days, call=call)
+    now = time.time()
+    hit = _SPEND_ROWS.get((alias, days))
+    if hit and now - hit[0] < SPEND_ROWS_TTL_S:
+        return hit[1]
+    rows = _read_spend_rows(alias, days=days)
+    if rows is not None:
+        for key in [k for k, v in _SPEND_ROWS.items() if now - v[0] >= SPEND_ROWS_TTL_S]:
+            _SPEND_ROWS.pop(key, None)                            # bounded: only what is still fresh stays
+        _SPEND_ROWS[(alias, days)] = (now, rows)
+    return rows
+
+
+def _read_spend_rows(alias, days=3, call=None):
     """The room's spend rows by key alias through the management route `room-failures` uses; None when the host
     has no `room_keys` or the gateway does not answer. `call` replaces `room_keys.call` in tests."""
     if not alias:
