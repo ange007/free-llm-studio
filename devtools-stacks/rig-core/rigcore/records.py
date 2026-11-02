@@ -1103,7 +1103,7 @@ def open_plan_items(projects, names):
     counted = False
     for project in (projects or []):
         for name in names:
-            value = _diskcache.cached("plan-left:%s/%s" % (project, name), PLAN_COUNT_TTL_S, lambda p=project, n=name: _plan_left(p, n), keep_none=True)
+            value = _diskcache.disk_cached("plan-left:%s/%s" % (project, name), PLAN_COUNT_TTL_S, lambda p=project, n=name: _plan_left(p, n), keep_none=True)
             if value is None:
                 continue
             counted = True
@@ -1127,7 +1127,7 @@ def _plan_left(project, name):
     """The open `- [ ]` in one plan of one project: an int, or None when there is no plan file or it could not be read."""
     for attempt in (0, 1):
         asked = []
-        path = _diskcache.cached("plan-path:%s/%s" % (project, name), PLAN_PATH_TTL_S,
+        path = _diskcache.disk_cached("plan-path:%s/%s" % (project, name), PLAN_PATH_TTL_S,
                                  lambda: asked.append(1) or _find_plan(project, name), fresh=bool(attempt)) \
             or "%s/%s/%s" % (_config.CANVAS_PROJECT_ROOT, project, name)
         value = _count_plan_items(path)

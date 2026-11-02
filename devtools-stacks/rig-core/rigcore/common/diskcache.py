@@ -19,14 +19,14 @@ def _folder():
     return os.environ.get("RIG_CACHE_DIR") or os.path.join(os.path.dirname(_config.STATE_PATH), "cache")
 
 
-def _path(name):
+def _cache_path(name):
     return os.path.join(_folder(), hashlib.sha1(name.encode("utf-8")).hexdigest()[:24] + ".json")
 
 
-def cached(name, ttl, fn, fresh=False, keep_none=False):
+def disk_cached(name, ttl, fn, fresh=False, keep_none=False):
     """`fn()` kept `ttl` seconds. A None answer is not kept (the next ask reads again) unless `keep_none`: for a reader whose None is an answer."""
     name = _backend.cur_backend() + ":" + name
-    path = _path(name)
+    path = _cache_path(name)
     now = time.time()
     if not fresh:
         row = _fs.read_json(path, None, dict)
