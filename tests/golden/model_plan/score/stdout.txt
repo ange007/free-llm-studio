@@ -396,7 +396,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
    rig-model-54: 10 chain link(s) had a stale alias removed - a real deployment now fills that slot and no longer sits behind an alias shadowing it: code-fb2, code-fb3, code-fb4, plan-fb1, plan-fb2, plan-fb3, review-fb3, review-fb4 …
    ollama: 6 deployment(s) carry http://golden.invalid:11434 (6 changed)
    ollama: 2 deployment(s) set to ollama_chat/, num_ctx 8192, max_input_tokens 6144: bulk-fb6, fast-fb5
-   general_settings.scheduled_job_stagger set to {"enabled": false}: the proxy's own job scheduler loops for the whole repeated hour when summer time ends
+   general_settings.scheduled_job_stagger set to {"enabled": false} (why: PROXY_GENERAL_SETTINGS in modelplan/rows.py)
    local: context_window_fallbacks mirror the ordinary chain for bulk-fb1, fast-fb1 - an oversize prompt moves on instead of answering 400
    skipped snippet          openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
    skipped snippet-fb1      openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
