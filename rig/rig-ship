@@ -216,7 +216,8 @@ TARGET_LISTS = {
             rig-nfs-stall-proof rig-notify-unit-failed rig-rest-server.service rig-serial-log rig-serial-log@.service rig-storage-guard
             rig-storage-guard.service rig-storage-guard.timer rig-test-cap rig-update rig-update-status.service
             rig-update-status.timer rig-vhost-nfs-guard rig-watchdog-module.service rigguests.py
-            rig-mega-mount-guard rig-mega-mount-guard.service rig-mega-mount-guard.timer rigconf.py envfile.py""",
+            rig-mega-mount-guard rig-mega-mount-guard.service rig-mega-mount-guard.timer rigconf.py envfile.py
+            litellm-config-backup.service litellm-config-backup.timer""",
         "109": """ai baked-files bridge-apply canvas-agent-profiles canvas-lane-follow canvas-llm-profiles
             canvas-mcp-servers canvas-verify canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
             envfile.py rig-failed-units goal-watch-quiesce goal-watch-run infra_fault.py kit-export last-chance-key merge-crosscheck
@@ -620,6 +621,12 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/secretmask.py"] = Res("files", [
 # The one reader of a toolchain pack's manifest (rigcore/common/packspec.py, stdlib only), placed byte for byte beside the app host's rigpacks.py,
 # which imports it by bare name; rigcore imports the source itself. The two hosts read a pack through the same file (design 2026-10-25).
 EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packspec.py"] = Res("files", [Target("105", "/usr/local/lib/packspec.py", "write")], ("rigcore",), "")
+# A git store a crash left broken goes back to its last whole commit before its writer runs (rigcore/common/gitstore.py, stdlib only; 2026-11-02:
+# /etc/litellm/.git on 104 with empty objects and HEAD on an empty commit): the file beside the core's notify.py on the gateway, and the drop-in
+# that runs it before every `litellm-snapshot` (the core unit's writer; the repair is the rig's half, like the failure hook).
+EXACT[ROOT_PREFIX + "rig-core/rigcore/common/gitstore.py"] = Res("files", [Target("104", LITELLM_LIB_DIR + "/gitstore.py", "write")], ("rigcore",), "")
+EXACT[ROOT_PREFIX + "systemd/rig-dropins/litellm-snapshot.service.d/20-git-store-repair.conf"] = Res(
+    "files", [Target("104", SD + "/litellm-snapshot.service.d/20-git-store-repair.conf", "write")], (), "")
 # The one renderer of a pack from a template (rigcore/common/packtemplate.py): the app host's sandbox (packsandbox.py) renders a panel form's
 # candidate with it, the panel checks the same form with it, `rig/toolchain new` writes a pack folder with it.
 EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packtemplate.py"] = Res("files", [Target("105", "/usr/local/lib/packtemplate.py", "write")], ("rigcore",), "")

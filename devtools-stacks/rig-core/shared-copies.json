@@ -38,6 +38,14 @@
       "105": ["/usr/local/lib/packspec.py"]
     }
   },
+  "gitstore.py": {
+    "source": "devtools-stacks/rig-core/rigcore/common/gitstore.py",
+    "why": "a git store a crash left broken goes back to its last whole commit before its writer runs (2026-11-02, /etc/litellm/.git on the gateway); stdlib only, so the gateway runs this same file by path from litellm-snapshot's drop-in and imports filestore beside it",
+    "imports": ["filestore.py"],
+    "copies": {
+      "104": ["/usr/local/lib/free-llm/gitstore.py"]
+    }
+  },
   "projectsource.py": {
     "source": "devtools-stacks/rig-core/rigcore/common/projectsource.py",
     "why": "the one reader of the sync-unit registry and the global ignore list, and their translators to .megaignore and rclone filters (design 2026-10-25 project sources and sync, s4); stdlib only, so the app host's rig-projects imports this same file by bare name and reads its data from rig-sync/ beside it; its lease file is written by the filestore copy beside it",

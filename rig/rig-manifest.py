@@ -249,6 +249,7 @@ UNITS = [
     ("rig-dropins/litellm-reload-recheck.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/quota-replan.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/litellm-engine-watch.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
+    ("rig-dropins/litellm-snapshot.service.d/20-git-store-repair.conf", "the gateway's config store goes back to its last whole commit after a crash, before the core's snapshot writes it"),
 ]
 
 # `devtools-stacks/litellm` is the gateway host's `bin` directory as `stacks-backup` mirrors it, so a few

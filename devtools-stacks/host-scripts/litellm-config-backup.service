@@ -1,0 +1,14 @@
+[Unit]
+Description=Copy the LiteLLM config into the synced backup tree
+# The timer is Persistent, so after a stop that spanned midnight it fires at once on boot - 3 s after it on 2026-11-02, before pmxcfs
+# answered ("ipcc_send_rec[1] failed: Connection refused") and before the guests ran: the copy goes through `pct exec 104` and `pct exec 109`.
+# It waits for both, and a copy that still fails is tried again after a pause instead of waiting for a person.
+After=pve-cluster.service pve-guests.service
+StartLimitIntervalSec=2h
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/litellm-config-backup
+Restart=on-failure
+RestartSec=5min

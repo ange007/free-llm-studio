@@ -1,11 +1,17 @@
 [Unit]
 Description=Rate models by what their rooms achieved (writes /var/lib/review-server/model-outcomes.json)
+# The first pass after a boot reads every errored room through a canvas that is still busy coming up: on 2026-11-02 it ran out of its 20 min
+# (3 min of CPU, the rest waiting) and the unit failed until a person started it again. A pass that fails is tried again after a pause.
+StartLimitIntervalSec=3h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
 # flock -n -E 0: a pass that is still running (or a hand run) makes this one a quiet no-op, not a failed unit.
 ExecStart=/usr/bin/flock -n -E 0 /run/model-outcomes.lock /usr/local/bin/model-outcomes
 TimeoutStartSec=1200
+Restart=on-failure
+RestartSec=10min
 # The per-route first-round review verdicts (rig-model-2026-10-13-rate-author-routes-by-first-round-review-verdicts): shadow data for the
 # planner, kept beside the outcomes. `-` so a failure here never fails the outcomes unit.
 ExecStartPost=-/usr/local/bin/route-verdicts
