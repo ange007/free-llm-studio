@@ -2141,6 +2141,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `pages/{proposed,projects,now}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_proposed.py`,
   `tests/tier2/test_proposed_api.py`, `tests/tier3/test_proposed_page.py`, `tests/test_proposals_page_2026_11_02.py`.
 
+### The Changelog page: what was done, read from git (2026-11-02)
+- Rule: `/changelog` lists the commits of each project's main branch, newest first: date, project, the task id (linked to its task page) or «не задача», the
+  subject, the short sha and, for a task, an expandable «що зроблено». Filter by project and date range (kept in the fragment, `#project=<name>&since=&until=`);
+  the Projects page links each project's closed block to `/changelog#project=<name>`. It is in the projects section of the bar (no tab of its own: the bar is one row).
+- Read: `GET /api/dash/changelog?project=&since=YYYY-MM-DD&until=YYYY-MM-DD&limit=` (`rigcore.panel.changelog`, read-only, cached 30 s per query; limit 50, at most 500)
+  answers `{rows, count, projects}`; a row is `{project, sha, at, date, kind, task, subject, title, summary}`. ONE `git log` per project, never one per row.
+  The ref is the project's working branch (else main, master); the rig's own tree (held, detached at the installed commit) is read at HEAD.
+- Mapping: a task is one squashed commit (`merge/squash.message`): a single-parent commit whose subject is a task id and whose body has a `rooms:` and a `branch:`
+  line is `kind: task` (`title` = the body's first line when it says more than the id). A merge commit is `merge`, anything else `plain`: both listed, with no task.
+  `summary` is the Outcome of the task's file in `docs/TASKS/done/` (`dash_tables._parse_done_task`, the projects page's «що зроблено»), "" when it has none.
+- Deploy set: `rigcore` (`rig-core/install --ref <sha>`), `review-server`, `review-panel/panel.js`, `pages/{changelog,projects}.html` (rig-ship). Tests:
+  `tests/test_changelog_page_2026_11_02.py`, `tests/tier3/test_changelog_page.py`.
+
 ### The panel's optional password and the IDE key (2026-10-21)
 - Rule: the panel has an optional password (off until the owner sets one on `/settings`, "Access") and a separate gateway key for IDEs (on `/providers`,
   "Using the gateway from an IDE"). The master key is never shown. No password, key, cookie token or hash is printed, logged or put on MEGA: names,
