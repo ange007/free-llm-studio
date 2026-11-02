@@ -231,7 +231,6 @@
 "_stopped_refusal": "function",
 "_stores": "module",
 "_strip_outcome_stanza": "function",
-"_task_close_scratch_checkout": "function",
 "_task_ref_ok": "function",
 "_taskdone": "module",
 "_taskfile": "module",

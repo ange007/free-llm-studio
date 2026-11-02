@@ -120,25 +120,25 @@ def build_script(canon, scratch, base_sha, branch, generated):
 
 def apply_script(canon, scratch, base_sha, branch, patch):
     """The scratch index at `base_sha` with a resolver's `patch` applied to it (`git apply --cached`), `docs/TASKS` written out as in
-    `build_script`, NOT committed. Prints `ДОДАВ:<rc>`, `ГІЛКА:<branch head>`, `ЗАСТОСУВАВ:так|ні` (git's reason after `ні`), then the files
-    the patch changes after `===ФАЙЛИ===` and its `--shortstat` after `===СТАТИСТИКА===`."""
+    `build_script`, NOT committed. Prints `RIG_ADDED:<rc>`, `RIG_BRANCH:<branch head>`, `RIG_APPLIED:yes|no` (git's reason after `no`), then the files
+    the patch changes after `RIG_FILES` and its `--shortstat` after `RIG_STAT`."""
     q = shlex.quote
     b64 = base64.b64encode(str(patch).encode("utf-8")).decode("ascii")
-    return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="ДОДАВ:") + [
-        'git read-tree %s || { echo "ДОДАВ:1"; exit 0; }' % q(base_sha),
-        'echo "ДОДАВ:0"',
-        'echo "ГІЛКА:$(git rev-parse --verify -q %s)"' % q(branch),
+    return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="RIG_ADDED:") + [
+        'git read-tree %s || { echo "RIG_ADDED:1"; exit 0; }' % q(base_sha),
+        'echo "RIG_ADDED:0"',
+        'echo "RIG_BRANCH:$(git rev-parse --verify -q %s)"' % q(branch),
         'echo %s | base64 -d > "$S/patch"' % b64,
         'if git apply --cached "$S/patch" 2>"$S/patch.err"; then',
-        '  echo "ЗАСТОСУВАВ:так"',
+        '  echo "RIG_APPLIED:yes"',
         "else",
-        '  echo "ЗАСТОСУВАВ:ні"',
+        '  echo "RIG_APPLIED:no"',
         '  tail -c 2000 "$S/patch.err"',
         "fi",
         TASKS_OUT,
-        'echo "===ФАЙЛИ==="',
+        'echo "RIG_FILES"',
         "git diff --cached --name-only %s" % q(base_sha),
-        'echo "===СТАТИСТИКА==="',
+        'echo "RIG_STAT"',
         "git diff --cached --shortstat %s" % q(base_sha),
     ])
 

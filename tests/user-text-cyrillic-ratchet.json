@@ -19,7 +19,7 @@
 "devtools-stacks/rig-core/rigcore/git.py": 65,
 "devtools-stacks/rig-core/rigcore/handover.py": 71,
 "devtools-stacks/rig-core/rigcore/loop.py": 52,
-"devtools-stacks/rig-core/rigcore/merge/conflicts.py": 75,
+"devtools-stacks/rig-core/rigcore/merge/conflicts.py": 63,
 "devtools-stacks/rig-core/rigcore/merge/dirt.py": 20,
 "devtools-stacks/rig-core/rigcore/merge/finish.py": 65,
 "devtools-stacks/rig-core/rigcore/merge/policy.py": 74,
@@ -56,5 +56,5 @@
 "devtools-stacks/rig-core/rigcore/telegram/topics.py": 49,
 "devtools-stacks/rig-core/rigcore/telegram/transport.py": 5
 },
-"total": 1728
+"total": 1716
 }

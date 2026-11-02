@@ -582,11 +582,11 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
     badd, applied, branch_head = "", False, ""
     for line in btext.splitlines():
-        if line.startswith("ДОДАВ:"):
+        if line.startswith("RIG_ADDED:"):
             badd = line.split(":", 1)[1].strip()
-        elif line.startswith("ЗАСТОСУВАВ:"):
-            applied = line.split(":", 1)[1].strip() == "так"
-        elif line.startswith("ГІЛКА:"):
+        elif line.startswith("RIG_APPLIED:"):
+            applied = line.split(":", 1)[1].strip() == "yes"
+        elif line.startswith("RIG_BRANCH:"):
             branch_head = line.split(":", 1)[1].strip()
     if badd != "0":
         _prune_merge_worktree()
@@ -595,8 +595,8 @@ def apply_conflict_patch(cid, project, branch, entry, title):
         _prune_merge_worktree()
         return False, "патч не застосувався: %s" % " ".join(btext.split())[-300:], None
     # The files the patch itself touches, read off the index it staged - the same idea as the merge's own `candidate_files`.
-    _before, _, files_and_stat = btext.partition("===ФАЙЛИ===")
-    files_text, _, patch_diffstat = files_and_stat.partition("===СТАТИСТИКА===")
+    _before, _, files_and_stat = btext.partition("RIG_FILES")
+    files_text, _, patch_diffstat = files_and_stat.partition("RIG_STAT")
     patch_diffstat = patch_diffstat.strip()
     patch_files = set(ln.strip() for ln in files_text.splitlines() if ln.strip())
     # The task file's move to done/ rides in the same commit: an overlap on it refuses exactly like any other file the patch touches.
