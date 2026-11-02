@@ -12,6 +12,8 @@ evidence:
 acceptance: "A request that states how long its caller waits (a header the rig's clients send, e.g. `x-rig-deadline: <epoch>`, read like `spend_logs_metadata`) gets a chain clock no longer than that (`chain_deadline.budget_for` = the smaller of the lane's budget and the caller's); no link is opened after it; a core test shows a lead request with a 300 s caller deadline stopping at 300 s and one without the header keeping 900 s."
 generated_by: agent
 proposed_on: 2026-10-31
+status: done
+outcome: "core/litellm/chain_deadline.py reads the caller's x-rig-deadline header (DEADLINE_HEADER, caller_deadline) and bounds the chain clock by it; landed in b7805142 (core: pin e0644a1b). Triage 2026-11-02."
 ---
 
 # The chain walks on after the caller hung up

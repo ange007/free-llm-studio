@@ -11,6 +11,8 @@ generated_by: operator
 priority: P3
 estimate_h: 1
 proposed_on: 2026-10-27
+status: done
+outcome: "core/litellm/modelplan/chain.py is 720 lines (limit 800); last changed by 81a82a14 (core: pin 91597afc). Closed by the triage of 2026-11-02."
 ---
 
 # The chain module is over its own size limit

@@ -13,6 +13,8 @@ evidence:
 acceptance: "A deployment that answers HTTP 400 naming a request parameter it refuses (the model's own words, e.g. `invalid temperature`) is recorded from data (the probe or the failed-link stamps, not a model name), and model-plan writes that parameter into the row's `additional_drop_params`; `model-plan --dry-run` on the 2026-10-31 config shows `additional_drop_params: [temperature]` on the kimi-k3.1-pro rows and on no row whose model took `temperature: 0`; a core test feeds a recorded 400 and a recorded success and checks both rows. No provider or model name is written in code."
 generated_by: agent
 proposed_on: 2026-10-31
+status: done
+outcome: "core/litellm/param_refusal.py learns a refused parameter from the 400 answer and drops or coerces it per deployment; test core/tests/param-refusal.py; landed in b7805142 (core: pin e0644a1b). Triage 2026-11-02."
 ---
 
 # A head that refuses `temperature` fails every call that sends one
