@@ -3,6 +3,8 @@ severity: moderate
 priority: P2
 estimate_h: 1
 triage: "reader, writer, two rows done (panel/lane_setting.py, providers.html:970, provider-apply set_lanes). Left: step 4, `paid:` block in providers.example.yaml:161 and model-setup:173 (2026-10-13)"
+status: done
+outcome: "devtools-stacks/rig-core/rigcore/panel/lane_setting.py reads the lanes block (tests/test_lane_setting.py, tests/test_lane_setting_parity.py), providers.html shows it, and devtools-stacks/litellm/providers.yaml holds `lanes:` and no paid:/lead:/last_chance: block; landed in 966cec7e. Triage 2026-11-02."
 ---
 
 # The panel reads and writes `lanes:`, the setting the gateway now understands

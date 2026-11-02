@@ -36,6 +36,8 @@ proposed_on: 2026-09-24
 priority: P2
 estimate_h: 2
 triage: "narrowed: conflict apply/reject (bridge.py:8935 cfapply:/cfreject:) and 'resend the card' still Telegram-only (2026-10-13)"
+status: done
+outcome: "The panel carries the ending decisions without Telegram: devtools-stacks/rig-core/rigcore/panel/decisions.py and ending.py; landed in 966cec7e (rigcore: the bridge, rooms, reviews and merges). Earlier triage docs/research/triage-2026-10-13/panel-review-gate.md also said done. Triage 2026-11-02."
 ---
 
 # A room's ending decisions exist only as Telegram buttons

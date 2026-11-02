@@ -3,7 +3,6 @@ id: rig-model-2026-09-22-discovery-calls-groqs-free-models-paid-and-provider-app
 project: free-llm-studio
 source: measurement
 severity: major
-status: proposed
 evidence:
   - "Measured 2026-09-22 on a clean container (CT 111 `gateway-next`, litellm 1.102.0, one free-tier
     GROQ_API_KEY). `provider-discover groq`, verbatim: `groq           8 of its models need paid requests -
@@ -32,6 +31,8 @@ acceptance:
 priority: P2
 estimate_h: 2
 triage: "provider-discover:418-431 `reachable_rows` has no free-basket check; provider-apply:575 still `--write` (full replace) (2026-10-13)"
+status: done
+outcome: "core/litellm/provider-discover:411-455 (free_account, reachable_rows with free=True) no longer drops a free-tier key's priced listing and still drops usage_based_only rows; first carried by dd86dc80 (core: the pinned free-llm-core). Triage 2026-11-02."
 ---
 
 # Discovery calls Groq's free models paid, and `provider-apply` writes that
