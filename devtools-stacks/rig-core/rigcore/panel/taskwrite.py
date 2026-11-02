@@ -187,6 +187,7 @@ def _write_and_commit(root, target_path, body, task_id, queue, rows):
                        capture_output=True, text=True, timeout=30)
         return {"ok": False, "error": "git commit відмовив: %s" % (committed.stderr or "").strip()[:160]}, 500
     _legacy_panel._CACHE.pop("dash_tasks", None)
+    _legacy_panel._CACHE.pop("dash_proposed", None)             # `panel.proposed.CACHE_KEY`: a new draft shows on the Proposals page at once
     return {"ok": True, "id": task_id, "path": rel.replace(os.sep, "/"), "queue": queue, "findings": rows}, 200
 
 

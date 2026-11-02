@@ -38,7 +38,8 @@ def test_the_list_has_every_project_with_proposals_and_reads_only(review_server_
     before = (controls._commits(root), controls._git(root, "status", "--porcelain"))
     body = _proposed(base_url)
     assert [(entry["project"], entry["count"]) for entry in body["projects"]] == [("demo", 2), ("libs/lib-a", 1), ("other", 1)], body
-    assert body["total"] == 4 and body["severities"] == ["critical", "major", "moderate", "minor"]
+    assert body["total"] == 4 and body["severities"] == ["critical", "major", "moderate", "minor"] and body["stale_days"] == 30
+    assert [entry["held"] for entry in body["projects"]] == [False, False, False], "a checkout on its branch, and a folder with no git, are not held"
     assert _ids(body, "demo") == [IDEA, DRAFT], "most urgent first: a draft with no known severity is last"
     rows = {row["id"]: row for entry in body["projects"] for row in entry["tasks"]}
     assert (rows[IDEA]["title"], rows[IDEA]["severity"], rows[IDEA]["summary"], rows[IDEA]["missing"], rows[IDEA]["project"]) == ("An idea", "moderate", "Maybe.", [], "demo")
@@ -68,6 +69,22 @@ def test_a_move_to_the_queue_or_to_rejected_takes_the_task_off_the_list_and_off_
     assert status == 200 and rejected["state"] == "rejected" and (root / "docs" / "TASKS" / "rejected" / (DRAFT + ".md")).is_file()
     body = _proposed(base_url)
     assert body["total"] == 0 and body["projects"] == [] and get_json(base_url, "/api/now")[1]["proposed"] == 0
+
+
+def test_a_project_held_on_no_branch_lists_its_drafts_and_refuses_every_move_at_once(review_server_live):
+    # 2026-11-02: 205 of 381 drafts were in the rig's own tree, held on no branch by rig-ship: every queue and reject there failed at the commit.
+    base_url, token, rs, tmp_path = review_server_live
+    root = controls._world(rs, tmp_path)
+    controls._git(root, "checkout", "-q", "--detach")
+    rs._CACHE.pop("dash_proposed", None)
+    body = _proposed(base_url)
+    [entry] = [entry for entry in body["projects"] if entry["project"] == "demo"]
+    assert entry["held"] is True and [(row["held"], row["ready"]) for row in entry["tasks"]] == [(True, []), (True, [])], entry
+    before = (controls._commits(root), controls._git(root, "status", "--porcelain"))
+    for move in ({"to": "queue"}, {"to": "queue", "anyway": True}, {"to": "rejected", "note": "obsolete"}):
+        status, refused = controls._post(base_url, "/api/dash/task-edit", dict({"project": "demo", "task": IDEA}, **move), token)
+        assert status == 409 and refused["code"] == "held" and "demo" in refused["error"], refused
+    assert (controls._commits(root), controls._git(root, "status", "--porcelain")) == before and _ids(_proposed(base_url), "demo") == [IDEA, DRAFT]
 
 
 def test_a_move_needs_the_token_the_list_does_not(review_server_live):

@@ -166,6 +166,10 @@ SETTINGS = (
     Setting("tasks.split_above_h", "int", 6, "work", min=1, max=100, reload="tick",
             owner="rigcore.common.taskready (the readiness check; split.size_marker for the dispatcher's scout-first)",
             page={"section": "work", "widget": "stepper"}),
+    # 2026-11-02: 86 of 381 drafts were older than two weeks, the oldest 51 days; the Proposals page marks a draft older than this and filters by it.
+    Setting("tasks.proposal_stale_days", "int", 30, "work", min=1, max=365, reload="read",
+            owner="rigcore.panel.proposed (the Proposals page's stale mark and filter)",
+            page={"section": "work", "widget": "stepper"}),
     # 2026-10-23: the readiness check guards every road INTO the queue, but a task already there (or put there by hand) is still picked. `shadow` only says and
     # counts what the check would hold (`last.json` `ready_shadow`); `on` holds it. Measure first, then switch.
     Setting("tasks.queue_check", "choice", "off", "operator", options=("off", "shadow", "on"), reload="tick",

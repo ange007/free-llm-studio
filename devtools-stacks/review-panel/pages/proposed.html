@@ -47,6 +47,7 @@
 .pmeta{font-size:var(--fs-xs);color:var(--dim);margin-top:var(--s-1);overflow-wrap:anywhere;max-width:var(--measure)}
 .pmeta span+span::before{content:" \00B7 "}
 .pm .tbtns{margin-top:var(--s-2)}
+.pheld{margin:var(--s-2) var(--s-3) 0;max-width:var(--measure)}
 @media (pointer:coarse),(max-width:720px){
   .pfilt .btn,.pfilt select,.pbulk .btn{min-height:44px}
   .prow{padding-right:var(--s-2)}
@@ -77,6 +78,8 @@ addDict({
     pp_src: "джерело", pp_on: "запропоновано", pp_dep: "чекає на", pp_after: "після", pp_today: "сьогодні", pp_days: "{n} дн", pp_fileAge: "{n} дн (за файлом)",
     pp_missing_acceptance: "немає приймання", pp_missing_severity: "немає пріоритету", pp_notready: "не готова", pp_notreadyTip: "Черга її не візьме, доки це не виправлено",
     sev_critical: "критична", sev_minor: "дрібна", sev_moderate: "помірна", sev_major: "велика",
+    pp_held: "Власне дерево рига: rig-ship тримає його на встановленому коміті, тож панель тут нічого не переносить. Ці чернетки вирішує оператор у репозиторії рига (rig-ops proposal_decide); перевірку готовності кімнати тут не показано: кімнати не беруть задач рига.",
+    pp_age: "Вік", pp_staleChip: "старші за {n} дн: {count}", pp_stale: "застаріла", pp_staleTip: "Запропонована понад {n} дн тому: перевір, чи вона ще правдива",
   },
   en: {
     pp_title: "Proposals", pp_sub: "Proposed tasks: {n} · projects: {p}. They are drafts: the dispatcher leaves them alone until you queue them.",
@@ -88,11 +91,14 @@ addDict({
     pp_src: "source", pp_on: "proposed", pp_dep: "waits for", pp_after: "after", pp_today: "today", pp_days: "{n} d", pp_fileAge: "{n} d (by the file)",
     pp_missing_acceptance: "no acceptance", pp_missing_severity: "no priority", pp_notready: "not ready", pp_notreadyTip: "The queue will not take it until this is fixed",
     sev_critical: "critical", sev_minor: "minor", sev_moderate: "moderate", sev_major: "major",
+    pp_held: "The rig's own tree: rig-ship holds it at the installed commit, so the panel moves nothing here. The operator decides these drafts in the rig's repository (rig-ops proposal_decide); a room's readiness check is not shown here: rooms take no rig task.",
+    pp_age: "Age", pp_staleChip: "older than {n} d: {count}", pp_stale: "stale", pp_staleTip: "Proposed more than {n} days ago: check it still holds",
   },
 });
 
-// The view is in the URL fragment (`#project=<name>&sev=critical,major&sort=age&rev=1`), so it can be sent and the Projects page can link to one project.
-const PP = {data: null, f: {project: "", sev: new Set(), sort: "priority", rev: false}, picked: new Set(), shut: new Set(), toolbar: "", bulkLang: ""};
+// The view is in the URL fragment (`#project=<name>&sev=critical,major&sort=age&rev=1&stale=1`), so it can be sent and the Projects page can link to one project.
+const PP = {data: null, f: {project: "", sev: new Set(), sort: "priority", rev: false, stale: false}, picked: new Set(), shut: new Set(), toolbar: "", bulkLang: ""};
+const isStale = row => row.age_days >= PP.data.stale_days;
 const list = $("list");
 const rankOf = row => { const at = PP.data.severities.indexOf(row.severity); return at < 0 ? PP.data.severities.length : at; };
 const order = {
@@ -108,6 +114,7 @@ function readHash(){
   PP.f.sev = new Set((q.get("sev") || "").split(",").filter(Boolean));
   PP.f.sort = order[q.get("sort")] ? q.get("sort") : "priority";
   PP.f.rev = q.get("rev") === "1";
+  PP.f.stale = q.get("stale") === "1";
 }
 function writeHash(){
   const q = new URLSearchParams();
@@ -115,6 +122,7 @@ function writeHash(){
   if(PP.f.sev.size) q.set("sev", Array.from(PP.f.sev).join(","));
   if(PP.f.sort !== "priority") q.set("sort", PP.f.sort);
   if(PP.f.rev) q.set("rev", "1");
+  if(PP.f.stale) q.set("stale", "1");
   history.replaceState(null, "", location.pathname + location.search + (q.toString() ? "#" + q.toString().replace(/%2C/g, ",") : ""));
 }
 
@@ -122,11 +130,12 @@ function writeHash(){
 function groups(){
   const f = PP.f;
   return PP.data.projects.filter(entry => !f.project || entry.project === f.project).map(entry => {
-    const rows = entry.tasks.filter(row => !f.sev.size || f.sev.has(sevOf(row))).sort(order[f.sort]);
-    return {project: entry.project, total: entry.count, rows: f.rev ? rows.reverse() : rows};
+    const rows = entry.tasks.filter(row => (!f.sev.size || f.sev.has(sevOf(row))) && (!f.stale || isStale(row))).sort(order[f.sort]);
+    return {project: entry.project, total: entry.count, held: entry.held, rows: f.rev ? rows.reverse() : rows};
   }).filter(group => group.rows.length);
 }
 const shownRows = () => groups().reduce((all, group) => all.concat(group.rows), []);
+const movableRows = () => shownRows().filter(row => !row.held);          // what the bulk bar may pick: a held project's rows cannot move from here
 
 // ---------------------------------------------------------------- the toolbar: project, priority, sort
 function toolbarHtml(){
@@ -142,6 +151,8 @@ function toolbarHtml(){
   return "<div class=grp><label class=lbl for=pf-project>" + esc(t("pp_project")) + "</label><select id=pf-project data-f=project>" +
     options.map(o => "<option value='" + esc(o[0]) + "'" + (o[0] === f.project ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") + "</select></div>" +
     "<div class=grp><span class=lbl>" + esc(t("pp_prio")) + "</span>" + sevs.map(chip).join("") + "</div>" +
+    "<div class=grp><span class=lbl>" + esc(t("pp_age")) + "</span><button type=button class=btn data-stale aria-pressed=" + f.stale + ">" +
+      esc(t("pp_staleChip", {n: d.stale_days, count: inProject.filter(isStale).length})) + "</button></div>" +
     "<div class=grp><span class=lbl>" + esc(t("pp_sort")) + "</span>" + sort("priority") + sort("age") + "</div>";
 }
 function drawToolbar(){
@@ -168,25 +179,27 @@ function rowHtml(row){
   if(row.depends_on.length) meta.push("<span>" + esc(t("pp_dep")) + ": <code>" + row.depends_on.map(esc).join("</code>, <code>") + "</code></span>");
   if(row.parent) meta.push("<span>" + esc(t("pp_after")) + ": <code>" + esc(row.parent) + "</code></span>");
   const href = Cards.href({project: row.project, task: row.id});
-  return "<div class=prow data-id='" + esc(row.id) + "' data-project='" + esc(row.project) + "'><label class=pick><input type=checkbox data-pick" +
-    (PP.picked.has(keyOf(row)) ? " checked" : "") + " aria-label='" + esc(t("pp_pick", {id: row.id})) + "'></label><div class=pm><div class=th>" +
+  const pick = row.held ? "<span></span>" : "<label class=pick><input type=checkbox data-pick" + (PP.picked.has(keyOf(row)) ? " checked" : "") +
+    " aria-label='" + esc(t("pp_pick", {id: row.id})) + "'></label>";
+  return "<div class=prow data-id='" + esc(row.id) + "' data-project='" + esc(row.project) + "'>" + pick + "<div class=pm><div class=th>" +
     "<a class=tid href='" + esc(href) + "'>" + esc(row.id) + "</a>" + sevPill(row) + (row.priority ? "<span class=pill>" + esc(row.priority) + "</span>" : "") +
+    (isStale(row) ? "<span class='pill wait' data-stale-row title='" + esc(t("pp_staleTip", {n: PP.data.stale_days})) + "'>" + esc(t("pp_stale")) + "</span>" : "") +
     row.missing.map(k => "<span class='pill wait' data-missing='" + esc(k) + "'>" + esc(t("pp_missing_" + k)) + "</span>").join("") +
     ((row.ready || []).some(f => !f.note) ? "<span class='pill err' data-notready title='" + esc(t("pp_notreadyTip")) + "'>" + esc(t("pp_notready")) + "</span>" : "") + "</div>" +
     "<div class=pt>" + foreign(row.title) + "</div>" + (row.summary ? "<div class=tab>" + foreign(row.summary) + "</div>" : "") + whyHtml(row) +
-    "<div class=pmeta>" + meta.join("") + "</div>" + TaskCtl.proposalButtons(row.project, row.id, href) + "</div></div>";
+    "<div class=pmeta>" + meta.join("") + "</div>" + TaskCtl.proposalButtons(row.project, row.id, href, row.held) + "</div></div>";
 }
 const groupHtml = group => "<details class=proj data-o='" + esc(group.project) + "'" + (PP.shut.has(group.project) ? "" : " open") + "><summary><span class=pname>" + esc(group.project) +
   "</span><span class=pcount>" + esc(group.rows.length === group.total ? t("pp_count", {n: group.total}) : t("pp_shown", {shown: group.rows.length, n: group.total})) +
-  "</span></summary><div class=pl>" + group.rows.map(rowHtml).join("") + "</div></details>";
+  "</span></summary>" + (group.held ? "<p class='sub pheld' data-held>" + esc(t("pp_held")) + "</p>" : "") + "<div class=pl>" + group.rows.map(rowHtml).join("") + "</div></details>";
 
 // ---------------------------------------------------------------- the bulk bar
 function pickedNow(){
-  const shown = new Set(shownRows().map(keyOf));
+  const shown = new Set(movableRows().map(keyOf));
   return Array.from(PP.picked).filter(key => shown.has(key));
 }
 function drawBulk(){
-  const rows = shownRows(), n = pickedNow().length;
+  const rows = movableRows(), n = pickedNow().length;
   $("pbulk").hidden = !rows.length;
   if(!rows.length) return;
   if(PP.bulkLang !== lang || !$("pall")){                  // built once per language: the box under the owner's finger is updated, not replaced
@@ -241,7 +254,7 @@ document.body.addEventListener("change", event => {
     if(el.checked) PP.picked.add(key); else PP.picked.delete(key);
     drawBulk();
   } else if(el.id === "pall"){
-    shownRows().forEach(row => { if(el.checked) PP.picked.add(keyOf(row)); else PP.picked.delete(keyOf(row)); });
+    movableRows().forEach(row => { if(el.checked) PP.picked.add(keyOf(row)); else PP.picked.delete(keyOf(row)); });
     document.querySelectorAll("input[data-pick]").forEach(box => { box.checked = el.checked; });
     drawBulk();
   }
@@ -250,8 +263,9 @@ document.body.addEventListener("click", event => {
   const sev = event.target.closest("button[data-sev]"), sort = event.target.closest("button[data-sort]");
   if(sev){ const k = sev.dataset.sev; if(PP.f.sev.has(k)) PP.f.sev.delete(k); else PP.f.sev.add(k); return refilter(); }
   if(sort){ const k = sort.dataset.sort; if(PP.f.sort === k) PP.f.rev = !PP.f.rev; else { PP.f.sort = k; PP.f.rev = false; } return refilter(); }
+  if(event.target.closest("button[data-stale]")){ PP.f.stale = !PP.f.stale; return refilter(); }
   if(event.target.closest("#pbulkq")){
-    const rows = shownRows(), take = new Set(pickedNow());
+    const rows = movableRows(), take = new Set(pickedNow());
     TaskCtl.queue(rows.filter(row => take.has(keyOf(row))).map(row => ({project: row.project, task: row.id})), {reload: load});
   }
 });

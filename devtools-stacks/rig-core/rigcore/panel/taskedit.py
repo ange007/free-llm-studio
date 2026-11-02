@@ -32,7 +32,7 @@ ID_RE = _taskfile.TASK_ID_RE                                 # the one id rule (
 H1 = re.compile(r"^# (.*)$", re.M)
 MAX_TITLE, MAX_GOAL, MAX_NOTE = 200, 60000, 1000
 AUTHOR = ("owner", "owner@panel")
-STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422, "id_taken": 409}
+STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422, "id_taken": 409, "held": 409}
 
 
 def _say(code, **named):
@@ -60,6 +60,13 @@ def refuse_not_ready(found):
 def readiness(root, text, tree=None):
     """`finding_rows` of a task file's text in the project at `root`: what the queue would say about it (`taskready`, the one check)."""
     return finding_rows(_taskready.check_ready_text(root, text, tree=tree))
+
+
+def held(root):
+    """Whether this door can never commit in the tree at `root`: a git checkout that stands on no working branch (`split.working_branch`) - the rig's own
+    tree, which rig-ship holds at the installed commit. Its tasks are moved in the rig's repository (rig-ops `proposal_decide`) and shipped; asked first, so
+    a press there is told that at once instead of after the readiness question and a failed commit (2026-11-02: 205 of 381 drafts were there)."""
+    return os.path.isdir(os.path.join(root, ".git")) and not _split.working_branch(root)
 
 
 def where(root, task):
@@ -178,6 +185,8 @@ def apply(data):
     found = where(root, task)
     if not found:
         return _say("no_task")
+    if held(root):
+        return _say("held", project=project)
     if len(found) > 1:
         return _say("duplicate", names=", ".join("%s (%s)" % (state, rel) for state, rel in found))
     state, rel = found[0]
@@ -248,4 +257,4 @@ def apply(data):
             "changed": sorted([key for key, value in (("title", title), ("goal", goal)) if value is not None] + list(changes))}, 200
 
 
-__all__ = ["AUTHOR", "DONE", "FOLDER", "PROPOSED", "QUEUE", "REJECTED", "STATES", "apply", "depends_ids", "read_form", "title_goal", "where", "with_title_goal"]
+__all__ = ["AUTHOR", "DONE", "FOLDER", "PROPOSED", "QUEUE", "REJECTED", "STATES", "apply", "depends_ids", "held", "read_form", "title_goal", "where", "with_title_goal"]

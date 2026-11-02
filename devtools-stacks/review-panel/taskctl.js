@@ -23,7 +23,7 @@ addDict({
     tc_sev_critical: "критична", tc_sev_major: "велика", tc_sev_moderate: "помірна", tc_sev_minor: "дрібна",
     tc_q_btn: "у чергу", tc_q_wait: "ставлю в чергу…", tc_q_done: "{task}: у черзі.", tc_q_many: "У чергу поставлено: {ok} із {n}.", tc_q_not: "Не поставлено в чергу: {list}",
     tc_q_ask: "Поставити в чергу задач: {n}? Диспетчер візьме їх у роботу за важливістю. Кожна — окремий коміт у дереві свого проєкту.",
-    tc_q_anyway: "Задача не готова до черги. {why} Поставити все одно? Кімната працюватиме з тим, що є; у коміті буде позначка про це.",
+    tc_q_anyway: "{why} Поставити все одно? Кімната працюватиме з тим, що є; у коміті буде позначка про це.",
     tc_rj_btn: "відхилити", tc_rj_title: "Відхилити пропозицію", tc_rj_what: "Задача піде в docs/TASKS/rejected разом із причиною; з редагування її можна повернути.",
     tc_rj_reason: "Причина відхилення (обов'язкова)", tc_rj_done: "{task}: відхилено.", tc_open_btn: "відкрити",
     tc_saved: "{task}: збережено, коміт {commit}.", tc_edit_hint: "Одна зміна — один коміт у дереві проєкту, без push. Поки над задачею працює кімната, редагувати не можна.",
@@ -65,6 +65,7 @@ addDict({
     tc_c_bad_severity: "Пріоритет має бути одним із: {values}.", tc_c_self_depends: "Задача не може залежати від самої себе.",
     tc_c_unknown_depends: "Таких задач у проєкті немає: {names}.", tc_c_cycle: "Ці залежності змусили б задачі чекати одна одну назавжди.",
     tc_c_need_reason: "Для відхилення потрібна причина.", tc_c_no_front: "У файлі немає шапки: поля тут змінити не можна.",
+    tc_c_held: "{project} - власне дерево рига, rig-ship тримає його на встановленому коміті: панель там нічого не комітить. Його задачі переносять у репозиторії рига (rig-ops proposal_decide).",
     tc_c_target_exists: "{path} уже існує: нічого не перезаписую.", tc_c_unchanged: "Нічого не змінилося.", tc_c_commit: "Зміну не закомічено: {why}", tc_c_not_ready: "Задача не готова до черги: {reasons}",
   },
   en: {
@@ -84,7 +85,7 @@ addDict({
     tc_sev_critical: "critical", tc_sev_major: "major", tc_sev_moderate: "moderate", tc_sev_minor: "minor",
     tc_q_btn: "queue it", tc_q_wait: "queueing…", tc_q_done: "{task}: queued.", tc_q_many: "Queued: {ok} of {n}.", tc_q_not: "Not queued: {list}",
     tc_q_ask: "Queue {n} tasks? The dispatcher takes them up by severity. Each one is its own commit in its project's tree.",
-    tc_q_anyway: "The task is not ready for the queue. {why} Queue it anyway? A room will work with what is there; the commit says so.",
+    tc_q_anyway: "{why} Queue it anyway? A room will work with what is there; the commit says so.",
     tc_rj_btn: "reject", tc_rj_title: "Reject the proposal", tc_rj_what: "The task goes to docs/TASKS/rejected with its reason; the edit form can bring it back.",
     tc_rj_reason: "Reason for rejecting (required)", tc_rj_done: "{task}: rejected.", tc_open_btn: "open",
     tc_saved: "{task}: saved, commit {commit}.", tc_edit_hint: "One change is one commit in the project's tree, never pushed. While a room works the task it cannot be edited.",
@@ -126,6 +127,7 @@ addDict({
     tc_c_bad_severity: "The priority must be one of: {values}.", tc_c_self_depends: "A task cannot depend on itself.",
     tc_c_unknown_depends: "These tasks do not exist in the project: {names}.", tc_c_cycle: "These dependencies would make tasks wait for each other for good.",
     tc_c_need_reason: "A rejection needs its reason.", tc_c_no_front: "The file has no front matter: its fields cannot be changed here.",
+    tc_c_held: "{project} is the rig's own tree, held at the installed commit by rig-ship: the panel commits nothing there. Its tasks are moved in the rig's repository (rig-ops proposal_decide).",
     tc_c_target_exists: "{path} already exists: nothing is overwritten.", tc_c_unchanged: "Nothing changed.", tc_c_commit: "The change was not committed: {why}", tc_c_not_ready: "The task is not ready for the queue: {reasons}",
   },
 });
@@ -461,8 +463,9 @@ const TaskCtl = (() => {
   const projectButtons = (project, held) => "<div class=pctl>" + button(held ? "resume" : "pause", project, "", t(held ? "tc_resume" : "tc_pause")) +
     (held ? "<span class=sub data-held>" + esc(heldLine(held)) + "</span>" : "") + "</div>";
 
-  // The three controls of a proposed task: queue it, reject it (asks why), open its task page (`href`: the page's own link to it).
-  const proposalButtons = (project, task, href) => "<div class=tbtns>" + button("queue", project, task, t("tc_q_btn")) + button("reject", project, task, t("tc_rj_btn")) +
+  // The three controls of a proposed task: queue it, reject it (asks why), open its task page (`href`: the page's own link to it). `held`: its project's tree
+  // is one the panel commits nothing in (the rig's own, `taskedit.held`): only "open" - a queue or reject there could never land.
+  const proposalButtons = (project, task, href, held) => "<div class=tbtns>" + (held ? "" : button("queue", project, task, t("tc_q_btn")) + button("reject", project, task, t("tc_rj_btn"))) +
     "<a class=btn data-open href='" + esc(href) + "'>" + esc(t("tc_open_btn")) + "</a></div>";
 
   const ACT = {run: runNow, edit, pause, resume, queue: (project, task, opts) => queue([{project, task}], opts), reject};

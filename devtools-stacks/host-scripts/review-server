@@ -118,8 +118,33 @@ def git_ok(project, *args, timeout=60):
 # page has drawn.
 CACHE_TTL = 45
 CACHE_TTL_SLOW = 90
-_CACHE = {}
-_CACHE_LOCK = threading.Lock()
+
+
+class _Cache(dict):
+    """The answers kept for a few seconds. A write that changes what an answer reads drops its key (`_CACHE.pop(key)`, 39 places); each drop is counted,
+    so an answer that was being produced while the drop came in - it read the folder before the write - is handed to its own caller but never stored.
+    Measured 2026-11-02: the Proposals list takes 1.7-2.6 s to produce and a queue or reject 1.2-3.8 s, so a list started during a move used to be stored
+    after the move dropped the key, and the page's reload showed the moved card again for up to `CACHE_TTL` of that key."""
+
+    def __init__(self):
+        super().__init__()
+        self.drops = {}
+
+    def pop(self, key, *default):
+        with _CACHE_LOCK:
+            self.drops[key] = self.drops.get(key, 0) + 1
+            return super().pop(key, *default)
+
+
+_CACHE_LOCK = threading.RLock()
+_CACHE = _Cache()
+
+
+def _cache_store(key, at, value, drops):
+    """Keep `value` (produced from `at` on) unless `key` was dropped since `drops` was read."""
+    with _CACHE_LOCK:
+        if _CACHE.drops.get(key, 0) == drops:
+            _CACHE[key] = (at, value)
 
 
 def cached(key, ttl, produce):
@@ -128,9 +153,9 @@ def cached(key, ttl, produce):
         hit = _CACHE.get(key)
         if hit and now - hit[0] < ttl:
             return hit[1]
+        drops = _CACHE.drops.get(key, 0)
     value = produce()
-    with _CACHE_LOCK:
-        _CACHE[key] = (now, value)
+    _cache_store(key, now, value, drops)
     return value
 
 
@@ -152,6 +177,7 @@ def cached_warm(key, ttl, produce):
             return hit[1]                                              # a refresh is already running
         if hit:
             _WARMING.add(key)
+        drops = _CACHE.drops.get(key, 0)
 
     if not hit:
         return cached(key, ttl, produce)                               # nothing to serve: wait for it
@@ -159,8 +185,7 @@ def cached_warm(key, ttl, produce):
     def refresh():
         try:
             value = produce()
-            with _CACHE_LOCK:
-                _CACHE[key] = (time.time(), value)
+            _cache_store(key, time.time(), value, drops)
         except Exception:                                              # noqa: BLE001 - keep the stale one
             pass
         finally:

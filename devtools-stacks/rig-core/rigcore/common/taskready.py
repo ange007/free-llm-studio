@@ -15,12 +15,14 @@ code refuses the move to the queue (`refusals(found)`).
 
 The rules (`RULES` is the list, each with the code it answers):
   evidence_missing  an evidence path (`path`, `path:line`, in any evidence string) is not in the project's tree;
-  no_check          neither the acceptance nor the body nor a `check:` field names a check (a test file or name, a spec, a test command);
+  no_check          neither the acceptance nor the body nor a `check:` field names a check (a test file or name, a spec, a test command), and the acceptance
+                    names no exact command a room runs and reads (`INSPECT_COMMANDS`: `grep -c x f` prints 0, written as code or after `run:`);
   check_on_base     the `check:` runs only test files that already exist in the tree, and the task does not say it is red there (`check_expect: red`):
                     green on the base before any work, the dispatcher's measurement would hold it (`measure.existing_on_base`);
   check_not_collected  the `check:` names a test file the project's runner does not collect (`collected.collected_by_runner`): it can never run;
   scratch          a scratch directory is named anywhere in the task: a room cannot see it;
-  other_repo        evidence or acceptance reaches into another repository (`../x`, a sibling project's path, the rig's own tree from another project);
+  other_repo        evidence or acceptance reaches into another repository (`../x`, another project's path such as `libs/php-foundation/src/x.php`, a path its writer
+                    labels `[project X]`, the rig's own tree from another project) - said as that, not as `evidence_missing`;
   outside_project   evidence or acceptance names an absolute path on a host (`/opt/x`, `~/x`, `C:\\x`) that is not under the project;
   consumer_proof    the acceptance of a LIBRARY task asks for the suite of another project (a room runs its own project's suites only; a consumer's proof is the rig's);
   needs_split       `estimate_h` is above the setting `tasks.split_above_h` - the scout splits it before a room starts (a WARNING).
@@ -41,7 +43,7 @@ WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
 QUEUE_SETTING = "tasks.queue_check"                    # off | shadow | on: whether the dispatcher asks this check of a task already in the queue (`eligibility.judge_task`)
 SCRATCH = ".scratch"
-CHECK_COMMANDS = ("proj-test", "slot-test", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`, `flutter test`...)
+CHECK_COMMANDS = ("proj-test", "slot-test", "sk-run", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`, `flutter test`...)
 HOST_ROOTS = ("home", "opt", "root", "tmp", "var", "etc", "usr", "mnt", "srv", "proc", "run", "media", "Users")
 # A bare file name (no directory) is read as a path when it carries a line (`view.ts:12`) or one of these extensions (`Node.js` is a name, `shot.png` a file).
 BARE_EXTENSIONS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "pdf", "log", "txt", "csv", "json", "md", "yml", "yaml", "toml", "html", "sql", "xml", "ini", "conf")
@@ -56,12 +58,18 @@ _GLOB = re.compile(r"[*?$%\\^]")
 _NAME = re.compile(r"^[A-Za-z0-9_@.+-]+$")
 _EXT = re.compile(r"\.([A-Za-z][A-Za-z0-9]{0,7})$")
 _SCRATCH = re.compile(r"(^|[/\\])" + re.escape(SCRATCH) + r"([/\\]|$)")
-_CHECK_COMMAND = re.compile(r"(?i)(?<![\w-])(?:" + "|".join(re.escape(word) for word in CHECK_COMMANDS) + r"|npm\s+(?:run\s+)?test\S*|npx\s+(?:vitest|jest|playwright)|"
+_CHECK_COMMAND = re.compile(r"(?i)(?<![\w-])(?:" + "|".join(re.escape(word) for word in CHECK_COMMANDS) + r"|npm\s+test\S*|(?:npm|pnpm|yarn)\s+run\s+[\w:.-]+|npx\s+[\w@][\w@/.-]*|"
                             r"go\s+(?:test|vet)|cargo\s+test|composer\s+(?:run\s+)?test|make\s+test|flutter\s+(?:test|analyze)|dart\s+(?:test|analyze))"
                             r"(?![\w-])")
+# An exact command a room runs in its tree and reads the answer of (`grep -c x f` prints 0, `node tools/check.mjs` reports nothing): written as code (in backticks)
+# or after `run:` / `check:`. Measured 2026-11-02: 7 of 10 drafts marked `no_check` named such a command (`npm run typecheck`, `git grep -n x app`, `node
+# tools/check-consumers.mjs`) and the mark said they named none.
+INSPECT_COMMANDS = ("grep", "rg", "git", "find", "node", "php", "python", "python3", "bash", "sh", "diff", "jq", "wc")
+_INSPECT = re.compile(r"(?i)(?:`\s*|\b(?:run|check):\s*)(?:" + "|".join(INSPECT_COMMANDS) + r")\s+\S")
 _CHECK_FILE = re.compile(r"(?i)(?<![\w-])(?:[\w.@-]+/)*(?:test_[\w.-]+\.\w+|[\w.-]+_test\.\w+|[\w.-]+\.(?:test|spec)\.\w+|(?-i:[A-Z]\w*Tests?\.\w+))(?![\w-])")
 _CHECK_NAME = re.compile(r"(?<![\w-])test_[a-z0-9_]{3,}")
 _SENTENCE = re.compile(r"(?<=[.;!?])\s+|\n+")
+_LABELLED = re.compile(r"\[project\s+[^\]\s]+\]\s*`?([^\s`'\"()\[\]<>,;]+)")
 _SUITE_WORD = re.compile(r"(?i)(?<![\w-])(?:e2e|end-to-end|playwright|suites?|proj-test|sk-run|run_(?:e2e|tests|suite))(?![\w-])")
 
 
@@ -160,10 +168,17 @@ class _ReadyTree:
         tail = "/" + rel
         return any(("/" + name).endswith(tail) or (tail + "/") in ("/" + name) for name in self._files)
 
-    def sibling_repo(self, first):
-        """Whether `first` names a git repository beside the root (another project of the same host) and is no directory of this tree."""
-        beside = os.path.join(os.path.dirname(self.root), first)
-        return bool(first) and first != os.path.basename(self.root) and not self.exists(first) and os.path.isdir(os.path.join(beside, ".git"))
+    def other_project(self, path, project=""):
+        """Whether `path` starts at another project of the same host: a git repository one or two directories deep (`kontrl/app/x.php`,
+        `libs/php-foundation/src/x.php`) beside the root or under the projects root (the root without `project`), whose first directory this tree has not."""
+        parts = [part for part in path.strip("/").split("/") if part]
+        if not parts or self.exists(parts[0]):
+            return False
+        bases = {os.path.dirname(self.root)}
+        if project and self.root.endswith(os.sep + project.replace("/", os.sep)):
+            bases.add(self.root[:-len(project) - 1])
+        return any(os.path.normpath(os.path.join(base, *parts[:depth])) != self.root and os.path.isdir(os.path.join(base, *parts[:depth], ".git"))
+                   for base in bases for depth in (1, 2) if len(parts) >= depth)
 
 
 def _ready_reach(path, tree, project):
@@ -180,9 +195,16 @@ def _ready_reach(path, tree, project):
         return "outside_project" if _DRIVE.match(path) or path.split("/")[1] in HOST_ROOTS else ""        # `/api/dash/x` is a route, not a host path
     first = path.split("/")[0]
     rig = _config.kit_dir()                                # the rig's own project (KIT_DIR): its tree is another repository for every other project
-    if "/" in path and ((first == rig and project != rig and not tree.exists(first)) or tree.sibling_repo(first)):
+    if "/" in path and ((first == rig and project != rig and not tree.exists(first)) or tree.other_project(path, project)):
         return "other_repo"
     return ""
+
+
+def labelled_elsewhere(texts):
+    """The paths `texts` cite as another project's (`[project kontrl] app/x.php:12`, the review passes' way of citing a consumer), their lines dropped. What
+    follows the label is a path only by the rule every other path is read by (`_ready_path`: no word, no glob)."""
+    found = (_ready_path(match.group(1).rstrip(".,:;!?")) for text in texts for match in _LABELLED.finditer(text))
+    return [path for path in found if path]
 
 
 # ------------------------------------------------------------------------------------------------------- the size rule
@@ -218,11 +240,12 @@ def too_big_note(value, setting=None):
 # ------------------------------------------------------------------------------------------------------- the check
 
 
-def names_a_check(meta, texts):
-    """Whether the task names how it is verified: a `check:` field, or a test command, a test file, a spec or a test name in one of `texts`."""
+def names_a_check(meta, texts, acceptance=""):
+    """Whether the task names how it is verified: a `check:` field, a test command, a test file, a spec or a test name in one of `texts`, or an exact command
+    (`INSPECT_COMMANDS`, as code or after `run:`) in the `acceptance` - only there: a body quotes the commands of its measurements too."""
     if str((meta or {}).get("check") or "").strip():
         return True
-    return any(_CHECK_COMMAND.search(text) or _CHECK_FILE.search(text) or _CHECK_NAME.search(text) for text in texts)
+    return bool(_INSPECT.search(acceptance)) or any(_CHECK_COMMAND.search(text) or _CHECK_FILE.search(text) or _CHECK_NAME.search(text) for text in texts)
 
 
 def other_suite(project, meta, acceptance, tree):
@@ -287,18 +310,21 @@ def check_ready(project_root, meta, body, split_above_h=None, tree=None):
         for token in _ready_tokens(text):
             if _SCRATCH.search(token):
                 say("scratch", path=_LINE.sub("", token))
+    elsewhere = set(labelled_elsewhere([acceptance] + evidence))                   # `[project X] path`: another project's file, said so by its writer
+    for path in sorted(elsewhere):
+        say("other_repo", path=path)
     for text in [acceptance] + evidence:                                            # a room reads these as given: no way out of the project in them
         for path in named_paths([text], tree):
             reach = _ready_reach(path, tree, project)
-            if reach and reach != "scratch":
+            if reach and reach != "scratch" and _LINE.sub("", path) not in elsewhere:
                 say(reach, path=path)
     for path in named_paths(evidence, tree):                                              # and what the evidence points at is there
         inside = tree.inside(path) if path.startswith("/") else None
-        if _ready_reach(path, tree, project) or (path.startswith(("/", "~/")) and inside is None):
+        if _ready_reach(path, tree, project) or _LINE.sub("", path) in elsewhere or (path.startswith(("/", "~/")) and inside is None):
             continue
         if not tree.holds(inside if inside is not None else path):
             say("evidence_missing", path=path)
-    if not names_a_check(meta, [acceptance, body]):
+    if not names_a_check(meta, [acceptance, body], acceptance):
         say("no_check")
     for code, detail in check_findings(meta, tree):
         say(code, **detail)
@@ -338,5 +364,5 @@ def describe_findings(found, catalogue):
     return out
 
 
-__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_findings", "check_ready", "check_ready_text", "describe_findings",
-           "estimate_hours", "named_paths", "names_a_check", "notes", "other_suite", "project_tree", "refusals", "split_above_hours", "too_big_note"]
+__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "INSPECT_COMMANDS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_findings", "check_ready", "check_ready_text", "describe_findings",
+           "estimate_hours", "labelled_elsewhere", "named_paths", "names_a_check", "notes", "other_suite", "project_tree", "refusals", "split_above_hours", "too_big_note"]

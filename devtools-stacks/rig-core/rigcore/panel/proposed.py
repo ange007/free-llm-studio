@@ -10,10 +10,14 @@ dispatcher sorts by) and the file's own priority word, where it came from, when 
 improves (a `parent:`, or a title that says "Improvements after <task>"), the first paragraph, and `missing`: what the queue would refuse it for
 (`taskedit` holds a queued task with no acceptance or no known severity), and `ready`: what the queue's readiness check (`rigcore.common.taskready`, the one door)
 says of it - each finding with its sentence in both languages, `note` for a warning that is no refusal; the page's "not ready" mark is any finding that is not a note.
+A project whose tree the panel commits nothing in (`held`: the rig's own, held at the installed commit by rig-ship) has its rows read the same way but with no
+`ready` and no move: its drafts are decided in the rig's repository. The age is `proposed_on:`, else the day git added the file, else the file's time; the
+page marks a draft older than `stale_days` (the setting `STALE_SETTING`) stale.
 """
 import calendar
 import os
 import re
+import subprocess
 import time
 
 import rigcore.common.filestore as _fs
@@ -28,6 +32,7 @@ CACHE_TTL = 20
 SUMMARY_LIMIT = 280
 SOURCE_LIMIT = 80
 READ_LIMIT = 60000
+STALE_SETTING = "tasks.proposal_stale_days"
 DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 H1 = re.compile(r"^#\s+(.+)$", re.M)
 # "Improvements after <task>" in a title, in Ukrainian or English (the Ukrainian words are built from their code points: this file carries no user text). The id is what follows, quoted or not.
@@ -71,9 +76,29 @@ def _parent(fields, title):
     return found.group(1) if found else ""
 
 
-def read_row(path, project, task, now, root=None, tree=None):
+def _added_epochs(root):
+    """`{file name: epoch}`: when git last added each file of the project's proposed folder (one `git log` for the folder; a move into it counts as an add).
+    The age of a draft that names no `proposed_on:` - its file's time is the last checkout's or sync's, not the proposal's. {} with no history."""
+    folder = _taskedit.FOLDER[_taskedit.PROPOSED]
+    try:
+        done = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "log", "--no-renames", "--diff-filter=A", "--format=%x00%at", "--name-only",
+                               "--", folder], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found, at = {}, None
+    for line in done.stdout.splitlines() if done.returncode == 0 else []:
+        if line.startswith("\x00"):
+            at = int(line[1:]) if line[1:].isdigit() else None
+        elif line.strip() and at:
+            found.setdefault(line.strip().rsplit("/", 1)[-1], at)     # newest first: the last time it came into the folder
+    return found
+
+
+def read_row(path, project, task, now, root=None, tree=None, added=None, held=False):
     """The row of one proposed task file at `path`, or None when the file cannot be read. `root` is the project's tree (the readiness check reads it; without
-    it the row carries no `ready`), `tree` its `taskready.project_tree` when the caller makes many rows of one project."""
+    it the row carries no `ready`), `tree` its `taskready.project_tree` when the caller makes many rows of one project. `added`: a function answering when
+    git added the file (`_added_epochs`), asked only for a draft with no `proposed_on:`. `held`: the project's tree is one the panel commits nothing in (`taskedit.held`): the row
+    carries no `ready` (no room takes it from there) and no move."""
     meta, text = _taskfile.read_task(path, READ_LIMIT)
     if text == "" and meta is None:
         return None
@@ -86,8 +111,12 @@ def read_row(path, project, task, now, root=None, tree=None):
     given = fields.get("priority", "").strip()
     proposed_on = fields.get("proposed_on", "").strip()
     epoch = _proposed_epoch(proposed_on)
-    from_file = epoch is None
-    if from_file:
+    if epoch is None and added:
+        epoch = added()
+        age_from = "git" if epoch else "file"
+    else:
+        age_from = "proposed_on" if epoch is not None else "file"
+    if age_from == "file":
         try:
             epoch = os.path.getmtime(path)
         except OSError:
@@ -95,11 +124,11 @@ def read_row(path, project, task, now, root=None, tree=None):
     source = fields.get("source", "").strip() or fields.get("generated_by", "").strip()
     missing = [key for key, ok in (("acceptance", bool(" ".join(fields.get("acceptance", "").split()))), ("severity", bool(severity))) if not ok]
     return {"project": project, "id": task, "title": title or task, "severity": severity, "severity_given": fields.get("severity", "").strip()[:40],
-            "priority": given[:20], "source": _scrub.plain(source, SOURCE_LIMIT), "proposed_on": proposed_on[:10] if not from_file else "",
+            "priority": given[:20], "source": _scrub.plain(source, SOURCE_LIMIT), "proposed_on": proposed_on[:10] if age_from == "proposed_on" else "",
             "depends_on": _taskedit.depends_ids(meta.get("depends_on")), "parent": _parent(fields, title),
             "summary": _first_paragraph(body[found.end():] if found else body), "age_days": round(max(0.0, now - epoch) / 86400.0, 1),
-            "age_from": "file" if from_file else "proposed_on", "missing": missing,
-            "ready": _taskedit.finding_rows(_taskready.check_ready(root, meta, body, tree=tree)) if root else []}
+            "age_from": age_from, "missing": missing, "held": bool(held),
+            "ready": _taskedit.finding_rows(_taskready.check_ready(root, meta, body, tree=tree)) if root and not held else []}
 
 
 def _order(row):
@@ -110,27 +139,46 @@ def _order(row):
 def read_project(root, project, now):
     """The proposed tasks of the project whose tree is `root`, in the page's order. A name that is no task id (`README.md`) is not a task."""
     folder = os.path.join(root, *_taskedit.FOLDER[_taskedit.PROPOSED].split("/"))
-    rows, tree = [], _taskready.project_tree(root)
-    for name in _fs.names(folder, ".md"):
-        if not _taskedit.ID_RE.match(name[:-3]) or name == "README.md":
-            continue
-        row = read_row(os.path.join(folder, name), project, name[:-3], now, root, tree)
+    names = [name for name in _fs.names(folder, ".md") if _taskedit.ID_RE.match(name[:-3]) and name != "README.md"]
+    if not names:
+        return []
+    rows, tree, held, epochs = [], _taskready.project_tree(root), _taskedit.held(root), []
+
+    def added_of(name):
+        def at():
+            if not epochs:
+                epochs.append(_added_epochs(root))              # once per project, and only when a draft names no date of its own
+            return epochs[0].get(name)
+        return at
+
+    for name in names:
+        row = read_row(os.path.join(folder, name), project, name[:-3], now, root, tree, added_of(name), held)
         if row:
             rows.append(row)
     return sorted(rows, key=_order)
 
 
-def read_all(projects_root, projects, now=None):
-    """`{total, projects: [{project, count, tasks}], severities}`: every project of `projects` (names under `projects_root`) that has a proposed task,
-    the project with the most first."""
+def stale_days():
+    """The age in days above which a draft is stale (the setting `STALE_SETTING`; its default when the store cannot be read)."""
+    import rigcore.common.settings as _settings
+    try:
+        return int(_settings.get(STALE_SETTING))
+    except Exception:                                           # noqa: BLE001 - an unreadable store is the default
+        return int(_settings.BY_KEY[STALE_SETTING].default)
+
+
+def read_all(projects_root, projects, now=None, stale=None):
+    """`{total, projects: [{project, count, held, tasks}], severities, stale_days}`: every project of `projects` (names under `projects_root`) that has a
+    proposed task, the project with the most first. `held`: its tree is one the panel commits nothing in (`taskedit.held`, the rig's own)."""
     now = time.time() if now is None else now
     found = []
     for project in projects:
         rows = read_project(os.path.join(projects_root, *project.split("/")), project, now)
         if rows:
-            found.append({"project": project, "count": len(rows), "tasks": rows})
+            found.append({"project": project, "count": len(rows), "held": rows[0]["held"], "tasks": rows})
     found.sort(key=lambda entry: (-entry["count"], entry["project"]))
-    return {"total": sum(entry["count"] for entry in found), "projects": found, "severities": list(_taskfile.SEVERITIES)}
+    return {"total": sum(entry["count"] for entry in found), "projects": found, "severities": list(_taskfile.SEVERITIES),
+            "stale_days": stale_days() if stale is None else stale}
 
 
 def proposed_answer():
@@ -147,4 +195,4 @@ def proposed_count():
         return 0
 
 
-__all__ = ["CACHE_KEY", "proposed_answer", "proposed_count", "read_all", "read_project", "read_row"]
+__all__ = ["CACHE_KEY", "STALE_SETTING", "proposed_answer", "proposed_count", "read_all", "read_project", "read_row", "stale_days"]
