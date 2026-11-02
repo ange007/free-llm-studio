@@ -57,7 +57,7 @@ class World:
         monkeypatch.setattr(rec, "task_root", lambda cid, project: self.root_for_room)
         monkeypatch.setattr(r["rigcore.notify"], "card_note", lambda cid, text, keyboard=None: self.notes.append(text))
         monkeypatch.setattr(r["rigcore.git"], "branch_head",
-                            lambda cid, project: _git(self.repo, "rev-parse", BRANCH).strip())
+                            lambda cid, project, fresh=False: _git(self.repo, "rev-parse", BRANCH).strip())
         self.hyg = r["rigcore.gate.hygiene"]
 
     @staticmethod

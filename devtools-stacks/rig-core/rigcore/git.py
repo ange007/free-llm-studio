@@ -320,7 +320,7 @@ def hygiene_project_overrides(project, root=None):
                                    "timeout": 30})
             return None if not out else str(out.get("stdout") or "")           # no answer is not an empty file: not kept
         try:
-            said = _diskcache.cached("hygiene:%s" % project, HYGIENE_FILE_TTL_S, read) or ""
+            said = _diskcache.disk_cached("hygiene:%s" % project, HYGIENE_FILE_TTL_S, read) or ""
         except Exception:                                              # noqa: BLE001
             return []
     lines = []
@@ -930,7 +930,7 @@ def branch_head(cid, project, fresh=False):
         want = None
     where = "%s/%s" % (_config.CANON_ROOT, project)
     what = want or "HEAD"
-    return _diskcache.cached("head:%s %s" % (where, what), BRANCH_HEAD_TTL_S, lambda: _read_head(where, what), fresh=fresh)
+    return _diskcache.disk_cached("head:%s %s" % (where, what), BRANCH_HEAD_TTL_S, lambda: _read_head(where, what), fresh=fresh)
 
 
 def _read_head(where, what):

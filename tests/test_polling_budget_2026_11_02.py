@@ -137,7 +137,7 @@ def test_two_fresh_processes_share_the_plan_count(monkeypatch):
 def test_a_plan_that_moved_is_found_again_once(monkeypatch):
     sent = []
     monkeypatch.setattr(records._canvas, "oh_post", _plan_post(sent))
-    diskcache.cached("plan-path:proj/PLAN-a.md", 3600, lambda: "/p/proj/PLAN-a.md")        # it lived in the root before it was closed
+    diskcache.disk_cached("plan-path:proj/PLAN-a.md", 3600, lambda: "/p/proj/PLAN-a.md")        # it lived in the root before it was closed
 
     def post(path, body):
         cmd = body["command"]
@@ -146,7 +146,7 @@ def test_a_plan_that_moved_is_found_again_once(monkeypatch):
         return {"stdout": "skip\n" if "/p/proj/PLAN-a.md" in cmd else "0\n"}
     monkeypatch.setattr(records._canvas, "oh_post", post)
     assert records.open_plan_items(["proj"], ["PLAN-a.md"]) == 0
-    assert diskcache.cached("plan-path:proj/PLAN-a.md", 3600, lambda: None) == "/p/proj/docs/plans/PLAN-a.md"
+    assert diskcache.disk_cached("plan-path:proj/PLAN-a.md", 3600, lambda: None) == "/p/proj/docs/plans/PLAN-a.md"
 
 
 # ------------------------------------------------------------------ 4b. a head and a hygiene file are read once per burst, by every process
