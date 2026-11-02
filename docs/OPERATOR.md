@@ -127,6 +127,14 @@ Where things are:
   Left for the next steps: the dispatcher's cool-off (D01-D05), the pre-ladder retry rules (F03-F06, F21), the state model's duplicate close graces (H12-H18), `WATCH_DEBOUNCE` stays (it is a spacing
   clock with tests), `review-unsettle`, `review_rejudged_head` and the out-of-steps card wait for their conditions.
 
+### Polling budget: what may be asked per room per refresh (2026-11-02)
+- Rule: a refresh of a list over all rooms (panel `dash_rooms`, the bridge's room walk, goal-watch) asks per room, at most: nothing for a room that is not live and whose `updated_at`, status and
+  key are what they were at the last answer (`dash_rooms._asked`); one canvas `events/count` and one gateway `user/daily/activity` per `LIVE_TTL_S` (60 s) for a live room. A plan's open items are counted
+  once per `PLAN_COUNT_TTL_S` with the plan's path remembered (`records.open_plan_items`); a key alias's spend rows are read once per `SPEND_ROWS_TTL_S` (`independence.fetch_spend_rows`);
+  `/api/tasks` is served up to `TASKS_TTL_S` old (`taskrows.tasks_cached`; `?fresh=1` for the one reader that must not take that); a conversation the canvas answers 404 for is no longer watched
+  (`records.drop_room_entries`). The answer is kept in the process that asks, bounded, and a failed answer is never kept. A new per-room request in a list refresh names its budget here.
+- Why: measured 2026-11-02 (`docs/research/2026-11-02-cpu-burners.md`): 1281 gateway activity calls in 3 min, `/api/tasks` at 3.4-3.7 s CPU a call, ~1.3 shell calls a second from goal-watch.
+
 ### Tests only on CT 109 / VM 105 slots, never locally
 - Rule: never run pytest, node, vitest, Playwright, builds or any script (even sandboxed) on the local machine,
   WSL or Windows. Run them on the hosts.
