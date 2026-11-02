@@ -178,10 +178,6 @@
    "quota_rows"
   ]
  },
- "REQUEST_CAPPED": {
-  "readers": [],
-  "writers": []
- },
  "ROUTE_MISSING_SAID": {
   "readers": [],
   "writers": [
