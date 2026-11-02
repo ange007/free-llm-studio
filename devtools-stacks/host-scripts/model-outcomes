@@ -476,6 +476,7 @@ _RF = None
 # already SPEND_QUIET_S old then, is not asked again.
 SPEND_CACHE = os.environ.get("MODEL_OUTCOMES_SPEND_CACHE", "/var/lib/review-server/model-outcomes-spend.json")
 SPEND_QUIET_S = 3600
+SPEND_SAVE_EVERY = 25                                          # new reads between two saves of the cache
 
 
 def room_failures_module():
@@ -510,12 +511,15 @@ def fetch_room_spend(cid, row):
     return rf.fetch_spend(rf.alias_of(cid, row, row.get("task")), days=SPEND_DAYS_ALL)
 
 
-def cached_spend_fetch(cache, now=None, changed_at=None, fetch=None):
+def cached_spend_fetch(cache, now=None, changed_at=None, fetch=None, save=None, save_every=SPEND_SAVE_EVERY):
     """A `fetch(cid, row)` over `cache` ({cid: {"at", "last", "rows"}}, updated in place). `changed_at(cid)` is when the room's
-    record last changed (default: the goal file's mtime). Rows older than what a new read returns are kept: the log ages out."""
+    record last changed (default: the goal file's mtime). Rows older than what a new read returns are kept: the log ages out.
+    `save()` runs after every `save_every` new reads, so a run the unit's timeout kills keeps what it read (2026-11-02: an empty
+    cache took 26 min, past the 20 min timeout, and the cache was written only at the end)."""
     now = time.time() if now is None else now
     fetch = fetch or fetch_room_spend
     changed_at = changed_at or (lambda cid: os.path.getmtime(os.path.join(GOAL_DIR, cid + ".goal.json")))
+    reads = [0]
 
     def get(cid, row):
         entry = cache.get(cid)
@@ -532,6 +536,9 @@ def cached_spend_fetch(cache, now=None, changed_at=None, fetch=None):
         cut = min([t for t in (spend_time(r) for r in got) if t] or [float("inf")])
         got = list(got) + [r for r in (entry or {}).get("rows") or [] if (spend_time(r) or 0) < cut]
         cache[cid] = {"at": now, "last": max([t for t in (spend_time(r) for r in got) if t] or [0]), "rows": got}
+        reads[0] += 1
+        if save and reads[0] % save_every == 0:
+            save()
         return got
     return get
 
@@ -768,8 +775,9 @@ def main():
     usage = load_json(ROOM_MODEL_USAGE, {})
     if os.environ.get("MODEL_OUTCOMES_SPEND", "1") != "0":
         cache = load_json(SPEND_CACHE, {})
-        spend = usage_from_spend(rows, since_days, fetch=cached_spend_fetch(cache))
-        _fs.write_json(SPEND_CACHE, {cid: entry for cid, entry in cache.items() if cid in rows})
+        keep = lambda: _fs.write_json(SPEND_CACHE, {cid: entry for cid, entry in cache.items() if cid in rows})
+        spend = usage_from_spend(rows, since_days, fetch=cached_spend_fetch(cache, save=keep))
+        keep()
         for window in ("since", "all_time"):
             filled = dict(spend[window])
             filled.update(usage.get(window) or {})                 # a real usage file wins per room

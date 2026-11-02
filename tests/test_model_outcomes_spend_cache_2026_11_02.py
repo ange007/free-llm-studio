@@ -63,3 +63,16 @@ def test_git_is_not_asked_again_for_heads_goal_watch_already_answered(tmp_path, 
     rows = {CID: known, "bbbbbbbb-0000-0000-0000-000000000000": {"branch": "c"}}
     module.merged_from_git(rows)
     assert asked == ["bbbbbbbb-0000-0000-0000-000000000000"]
+
+
+def test_the_cache_is_saved_along_the_way_so_a_killed_run_keeps_what_it_read(tmp_path):
+    # 2026-11-02: the first run on an empty cache took 26 min, past the unit's 20 min timeout, and wrote the cache only at its end
+    module = _module(tmp_path)
+    saved = []
+    cache = {}
+    fetch = lambda cid, row: [{"t": 1000}]
+    get = module.cached_spend_fetch(cache, now=10000, changed_at=lambda cid: 0, fetch=fetch,
+                                    save=lambda: saved.append(len(cache)), save_every=2)
+    for i in range(5):
+        get("room-%d" % i, {})
+    assert saved == [2, 4]
