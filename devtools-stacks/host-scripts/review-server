@@ -1162,6 +1162,12 @@ try:
 except Exception as _rigcore_controls_error:                       # noqa: BLE001
     _rigcore_projectnew = _rigcore_rungates = _rigcore_taskedit = None
     RIGCORE_CONTROLS_WHY = str(_rigcore_controls_error)[:200]
+# "Suggest a fix" for a not-ready draft (rigcore.panel.taskfix): the lead lane drafts it, nothing is written; its own guard.
+try:
+    import rigcore.panel.taskfix as _rigcore_taskfix
+except Exception as _rigcore_taskfix_error:                        # noqa: BLE001
+    _rigcore_taskfix = None
+    RIGCORE_TASKFIX_WHY = str(_rigcore_taskfix_error)[:200]
 # The project sources and sync page (rigcore.panel.projsync, design 2026-10-25): MEGA pairs, ignore lists, the projects' backup, SFTP access,
 # all through the app host's `rig-projects` door. Its own guard: a release without it answers 501 on its routes.
 try:
@@ -2717,6 +2723,16 @@ class Handler(BaseHTTPRequestHandler):
                         {key: body.get(key) for key in ("ok", "code", "state", "moved", "changed", "commit") if key in body}, caller=caller)
             if body.get("ok"):
                 _nudge.schedule_pass("task edited")
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/task-fix-suggest":
+            # "Suggest a fix" for a not-ready draft (rigcore.panel.taskfix): the lead lane drafts an edit the readiness check passes, checked again here.
+            # Writes nothing; the owner's "apply" is the task-edit door above. Logged with its outcome, never the text.
+            if _rigcore_taskfix is None:
+                return self._json({"ok": False, "error": "this rigcore release cannot suggest a fix: " + RIGCORE_TASKFIX_WHY}, 501)
+            body, status = _rigcore_taskfix.suggest(data)
+            note_action("task-fix-suggest" + ("" if body.get("ok") else " REFUSED"), "%s/%s" % (data.get("project"), data.get("task")),
+                        {key: body.get(key) for key in ("ok", "code", "changed", "ready") if key in body}, caller=caller)
             return self._json(body, status)
 
         if parts.path == "/api/dash/new-project":

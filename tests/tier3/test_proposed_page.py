@@ -336,3 +336,30 @@ def test_the_language_switch_redraws_the_page_and_the_bar_keeps_its_count(browse
     assert page.inner_text("#topbar [data-badge=proposed]") == str(TOTAL), "the badge survives a redraw of the bar"
     context.close()
     assert not errors, errors
+
+
+# ------------------------------------------------------------------ "suggest a fix" on a not-ready draft (2026-11-02)
+
+def test_a_not_ready_draft_offers_a_fix_shows_its_diff_and_apply_is_one_owner_commit(browser, review_server_live, monkeypatch):
+    base_url, _token, rs, tmp_path = review_server_live
+    projects = _world(rs, tmp_path)
+    fixed = "it is old: tests/test_old.py::test_it fails before the change and passes after it"
+    monkeypatch.setattr(rs._rigcore_taskfix, "ask_lead", lambda system, user, task="", deadline=None: json.dumps({"acceptance": fixed}))
+    context, page = _context(browser, "desk", "light")
+    errors = _open(page, base_url)
+    assert page.locator(_row(OLD) + " [data-notready]").count() == 1 and page.locator(_row(OLD) + " [data-tc=suggest]").inner_text() == "запропонувати виправлення"
+    assert page.locator(_row(IDEA) + " [data-tc=suggest]").count() == 0, "a ready draft is queued, not fixed"
+    head = _git(projects / "other", "rev-parse", "HEAD")
+    _press(page, _row(OLD) + " [data-tc=suggest]")
+    page.wait_for_selector(DIALOG + " pre.diff ins", timeout=15000)
+    assert fixed in page.inner_text(DIALOG + " pre.diff") and page.locator(DIALOG + " [data-fx-ready]").count() == 1
+    assert _git(projects / "other", "rev-parse", "HEAD") == head, "a suggestion writes nothing"
+    page.locator(DIALOG + " button.go").click()
+    page.wait_for_selector(DIALOG, state="detached", timeout=15000)
+    assert "застосовано" in _toast(page)
+    assert _git(projects / "other", "log", "-1", "--format=%an|%s").strip() == "owner|task: %s edited by the owner" % OLD
+    assert fixed in (projects / "other" / "docs" / "TASKS" / "proposed" / (OLD + ".md")).read_text(encoding="utf-8")
+    page.wait_for_selector(_row(OLD) + " [data-tc=queue]", timeout=25000)
+    assert page.locator(_row(OLD) + " [data-notready]").count() == 0, "ready now: the queue button is back"
+    context.close()
+    assert not errors, errors

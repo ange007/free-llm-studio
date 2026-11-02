@@ -210,7 +210,7 @@ function hero(P){
       (P.hold && !P.umbrella ? "<button type=button class=btn data-h=clear" + offWorking(P.working) + ">" + esc(t("a_clear")) + "</button>" : "") : "";
   const jump = hasReview(P) ? "<a class=btn href='#review' data-to-review>" + esc(t("k_jump")) + "</a>" : "";
   const acts = (P.open ? "<button type=button class=btn data-h=open>" + esc(t("a_open")) + "</button>" + mine : "") +
-    TaskCtl.taskButtons(P.project, P.task, P.held, {working: P.working, scope: P.held && P.held.scope, open: P.open, quiet: true});    // the hold's words are the header's own (`P.taken`)
+    TaskCtl.taskButtons(P.project, P.task, P.held, {working: P.working, scope: P.held && P.held.scope, open: P.open, quiet: true, fix: P.fix});    // the hold's words are the header's own (`P.taken`); `fix`: a not-ready draft
   box("hero").hidden = false;
   box("hero").className = "pcard " + (P.umbrella ? "waiting" : P.state);
   box("hero").innerHTML = "<div class=hero><div><div class=hd>" + backLink() + "<a href='/projects#" + encodeURIComponent(P.project) + "'>" + esc(P.project) + "</a><span>" + stages + "</span>" +

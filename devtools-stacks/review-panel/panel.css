@@ -594,6 +594,12 @@ dialog.ask :where(input[type=text],input[type=number],select,textarea){display:b
 dialog.ask .said{min-height:1.4em;margin:0 0 var(--s-2);font-size:var(--fs-sm);color:var(--bad);overflow-wrap:anywhere}
 dialog.ask .said.fine{color:var(--dim)}
 dialog.ask.wide{max-width:min(94vw,640px);width:min(94vw,640px)}
+/* "suggest a fix" (taskctl.js): the edit as a diff; a front-matter line is long, so it wraps inside the dialog instead of scrolling the page */
+dialog.ask pre.diff{max-height:50vh;overflow:auto;margin:0 0 var(--s-2);padding:var(--s-2);background:var(--sunk);border-radius:var(--r-sm);
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog.ask pre.diff ins{color:var(--good);text-decoration:none}
+dialog.ask pre.diff del{color:var(--bad);text-decoration:none}
+dialog.ask ul.pwhy{margin:0 0 var(--s-2);padding-left:var(--s-4);font-size:var(--fs-sm)}
 dialog.ask textarea.tall{min-height:200px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-sm)}
 dialog.ask ul.plan{margin:0 0 var(--s-3);padding-left:var(--s-4);font-size:var(--fs-sm)}
 dialog.ask .gate{margin:0 0 var(--s-2);font-size:var(--fs-sm);overflow-wrap:anywhere}

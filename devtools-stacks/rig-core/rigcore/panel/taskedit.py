@@ -2,7 +2,8 @@
 
 `GET /api/dash/task-edit` (`read`) gives the fields the form shows; `POST` (`apply`) writes them. The text edits keep what they do not touch: a
 front-matter field is replaced in place (`taskfile.set_fields`; a new one goes at the end), the title is the `# ` line and the goal is everything
-under it, boxes and sections included. A change is ONE commit on the project's working branch through a scratch worktree
+under it, boxes and sections included. The fields a room verifies its work by are edited here too (2026-11-02: two agents could fix 7 of 45
+not-ready drafts through a door without them, most findings being in `evidence`): `evidence` (a list), `files`, `check`; the answer says what the readiness check reads in the file as written. A change is ONE commit on the project's working branch through a scratch worktree
 (`rigcore.split.commit_files`, authored `owner`), never a push; a move is the old path removed and the new one added in the same commit. The route
 refuses while a room works the task (`rigcore.panel.working`) before this runs.
 
@@ -17,6 +18,7 @@ told, and the owner's `anyway` is the one way past - written in the commit. `rea
 import os
 import re
 
+import rigcore.common.checkplan as _plan
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.taskfile as _taskfile
@@ -31,8 +33,11 @@ CLOSED = (DONE, REJECTED, "superseded")                # what a task's own `stat
 ID_RE = _taskfile.TASK_ID_RE                                 # the one id rule (`taskfile.is_task_id`)
 H1 = re.compile(r"^# (.*)$", re.M)
 MAX_TITLE, MAX_GOAL, MAX_NOTE = 200, 60000, 1000
+MAX_ITEMS, MAX_ITEM = 40, 2000                         # evidence items / files, and the characters of one item or of the `check` line
+SAFE_PATH = re.compile(r"^[A-Za-z0-9_.@+-][A-Za-z0-9_.@+/-]*$")      # a `files` entry: a project-relative path, never absolute
 AUTHOR = ("owner", "owner@panel")
-STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422, "id_taken": 409, "held": 409}
+STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422, "id_taken": 409, "held": 409,
+          "not_draft": 409, "fix_unavailable": 502, "fix_unreadable": 502, "fix_none": 422}
 
 
 def _say(code, **named):
@@ -144,14 +149,56 @@ def read_form(project, task):
     flat = _taskfile.flat(meta)
     title, goal = title_goal(_fence(text)[1])
     return {"ok": True, "project": project, "task": task, "state": state, "path": rel, "title": title, "goal": goal,
-            "acceptance": flat.get("acceptance", ""), "severity": _taskfile.severity(meta.get("severity")), "depends_on": depends_ids(meta.get("depends_on")),
+            "acceptance": flat.get("acceptance", ""), "evidence": evidence_items(meta.get("evidence")), "files": file_items(meta.get("files")),
+            "check": " ".join(str(flat.get("check") or "").split()),
+            "severity": _taskfile.severity(meta.get("severity")), "depends_on": depends_ids(meta.get("depends_on")),
             "status": flat.get("status", ""), "front_matter": bool(_fence(text)[0]), "severities": list(_taskfile.SEVERITIES), "states": list(STATES),
             "others": sorted(_known_ids(root) - {task}), "duplicate": [s for s, _r in found[1:]], "ready": readiness(root, text)}, 200
 
 
+def evidence_items(value):
+    """The items of an `evidence` value as the door writes them: a list (or one item per line of a text), each item on one line, empty ones dropped."""
+    items = value if isinstance(value, (list, tuple)) else str(value or "").splitlines()
+    return [text for text in (" ".join(str(item or "").split()) for item in items) if text]
+
+
+def file_items(value):
+    """The paths of a `files` value: a list, or a text separated by commas or spaces (`checkplan.file_list`, the shape the stages already use)."""
+    return _plan.file_list(" ".join(str(item) for item in value) if isinstance(value, (list, tuple)) else value)
+
+
+def _brief_changes(data, meta):
+    """The part of `_field_changes` for what a room is handed to verify the work by: `evidence`, `files`, `check`. Each is written the way
+    `taskfile.lines` writes a field (the one writer): `evidence` a list, `files` in the shape the file already has (a text separated by commas when it has
+    none), `check` one line; an empty value removes the field."""
+    out = {}
+    if "evidence" in data:
+        wanted = evidence_items(data.get("evidence"))
+        if len(wanted) > MAX_ITEMS or any(len(item) > MAX_ITEM for item in wanted):
+            return {}, ("bad_evidence", {"limit": MAX_ITEMS, "chars": MAX_ITEM})
+        if wanted != evidence_items(meta.get("evidence")):
+            out["evidence"] = wanted or None
+    if "files" in data:
+        wanted = file_items(data.get("files"))
+        if len(wanted) > MAX_ITEMS or any(not SAFE_PATH.match(path) or ".." in path.split("/") for path in wanted):
+            return {}, ("bad_files", {"limit": MAX_ITEMS})
+        if wanted != file_items(meta.get("files")):
+            out["files"] = (wanted if isinstance(meta.get("files"), list) else ", ".join(wanted)) or None
+    if "check" in data:
+        check = " ".join(str(data.get("check") or "").split())
+        if len(check) > MAX_ITEM:
+            return {}, ("bad_check", {"chars": MAX_ITEM})
+        if check != " ".join(str(_taskfile.flat(meta).get("check") or "").split()):
+            out["check"] = check or None
+    return out, None
+
+
 def _field_changes(data, meta, root, task):
     """`({front matter field: value}, None)` the request changes, or `({}, (code, named))` for the first thing wrong. A field the request does not carry is not looked at."""
-    out, flat = {}, _taskfile.flat(meta)
+    out, refused = _brief_changes(data, meta)
+    if refused:
+        return {}, refused
+    flat = _taskfile.flat(meta)
     if "acceptance" in data and " ".join(str(data.get("acceptance") or "").split()) != " ".join(str(flat.get("acceptance") or "").split()):
         acceptance = " ".join(str(data.get("acceptance") or "").split())
         if not acceptance:
@@ -175,9 +222,23 @@ def _field_changes(data, meta, root, task):
     return out, None
 
 
+def fields_text(root, task, text, data):
+    """`(new text, [changed fields], None)`: the task file's `text` with the front-matter fields of `data` set as `apply` would write them (`acceptance`,
+    `severity`, `depends_on`, `evidence`, `files`, `check`), or `(text, [], (code, named))` for the first thing wrong. Pure apart from reading the
+    project's task ids; the "suggest a fix" draft (`rigcore.panel.taskfix`) is made by it, so what the owner applies is exactly what was shown."""
+    meta = _taskfile.parse(text)[0] or {}
+    changes, refused = _field_changes(data, meta, root, task)
+    if refused:
+        return text, [], refused
+    if changes and not _fence(text)[0]:
+        return text, [], ("no_front", {})
+    return (_taskfile.set_fields(text, changes) if changes else text), sorted(changes), None
+
+
 def apply(data):
-    """`(answer, http status)`: write the edit (`project`, `task`, and any of `title`, `goal`, `acceptance`, `severity`, `depends_on`) and/or the move
-    (`to`: proposed, queue, done or rejected; `note`: the reason a rejection needs, the outcome a closing may carry). One commit."""
+    """`(answer, http status)`: write the edit (`project`, `task`, and any of `title`, `goal`, `acceptance`, `severity`, `depends_on`, `evidence`, `files`,
+    `check`) and/or the move (`to`: proposed, queue, done or rejected; `note`: the reason a rejection needs, the outcome a closing may carry). One commit;
+    the answer carries what the readiness check says of the file as written (`ready`)."""
     project, task = str(data.get("project") or ""), str(data.get("task") or "")
     if project not in _legacy_panel.known_projects() or not ID_RE.match(task):
         return _say("bad_ref")
@@ -254,7 +315,9 @@ def apply(data):
     if not sha:
         return _say("commit", why=why[:200])
     return {"ok": True, "commit": sha[:12], "state": target, "path": new_rel, "moved": new_rel != rel,
-            "changed": sorted([key for key, value in (("title", title), ("goal", goal)) if value is not None] + list(changes))}, 200
+            "changed": sorted([key for key, value in (("title", title), ("goal", goal)) if value is not None] + list(changes)),
+            "ready": readiness(root, new)}, 200
 
 
-__all__ = ["AUTHOR", "DONE", "FOLDER", "PROPOSED", "QUEUE", "REJECTED", "STATES", "apply", "depends_ids", "held", "read_form", "title_goal", "where", "with_title_goal"]
+__all__ = ["AUTHOR", "DONE", "FOLDER", "PROPOSED", "QUEUE", "REJECTED", "STATES", "apply", "depends_ids", "evidence_items", "fields_text", "file_items",
+           "finding_rows", "read_form", "readiness", "refuse_not_ready", "title_goal", "tree_held", "where", "with_title_goal"]

@@ -39,6 +39,7 @@ ACTION_INVENTORY = {
                           "automerge_reset": KIND_BRAKE},              # the breaker's reset gives a stop back, like `release`: no task, no room to wait for
     "/api/dash/task-hold": {"clear": KIND_MUTATE, "close": KIND_MUTATE},
     "/api/dash/task-edit": {"": KIND_MUTATE},              # the owner edits or moves the task file from the task list: not while a room works from it
+    "/api/dash/task-fix-suggest": {"": KIND_READ},         # a draft of an edit, written nowhere: its "apply" is the task-edit above
     "/api/send": {"": KIND_MUTATE},
     "/api/confirm": {"": KIND_ANSWER},
     "/api/ask": {"": KIND_ANSWER},

@@ -5,7 +5,7 @@ can carry out on its own names a way to verify it, cites evidence the room can o
 module decides that, once; every writer of a task and every road into the queue asks it and never keeps a copy of a rule:
 
     taskedit.apply (a move to the queue), panel.taskwrite.add_task_write (a new task), panel.improvefile (a reviewer's improvements),
-    panel.proposed (the "not ready" mark), the rig-ops MCP (task_check, task_propose), split.size_marker (the size rule, for the dispatcher) and the dispatcher's
+    panel.proposed (the "not ready" mark), panel.taskfix (a "suggest a fix" draft is checked again before it is shown), the rig-ops MCP (task_check, task_propose), split.size_marker (the size rule, for the dispatcher) and the dispatcher's
     own pick of a task already in the queue (`eligibility.judge_task`, by the setting `QUEUE_SETTING`).
 
 `check_ready(project_root, meta, body)` is a pure function of the task and the project's tree (it reads the tree, writes nothing, calls nothing else) and
@@ -142,6 +142,14 @@ def _ready_files(root):
         if len(out) >= TREE_LIMIT:
             break
     return out
+
+
+tracked_files = _ready_files            # the one reading of a tree's files the check uses (the "suggest a fix" facts read it too: `panel.taskfix`)
+
+
+def is_test_file(path):
+    """Whether the file name of `path` is one the check reads as a test file (`test_x.py`, `x_test.go`, `x.spec.ts`, `XTest.php`)."""
+    return bool(_CHECK_FILE.fullmatch(str(path or "").rsplit("/", 1)[-1]))
 
 
 class _ReadyTree:
@@ -365,4 +373,5 @@ def describe_findings(found, catalogue):
 
 
 __all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "INSPECT_COMMANDS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_findings", "check_ready", "check_ready_text", "describe_findings",
-           "estimate_hours", "labelled_elsewhere", "named_paths", "names_a_check", "notes", "other_suite", "project_tree", "refusals", "split_above_hours", "too_big_note"]
+           "estimate_hours", "is_test_file", "labelled_elsewhere", "named_paths", "names_a_check", "notes", "other_suite", "project_tree", "refusals",
+           "split_above_hours", "too_big_note", "tracked_files"]

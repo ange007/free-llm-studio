@@ -30,6 +30,7 @@ import rigcore.panel.rooms as _rooms
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.states as _states
 import rigcore.panel.stores as _stores
+import rigcore.panel.taskfix as _taskfix
 import rigcore.panel.taskrows as _taskrows
 import rigcore.panel.throughput as _throughput
 from rigcore import _legacy_panel
@@ -280,6 +281,7 @@ def task_page_answer(query):
         refusals={i: got for i in goals for got in [_legacy_panel._rigcore_decisions.last_refusal(_legacy_panel.REVIEW_DIR, i, goals[i])] if got}
         if _legacy_panel._rigcore_decisions else None)
     page["held"] = hold_of(project, task)
+    page["fix"] = _taskfix.offer(project, task)                     # "suggest a fix": a draft the readiness check refuses, in a tree the panel commits in
     page["queued"] = _legacy_panel._rigcore_inbox.starts_of(owner_starts_now(), project, task, current) if _legacy_panel._rigcore_inbox else None
     return page, 200
 

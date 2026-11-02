@@ -18,6 +18,7 @@ addDict({
     tc_o_clear: "«Запустити попри це» запише cleared_on у файл задачі (власний важіль власника в диспетчера, використовується раз) і запустить; решту перевірок буде запитано знову.",
     tc_o_owner: "«Запустити попри це» піде попереду раундів виправлень, що чекають на лінію; більше нічого не знімається.",
     tc_edit_title: "Редагувати задачу", tc_title: "Назва", tc_goal: "Текст під назвою (мета, чекбокси, розділи)", tc_accept: "Приймання (одне речення, яке можна перевірити)",
+    tc_evidence: "Докази (один факт із шляхом у проєкті на рядок)", tc_files: "Файли, яких торкається зміна (через кому)", tc_check: "Перевірка (одна команда: червона до зміни, зелена після)",
     tc_prio: "Пріоритет (важливість)", tc_deps: "Залежить від (id через кому)", tc_where: "Де лежить задача", tc_note: "Причина або підсумок",
     tc_s_queue: "черга (docs/TASKS)", tc_s_proposed: "пропозиції (proposed)", tc_s_done: "закриті (done)", tc_s_rejected: "відхилені (rejected)",
     tc_sev_critical: "критична", tc_sev_major: "велика", tc_sev_moderate: "помірна", tc_sev_minor: "дрібна",
@@ -66,6 +67,14 @@ addDict({
     tc_c_need_reason: "Для відхилення потрібна причина.", tc_c_no_front: "У файлі немає шапки: поля тут змінити не можна.",
     tc_c_held: "{project} - власне дерево рига, rig-ship тримає його на встановленому коміті: панель там нічого не комітить. Його задачі переносять у репозиторії рига (rig-ops proposal_decide).",
     tc_c_target_exists: "{path} уже існує: нічого не перезаписую.", tc_c_unchanged: "Нічого не змінилося.", tc_c_commit: "Зміну не закомічено: {why}", tc_c_not_ready: "Задача не готова до черги: {reasons}",
+    tc_c_bad_evidence: "Докази - щонайбільше {limit} пунктів, кожен один рядок до {chars} символів.", tc_c_bad_files: "Файли - щонайбільше {limit} шляхів відносно проєкту, через кому, без `..`.",
+    tc_c_bad_check: "Перевірка - одна команда до {chars} символів.", tc_c_not_draft: "Виправлення пропонується лише для запропонованої задачі; ця лежить у {state}.",
+    tc_c_fix_unavailable: "Лінія lead не відповіла: {why}", tc_c_fix_unreadable: "Лінія lead відповіла без полів, які можна застосувати.",
+    tc_c_fix_none: "Лінія lead не запропонувала зміни, яку прийме редагування ({why}).",
+    tc_fx_btn: "запропонувати виправлення", tc_fx_title: "Виправлення для черги", tc_fx_wait: "Питаю лінію lead, що змінити, щоб задача пройшла перевірку готовності… (до 4 хв; нічого не записується)",
+    tc_fx_apply: "застосувати", tc_fx_ready: "Після цієї зміни задача проходить перевірку готовності: її можна ставити в чергу.",
+    tc_fx_left: "Перевірка готовності й після цієї зміни каже:", tc_fx_already: "Задача вже проходить перевірку готовності: виправляти нічого.",
+    tc_fx_applied: "{task}: виправлення застосовано, коміт {commit}.",
   },
   en: {
     tc_cancel: "cancel", tc_loading: "Reading…", tc_load_fail: "Failed: the server did not answer.", tc_save: "save", tc_close: "close",
@@ -79,6 +88,7 @@ addDict({
     tc_o_clear: "\"Start anyway\" writes cleared_on in the task file (the owner's own lever with the dispatcher, used once) and then runs it; the other checks are asked again.",
     tc_o_owner: "\"Start anyway\" goes ahead of the fix rounds waiting for a lane; nothing else is lifted.",
     tc_edit_title: "Edit the task", tc_title: "Title", tc_goal: "Text under the title (goal, boxes, sections)", tc_accept: "Acceptance (one checkable sentence)",
+    tc_evidence: "Evidence (one fact with a path in the project per line)", tc_files: "Files the change touches (comma separated)", tc_check: "Check (one command: red before the change, green after)",
     tc_prio: "Priority (severity)", tc_deps: "Depends on (ids, comma separated)", tc_where: "Where the task lives", tc_note: "Reason or outcome",
     tc_s_queue: "queue (docs/TASKS)", tc_s_proposed: "proposed", tc_s_done: "done", tc_s_rejected: "rejected",
     tc_sev_critical: "critical", tc_sev_major: "major", tc_sev_moderate: "moderate", tc_sev_minor: "minor",
@@ -127,6 +137,14 @@ addDict({
     tc_c_need_reason: "A rejection needs its reason.", tc_c_no_front: "The file has no front matter: its fields cannot be changed here.",
     tc_c_held: "{project} is the rig's own tree, held at the installed commit by rig-ship: the panel commits nothing there. Its tasks are moved in the rig's repository (rig-ops proposal_decide).",
     tc_c_target_exists: "{path} already exists: nothing is overwritten.", tc_c_unchanged: "Nothing changed.", tc_c_commit: "The change was not committed: {why}", tc_c_not_ready: "The task is not ready for the queue: {reasons}",
+    tc_c_bad_evidence: "The evidence is at most {limit} items, each one line of at most {chars} characters.", tc_c_bad_files: "The files are at most {limit} paths relative to the project, comma separated, with no `..`.",
+    tc_c_bad_check: "The check is one command of at most {chars} characters.", tc_c_not_draft: "Only a proposed task gets a suggested fix; this one is in {state}.",
+    tc_c_fix_unavailable: "The lead lane did not answer: {why}", tc_c_fix_unreadable: "The lead lane answered with no fields to apply.",
+    tc_c_fix_none: "The lead lane proposed no change the edit door takes ({why}).",
+    tc_fx_btn: "suggest a fix", tc_fx_title: "A fix for the queue", tc_fx_wait: "Asking the lead lane what to change so the task passes the readiness check… (up to 4 min; nothing is written)",
+    tc_fx_apply: "apply", tc_fx_ready: "With this change the task passes the readiness check: it can be queued.",
+    tc_fx_left: "The readiness check still says, after this change:", tc_fx_already: "The task already passes the readiness check: nothing to fix.",
+    tc_fx_applied: "{task}: fix applied, commit {commit}.",
   },
 });
 
@@ -228,6 +246,9 @@ const TaskCtl = (() => {
       field("title", t("tc_title"), "<input type=text id=tc-e-title data-f=title maxlength=200 value='" + esc(d.title) + "'>") +
       field("goal", t("tc_goal"), "<textarea id=tc-e-goal data-f=goal class=tall>" + esc(d.goal) + "</textarea>") +
       field("accept", t("tc_accept"), "<input type=text id=tc-e-accept data-f=acceptance value='" + esc(d.acceptance) + "'>") +
+      ("evidence" in d ? field("evidence", t("tc_evidence"), "<textarea id=tc-e-evidence data-f=evidence>" + esc(d.evidence.join("\n")) + "</textarea>") +
+        field("files", t("tc_files"), "<input type=text id=tc-e-files data-f=files value='" + esc((d.files || []).join(", ")) + "'>") +
+        field("check", t("tc_check"), "<input type=text id=tc-e-check data-f=check value='" + esc(d.check || "") + "'>") : "") +
       field("sev", t("tc_prio"), "<select id=tc-e-sev data-f=severity>" + (d.severity ? "" : "<option value='' selected>—</option>") +
         options(d.severities, d.severity, v => t("tc_sev_" + v)) + "</select>") +
       field("deps", t("tc_deps"), "<input type=text id=tc-e-deps data-f=depends_on list=tc-e-others value='" + esc(d.depends_on.join(", ")) + "'>" +
@@ -242,8 +263,10 @@ const TaskCtl = (() => {
       box.say(esc(t("tc_loading")), true);
       let reply;
       try{
-        reply = await post("/api/dash/task-edit", {project, task, title: box.f("title").value, goal: box.f("goal").value, acceptance: box.f("acceptance").value,
-          severity: box.f("severity").value, depends_on: box.f("depends_on").value, to: to.value, note: box.f("note").value});
+        // evidence, files and check only when the form read them (a server that has no such fields is not sent them)
+        const brief = "evidence" in d ? {evidence: box.f("evidence").value.split("\n"), files: box.f("files").value, check: box.f("check").value} : {};
+        reply = await post("/api/dash/task-edit", Object.assign({project, task, title: box.f("title").value, goal: box.f("goal").value, acceptance: box.f("acceptance").value},
+          brief, {severity: box.f("severity").value, depends_on: box.f("depends_on").value, to: to.value, note: box.f("note").value}));
       } catch(error){ return box.say(esc(t("tc_load_fail"))); }
       if(!reply.ok) return box.say(said(reply));
       box.close();
@@ -297,6 +320,37 @@ const TaskCtl = (() => {
     box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_rj_btn"), cls: "danger", run: go}]);
     box.f("note").onkeydown = event => { if(event.key === "Enter"){ event.preventDefault(); go(); } };
     box.f("note").focus();
+  }
+
+  // ------------------------------------------------------------ suggest a fix (a not-ready draft)
+  // `POST /api/dash/task-fix-suggest` writes nothing: the lead lane drafts the fields, the server checks the draft again (`taskready`) and answers the diff
+  // and what is still wrong. "apply" sends those fields to the edit door (`/api/dash/task-edit`), one owner commit; nothing is applied without the press.
+  const diffHtml = text => "<pre class=diff data-fx-diff>" + String(text || "").replace(/\n$/, "").split("\n").map(line =>
+    /^\+(?!\+\+ )/.test(line) ? "<ins>" + esc(line) + "</ins>" : /^-(?!-- )/.test(line) ? "<del>" + esc(line) + "</del>" : esc(line)).join("\n") + "</pre>";
+  const leftHtml = found => {
+    const left = (found || []).filter(f => !f.note);
+    return left.length ? "<p class=sub>" + esc(t("tc_fx_left")) + "</p><ul class=pwhy data-fx-left>" + left.map(f => "<li>" + esc(f.text[lang] || f.text.en) + "</li>").join("") + "</ul>"
+      : "<p class=sub data-fx-ready>" + esc(t("tc_fx_ready")) + "</p>";
+  };
+  async function suggestFix(project, task, opts){
+    const box = modal(t("tc_fx_title"), true);
+    box.body("<p class=what><span class=target>" + esc(task) + "</span></p>");
+    box.say(esc(t("tc_fx_wait")), true);
+    box.acts([{label: t("tc_cancel"), run: box.close}]);
+    let reply;
+    try{ reply = await post("/api/dash/task-fix-suggest", {project, task}); } catch(error){ return box.say(esc(t("tc_load_fail"))); }
+    if(!box.el.open) return;                              // closed while the lane thought
+    if(!reply.ok) return box.say(said(reply));
+    if(reply.already) return box.say(esc(t("tc_fx_already")), true);
+    box.body("<p class=what><span class=target>" + esc(task) + "</span> " + esc(reply.path) + "</p>" + diffHtml(reply.diff) + leftHtml(reply.findings));
+    box.say("", true);
+    box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_fx_apply"), cls: "go", run: async () => {
+      box.say(esc(t("tc_loading")), true);
+      const applied = await moveTo(project, task, reply.fields);
+      if(!applied.ok) return box.say(said(applied));
+      box.close();
+      done(opts, t("tc_fx_applied", {task, commit: applied.commit}));
+    }}]);
   }
 
   // ------------------------------------------------------------ pause and resume
@@ -448,11 +502,12 @@ const TaskCtl = (() => {
     (off ? " disabled title='" + esc(t("tc_c_working")) + "'" : "") + ">" + esc(label) + "</button>";
   // `held`: the hold on the task (or, with `scope` "project", the one on its whole project: then the button gives the project back). `working`: a room
   // works the task, so run and edit are off (the server refuses them too); pause and resume are the brake and stay on. `open` false: a closed or
-  // proposed task is only edited.
+  // proposed task is only edited. `fix`: the server offers "suggest a fix" (a draft the readiness check refuses, in a tree the panel commits in).
   function taskButtons(project, task, held, opts){
     const o = opts || {}, project_wide = held && o.scope === "project";
     const brake = held ? button("resume", project, project_wide ? "" : task, t(project_wide ? "tc_resume_project" : "tc_resume")) : button("pause", project, task, t("tc_pause"));
     return "<div class=tbtns>" + (o.open === false ? "" : button("run", project, task, t("tc_run_btn"), o.working)) + button("edit", project, task, t("tc_edit_btn"), o.working) +
+      (o.fix ? button("suggest", project, task, t("tc_fx_btn"), o.working) : "") +
       (o.open === false ? "" : brake) + "</div>" + (held && !o.quiet ? "<div class=tab data-held>" + esc(heldLine(held)) + "</div>" : "");
   }
   const projectButtons = (project, held) => "<div class=pctl>" + button(held ? "resume" : "pause", project, "", t(held ? "tc_resume" : "tc_pause")) +
@@ -460,12 +515,14 @@ const TaskCtl = (() => {
 
   // The three controls of a proposed task: queue it, reject it (asks why), open its task page (`href`: the page's own link to it). `held`: its project's tree
   // is one the panel commits nothing in (the rig's own, `taskedit.tree_held`): only "open" - a queue or reject there could never land.
-  // `notReady`: the readiness check refuses it (`taskready`) - no "queue" at all: a room could not carry it out (the owner, 2026-11-02), only "reject" and "open".
+  // `notReady`: the readiness check refuses it (`taskready`) - no "queue" at all: a room could not carry it out (the owner, 2026-11-02); "suggest a fix"
+  // in its place, "reject" and "open".
   const proposalButtons = (project, task, href, held, notReady) => "<div class=tbtns>" +
-    (held ? "" : (notReady ? "" : button("queue", project, task, t("tc_q_btn"))) + button("reject", project, task, t("tc_rj_btn"))) +
+    (held ? "" : (notReady ? "" : button("queue", project, task, t("tc_q_btn"))) + (notReady ? button("suggest", project, task, t("tc_fx_btn")) : "") +
+      button("reject", project, task, t("tc_rj_btn"))) +
     "<a class=btn data-open href='" + esc(href) + "'>" + esc(t("tc_open_btn")) + "</a></div>";
 
-  const ACT = {run: runNow, edit, pause, resume, queue: (project, task, opts) => queue([{project, task}], opts), reject};
+  const ACT = {run: runNow, edit, pause, resume, queue: (project, task, opts) => queue([{project, task}], opts), reject, suggest: suggestFix};
   // While an action talks to the server its row says so: the row is busy (no second click, buttons off) and a queue button says what it does.
   // Without it a move to the queue (one commit in the project's tree, seconds) looked like a click that did nothing (the owner, 2026-10-23).
   function wire(root, opts){
@@ -492,5 +549,5 @@ const TaskCtl = (() => {
     });
   }
 
-  return {runNow, edit, pause, resume, queue, reject, newProject, taskButtons, projectButtons, proposalButtons, wire};
+  return {runNow, edit, pause, resume, queue, reject, suggestFix, newProject, taskButtons, projectButtons, proposalButtons, wire};
 })();
