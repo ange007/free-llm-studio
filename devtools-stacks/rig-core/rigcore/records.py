@@ -18,6 +18,7 @@ from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.cardkey as _cardkey
 import rigcore.common.config as _config
+import rigcore.common.diskcache as _diskcache
 import rigcore.common.filestore as _fs
 import rigcore.common.waits as _waits
 import rigcore.common.mailbox as _mailbox
@@ -1090,8 +1091,8 @@ def plan_names(text):
     return found
 
 
-PLAN_COUNT_TTL_S = 60        # a plan's open-item count is read at most this often (goal-watch asked every 5 s per room: 2 shell calls each, ~1.3 a second)
-_PLAN_PATHS = {}             # (project, plan name) -> the path `find` resolved; dropped when the file is not there any more (a closed plan moves once)
+PLAN_COUNT_TTL_S = 60        # a plan's open-item count is read at most this often, by any process (goal-watch is a fresh process every few seconds)
+PLAN_PATH_TTL_S = 3600       # where `find` put a plan is kept this long in the state folder; read again at once when the file is not there any more
 
 
 def open_plan_items(projects, names):
@@ -1102,7 +1103,7 @@ def open_plan_items(projects, names):
     counted = False
     for project in (projects or []):
         for name in names:
-            value = _common.cached("plan-left:%s/%s" % (project, name), PLAN_COUNT_TTL_S, lambda p=project, n=name: _plan_left(p, n))
+            value = _diskcache.cached("plan-left:%s/%s" % (project, name), PLAN_COUNT_TTL_S, lambda p=project, n=name: _plan_left(p, n), keep_none=True)
             if value is None:
                 continue
             counted = True
@@ -1110,28 +1111,29 @@ def open_plan_items(projects, names):
     return total if counted else None
 
 
-def _plan_left(project, name):
-    """The open `- [ ]` in one plan of one project: an int, or None when there is no plan file or it could not be read."""
-    for attempt in (0, 1):
-        path = _PLAN_PATHS.get((project, name))
-        if not path:
-            # The name, not the path: closed plans move from the root into `docs/plans/`, and a hard path would
-            # turn this into a silent "cannot count".
-            found = _canvas.oh_post("/bash/execute_bash_command",
+def _find_plan(project, name):
+    """The path `find` resolves for a plan of a project, or None. The name, not the path: closed plans move from the root into
+    `docs/plans/`, and a hard path would turn this into a silent "cannot count"."""
+    found = _canvas.oh_post("/bash/execute_bash_command",
                             {"command": ("find %s/%s -name %s -not -path '*/vendor/*' "
                                          "-not -path '*/node_modules/*' -not -path '*/dist/*' "
                                          "-not -path '*/.git/*' | head -1")
                              % (_config.CANVAS_PROJECT_ROOT, project, name), "timeout": 60}) or {}
-            path = str(found.get("stdout") or "").strip().splitlines()
-            path = path[0] if path else "%s/%s/%s" % (_config.CANVAS_PROJECT_ROOT, project, name)
+    lines = str(found.get("stdout") or "").strip().splitlines()
+    return lines[0] if lines else None
+
+
+def _plan_left(project, name):
+    """The open `- [ ]` in one plan of one project: an int, or None when there is no plan file or it could not be read."""
+    for attempt in (0, 1):
+        asked = []
+        path = _diskcache.cached("plan-path:%s/%s" % (project, name), PLAN_PATH_TTL_S,
+                                 lambda: asked.append(1) or _find_plan(project, name), fresh=bool(attempt)) \
+            or "%s/%s/%s" % (_config.CANVAS_PROJECT_ROOT, project, name)
         value = _count_plan_items(path)
-        if value == "skip" and attempt == 0 and (project, name) in _PLAN_PATHS:
-            _PLAN_PATHS.pop((project, name), None)                # the plan moved: resolve it again, once
-            continue
-        if value.isdigit():
-            _PLAN_PATHS[(project, name)] = path
-            return int(value)
-        return None
+        if value == "skip" and attempt == 0 and not asked:
+            continue                                              # the plan moved since its path was kept: resolve it again, once
+        return int(value) if value.isdigit() else None
     return None
 
 

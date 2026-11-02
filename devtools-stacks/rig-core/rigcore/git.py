@@ -40,6 +40,7 @@ from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.basebranch as _basebranch
 import rigcore.common.config as _config
+import rigcore.common.diskcache as _diskcache
 import rigcore.common.filestore as _fs
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
@@ -295,6 +296,9 @@ def hygiene_task_names_file(cid, filename):
     return filename.lower() in text
 
 
+HYGIENE_FILE_TTL_S = 30       # a project's `.freellm/hygiene` is read through the canvas at most this often (9 shell calls a minute before)
+
+
 def hygiene_project_overrides(project, root=None):
     """Extra gitignore-style lines from `<project>/.freellm/hygiene` - additive to the fixed set, plus
     whatever a `!pattern` un-ignore line exempts (plain gitignore negation - later lines win).
@@ -310,13 +314,15 @@ def hygiene_project_overrides(project, root=None):
     if root:                                  # a host that has the project's tree itself (the audit) reads the file, not through the canvas
         said = _fs.read_text(os.path.join(root, ".freellm", "hygiene"), 20000, "")
     else:
-        try:
+        def read():
             out = _canvas.oh_post("/bash/execute_bash_command",
-                          {"command": "cat %s/%s/.freellm/hygiene 2>/dev/null || true" % (_config.CANVAS_PROJECT_ROOT, project),
-                           "timeout": 30}) or {}
+                                  {"command": "cat %s/%s/.freellm/hygiene 2>/dev/null || true" % (_config.CANVAS_PROJECT_ROOT, project),
+                                   "timeout": 30})
+            return None if not out else str(out.get("stdout") or "")           # no answer is not an empty file: not kept
+        try:
+            said = _diskcache.cached("hygiene:%s" % project, HYGIENE_FILE_TTL_S, read) or ""
         except Exception:                                              # noqa: BLE001
             return []
-        said = str(out.get("stdout") or "")
     lines = []
     for raw in said.splitlines():
         line = raw.strip()
@@ -902,13 +908,19 @@ def warm_tree(cid, app):
     threading.Thread(target=run, daemon=True).start()
 
 
-def branch_head(cid, project):
+BRANCH_HEAD_TTL_S = 5      # a head read is shared by every process for this long: the shortest pass interval (goal-watch's), so no pass sees an older head than it would have
+
+
+def branch_head(cid, project, fresh=False):
     """The head of the task's branch, not of the directory somebody happens to stand in.
 
     Branch references are shared by all the trees of a repository, so the branch is the only place that answers
     correctly from any side. Asking the task's directory for `HEAD` was possible while every task had a tree of its
     own: for a conversation working in the canonical directory that is master's head — and a run measured in the
     branch's tree would be recorded against somebody else's code.
+
+    Read at most once per `BRANCH_HEAD_TTL_S` per branch across all processes (~45 canvas shell calls a minute before: dozens of gate readers ask the
+    same head in one burst). `fresh=True` for a reader that has just moved the head itself (a commit of the rig's own).
     """
     if not project:
         return None
@@ -918,6 +930,10 @@ def branch_head(cid, project):
         want = None
     where = "%s/%s" % (_config.CANON_ROOT, project)
     what = want or "HEAD"
+    return _diskcache.cached("head:%s %s" % (where, what), BRANCH_HEAD_TTL_S, lambda: _read_head(where, what), fresh=fresh)
+
+
+def _read_head(where, what):
     try:
         out = _canvas.oh_post("/bash/execute_bash_command",
                       {"command": "git -C %s rev-parse %s" % (where, what),
