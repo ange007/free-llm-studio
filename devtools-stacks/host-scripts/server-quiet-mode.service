@@ -1,10 +1,6 @@
 [Unit]
-Description=Apply the server quiet mode Home Assistant last asked for (the CPU boots at full speed)
-After=multi-user.target
+Description=Apply the server quiet mode Home Assistant last asked for (server-quiet-mode boot)
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/server-quiet-mode boot
-
-[Install]
-WantedBy=multi-user.target

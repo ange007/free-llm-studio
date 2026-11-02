@@ -217,7 +217,7 @@ TARGET_LISTS = {
             rig-storage-guard.service rig-storage-guard.timer rig-test-cap rig-update rig-update-status.service
             rig-update-status.timer rig-vhost-nfs-guard rig-watchdog-module.service rigguests.py
             rig-mega-mount-guard rig-mega-mount-guard.service rig-mega-mount-guard.timer rigconf.py envfile.py
-            litellm-config-backup.service litellm-config-backup.timer server-quiet-mode server-quiet-mode-ssh server-quiet-mode.service""",
+            litellm-config-backup.service litellm-config-backup.timer server-quiet-mode server-quiet-mode-ssh server-quiet-mode.service server-quiet-mode.timer""",
         "109": """ai baked-files bridge-apply canvas-agent-profiles canvas-lane-follow canvas-llm-profiles
             canvas-mcp-servers canvas-verify canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
             envfile.py rig-failed-units goal-watch-quiesce goal-watch-run infra_fault.py kit-export last-chance-key merge-crosscheck
