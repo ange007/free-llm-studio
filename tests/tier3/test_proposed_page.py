@@ -234,7 +234,7 @@ def test_the_projects_page_links_each_project_to_its_proposals(browser, review_s
 
 @pytest.mark.parametrize("lang", ["uk", "en"])
 @pytest.mark.parametrize("size", ["desk", "p390"])
-def test_queue_is_one_owner_commit_the_row_leaves_and_a_draft_with_no_acceptance_is_refused_by_name(browser, review_server_live, size, lang):
+def test_queue_is_one_owner_commit_the_row_leaves_and_a_not_ready_draft_offers_a_fix_instead(browser, review_server_live, size, lang):
     base_url, _token, rs, tmp_path = review_server_live
     projects = _world(rs, tmp_path)
     context, page = _context(browser, size, "light")
@@ -247,11 +247,11 @@ def test_queue_is_one_owner_commit_the_row_leaves_and_a_draft_with_no_acceptance
     assert _git(projects / "demo", "log", "-1", "--format=%an|%s").strip() == "owner|task: %s moved proposed -> queue by the owner" % IDEA
     assert (IDEA + (": у черзі." if lang == "uk" else ": queued.")) in _toast(page)
     assert _total(page) == TOTAL - 1 and page.text_content("#topbar [data-badge=proposed]" if size == "desk" else "#tabbar .sheet [data-badge=proposed]") == str(TOTAL - 1)
-    _press(page, _row(DRAFT) + " [data-tc=queue]")
-    page.wait_for_function("document.querySelector('#toast').textContent.includes('%s')" % DRAFT)
-    refusal = page.inner_text("#toast")
-    assert DRAFT in refusal and ("Потрібне приймання" if lang == "uk" else "The acceptance is needed") in refusal, refusal
-    assert (projects / "demo" / "docs" / "TASKS" / "proposed" / (DRAFT + ".md")).is_file() and page.locator(_row(DRAFT)).count() == 1
+    # A draft the readiness check refuses (no acceptance, so no check) has no queue (the owner, 2026-11-02): "suggest a fix", "reject", "open".
+    buttons = page.locator(_row(DRAFT) + " .tbtns .btn").all_inner_texts()
+    assert buttons == (["запропонувати виправлення", "відхилити", "відкрити"] if lang == "uk" else ["suggest a fix", "reject", "open"]), buttons
+    assert page.locator(_row(DRAFT) + " .pick").count() == 0 and page.locator(_row(DRAFT) + " [data-notready]").count() == 1
+    assert (projects / "demo" / "docs" / "TASKS" / "proposed" / (DRAFT + ".md")).is_file()
     context.close()
     assert not errors, errors
 
@@ -280,29 +280,28 @@ def test_reject_asks_for_its_reason_and_writes_it_with_the_move(browser, review_
 
 
 @pytest.mark.parametrize("size", ["desk", "p390"])
-def test_several_ticked_rows_are_queued_together_after_one_question_and_a_refused_one_stays(browser, review_server_live, size):
+def test_several_ticked_rows_are_queued_together_after_one_question_and_a_not_ready_one_cannot_be_ticked(browser, review_server_live, size):
     base_url, _token, rs, tmp_path = review_server_live
     projects = _world(rs, tmp_path)
     context, page = _context(browser, size, "light")
     errors = _open(page, base_url)
     assert page.is_disabled("#pbulkq") and "(0)" in page.inner_text("#pbulkq")
-    for task in (IDEA, MINOR, DRAFT):
+    assert page.locator(_row(DRAFT) + " .pick").count() == 0 and page.locator(_row(OLD) + " .pick").count() == 0, "a not-ready draft has no tick box"
+    for task in (IDEA, MINOR):
         _press(page, _row(task) + " .pick")
-    assert page.inner_text("#pbulkq") == "у чергу (3)" and not page.is_disabled("#pbulkq")
+    assert page.inner_text("#pbulkq") == "у чергу (2)" and not page.is_disabled("#pbulkq")
     _press(page, "#pbulkq")
     page.wait_for_selector(DIALOG + " button.go")
-    assert "3" in page.inner_text(DIALOG)
+    assert "2" in page.inner_text(DIALOG)
     page.locator(DIALOG + " button.go").click()
     page.wait_for_selector(DIALOG, state="detached")
-    page.wait_for_function("document.querySelector('#toast.show') && document.querySelector('#toast').textContent.includes('Не поставлено')", timeout=20000)
-    said = page.inner_text("#toast")
-    assert DRAFT in said and IDEA not in said and "2 із 3" in said, said
+    assert "2 із 2" in _toast(page)
     for task in (IDEA, MINOR):
         assert (projects / "demo" / "docs" / "TASKS" / (task + ".md")).is_file(), task
     assert (projects / "demo" / "docs" / "TASKS" / "proposed" / (DRAFT + ".md")).is_file()
     assert _git(projects / "demo", "log", "--format=%an", "-3").split() == ["owner", "owner", "t"], "one owner commit each"
     page.wait_for_selector(_row(IDEA), state="detached")
-    assert _ids(page, "demo") == [DRAFT] and page.inner_text("#pbulkq") == "у чергу (1)", "the refused one is still ticked, the moved ones are not counted"
+    assert _ids(page, "demo") == [DRAFT] and page.inner_text("#pbulkq") == "у чергу (0)", "the moved ones are not counted"
     context.close()
     assert not errors, errors
 
@@ -312,12 +311,12 @@ def test_select_all_ticks_what_is_shown_and_nothing_else(browser, review_server_
     _world(rs, tmp_path)
     context, page = _context(browser, "desk", "light")
     errors = _open(page, base_url, "#project=other")
-    page.locator("label.pick:has(#pall)").click()
-    assert page.inner_text("#pbulkq") == "у чергу (2)" and page.locator("input[data-pick]:checked").count() == 2
+    page.locator("label.pick:has(#pall)").click()                 # `other`: NOTE is ready, OLD is not (no check) and cannot be ticked
+    assert page.inner_text("#pbulkq") == "у чергу (1)" and page.locator("input[data-pick]:checked").count() == 1
     page.select_option("#pf-project", "")
-    assert page.inner_text("#pbulkq") == "у чергу (2)" and page.locator("input[data-pick]:checked").count() == 2 and not page.is_checked("#pall"), "two of five"
+    assert page.inner_text("#pbulkq") == "у чергу (1)" and page.locator("input[data-pick]:checked").count() == 1 and not page.is_checked("#pall"), "one of the three ready"
     page.locator("label.pick:has(#pall)").click()
-    assert page.inner_text("#pbulkq") == "у чергу (5)" and page.is_checked("#pall")
+    assert page.inner_text("#pbulkq") == "у чергу (3)" and page.is_checked("#pall")
     page.locator("label.pick:has(#pall)").click()
     assert page.inner_text("#pbulkq") == "у чергу (0)" and page.locator("input[data-pick]:checked").count() == 0 and page.is_disabled("#pbulkq")
     context.close()

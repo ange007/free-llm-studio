@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """rig/operator-task-edit - the operator's edit of task files through the rig's own commit door (`split.commit_files`: the tree lease, a
-scratch worktree, ff-only); prints what it would write unless `--write`.
+commit built with a scratch index, no checkout, ff-only); prints what it would write unless `--write`.
 Runs on CT 109: ssh root@192.168.1.152 "pct exec 109 -- python3 - <project> <edits.json on CT 109> [--write] [--rig] [--show] [--message '...']" < rig/operator-task-edit
 edits.json: {"docs/TASKS/<id>.md": [[old, new], ...] | {"move_to": "docs/TASKS/rejected/<id>.md", "append": "..."} | {"text": "..."}}
 --rig registers the brief hash as the rig's own write (a stage the operator just wrote); without it the edit reads as the owner's

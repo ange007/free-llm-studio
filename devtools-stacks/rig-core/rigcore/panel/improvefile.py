@@ -3,7 +3,7 @@
 rig-review-2026-10-22-non-blocking-findings-become-improvement-tasks. The landing of a review round keeps what the reviewer noticed that does not block the
 merge on the task's goal record (`review_improvements`, `rigcore.review.improvements`). Here, once the task has MERGED, that list becomes the project's task
 `<task>-improvements` ("Improvements after <task>", `parent: <task>`), through the commit path the owner's panel edits, the scout and the splitter use
-(`rigcore.split.commit_files`: a scratch worktree, `merge --ff-only`, one commit, the owner's checkout never written by hand).
+(`rigcore.split.commit_files`: a commit built with a scratch index, `merge --ff-only`, the owner's checkout never written by hand).
 
 * Once the task merges, never before: a task that is abandoned, split or re-planned leaves nothing behind, and an improvement of a round the fix round rewrote
   is not filed as if it still stood. The check is the merge's own (`mergetruth.is_merged`: the merge step's flag or git's answer), over every room of the task.

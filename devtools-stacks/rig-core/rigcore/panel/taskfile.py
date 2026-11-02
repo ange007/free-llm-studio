@@ -3,7 +3,7 @@
 The task page (docs/research/panel-redesign-2026-10-04/design.md, 1.3 and the Review slice) lets the owner settle what
 only a person can: change an assumption the scout chose, record a decision, send a task back, run a task whole instead
 of split. Each is a small edit to the file's text, and each lands the way the scout's own writes do: one commit on the
-project's working branch, through a scratch worktree and `merge --ff-only` (`rigcore.split.commit_files`) - the owner's
+project's working branch, through a commit built with a scratch index and `merge --ff-only` (`rigcore.split.commit_files`) - the owner's
 checkout is never written by hand, and a file with uncommitted edits is refused by name.
 
 The text edits are pure (`text -> text`, or `None` with a reason); `edit` reads the file and commits the result.

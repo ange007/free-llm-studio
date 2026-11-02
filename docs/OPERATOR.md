@@ -2168,9 +2168,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   used once) and `owner` for the fix rounds waiting for a lane (`places.admit(owner=True)`, which also still refuses a second room on the same task).
   No override: the lanes full, the project's room limit, a hold taken by hand, a blocked file, a check that cannot be measured, a gateway with no lane.
   Quiet hours and the same-task cool-off are the machine dispatcher's alone (notifications only; a person's click never waited them out): not asked here.
-- Edit a task: `GET/POST /api/dash/task-edit` writes title, text under the title, acceptance, priority (the task's `severity`), `depends_on` and the place
-  (`proposed/`, queue `docs/TASKS/`, `done/`, `rejected/`) as ONE commit by `owner` in the project's own tree through `rigcore.split.commit_files` (a scratch
-  worktree and `merge --ff-only`; a file with uncommitted edits is refused by name), never pushed. Front-matter fields are replaced in place, boxes and
+- Edit a task: `GET/POST /api/dash/task-edit` writes title, text under the title, acceptance, `evidence` (a list), `files`, `check`, priority (the task's
+  `severity`), `depends_on` and the place (`proposed/`, queue `docs/TASKS/`, `done/`, `rejected/`) as ONE commit by `owner` in the project's own tree through
+  `rigcore.split.commit_files` (a commit built with a scratch index, no checkout, then `merge --ff-only`; a file with uncommitted edits is refused by name),
+  never pushed; the answer carries `ready`, the readiness check of the file as written. Front-matter fields are replaced in place, boxes and
   sections stay, a rejection needs a reason (`status: rejected`, `outcome:`), a move into the queue needs an acceptance and a known severity, `depends_on`
   must name existing tasks and no loop. It answers 409 `working` while a room works the task, like every changing action.
 - Pause: see "Hold a task before you work it by hand" above; the buttons ask for an optional reason and either hours or "until I resume".
@@ -2209,6 +2210,23 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Deploy set: `rigcore` (`rig-core/install --ref <sha>`), `review-server` (route wiring; rig-ship), `review-panel/{panel.js,panel.css,taskctl.js}` and
   `pages/{proposed,projects,now}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_proposed.py`,
   `tests/tier2/test_proposed_api.py`, `tests/tier3/test_proposed_page.py`, `tests/test_proposals_page_2026_11_02.py`.
+
+### A not-ready draft is fixed through the edit door, never around it; the lead lane only suggests (2026-11-02)
+- Rule: a draft the readiness check refuses is fixed by editing its fields through `POST /api/dash/task-edit` (`acceptance`, `evidence`, `files`, `check`;
+  the door writes them the way `taskfile.lines` writes a field and answers `ready`), never by a hand commit into the project's tree. On the panel it has
+  no «у чергу» but «запропонувати виправлення» (Proposals page and task page; never on a `held` tree): `POST /api/dash/task-fix-suggest`
+  (`rigcore.panel.taskfix`) asks the gateway's `lead` lane (`split.gateway_complete`, caller `panel-task-fix`, up to 4 min, two rounds) with the draft,
+  its findings and the tree's facts (a new test file the runner collects and its command from `scout.make_stage0`, the tree's test files, the files of
+  the same name as a missing evidence path), turns the answer into the file with `taskedit.fields_text` and checks it again. It WRITES NOTHING and is
+  never applied by itself: the owner reads the diff and the findings left, and «застосувати» sends the answer's `fields` to the edit door (one owner
+  commit). An agent fixing drafts uses the same door with the same fields.
+- Rule: a rig write into a project's tree never checks the tree out. Measured 2026-11-02 on CT 109 (NFS projects share): the scratch worktree of
+  `commit_files` took 88 s to check out kontrl (1878 files) and 22 s to remove it (pie-js 28 + 16 s), the commit 1 s - so each kontrl edit took about two
+  minutes, and serial edits waited on each other's tree lease. `split.commit_object` builds the commit with a scratch index and git plumbing
+  (`hash-object --path`, a file keeps its mode, no commit hook: no project defines one): kontrl 0.3 s, pie-js 0.2 s.
+- Deploy set: `rigcore` (`rig-core/install --ref <sha>`), `review-server` (route wiring; rig-ship), `review-panel/{taskctl.js,panel.css}` and
+  `pages/task.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_not_ready_draft_fix_2026_11_02.py`,
+  `tests/tier3/test_proposed_page.py`.
 
 ### The Changelog page: what was done, read from git (2026-11-02)
 - Rule: `/changelog` lists the commits of each project's main branch, newest first: date, project, the task id (linked to its task page) or «не задача», the

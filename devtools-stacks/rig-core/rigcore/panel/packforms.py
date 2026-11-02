@@ -9,7 +9,7 @@
   them again with the same file.
 * the owner's card (inbox kind `pack`, group decide): a candidate that came back green, with the generated files as a diff, the image size
   and every fixture run. `admit` commits the pack folder into the rig repository through the rig's commit path (`split.commit_files`: a
-  scratch worktree, one commit, the checkout advanced by fast-forward) - the operator ships it like any other change, and rig-ship's own
+  commit built with a scratch index, the checkout advanced by fast-forward) - the operator ships it like any other change, and rig-ship's own
   validation then allows it on the app host. Nothing is installed on a host from here. `discard` forgets a candidate.
 
 The candidates' records live in the panel's state folder (`packforms/<name>.json`); `pack_poll_loop` follows a check that runs while no page looks.
