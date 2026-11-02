@@ -133,7 +133,13 @@ Where things are:
   once per `PLAN_COUNT_TTL_S` with the plan's path remembered (`records.open_plan_items`); a key alias's spend rows are read once per `SPEND_ROWS_TTL_S` (`independence.fetch_spend_rows`);
   `/api/tasks` is served up to `TASKS_TTL_S` old (`taskrows.tasks_cached`; `?fresh=1` for the one reader that must not take that); a conversation the canvas answers 404 for is no longer watched
   (`records.drop_room_entries`). The answer is kept in the process that asks, bounded, and a failed answer is never kept. A new per-room request in a list refresh names its budget here.
-- Why: measured 2026-11-02 (`docs/research/2026-11-02-cpu-burners.md`): 1281 gateway activity calls in 3 min, `/api/tasks` at 3.4-3.7 s CPU a call, ~1.3 shell calls a second from goal-watch.
+- Canvas shell calls (each is a docker exec, two files in `bash_events` and agent-server CPU): a reader that runs as a FRESH PROCESS (goal-watch is one per room per pass) keeps its answer in the state
+  folder through `rigcore.common.diskcache.cached(name, ttl, fn, fresh=)`, never in a module dict (a dict never hits there). Kept so: a branch head `BRANCH_HEAD_TTL_S` (5 s, the shortest pass; `git.branch_head`,
+  `fresh=True` right after the rig's own commit), a project's `.freellm/hygiene` `HYGIENE_FILE_TTL_S` (30 s), a plan's count `PLAN_COUNT_TTL_S` and its path `PLAN_PATH_TTL_S`. A TTL never exceeds the pass
+  interval of the reader that needs the answer to be current. One pass asks one shell call per project for all its rows (`merge.passfacts`: heads of every branch in one `for-each-ref`). Still open (2026-11-02
+  sample, per minute): base-branch prelude scripts ~33, tree probes ~7, task-file reads ~3.
+- Why: measured 2026-11-02 (`docs/research/2026-11-02-cpu-burners.md`): 1281 gateway activity calls in 3 min, `/api/tasks` at 3.4-3.7 s CPU a call, ~1.3 shell calls a second from goal-watch; then 2.4 shell calls a
+  second in a 20 min sample of `bash_events` (3000 commands): branch heads 47/min, base-branch scripts 33, plan count+find 16, hygiene reads 9, tree probes 7.
 
 ### Tests only on CT 109 / VM 105 slots, never locally
 - Rule: never run pytest, node, vitest, Playwright, builds or any script (even sandboxed) on the local machine,
