@@ -217,6 +217,7 @@ VERDICTS = ("keep", "fold", "delete")
 ALLOWED = (
     ("host-scripts/canvas-lane-follow", "D23", "keep", "STALE_MINUTES"),
     ("host-scripts/canvas-watch", "P10", "keep", "API_DOWN_MINUTES HANG_MINUTES IDLE_MINUTES MAX_UPTIME_HOURS MIN_RESTART_GAP_HOURS"),
+    ("host-scripts/canvas-bash-events-prune", "plumbing", "keep", "KEEP_MIN"),   # how young a bash event file must be to stay; decides no work (was missing from the operator's prune commit)
     ("host-scripts/canvas-workspace-guard", "plumbing", "keep", "COOLDOWN_S"),
     ("host-scripts/goal-watch-run", "P11", "keep", "QUIESCE_STALE_S"),
     ("host-scripts/litellm-usage-push", "plumbing", "keep", "STALE_MIN"),

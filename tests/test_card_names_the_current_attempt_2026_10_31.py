@@ -195,11 +195,11 @@ def test_the_fresh_reading_confirms_a_refusal_and_a_panel_that_does_not_answer_c
 
 def test_the_fresh_reading_replaces_the_cache_only_when_the_panel_answered(monkeypatch):
     from rigcore.review import sweeps
-    monkeypatch.setattr(sweeps, "recommended_attempt_cids", lambda: {RT: OTHER})
+    monkeypatch.setattr(sweeps, "recommended_attempt_cids", lambda fresh=False: {RT: OTHER})
     assert sweeps.recommended_attempt_cids_cached() == {RT: OTHER}
-    monkeypatch.setattr(sweeps, "recommended_attempt_cids", lambda: {RT: CUR})
+    monkeypatch.setattr(sweeps, "recommended_attempt_cids", lambda fresh=False: {RT: CUR})
     assert sweeps.recommended_attempt_cids_fresh() == {RT: CUR} and sweeps.recommended_attempt_cids_cached() == {RT: CUR}
-    monkeypatch.setattr(sweeps, "recommended_attempt_cids", lambda: {})
+    monkeypatch.setattr(sweeps, "recommended_attempt_cids", lambda fresh=False: {})
     assert sweeps.recommended_attempt_cids_fresh() == {} and sweeps.recommended_attempt_cids_cached() == {RT: CUR}
 
 
