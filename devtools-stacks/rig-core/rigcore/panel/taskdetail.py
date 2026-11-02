@@ -134,7 +134,7 @@ def task_detail(project, task):
     # reads as two unrelated rooms (measured: pie-js-15's 902c23b8 and 0c6429f5, rig-panel-2026-09-27).
     rooms = []
     try:
-        for card in _taskrows.tasks():
+        for card in _taskrows.tasks_cached():
             if (card.get("projects") or [""])[0] != project:
                 continue
             for entry in [card] + (card.get("children") or []):

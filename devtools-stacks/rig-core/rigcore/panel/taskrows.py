@@ -330,11 +330,21 @@ def tasks():
     return cards
 
 
+TASKS_TTL_S = 20
+
+
+def tasks_cached():
+    """`tasks()` for the readers that take a few seconds' age: `/api/tasks`, the task page's sibling rooms, `current_attempts`. One build costs
+    3.4-3.7 s of CPU (measured 2026-11-02, ~4 calls per 3 min); the stale answer is served at once and refreshed behind it. A write that changes a
+    card drops the key (`_CACHE.pop("tasks")`, beside the `dash_rooms`/`dash_tasks` drops). `card_by_cid` and `/api/tasks?fresh=1` stay on `tasks()`."""
+    return _legacy_panel.cached_warm("tasks", TASKS_TTL_S, tasks)
+
+
 def current_attempts(cards=None):
     """`{(project, task): cid}`: THE current attempt of every task - the card `tasks()` keeps per task (`fold_task_attempts`,
     `attemptrank.pick_recommended_attempt`), the list `/api/tasks` serves to the decide door (`admission.not_current_attempt`). Every
     card and page that names a task's room reads it here; none keeps a picker of its own."""
-    return {(card.get("project") or "", card["task"]): card["cid"] for card in (tasks() if cards is None else cards) if card.get("task")}
+    return {(card.get("project") or "", card["task"]): card["cid"] for card in (tasks_cached() if cards is None else cards) if card.get("task")}
 
 
 # rig-panel-2026-09-27: "In review I see 2 items per task... not clear what to merge in which
@@ -611,4 +621,4 @@ def save_draft(cid, draft):
     _fs.write_json(draft_path(cid), draft, ensure_ascii=False, indent=1)
 
 
-__all__ = ['HUNK', '_latest_open_attempt_cid', '_reidentify_to_latest_attempt', 'attempt_preview_state', 'attempt_summary', 'changed_files', 'conversation_confirmed_gone', 'current_attempts', 'diff_rows', 'draft_path', 'fold_continuation', 'fold_task_attempts', 'item_of', 'load_draft', 'overlay_fix_loop_fields', 'save_draft', 'task_by_cid', 'tasks']
+__all__ = ['HUNK', '_latest_open_attempt_cid', '_reidentify_to_latest_attempt', 'attempt_preview_state', 'attempt_summary', 'changed_files', 'conversation_confirmed_gone', 'current_attempts', 'diff_rows', 'draft_path', 'fold_continuation', 'fold_task_attempts', 'item_of', 'load_draft', 'overlay_fix_loop_fields', 'save_draft', 'task_by_cid', 'tasks', 'tasks_cached']

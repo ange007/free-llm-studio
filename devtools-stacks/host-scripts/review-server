@@ -2428,7 +2428,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if parts.path == "/api/tasks":
-            return self._json(tasks())
+            # Up to 20 s old (`tasks_cached`); `?fresh=1` is the one reader that must not take that (the fix door's refusal re-read).
+            return self._json(tasks() if (query.get("fresh") or [""])[0] else tasks_cached())
         # rig-review-2026-10-13-author-model-label-is-wrong-in-20-of-27-rounds: who served a room's calls (model, time, ok), for the
         # bridge container - it holds no management key, so every review pick made there fell back to the lane head.
         if parts.path == "/api/room-served":
@@ -2687,6 +2688,7 @@ class Handler(BaseHTTPRequestHandler):
                 sha, why = ("", "rigcore.panel.taskfile is not installed here") if _rigcore_taskfile is None else _rigcore_taskfile.edit(
                     os.path.join(PROJECTS_ROOT, project), "clear", task, PROJECTS_ROOT, time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))   # a full timestamp: usable more than once a day
                 _CACHE.pop("dash_tasks", None)
+                _CACHE.pop("tasks", None)
                 note_action("task cleared" if (cleared or sha) else "task NOT cleared",
                            "%s/%s" % (project, task), ", ".join(cleared + ([("cleared_on written " + sha[:8])] if sha else [])) or why or "nothing to clear",
                            caller=caller)
@@ -2696,6 +2698,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "close":
                 target, why = close_task_by_hand(project, task, str(data.get("note") or ""))
                 _CACHE.pop("dash_tasks", None)
+                _CACHE.pop("tasks", None)
                 note_action("task closed by hand" if target else "task NOT closed",
                            "%s/%s" % (project, task), why, caller=caller)
                 return self._json({"ok": bool(target), "error": "" if target else why})
@@ -2836,6 +2839,7 @@ class Handler(BaseHTTPRequestHandler):
                             note_action("room run: audit mark cleared", cid,
                                         ", ".join(cleared), caller=caller)
                         _CACHE.pop("dash_rooms", None)
+                        _CACHE.pop("tasks", None)
                         return self._json({"ok": True, "status": response.status,
                                            "cleared": cleared})
                 except Exception as error:                             # noqa: BLE001
@@ -2852,6 +2856,7 @@ class Handler(BaseHTTPRequestHandler):
                         stop_room_before_removal(child, children=False)
                         _operator_mark(child, "stop")
                     _CACHE.pop("dash_rooms", None)
+                    _CACHE.pop("tasks", None)
                     _nudge.schedule_pass("room stopped")                 # a lane is free: the dispatcher need not wait for its timer
                     return self._json({"ok": True, "status": status_code})
                 except Exception as error:                             # noqa: BLE001
@@ -2883,6 +2888,7 @@ class Handler(BaseHTTPRequestHandler):
                         # remove a profile belonging to a room that survived the delete.
                         sweep_room_profiles("room delete %s" % cid[:8])
                         _CACHE.pop("dash_rooms", None)
+                        _CACHE.pop("tasks", None)
                         _nudge.schedule_pass("room deleted")
                         return self._json({"ok": True, "status": response.status,
                                            "revoked": gone, "revoke_error": why})
@@ -2926,6 +2932,7 @@ class Handler(BaseHTTPRequestHandler):
                         cleared = clear_audit_mark(cid, str((info.get("tags") or {}).get("task") or ""))
                         _outofsteps_mark(cid, "continue requested (+%d steps)" % steps, steps=steps)
                         _CACHE.pop("dash_rooms", None)
+                        _CACHE.pop("tasks", None)
                         return self._json({"ok": True, "status": response.status, "steps": steps,
                                            "cleared": cleared})
                 except Exception as error:                             # noqa: BLE001
@@ -2936,6 +2943,7 @@ class Handler(BaseHTTPRequestHandler):
                     gone, why = _release_stuck_room(cid, caller=caller)
                     _outofsteps_mark(cid, "requeued - room removed, branch kept")
                     _CACHE.pop("dash_rooms", None)
+                    _CACHE.pop("tasks", None)
                     _nudge.schedule_pass("room requeued")
                     return self._json({"ok": True, "revoked": gone, "revoke_error": why})
                 except Exception as error:                             # noqa: BLE001
@@ -2949,6 +2957,7 @@ class Handler(BaseHTTPRequestHandler):
                         _rigcore_records.mark_abandoned(cid, snap_dir=SNAP_DIR, review_dir=REVIEW_DIR)
                     _outofsteps_mark(cid, "abandoned - room removed, branch left as is")
                     _CACHE.pop("dash_rooms", None)
+                    _CACHE.pop("tasks", None)
                     _nudge.schedule_pass("room abandoned")
                     return self._json({"ok": True, "revoked": gone, "revoke_error": why})
                 except Exception as error:                             # noqa: BLE001

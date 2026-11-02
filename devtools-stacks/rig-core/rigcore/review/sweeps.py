@@ -36,7 +36,7 @@ _STALE_CHANGES_SWEPT_AT = [0.0]
 _PANEL_BASE_URL_WARNED = [False]
 
 
-def recommended_attempt_cids():
+def recommended_attempt_cids(fresh=False):
     """{task id: cid} for whichever attempt of that task the panel itself currently recommends -
     review-server's own `pick_recommended_attempt()`, read here rather than reimplemented, so this
     can never disagree with the card the owner sees. A task's top-level card carries its
@@ -58,7 +58,7 @@ def recommended_attempt_cids():
                 token = handle.read().strip()
         except OSError:
             token = ""
-        cards = requests.get(_config.PANEL_BASE_URL + "/api/tasks", timeout=20, headers={"X-Panel-Token": token} if token else {}).json() or []
+        cards = requests.get(_config.PANEL_BASE_URL + "/api/tasks" + ("?fresh=1" if fresh else ""), timeout=20, headers={"X-Panel-Token": token} if token else {}).json() or []
     except Exception as e:                                    # noqa: BLE001
         _common.log("fixes:", "recommended attempts could not be read: %s" % str(e)[:100])
         return out
@@ -86,7 +86,7 @@ def recommended_attempt_cids_fresh():
     its cached reading). A door asks it before it REFUSES on the cached reading: the card the owner pressed was built on the panel's own
     reading, up to `RECOMMENDED_TTL_S` newer than the cache (2026-10-31: fixes refused on the card's room, naming an attempt the card no
     longer named)."""
-    got = recommended_attempt_cids()
+    got = recommended_attempt_cids(fresh=True)
     if got:
         _common.cache_drop(_backend.cur_backend() + ":recommended-attempts")
         _common.cached("recommended-attempts", RECOMMENDED_TTL_S, lambda: got)
