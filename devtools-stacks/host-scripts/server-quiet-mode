@@ -1,37 +1,48 @@
 #!/bin/bash
-# server-quiet-mode - the hypervisor's (serv1) quiet mode: CPU boost off and the power profile down, or back to full speed.
+# server-quiet-mode - the hypervisor's (serv1) CPU power mode, chosen in Home Assistant.
 #
-# The owner wants the server quiet at night (2026-11-02). Measured that day: with the CPU's boost on and the `performance` profile the
-# Ryzen 5 PRO 5675U sat at Tctl 95 C under the rig's steady ~35 % load (fan loud); with boost off it settled at 58-60 C at 2.27 GHz.
-# Home Assistant decides when: its automation "Сервер - тихий режим" (23:00 on, 07:00 off) and the switch input_boolean.server_quiet_mode
-# call this over SSH with a key that may run nothing else (`server-quiet-mode-ssh`, the key's forced command).
+# Measured 2026-11-02 under the rig's steady load (5-9 of 12 threads busy), Ryzen 5 PRO 5675U:
+#   max       governor performance, EPP performance, boost on               Tctl ~95 C, ~4.0 GHz (the fan loud)
+#   auto      governor powersave, EPP balance_performance, boost on        Tctl ~95 C, ~3.9 GHz at that load (less when the load drops)
+#   balanced  as auto, the frequency capped at 3.0 GHz                     Tctl ~69 C, ~3.0 GHz
+#   quiet     governor powersave, EPP power, boost off                     Tctl ~58-60 C, ~2.3 GHz
+# Home Assistant decides when: input_select.server_power_mode and its automation "Сервер - режим живлення" (quiet at 23:00, the day
+# mode at 07:00) call this over SSH with a key that may run nothing else (`server-quiet-mode-ssh`, the key's forced command).
 #
-#   server-quiet-mode on|off     apply, and remember it for the next boot
-#   server-quiet-mode status     print what the CPU is set to now
-#   server-quiet-mode boot       apply what was last asked (server-quiet-mode.service at boot: the CPU comes up at full speed)
+#   server-quiet-mode max|auto|balanced|quiet   apply, and remember it for the next boot (`on` = quiet, `off` = max: the first form)
+#   server-quiet-mode status                    print the mode remembered and what the CPU is set to now
+#   server-quiet-mode boot                      apply what was last asked (server-quiet-mode.timer: at boot and hourly)
 set -u
 CPUS=/sys/devices/system/cpu
 STATE=/var/lib/server-quiet-mode/state
-
-now() {
-    local boost; boost=$(cat "$CPUS/cpu0/cpufreq/boost" 2>/dev/null || echo "?")
-    [ "$boost" = 0 ] && echo on || echo off
-}
+CAP_KHZ="${BALANCED_MAX_KHZ:-3000000}"
 
 apply() {
-    local want="$1" gov epp boost f
-    if [ "$want" = on ]; then gov=powersave; epp=power; boost=0; else gov=performance; epp=performance; boost=1; fi
+    local mode="$1" gov epp boost cap f
+    case "$mode" in
+        max)      gov=performance; epp=performance;         boost=1; cap= ;;
+        auto)     gov=powersave;   epp=balance_performance; boost=1; cap= ;;
+        balanced) gov=powersave;   epp=balance_performance; boost=1; cap="$CAP_KHZ" ;;
+        quiet)    gov=powersave;   epp=power;               boost=0; cap= ;;
+        *) return 2 ;;
+    esac
     for f in "$CPUS"/cpu[0-9]*/cpufreq; do
         echo "$gov" > "$f/scaling_governor" 2>/dev/null
         [ -w "$f/energy_performance_preference" ] && echo "$epp" > "$f/energy_performance_preference" 2>/dev/null
         [ -w "$f/boost" ] && echo "$boost" > "$f/boost" 2>/dev/null
+        echo "${cap:-$(cat "$f/cpuinfo_max_freq")}" > "$f/scaling_max_freq" 2>/dev/null
     done
-    logger -t server-quiet-mode "quiet mode $want (governor $gov, epp $epp, boost $boost)"
+    logger -t server-quiet-mode "mode $mode (governor $gov, epp $epp, boost $boost, max ${cap:-full} kHz)"
 }
 
-case "${1:-}" in
-    on|off) mkdir -p "${STATE%/*}"; echo "$1" > "$STATE"; [ "$(now)" = "$1" ] || apply "$1"; echo "quiet mode: $1" ;;
-    boot) want=$(cat "$STATE" 2>/dev/null); case "$want" in on|off) apply "$want" ;; esac ;;
-    status) echo "quiet mode: $(now)  governor: $(cat $CPUS/cpu0/cpufreq/scaling_governor)  epp: $(cat $CPUS/cpu0/cpufreq/energy_performance_preference 2>/dev/null)" ;;
-    *) echo "usage: server-quiet-mode on|off|status|boot" >&2; exit 2 ;;
+mode="${1:-}"
+case "$mode" in on) mode=quiet ;; off) mode=max ;; esac
+case "$mode" in
+    max|auto|balanced|quiet)
+        mkdir -p "${STATE%/*}"; [ "$(cat "$STATE" 2>/dev/null)" = "$mode" ] || { echo "$mode" > "$STATE"; apply "$mode"; }
+        echo "mode: $mode" ;;
+    boot) want=$(cat "$STATE" 2>/dev/null); case "$want" in on) want=quiet ;; off) want=max ;; esac; apply "$want" 2>/dev/null; exit 0 ;;
+    status) f="$CPUS/cpu0/cpufreq"
+        echo "mode: $(cat "$STATE" 2>/dev/null || echo -)  governor: $(cat $f/scaling_governor)  epp: $(cat $f/energy_performance_preference 2>/dev/null)  boost: $(cat $f/boost 2>/dev/null)  max: $(( $(cat $f/scaling_max_freq) / 1000 )) MHz" ;;
+    *) echo "usage: server-quiet-mode max|auto|balanced|quiet|status|boot" >&2; exit 2 ;;
 esac
