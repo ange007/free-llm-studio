@@ -135,7 +135,8 @@ function groups(){
   }).filter(group => group.rows.length);
 }
 const shownRows = () => groups().reduce((all, group) => all.concat(group.rows), []);
-const movableRows = () => shownRows().filter(row => !row.held);          // what the bulk bar may pick: a held project's rows cannot move from here
+const notReady = row => (row.ready || []).some(f => !f.note);              // the readiness check refuses it: no queue from here (the owner, 2026-11-02)
+const movableRows = () => shownRows().filter(row => !row.held && !notReady(row));          // what the bulk bar may pick: a held project's rows cannot move from here
 
 // ---------------------------------------------------------------- the toolbar: project, priority, sort
 function toolbarHtml(){
@@ -179,15 +180,15 @@ function rowHtml(row){
   if(row.depends_on.length) meta.push("<span>" + esc(t("pp_dep")) + ": <code>" + row.depends_on.map(esc).join("</code>, <code>") + "</code></span>");
   if(row.parent) meta.push("<span>" + esc(t("pp_after")) + ": <code>" + esc(row.parent) + "</code></span>");
   const href = Cards.href({project: row.project, task: row.id});
-  const pick = row.held ? "<span></span>" : "<label class=pick><input type=checkbox data-pick" + (PP.picked.has(keyOf(row)) ? " checked" : "") +
+  const pick = row.held || notReady(row) ? "<span></span>" : "<label class=pick><input type=checkbox data-pick" + (PP.picked.has(keyOf(row)) ? " checked" : "") +
     " aria-label='" + esc(t("pp_pick", {id: row.id})) + "'></label>";
   return "<div class=prow data-id='" + esc(row.id) + "' data-project='" + esc(row.project) + "'>" + pick + "<div class=pm><div class=th>" +
     "<a class=tid href='" + esc(href) + "'>" + esc(row.id) + "</a>" + sevPill(row) + (row.priority ? "<span class=pill>" + esc(row.priority) + "</span>" : "") +
     (isStale(row) ? "<span class='pill wait' data-stale-row title='" + esc(t("pp_staleTip", {n: PP.data.stale_days})) + "'>" + esc(t("pp_stale")) + "</span>" : "") +
     row.missing.map(k => "<span class='pill wait' data-missing='" + esc(k) + "'>" + esc(t("pp_missing_" + k)) + "</span>").join("") +
-    ((row.ready || []).some(f => !f.note) ? "<span class='pill err' data-notready title='" + esc(t("pp_notreadyTip")) + "'>" + esc(t("pp_notready")) + "</span>" : "") + "</div>" +
+    (notReady(row) ? "<span class='pill err' data-notready title='" + esc(t("pp_notreadyTip")) + "'>" + esc(t("pp_notready")) + "</span>" : "") + "</div>" +
     "<div class=pt>" + foreign(row.title) + "</div>" + (row.summary ? "<div class=tab>" + foreign(row.summary) + "</div>" : "") + whyHtml(row) +
-    "<div class=pmeta>" + meta.join("") + "</div>" + TaskCtl.proposalButtons(row.project, row.id, href, row.held) + "</div></div>";
+    "<div class=pmeta>" + meta.join("") + "</div>" + TaskCtl.proposalButtons(row.project, row.id, href, row.held, notReady(row)) + "</div></div>";
 }
 const groupHtml = group => "<details class=proj data-o='" + esc(group.project) + "'" + (PP.shut.has(group.project) ? "" : " open") + "><summary><span class=pname>" + esc(group.project) +
   "</span><span class=pcount>" + esc(group.rows.length === group.total ? t("pp_count", {n: group.total}) : t("pp_shown", {shown: group.rows.length, n: group.total})) +

@@ -23,7 +23,6 @@ addDict({
     tc_sev_critical: "критична", tc_sev_major: "велика", tc_sev_moderate: "помірна", tc_sev_minor: "дрібна",
     tc_q_btn: "у чергу", tc_q_wait: "ставлю в чергу…", tc_q_done: "{task}: у черзі.", tc_q_many: "У чергу поставлено: {ok} із {n}.", tc_q_not: "Не поставлено в чергу: {list}",
     tc_q_ask: "Поставити в чергу задач: {n}? Диспетчер візьме їх у роботу за важливістю. Кожна — окремий коміт у дереві свого проєкту.",
-    tc_q_anyway: "{why} Поставити все одно? Кімната працюватиме з тим, що є; у коміті буде позначка про це.",
     tc_rj_btn: "відхилити", tc_rj_title: "Відхилити пропозицію", tc_rj_what: "Задача піде в docs/TASKS/rejected разом із причиною; з редагування її можна повернути.",
     tc_rj_reason: "Причина відхилення (обов'язкова)", tc_rj_done: "{task}: відхилено.", tc_open_btn: "відкрити",
     tc_saved: "{task}: збережено, коміт {commit}.", tc_edit_hint: "Одна зміна — один коміт у дереві проєкту, без push. Поки над задачею працює кімната, редагувати не можна.",
@@ -85,7 +84,6 @@ addDict({
     tc_sev_critical: "critical", tc_sev_major: "major", tc_sev_moderate: "moderate", tc_sev_minor: "minor",
     tc_q_btn: "queue it", tc_q_wait: "queueing…", tc_q_done: "{task}: queued.", tc_q_many: "Queued: {ok} of {n}.", tc_q_not: "Not queued: {list}",
     tc_q_ask: "Queue {n} tasks? The dispatcher takes them up by severity. Each one is its own commit in its project's tree.",
-    tc_q_anyway: "{why} Queue it anyway? A room will work with what is there; the commit says so.",
     tc_rj_btn: "reject", tc_rj_title: "Reject the proposal", tc_rj_what: "The task goes to docs/TASKS/rejected with its reason; the edit form can bring it back.",
     tc_rj_reason: "Reason for rejecting (required)", tc_rj_done: "{task}: rejected.", tc_open_btn: "open",
     tc_saved: "{task}: saved, commit {commit}.", tc_edit_hint: "One change is one commit in the project's tree, never pushed. While a room works the task it cannot be edited.",
@@ -273,10 +271,7 @@ const TaskCtl = (() => {
     let ok = 0;
     const refused = [];
     for(const item of list){
-      let reply = await moveTo(item.project, item.task, {to: "queue"});
-      // not ready (the readiness check, `taskready`): one task is asked about at once, the owner's "anyway" is the only way past; several are told by name
-      if(!reply.ok && reply.code === "not_ready" && list.length === 1 &&
-         await ask({action: t("tc_q_btn"), target: item.task, what: t("tc_q_anyway", {why: String(reply.error || "")})})) reply = await moveTo(item.project, item.task, {to: "queue", anyway: true});
+      const reply = await moveTo(item.project, item.task, {to: "queue"});      // not ready (`taskready`): refused and told by name - the panel has no "anyway"
       if(reply.ok) ok++; else refused.push(item.task + " (" + saidPlain(reply) + ")");
     }
     if(!refused.length) return done(opts, list.length === 1 ? t("tc_q_done", {task: list[0].task}) : t("tc_q_many", {ok, n: list.length}));
@@ -465,7 +460,9 @@ const TaskCtl = (() => {
 
   // The three controls of a proposed task: queue it, reject it (asks why), open its task page (`href`: the page's own link to it). `held`: its project's tree
   // is one the panel commits nothing in (the rig's own, `taskedit.tree_held`): only "open" - a queue or reject there could never land.
-  const proposalButtons = (project, task, href, held) => "<div class=tbtns>" + (held ? "" : button("queue", project, task, t("tc_q_btn")) + button("reject", project, task, t("tc_rj_btn"))) +
+  // `notReady`: the readiness check refuses it (`taskready`) - no "queue" at all: a room could not carry it out (the owner, 2026-11-02), only "reject" and "open".
+  const proposalButtons = (project, task, href, held, notReady) => "<div class=tbtns>" +
+    (held ? "" : (notReady ? "" : button("queue", project, task, t("tc_q_btn"))) + button("reject", project, task, t("tc_rj_btn"))) +
     "<a class=btn data-open href='" + esc(href) + "'>" + esc(t("tc_open_btn")) + "</a></div>";
 
   const ACT = {run: runNow, edit, pause, resume, queue: (project, task, opts) => queue([{project, task}], opts), reject};

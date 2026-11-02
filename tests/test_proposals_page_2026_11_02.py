@@ -147,8 +147,9 @@ def test_another_projects_file_is_another_repository_not_a_missing_one(tmp_path)
 def test_the_page_draws_no_move_on_a_held_row_and_says_why_in_both_languages():
     page = open(os.path.join(PANEL, "pages", "proposed.html"), encoding="utf-8").read()
     js = open(os.path.join(PANEL, "taskctl.js"), encoding="utf-8").read()
-    assert "TaskCtl.proposalButtons(row.project, row.id, href, row.held)" in page and "(held ? \"\" : button(\"queue\"" in js
+    assert "TaskCtl.proposalButtons(row.project, row.id, href, row.held, notReady(row))" in page
+    assert "(notReady ? \"\" : button(\"queue\"" in js, "a draft the readiness check refuses has no queue button (the owner, 2026-11-02)"
+    assert "!row.held && !notReady(row)" in page, "nor a bulk pick"
+    assert "tc_q_anyway" not in js and "anyway: true" not in js, "the panel has no queue-anyway"
     assert "movableRows()" in page and page.count("pp_held:") == 2 and page.count("pp_staleChip:") == 2
     assert js.count("tc_c_held:") == 2
-    for line in re.findall(r"tc_q_anyway: \"([^\"]*)\"", js):
-        assert line.startswith("{why} "), "the server's refusal already says the task is not ready: the dialog does not say it twice"
