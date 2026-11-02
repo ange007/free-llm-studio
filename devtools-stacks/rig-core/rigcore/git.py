@@ -1161,7 +1161,7 @@ def _read_branch_load(project, branch):
     loads = _read_project_loads(project)
     for name, count in loads.items():
         if name != branch:
-            _diskcache.put("load:%s %s" % (project, name), count)
+            _diskcache.keep("load:%s %s" % (project, name), count)
     if branch in loads:
         return loads[branch]
     return _read_one_load(project, branch)

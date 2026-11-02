@@ -35,17 +35,17 @@ def disk_cached(name, ttl, fn, fresh=False, keep_none=False):
     value = fn()
     if value is None and not keep_none:
         return None
-    _store(path, name, value, now)
+    _write_entry(path, name, value, now)
     return value
 
 
-def put(name, value):
+def keep(name, value):
     """Store `value` as if `disk_cached(name, ...)` had just read it: for a reader that already holds the answer from a call it made for something else."""
     name = _backend.cur_backend() + ":" + name
-    _store(_cache_path(name), name, value, time.time())
+    _write_entry(_cache_path(name), name, value, time.time())
 
 
-def _store(path, name, value, now):
+def _write_entry(path, name, value, now):
     try:
         _fs.write_json(path, {"at": now, "name": name, "v": value})
         if path[-6] in "0123":                                  # a fifth of the writes tidy the folder
