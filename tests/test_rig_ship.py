@@ -407,7 +407,8 @@ def test_the_panel_probe_waits_for_a_panel_that_is_still_starting(tmp_path):
 def test_a_panel_that_stays_down_still_fails_the_probe_within_its_bound(tmp_path):
     now, calls, sleeps = _verify_109_with_a_panel_that_answers_at(tmp_path, 0)
     assert now == ["000"] and calls == rs.PANEL_PROBE_TRIES and sleeps == rs.PANEL_PROBE_TRIES - 1
-    assert rs.PANEL_PROBE_TRIES * (10 + rs.PANEL_PROBE_PAUSE) <= 90      # the bound stays inside the verify's 180 s ssh timeout
+    assert rs.PANEL_PROBE_TIMEOUT >= 75                                     # a cold /api/now build took 61 s (2026-11-02)
+    assert rs.PANEL_PROBE_TRIES * (rs.PANEL_PROBE_TIMEOUT + rs.PANEL_PROBE_PAUSE) <= 300   # inside the verify's 330 s ssh timeout
 
 
 def test_commands_reach_a_container_through_pct_with_a_full_path_and_the_app_host_directly():
