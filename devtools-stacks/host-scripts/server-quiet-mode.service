@@ -1,0 +1,7 @@
+[Unit]
+Description=Follow Home Assistant's server quiet-mode switch (CPU boost and power profile)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/server-quiet-mode

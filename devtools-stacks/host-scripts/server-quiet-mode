@@ -1,0 +1,52 @@
+#!/bin/bash
+# server-quiet-mode - follow Home Assistant's "server quiet mode" switch on the hypervisor (serv1).
+#
+# The owner wants the server quiet at night (2026-11-02). Measured that day: with the CPU's boost on and the `performance` profile the
+# Ryzen 5 PRO 5675U sat at Tctl 95 C under the rig's steady ~35 % load (fan loud); with boost off it settled at 60 C within 45 s at
+# 2.27 GHz. The switch and its hours live in Home Assistant (input_boolean.server_quiet_mode, input_datetime.server_quiet_start/_end,
+# two automations); this host only reads the switch, so HA holds no key to this host and a reboot comes back to the switch's state.
+#
+#   server-quiet-mode            one pass: read the switch, apply it if the CPU is not already so (timer: every minute)
+#   server-quiet-mode on|off     apply by hand, without asking Home Assistant
+#   server-quiet-mode status     print what the CPU is set to now
+#
+# Settings: /etc/default/server-quiet-mode (HA_URL, HA_ENTITY), the token in /root/.secrets/ha-token (0600). Home Assistant not
+# answering changes nothing: the CPU keeps what it has.
+set -u
+CONF=/etc/default/server-quiet-mode
+[ -r "$CONF" ] && . "$CONF"
+HA_URL="${HA_URL:-http://192.168.1.132:8123}"
+HA_ENTITY="${HA_ENTITY:-input_boolean.server_quiet_mode}"
+TOKEN_FILE="${HA_TOKEN_FILE:-/root/.secrets/ha-token}"
+CPUS=/sys/devices/system/cpu
+
+now() {
+    local boost; boost=$(cat "$CPUS/cpu0/cpufreq/boost" 2>/dev/null || echo "?")
+    [ "$boost" = 0 ] && echo on || echo off
+}
+
+apply() {
+    local want="$1" gov epp boost f
+    if [ "$want" = on ]; then gov=powersave; epp=power; boost=0; else gov=performance; epp=performance; boost=1; fi
+    for f in "$CPUS"/cpu[0-9]*/cpufreq; do
+        echo "$gov" > "$f/scaling_governor" 2>/dev/null
+        [ -w "$f/energy_performance_preference" ] && echo "$epp" > "$f/energy_performance_preference" 2>/dev/null
+        [ -w "$f/boost" ] && echo "$boost" > "$f/boost" 2>/dev/null
+    done
+    logger -t server-quiet-mode "quiet mode $want (governor $gov, epp $epp, boost $boost)"
+}
+
+case "${1:-}" in
+    on|off) apply "$1"; exit 0 ;;
+    status) echo "quiet mode: $(now)  governor: $(cat $CPUS/cpu0/cpufreq/scaling_governor)  epp: $(cat $CPUS/cpu0/cpufreq/energy_performance_preference 2>/dev/null)"; exit 0 ;;
+    "") ;;
+    *) echo "usage: server-quiet-mode [on|off|status]" >&2; exit 2 ;;
+esac
+
+[ -r "$TOKEN_FILE" ] || { echo "server-quiet-mode: no token at $TOKEN_FILE - nothing changed" >&2; exit 0; }
+state=$(curl -s -m 10 -H "Authorization: Bearer $(tr -d '\n' < "$TOKEN_FILE")" "$HA_URL/api/states/$HA_ENTITY" \
+        | sed -n 's/.*"state" *: *"\([a-z]*\)".*/\1/p')
+case "$state" in
+    on|off) [ "$(now)" = "$state" ] || apply "$state" ;;
+    *) exit 0 ;;                 # Home Assistant away or the switch missing: keep what the CPU has
+esac
