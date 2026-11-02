@@ -1,7 +1,7 @@
 ---
 id: rig-bridge-2026-11-02-after-an-unclean-host-stop-the-rig-resumes-where-it-stood
 project: free-llm-studio
-status: proposed
+status: done
 priority: P1
 severity: major
 source: measurement
@@ -34,3 +34,12 @@ waited for a person (evidence 4).
 ## Out of scope
 
 The backup schedule itself; the reasons rooms gave up that are not about the restart (action budget, attempts caps).
+
+## Done (2026-11-02)
+
+One reading `rigcore.common.hoststop.interrupted`, made into an `interrupted-by-host` error event by `common.lastevent` so every reader
+of a room's end agrees (resumed once through `run`, no failure, no attempt); every silence clock reads `hoststop.quiet_age`; the record
+`/var/lib/rig/host-stops.json` is written by canvas-lane-follow. `rigcore.common.gitstore` runs before `litellm-snapshot` on 104 (rig drop-in).
+`litellm-config-backup.service` (serv1, now in the repo) waits for pve-cluster and the guests and retries; `model-outcomes.service` retries.
+The missed nightly backup is filed apart: rig-host-2026-11-02-a-nightly-backup-that-fell-in-an-outage-is-not-run-after-boot.
+Rule: docs/OPERATOR.md, "After an unclean host stop the rig resumes where it stood".

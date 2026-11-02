@@ -1402,6 +1402,48 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   The registry row `rooms.pause_sweep_live` (on by default; off only lists "would handle", read `journalctl -u room-superseded-close`). A pause a person makes in the canvas page is unrecorded and is resumed too (after 15 min,
   once); pause from Telegram or the panel instead. Tests: `tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py`.
 
+### After an unclean host stop the rig resumes where it stood (owner, 2026-11-02)
+- Rule (rooms): ONE reading of "interrupted by the host" - `rigcore.common.hoststop.interrupted`: the room's newest
+  `execution_status` is `error`, written within `START_WINDOW` (15 min) after a canvas start, its newest activity is older than
+  that start and no error event of its own lies between. `rigcore.common.lastevent.last_event` turns that end into an error event
+  coded `interrupted-by-host`, classified retryable (`scrub.fail_kind`: `restart`, an infra and transient kind), so every reader of
+  a room's end answers the same without a rule of its own: the panel (`room_fail`, `states`: "waiting / resuming", never "gave
+  up"), the state model (`_fail_of`), `infra_fault` (the breaker does not count it, model-outcomes excludes it, canvas-lane-follow
+  resumes it), the outcome audit (`resume_transient`), room-failures (no record) and rig-autodispatch (`stale.transient_waiting`:
+  first in line for a lane). It is resumed through the panel's `run` of the same room - once, because after the resume its newest
+  state is no longer that error; no new room opens, so no attempt is counted. A room a restart stopped (`stale.RESTART_KINDS`, also
+  a tool cut by "A restart occurred") holds its project and its turn `ERROR_HOLD_H` of up time, not the 20/60 min of a timeout.
+- Rule (clocks): down time is not silence. `hoststop.quiet_age` is the age of a stamp with the host's down intervals taken out, and
+  every silence and hold clock of a room reads it: `places.stale` (the place of a silent room), `stale.error_hold_left_h` and
+  `resumes_itself`, the stall guard and every nudge (`nudges.event_age`), the pages' quiet/stuck minutes and error window
+  (`states.silent_minutes`, `room_state`), the no-finish resume (`nofinish.stop_kind`).
+- The record: `/var/lib/rig/host-stops.json` on CT 109 (`/rig/host-stops.json` in the bridge's container) - every boot's first
+  journal entry and every canvas container start is a start, every gap between a boot's last journal entry and the next boot's
+  first is a down interval, 30 days kept. Its one writer is `hoststop.refresh()`, the first thing `canvas-lane-follow` does on every
+  pass (the timer starts 5 min after boot). canvas-lane-follow's "paused by a canvas restart" reads the same starts
+  (`hoststop.start_near`); its own docker read of the container start is gone. An unreadable record is no start and no down time:
+  every clock runs on the wall clock, as before.
+- Rule (git stores): a git store the rig writes on a host repairs itself before its writer runs (`rigcore.common.gitstore`, stdlib
+  only): empty object files or a HEAD that names no readable commit -> a tarball of `.git` in `/var/backups/git-store-repair/`, the
+  empty objects removed, the branch moved back to the newest whole commit of its reflog (`git archive` reads it all), the index
+  rebuilt, the working files untouched, one `gitstore:` journal line; no whole commit left -> exit 1, the unit fails and its failure
+  hook tells a person. On 104 it runs as `ExecStartPre` of `litellm-snapshot.service` (the rig's drop-in
+  `systemd/rig-dropins/litellm-snapshot.service.d/20-git-store-repair.conf`, beside the core's notify.py as
+  `/usr/local/lib/free-llm/gitstore.py`); the core's script is untouched.
+- Rule (boot-time units): a unit a boot starts that needs something not up yet waits for it or retries, bounded:
+  `litellm-config-backup.service` (serv1, now in the repo) is `After=pve-cluster.service pve-guests.service` and
+  `Restart=on-failure`; `model-outcomes.service` (109) retries after 10 min. A bounded retry still reaches the failure hook.
+  `rig-backup-stale-check` is left as it is: an archive older than its limit after an outage is a true fact (the nightly job fell in
+  the outage), not a boot race.
+- Why: 2026-11-01 serv1 stopped uncleanly three times. Room fac0a94c (last action 15:18 UTC) got `error` from the canvas at 15:24:20,
+  20 s after CT 109 booted; the panel carded it as given up, the dispatcher let its project go after "6 h" that ran across the
+  15.5 h the host was off, the audit recorded a failure, nothing resumed it. /etc/litellm/.git was left with empty objects and HEAD
+  on an empty commit; two boot-time units failed and waited for a person.
+- Apply: a new reader of a room's end goes through `lastevent.last_event` (never its own "no error event" rule); a new silence clock
+  goes through `hoststop.quiet_age`; a new periodic writer of a host git store runs `gitstore.py repair <repo>` before it writes.
+  On deploy: `daemon-reload` on 104 and serv1 (new drop-in, new/changed units), on 109 (model-outcomes). Tests:
+  `tests/test_resume_after_unclean_stop_2026_11_02.py`.
+
 ### Rejected rooms are decided by evidence after two, not counted to six
 - Rule: after `rooms.decide_after` (2) rooms of a task whose own review rejected them, `rigcore.common.attempts` reads them together: the same
   finding again and no room above its own lane yet - one escalation to `strong` with those findings in the brief; findings over 4+ files - the
