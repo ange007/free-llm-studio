@@ -61,7 +61,7 @@ cache), `wait` (`chain`, a number of seconds, or 0 for never: how long a request
 Three more say what a lane asks of the model that heads it, and are data per role (owner, 2026-10-22: a model that is slow or has a small daily allowance is not weak - for a
 planner, a reviewer or any lane that needs reasoning that is fine): `head_p95_max` (seconds a head's real p95 may be: unset, the standard `head_p95_seconds`, 60; `0`, none;
 the shipped `plan`, `review`, `lead`, `arbiter`, `review-static` and `plan-paid` roles wait 300 s, a room's patience for one attempt, and `strong` and `reasoning`, which a room
-waits on step by step, keep half the chain's clock, 120 s; a tier's own `head_p95_seconds` decides first; a lane whose bound is at or over the link timeout has the bound written as its head row's timeout and a chain budget of head + one link + 30 s on its rows - 270 s, 300 s and 450 s - which the gateway reads at call time; where a room runs steps on the lane, `plan` and `review`, the head row's timeout is also its first-token cut and leaves the next link its turn inside the room's patience, 300 - 30 - 120 = 150 s, with a 300 s budget, and `strong` and `reasoning` cut at their own 120 s bound, with a 270 s budget; the gateway cuts a streamed head of such a lane that has given no answer by then), `needs_calls_per_day` (the requests a day a head must afford: unset
+waits on step by step, keep half the chain's clock, 120 s; a tier's own `head_p95_seconds` decides first; a lane whose bound is at or over the link timeout has the bound written as its head row's timeout and a chain budget of head + one link + 30 s on its rows - 270 s, 300 s and 450 s - which the gateway reads at call time; where a room runs steps on the lane, `plan` and `review`, the head row's timeout is also its first-token cut and leaves the next link its turn inside the room's patience, 300 - 30 - 120 = 150 s, with a 300 s budget, and `strong` and `reasoning` cut at their own 120 s bound, with a 270 s budget; the gateway cuts a streamed head of such a lane that has given no answer by then, and any stream, head or link, that has given none when its request's budget is spent), `needs_calls_per_day` (the requests a day a head must afford: unset
 is `room` for a lane a room runs steps on, the lane's busiest-day volume raised to `room_lane_min_daily`, 300; `demand` is what the lane is really asked for over a week, its
 fallbacks' calls counted, with the same headroom and no bar of its own - the shipped `plan` and `review`; a number is that many; a tier's own `min_capacity` decides first) and
 `short_quota` (what a model whose allowance is under that need may do: `none` puts it behind in the chain, `link` keeps it in the chain at its rating's place without letting it lead, `head`
@@ -127,9 +127,12 @@ number). `local_floor` names the model every lane may fall back to.
 
 `model-plan --adapt` (every five minutes) marks a deployment **failing on a lane** (`model_info.adapt.failing` on that lane's rows) when it answered under half of at least five calls there in the
 last hour, or - asked fewer than five times there, as a head is once rooms have pinned the link that answered - when its last two calls there both failed and under half
-of the hour answered; a failure is a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest). A failing route does not lead that lane (`head_blocked`, `head_failed`), and the head it
+of the hour answered; a failure is a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest). It is marked as well when, with five or more calls, the share
+of them that ran out their time with no answer (a stream with no first token by its row's timeout, a timeout, a call held until the client hung up) is clearly over
+`timeout_max` - its Wilson lower bound is over it, so two timeouts of seven or five of thirty-seven do not mark, sixteen of thirty-three do: a head that answers half of its calls and holds the
+other half for its whole timeout costs every call on the lane as much as one that fails outright. A failing route does not lead that lane (`head_blocked`, `head_failed`), and the head it
 sits on gives way to the first link that may lead and goes behind the links that work - in the chain, never removed. A lane whose every link is marked keeps its head: the last live link is
-never skipped. The mark is set at once, cleared after two hours once the route answers at least 65% of five or more calls (or, with fewer, its last two answered), and let go after six hours with no calls to judge it by. The numbers are one
+never skipped. The mark is set at once, cleared after two hours once the route answers at least 65% of five or more calls with no more than `timeout_max` of them out of time (or, with fewer, its last two answered), and let go after six hours with no calls to judge it by. The numbers are one
 block, and the planner's demotion of a head that did not serve a lane's calls reads the same ones; every key is optional:
 
 ```yaml
@@ -141,6 +144,7 @@ head_failing:
   dwell_minutes: 120     # a mark stands at least this long
   max_age_hours: 6       # a mark with no calls to judge it by is let go after this
   streak: 2              # with fewer than min_calls calls: this many failures in a row mark it, as many answers in a row clear it
+  timeout_max: 0.15      # the share of calls that may run out their time (default 0.15, the share the time-box may cut); 0 = no timeout leg
 ```
 
 ## Capacity, and why it is per provider rather than per model

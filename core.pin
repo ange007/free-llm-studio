@@ -1,3 +1,3 @@
-commit 83f24030f07e1238c9c95b6ca2754e27b763e7f3
-tree e50cb896780c93494ad319aeed8dedb8675cea57
-subject planner writes general_settings.maximum_spend_logs_retention_period 30d (spend log was 913 MB; longest read is 7 days)
+commit 909a97509482e33be230e4808b153e5a69f92ba9
+tree 068e0d51ab13311033fb11499acd0561cc322b68
+subject failing mark: a head that runs out its time on clearly over the cut share of its calls steps off its lane

@@ -41,7 +41,9 @@ fixed timeout is wrong. These are the pure rules; `model-plan` calls them and ow
     `model-health`'s rest, not this) - a row's own, or one stamped on the
     request by the link that failed before it (`rig_failed_links`) - a call this deployment held until the client hung up with nothing, and an empty
     answer to a long question (`RECENT_SQL`). Measured 2026-10-23: a lane's head timed out on 36 of 37 calls and
-    another's on 27 of 28 and both stayed head all day. The planner's `ordering.head_blocked` then does not let a failing route lead that lane, and `stability.step_off_failing_head` puts it
+    another's on 27 of 28 and both stayed head all day. A head that answers half of its calls but runs out its time on many of the rest is failing too: the
+    timeout leg (`timeout_max`, the Wilson lower bound of the share of calls that ran out their time with no answer; measured 2026-11-02, a review head
+    answered 46 of 77 calls in three hours and ran out its 120 s on the other 31). The planner's `ordering.head_blocked` then does not let a failing route lead that lane, and `stability.step_off_failing_head` puts it
     behind the links that work - unless it is the lane's last live link. Hysteresis and dwell like the slow flag, from the same rules the planner's demotion of a head that did not
     serve reads (`modelplan.answering.head_failing_rules`; policy `head_failing:`; `adapt_cfg` takes them as `fail_rules=`, with none it marks nothing): the mark is set at once, cleared
     only after `dwell` and at `answered_min + restore_margin` of at least `min_calls` calls, and let go after `max_age` with no calls to judge it by. It shares the 30-minute reorder gap
@@ -233,31 +235,55 @@ def slow_verdict(was_slow, p90, samples, median, timeouts_recent, age=0.0, usual
     return not calm
 
 
-def failing_verdict(was_failing, answered, failed, rules, age=0.0, outcomes=None):
+def wilson_lower(successes, trials, z=1.96):
+    """The lower bound of a proportion, so a small sample cannot produce a confident verdict.
+
+    Five broken out of five is 100% observed and 48% at the bound; 337 out of 1,027 is 33% observed and 30%
+    at the bound. That difference is the point: the first version's smoothing made five failures cost 3.9
+    times more score than 337. (`model-health` reads its blame through this one.)
+    """
+    if trials <= 0:
+        return 0.0
+    p = successes / float(trials)
+    denominator = 1 + z * z / trials
+    centre = p + z * z / (2 * trials)
+    spread = z * math.sqrt((p * (1 - p) + z * z / (4 * trials)) / trials)
+    return max(0.0, (centre - spread) / denominator)
+
+
+def failing_verdict(was_failing, answered, failed, rules, age=0.0, outcomes=None, timeouts=None):
     """Failing on a lane or not, with hysteresis and only on evidence. `answered` / `failed`: the deployment's calls on that lane in the window (a failure: a timeout that
     was not a chain cap); `rules`: `modelplan.answering.head_failing_rules`; `age`: seconds since the mark last flipped; `outcomes`: the same calls in time order, True for
-    an answer (None: the streak below is not read).
+    an answer (None: the streak below is not read); `timeouts`: how many of the failures ran out the call's time with no answer (a stream with no first token by its
+    row's timeout, a timeout, a call held until the client hung up - not an empty answer; None: not counted).
 
-    In: at least `min_calls` calls and a share that answered under `answered_min` - at once. Out: a mark that has stood `dwell`, with at least `min_calls` calls and
-    `answered_min + restore_margin` of them answered. A lane the route is asked seldom on (a room pins the link that answered after a few falls, so a failing head gets two
+    In: at least `min_calls` calls and a share that answered under `answered_min` - at once; or, with `min_calls` calls, a share of timeouts whose Wilson lower bound
+    (`wilson_lower`, so a thin hour cannot do it) is over `timeout_max`. A head that answers 55% of its calls and runs out its 120 s on the rest costs every call
+    on the lane a minute on average before the next link answers: measured 2026-11-02 on one gateway, a review head answered 17 of 33, 18 of 29 and 11 of 15 in three
+    hours (the share leg never fired) and ran out its 120 s on the other 31 of those 77 calls. Out: a mark that has stood `dwell`, with at least `min_calls` calls,
+    `answered_min + restore_margin` of them answered and timeouts on no more than `timeout_max` of them (the observed share: entering needs the bound over it, so the
+    band between the two is the hysteresis). A lane the route is asked seldom on (a room pins the link that answered after a few falls, so a failing head gets two
     or three calls an hour) is judged by its last `streak` calls when it has fewer than `min_calls`: all of them failed and the window under `answered_min` marks it, all of
-    them answered and the window at the restore share clears it after `dwell`. A lane with `min_calls` calls is judged by its share alone, so a busy head's two failures in
+    them answered and the window at the restore share clears it after `dwell`. A lane with `min_calls` calls is judged by its shares alone, so a busy head's two failures in
     a row do not flip it. With too few calls to judge (a stepped-off head is asked less) the mark stays until it is `max_age` old, then it is let go so the deployment gets
     a fresh look; between the two shares it stays as it was, so a share on the line does not flap."""
     calls = int(answered) + int(failed)
     share = answered / float(calls) if calls else 0.0
+    late = min(int(timeouts or 0), int(failed))
+    limit = float(rules.get("timeout_max") or 0.0)
+    late_ok = limit <= 0 or late <= limit * calls
     if calls >= rules["min_calls"]:
-        if share < rules["answered_min"]:
+        if share < rules["answered_min"] or (limit > 0 and wilson_lower(late, calls) > limit):
             return True
         if not was_failing:
             return False
-        return not (share >= rules["answered_min"] + rules["restore_margin"] and age >= rules["dwell"])
+        return not (share >= rules["answered_min"] + rules["restore_margin"] and late_ok and age >= rules["dwell"])
     streak = int(rules.get("streak") or 0)
     last = list(outcomes or [])[-streak:] if streak and calls >= streak else []
     if last and len(last) == streak:
         if not any(last) and share < rules["answered_min"]:
             return True
-        if was_failing and all(last) and share >= rules["answered_min"] + rules["restore_margin"] and age >= rules["dwell"]:
+        if was_failing and all(last) and share >= rules["answered_min"] + rules["restore_margin"] and late_ok and age >= rules["dwell"]:
             return False
     return bool(was_failing) and age < rules["max_age"]
 
@@ -338,10 +364,11 @@ def failing_marks(rows, found, model, now, rules, gap_open, report):
                       + [(t, False) for t in info.get("fail") or [] if now - rules["window"] <= t <= now])
         answered = len([1 for _t, ok in seen if ok])
         failed = len(seen) - answered
+        late = len([1 for t in info.get("timeouts") or [] if now - rules["window"] <= t <= now])
         on = [row for row in rows if lane_of(row.get("model_name")) == lane]
         was = any(_adapt(row).get("failing") for row in on)
         age = now - max([float(_adapt(row).get("failing_at") or 0) for row in on])
-        verdict = failing_verdict(was, answered, failed, rules, age, [ok for _t, ok in seen])
+        verdict = failing_verdict(was, answered, failed, rules, age, [ok for _t, ok in seen], late)
         if verdict == was:
             continue
         if gap_open:
@@ -592,10 +619,13 @@ def build_stats(recent_rows, medians, lanes=None):
         row = stats.setdefault(str(model), {"ok": [], "timeouts": [], "median24": None, "n24": 0})
         info = row.setdefault("lanes", {}).setdefault(str(entry[3]), {"ok": [], "fail": []}) if len(entry) > 3 and entry[3] else None
         if seconds is None:
-            if not (len(entry) > 4 and entry[4] == "empty"):
+            empty = len(entry) > 4 and entry[4] == "empty"
+            if not empty:
                 row["timeouts"].append(float(epoch))
             if info is not None:                     # the lane of a failure is kept too: the failing mark is per (lane, deployment)
                 info.setdefault("fail", []).append(float(epoch))
+                if not empty:                        # ...and which of them ran out the call's time (the mark's timeout leg)
+                    info.setdefault("timeouts", []).append(float(epoch))
         else:
             row["ok"].append((float(epoch), float(seconds)))
             if info is not None:

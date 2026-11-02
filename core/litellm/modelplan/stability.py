@@ -263,8 +263,9 @@ def step_off_failing_head(name, tier, picked, pol, heads_taken=None):
     behind = [] if head.get("provider") in unsafe else [head]
     cut = next((i for i, r in enumerate(rest) if provider_map.is_local(r.get("provider"))), len(rest))
     out = _ordering.spread_providers(name, [ready] + rest[:cut] + behind + rest[cut:], pol)
-    print("   %s: %s leads - %s is failing its recent calls on this lane (answered under %.0f%% of them)%s"
-          % (name, str(ready.get("id"))[:40], str(head.get("id"))[:40], 100 * _answering.head_failing_rules(pol)["answered_min"],
+    rules = _answering.head_failing_rules(pol)
+    print("   %s: %s leads - %s is failing its recent calls on this lane (answered under %.0f%% of them, or ran out its time on clearly over %.0f%%)%s"
+          % (name, str(ready.get("id"))[:40], str(head.get("id"))[:40], 100 * rules["answered_min"], 100 * rules["timeout_max"],
              "" if behind else " and may not stand behind a link"))
     old, new = str(head.get("provider") or ""), str(ready.get("provider") or "")
     if _scoring.is_loop(name, pol) and old != new:                # the head count the lanes are kept apart by follows the head (as `hold_head` and `keep_apart` do)

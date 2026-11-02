@@ -23,10 +23,18 @@ longer than its deployment's own `timeout` and has produced no answer yet - no
 a provider failing before its first chunk. Once the answer has started it is never cut: the client has
 text it cannot un-receive, and the router would re-raise instead of falling back anyway.
 
+The request's own clock binds every stream as well, head or link (`chain_deadline`'s `rig_chain` record on the call's metadata): a stream that has
+produced no answer by the moment the request's budget ends is cut the same way, whatever its row's timeout. Measured 2026-11-02 on one gateway: 82
+requests in 6 h ended in `chain_deadline` after 240-522 s (median 300 s) against budgets of 240 and 300 s - "382 s of this request's 240 s spent after 7
+attempt(s)" - and every one that overran its budget ended on a stream cut by its row's timeout here. chain_deadline caps an attempt's httpx timeout at what the budget has left, but
+that is a per-read timeout, and a stream that sends reasoning chunks never waits a whole read: a link opened with 60 s left ran its full 120-240 s row
+timeout. Cut at the budget, the walk ends there (chain_deadline opens no attempt with less than its minimum left). An attempt the budget had already
+shortened is `rig_capped` on its row, so its cut is charged to nobody; a head that held the whole budget with no answer is a timeout of its own.
+
 What it does not do: a non-streamed call is still bounded by httpx alone (per read, which for a
-non-streamed body is effectively the whole wait); and the router does not count this ending as a
+non-streamed body is effectively the whole wait, and chain_deadline caps it at the budget's remainder); and the router does not count this ending as a
 deployment failure, so it does not drive a cooldown - every such call pays the deployment's `timeout` once.
-It never refuses a request and never touches one whose deployment declares no `timeout`.
+It never refuses a request and never touches one whose deployment declares no `timeout` and whose request carries no clock.
 """
 import os
 import re
@@ -134,25 +142,48 @@ def _answering(wrapper):
     return False
 
 
+def _chain_end_of(wrapper):
+    """The epoch second this request's chain budget ends (`chain_deadline.chain_deadline_of` over the call's metadata), or None: no clock, no bound."""
+    cached = getattr(wrapper, "_rig_chain_end", False)
+    if cached is not False:
+        return cached
+    end = None
+    try:
+        import chain_deadline                                    # the module lane_wait imports too; its router wraps are applied once
+        params = wrapper.logging_obj.model_call_details.get("litellm_params") or {}
+        end = chain_deadline.chain_deadline_of(params)
+    except Exception:                                             # noqa: BLE001 - unknown means "no clock"
+        end = None
+    wrapper._rig_chain_end = end
+    return end
+
+
 async def _bounded(self):
     if not getattr(self, "_rig_answering", False):
         deadline = _deadline_of(self)
-        if deadline > 0:
-            elapsed = time.time() - getattr(self, "_stream_created_time", time.time())
-            if elapsed > deadline:
-                if _answering(self):
-                    self._rig_answering = True
-                else:
+        chain_end = _chain_end_of(self)
+        now = time.time()
+        elapsed = now - getattr(self, "_stream_created_time", now)
+        over_row = deadline > 0 and elapsed > deadline
+        over_chain = chain_end is not None and now > chain_end
+        if over_row or over_chain:
+            if _answering(self):
+                self._rig_answering = True
+            else:
+                if over_row:
                     message = ("no answer after %.0f s against this deployment's timeout of %.0f s "
                                "(stream_deadline); moving to the fallbacks" % (elapsed, deadline))
-                    _say("%s: %s" % (self.model, message))
-                    if getattr(self, "_rig_hang_cut", None):
-                        _say(self._rig_hang_cut)
-                    raise MidStreamFallbackError(
-                        message=message, model=self.model or "", llm_provider=self.custom_llm_provider or "",
-                        original_exception=litellm.Timeout(message=message, model=self.model or "",
-                                                           llm_provider=self.custom_llm_provider or ""),
-                        generated_content="", is_pre_first_chunk=True)
+                else:
+                    message = ("no answer after %.0f s and the request's budget is spent (stream_deadline); "
+                               "the walk ends at chain_deadline" % elapsed)
+                _say("%s: %s" % (self.model, message))
+                if over_row and getattr(self, "_rig_hang_cut", None):
+                    _say(self._rig_hang_cut)
+                raise MidStreamFallbackError(
+                    message=message, model=self.model or "", llm_provider=self.custom_llm_provider or "",
+                    original_exception=litellm.Timeout(message=message, model=self.model or "",
+                                                       llm_provider=self.custom_llm_provider or ""),
+                    generated_content="", is_pre_first_chunk=True)
     return await _original(self)
 
 

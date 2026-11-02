@@ -44,7 +44,10 @@ can carry it):
     never outlive the remaining budget - the cap is the last step, whatever any other module adds.
   * a stream: stream_deadline.py cuts a stream that has not produced an answer by its row's timeout - on a link,
     or on the head of a lane with a clock of its own - into the same fallback path, which then stops here once the
-    budget is spent. A stream that has started answering is never cut.
+    budget is spent. It also cuts any stream with no answer yet once THIS budget is spent (`chain_deadline_of`): the
+    cap above is httpx's per-read timeout, which a stream of reasoning chunks never runs out (measured 2026-11-02:
+    requests ended here up to 222 s past their budget, each on a stream opened with less left than its row's timeout).
+    A stream that has started answering is never cut.
 
   * a caller that has stopped listening ends the walk (2026-10-31, `lead`: after a link hung for its 300 s the next one answered when the splitter had
     hung up at its own 300 s deadline - paid in quota and thrown away, nine times in two days). Two signals, either one: the header
