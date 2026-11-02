@@ -521,15 +521,17 @@ LINK_SECONDS = (
 # row's link had been open 13 s of 305 s on average, opened when the head's 300 s timeout ran out - and the row says nothing about this deployment, so it
 # is no sample at all (`rig_failed_links` names the link that did spend it). A completed answer of 3 tokens or fewer to a question of 2000 or more,
 # from a text model, is EMPTY (measured the same week: one route returned 0 tokens to 152 room-sized questions in a few seconds each). The markers of a
-# model whose answers are not text are model-health's (`NON_CHAT`).
+# model whose answers are not text are model-health's (`NON_CHAT`). So is a completed answer that is a tool call written as text instead of `tool_calls`
+# (`strip_thinking` stamps the row `rig_text_tool_call`): whatever its size, it left the caller nothing to run.
 HUNG_SHARE = 0.5
+TEXT_CALL_SQL = "coalesce(metadata->'spend_logs_metadata'->>'rig_text_tool_call', '') = 'true'"
 NON_CHAT = ("whisper", "transcribe", "embed", "image", "rerank", "tts", "audio")
 GONE_EMPTY_SQL = ("""(coalesce(metadata->'error_information'->>'error_class', '') = 'ClientDisconnected' """
                   """and coalesce(completion_tokens, 0) <= 3)""")
 HELD_SQL = ("""((<link>) >= %g and (<link>) >= %g * extract(epoch from ("endTime" - "startTime")))"""
             % (HANG_FLOOR, HUNG_SHARE)).replace("<link>", LINK_SECONDS)
-EMPTY_SQL = ("""(coalesce(completion_tokens, 0) <= 3 and coalesce(prompt_tokens, 0) >= 2000 and model !~* '(%s)' """
-             """and coalesce(metadata->'error_information'->>'error_class', '') <> 'ClientDisconnected')""" % "|".join(NON_CHAT))
+EMPTY_SQL = ("""((coalesce(completion_tokens, 0) <= 3 and coalesce(prompt_tokens, 0) >= 2000 or %s) and model !~* '(%s)' """
+             """and coalesce(metadata->'error_information'->>'error_class', '') <> 'ClientDisconnected')""" % (TEXT_CALL_SQL, "|".join(NON_CHAT)))
 # The attempts that failed before the one that ended a request (`chain_deadline._stamp_failed_link`), one row each.
 FAILED_LINKS_FROM = (""""LiteLLM_SpendLogs", jsonb_array_elements(case when jsonb_typeof(metadata::jsonb->'spend_logs_metadata'->'rig_failed_links') = 'array' """
                      """then metadata::jsonb->'spend_logs_metadata'->'rig_failed_links' else '[]'::jsonb end) link""")

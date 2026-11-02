@@ -498,8 +498,8 @@ def assemble(run):
         print(sentence)
     mirrored = _rows.local_context_fallbacks(cfg)
     if mirrored:
-        print("   local: context_window_fallbacks mirror the ordinary chain for %s - an oversize prompt "
-              "moves on instead of answering 400" % ", ".join(mirrored))
+        print("   context_window_fallbacks (links with a larger window) set for %s - an oversize prompt "
+              "moves to a larger window or ends at once" % ", ".join(mirrored))
     _rows.deployments_missing_serving_headers(cfg)
 
     keyless = _rows.deployments_without_a_key(cfg)

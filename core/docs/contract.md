@@ -146,7 +146,7 @@ routes            { "<basket>|<model>": {
   factor       0.5 + 0.5 * yield           what `model-plan` multiplies a score by
   ceiling      an upper bound on the input this route accepts, from a provider-side 413 only
   mean_completion, tiny_answers, answers_chat
-                                           the short answers (`tiny_answers` are the `empty` ones);
+                                           the short answers (`tiny_answers` are the short `empty` ones);
                                            `answer_note` is no longer written (2026-10-26)
   client_gone_24h                          calls the client hung up on while an earlier link held
                                            them: charged to nobody (optional)
@@ -156,7 +156,7 @@ routes            { "<basket>|<model>": {
 
 The failure kinds are the log's own classification, not a text match: `throttled`, `too_big`, `payment`,
 `entitlement`, `auth`, `gone`, `broken`, `other`. Two more come from rows the log calls `success`: `empty` (3
-tokens or fewer back for a question of 2000 or more, from a text model) and `hung` (the client hung up with
+tokens or fewer back for a question of 2000 or more, from a text model, or an answer that is a tool call written as text when the request offered tools: the gateway stamps it `spend_logs_metadata.rig_text_tool_call`) and `hung` (the client hung up with
 nothing back while this route's own link held the call). `broken`, `empty` and `hung` count against a model.
 A failed attempt that was followed by another leaves no row of its own in the spend log; the gateway stamps it
 on the request's row (`spend_logs_metadata.rig_failed_links`) and its `broken` ones count for the route that

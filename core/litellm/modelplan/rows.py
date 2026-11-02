@@ -1,5 +1,5 @@
 """`modelplan.rows` - what a written deployment must carry: the serving headers of its endpoint, the callbacks of the gateway (`ensure_callback`: one body for
-every callback the planner lists), the refusal of a deployment with no key, and the context fallbacks of a capped local deployment. Level 2: it may
+every callback the planner lists), the refusal of a deployment with no key, and the context fallbacks of a group (only links with a larger window). Level 2: it may
 import `settings`, `state` and `stores`, and no module of its own level.
 
 `callback_rows` and `hook_callbacks` are not here: the table names the last-chance and lead gates, which exist only when those modules load (`marked`, level 7).
@@ -10,11 +10,11 @@ import copy
 import json
 import os
 
+import lane_chain
 import provider_map
 from gateway_store import prune_chain_links
 
 from modelplan import settings as _settings
-from modelplan import state as _state
 from modelplan import stores as _stores
 
 
@@ -107,35 +107,60 @@ def proxy_general_settings(cfg):
     return said
 
 
-def local_context_fallbacks(cfg):
-    """Give each local model group that has ordinary fallbacks the same list under context_window_fallbacks.
+def group_windows(cfg):
+    """{model group: the largest `model_info.max_input_tokens` its deployments declare}; a group none of whose rows declares one is absent.
 
-    A ContextWindowExceededError - what the pre-call check raises once a local row declares its window -
-    is routed only through `context_window_fallbacks`, never through `fallbacks`. Measured 2026-09-23: a
-    44,995-token call to `agent` (fallbacks: bulk) answered 400 in 0.0 s instead of being served by
-    `bulk`. Returns the groups whose entry was added or changed.
+    The largest, not the smallest: a request too long for one deployment of a group is tried on the others by the router itself (the pre-call check
+    keeps only the deployments that fit), so a context error that reaches the chain means every deployment of the group is too small."""
+    out = {}
+    for item in cfg.get("model_list") or []:
+        window = (item.get("model_info") or {}).get("max_input_tokens")
+        if isinstance(window, int) and not isinstance(window, bool) and window > 0:
+            name = str(item.get("model_name"))
+            out[name] = max(out.get(name, 0), window)
+    return out
+
+
+def local_context_fallbacks(cfg):
+    """Give each model group that has ordinary fallbacks its `context_window_fallbacks`: the other groups of its lane's chain (those before it too: chains are ordered by rating, not window) whose window is LARGER than its own.
+
+    (The name is from when only a local row declared a window; every group whose window is declared has the entry now.)
+
+    A ContextWindowExceededError - what the pre-call check raises once a row declares its window, and what the router maps a provider's "context length
+    exceeded" answer to - is routed only through `context_window_fallbacks`, never through `fallbacks`. Measured 2026-09-23: a 44,995-token call to
+    `agent` (fallbacks: bulk) answered 400 in 0.0 s instead of being served by `bulk`. The first version mirrored the whole ordinary chain, so a prompt too
+    long for one window was sent on to links of the same or a smaller window to be refused there too (2026-10-20: two such errors on one room's model
+    group among its 270 s timeouts). Now a link joins the entry unless its declared window is the group's or smaller (a link whose window is not
+    declared stays: nothing says it is too small); a group with no such link has no entry, and the request ends at once with the context error.
+    A group whose own window is not declared is left as it is. Returns the groups whose entry was added, changed or removed.
     """
-    local = {str(item.get("model_name")) for item in cfg.get("model_list") or []
-             if provider_map.is_local((item.get("litellm_params") or {}).get("model"), (item.get("litellm_params") or {}).get("api_base"))}
-    # provider-limits >>
-    local |= set(_state.REQUEST_CAPPED)            # a capped cloud row refuses the same way a local one does
-    # << provider-limits
+    window = group_windows(cfg)
     router = cfg.get("router_settings") or {}
-    ordinary = {}
+    chains = {}
     for entry in router.get("fallbacks") or []:
         if isinstance(entry, dict):
             for name, chain in entry.items():
-                if name in local and chain:
-                    ordinary[name] = list(chain)
-    if not ordinary:
-        return []
+                if chain:
+                    chains[str(name)] = [str(link) for link in chain]
+    # The ordinary fallbacks of a link are only the links AFTER it, but chains are ordered by rating and not by window: a small link late in a chain
+    # has its way out BEFORE it (the head). So the candidates of any member of a lane's chain are all the others of that chain, head included.
+    def members_of(name):
+        head = lane_chain.lane_of(name)
+        return [head] + chains[head] if head in chains and (name == head or name in chains[head]) else [name] + chains.get(name, [])
+
+    ordinary = {}
+    for name in list(chains):
+        members = members_of(name)
+        for member in members:
+            if member in window and member not in ordinary:
+                ordinary[member] = [link for link in members if link != member and window.get(link, window[member] + 1) > window[member]]
     current = [e for e in (router.get("context_window_fallbacks") or []) if isinstance(e, dict)]
     changed = []
     for name, chain in sorted(ordinary.items()):
         have = [e for e in current if name in e]
-        if have and have[0][name] == chain and len(have) == 1:
+        if (chain and len(have) == 1 and have[0][name] == chain) or (not chain and not have):
             continue
-        current = [e for e in current if name not in e] + [{name: chain}]
+        current = [e for e in current if name not in e] + ([{name: chain}] if chain else [])
         changed.append(name)
     if changed:
         router["context_window_fallbacks"] = current
@@ -170,4 +195,4 @@ def deployments_without_a_key(cfg, speak=print):
     prune_chain_links(cfg)
     return [alias for alias, _model, _name in gone]
 
-__all__ = ['deployments_missing_serving_headers', 'deployments_without_a_key', 'ensure_callback', 'local_context_fallbacks']
+__all__ = ['deployments_missing_serving_headers', 'deployments_without_a_key', 'ensure_callback', 'group_windows', 'local_context_fallbacks']

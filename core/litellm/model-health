@@ -320,7 +320,9 @@ def rows_from_log(minutes):
         # A "success" of 3 tokens or fewer, whatever the question, and of those the calls this row's own link HELD (latency_plan.HELD_SQL): for a
         # client that hung up (class ClientDisconnected) the first count is what came back with nothing, the second what this route is to blame for.
         "       count(*) filter (where completion_tokens <= 3), "
-        "       count(*) filter (where completion_tokens <= 3 and %s) "
+        "       count(*) filter (where completion_tokens <= 3 and %s), "
+        # A tool call written as text instead of `tool_calls` (`strip_thinking` stamps the row): an empty answer, whatever its size.
+        "       count(*) filter (where %s) "
         "from \"LiteLLM_SpendLogs\" "
         # `startTime` is naive UTC while this session is local time (+03): a bare `now()` selected zero
         # rows for the whole life of the first version of this tool.
@@ -330,7 +332,7 @@ def rows_from_log(minutes):
         "  and coalesce(metadata->>'user_api_key_alias','') <> 'litellm-internal-health-check' "
         # A timeout the gateway made itself (the chain's budget, the head's time-box) is no attempt of the route's: latency_plan.OWN_CUT_ROW_SQL.
         "  and not (status <> 'success' and coalesce(metadata->'error_information'->>'error_class','') in (%s) and %s) "
-        "group by 1, 2, 3, 4, 5, 6, 7, 13;" % (size_markers_sql(), latency_plan.HELD_SQL, int(minutes), latency_plan.TIMEOUT_CLASSES_SQL, latency_plan.OWN_CUT_ROW_SQL))
+        "group by 1, 2, 3, 4, 5, 6, 7, 13;" % (size_markers_sql(), latency_plan.HELD_SQL, latency_plan.TEXT_CALL_SQL, int(minutes), latency_plan.TIMEOUT_CLASSES_SQL, latency_plan.OWN_CUT_ROW_SQL))
     result = subprocess.run(["psql", "-h", host, "-p", port or "5432", "-U", user, "-d", database,
                              "-tAc", query], capture_output=True, text=True,
                             env={"PGPASSWORD": password, "PATH": "/usr/bin:/bin"}, timeout=300)
@@ -353,6 +355,7 @@ def rows_from_log(minutes):
             "size_fault": (parts[12] or "0").strip() in ("1", "t", "true"),
             "nothing": int(parts[13] or 0) if len(parts) > 13 else 0,
             "held": int(parts[14] or 0) if len(parts) > 14 else 0,
+            "texted": int(parts[15] or 0) if len(parts) > 15 else 0,
         })
     rows, error = failed_links_from_log(minutes, user, password, host, port, database)
     if error:
@@ -551,13 +554,16 @@ def gather(minutes, by_base, by_prefix):
                 entry["ok"] += row["count"] - gone
                 continue
             # A completed answer of 3 tokens or fewer to a question of 2000 or more is empty: a failure, no longer a note.
-            empty = row["tiny"] if text else 0
+            tiny = row["tiny"] if text else 0
+            # ... and so is an answer that is a tool call written as text (`texted`): the same kind, so the one rule that counts empty answers sees it.
+            texted = row.get("texted", 0) if text else 0
+            empty = min(row["count"], tiny + texted)
             if empty:
                 entry["kinds"]["empty"] = entry["kinds"].get("empty", 0) + empty
             entry["ok"] += row["count"] - empty
             # `answers` counts chat completions only - it is the denominator of the short-answer share.
             entry["answers"] += row["chat"]
-            entry["tiny"] += empty
+            entry["tiny"] += tiny
             entry["completion_sum"] += row["mean_completion"] * row["chat"]
         else:
             entry["kinds"][kind] = entry["kinds"].get(kind, 0) + row["count"]

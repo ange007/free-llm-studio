@@ -106,6 +106,69 @@ MARKUP = (
 )
 
 
+# A tool call that arrived as TEXT. A model asked with `tools` answers with `tool_calls`; one that writes the call into `content` leaves the caller
+# nothing to run (measured 2026-10-20: a room ended "finished, 0 commits" after a free model wrote its calls as plain text). The shape is the whole
+# evidence, so no provider or model is named: the request offered tools, the answer carries no tool call, and its text is call markup or is one JSON
+# call (or a list of them) naming a tool of the request. The answer is stamped on the request's spend-log row (`TEXT_CALL_STAMP`), and the failing
+# mark and model-health count that row as an EMPTY answer of its route (`latency_plan.EMPTY_SQL`): the one rule that already steps a route off a lane
+# for answers that do nothing. Only a non-streamed answer is read (the deployment hook below does not see a stream).
+TEXT_CALL_STAMP = "rig_text_tool_call"
+# Anchored: the text must START with the markup (after whitespace and an optional code fence). A prose answer that quotes `<tool_call>` is an answer.
+TEXT_CALL_MARKUP = re.compile(r"(?:```[A-Za-z]*\s*)?(?:<tool_calls?>|<function_calls>|<function=|<invoke\b|\[TOOL_CALLS\]|<\|python_tag\|>)", re.I)
+_FENCE = re.compile(r"^```[A-Za-z]*\s*(.*?)\s*```$", re.S)
+
+
+def _tool_names(tools):
+    names = set()
+    for tool in tools if isinstance(tools, list) else []:
+        if not isinstance(tool, dict):
+            continue
+        function = tool.get("function")
+        name = function.get("name") if isinstance(function, dict) else tool.get("name")
+        if isinstance(name, str) and name:
+            names.add(name)
+    return names
+
+
+def _called_name(item):
+    if not isinstance(item, dict):
+        return None
+    function = item.get("function")
+    for name in (item.get("name"), item.get("tool"), item.get("tool_name"), function if isinstance(function, str) else (function or {}).get("name")):
+        if isinstance(name, str) and name:
+            return name
+    return None
+
+
+def _deepseek_call_start(text):
+    """The text STARTS with one of DeepSeek's own tool-call tokens (`<｜tool▁calls▁begin｜>`, or the mangled remnant `DEEPSEEK_MARKUP_RE` describes)."""
+    found = DEEPSEEK_MARKUP_RE.match(text)
+    return bool(found) and "tool" in found.group(0).lower()
+
+
+def answered_call_as_text(request, message):
+    """True when `request` offered tools, `message` (a response choice's message, object or dict) has no tool call, and its text is a tool call."""
+    request = request if isinstance(request, dict) else {}
+    tools = request.get("tools") or (request.get("optional_params") or {}).get("tools")
+    if not tools or request.get("tool_choice") == "none":
+        return False
+    get = message.get if isinstance(message, dict) else (lambda key: getattr(message, key, None))
+    content = get("content")
+    if get("tool_calls") or not isinstance(content, str) or not content.strip():
+        return False
+    if TEXT_CALL_MARKUP.match(content.lstrip()) or _deepseek_call_start(content.lstrip()):
+        return True
+    body = content.strip()
+    fenced = _FENCE.match(body)
+    try:
+        value = json.loads(fenced.group(1) if fenced else body)
+    except ValueError:
+        return False
+    names = _tool_names(tools)
+    items = value if isinstance(value, list) else [value]
+    return bool(items) and all(_called_name(item) in names for item in items)
+
+
 def _clean_markup(text):
     """The text without call markup. Empty is better than a string of tags."""
     if not text or not isinstance(text, str):
@@ -444,6 +507,29 @@ class StripThinking(CustomLogger):
         except Exception:                                    # noqa: BLE001 - the request matters more than the hook
             return data
         return data
+
+    async def async_post_call_success_deployment_hook(self, request_data, response, call_type):
+        """Runs on each deployment's answer, before the spend log is written: an answer that is a tool call written as text is stamped on the request's
+        row (`TEXT_CALL_STAMP`), which `latency_plan.EMPTY_SQL` counts as an empty answer. Never changes the answer."""
+        try:
+            request = request_data if isinstance(request_data, dict) else {}
+            texted = any(answered_call_as_text(request, getattr(choice, "message", None))
+                         for choice in (getattr(response, "choices", None) or []))
+            for name in ("litellm_metadata", "metadata"):
+                meta = request.get(name)
+                if isinstance(meta, dict):
+                    tag = meta.get("spend_logs_metadata")
+                    if not isinstance(tag, dict):
+                        tag = meta["spend_logs_metadata"] = {}
+                    if texted:
+                        tag[TEXT_CALL_STAMP] = True
+                        print("strip_thinking: %s - the answer is a tool call written as text, counted as an empty answer" % request.get("model"))
+                    else:
+                        tag.pop(TEXT_CALL_STAMP, None)
+                    break
+        except Exception:                                    # noqa: BLE001 - the answer matters more
+            pass
+        return None
 
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
         # First remove the call markup from the text: otherwise `</function>` reaches the chat.

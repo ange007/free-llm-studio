@@ -242,6 +242,30 @@ def decide(router, model, stream, kwargs, now):
     return key, lane, chain, (start if start != lane else None)
 
 
+def _window_of(router, group):
+    """The largest `model_info.max_input_tokens` the router's deployments of `group` declare, else None."""
+    best = None
+    for item in getattr(router, "model_list", None) or []:
+        if isinstance(item, dict) and str(item.get("model_name")) == group:
+            window = (item.get("model_info") or {}).get("max_input_tokens")
+            if isinstance(window, int) and not isinstance(window, bool) and window > 0:
+                best = max(best or 0, window)
+    return best
+
+
+def context_rest(router, chain, start):
+    """`context_window_fallbacks` for a request this module starts at `start`: the groups of the WHOLE chain, before `start` too, whose declared window
+    is larger than `start`'s (a link whose window is not declared stays, as in the planner's entry). Chains are ordered by rating, not by window, so a
+    small link late in the chain has its way out in the head; the router's own entry for `start` is not used - it may be the tail only. A prompt too long
+    for the window it was started at must not walk on to a link with the same or a smaller one: with none larger the list is empty and it ends at once.
+    `start`'s own window not declared: the whole rest of the chain, as before."""
+    own = _window_of(router, start)
+    rest = [group for group in chain if group != start]
+    if own is not None:
+        rest = [group for group in rest if (_window_of(router, group) or own + 1) > own]
+    return [{start: rest}] if rest else []
+
+
 def _install():
     original = Router.acompletion
 
@@ -259,7 +283,7 @@ def _install():
             rest = [{start: [group for group in chain if group != start]}]
             try:
                 answer = await original(self, start, messages, stream=stream,
-                                        **dict(kwargs, fallbacks=rest, context_window_fallbacks=rest, content_policy_fallbacks=rest))
+                                        **dict(kwargs, fallbacks=rest, context_window_fallbacks=context_rest(self, chain, start), content_policy_fallbacks=rest))
             except Exception:
                 pin = _PINS.get(key)
                 if pin is not None and pin["group"] == start:

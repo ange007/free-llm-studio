@@ -8,7 +8,6 @@ import re
 import lane_policy
 import plan_gate
 import provider_map
-from modelplan import state as _state
 from modelplan import stores as _stores
 
 _POOL_LIMITS = []        # [module or None], loaded once: `pool_limits` is a gateway module beside the planner, so it is found the way `quota_gate` is
@@ -161,7 +160,6 @@ def request_caps_on_deployments(cfg, pol):
     for 31-73 s (2026-09-23). A row whose own window is already tighter is left alone; local rows belong
     to `local_window_rows`.
     """
-    _state.REQUEST_CAPPED.clear()
     changed = []
     for item in cfg.get("model_list") or []:
         params = item.get("litellm_params") or {}
@@ -174,7 +172,6 @@ def request_caps_on_deployments(cfg, pol):
         cap = request_cap_of(pol, provider_map.names_of_params(params), model)
         if not cap:
             continue
-        _state.REQUEST_CAPPED.add(str(item.get("model_name")))
         current = info.get("max_input_tokens")
         if isinstance(current, int) and 0 < current <= cap:
             continue
