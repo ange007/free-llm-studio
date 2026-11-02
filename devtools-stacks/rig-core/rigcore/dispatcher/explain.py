@@ -18,6 +18,7 @@ REFUSAL_CODES = (("the switch is off", "switch_off"), ("the failure breaker", "b
                  ("this scheduler's last attempt failed", "cooloff"),
                  ("every lane this may use is taken", "lanes_full"),
                  ("has no link a room could start on", "lane_held"),
+                 ("the panel says no place right now", "lanes_full"),
                  ("the panel would not", "panel_error"), (" cannot be read", "audit_unreadable"))
 
 # The reason a task or project is held back, as a code (rigcore.panel.holds turns it into the owner's own language): the

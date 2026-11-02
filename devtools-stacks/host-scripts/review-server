@@ -2415,6 +2415,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "this rigcore release has no such control: " + RIGCORE_CONTROLS_WHY}, 501)
             ask = (str((query.get("project") or [""])[0]), str((query.get("task") or [""])[0]))
             return self._json(*(module.options(*ask) if module is _rigcore_rungates else module.read_form(*ask)))
+        if parts.path == "/api/dash/dispatch-gate":
+            # May a room start on this task now (`rigcore.panel.dispatching.dispatch_gate`, the check `dispatch_task` asks): what rig-autodispatch asks before it POSTs.
+            return self._json(*dispatch_gate(str((query.get("project") or [""])[0]), str((query.get("task") or [""])[0])))
         if parts.path == "/api/dash/owner-starts":
             # The owner's starts waiting for a free lane, in press order (`rigcore.common.ownerstarts`): what rig-autodispatch serves first.
             return self._json({"ok": True, "queued": _ownerstarts.queued(STATE_DIR)})

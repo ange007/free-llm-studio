@@ -55,6 +55,16 @@ def clear_task(project, task, label):
     return sha or "", said
 
 
+def dispatch_gate(project, task):
+    """`(body, 200)` of `GET /api/dash/dispatch-gate`: `{"ok": True}` when no room holds the way, else the refusal `dispatch_task` would answer from
+    its places check (`roomguard.dispatch_project_guard`: the lanes, the lane kept for a fix round, the project's places, a room on the task) with
+    its `code`, `error` and `blocked_by`, `ok` False. It reads, it starts nothing, and it is the same call the dispatch makes, so rig-autodispatch
+    asking it first is not a second copy of the rule: it sends no POST that this answer already refuses."""
+    row = next((item for item in ((_dash_tables.dash_tasks().get(project) or {}).get("open") or []) if item["id"] == task), None)
+    denied = _roomguard.dispatch_project_guard(project, task, str((row or {}).get("recommended_cid") or ""))
+    return ({"ok": True} if denied is None else dict(denied, ok=False, gate="room")), 200
+
+
 def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
     """Start one room on one task file. Returns (payload, http status).
 
@@ -714,4 +724,4 @@ def room_switch_action(data):
     return {"ok": True, "lane": lane, "was": was}, 200
 
 
-__all__ = ['BoundedKeys', 'ROOM_KEY_DEADLINE', 'ROOM_KEY_MINT_SECONDS', 'agent_lanes', 'clear_task', 'dispatch_lane_for', 'dispatch_task', 'lanes_answer', 'profile_lane', 'rekey_before_resume', 'room_key_action', 'room_switch_action']
+__all__ = ['BoundedKeys', 'ROOM_KEY_DEADLINE', 'ROOM_KEY_MINT_SECONDS', 'agent_lanes', 'clear_task', 'dispatch_gate', 'dispatch_lane_for', 'dispatch_task', 'lanes_answer', 'profile_lane', 'rekey_before_resume', 'room_key_action', 'room_switch_action']

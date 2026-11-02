@@ -10,6 +10,7 @@ import re
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import rigcore.common.lanepause as _lanepause
@@ -48,16 +49,83 @@ def dispatch(project, task, token, timeout=180):
         with urllib.request.urlopen(request, timeout=timeout) as answer:
             return True, json.loads(answer.read().decode("utf-8")), answer.status
     except urllib.error.HTTPError as error:
-        raw = error.read().decode("utf-8", "replace")[:400]
+        # The whole body is parsed, THEN cut: a refusal that names its rooms (`fix_first`, `full`) can pass 400 characters, and a body cut
+        # before it is parsed loses its `code` - the refusal then read as a fault of the project (a back-off) and a failure of this scheduler
+        # (a cool-off): the "HTTP 409: {...}" lines of 2026-11-01.
+        whole = error.read().decode("utf-8", "replace")
+        raw = whole[:400]
         try:
-            said = json.loads(raw)
+            said = json.loads(whole)
             reason = Refusal(str(said.get("error") or raw))
             reason.code = str(said.get("code") or "")
             return False, reason, error.code
-        except ValueError:
+        except (ValueError, AttributeError):
             return False, "HTTP %s: %s" % (error.code, raw), error.code
     except Exception as error:                                         # noqa: BLE001
         return False, str(error)[:200], None
+
+
+def ask_dispatch_gate(project, task, timeout=60):
+    """The panel's own answer to "may a room start on this task now" (`GET /api/dash/dispatch-gate`: `rigcore.panel.dispatching.dispatch_gate`, the
+    very check `dispatch_task` asks before it spends anything), asked BEFORE the POST so that a refusal that only says "no place right now" is
+    never sent: `(code, why)` for a refusal whose code is one of `OCCUPIED_CODES`, else `("", "")` - allowed, or not answered (an older panel, a
+    panel that is down): the POST then decides, as before. The dispatcher's own lane count (`places.admit` over its own rows) is not asked this
+    way and stays what it was; this is the one owner of the final answer."""
+    try:
+        said = panel_get("/api/dash/dispatch-gate?project=%s&task=%s" % (urllib.parse.quote(project), urllib.parse.quote(task)), timeout=timeout)
+    except Exception:                                                  # noqa: BLE001 - not answered: the POST is the door
+        return "", ""
+    if not isinstance(said, dict) or said.get("ok") is not False or str(said.get("code") or "") not in OCCUPIED_CODES:
+        return "", ""
+    return str(said["code"]), str(said.get("error") or said["code"])
+
+
+def attempt_dispatch(state, project, task, token, write_state, say_line):
+    """One dispatch attempt: `(ok, answer, http_status)` as `dispatch` answers, or `(False, None, "gate")` when the panel's own gate says "no place
+    right now" and nothing was sent.
+
+    The gate first (`ask_dispatch_gate`): the lanes, the lane kept for a fix round, the project's places, a room on the task - the panel's answer, not a
+    second count (2026-11-01: 13 POSTs in an hour refused for a lane the panel knew was kept for a fix round). That is no attempt, so `last_attempt` is
+    dropped and no failure cool-off starts. Then `last_attempt` is written BEFORE the POST: an attempt that hangs, crashes this process or is rejected
+    still has to count, or a failure that repeats becomes a failure that loops. A POST that got no answer (`http_status` None: a timeout, a reset) may
+    still have made the room - the panel goes on after the client gave up - so the room list is read (`room_made_since`) and a room found is a dispatch
+    that worked, never a failure and never a second room."""
+    code, why = ask_dispatch_gate(project, task)
+    if code:
+        say_line("refusing: the panel says no place right now (%s): %s" % (code, why[:200]))
+        state.pop("last_attempt", None)
+        write_state(state)
+        return False, None, "gate"
+    state["last_attempt"] = time.time()
+    write_state(state)
+    ok, answer, http_status = dispatch(project, task, token)
+    if not ok and http_status is None:
+        made = room_made_since(project, task, state["last_attempt"])
+        if made:
+            say_line("the POST got no answer (%s) but room %s on %s/%s exists: counted as dispatched, no failure" % (str(answer)[:80], made[:8], project, task))
+            return True, {"ok": True, "cid": made}, 200
+    return ok, answer, http_status
+
+
+def room_made_since(project, task, since, slack_s=30):
+    """The cid of a room for `project`/`task` created at or after `since` (epoch s), else "": the check after a dispatch POST that got no answer
+    (a timeout, a dropped connection). The panel goes on with the dispatch after the client gave up, so the room may exist: it is looked for in
+    the panel's room list before the attempt is counted as a failure or tried again (no second room for the same task). A list that cannot
+    be read answers "" - the failure stands."""
+    try:
+        rows = panel_get("/api/dash/rooms", timeout=60).get("rows") or []
+    except Exception:                                                  # noqa: BLE001
+        return ""
+    for row in rows:
+        if str(row.get("task") or "") != task or str(row.get("project") or "") != project:
+            continue
+        try:
+            made = calendar.timegm(time.strptime(str(row.get("created") or "").replace("Z", "").split(".")[0], "%Y-%m-%dT%H:%M:%S"))
+        except ValueError:
+            continue
+        if made >= since - slack_s:
+            return str(row.get("cid") or "")
+    return ""
 
 
 def panel_run(cid, token, timeout=240):
@@ -321,4 +389,4 @@ def read_room_failures(limit=3000):
     return out
 
 
-__all__ = ['OCCUPIED_CODES', 'OCCUPIED_REFUSAL', 'Refusal', '_dispatch_line_made_a_room', 'apply_dispatch_refusal', 'audit_verdicts', 'classify_dispatch_failure', 'dispatch', 'lane_paused', 'last_dispatch_age_min', 'maybe_enable_pilot_canary', 'panel_get', 'panel_run', 'read_room_failures', 'recently_dispatched_tasks', 'recommended_attempts', 'serve_owner_starts']
+__all__ = ['OCCUPIED_CODES', 'OCCUPIED_REFUSAL', 'Refusal', '_dispatch_line_made_a_room', 'apply_dispatch_refusal', 'ask_dispatch_gate', 'attempt_dispatch', 'audit_verdicts', 'classify_dispatch_failure', 'dispatch', 'lane_paused', 'last_dispatch_age_min', 'maybe_enable_pilot_canary', 'panel_get', 'panel_run', 'read_room_failures', 'recently_dispatched_tasks', 'recommended_attempts', 'room_made_since', 'serve_owner_starts']

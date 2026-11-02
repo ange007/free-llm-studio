@@ -676,12 +676,10 @@ def run(force_dry):
             % PANEL_TOKEN_FILE)
         return 0
     say_line("dispatching %s/%s (panel token present, %d chars)" % (project, task, len(token)))
-
-    # Written before the POST, not after: an attempt that hangs, crashes this process, or is rejected at
-    # the door still has to count against the gap, or a failure that repeats becomes a failure that loops.
-    state["last_attempt"] = time.time()
-    write_state(state)
-    ok, answer, http_status = dispatch(project, task, token)
+    # The panel's own answer first, then the POST, then a look for the room when the POST got no answer: `panelio.attempt_dispatch`.
+    ok, answer, http_status = attempt_dispatch(state, project, task, token, write_state, say_line)
+    if http_status == "gate":
+        return 0
     if not ok:
         say_line("the endpoint refused: %s" % str(answer)[:300])
         kind, why_kind = apply_dispatch_refusal(state, project, http_status, answer)
@@ -692,9 +690,10 @@ def run(force_dry):
             say_line("  %s backs off %.0f min (step %d): %s"
                 % (project, backed["minutes"], backed["level"], why_kind))
         write_state(state)
-        tell("rig-autodispatch could not open a room on %s/%s: %s" % (project, task, str(answer)[:300]),
-             urgent=True, kind="refused", state=state, every_h=6, task=task)
-        write_state(state)
+        if kind != "occupied":                                         # "no place right now" needs nobody: it clears when a room ends
+            tell("rig-autodispatch could not open a room on %s/%s: %s" % (project, task, str(answer)[:300]),
+                 urgent=True, kind="refused", state=state, every_h=6, task=task)
+            write_state(state)
         return 0
 
     cid = str(answer.get("cid") or "")
