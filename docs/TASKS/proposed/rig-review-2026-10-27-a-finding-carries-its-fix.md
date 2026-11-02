@@ -73,3 +73,7 @@ Shadow is the default from the install. After 7 days read `rig/review-rounds-rep
 `changes` rounds carried a patch and how many would have needed no author round (`author_round_saved`). Switch `review.patch_apply` to `on`
 on the panel's operator card when at least 10 rounds carried a patch and the `clean` share is a third or more; then repeat this measurement
 14 days later (acceptance 4) and compare with the table above.
+
+Superseded 2026-11-02: the rig-wide `review.patch_apply` is gone; each project's `project.review_fixes` (on by default) applies the clean patches of
+findings and improvements (`docs/TASKS/done/rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default.md`). Acceptance 4 is that
+task's measurement on 2026-11-16.

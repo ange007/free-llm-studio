@@ -1,7 +1,7 @@
 ---
 id: rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default
 project: free-llm-studio
-status: proposed
+status: done
 priority: P1
 severity: major
 source: owner-report
@@ -38,3 +38,19 @@ Make it a per-project setting, on by default, and extend it to improvements.
 ## Out of scope
 
 Patches bigger than the cap; changing the review verdicts; projects' other settings.
+
+## Built (branch `feat/review-fixes`, 2026-11-02)
+
+- `project.review_fixes` (bool, project scope, default on, stored in the project's entry only when off) is the one switch; `review.patch_apply` is gone
+  from the registry, the i18n catalogue and the operator card. The Projects page shows it as a flag beside "parallel-safe" (en + uk).
+- `rigcore.review.patchapply.apply_round` runs for every landed `ok` or `changes` round, BEFORE the verdict is saved and the gate published: it judges
+  the blocking findings' patches and the patches of the improvements that round gave, applies the clean ones in ONE `rig-review` commit when the project
+  is on (off: shadow, the same log), marks them `applied`; an improvement's patch text is dropped once judged. An `ok` round whose improvements were
+  applied sends no verdict card and asks no second review: the approval stays bound to the head it judged and the re-check of the rig's commit speaks.
+- `improvements.to_file` (read by `panel.improvefile`) leaves applied improvements out of the improvement task; `recheck.state` tells the re-check
+  which improvements the rig applied; `fixround.review_minors` leaves applied notes out.
+- The reviewer is asked for a patch with every small exact fix: `brief.PATCH_RULE` ("Give it whenever..."), a `patch:` line in `brief.FINDING_RULE`
+  (agent brief and static prompt), `patch` on both lists of the static JSON and of the tool, now `submit_review_v5` (v4 to v1 still read).
+- `rig/review-rounds-report` counts an improvement's verdict as `improvement_<verdict>`.
+- Tests: `tests/test_review_fixes_applied_by_project_2026_11_02.py`, `tests/tier3/test_projects_page.py` (the flag), and the existing tests updated
+  where the rig-wide mode became the project setting and the tool became v5.

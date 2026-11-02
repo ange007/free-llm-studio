@@ -1131,7 +1131,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `review_dropped` still counts them as `dropped_minor` and the round's `filter` adds `improvements_kept` / `improvements_dropped`.
   Once a room of the task has MERGED, `panel.improvefile` (a sweep every 120 s in review-server, thread `improvements`) writes
   `docs/TASKS/proposed/<task>-improvements.md` ("Improvements after <task>", `parent:`, `source: review`, `severity: minor`, `generated_by: review-improvements`,
-  one numbered line per item) through `split.commit_files` (commit by `rig-review`). It drops what an improvement task of the project already lists - proposed,
+  one numbered line per item) through `split.commit_files` (commit by `rig-review`). An improvement the rig already applied from the reviewer's own patch is not
+  listed (`improvements.to_file`; see "A reviewer's small exact fix is applied by the rig at once" below). It drops what an improvement task of the project already lists - proposed,
   queued or rejected (a rejection is a dismissal) - updates its own file in place when the task lands more, and adds nothing once the owner has queued, done or
   rejected it. It is a proposal: the dispatcher reads only the queue, so nothing is dispatched until the owner moves it there on the Proposals page.
 - Why not at each round: a task that is abandoned, split or re-planned leaves no improvement task behind. Why `proposed/` and not a setting: nothing is spent
@@ -1145,26 +1146,44 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   Deploy = rigcore install (review, panel, gate, findings, common) + restart of review-server (`rig/rig-ship`); the bridge picks the new tool name up with its
   next reviewer (a reviewer created before the install keeps `submit_review_v2`: its verdict is read all the same).
 
-### A finding may carry its fix; the rig applies a small clean one itself, the reviewer never (`rigcore.review.patchapply`, setting `review.patch_apply`, 2026-10-27)
-- Rule: a reviewer's finding may carry `patch`, its fix as a unified diff against the head it read (`brief.PATCH_RULE`; tool `submit_review_v4` - v3, v2,
-  v1 still read; the static JSON has the same field; the text form is a ```patch N``` block). `findings.clean_patch` keeps only what `git apply` reads. The
-  author's fix round carries each patch as a ```diff block after the numbered items, to apply with the file editor (`fixround.patches_block`).
-- Rule: the REVIEWER IS NEVER THE FIXER (whoever wrote a change is never its only reviewer; a static reviewer cannot edit). The rig applies a reviewer's patch
-  only when it writes just the task's files (`gate.rounds.outside_task`, the round guard's own scope rule), changes at most `review.patch_max_lines` (12)
-  lines, and passes `git apply --check --recount` on the reviewed head in the room's own clean tree (room not working, one project). `review.patch_apply`:
-  `off` judges nothing; `shadow` (the default) records the verdicts on the task record (`review_patch_log`: per finding `no_patch`, `too_big`, `outside`,
-  `not_clean`, `clean`; `author_round_saved`) and applies nothing; `on` applies them in ONE commit by `rig-review`, marks the findings `applied` (no author
-  round for them; `findings.unapplied` is what the round, an heir's note and the stale-`changes` sweep read), records the reviewer as the patch's author
-  (`review_patch_by`, excluded from the next pick by `independence.pick_for_task` until a round lands on a later head), and the room's ending pass runs
-  the gate and a re-review of only that commit (`review.recheck`; the earlier findings say which the rig applied). At most `SIDE_CAP` such rounds a task
-  (`fixbudget` kind `patch`); a round guard reset still applies to the rig's commit like any round.
+### A reviewer's small exact fix is applied by the rig at once, per project, on by default; the reviewer is never the fixer (`rigcore.review.patchapply`, project setting `project.review_fixes`, 2026-10-27, 2026-11-02)
+- Rule: a reviewer gives its fix as `patch`, a unified diff against the head it read, with every blocking finding AND every improvement whose fix is a few
+  lines it is sure of (`brief.PATCH_RULE`, asked by the tool's schema, by one `patch:` line of `brief.FINDING_RULE` in the agent brief and by the static
+  prompt; tool `submit_review_v5` - v4 to v1 still read; the static JSON has the field on both lists; the text form is a ```patch N``` block).
+  `findings.clean_patch` keeps only what `git apply` reads. An author's fix round carries each unapplied finding's patch as a ```diff block after the
+  numbered items (`fixround.patches_block`).
+- Rule: ONE switch, the project's own `project.review_fixes` (Projects page, a project's settings: the flag "reviewer's fixes at once"; on unless the owner
+  turned it off; stored in the project's entry only when off). It replaced the rig-wide `review.patch_apply` (gone from the registry; a value left in a
+  store is ignored). When a round lands with a verdict (`ok` or `changes`), `review.landing` asks `patchapply.apply_round` BEFORE it saves the verdict and
+  publishes the gate. A patch qualifies only when it writes just the task's files (`gate.rounds.outside_task`, the round guard's own scope rule), changes
+  at most `review.patch_max_lines` (12) lines, and passes `git apply --check --recount` on the reviewed head in the room's own clean tree (room not working,
+  one project). On: the qualifying patches of the round's findings and of the improvements that round gave go in ONE commit by `rig-review`; the findings
+  and improvements are marked `applied` - no author round for such a finding (`findings.unapplied` is what the round, an heir's note and the stale-`changes`
+  sweep read), no improvement task for such an improvement (`improvements.to_file`, read by `panel.improvefile`). Off: the same verdicts are recorded and
+  nothing is applied. Either way every judged round is logged (`review_patch_log`: per item `no_patch`, `too_big`, `outside`, `not_clean`, `clean`,
+  `applied`, an improvement's item flagged `improvement`; `author_round_saved`; `mode` `on` or `shadow`). An improvement's patch text is dropped once its
+  round judged it (`patch_lines` stays). A patch that does not qualify goes the old way: the finding to the author with its patch, the improvement into
+  the improvement task after the merge.
+- Rule: the REVIEWER IS NEVER THE FIXER OF RECORD (whoever wrote a change is never its only reviewer; a static reviewer cannot edit): the rig applies, the
+  reviewer is recorded as the patch's author (`review_patch_by`, excluded from the next pick by `independence.pick_for_task` until a round lands on a later
+  head), and the moved head gets the gate and a re-review of only that commit (`review.recheck`: the earlier findings and the applied improvements say what
+  the rig applied). After a `changes` round whose every finding was applied, no author round is sent; after an `ok` round whose improvements were applied,
+  no verdict card is sent and the approval stays bound to the head it judged (`review_ok_head`): the branch moved, so the merge waits for the re-check of
+  the rig's commit (`merge.policy.review_approval_stale`, `landing.drop_stale_approval`) and no second review is asked for the old head. At most
+  `SIDE_CAP` (2) applied rounds a task (`fixbudget` kind `patch`) - which also ends a loop of approval, commit, re-check with new improvements; a round
+  guard reset still applies to the rig's commit like any round.
 - Why: 14 days to 2026-10-27 (`rig/review-rounds-report --days 14`, numbers in the task file): 45 of 198 reviewed rooms had a fix round, 163 rounds were
   reset as worse in 51 rooms, a `changes` round was followed by an `ok` in the same room only half the time, and an author's fix round changed a median
-  172 lines while 30 % of the findings named one line and a short exact fix.
-- Apply: switch `review.patch_apply` to `on` (panel, operator card) after a week of shadow, when at least 10 rounds carried a patch and a third or more of
-  them were `clean`; repeat `rig/review-rounds-report --days 14` 14 days later. Deploy = `rig/rig-ship` (rigcore: findings, review, gate, common, i18n; review-server
-  restarts so the settings page lists the two keys); the bridge
-  picks `submit_review_v4` up with its next reviewer. Check: `rig/slot-test <slot> tests/test_a_finding_carries_its_fix_2026_10_27.py`.
+  172 lines while 30 % of the findings named one line and a short exact fix. 7 days to 2026-11-02: 212 rooms reviewed, 26 fix rounds (median 91 changed
+  lines), 54 rounds reset as worse; findings with a patch: agent 12 of 94, static 0 of 68; shadow verdicts clean 7, not_clean 3, no_patch 2, 8 patch
+  rounds, 6 author rounds would have been saved. Owner, 2026-11-02: on by default - the reviewer that knows what to do right now should do it at once.
+- Apply: nothing to switch - every project reads on; turn a project off on the Projects page. Measure on 2026-11-16 with `rig/review-rounds-report
+  --days 14` on CT 109 against both tables above (fix rounds, rounds reset as worse, `patch_rounds`, `patch_verdicts` - improvements as
+  `improvement_<verdict>` - and `recheck_*` after a rig commit); a project whose re-checks after rig commits come back `changes` is the one to turn off.
+  Deploy = `rig/rig-ship` (rigcore: findings, review, panel, common, i18n; review-server restarts so the Projects page lists the flag and the operator card
+  drops `review.patch_apply`); the bridge picks `submit_review_v5` up with its next reviewer (one created before keeps v4 and is read all the same, its
+  improvements without patches). Check: `rig/slot-test <slot> tests/test_review_fixes_applied_by_project_2026_11_02.py
+  tests/test_a_finding_carries_its_fix_2026_10_27.py`. Task: `docs/TASKS/done/rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default.md`.
 
 ### Baked-image stacks need a rebuild
 - Rule: a stack whose code is `COPY`'d into its image (serverkit-mcp, conversation-mcp, websearch-mcp, snippet-mcp)
@@ -3177,7 +3196,6 @@ A date in "decide" is the operator's to keep: on that day read the evidence and 
 
 | name | where it is set | mode now | since | records | how to read it | switch when | decide |
 |---|---|---|---|---|---|---|---|
-| `review.patch_apply` | settings registry (panel, operator card) | `shadow` | 2026-10-27 | per review round: each finding patch's verdict, `author_round_saved` | `rig/review-rounds-report --days 7` on CT 109 | >= 10 rounds carried a patch and a third or more were clean; 14 days after switching, repeat the 14-day measurement | 2026-11-03 |
 | `consumer_checks` | settings registry | `shadow` | 2026-10-26 | a library merge's consumer suites, on the goal record (`consumer_checks`) | goal records; the merge card | a clean week: no consumer red the hold would have wrongly blocked | NOT on 2026-11-02: every red is the mechanism's own (task rig-gate-2026-10-31-consumer-checks-mount-and-unreadable-red); one week of shadow after that fix ships, then decide |
 | `tasks.queue_check` | settings registry | `shadow` | 2026-10-27 | queued tasks re-checked by the readiness rules (a check on an existing test, an uncollected test, ...) | the dispatcher journal on CT 109 | the findings are real (no false refusal) for a week | 2026-11-03 |
 | `outcome_rank` | policy, providers.yaml on 104 (unset means `shadow`) | `shadow` | 2026-10-19 | `[outcome shadow]` lines and the "outcome rank" table of `model-plan`: heads it would reorder inside the rating band | `model-plan --check` on 104 | the reorderings are ones the room outcomes support (it never lifts a route over a higher rating) | extended 2026-10-31: in 12 days no lane had two equal-rated routes whose rooms differed (`[outcome shadow] no lane's head changes`), so there is no evidence it acts right; decide when the first difference shows |
@@ -3190,6 +3208,7 @@ Switched (kept for the record):
 | name | switched | to | evidence |
 |---|---|---|---|
 | `measured_rating_shadow` | before 2026-10-27 | `false` (live) | providers.yaml on 104 |
+| `review.patch_apply` | 2026-11-02 | removed: the per-project `project.review_fixes`, on by default (off = this shadow, per project; the per-round log `review_patch_log` stays) | 2026-10-31: 7 rounds carried a patch, 7 of 8 verdicts clean; 2026-11-02 (`rig/review-rounds-report --days 7`): clean 7, not_clean 3, no_patch 2, 8 patch rounds, 6 author rounds saved - under the 10-round bar, switched by the owner's decision of 2026-11-02. Measure on 2026-11-16: `rig/review-rounds-report --days 14` against the 2026-10-27 and 2026-11-02 tables (task rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default) |
 
 Evidence read on 2026-10-31 (4 days after the register was made): `tasks.queue_check` 4 findings, all real (uncollected e2e/test paths, a
 missing evidence file; one of the tasks ended as a gave-up card) - on 2026-11-03 unless a false one shows. `review.patch_apply` 7 rounds
