@@ -179,12 +179,8 @@
   ]
  },
  "REQUEST_CAPPED": {
-  "readers": [
-   "local_context_fallbacks"
-  ],
-  "writers": [
-   "request_caps_on_deployments"
-  ]
+  "readers": [],
+  "writers": []
  },
  "ROUTE_MISSING_SAID": {
   "readers": [],

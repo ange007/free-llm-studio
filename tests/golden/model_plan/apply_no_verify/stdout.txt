@@ -387,7 +387,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
    ollama: 6 deployment(s) carry http://golden.invalid:11434 (6 changed)
    ollama: 2 deployment(s) set to ollama_chat/, num_ctx 8192, max_input_tokens 6144: bulk-fb6, fast-fb5
    general_settings.scheduled_job_stagger set to {"enabled": false} (why: PROXY_GENERAL_SETTINGS in modelplan/rows.py)
-   local: context_window_fallbacks mirror the ordinary chain for bulk-fb1, fast-fb1 - an oversize prompt moves on instead of answering 400
+   context_window_fallbacks (links with a larger window) set for agent, arbiter, arbiter-fb2, arbiter-fb4, bulk, bulk-fb1, bulk-fb2, bulk-fb3, bulk-fb4, bulk-fb5, bulk-fb6, cheap, code, code-fb1, code-fb4, condense, condense-fb1, condense-fb2, condense-fb4, critic, fast-fb1, fast-fb2, fast-fb3, fast-fb4, fast-fb5, gemma26, interactive, interactive-fb1, interactive-fb2, interactive-fb3, interactive-fb4, last-chance, last-chance-fb1, last-chance-fb2, last-chance-fb6, last-chance-fb7, lead, lead-fb1, lead-fb2, lead-fb3, lead-fb4, lead-fb5, lead-fb6, lead-fb8, lead-fb9, plan, plan-fb1, plan-fb2, plan-fb3, reasoning, reasoning-fb1, reasoning-fb2, reasoning-fb3, review, review-fb1, review-fb2, review-fb3, review-fb4, review-static, review-static-fb2, review-static-fb4, review-static-fb5, snippet, snippet-fb1, snippet-fb2, snippet-fb3, snippet-fb4, snippet-fb5, strong, strong-fb1, strong-fb2, strong-fb3 - an oversize prompt moves to a larger window or ends at once
    skipped snippet          openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
    skipped snippet-fb1      openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
    skipped snippet-fb2      openai/GLM-5.3-Flash                           - LLM7_API_KEY is not in /etc/litellm/.env
@@ -395,7 +395,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 2222 lines (the first 40)
+Difference: 2482 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
   @@ -5,12 +5,16 @@
