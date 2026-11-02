@@ -118,7 +118,7 @@ def build_script(canon, scratch, base_sha, branch, generated):
     return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="RIG_ADDED:") + [body, TASKS_OUT, 'echo "RIG_BUILT"'])
 
 
-def apply_script(canon, scratch, base_sha, branch, patch):
+def resolver_patch_script(canon, scratch, base_sha, branch, patch):
     """The scratch index at `base_sha` with a resolver's `patch` applied to it (`git apply --cached`), `docs/TASKS` written out as in
     `build_script`, NOT committed. Prints `RIG_ADDED:<rc>`, `RIG_BRANCH:<branch head>`, `RIG_APPLIED:yes|no` (git's reason after `no`), then the files
     the patch changes after `RIG_FILES` and its `--shortstat` after `RIG_STAT`."""
@@ -183,5 +183,5 @@ def prune_script(scratch):
     return "rm -rf %s" % shlex.quote(scratch)
 
 
-__all__ = ["ARCHIVE_PREFIX", "IDENT", "MERGED_LINE", "SCRATCH_PARENT", "TASKS_OUT", "apply_script", "archive_ref", "build_script",
+__all__ = ["ARCHIVE_PREFIX", "IDENT", "MERGED_LINE", "SCRATCH_PARENT", "TASKS_OUT", "resolver_patch_script", "archive_ref", "build_script",
            "commit_script", "message", "prune_script", "read_build", "read_commit", "scratch_dir", "scratch_lines", "scratch_tree"]

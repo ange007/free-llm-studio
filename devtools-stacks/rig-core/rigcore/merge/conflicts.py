@@ -578,7 +578,7 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     # Build away from the owner's tree: a scratch index of our own at the base's current head (`merge.squash`, no checkout), the patch
     # applied to it and NOT committed yet - the task lands as one squashed commit with its task file's move, as every merge does.
     built = _canvas.oh_post("/bash/execute_bash_command",
-                            {"command": _squash.apply_script(canon, scratch, master_head_full, branch, patch), "timeout": 180}) or {}
+                            {"command": _squash.resolver_patch_script(canon, scratch, master_head_full, branch, patch), "timeout": 180}) or {}
     btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
     badd, applied, branch_head = "", False, ""
     for line in btext.splitlines():
