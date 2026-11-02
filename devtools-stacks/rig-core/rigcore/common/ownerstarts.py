@@ -154,6 +154,16 @@ def door_answer(folder, path, data, caller, body, status, automatic, project="",
     return answer_queued(entry)
 
 
+def noop_answer(data, status, busy):
+    """`(body, 200)` when a served queued start (`queued: <id>`) of `run` / `continue` finds its room already working (`status` in `busy`): the room
+    resumed while the press waited, so there is nothing to start and the entry settles as done. The canvas would refuse a resume of a running room
+    (HTTP 422) and the card kept that refusal for hours (2026-11-02, fac0a94c). Else None."""
+    data = data or {}
+    if data.get("queued") and str(data.get("action") or "") in STARTS["/api/dash/room"] and str(status or "") in tuple(busy or ()):
+        return {"ok": True, "noop": True, "text": "already running"}, 200
+    return None
+
+
 def wait_behind(folder, path, data, caller, automatic, project="", task=""):
     """`(body, 202)` when a person's start must wait behind earlier presses (another room or task already queued), else None: the lanes go in
     press order. Not for a served entry, the rig's timers, or a press of something already queued (it keeps its place and is tried now)."""
@@ -233,5 +243,5 @@ def post_room_start(panel_url, token_file, cid, action="run", timeout=30, reason
     return got if isinstance(got, dict) else {}
 
 
-__all__ = ["FILE", "FIX", "FULL", "PATHS", "QUEUED_TEXT", "REFUSED_KEEP_S", "STARTS", "UA", "answer_queued", "by_target", "door_answer", "door_caller",
+__all__ = ["FILE", "FIX", "FULL", "PATHS", "QUEUED_TEXT", "REFUSED_KEEP_S", "STARTS", "UA", "answer_queued", "by_target", "door_answer", "door_caller", "noop_answer",
            "enqueue", "entry_of", "is_start", "load", "path_of", "post_room_start", "queued", "settle", "wait_behind", "waiting_from_panel"]
