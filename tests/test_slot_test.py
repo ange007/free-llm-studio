@@ -296,3 +296,13 @@ def test_the_previous_record_is_the_newest_one_stored(tmp_path, monkeypatch):
         p.write_text(json.dumps({"total": [1, 1], "areas": {}, "files": {}}))
         os.utime(str(p), (1000 + i, 1000 + i))
     assert pt.newest_cov_record()[0] == "%040d" % 6
+
+
+def test_a_module_that_reads_every_source_file_runs_whenever_a_source_changed():
+    # 2026-11-02: a names-once check and the writes ratchet failed only in the full suite, after the ship: testmon links them to no file
+    tests = {"tests/test_scan.py": pt.SCANS_MARK + "\n", "tests/test_other.py": ""}
+    assert pt.scan_modules(["devtools-stacks/rig-core/rigcore/merge/squash.py"], tests) == {
+        "tests/test_scan.py": ["(reads every source file)"]}
+    assert pt.scan_modules(["docs/TASKS/proposed/x.md"], tests) == {}
+    for name in ("test_rigcore_layers", "test_persisted_writes_ratchet", "test_task_store_readers"):
+        assert pt.SCANS_MARK in open(os.path.join(ROOT, "tests", name + ".py"), encoding="utf-8").read()

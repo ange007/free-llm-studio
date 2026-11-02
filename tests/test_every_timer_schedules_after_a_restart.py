@@ -1,3 +1,4 @@
+# slot-test: reads every source file
 # -*- coding: utf-8 -*-
 """rig-host-2026-10-25-a-timer-restarted-mid-uptime-never-fires-again: every timer unit in the repo that counts from its own service
 (OnUnitActiveSec= / OnUnitInactiveSec=) also carries OnActiveSec=, so any (re)start of the timer schedules the next run.

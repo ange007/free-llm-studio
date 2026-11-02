@@ -8,6 +8,7 @@ that drops an import is invisible to tests that never reach the line; this scan 
 Deliberately coarse: a name counts as bound if it is bound anywhere in the module (import, def, class,
 argument, assignment, loop/with/except target, comprehension). That is enough to catch a missing import.
 """
+# slot-test: reads every source file
 import ast
 import builtins
 import os

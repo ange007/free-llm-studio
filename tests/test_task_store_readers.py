@@ -6,6 +6,7 @@ one done, one rejected and one re-opened. Each reader of the G2 list must say OP
 must say UNKNOWN (or "could not be read") and none may say DONE. A reader that still asked the base would read every task as `gone`, that is DONE.
 A ratchet then fails on a new reader that names `docs/TASKS` to git without going through the owner.
 """
+# slot-test: reads every source file
 import os
 import re
 import subprocess

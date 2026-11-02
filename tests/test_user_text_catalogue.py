@@ -16,6 +16,7 @@ Scope: every `rigcore/**/*.py` and the scripts that still carry their own text. 
 (JSON), `rigcore/common/i18n.py` (the model-text dictionaries and the `CYR` transliteration table, ratcheted by
 `tests/model-text-cyrillic-ratchet.json`), and the tests (their fixtures carry real Ukrainian input on purpose).
 """
+# slot-test: reads every source file
 import json
 import os
 import re

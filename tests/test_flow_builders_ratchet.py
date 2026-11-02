@@ -21,6 +21,7 @@ tests are out):
                `rigcore/common/config.py` and `rigconf.py`, the two readers
   rig_conf_open the quoted literal `"/etc/rig.conf"` in python outside `rigconf.py` (a private parser of the file)
 """
+# slot-test: reads every source file
 import json
 import os
 import re

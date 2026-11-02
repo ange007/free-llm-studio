@@ -7,6 +7,7 @@ later step starts adding real modules. Every check below walks whatever `.py` fi
 `devtools-stacks/rig-core/rigcore/` at the time it runs, so it keeps applying unchanged as the package
 grows.
 """
+# slot-test: reads every source file
 import ast
 import json
 import os

@@ -15,6 +15,7 @@ path, a project name, a call to `rig-notify` and a citation of a rig task id. Th
 
 The target of step 1a is every count at zero; the baseline then holds `{}`.
 """
+# slot-test: reads every source file
 import io
 import json
 import os

@@ -58,6 +58,9 @@ SEATS = {
     "smoke": (["pt-seat-1", "pt-seat-2"], 1, 300, "--tb=short"),   # no pytest here: only the seat and the timeout are used
 }
 # basenames too common to mean "this file" when a test mentions them
+# A test module that reads every source file of the tree (a names-once check, a ratchet over all writes) depends on files testmon never
+# links to it, so `--affected` runs it whole whenever a source file changed. 2026-11-02: two such failures reached a ship unseen.
+SCANS_MARK = "# slot-test: reads every source file"
 GENERIC_NAMES = {"README.md", "__init__.py", "log.md", "AGENTS.md", "CLAUDE.md", "conftest.py", "models.md", "providers.md", "setup.md"}
 
 
@@ -111,6 +114,13 @@ def static_modules(changed, tests):
             if any(n in text for n in needles):
                 out.setdefault(tpath, []).append(path)
     return out
+
+
+def scan_modules(changed, tests):
+    """{test path: ["(reads every source file)"]} for the modules that carry SCANS_MARK, when a changed path is a source (not docs)."""
+    if not any(not p.startswith("docs/") for p in changed):
+        return {}
+    return {t: ["(reads every source file)"] for t, text in tests.items() if SCANS_MARK in text}
 
 
 def blind_files(changed, known):
@@ -768,6 +778,8 @@ def run_affected(d, sha, pargs, log):
     known = db_files(db)
     blind = blind_files(changed, known)
     static = static_modules({p: None for p in blind}, tests)
+    for t, why in scan_modules(changed, tests).items():
+        static.setdefault(t, []).extend(why)
     dep = db_dependents(db, [p for p in changed if p in known]) & set(tests)
     dep_only = dep - set(static)
     say("baseline %s (%d tests): %d files differ, %d invisible to testmon%s" % (

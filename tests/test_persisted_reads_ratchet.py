@@ -13,6 +13,7 @@ walk of a git tree. Regenerate after fixing a file: `PERSISTED_READS_RATCHET_WRI
 
 Scope: `devtools-stacks/host-scripts/review-server` and `devtools-stacks/rig-core/rigcore/panel/**`. The owner modules are not scanned.
 """
+# slot-test: reads every source file
 import ast
 import json
 import os

@@ -14,6 +14,7 @@ Python is counted by the AST. A shell script is counted by line: a `>`, `>>`, `t
 /var/lib or /opt/stacks (a regex, so it errs towards counting; a count that is a false positive is simply in the baseline).
 Scope: `devtools-stacks/**`, the gateway of the pinned core (`core/litellm`, `core/lib`, `core/systemd`) and `rig/mcp/**`; one-off `rig/*.py` patch scripts are out.
 """
+# slot-test: reads every source file
 import ast
 import json
 import os

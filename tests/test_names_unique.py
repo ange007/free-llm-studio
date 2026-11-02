@@ -8,6 +8,7 @@ patched in one and not the other, and the test would stay green while the stub r
 What counts as a definition: a `def`, a `class`, and an assignment to a plain name or a tuple of names at the top level of the file (an
 import, a name bound inside a `try`/`if`, and `__all__` are not).
 """
+# slot-test: reads every source file
 import ast
 import os
 
