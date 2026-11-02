@@ -26,7 +26,7 @@ def _setup(bridge, monkeypatch, *, cid, dirty, branch_empty, heir_id="heir-pl"):
             return {"stdout": str(dirty)}
         return {"stdout": "0"}
     bridge.router.routes["oh_post:/bash/execute_bash_command"] = _bash
-    bridge.module.branch_is_empty = lambda cid, projects=None, branch=None: branch_empty
+    bridge.module.branch_is_empty = lambda cid, projects=None, branch=None, **k: branch_empty
     # the shared wiring stubs open_plan_items to 0 (a closed plan); a plan-less room is the real "None" answer
     bridge.module.open_plan_items = lambda projects, names: None if not names else 0
     bridge.module.start_conversation = (

@@ -203,7 +203,7 @@ def _room(bridge, cid, status, events, looked=()):
     bridge.router.routes["oh_get:/conversations/%s/events/search" % cid] = {"items": events}
     m.tree_dirty = lambda c, projects: {"kontrl": 3}
     m.branch_head = lambda c, project: "base"
-    m.branch_is_empty = lambda c, projects=None, branch=None: True
+    m.branch_is_empty = lambda c, projects=None, branch=None, **k: True
     m.say_conv = lambda *a, **k: None
     m.task_home = lambda c, row=None: ""
     looked_list = list(looked)

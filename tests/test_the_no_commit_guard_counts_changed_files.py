@@ -26,7 +26,7 @@ def _wire(m, *, calls_before, empty, dirty):
     m.agent_control = lambda cid, action: controls.append(action)
     m.conversation_cost = lambda cid: []
     m.turn_seconds = lambda key: 0
-    m.branch_is_empty = lambda cid, projects=None, branch=None: empty
+    m.branch_is_empty = lambda cid, projects=None, branch=None, **k: empty
     m.tree_dirty = lambda cid, projects: dirty
     m.STATE["commit_guard"] = {"c1": {"calls": calls_before, "rung": 0}}
     return sent, said, controls

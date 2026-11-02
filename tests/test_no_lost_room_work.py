@@ -59,7 +59,7 @@ def _finished_room(bridge, cid, dirty, commit):
     bridge.router.routes["oh_get:/conversations/%s" % cid] = {"execution_status": "finished"}
     m.tree_dirty = lambda c, projects: dirty()
     m.branch_head = lambda c, project: "base"
-    m.branch_is_empty = lambda c, projects=None, branch=None: True
+    m.branch_is_empty = lambda c, projects=None, branch=None, **k: True
     m.git_commit_task = commit
     m.say_conv = lambda *a, **k: None
     m.task_home = lambda c, row=None: ""

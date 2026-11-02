@@ -15,25 +15,25 @@ def _row(outcome="blocked", calls_branch=("task/x", ["demo"]), quote="No changes
 
 def test_gave_up_early_true_for_blocked_zero_commits_within_call_budget(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     assert bridge.module.gave_up_early("cid", _row()) is True
 
 
 def test_gave_up_early_false_when_outcome_is_done(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     assert bridge.module.gave_up_early("cid", _row(outcome="done")) is False
 
 
 def test_gave_up_early_false_past_the_call_budget(bridge):
     bridge.module.conversation_calls = lambda cid: 200
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     assert bridge.module.gave_up_early("cid", _row()) is False
 
 
 def test_gave_up_early_false_when_the_branch_actually_holds_commits(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 3
+    bridge.module.branch_load = lambda project, branch, **k: 3
     assert bridge.module.gave_up_early("cid", _row()) is False
 
 
@@ -41,19 +41,19 @@ def test_gave_up_early_false_when_commit_count_is_unknown(bridge):
     """`branch_load` returning `None` ("could not be read") must not be treated as "confirmed zero" -
     the same report-don't-guess rule `room-outcome-audit.py` already follows."""
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: None
+    bridge.module.branch_load = lambda project, branch, **k: None
     assert bridge.module.gave_up_early("cid", _row()) is False
 
 
 def test_gave_up_early_false_when_no_branch_exists_at_all(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: -1
+    bridge.module.branch_load = lambda project, branch, **k: -1
     assert bridge.module.gave_up_early("cid", _row()) is False
 
 
 def test_gave_up_early_false_once_already_continued(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     row = _row()
     row["gave_up_early_continued"] = True
     assert bridge.module.gave_up_early("cid", row) is False
@@ -61,7 +61,7 @@ def test_gave_up_early_false_once_already_continued(bridge):
 
 def test_continue_gave_up_early_switches_lane_and_quotes_the_excuse(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     bridge.module.escalation_lane = lambda tiers=None: "reasoning"
     switched = []
     bridge.module.switch_and_verify = lambda cid, name, tries=2: switched.append((cid, name)) or True
@@ -91,7 +91,7 @@ def test_continue_gave_up_early_switches_lane_and_quotes_the_excuse(bridge):
 
 def test_continue_gave_up_early_refuses_when_the_switch_does_not_take(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     bridge.module.escalation_lane = lambda tiers=None: "reasoning"
     bridge.module.switch_and_verify = lambda cid, name, tries=2: False
     delivered = []
@@ -107,7 +107,7 @@ def test_continue_gave_up_early_refuses_when_the_switch_does_not_take(bridge):
 
 def test_sweep_gave_up_early_dry_run_counts_without_acting(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     bridge.module.conversations = lambda limit=200: [{"id": "room-a"}, {"id": "room-b"}]
     bridge.module.save_goal("room-a", _row())
     bridge.module.save_goal("room-b", _row(outcome="done"))
@@ -120,7 +120,7 @@ def test_sweep_gave_up_early_dry_run_counts_without_acting(bridge):
 
 def test_sweep_gave_up_early_continues_real_candidates(bridge):
     bridge.module.conversation_calls = lambda cid: 12
-    bridge.module.branch_load = lambda project, branch: 0
+    bridge.module.branch_load = lambda project, branch, **k: 0
     bridge.module.conversations = lambda limit=200: [{"id": "room-a"}, {"id": "room-b"}]
     bridge.module.save_goal("room-a", _row())
     bridge.module.save_goal("room-b", _row(outcome="done"))

@@ -221,7 +221,7 @@ def test_a_finished_room_with_no_tree_is_walked_once_and_then_left_alone(bridge,
     bridge.router.routes["oh_get:/conversations/%s" % cid] = {"execution_status": "finished"}
     m.tree_dirty = lambda c, projects: {}
     m.branch_head = lambda c, project: "h1"
-    m.branch_is_empty = lambda c, projects=None, branch=None: False
+    m.branch_is_empty = lambda c, projects=None, branch=None, **k: False
     m.merge_ask_key = lambda c, projects, branch: "k1"
     m.task_home = lambda c, row=None: "/workspace/.worktrees/deadroom-1/pie-js"
     m.tree_missing = lambda path: True
@@ -262,7 +262,7 @@ def test_a_validate_result_saved_mid_pass_survives_the_whole_pass(bridge, capsys
     bridge.router.routes["oh_get:/conversations/%s" % cid] = {"execution_status": "finished"}
     m.tree_dirty = lambda c, projects: {}
     m.branch_head = lambda c, project: "h1"
-    m.branch_is_empty = lambda c, projects=None, branch=None: False
+    m.branch_is_empty = lambda c, projects=None, branch=None, **k: False
     m.task_home = lambda c, row=None: ""
     m.git_commit_task = lambda *a, **k: []
     m.say_conv = lambda *a, **k: None

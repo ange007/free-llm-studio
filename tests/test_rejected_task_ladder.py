@@ -518,7 +518,7 @@ def test_goal_watch_does_not_settle_or_ask_the_merge_question_when_the_reviewer_
     bridge.router.routes["oh_get:/conversations/%s" % cid] = {"execution_status": "finished"}
     m.tree_dirty = lambda c, projects: {}
     m.branch_head = lambda c, project: "f18db42f"
-    m.branch_is_empty = lambda c, projects=None, branch=None: False
+    m.branch_is_empty = lambda c, projects=None, branch=None, **k: False
     m.task_home = lambda c, row=None: ""
     m.git_commit_task = lambda *a, **k: []
     m.say_conv = lambda *a, **k: None
