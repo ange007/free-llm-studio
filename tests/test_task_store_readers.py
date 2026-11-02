@@ -345,6 +345,8 @@ NOT_READERS = {
     ("rig-core/rigcore/panel/taskwrite.py", "grep -c 'docs/TASKS'"): "prose of a docstring",
     ("host-scripts/rig-overseer", "`git log` over `docs/TASKS`"): "prose of a docstring",
     ("host-scripts/overseer_facts.py", "TASK FILE COMMITS IN THE LAST"): "a printed heading",
+    ("rig-core/rigcore/merge/squash.py", "git ls-files -z -- docs/TASKS | git checkout-index"):
+        "writes the task files of the merge's own scratch index out to move them, as the checkout it replaced did",
 }
 # The readers of the design's G2 list, each of which must take its revision from the owner (the semantic tests above prove what they answer).
 G2_READERS = {
