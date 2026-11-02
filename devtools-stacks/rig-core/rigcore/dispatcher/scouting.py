@@ -70,11 +70,12 @@ def _bounded(deadline):
 
 def split_complete_for(task):
     """The `complete(system, user)` the splitter is given: one completion on the `strong` lane, held to the split step's deadline inside a tick."""
-    deadline = step_deadline(_knobs.SPLIT_DEADLINE_S)
+    deadline = step_deadline(max(0.0, _knobs.SPLIT_DEADLINE_S - _knobs.SPLIT_ALT_RESERVE_S))     # the last `SPLIT_ALT_RESERVE_S` are the other lane's
 
-    def complete(system, user):
+    def complete(system, user, max_tokens=None):
+        extra = {} if max_tokens is None else {"max_tokens": max_tokens}
         return _optional.rig_split.gateway_complete(_config.rig_setting("LITELLM_URL", ""), _optional.rig_split.read_key(_knobs.SPLIT_KEY_FILE),
-                                          system, user, task=task, **_bounded(deadline))
+                                          system, user, task=task, **extra, **_bounded(deadline))
     return complete
 
 
@@ -83,9 +84,10 @@ def split_alt_complete_for(task):
     answers from the first lane. It shares the split step's one deadline."""
     deadline = step_deadline(_knobs.SPLIT_DEADLINE_S)
 
-    def complete(system, user):
+    def complete(system, user, max_tokens=None):
+        extra = {} if max_tokens is None else {"max_tokens": max_tokens}
         return _optional.rig_split.gateway_complete(_config.rig_setting("LITELLM_URL", ""), _optional.rig_split.read_key(_knobs.SPLIT_KEY_FILE),
-                                          system, user, task=task, lane=_optional.rig_split.FALLBACK_LANE, **_bounded(deadline))
+                                          system, user, task=task, lane=_optional.rig_split.FALLBACK_LANE, **extra, **_bounded(deadline))
     return complete
 
 

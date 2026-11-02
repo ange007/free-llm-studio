@@ -295,7 +295,7 @@ ALLOWED = (
     ("rigcore/dispatcher/knobs.py", "D14", "keep", "PROJECT_BACKOFF_CAP_H PROJECT_BACKOFF_STEPS_MIN"),
     ("rigcore/dispatcher/knobs.py", "D23", "keep", "SNAPSHOT_MAX_MIN"),
     ("rigcore/dispatcher/knobs.py", "D19", "fold", "SPLIT_RETRY_H"),
-    ("rigcore/dispatcher/knobs.py", "P13", "keep", "PLAN_START_S SCOUT_DEADLINE_S SPLIT_DEADLINE_S TICK_BUDGET_S TICK_MARGIN_S UNIT_TIMEOUT_FALLBACK_S UNIT_TIMEOUT_S"),
+    ("rigcore/dispatcher/knobs.py", "P13", "keep", "PLAN_START_S SCOUT_DEADLINE_S SPLIT_ALT_RESERVE_S SPLIT_DEADLINE_S TICK_BUDGET_S TICK_MARGIN_S UNIT_TIMEOUT_FALLBACK_S UNIT_TIMEOUT_S"),
     ("rigcore/dispatcher/knobs.py", "D01", "fold", "TASK_COOLOFF_SAME_RUNG_MIN TASK_REVIEW_WAIT_H"),
     ("rigcore/dispatcher/rooms.py", "H10", "fold", "RUNAWAY_HOURS STALE_IDLE_MIN"),
     ("rigcore/gate/check.py", "plumbing", "keep", "STEP_TIMEOUT_S"),

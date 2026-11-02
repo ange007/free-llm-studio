@@ -11,6 +11,7 @@ The format follows the stage files the owner split by hand (pie-js-24-s15-s1.., 
 `parent:`, `depends_on:` (the previous stage), `files:`, `check:`, `acceptance:`, `generated_by: split` and a short
 `## Steps`; the parent gets one `blocked_on:` line, which `rig-autodispatch` and the panel already read.
 """
+import inspect
 import io
 import json
 import os
@@ -51,6 +52,8 @@ SCOUT_CALLER = "lead-scout"       # a scout passes caller=SCOUT_CALLER to gatewa
 # completion tokens - the old 5000 limit - and the plan was cut off mid-JSON. A reasoning model spends part of the limit
 # thinking, so the limit is wide; the plan itself is a few hundred tokens.
 MAX_TOKENS = 12000
+CUT_GROWTH = 2                    # an answer the token limit cut is asked again with this many times the budget of the cut one ...
+MAX_TOKENS_CEIL = 3 * MAX_TOKENS  # ... up to this one: 54 of 205 split calls in 2026-10-27..11-02 (reasoning models) spent all 12000 tokens thinking, and the next ask was cut the same way
 MAX_FILES_PER_STAGE = 3
 MAX_STAGES = 8
 MIN_STAGES = 2
@@ -359,6 +362,24 @@ def repair_prompt(user, why):
     shorter = (" Keep it short: at most 3 steps per stage, no explanations." if "cut off" in why else "")
     return (user + "\n\nYOUR PREVIOUS ANSWER COULD NOT BE READ: " + why + ". Answer with JSON only - no prose, no "
             "markdown fence, nothing before `{` or after the final `}` - exactly this schema: " + SCHEMA + "." + shorter)
+
+
+def budget_after_cuts(cuts):
+    """The output budget of the next ask when `cuts` earlier answers were cut off by the token limit: `MAX_TOKENS`, times `CUT_GROWTH` per cut, never above
+    `MAX_TOKENS_CEIL`. The same ask with the same budget is cut the same way (a reasoning model spends the whole budget thinking); a shorter prompt does not change that."""
+    return min(MAX_TOKENS_CEIL, MAX_TOKENS * CUT_GROWTH ** max(0, int(cuts)))
+
+
+def _ask(complete, system, user, max_tokens):
+    """`complete(system, user)`, with `max_tokens=` when the budget was raised and the completion takes one (the dispatcher's do; a plain two-argument one is called as it is)."""
+    if max_tokens > MAX_TOKENS:
+        try:
+            params = inspect.signature(complete).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if "max_tokens" in params or any(p.kind == p.VAR_KEYWORD for p in params.values()):
+            return complete(system, user, max_tokens=max_tokens)
+    return complete(system, user)
 
 
 def attempts_sentence(history):
@@ -1407,6 +1428,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
             made_dirs.add(parent)
             parent = os.path.dirname(parent)
     history, unreadable = [], False
+    cuts, alt_used = 0, False                        # answers the token limit cut so far (each raises the next ask's budget); whether the other lane already answered for a lane that did not
     whole = (first_stage or {}).get("check") or _plan.field(text, "check")      # the proof of the whole task: the LAST stage's check alone
 
     def exists(path):
@@ -1434,18 +1456,31 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
             ask = (user + "\n\nYOUR PREVIOUS ANSWER WAS REFUSED BY THE RULES: " + "; ".join(problems[:6])
                    + ". Answer again with a corrected JSON plan.")
         ask_with = complete_alt if alt else complete
-        try:
-            raw = ask_with(system, ask)
-        except Exception as exc:                                   # noqa: BLE001
-            if alt:
-                history.append((attempt, "the other lane did not answer: %s" % str(exc)[:80]))
+        budget = budget_after_cuts(cuts)
+        # A lead lane that does not answer (timed out, refused, its share of the deadline spent) is not the end while the other lane can still be asked in the time
+        # left (measured 2026-10-27..11-02: 23 of 66 splits ended "the lead lane did not answer" and the other lane was never asked).
+        order = [(ask_with, alt)] + ([(complete_alt, True)] if (not alt and complete_alt and not alt_used) else [])
+        raw, failed = None, []
+        for ask_fn, other in order:
+            try:
+                raw = _ask(ask_fn, system, ask, budget)
+                alt_used = alt_used or other
                 break
-            res["status"], res["why"] = "unavailable", "the %s lane did not answer: %s" % (LANE, str(exc)[:120])
+            except Exception as exc:                               # noqa: BLE001
+                failed.append((other, str(exc)))
+        if raw is None:
+            if alt:
+                history.append((attempt, "the other lane did not answer: %s" % failed[-1][1][:80]))
+                break
+            res["status"], res["why"] = "unavailable", "the %s lane did not answer: %s" % (LANE, failed[0][1][:120])
+            if len(failed) > 1:
+                res["why"] += "; the %s lane: %s" % (FALLBACK_LANE, failed[-1][1][:80])
             return res
         res["attempts"] = attempt
         plan, why = parse_plan(raw, getattr(raw, "finish", ""))
         if plan is None:
             problems, unreadable = [why], True
+            cuts += 1 if "cut off" in why else 0
             history.append((attempt, why))
             continue
         unreadable = False

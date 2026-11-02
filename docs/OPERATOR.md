@@ -1547,7 +1547,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   answers the room starts without a plan and the dispatcher log says so (one model call per tick: a plan that must wait leaves the task for the next tick).
 - One time budget per tick (2026-10-23: 19 ticks in ~15 h were killed by the unit's 420 s mid scout, split or plan): `knobs.TICK_BUDGET_S` is the unit's own `TimeoutStartSec=`
   (`knobs.unit_timeout_s` reads the installed unit file, then the shipped one; nothing copies the number) less `TICK_MARGIN_S` (20 s), counted from `scouting.begin_tick` in `main()`.
-  A scout, a split or a plan starts only when the budget left holds its own deadline (`SCOUT_DEADLINE_S` 240, `SPLIT_DEADLINE_S` 300, `PLAN_START_S` 300), else the log says
+  A scout, a split or a plan starts only when the budget left holds its own deadline (`SCOUT_DEADLINE_S` 240, `SPLIT_DEADLINE_S` 300 of which the first lane never takes the last `SPLIT_ALT_RESERVE_S` 60, `PLAN_START_S` 300), else the log says
   `left for the next tick` and nothing is written; a step that starts is given what is left (`gateway_complete(deadline=)`, the plan's `plan_deadline_s` cut to it). A base SUITE run
   is not under this budget (one a tick, `onbase.SUITE_TIMEOUT_S`).
 - Why: pie-js-30-s3 (2026-10-20/21) had eight rooms, four ended at the 300-step limit, and every later room started on `code` again - only a review rejection moved the
