@@ -1125,8 +1125,8 @@ def attach_branch(cid, branch, projects, title=None):
     return switched, []
 
 
-BRANCH_LOAD_TTL_S = 30      # a branch's commit count over the base is read through the canvas at most this often per branch, across all processes (16 calls a minute, in bursts of the same branch
-                            # within a second, before): a pass that sees a count 30 s old decides what it would have decided 30 s ago
+BRANCH_LOAD_TTL_S = 90      # a branch's commit count over the base is kept this long per branch, across all processes. Not a burst: measured 2026-11-02 each branch was read once per goal-watch
+                            # cycle (~190 s apart, 10 reads a minute over 65 branches; a 30 s TTL alone saved 3%), so one miss reads every task branch of the project (`_read_project_loads`) and keeps them all
 
 
 def branch_load(project, branch, fresh=False):
@@ -1139,7 +1139,35 @@ def branch_load(project, branch, fresh=False):
     return _diskcache.disk_cached("load:%s %s" % (project, branch), BRANCH_LOAD_TTL_S, lambda: _read_branch_load(project, branch), fresh=fresh)
 
 
+def _read_project_loads(project):
+    """`{task branch: commits over the base}` for every `task/*` branch of the project, in ONE canvas call; {} when it could not be read."""
+    root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
+    script = (base_branch_cmd(root) + "for b in $(git -C @R@ for-each-ref --format='%(refname:short)' refs/heads/task/ 2>/dev/null); do "
+              "echo \"@@L $b $(git -C @R@ rev-list --count \"$BASE\"..\"$b\" 2>/dev/null)\"; done\n").replace("@R@", shlex.quote(root))
+    try:
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 90}) or {}
+    except Exception:                                             # noqa: BLE001
+        return {}
+    loads = {}
+    for line in str(out.get("stdout") or out.get("output") or "").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "@@L" and parts[2].isdigit():
+            loads[parts[1]] = int(parts[2])
+    return loads
+
+
 def _read_branch_load(project, branch):
+    """One branch's count: from the project-wide read, which keeps every other branch's count too; a branch it does not list is read on its own."""
+    loads = _read_project_loads(project)
+    for name, count in loads.items():
+        if name != branch:
+            _diskcache.put("load:%s %s" % (project, name), count)
+    if branch in loads:
+        return loads[branch]
+    return _read_one_load(project, branch)
+
+
+def _read_one_load(project, branch):
     # Existence first: `rev-list` on a name that does not exist does not answer "zero", it complains that the name
     # looks like a path — and the answer becomes unknown where it is in fact defined.
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)

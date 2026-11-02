@@ -136,8 +136,10 @@ Where things are:
 - Canvas shell calls (each is a docker exec, two files in `bash_events` and agent-server CPU): a reader that runs as a FRESH PROCESS (goal-watch is one per room per pass) keeps its answer in the state
   folder through `rigcore.common.diskcache.cached(name, ttl, fn, fresh=)`, never in a module dict (a dict never hits there). Kept so: a branch head `BRANCH_HEAD_TTL_S` (5 s, the shortest pass; `git.branch_head`,
   `fresh=True` right after the rig's own commit), a project's `.freellm/hygiene` `HYGIENE_FILE_TTL_S` (30 s), a plan's count `PLAN_COUNT_TTL_S` and its path `PLAN_PATH_TTL_S`. A TTL never exceeds the pass
-  interval of the reader that needs the answer to be current. One pass asks one shell call per project for all its rows (`merge.passfacts`: heads of every branch in one `for-each-ref`). Still open (2026-11-02
-  sample, per minute): base-branch prelude scripts ~33, tree probes ~7, task-file reads ~3.
+  interval of the reader that needs the answer to be current. One pass asks one shell call per project for all its rows (`merge.passfacts`: heads of every branch in one `for-each-ref`). Also kept so: a branch's commit count over the base `BRANCH_LOAD_TTL_S` (90 s; `git.branch_load`, `fresh=True` for what deletes or decides; one miss reads every `task/*` branch of the project in ONE call and keeps them all,
+  because the pollers read a branch once per ~190 s cycle, not in bursts: a per-branch TTL alone saved 3%),
+  a task file `TASK_FILE_STATE_TTL_S` (15 s; `admission.task_file_state`). Still open (2026-11-02 sample, per minute): `MERGED:` probes ~4, tree probes (`tree_missing`, ensure tree) ~7,
+  the pass's own `TASKFILE:` call ~5 (already one per project).
 - Why: measured 2026-11-02 (`docs/research/2026-11-02-cpu-burners.md`): 1281 gateway activity calls in 3 min, `/api/tasks` at 3.4-3.7 s CPU a call, ~1.3 shell calls a second from goal-watch; then 2.4 shell calls a
   second in a 20 min sample of `bash_events` (3000 commands): branch heads 47/min, base-branch scripts 33, plan count+find 16, hygiene reads 9, tree probes 7.
 

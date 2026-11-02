@@ -188,32 +188,63 @@ def test_a_projects_hygiene_file_is_read_once_per_ttl(monkeypatch):
 
 # ------------------------------------------------------------------ 4c. a branch's commit count and a task file are read once per burst, by every process
 
-def test_a_branch_load_is_read_once_per_ttl_and_shared_by_fresh_processes(monkeypatch):
-    sent = []
-
+def _loads_canvas(monkeypatch, sent, listing="@@L task/a 4\n@@L task/b 0\n", one="7\n"):
     def post(path, body):
-        sent.append(body["command"])
-        return {"stdout": "%d\n" % (3 + len(sent))}
+        batch = "for-each-ref" in body["command"]
+        sent.append("batch" if batch else "one")
+        return {"stdout": listing if batch else one}
     monkeypatch.setattr(git._canvas, "oh_post", post)
-    assert [git.branch_load("proj", "task/x") for _ in range(4)] == [4] * 4        # a burst: one shell call
-    git._common._CACHE.clear()                                                    # a fresh process: nothing in memory
-    assert git.branch_load("proj", "task/x") == 4
-    assert git.branch_load("other", "task/x") == 5                                # another project is another answer
-    assert len(sent) == 2
-    assert git.branch_load("proj", "task/x", fresh=True) == 6                    # a reader that acts on the count reads live, and it is what is kept now
-    assert git.branch_load("proj", "task/x") == 6
+
+
+def test_one_read_keeps_every_task_branch_of_the_project_and_fresh_processes_share_it(monkeypatch):
+    sent = []
+    _loads_canvas(monkeypatch, sent)
+    assert git.branch_load("proj", "task/a") == 4                                  # a miss: ONE call for the whole project
+    git._common._CACHE.clear()                                                    # a fresh process, another room: nothing in memory
+    assert git.branch_load("proj", "task/b") == 0 and git.branch_load("proj", "task/a") == 4
+    assert sent == ["batch"]
+    assert git.branch_load("other", "task/a") == 4                                # another project is another read
+    assert sent == ["batch", "batch"]
+    _loads_canvas(monkeypatch, sent, listing="@@L task/a 9\n")
+    assert git.branch_load("proj", "task/a", fresh=True) == 9                    # a reader that acts on the count reads live, and it is what is kept now
+    assert git.branch_load("proj", "task/a") == 9
+    assert sent.count("batch") == 3
     clock = [time.time() + git.BRANCH_LOAD_TTL_S + 1]
-    monkeypatch.setattr(diskcache.time, "time", lambda: clock[0])
-    assert git.branch_load("proj", "task/x") == 7
+    monkeypatch.setattr(diskcache.time, "time", lambda: clock[0])                # the TTL passed: read again
+    assert git.branch_load("proj", "task/a") == 9
+    assert sent.count("batch") == 4
 
 
-def test_a_branch_load_that_could_not_be_read_is_not_kept_and_a_missing_branch_is(monkeypatch):
+def test_the_project_wide_script_counts_every_task_branch_in_real_git(monkeypatch, tmp_path):
+    import subprocess
+    repo = tmp_path / "proj"
+    repo.mkdir()
+
+    def run(*args):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
+    run("init", "-q", "-b", "master")
+    run("commit", "-q", "--allow-empty", "-m", "base")
+    run("branch", "task/two")
+    run("checkout", "-q", "-b", "task/one")
+    run("commit", "-q", "--allow-empty", "-m", "a")
+    run("commit", "-q", "--allow-empty", "-m", "b")
+    run("checkout", "-q", "master")
+    monkeypatch.setattr(git._config, "CANVAS_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setattr(git._canvas, "oh_post", lambda path, body: {"stdout": subprocess.run(["bash", "-c", body["command"]], capture_output=True, text=True).stdout})
+    assert git._read_project_loads("proj") == {"task/one": 2, "task/two": 0}
+    assert git.branch_load("proj", "task/one") == 2 and git.branch_load("proj", "task/two") == 0
+
+
+def test_a_branch_the_listing_lacks_is_read_on_its_own_and_a_failed_read_is_not_kept(monkeypatch):
+    sent = []
+    _loads_canvas(monkeypatch, sent)
+    assert git.branch_load("proj", "task/new") == 7 and sent == ["batch", "one"]
     monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: None)
-    assert git.branch_load("proj", "task/x") is None
+    assert git.branch_load("proj", "task/zzz") is None
     monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: {"stdout": "NEMAE\n"})
-    assert git.branch_load("proj", "task/x") == -1
+    assert git.branch_load("proj", "task/zzz") == -1
     monkeypatch.setattr(git._canvas, "oh_post", lambda *a, **k: pytest.fail("a missing branch is an answer, kept"))
-    assert git.branch_load("proj", "task/x") == -1
+    assert git.branch_load("proj", "task/zzz") == -1
 
 
 def test_branch_is_empty_passes_fresh_down(monkeypatch):
