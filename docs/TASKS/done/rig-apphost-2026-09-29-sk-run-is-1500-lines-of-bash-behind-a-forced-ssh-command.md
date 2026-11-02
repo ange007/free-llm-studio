@@ -13,6 +13,8 @@ proposed_on: 2026-09-29
 priority: P2
 estimate_h: 10
 triage: "2026-10-19: sk-run split on installed (d1eed453 (archive: «sk-run: split into a 34 KB gate plus seven sk-run-∗.sh helpers (slice…»), refactor/sk-run-slim-1 merged 2026-10-18): a 630-line gate plus sk-run-{tools,e2e,verbs,newapp,stacks,deps,host}.sh, live on VM 105 with md5 parity; tests/test_sk_run_gate.py and tests/test_sk_run_helpers.py. Open: sk-worktree is still one 956-line file, and only the tools group has direct tests (the other groups run through the gate script)"
+status: done
+outcome: "devtools-stacks/app-host-scripts/sk-run is 678 lines and sources sk-run-base/deps/e2e/host/newapp/stacks/tools/verbs.sh by verb group; landed in 7a2d03e3 (hosts: the host scripts). Triage 2026-11-02."
 ---
 
 # sk-run is 1,500 lines of bash behind a forced SSH command

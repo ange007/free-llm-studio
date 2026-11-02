@@ -14,6 +14,8 @@ generated_by: owner
 proposed_on: 2026-10-23
 priority: P3
 estimate_h: 8
+status: done
+outcome: "Phase B done: this repository is free-llm-studio (665380a2 rename: this repository is free-llm-studio, 062863db phase B target); the core takes the name free-llm in the later window. Triage 2026-11-02."
 ---
 
 # The agent repo is free-llm-studio and the core is free-llm

@@ -14,6 +14,8 @@ generated_by: owner
 proposed_on: 2026-10-25
 priority: P2
 estimate_h: 16
+status: done
+outcome: "The asked design doc exists: docs/design/2026-10-25-self-update-from-release-tags.md (47522d8b); its build tasks are filed separately (e065b3cb, free-llm-core-2026-10-26-release-lib-and-tools-release). Triage 2026-11-02."
 ---
 
 # free-llm and free-llm-studio update themselves from release tags

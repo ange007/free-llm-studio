@@ -12,6 +12,8 @@ generated_by: owner
 proposed_on: 2026-10-26
 priority: P3
 estimate_h: 4
+status: done
+outcome: "devtools-stacks/studio-bridge/ is the stack, container and default name; landed in a2aad91b (the bridge is studio-bridge: default name, every live literal, the stack folder). Triage 2026-11-02."
 ---
 
 # The bridge is studio-bridge

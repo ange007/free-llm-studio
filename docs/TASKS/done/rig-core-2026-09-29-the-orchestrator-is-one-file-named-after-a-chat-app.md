@@ -29,6 +29,8 @@ proposed_on: 2026-09-29
 priority: P2
 estimate_h: 1
 triage: "umbrella, shrinking: bridge.py 22836 -> 10469 lines; telegram handle/handle_callback and events_loop remain; close with step 20 (merged into step 19) (2026-10-13)"
+status: done
+outcome: "devtools-stacks/studio-bridge/bridge.py is a 186-line entry point over the rigcore package (devtools-stacks/rig-core/rigcore); landed in 966cec7e (rigcore: the bridge, rooms, reviews and merges). Triage 2026-11-02."
 ---
 
 # The orchestrator is one file named after a chat app
