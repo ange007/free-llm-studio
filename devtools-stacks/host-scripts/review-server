@@ -147,16 +147,44 @@ def _cache_store(key, at, value, drops):
             _CACHE[key] = (at, value)
 
 
+# One build per key at a time: a caller that finds the key being built waits for that build instead of starting its own. Without it a cold
+# key (every key after a restart) was built once per caller, all at once: measured 2026-11-02 on 109, one cold `/api/now` build is 16-23 s,
+# four at once 76-82 s each, and a new caller every 4 s giving up at 60 s (pages, the ship's probe, an operator's curl) kept the panel at
+# 77 % CPU with 40 threads and not one answer in 3 minutes - the 11-minute "/api/now hangs" after the bridge-rename-1026 ship.
+_BUILDING = {}                 # key -> {"done": Event, "by": thread id, "drops": the key's drop count when the build began, "value", "ok"}
+
+
 def cached(key, ttl, produce):
-    now = time.time()
-    with _CACHE_LOCK:
-        hit = _CACHE.get(key)
-        if hit and now - hit[0] < ttl:
-            return hit[1]
-        drops = _CACHE.drops.get(key, 0)
-    value = produce()
-    _cache_store(key, now, value, drops)
-    return value
+    while True:
+        now = time.time()
+        with _CACHE_LOCK:
+            hit = _CACHE.get(key)
+            if hit and now - hit[0] < ttl:
+                return hit[1]
+            drops = _CACHE.drops.get(key, 0)
+            build = _BUILDING.get(key)
+            if build is None:
+                mine = _BUILDING[key] = {"done": threading.Event(), "by": threading.get_ident(), "drops": drops, "ok": False}
+                break
+            if build["by"] == threading.get_ident():     # a produce that asks for its own key: build it here, as before
+                mine = None
+                break
+        build["done"].wait()
+        with _CACHE_LOCK:                       # the build's answer is this caller's too, unless a write dropped the key since the build began
+            if build["ok"] and _CACHE.drops.get(key, 0) == build["drops"]:
+                return build["value"]
+        # the build failed or was overtaken by a write: ask again (a stored answer, another build, or this caller's own)
+    try:
+        value = produce()
+        _cache_store(key, now, value, drops)
+        if mine is not None:
+            mine["value"], mine["ok"] = value, True
+        return value
+    finally:
+        if mine is not None:
+            with _CACHE_LOCK:
+                del _BUILDING[key]
+            mine["done"].set()
 
 
 # An expired entry is not the same as a missing one. `cached` treats them alike, so every load that
