@@ -28,7 +28,7 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ROOMS_KEY, BRANCH_KEY = "rooms:", "branch:"
 
 
-def _git(root, *args):
+def _changelog_git(root, *args):
     """(returncode, stdout) of one git command in `root`; (1, "") when git cannot run."""
     try:
         done = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root] + list(args), capture_output=True, text=True, timeout=30)
@@ -37,7 +37,7 @@ def _git(root, *args):
     return done.returncode, done.stdout
 
 
-def branch_of(root):
+def changelog_branch(root):
     """The ref whose history is the project's: HEAD of the rig's own held tree, else the working branch, else main, else master, else HEAD."""
     if _taskedit.tree_held(root):
         return "HEAD"
@@ -45,7 +45,7 @@ def branch_of(root):
     if working:
         return working
     for name in ("main", "master"):
-        if _git(root, "rev-parse", "--verify", "-q", name)[0] == 0:
+        if _changelog_git(root, "rev-parse", "--verify", "-q", name)[0] == 0:
             return name
     return "HEAD"
 
@@ -69,15 +69,15 @@ def _title(subject, body, kind):
     return subject
 
 
-def read_project(root, project, since="", until="", limit=DEFAULT_LIMIT):
+def project_changelog(root, project, since="", until="", limit=DEFAULT_LIMIT):
     """The newest `limit` commits of the project's branch inside the dates, newest first: `{project, sha, at, date, kind, task, subject, title, summary}`.
     `since`/`until` are `YYYY-MM-DD` (the whole of `until`'s day counts). [] when the folder is no repository."""
-    args = ["log", branch_of(root), "-n", str(limit), "--format=%x1e%H%x1f%at%x1f%P%x1f%s%x1f%b"]
+    args = ["log", changelog_branch(root), "-n", str(limit), "--format=%x1e%H%x1f%at%x1f%P%x1f%s%x1f%b"]
     if since:
         args.append("--since=%s 00:00:00" % since)
     if until:
         args.append("--until=%s 23:59:59" % until)
-    code, out = _git(root, *args)
+    code, out = _changelog_git(root, *args)
     rows = []
     for chunk in out.split(SEP)[1:] if code == 0 else []:
         sha, at, parents, subject, body = (chunk.split(FIELD, 4) + [""] * 5)[:5]
@@ -92,11 +92,11 @@ def read_project(root, project, since="", until="", limit=DEFAULT_LIMIT):
     return rows
 
 
-def read_all(projects_root, projects, project="", since="", until="", limit=DEFAULT_LIMIT):
+def all_changelogs(projects_root, projects, project="", since="", until="", limit=DEFAULT_LIMIT):
     """`{rows, count, projects}`: the commits of `project` (or of every project of `projects`) newest first, at most `limit`. `projects`: the names with a history."""
     rows, with_history = [], []
     for name in [project] if project else projects:
-        found = read_project(os.path.join(projects_root, *name.split("/")), name, since, until, limit)
+        found = project_changelog(os.path.join(projects_root, *name.split("/")), name, since, until, limit)
         if found:
             with_history.append(name)
         rows += found
@@ -119,7 +119,7 @@ def changelog_answer(query):
         return {"error": "since and until are YYYY-MM-DD, limit a number"}, 400
     count = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
     key = "%s:%s:%s:%s:%s" % (CACHE_KEY, project, since, until, count)
-    return _legacy_panel.cached(key, CACHE_TTL, lambda: read_all(_legacy_panel.PROJECTS_ROOT, projects, project, since, until, count)), 200
+    return _legacy_panel.cached(key, CACHE_TTL, lambda: all_changelogs(_legacy_panel.PROJECTS_ROOT, projects, project, since, until, count)), 200
 
 
-__all__ = ["CACHE_KEY", "branch_of", "changelog_answer", "read_all", "read_project"]
+__all__ = ["CACHE_KEY", "changelog_branch", "changelog_answer", "all_changelogs", "project_changelog"]

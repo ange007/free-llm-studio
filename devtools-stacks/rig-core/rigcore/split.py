@@ -468,7 +468,6 @@ def earlier_specs(stage, before):
 # ------------------------------------------------------------------------ form, not substance: what a rule mends before a person is asked
 # Measured 2026-10-27..30 (CT 109 journal, `split result: person`): "steps must be 1-6 short lines" (4 stages of 2 tasks), a check written with a pipe,
 # `;` or a redirect, and `grep -q <text> <file>` (no runner) sent tasks to the owner. The plan was right; its FORM was not the rig's.
-
 _NUMBERED = re.compile(r"^\s*(?:\d{1,2}[.)]|[-*])\s+")
 STEPS_IN_FULL = "Steps in full (as planned)"
 
