@@ -1,8 +1,11 @@
 #!/bin/sh
 # server-quiet-mode-ssh - the forced command of Home Assistant's key in root's authorized_keys on serv1
 # (command="/usr/local/bin/server-quiet-mode-ssh",from="192.168.1.132",no-pty,...): the key may set a power mode of server-quiet-mode
-# or ask its status, and nothing else, whatever the caller asks.
+# or ask its status, and use the outage levers of server-outage-levers (dispatch-off|on|status, llm-stop|start|status), and nothing
+# else, whatever the caller asks.
 case "${SSH_ORIGINAL_COMMAND:-}" in
     max|auto|balanced|quiet|on|off|status) exec /usr/local/bin/server-quiet-mode "$SSH_ORIGINAL_COMMAND" ;;
-    *) echo "refused: only max, auto, balanced, quiet or status" >&2; logger -t server-quiet-mode "refused over ssh: ${SSH_ORIGINAL_COMMAND:-<none>}"; exit 2 ;;
+    dispatch-off|dispatch-on|dispatch-status) exec /usr/local/bin/server-outage-levers dispatch "${SSH_ORIGINAL_COMMAND#dispatch-}" ;;
+    llm-stop|llm-start|llm-status) exec /usr/local/bin/server-outage-levers llm "${SSH_ORIGINAL_COMMAND#llm-}" ;;
+    *) echo "refused: only max, auto, balanced, quiet, status, dispatch-off|on|status or llm-stop|start|status" >&2; logger -t server-quiet-mode "refused over ssh: ${SSH_ORIGINAL_COMMAND:-<none>}"; exit 2 ;;
 esac

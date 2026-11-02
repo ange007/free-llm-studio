@@ -1,0 +1,67 @@
+#!/bin/bash
+# server-outage-levers - two narrow levers on serv1 for Home Assistant during a power outage: the rig's autodispatch and the Ollama guest.
+#
+# Why: on the UPS the house wants less load. The rig starts new tasks by itself (setting dispatch.mode) and CT 110 llm-local (Ollama) holds
+# a model in RAM and draws power while it is loaded. Home Assistant stops both when the mains drop and brings them back with the mains.
+# CT 110 is the only guest the owner approved for an automatic stop and start; its id is fixed below and is never an argument.
+# Home Assistant calls this over SSH as `dispatch-off`, `llm-stop` and so on, through `server-quiet-mode-ssh` (the key's forced command).
+#
+#   server-outage-levers dispatch off|on   set dispatch.mode (on/off) through the panel on CT 109, as who "hass"; prints the value read back
+#   server-outage-levers dispatch status   print `dispatch: <on|off|dry>`, change nothing
+#   server-outage-levers llm stop          CT 110: `pct shutdown --timeout 30`, then `pct stop` if that fails; prints `llm: stopped`
+#   server-outage-levers llm start         CT 110: `pct start` (nothing to do when it runs); prints `llm: running`
+#   server-outage-levers llm status        print `llm: <running|stopped>`, change nothing
+#
+# The panel is the one supported way to write a rig setting (a token is required); the token is read inside CT 109 and never leaves it
+# (not in the output, not in an argument list). A panel that is down or refuses is an error: a short message on stderr, exit 3 or 4.
+# The shutdown waits 30 s, not longer: Home Assistant kills a shell_command after 60 s, and a stop it never hears about is a CT 110
+# it will not start again when the mains return.
+set -u
+CT_RIG=109
+CT_LLM=110
+PANEL_URL="${PANEL_URL:-http://127.0.0.1:8099/api/dash/settings}"
+TOKEN_FILE="${PANEL_TOKEN_FILE:-/var/lib/review-server/panel-token}"
+
+# Runs in CT 109 (sh, python3 and curl are there): $1 = the value to set or empty, $2 = panel url, $3 = token file.
+INNER='
+if [ -n "$1" ]; then
+    tok=$(cat "$3" 2>/dev/null) && [ -n "$tok" ] || { echo "dispatch: no panel token" >&2; exit 3; }
+    out=$(printf "X-Panel-Token: %s\n" "$tok" | curl -s -m 10 -H @- -H "Content-Type: application/json" \
+        -d "{\"values\":{\"dispatch.mode\":\"$1\"},\"who\":\"hass\"}" "$2") || { echo "dispatch: panel not answering" >&2; exit 3; }
+    python3 -c "import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get(\"ok\") and not d.get(\"refused\") else 1)" "$out" 2>/dev/null \
+        || { echo "dispatch: panel refused" >&2; exit 4; }
+fi
+curl -s -m 10 "$2" | python3 -c "import json,sys; print(\"dispatch: \" + str(json.load(sys.stdin)[\"values\"][\"dispatch.mode\"]))" 2>/dev/null \
+    || { echo "dispatch: panel not answering" >&2; exit 3; }
+'
+
+dispatch() {
+    local want="" rc
+    case "${1:-}" in
+        off|on) want="$1" ;;
+        status) ;;
+        *) echo "usage: server-outage-levers dispatch off|on|status" >&2; return 2 ;;
+    esac
+    pct exec "$CT_RIG" -- sh -c "$INNER" sh "$want" "$PANEL_URL" "$TOKEN_FILE"; rc=$?
+    [ -n "$want" ] && logger -t server-outage-levers "dispatch $want (exit $rc)"
+    return $rc
+}
+
+llm_state() { pct status "$CT_LLM" 2>/dev/null | awk '{print $2}'; }
+
+llm() {
+    case "${1:-}" in
+        stop)  [ "$(llm_state)" = running ] && { pct shutdown "$CT_LLM" --timeout 30 || pct stop "$CT_LLM"; logger -t server-outage-levers "llm stop (CT $CT_LLM)"; } ;;
+        start) [ "$(llm_state)" = running ] || { pct start "$CT_LLM"; logger -t server-outage-levers "llm start (CT $CT_LLM)"; } ;;
+        status) ;;
+        *) echo "usage: server-outage-levers llm stop|start|status" >&2; return 2 ;;
+    esac
+    local now; now=$(llm_state); echo "llm: ${now:-unknown}"
+    case "${1:-}" in stop) [ "$now" = stopped ] ;; start) [ "$now" = running ] ;; esac
+}
+
+case "${1:-}" in
+    dispatch) dispatch "${2:-}" ;;
+    llm) llm "${2:-}" ;;
+    *) echo "usage: server-outage-levers dispatch off|on|status | llm stop|start|status" >&2; exit 2 ;;
+esac
