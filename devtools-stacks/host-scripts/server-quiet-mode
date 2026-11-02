@@ -10,14 +10,18 @@
 #   server-quiet-mode on|off     apply by hand, without asking Home Assistant
 #   server-quiet-mode status     print what the CPU is set to now
 #
-# Settings: /etc/default/server-quiet-mode (HA_URL, HA_ENTITY), the token in /root/.secrets/ha-token (0600). Home Assistant not
-# answering changes nothing: the CPU keeps what it has.
+# Settings: /etc/default/server-quiet-mode (HA_URL, HA_ENTITY, QUIET_FROM, QUIET_TO, UNREAD_ALARM_MIN), the token in
+# /root/.secrets/ha-token (0600). Home Assistant not answering: the host follows its own clock (the same hours) and says so once.
 set -u
 CONF=/etc/default/server-quiet-mode
 [ -r "$CONF" ] && . "$CONF"
 HA_URL="${HA_URL:-http://192.168.1.132:8123}"
 HA_ENTITY="${HA_ENTITY:-input_boolean.server_quiet_mode}"
 TOKEN_FILE="${HA_TOKEN_FILE:-/root/.secrets/ha-token}"
+QUIET_FROM="${QUIET_FROM:-23}"          # the host's own clock when Home Assistant does not answer: the same hours as the automation
+QUIET_TO="${QUIET_TO:-7}"
+UNREAD_ALARM_MIN="${UNREAD_ALARM_MIN:-30}"
+UNREAD=/run/server-quiet-mode.unread    # since when Home Assistant has not answered (tmpfs: a reboot starts the count again)
 CPUS=/sys/devices/system/cpu
 
 now() {
@@ -43,10 +47,26 @@ case "${1:-}" in
     *) echo "usage: server-quiet-mode [on|off|status]" >&2; exit 2 ;;
 esac
 
-[ -r "$TOKEN_FILE" ] || { echo "server-quiet-mode: no token at $TOKEN_FILE - nothing changed" >&2; exit 0; }
-state=$(curl -s -m 10 -H "Authorization: Bearer $(tr -d '\n' < "$TOKEN_FILE")" "$HA_URL/api/states/$HA_ENTITY" \
+state=""
+[ -r "$TOKEN_FILE" ] && state=$(curl -s -m 10 -H "Authorization: Bearer $(tr -d '\n' < "$TOKEN_FILE")" "$HA_URL/api/states/$HA_ENTITY" \
         | sed -n 's/.*"state" *: *"\([a-z]*\)".*/\1/p')
 case "$state" in
-    on|off) [ "$(now)" = "$state" ] || apply "$state" ;;
-    *) exit 0 ;;                 # Home Assistant away or the switch missing: keep what the CPU has
+    on|off) rm -f "$UNREAD" "$UNREAD.told"; [ "$(now)" = "$state" ] || apply "$state"; exit 0 ;;
 esac
+# Home Assistant does not answer (down, token revoked, API or entity changed): the host keeps the night on its own clock - the same
+# hours as the automation (QUIET_FROM/QUIET_TO) - and says so once, after UNREAD_ALARM_MIN minutes, through the unit's OnFailure
+# notice; the next passes stay quiet until Home Assistant answers again.
+hour=$((10#$(date +%H)))
+if [ "$QUIET_FROM" -gt "$QUIET_TO" ]; then
+    { [ "$hour" -ge "$QUIET_FROM" ] || [ "$hour" -lt "$QUIET_TO" ]; } && want=on || want=off
+else
+    { [ "$hour" -ge "$QUIET_FROM" ] && [ "$hour" -lt "$QUIET_TO" ]; } && want=on || want=off
+fi
+[ "$(now)" = "$want" ] || apply "$want"
+since=$(cat "$UNREAD" 2>/dev/null || date +%s); [ -f "$UNREAD" ] || echo "$since" > "$UNREAD"
+if [ $(( $(date +%s) - since )) -ge $(( UNREAD_ALARM_MIN * 60 )) ] && [ ! -f "$UNREAD.told" ]; then
+    touch "$UNREAD.told"
+    echo "server-quiet-mode: Home Assistant ($HA_URL, $HA_ENTITY) has not answered for ${UNREAD_ALARM_MIN}+ min - following the host's own clock ($QUIET_FROM:00-$QUIET_TO:00)" >&2
+    exit 1
+fi
+exit 0
