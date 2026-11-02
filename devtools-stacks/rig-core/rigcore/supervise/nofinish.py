@@ -13,6 +13,7 @@ from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.cause as _cause
+import rigcore.common.hoststop as _hoststop
 import rigcore.common.i18n as _i18n
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
@@ -37,7 +38,8 @@ def stop_kind(events, status, now=None):
     now = time.time() if now is None else now
     events = list(events or [])
     newest = max((_places.epoch(e.get("timestamp")) or 0.0 for e in events), default=0.0)
-    if not newest or now - newest < QUIET_S or now - newest > _cause.LOOK_GRACE_S:
+    quiet = _hoststop.quiet_age(newest, now) if newest else 0.0          # down time is not silence (`common.hoststop`)
+    if not newest or quiet < QUIET_S or quiet > _cause.LOOK_GRACE_S:
         return ""                                                # too fresh, or old enough that the audit judges it as it is
     spoke = next((e for e in events if e.get("source") == "agent" and e.get("kind") in _SPEAKS), None)
     if spoke is not None and spoke.get("kind") == "MessageEvent":

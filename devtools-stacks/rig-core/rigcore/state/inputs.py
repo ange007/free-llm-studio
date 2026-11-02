@@ -128,7 +128,7 @@ def _events(env, cid, limit, extra=""):
 
 def _fail_of(env, cid):
     """What the canvas says killed the room: `{code, detail, kind, retryable}` ({} when it did not end on an error). The reading of `panel.rooms.room_fail`."""
-    event = _lastevent.last_event(_events(env, cid, 12))
+    event = _lastevent.last_event(_events(env, cid, 30))      # 30: far enough past the rig's tag writes to reach a host stop (`common.hoststop`)
     restart = isinstance(event, dict) and str(event.get("kind")) == "AgentErrorEvent" and _scrub.fail_kind(event.get("error")) == "restart"
     if not isinstance(event, dict) or (str(event.get("kind")) != "ConversationErrorEvent" and not restart):
         return {}

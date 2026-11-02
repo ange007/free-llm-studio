@@ -20,6 +20,7 @@ import re
 import time
 
 import rigcore.common.holds as _holds
+import rigcore.common.hoststop as _hoststop
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
@@ -210,6 +211,8 @@ def _judge(task, room, open_ids, automerge):
         return _answer("gaveup", "out_of_steps" if room.get("fail_code") else "gave_up")
     if str(room.get("review_verdict") or "") == "changes" and status not in LIVE_STATUSES and rounds >= 2:
         return _answer("gaveup", "review_exhausted", rounds=rounds)
+    if status in ("error", "stuck") and _stale.resumes_itself(room):     # a transient end (a timeout, an outage, the host stopped under it): the rig resumes it
+        return _answer("waiting", "resuming", fail=str(room.get("fail_code") or ""))
     if status in ("error", "stuck") and not room.get("held"):
         return _answer("gaveup", "room_" + status, fail=str(room.get("fail_code") or ""))
     if status == "paused":
@@ -353,9 +356,10 @@ def room_limits(policy):
 
 
 def silent_minutes(row, now):
-    """Minutes since the room's last event, from the canvas's `updated` stamp; None when it cannot be read."""
-    then = _places.epoch(row.get("updated"))
-    return None if then is None else max(0.0, (now - then) / 60.0)
+    """Minutes since the room's last event, from the canvas's `updated` stamp, the host's down time taken out (`hoststop.quiet_age`); None when it
+    cannot be read."""
+    age = _hoststop.quiet_age(_places.epoch(row.get("updated")), now)
+    return None if age is None else age / 60.0
 
 
 def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(), answer=None):
@@ -421,9 +425,11 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
         # the window runs from the room's last activity (`last_step`, the clock `stale.error_hold_left_h` and the dispatcher use), not
         # `updated`: the rig's tag writes bump that
         active = row.get("last_step")
-        active_min = silent if active is None else max(0.0, (now - float(active)) / 60.0)
+        active_min = silent if active is None else _hoststop.quiet_age(float(active), now) / 60.0
         if active_min is not None and active_min > ERROR_WINDOW_H * 60:
             return None
+        if _stale.resumes_itself(row, now):
+            return done("waiting", "resuming", fail=str(row.get("fail_code") or ""))
         return done("gaveup", "error", fail=str(row.get("fail_code") or ""))
     return None
 

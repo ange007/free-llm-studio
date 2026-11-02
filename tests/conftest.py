@@ -63,6 +63,9 @@ os.environ.setdefault("RIG_CONF", os.path.join(tempfile.gettempdir(), "no-such-r
 # Nor does a test host that has the planner's guard.json (the review lane's published floor, `independence.published_floor`) change what a test sees:
 # a test that wants one passes the document or names its own file.
 os.environ.setdefault("RIG_GUARD", os.path.join(tempfile.gettempdir(), "no-such-guard.json"))
+# Nor does the devtools host's record of its boots and canvas starts (`rigcore.common.hoststop`): no start known and no down time, unless a test names
+# its own record.
+os.environ.setdefault("RIG_HOST_STOPS", os.path.join(tempfile.gettempdir(), "no-such-host-stops.json"))
 # No test writes a rig's LIVE goal-records folder (parks, brief hashes, `cleared_on` dates, the rooms ledger): every module that resolves it reads
 # `RIG_GOAL_DIR` first (`rigcore.common.config.goal_dir`; its old names are aliases, read after it), and `rigcore.common.editsig` refuses a store outside
 # the temporary directory while pytest runs. One folder per session, emptied before each test (see `_empty_snapshots`). A test that names its own folder
@@ -1269,6 +1272,7 @@ def _a_test_never_notifies_or_records_on_the_host(monkeypatch, tmp_path):
     monkeypatch.setenv("FREE_LLM_NOTIFY", "")
     monkeypatch.setenv("FREE_LLM_NOTICES", str(tmp_path / "free-llm-notices.jsonl"))
     monkeypatch.setenv("FREE_LLM_ETC", str(tmp_path / "free-llm-etc"))
+    monkeypatch.setenv("RIG_HOST_STOPS", str(tmp_path / "host-stops.json"))      # `hoststop.refresh` in a tool's main writes the test's own record
 
 
 @pytest.fixture(autouse=True)

@@ -30,7 +30,6 @@ of work is a person's call, not a timer's.
 Nothing here acts on a stale file: if the snapshot is older than ninety minutes the push is what is broken,
 and following a stale recommendation would be worse than following none.
 """
-import calendar
 import io
 import json
 import os
@@ -67,6 +66,7 @@ try:
     from rigcore.common import filestore as fs
 except ImportError:
     import filestore as fs
+from rigcore.common import hoststop as _hoststop      # the canvas starts and the host's down time: this tool is the record's one writer (`main`)
 sys.path.insert(0, "/usr/local/lib/free-llm")
 try:
     import infra_fault
@@ -391,44 +391,17 @@ def resume_infra_error_rooms(guard, known):
 # branch, which never happened that night, and `resume_infra_error_rooms()` only ever looks at `error`,
 # never `paused`. The operator resumed three by hand at ~13:45 UTC; the fourth, 479478ed, was by then
 # superseded - 8d7a5ef7 already continues vicus-prod-47's own branch.
-CANVAS_CONTAINER = os.environ.get("CANVAS_CONTAINER", "agent-canvas")
-
-# Either side of agent-canvas's own `State.StartedAt` a `paused` room's `updated_at` still counts as
-# "this restart did it" - wide enough to cover the bridge's own retry backoff around the drop
-# (rig-host-2026-09-28 measured its "Max retries exceeded" lines spanning fifteen seconds across four
-# rooms), narrow enough that a room paused an hour earlier for an unrelated reason is left alone.
-CANVAS_RESTART_WINDOW = 15 * 60
-
-
-def canvas_started_at(container=CANVAS_CONTAINER):
-    """Epoch seconds `container` last started (`docker inspect ... State.StartedAt`), or `None` when
-    docker cannot say - no docker on this host, the container gone, an unparseable stamp. Every caller
-    must treat `None` as "cannot tell", never as "just started" or "long up"."""
-    try:
-        out = subprocess.run(["docker", "inspect", container, "--format", "{{.State.StartedAt}}"],
-                             capture_output=True, text=True, timeout=30)
-    except Exception:                                              # noqa: BLE001
-        return None
-    return _epoch((out.stdout or "").strip())
+# When the canvas came up, and how far from it a pause still counts as "this restart did it", is
+# `rigcore.common.hoststop`'s: its record holds every canvas start (and every boot), which `main()`
+# refreshes first, so a room paused by an earlier start than the container's current one is still read
+# (2026-11-01: three unclean host stops in one afternoon). `START_WINDOW` either side of a start is wide
+# enough to cover the bridge's own retry backoff around the drop (rig-host-2026-09-28 measured its "Max
+# retries exceeded" lines spanning fifteen seconds across four rooms), narrow enough that a room paused an
+# hour earlier for an unrelated reason is left alone.
+_epoch = _hoststop.stamp_epoch          # a canvas `...Z` stamp as UTC epoch seconds, None when unreadable: the one conversion
 
 
-def _epoch(stamp):
-    """A canvas `...Z` timestamp (`created_at`, `updated_at`, `docker inspect`'s own `State.StartedAt`)
-    as epoch seconds, read as the UTC it says it is - `None` for anything unparseable or empty. Not
-    `review-server`'s own `time.mktime` shortcut for the same field (which treats the stamp as the
-    host's local clock and is only numerically right when the host happens to run UTC): this and
-    `canvas_started_at()` above are compared directly against each other, so both go through the same,
-    correctly-UTC, conversion."""
-    cleaned = str(stamp or "").replace("Z", "").split(".")[0]
-    if not cleaned:
-        return None
-    try:
-        return calendar.timegm(time.strptime(cleaned, "%Y-%m-%dT%H:%M:%S"))
-    except Exception:                                              # noqa: BLE001
-        return None
-
-
-def _person_stopped_around(cid, when, window=CANVAS_RESTART_WINDOW):
+def _person_stopped_around(cid, when, window=_hoststop.START_WINDOW):
     """True when `ACTIONS_LOG` records a `room stop` for `cid` within `window` seconds of `when` - a
     person's own panel click (`review-server`'s `note_action`, written on every accepted stop, not only
     a refused one), which must stay paused whatever else lines up. Its lines carry the host's own local
@@ -475,12 +448,12 @@ def resume_canvas_restart_paused_rooms(guard, known):
 
     Gated exactly like `resume_infra_error_rooms()` above: a usable lane must actually answer, or a
     resumed room burns its first step on one that cannot serve it. A `paused` room only counts when its
-    own `updated_at` falls within `CANVAS_RESTART_WINDOW` of agent-canvas's own `State.StartedAt`
-    (`canvas_started_at()`) - a room paused for some other reason, long before or after, is left alone -
+    own `updated_at` falls within `hoststop.START_WINDOW` of a canvas start on record
+    (`hoststop.start_near`) - a room paused for some other reason, long before or after, is left alone -
     and only when it is still the *latest* attempt of its own task: a room superseded by a newer one
     tagged with the same task (an heir already continuing the branch) is left exactly where it is,
     never resumed alongside its own successor. At most once per canvas start per room, tracked in
-    `known["canvas_restart_resumes"]` keyed by the `State.StartedAt` this pass acted on - a second pass
+    `known["canvas_restart_resumes"]` keyed by the start this pass acted on - a second pass
     against the same start is a no-op, and a later, different canvas start may resume the same room
     again if it happens to be paused by that one too.
     """
@@ -488,10 +461,8 @@ def resume_canvas_restart_paused_rooms(guard, known):
         return []
     if guard.get("recommended_unfit") or int(guard.get("paused_until") or 0) > time.time():
         return []
-    started_at = canvas_started_at()
-    if started_at is None:
-        return []                                                  # cannot tell when the canvas last came up
-    started_key = "%d" % int(started_at)
+    if not _hoststop.starts():
+        return []                                                  # no canvas start on record: cannot tell what one did
     try:
         rooms = req("/conversations/search?limit=20").get("items") or []
     except Exception as error:                                    # noqa: BLE001
@@ -522,9 +493,10 @@ def resume_canvas_restart_paused_rooms(guard, known):
         if latest_cid != cid:
             say("  %s (%s) is superseded by %s - left paused" % (cid[:8], task, str(latest_cid)[:8]))
             continue
-        updated = _epoch(room.get("updated_at") or room.get("created_at"))
-        if updated is None or abs(updated - started_at) > CANVAS_RESTART_WINDOW:
+        started_at = _hoststop.start_near(_epoch(room.get("updated_at") or room.get("created_at")))
+        if started_at is None:
             continue                                              # paused for some other reason
+        started_key = "%d" % int(started_at)
         if resumes.get(cid) == started_key:
             continue                                              # already handled this canvas start
         if _person_stopped_around(cid, started_at):
@@ -555,6 +527,12 @@ def resume_canvas_restart_paused_rooms(guard, known):
 
 
 def main():
+    # First, whatever else this pass does: the host's boots and the canvas's starts (`rigcore.common.hoststop`). Every reader of a room's
+    # end and of its silence reads them, and the first pass after a boot is the one that matters most.
+    try:
+        _hoststop.refresh()
+    except Exception as error:                                    # noqa: BLE001 - a record not written changes no room
+        say("  [!!] the host-stop record was not refreshed: %s" % str(error)[:100])
     try:
         guard = json.load(io.open(GUARD, encoding="utf-8"))
     except Exception as error:                                    # noqa: BLE001

@@ -127,7 +127,7 @@ def room_error_event(cid):
     `None` when the read failed, which every caller treats as "no verdict" rather than as a verdict of its own.
     """
     try:
-        got = call(_config.CANVAS + "/api/conversations/%s/events/search?limit=20&sort_order=TIMESTAMP_DESC"
+        got = call(_config.CANVAS + "/api/conversations/%s/events/search?limit=30&sort_order=TIMESTAMP_DESC"
                    % cid, timeout=60)
     except Exception as error:                                    # noqa: BLE001
         _notices.say("  [!!] %s: could not read its error classification: %s" % (cid[:8], str(error)[:80]))

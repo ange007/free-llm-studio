@@ -112,7 +112,8 @@ _KINDS = (
     ("timeout", re.compile(r"(?i)time[d ]?[ -]?out|deadline exceeded|\b408\b|\b504\b")),
     ("model", re.compile(r"(?i)invalid model name|unknown model|no such model|model[ _]?not[ _]?found|model[^.\n]{0,40}(?:not found|does not exist)|" + MODEL_GONE_SRC)),
     ("bad_request", re.compile(r"(?i)bad ?request|context[ _]?(?:window|length)|invalid[ _]request|\b400\b|\b422\b")),
-    ("restart", re.compile(r"(?i)restart occurred|interrupted by (?:a )?restart")),
+    # `interrupted-by-host`: `common.lastevent`'s error event for a room the host stopped (`common.hoststop.HOST_STOP`)
+    ("restart", re.compile(r"(?i)restart occurred|interrupted by (?:a )?restart|interrupted-by-host")),
     # `high demand` is a provider's 503 text; a failed summarization call (the condenser's own LLM call) is the lane's or gateway's, not the project's.
     ("provider_down", re.compile(r"(?i)service ?unavailable|internal ?server|overloaded|high demand|connection|mid-?stream|bad gateway|\b50[0-3]\b|summari[sz]ation[^.\n]{0,20}fail")),
 )

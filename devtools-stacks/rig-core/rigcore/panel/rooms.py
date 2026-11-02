@@ -274,7 +274,7 @@ def room_fail(cid):
         if hit and now - hit[0] < ROOM_FAIL_TTL:
             return hit[1]
     try:
-        got = _legacy_panel.canvas("/api/conversations/%s/events/search?limit=12&sort_order=TIMESTAMP_DESC" % cid,
+        got = _legacy_panel.canvas("/api/conversations/%s/events/search?limit=30&sort_order=TIMESTAMP_DESC" % cid,
                      timeout=25)
     except Exception as error:                                     # noqa: BLE001
         # Deliberately **not** cached, and deliberately not `{}`.  Measured 2026-09-21 23:29: a canvas

@@ -25,6 +25,7 @@ import calendar
 import os
 import time
 
+import rigcore.common.hoststop as _hoststop
 import rigcore.common.ladder as _ladder
 import rigcore.common.mergetruth as _mergetruth
 
@@ -346,7 +347,7 @@ def stale(held, step_at, now=None):
     if step_at is None:
         return False
     limit = min(HOLD_SILENT_MIN, HEIR_HOLD_H * 60) if held.get("inherit_of") else HOLD_SILENT_MIN
-    return (time.time() if now is None else now) - step_at > limit * 60
+    return _hoststop.quiet_age(step_at, now) > limit * 60          # down time is not silence (`common.hoststop`)
 
 
 WORKING_STATES = ("running", "starting", "waiting_for_confirmation")      # a room in one of these is doing (or is about to do) its task's work

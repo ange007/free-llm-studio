@@ -13,8 +13,10 @@ Neither one distinguishes a room the canvas itself interrupted from one a person
 this is the gap `resume_canvas_restart_paused_rooms()` (new) closes.
 """
 import time
+import types
 
 import conftest
+from rigcore.common import hoststop
 
 PRE_FIX_SHA = "640a4d26d471bbc7e665628a863d65be9b6d183a"
 
@@ -35,9 +37,15 @@ def _guard(usable=("code",), unfit=False, paused_until=0):
     return {"usable_lanes": list(usable), "recommended_unfit": unfit, "paused_until": paused_until}
 
 
+def _starts(module, started_at):
+    """The canvas starts on record are `rigcore.common.hoststop`'s (2026-11-02): this module's copy reads `started_at` (none for None)."""
+    known = [] if started_at is None else [started_at]
+    module._hoststop = types.SimpleNamespace(starts=lambda: known, start_near=lambda when: hoststop.start_near(when, known))
+
+
 def _wire(module, tmp_path, rooms, started_at=NOW, actions_lines=()):
     module.req = lambda path, method="GET", body=None: {"items": rooms}
-    module.canvas_started_at = lambda container="agent-canvas": started_at
+    _starts(module, started_at)
     module.tell = lambda text, room="": None
     module.ACTIONS_LOG = str(tmp_path / "actions.log")
     with open(module.ACTIONS_LOG, "w", encoding="utf-8") as fh:
@@ -108,7 +116,7 @@ def test_gated_on_no_usable_lane(canvas_lane_follow):
     module = canvas_lane_follow
     called = []
     module.req = lambda path, method="GET", body=None: called.append(path) or {"items": []}
-    module.canvas_started_at = lambda container="agent-canvas": NOW
+    _starts(module, NOW)
     module.tell = lambda text, room="": None
 
     started = module.resume_canvas_restart_paused_rooms(_guard(usable=()), {})
@@ -121,7 +129,7 @@ def test_gated_on_active_pause(canvas_lane_follow):
     module = canvas_lane_follow
     called = []
     module.req = lambda path, method="GET", body=None: called.append(path) or {"items": []}
-    module.canvas_started_at = lambda container="agent-canvas": NOW
+    _starts(module, NOW)
     module.tell = lambda text, room="": None
 
     started = module.resume_canvas_restart_paused_rooms(_guard(paused_until=int(time.time()) + 3600), {})
@@ -196,7 +204,7 @@ def test_cannot_tell_when_canvas_started_does_nothing(canvas_lane_follow):
     module = canvas_lane_follow
     cid = "aa43442dxxxx"
     module.req = lambda path, method="GET", body=None: {"items": [_room(cid, updated=NOW)]}
-    module.canvas_started_at = lambda container="agent-canvas": None
+    _starts(module, None)
     module.tell = lambda text, room="": None
     run_calls = []
     module._run_room = lambda c: run_calls.append(c) or {"ok": True}

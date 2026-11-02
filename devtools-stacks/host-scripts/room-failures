@@ -58,6 +58,7 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.infraend as _infraend  # noqa: E402  - the one answer to "was this error the lane's or the gateway's"
+import rigcore.common.lastevent as _lastevent  # noqa: E402  - the one reader of a room's end (a host stop is not a failure)
 import rigcore.common.secretmask as _secretmask  # noqa: E402
 import rigcore.common.basebranch as _basebranch  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
@@ -662,6 +663,8 @@ def build_record(cid, meta, goal, events, spend, stats, goals=None, rooms_meta=N
     status = meta.get("status")
     if status in ("running", "paused", None) and not goal:
         return None
+    if status == "error" and _lastevent.host_stop_event(events):
+        return None                      # the host stopped it (`common.hoststop`): not a failure of the room, and the rig resumes it
     digest = summarise_events(events) if events is not None else None
     commits = (stats or {}).get("commits")
     if commits is None and goal.get("committed") is not None:

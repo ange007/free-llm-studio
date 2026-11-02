@@ -154,7 +154,9 @@ def lane_of_fault(event):
 def infra_fault(cid, canvas=CANVAS, timeout=25, restarts=None):
     """(is_infra_fault, code) for `cid`'s last event, fetching it. `False` on any read failure or a room
     that did not end on an error - see `last_error_event()`. A room that ended on an interrupt inside a
-    recorded gateway restart's window answers `(True, "interrupted-by-restart")`."""
+    recorded gateway restart's window answers `(True, "interrupted-by-restart")`; one the host stopped (the
+    canvas came up and wrote `error` over it, `rigcore.common.hoststop`) ends on `lastevent`'s error event
+    coded `interrupted-by-host`, which `classify` reads as the infra kind `restart`."""
     events = recent_events(cid, canvas=canvas, timeout=timeout)
     error = _last.last_error_event(events)
     if error:

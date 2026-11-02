@@ -16,6 +16,7 @@ import rigcore.common.backend as _backend
 import rigcore.common.budget as _budget
 import rigcore.common.calltext as _calltext
 import rigcore.common.config as _config
+import rigcore.common.hoststop as _hoststop
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
 import rigcore.common.state as _state
@@ -50,7 +51,8 @@ def repeated_action(evs, need=3):
 
 
 def event_age(timestamp):
-    """Seconds since an event timestamp, or None if it cannot be read.
+    """Seconds since an event timestamp, or None if it cannot be read - with the time the host was down taken out
+    (`common.hoststop.quiet_age`): the stall guard and every nudge read silence through this, and down time is not silence.
 
     The server writes naive UTC, so it is compared against UTC — a local clock would put every event
     in the future here and make every conversation look freshly alive.
@@ -62,7 +64,9 @@ def event_age(timestamp):
         when = datetime.strptime(ts[:26], "%Y-%m-%dT%H:%M:%S.%f" if "." in ts else "%Y-%m-%dT%H:%M:%S")
     except Exception:
         return None
-    return max(0.0, (datetime.utcnow() - when).total_seconds())
+    age = max(0.0, (datetime.utcnow() - when).total_seconds())
+    now = time.time()
+    return _hoststop.quiet_age(now - age, now)
 
 
 def stuck_nudges(key, window=None):
