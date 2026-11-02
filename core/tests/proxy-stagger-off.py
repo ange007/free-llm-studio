@@ -42,15 +42,17 @@ from modelplan import rows as _rows                                             
 cfg = {"general_settings": {"master_key": "os.environ/MASTER"}}
 first = _rows.proxy_general_settings(cfg)
 check("absent: written as enabled false, and said once", cfg["general_settings"].get("scheduled_job_stagger") == {"enabled": False}
-      and len(first) == 1 and "scheduled_job_stagger" in first[0])
+      and len(first) == len(_rows.PROXY_GENERAL_SETTINGS) and any("scheduled_job_stagger" in line for line in first))
+check("the spend log is kept 30 days", cfg["general_settings"]["maximum_spend_logs_retention_period"] == "30d")
 check("the next run says nothing and changes nothing", _rows.proxy_general_settings(cfg) == []
       and cfg["general_settings"]["scheduled_job_stagger"] == {"enabled": False})
-own = {"general_settings": {"scheduled_job_stagger": {"enabled": True, "window_seconds": 30}}}
+own = {"general_settings": {"scheduled_job_stagger": {"enabled": True, "window_seconds": 30}, "maximum_spend_logs_retention_period": "90d"}}
 check("an operator's own value stays", _rows.proxy_general_settings(own) == []
-      and own["general_settings"]["scheduled_job_stagger"] == {"enabled": True, "window_seconds": 30})
+      and own["general_settings"]["scheduled_job_stagger"] == {"enabled": True, "window_seconds": 30}
+      and own["general_settings"]["maximum_spend_logs_retention_period"] == "90d")
 bare = {}
 _rows.proxy_general_settings(bare)
-check("a config with no general_settings gets one", bare == {"general_settings": {"scheduled_job_stagger": {"enabled": False}}})
+check("a config with no general_settings gets one", bare == {"general_settings": _rows.PROXY_GENERAL_SETTINGS})
 
 # ------------------------------------------------------------------------------------------------ 2
 print("2. why: an offset added in wall-clock time in the repeated hour lands an hour early")

@@ -85,7 +85,13 @@ def ensure_callback(cfg, module_file, handler, replace=None, first=False):
 # 1 GB to its 4.5 GB limit within two minutes of 01:00 UTC, the start of the repeated hour, and every restart in that hour did the
 # same (3 OOM kills, readiness unanswered for minutes) until the hour ended. A stagger spreads replicas apart; one process gains
 # nothing from it.
-PROXY_GENERAL_SETTINGS = {"scheduled_job_stagger": {"enabled": False}}
+#
+# maximum_spend_logs_retention_period: the proxy deletes spend-log rows older than this (every maximum_spend_logs_retention_interval,
+# default a day) in bounded batches. Without it LiteLLM_SpendLogs grows for ever: 913 MB and 156,721 rows in a day on the reference
+# gateway after a month, and every window query over it costs CPU on a small host. The longest window anything in the core reads is
+# seven days (`model-usage`, `model-reliability`, `lane_demand`, `cache_share`, `identity-shadow`, the lift window of `model-daily-cap`),
+# so 30 days keeps four times that. The table keeps its disk after the first purge until an operator runs `VACUUM (ANALYZE) "LiteLLM_SpendLogs"`.
+PROXY_GENERAL_SETTINGS = {"scheduled_job_stagger": {"enabled": False}, "maximum_spend_logs_retention_period": "30d"}
 
 
 def proxy_general_settings(cfg):
@@ -97,8 +103,7 @@ def proxy_general_settings(cfg):
     for key, value in PROXY_GENERAL_SETTINGS.items():
         if key not in settings:
             settings[key] = copy.deepcopy(value)
-            said.append("   general_settings.%s set to %s: the proxy's own job scheduler loops for the whole repeated hour "
-                        "when summer time ends" % (key, json.dumps(value)))
+            said.append("   general_settings.%s set to %s (why: PROXY_GENERAL_SETTINGS in modelplan/rows.py)" % (key, json.dumps(value)))
     return said
 
 
