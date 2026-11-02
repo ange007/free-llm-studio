@@ -47,10 +47,16 @@ CHECK_COMMANDS = ("proj-test", "slot-test", "sk-run", "pytest", "vitest", "phpun
 HOST_ROOTS = ("home", "opt", "root", "tmp", "var", "etc", "usr", "mnt", "srv", "proc", "run", "media", "Users")
 # A bare file name (no directory) is read as a path when it carries a line (`view.ts:12`) or one of these extensions (`Node.js` is a name, `shot.png` a file).
 BARE_EXTENSIONS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "pdf", "log", "txt", "csv", "json", "md", "yml", "yaml", "toml", "html", "sql", "xml", "ini", "conf")
+# A module named without its extension (`base-state/acl/ability`) is a path when the tree has it with one of these added.
+SOURCE_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py", ".php", ".go", ".rs", ".scss", ".css", ".json", ".md")
 TREE_LIMIT = 200000                                    # files looked at when a path is not where it was written
 
 _URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
 _SHA = re.compile(r"(?<![\w/.-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![\w/-]|\.\w)")
+# A quoted error line (`'Failed to resolve import "x" from "../a/B.ts"'`): its paths are the tool's words, not the writer's citation. A quote opens after a
+# non-word character and closes before one, so an apostrophe in `kontrl's` never starts one.
+_ERROR_WORD = r"(?:error|failed|cannot|can't|not found|no such|enoent|exception|unresolved|undefined)"
+_QUOTED_ERROR = re.compile(r"(?i)(?<![\w])(?:'[^'\n]{0,400}?" + _ERROR_WORD + r"[^'\n]{0,400}?'|\"[^\"\n]{0,400}?" + _ERROR_WORD + r"[^\"\n]{0,400}?\")(?![\w])")
 _SPLIT = re.compile(r"[\s`'\"(),;<>\[\]{}|=]+")
 _LINE = re.compile(r"(?::\d+(?:[-:]\d+)*|#L\d+(?:-L?\d+)?)$")
 _DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -82,7 +88,7 @@ def _ready_texts(value):
 
 def _ready_tokens(text):
     """The tokens of `text` that may be a path, a URL and a commit sha taken out first; a trailing `.`, `:` or `,` is not part of one."""
-    text = _SHA.sub(" ", _URL.sub(" ", str(text or "")))
+    text = _SHA.sub(" ", _URL.sub(" ", _QUOTED_ERROR.sub(" ", str(text or ""))))
     return [token for token in (raw.strip().lstrip(":").rstrip(".,:;!?") for raw in _SPLIT.split(text)) if token]
 
 
@@ -91,8 +97,8 @@ def _ready_has_dir(tree, first):
 
 
 def _ready_path(token, tree=None):
-    """The path `token` names (its `:line` or `#L12` dropped), or "" when it is not one: a token with a `/` that ends in a file extension or a `/`, or that
-    starts at a directory the tree has, or is absolute or goes up; a bare file name with a line or a known extension. A glob, a fraction and `and/or` are not."""
+    """The path `token` names (its `:line` or `#L12` dropped), or "" when it is not one: a token with a `/` that ends in a file extension or a `/`, or is absolute or goes up, or
+    (no extension) is in the tree as written or with a source extension (`app/queue` in a sentence is not; `.../after/` is elided); a bare file name with a line or a known extension. A glob, a fraction and `and/or` are not."""
     cited = bool(_LINE.search(token))
     token = _LINE.sub("", token)
     if _DRIVE.match(token):
@@ -101,9 +107,12 @@ def _ready_path(token, tree=None):
         return ""
     if "/" in token:
         probe = token.rstrip("/")
-        if not probe.strip("./~"):
+        if not probe.strip("./~") or token.startswith("..."):             # `...` / `.../after/`: a shortened path, not one
             return ""
-        if _EXT.search(probe.rsplit("/", 1)[-1]) or token.endswith("/") or token.startswith(("/", "~/", "../")) or _DRIVE.match(token) or _ready_has_dir(tree, probe.split("/")[0]):
+        if _EXT.search(probe.rsplit("/", 1)[-1]) or token.endswith("/") or token.startswith(("/", "~/", "../")) or _DRIVE.match(token):
+            return token
+        # words joined by a slash (`app/queue`, `libs/@foundation` in a sentence) are a path only when the tree has them, as written or with a source extension
+        if tree is not None and _ready_has_dir(tree, probe.split("/")[0]) and (tree.exists(probe) or any(tree.exists(probe + ext) for ext in SOURCE_EXTENSIONS)):
             return token
         return ""
     match = _EXT.search(token)
@@ -330,7 +339,8 @@ def check_ready(project_root, meta, body, split_above_h=None, tree=None):
         inside = tree.inside(path) if path.startswith("/") else None
         if _ready_reach(path, tree, project) or _LINE.sub("", path) in elsewhere or (path.startswith(("/", "~/")) and inside is None):
             continue
-        if not tree.holds(inside if inside is not None else path):
+        target = inside if inside is not None else path
+        if not tree.holds(target) and not (not _EXT.search(target.rstrip("/").rsplit("/", 1)[-1]) and any(tree.holds(target + ext) for ext in SOURCE_EXTENSIONS)):
             say("evidence_missing", path=path)
     if not names_a_check(meta, [acceptance, body], acceptance):
         say("no_check")
