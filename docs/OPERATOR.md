@@ -2817,7 +2817,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### Proof budget per step
 - Rule: cheap checks per step, heavy live proof once per batch, one persistent test checkout per host, never wait
-  for a natural event.
+  for a natural event. A decision change is proved before install by replaying recorded live data through it in a
+  test (current parks/conflicts/spend rows as fixtures, the model-plan replay harness); the live metric after install
+  only confirms it (owner, 2026-11-03: test, don't wait on the live server).
 - Why: owner, 2026-09-29: most of a refactor step's time was waiting and setup (a rebuilt test environment took
   10-20 min, tier-3 browser tests ran even for bridge-only moves, rooms were waited on for hours).
 - Apply: per step run move-check or unit tests plus tier 1; tier 3 only when panel code is touched. Keep one test
