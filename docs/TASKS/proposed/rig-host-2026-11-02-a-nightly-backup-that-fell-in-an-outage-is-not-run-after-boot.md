@@ -7,10 +7,12 @@ severity: minor
 source: measurement
 estimate_h: 1
 evidence:
-  - "serv1 /etc/pve/jobs.cfg (read 2026-11-02): vzdump job `rig-nightly` (110,104,109,105, schedule 03:30) has `repeat-missed 0`; `home-nightly` has no repeat-missed either"
+  - "serv1's hypervisor backup job list (read 2026-11-02): vzdump job `rig-nightly` (110,104,109,105, schedule 03:30) has `repeat-missed 0`; `home-nightly` has no repeat-missed either"
   - "serv1 was down 2026-11-01 19:15 EET - 2026-11-02 10:43 EET, across the 03:30 run: no archive was made, and rig-backup-stale-check failed at 10:53 and 11:26 (guest archives over their limit) until the next nightly"
   - "rig/state-backup-hypervisor.py:212 creates the job with `--repeat-missed 0`"
-acceptance: "the rig's nightly vzdump job is created with `--repeat-missed 1` by the installer that owns it (rig/state-backup-hypervisor.py or its successor), so a run missed while the host was down starts after boot; a test pins the flag; the live job is changed by that installer, not by hand"
+acceptance: "tests/test_backup_job_repeat_missed_2026_11_02.py shows the rig's nightly vzdump job is created with `--repeat-missed 1` by the installer that owns it (rig/state-backup-hypervisor.py or its successor), so a run missed while the host was down starts after boot; it fails before and passes after, and the rest of that test file stays green; the live job is changed by that installer, not by hand"
+check: "tests/test_backup_job_repeat_missed_2026_11_02.py"
+files: rig/state-backup-hypervisor.py, tests/test_backup_job_repeat_missed_2026_11_02.py
 ---
 
 # A nightly backup that fell in an outage is not run after boot
