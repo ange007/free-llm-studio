@@ -69,7 +69,7 @@ MODULES = {
         as_entry add_standbys alias_stale_links""",
     "preview": """dry_run gather build_pool prepare_plan plan_lanes plan_marked lane_report check""",
     "cli": """DESCRIPTION main""",
-    "write": """adapt_main lanes_holding callback_rows hook_callbacks why_none plan_membership write_plan_membership assemble commit""",
+    "write": """adapt_main callback_rows hook_callbacks why_none plan_membership write_plan_membership assemble commit""",
 }
 
 

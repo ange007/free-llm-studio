@@ -64,10 +64,3 @@ def test_a_head_the_caller_measured_dead_leaves_the_head_even_when_it_would_be_h
     assert [m["id"] for m in picked][:1] == ["model-b"] and picked[-1]["id"] == "model-a", "the dead head goes to the tail"
     module.URGENT.clear()
 
-
-def test_adapt_names_the_lanes_holding_a_moved_row(tmp_path):
-    module = _planner(tmp_path)
-    cfg = {"model_list": [{"model_name": "code", "litellm_params": {"model": "p/x"}},
-                          {"model_name": "review-fb3", "litellm_params": {"model": "p/x"}},
-                          {"model_name": "fast", "litellm_params": {"model": "p/y"}}]}
-    assert module.lanes_holding(cfg, {"p/x"}) == ["code", "review"]

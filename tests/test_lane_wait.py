@@ -456,40 +456,6 @@ def _timer(tmp_path, monkeypatch):
     return module
 
 
-def test_a_moved_slow_mark_runs_the_planner_once_and_a_quiet_tick_runs_nothing(tmp_path, monkeypatch):
-    timer = _timer(tmp_path, monkeypatch)
-    assert timer.tick(now=T0, adapt=lambda: False) == [] and timer.calls["plan"] == 0
-    assert timer.tick(now=T0 + 300, adapt=lambda: True) == [] and timer.calls["plan"] == 1
-    assert timer.tick(now=T0 + 600, adapt=lambda: False) == [] and timer.calls["plan"] == 1
-
-
-def test_a_failed_planner_run_for_a_slow_mark_is_asked_again_after_fifteen_minutes(tmp_path, monkeypatch):
-    timer = _timer(tmp_path, monkeypatch)
-    timer.calls["code"] = 1
-    timer.tick(now=T0, adapt=lambda: True)
-    assert timer.calls["plan"] == 1
-    timer.tick(now=T0 + 300, adapt=lambda: False)
-    assert timer.calls["plan"] == 1, "not before 15 minutes"
-    timer.calls["code"] = 0
-    timer.tick(now=T0 + 15 * 60 + 1, adapt=lambda: False)
-    assert timer.calls["plan"] == 2
-    timer.tick(now=T0 + 20 * 60, adapt=lambda: False)
-    assert timer.calls["plan"] == 2, "and then it is settled"
-
-
-def test_a_moved_slow_mark_plans_only_the_lanes_holding_it_and_a_retry_keeps_them(tmp_path, monkeypatch):
-    # Measured 2026-10-10 on 104: 7 whole-planner runs with live probes, one per slow mark, moved members of unrelated lanes.
-    timer = _timer(tmp_path, monkeypatch)
-    timer.calls["code"] = 1
-    timer.tick(now=T0, adapt=lambda: ["code", "review"])
-    assert timer.calls["lanes"] == [["code", "review"]]
-    timer.calls["code"] = 0
-    timer.tick(now=T0 + 300, adapt=lambda: ["fast"])                 # a new mark before the retry: one run for all three
-    assert timer.calls["lanes"][-1] == ["code", "fast", "review"]
-    timer.tick(now=T0 + 15 * 60 + 1, adapt=lambda: None)
-    assert timer.calls["plan"] == 2, "settled: nothing is retried"
-
-
 def test_a_dry_run_never_adapts(tmp_path, monkeypatch):
     timer = _timer(tmp_path, monkeypatch)
     called = []
@@ -497,7 +463,17 @@ def test_a_dry_run_never_adapts(tmp_path, monkeypatch):
     assert called == [] and timer.calls["plan"] == 0
 
 
-def test_run_adapt_calls_the_planner_in_its_adapt_mode_and_reads_the_exit_code(tmp_path, monkeypatch):
+
+def test_a_tick_adapts_every_time_and_a_mark_never_runs_the_planner(tmp_path, monkeypatch):
+    """A slow or failing mark is not an input of the planner (a failing one is a gateway hold at call time): the tick runs `--adapt`, plans nothing."""
+    timer = _timer(tmp_path, monkeypatch)
+    called = []
+    for step, moved in enumerate((False, True, True)):
+        timer.tick(now=T0 + 300 * step, adapt=lambda moved=moved: called.append(moved) or moved)
+    assert called == [False, True, True] and timer.calls["plan"] == 0
+
+
+def test_run_adapt_calls_the_planner_in_its_adapt_mode_and_asks_for_nothing(tmp_path, monkeypatch):
     timer = _timer(tmp_path, monkeypatch)
     fake = tmp_path / "model-plan"
     fake.write_text("x")
@@ -505,16 +481,9 @@ def test_run_adapt_calls_the_planner_in_its_adapt_mode_and_reads_the_exit_code(t
     seen = []
 
     class Done(object):
-        def __init__(self, code):
-            self.returncode, self.stdout = code, "   adapt: code-fb2 timeout 120 -> 150 s\n"
+        returncode, stdout = 0, "   adapt: code-fb2 timeout 120 -> 150 s\n"
 
-    monkeypatch.setattr(timer.subprocess, "run", lambda argv, **kw: seen.append(argv) or Done(10))
-    assert timer.run_adapt() == [] and seen == [[str(fake), "--adapt"]], "moved, no lane named: every lane"
-    named = Done(10)
-    named.stdout += "adapt: re-plan lanes code,fast\n"
-    monkeypatch.setattr(timer.subprocess, "run", lambda argv, **kw: named)
-    assert timer.run_adapt() == ["code", "fast"]
-    monkeypatch.setattr(timer.subprocess, "run", lambda argv, **kw: Done(0))
-    assert timer.run_adapt() is None
+    monkeypatch.setattr(timer.subprocess, "run", lambda argv, **kw: seen.append(argv) or Done())
+    assert timer.run_adapt() is None and seen == [[str(fake), "--adapt"]]
     timer.MODEL_PLAN = str(tmp_path / "absent")
     assert timer.run_adapt() is None, "no planner installed: nothing moved"

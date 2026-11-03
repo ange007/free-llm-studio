@@ -3,12 +3,10 @@ Timeouts / 408 / 504 are a latency class that feeds the planner's slow tail and 
 
 Fixtures only: spend-log style rows (model, prompt tokens, error text) and files under tmp_path.
 """
-import json
 import re
 import time
 
 import conftest
-from test_model_plan_quality_first import _row
 
 REFUSALS = conftest.REPO_ROOT + "/core/litellm/model-refusals"
 NAMES = ["MIN_CALLS", "MIN_RATIO", "SLOW_TEXT", "THROTTLE_TEXT", "failure_class", "tally", "slow_routes"]
@@ -47,16 +45,3 @@ def test_the_slow_routes_are_those_mostly_late():
     ns = _refusals()
     measured = [("a", 10, 0, 0, 0, 50000, 8), ("b", 10, 0, 0, 0, 50000, 2), ("c", 3, 0, 0, 0, 5000, 3)]
     assert set(ns["slow_routes"](measured)) == {"a"}
-
-
-def test_the_planner_reads_a_late_route_as_a_slow_tail_and_forgets_a_stale_one(tmp_path):
-    module = conftest.load_model_plan(tmp_path)
-    module.ADAPT_SLOW.clear()
-    path = tmp_path / "not-etc-litellm" / "slow-routes.json"
-    now = time.time()
-    path.write_text(json.dumps({"routes": {"z-ai/glm-5.3": {"calls": 8, "slow": 8, "at": now},
-                                           "old/model": {"calls": 8, "slow": 8, "at": now - 86400}}}))
-    module.ADAPT_SLOW.update(module.late_routes())
-    assert module.tail_of(_row("nim", "z-ai/glm-5.3", agentic=70.0), "code", {}) >= 1
-    assert module.tail_of(_row("nim", "old/model", agentic=70.0), "code", {}) == 0
-    assert module.tail_of(_row("nim", "other", agentic=70.0), "code", {}) == 0

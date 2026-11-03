@@ -20,12 +20,6 @@ def test_a_link_names_its_lane_and_a_hand_written_alias_with_fb_inside_it_names_
     gate = module.plan_gate
     assert [gate.lane_of(name) for name in ("code", "code-fb3", "lead-fb12", "gpt-fbx", "a-fb1x", "x-fb2-fb3", None)] == [
         "code", "code", "lead", "gpt-fbx", "a-fb1x", "x-fb2", ""]
-    cfg = {"model_list": [{"model_name": "code-fb3", "litellm_params": {"model": "openai/m1"}},
-                          {"model_name": "lead", "litellm_params": {"model": "openai/m1"}},
-                          {"model_name": "gpt-fbx", "litellm_params": {"model": "openai/m2"}},
-                          {"model_name": "other", "litellm_params": {"model": "openai/m3"}}]}
-    assert module.lanes_holding(cfg, {"openai/m1"}) == ["code", "lead"]
-    assert module.lanes_holding(cfg, {"openai/m2"}) == ["gpt-fbx"]
 
 
 def test_a_lane_scoped_deny_removes_the_denied_rows_of_that_lane_and_leaves_a_fb_alias_alone(tmp_path, monkeypatch, capsys):
