@@ -8,6 +8,8 @@ makes the dispatcher cut its PARENT once more (`parked.recut_state`, `split.run_
 burn - or a re-cut that fails - is one owner card.
 """
 import copy
+import threading
+import time
 import importlib
 
 import pytest
@@ -22,42 +24,98 @@ HEAD = "abc1234def"
 
 # ------------------------------------------------------------------------------------------------ C1: measured once at the budget edge
 
-def _checks(H, store, monkeypatch, green):
+CHECK = "npx vitest run a.test.ts"
+
+
+def _checks(H, store, monkeypatch, green, release=None, boom=False):
+    """The task check, stubbed: it records the run, waits for `release` (a test's threading.Event) and writes its verdict as the real one does."""
     ran = []
 
     def run(cid):
         ran.append(cid)
-        store[cid].update(check_cmd="npx vitest run a.test.ts", check_head=HEAD, check_green=green, check_line="1 passed" if green else "1 failed")
+        if release is not None:
+            assert release.wait(10), "the test never released the check"
+        if boom:
+            raise RuntimeError("serverkit did not answer")
+        store[cid].update(check_cmd=CHECK, check_head=HEAD, check_green=green, check_line="1 passed" if green else "1 failed")
         return green, store[cid]["check_line"]
     monkeypatch.setattr(H._check, "check_gate_run", run)
     return ran
 
 
-def test_a_room_whose_unmeasured_head_measures_green_at_the_budget_edge_is_not_cut(world, monkeypatch):
+def _edge(H, store, cid, steps=250):
+    """One poll at the budget edge; the measuring thread it started (if any) is joined, so the next poll sees its verdict."""
+    got = H.end_over_action_budget(cid, store[cid], steps)
+    for thread in list(H._EDGE_RUNS.values()):
+        thread.join(10)
+    return got
+
+
+def test_the_check_runs_off_the_events_loop_and_the_room_is_not_cut_while_it_is_pending(world, monkeypatch):
     H, store, notes, state = world
-    ran = _checks(H, store, monkeypatch, True)
-    _room(store, "r1", check_cmd="npx vitest run a.test.ts", check_head="0ld0ld0ld0", check_green=False)
-    assert H.end_over_action_budget("r1", store["r1"], 250) is False and ran == ["r1"]
-    assert "ladder_state" not in store["r1"] and store["r1"][H.EDGE_MARK]["green"] is True and store["r1"][H.EDGE_MARK]["head"] == HEAD
-    assert H.end_over_action_budget("r1", store["r1"], 260) is False and ran == ["r1"], "green on its head now: the record answers, nothing runs again"
+    release = threading.Event()
+    ran = _checks(H, store, monkeypatch, True, release=release)
+    _room(store, "r1", check_cmd=CHECK, check_head="0ld0ld0ld0", check_green=False)
+    started = time.time()
+    assert H.end_over_action_budget("r1", store["r1"], 250) is False and time.time() - started < 5, "the poll returns at once: the check runs in a thread"
+    thread = H._EDGE_RUNS.get("r1")
+    assert thread is not None and thread.daemon and thread is not threading.current_thread()
+    assert H.end_over_action_budget("r1", store["r1"], 255) is False and "ladder_state" not in store["r1"], "pending: no cut"
+    assert store["r1"][H.EDGE_MARK]["head"] == HEAD and not store["r1"][H.EDGE_MARK].get("done")
+    release.set()
+    thread.join(10)
+    assert ran == ["r1"], "one run, however many polls came while it ran"
+    assert store["r1"][H.EDGE_MARK]["done"] and store["r1"][H.EDGE_MARK]["green"] is True
+    assert _edge(H, store, "r1", 260) is False and "ladder_state" not in store["r1"] and ran == ["r1"], "measured green: no cut, nothing runs again"
 
 
-def test_a_red_measurement_at_the_edge_cuts_and_a_head_already_measured_runs_nothing(world, monkeypatch):
+def test_a_red_or_failed_measurement_cuts_on_the_next_poll_and_a_measured_head_runs_nothing(world, monkeypatch):
     H, store, notes, state = world
     ran = _checks(H, store, monkeypatch, False)
-    _room(store, "r1")
-    assert H.end_over_action_budget("r1", store["r1"], 250) is True and ran == ["r1"] and store["r1"]["ladder_state"]["by"] == "actions"
-    _room(store, "r2", check_cmd="npx vitest run a.test.ts", check_head=HEAD, check_green=False)
-    assert H.end_over_action_budget("r2", store["r2"], 250) is True and ran == ["r1"], "its head is measured red already: no second run"
+    _room(store, "r1", check_cmd=CHECK)
+    assert _edge(H, store, "r1") is False and ran == ["r1"], "the first poll starts the run"
+    assert H.end_over_action_budget("r1", store["r1"], 251) is True and store["r1"]["ladder_state"]["by"] == "actions", "measured red: cut as before"
+    _room(store, "r2", check_cmd=CHECK, check_head=HEAD, check_green=False)
+    assert H.end_over_action_budget("r2", store["r2"], 250) is True and ran == ["r1"], "its head is measured red already: no run"
+    ran = _checks(H, store, monkeypatch, True, boom=True)
+    _room(store, "r3", check_cmd=CHECK)
+    assert _edge(H, store, "r3") is False and ran == ["r3"]
+    assert "did not run" in store["r3"][H.EDGE_MARK]["why"] and H.end_over_action_budget("r3", store["r3"], 251) is True, "a run that failed: cut"
 
 
-def test_the_switch_off_cuts_on_the_record_alone(world, monkeypatch):
+def test_a_run_still_pending_after_the_deadline_is_given_up_and_the_room_is_cut(world, monkeypatch):
     H, store, notes, state = world
     ran = _checks(H, store, monkeypatch, True)
+    _room(store, "r1", check_cmd=CHECK, **{H.EDGE_MARK: {"head": HEAD, "at": time.time() - H.EDGE_DEADLINE_S + 60}})
+    assert H.end_over_action_budget("r1", store["r1"], 250) is False and ran == [], "inside the deadline: pending (a thread of this process, or one lost to a restart)"
+    store["r1"][H.EDGE_MARK]["at"] = time.time() - H.EDGE_DEADLINE_S - 1
+    assert H.end_over_action_budget("r1", store["r1"], 251) is True and ran == [], "past it: cut as before, nothing started again"
+    assert H.EDGE_DEADLINE_S == 30 * 60
+
+
+def test_the_run_waits_for_another_measurement_of_the_same_room(world, monkeypatch):
+    H, store, notes, state = world
+    ran = _checks(H, store, monkeypatch, True)
+    monkeypatch.setattr(H, "EDGE_WAIT_STEP_S", 0)
+    _room(store, "r1", check_cmd=CHECK, rig_step={"measurement": {"at": time.time(), "until": time.time() + 600}})
+    assert H.end_over_action_budget("r1", store["r1"], 250) is False
+    thread = H._EDGE_RUNS.get("r1")
+    threading.Event().wait(0.3)
+    assert ran == [], "the merge loop's own run of this room's check is in flight: no second run beside it"
+    store["r1"].pop("rig_step")
+    thread.join(10)
+    assert ran == ["r1"] and store["r1"][H.EDGE_MARK]["green"] is True
+
+
+def test_the_switch_off_and_a_record_with_no_check_cut_on_the_record_alone(world, monkeypatch):
+    H, store, notes, state = world
+    ran = _checks(H, store, monkeypatch, True)
+    _room(store, "r0")
+    assert H.end_over_action_budget("r0", store["r0"], 250) is True and ran == [], "no check on the record: nothing to measure"
     import rigcore.common.settings as settings
     real = settings.get
     monkeypatch.setattr(settings, "get", lambda key, project=None: False if key == H.EDGE_SETTING else real(key, project))
-    _room(store, "r1")
+    _room(store, "r1", check_cmd=CHECK)
     assert H.end_over_action_budget("r1", store["r1"], 250) is True and ran == []
 
 

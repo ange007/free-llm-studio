@@ -3,6 +3,7 @@ docs/research/2026-09-29-rig-core-module-design.md). Extend this docstring by ha
 the module actually is; the tool only ever appends code below it."""
 import os
 import re
+import threading
 import time
 import subprocess
 import requests
@@ -852,35 +853,83 @@ def stretch_limit():
 
 
 EDGE_SETTING = "lifecycle.measure_at_budget_edge"
-EDGE_MARK = "budget_edge_check"          # goal record: the one measurement the action-budget edge made, `{head, at, green}`
+EDGE_MARK = "budget_edge_check"          # goal record: the one measurement the action-budget edge started, `{head, at, done, green, why}`
+EDGE_DEADLINE_S = _waits.EDGE_MEASURE_DEADLINE_S      # (30 min) a measurement still pending this long after it started is given up on: the room is cut as before
+EDGE_WAIT_STEP_S = _waits.EDGE_MEASURE_POLL_S        # how often the measuring thread looks whether another rig step on the room has ended
+EDGE_GREEN, EDGE_PENDING = "green", "pending"
+_EDGE_RUNS = {}                          # {cid: the thread measuring it}: one run per room in this process
+_EDGE_LOCK = threading.Lock()
+
+
+def _edge_on():
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(EDGE_SETTING))
+    except Exception:                                            # noqa: BLE001 - the default is on
+        return True
+
+
+def _edge_measure(cid, head):
+    """The measuring thread of `green_at_the_edge`: wait (up to `EDGE_DEADLINE_S`) while another rig step works on this room (`places.step_in_flight`:
+    the merge loop's own `check_gate_run` stamps `measurement`), so two runs of one room's check never overlap - this one then reads the other's answer
+    cached for the head -, run the task check once, and write the verdict on `EDGE_MARK`."""
+    started, green, line, why = time.time(), None, "", ""
+    try:
+        while _places.step_in_flight(_records.recall_goal(cid) or {}) and time.time() - started < EDGE_DEADLINE_S:
+            time.sleep(EDGE_WAIT_STEP_S)
+        green, line = _check.check_gate_run(cid)
+    except Exception as e:                                       # noqa: BLE001 - not measured: the next poll cuts as before
+        why = "the check did not run: %s" % str(e)[:120]
+    try:
+        fresh = _records.recall_goal(cid) or {}
+        ok = green is True and _outcome.gate_green(fresh, _git.row_head(cid, fresh))
+        _records.update_goal(cid, lambda rec: rec.update({EDGE_MARK: dict(rec.get(EDGE_MARK) or {}, done=True, green=ok, why=why)}) or rec)
+        said = why or str(line or "")
+        _common.log("budget:", "%s: at the action-budget edge the check on %s is %s%s" % (
+            str(cid)[:8], str(head)[:12], "green - no cut, the room reports" if ok else "not green", (" (%s)" % said[:120]) if said else ""))
+    finally:
+        with _EDGE_LOCK:
+            _EDGE_RUNS.pop(str(cid), None)
+
+
+def _edge_start(cid, head):
+    """Start the one measuring thread of room `cid` (a daemon: it never holds the bridge up). False when one already runs in this process."""
+    with _EDGE_LOCK:
+        if str(cid) in _EDGE_RUNS:
+            return False
+        thread = threading.Thread(target=_edge_measure, args=(cid, head), name="budget-edge-%s" % str(cid)[:8], daemon=True)
+        _EDGE_RUNS[str(cid)] = thread
+    thread.start()
+    return True
 
 
 def green_at_the_edge(cid, row, head):
-    """True when the task check, run ONCE at the action-budget edge on a head nobody measured (`gate.check.check_gate_run`), is green on the room's
-    head: the room is reporting, not exploring, and is not cut (2026-11-03: 3 of 9 live ladder parks had a check measured green on the room's head after
-    the cut - `outcome.gate_green` reads the record and measures nothing). Once per room (`EDGE_MARK`, stamped before the run so a second poll does not
-    run it again); a head the record already measured, a task with no check, or the setting off (`lifecycle.measure_at_budget_edge`) runs nothing."""
+    """`EDGE_GREEN`, `EDGE_PENDING` or "" (cut) for a room at its action-budget edge whose head the record has not measured green (2026-11-03: 3 of 9 live
+    ladder parks had a check measured green on the room's head after the cut - `outcome.gate_green` reads the record and measures nothing).
+
+    The task check (`gate.check.check_gate_run`) runs ONCE per room, in a daemon thread - never in the events loop, which supervises every room, while a
+    check may take many minutes (an e2e run, a full suite). `EDGE_MARK` is stamped when it starts. While it is pending the room is not cut (`EDGE_PENDING`);
+    measured green on the room's head: no cut (`EDGE_GREEN`); measured not green, or the run failed: cut as before; still pending after `EDGE_DEADLINE_S`
+    (a run that hangs, a bridge restarted under it): cut as before, and said. A record that names no check (`check_cmd`), a head it already measured,
+    or the setting off (`lifecycle.measure_at_budget_edge`) starts nothing: the record decides, as before."""
     row = row or {}
-    try:
-        import rigcore.common.settings as _settings
-        if not _settings.get(EDGE_SETTING):
-            return False
-    except Exception:                                            # noqa: BLE001 - the default is on
-        pass
-    if not head or row.get(EDGE_MARK) or (row.get("check_head") == head and row.get("check_green") in (True, False)):
-        return False
+    if not _edge_on():
+        return ""
+    mark = row.get(EDGE_MARK) if isinstance(row.get(EDGE_MARK), dict) else None
+    if mark:
+        if mark.get("done"):
+            return EDGE_GREEN if mark.get("green") and _outcome.gate_green(row, head) else ""
+        if time.time() - float(mark.get("at") or 0) < EDGE_DEADLINE_S:
+            return EDGE_PENDING
+        _common.log("budget:", "%s: the check started at the action-budget edge is still not measured after %d min - the room is cut as before"
+                    % (str(cid)[:8], EDGE_DEADLINE_S // 60))
+        return ""
+    if not head or not row.get("check_cmd") or (row.get("check_head") == head and row.get("check_green") in (True, False)):
+        return ""
     _records.update_goal(cid, lambda fresh: fresh.update({EDGE_MARK: {"head": head, "at": time.time()}}) or fresh)
-    try:
-        green, line = _check.check_gate_run(cid)
-    except Exception as e:                                       # noqa: BLE001 - not measured: the cut goes on as before
-        _common.log("budget:", "%s: the check at the budget edge did not run: %s" % (str(cid)[:8], str(e)[:120]))
-        return False
-    fresh = _records.recall_goal(cid) or row
-    ok = green is True and _outcome.gate_green(fresh, _git.row_head(cid, fresh))
-    _records.update_goal(cid, lambda rec: rec.update({EDGE_MARK: dict(rec.get(EDGE_MARK) or {}, green=ok)}) or rec)
-    _common.log("budget:", "%s: at the action-budget edge the check on %s is %s%s" % (
-        str(cid)[:8], str(head)[:12], "green - no cut, the room reports" if ok else "not green", (" (%s)" % str(line)[:120]) if line else ""))
-    return ok
+    _edge_start(cid, head)
+    _common.log("budget:", "%s: at the action-budget edge the check of %s runs once off the events loop; no cut while it runs" % (str(cid)[:8], str(head)[:12]))
+    return EDGE_PENDING
 
 
 def end_over_action_budget(cid, row, steps):
@@ -902,7 +951,7 @@ def end_over_action_budget(cid, row, steps):
     if _outcome.gate_green(row, head):
         return False                                             # a green run on its head: it is reporting, not exploring
     if green_at_the_edge(cid, row, head):
-        return False                                             # measured green just now: the room goes on to its report and the gate, no cut
+        return False                                             # measured green (no cut: it reports), or being measured off the events loop (asked again next step)
     why = _i18n.t("lanes.action_budget_why" if whole else "lanes.action_budget_stalled_why", steps=steps, budget=limit, window=_config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT)
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
 
@@ -1453,4 +1502,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", str(_waits.WATCH_DEBOUNCE_S)))
 
-__all__ = ['EDGE_MARK', 'EDGE_SETTING', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['EDGE_DEADLINE_S', 'EDGE_GREEN', 'EDGE_MARK', 'EDGE_PENDING', 'EDGE_SETTING', 'EDGE_WAIT_STEP_S', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']

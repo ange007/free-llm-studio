@@ -28,6 +28,8 @@ RESTORE_RETRY_S = 900             # a tree that did not come back (or was releas
 REFRESH_RETRY_S = 300             # a base refresh that waited (the room was working, the tree had edits) is tried again after this long (`gate.refresh`)
 MEASURE_UNKNOWN_AGAIN_S = 1800    # a merge-side measurement that said "unknown" is not repeated more often than this (`merge.policy`)
 NOT_MEASURED_KEEP_S = 3600        # a library project's "not measured" is kept per head for this long, not asked again (`gate.tests`)
+EDGE_MEASURE_DEADLINE_S = 30 * 60  # the one check the action-budget edge runs off the events loop: still not measured after this long, the room is cut as before (`handover`)
+EDGE_MEASURE_POLL_S = 30          # that run waits for another rig step measuring the same room in steps of this long (`handover`)
 
 # ---------------------------------------------------------------------------------------------------- look
 LOOK_GRACE_S = 2 * 3600           # how long a finished room's tree may stay unlooked-at (the bridge's look) before the answer is `unknown` (`cause.LOOK_GRACE_S`, `records.LEFT_WORK_GRACE`)
@@ -55,6 +57,8 @@ TABLE = {
     "REFRESH_RETRY_S": (MEASUREMENT, REFRESH_RETRY_S, "a base refresh that waited is tried again after this long"),
     "MEASURE_UNKNOWN_AGAIN_S": (MEASUREMENT, MEASURE_UNKNOWN_AGAIN_S, "a merge-side measurement that said unknown is not repeated sooner"),
     "NOT_MEASURED_KEEP_S": (MEASUREMENT, NOT_MEASURED_KEEP_S, "a library project's not-measured answer is kept per head"),
+    "EDGE_MEASURE_DEADLINE_S": (MEASUREMENT, EDGE_MEASURE_DEADLINE_S, "the budget-edge check still pending this long: the room is cut as before"),
+    "EDGE_MEASURE_POLL_S": (MEASUREMENT, EDGE_MEASURE_POLL_S, "the budget-edge check waits for another measurement of the room in these steps"),
     "LOOK_GRACE_S": (LOOK, LOOK_GRACE_S, "how long the bridge's look at a finished tree may take before unknown"),
     "AUTOMERGE_DELAY_MINUTES": (OWNER_VETO, AUTOMERGE_DELAY_MINUTES, "the owner's window to stop an automatic merge"),
     "RERAISE_MERGE_AFTER_S": (OWNER_VETO, RERAISE_MERGE_AFTER_S, "a merge card nobody answered is asked again"),

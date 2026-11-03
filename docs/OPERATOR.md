@@ -1713,6 +1713,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### A green room is not cut; a burned stage of a stage re-cuts its parent once (`lifecycle.measure_at_budget_edge`, `lifecycle.parent_recut`, 2026-11-03)
 - Rule (task lifecycle plan step C1): at the action-budget edge (`handover.end_over_action_budget`) a head the record has not measured gets ONE run of
+  the task check OFF the events loop (a daemon thread per room, `handover._edge_start`; it waits while another rig step - the merge loop's own run - works
+  on the room, so two runs of one room's check never overlap). While it is pending the room is not cut; still pending after `EDGE_DEADLINE_S` (30 min,
+  `waits.EDGE_MEASURE_DEADLINE_S`) it is cut as before. Only a record that names a check (`check_cmd`). The run is
   the task check (`handover.green_at_the_edge` -> `gate.check.check_gate_run`, stamped `budget_edge_check` before the run); green on the room's head =
   no cut, the room reports and the gate goes on. A head already measured, a task with no check, or the setting off: the record decides, as before.
 - Rule (C2): a base's own failures are the per-head base-failures store (`config.BASE_FAILURES`), read by `gate.basered.base_failures` (never a run);
