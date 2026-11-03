@@ -25,7 +25,7 @@ generated_by: measurement
 proposed_on: 2026-10-03
 priority: P1
 estimate_h: 2
-triage: "Items 1 and 4 done: chain_deadline max_retries=0 (4d4508c0 (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»), chain_deadline.py:317, test_chain_deadline_overrun) and Mistral empty-turn repair (test_strip_thinking_mistral_empty_turn). Items 2-3 (strong distinct, router head ban) not on line; live checks open (2026-10-18)"
+triage: "Items 1 and 4 done: chain_deadline max_retries=0 (4d4508c0 (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»), chain_deadline.py:317, test_chain_deadline_overrun) and Mistral empty-turn repair (test_strip_thinking_mistral_empty_turn). Items 2-3 (strong distinct, router head ban) not on line; live checks open (2026-10-18). 2026-11-03 (core a848229): items 1, 2, 4 done (chain_deadline and the stream cut at the chain budget 8e41a11; `strong` kept apart from `code` by `lane_roles.apart_from`, commits per the 11-02 triage 2f1e7a9, cf3e38a, not re-read; Mistral repair); item 3 NOT done - no auto-router head ban in core (`is_auto_router`/`no_router_head` do not exist, `openrouter/free` is still a head candidate in modelplan/chain.py); item 5 live checks open"
 ---
 
 # Gateway chains overrun, and `strong` repeats the room's model

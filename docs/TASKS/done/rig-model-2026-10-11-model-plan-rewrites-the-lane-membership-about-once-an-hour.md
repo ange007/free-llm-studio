@@ -1,4 +1,6 @@
 ---
+status: done
+closed: 2026-11-03
 id: rig-model-2026-10-11-model-plan-rewrites-the-lane-membership-about-once-an-hour
 project: free-llm-studio
 source: measurement
@@ -106,3 +108,11 @@ Carry-over (verifier): the source's own items are still open and are not in this
 Measured 2026-10-26 on CT 104 (litellm-reload-why, 7 days): 126 "restarted and ready", of which 102 are why=model-plan (acceptance: fewer than 40); by day 10-20 24, 10-21 10, 10-22 21, 10-23 26, 10-24 31, 10-25 8, 10-26 4. Hysteresis (a1d47701, 2f06268e) and deferral (7b6953d3, a4348ead) are installed and not enough; the lower 10-25/10-26 counts coincide with the quiesce/rename window, not a fix. No restart count is published.
 
 **2026-10-26 (core 1fcf834, pinned 9173df81):** 146 proxy starts in 7 days on 104 (106 planner, 19 installs/operator, 20 outside litellm-reload). Fix: rpm/tpm applied live (live_timeout.apply_rates from chain_deadline), the 6 h soft restart removed; litellm-reload compares config.yaml with a record of what the proxy started with and logs why it declines a live apply; one head-tenure rule (model_info.head_since, stability.dwell_hours 24 h). Replay of the week: 24 restarts instead of 146, none from the planner (target < 40 met in simulation). Live proof: gateway-restarts.json per-day counts a week after the ship.
+
+## Outcome (2026-11-03)
+
+Closed as done, measured read-only on LXC 104 on 2026-11-03.
+
+- Acceptance (fewer than 40 `restarted and ready` with why model-plan in 7 days): `journalctl -t litellm-reload-why --since '7 days ago'` shows 7 restarts of every cause (11-01 3, 11-02 1, 11-03 3), 3 of them naming model-plan. The published per-day count `/etc/litellm/gateway-restarts.json` reads 10-18 34, 10-19 23, 10-20 24, 10-21 13, 10-22 22, 10-23 29, 10-24 32, 10-25 21, 10-26 6, 10-27 1, 10-31 2, 11-01 5, 11-02 7, 11-03 1: 15 restarts of every cause in 10-28..11-03, against 102 model-plan restarts in the week to 10-26. The "restart count is published" item of the merged task is met by that file.
+- What closed it: hysteresis a1d47701, 2f06268e; deferral 7b6953d3, a4348ead; core 1fcf834 (rpm/tpm applied live by `live_timeout.apply_rates`, the 6 h soft restart removed, one head-tenure rule `model_info.head_since` with `stability.dwell_hours`), pinned 9173df81; `litellm-reload` declines a restart when config.yaml equals what the proxy started with.
+- Left: nothing required. The carried "24 h with no restart whose only delta is a fallback reorder" is consistent with the counts above (no day over 7 since 10-27); it was not re-proved with a delta classifier.

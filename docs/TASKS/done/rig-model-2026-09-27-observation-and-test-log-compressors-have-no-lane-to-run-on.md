@@ -1,9 +1,10 @@
 ---
+status: done
+closed: 2026-11-03
 id: rig-model-2026-09-27-observation-and-test-log-compressors-have-no-lane-to-run-on
 project: free-llm-studio
 source: measurement
 severity: minor
-status: proposal only - no lane built, no model-plan/providers.yaml change made
 evidence:
   - "docs/research/2026-09-27-small-models-in-rooms.md (same day, same brief): options 2 (context/
     observation compressor) and 3 (test runner/log digester) are the top-ranked pilots (score 8.0/8.0,
@@ -138,3 +139,9 @@ out), matching the brief's "tool-capable not required."
   measured conclusion; the benchmark's own latency/survival numbers should set them.
 - Running the benchmark - this file proposes the method and the candidate pool; it does not execute
   either, per the brief that generated it ("propose, do not build").
+
+## Outcome (2026-11-03)
+
+Closed as stale: the problem it names, that a compressor has no lane to run on, is gone. A `condense` lane exists in core (`litellm/lane_roles.py:121`, a default lane, no tool-call gate), and the condenser summary runs on it (34f42cd8, see `rig-canvas-2026-10-04-the-weakest-model-decides-what-the-room-remembers`).
+
+- Left: the benchmark and any model-based trimming of a single oversized observation or test log (the proposal's own acceptance) were never run; the hard byte cap (`obs-cap`) does that job without a model. If model-based trimming is wanted, it would run on `condense`; file a task then, with the 10-log benchmark as evidence.

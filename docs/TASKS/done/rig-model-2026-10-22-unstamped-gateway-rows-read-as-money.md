@@ -1,4 +1,6 @@
 ---
+status: done
+closed: 2026-11-03
 id: rig-model-2026-10-22-unstamped-gateway-rows-read-as-money
 project: free-llm-studio
 source: operator
@@ -20,3 +22,10 @@ proposed_on: 2026-10-22
 
 46 of 123 deployments in the live config have no `model_info.price_class`. They read as `unknown` (money) now, which is the safe direction but hides lanes the rig means to use freely (`fast`, `snippet`).
 Stamp them where the planner writes them (or remove the unused ones), then let `ai_command` read the class and drop its list of lane names.
+
+## Outcome (2026-11-03)
+
+Closed as done for the core half, checked against core a848229. Acceptance (3), the `ai_command` half, is NOT done; it continues under its own task.
+
+- (1), (2), (4): `litellm/modelplan/writer.py:467 stamp_price_class` (called from `modelplan/write.py:359`) stamps every row the planner did not generate, by `identity.price_class` from the catalogue row or the account and never from the row's own cost fields (so a pay-as-you-go `last-chance` row is not free); a row nothing can judge is `unknown`, counted as money. Core test `tests/price-class-every-row.py`. Live read in this file's own evidence: /model/info on 104, 2026-10-25, 167 rows, all stamped (free 163, included 4). Commits: baf8f55, 4355eed.
+- Left: (3) `devtools-stacks/canvas-workspace/ai_command.py:142` `lane_is_priced` still reads `paid_lanes` from `ai-tasks.json:4`; both are baked into the sandbox image. Moved to `docs/TASKS/proposed/rig-canvas-2026-10-25-ai-command-reads-the-price-class-after-an-image-rebuild.md` (ready patch in docs/TASKS/evidence/).

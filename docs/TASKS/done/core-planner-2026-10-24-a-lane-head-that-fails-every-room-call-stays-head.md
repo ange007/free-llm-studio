@@ -1,4 +1,6 @@
 ---
+status: done
+closed: 2026-11-03
 id: core-planner-2026-10-24-a-lane-head-that-fails-every-room-call-stays-head
 project: free-llm-studio
 source: review
@@ -19,3 +21,10 @@ estimate_h: 3
 The planner keeps gemini-3.7-flash at the head of `review` and `plan` while every call it gets from agent rooms fails, so the chain's
 fallback links do the work. For a reviewer this means a weaker model answers than the one picked. Find why the health/rating signal
 does not reach the head choice (core planner) and make a head that fails room calls step down from the data.
+
+## Outcome (2026-11-03)
+
+Closed as done, checked against core a848229 (the ref in the core clone; a fetch could not be run from the isolated worktree, and the ref equals the pin).
+
+- The head steps down from the data: `litellm/modelplan/stability.py:248 step_off_failing_head` (a head that answered under half of its recent calls on the lane, `answering.head_failing`, gives way to the first link that may lead and goes behind the working links; no provider or model name in code), called from `modelplan/chain.py:648`; rules in policy `head_failing:`. Test: core `tests/head-failing.py`. Commits named in the triage: 2230fe6, 7bfb9b5, and the timeout leg 909a975, 560cf3a, 7ecaf2b.
+- Left: the last acceptance clause is an operating check, not code: the bridge log line 'answered by ..., not by ... that was asked' should be rare over a day. Not measured here; if the re-asks stay frequent, file a new task with the lane and the window.

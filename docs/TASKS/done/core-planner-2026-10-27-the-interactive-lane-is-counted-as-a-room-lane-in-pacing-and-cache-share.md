@@ -1,4 +1,6 @@
 ---
+status: done
+closed: 2026-11-03
 id: core-planner-2026-10-27-the-interactive-lane-is-counted-as-a-room-lane-in-pacing-and-cache-share
 project: free-llm-studio
 source: measurement
@@ -21,3 +23,10 @@ the lane a person's tool uses is mixed into the room statistics: the step size t
 table. `lane_served.room_lanes()` is the one definition that already excludes it.
 
 The rig-side tests are right and stay red until the core is fixed; they are the baseline's short justified list.
+
+## Outcome (2026-11-03)
+
+Closed as done, checked against core a848229.
+
+- `cache_share.agent_lanes` (`litellm/cache_share.py:65`) returns `lane_roles.loop_lanes(pol)`, and `loop_lanes` (`lane_roles.py:269`) is shape `loop` and `room_may_run`, so `interactive` is out. `quota-watch step_lanes` (`litellm/quota-watch:339`) filters its lanes through `lane_roles.room_may_run`. Core `tests/interactive-lane.py:403` asserts `agent_lanes({})` excludes `interactive` and equals `loop_lanes({})`. Commit named in the triage: dc5fc71.
+- Left: nothing. The rig-side tests (`test_cache_share.py`, `test_gateway_review_2026_10_06_pacing.py`) were not run here (no test runs outside the 109/105 slots); they leave the baseline's justified-red list when the next full suite on 109 is green.

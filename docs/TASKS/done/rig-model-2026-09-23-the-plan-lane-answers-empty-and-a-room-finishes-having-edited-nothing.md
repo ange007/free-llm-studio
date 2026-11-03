@@ -1,4 +1,6 @@
 ---
+status: done
+closed: 2026-11-03
 id: rig-model-2026-09-23-the-plan-lane-answers-empty-and-a-room-finishes-having-edited-nothing
 project: free-llm-studio
 source: measurement
@@ -32,3 +34,9 @@ no edit, and a `finished` that reads exactly like the rooms that did work.
 ## Re-measured 2026-10-13: not reproducing
 
 56 rooms in 7 days. The longest run of empty replies is 2 (the original runs were 81 and 50). Every room that got empty replies kept editing, so the existing nudge recovers. The guard is still missing; if it is built, use N of about 8 to 10 through `rotate_worker`. Downgraded to P2.
+
+## Outcome (2026-11-03)
+
+Closed as stale: not reproducing. The file's own re-measure of 2026-10-13 (56 rooms in 7 days) found the longest run of empty replies at 2 against the original 81 and 50, and every room that got empty replies kept editing, so the existing nudge recovers. That measurement was not repeated today.
+
+- Left: the guard (stop a room as `error` after N consecutive empty replies, N 8 to 10, through `rotate_worker`) was never built. It is not filed again; if rooms finish with no edit and a run of empty replies, file a new task with the room ids and the serving deployment (spend log by room key).

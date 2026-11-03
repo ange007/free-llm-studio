@@ -1,4 +1,6 @@
 ---
+status: done
+closed: 2026-11-03
 id: rig-model-2026-10-04-a-lane-is-a-role-and-a-variant-is-a-model
 project: free-llm-studio
 source: owner
@@ -66,3 +68,9 @@ Rebase the branch onto origin/main first: rigcore, review-server and model-plan 
 ## Audit 2026-10-26 (REAL)
 
 Still open: no variant_model in modelplan or rigcore; only switch_for_outage exists; variants live on a held branch (ab3c94ad, a624d66f). Large design; overlaps rig-model-2026-10-03-a-room-talks-to-three-models.
+
+## Outcome (2026-11-03)
+
+Closed as a duplicate of `rig-model-2026-10-03-a-room-talks-to-three-models`: same goal (a room keeps one model, a change of model is a recorded event, the ladder and the reviewer really change model). That task carries it by another mechanism, the gateway's `room_sticky` pin, `served_models` on the goal record and `model_switches`; core also keeps `strong` apart from `code` (`lane_roles.apart_from`, CHANGELOG 2026-10-31).
+
+- Left: the `<role>-v1..vN` variant aliases exist only on the held branch (ab3c94ad, a624d66f) and are not wanted on top of `room_sticky`. The per-variant statistics (s4) are not built; per-model outcome statistics are the nearest existing thing. File a new task if per-model-per-role outcome reports are wanted.
