@@ -30,6 +30,7 @@ import rigcore.common.waits as _waits
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
+import rigcore.common.settings as _settings
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 from rigcore import git as _git
@@ -236,11 +237,38 @@ def breaker_settle(project, folder=None, now=None):
     new = breaker_new_failures(pending[0].get("before"), after)
     if new is None:
         return "unmeasured"
+    if new and _settings.get("breaker.remeasure_red"):
+        new = breaker_confirm(project, head, pending[0], new)
+        if new is None:
+            return "unmeasured"
     if not new:
         breaker_forget(project, folder)
         return "green"
     breaker_trip(project, pending, BREAKER_KIND_RED, new, head=head, folder=folder, now=now)
     return "tripped"
+
+
+def breaker_confirm(project, head, entry, new):
+    """The failures of `new` that a second look still calls the merge's: `after` measured once more (`failures_on_base(fresh=True)`: a flapping base
+    test is red once and green the next run, 2026-11-03 efi) and the baseline read again from the store (the base before the merge may have been measured
+    since the watch began). A failure stays only when it is new in both looks. None when the second measurement gave no verdict (asked again later);
+    `breaker.remeasure_red` off skips this and trusts the first look."""
+    try:
+        after = _onbase.failures_on_base(project, head, _config.BASE_FAILURES, fresh=True)
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("breaker:", "%s: the base was not measured again: %s" % (project, str(e)[:100]))
+        return None
+    entry = entry or {}
+    before = _before_of(project, entry.get("base_before"), (entry.get("before") or {}).get("vs_base"))
+    if not before.get("known"):
+        before = entry.get("before")                              # the store no longer says: the baseline taken at the merge stands
+    again = breaker_new_failures(before, after)
+    if again is None:
+        return None
+    kept = [name for name in new if name in again]
+    if len(kept) != len(new):
+        _common.log("breaker:", "%s: %d of %d new failures did not repeat or are red on the base before the merge - not the merge's" % (project, len(new) - len(kept), len(new)))
+    return kept
 
 
 def breaker_forget(project, folder=None):
@@ -348,6 +376,6 @@ def breaker_resume(folder=None, now=None):
 
 
 __all__ = ['BREAKER_FILE', '_BREAKER_LOCK', '_BREAKER_RUNNING', '_before_of', '_failures_text', '_landed', '_mark_attempt', '_store_update', '_trip_texts', 'BREAKER_KEPT_FAILURES', 'BREAKER_KIND_RED', 'BREAKER_KIND_REVERTED', 'BREAKER_NAMED_FAILURES', 'BREAKER_SETTLE_MAX_S', 'BREAKER_SETTLE_RETRY_S', 'breaker_after_merge',
-           'breaker_after_revert', 'breaker_forget', 'breaker_hold_text', 'breaker_listed', 'breaker_new_failures', 'breaker_path', 'breaker_read',
+           'breaker_after_revert', 'breaker_confirm', 'breaker_forget', 'breaker_hold_text', 'breaker_listed', 'breaker_new_failures', 'breaker_path', 'breaker_read',
            'breaker_recheck', 'breaker_reset', 'breaker_resume', 'breaker_settle', 'breaker_settling', 'breaker_spawn', 'breaker_trip',
            'breaker_tripped', 'breaker_watch']

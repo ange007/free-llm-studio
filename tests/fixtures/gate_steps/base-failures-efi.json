@@ -1,0 +1,24 @@
+{
+ "components/vue-edit-form-inputs|da509fb3fec5c3e721575ea48b1d98f96e7a1729": {
+  "state": "red",
+  "ids": {
+   "holds the build and the three documents, nothing else": 1,
+   "vue3 unit/build/pack-smoke.spec.ts > the tarball > holds the build and the three documents, nothing else": 1
+  },
+  "line": "`npm test`: код 1",
+  "at": 1793740448.2236552,
+  "head": "da509fb3fec5c3e721575ea48b1d98f96e7a1729",
+  "remeasured": true,
+  "was": "green"
+ },
+ "components/vue-edit-form-inputs|8e6ca8748fade3ed992fb25e0909bbd211edf1fe": {
+  "state": "red",
+  "ids": {
+   "holds the build and the three documents, nothing else": 1,
+   "vue3 unit/build/pack-smoke.spec.ts > the tarball > holds the build and the three documents, nothing else": 1
+  },
+  "line": "`npm test`: код 1",
+  "at": 1793740447.2915535,
+  "head": "8e6ca8748fade3ed992fb25e0909bbd211edf1fe"
+ }
+}

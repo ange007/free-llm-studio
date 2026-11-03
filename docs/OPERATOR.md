@@ -1772,6 +1772,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`base_before` on the merge's ledger line, read from `base-failures.json`; unknown means green, unless the gate itself accepted a
   red-only-where-the-base-is-red run, then no verdict). A test failing more times than before, or a suite that no longer loads, trips
   the breaker; so does the owner reverting an automatic merge from its card. A red the merge did not add never trips it.
+- A flapping base test is not a merge (`breaker.remeasure_red`, default on, 2026-11-03): a red `after` with ids the baseline lacks is measured once more
+  (`failures_on_base(fresh=True)`) and the base before the merge is read again from the store (`breaker_confirm`); the breaker trips only on a failure that is
+  new in both looks. A second measurement with no verdict is asked again later, a baseline unknown stays no trip. Off: the first look trips. (efi,
+  2026-11-03 21:14: `pack-smoke > holds the build...` was red on 9 of 16 base heads, merge 37243fdb tripped it.)
 - What a trip does: auto-merge in that project stops; every mergeable task of it becomes the owner's merge card with the reason
   (`automerge_hold` kind `breaker`, picked up by `cause.gate_of`, within one pass); ONE notice names the merge (task, sha) and the new
   failures. Until the merge is measured the next automatic merge into the project waits (a suite run), so the first bad merge is the last.

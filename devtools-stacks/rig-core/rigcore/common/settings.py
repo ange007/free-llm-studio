@@ -282,6 +282,21 @@ SETTINGS = (
     Setting("lifecycle.parent_recut", "bool", True, "operator", reload="tick",
             owner="rigcore.common.parked.recut_state (owner_hold_detail, lanes.end_ladder), rig-autodispatch's picking (split.run_split recut)",
             page={"section": "operator"}),
+    # 2026-11-03 (merge gate plan, steps 1-3). breaker.remeasure_red: the efi breaker tripped on a base test that is red on 9 of 16 base heads (a flap). On: a red
+    # base after an automatic merge is measured once more and the baseline read again; trip only when the same new failure repeats. Off: the first look trips.
+    Setting("breaker.remeasure_red", "bool", True, "operator", reload="read",
+            owner="rigcore.merge.breaker (breaker_settle -> breaker_confirm)",
+            page={"section": "operator"}),
+    # rounds.reset_once: 80 of 192 round resets in 14 days repeated the same reset in the same room. On: a room is reset once per set of reasons; a repeat keeps the
+    # head, goes on to review with the outside files named in the reviewer's brief. Off: every worse head is reset.
+    Setting("rounds.reset_once", "bool", True, "operator", reload="read",
+            owner="rigcore.gate.rounds.round_regression_check, rigcore.review.brief (guard_block)",
+            page={"section": "operator"}),
+    # rounds.scope_own_over_base: outside the task = the branch's own changes over the base minus the best round's files; docs/TASKS, docs/plans and the hygiene
+    # generated/junk set are never scope. Off: the two-dot round diff and the room's own task file only.
+    Setting("rounds.scope_own_over_base", "bool", True, "operator", reload="read",
+            owner="rigcore.gate.rounds (outside_task, worse_reasons)",
+            page={"section": "operator"}),
     Setting("theme", "choice", "system", "look", scope="browser",
             options=("dark", "light", "system"),
             page={"section": "appearance"}),
