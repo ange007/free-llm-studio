@@ -324,10 +324,10 @@ HEAD_FAILING_MAX_AGE_HOURS = 6
 HEAD_FAILING_STREAK = 2
 # ...and a head that answers but runs out its time on too many of the rest is failing as well (policy `head_failing.timeout_max`; 0 turns the leg off): with
 # SERVED_MIN_ATTEMPTS calls in the window, the Wilson lower bound of the share that ran out their time with no answer (a stream with no first token by its row's
-# timeout, a timeout, a call held until the client hung up) over this. It is the share of a head's calls the time-box lets a lane cut (TIMEBOX_MAX_CUT_SHARE):
+# timeout, a timeout, a call held until the client hung up) over this. 0.10, under the time-box's cut share (TIMEBOX_MAX_CUT_SHARE, 0.15) on purpose: a cut here costs the whole timeout, and measured 2026-11-03 on one gateway a head cut on 14 to 18 percent of its calls never had a bound over 0.15 (0.112 over 12 h of 368 calls, 0.150 over 24 h of 836) and led its lanes all day; at 0.10 the replay of the day marked it for 8 to 11 of 12 h and left healthy busy heads (1 to 2 percent) alone. One number for how often a head may be cut before its answer starts is no longer shared with the box:
 # one number for "how often may a head be cut before its answer starts", whether the cut is the box's or the row's timeout. Measured 2026-11-02 on one gateway:
 # a review head answered 46 of its 77 calls in three hours (over SERVED_MIN_ANSWERED, never marked) and ran out its 120 s on the other 31.
-HEAD_FAILING_TIMEOUT_MAX = TIMEBOX_MAX_CUT_SHARE
+HEAD_FAILING_TIMEOUT_MAX = 0.10
 # ...judged over this many hours of the lane's calls (policy `head_failing.timeout_hours`; 0 = the window alone): a head a lane asks a few times an hour has too few calls in one hour for a bound to clear the
 # line. Measured 2026-11-03 on one gateway: a head cut on 21 of its 141 review calls in 12 h (14.9%), at most 46 in an hour and under 15 in half of them. Six hours is HEAD_FAILING_MAX_AGE_HOURS: a
 # mark rests on what the head did lately, so a head that has answered in time since it was marked is let go within hours, not a day. One route is not judged by its calls on another lane: the same route

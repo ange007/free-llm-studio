@@ -6,10 +6,10 @@ deployment's timeout of 120 s") on two routes, and one of them was the head of `
 hours and ran out its 120 s on the other 31, so every room call on the lane waited two minutes on it about two times in five before the next link
 answered. The failing mark of `model-plan --adapt` (`latency_plan.failing_verdict`, the one rule that steps a head that fails its calls off its lane)
 asked only "did it answer under half", and the head stayed. The mark now has a timeout leg: with `min_calls` calls in the window, the Wilson lower
-bound of the share that ran out their time over `timeout_max` (policy `head_failing.timeout_max`, default the time-box's own cut share). No provider
+bound of the share that ran out their time over `timeout_max` (policy `head_failing.timeout_max`, default 0.10). No provider
 and no model is named anywhere. Plain assertions: `python3 tests/head-timing-out.py`.
 
-  1. the number is data: `head_failing_rules` carries `timeout_max`, the time-box's cut share by default, the policy's when it says so, 0 turns it off
+  1. the number is data: `head_failing_rules` carries `timeout_max`, 0.10 by default, the policy's when it says so, 0 turns it off
   2. the evidence: the review head of 17 answers in 33 (16 timeouts) is marked failing on its lane; the link that answered is not; with the leg off it is not
   3. a thin or healthy sample does not mark: 2 timeouts of 7, 5 of 37, and under `min_calls` calls the streak rule alone decides
   4. an empty answer is a failure of the share, never a timeout: 16 empty answers of 33 do not mark by the timeout leg
@@ -76,8 +76,8 @@ def link_rows():
 
 # ---- 1. the number is data -------------------------------------------------------------------------------------------------------------------------
 print("1. the rules")
-check("`head_failing_rules` carries `timeout_max`, by default the share of a head's calls the time-box lets a lane cut (one number for both)",
-      RULES.get("timeout_max") == getattr(settings, "HEAD_FAILING_TIMEOUT_MAX", None) == settings.TIMEBOX_MAX_CUT_SHARE, RULES.get("timeout_max"))
+check("`head_failing_rules` carries `timeout_max`, 0.10 by default (a head cut on 14 to 18 percent of its calls is clearly over it over a few hours; the time-box's 0.15 is not the line)",
+      RULES.get("timeout_max") == getattr(settings, "HEAD_FAILING_TIMEOUT_MAX", None) == 0.10, RULES.get("timeout_max"))
 own = answering.head_failing_rules({"head_failing": {"timeout_max": 0.3}})
 off = answering.head_failing_rules({"head_failing": {"timeout_max": 0}})
 bad = answering.head_failing_rules({"head_failing": {"timeout_max": "often"}})
@@ -122,12 +122,12 @@ check("`build_stats` keeps the lane's timeouts apart from its other failures", l
 print("5. back when it answers in time")
 _f, _r, marked = marks(spend(17, 16) + link_rows())
 after = NOW + 3 * 3600
-found, report, _c = marks(spend(17, 3, at=after - 60), cfg=marked, now=after)
-check("after the dwell, 17 answers of 20 with 3 timeouts (15%, at the share) clear the mark, and the planner is told",
+found, report, _c = marks(spend(18, 2, at=after - 60), cfg=marked, now=after)
+check("after the dwell, 18 answers of 20 with 2 timeouts (10%, at the share) clear the mark, and the planner is told",
       found == {} and report["failing"] == [("review", HEAD, False)], (found, report["failing"]))
 _f, _r, marked = marks(spend(17, 16) + link_rows())
-found, _r, _c = marks(spend(16, 4, at=after - 60), cfg=marked, now=after)
-check("...while 4 timeouts of 20 (20%: over the share, not clearly over it) keep it as it was - between the two there is no flap", found == {("review", HEAD): True}, found)
+found, _r, _c = marks(spend(17, 3, at=after - 60), cfg=marked, now=after)
+check("...while 3 timeouts of 20 (15%: over the share, not clearly over it) keep it as it was - between the two there is no flap", found == {("review", HEAD): True}, found)
 soon = NOW + 1800
 _f, _r, marked = marks(spend(17, 16) + link_rows())
 found, _r, _c = marks(spend(20, 0, at=soon - 60), cfg=marked, now=soon)
@@ -178,13 +178,13 @@ found, _r, _c = marks(spaced(pattern(18, {1, 3, 5, 7, 9, 11, 13}), lane="review"
 check("it is judged per lane: the same route answering every call on another lane is marked on `review` only", found == {("review", HEAD): True}, found)
 
 _f, _r, marked = marks(THIN + link_rows())
-soon, later = NOW + 2.5 * 3600, NOW + 3 * 3600
+soon, later = NOW + 2.5 * 3600, NOW + 4 * 3600
 found, _r, _c = marks(THIN + spaced(["ok"] * 6, hours=0.5, end=soon - 60), cfg=marked, now=soon)
 check("a mark stays after the dwell while the window still holds over the line's share of timeouts (3 of 17), though the last hour answered in full",
       found == {("review", HEAD): True}, found)
 _f, _r, marked = marks(THIN + link_rows())
 found, report, _c = marks(THIN + spaced(["ok"] * 6, hours=0.5, end=later - 60), cfg=marked, now=later)
-check("...and clears once the window is at the line (2 of 15), the planner told", found == {} and report["failing"] == [("review", HEAD, False)], (found, report["failing"]))
+check("...and clears once the window is at the line (1 of 12), the planner told", found == {} and report["failing"] == [("review", HEAD, False)], (found, report["failing"]))
 
 print("")
 if failed:

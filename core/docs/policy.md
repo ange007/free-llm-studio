@@ -144,7 +144,7 @@ head_failing:
   dwell_minutes: 120     # a mark stands at least this long
   max_age_hours: 6       # a mark with no calls to judge it by is let go after this
   streak: 2              # with fewer than min_calls calls: this many failures in a row mark it, as many answers in a row clear it
-  timeout_max: 0.15      # the share of calls that may run out their time (default 0.15, the share the time-box may cut); 0 = no timeout leg
+  timeout_max: 0.10      # the share of calls that may run out their time (a Wilson lower bound over it marks; default 0.10); 0 = no timeout leg
   timeout_hours: 6       # the timeout leg reads the lane's calls over this many hours (at least window_minutes); 0 = the window alone
 ```
 
