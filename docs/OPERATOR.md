@@ -1108,6 +1108,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: use `--dry-run` first. Install several consecutive commits together once per batch, then run the live
   checks once.
 
+### A new room starts on any fit link of its lane, not all on the head (`room_start`, 2026-11-03)
+- Rule: the planner writes `model_info.room_start` weights on the links of a lane it would let lead (core `stability.room_start_fit`; the
+  head bars stay the planner's), books each link its share of the lane's demand, and `room_sticky` picks a new agent room's HOME by a
+  weighted rendezvous hash of its key over those links minus live holds (quota, cooldown, failing mark); every pin rule returns to the
+  home. Clients (IDE keys) keep the head. Policy `room_start.mode`: `equal` (default, owner), `rating`, `outcome` (shadow), `off`
+  (today's behaviour, proven identical); `room_start.ab: [equal, off]` buckets rooms for a concurrent A/B. Each covered request carries
+  `spend_logs_metadata.rig_room_start` (mode, home, home_model, start, fit, first). Design: docs/research/2026-11-03-room-start-spread-design.md.
+- Apply: a lane whose fit set is one link is unchanged (on 2026-11-03 only `reasoning` had two). Read the A/B by mode and home_model:
+  rooms, success share, cache share of first calls, cuts and 429s.
+
 ### A working room is told its budget (`nudges.nudge_budget`)
 - Rule: the bridge sends a running work room one fixed-wording message at 50, 75 and 90 percent of the larger of its steps/`max_iterations`
   and its chain's calls/call ceiling (`common.budget`, setting `BUDGET_RUNGS`, `off` disables): numbers, "wrap up", run the DONE WHEN calls, report.

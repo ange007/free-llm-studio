@@ -208,7 +208,7 @@ model_list:
     timeout: 90
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 3
+    rpm: 5
   model_info:
     id: gemini-35-flash
     price_class: free
@@ -219,7 +219,7 @@ model_list:
     timeout: 90
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 3
+    rpm: 5
   model_info:
     id: vision-gemini
     price_class: free
@@ -230,7 +230,7 @@ model_list:
     timeout: 90
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 3
+    rpm: 5
   model_info:
     id: auto-gemini
     price_class: free
@@ -559,6 +559,10 @@ model_list:
     price_class: free
     client: agent
     free: true
+    room_start:
+      equal: 0.9964
+      rating: 48.6221
+      outcome: 48.6221
 - model_name: code-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -585,6 +589,10 @@ model_list:
     price_class: free
     client: agent
     free: true
+    room_start:
+      equal: 1.0
+      rating: 52.3
+      outcome: 52.3
     since: 1788791400
 - model_name: code-fb3
   litellm_params:
@@ -627,7 +635,7 @@ model_list:
     price_class: free
 - model_name: review-fb2
   litellm_params:
-    model: gemini/gemini-3.5-flash
+    model: gemini/gemini-3.5-flash-lite
     timeout: 120
     api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
@@ -639,7 +647,6 @@ model_list:
     client: 'no'
     chain_budget: 300
     free: true
-    since: 1788791400
 - model_name: review-fb1
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -1540,7 +1547,7 @@ model_list:
     since: 1788791400
 - model_name: review
   litellm_params:
-    model: gemini/gemini-3.5-flash
+    model: gemini/gemini-3.5-flash-lite
     timeout: 120
     api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
@@ -1553,7 +1560,6 @@ model_list:
     client: 'no'
     chain_budget: 300
     free: true
-    since: 1788791400
 - model_name: reasoning
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b

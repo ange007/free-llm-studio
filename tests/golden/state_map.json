@@ -17,6 +17,7 @@
  },
  "BOOKED": {
   "readers": [
+   "free_share",
    "lead_reasons",
    "measures",
    "provider_headroom",
@@ -131,6 +132,7 @@
    "outcome_applied",
    "outcome_class",
    "outcome_notes",
+   "outcome_share",
    "outcome_signs",
    "outcome_words"
   ],
@@ -176,6 +178,14 @@
   "writers": [
    "gather",
    "quota_rows"
+  ]
+ },
+ "ROOM_START": {
+  "readers": [
+   "stamp_room_start"
+  ],
+  "writers": [
+   "_book"
   ]
  },
  "ROUTE_MISSING_SAID": {
