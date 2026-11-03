@@ -15,6 +15,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskconflict as _taskconflict
 import rigcore.gate.followups as _followups
 import rigcore.gate.consumers as _consumers
 import rigcore.gate.check as _check
@@ -34,23 +35,30 @@ from rigcore import outcome as _outcome
 
 
 def merge_tree_clean(projects, branch):
-    """(clean?, detail) per `git merge-tree --write-tree`, which changes nothing - None: could not tell."""
+    """(clean?, detail) per `git merge-tree --write-tree`, which changes nothing - None: could not tell. A conflict only in task files is clean:
+    the merge takes the base's copy of them (`common.taskconflict`; with no task named, a `done/` path is never one)."""
+    tasks_only = False
     for project in (projects or []):
         root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
         command = _git.base_branch_cmd(root) + (
             'OUT=$(git -C %s merge-tree --write-tree --name-only --no-messages "$BASE" %s 2>&1); '
-            'echo "RC:$?"' % (root, branch))
+            'echo "RC:$?"; echo "$OUT" | tail -n +2 | grep -v "^$" | head -40 | sed s/^/F:/' % (root, branch))
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": command, "timeout": 120}) or {}
         except Exception as e:                                    # noqa: BLE001
             return None, "%s: не перевірив (%s)" % (project, str(e)[:80])
-        rc = ""
+        rc, files = "", []
         for line in str(out.get("stdout") or "").splitlines():
             if line.startswith("RC:"):
                 rc = line.split(":", 1)[1].strip()
+            elif line.startswith("F:") and line[2:].strip():
+                files.append(line[2:].strip())
+        if rc == "1" and _taskconflict.kind(files) == _taskconflict.TASK_FILES:
+            tasks_only = True                                     # the squash takes the base's copy of the task files
+            continue
         if rc != "0":
             return False, "%s: злиття в базу дасть конфлікт" % project
-    return True, "чисто (git merge-tree)"
+    return True, "чисто (git merge-tree)" + ("; конфлікт лише у файлах задач - візьметься копія бази" if tasks_only else "")
 
 
 def automerge_runaway_cap(projects):

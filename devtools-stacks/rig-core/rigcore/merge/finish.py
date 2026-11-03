@@ -23,6 +23,8 @@ from rigcore import git as _git
 import rigcore.merge.dirt as _dirt
 import rigcore.merge.policy as _policy
 import rigcore.merge.squash as _squash
+import rigcore.gate.landing as _landing
+import rigcore.common.taskconflict as _taskconflict
 from rigcore import outcome as _outcome
 import rigcore.merge.conflicts as _conflicts
 from rigcore import canvas as _canvas
@@ -614,6 +616,13 @@ def _conflict_result(cid, project, branch, title, conflict_files):
                       "rejected": "пропозицію вже відхилено"}[entry["state"]]
         _common.log("merge:", "%s конфлікт у %s, стан %s - не дублюю" % (project, bconf, entry["state"]))
         return _code.CONFLICT, "розійшлись: %s (%s)" % (bconf, state_word)
+    if _landing.conflict_state(fresh_row, project, conflict_files, "") == _taskconflict.TASK_DONE_STATE:
+        # the task is done on the base already (its own done/ file conflicts): nothing to resolve - no resolver, no round; the task-done sweep
+        # (`superseded.run_done`) closes the room and keeps its branch
+        conflicts[project] = {"key": key, "files": list(conflict_files), "state": _taskconflict.TASK_DONE_STATE}
+        _records.update_goal(cid, lambda fresh: fresh.update(conflicts=dict(fresh.get("conflicts") or {}, **{project: conflicts[project]})) or fresh)
+        _common.log("merge:", "%s: conflict in %s - the task is already done on the base: no resolver, the branch is closed as done" % (project, bconf))
+        return _code.CONFLICT, "розійшлись: %s (задачу вже виконано в базі)" % bconf
     conflicts[project] = {"key": key, "files": list(conflict_files), "state": "pending"}
     fresh_row["conflicts"] = conflicts
     _records.save_goal(cid, fresh_row)
@@ -647,7 +656,7 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
         if not old_target:
             return {"code": _code.NOT_MERGED, "detail": "не визначив голову базової гілки (%s)" % base_name}
         built = _canvas.oh_post("/bash/execute_bash_command",
-                                {"command": _squash.build_script(canon, scratch, old_target, branch, generated), "timeout": 300}) or {}
+                                {"command": _squash.build_script(canon, scratch, old_target, branch, generated, task_slug), "timeout": 300}) or {}
         btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
         got = _squash.read_build(btext)
         if got["added"] != "0":
@@ -662,7 +671,7 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
             prune()
             return {"code": _code.NOT_MERGED, "detail": "squash не зібрався: %s" % " ".join(btext.split())[:160]}
         if got["autogen"]:
-            _common.log("merge:", "%s: конфлікт лише у згенерованих файлах, розв'язав автоматично: %s" % (project, got["autogen"]))
+            _common.log("merge:", "%s: конфлікт лише у згенерованих файлах або файлах задач (копія бази), розв'язав автоматично: %s" % (project, got["autogen"]))
         ref = _squash.archive_ref(task_slug, branch, cid)
         rooms = [str(cid)] + ([str(row.get("inherit_of"))] if row.get("inherit_of") else [])
         text = _squash.message(task_slug or _policy.readable_subject(cid, branch, title), title, rooms, branch, got["head"], ref, why)

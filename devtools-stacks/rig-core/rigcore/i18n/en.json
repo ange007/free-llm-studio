@@ -110,6 +110,8 @@
  "common.settings.lang.choice.uk": "Ukrainian",
  "common.settings.lang.hint": "for a new browser; your own switch still wins",
  "common.settings.lang.label": "Panel language",
+ "common.settings.lifecycle.task_file_conflicts.hint": "On: a conflict only in task files takes the base's copy and the merge goes on; a task already done on the base is closed as done; a base that moved is a new failure; a branch the base outran three times is one card. Off: every conflict goes to a reconcile round.",
+ "common.settings.lifecycle.task_file_conflicts.label": "Task-file conflicts resolve themselves",
  "common.settings.notify_chat.hint": "ONE chat or topic for notices from every host. They used to go to every TG_ALLOWED_CHATS entry and arrived twice; TG_ALLOWED_CHATS is only who may talk to the bot",
  "common.settings.notify_chat.label": "Where notices go",
  "common.settings.notify_holds.label": "lane holds",

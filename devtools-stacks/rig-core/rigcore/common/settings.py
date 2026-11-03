@@ -261,6 +261,12 @@ SETTINGS = (
     Setting("review.patch_max_lines", "int", 40, "operator", min=1, max=60, reload="read",
             owner="rigcore.review.patchapply: the most added plus removed lines of a patch the rig applies itself",
             page={"section": "operator", "widget": "stepper"}),
+    # 2026-11-03 (task lifecycle plan, step A): 8 of 24 conflicts were only the task file, 3 named the task's own done/ file. On: the merge takes the base's
+    # copy of task files and goes on, a task done on the base is closed as done, a moved base is a new failure, a branch the base outruns three times is one
+    # owner card. Off: every conflict goes to a reconcile round as before.
+    Setting("lifecycle.task_file_conflicts", "bool", True, "operator", reload="read",
+            owner="rigcore.common.taskconflict (gate.landing, merge.squash, gate.refresh, common.cause, review.redgate)",
+            page={"section": "operator"}),
     Setting("theme", "choice", "system", "look", scope="browser",
             options=("dark", "light", "system"),
             page={"section": "appearance"}),

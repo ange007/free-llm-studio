@@ -15,6 +15,7 @@ rig's own commits (hygiene, autofix) and heads that survive only under an `attem
 
 import rigcore.common.refusal as _refusal
 import rigcore.common.budgets as _budgets
+import rigcore.common.taskconflict as _taskconflict
 import rigcore.common.waits as _waits
 
 AGENT_AUTHOR = "agent"                   # the identity the bridge commits a room's tree under (`git.git_commit_task`)
@@ -34,6 +35,8 @@ NONE, FIX_ROUND, NEXT_RUNG, RETRY_RUNG, OWNER, WAIT_LOOK, REREAD, NOTICE, REREVI
 # park kinds this module names (`parked.SIG_KINDS` lifts the first three by an owner edit or a once-used `cleared_on`)
 PARK_EMPTY, PARK_CHECK_UNMEASURABLE, PARK_UNREAD = "empty", "check_unmeasurable", "unread"
 PARK_RED_GATE_SAME = "red_gate_same"      # the same red gate verdict answered twice and red again: the owner's turn (an owner park, not lifted by a file edit)
+PARK_BASE_MOVES = "base_moves"              # three reconcile rounds and the base moved on again: the owner decides (`review.redgate`), one card per room
+RED_GATE_BLOCKS = (PARK_RED_GATE_SAME, PARK_BASE_MOVES)    # the blocks a red-gate sweep sets on a room and lifts with its park
 PARK_ATTEMPTS, PARK_ATTEMPTS_DAY = "attempts", "attempts_day"
 NOFINISH = "nofinish"                      # goal record: a room whose turn ended without finishing, resumed once before it counts (`supervise.nofinish`)
 PARK_BASE_RED = "base_red"                 # the task check is red on the BASE too, or dies in a file outside the task's FILES while loading: no room edit turns it green
@@ -223,18 +226,26 @@ def conflict_in_hand(entry):
 def open_merge_conflicts(row):
     """`[(project, entry)]`: the merge conflicts on the record that belong to a branch head the gate measured last (`check_head`, `test_head`, or
     `test_unmeasured_head` - the full run is not measured on a branch that does not merge into its target, `gate.landing`) and that nobody has in
-    hand (`conflict_in_hand`) - what a reconcile round answers. Keyed `<branch short head>:<base short head>`."""
+    hand (`conflict_in_hand`) - what a reconcile round answers. Keyed `<branch short head>:<base short head>`. Not a conflict of task files only, nor one
+    on a task already done on the base (`taskconflict.mechanical`): the merge takes the base's copy of a task file, and a done task is closed as done."""
     heads = [str(row.get(k) or "") for k in ("check_head", "test_head", "test_unmeasured_head") if row.get(k)]
     out = []
     for project, entry in sorted((row.get("conflicts") or {}).items()) if isinstance(row.get("conflicts"), dict) else []:
         short = str((entry or {}).get("key") or "").split(":")[0]
-        if len(short) >= 7 and any(h.startswith(short) for h in heads) and (entry or {}).get("files") and not conflict_in_hand(entry):
+        if (len(short) >= 7 and any(h.startswith(short) for h in heads) and (entry or {}).get("files") and not conflict_in_hand(entry)
+                and not _taskconflict.mechanical(entry, str(row.get("task") or ""))):
             out.append((project, entry))
     return out
 
 
+def conflict_key(files, base_head):
+    """The identity of a conflict with the base (`red_gate_reason`'s `base` items, `review.redgate.red_gate_signature`): the conflicting files AND the
+    base head they conflicted against - a base that moved is a new failure, never "the same" one."""
+    return "%s@%s" % (",".join(sorted(str(f) for f in files or ())), str(base_head or "")[:12])
+
+
 def red_gate_reason(goal_row):
-    """The room's own red gate while its review is ok or absent, as `[(source, line, excerpt), ...]` - empty when there is nothing to fix.
+    """The room's own red gate while its review is ok or absent, as `[(source, line, excerpt), ...]` - empty when there is nothing to fix; a `base` item carries a fourth part, its `conflict_key`.
 
     `source` is `validate` (the pre-merge validate_code FAIL on the room's files), `check` (the task's own check is red), `run` (the last
     test run is red) or `base` (the base does not merge into the branch: a refresh, or the merge itself, found the conflict - `open_merge_conflicts`). Read from the goal record's fields, as `gate_of` and `refusal_gate` read them. Never listed: a review that asks for
@@ -252,11 +263,13 @@ def red_gate_reason(goal_row):
     if row.get("check_cmd") and row.get("check_green") is False and not by_design and not row.get("check_base_broken") and not row.get("base_red"):
         out.append(("check", str(row.get("check_line") or ""), str(row.get("check_excerpt") or "")))
         refresh = row.get("base_refresh") if isinstance(row.get("base_refresh"), dict) else {}
-        if refresh.get("state") in ("conflict", "marked") and refresh.get("files") and refresh.get("head") == row.get("check_head"):
+        if (refresh.get("state") in ("conflict", "marked") and refresh.get("files") and refresh.get("head") == row.get("check_head")
+                and _taskconflict.kind(refresh["files"], str(row.get("task") or "")) != _taskconflict.TASK_FILES):
             # the base's repair conflicts with the stale branch (`conflict`: nothing merged; `marked`: the rig left the merge open in the room's tree): the files go into the brief
+            # (only task files: the next refresh takes the base's copy of them, no room is asked)
             out.append(("base", "the base %s does not merge into your branch, it conflicts in: %s" % (str(refresh.get("base_head") or "")[:12],
                                                                                                  ", ".join(refresh["files"])[:300]),
-                        "\n".join(refresh["files"])))
+                        "\n".join(refresh["files"]), conflict_key(refresh["files"], refresh.get("base_head"))))
     elif (not row.get("check_cmd") and row.get("test_green") is False and not row.get("test_base_broken")
           and expect not in EXPECT_NO_MEASURE):
         out.append(("run", str(row.get("test_line") or ""), str(row.get("test_fail_excerpt") or "")))
@@ -266,13 +279,14 @@ def red_gate_reason(goal_row):
         # the MERGE found the conflict (an approved branch, an overruled review: no red check above): the same reconcile round as any conflicting
         # branch, bounded by the same budget - else nobody acts while the resolver is missing (2e79ccc0)
         files = [str(f) for f in entry["files"]]
-        out.append(("base", "%s: the branch does not merge into the base %s, it conflicts in: %s" % (project, str(entry.get("key") or "").partition(":")[2][:12],
-                                                                                                ", ".join(files)[:300]), "\n".join(files)))
+        base_head = str(entry.get("key") or "").partition(":")[2]
+        out.append(("base", "%s: the branch does not merge into the base %s, it conflicts in: %s" % (project, base_head[:12], ", ".join(files)[:300]),
+                    "\n".join(files), conflict_key(files, base_head)))
     return out
 
 
 __all__ = ["AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
            "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NOFINISH", "NONE", "NOTICE", "nofinish_waits", "OK", "OWNER", "REREVIEW", "SECOND_REVIEW", "PARK_ATTEMPTS",
-           "PARK_ATTEMPTS_DAY", "PARK_BASE_RED", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
-           "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "conflict_in_hand", "open_merge_conflicts", "decide_end", "empty_reason", "gate_of",
+           "PARK_ATTEMPTS_DAY", "PARK_BASE_MOVES", "PARK_BASE_RED", "RED_GATE_BLOCKS", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
+           "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "conflict_in_hand", "conflict_key", "open_merge_conflicts", "decide_end", "empty_reason", "gate_of",
            "is_work_commit", "red_gate_reason"]

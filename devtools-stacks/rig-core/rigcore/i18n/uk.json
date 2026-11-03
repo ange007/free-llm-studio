@@ -110,6 +110,8 @@
  "common.settings.lang.choice.uk": "українська",
  "common.settings.lang.hint": "для нового браузера; поточний вибір лишається за тобою",
  "common.settings.lang.label": "Мова панелі",
+ "common.settings.lifecycle.task_file_conflicts.hint": "Увімкнено: конфлікт лише у файлах задач бере копію бази, і злиття йде далі; задачу, вже виконану в базі, закрито як виконану; база, що зрушила, - нова невдача; гілка, яку база тричі обігнала, - одна картка. Вимкнено: кожен конфлікт іде в раунд узгодження.",
+ "common.settings.lifecycle.task_file_conflicts.label": "Конфлікти у файлах задач розв'язуються самі",
  "common.settings.notify_chat.hint": "ОДИН чат або тема для сповіщень з усіх хостів. Раніше вони йшли в кожен чат TG_ALLOWED_CHATS і приходили двічі; TG_ALLOWED_CHATS - це лише хто може писати боту",
  "common.settings.notify_chat.label": "Куди сповіщення",
  "common.settings.notify_holds.label": "притримані смуги",

@@ -22,6 +22,7 @@ import shlex
 import uuid
 
 import rigcore.common as _common
+import rigcore.common.taskconflict as _taskconflict
 
 IDENT = "-c user.name=agent -c user.email=agent@local"
 ARCHIVE_PREFIX = "refs/rig/merged"
@@ -97,8 +98,10 @@ CONF=""
 [ "$MRC" = 1 ] && CONF=$(printf '%s\n' "$OUT" | tail -n +2 | grep -v '^$' | tr '\n' ' ')
 if [ -n "$CONF" ]; then
   ALLGEN=1
-  for f in $CONF; do HIT=0; for g in @GENERATED@; do [ "$f" = "$g" ] && HIT=1; done; [ "$HIT" = 0 ] && ALLGEN=0; done
-  if [ "$ALLGEN" = 1 ] && ( for f in $CONF; do E=$(git ls-tree @BASE@ -- "$f"); [ -n "$E" ] || exit 1; printf '%s\n' "$E" | git update-index --index-info || exit 1; done ); then
+  for f in $CONF; do HIT=0; for g in @GENERATED@; do [ "$f" = "$g" ] && HIT=1; done; rig_task_path "$f" && HIT=1; [ "$HIT" = 0 ] && ALLGEN=0; done
+  # a generated file or a task file (`common.taskconflict`) takes the base's copy; a task file the base no longer has is removed
+  if [ "$ALLGEN" = 1 ] && ( for f in $CONF; do E=$(git ls-tree @BASE@ -- "$f"); if [ -n "$E" ]; then printf '%s\n' "$E" | git update-index --index-info || exit 1;
+                             elif rig_task_path "$f"; then git update-index --force-remove -- "$f" || exit 1; else exit 1; fi; done ); then
     echo "RIG_AUTOGEN:$CONF"
   else
     echo "RIG_CONFLICTS:$CONF"
@@ -106,16 +109,16 @@ if [ -n "$CONF" ]; then
 fi'''
 
 
-def build_script(canon, scratch, base_sha, branch, generated):
+def build_script(canon, scratch, base_sha, branch, generated, task=""):
     """The scratch index at `base_sha` with the branch squashed onto it (`git merge-tree --write-tree`, nothing checked out), `docs/TASKS` of
     the result written into `scratch_tree(scratch)`, NOT committed. A conflict whose every path is a generated one (`finish.generated_paths_for`)
-    takes the base's copy; any other prints its paths. Prints `RIG_ADDED:<rc>` (the scratch index), `RIG_BRANCH:<branch head>`,
-    `RIG_AUTOGEN:<paths>` or `RIG_CONFLICTS:<paths>`, then `RIG_BUILT`; a merge git cannot make at all (no such branch, unrelated
-    histories) ends before `RIG_BUILT`."""
+    or a task file (`common.taskconflict`: under `docs/TASKS/`, not `task`'s own `done/` file) takes the base's copy; any other prints its paths.
+    Prints `RIG_ADDED:<rc>` (the scratch index), `RIG_BRANCH:<branch head>`, `RIG_AUTOGEN:<paths>` or `RIG_CONFLICTS:<paths>`, then `RIG_BUILT`;
+    a merge git cannot make at all (no such branch, unrelated histories) ends before `RIG_BUILT`."""
     q = shlex.quote
     body = (_SQUASH.replace("@BASE@", q(base_sha)).replace("@BRANCH@", q(branch))
             .replace("@GENERATED@", " ".join(q(g) for g in generated) or "''"))
-    return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="RIG_ADDED:") + [body, TASKS_OUT, 'echo "RIG_BUILT"'])
+    return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="RIG_ADDED:") + [_taskconflict.shell(task), body, TASKS_OUT, 'echo "RIG_BUILT"'])
 
 
 def resolver_patch_script(canon, scratch, base_sha, branch, patch):

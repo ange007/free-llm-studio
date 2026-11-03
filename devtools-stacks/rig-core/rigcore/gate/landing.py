@@ -27,6 +27,8 @@ import shlex
 import rigcore.actions.result as _result
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.taskconflict as _taskconflict
+import rigcore.common.taskdone as _taskdone
 import rigcore.gate.base as _base
 from rigcore import canvas as _canvas
 from rigcore import common as _common
@@ -41,14 +43,20 @@ INSTALL_TIMEOUT_S = 1500
 BUSY_MIN = 120                              # a scratch tree younger than this is another gate pass's (one app's whole run is under 2 h): not taken from it
 SCRIPT = r'''R=@R@; B=@B@; T=@T@; msg=@M@
 @BASE@
+@TASKS@
 h=$(git -C "$R" rev-parse --verify -q "refs/heads/$B^{commit}") || { echo "RIG_LAND:skipped:no branch $B"; exit 0; }
 t=$(git -C "$R" rev-parse --verify -q "refs/heads/$BASE^{commit}") || { echo "RIG_LAND:skipped:no target branch $BASE"; exit 0; }
 echo "RIG_LAND_HEADS:$t:$(git -C "$R" rev-parse --short "$h"):$(git -C "$R" rev-parse --short "$t"):$BASE"
 git -C "$R" merge-base --is-ancestor "$t" "$h" && { echo RIG_LAND:current; exit 0; }
 out=$(git -C "$R" merge-tree --write-tree --name-only --no-messages "$h" "$t" 2>&1); rc=$?
-if [ $rc -eq 1 ]; then echo "$out" | tail -n +2 | grep -v '^$' | sed 's/^/RIG_LAND_FILE:/'; echo RIG_LAND:conflict; exit 0; fi
-[ $rc -eq 0 ] || { echo "RIG_LAND:failed:merge-tree: $(echo "$out" | tail -n 1)"; exit 0; }
-c=$(git -C "$R" -c user.name=agent -c user.email=agent@local commit-tree "$(echo "$out" | head -n 1)" -p "$h" -p "$t" -m "$msg") \
+tree=$(echo "$out" | head -n 1)
+if [ $rc -eq 1 ]; then
+  cf=$(echo "$out" | tail -n +2 | grep -v '^$')
+  # only task files conflict (`common.taskconflict`): the target's copy of them, and the merge goes on
+  if rig_tasks_only $cf && tree=$(rig_base_tree "$R" "$tree" "$t" $cf); then echo "$cf" | sed 's/^/RIG_LAND_TASKFILE:/'
+  else echo "$cf" | sed 's/^/RIG_LAND_FILE:/'; echo RIG_LAND:conflict; exit 0; fi
+elif [ $rc -ne 0 ]; then echo "RIG_LAND:failed:merge-tree: $(echo "$out" | tail -n 1)"; exit 0; fi
+c=$(git -C "$R" -c user.name=agent -c user.email=agent@local commit-tree "$tree" -p "$h" -p "$t" -m "$msg") \
   || { echo "RIG_LAND:failed:commit-tree"; exit 0; }
 if [ -e "$T" ]; then
   [ -n "$(find "$T/.git" -maxdepth 0 -mmin -@BUSY@ 2>/dev/null)" ] && { echo "RIG_LAND:busy:another gate pass measures in $T"; exit 0; }
@@ -69,23 +77,27 @@ def landing_path(cid, project):
     return _records.tree_checkout("%s/.worktrees/%s" % (_config.CANON_ROOT.rstrip("/"), landing_key(cid)), project)
 
 
-def landing_script(repo, branch, tree):
+def landing_script(repo, branch, tree, task=""):
     """Shell text that builds the merge of `branch` with the project's merge target (`git.base_branch_cmd`) as a detached tree at `tree`. It prints
     `RIG_LAND_HEADS:<target sha>:<branch short>:<target short>:<target name>`, then `RIG_LAND:<state>` (`current`, `made:<commit>`, `conflict` after
     `RIG_LAND_FILE:<path>` lines, `busy:<why>` when `tree` is younger than `BUSY_MIN` (another pass measures in it), `leftover` when an older one is
-    still there, `failed:<why>`, `skipped:<why>`)."""
+    still there, `failed:<why>`, `skipped:<why>`). A conflict only in task files (`common.taskconflict`, `task` the room's own) takes the target's
+    copy of them and is `made` after `RIG_LAND_TASKFILE:<path>` lines."""
     q = shlex.quote
     msg = "rig: %s as it would land (the merge gate's scratch tree, no ref names this commit)" % branch
     body = SCRIPT.replace("@R@", q(repo)).replace("@B@", q(branch)).replace("@T@", q(tree)).replace("@M@", q(msg))
-    return body.replace("@BUSY@", str(BUSY_MIN)).replace("@BASE@", _git.base_branch_cmd(repo))
+    return body.replace("@BUSY@", str(BUSY_MIN)).replace("@BASE@", _git.base_branch_cmd(repo)).replace("@TASKS@", _taskconflict.shell(task))
 
 
 def read_landing(text):
-    """`{state, detail, files, target, branch_short, target_short, target_name}` of a `landing_script` answer; `state` "" when it said nothing readable."""
-    out = {"state": "", "detail": "", "files": [], "target": "", "branch_short": "", "target_short": "", "target_name": ""}
+    """`{state, detail, files, taskfiles, target, branch_short, target_short, target_name}` of a `landing_script` answer; `state` "" when it said nothing
+    readable. `taskfiles`: the task files that conflicted and took the target's copy."""
+    out = {"state": "", "detail": "", "files": [], "taskfiles": [], "target": "", "branch_short": "", "target_short": "", "target_name": ""}
     for line in str(text or "").splitlines():
         if line.startswith("RIG_LAND_FILE:") and line[14:].strip():
             out["files"].append(line[14:].strip())
+        elif line.startswith("RIG_LAND_TASKFILE:") and line[18:].strip():
+            out["taskfiles"].append(line[18:].strip())
         elif line.startswith("RIG_LAND_HEADS:"):
             parts = line[len("RIG_LAND_HEADS:"):].split(":")
             if len(parts) >= 4:
@@ -113,11 +125,14 @@ def build_landing(cid, row, project):
     own = {"key": str(cid)[:8], "ref": branch}
     if not branch or not row.get("worktree"):
         return dict(read_landing(""), state="skipped", why="no branch or no tree of its own", **own)
-    repo, tree = _records.project_on_host(project), landing_path(cid, project)
-    got = read_landing(_land_bash(landing_script(repo, branch, tree)))
+    repo, tree, task = _records.project_on_host(project), landing_path(cid, project), str(row.get("task") or "")
+    got = read_landing(_land_bash(landing_script(repo, branch, tree, task)))
     if got["state"] == "leftover":
         release_landing(cid, project)
-        got = read_landing(_land_bash(landing_script(repo, branch, tree)))
+        got = read_landing(_land_bash(landing_script(repo, branch, tree, task)))
+    if got["taskfiles"]:
+        _common.log("run:", "%s/%s: the branch conflicts with its target only in task files - the target's copy is taken (%s)"
+                    % (str(cid)[:8], project, ", ".join(got["taskfiles"])[:160]))
     if got["state"] == "made" and got["detail"]:
         return dict(got, key=landing_key(cid), ref=got["detail"], why="")
     if got["state"] == "conflict":
@@ -154,17 +169,30 @@ def run_in_tree(tool, args, timeout=1000):
     return _serverkit.sk_call(tool, args, timeout=timeout)
 
 
+def conflict_state(row, project, files, default="unstarted"):
+    """The state a new conflict entry of `files` starts in: `taskconflict.TASK_DONE_STATE` when one of them is the task's own `done/` file and the
+    task-done probe (`git.task_done_check`, the room's branch passed) confirms the task is done on the base - nothing to resolve, the task-done sweep
+    closes the room -, else `default`."""
+    task = str((row or {}).get("task") or "")
+    if _taskconflict.kind(files, task) == _taskconflict.DONE:
+        state, _why = _git.task_done_check(project, task, str((row or {}).get("branch") or ""))
+        if state == _taskdone.DONE:
+            return _taskconflict.TASK_DONE_STATE
+    return default
+
+
 def note_landing_conflict(cid, project, land):
     """The branch does not merge into its target: record it the way the merge does (`conflicts[project]`, keyed `<branch short>:<target short>` like
-    `merge.conflicts.conflict_dispatch_key`), in nobody's hand (`unstarted`) unless the merge already holds this very conflict. Returns the line the
-    run carries."""
+    `merge.conflicts.conflict_dispatch_key`), in nobody's hand (`unstarted`; `task_done` for a task done on the base: `conflict_state`) unless the merge
+    already holds this very conflict. Returns the line the run carries."""
     key = "%s:%s" % (land.get("branch_short") or "?", land.get("target_short") or "?")
     files = list(land.get("files") or [])[:20]
+    state = conflict_state(_records.recall_goal(cid) or {}, project, files)
 
     def put(fresh):
         conflicts = dict(fresh.get("conflicts") or {})
         if (conflicts.get(project) or {}).get("key") != key:
-            conflicts[project] = {"key": key, "files": files, "state": "unstarted"}
+            conflicts[project] = {"key": key, "files": files, "state": state}
             fresh["conflicts"] = conflicts
         return fresh
     _records.update_goal(cid, put)
@@ -184,5 +212,5 @@ def target_moved(row, project):
     return bool(now) and now != then
 
 
-__all__ = ["INSTALL_TIMEOUT_S", "KEY_PREFIX", "NEEDS_INSTALL", "build_landing", "is_landing_key", "landing_key", "landing_path", "landing_script",
+__all__ = ["INSTALL_TIMEOUT_S", "KEY_PREFIX", "NEEDS_INSTALL", "build_landing", "conflict_state", "is_landing_key", "landing_key", "landing_path", "landing_script",
            "note_landing_conflict", "read_landing", "release_landing", "run_in_tree", "target_moved"]

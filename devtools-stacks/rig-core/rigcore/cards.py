@@ -9,6 +9,7 @@ from datetime import datetime
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.taskconflict as _taskconflict
 from rigcore import findings as _findings
 import rigcore.gate.hygiene as _hygiene
 from rigcore import git as _git
@@ -234,7 +235,7 @@ def card_merge_note(cid):
             'echo "BASE:$BASE"; '
             'echo "BEHIND:$(git -C %s rev-list --count %s..$BASE 2>/dev/null)"; '
             'OUT=$(git -C %s merge-tree --write-tree --name-only --no-messages "$BASE" %s 2>&1); '
-            'echo "RC:$?"; echo "$OUT" | sed -n 2,7p | sed s/^/F:/' % (root, branch, root, branch))
+            'echo "RC:$?"; echo "$OUT" | sed -n 2,41p | sed s/^/F:/' % (root, branch, root, branch))
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": command, "timeout": 120}) or {}
         except Exception as e:                                   # noqa: BLE001
@@ -254,6 +255,8 @@ def card_merge_note(cid):
             if behind.isdigit() and int(behind) > 0:
                 text += " (відтоді, як гілку відгалужено, `%s` пішла вперед на %s коміт(ів))" % (base, behind)
             lines.append(text)
+        elif marks.get("RC") == "1" and _taskconflict.kind(files, str(row.get("task") or "")) == _taskconflict.TASK_FILES:
+            lines.append("• %s: лягає на `%s` - конфлікт лише у файлах задач, злиття візьме копію бази (%s)" % (project, base, ", ".join(files[:6])))
         elif marks.get("RC") == "1":
             lines.append("• %s: злиття в `%s` дасть конфлікт - %s" % (project, base, ", ".join(files[:6]) or "?"))
         else:

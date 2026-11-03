@@ -31,6 +31,7 @@ import rigcore.common.config as _config
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.places as _places
+import rigcore.common.taskconflict as _taskconflict
 import rigcore.gate.basered as _basered
 from rigcore import canvas as _canvas
 from rigcore import common as _common
@@ -42,6 +43,7 @@ RETRY_S = _waits.REFRESH_RETRY_S                                  # a refresh th
 WAITING = ("busy", "dirty")
 FINAL = ("merged", "conflict", "marked", "failed")       # kept per (base head, branch head): not tried twice
 SCRIPT = r'''t=@T@; b=@B@; h=@H@; msg=@M@; keep=@K@
+@TASKS@
 [ "$(git -C "$t" branch --show-current)" = "$b" ] || { echo "RIG_REFRESH:skipped:the tree does not stand on $b"; exit 0; }
 git -C "$t" cat-file -e "$h^{commit}" 2>/dev/null || { echo "RIG_REFRESH:skipped:$h is not a commit of this repository"; exit 0; }
 if [ "$keep" = 1 ] && git -C "$t" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
@@ -51,6 +53,16 @@ git -C "$t" merge-base --is-ancestor "$h" HEAD && { echo RIG_REFRESH:current; ex
 [ -z "$(git -C "$t" status --porcelain --untracked-files=no)" ] || { echo RIG_REFRESH:dirty; exit 0; }
 out=$(git -C "$t" merge-tree --write-tree --name-only --no-messages HEAD "$h" 2>&1); rc=$?
 if [ $rc -eq 1 ]; then
+  cf=$(echo "$out" | tail -n +2 | grep -v '^$')
+  if rig_tasks_only $cf; then   # only task files conflict (`common.taskconflict`): they take the base's copy and the merge is committed
+    git -C "$t" -c user.name=agent -c user.email=agent@local merge --no-commit --no-ff "$h" >/dev/null 2>&1
+    left=$(git -C "$t" -c core.quotepath=off diff --name-only --diff-filter=U)
+    if [ -n "$left" ] && rig_tasks_only $left && rig_take_base "$t" "$h" $left \
+       && git -C "$t" -c user.name=agent -c user.email=agent@local commit -q --no-edit -m "$msg (task files: the base's copy)" >/dev/null 2>&1; then
+      echo "$left" | sed 's/^/RIG_REFRESH_TASKFILE:/'; echo "RIG_REFRESH:merged:$(git -C "$t" rev-parse HEAD)"; exit 0
+    fi
+    git -C "$t" merge --abort >/dev/null 2>&1
+  fi
   if [ "$keep" = 1 ]; then   # the merge a room may not make (`deny-git-writes`): the rig starts it, the conflicted files stand marked in the tree
     git -C "$t" -c user.name=agent -c user.email=agent@local merge --no-commit --no-ff "$h" >/dev/null 2>&1
     files=$(git -C "$t" -c core.quotepath=off diff --name-only --diff-filter=U)
@@ -74,13 +86,14 @@ def behind_max():
     return int(_config.rig_setting("BASE_REFRESH_BEHIND", "25"))
 
 
-def refresh_script(root, branch, base_head, keep=False):
+def refresh_script(root, branch, base_head, keep=False, task=""):
     """Shell text that merges `base_head` into `branch` in the tree `root` when that is clean; it prints `RIG_REFRESH:<verdict>` (`current`, `dirty`,
     `merged:<head>`, `conflict` after `RIG_REFRESH_FILE:<path>` lines, `failed:<why>`, `skipped:<why>`) and leaves no half-merge behind - except with
-    `keep`: a conflict is then left in the tree as the merge the rig started (`git merge --no-commit`, the files marked), verdict `marked`."""
+    `keep`: a conflict is then left in the tree as the merge the rig started (`git merge --no-commit`, the files marked), verdict `marked`. A conflict
+    only in task files (`common.taskconflict`, `task` the room's own) takes the base's copy of them and is `merged` after `RIG_REFRESH_TASKFILE:` lines."""
     msg = "rig: merge the base %s into %s (the base repaired a file after this branch was cut)" % (str(base_head)[:12], branch)
     body = SCRIPT.replace("@T@", shlex.quote(root)).replace("@B@", shlex.quote(branch)).replace("@H@", shlex.quote(str(base_head)))
-    return body.replace("@M@", shlex.quote(msg)).replace("@K@", "1" if keep else "0")
+    return body.replace("@M@", shlex.quote(msg)).replace("@K@", "1" if keep else "0").replace("@TASKS@", _taskconflict.shell(task))
 
 
 def read_verdict(text):
@@ -164,7 +177,7 @@ def refresh_branch(cid, row, site=None, own=(), keep=False):
         _keep(cid, mark)
         return mark
     try:
-        out = _canvas.oh_post("/bash/execute_bash_command", {"command": refresh_script(_records.task_root(cid, project), branch, base_head, keep),
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": refresh_script(_records.task_root(cid, project), branch, base_head, keep, str(row.get("task") or "")),
                                                                 "timeout": 300}) or {}
         state, detail, files = read_verdict(out.get("stdout"))
     except Exception as e:                                        # noqa: BLE001

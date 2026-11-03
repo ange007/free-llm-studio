@@ -1681,6 +1681,23 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   CT 109; `rig-worktree-gc` and `rig-tree-skeletons` on CT 109; `sk-worktree` on VM 105 (rig-ship). Check: `rig/slot-test <slot>
   tests/test_the_gate_judges_the_branch_as_it_would_land_2026_10_24.py tests/test_the_gate_runs_a_components_desktop_e2e.py`.
 
+### A conflict only in task files resolves itself; a moved base is a new failure (`lifecycle.task_file_conflicts`, 2026-11-03)
+- Rule (owner, task lifecycle plan step A; one rule, `rigcore.common.taskconflict`): a conflict whose every path is under `docs/TASKS/` and none is the
+  task's own `docs/TASKS/done/<task>.md` takes the BASE's copy of those files and the merge goes on - in the gate's landing tree (`gate.landing`,
+  `RIG_LAND_TASKFILE:`), the squash (`merge.squash`, with the generated files), the refresh of a room's branch (`gate.refresh`, a merge commit) and the
+  automerge's clean check (`merge.policy.merge_tree_clean`). Such an entry on a record is no open conflict (`cause.open_merge_conflicts`): no round, no
+  park, no resolver. A conflict naming the task's own `done/` file whose task the task-done probe finds done on the base is marked `task_done`
+  (`gate.landing.conflict_state`; the merge, the landing note and the red-gate round ask it): no resolver, no round - the task-done sweep
+  (`room-superseded-close`, `superseded.run_done`) closes the room and keeps its branch.
+- Rule: the `base` source's "same failure" is its conflict key (`cause.conflict_key`: the files AND the base head), not the file list. A round that only
+  reconciles (every item `base`) is bounded by `redgate.RECONCILE_ROUNDS` (3) per branch, not by the `check` side budget; when the base has moved
+  again after three, the owner gets ONE card `base_moves` ("the base moves faster than the branch", `redgate.block_on_moving_base`), lifted like
+  `red_gate_same` (`cause.RED_GATE_BLOCKS`).
+- Why: 2026-11-03 on CT 109, of 24 conflict entries 7 were only the task file and 3 named the task's own done/ file (all three done on the base);
+  all 4 open `red_gate_same` parks were base conflicts read as "the same failure" by their file list.
+- Off: `lifecycle.task_file_conflicts` false restores every conflict as a round and the file-list signature. Check: `rig/slot-test <slot>
+  tests/test_task_file_conflicts_resolve_themselves_2026_11_03.py`.
+
 ### A mergeable task always has a next actor: auto-merge merges it, or the owner is asked once, with the reason
 - Rule: on an auto-merge project the auto-merge pass never schedules a head it will not merge. When it will not act (the project's
   breaker is tripped, the due-time run refused it, git refused the merge, the

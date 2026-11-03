@@ -202,7 +202,7 @@ def red_gate_candidates():
     out = []
     recommended = None
     for cid, row in _records.iter_goals():
-        if row and row.get("task_parked") == _cause.PARK_RED_GATE_SAME and _revredgate.red_gate_block_lifted(cid, row):
+        if row and row.get("task_parked") in _cause.RED_GATE_BLOCKS and _revredgate.red_gate_block_lifted(cid, row):
             row = _records.recall_goal(cid) or row               # the owner lifted the park: the block is gone from the record
         elif row and row.get("task_parked") == _cause.PARK_BASE_RED and _basered.base_red_lifted(cid, row):
             row = _records.recall_goal(cid) or row               # the base moved on (or the owner cleared it): the check is measured again
