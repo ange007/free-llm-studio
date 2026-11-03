@@ -33,3 +33,8 @@ Inputs: 2026-11-03-room-efficiency-independent-review.md (Opus) and a second-lev
 
 Not here: room_start weighting (routing S3/S6); clean_round default (no measured base).
 Open: why 15 rooms said done with the suite green but the task check red (room tree vs the gate's landing tree?).
+
+## Status 2026-11-03 20:5x
+
+- Step 0 live (tasks.queue_check: on).
+- Steps 1-2 built on branch fix/efficiency-steps-1-2 (eaefc292, f1e92a72) and HELD: step 1 parks for the owner (16-18 new owner cards within ~20 min by its own count) and step 2 sends more splits to a person - both contradict the task-lifecycle review (rig/env causes go to waiting_rig, not owner cards). Re-target them onto the lifecycle plan before shipping.
