@@ -31,7 +31,7 @@ from rigcore import onbase as _onbase
 from rigcore import records as _records
 from rigcore import serverkit as _serverkit
 
-RULES = 1                                   # a verdict measured under older rules is measured again
+RULES = 2                                   # a verdict measured under older rules is measured again (2: an unreadable red is unverified; an unreadable map is its own state)
 OFF, SHADOW, ON = "off", "shadow", "on"
 GREEN, RED, UNVERIFIED, EXEMPT = "green", "red", "unverified", "exempt"
 NODE_SUITES = ("unit", "typecheck")         # what a node edge is proven by (the pack's own suite names, `sk-run suites <app>`)
@@ -50,14 +50,19 @@ def check_mode():
 
 
 def read_consumer_map():
-    """The shared-code map (`common.sharedmap.parse`) read through the canvas shell, or None: it could not be read - which is not "no consumers"."""
+    """The shared-code map (`common.sharedmap.parse`) read through the canvas shell, or None: it could not be read - which is not "no consumers" and not
+    "the map does not know the library" (`verdict_for` says `map_unread`). An unreadable answer (the shell failed, or the text is not a map) is asked for once more."""
     path = "%s/%s/shared-map.json" % (_config.CANVAS_PROJECT_ROOT, _config.kit_dir())
-    try:
-        out = _canvas.oh_post("/bash/execute_bash_command", {"command": 'cat "%s" 2>/dev/null' % path, "timeout": 60}) or {}
-    except Exception as e:                                    # noqa: BLE001
-        _common.log("consumers:", "the map was not read: %s" % str(e)[:80])
-        return None
-    return _sharedmap.parse_map(str(out.get("stdout") or out.get("output") or ""))
+    for _attempt in range(2):
+        try:
+            out = _canvas.oh_post("/bash/execute_bash_command", {"command": 'cat "%s" 2>/dev/null' % path, "timeout": 60}) or {}
+        except Exception as e:                                # noqa: BLE001
+            _common.log("consumers:", "the map was not read: %s" % str(e)[:80])
+            continue
+        data = _sharedmap.parse_map(str(out.get("stdout") or out.get("output") or ""))
+        if data is not None:
+            return data
+    return None
 
 
 def library_leaf(project):
@@ -99,23 +104,30 @@ def run_consumer_suite(app, suite, library="", tree=""):
 
 
 def judge_suite(app, suite, library, tree):
-    """`(state, line)` of one suite of one consumer with the library at the candidate. A red run is read against the same suite on the canonical
-    library: only failures it does not have are the candidate's (`onbase.red_only_where_base_is_red`); a base that cannot be read leaves it unverified."""
+    """`{state, line, head, base}` of one suite of one consumer with the library at the candidate; `head` and `base` are `{state, exit}` of the run with the
+    candidate and of the same suite on the canonical library (`base` is None when it was not needed). A red run with no readable failing ids is not a
+    verdict (a crash before any test, a script that stopped): unverified. A readable red is read against the canonical library: only failures it does
+    not have are the candidate's (`onbase.red_only_where_base_is_red`); a base that cannot be read leaves it unverified."""
     got = run_consumer_suite(app, suite, library, tree)
+    head = {"state": got["state"], "exit": got.get("exit")}
     if got["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
-        return UNVERIFIED, "%s: %s" % (suite, got["line"][:160])
+        return {"state": UNVERIFIED, "line": "%s: %s" % (suite, got["line"][:160]), "head": head, "base": None}
     if PROBE not in got["said"]:
-        return UNVERIFIED, "%s: %s" % (suite, _i18n.t("gate.consumers.no_probe"))
+        return {"state": UNVERIFIED, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.no_probe")), "head": head, "base": None}
     if got["state"] == _result.GREEN:
-        return GREEN, "%s: green" % suite
+        return {"state": GREEN, "line": "%s: green" % suite, "head": head, "base": None}
+    if _result.failing_ids(got["said"]) is None:
+        return {"state": UNVERIFIED, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.red_unreadable", line=got["line"][:100])), "head": head, "base": None}
     base = run_consumer_suite(app, suite)
+    seen = {"state": base["state"], "exit": base.get("exit")}
     if base["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
-        return UNVERIFIED, "%s: %s" % (suite, _i18n.t("gate.consumers.base_unread", line=got["line"][:100]))
+        return {"state": UNVERIFIED, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.base_unread", line=got["line"][:100])), "head": head, "base": seen}
     if base["state"] == _result.RED:
         same = _onbase.red_only_where_base_is_red(got["said"], {"state": _result.RED, "ids": _result.failing_ids(base["said"])})
         if same is not None:
-            return GREEN, "%s: %s" % (suite, _i18n.t("gate.consumers.red_on_base", count=len(same)))
-    return RED, "%s: %s" % (suite, " ".join((got["line"] + " " + str(got["excerpt"])[:200]).split())[:300])
+            return {"state": GREEN, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.red_on_base", count=len(same))), "head": head, "base": seen}
+    line = "%s: %s" % (suite, " ".join((got["line"] + " " + str(got["excerpt"])[:200]).split())[:300])
+    return {"state": RED, "line": line, "head": head, "base": seen}
 
 
 def judge_consumer(app, edge, library, tree):
@@ -126,9 +138,11 @@ def judge_consumer(app, edge, library, tree):
     suites = suites_for(edge, available)
     if not suites:
         return {"state": UNVERIFIED, "line": _i18n.t("gate.consumers.no_suite", app=app)}
-    results = [judge_suite(app, s, library, tree) for s in suites]
-    state = RED if any(s == RED for s, _l in results) else UNVERIFIED if any(s == UNVERIFIED for s, _l in results) else GREEN
-    return {"state": state, "line": "; ".join(line for _s, line in results)[:400]}
+    results = {s: judge_suite(app, s, library, tree) for s in suites}
+    states = [r["state"] for r in results.values()]
+    state = RED if RED in states else UNVERIFIED if UNVERIFIED in states else GREEN
+    return {"state": state, "line": "; ".join(r["line"] for r in results.values())[:400],
+            "suites": {s: {"state": r["state"], "head": r["head"], "base": r["base"]} for s, r in results.items()}}
 
 
 def measure_consumers(cid, row, project, head, found):
@@ -152,7 +166,9 @@ def verdict_for(row, project, head, paths, data, measurer):
         return {"state": EXEMPT, "line": _i18n.t("gate.consumers.stage0")}
     if diff_exempt(paths):
         return {"state": EXEMPT, "line": _i18n.t("gate.consumers.docs_only")}
-    if data is None or not _sharedmap.known(data, project):
+    if data is None:
+        return {"state": UNVERIFIED, "line": _i18n.t("gate.consumers.map_unread"), "consumers": {}}
+    if not _sharedmap.known(data, project):
         return {"state": UNVERIFIED, "line": _i18n.t("gate.consumers.no_map", library=project), "consumers": {}}
     found = _sharedmap.checkable(data, project)
     if not found:

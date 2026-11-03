@@ -235,6 +235,13 @@ verb_unit() {
     fi
 }
 
+lib_lock_agrees() {   # $1 library, $2 directory under it ("" = root), $3 canonical dir, $4 tree dir: a tree whose lock differs would be measured on other packages
+  if [ -f "$4/${2:+$2/}package-lock.json" ] &&
+     [ "$(lock_sha "$3/${2:+$2/}package-lock.json")" != "$(lock_sha "$4/${2:+$2/}package-lock.json")" ]; then
+    deny "library '$1' ${2:-root}: its package-lock.json differs from the canonical install the check mounts - the consumer would run other packages than the branch names (install_deps for the tree is a person's step)"
+  fi
+}
+
 # `suite <application> <suite> --lib=<tree key>:<library>`: the merge gate's consumer check (rigcore.gate.consumers). The application's suite runs
 # on its canonical checkout, but with the library's TREE (a room's, or the gate's landing tree: `.worktrees/<key>/<library>`) mounted over the
 # canonical library in the app container, where the consumer resolves it (a vite alias into /libs/<name>, a composer path repository symlinked
@@ -242,6 +249,7 @@ verb_unit() {
 # node_modules: each directory of the canonical library that has one gets it back, read-only, but only when its lock is the tree's (else the
 # check measures other packages than the branch names: refused). Nothing is trusted: the container is asked for the tree's own `.git` file, and
 # a run whose answer differs says so (`override not effective`) and never runs the suite. The proof line closes the run (tree_report_foot).
+# A canonical library with no node_modules of its own (its dependencies are in the `nodedeps_<name>` volume) gets that volume, read-only.
 lib_overlay_setup() {
   [ "$LIB_VERB" = suite ] || deny "--lib is for the suite verb: suite <application> <suite> --lib=<tree key>:<library>"
   [ "$APP_KIND" = application ] || deny "--lib puts a library's tree under an application's /libs and /components: '$app' is not an application"
@@ -263,15 +271,26 @@ lib_overlay_setup() {
   lb_file="$(mktemp "${TMPDIR:-/tmp}/sk-lib-overlay.XXXXXX")" || deny "cannot make the overlay file"
   trap 'rm -f "$lb_file"' EXIT
   { echo "services:"; echo "  app:"; echo "    volumes:"; echo "      - \"$lb_real:$lb_at\""; } > "$lb_file"
+  lb_has_nm=""
   for lb_nm in "$lb_canon/node_modules" "$lb_canon"/*/node_modules; do
     [ -d "$lb_nm" ] || continue
     lb_rel="${lb_nm#"$lb_canon"/}"; lb_up="$(dirname "$lb_rel")"; [ "$lb_up" = . ] && lb_up=""
-    if [ -f "$lb_real/${lb_up:+$lb_up/}package-lock.json" ] &&
-       [ "$(lock_sha "$lb_canon/${lb_up:+$lb_up/}package-lock.json")" != "$(lock_sha "$lb_real/${lb_up:+$lb_up/}package-lock.json")" ]; then
-      deny "library '$lb_name' ${lb_up:-root}: its package-lock.json differs from the canonical install the check mounts - the consumer would run other packages than the branch names (install_deps for the tree is a person's step)"
-    fi
+    lib_lock_agrees "$lb_name" "$lb_up" "$lb_canon" "$lb_real"
     echo "      - \"$lb_nm:$lb_at/$lb_rel:ro\"" >> "$lb_file"
+    lb_has_nm=1
   done
+  # The canonical checkout keeps no node_modules of its own when the package's dependencies live in its `nodedeps_<name>` volume (as
+  # tool_mounts mounts it): a tree mounted over it then has neither node_modules nor a built output, and a consumer whose pretest builds
+  # the sibling (efi-sibling) stops there with no test run (measured 2026-10-31, vue-edit-form-inputs under kontrl). That volume, read-only,
+  # is the library's installed dependencies; same lock rule as above.
+  if [ -z "$lb_has_nm" ]; then
+    lb_vol="$(dep_volume "$lb_name")"
+    if docker volume inspect "$lb_vol" >/dev/null 2>&1; then
+      lib_lock_agrees "$lb_name" "" "$lb_canon" "$lb_real"
+      echo "      - \"$lb_vol:$lb_at/node_modules:ro\"" >> "$lb_file"
+      printf 'volumes:\n  %s:\n    external: true\n' "$lb_vol" >> "$lb_file"
+    fi
+  fi
   COMPOSE_FILES="$COMPOSE_FILES -f $lb_file"
   lb_want="$(md5sum < "$lb_real/.git" | cut -d' ' -f1)"
   lb_got="$(cd "$dir" && docker compose $COMPOSE_FILES run --rm --no-deps -T app cat "$lb_at/.git" 2>/dev/null | md5sum | cut -d' ' -f1)"

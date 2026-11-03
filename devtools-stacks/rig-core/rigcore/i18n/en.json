@@ -740,6 +740,7 @@
  "gate.consumers.unverified": "consumer {consumer} is not proven against {library}: {line} - unknown is not green",
  "gate.consumers.pending": "the consumers of the library are not yet measured on this head ({head}) - the change is not proven on them",
  "gate.consumers.no_map": "the shared-code map (shared-map.json) has no answer for {library} - its consumers are unknown",
+ "gate.consumers.map_unread": "the shared-code map (shared-map.json) could not be read (twice) - the consumers are unknown, which is not the same as no consumers",
  "gate.consumers.none": "no application consumes {library} in the shared-code map",
  "gate.consumers.stage0": "a stage-0 room (red on purpose) is not merged alone",
  "gate.consumers.docs_only": "the diff holds only docs and tests - no consumer can break",
@@ -747,6 +748,7 @@
  "gate.consumers.no_suite": "{app} has no unit, type or php test suite to run",
  "gate.consumers.no_probe": "override not effective: the run does not show the branch's library tree mounted in the consumer",
  "gate.consumers.base_unread": "red ({line}) and the same suite on the canonical library could not be read",
+ "gate.consumers.red_unreadable": "{line} - but the report names no failing test (a crash before any test, or a script that stopped): not a verdict",
  "gate.consumers.red_on_base": "{count} failure(s), all red on the canonical library too",
  "gate.consumers.conflict": "the branch does not merge into its target - consumers not measured"
 }

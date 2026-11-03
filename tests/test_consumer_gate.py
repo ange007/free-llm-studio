@@ -7,6 +7,7 @@ Serverkit, the canvas shell and the landing tree are faked; the host half (the m
 import importlib
 import json
 import os
+import shutil
 import stat
 import sys
 
@@ -171,7 +172,7 @@ def test_shadow_measures_and_records_but_holds_nothing(bridge, world, monkeypatc
     c = mod("gate.consumers")
     monkeypatch.setattr(c, "check_mode", lambda: "shadow")
     room(bridge)
-    world.answers[("vicus", "typecheck", True)] = (2, "error TS2339\nCONSUMER_PROBE:ok library=@foundation\n")
+    world.answers[("vicus", "typecheck", True)] = (2, "FAIL src/boot.spec.ts\nTests  1 failed | 2 passed (3)\nCONSUMER_PROBE:ok library=@foundation\n")
     rec = c.ensure_consumers(CID)
     assert rec["state"] == "red" and rec["mode"] == "shadow"
     assert bridge.module.recall_goal(CID)["consumer_checks"]["state"] == "red", "the verdict is on the goal record"
@@ -294,3 +295,84 @@ def test_the_host_refuses_a_mount_it_cannot_prove(host, command, env, why):
     assert rc == 2 and why in err and "---EXIT" not in out, (rc, out, err)
     assert not [c for c in calls(host) if "npm run test" in c or "artisan test" in c], "no suite ran"
     assert not [f for f in os.listdir(str(host)) if f.startswith("sk-lib-overlay.")]
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="runs sk-run under bash on Linux")
+def test_a_library_with_no_node_modules_of_its_own_gets_its_dependency_volume_mounted(host):
+    tree = _tree(host)
+    shutil.rmtree(str(host / "projects" / "libs" / "@foundation" / "node_modules"))      # the canonical checkout keeps none: its install is in a volume
+    docker = host / "bin" / "docker"
+    docker.write_text("#!/bin/sh\n" + DOCKER_THAT_SHOWS_THE_TREE.replace(
+        "exit 0", 'for a in "$@"; do case "$a" in *sk-lib-overlay.*) cat "$a" >> "$STUB_LOG";; esac; done\nexit 0'))
+    rc, out, err = sk(host, "suite kontrl unit --lib=_aaaa111:@foundation", LIBTREE=str(tree), TMPDIR=str(host))
+    assert rc == 0, (out, err)
+    log = "\n".join(calls(host))
+    assert "nodedeps__at_foundation:/libs/@foundation/node_modules:ro" in log and "external: true" in log, log
+
+
+# ------------------------------------------------------------------ the unreadable cases (rig-gate-2026-10-31-consumer-checks-mount-and-unreadable-red)
+
+def test_a_red_with_no_readable_failing_id_is_unverified_not_red(bridge, world):
+    room(bridge)
+    world.answers[("kontrl", "unit", True)] = (1, "npm error: the mounted library directory has neither node_modules nor a built output\nCONSUMER_PROBE:ok library=@foundation\n")
+    rec = mod("gate.consumers").ensure_consumers(CID)
+    one = rec["libraries"]["libs/@foundation"]["consumers"]["kontrl"]
+    assert one["state"] == "unverified" and one["line"].startswith("unit: ") and "typecheck: green" in one["line"] and "TS" not in one["line"]
+    assert rec["state"] == "unverified"
+    assert not [a for a in world.asked if a[:3] == ("kontrl", "unit", "")], "an unreadable red needs no base run: it is no verdict either way"
+
+
+def test_the_record_keeps_head_and_base_per_suite(bridge, world):
+    room(bridge)
+    world.answers[("kontrl", "unit", True)] = (1, "FAIL src/boot.spec.ts\nTests  1 failed | 2 passed (3)\nCONSUMER_PROBE:ok library=@foundation\n")
+    world.answers[("kontrl", "unit", False)] = (0, "Tests  3 passed (3)\n")
+    rec = mod("gate.consumers").ensure_consumers(CID)
+    suites = rec["libraries"]["libs/@foundation"]["consumers"]["kontrl"]["suites"]
+    assert suites["unit"]["head"]["exit"] == 1 and suites["unit"]["base"]["state"] == "green"
+    assert suites["typecheck"]["base"] is None and suites["typecheck"]["head"]["state"] == "green"
+
+
+def test_an_unreadable_map_is_its_own_state_asked_twice(bridge, monkeypatch):
+    c = mod("gate.consumers")
+    shell = []
+
+    def oh_post(path, body):
+        shell.append(path)
+        return {"stdout": ""} if len(shell) == 1 else {"stdout": json.dumps(MAP)}
+    monkeypatch.setattr(c._canvas, "oh_post", oh_post)
+    assert c.read_consumer_map() is not None and len(shell) == 2, "one unreadable answer is retried once"
+    shell.clear()
+    monkeypatch.setattr(c._canvas, "oh_post", lambda path, body: shell.append(path) or {"stdout": "cut"})
+    assert c.read_consumer_map() is None and len(shell) == 2, "asked twice, then unreadable"
+    i18n = mod("common.i18n")
+    rec = c.verdict_for({}, "libs/@foundation", "h1", ["a/src/x.ts"], None, lambda found: pytest.fail("nothing to measure"))
+    assert rec["state"] == "unverified" and rec["line"] == i18n.t("gate.consumers.map_unread")
+    known = c.verdict_for({}, "libs/new-one", "h1", ["a/src/x.ts"], MAP, lambda found: pytest.fail("nothing to measure"))
+    assert known["line"] == i18n.t("gate.consumers.no_map", library="libs/new-one") != rec["line"]
+
+
+def test_a_laravel_skeleton_without_artisan_is_a_template_listed_and_never_checked(tmp_path, monkeypatch):
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "shared-map-gen")
+    loader = importlib.machinery.SourceFileLoader("shared_map_gen_template", path)
+    gen = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(gen)
+    root = tmp_path / "Domains"
+    (root / "libs" / "@foundation" / "kernel").mkdir(parents=True)
+    (root / "libs" / "@foundation" / "kernel" / "package.json").write_text('{"name": "@foundation/kernel"}')
+    for name, artisan in (("kontrl", True), ("template-project", False)):
+        (root / name).mkdir()
+        (root / name / "package.json").write_text("{}")
+        (root / name / "composer.json").write_text('{"require": {"laravel/framework": "^12.0"}}')
+        (root / name / "vite.config.ts").write_text("alias: path.resolve(__dirname, '../libs/@foundation/kernel')")
+        if artisan:
+            (root / name / "artisan").write_text("")
+    monkeypatch.setattr(gen, "ROOT", str(root))
+    monkeypatch.setattr(gen, "OUT", str(tmp_path / "out" / "shared-map.md"))
+    monkeypatch.setattr(gen, "JSON_OUT", str(tmp_path / "out" / "shared-map.json"))
+    assert gen.main() == 0
+    m = mod("common.sharedmap")
+    data = m.parse_map((tmp_path / "out" / "shared-map.json").read_text())
+    assert sorted(m.checkable(data, "libs/@foundation/kernel")) == ["kontrl"] and m.listed_only(data, "libs/@foundation/kernel") == ["template-project"]
+    assert data["nodes"]["libs/@foundation/kernel"]["consumers"]["template-project"]["kind"] == "template"

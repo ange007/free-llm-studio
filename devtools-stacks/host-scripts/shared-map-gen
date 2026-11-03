@@ -79,7 +79,7 @@ def kind_of(path):
         return "application"
     comp = read_json(os.path.join(path, "composer.json"))
     if "laravel/framework" in (comp.get("require") or {}):
-        return "application"
+        return "template"             # a laravel skeleton with no `artisan`: nothing to run, so listed and never checked
     if remote_of(path):
         return "published package"
     return "internal library"
@@ -288,14 +288,14 @@ def main():
     L.append("## What is what")
     L.append("")
     L.append("The classification is derived from what is on disk: `artisan`/`laravel/framework` ->")
-    L.append("application, a git remote -> a published package, otherwise an internal library.")
+    L.append("application (`laravel/framework` without `artisan` -> a template: listed, never run), a git remote -> a published package, otherwise an internal library.")
     L.append("`components/` exists precisely for published code without licensing constraints, so the")
     L.append("internal libraries are deliberately kept outside it.")
     L.append("")
     kinds = {}
     for key, path in nodes.items():
         kinds.setdefault(kind_of(path), []).append(key)
-    for kind in ("application", "internal library", "published package"):
+    for kind in ("application", "template", "internal library", "published package"):
         items = sorted(kinds.get(kind, []))
         if not items:
             continue

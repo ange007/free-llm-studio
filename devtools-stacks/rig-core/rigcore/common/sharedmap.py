@@ -3,7 +3,7 @@ the gate asks of it. Pure: the text is read by the caller (the canvas shell), th
 
 `{"nodes": {<project key>: {"kind": ..., "consumers": {<name>: {"kind", "direct", "chain", "evidence": [...]}}}}}`. A project key is its path under
 the projects root (`libs/@foundation`, `components/pie-js`, `kontrl`). A project is a LIBRARY when its node has consumers; a consumer is CHECKABLE when
-its kind is `application` (the map derives the kind from what is on disk: `artisan` or `laravel/framework`) - a node with no stack is listed on the
+its kind is `application` (the map derives the kind from what is on disk: an `artisan`; a laravel skeleton with no `artisan` is a `template`) - a template or a node with no stack is listed on the
 card, never run. Nothing here names a project.
 """
 import json

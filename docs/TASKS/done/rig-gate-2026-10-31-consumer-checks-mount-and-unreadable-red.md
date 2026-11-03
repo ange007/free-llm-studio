@@ -1,7 +1,8 @@
 ---
 id: rig-gate-2026-10-31-consumer-checks-mount-and-unreadable-red
 project: free-llm-studio
-status: open
+status: done
+outcome: "2026-11-04, branch fix/consumer-checks-and-room-links. (1) consumers.judge_suite: a red run with no readable failing ids is UNVERIFIED (red_unreadable), RED only with readable ids the base lacks. (2) sk-run-verbs.sh lib_overlay_setup: a canonical library with no node_modules of its own gets its nodedeps_<name> volume mounted read-only (same lock rule). (3) shared-map-gen: a laravel skeleton with no artisan is kind template (listed, never checked). (4) read_consumer_map asks twice; an unreadable map is verdict_for's map_unread, not no_map. (5) each consumer suite keeps head and base {state, exit} under suites. RULES 2. Tests: tests/test_consumer_gate.py. consumer_checks stays shadow. Live steps for the owner: ship app-host-scripts (sk-run-verbs.sh) and host-scripts (shared-map-gen), run shared-map-gen once, restart the bridge; then one week of shadow before the decision. The serverkit image is not touched (the mount is in the host script). Not verified live: the efi-sibling case itself, and that the nodedeps_vue-edit-form-inputs volume holds what efi-sibling needs."
 priority: P1
 evidence:
   - "Shadow read 2026-10-31: 180 goal records carry consumer_checks - 93 exempt, 41 red, 46 unverified (the register's per-library count doubled these); no record is green for a library with a runnable consumer."
