@@ -561,7 +561,7 @@ def run(force_dry):
 
     recent = recently_dispatched_tasks(max(TASK_REVIEW_WAIT_H, TASK_COOLOFF_SAME_RUNG_MIN / 60.0))
     policy = _settings.projects()
-    candidates, refused, held_by = [], [], {}
+    candidates, refused, held_by, seat_full = [], [], {}, []
     total_open = 0
     tally = {"held": 0, "audit": 0, "other": 0}
     for project in sorted(tasks):
@@ -577,6 +577,8 @@ def run(force_dry):
             tally[category] += len(rows)
             for row in rows:                                           # the verdict map is complete: a task of a refused project has its project's
                 note_verdict(project, row["id"], category, hold_code(why))
+            if hold_code(why) in ("project_busy", "project_busy_unsafe") and not canon_dirty_hold(project):
+                seat_full += [(project, row["id"]) for row in rows]      # full seats hold a room, not a re-cut (`recut_pass`)
             continue
         holding = busy_projects.get(project) or []
         for row in rows:
@@ -605,6 +607,9 @@ def run(force_dry):
                     group["tasks"].append(row["id"])
                 tally[category] += 1
 
+    # A due parent re-cut is one model call and takes no room seat or lane: it is made here, before the pool is judged full and before any pick,
+    # for the eligible tasks and for those of a project whose seats are full (2026-11-04: eight burned stages waited behind pie-js 2/2).
+    recut_spent = recut_pass([(p, r["id"]) for _k, p, r in sorted(candidates, key=lambda c: c[0])] + seat_full, state, chosen == "on")
     say_line("")
     if skip_table_due(state, refused, force=bool(force_dry)):
         say_line("not eligible (%d):" % len(refused))
@@ -648,7 +653,7 @@ def run(force_dry):
     for _key, project, row in candidates[:8]:
         say_line("  %-28s %-62s [p%d] %s/%s, %.1f d old%s" % (
             project, row["id"][:62], project_priority(project), row["severity"], row.get("source") or "?", row.get("age") or 0, ""))
-    picked, refused = pick_with_lane_gate(candidates, state, chosen == "on", lane)
+    picked, refused = pick_with_lane_gate(candidates, state, chosen == "on", lane, recut_spent)
     for kind, why in refused:
         tell("rig-autodispatch is not opening rooms: %s" % why, kind=kind, state=state, every_h=12)
     if picked is None:

@@ -196,7 +196,7 @@ def test_a_candidate_whose_lane_fails_the_gate_does_not_stop_the_candidates_behi
     ra = autodispatch
     first, second, third = ("k1", "vicus", {"id": "a"}), ("k2", "vicus", {"id": "b"}), ("k3", "kontrl", {"id": "c"})
     lanes = {"a": ("strong", "large"), "b": ("", "the panel would not say"), "c": ("fast", "small")}
-    monkeypatch.setattr(ra, "pick_after_split", lambda cands, state, live: cands[0] if cands else None)
+    monkeypatch.setattr(ra, "pick_after_split", lambda cands, state, live, called=False: cands[0] if cands else None)
     monkeypatch.setattr(ra, "dispatch_lane", lambda project, task: lanes[task])
     monkeypatch.setattr(ra, "lane_chain", lambda lane: ([(lane, "svc")], ""))
     monkeypatch.setattr(ra, "budget_ok", lambda lane, links: (lane != "strong", "%s is out of allowance" % lane))

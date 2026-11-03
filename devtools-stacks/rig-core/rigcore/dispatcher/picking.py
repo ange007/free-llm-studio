@@ -19,7 +19,7 @@ import rigcore.dispatcher.scouting as _scouting
 import rigcore.dispatcher.taskstate as _taskstate
 
 
-def pick_after_split(candidates, state, live):
+def pick_after_split(candidates, state, live, called=False):
     """The one call site of the scout and the splitter. Walks `candidates` best-first and returns the first
     `(key, project, row)` that may be dispatched as it is.
 
@@ -32,7 +32,7 @@ def pick_after_split(candidates, state, live):
     call per tick, scout or split) and is not dispatched this tick: its stage 1 is the next tick's candidate. `live`
     False (dry run) says what would happen and calls nothing. Returns None when nothing may be dispatched now.
     With the splitter absent or `AUTODISPATCH_SPLIT=off` it returns candidates[0]; `AUTODISPATCH_SCOUT=off` (or no
-    rigcore.scout) skips the scout only.
+    rigcore.scout) skips the scout only. `called`: this tick's one model call was already spent (by `recut_pass`).
     """
     if _optional.rig_split is None or _knobs.SPLIT_MODE == "off":
         if _optional.rig_split is None and _optional.SPLIT_WHY:
@@ -44,7 +44,6 @@ def pick_after_split(candidates, state, live):
         _explain.say_line("scout: rigcore.scout not importable (%s) - dispatching without it" % _optional.SCOUT_WHY)
     if scouting and live:
         _scouting.scout_reminders(state, _optional.rig_scout.load_policy(_knobs.SCOUT_POLICY_FILE))
-    called = False
     records = None
     _scouting._PROMOTED[0] = None
     _scouting._KIND.clear()
@@ -62,9 +61,7 @@ def pick_after_split(candidates, state, live):
             if _eligibility.check_on_base(entry, state, live):
                 return entry
             continue
-        parent = _taskstate.recut_due(project, task)
-        if parent:                                       # a stage of a stage that burned: its PARENT is cut once more, the stage is never dispatched again
-            called = recut_parent(project, task, parent, state, live, called)
+        if _taskstate.recut_due(project, task):          # a stage of a stage that burned: its parent is cut by `recut_pass` (before this), the stage is never dispatched again
             continue
         if _optional.rig_split.has_stages(tasks_dir, task):
             if _eligibility.check_on_base(entry, state, live):
@@ -203,6 +200,19 @@ def pick_after_split(candidates, state, live):
 RECUT_FINAL = ("split", "person", "rig_gap", "not-split", "not-found")     # a re-cut answered for good: recorded, never asked again for the same brief
 
 
+def recut_pass(entries, state, live):
+    """The one place a due parent re-cut is made, once per pass, BEFORE and independent of any seat or lane gate: a re-cut is one model call and
+    takes no room seat, so a stage whose project has its seats full (held `project_busy`) is re-cut like any other (2026-11-04: eight burned
+    depth-2 stages waited behind components/pie-js 2/2). `entries` is `[(project, task)]`, best first; the first due one is cut, the others wait for
+    the next tick (`recut_parent`'s own one-call rule). Returns whether this tick's model call is spent."""
+    called = False
+    for project, task in entries:
+        parent = _taskstate.recut_due(project, task)
+        if parent:
+            called = recut_parent(project, task, parent, state, live, called)
+    return called
+
+
 def recut_parent(project, stage, parent, state, live, called):
     """Cut `parent` once more because its stage of a stage `stage` burned its rooms (owner, 2026-11-03; `parked.recut_state`): one strong completion,
     under the tick's one-model-call and time budget like any split, told what is done and what the stage found (`split.recut_note`, the burned rooms'
@@ -313,7 +323,7 @@ def scout_dry_run(project, task, with_split=False):
     return 0 if res["status"] == "scouted" else 1
 
 
-def pick_with_lane_gate(candidates, state, live, lane):
+def pick_with_lane_gate(candidates, state, live, lane, called=False):
     """((key, project, row) or None, [(kind, why)]): the first candidate `pick_after_split` allows whose OWN lane passes the lane and the
     budget gate, and the refusals met on the way.
 
@@ -323,7 +333,7 @@ def pick_with_lane_gate(candidates, state, live, lane):
     it runs on a lane that is fine - the next candidate is tried, `LANE_GATE_TRIES` at most."""
     remaining, refused = list(candidates), []
     for _attempt in range(_knobs.LANE_GATE_TRIES):
-        picked = pick_after_split(remaining, state, live)
+        picked = pick_after_split(remaining, state, live, called)
         if picked is None:
             return None, refused
         _key, project, row = picked
@@ -353,4 +363,4 @@ def pick_with_lane_gate(candidates, state, live, lane):
     return None, refused
 
 
-__all__ = ['RECUT_FINAL', 'pick_after_split', 'pick_with_lane_gate', 'recut_parent', 'scout_dry_run', 'split_dry_run']
+__all__ = ['RECUT_FINAL', 'pick_after_split', 'pick_with_lane_gate', 'recut_parent', 'recut_pass', 'scout_dry_run', 'split_dry_run']

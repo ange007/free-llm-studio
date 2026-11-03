@@ -30,7 +30,7 @@ def test_a_pass_leaves_a_verdict_on_every_task_eligible_held_or_its_projects(tmp
     monkeypatch.setattr(ad, "judge_task", lambda project, row, *rest: (row["id"] == "a-1", "the file says it is blocked", "other"))
     monkeypatch.setattr(ad, "rank", lambda project, row: 1)
     monkeypatch.setattr(ad, "project_priority", lambda project: 0)
-    monkeypatch.setattr(ad, "pick_with_lane_gate", lambda candidates, state, on, lane: (None, []))
+    monkeypatch.setattr(ad, "pick_with_lane_gate", lambda candidates, state, on, lane, called=False: (None, []))
     ad._LAST.clear()
     ad.write_state({})
     assert ad.run(True) == 0
