@@ -24,15 +24,15 @@ MODULES = {
         PERMANENT_PROVIDER PERMANENT_PROBE BILLING_WORDS INCAPACITY_WORDS BUSY_WORDS answer_seen_path plan_membership_path""",
     "state": """_USAGE_CACHE _JSON_CACHE BOOKED LANE_SUMMARY HEAD_COUNT TOOLS_OPTIONAL_TIERS NO_FREE_LANES LEARNED QUOTA_ROWS
         QUOTA_KINDS PROBE_REGIME NO_HEADROOM EVIDENCE DERIVED_FLOOR FLOORS _PREVIOUS POLICY_CACHE REQUEST_CAPPED STEPPED_OFF_WRITE
-        WIDEN_NOTES URGENT ADAPT_SLOW ADAPT_FAILING AUDITIONED MARKED_MODULES ROUTE_MISSING_SAID""",
-    "stores": """_ENV_NAMES key_env prefix_word load_yaml load_policy step_tokens load_usage lane_demand load_module load_prober load_json_cached
+        WIDEN_NOTES URGENT ADAPT_SLOW AUDITIONED MARKED_MODULES ROUTE_MISSING_SAID""",
+    "stores": """_ENV_NAMES key_env prefix_word load_yaml load_policy step_tokens load_usage lane_demand load_module load_prober load_json_cached same_ids
         installed notify_warn env_names env_name_of missing_key_name missing_key_for_provider step_seconds patience_for""",
     "rows": """deployments_missing_serving_headers ensure_callback
         local_context_fallbacks deployments_without_a_key""",
     "quota": """purse_capacity failing_providers quota_pauses paused_now quota_rows quota_row quota_spec registry_quota
         flat_rate_baskets spent_quotas provider_state_row free_tier_of settled_free free_class free_account paced_names scarce_baskets
         scarce_names scarce_capacity credit_capacity verify_answer tail_verified _counts_requests_now""",
-    "answering": """head_failing_rules head_failing _number""",
+    "answering": """head_failing_rules _number""",
     "evidence": """_reliability_daily _reliability_days _reliability_rate reliability_record reliability_legend reliability_of latency_record
         head_p95_limit slow_tail late_routes _slow_by_p95 latency_text _big_bench confirmed_by_probe big_for tools_evidence big_latency
         big_unusable health_record health_factor resting stored_probe _probe_fresh StoredProbes probe_verdict probe_failure_kind answer_share
@@ -61,8 +61,8 @@ MODULES = {
         plan_last_chance no_free_head last_chance_violations _lead_lane_fits lead lead_tier lead_baskets lead_eligible plan_lead tail_tier""",
     "served": """model_family read_served demote_non_serving_head lane_degraded _dominant_rating served_view write_guard""",
     "stability": """_widen_ok widen_blocker widen_lane widen_report widen_notice settle_ties head_failed clearly_better clearly_faster
-        hold_head member_dead hold_members parse_urgent urgent_order step_off_failing_head may_lead""",
-    "chain": """chain_for candidates select tail finish plan_lane PASSES _score_the_top _cut_midchain _reorder _widen _settle _hold _step_off _serve _audition _book""",
+        hold_head member_dead hold_members parse_urgent urgent_order may_lead""",
+    "chain": """chain_for candidates select tail finish plan_lane PASSES _score_the_top _cut_midchain _reorder _widen _settle _hold _serve _audition _one_per_model _book""",
     "audition": """measured_candidates audition_candidates add_auditions""",
     "writer": """stepped_off load_stepped_off step_off_routes write_stepped_off _twin_fits twin_first leading_deployments lead_rank
         paid_fallback_violations _payload_of _put_payload paid_to_the_tail pinned_head resolve_pinned_candidate pin_admitted route_missing

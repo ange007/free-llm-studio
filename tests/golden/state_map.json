@@ -1,12 +1,4 @@
 {
- "ADAPT_FAILING": {
-  "readers": [
-   "head_failing"
-  ],
-  "writers": [
-   "gather"
-  ]
- },
  "BOOKED": {
   "readers": [
    "free_share",
@@ -67,8 +59,7 @@
    "hold_head",
    "keep_apart",
    "keep_head_tenure",
-   "one_head_per_provider",
-   "step_off_failing_head"
+   "one_head_per_provider"
   ]
  },
  "LANE_SUMMARY": {
@@ -222,7 +213,6 @@
    "local_window_fits",
    "member_dead",
    "select",
-   "step_off_failing_head",
    "why_not_in_lane",
    "wrong_modality"
   ],

@@ -936,7 +936,8 @@ REMOVED_FROM_THE_PLANNER = {
     "chain_deadline_hooked": "ensure_callback / callback_rows", "lane_wait_hooked": "ensure_callback / callback_rows",
     "quota_gate_hooked": "ensure_callback / callback_rows", "last_chance_hooked": "ensure_callback / callback_rows",
     "lead_hooked": "ensure_callback / callback_rows",
-    "ADAPT_REPLAN": "latency_plan.ADAPT_REPLAN", "ADAPT_LANES_LINE": "latency_plan.ADAPT_LANES_LINE",
+    "ADAPT_REPLAN": "nothing: `--adapt` always exits 0 (a mark is a gateway hold, it asks for no plan)",
+    "ADAPT_LANES_LINE": "nothing: `--adapt` prints no lanes line", "ADAPT_FAILING": "latency_plan.failing / live_timeout.failing_links (a hold at call time)",
     # S3: read when asked, not once at import (an import reads no environment and no registry)
     "SLOW_ROUTES_FILE": "gateway_store.store_path('slow-routes', ...) (set the SLOW_ROUTES_FILE variable)",
     "PLAN_MEMBERSHIP_FILE": "plan_membership_path() (set the PLAN_MEMBERSHIP_FILE variable)",

@@ -202,7 +202,8 @@ def test_the_mark_has_hysteresis_in_at_two_x_out_at_one_and_a_half_x_with_a_quie
     assert flips == [False, True, True, True, True, True, False], "a bounce around the threshold does not flap"
 
 
-def test_at_most_one_latency_driven_reorder_per_thirty_minutes():
+def test_a_second_deployment_flips_at_once_there_is_no_reorder_gap():
+    """A flag no longer reorders a lane (the planner does not read it), so there is no gap between flips and no `last_reorder`."""
     lp = _lp()
     other = "nvidia_nim/moonshotai/kimi-k3"
     cfg = _cfg(_row("code-fb2", M), _row("code-fb3", other))
@@ -210,10 +211,8 @@ def test_at_most_one_latency_driven_reorder_per_thirty_minutes():
     first = lp.adapt_cfg(cfg, m_bad, NOW)
     assert first["flags"] == [(M, True)]
     second = lp.adapt_cfg(cfg, dict(m_bad, **_stats(other, timeouts=[NOW + 200, NOW + 250])), NOW + 300)
-    assert second["flags"] == [] and second["held"] == [other], "the second flip waits for the gap"
-    third = lp.adapt_cfg(cfg, dict(m_bad, **_stats(other, timeouts=[NOW + 1750, NOW + 1800])), NOW + 1810)
-    assert third["flags"] == [(other, True)], "M still has timeouts inside the quiet window: it stays marked"
-    assert lp.last_reorder(cfg) == NOW + 1810
+    assert second["flags"] == [(other, True)] and "held" not in second, "the second flip is not held by a gap"
+    assert not hasattr(lp, "last_reorder") and not hasattr(lp, "REORDER_GAP")
 
 
 def test_every_flip_of_one_run_is_one_batch():
@@ -230,7 +229,7 @@ def test_a_mark_does_not_flip_back_within_the_dwell_and_an_unmarked_deployment_w
     assert lp.adapt_cfg(cfg, _stats(M, ok=_ok(50, 12), median=20.0, n24=100), NOW)["flags"] == [(M, True)]
     calm = _stats(M, ok=_ok(22, 12, end=NOW + 3600 - 60), median=20.0, n24=100)
     held = lp.adapt_cfg(cfg, calm, NOW + 3600)
-    assert held["flags"] == [] and held["held"] == [M] and lp.flags(cfg) == {M: True}, "an hour is inside the dwell"
+    assert held["flags"] == [] and lp.flags(cfg) == {M: True}, "an hour is inside the dwell"
     assert lp.adapt_cfg(cfg, _stats(M), NOW + 3600 + 600)["flags"] == [], "no calls at all is no evidence of recovery"
     assert lp.adapt_cfg(cfg, _stats(M, ok=_ok(22, 12, end=NOW + 7500 - 60), median=20.0, n24=100),
                         NOW + 7500)["flags"] == [(M, False)]
@@ -371,14 +370,13 @@ def test_adapt_writes_a_materially_moved_timeout_and_asks_for_no_replan(tmp_path
     assert "timeout 120 -> 160 s" in capsys.readouterr().out
 
 
-def test_adapt_asks_quota_replan_for_the_planner_when_a_mark_moves(tmp_path, monkeypatch, capsys):
+def test_adapt_asks_for_no_plan_when_a_mark_moves(tmp_path, monkeypatch, capsys):
     module = _plan(tmp_path)
     _write_cfg(module, _cfg(_row("code-fb2", M)))
     lp = _adapt_env(module, tmp_path, monkeypatch, _stats(M, timeouts=[NOW - 30, NOW - 90]))
-    assert module.adapt_main(now=NOW) == lp.ADAPT_REPLAN == 10
+    assert module.adapt_main(now=NOW) == 0
     assert lp.flags(_read_cfg(module)) == {M: True}
-    # only the lanes holding the moved row are re-planned (quota-replan reads this line)
-    assert "adapt: re-plan lanes code\n" in capsys.readouterr().out
+    assert "re-plan lanes" not in capsys.readouterr().out
 
 
 def test_adapt_writes_nothing_when_nothing_moved_and_nothing_when_the_log_cannot_be_read(tmp_path, monkeypatch, capsys):
@@ -416,29 +414,6 @@ def _item(provider, id_):
     return {"provider": provider, "id": id_, "quality": 60, "context": 200000, "latency": 900, "capacity": 5000,
             "free": True, "tool_call": True, "bench": None, "checked": None, "price_in": 0.0, "price_out": 0.0,
             "categories": {"agentic": 70.0}}
-
-
-def test_a_marked_deployment_is_slow_for_the_planner_and_a_faster_equal_takes_its_place_nothing_is_dropped(tmp_path):
-    module = _plan(tmp_path)
-    pol = {"require_tool_calls": ["code"], "tiers": {}}
-    head, slow, fast, last = (_item("nim", "nvidia/a"), _item("nim", "z-ai/glm-5.3"), _item("mistral", "m/fast"),
-                              _item("groq", "g/last"))
-    # the faster equal is timed and rated for the lane: an untimed or unrated route does not take the standby (core `fast_second`)
-    fast["categories"]["coding"] = 70.0
-    (tmp_path / "not-etc-litellm" / "reliability.json").write_text(json.dumps({"_latency": {"deployments": {
-        module.provider_map.route_prefix("mistral") + "m/fast": {"n": 50, "p50": 1.0, "p95": 3.0}}}}))
-    assert module.tail_of(slow, "code", pol) == 0
-    module.ADAPT_SLOW[M] = True
-    assert module.tail_of(slow, "code", pol) == 1 and module.tail_of(fast, "code", pol) == 0
-    chain = [head, slow, fast, last]
-    again = module.fast_second("code", chain, pol)
-    assert [m["id"] for m in again] == ["nvidia/a", "m/fast", "z-ai/glm-5.3", "g/last"], "demoted, not dropped"
-    assert sorted(m["id"] for m in again) == sorted(m["id"] for m in chain)
-    module.ADAPT_SLOW.clear()                                                  # recovered: its quality position
-    assert module.fast_second("code", chain, pol) is chain
-    only = [slow]
-    module.ADAPT_SLOW[M] = True
-    assert module.fast_second("code", only, pol) is only, "a lane's last link is never removed"
 
 
 def test_lane_wait_takes_the_place_of_rpm_gate_in_the_callbacks_and_never_both(tmp_path, monkeypatch):
