@@ -9,8 +9,8 @@ This timer (quota-replan.timer, every 5 minutes) does that, and says so once.
 
 The same tick runs `model-plan --adapt`: each chain row's timeout and slow mark
 follow its deployment's last 30 minutes in the spend log - no model is called, a timeout-only write restarts
-nothing. When a slow mark moves (at most once per 30 minutes) the planner runs once for the lanes holding that row
-(`--lanes`) so their order follows; a failed run is asked again after 15 minutes.
+nothing. When a failing mark moves (at most once per 30 minutes) the planner runs once for that lane
+(`--lanes`) so its order follows; a slow mark moving asks for no run (the planner no longer reads it); a failed run is asked again after 15 minutes.
 
 What it watches, all read through `quota_gate.spent_now` / `quota_402` (one reader of the state):
 
@@ -117,8 +117,8 @@ def run_plan(lanes=()):
 
 
 def run_adapt():
-    """`model-plan --adapt`: timeouts move in place (no restart). None when no slow mark moved; else the lanes
-    holding a moved mark - the only lane orders that may change - ([] when the planner did not say: all lanes).
+    """`model-plan --adapt`: timeouts move in place (no restart). None when no failing mark moved; else the lanes
+    of a moved mark - the only lane orders that may change - ([] when the planner did not say: all lanes).
     Reads the spend log only; any failure is "nothing moved"."""
     if not os.path.exists(MODEL_PLAN):
         return None
@@ -279,10 +279,10 @@ def tick(now=None, dry=False, probe=None, plan=None, adapt=None):
     for severity, kind, text in notes:
         if not dry:
             notify(severity, kind, text)
-    # Every tick also moves the rows' timeouts and slow marks by their
-    # deployments' recent latency (spend log only). A moved mark is the one input that can reorder a lane, so
-    # it asks for the planner once - at most once per 30 minutes (latency_plan.REORDER_GAP) - for the lanes holding
-    # the moved row only (a whole-planner run with live probes moved members of unrelated lanes: 7 runs on
+    # Every tick also moves the rows' timeouts, slow marks and failing marks by their
+    # deployments' recent calls (spend log only). A moved failing mark is the one input that can reorder a lane (a slow mark no longer
+    # does: `model-plan --adapt` names no lane for it), so it asks for the planner once - at most once per 30 minutes
+    # (latency_plan.REORDER_GAP) - for the lane of the mark only (a whole-planner run with live probes moved members of unrelated lanes: 7 runs on
     # 2026-10-10); a failed run is asked again after RETRY, for the same lanes plus any moved since.
     moved = None if dry else (adapt or run_adapt)()
     moved = [] if moved is True else (None if moved is False else moved)       # a bare yes/no names no lane: all
@@ -291,7 +291,7 @@ def tick(now=None, dry=False, probe=None, plan=None, adapt=None):
         every = moved == [] or pending == []
         lanes = [] if every else sorted(set(moved or ()) | set(pending or ()))
         code = (plan or run_plan)(lanes)
-        say("quota-replan: a slow mark moved - model-plan --apply --write for %s %s"
+        say("quota-replan: a failing mark moved - model-plan --apply --write for %s %s"
             % (", ".join(lanes) or "every lane", "ran once" if code == 0 else "exited %s, asked again in 15 min" % code))
         state["adapt_retry_at"] = 0 if code == 0 else now + RETRY
         state["adapt_lanes"] = None if code == 0 else lanes

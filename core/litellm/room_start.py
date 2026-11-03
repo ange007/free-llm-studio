@@ -6,7 +6,7 @@ remembers the group a room last succeeded on), so the head took every new room o
 calls cut at the stream deadline in one morning) and the silence followed the head when it changed - the provider behind whatever leads saturates,
 and a quota-limited provider spends its allowance first and then waits. The planner's own room outcomes did not favour the head either.
 
-The rule. A lane's FIT SET is the links of its chain the planner allows to lead it (the head's own bars: `modelplan.stability.room_start_fit`), each
+The rule. A lane's FIT SET is the links of its chain the planner allows to lead it (the head's own admission: `modelplan.stability.room_start_fit`), each
 written with a weight per mode in its row's `model_info.room_start` (`{"equal": w, "rating": w, "outcome": w}`, every weight already multiplied by the
 share of its provider's day the lanes planned before it left free: `modelplan.chain._book`). The gateway takes out what is held right now (a router
 cooldown, a quota hold, a failing mark: `room_sticky`) and a room with no pin starts on the link a weighted rendezvous hash of its key (alias + lane)

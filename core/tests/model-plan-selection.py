@@ -269,11 +269,8 @@ try:
 
     module = load_model_plan(scratch)
     pool = _code_pool(module, slow_p95=20.0)
-    mark = module.provider_map.route_prefix("nim") + "strong-model"
-    module.ADAPT_SLOW[mark] = True
-    check("a route the live config marks slow is not said to be over a bound its p95 is inside",
-          any("marked slow" in why and "over the" not in why for why in module.lead_reasons(pool[0], "code", code_pol)),
-          str(module.lead_reasons(pool[0], "code", code_pol)))
+    check("a route inside the bound is not said to be slow: the `--adapt` slow flag reaches no rule",
+          not any("slow" in why for why in module.lead_reasons(pool[0], "code", code_pol)), str(module.lead_reasons(pool[0], "code", code_pol)))
     module = load_model_plan(scratch)
     pool = _code_pool(module, slow_p95=88.0)
     check("a route whose p95 is over the bound is said so, with the number",

@@ -7,7 +7,6 @@ import time
 import lane_policy
 import plan_gate
 import provider_map
-import lane_roles
 import room_start                     # which link of a lane a new room starts on: the policy (`room_start.covers`)
 
 from modelplan import answering as _answering
@@ -247,29 +246,45 @@ def may_lead(item, lane, pol, failing=True):
     return _lane_rules.clears_strict_floor(item, tier, pol, lane)
 
 
+def _head_band(name, tier, picked, pol):
+    """The ids of the rows of `picked` in the band of the row that HEADS the lane (`picked[0]`): its quality class or a better one and, while it is rated,
+    within `TIE_WINDOW` points of its rating (`scoring.published_rating`, the rating `ordering.head_order` ranks by). Measured from the head, not from the
+    best rating of the chain: a best-rated link that cannot lead (over the head bound) would put the band out of every other link's reach. A lane ranked
+    by latency above its floor has the wait's band, so there `head_order` decides."""
+    if _ordering.latency_ranked(name, pol):
+        return {id(row) for row in _ordering.head_order(name, picked, pol)}
+    head = picked[0]
+    head_class, head_rating = _scoring.quality_class(head, name, tier), _scoring.published_rating(head, name, tier)
+    band = set()
+    for row in picked:
+        if _scoring.quality_class(row, name, tier) > head_class:
+            continue
+        rating = _scoring.published_rating(row, name, tier)
+        if head_class < 2 and (rating is None or rating < head_rating - _settings.TIE_WINDOW):
+            continue
+        band.add(id(row))
+    return band
+
+
 def room_start_fit(name, tier, picked, pol, kept_apart=None):
     """The rows of lane `name`'s chain `picked` a NEW room may start on (`room_start`), head first: the head, and every link the planner would let
-    lead the lane in its place by the head's own bars - `may_lead` admits it (the floor, the head bound, an answer seen lately, a day a room does not
-    spend in minutes, not failing here), `ordering.head_order` puts it in the lane's head group (the best quality class, within `TIE_WINDOW` points
-    of the best rating), no measured requirement is missing (`ordering.head_gaps`: a measured tool call where the role needs one) and its lead penalty
-    is 0 (tool calls at the rate, tokens a minute, the day's allowance: `ordering.lead_penalty`), its account's window is not used up (`_spent`), it is
-    not the model of a lane this one is kept apart from (`kept_apart(row)`), and it meets the bound on its OWN row: only the head row is cut at a
-    time-box (`writer.box_head`) or given a lane's longer clock (`lane_roles.waits`), so a route that leads only at a box (`ordering.boxed_in`), or, on
-    a lane with such a clock, one not measured inside a link's timeout, stays out. [] when the policy spreads no room of this lane
-    (`room_start.covers`); [head] when nothing else is fit. Read while the lane's own flags are on the rows (right after it is planned)."""
+    lead the lane in its place by the head's own admission - `may_lead` admits it (the floor, the head bound, an answer seen lately, a day a room does not
+    spend in minutes, not failing here), it is in the band of the row that heads the lane (`_head_band`: its quality class or better, within `TIE_WINDOW`
+    points of ITS rating), no measured requirement is missing (`ordering.head_gaps`: a measured tool call where the role needs one), its account's window
+    is not used up (`_spent`) and it is not the model of a lane this one is kept apart from (`kept_apart(row)`). What a head is held to for being ONE
+    row that carries a whole lane is not asked of a link a room merely starts on: no lead penalty (tool rate, tokens a minute, the day's allowance: the
+    weights already carry the allowance, `limits.free_share`, and the gateway holds a link that is out), no time-box (a link keeps the link timeout, not
+    the head row's box) and no clock (a link of a lane whose head row waits longer keeps the 120 s link timeout; `writer.as_entry`) - measured 2026-11-03
+    on one gateway: with those legs the fit set had one member on every lane, so `room_start` spread nothing. [] when the policy spreads no room of this
+    lane (`room_start.covers`); [head] when nothing else is fit. Read while the lane's own flags are on the rows (right after it is planned)."""
     if not picked or pol is None or not room_start.covers(name, pol):
         return []
-    band = {id(row) for row in _ordering.head_order(name, picked, pol)}
-    clocked = lane_roles.waits(_scoring.role(name, pol))
+    band = _head_band(name, tier, picked, pol)
     fit = [picked[0]]
     for row in picked[1:]:
         if (id(row) not in band or row.get("_spent") or not may_lead(row, name, pol) or _ordering.head_gaps(row, name, tier, pol)
-                or _ordering.lead_penalty(row, name, pol) or _ordering.boxed_in(row, name, pol) or (kept_apart is not None and kept_apart(row))):
+                or (kept_apart is not None and kept_apart(row))):
             continue
-        if clocked:
-            p95 = _ordering.read_p95(row, name, pol)
-            if p95 is None or p95 > _settings.LINK_TIMEOUT_SECONDS:
-                continue
         fit.append(row)
     return fit
 

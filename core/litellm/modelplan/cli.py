@@ -21,7 +21,7 @@ def main():
                     help="WRITE the proposal into the live config.yaml (only together with --apply)")
     ap.add_argument("--adapt", action="store_true",
                     help="every 5 minutes: move each row's timeout and slow flag by its deployment's recent "
-                         "latency (spend log only, no model is called); exit 10 when a lane order may change")
+                         "latency (spend log only, no model is called); exit 10 when a failing mark moved (a slow flag asks for no replan)")
     ap.add_argument("--tier", "--lanes", dest="tier", default="",
                     help="only these lanes, comma-separated (the lanes a caller's fact is about; the rest stay as they are)")
     ap.add_argument("--urgent", action="append", default=[], metavar="LANE=ROUTE",

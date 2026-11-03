@@ -140,13 +140,10 @@ def same_speed(a, b):
 def tail_of(item, name, pol):
     """How slow the route is as a head of lane `name`: 0 inside the lane's bound (or not known - too few calls is not evidence of slowness),
     1 over it (`over_lane_bound`, every leg) but with its p95 inside the link timeout, 2 with its p95 beyond the link timeout as well.
-    A deployment the live config marks `slow` (`model-plan --adapt`, latency_plan.py: its last 30 minutes' p90 is over twice its own 24 h
-    median, or it timed out) counts as 1 at least: the same tie-break, the same `fast_second`, nothing removed, and it returns to its quality
-    position when the mark is cleared."""
-    route = _route_of(item)
-    marked = 1 if (_state.ADAPT_SLOW.get(route) or _state.ADAPT_SLOW.get(str(item.get("id") or ""))) else 0
+    The `slow` flag `model-plan --adapt` writes (latency_plan.py: a p90 over twice the row's own 24 h median) is not counted: it is relative to the row's own past,
+    not to the lane's bound, and a replan on every flip swapped the same heads back and forth (221 in 7 days, 2026-11-03)."""
     if not over_lane_bound(item, name, pol):
-        return marked
+        return 0
     p95 = read_p95(item, name, pol)
     return 2 if p95 is not None and p95 > max(_settings.LINK_TIMEOUT_SECONDS, lane_head_bound(name, pol)) else 1
 
@@ -361,7 +358,7 @@ def single_shot_order(name, picked, pol):
     movable, rest = picked[:cut], picked[cut:]
     ordered = sorted(movable, key=lambda m: tail_of(m, name, pol))
     if any(a is not b for a, b in zip(ordered, movable)):
-        print("   %s: %s leads - %s answers slower than the %.0f s head bound or is marked slow by `--adapt` (%s)" % (
+        print("   %s: %s leads - %s answers slower than the %.0f s head bound (%s)" % (
             name, str(ordered[0].get("id"))[:40], str(movable[0].get("id"))[:40], lane_head_bound(name, pol), _evidence.latency_text(movable[0]))
             if ordered[0] is not movable[0] else
             "   %s: the links over the %.0f s head bound go behind the ones inside it" % (name, lane_head_bound(name, pol)))
@@ -659,8 +656,6 @@ def lead_reasons(item, name, pol):
         out.append("a typical call (p50 %.0f s) too slow for the %.0f s head bound" % (float(_evidence.timed(item).get("p50") or 0), bound))
     elif leg == "late":
         out.append("mostly late (timeouts) in `model-refusals`")
-    elif tail_of(item, name, pol):
-        out.append("marked slow by `--adapt`: its last 30 minutes ran over twice its own median")
     return out or ["passes"]
 
 

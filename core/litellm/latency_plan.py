@@ -100,8 +100,8 @@ TIMEOUT_CLASSES = ("Timeout", "APITimeoutError", "ReadTimeout", "TimeoutError")
 TIMEOUT_CLASSES_SQL = ", ".join("'%s'" % name for name in TIMEOUT_CLASSES)     # the same, as an SQL list
 LINK = re.compile(r"-fb\d+$")
 ENV_FILE = os.environ.get("LATENCY_PLAN_ENV", "/etc/litellm/.env")
-# The contract between `model-plan --adapt` and its caller `quota-replan`, written here once: the exit code of a run in which a slow mark
-# moved (a lane order may change, so the caller plans the lanes holding it), and the line that names those lanes.
+# The contract between `model-plan --adapt` and its caller `quota-replan`, written here once: the exit code of a run in which a failing mark
+# moved (a lane order may change, so the caller plans the lanes of those marks; a slow flag moving asks for nothing), and the line that names those lanes.
 ADAPT_REPLAN = 10
 ADAPT_LANES_LINE = "adapt: re-plan lanes "
 

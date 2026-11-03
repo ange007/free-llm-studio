@@ -33,7 +33,8 @@ def adapt_main(now=None):
     """`model-plan --adapt`: every 5 minutes (quota-replan). Reads the spend log - no model is called - and moves
     each chain row's `timeout` and slow flag (latency_plan.py). Writes config.yaml only when something moved
     materially; a timeout-only write restarts nothing (live_timeout.py, litellm-reload's soft class). Returns
-    `latency_plan.ADAPT_REPLAN` when a flag moved (the lane order is the planner's: quota-replan runs it once), else 0."""
+    `latency_plan.ADAPT_REPLAN` when a failing mark moved (`replan_lanes`; the lane order is the planner's: quota-replan runs it once for those lanes), else 0.
+    A slow flag that moves is written and printed and asks for nothing: it no longer reaches the order (`ordering.tail_of`)."""
     lp = _stores.load_module("latency_plan", _stores.installed("latency_plan.py"))    # the latency rules; None: nothing latency-driven happens
     if lp is None:
         print("adapt: latency_plan.py is not installed - nothing to do")
@@ -61,8 +62,8 @@ def adapt_main(now=None):
     for group, model, old, new in report["timeouts"]:
         print("   adapt: %s %s timeout %d -> %d s" % (group, model, old, new))
     for model, slow in report["flags"]:
-        print("   adapt: %s is %s" % (model, "slow - placed later among equally fit routes" if slow
-                                      else "back to normal - returns to its quality position"))
+        print("   adapt: %s is %s" % (model, "slow - noted; it no longer changes the order" if slow
+                                      else "back to normal"))
     for lane, model, failing in report.get("failing", []):
         print("   adapt: %s is %s" % (model, "failing its recent calls on %s - it steps down from leading it (the lane's last live link excepted)" % lane if failing
                                       else "answering again on %s - it may lead it" % lane))
@@ -79,20 +80,19 @@ def adapt_main(now=None):
         return 0
     print("adapt: wrote %s in one step (%d timeout(s), %d flag(s), %d failing mark(s))" % (gateway_store.CONFIG, len(report["timeouts"]),
                                                                        len(report["flags"]), len(report.get("failing", []))))
-    if not report["flags"] and not report.get("failing"):
+    lanes = replan_lanes(report)
+    if not lanes:
         return 0
-    # Only the lanes holding a flagged row can change order: quota-replan plans those (`--lanes`), not all of them.
-    # Measured 2026-10-10: 7 whole-planner runs with live probes for one slow mark each. A failing mark is a lane's own: that lane only.
-    lanes = set(lanes_holding(cfg, {model for model, _slow in report["flags"]})) | {lane for lane, _model, _failing in report.get("failing", [])}
-    print("%s%s" % (lp.ADAPT_LANES_LINE, ",".join(sorted(lanes))))
+    print("%s%s" % (lp.ADAPT_LANES_LINE, ",".join(lanes)))
     return lp.ADAPT_REPLAN
-def lanes_holding(cfg, routes):
-    """The lanes (`code` for `code-fb3`, `lead` for a lead link) with a row whose `litellm_params.model` is in `routes`."""
-    lanes = set()
-    for row in cfg.get("model_list") or []:
-        if str((row.get("litellm_params") or {}).get("model") or "") in routes:
-            lanes.add(plan_gate.lane_of(str(row.get("model_name") or "").split("/")[-1]))
-    return sorted(lanes)
+
+
+def replan_lanes(report):
+    """The lanes quota-replan plans after one `--adapt` run (`--lanes`, not every lane): the lanes whose failing mark moved, each its own (7 whole-planner runs
+    with live probes for one slow mark each, measured 2026-10-10). A slow flag moving names none: it is relative to the row's own 24 h median, it no longer
+    reaches the order, and 221 replans in 7 days on it swapped the same heads back and forth (2026-11-03). The failing mark's step-off stays until the
+    gateway holds a failing link at call time."""
+    return sorted({lane for lane, _model, _failing in report.get("failing", [])})
 def callback_rows():
     """`(module file, handler, ensure_callback options, sentence said when it was listed)`, in the order they are listed. Why each module
     exists is in its own docstring: the context check of a single-deployment local model (`local_window`: 300 s timeouts on `agent`,
@@ -693,4 +693,4 @@ def commit(run):
     print("Proxy restart:", "ok" if r.returncode == 0 else r.stderr[:200])
     return 0
 
-__all__ = ['adapt_main', 'assemble', 'callback_rows', 'commit', 'hook_callbacks', 'lanes_holding', 'plan_membership', 'why_none', 'write_plan_membership']
+__all__ = ['adapt_main', 'assemble', 'callback_rows', 'commit', 'hook_callbacks', 'plan_membership', 'replan_lanes', 'why_none', 'write_plan_membership']

@@ -57,18 +57,15 @@ def gather(run):
     cat = provider_map.rename_tree(gateway_store.read_json(_settings.CATALOG, strict=True))    # a basket still filed under a former name (registry `aliases`) is the account it names
     pol = _stores.load_policy()
     _state.POLICY_CACHE.update(pol)
-    # The slow marks `--adapt` left on the live rows reach `ordering.tail_of`.
+    # The failing marks `--adapt` left on the live rows reach `answering.head_failing` (its slow flags reach nothing).
     lp = _stores.load_module("latency_plan", _stores.installed("latency_plan.py"))    # the latency rules; None: nothing latency-driven happens
-    _state.ADAPT_SLOW.clear()
     _state.ADAPT_FAILING.clear()
     if lp is not None and os.path.exists(gateway_store.CONFIG):
         try:
             live = _stores.load_yaml(gateway_store.CONFIG)
-            _state.ADAPT_SLOW.update(lp.flags(live))
             _state.ADAPT_FAILING.update(lp.failing(live))     # the lanes a deployment fails its recent calls on (`answering.head_failing`)
         except Exception:                                     # noqa: BLE001 - no marks: the p95 reading stands
             pass
-    _state.ADAPT_SLOW.update(_evidence.late_routes())
     tiers = pol.get("tiers") or {}
     if not tiers:
         print("%s has no `tiers` section — there is nothing to plan." % gateway_store.POLICY)

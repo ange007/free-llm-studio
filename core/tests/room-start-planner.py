@@ -7,8 +7,8 @@ head), so the provider behind whatever led saturated and a quota-limited one spe
 (`stability.room_start_fit`, by the head's own bars); the gateway only takes out what is held right now. Plain assertions, offline, every store in a
 scratch directory: `python3 tests/room-start-planner.py`.
 
-  1. the fit set: the head and the links that may lead in its place - in the head group, admitted, nothing missing, no lead penalty, not spent, not
-     marked failing, not kept apart, not leading only at a time-box or (on a lane with a longer head clock) not measured inside a link's timeout
+  1. the fit set: the head and the links that may lead in its place - in the band of the row that heads the lane (its rating and `TIE_WINDOW` under), admitted, nothing missing, not spent, not
+     marked failing, not kept apart; the head's other bars are not asked of a link a room starts on (2026-11-03: they left one member per lane): a lead penalty, a time-box and a longer head clock do not keep a link out
   2. the weights per mode, each times the share of its provider's day the lanes booked before left free; a provider booked full gets no rooms
   3. the booking: each fit link books its share of the lane's demand; `off` books the head as before
   4. the rows: `model_info.room_start` on the fit rows of a spread lane only, never on a standby copy
@@ -160,22 +160,35 @@ try:
     check("a link whose account window is used up is not a start", fit_of(policy(), flags={"bravo": {"_spent": 1}}) == ["alpha", "charlie"])
     check("a link whose tool call is not measured (the head's tool bar: a measured verdict, no lead penalty) is not a start",
           "bravo" not in fit_of(policy(require_tool_calls=["code"]), flags={"bravo": {"_tools_unknown": True}}) and "bravo" in fit_of(policy(require_tool_calls=["code"])))
-    check("a link with a lead penalty (a small day's allowance booked by the lanes before) is not a start", "charlie" not in fit_of(policy(), flags={"charlie": {"_low_capacity": True}}))
+    check("a link with a lead penalty (a small day's allowance booked by the lanes before) is a start: its weight carries the allowance, the head's bar is not asked of it",
+          fit_of(policy(), flags={"charlie": {"_low_capacity": True, "_weak_tools": 0.4, "_low_tpm": 900}}) == base)
     check("a link of the model a lane is kept apart from is not a start", fit_of(policy(), kept_apart=lambda row: row["id"] == "bravo") == ["alpha", "charlie"])
     real_box, real_p95, real_leg = ordering.boxed_in, ordering.read_p95, ordering.bound_leg
     try:
         ordering.boxed_in = lambda item, name, pol: {"seconds": 50, "cut": 0.1, "p95": 40.0, "raw_p95": 90.0} if item.get("id") == "bravo" else real_box(item, name, pol)
-        check("a link that leads only at a time-box is not a start (only the head row is cut at one)", fit_of(policy()) == ["alpha", "charlie"])
+        check("a link that leads only at a time-box is a start (it runs under the link timeout, not the head row's box)", fit_of(policy()) == base, str(fit_of(policy())))
         ordering.boxed_in = real_box
         review = policy(tiers={"review": {"want": "quality", "min_quality": 50}})
         ordering.read_p95 = lambda item, name, pol: {"bravo": 150.0, "charlie": 80.0}.get(item.get("id"))
         ordering.bound_leg = lambda item, name, pol, now=None: ""
-        check("on a lane whose head row gets a longer clock than its links (`review`: 300 s), a link is a start only when measured inside a link's own timeout",
-              fit_of(review, lane="review") == ["alpha", "charlie"], str(fit_of(review, lane="review")))
+        check("on a lane whose head row gets a longer clock than its links (`review`: 300 s), a link measured over a link's own timeout (150 s) or not measured at all is a start too",
+              fit_of(review, lane="review") == ["alpha", "bravo", "charlie"], str(fit_of(review, lane="review")))
     finally:
         ordering.boxed_in, ordering.read_p95, ordering.bound_leg = real_box, real_p95, real_leg
     check("a lane the policy does not cover has no set", fit_of(policy(room_start={"lanes": ["plan"]})) == [] and fit_of(policy(room_start="off")) == [])
     check("a lane that is no room loop (`condense`) has none by default", fit_of(policy(), lane="condense") == [])
+    # the band is the head's: a best-rated link that cannot lead (here its account window is used up) leaves the head's neighbours in reach
+    HEADED = [model("nim", "echo", 61), model("mistral", "best", 77), model("groq", "near", 58), model("openrouter-free", "far", 50)]
+    spent_best = {"best": {"_spent": 1}}
+    check("the band is measured from the row that heads the lane, not from the best rating of the chain: a neighbour within `TIE_WINDOW` of the head is a start",
+          fit_of(policy(), rows=HEADED, flags=spent_best) == ["echo", "near"], str(fit_of(policy(), rows=HEADED, flags=spent_best)))
+    check("...a link further than `TIE_WINDOW` under the head (50 against 61) stays out, though it clears the floor",
+          "far" not in fit_of(policy(), rows=HEADED, flags=spent_best))
+    check("...a neighbour that fails a bar a start keeps (its account window used up) stays out, one with a lead penalty does not",
+          fit_of(policy(), rows=HEADED, flags=dict(spent_best, near={"_spent": 1})) == ["echo"]
+          and fit_of(policy(), rows=HEADED, flags=dict(spent_best, near={"_low_capacity": True})) == ["echo", "near"])
+    check("...a better rated link that may lead is a start as well (the band is the head's rating and up)", fit_of(policy(), rows=HEADED) == ["echo", "best", "near"])
+    check("`room_start.mode: off` has no set on such a chain either", fit_of(policy(room_start="off"), rows=HEADED, flags=spent_best) == [])
 
     # ---- 2. the weights --------------------------------------------------------------------------------------------------------------------
     print("2. the weights")

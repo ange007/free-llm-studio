@@ -158,11 +158,11 @@ on another link returns to the home after `ROOM_STICKY_RETURN_SECONDS`, three fa
 elsewhere and failed altogether releases the pin back to it. The same room picks the same link in every process and after a restart; a link that leaves
 the set moves only its own rooms.
 
-The set is the planner's (`stability.room_start_fit`), by the head's own bars: the head, and each link that `may_lead` admits, that `head_order` puts in
-the head group (within `TIE_WINDOW` of the best rating), with no measured requirement missing and a lead penalty of 0 (tool calls measured and at the
-rate, tokens a minute, the day's allowance), not spent, not marked failing, not the model of a lane it is kept apart from, and that meets the bound on its
-own row - a route that leads only at a time-box, or on a lane whose head row has a longer clock (`plan`, `review`: 300 s) one not measured inside a link's
-120 s, stays out, because only the head row carries the box or the clock. Each weight is multiplied by the share of its provider's day the lanes booked
+The set is the planner's (`stability.room_start_fit`), by the head's own bars: the head, and each link that `may_lead` admits (the floor, the head bound, an answer seen
+lately, not marked failing) and that lies in the band of the row that heads the lane (its quality class or better, within `TIE_WINDOW` of its rating), with
+no measured requirement missing, not spent, not the model of a lane it is kept apart from. The head's other bars are not asked of a link a room merely starts
+on: no lead penalty, no time-box and no longer clock - a link that leads only at a box, or on a lane whose head row waits longer (`plan`, `review`: 300 s)
+one slower than a link's timeout, is a start and runs under the usual 120 s link timeout (`writer.as_entry`). Each weight is multiplied by the share of its provider's day the lanes booked
 before it left free (`limits.free_share`), and each link books its weight's share of the lane's demand (`lane_booking` per link), so the spread follows
 the limits the plan books by. The gateway takes out what is held right now: a router cooldown, a quota hold (`quota_gate.keep`), a failing mark; a room
 whose home is held picks again from what is left. Fewer than two fit links, a pinned head (`pin_head`), a client, a lane not listed: every room on the
