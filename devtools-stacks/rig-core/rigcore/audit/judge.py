@@ -115,6 +115,29 @@ def record_errors(mark, cid):
     return kept
 
 
+def close_nothing_left(project, task, cid):
+    """True when `task` is an improvement task (`generated_by: review-improvements`) whose room `cid` left no commit and said in its outcome that every item is
+    already applied or not applicable: the task file is moved to `docs/TASKS/done/` with the items listed (`split.close_nothing_left`, one commit) and nothing is
+    parked. An ordinary task's empty room is never read this way. False (the ordinary empty rule goes on) when the claim does not name every item or the file
+    cannot be read or moved."""
+    try:
+        import rigcore.common.taskfile as taskfile
+        import rigcore.review.improvements as improvements
+        import rigcore.split as split
+        root = os.path.join(_config.PROJECTS, project)
+        text = taskfile.read_task(os.path.join(root, "docs", "TASKS", task + ".md"))[1]
+        claim = str(goal_row(cid).get("outcome_note") or "")
+        items = improvements.nothing_left(text, claim)
+        if not items:
+            return False
+        sha, why = split.close_nothing_left(root, _config.PROJECTS, task, text, improvements.outcome_section(items, claim, time.strftime("%Y-%m-%d", time.gmtime())))
+    except Exception as error:                                     # noqa: BLE001 - what cannot be read is the ordinary empty rule's
+        _notices.say("  %s/%s: not closed as nothing left: %s" % (project, task, str(error)[:120]))
+        return False
+    _notices.say("  %s/%s: closed, nothing left to do (%s)" % (project, task, ("commit " + sha[:8]) if sha else "not closed: " + str(why)[:100]))
+    return bool(sha)
+
+
 def note_verdict(known, task, project, cid, lane, verdict, ended_at):
     """Write what `judge_room` found into the mark store. `committed` and `superseded` leave NO mark (the gate and the owner decide what comes
     next, not a pause) and drop an older one; `deferred` waits for the bridge's look; `empty` and `unknown` mark the task with the room that left
@@ -130,6 +153,11 @@ def note_verdict(known, task, project, cid, lane, verdict, ended_at):
             _store.save(known)
         _notices.say("  %s: %s (%s) - no mark" % (cid[:8], kind, verdict["why"]))
         return kind
+    if kind == "empty" and close_nothing_left(project, task, cid):
+        told.pop(task, None)                                         # an improvement list the code already satisfies: done, not parked
+        _store.note_judged(known, task, cid, "closed")
+        _store.save(known)
+        return "closed"
     _store.mark(told, task, cid, kind)
     told[task].update(why=verdict["why"][:200], claim=verdict["claim"][:200], ended=ended_at or 0, lane=lane or "")
     record_errors(told[task], cid)

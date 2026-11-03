@@ -22,6 +22,7 @@ import os
 import re
 
 import rigcore.common.checkplan as _plan
+import rigcore.common.taskfile as _taskfile
 import rigcore.common.packspec as _packspec
 import rigcore.common.projectkind as _projectkind
 
@@ -250,7 +251,7 @@ def _names_a_file(arg):
     return "/" in str(arg or "") and "." in leaf.strip(".") and not str(arg).endswith("...")
 
 
-def base_class(cmd, files, exists):
+def base_class(cmd, files, exists, generated_by=""):
     """What `cmd` must do on the base: `regression` when it names no test file (a bare suite or build: green on base
     by nature, so exempt from red-on-base), `creates` when a test file it names is not there yet (red is expected),
     `existing` when every one is (it must be red: green proves nothing), `unknown` when a filter names no file we can
@@ -265,19 +266,21 @@ def base_class(cmd, files, exists):
         return CLASS_REGRESSION
     if any(not exists(p) for p in named):
         return CLASS_CREATES
+    if named and str(generated_by or "").strip().lower() == _taskfile.IMPROVEMENT_BY:
+        return CLASS_REGRESSION                 # an improvement task ("behaviour does not change") is checked by tests that already pass: its check guards, it proves nothing red
     return CLASS_EXISTING if named else CLASS_UNKNOWN
 
 
 RED_BY_DESIGN = ("red", "runs", "measures")     # `check_expect:` values that say the check is red on the base, or makes its own measurement
 
 
-def existing_on_base(cmd, files, exists, expect=""):
+def existing_on_base(cmd, files, exists, expect="", generated_by=""):
     """The test files `cmd` names that all exist on the base (`base_class` `existing`) while the task does not say its check is red there
     (`check_expect:` one of `RED_BY_DESIGN`): such a check is green on the base before any work, and the dispatcher's measurement holds the
     task (`onbase.dispatch_verdict`, `check_green_on_base`). [] otherwise. The static half of that rule, for the doors a task comes in by."""
     if str(expect or "").strip().lower() in RED_BY_DESIGN:
         return []
-    return specs_of(cmd, files) if base_class(cmd, files, exists) == CLASS_EXISTING else []
+    return specs_of(cmd, files) if base_class(cmd, files, exists, generated_by) == CLASS_EXISTING else []
 
 
 __all__ = ['RED_BY_DESIGN', 'existing_on_base', 'RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'npm_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',

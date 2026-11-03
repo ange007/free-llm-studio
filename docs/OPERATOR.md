@@ -1163,6 +1163,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   listed (`improvements.to_file`; see "A reviewer's small exact fix is applied by the rig at once" below). It drops what an improvement task of the project already lists - proposed,
   queued or rejected (a rejection is a dismissal) - updates its own file in place when the task lands more, and adds nothing once the owner has queued, done or
   rejected it. It is a proposal: the dispatcher reads only the queue, so nothing is dispatched until the owner moves it there on the Proposals page.
+- An improvement task with nothing left to do does not land on the owner (2026-11-03; an improvement task is told by `generated_by: review-improvements`,
+  `taskfile.is_improvement_task`, never by the `-improvements` id): (1) a room that left no commit and whose outcome note names EVERY numbered item as already
+  applied / in place / not applicable (or "all items already in place"; any "except", "still", "remaining" voids it) is closed as done by the audit
+  (`audit.judge.close_nothing_left`: one commit moving the file to `done/` with an `## Outcome` that lists the items; no `empty` mark, no park); (2) its `check:` on an
+  existing test is `regression`, not `check_green_on_base` (`measure.base_class`, so `onbase.dispatch_verdict` and the readiness door agree; a base that is red
+  holds it as `check_base_unrunnable`); (3) an item the reviewer's applied edit made (`review_patch_log` verdict `applied`, kept though a later sighting replaces the
+  item's own `applied` mark) is left out of the file (`improvements.without_applied`, read by the sweep and `render_improvement_task`). An ordinary task keeps its
+  `empty` and `check_green_on_base` parks. Check: `rig/slot-test <slot> tests/test_improvement_task_nothing_left_2026_11_03.py`.
 - Why not at each round: a task that is abandoned, split or re-planned leaves no improvement task behind. Why `proposed/` and not a setting: nothing is spent
   on an improvement nobody asked for; a project setting that lets the dispatcher take them when its queue is empty is a follow-up
   (`docs/TASKS/proposed/rig-review-2026-10-22-improvement-tasks-may-fill-an-empty-queue.md`).

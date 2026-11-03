@@ -173,6 +173,15 @@ def field(text, key):
     return flat(parse(text)[0]).get(key, "").strip()
 
 
+IMPROVEMENT_BY = "review-improvements"   # `generated_by:` of a review-improvement task (`review.improvements.GENERATED_BY`): THE mark the rig tells such a task by, never the id's suffix
+
+
+def is_improvement_task(source):
+    """True when `source` (a task's text, or its front matter dict) says `generated_by: review-improvements`. The one reading of what an improvement task is."""
+    meta = source if isinstance(source, dict) else parse(str(source or ""))[0]
+    return flat(meta).get("generated_by", "").strip().lower() == IMPROVEMENT_BY
+
+
 SPLIT_INTO = "split into"    # what a parent's `blocked_on:` starts with once it is split
 RUN_WHOLE = "run_whole"      # the front-matter key the panel's "whole" action writes: `<ISO time> by owner`
 
@@ -689,7 +698,7 @@ def show_script(base_cmd, root, rel):
     return "%sR=%s; %s[ -n \"$TREV_OK\" ] && git -C \"$R\" show \"$TREV:docs/TASKS/%s\" 2>/dev/null" % (base_cmd, shlex.quote(str(root)), rev_sh(root), rel)
 
 
-__all__ = ["BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
+__all__ = ["IMPROVEMENT_BY", "is_improvement_task", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task",
            "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",

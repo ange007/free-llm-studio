@@ -29,7 +29,7 @@ import rigcore.common.taskfile as _taskfile
 
 MAX_PENDING = 20                      # improvements one task keeps; the newest win
 SUFFIX = "-improvements"              # the id of the improvement task: the reviewed task's id and this
-GENERATED_BY = "review-improvements"  # `generated_by:` of the file: how the rig tells its own improvement tasks from any other
+GENERATED_BY = _taskfile.IMPROVEMENT_BY  # `generated_by:` of the file: how the rig tells its own improvement tasks from any other
 TITLE = "Improvements after %s"       # `panel.proposed` reads the parent from this title too (and from `parent:`)
 ID_MAX = 150                          # `panel.taskedit.ID_RE`: 151 characters in all
 ACCEPTANCE = ("Every improvement listed below is applied, or struck out of the list with a one-line reason; behaviour does not change, and the "
@@ -82,9 +82,23 @@ def merge_pending_improvements(pending, items, round_no):
     return list(by_hash.values())[-MAX_PENDING:]
 
 
-def to_file(pending):
-    """The pending improvements an improvement task lists: every one whose patch the rig has not applied (`findings.unapplied`, `review.patchapply`)."""
-    return _findings.unapplied(pending)
+def applied_hashes(patch_log):
+    """The `finding_hash` of every finding and improvement the rig applied the reviewer's edit for, from a task's `review_patch_log` (`review.patchapply`: each
+    entry's `items` with verdict `applied`). The log outlives a pending item's own `applied` mark, which a later sighting of the same item replaces."""
+    return {str(item.get("hash")) for entry in (patch_log or []) if isinstance(entry, dict)
+            for item in (entry.get("items") or []) if isinstance(item, dict) and item.get("verdict") == "applied" and item.get("hash")}
+
+
+def without_applied(items, patch_log=()):
+    """`items` without those the reviewer's own applied edit already made: marked `applied`, or named by an `applied` entry of `patch_log`. THE one rule of
+    what an improvement task does not list."""
+    done = applied_hashes(patch_log)
+    return [item for item in _findings.unapplied(items) if _findings.finding_hash(item) not in done]
+
+
+def to_file(pending, patch_log=()):
+    """The pending improvements an improvement task lists: every one whose patch the rig has not applied (`without_applied`, `review.patchapply`)."""
+    return without_applied(pending, patch_log)
 
 
 # ------------------------------------------------------------------------------------------------------ the task file
@@ -120,10 +134,12 @@ def combine_improvement_items(own, fresh):
     return out[-MAX_PENDING:]
 
 
-def render_improvement_task(project, parent, items, date, check=""):
+def render_improvement_task(project, parent, items, date, check="", patch_log=()):
     """The text of the improvement task of `parent` in `project`: front matter (`parent:`, `source: review`, `severity: minor`, `generated_by:`, the files
     the improvements name, an acceptance, and `check:` - the project's own whole-suite command when the caller knows it, which is what lets the readiness
-    check queue the task), the title `Improvements after <parent>`, and one numbered line per improvement: `where` (kind) - the weak spot -> the exact change."""
+    check queue the task), the title `Improvements after <parent>`, and one numbered line per improvement: `where` (kind) - the weak spot -> the exact change.
+    An item the reviewer's applied edit already made (`patch_log`: the reviewed room's `review_patch_log`, `without_applied`) is left out."""
+    items = without_applied(items, patch_log)
     files = list(dict.fromkeys(_anchors.parse_where(item.get("where"))[0] for item in items if _anchors.parse_where(item.get("where"))[0]))
     fields = [("id", improvement_task_id(parent)), ("project", project), ("source", "review"), ("severity", "minor"), ("parent", parent),
               ("files", ", ".join(files)), ("acceptance", ACCEPTANCE)] + ([("check", check)] if check else []) + [
@@ -138,5 +154,40 @@ def render_improvement_task(project, parent, items, date, check=""):
     return _taskfile.render_task(fields, "# " + "\n".join(body) + "\n")
 
 
-__all__ = ["ACCEPTANCE", "GENERATED_BY", "MAX_PENDING", "SUFFIX", "TITLE", "combine_improvement_items", "to_file", "fresh_improvements", "improvement_task_id",
+# ------------------------------------------------------------------------------------- a list the code already satisfies
+IN_PLACE = re.compile(r"already\s+(?:applied|done|in\s+place|present|fixed|made|there|satisfied|handled)|in\s+place|not\s+applicable|\bn/a\b|"
+                      r"no\s+longer\s+(?:applies|applicable|needed|relevant)|nothing\s+(?:left|to\s+do)|moved\s+on", re.I)
+NOT_ALL = re.compile(r"\b(?:except|but|still|remain\w*|not\s+yet|partly|partially|unfinished|left\s+to)\b", re.I)
+ITEM_MARK = re.compile(r"(?:^|(?<=[\s;(]))(?:items?\s+)?#?(?P<n>\d{1,2})(?=\s*[.):\-]|\s+(?:is|are|was|already|not|n/a)\b)", re.I)
+EVERY_ITEM = re.compile(r"\b(?:all|every|each)\b[^.;]{0,40}\b(?:items?|improvements?|points?)\b", re.I)
+
+
+def nothing_left(task_text, claim):
+    """The items (`parse_improvement_items`) of an improvement task (`generated_by: review-improvements`, `taskfile.is_improvement_task`) when the room's outcome
+    `claim` names EVERY one as already applied or not applicable - each by its number with such a word, or all of them at once ("all 4 items are already in
+    place") - else []. Any word that keeps something back ("except", "still", "remaining") makes it no claim. Pure."""
+    if not _taskfile.is_improvement_task(task_text):
+        return []
+    items = parse_improvement_items(task_text)
+    text = " ".join(str(claim or "").split())
+    if not items or not text or NOT_ALL.search(text) or not IN_PLACE.search(text):
+        return []
+    if EVERY_ITEM.search(text):
+        return items
+    marks = list(ITEM_MARK.finditer(text))
+    said = {}
+    for n, mark in enumerate(marks):
+        end = marks[n + 1].start() if n + 1 < len(marks) else len(text)
+        said[int(mark.group("n"))] = said.get(int(mark.group("n")), False) or bool(IN_PLACE.search(text[mark.end():end]))
+    return items if all(said.get(n) for n in range(1, len(items) + 1)) else []
+
+
+def outcome_section(items, claim, date):
+    """The `## Outcome` a closed improvement task gets: why it was closed, the items one per line, and the room's own words."""
+    lines = ["## Outcome (rig, %s)" % date, "", "Closed without a commit: the room found every item already applied or not applicable, so there was nothing to change.", ""]
+    lines += ["%d. `%s` (%s) - %s" % (n, item.get("where") or "?", item.get("kind") or "other", item.get("what") or "") for n, item in enumerate(items, 1)]
+    return "\n".join(lines + ["", "The room said: %s" % " ".join(str(claim or "").split())[:1500], ""])
+
+
+__all__ = ["ACCEPTANCE", "GENERATED_BY", "MAX_PENDING", "SUFFIX", "TITLE", "applied_hashes", "nothing_left", "outcome_section", "without_applied", "combine_improvement_items", "to_file", "fresh_improvements", "improvement_task_id",
            "improvements_of", "merge_pending_improvements", "parse_improvement_items", "render_improvement_task", "screen_improvements"]

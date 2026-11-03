@@ -293,7 +293,8 @@ def check_findings(meta, tree):
     if not cmd or not _plan.plan_check(cmd)[0]:
         return []                                       # a line no runner reads: the dispatcher's own measurability rule says why
     files = _plan.file_list(" ".join(_ready_texts((meta or {}).get("files"))))
-    out = [("check_on_base", {"path": spec}) for spec in _measure.existing_on_base(cmd, files, lambda path: tree.exists(path), (meta or {}).get("check_expect"))]
+    out = [("check_on_base", {"path": spec}) for spec in _measure.existing_on_base(cmd, files, lambda path: tree.exists(path), (meta or {}).get("check_expect"),
+                                                                     " ".join(_ready_texts((meta or {}).get("generated_by"))))]
     for spec in _measure.specs_of(cmd, files):
         verdict, why = _collected.collected_by_runner(tree.root, spec)
         if verdict is False:

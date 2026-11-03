@@ -355,7 +355,7 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     tracked = _tracked_at(root, base)
     tracked = _git_out(root, "ls-files") if tracked is None else tracked
     have = set((tracked or "").splitlines())
-    kind = _measure.base_class(cmd, _plan.file_list(_plan.field(text, "files")), lambda path: path in have)
+    kind = _measure.base_class(cmd, _plan.file_list(_plan.field(text, "files")), lambda path: path in have, _plan.field(text, "generated_by"))   # an improvement task's existing test is a regression check
     if kind in (_measure.CLASS_CREATES, _measure.CLASS_UNKNOWN):
         return "", "", "" if kind == _measure.CLASS_UNKNOWN else kind
     suite = kind == _measure.CLASS_REGRESSION

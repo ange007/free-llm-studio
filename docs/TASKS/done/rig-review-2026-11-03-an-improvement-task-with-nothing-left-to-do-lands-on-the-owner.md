@@ -25,3 +25,7 @@ item is in place, measure its check as a regression check, and do not file items
 ## Out of scope
 
 How reviewers choose improvements; the empty-room rule for ordinary tasks.
+
+## Outcome
+
+Done 2026-11-03 on `fix/improvement-tasks`. An improvement task is told by `generated_by: review-improvements` (`taskfile.is_improvement_task`) in all three places: (1) `audit.judge.close_nothing_left` closes it as done (one commit, `## Outcome` listing the items) when its empty room names every item as already applied or not applicable; (2) `measure.base_class` makes its check on an existing test a regression check (read by `onbase.dispatch_verdict` and the readiness door); (3) `improvements.without_applied` leaves out what `review_patch_log` says was applied (read by `improvefile` and `render_improvement_task`). Ordinary tasks keep their parks. Tests: tests/test_improvement_task_nothing_left_2026_11_03.py. Rule recorded in docs/OPERATOR.md.

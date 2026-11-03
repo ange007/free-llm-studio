@@ -946,6 +946,14 @@ def close_measured(root, scratch_base, task, text, line, date):
                         "close: %s already measures as its acceptance says (rig-autodispatch)" % task)
 
 
+def close_nothing_left(root, scratch_base, task, text, outcome):
+    """(sha, why): the task file of an improvement task moved to `docs/TASKS/done/` with `outcome` (`improvements.outcome_section`: the items its room found already
+    applied or not applicable) - ONE commit; the room left none, and the task has nothing left to do."""
+    body = text.rstrip("\n") + "\n\n" + outcome
+    return commit_files(root, scratch_base, "close-" + task, {"docs/TASKS/%s.md" % task: None, "docs/TASKS/done/%s.md" % task: body},
+                        "close: %s has nothing left to do, its room found every item in place (rig)" % task)
+
+
 def blocked_line(kind, ids, reason, date):
     if kind == "split":
         return "%s %s (rig-autodispatch %s)" % (SPLIT_INTO, ", ".join(ids), date)

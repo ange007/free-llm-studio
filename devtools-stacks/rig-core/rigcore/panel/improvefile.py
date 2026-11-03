@@ -69,7 +69,7 @@ def known_improvements(root, own):
     return found
 
 
-def file_improvement_task(project, task, items, date=""):
+def file_improvement_task(project, task, items, date="", patch_log=()):
     """`(status, detail)` of filing `items` (the pending list of `task`) in `project`: `filed` or `updated` (detail: the commit), `exists` (the owner has
     already queued, done or rejected the task's improvement task: nothing is added), `nothing_new` (every item is already said by an improvement task of the
     project), `unchanged`, or `refused` (detail: why the commit did not go)."""
@@ -80,7 +80,7 @@ def file_improvement_task(project, task, items, date=""):
         return "exists", ", ".join(state for state, _path in where)
     own_path = os.path.join(root, *_rel(_taskedit.PROPOSED, tid).split("/"))
     own = _improve.parse_improvement_items(_taskfile.read_task(own_path, 200000)[1]) if where else []
-    fresh = _improve.fresh_improvements(items, known_improvements(root, tid))
+    fresh = _improve.fresh_improvements(_improve.without_applied(items, patch_log), known_improvements(root, tid))     # what the reviewer's applied edit made is not asked of anyone
     if not fresh:
         return "nothing_new", ""
     combined = _improve.combine_improvement_items(own, fresh)
@@ -89,7 +89,7 @@ def file_improvement_task(project, task, items, date=""):
         return "unchanged", ""
     suite = _packspec.whole_suite(root)               # the project's own whole-suite command: the one check an improvement ("behaviour does not change") needs
     text = _improve.render_improvement_task(project, task, combined, date or time.strftime("%Y-%m-%d", time.gmtime()),
-                                            "proj-test %s %s" % (project, suite) if suite else "")
+                                            "proj-test %s %s" % (project, suite) if suite else "", patch_log)
     message = "task: %s %s by the review of %s" % (tid, "updated" if own else "proposed", task)
     open_findings = _taskready.refusals(_taskready.check_ready_text(root, text))          # the one door of the queue: a proposal is written either way, the page and the commit say what is open
     if open_findings:
@@ -108,9 +108,10 @@ def improvements_due(rows):
         project = str(row.get("project") or (row.get("projects") or [""])[0] or "")
         if not task or not project:
             continue
-        group = groups.setdefault((project, task), {"merged": False, "items": [], "cids": []})
+        group = groups.setdefault((project, task), {"merged": False, "items": [], "cids": [], "log": []})
         group["merged"] = group["merged"] or _mergetruth.is_merged(row)
-        pending = _improve.to_file(row.get("review_improvements")) if row.get("review_improvements") else []      # what the rig applied is done
+        group["log"] += list(row.get("review_patch_log") or [])
+        pending = _improve.to_file(row.get("review_improvements"), row.get("review_patch_log")) if row.get("review_improvements") else []      # what the rig applied is done
         if pending and not row.get("improvements_filed"):
             group["items"] = _improve.combine_improvement_items(group["items"], pending)
             group["cids"].append(str(row.get("_cid") or ""))
@@ -125,7 +126,7 @@ def file_improvements_once(now=None):
         if now - _TRIED.get((project, task), 0.0) < RETRY_S:
             continue
         try:
-            status, detail = file_improvement_task(project, task, group["items"])
+            status, detail = file_improvement_task(project, task, group["items"], patch_log=group["log"])
         except Exception as error:                              # noqa: BLE001 - one task's trouble is not the sweep's
             status, detail = "refused", str(error)[:160]
         looked[(project, task)] = status
