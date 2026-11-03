@@ -1,7 +1,7 @@
 ---
 id: rig-split-2026-10-31-stage-paths-must-exist-and-tests-sit-where-the-runner-collects
 project: free-llm-studio
-status: proposed
+status: open
 priority: P1
 evidence:
   - "pie-js stages named a pie-editor directory file and an editor file inside it (both absent; the element is the single pie-editor source file one directory up in the element package): dark-theme s2 burned 263 actions before the scout called it a contradiction"

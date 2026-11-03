@@ -1,7 +1,7 @@
 ---
 id: rig-sandbox-2026-10-31-a-room-tree-resolves-workspace-packages-to-the-canonical-tree
 project: free-llm-studio
-status: proposed
+status: open
 priority: P1
 evidence:
   - "In the pie-js room 91e32427's worktree, node_modules is a link up to the canonical pie-js tree's node_modules; @pie-js/core resolves to the canonical core package, whose build output's type file plugin.d.ts (built 2026-10-14) has no 'locales'; the room's own build output (2026-10-29) has it"

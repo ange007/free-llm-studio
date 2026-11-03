@@ -1,7 +1,7 @@
 ---
 id: rig-gate-2026-10-31-consumer-checks-mount-and-unreadable-red
 project: free-llm-studio
-status: proposed
+status: open
 priority: P1
 evidence:
   - "Shadow read 2026-10-31: 180 goal records carry consumer_checks - 93 exempt, 41 red, 46 unverified (the register's per-library count doubled these); no record is green for a library with a runnable consumer."

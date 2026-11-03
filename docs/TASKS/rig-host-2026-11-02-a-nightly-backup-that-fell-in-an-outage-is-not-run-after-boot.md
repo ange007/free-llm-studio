@@ -1,7 +1,7 @@
 ---
 id: rig-host-2026-11-02-a-nightly-backup-that-fell-in-an-outage-is-not-run-after-boot
 project: free-llm-studio
-status: proposed
+status: open
 priority: P2
 severity: minor
 source: measurement

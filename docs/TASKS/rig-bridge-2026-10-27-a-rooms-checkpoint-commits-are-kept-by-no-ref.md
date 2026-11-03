@@ -1,5 +1,6 @@
 ---
 id: rig-bridge-2026-10-27-a-rooms-checkpoint-commits-are-kept-by-no-ref
+status: open
 project: free-llm-studio
 source: measurement
 severity: major
