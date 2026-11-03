@@ -23,7 +23,7 @@ live it is CPU and IO on the gateway host every few minutes.
 
 ## What changes
 
-One narrow window, read once and shared: `core/lib/spend_window.py` (or a narrow table the gateway writes per request) with only the columns
+One library, one entry point for every spend reader (owner, 2026-11-04): `core/lib/spend_window.py`, the same API on the gateway (direct SQL) and on CT 109 (the gateway's HTTP spend route), with only the columns
 the readers use; the readers move onto it one by one, each with a before/after equality test on a recorded window. Tails and rates stay
 exact (no averaging). The replay task then points its as-of rewrite at the same narrow source.
 
