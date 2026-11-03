@@ -8,6 +8,7 @@ import re
 import lane_policy
 import plan_gate
 import provider_map
+from modelplan import state as _state
 from modelplan import stores as _stores
 
 _POOL_LIMITS = []        # [module or None], loaded once: `pool_limits` is a gateway module beside the planner, so it is found the way `quota_gate` is
@@ -392,6 +393,22 @@ def deployment_key(entry):
     return (str(params.get("model") or ""), str(params.get("api_base") or ""))
 
 
+def candidate_key(item):
+    """`deployment_key` of the row a planned candidate is written as (`writer.as_entry`): its route and its provider's address."""
+    return (provider_map.route_prefix(item.get("provider")) + str(item.get("id") or ""), provider_map.base_of(item.get("provider")) or "")
+
+
+def free_share(item):
+    """The share of the route's daily band (`capacity`, requests a day) that the lanes booked so far (`BOOKED`, busiest lane first, `chain._book`) left
+    free on its provider: 1.0 with no band known, 0.0 when it is booked full. A room-start weight is multiplied by it, so a provider near its day's limit
+    is given fewer new rooms and one booked full none: the spread respects the limits the plan books by (`ordering.lane_booking`), and never sends
+    rooms to an allowance another lane has taken."""
+    band = int((item or {}).get("capacity") or 0)
+    if band <= 0:
+        return 1.0
+    return max(0.0, 1.0 - float(_state.BOOKED.get((item or {}).get("provider"), 0)) / band)
+
+
 def capacity_for(prov, mid, per_model, capacity):
     """The daily capacity this model plans at: `model_capacity`'s per-model override where a pattern
     names it, or the provider's own blanket number.
@@ -481,4 +498,4 @@ def token_bound(item, pol, learned=None, tier_limits=None, units=()):
     return any(UNIT_COUNTS_TOKENS.get(str(unit), False) for unit in units)
 
 
-__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'limit_of', 'model_limit', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']
+__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'candidate_key', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'free_share', 'limit_of', 'model_limit', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']

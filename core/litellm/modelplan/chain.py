@@ -7,6 +7,7 @@ and then `PASSES`, the reorders `main()` applies, in order, one function each. L
 import types
 
 import provider_map
+import room_start                     # which link of a lane a new room starts on: the mode its weights are booked by
 
 from modelplan import audition as _audition_mod
 from modelplan import eligibility as _eligibility
@@ -16,6 +17,7 @@ from modelplan import lane_rules as _lane_rules
 from modelplan import limits as _limits
 from modelplan import local as _local
 from modelplan import ordering as _ordering
+from modelplan import outcome_rank as _outcome_rank
 from modelplan import scoring as _scoring
 from modelplan import served as _served
 from modelplan import settings as _settings
@@ -639,12 +641,30 @@ def _step_off(lane, picked):
     return _stability.step_off_failing_head(lane.name, lane.tier, picked, lane.pol, lane.heads_taken)
 
 
+def _kept_apart(lane, picked):
+    """The test `room_start_fit` leaves a row out by on a lane kept apart from others (role `apart_from`): the row is the model that heads, or really
+    serves, one of those lanes (`lane_order.apart_models`, the reading `keep_apart` uses). None when the lane is kept apart from nothing."""
+    apart = [other for other in _scoring.role(lane.name, lane.pol)["apart_from"] if other != lane.name]
+    taken = _lane_order.apart_models(apart, rows=picked) if apart else {}
+    return (lambda row: _lane_order.model_key(row) in taken) if taken else None
+
+
+def _room_start_fit(lane, picked):
+    """The rows of `picked` a new room of this lane may start on (`stability.room_start_fit`), [] when the policy spreads no room of it (then nothing
+    else is read: the mode `off` plans exactly as before)."""
+    if not room_start.covers(lane.name, lane.pol):
+        return []
+    tier = getattr(lane, "tier", None) or _lane_rules.lane_tier(lane.name, lane.pol)
+    return _stability.room_start_fit(lane.name, tier, picked, lane.pol, kept_apart=_kept_apart(lane, picked))
+
+
 def _serve(lane, picked):
     """After the hold, so a held head cannot undo it: a head that did not serve (under half of the lane's successful calls in 24 h) gives way to the
-    model that did. A caller that measured the lane dead (`--urgent`) has already replaced its head: nothing is judged by a log of the dead one."""
+    model that did. A caller that measured the lane dead (`--urgent`) has already replaced its head: nothing is judged by a log of the dead one. On a
+    lane whose rooms start on any link of its fit set (`room_start`) the head is held to its share of the set, and the set, not one model, serves the lane."""
     if lane.name in _state.URGENT:
         return picked
-    return _served.demote_non_serving_head(lane.name, picked, lane.pol)
+    return _served.demote_non_serving_head(lane.name, picked, lane.pol, fit=_room_start_fit(lane, picked))
 
 
 def _apart(lane, picked):
@@ -663,15 +683,46 @@ def _audition(lane, picked):
 PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _step_off, _serve, _apart, _audition)
 
 
+def _room_start_weights(lane, picked):
+    """`[(row, {mode: weight})]` for the fit set of a lane whose rooms are spread (`_room_start_fit`), [] when fewer than two links are fit: then every
+    room starts on the head, as before. Per mode: `equal` 1, `rating` the row's published rating on the lane, `outcome` the share of its rooms that
+    merged x 100 where it has `OUTCOME_MIN_ROOMS` of them (`outcome_rank.outcome_share`), else its rating; each times the share of its provider's day
+    the lanes booked before this one left free (`limits.free_share`), so a provider near its limit gets fewer new rooms and one booked full none."""
+    name, tier = lane.name, lane.tier
+    out = []
+    for row in _room_start_fit(lane, picked):
+        free = _limits.free_share(row)
+        rating = float(_scoring.published_rating(row, name, tier) or 0.0)
+        merged = _outcome_rank.outcome_share(row, name)
+        base = {"equal": 1.0, "rating": rating, "outcome": 100.0 * merged if merged is not None else rating}
+        weights = {mode: round(value * free, 4) for mode, value in base.items() if round(value * free, 4) > 0}
+        if weights:
+            out.append((row, weights))
+    return out if len(out) >= 2 else []
+
+
 def _book(lane, picked, usage_now):
-    """What the finished chain says and costs: the head under the quality floor, and the day's requests the head's provider is now booked for."""
+    """What the finished chain says and costs: the head under the quality floor, and the day's requests the lane now books on its providers - the
+    head's provider all of it, or, on a lane whose rooms are spread (`room_start`, the policy's mode), each link of its fit set its weight's share of
+    it (`ordering.lane_booking` per link). The fit set and its weights are kept for the write (`state.ROOM_START`: `writer.stamp_room_start`)."""
     name, tier, pol, full = lane.name, lane.tier, lane.pol, lane.full
     below = _ordering.below_floor_head(name, tier, picked)
     if below:
         print("   [!!] %s: NO model that clears the quality floor (%s) is free to lead - %s (%s) heads it instead; %s; it stays an "
               "overflow whenever one does" % (name, below[0], str(picked[0].get("id"))[:40], below[1],
                                               _ordering.floor_reason(name, tier, full, pol)))
-    if picked:
+    _state.ROOM_START.pop(name, None)
+    if not picked:
+        return
+    starts = _room_start_weights(lane, picked)
+    by = room_start.picks_by(room_start.settings(pol)["mode"], pol)
+    if starts:
+        _state.ROOM_START[name] = {"by": by, "links": {_limits.candidate_key(row): weights for row, weights in starts}}
+        print("   room start (%s): %d links a new room may start on - %s" % (
+            room_start.settings(pol)["mode"], len(starts),
+            ", ".join("%s (%s) %s" % (str(row.get("id"))[:32], row.get("provider"), " ".join("%s %g" % kv for kv in sorted(weights.items()))) for row, weights in starts)))
+    total = sum(weights.get(by, 0.0) for _row, weights in starts) if by else 0.0
+    if total <= 0:
         prov0 = picked[0]["provider"]
         booked = _ordering.lane_booking(picked[0], int(usage_now.get(name) or 0), pol)
         _state.BOOKED[prov0] = _state.BOOKED.get(prov0, 0) + booked
@@ -680,6 +731,16 @@ def _book(lane, picked, usage_now):
                   % (prov0, booked, _state.BOOKED[prov0],
                      "" if booked == int(usage_now[name]) else " - the lane needs %d, one lane books at most %d%% of a band"
                      % (int(usage_now[name]), round(_ordering.lane_booking_share(pol) * 100))))
+        return
+    demand = int(usage_now.get(name) or 0)
+    for row, weights in starts:
+        share = weights.get(by, 0.0) / total
+        booked = _ordering.lane_booking(row, int(round(demand * share)), pol)
+        provider = row["provider"]
+        _state.BOOKED[provider] = _state.BOOKED.get(provider, 0) + booked
+        if demand:
+            print("   reserved at %s: %d requests/day (%d in total) - %.0f%% of the lane's %d, the share of its new rooms %s starts"
+                  % (provider, booked, _state.BOOKED[provider], 100 * share, demand, str(row.get("id"))[:32]))
 
 
 def plan_lane(name, tier, models, pol, prober=None, store=None, timeout=30, force=False,

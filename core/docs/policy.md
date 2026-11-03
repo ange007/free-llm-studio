@@ -148,6 +148,41 @@ head_failing:
   timeout_hours: 6       # the timeout leg reads the lane's calls over this many hours (at least window_minutes); 0 = the window alone
 ```
 
+## A new room starts on any fit link of its lane (`room_start`)
+
+Before 2026-11-03 every new room of a lane started on the lane's head; under load the provider behind the head saturated (one morning: 54 of 305
+calls cut at the stream deadline) and a provider with a paced or daily allowance spent it first and then waited. Now the planner writes, on the rows a
+new room may start on, `model_info.room_start: {equal: w, rating: w, outcome: w}`; the gateway (`room_sticky`) starts a room of the `agent` class with
+no pin on the link a weighted rendezvous hash of its key picks among them, and that link is the room's **home**: the first answer pins the home, a pin
+on another link returns to the home after `ROOM_STICKY_RETURN_SECONDS`, three falls move to the answer nearest the home, and a request that started
+elsewhere and failed altogether releases the pin back to it. The same room picks the same link in every process and after a restart; a link that leaves
+the set moves only its own rooms.
+
+The set is the planner's (`stability.room_start_fit`), by the head's own bars: the head, and each link that `may_lead` admits, that `head_order` puts in
+the head group (within `TIE_WINDOW` of the best rating), with no measured requirement missing and a lead penalty of 0 (tool calls measured and at the
+rate, tokens a minute, the day's allowance), not spent, not marked failing, not the model of a lane it is kept apart from, and that meets the bound on its
+own row - a route that leads only at a time-box, or on a lane whose head row has a longer clock (`plan`, `review`: 300 s) one not measured inside a link's
+120 s, stays out, because only the head row carries the box or the clock. Each weight is multiplied by the share of its provider's day the lanes booked
+before it left free (`limits.free_share`), and each link books its weight's share of the lane's demand (`lane_booking` per link), so the spread follows
+the limits the plan books by. The gateway takes out what is held right now: a router cooldown, a quota hold (`quota_gate.keep`), a failing mark; a room
+whose home is held picks again from what is left. Fewer than two fit links, a pinned head (`pin_head`), a client, a lane not listed: every room on the
+head, as before. The weights are read from config.yaml at call time (`live_timeout.start_weights`) and need no restart (`gateway_store.PLANNER_INFO`).
+
+```yaml
+room_start:
+  mode: equal          # equal (default): one share each | rating: by the published rating | outcome: by the share of a route's rooms that merged
+                       # (with `outcome_min_rooms`, else its rating) | off: every room on the head, exactly as before
+  lanes: [code, plan]  # default: the room loop lanes (`lane_roles.loop_lanes`)
+  ab: [equal, off]     # optional: each room gets one of these modes by a hash of its key alias (a concurrent A/B; fewer than two = none)
+  outcome: shadow      # shadow (default): `outcome` starts rooms as `equal` and records where it would have sent them | apply
+```
+
+A word it does not know, and an unquoted `off` (YAML reads it as false), is `off`. The booking follows `mode` (an A/B with `mode: off` books as before).
+Each covered request carries `spend_logs_metadata.rig_room_start` - `mode`, `home`, `home_model`, `start` (the group it started at), `fit` (how many links
+the set had), `first` (no pin before it: the room's first call or the first after an idle release) and, while `outcome` is shadow, `shadow`/`shadow_model`
+- so an A/B is read per mode from the spend log. The planner prints each spread lane's set (`room start (equal): 3 links ...`), and the served figure
+and the degraded flag judge a spread lane by its set (`lane_served.serves(row, families)`), not by one model's half.
+
 ## Capacity, and why it is per provider rather than per model
 
 A daily allowance is usually a **provider's**, not a model's: NVIDIA NIM serves most of a large catalogue on

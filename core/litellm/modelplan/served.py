@@ -65,25 +65,31 @@ def read_served(fetch=None, pol=None):
     return True
 
 
-def demote_non_serving_head(name, picked, pol, served=None):
+def demote_non_serving_head(name, picked, pol, served=None, fit=None):
     """A head that served under half of the lane's successful calls in the last 24 h (the lane had at least `lane_served.MIN_OK` of them, and the
     head was really tried `SERVED_MIN_ATTEMPTS` times, and it answered fewer than `SERVED_MIN_ANSWERED` of those attempts) is not the head: the model that did serve (at least half) leads when it is in the chain
     and may lead - and clears the lane's rating floor, as every head must (`quality_class` 0); when it does not, the failing head stays and the lane is
     marked degraded (`state.DEGRADED`), never filled with a model under the floor. Hysteresis: a head that is not live yet (one a demotion put behind
     another, or a challenger) must answer `SERVED_MIN_ANSWERED + SERVED_RESTORE_MARGIN` of its attempts to lead, so a ratio near the line does not flip
     the head every run. The reason goes into the plan log. A model that is out of the head position gets no attempts, so it is judged again as soon
-    as it has fewer than `SERVED_MIN_ATTEMPTS` of them: the next plan tries it once more."""
+    as it has fewer than `SERVED_MIN_ATTEMPTS` of them: the next plan tries it once more. `fit`: the rows a new room of the lane may start on
+    (`stability.room_start_fit`). With two models or more in it the rooms are spread over them by design: the head is held to half of its even share
+    of the set, not to half of the lane, and the lane counts as served when the SET answered half of it (`lane_served.serves(row, families)`), where
+    one model of a spread lane is not meant to. A head that fails its calls is still judged by its own answers, spread or not."""
     served = _state.SERVED if served is None else served
     row = (served or {}).get(name)
     if lane_served is None or not _scoring.is_loop(name, pol) or not picked or not row or int(row.get("ok") or 0) < lane_served.MIN_OK:
         return picked
     rules = _answering.head_failing_rules(pol)            # the numbers the live failing mark of `--adapt` reads too: one definition of "a head that fails its calls"
+    families = sorted({model_family(m) for m in fit or ()})
+    families = families if len(families) >= 2 else None   # a lane whose rooms start on any link of its set (`room_start`)
     mine = (row.get("models") or {}).get(model_family(picked[0])) or {"ok": 0, "attempts": 0, "share": 0.0}
-    if float(mine.get("share") or 0.0) >= lane_served.MIN_SHARE or int(mine.get("attempts") or 0) < rules["min_calls"]:
+    if float(mine.get("share") or 0.0) >= lane_served.MIN_SHARE / (len(families) if families else 1) or int(mine.get("attempts") or 0) < rules["min_calls"]:
         return picked
     dom = row.get("dominant")
-    said = ("head %s served %d%% of %d successful calls in 24 h (%d attempts, %d ok)"
-            % (str(picked[0].get("id"))[:36], round(100 * float(mine.get("share") or 0.0)), row["ok"], mine.get("attempts"), mine.get("ok")))
+    said = ("head %s served %d%% of %d successful calls in 24 h (%d attempts, %d ok)%s"
+            % (str(picked[0].get("id"))[:36], round(100 * float(mine.get("share") or 0.0)), row["ok"], mine.get("attempts"), mine.get("ok"),
+               " - under half of its share of the %d models new rooms start on" % len(families) if families else ""))
     answered = float(mine.get("ok") or 0) / float(mine["attempts"])
     # A head that is live now gives way below SERVED_MIN_ANSWERED; one that is not (it was put behind another, or it is a challenger) must clear
     # the margin on top of it, so a ratio near the line does not flip the head from one run to the next.
@@ -95,7 +101,7 @@ def demote_non_serving_head(name, picked, pol, served=None):
         return picked
     tier = _lane_rules.lane_tier(name, pol)
     under = []
-    if lane_served.serves(row):
+    if lane_served.serves(row, families):
         for m in picked[1:]:
             if model_family(m) != dom or _ordering.head_blocked(m, name, pol):
                 continue

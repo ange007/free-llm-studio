@@ -10,6 +10,7 @@ import lane_policy
 import lane_roles
 import plan_gate
 import provider_map
+import room_start                      # the row key a new room's start weight is written under
 import identity                        # provider_map has put its directory on the path (what a call on a row costs)
 from gateway_store import lane_chain
 
@@ -503,6 +504,21 @@ def box_head(entry, lane, item, pol):
     print("   %s: %s is cut at %d s (a time-box: %s %d s: %d%%, those calls fall to the next link; its step p95 is %.0f s, its raw p95 is %.0f s over the %.0f s head bound)"
           % (lane, str(item.get("id"))[:40], seconds, "TTFT over" if box.get("basis") == "ttft" else "total over", seconds, round(100 * float(box["cut"])), box["p95"], box["raw_p95"], _ordering.lane_head_bound(lane, pol)))
     return entry
+def stamp_room_start(alias, rows):
+    """`model_info.room_start` ({mode: weight}) on each row of lane `alias` a new room may start on (`state.ROOM_START`, filled by `chain._book`); `rows`
+    is [(config row, the planned candidate it was written from)]. The gateway reads it at call time (`live_timeout.start_weights`, `room_sticky`); it is
+    no part of a deployment's id and needs no restart (`gateway_store.PLANNER_INFO`). A lane the policy does not spread, or one led by a pin, carries
+    none. Returns how many rows were stamped."""
+    found = _state.ROOM_START.get(alias)
+    if not found:
+        return 0
+    stamped = 0
+    for entry, item in rows:
+        weights = found["links"].get(_limits.candidate_key(item))
+        if weights:
+            entry.setdefault("model_info", {})[room_start.INFO] = dict(weights)
+            stamped += 1
+    return stamped
 def add_standbys(cfg, plan):
     """Give every agent lane a second deployment, chosen from what survived the filters.
 
@@ -529,9 +545,11 @@ def add_standbys(cfg, plan):
         standby = copy.deepcopy(links[0])
         standby["model_name"] = lane
         standby.setdefault("litellm_params", {})["weight"] = _settings.STANDBY_WEIGHT
-        # `model_info.id` is LiteLLM's deployment identity; a copy must not inherit it.
+        # `model_info.id` is LiteLLM's deployment identity; a copy must not inherit it. Nor a weight a room starts by: the copy is the head group's
+        # standby, and the link it copies is a start of its own.
         if isinstance(standby.get("model_info"), dict):
             standby["model_info"].pop("id", None)
+            standby["model_info"].pop(room_start.INFO, None)
         mine[0].setdefault("litellm_params", {})["weight"] = _settings.HEAD_WEIGHT
         entries.append(standby)
         added.append("%s + %s" % (lane, links[0].get("model_name")))
@@ -579,4 +597,4 @@ def alias_stale_links(cfg, plan):
     settings["model_group_alias"] = aliases
     return added, removed
 
-__all__ = ['_payload_of', '_put_payload', '_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'stamp_price_class', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']
+__all__ = ['_payload_of', '_put_payload', '_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'stamp_price_class', 'stamp_room_start', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']

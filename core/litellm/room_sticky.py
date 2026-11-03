@@ -49,6 +49,17 @@ deployments of ONE group (a head and its weight-0 standby) are one pin - the rou
 answer from the standby is counted as a fall, so a head that keeps failing over to its copy moves the pin to the link that answers like any
 other failing head (a pin whose falls are all standby answers has no other group to move to and stays where it is).
 
+A room's HOME (`room_start`, 2026-11-03). A new room of the `agent` class on a lane the policy's `room_start:` covers does not start on the head
+by default: it starts on the link of the lane's fit set (the rows the planner wrote a `model_info.room_start` weight on, less what is held right
+now - a router cooldown, a quota hold, a failing mark) that a weighted rendezvous hash of its key picks (`room_start.pick`), and that link is the
+pin's HOME. Every rule above that came back to the head comes back to the home instead: the first answer pins the home (a link answering first
+leaves the home pinned with that fall counted), a pin on another link returns to the home after `RETURN_SECONDS`, three falls move the pin to the
+fallen answer nearest the home in the order the request walks (the home, then the chain head first), and a request that started at a link other
+than the home and failed altogether releases the pin, so the next one starts at the home again. A pin whose home has left the fit set is released
+and the room picks again from the set as it is. A room with no fit set, a client, a lane the policy does not cover and the mode `off` have the
+lane's head as their home: everything above, as it was. Each request the rule covers carries `spend_logs_metadata.rig_room_start` (the mode, the
+home and its model, the group the request started at, the size of the fit set, whether this was the room's first call): the A/B is read from it.
+
 Journal: one `room_sticky: ...` line when a pin moves to a link or a pin on a link is released; never one per request.
 """
 import collections
@@ -60,6 +71,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import callers                                               # noqa: E402  (which key aliases a host lets through, and its numbers)
 import caller_classes                                         # noqa: E402  (which classes are kept on a link)
 import lane_chain                                            # noqa: E402  (a lane and the groups its fallbacks reach)
+import room_start                                            # noqa: E402  (which link a new room starts on: the policy, the pick)
 
 try:
     from litellm.integrations.custom_logger import CustomLogger
@@ -83,7 +95,7 @@ _RETURNING = ""                        # the answer a head pin that has just com
 _STANDBY = "(standby)"                 # the group an answer from a weight-0 copy is filed under: no group of the chain, so a fall that names nowhere to go
 
 _now = time.time
-_PINS = collections.OrderedDict()      # (key alias, lane) -> {"group", "id", "since", "seen", "answers": deque of (group, deployment id)}
+_PINS = collections.OrderedDict()      # (key alias, lane) -> {"group", "id", "since", "seen", "home", "answers": deque of (group, deployment id)}
 
 
 def _say(text):
@@ -154,8 +166,14 @@ def _still_there(router, pin):
     return not pin.get("id") or group_of(router, [pin["group"]], pin["id"]) is not None
 
 
-def _new_pin(group, model_id, now, answers=()):
-    return {"group": group, "id": model_id, "since": now, "seen": now, "answers": collections.deque(answers, maxlen=FALL_WINDOW)}
+def _new_pin(group, model_id, now, answers=(), home=None):
+    """A pin on `group`; `home` is the link the room came back to (`room_start`), the pinned group when none is said."""
+    return {"group": group, "id": model_id, "since": now, "seen": now, "home": home or group,
+            "answers": collections.deque(answers, maxlen=FALL_WINDOW)}
+
+
+def _home_of(pin, lane):
+    return pin.get("home") or lane
 
 
 def _falls(pin):
@@ -164,17 +182,94 @@ def _falls(pin):
 
 def _release(key, lane, pin, why):
     _PINS.pop(key, None)
-    if pin["group"] != lane:
+    if pin["group"] != lane or _home_of(pin, lane) != lane:
         _say("%s on %s released from %s (%s)" % (key[0], lane, pin["group"], why))
 
 
-def pinned_group(router, lane, chain, key, now):
+# ---- a new room's home (`room_start`) ------------------------------------------------------------------------------------------------------------------
+def _policy():
+    """The host's policy (`pool_limits.policy`, re-read every few seconds), {} when it cannot be read: then nothing is spread."""
+    try:
+        import pool_limits
+        found = pool_limits.policy()
+        return found if isinstance(found, dict) else {}
+    except Exception:                                        # noqa: BLE001
+        return {}
+
+
+def _start_weights(group, model):
+    """`{mode: weight}` the planner wrote on the row `(group, model)` (`live_timeout.start_weights`: config.yaml at call time, a row marked failing has none)."""
+    try:
+        import live_timeout
+        return live_timeout.start_weights(group, model)
+    except Exception:                                        # noqa: BLE001 - no weight: not a start
+        return {}
+
+
+def _cooling(router, ids):
+    """The deployment ids of `ids` the router has in a cooldown now."""
+    try:
+        return {str(model_id) for model_id, _info in (router.cooldown_cache.get_active_cooldowns([i for i in ids if i], None) or [])}
+    except Exception:                                        # noqa: BLE001 - unreadable: nobody is known to cool
+        return set()
+
+
+def _held(deployment, now):
+    """True when the quota gate holds `deployment` now (`quota_gate.keep` over this process's own verdict, re-read every few seconds)."""
+    try:
+        import quota_gate
+        spent = quota_gate.handler._verdict()
+        return bool(spent) and not quota_gate.keep(deployment, spent, now)
+    except Exception:                                        # noqa: BLE001 - no verdict, nothing held
+        return False
+
+
+def fit_set(router, chain, by, now):
+    """{group: weight} of the groups of `chain` a new room may start on, by the weights of mode `by`: the planner's fit set (its rows' `room_start`
+    weights) less what is held right now - a deployment in a router cooldown, one the quota gate holds, a row marked failing (no weight is read for
+    it). A group's weight is its best deployment's; a weight-0 standby copy is not the group's (`is_standby`)."""
+    out = {}
+    for group in chain:
+        deployments = [d for d in _deployments(router, group) if not is_standby(router, group, _id_of(d))]
+        cooling = _cooling(router, [_id_of(d) for d in deployments])
+        best = 0.0
+        for deployment in deployments:
+            weight = _start_weights(group, str((deployment.get("litellm_params") or {}).get("model") or "")).get(by)
+            if weight and _id_of(deployment) not in cooling and not _held(deployment, now):
+                best = max(best, float(weight))
+        if best > 0:
+            out[group] = best
+    return out
+
+
+def start_plan(router, lane, chain, alias, cls, now):
+    """`{"mode", "fit", "home", "shadow"}` for a request the room-start rule covers (the `agent` class, a lane of `room_start.lanes`, a policy that
+    spreads), else None. `home` is the link a room of no pin starts on: the pick over the fit set, the lane's head when the set is empty (the mode
+    `off` has none); `shadow` the link the outcome weights would have picked (mode `outcome` while it is shadow), else None."""
+    if cls != room_start.AGENT:
+        return None
+    pol = _policy()
+    if not room_start.covers(lane, pol):
+        return None
+    mode = room_start.mode_for(alias, pol)
+    by = room_start.picks_by(mode, pol)
+    fit = fit_set(router, chain, by, now) if by else {}
+    key = room_start.room_key(alias, lane)
+    shadow = None
+    if mode == "outcome" and by != "outcome":
+        shadow = room_start.pick(key, fit_set(router, chain, "outcome", now)) or lane
+    return {"mode": mode, "fit": fit, "home": room_start.pick(key, fit) or lane, "shadow": shadow}
+
+
+def pinned_group(router, lane, chain, key, now, plan=None):
     """The group a request of `key` on `lane` should start at: its live pin's group (the lane itself for a head pin), or None (no pin).
-    An expired pin is released here; a pin on a link that has been held `RETURN_SECONDS` becomes a head pin carrying the falls it
-    needs to go back to the link at the next one."""
+    An expired pin is released here, and so is one whose home is no longer a room start (`plan`: this request's `start_plan`; None: the rule does
+    not cover it, and every home is the lane's head); a pin on a link that is not its home and has been held `RETURN_SECONDS` becomes a pin on the
+    home carrying the falls it needs to go back to the link at the next one."""
     pin = _PINS.get(key)
     if pin is None:
         return None
+    home = _home_of(pin, lane)
     why = None
     if now - pin["seen"] > _number(IDLE_SETTING, IDLE_SECONDS):
         why = "idle"
@@ -182,18 +277,23 @@ def pinned_group(router, lane, chain, key, now):
         why = "left the chain"
     elif not _still_there(router, pin):
         why = "its deployment was replaced"
+    elif home != lane and (plan is None or home not in plan["fit"]):
+        why = "its home %s is no longer a room start" % home
+    elif home == lane and plan is not None and plan["fit"] and lane not in plan["fit"]:
+        why = "the head is no longer a room start"
     if why is not None:
         _release(key, lane, pin, why)
         return None
-    if pin["group"] != lane and now - pin["since"] > _number(RETURN_SETTING, RETURN_SECONDS):
-        _say("%s on %s released from %s (back to the head after %.0f s)" % (key[0], lane, pin["group"], now - pin["since"]))
-        _PINS[key] = _new_pin(lane, None, now, [(_RETURNING, None)] * max(0, int(_number(FALL_SETTING, FALL_LIMIT)) - 1))
-        return lane
+    if pin["group"] != home and now - pin["since"] > _number(RETURN_SETTING, RETURN_SECONDS):
+        _say("%s on %s released from %s (back to %s after %.0f s)" % (key[0], lane, pin["group"], "the head" if home == lane else "its home " + home, now - pin["since"]))
+        _PINS[key] = _new_pin(home, None, now, [(_RETURNING, None)] * max(0, int(_number(FALL_SETTING, FALL_LIMIT)) - 1), home=home)
+        return home
     return pin["group"]
 
 
-def learn(router, lane, chain, key, answer, now):
-    """Read which group answered and move the caller's pin accordingly (see the module's account of falls)."""
+def learn(router, lane, chain, key, answer, now, home=None):
+    """Read which group answered and move the caller's pin accordingly (see the module's account of falls). `home`: the link a NEW pin comes back to
+    (`start_plan`), the lane's head when None; a pin keeps the home it was made with."""
     hidden = getattr(answer, "_hidden_params", None)
     model_id = hidden.get("model_id") if isinstance(hidden, dict) else None
     answered = group_of(router, chain, model_id)
@@ -203,43 +303,86 @@ def learn(router, lane, chain, key, answer, now):
         answered = _STANDBY                                          # the weight-0 copy answered, not the group's own: a fall
     pin = _PINS.get(key)
     if pin is None:
-        # the head answered: pinned. A link answered (the head failed this once): the head is still the pin, with that fall counted
-        _PINS[key] = _new_pin(lane, model_id if answered == lane else None, now, [] if answered == lane else [(answered, model_id)])
+        # the home answered: pinned. Another link answered (the home failed this once): the home is still the pin, with that fall counted
+        home = home or lane
+        _PINS[key] = _new_pin(home, model_id if answered == home else None, now, [] if answered == home else [(answered, model_id)], home=home)
     else:
+        home = _home_of(pin, lane)
         pin["seen"] = now
         pin["answers"].append((answered, model_id))
         fallen = _falls(pin)
         if len(fallen) >= int(_number(FALL_SETTING, FALL_LIMIT)):
             real = [a for a in fallen if a[0] in chain]              # the answers that name a group, not the falls a returning pin inherits
             if real:
-                target = min(real, key=lambda a: chain.index(a[0]))
-                if target[0] != lane:
+                walk = [home] + [group for group in chain if group != home]     # the order a request of this room walks: its home, then the chain head first
+                target = min(real, key=lambda a: walk.index(a[0]))
+                if target[0] != home:
                     _say("%s on %s moved from %s to %s (%s) after %d falls in %d answers"
                          % (key[0], lane, pin["group"], target[0], _model_of(router, target[0], target[1]), len(fallen), len(pin["answers"])))
-                _PINS[key] = _new_pin(target[0], target[1], now)
+                _PINS[key] = _new_pin(target[0], target[1], now, home=home)
         elif answered == pin["group"]:
             pin["id"] = model_id
-            if any(a[0] == _RETURNING for a in pin["answers"]):          # the head answered: the falls it inherited were not its own
+            if any(a[0] == _RETURNING for a in pin["answers"]):          # the home answered: the falls it inherited were not its own
                 pin["answers"] = collections.deque((a for a in pin["answers"] if a[0] != _RETURNING), maxlen=FALL_WINDOW)
     _PINS.move_to_end(key)
     while len(_PINS) > MAX_PINS:
         _PINS.popitem(last=False)
 
 
-def decide(router, model, stream, kwargs, now):
-    """`(key, lane, chain, start)` for a request this module acts on, else None. `start` is the group to ask first (None: the lane)."""
+def route(router, model, stream, kwargs, now):
+    """`(key, lane, chain, start, plan)` for a request this module acts on, else None. `start` is the group to ask first (None: the lane); `plan` the
+    room-start plan (`start_plan`), None when that rule does not cover the request."""
     if stream or "fallbacks" in kwargs or kwargs.get("specific_deployment"):
         return None
     alias = callers.alias_of(kwargs)                         # the same reader every per-caller module uses
     lane = str(model)
-    if not alias or not callers.class_policy(kwargs)["sticky"] or lane_chain.lane_of(lane) != lane:
+    policy = callers.class_policy(kwargs) if alias else None
+    if not alias or not policy["sticky"] or lane_chain.lane_of(lane) != lane:
         return None
     chain = lane_chain.chain_of(router, lane)
     if len(chain) < 2 or any(lane_chain.lane_of(group) != lane for group in chain):
         return None                                          # nothing to choose between, or a chain that reaches another lane
     key = (alias, lane)
-    start = pinned_group(router, lane, chain, key, now)
-    return key, lane, chain, (start if start != lane else None)
+    plan = start_plan(router, lane, chain, alias, policy.get("class"), now)
+    start = pinned_group(router, lane, chain, key, now, plan)
+    if start is None:
+        start = plan["home"] if plan else lane
+    return key, lane, chain, (start if start != lane else None), plan
+
+
+def decide(router, model, stream, kwargs, now):
+    """`(key, lane, chain, start)` for a request this module acts on, else None (`route` without the room-start plan: the shape callers have read since
+    2026-10-19). `start` is the group to ask first (None: the lane)."""
+    act = route(router, model, stream, kwargs, now)
+    return None if act is None else act[:4]
+
+
+def _group_model(router, group):
+    """The model string of a group's own deployment (not a standby), for the request's record; "" when it holds none."""
+    for deployment in _deployments(router, group):
+        if not is_standby(router, group, _id_of(deployment)):
+            return str((deployment.get("litellm_params") or {}).get("model") or "")
+    return ""
+
+
+def stamp(router, kwargs, lane, start, plan, first):
+    """Put the room-start record on the request's spend-log row (`spend_logs_metadata.rig_room_start`): the mode, the home and its model, the group the
+    request started at, how many links the fit set had, whether the room had no pin before this call (its first call, or the first after an idle
+    release), and the outcome pick while that is shadow. A request with no metadata dict gets none (no argument is invented for it)."""
+    for name in ("litellm_metadata", "metadata"):
+        meta = kwargs.get(name)
+        if isinstance(meta, dict):
+            break
+    else:
+        return
+    tag = meta.get("spend_logs_metadata")
+    if not isinstance(tag, dict):
+        tag = meta["spend_logs_metadata"] = {}
+    record = {"mode": plan["mode"], "home": plan["home"], "home_model": _group_model(router, plan["home"]), "start": start or lane,
+              "fit": len(plan["fit"]), "first": bool(first)}
+    if plan.get("shadow"):
+        record.update(shadow=plan["shadow"], shadow_model=_group_model(router, plan["shadow"]))
+    tag[room_start.STAMP] = record
 
 
 def _window_of(router, group):
@@ -266,17 +409,30 @@ def context_rest(router, chain, start):
     return [{start: rest}] if rest else []
 
 
+def failed_start(key, lane, start):
+    """A request that started at `start` (a link, not the lane) failed altogether: a pin sitting there is released, so the next request starts at the
+    room's home - unless `start` IS the home, which then stays the pin as a head pin does when a request through the lane fails."""
+    pin = _PINS.get(key)
+    if pin is not None and pin["group"] == start and start != _home_of(pin, lane):
+        _release(key, lane, pin, "a request started there and failed altogether")
+
+
 def _install():
     original = Router.acompletion
 
     async def acompletion(self, model, messages, stream=False, **kwargs):
         try:
-            act = decide(self, model, stream, kwargs, _now())
+            act = route(self, model, stream, kwargs, _now())
         except Exception:                                    # noqa: BLE001 - no decision, no pin: the request goes as it came
             act = None
         if act is None:
             return await original(self, model, messages, stream=stream, **kwargs)
-        key, lane, chain, start = act
+        key, lane, chain, start, plan = act
+        if plan is not None:
+            try:
+                stamp(self, kwargs, lane, start, plan, key not in _PINS)
+            except Exception:                                # noqa: BLE001 - a record is never worth a request
+                pass
         if start is None:
             answer = await original(self, model, messages, stream=stream, **kwargs)
         else:
@@ -285,12 +441,10 @@ def _install():
                 answer = await original(self, start, messages, stream=stream,
                                         **dict(kwargs, fallbacks=rest, context_window_fallbacks=context_rest(self, chain, start), content_policy_fallbacks=rest))
             except Exception:
-                pin = _PINS.get(key)
-                if pin is not None and pin["group"] == start:
-                    _release(key, lane, pin, "a request started there and failed altogether")
+                failed_start(key, lane, start)
                 raise
         try:
-            learn(self, lane, chain, key, answer, _now())
+            learn(self, lane, chain, key, answer, _now(), home=plan["home"] if plan else None)
         except Exception:                                    # noqa: BLE001 - a pin that could not be read is no pin
             pass
         return answer
@@ -310,9 +464,10 @@ class RoomSticky(CustomLogger):
 
 if Router is not None:
     _install()
-    _say("loaded: sticky classes %s, idle %.0f s, head retried after %.0f s, a pin moves after %d falls in %d answers"
+    _start_said = room_start.settings(_policy())
+    _say("loaded: sticky classes %s, idle %.0f s, head retried after %.0f s, a pin moves after %d falls in %d answers; a new agent room starts by `room_start` %s%s"
          % (",".join(c for c in caller_classes.CLASSES if caller_classes.policy_of(c)["sticky"]) or "(none: off)", _number(IDLE_SETTING, IDLE_SECONDS), _number(RETURN_SETTING, RETURN_SECONDS),
-            int(_number(FALL_SETTING, FALL_LIMIT)), FALL_WINDOW))
+            int(_number(FALL_SETTING, FALL_LIMIT)), FALL_WINDOW, _start_said["mode"], " (A/B %s)" % "/".join(_start_said["ab"]) if _start_said["ab"] else ""))
 
 handler = RoomSticky()
 try:

@@ -172,6 +172,16 @@ def outcome_demote(item, lane, use=None):
     return int((outcome_class(item, lane) if use else outcome_applied(item, lane)) == 0)
 
 
+def outcome_share(item, lane):
+    """The share of the route's rooms on `lane` that merged, from this run's `OUTCOME_RANK`, when it has at least `min_rooms` of them (the bar its
+    class is judged by); None with fewer, with no store, or with the policy at `off`. The weight a room-start mode `outcome` reads (`chain._book`)."""
+    rank = _state.OUTCOME_RANK or {}
+    cell = (((rank.get("lanes") or {}).get(lane) or {}).get("routes") or {}).get(_limits.route_key(item))
+    if not cell or int(cell.get("rooms") or 0) < int(rank.get("min_rooms") or _settings.OUTCOME_MIN_ROOMS):
+        return None
+    return float(cell.get("merged") or 0) / float(cell["rooms"])
+
+
 def outcome_words(item, lane):
     """What the route's rooms say, in words, for the report: `7/9 merged`, `collecting (3/8)`, the first-round verdicts, or `no rooms on record`."""
     rank = _state.OUTCOME_RANK
@@ -212,5 +222,5 @@ def outcome_table(rank, limit=6):
     return lines
 
 
-__all__ = ['NEUTRAL', 'outcome_applied', 'outcome_build', 'outcome_class', 'outcome_demote', 'outcome_mode', 'outcome_sign', 'outcome_signs', 'outcome_table', 'outcome_tie',
+__all__ = ['NEUTRAL', 'outcome_applied', 'outcome_build', 'outcome_class', 'outcome_demote', 'outcome_mode', 'outcome_share', 'outcome_sign', 'outcome_signs', 'outcome_table', 'outcome_tie',
            'outcome_wilson', 'outcome_words']

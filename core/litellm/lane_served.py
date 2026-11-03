@@ -61,8 +61,18 @@ def room_lanes(pol=None):
     return lane_roles.lanes_where(pol, "steps", True)
 
 
-def serves(row):
-    """True when a lane's summary counts as "served by its dominant model": enough successful calls and a big enough share of them."""
+def share_of(row, families):
+    """The share of a lane's successful calls the models `families` (`family` keys) answered together."""
+    models = (row or {}).get("models") or {}
+    return round(sum(float((models.get(key) or {}).get("share") or 0.0) for key in set(families or ())), 4)
+
+
+def serves(row, families=None):
+    """True when a lane's summary counts as "served by its dominant model": enough successful calls and a big enough share of them. With `families`
+    (the models of a lane whose rooms start on any link of a set, `room_start`): served by that SET - enough calls, and the set's models together
+    answered `MIN_SHARE` of them; no one model of a spread lane is meant to carry half of it."""
+    if families:
+        return bool(row and int(row.get("ok") or 0) >= MIN_OK and share_of(row, families) >= MIN_SHARE)
     return bool(row and row.get("dominant") and int(row.get("ok") or 0) >= MIN_OK and float(row.get("dominant_share") or 0.0) >= MIN_SHARE)
 
 

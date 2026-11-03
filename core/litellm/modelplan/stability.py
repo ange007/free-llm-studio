@@ -7,6 +7,8 @@ import time
 import lane_policy
 import plan_gate
 import provider_map
+import lane_roles
+import room_start                     # which link of a lane a new room starts on: the policy (`room_start.covers`)
 
 from modelplan import answering as _answering
 from modelplan import eligibility as _eligibility
@@ -243,6 +245,33 @@ def may_lead(item, lane, pol, failing=True):
     if _scoring.is_loop(lane, pol):
         return _scoring.quality_class(item, lane, tier) == 0
     return _lane_rules.clears_strict_floor(item, tier, pol, lane)
+
+
+def room_start_fit(name, tier, picked, pol, kept_apart=None):
+    """The rows of lane `name`'s chain `picked` a NEW room may start on (`room_start`), head first: the head, and every link the planner would let
+    lead the lane in its place by the head's own bars - `may_lead` admits it (the floor, the head bound, an answer seen lately, a day a room does not
+    spend in minutes, not failing here), `ordering.head_order` puts it in the lane's head group (the best quality class, within `TIE_WINDOW` points
+    of the best rating), no measured requirement is missing (`ordering.head_gaps`: a measured tool call where the role needs one) and its lead penalty
+    is 0 (tool calls at the rate, tokens a minute, the day's allowance: `ordering.lead_penalty`), its account's window is not used up (`_spent`), it is
+    not the model of a lane this one is kept apart from (`kept_apart(row)`), and it meets the bound on its OWN row: only the head row is cut at a
+    time-box (`writer.box_head`) or given a lane's longer clock (`lane_roles.waits`), so a route that leads only at a box (`ordering.boxed_in`), or, on
+    a lane with such a clock, one not measured inside a link's timeout, stays out. [] when the policy spreads no room of this lane
+    (`room_start.covers`); [head] when nothing else is fit. Read while the lane's own flags are on the rows (right after it is planned)."""
+    if not picked or pol is None or not room_start.covers(name, pol):
+        return []
+    band = {id(row) for row in _ordering.head_order(name, picked, pol)}
+    clocked = lane_roles.waits(_scoring.role(name, pol))
+    fit = [picked[0]]
+    for row in picked[1:]:
+        if (id(row) not in band or row.get("_spent") or not may_lead(row, name, pol) or _ordering.head_gaps(row, name, tier, pol)
+                or _ordering.lead_penalty(row, name, pol) or _ordering.boxed_in(row, name, pol) or (kept_apart is not None and kept_apart(row))):
+            continue
+        if clocked:
+            p95 = _ordering.read_p95(row, name, pol)
+            if p95 is None or p95 > _settings.LINK_TIMEOUT_SECONDS:
+                continue
+        fit.append(row)
+    return fit
 
 
 def step_off_failing_head(name, tier, picked, pol, heads_taken=None):
@@ -517,4 +546,4 @@ def urgent_order(name, picked):
         return picked[1:] + picked[:1]
     return picked
 
-__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report', 'within_bound']
+__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'room_start_fit', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report', 'within_bound']

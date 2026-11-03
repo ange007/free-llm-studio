@@ -39,6 +39,7 @@ _bases = {}                         # (model_name, litellm model) -> the row's c
 _boxes = {}                         # (model_name, litellm model) -> the row's time-box (model_info.adapt.box: the planner's cut for a lane's head)
 _budgets = {}                       # lane -> the wall clock of one request on it (model_info.chain_budget: the planner's, for a lane that waits for its answer)
 _rates = {}                         # (model_name, litellm model) -> {"rpm": n, "tpm": n}: the numbers the row carries (none: {})
+_starts = {}                        # (model_name, litellm model) -> {mode: weight}: the row's `model_info.room_start` (a room may start there), not marked failing
 _stamp = None                       # (mtime, size) the index was built from
 RATES_MARK = "_free_llm_rates_stamp"  # the attribute on a Router that names the `_stamp` whose rates it has taken
 _checked = 0.0
@@ -131,8 +132,26 @@ def rates_of(config):
     return out
 
 
+def starts_of(config):
+    """{(model_name, litellm model): {mode: weight}} from a parsed config: the rows a room may start on (`model_info.room_start`, written by the planner,
+    `room_start.weights_of`), less the rows `model-plan --adapt` marks failing on their lane (`model_info.adapt.failing`), which no new room starts on.
+    The weights are read here, at call time, because the running router never refreshes a row's `model_info` (`gateway_store.PLANNER_INFO`)."""
+    import room_start
+    out = {}
+    for row in (config or {}).get("model_list") or []:
+        if not isinstance(row, dict):
+            continue
+        info = row.get("model_info") if isinstance(row.get("model_info"), dict) else {}
+        weights = room_start.weights_of(info)
+        if not weights or (info.get("adapt") or {}).get("failing"):
+            continue
+        params = row.get("litellm_params") or {}
+        out.setdefault((str(row.get("model_name") or ""), str(params.get("model") or "")), weights)
+    return out
+
+
 def _reload():
-    global _index, _bases, _boxes, _budgets, _rates, _stamp
+    global _index, _bases, _boxes, _budgets, _rates, _starts, _stamp
     stat = os.stat(CONFIG)
     stamp = (stat.st_mtime, stat.st_size)
     if stamp == _stamp:
@@ -143,6 +162,10 @@ def _reload():
         config = yaml.load(handle, Loader=loader)                 # noqa: S506 - SafeLoader
     _index, _bases, _boxes, _budgets = index_of(config), bases_of(config), boxes_of(config), budgets_of(config)
     _rates = rates_of(config)
+    try:
+        _starts = starts_of(config)
+    except Exception:                                             # noqa: BLE001 - no weights read: no room is spread, every other reading stands
+        _starts = {}
     _stamp = stamp
 
 
@@ -221,6 +244,19 @@ def lane_budget(group, now=None):
         return _budgets.get(re.sub(r"-fb\d+$", "", str(group or "")))
     except Exception:                                             # noqa: BLE001 - the gateway's own budget stands
         return None
+
+
+def start_weights(group, model, now=None):
+    """`{mode: weight}` config.yaml gives the row `(group, model)` as a link a new room may start on (`starts_of`), else {} (not a start, or no file)."""
+    global _checked
+    now = time.time() if now is None else now
+    try:
+        if now - _checked >= READ_EVERY:
+            _checked = now
+            _reload()
+        return dict(_starts.get((str(group or ""), str(model or ""))) or {})
+    except Exception:                                             # noqa: BLE001 - no weight: the room starts where it always did
+        return {}
 
 
 def hang_cut_line(group, model, timeout):

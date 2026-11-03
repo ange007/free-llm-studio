@@ -29,7 +29,7 @@ What needs a restart, read from LiteLLM 1.99 (`proxy_server._update_llm_router`,
 reference gateway over the 7 days to 2026-10-26 (552 snapshots of config.yaml, 166 changes):
   * nothing, for a removed row and the router keys `fallbacks`, `context_window_fallbacks`, `model_group_alias`: the proxy's own
     30 s reconcile applies them (`gateway_store.restart_view`);
-  * nothing, for a row's `timeout`, `rpm`, `tpm` and `model_info.adapt`/`since`/`head_since`: the callbacks read them from
+  * nothing, for a row's `timeout`, `rpm`, `tpm` and `model_info.adapt`/`since`/`head_since`/`room_start`: the callbacks read them from
     config.yaml at call time (`live_timeout.py`: every one of the 166 changes moved an rpm/tpm share);
   * nothing, for a row the proxy does not hold (153 of the 166): it goes in through `/model/new` (`apply_live`), unless the row
     names its own `model_info.id` (1 of 166) or the proxy cannot be asked;
@@ -203,7 +203,7 @@ def digest(path=None):
     a row config.yaml no longer has and re-applies `fallbacks`, `context_window_fallbacks` and
     `model_group_alias` by itself every 30 s, so a dropped link, a removed row or a new chain order is live
     without a restart (`gateway_store.restart_view`). A row the proxy does not hold - new, or changed in
-    anything but `timeout`/`rpm`/`tpm`/`model_info.adapt`/`.since`/`.head_since` - is what `rows_not_held()` reports, and
+    anything but `timeout`/`rpm`/`tpm`/`model_info.adapt`/`.since`/`.head_since`/`.room_start` - is what `rows_not_held()` reports, and
     `apply_live` hands it to the proxy. A row's `timeout`, `rpm`, `tpm` and `model_info.adapt` never need a restart: the
     callbacks read them from config.yaml at call time (live_timeout.py). The rpm/tpm drift was a separate `soft` hash until
     2026-10-26 that restarted the proxy after 6 h; every one of the 166 config changes in the 7 days to then moved it.

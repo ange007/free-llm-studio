@@ -316,6 +316,8 @@ def assemble(run):
         # Each link keeps the name it had: a dropped link no longer renames the rows behind it, so it is a chain edit
         # the running proxy applies itself, not a restart (gateway_store.link_names).
         links = [_writer.as_entry(alias, m, link=True) for m in rest]
+        if not pin:                       # the rows a new room may start on carry its weight (`room_start`); a pinned lane is led by its pin alone
+            _writer.stamp_room_start(alias, [(entries[-1], picked[0])] + list(zip(links, rest)))
         for entry, sub in zip(links, gateway_store.link_names(before, alias, links)):
             entry["model_name"] = sub
             entries.append(entry)

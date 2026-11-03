@@ -494,8 +494,9 @@ ID_FREE_PARAMS = ("timeout", "rpm", "tpm")
 # `model_info` keys the proxy never needs refreshed: `adapt` (model-plan --adapt, read at call time), `since` (plan_gate:
 # when the route entered its lane) and `head_since` (`stamp_heads`: when it took the lane's head), the last two read only by the
 # planner. `Router.generate_model_id` hashes model_name and litellm_params, not model_info, so stamping any of them is not a new
-# deployment and must not count as one here.
-PLANNER_INFO = ("adapt", "since", "head_since")
+# deployment and must not count as one here. `room_start` (the weight a new room starts on a link by, `modelplan.chain._book`) moves with the
+# day's bookings on every plan and is read by `room_sticky` from config.yaml at call time (`live_timeout.start_weights`), never from the router.
+PLANNER_INFO = ("adapt", "since", "head_since", "room_start")
 
 
 def _row_digest(row):
