@@ -217,6 +217,7 @@ VERDICTS = ("keep", "fold", "delete")
 # delete: section 9.3's delete list, and the change that deletes one removes its line here.
 ALLOWED = (
     ("host-scripts/canvas-lane-follow", "D23", "keep", "STALE_MINUTES"),
+    ("host-scripts/canvas-lane-follow", "plumbing", "keep", "LIST_RETRY_S"),   # a room list a resume needs is asked again this long later in the same pass (2026-11-03); decides no work
     ("host-scripts/canvas-watch", "P10", "keep", "API_DOWN_MINUTES HANG_MINUTES IDLE_MINUTES MAX_UPTIME_HOURS MIN_RESTART_GAP_HOURS"),
     ("host-scripts/canvas-bash-events-prune", "plumbing", "keep", "KEEP_MIN"),   # how young a bash event file must be to stay; decides no work (was missing from the operator's prune commit)
     ("host-scripts/canvas-workspace-guard", "plumbing", "keep", "COOLDOWN_S"),

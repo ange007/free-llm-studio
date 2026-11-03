@@ -189,6 +189,37 @@ def save(data):
     fs.write_json(STATE, data, ensure_ascii=False, indent=1)
 
 
+# rig-host-2026-11-03: the first pass after each of two boots that night (21:47:56 and 22:37:10 UTC) could not list the rooms for
+# the infra auto-resume - the canvas, still loading every conversation, did not answer the 100-room page within `req`'s 90 s - and
+# the pass went on without it; the same pass's 20-room list for the canvas-restart resume answered at once. The rooms the boot had
+# ended were left to the next pass, 10 min on. A list a resume needs is asked again in the same pass, LIST_TRIES times in all,
+# LIST_RETRY_S apart (at most ~5.5 min, inside the unit's TimeoutStartSec=600).
+LIST_TRIES = 3
+LIST_RETRY_S = 30
+_LIST_GAVE_UP = [False]           # a list already failed every try in this pass: the canvas is down, not slow - later lists try once
+
+
+def list_rooms(limit, what):
+    """The canvas's newest `limit` rooms (`/conversations/search`), asked up to LIST_TRIES times LIST_RETRY_S apart: a slow canvas
+    (a boot, a load) answers a later try. None when no try answered - said once, with the last error, and the caller acts on nothing.
+    After one list of this pass failed every try, the others try once, so a canvas that is down does not run the unit past its timeout."""
+    error = None
+    tries = 1 if _LIST_GAVE_UP[0] else LIST_TRIES
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(LIST_RETRY_S)
+        try:
+            return req("/conversations/search?limit=%d" % limit).get("items") or []
+        except Exception as caught:                               # noqa: BLE001
+            error = caught
+            if attempt + 1 < tries:
+                say("  rooms for %s not listed (try %d of %d: %s) - asking again in %d s"
+                    % (what, attempt + 1, tries, str(caught)[:60], LIST_RETRY_S))
+    _LIST_GAVE_UP[0] = True
+    say("  [!!] could not list rooms for %s after %d tries: %s" % (what, tries, str(error)[:60]))
+    return None
+
+
 def rooms_on_dead_lanes(dead):
     """Running rooms whose lane the guard measured and found not answering (`dead_lanes`; a lane it does not
     measure is unknown, not dead)."""
@@ -214,11 +245,10 @@ RESUMABLE = ("error", "stuck", "paused", "idle")
 
 
 def resume_held_rooms():
-    """Start the rooms the hold stopped. Returns the ones that took it."""
-    try:
-        rooms = req("/conversations/search?limit=20").get("items") or []
-    except Exception as error:                                    # noqa: BLE001
-        say("  [!!] could not list rooms to resume: %s" % str(error)[:60])
+    """Start the rooms the hold stopped. Returns the ones that took it. The pause file is already gone when this runs, so a list
+    that did not come is asked again (`list_rooms`): no later pass would come back for these rooms."""
+    rooms = list_rooms(20, "the resume after the pause")
+    if rooms is None:
         return []
     started = []
     for room in rooms:
@@ -299,6 +329,23 @@ def _lane_still_faulted(cid, room, guard, known):
     return False
 
 
+def _resume_failed(known, cid, task, code, error):
+    """A resume POST that failed (a 500 from the canvas behind the panel, a timeout) is not a refusal: the room is still `error` and the next
+    pass asks again, as before. What was missing is the saying: it failed silently every 10 min, for ever. The failures in a row are counted in
+    `known["infra_resume_failed"]`; the first is a journal line (the next pass is the retry), the second is said once as a notice, the later ones
+    stay journal lines. A resume that takes clears the count."""
+    failed = known.setdefault("infra_resume_failed", {})
+    row = failed.get(cid) if isinstance(failed.get(cid), dict) else {}
+    row = {"n": int(row.get("n") or 0) + 1, "at": time.time(), "why": str(error)[:160]}
+    failed[cid] = row
+    save(known)
+    say("  [!!] %s not auto-resumed (%s), failure %d in a row: %s" % (cid[:8], code, row["n"], str(error)[:70]))
+    if row["n"] == 2:
+        tell("*A room could not be auto-resumed.* `%s` (%s) ended `error` on `%s`, an infra fault; the resume was refused twice "
+             "in a row, 10 min apart, by the canvas or the panel: `%s`. It is asked again every pass and said here once."
+             % (cid[:8], task, code, str(error)[:200]), room=cid)
+
+
 def resume_infra_error_rooms(guard, known):
     """Auto-resume a room that ended `error` on an infra fault - the gateway's fault, not the project's -
     the same way a person's panel click does.
@@ -321,10 +368,8 @@ def resume_infra_error_rooms(guard, known):
         return []
     if guard.get("recommended_unfit") or int(guard.get("paused_until") or 0) > time.time():
         return []
-    try:
-        rooms = req("/conversations/search?limit=100").get("items") or []
-    except Exception as error:                                    # noqa: BLE001
-        say("  [!!] could not list rooms for infra auto-resume: %s" % str(error)[:60])
+    rooms = list_rooms(100, "infra auto-resume")
+    if rooms is None:
         return []
     # Only the newest attempt of a task is worth resuming: an older one was already replaced by a later room
     # (an heir, a re-dispatch), and resuming it would race the room that replaced it.
@@ -365,10 +410,11 @@ def resume_infra_error_rooms(guard, known):
         try:
             answer = _run_room(cid)
         except Exception as error:                                # noqa: BLE001
-            say("  [!!] %s not auto-resumed (%s): %s" % (cid[:8], code, str(error)[:70]))
+            _resume_failed(known, cid, task, code, error)
             continue
         if answer.get("ok"):
             tries[cid] = recent + [now]
+            (known.get("infra_resume_failed") or {}).pop(cid, None)
             save(known)
             started.append((cid[:8], task, code))
             say("  auto-resumed %s (%s) after an infra fault: %s" % (cid[:8], task, code))
@@ -463,10 +509,8 @@ def resume_canvas_restart_paused_rooms(guard, known):
         return []
     if not _hoststop.starts():
         return []                                                  # no canvas start on record: cannot tell what one did
-    try:
-        rooms = req("/conversations/search?limit=20").get("items") or []
-    except Exception as error:                                    # noqa: BLE001
-        say("  [!!] could not list rooms for the canvas-restart resume: %s" % str(error)[:60])
+    rooms = list_rooms(20, "the canvas-restart resume")
+    if rooms is None:
         return []
 
     # The task's own latest attempt, by `created_at` - a room with no `task` tag names no task and is

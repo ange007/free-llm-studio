@@ -1489,6 +1489,27 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   On deploy: `daemon-reload` on 104 and serv1 (new drop-in, new/changed units), on 109 (model-outcomes). Tests:
   `tests/test_resume_after_unclean_stop_2026_11_02.py`.
 
+### A resume the rig owes a room is not lost to a slow canvas; `running` with an AgentErrorEvent last is not dead (2026-11-03)
+- Rule (resumes): canvas-lane-follow's room lists for a resume (`resume_infra_error_rooms`, `resume_canvas_restart_paused_rooms`,
+  `resume_held_rooms`) go through `list_rooms`: a list that times out is asked again in the same pass (`LIST_TRIES` 3, `LIST_RETRY_S` 30 s
+  apart); one that fails every try is one `[!!]` line, and the later lists of that pass try once (the unit's 600 s timeout). A resume POST
+  that fails (a 500, a timeout - not a refusal with `ok: false`) is asked again on the next pass as before; the failures in a row are counted in
+  `lane-follow.json` `infra_resume_failed`, the second is said once as a notice, a resume that takes clears it. goal-watch's no-finish resume
+  (`supervise.nofinish`) whose message the canvas refused marks the room due (`common.due`): the next goal-watch tick serves it first; the
+  second refusal is said (`[!!]`, `nofinish.fails` on the record) and the room is left to its normal turn.
+- Rule (liveness): an `AgentErrorEvent` is not the end of a room. The canvas writes it for a tool call it refused (a validation error: the
+  agent goes on within seconds) and, after a restart, as "A restart occurred while this tool was in progress" together with
+  `execution_status=error` - so a room the canvas still calls `running` is running. The one rule for a `running` room that makes no step is
+  the bridge's stall guard (`supervise.stall.stall_watch`: silent `STALL_SILENT_SECONDS` 45 min, a tool in flight `STALL_TOOL_SECONDS` 90 min,
+  10 min after a `ConversationErrorEvent`; revive twice, then stop it and mark `stall_gave_up`, which frees its place). No second rule.
+- Why: 2026-11-03 01:00-01:23 UTC the dispatcher logged "lanes in use: 4 of 4" with 9098818e, 7db54611, af7cbfba `running` (reviewer
+  914ed4bc beside them), and the Now page, read after the 01:24 reboot (01:28:57), called them waiting/resuming. Their event logs on CT 109 show steps up to 01:24
+  (9098818e every few seconds, 7db54611 slow tests of 5-15 min each, af7cbfba ~3 steps a minute from 00:54): they were working, the lanes were
+  full, nothing was a zombie. The holes were elsewhere: the infra list timed out on the first pass after both boots (21:47:56, 22:37:10),
+  and c9f38cdb's one no-finish resume got a 500 at 23:16 and was never asked again (goal-watch served 59 rooms an hour among every record).
+- Apply: a new resume path in canvas-lane-follow lists through `list_rooms`; a new "resume once" sends through a path that marks the room due on
+  a refusal. Tests: `tests/test_a_resume_outlasts_a_slow_canvas_2026_11_03.py`.
+
 ### Rejected rooms are decided by evidence after two, not counted to six
 - Rule: after `rooms.decide_after` (2) rooms of a task whose own review rejected them, `rigcore.common.attempts` reads them together: the same
   finding again and no room above its own lane yet - one escalation to `strong` with those findings in the brief; findings over 4+ files - the

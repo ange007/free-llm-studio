@@ -13,6 +13,7 @@ from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.cause as _cause
+import rigcore.common.due as _due
 import rigcore.common.hoststop as _hoststop
 import rigcore.common.i18n as _i18n
 import rigcore.common.parked as _parked
@@ -81,6 +82,20 @@ def _note(cid, **fields):
     _records.update_goal(cid, put, light=True)
 
 
+def _not_taken(cid, row, error):
+    """The resume message was refused (2026-11-02 23:16, c9f38cdb: `POST .../events -> 500` "Profile store lock acquisition timed out" while
+    the canvas was loaded after a gateway restart). "Asked again next pass" was the plan, but the next pass of ONE room comes when goal-watch-run
+    reaches it among every unmerged record (that night 59 jobs an hour): c9f38cdb was never served again, its one resume never made, and the
+    audit read it as "not judged yet" until its task was closed an hour later. The first refusal marks the room due (`common.due`), so the
+    next goal-watch tick serves it again first; the second is said in the journal and on the record, and the room is left to its normal turn."""
+    fails = int(((row or {}).get(KEY) or {}).get("fails") or 0) + 1
+    _note(cid, waits="the message was not taken: %s" % str(error)[:160], fails=fails)
+    if fails == 1:
+        _due.mark_due(cid)
+        return "not resumed (asked again on the next tick): %s" % str(error)[:120]
+    return "[!!] not resumed, refused %d times in a row - left to its next turn: %s" % (fails, str(error)[:120])
+
+
 def resume_once(cid, row, kind, now=None):
     """Resume the room once (`kind` from `stop_kind`): the start gate first (a resume is a start: lanes, places), then the next link of its lane,
     then the nudge. Returns what happened in a line for the journal. A refused gate records the wait and resumes nothing: asked again next pass."""
@@ -98,9 +113,8 @@ def resume_once(cid, row, kind, now=None):
     what = {MESSAGE: "your last message called no tool and did not finish", IDLE_BRIEF: "you stopped right after the brief"}.get(kind, kind)
     try:
         _canvas.send_message(cid, _i18n.tr("nofinish_resume", what))
-    except Exception as error:                                   # noqa: BLE001 - not resumed: asked again next pass
-        _note(cid, waits="the message was not taken: %s" % str(error)[:160])
-        return "not resumed: %s" % str(error)[:120]
+    except Exception as error:                                   # noqa: BLE001 - not resumed: asked again
+        return _not_taken(cid, row, error)
     _note(cid, resumed=True, resumed_at=now, lane_from=lane, lane_to=to)
     _common.log("no finish:", "%s ended without finishing (%s) - resumed once on %s" % (str(cid)[:8], kind, to or "its lane"))
     return "ended without finishing (%s) - resumed once on %s" % (kind, to or "its lane")
