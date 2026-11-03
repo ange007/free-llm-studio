@@ -559,22 +559,36 @@ _EVENT_FIELD_PREFIXES = ("test_", "review_")
 _EVENT_EXTRA_FIELDS = {"branch", "outcome", "outcome_note", "outcome_quote", "native_branch", "merged", "merge_ok", "merge_why"}
 
 
+_FULL_CID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^[0-9a-f]{32}$")
+
+
+def _room_row(cid_or_prefix: str) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+    """(row, None) for the one room of `rooms()` whose cid is `cid_or_prefix` or starts with it (the 8-character id every view prints), else
+    (None, {"_error": ...}): no such room, or a prefix that more than one room has (named, so a longer one can be given). The one resolver of
+    `room` and `room_action`."""
+    if not cid_or_prefix:
+        return None, {"_error": "a room id (the full cid or its first characters) is required"}
+    rows_resp = _panel_get("/api/dash/rooms")
+    rows = rows_resp.get("rows", rows_resp) if isinstance(rows_resp, dict) else rows_resp
+    rows = [r for r in rows or [] if isinstance(r, dict)]
+    exact = [r for r in rows if r.get("cid", "") == cid_or_prefix]
+    found = exact or [r for r in rows if r.get("cid", "").startswith(cid_or_prefix)]
+    if not found:
+        return None, {"_error": f"no room matching {cid_or_prefix!r}"}
+    if len(found) > 1:
+        return None, {"_error": f"{cid_or_prefix!r} matches {len(found)} rooms ({', '.join(r['cid'][:12] for r in found[:5])}); give more of the id"}
+    return found[0], None
+
+
 @mcp.tool()
 def room(cid_or_prefix: str, event_count: int = 20) -> dict[str, Any]:
     """Everything about one room: its row from `rooms()`, the goal record's test_*/review_*/
     branch/outcome fields, the outcome card, the worktree's HEAD sha (plus whether `.git` is a file,
     which is what a healthy git-worktree checkout looks like, vs a directory, which usually means
     something re-cloned it wrong), and a summary of the last `event_count` canvas events."""
-    rows_resp = _panel_get("/api/dash/rooms")
-    rows = rows_resp.get("rows", rows_resp) if isinstance(rows_resp, dict) else rows_resp
-    row = None
-    for r in rows or []:
-        c = r.get("cid", "")
-        if c == cid_or_prefix or c.startswith(cid_or_prefix):
-            row = r
-            break
-    if row is None:
-        return redact({"_error": f"no room matching {cid_or_prefix!r}"})
+    row, refused = _room_row(cid_or_prefix)
+    if refused:
+        return redact(refused)
     cid = row["cid"]
     cid_nodash = cid.replace("-", "")
 
@@ -969,10 +983,17 @@ def room_action(cid: str, action: str, steps: Optional[str] = None, confirm: boo
     """Act on a room. `action` is one of: continue, requeue, abandon, delete, run, stop, review
     (posted to `/api/dash/room`), or merge, park, fix, overrule (posted to `/api/decide`, then
     polled at `/api/decide/result?cid=` until its `id` changes; the result text is under `result`).
-    `delete` and `abandon` are destructive and require `confirm=True`; the rest run without it."""
+    `delete` and `abandon` are destructive and require `confirm=True`; the rest run without it.
+    `cid` is the full id or the 8-character prefix every view prints (resolved as `room` does; an unknown or ambiguous prefix is refused with
+    that reason). The panel's own answer, refusal included, comes back as it gave it."""
     destructive = action in ("delete", "abandon")
     if destructive and not confirm:
         return {"_error": f"action {action!r} on a room is destructive; call again with confirm=True"}
+    if not _FULL_CID.match(cid or ""):                  # a full id goes as it is (a room the list no longer shows may still be acted on)
+        row, refused = _room_row(cid)
+        if refused:
+            return redact(refused)
+        cid = row["cid"]
 
     decide_actions = {"merge", "park", "fix", "overrule"}
     if action in decide_actions:

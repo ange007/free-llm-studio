@@ -1,7 +1,9 @@
 ---
 id: rig-ops-2026-11-03-room-action-refuses-the-short-room-id-room-accepts
 project: free-llm-studio
-status: proposed
+status: done
+resolved_on: 2026-11-04
+outcome: "room_action resolves an 8-character prefix through the same resolver as room() (_room_row; unknown or ambiguous prefix refused with the reason, full cid unchanged); room() uses it too and now refuses an ambiguous prefix. The 422 text itself is produced by the panel side; rig-ops already returned the panel body unchanged and a test pins that."
 priority: P3
 severity: minor
 source: measurement
