@@ -23,9 +23,12 @@ ships. Today a week costs ~2 h per planner tree, mostly waiting on input rebuild
 ## What changes
 
 One input pass per step, shared by all trees of the run: the spend log is read once for the window and sliced in memory; config snapshots
-are read once per snapshot commit; the regenerated stores (health, reliability, usage) are computed once per step and cached on disk keyed on
-the step, not on the child-process command line. `run` takes several `--tree` values and runs their planners on the same inputs (in
-parallel up to the host's free cores, under `nice`).
+are read once per snapshot commit; the regenerated stores (health, reliability, usage) are computed once per step and handed to every tree.
+`run` takes several `--tree` values and runs their planners on the same inputs (in parallel up to the host's free cores, under `nice`).
+
+No result cache across runs: the `--cache` of child-process answers goes (2026-11-03 it held 369 MB plus 148 MB of per-step work dirs
+in LXC 104's /tmp, which is tmpfs - RAM on an overcommitted host - and lasts only until a reboot). With one shared input pass a run needs no
+cache to be fast. Scratch goes under a disk directory, not /tmp, and the run deletes it when it ends (also on a timeout or a kill).
 
 ## Out of scope
 
