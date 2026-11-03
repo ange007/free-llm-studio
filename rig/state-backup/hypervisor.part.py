@@ -248,6 +248,21 @@ def nightly_undo(ctx):
         ctx.run(argv)
 
 
+def repeat_done(ctx):
+    job = jobs(ctx).get(NIGHTLY)
+    return job is None or bool(job.get("repeat-missed"))
+
+
+def repeat_do(ctx):
+    done = ctx.run(["pvesh", "set", "/cluster/backup/" + NIGHTLY, "--repeat-missed", "1"])
+    if done.returncode != 0:
+        sys.exit("pvesh set failed: %s" % done.stdout.strip()[-300:])
+
+
+def repeat_undo(ctx):
+    ctx.run(["pvesh", "set", "/cluster/backup/" + NIGHTLY, "--repeat-missed", "0"])
+
+
 def owner_done(ctx):
     return os.path.exists(ctx.path("/var/lib/rig-backup/owner-key-instruction-shown"))
 
@@ -266,6 +281,8 @@ STEPS = [
      "undo": weekly_undo, "real_only": True},
     {"label": "exclude bash_events from %s (14 GB of event logs)" % NIGHTLY, "done": nightly_done, "do": nightly_do, "undo": nightly_undo,
      "real_only": True},
+    {"label": "run %s after boot when its slot fell in an outage (--repeat-missed 1)" % NIGHTLY, "done": repeat_done, "do": repeat_do,
+     "undo": repeat_undo, "real_only": True},
     {"label": "enable rig-backup.timer, rig-backup-verify.timer, rig-backup-store.timer", "done": timers_done, "do": timers_do,
      "undo": timers_undo, "real_only": True, "needs_units": True},
     {"label": "print the owner's passphrase instruction (once)", "done": owner_done, "do": owner_do},

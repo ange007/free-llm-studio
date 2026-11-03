@@ -3412,3 +3412,7 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
   everywhere, with no second rule. The bridge's container has no projects tree (`/workspace` is the canvas's), so `task_sig` there asks the reader the process registered
   (`hooks.set_task_sig_reader` = `admission.task_sig_remote`, `sha1sum` through the canvas shell: the dispatcher's hash, not one computed from shell text). Before this the bridge got "" and
   kept the 10-28 park alive: four rooms opened for the edited pie-js s1 file were each paused "parked split_person" (2026-10-31, 21:16-22:04). A new process that reads parks without a tree must register the reader.
+
+### Small rig fixes (owner-approved, 2026-11-04)
+
+- Rule: the nightly vzdump job `rig-nightly` carries `--repeat-missed 1`, set by its own step of `rig/state-backup-hypervisor.py` (`pvesh set`, undo sets 0; the job predates the installer). A run missed while serv1 was down starts after boot. `rig-weekly` stays at `--repeat-missed 0` (not asked; a weekly gap is inside its stale limit). The live job changes only when the owner runs the installer.

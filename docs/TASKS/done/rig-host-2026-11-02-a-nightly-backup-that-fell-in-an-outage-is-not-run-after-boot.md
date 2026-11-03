@@ -1,7 +1,9 @@
 ---
 id: rig-host-2026-11-02-a-nightly-backup-that-fell-in-an-outage-is-not-run-after-boot
 project: free-llm-studio
-status: open
+status: done
+resolved_on: 2026-11-04
+outcome: "state-backup-hypervisor.py (and its part) gets its own step: pvesh set rig-nightly --repeat-missed 1, with undo; done when set or no nightly job. rig-weekly left at 0 (not asked). Live job unchanged: the owner runs the installer. Tests in tests/test_backup_job_repeat_missed_2026_11_02.py."
 priority: P2
 severity: minor
 source: measurement
