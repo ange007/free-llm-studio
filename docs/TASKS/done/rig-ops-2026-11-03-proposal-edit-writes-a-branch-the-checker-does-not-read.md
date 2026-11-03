@@ -1,7 +1,9 @@
 ---
 id: rig-ops-2026-11-03-proposal-edit-writes-a-branch-the-checker-does-not-read
 project: free-llm-studio
-status: proposed
+status: done
+resolved_on: 2026-11-04
+outcome: "proposal_edit and proposal_decide commit in a temp worktree on `installed` and record through rig/rig-ship <sha> --yes (its docs-only record step: moves installed, pushes it and main, refreshes both checkouts); refused when origin/installed is ahead of the local branch; a failed record names the commit. rig-ship itself unchanged. Not exercised against the live rig (the owner deploys)."
 priority: P2
 severity: moderate
 source: measurement

@@ -187,9 +187,12 @@ All five proposal tools run **local `git`** against the rig repo checkout (`~/Do
 wherever `rig_ops.py` itself lives), not ssh to any host. Reads (`proposals`, `proposal`,
 `proposals_search`) go straight to `origin/main`, because the local checkout "lags and is dirty"
 (it's mid-edit from whatever the operator is doing in Claude Code). Writes (`proposal_edit`,
-`proposal_decide`) fetch `origin/main`, create a detached temp worktree on it, make the change
-there, commit, push to `origin main`, and remove the temp worktree — the local checkout is never
-touched and never committed in.
+`proposal_decide`) fetch origin, create a detached temp worktree on the live line (the branch `installed`,
+which the panel's canonical tree and CT 109's checkout follow), make the change there, commit, record the
+commit with `rig/rig-ship <sha> --yes` (its docs-only record step moves `installed`, pushes it and main and
+refreshes the main checkout and CT 109's), and remove the temp worktree — the local checkout is never
+touched and never committed in. So `task_check` right after an edit reads the edited text. A local
+`installed` that origin has moved past is refused; a failed record names the commit and the command to finish it.
 
 `proposal_decide`'s `promote` does a `git mv` from `proposed/` to `docs/TASKS/`, unchanged.
 `done`/`rejected`/`superseded` `git mv` to `docs/TASKS/done/` and set the frontmatter's `status` and
