@@ -110,6 +110,31 @@ def check_run_on_base(project, base_head, cmd, steps, run=True):
     return entry
 
 
+def base_failures(project, head=""):
+    """The base's own failures for `project` at `head` (default: the base head now) as the per-head base-failures store keeps them
+    (`config.BASE_FAILURES`, `onbase.failures_on_base`: `{state, ids, line, broken, head, at}`), READ only - never a run; {} when not measured."""
+    head = head or _git.branch_head(None, project) or ""
+    if not (project and head):
+        return {}
+    seen = _onbase.failures_on_base(project, head, _config.BASE_FAILURES, run=False)
+    return seen if isinstance(seen, dict) else {}
+
+
+def is_base_red(project, row):
+    """True when room `row`'s red run is what the BASE itself fails: every failing test its excerpt names fails on the base too
+    (`onbase.red_only_where_base_is_red` against `base_failures` at the target the run was measured against, `test_target`, else the base head), or
+    the base does not even load its suite (`broken`) and the run failed to load test files. A room is not blamed for the base (`parked.should_park`)."""
+    row = row or {}
+    if row.get("test_green") is not False:
+        return False
+    base = base_failures(project, str(row.get("test_target") or ""))
+    if not base or base.get("state") != _onbase.RED:
+        return False
+    if _onbase.red_only_where_base_is_red(str(row.get("test_fail_excerpt") or ""), base):
+        return True
+    return bool(base.get("broken")) and _parked.failed_file_count(row.get("test_line")) > 0
+
+
 def same_on_base(project, branch, base_head, path):
     """True when `path` is byte-identical on the room's `branch` and on the base head (the base has the very file the room died of), False when
     the two differ or the base does not have it - the base moved on after the room branched: a STALE branch, which no owner park fixes - and None
@@ -257,4 +282,4 @@ def base_red_lifted(cid, row, run=True):
     return True
 
 
-__all__ = ["ROOM_TEXT", "settle_base_red", "base_red_lifted", "check_run_on_base", "classify_base_red", "path_in_files", "task_files_of"]
+__all__ = ["ROOM_TEXT", "settle_base_red", "base_failures", "base_red_lifted", "check_run_on_base", "classify_base_red", "is_base_red", "path_in_files", "task_files_of"]

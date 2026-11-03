@@ -56,6 +56,19 @@ def ladder_split_why(project, task, row=None):
         return ""
 
 
+def recut_due(project, task):
+    """The parent to cut once more when `task` is a stage of a stage whose ladder ended (`parked.ladder_end`: `park`) and whose parent was not re-cut
+    yet for its brief (`parked.recut_state`), else "" (owner, 2026-11-03). The stage itself is never dispatched again (`picking.recut_parent`)."""
+    try:
+        if _parked.recut_state(_knobs.GOAL_DIR, _knobs.PROJECTS_ROOT, project, task) != _parked.RECUT_DUE:
+            return ""
+        ended, _why = _parked.ladder_end(run_read("rows"), project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task))
+        return _parked.stage_parent(_knobs.PROJECTS_ROOT, project, task) if ended == "park" else ""
+    except Exception as error:                                       # noqa: BLE001 - a record that cannot be read re-cuts nothing
+        _explain.say_line("  re-cut state of %s/%s not read: %s" % (project, task, str(error)[:80]))
+        return ""
+
+
 def ladder_split_extra(project, task):
     """`(extra, left)` for the split of a task whose ladder ended. `extra` is what the splitter is told: why (the rooms' own evidence when it
     says so), the findings the review rejected it with and what the burned rooms' branch holds, so the stages are cut along them. `left` is
@@ -140,4 +153,4 @@ def cleared_used_of(project, task, row):
 # every part of the rig shares (rigcore.common.taskfile).
 front_matter = _taskfile.read_flat
 
-__all__ = ['_DRY', '_RUN_READ', 'cause_step', 'cleared_on_of', 'cleared_used_of', 'front_matter', 'ladder_split_extra', 'ladder_split_why', 'owner_edit_at', 'run_read', 'task_owner_hold']
+__all__ = ['_DRY', '_RUN_READ', 'cause_step', 'cleared_on_of', 'cleared_used_of', 'front_matter', 'ladder_split_extra', 'ladder_split_why', 'owner_edit_at', 'recut_due', 'run_read', 'task_owner_hold']

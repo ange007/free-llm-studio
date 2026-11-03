@@ -121,28 +121,20 @@ def failed_file_count(line):
     return int(found.group(1)) if found else 0
 
 
-def is_base_red(line, base_red):
-    """True when `line` is what the BASE itself reports (`base_red`: the dispatcher's note of a base that does not run, see
-    `note_base_red`): the same line, or the same number of test files failing to load. A room cannot be blamed for it, and parking on
-    it would blame the owner's base on the task."""
-    if not base_red:
-        return False
-    count = failed_file_count(line)
-    return bool(red_signature(line) == base_red.get("signature") or (count and count == int(base_red.get("failed_files") or 0)))
-
-
 def should_park(chain, base_red=None):
     """`(kind, why)` when the task must not get another heir, else None. `chain` is `chain_of` (the room about to hand over last);
-    `base_red` is `read_base_red` of its project. Kinds: `same_red`, `same_blocker`, `heir_cap`. `why` is in the language in effect: it goes on the card.
+    `base_red(row)` says whether a room's red run is what the BASE itself fails (`gate.basered.is_base_red`, which reads the per-head base-failures
+    store; None: nothing is known of the base). Kinds: `same_red`, `same_blocker`, `heir_cap`. `why` is in the language in effect: it goes on the card.
 
     The same red line counts only when it is the ROOMS' line: not the base's own red result, and measured on the same branch head both
-    times (a moved head is work, not a repeat). The same blocker counts only when the newest room has had its own review."""
+    times (a moved head is work, not a repeat). The same blocker counts only when the newest room has had its own review.
+    (2026-11-03: this read `base-red.json`, a file nothing wrote any more, so a base's own failures were never subtracted.)"""
     if len(chain) >= 2:
         last, before = chain[-1], chain[-2]
         red = red_signature(last.get("test_line")) if last.get("test_green") is False else ""
         same_red = red and red == (red_signature(before.get("test_line")) if before.get("test_green") is False else "")
         head = str(last.get("test_head") or "")
-        if same_red and head and head == str(before.get("test_head") or "") and not is_base_red(last.get("test_line"), base_red):
+        if same_red and head and head == str(before.get("test_head") or "") and not (base_red is not None and base_red(last)):
             return "same_red", _i18n.t("common.parked.same_red", red=red[:110])
         same = sorted(blockers(last.get("review_findings")) & blockers(before.get("review_findings"))) if has_own_review(last) else []
         if same:
@@ -347,6 +339,79 @@ def approved_after(rows, project, task, epoch):
     return False
 
 
+# ------------------------------------------------------------------------------------------- a burned stage of a stage re-cuts its parent once
+#
+# Owner, 2026-11-03: a depth-2 split stage (`ladder.CUT_DEPTH_MAX`) whose ladder ends (it burned its budget: 8 of 16 cards) is not the owner's card on its
+# first end. The dispatcher cuts its PARENT once more (`split.run_split(recut=...)`), told what is done (the merged stages) and what the burned stage found;
+# only when that re-cut fails, or a stage of the re-cut parent burns again, is it one owner card. At most one re-cut per (parent, parent's brief hash):
+# the re-cut rewrites only the parent's `blocked_on:` line, which `taskfile.brief_sig` leaves out, so the same brief is never re-cut twice; an owner
+# edit of the parent's brief allows one more.
+RECUT_FILE = "parent-recuts.json"
+RECUT_SETTING = "lifecycle.parent_recut"
+RECUT_DUE, RECUT_USED = "due", "used"
+
+
+def recut_on():
+    """True while a burned depth-2 stage re-cuts its parent (setting `lifecycle.parent_recut`, default on) and the splitter is not switched off."""
+    if os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower() == "off":
+        return False
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(RECUT_SETTING))
+    except Exception:                                             # noqa: BLE001 - the default is the new behaviour
+        return True
+
+
+def _task_text(root, project, task):
+    """The task file's text under `root` (`<root>/<project>/docs/TASKS/<task>.md`), else where the tree is (`hooks.task_file_read`); None when unread."""
+    path = os.path.join(root or "", project, "docs", "TASKS", task + ".md")
+    if root and os.path.isdir(os.path.dirname(path)):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                return fh.read(200000)
+        except OSError:
+            return None
+    seen = _hooks.task_file_read(project, task)
+    return seen[0] if seen and seen[0] is not None else None
+
+
+def stage_parent(root, project, task, text=None):
+    """The parent a stage of a stage was cut from: its file's `parent:`, else its id up to its last `-s<N>-` cut; "" for anything else."""
+    if _ladder.cut_depth(task) < _ladder.CUT_DEPTH_MAX:
+        return ""
+    text = _task_text(root, project, task) if text is None else text
+    named = _taskfile.field(text or "", "parent").strip().strip("\"'")
+    if named and named != task and _ladder.cut_depth(named) == _ladder.cut_depth(task) - 1:
+        return named
+    cuts = list(re.finditer(r"-s\d+(?:-|$)", task))
+    return task[:cuts[-1].start()] if cuts else ""
+
+
+def read_recuts(folder):
+    """`{"<project>/<parent>": {sig, stage, status, stages, at}}`: the parent re-cuts made (or tried and failed for good)."""
+    return _parks_json(os.path.join(folder, RECUT_FILE)) if folder else {}
+
+
+def note_recut(folder, project, parent, sig, stage, status, stages=(), why="", now=None):
+    """Record the one re-cut of `parent` for its brief hash `sig`: `status` the splitter's (`split`, `person`, `rig_gap`, ...), the burned `stage` that
+    asked for it and the new stage ids. Read by `recut_state`: the next burned stage of that parent (same brief) is the owner's card."""
+    entry = {"sig": str(sig), "stage": str(stage), "status": str(status), "stages": list(stages)[:20], "why": str(why)[:300], "at": now or time.time()}
+    return _parks_update(folder, RECUT_FILE, lambda store: store.update({"%s/%s" % (project, parent): entry}) or True)
+
+
+def recut_state(folder, root, project, task):
+    """`RECUT_DUE` when `task` is a stage of a stage whose parent may be re-cut now (the rule on, the parent's file read, split, and not re-cut yet for
+    its current brief hash), `RECUT_USED` when that one re-cut was made (or failed for good) for this brief, "" when the rule does not apply."""
+    if not recut_on() or _ladder.cut_depth(task) < _ladder.CUT_DEPTH_MAX:
+        return ""
+    parent = stage_parent(root, project, task)
+    text = _task_text(root, project, parent) if parent else None
+    if not text or not _taskfile.says_split(text):
+        return ""
+    entry = read_recuts(folder).get("%s/%s" % (project, parent)) or {}
+    return RECUT_USED if entry and entry.get("sig") == _taskfile.brief_sig(text) else RECUT_DUE
+
+
 def ladder_end(rows, project, task, since=None, decision=None):
     """`(rung, why)` when the newest room of `task` that has a ladder ended it - `split` (every lane of the ladder rejected the task, or a stage whose
     rooms burned: it is cut into smaller stages) or `park` (the same for a stage of a stage: the owner decides) - and no later approval or `since`
@@ -415,28 +480,6 @@ def park(folder, project, task, kind, why, cid="", branch="", now=None, sig=""):
         store[key] = dict(entry, sig=sig) if sig else entry
         return True
     return _parks_update(folder, FILE, put)
-
-
-BASE_FILE = "base-red.json"
-BASE_RED_TTL_S = 2 * 86400.0
-
-
-def note_base_red(folder, project, line, now=None):
-    """The dispatcher's note that `project`'s base does not run its suite (`onbase.suite_on_base` came back red): `line` is the run's
-    line. The bridge reads it (`read_base_red`) so a red line every room shares is not taken for the rooms' own failure."""
-    entry = {"signature": red_signature(line), "failed_files": failed_file_count(line), "line": str(line)[:200], "at": now or time.time()}
-    def put(store):
-        if {k: v for k, v in (store.get(project) or {}).items() if k != "at"} == {k: v for k, v in entry.items() if k != "at"}:
-            return False
-        store[project] = entry
-        return True
-    return _parks_update(folder, BASE_FILE, put)
-
-
-def read_base_red(folder, project, now=None):
-    """The base's own red result for `project`, or {} when none was noted in the last two days."""
-    entry = _parks_json(os.path.join(folder, BASE_FILE)).get(project) or {}
-    return entry if entry and (now or time.time()) - float(entry.get("at") or 0) < BASE_RED_TTL_S else {}
 
 
 BROKEN_FILE = "base-broken.json"
@@ -845,6 +888,8 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         park = None                                             # the owner rewrote the brief its rooms burned: the burn decisions below read the new one
     if park and park.get("kind") == "ladder" and root and cut_state(root, project, task) == "yes":
         park = None                                             # a stage parked before a stage could be cut again: the decisions below cut it now
+    if park and park.get("kind") == "ladder" and recut_state(folder, root, project, task) == RECUT_DUE:
+        park = None                                             # a stage of a stage parked before its parent could be re-cut: the decisions below re-cut it now
     if park and not lifted(park, cleared):
         return str(park.get("kind") or "parked"), "parked for the owner (%s, room %s, %s): %s" % (
             park.get("kind") or "?", park.get("cid") or "?", park.get("branch") or "no branch", park.get("why") or "")
@@ -858,7 +903,11 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     decision = attempt_decision(rows, project, task, since=burned, root=root)
     ended, ended_why = ladder_end(rows, project, task, since=burned, decision=decision)
     if ended == "park":                  # a stage of a stage every rung of the ladder rejected: it is not cut again (`ladder.end_rung`)
-        return "ladder", "parked for the owner (ladder): %s" % ended_why
+        recut = recut_state(folder, root, project, task)
+        if recut == RECUT_DUE:           # its PARENT is re-cut once by the dispatcher (`dispatcher.picking`): the rig's step, nobody's card
+            return "", ""
+        return "ladder", "parked for the owner (ladder): %s%s" % (ended_why, "; its parent was re-cut once already and its stage burned again"
+                                                                  if recut == RECUT_USED else "")
     if ended == "split" and root and cut_state(root, project, task) == "no":
         if _ladder.is_stage(task):       # a stage whose file cannot be cut (a stage-0 carry, run_whole, the splitter off): the owner, never another room on it
             return "ladder", "parked for the owner (ladder): %s; %s" % (ended_why, _i18n.t("lanes.stage_not_cut"))
@@ -913,6 +962,6 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
-           "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
+__all__ = ["RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+           "has_own_review", "lifted", "load_rows", "newest_rejected", "park", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]

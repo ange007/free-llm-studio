@@ -62,6 +62,10 @@ def pick_after_split(candidates, state, live):
             if _eligibility.check_on_base(entry, state, live):
                 return entry
             continue
+        parent = _taskstate.recut_due(project, task)
+        if parent:                                       # a stage of a stage that burned: its PARENT is cut once more, the stage is never dispatched again
+            called = recut_parent(project, task, parent, state, live, called)
+            continue
         if _optional.rig_split.has_stages(tasks_dir, task):
             if _eligibility.check_on_base(entry, state, live):
                 return entry
@@ -196,6 +200,60 @@ def pick_after_split(candidates, state, live):
     return None
 
 
+RECUT_FINAL = ("split", "person", "rig_gap", "not-split", "not-found")     # a re-cut answered for good: recorded, never asked again for the same brief
+
+
+def recut_parent(project, stage, parent, state, live, called):
+    """Cut `parent` once more because its stage of a stage `stage` burned its rooms (owner, 2026-11-03; `parked.recut_state`): one strong completion,
+    under the tick's one-model-call and time budget like any split, told what is done and what the stage found (`split.recut_note`, the burned rooms'
+    sections in every new stage). A final answer is recorded per (parent, brief hash) (`parked.note_recut`): `split` retires the open stages and the
+    burned stage with them; anything else makes the burned stage the owner's one card. A transient answer is tried again after `SPLIT_RETRY_H`.
+    Returns whether this tick's model call is spent."""
+    kept = state.setdefault("split", {})
+    key = "recut:%s" % stage
+    root = os.path.join(_knobs.PROJECTS_ROOT, project)
+    tasks_dir = os.path.join(root, "docs", "TASKS")
+    if not live:
+        _explain.say_line("  DRY RUN: %s/%s burned its rooms - its parent %s would be cut once more" % (project, stage, parent))
+        return called
+    last = kept.get(key) or {}
+    if last.get("status") in ("failed", "unavailable") and time.time() - float(last.get("at") or 0) < _knobs.SPLIT_RETRY_H * 3600:
+        _explain.say_line("  %s/%s: the re-cut of %s %s at %s - retried after %.0f h" % (
+            project, stage, parent, last["status"], time.strftime("%H:%M", time.gmtime(last["at"])), _knobs.SPLIT_RETRY_H))
+        return called
+    if called:
+        _explain.say_line("  %s/%s: the re-cut of its parent %s waits for the next tick (one model call per tick)" % (project, stage, parent))
+        return called
+    if not _scouting.step_fits("%s/%s: the re-cut of %s" % (project, stage, parent), _knobs.SPLIT_DEADLINE_S):
+        return called
+    try:
+        with io.open(os.path.join(tasks_dir, parent + ".md"), encoding="utf-8", errors="replace") as fh:
+            sig = _taskfile.brief_sig(fh.read(200000))
+    except OSError:
+        return called
+    told, left = _taskstate.ladder_split_extra(project, stage)
+    _explain.say_line("re-cutting %s/%s: its stage %s burned its rooms" % (project, parent, stage))
+    result = _optional.rig_split.run_split(root, project, parent, _scouting.split_complete_for(parent), _knobs.PROJECTS_ROOT, write=True,
+                                           complete_alt=_scouting.split_alt_complete_for(parent), records=_panelio.read_room_failures(),
+                                           force=True, extra=_optional.rig_split.recut_note(tasks_dir, parent, stage, told), role="recut",
+                                           stage_lane=_scouting.stage_lane_fn(root), burned=left, ended=True, recut={"stage": stage})
+    status = str(result.get("status") or "")
+    kept[key] = {"status": status, "at": time.time(), "why": str(result.get("why") or "")[:300], "stages": result.get("stages") or []}
+    _explain.say_line("  re-cut result: %s%s" % (status, (" - " + str(result["why"])[:300]) if result.get("why") else ""))
+    if status in RECUT_FINAL:
+        _parked.note_recut(_knobs.GOAL_DIR, project, parent, sig, stage, status, result.get("stages") or [], result.get("why") or "")
+        _taskstate._RUN_READ.pop("parks", None)
+    if status == "split":
+        _explain.tell("*rig-autodispatch: re-cut %s/%s.* Its stage %s burned its rooms; the parent is cut once more into %s (the open stages %s are "
+                      "retired)." % (project, parent, stage, ", ".join(result.get("stages") or []), ", ".join(result.get("retired") or []) or "-"),
+                      kind="recut-%s" % parent, state=state, category="rooms", every_h=24 * 365, task=parent)
+    elif status in RECUT_FINAL:
+        _explain.tell("*rig-autodispatch: %s/%s needs you.* Its stage %s burned its rooms and the re-cut of the parent did not work (%s): %s. The stage "
+                      "is your card." % (project, parent, stage, status, str(result.get("why") or "")[:300]), urgent=True,
+                      kind="recut-%s" % parent, state=state, category="rooms", every_h=24 * 365, task=stage)
+    return True
+
+
 def split_dry_run(project, task):
     """`rig-autodispatch --split-dry <project> <task>`: ask the model, validate, print the stage files that would
     be written. Writes nothing and marks nothing."""
@@ -295,4 +353,4 @@ def pick_with_lane_gate(candidates, state, live, lane):
     return None, refused
 
 
-__all__ = ['pick_after_split', 'pick_with_lane_gate', 'scout_dry_run', 'split_dry_run']
+__all__ = ['RECUT_FINAL', 'pick_after_split', 'pick_with_lane_gate', 'recut_parent', 'scout_dry_run', 'split_dry_run']

@@ -34,7 +34,7 @@ def on():
         return True
 
 
-def _norm(path):
+def _path_norm(path):
     text = str(path or "").replace("\\", "/").strip()
     return text[2:] if text.startswith("./") else text
 
@@ -46,7 +46,7 @@ def done_path(task):
 def kind(files, task="", enabled=None):
     """`DONE`, `TASK_FILES` or "" for a conflict on `files` of task `task` (see the module text). "" while the rule is off (`enabled`, else `on()`).
     A caller that cannot name the task gets the careful answer: a path under `done/` is never `TASK_FILES` (it may be the task's own)."""
-    paths = [p for p in (_norm(f) for f in files or []) if p]
+    paths = [p for p in (_path_norm(f) for f in files or []) if p]
     if not paths or not (on() if enabled is None else enabled):
         return ""
     if task and done_path(task) in paths:

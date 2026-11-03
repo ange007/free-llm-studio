@@ -1711,6 +1711,28 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Off: `lifecycle.caps_are_waits` false restores the caps as owner parks counting every opened room and lists every park. Check: `rig/slot-test <slot>
   tests/test_caps_are_waits_2026_11_03.py tests/test_owner_hold_caps_by_cause.py`.
 
+### A green room is not cut; a burned stage of a stage re-cuts its parent once (`lifecycle.measure_at_budget_edge`, `lifecycle.parent_recut`, 2026-11-03)
+- Rule (task lifecycle plan step C1): at the action-budget edge (`handover.end_over_action_budget`) a head the record has not measured gets ONE run of
+  the task check (`handover.green_at_the_edge` -> `gate.check.check_gate_run`, stamped `budget_edge_check` before the run); green on the room's head =
+  no cut, the room reports and the gate goes on. A head already measured, a task with no check, or the setting off: the record decides, as before.
+- Rule (C2): a base's own failures are the per-head base-failures store (`config.BASE_FAILURES`), read by `gate.basered.base_failures` (never a run);
+  `gate.basered.is_base_red(project, row)` (every failing id fails on the base too - `onbase.red_only_where_base_is_red` - or the base does not load and
+  the run failed to load files) is what `parked.should_park` subtracts. `parked.BASE_FILE` (`base-red.json`), `note_base_red`, `read_base_red` are
+  gone: nothing wrote that file, so no base failure was ever subtracted; the dispatcher's cool-off gets no `base_red` any more (`base_broken` stays).
+- Rule (C3, owner): a depth-2 stage (`ladder.CUT_DEPTH_MAX`) whose ladder ends is not the owner's card on its first end. Its ladder still ends (`park`,
+  no room goes on), but `lanes.end_ladder` parks nothing and names `recut_parent`; `parked.owner_hold_detail` holds nothing (an older `ladder` park
+  of it neither); the dispatcher (`dispatcher.picking.recut_parent`, one model call a tick like any split) cuts the PARENT once more with
+  `split.run_split(recut=)`: told what is done (`split.recut_note`: the merged stages, the burned stage's findings and branch), new stages numbered
+  on after every stage it ever had, its open stages moved to `rejected/` with the reason, the parent's `blocked_on:` naming the new ones. The one
+  re-cut is recorded per (parent, its brief hash) in `parent-recuts.json` (`parked.note_recut`; the re-cut rewrites only `blocked_on:`, outside the
+  hash): a stage of that parent that burns again, or a re-cut that fails (`person`, `rig_gap`), is ONE owner card (`ladder`, "its parent was re-cut
+  once already"). An owner edit of the parent's brief allows one more.
+- Why: 2026-11-03 on CT 109, 3 of 9 ladder parks had a check measured green on the room's head after the cut; 8 of 16 "gave up" cards were a
+  depth-2 stage parked on its first end.
+- Install note: with C3 on, the live `ladder` parks of depth-2 stages whose parent says it was split lift, and their parents are re-cut, one a tick.
+- Off: `lifecycle.measure_at_budget_edge` false cuts on the record alone; `lifecycle.parent_recut` false parks a burned depth-2 stage for the owner at
+  once. Check: `rig/slot-test <slot> tests/test_budget_edge_and_parent_recut_2026_11_03.py tests/test_owner_turn_not_another_room.py`.
+
 ### A mergeable task always has a next actor: auto-merge merges it, or the owner is asked once, with the reason
 - Rule: on an auto-merge project the auto-merge pass never schedules a head it will not merge. When it will not act (the project's
   breaker is tripped, the due-time run refused it, git refused the merge, the

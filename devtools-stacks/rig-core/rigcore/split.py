@@ -872,6 +872,50 @@ def stage_id(task, number, stage):
     return "%s-s%d-%s" % (task, number, stage["slug"])
 
 
+def recut_stages(tasks_dir, task):
+    """`({rel path: text}, next number)` for the re-cut of split parent `task`: its stages still open (`docs/TASKS/<task>-s<N>-*.md`, the files the
+    re-cut retires to `rejected/`) and the number its first new stage takes - one past every stage it ever had, open, done or rejected, so no id is
+    used twice. Unreadable folders count as empty."""
+    own = re.compile(r"^%s-s(\d+)(?:-[^/]*)?\.md$" % re.escape(task))
+    numbers, retire = [0], {}
+    for sub in ("", "done", "rejected"):
+        where = os.path.join(tasks_dir, sub) if sub else tasks_dir
+        try:
+            names = sorted(os.listdir(where))
+        except OSError:
+            continue
+        for name in names:
+            found = own.match(name)
+            if not found:
+                continue
+            numbers.append(int(found.group(1)))
+            if not sub:
+                body = _read(os.path.join(where, name))
+                if body is not None:
+                    retire["docs/TASKS/" + name] = body
+    return retire, max(numbers) + 1
+
+
+def recut_note(tasks_dir, task, burned, told=""):
+    """What the planner is told when it re-cuts parent `task`: which of its stages are done (they stay merged: the new stages build on them), which are
+    retired, and what the burned stage `burned` found (`told`: the burned rooms' findings and branch, `dispatcher.taskstate.ladder_split_extra`)."""
+    own = re.compile(r"^%s-s\d+(?:-[^/]*)?\.md$" % re.escape(task))
+
+    def listed(sub):
+        try:
+            return sorted(n[:-3] for n in os.listdir(os.path.join(tasks_dir, sub) if sub else tasks_dir) if own.match(n))
+        except OSError:
+            return []
+    done, open_ = listed("done"), listed("")
+    lines = ["THIS IS A RE-CUT. The task was split into stages before and its stage %s burned its rooms (its own stage of a stage could not be cut "
+             "further)." % burned,
+             "Already done and merged (do NOT plan them again; the new stages build on what they landed): %s." % (", ".join(done) or "none"),
+             "Still open and replaced by your new stages: %s." % (", ".join(open_) or "none"),
+             "Cut what is LEFT of the task into new stages, smaller than the one that burned, each with its own check; the LAST stage's check is the "
+             "task's own."]
+    return "\n".join(lines) + ("\n\n" + str(told).strip() if str(told or "").strip() else "")
+
+
 def clean_assumptions(assumptions):
     """A task's `assumptions:` as a list of one-line strings - the scout's defaults for what only a person could
     settle. The worker brief and the panel read them; a person overrides by editing them."""
@@ -1352,8 +1396,14 @@ def _run_whole(res, root, scratch_base, task, text, date, write):
 
 def run_split(root, project, task, complete, scratch_base, write=False, records=None, date="", now=None,
               force=False, min_stages=MIN_STAGES, extra="", role="split", first_stage=None, assumptions=None,
-              complete_alt=None, stage_lane=None, burned="", ended=False):
+              complete_alt=None, stage_lane=None, burned="", ended=False, recut=None):
     """Decide, and when `write`, perform, the split of one task. Never raises for a model/IO problem.
+
+    `recut` (`{"stage": <the burned stage of a stage>}`, owner 2026-11-03): `task` is a parent that was split already and one of its stages' stages
+    burned its rooms. It is cut ONCE more from its brief (its `blocked_on:` taken off, nothing else of the file changed - the brief hash stays, so
+    `parked.recut_state` never asks twice for the same brief), `extra` telling the planner what is done and what the stage found: the new stages number
+    on after every stage it ever had, its stages still open are moved to `rejected/` with the reason (`recut_stages`), and the parent's `blocked_on:` names
+    the new ones. A plan that fails asks no person and writes nothing (status `person`): the burned stage is then the owner's one card.
 
     `burned` is what the task's burned rooms left (`handover_note.burned_sections`: their branch and the review's findings), written into the
     body of EVERY stage, so each stage's room starts from it (a task or a stage cut after its ladder ended, owner 2026-10-24).
@@ -1397,7 +1447,16 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     if text is None:
         res["status"] = "not-found"
         return res
-    if has_stages(tasks_dir, task) or says_split(text):
+    retire, recut_from = {}, None
+    if recut:
+        if not says_split(text):
+            res["status"], res["why"] = "not-split", "the parent does not say it was split: there is nothing to re-cut"
+            return res
+        # the parent as it was before its cut (its `blocked_on:` line is the rig's, outside the brief hash); its open stages are retired below
+        text = _taskfile.set_fields(text, {"blocked_on": None}) or text
+        retire, recut_from = recut_stages(tasks_dir, task)
+        res["recut_of"] = str(recut.get("stage") or "")
+    elif has_stages(tasks_dir, task) or says_split(text):
         res["status"] = "has-stages"
         return res
     if owner_runs_whole(text):
@@ -1413,6 +1472,8 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     def person(why, decide=""):
         why = "%s - %s" % (why, decide) if decide else why
         res["status"], res["why"] = "person", why
+        if recut:                                    # a re-cut that failed writes nothing: the burned stage becomes the owner's one card (`parked.recut_state`)
+            return res
         marked = mark_parent(text, blocked_line("person", [], why, date))
         if write and marked is not None:
             sha, bad = commit_files(root, scratch_base, "person-" + task, {parent_rel: marked},
@@ -1528,8 +1589,8 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         res["plan"] = plan
     stage0_note = ("This stage makes the check the later stages are measured by. The gate (`check_expect: runs`) only asks that the "
                    "command runs and reports the test. " + _prompts.STAGE0_RULE)
-    first_number = 0 if first_stage else 1
-    carried = None                                         # stage 0 of this split, once rendered: the last stage takes its approved head in
+    first_number = recut_from if recut_from is not None else (0 if first_stage else 1)       # a re-cut numbers on after every stage the parent ever had
+    carried = None                                        # stage 0 of this split, once rendered: the last stage takes its approved head in
     last_number = first_number + len(ordered) - 1
     for number, stage in enumerate(ordered, first_number):
         sid = stage_id(task, number, stage)
@@ -1550,12 +1611,18 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     if assumptions:
         marked = _taskfile.set_fields(marked, {"assumptions": clean_assumptions(assumptions)}, overwrite=False) or marked
     files[parent_rel] = marked
-    res["stages"], res["files"] = ids, files
+    for rel, body in retire.items():                       # a re-cut retires the parent's open stages: moved to rejected/ with the reason, replaced by `ids`
+        files[rel] = None
+        files["docs/TASKS/rejected/" + rel.rsplit("/", 1)[-1]] = body.rstrip("\n") + (
+            "\n\n## Outcome (rig, %s)\n\nRetired: its parent %s was cut again after %s burned its rooms; replaced by %s.\n"
+            % (date, task, res.get("recut_of") or "a stage", ", ".join(ids)))
+    res["stages"], res["files"], res["retired"] = ids, files, sorted(retire)
     if not write:
         res["status"] = "split"
         return res
     sha, bad = commit_files(root, scratch_base, task, files,
-                            "split: %s into %d stages (rig-autodispatch)" % (task, len(ids)), rig=True)
+                            ("split: re-cut %s after %s burned its rooms, into %d stages (rig-autodispatch)" % (task, res["recut_of"], len(ids))) if recut
+                            else "split: %s into %d stages (rig-autodispatch)" % (task, len(ids)), rig=True)
     res["commit"] = sha
     if not sha:
         res["status"], res["why"] = "failed", bad

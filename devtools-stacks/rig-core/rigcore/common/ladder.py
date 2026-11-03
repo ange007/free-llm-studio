@@ -96,7 +96,8 @@ def money_rung(task):
 
 def end_rung(task):
     """The rung a task's ladder ends on: `split` while its id allows a cut (`cuttable`: a task, or a stage whose rooms burned - owner 2026-10-24),
-    `park` (the owner) past that. The one answer `next_step` and the room endings of `handover` give."""
+    `park` past that - which is the owner's card only after its parent was cut once more (owner, 2026-11-03: `parked.recut_state`, `lanes.end_ladder`).
+    The one answer `next_step` and the room endings of `handover` give."""
     return RUNG_SPLIT if cuttable(task) else RUNG_PARK
 
 

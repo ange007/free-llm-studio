@@ -63,7 +63,8 @@ def _waiting_merge(room, ago_h, review_wait_h):
 def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False, review_wait_h=6.0, same_rung_min=45.0, released=False,
                  fix_startable=True, moved=False):
     """`room`: the task's newest room record (or None). `ago_h`: hours since it was dispatched. `base_broken`: the project's base
-    does not load its suite now; `base_red`: its base has failing tests now (each record is dropped when the base is green again).
+    does not load its suite now; `base_red`: its base has failing tests now (no caller sets it since 2026-11-03: the note it came from, `base-red.json`,
+    is gone - the per-head base failures are `gate.basered.base_failures`, read where a run is judged).
     A red base holds the task only when the room itself blamed the base: rooms are measured against the base's own red line, so
     unrelated base failures do not stop other work. `bad_start`: the failure breaker's verdict for the room (error, finished with
     no commit, or barely started with no commit). `released`: the cause rules (`rigcore.common.cause`) already decided what happens next for this room - a

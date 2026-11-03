@@ -273,6 +273,15 @@ SETTINGS = (
     Setting("lifecycle.caps_are_waits", "bool", True, "operator", reload="read",
             owner="rigcore.common.parked (_cap_hold, owner_hold_detail), common.cause.decide_end's callers, panel.states, common.parkclose.list_parks",
             page={"section": "operator"}),
+    # Step C: 3 of 9 ladder parks had a green check on the room's head measured after the action-budget cut, and 8 of 16 cards were a burned stage of a
+    # stage. On: at the budget edge an unmeasured head is measured once (green: no cut); a burned depth-2 stage re-cuts its PARENT once (per parent brief)
+    # before the owner is asked. Off: the cut reads the record only, and a burned depth-2 stage parks for the owner at once.
+    Setting("lifecycle.measure_at_budget_edge", "bool", True, "operator", reload="read",
+            owner="rigcore.handover.end_over_action_budget (gate.check.check_gate_run once per room)",
+            page={"section": "operator"}),
+    Setting("lifecycle.parent_recut", "bool", True, "operator", reload="tick",
+            owner="rigcore.common.parked.recut_state (owner_hold_detail, lanes.end_ladder), rig-autodispatch's picking (split.run_split recut)",
+            page={"section": "operator"}),
     Setting("theme", "choice", "system", "look", scope="browser",
             options=("dark", "light", "system"),
             page={"section": "appearance"}),

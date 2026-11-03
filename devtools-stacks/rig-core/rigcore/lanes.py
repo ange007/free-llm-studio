@@ -604,13 +604,21 @@ def end_ladder(cid, row, status):
             found = None
         if found and found["action"] == _attempts.PARK:
             state["why"] = found["why"]
-    if status == _ladder.RUNG_PARK:
+    recut = status == _ladder.RUNG_PARK and _parked.recut_state(_config.SNAP_DIR, root, project, task) == _parked.RECUT_DUE
+    if recut:
+        # owner, 2026-11-03: a stage of a stage that burned is not the owner's card on its first end - the dispatcher re-cuts its PARENT once, with what is
+        # done (`parked.recut_state`, `dispatcher.picking`); the ladder still ends here (no room goes on), but nothing is parked
+        state["recut_parent"] = _parked.stage_parent(root, project, task)
+        fresh["ladder_state"] = state
+    elif status == _ladder.RUNG_PARK:
         fresh["task_parked"] = "ladder"
     _records.save_goal(cid, fresh)
     why = str(state.get("why") or "")
     # what ended the room when it was not a rejection (`handover._end_burned`): the action budget (`actions`), the same failure in two rooms (`repeat`)
     by = str(state.get("by") or "")
-    if status == _ladder.RUNG_PARK:
+    if recut:
+        text = _i18n.t("lanes.recut_parent", why=why, parent=state["recut_parent"] or "?")
+    elif status == _ladder.RUNG_PARK:
         _parked.park(_config.SNAP_DIR, project, task, "ladder", why, cid, branch)
         text = _i18n.t("lanes.action_budget_park" if by == "actions" else "lanes.ladder_exhausted", why=why, branch=branch or "?")
     else:

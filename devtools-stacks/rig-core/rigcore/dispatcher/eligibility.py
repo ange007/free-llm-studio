@@ -75,7 +75,7 @@ def same_task_cooloff(project, task, ago_h, row, judged=None):
     if room and not released and _cause.gate_of(room) in (_cause.RED, _cause.NAMED_TEST_MISSING):
         startable = _rooms.fix_round_will_start(project, task, rooms[-1] if rooms else room)
     return _cooloff.cooloff_hold(room, ago_h, base_broken=bool(_parked.read_base_broken(_knobs.GOAL_DIR, project)),
-                                 base_red=bool(_parked.read_base_red(_knobs.GOAL_DIR, project)), bad_start=bad,
+                                 bad_start=bad,
                                  review_wait_h=_knobs.TASK_REVIEW_WAIT_H, same_rung_min=_knobs.TASK_COOLOFF_SAME_RUNG_MIN, released=released,
                                  fix_startable=startable, moved=attempt_moved(rows, project, task, cleared))
 
@@ -254,8 +254,6 @@ def check_verdict(project, text, state, run, task="?"):
         # as "measuring on base" until a later tick reads the result
         got = _optional.rig_onbase.dispatch_verdict(project, os.path.join(_knobs.PROJECTS_ROOT, project), text,
                                           state.setdefault("check_base", {}), run, jobs=_knobs.MEASURE_JOBS, base=base)
-        if got[0] == "check_base_unrunnable":
-            _parked.note_base_red(_knobs.GOAL_DIR, project, got[1])           # the bridge reads it: that red line is the base's, not a room's
         return got
     except Exception as error:                                         # noqa: BLE001 - a guard that cannot read says nothing
         _explain.say_line("  check rule: %s/%s not judged (%s)" % (project, task, str(error)[:100]))

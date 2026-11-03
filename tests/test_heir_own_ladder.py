@@ -40,7 +40,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "switch_and_verify", switch)
 
     # the real `_hand_over`, on a task with no branch (no worktree to move), with the canvas and the git side stubbed
-    monkeypatch.setattr(H._parked, "read_base_red", lambda *a, **k: {})
+    monkeypatch.setattr(H._basered, "is_base_red", lambda *a, **k: False)
     monkeypatch.setattr(H._parked, "should_park", lambda *a, **k: None)
     monkeypatch.setattr(H._git, "release_claims", lambda *a, **k: None)
     monkeypatch.setattr(H._git, "git_commit_task", lambda *a, **k: None)

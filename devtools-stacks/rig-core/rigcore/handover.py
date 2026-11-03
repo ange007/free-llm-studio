@@ -37,6 +37,7 @@ import rigcore.common.text as _text
 from rigcore import dispatch as _dispatch
 from rigcore import findings as _findings
 from rigcore import gateway as _gateway
+import rigcore.gate.basered as _basered
 import rigcore.gate.check as _check
 import rigcore.gate.rounds as _rounds
 from rigcore import git as _git
@@ -850,6 +851,38 @@ def stretch_limit():
     return _common.cached("test-stretch-limit", 600, derive)
 
 
+EDGE_SETTING = "lifecycle.measure_at_budget_edge"
+EDGE_MARK = "budget_edge_check"          # goal record: the one measurement the action-budget edge made, `{head, at, green}`
+
+
+def green_at_the_edge(cid, row, head):
+    """True when the task check, run ONCE at the action-budget edge on a head nobody measured (`gate.check.check_gate_run`), is green on the room's
+    head: the room is reporting, not exploring, and is not cut (2026-11-03: 3 of 9 live ladder parks had a check measured green on the room's head after
+    the cut - `outcome.gate_green` reads the record and measures nothing). Once per room (`EDGE_MARK`, stamped before the run so a second poll does not
+    run it again); a head the record already measured, a task with no check, or the setting off (`lifecycle.measure_at_budget_edge`) runs nothing."""
+    row = row or {}
+    try:
+        import rigcore.common.settings as _settings
+        if not _settings.get(EDGE_SETTING):
+            return False
+    except Exception:                                            # noqa: BLE001 - the default is on
+        pass
+    if not head or row.get(EDGE_MARK) or (row.get("check_head") == head and row.get("check_green") in (True, False)):
+        return False
+    _records.update_goal(cid, lambda fresh: fresh.update({EDGE_MARK: {"head": head, "at": time.time()}}) or fresh)
+    try:
+        green, line = _check.check_gate_run(cid)
+    except Exception as e:                                       # noqa: BLE001 - not measured: the cut goes on as before
+        _common.log("budget:", "%s: the check at the budget edge did not run: %s" % (str(cid)[:8], str(e)[:120]))
+        return False
+    fresh = _records.recall_goal(cid) or row
+    ok = green is True and _outcome.gate_green(fresh, _git.row_head(cid, fresh))
+    _records.update_goal(cid, lambda rec: rec.update({EDGE_MARK: dict(rec.get(EDGE_MARK) or {}, green=ok)}) or rec)
+    _common.log("budget:", "%s: at the action-budget edge the check on %s is %s%s" % (
+        str(cid)[:8], str(head)[:12], "green - no cut, the room reports" if ok else "not green", (" (%s)" % str(line)[:120]) if line else ""))
+    return ok
+
+
 def end_over_action_budget(cid, row, steps):
     """A task room that has taken `steps` actions, past `action_budget()` with no green run of its own head, is ended and its task or stage handed back to the
     re-split (`_end_burned`: the same ending as a ladder that ran out) - at `ACTION_BUDGET_NO_PROGRESS_PERCENT` of the budget already when it made no progress
@@ -865,8 +898,11 @@ def end_over_action_budget(cid, row, steps):
     if not whole and not _actions.stalled(steps, limit, _config.TASK_ITERATIONS, row.get(_actions.PROGRESS_KEY), _config.ACTION_BUDGET_NO_PROGRESS_PERCENT,
                                           _config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT):
         return False
-    if _outcome.gate_green(row, _git.row_head(cid, row)):
+    head = _git.row_head(cid, row)
+    if _outcome.gate_green(row, head):
         return False                                             # a green run on its head: it is reporting, not exploring
+    if green_at_the_edge(cid, row, head):
+        return False                                             # measured green just now: the room goes on to its report and the gate, no cut
     why = _i18n.t("lanes.action_budget_why" if whole else "lanes.action_budget_stalled_why", steps=steps, budget=limit, window=_config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT)
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
 
@@ -929,7 +965,8 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
     Returns the heir's id, None when the handover was refused or undone."""
     # A failing branch is not handed on (pie-js-24-s15: 11 heirs, one red line, nothing restored): the brief burned its rooms. While the task (or the
     # stage) can be cut, it is cut into smaller stages like a ladder that ran out (owner, 2026-10-24); a task the splitter cannot cut is the owner's turn.
-    base_red = _parked.read_base_red(_config.SNAP_DIR, str((projects or [""])[0]))
+    project_of = str((projects or [""])[0])
+    base_red = lambda r, p=project_of: _basered.is_base_red(p, r)          # the per-head base-failures store, `gate.basered`
     verdict = _parked.should_park(_parked.chain_of(row.get("inherit_of"), _records.recall_goal) + [row], base_red)
     if verdict:
         project = str((projects or [row.get("project") or ""])[0])
@@ -1416,4 +1453,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", str(_waits.WATCH_DEBOUNCE_S)))
 
-__all__ = ['end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['EDGE_MARK', 'EDGE_SETTING', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']

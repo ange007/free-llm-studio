@@ -54,18 +54,25 @@ def test_a_red_line_the_branch_head_moved_between_is_work_not_a_repeat():
     assert parked.should_park([dict(red), dict(red)]) is None, "no head recorded: not provably the same branch"
 
 
-def test_the_red_line_of_the_base_itself_is_not_the_rooms_failure(tmp_path):
+def test_the_red_line_of_the_base_itself_is_not_the_rooms_failure(monkeypatch):
+    # 2026-11-03: the base's failures are the per-head base-failures store (`gate.basered.base_failures`), not `base-red.json` (nothing wrote it)
+    basered = importlib.import_module("rigcore.gate.basered")
     line = "libs/@foundation: base-state: Tests: 1 passed (1) · 3 test files failed to load"
-    red = {"test_green": False, "test_line": line, "test_head": "h1"}
-    assert parked.should_park([dict(red), dict(red)])[0] == "same_red", "without the base's note it is a repeat"
-    assert parked.note_base_red(str(tmp_path), "libs/@foundation", "`npm test`: код 1 · 3 test files failed to load or run") is True
-    assert parked.note_base_red(str(tmp_path), "libs/@foundation", "`npm test`: код 1 · 3 test files failed to load or run") is False, "unchanged"
-    base = parked.read_base_red(str(tmp_path), "libs/@foundation")
-    assert base["failed_files"] == 3 and parked.read_base_red(str(tmp_path), "vicus") == {}
-    assert parked.should_park([dict(red), dict(red)], base) is None
-    assert parked.should_park([dict(red, test_line="Tests 9 failed"), dict(red, test_line="Tests 9 failed")], base)[0] == "same_red", \
-        "another red line is still the rooms' own"
-    assert parked.read_base_red(str(tmp_path), "libs/@foundation", now=time.time() + 3 * 86400) == {}, "an old note lapses"
+    said = importlib.import_module("test_gate_red_only_where_base_is_red")._vitest([("src/a.test.ts", "adds"), ("src/b.test.ts", "subs")])
+    ids = importlib.import_module("rigcore.actions.result").failing_ids(said)
+    assert ids, "a report the runner's parser reads"
+    red = {"test_green": False, "test_line": line, "test_head": "h1", "test_fail_excerpt": said}
+    assert parked.should_park([dict(red), dict(red)])[0] == "same_red", "with nothing known of the base it is a repeat"
+    stores = {"broken": {"state": "red", "ids": {}, "broken": "base-state/x.ts:1 boom", "head": "b" * 40},
+              "same": {"state": "red", "ids": dict(ids), "head": "b" * 40},
+              "other": {"state": "red", "ids": {"src/c.test.ts > mul": 1}, "head": "b" * 40}, "green": {"state": "green", "ids": {}}}
+    for name, expect in (("broken", None), ("same", None), ("other", "same_red"), ("green", "same_red")):
+        monkeypatch.setattr(basered, "base_failures", lambda project, head="", n=name: stores[n])
+        got = parked.should_park([dict(red), dict(red)], lambda row: basered.is_base_red("libs/@foundation", row))
+        assert (got or [None])[0] == expect, name
+    monkeypatch.setattr(basered, "base_failures", lambda project, head="": stores["broken"])
+    assert not basered.is_base_red("libs/@foundation", dict(red, test_line="Tests 9 failed", test_fail_excerpt="")), "another red line is still the rooms' own"
+    assert not hasattr(parked, "read_base_red") and not hasattr(parked, "BASE_FILE"), "the store nothing wrote is gone"
 
 
 def test_findings_carried_to_a_clean_round_heir_are_not_its_own_review():
@@ -192,10 +199,12 @@ def test_two_rooms_ending_on_the_same_red_line_of_a_task_the_splitter_cannot_cut
     assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None and asked == []
 
 
-def test_a_red_line_that_is_the_bases_own_does_not_park_the_task(tmp_path):
+def test_a_red_line_that_is_the_bases_own_does_not_park_the_task(tmp_path, monkeypatch):
     line = "demo-proj: base-state: Tests: 1 passed (1) · 3 test files failed to load"
     module, cid, scratch, asked = _handover(tmp_path, [{"test_line": line}, {"test_line": line}])
-    parked.note_base_red(module.SNAP_DIR, scratch["project"], "`npm test`: код 1 · 3 test files failed to load or run")
+    basered = importlib.import_module("rigcore.gate.basered")
+    monkeypatch.setattr(basered, "base_failures", lambda project, head="": {"state": "red", "ids": {}, "broken": "base-state/x.ts:1 boom"}
+                        if project == scratch["project"] else {})
     assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") == "heir-1"
     assert not module.recall_goal(cid).get("task_parked")
 
@@ -470,7 +479,6 @@ def test_the_dispatcher_names_the_unrunnable_base_with_a_code_the_panel_words(au
     ad._LAST.clear()
     assert ad.check_on_base(entry, state, True) is False
     held = ad._LAST["held"][0]
-    assert parked.read_base_red(ad.GOAL_DIR, "libs/@foundation")["failed_files"] == 3, "noted for the bridge, which must not blame a room for it"
     assert held["code"] == "check_base_unrunnable"
     import rigcore.panel.holds as holds
     assert holds.line("check_base_unrunnable", held["why"]) and "check_base_unrunnable" in holds.UNBLOCK

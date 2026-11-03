@@ -281,7 +281,6 @@ ALLOWED = (
     ("rigcore/common/mergetruth.py", "M08", "fold", "NO_TTL_S"),
     ("rigcore/common/mergetruth.py", "M11", "keep", "SLACK_S"),
     ("rigcore/common/parkclose.py", "M14", "keep", "GONE_CONFIRM_S KEEP_CLOSED_S"),
-    ("rigcore/common/parked.py", "D21", "fold", "BASE_RED_TTL_S"),
     ("rigcore/common/parked.py", "F01", "fold", "FIX_HOLD_S"),
     ("rigcore/common/places.py", "H02", "fold", "HEIR_HOLD_H"),
     ("rigcore/common/places.py", "H01", "fold", "HOLD_SILENT_MIN"),
