@@ -302,6 +302,8 @@ def start_reviewer(cid, projects, branch, title=None):
         different = (_common.NL + _common.NL + "The projects merge into different branches: %s - in each project's git "
                      "commands use its own." % ", ".join("%s -> %s" % (p, n or "?") for p, n in bases))
 
+    _guard = _brief.guard_block(_records.recall_goal(cid) or row, started_head)
+
     def compose(packet=None):
         return _brief.build(base, branch, projects, acceptance,
                             _brief.check_result(row, check, expect, head=started_head), check=check, expect=expect,
@@ -310,7 +312,8 @@ def start_reviewer(cid, projects, branch, title=None):
                             recheck=_recheck.brief_block(recheck, branch) if recheck else "",
                             files=task_files, diff_paths=touched,
                             tools=_plan.field(task_text, "tools") if task_text else "",
-                            carried=_spent.carry_block(row, started_head), packet=packet, note=different)
+                            carried=_spent.carry_block(row, started_head), packet=packet,
+                            note=different + (("\n" + _guard) if _guard else ""))
     brief = compose()
     # A child is obliged to take the parent's directory — the API demands it. For a task with a tree that is bad:
     # conversations created before the trees were mounted into the sandbox hold a path that does not exist there,

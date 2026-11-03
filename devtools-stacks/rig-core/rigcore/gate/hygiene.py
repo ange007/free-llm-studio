@@ -104,7 +104,7 @@ def path_is_junk(path, lines):
         if not pat or pat.startswith("!"):
             continue
         if pat.endswith("/"):
-            if pat[:-1] in parts[:-1]:
+            if pat[:-1] in parts[:-1] or ("/" in pat[:-1] and ("/" + pat) in ("/" + rel)):      # a directory path (`.freellm/obs/`) anywhere in the path
                 return True
         elif "/" in pat:
             if fnmatch.fnmatch(rel, pat):

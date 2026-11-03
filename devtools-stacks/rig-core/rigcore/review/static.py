@@ -404,6 +404,9 @@ def build_review_bundle(cid, row=None, recheck=None):
     if diff_text:
         parts.append(("## Diff since the last reviewed head %s" % recheck["since"][:12] if recheck
                       else "## Diff against base") + "\n```diff\n" + diff_text + "\n```")
+    guard = _brief.guard_block(row, (_git.branch_head(cid, projects[0]) or "") if projects and row.get("round_guard") else "")
+    if guard:
+        parts.append("## Round guard\n" + guard)
     test_line = _findings.clean_test_line(row.get("test_line")) or ""
     if test_line:
         parts.append("## Test\n" + test_line)

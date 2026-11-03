@@ -9,7 +9,9 @@ the blocker goes to the worker like review findings do and no reviewer is starte
 
 Scope, used by s1 (`scope_paths`): the files the best round touched over the base, plus every path or
 directory named in the task text and in the open review findings. A round that changes a file outside
-that set is worse. Lock files are never counted as outside scope. Only the first project of a
+that set is worse - judged on the branch's OWN changes over the base at the head, never on what a base merge
+brought in. Lock files, the task files and plans, and the hygiene generated/junk set (`never_scope`) are never
+counted as outside scope. A room is reset once per set of reasons (`reset_once`). Only the first project of a
 multi-project task is judged.
 """
 import fnmatch
@@ -25,6 +27,8 @@ import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
 import rigcore.common.runverdict as _runverdict
+import rigcore.common.settings as _settings
+import rigcore.gate.hygiene as _hygiene
 from rigcore import git as _git
 from rigcore import notify as _notify
 from rigcore import outcome as _outcome
@@ -123,13 +127,48 @@ def scope_paths(best, row):
     return set((best or {}).get("files") or []), task_named(row)
 
 
+def never_scope(path):
+    """A path no round is ever judged on (`rounds.scope_own_over_base`): the task files and plans (`docs/TASKS/`, `docs/plans/` - the room's own notes and
+    evidence live there, 10 resets of room 1d29941e were its `room-notes-s3.md`) and what hygiene owns - the generated and junk set (`node_modules`, `dist`,
+    `examples/*.js` bundles, `.freellm/obs/`, test-runner artefacts): hygiene removes it or holds the merge, a round is never reset for it."""
+    rel = "/".join(p for p in str(path or "").replace("\\", "/").split("/") if p)
+    if rel.startswith(("docs/TASKS/", _prompts.PLAN_DIR + "/")):
+        return True
+    return _hygiene.path_is_generated(rel) or _hygiene.path_is_junk(rel, _git.HYGIENE_JUNK_DEFAULT)
+
+
 def outside_task(paths, best, row):
     """The paths of `paths` outside the task: not touched by the best round (`best`, a snapshot, None: none yet), not named by the task text or
-    an open finding, not a lock file, not the room's own task or plan file. The one scope rule of a round: the round guard (`worse_reasons`) and
-    the rig's own application of a reviewer's patch (`review.patchapply`) both ask it."""
+    an open finding, not a lock file, not a `never_scope` path (switch off: only the room's own task or plan file). The one scope rule of a round: the
+    round guard (`worse_reasons`) and the rig's own application of a reviewer's patch (`review.patchapply`) both ask it."""
     files, names = scope_paths(best, row)
+    own = _settings.get("rounds.scope_own_over_base")
     return [p for p in (paths or []) if p not in files and not path_named(p, names)
-            and p.rsplit("/", 1)[-1] not in LOCK_NAMES and not own_doc(p, row)]
+            and p.rsplit("/", 1)[-1] not in LOCK_NAMES and not (never_scope(p) if own else own_doc(p, row))]
+
+
+def reason_key(reasons):
+    """A set of round-guard reasons made comparable: the counts dropped (`files outside the task (2)`, `more failing tests: 6 against 4`), the files of a
+    reason sorted, lower case. Two resets of one room with the same key are the same reset."""
+    out = set()
+    for reason in (reasons or []):
+        text = " ".join(str(reason).lower().split())
+        if text.startswith("more failing tests"):
+            out.add("more failing tests")
+            continue
+        head, sep, tail = re.sub(r"\(\d+\)", "", text).partition(": ")
+        out.add(head.strip() + sep + ", ".join(sorted(p.strip() for p in tail.split(",") if p.strip())))
+    return frozenset(out)
+
+
+def already_reset_for(row, reasons_en):
+    """True when `row` already records a reset (`round_regressions`) for the same reasons: the room is not reset a second time for them. Never for a reason
+    set that holds a test reason (more failing tests, a deleted or emptied test file): those reset every time, as before - a worse test run is a worse
+    round, not a loop over a file."""
+    key = reason_key(reasons_en)
+    if any(k.startswith(("more failing tests", "test files deleted or emptied")) for k in key):
+        return False
+    return bool(key) and any(reason_key(e.get("reasons_en")) == key for e in (row.get("round_regressions") or []) if isinstance(e, dict))
 
 
 def best_snapshot(snaps):
@@ -162,7 +201,11 @@ def worse_reasons(best, current, round_facts, row, lang="uk"):
     # A test file the round CREATED adds proof and touches nothing else: never "outside the task" (2026-10-27, room 2c5428a0: round 2 added the
     # e2e and unit tests its review asked for, ran green - 1211 unit, 50 e2e - and was reset to round 0 for packages/element/e2e/panel-zoom.spec.ts).
     added = set(round_facts.get("added_tests") or ())
-    outside = [p for p in outside_task(round_facts.get("changed") or [], best, row) if p not in dead and p not in added]
+    # The branch's OWN changes over the base at this head (`current["files"]`, the three-dot diff `scan_branch` took) minus the best round's files, not the two-dot
+    # `best..head` round diff: that one lists what a merge of the base brought into the branch (10 resets of room 1270df07 undid the rig's own refresh merge).
+    own_over_base = _settings.get("rounds.scope_own_over_base") and current.get("files") is not None
+    changed = current["files"] if own_over_base else round_facts.get("changed") or []
+    outside = [p for p in outside_task(changed, best, row) if p not in dead and p not in added]
     if outside:
         reasons.append("files outside the task (%d): %s" % (len(outside), ", ".join(outside[:5])) if en
                        else _i18n.t("gate.rounds.files_outside", n=len(outside), files=", ".join(outside[:5])))
@@ -376,11 +419,22 @@ def round_regression_check(cid):
         current = _snapshot(row, head, rounds, base_facts, False)
         reasons = worse_reasons(best, current, round_facts, row)
         reasons_en = worse_reasons(best, current, round_facts, row, lang="en")
-    snap = _snapshot(row, head, rounds, base_facts, bool(reasons))
+    row = _records.recall_goal(cid) or row
+    # One reset per (room, set of reasons) (`rounds.reset_once`): 80 of 192 resets in 14 days were the same reset again (room 1d29941e, 10 times in 11 h for its own
+    # notes file). A repeat keeps the head and its snapshot, the room goes on to review, and the reviewer's brief names what the guard saw (`brief.guard_block`).
+    repeat = bool(reasons) and _settings.get("rounds.reset_once") and already_reset_for(row, reasons_en)
+    snap = _snapshot(row, head, rounds, base_facts, bool(reasons) and not repeat)
     snaps.append(snap)
     snaps = snaps[-SNAPSHOTS_KEPT:]
-    row = _records.recall_goal(cid) or row
     row["round_snapshots"] = snaps
+    if repeat:
+        row["round_guard"] = {"head": head, "round": rounds, "reasons": reasons_en, "at": time.time()}
+        _records.save_goal(cid, row)
+        top = best_snapshot(snaps)
+        if top and top["head"] == head:
+            _set_checkpoint(cid, project, head)
+        _common.log("rounds:", "%s: round %d: the same reasons as an earlier reset - kept, not reset again (%s)" % (str(cid)[:8], rounds, "; ".join(reasons_en)[:200]))
+        return False
     if not reasons:
         _records.save_goal(cid, row)
         top = best_snapshot(snaps)
@@ -479,6 +533,6 @@ def pre_review_gate(cid):
     return True
 
 
-__all__ = ['pre_review_fix_note', 'best_snapshot', 'outside_task', 'checkpoint_sha', 'copy_checkpoint', 'paths_on_branch', 'failed_count', 'in_lock', 'is_test_path', 'manifest_packages', 'parse_diff',
+__all__ = ['already_reset_for', 'never_scope', 'reason_key', 'pre_review_fix_note','best_snapshot', 'outside_task', 'checkpoint_sha', 'copy_checkpoint', 'paths_on_branch', 'failed_count', 'in_lock', 'is_test_path', 'manifest_packages', 'parse_diff',
            'path_named', 'pre_review_blockers', 'pre_review_gate', 'round_regression_check', 'scan_branch',
            'scan_dependencies', 'scope_paths', 'task_named', 'worse_reasons']

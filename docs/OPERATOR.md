@@ -3314,6 +3314,17 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Rule: the round guard (`gate.rounds.worse_reasons`) never counts a test file the round CREATED as "outside the task" (`parse_diff`
   `added_tests`); an edited or new source file outside the scope still is. Why: room 2c5428a0's round 2 (beca221) added the unit and e2e tests
   its review asked for, ran green (1211 unit, 50 e2e) and was reset to round 0 for `packages/element/e2e/panel-zoom.spec.ts`.
+- Rule: a room is reset once per (room, set of reasons) (`rounds.reset_once`, default on, 2026-11-03). `round_regression_check` compares the normalised reasons
+  (`rounds.reason_key`: counts dropped, files sorted) with the room's `round_regressions`; a repeat is not reset - the head and its snapshot stand, one log
+  line `rounds: ... not reset again` says so, and the reasons go into `round_guard` of the goal record, which `review.brief.guard_block` puts into the next
+  reviewer's brief (agent and static). Off: every worse head is reset. Why: 80 of 192 resets in 14 days repeated the same one (room 1d29941e: 10 times in 11 h
+  for its own notes file); `SIDE_CAP` bounds only the message, never the reset.
+- Rule: the round guard judges the branch's OWN changes (`rounds.scope_own_over_base`, default on, 2026-11-03): outside = the changes of the branch over the base at
+  the head (`current["files"]`, the three-dot diff `scan_branch` already takes) minus the best round's files and the task's named paths, never the two-dot
+  `best..head` diff (what a base merge brought in is not the room's). `rounds.never_scope`: `docs/TASKS/`, `docs/plans/` and hygiene's generated/junk set
+  (`path_is_generated`, `HYGIENE_JUNK_DEFAULT`: `node_modules`, `dist`, `examples/*.js`, `.freellm/obs/`, test-runner artefacts) are never scope - hygiene owns
+  them. Failing and deleted test reasons are unchanged. Off: the two-dot diff and the room's own task/plan file (`own_doc`) only. Why: 105 of 192 resets were for
+  such files; 1270df07 was reset 10 times for the rig's own refresh merge, 1d29941e for `docs/TASKS/room-notes-s3.md`.
 - The operator's hand split goes through the splitter's own door: `rig/operator-split` on CT 109 (`python3 - <project> <task> <plan.json>
   [--write] [--branch <b>]`, the script on stdin, the plan a file on CT 109 in `split.SCHEMA`'s shape plus an optional `note`) runs
   `split.run_split` with the plan instead of the lead lane: `validate_plan` judges it, `render_stage` writes the stages with the burned rooms'

@@ -34,10 +34,11 @@ def test_the_plan_file_and_a_task_file_already_moved_to_done_or_proposed_are_not
     assert _reasons(R, ["docs/TASKS/done/%s.md" % TASK, "docs/TASKS/proposed/%s.md" % TASK]) == []
 
 
-def test_another_tasks_file_and_real_source_files_are_still_outside(R):
+def test_real_source_files_are_still_outside_but_no_task_file_is(R):
+    """2026-11-03 (`rounds.scope_own_over_base`): every file under docs/TASKS/ is hygiene's and the task files', never a round's scope."""
     got = _reasons(R, ["docs/TASKS/%s.md" % TASK, "docs/TASKS/pie-js-04-other.md", "routes/web.php"])
-    assert len(got) == 1 and "files outside the task (2)" in got[0]
-    assert "pie-js-04-other.md" in got[0] and "routes/web.php" in got[0] and "vicus-prod-47-no-checkout" not in got[0]
+    assert len(got) == 1 and "files outside the task (1)" in got[0]
+    assert "routes/web.php" in got[0] and "pie-js-04-other.md" not in got[0] and "vicus-prod-47-no-checkout" not in got[0]
 
 
 def test_own_doc_matches_by_the_task_id_and_nothing_wider(R):
@@ -69,7 +70,7 @@ def check(bridge, monkeypatch):
     def step(head, changed):
         store["head"] = head
         store["row"]["test_head"] = ""                          # unmeasured: only the file scope is judged
-        store["facts"] = ({"changed": ["app/A.php"], "deleted_tests": []},
+        store["facts"] = ({"changed": ["app/A.php"] + list(changed), "deleted_tests": []},     # the branch's own changes over the base include the round's
                           {"changed": changed, "deleted_tests": [], "emptied_tests": []})
         return R.round_regression_check("cid")
     return R, store, step

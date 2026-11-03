@@ -230,6 +230,16 @@ def packet_steps(packet, check="", branch=""):
             "check_rule": rule}
 
 
+def guard_block(row, head):
+    """What the round guard saw on this head and did not undo (`rounds.round_regression_check`, `rounds.reset_once`): the room had already been reset once for
+    the same reasons, so the head stands and the reviewer is told, once, what to look at. "" when the guard said nothing about this head."""
+    guard = row.get("round_guard") if isinstance(row, dict) else None
+    if not isinstance(guard, dict) or not guard.get("reasons") or not _runverdict.same_head(guard.get("head"), head):
+        return ""
+    return ("ROUND GUARD. The rig's round check found this on the head and did not reset the branch again (it had reset this room once for the same reason): %s. "
+            "Judge whether it belongs to the task; a change that does not is a finding." % "; ".join(str(r) for r in guard["reasons"])[:600])
+
+
 def build(base, branch, projects, acceptance, test, check="", project_brief=False, recheck="", generated=(), files=(), diff_paths=(), expect="", tools="",
           carried="", packet=None, note=""):
     """The brief text. `project_brief`: the diff touches PROJECT-BRIEF.md, so its claims get checked too.
@@ -270,4 +280,4 @@ def build(base, branch, projects, acceptance, test, check="", project_brief=Fals
 
 __all__ = ["EDITS_RULE", "IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "PATCH_RULE", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
            "packet_steps", "DIFF_FILES_SHOWN", "contract_block", "GENERATED_SPEC_MAX", "diff_command", "CHECK_STATES", "FINDING_EXAMPLE", "FINDING_RULE", "MAX_FINDINGS", "PROJECT_BRIEF_LINE", "REVIEW_BRIEF", "STAGE0", "STAGE0_DONE", "MEASURE_DONE",
-           "REVIEW_TOOL_NAME", "acceptance_of", "build", "check_result"]
+           "REVIEW_TOOL_NAME", "acceptance_of", "build", "check_result", "guard_block"]
