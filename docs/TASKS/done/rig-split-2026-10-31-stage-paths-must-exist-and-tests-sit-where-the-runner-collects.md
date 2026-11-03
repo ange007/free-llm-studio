@@ -1,7 +1,8 @@
 ---
 id: rig-split-2026-10-31-stage-paths-must-exist-and-tests-sit-where-the-runner-collects
 project: free-llm-studio
-status: open
+status: done
+outcome: "taskready.path_findings is the one rule (files_missing, check_not_collected incl. e2e outside a Playwright testDir, other_repo for files:), asked by the door and by split.validate_plan; stage files carry new_files:; the splitter mends an absent file by its unique name; the planner gets git ls-files of the named directories. tests/test_taskready_stage_paths_2026_10_31.py. Not installed."
 priority: P1
 evidence:
   - "pie-js stages named a pie-editor directory file and an editor file inside it (both absent; the element is the single pie-editor source file one directory up in the element package): dark-theme s2 burned 263 actions before the scout called it a contradiction"

@@ -15,13 +15,16 @@ code refuses the move to the queue (`refusals(found)`).
 
 The rules (`RULES` is the list, each with the code it answers):
   evidence_missing  an evidence path (`path`, `path:line`, in any evidence string) is not in the project's tree;
+  files_missing     a `files:` entry (a plain path) is not in the tree, is not declared in `new_files:` and is not a test file (an absent test is a new one, judged for where it sits instead; a stage's own files: the
+                    splitter's `validate_plan` asks the same `path_findings`, so it cannot write what the door would refuse);
   no_check          neither the acceptance nor the body nor a `check:` field names a check (a test file or name, a spec, a test command), and the acceptance
                     names no exact command a room runs and reads (`INSPECT_COMMANDS`: `grep -c x f` prints 0, written as code or after `run:`);
   check_on_base     the `check:` runs only test files that already exist in the tree, and the task does not say it is red there (`check_expect: red`):
                     green on the base before any work, the dispatcher's measurement would hold it (`measure.existing_on_base`);
-  check_not_collected  the `check:` names a test file the project's runner does not collect (`collected.collected_by_runner`): it can never run;
+  check_not_collected  the `check:` names a test file, or `new_files:` lists one, that the project's runner does not collect (`collected.collected_by_runner`; an e2e
+                    spec outside every Playwright testDir included): it can never run;
   scratch          a scratch directory is named anywhere in the task: a room cannot see it;
-  other_repo        evidence or acceptance reaches into another repository (`../x`, another project's path such as `libs/php-foundation/src/x.php`, a path its writer
+  other_repo        evidence, acceptance or `files:` reaches into another repository (`../x`, another project's path such as `libs/php-foundation/src/x.php`, a path its writer
                     labels `[project X]`, the rig's own tree from another project) - said as that, not as `evidence_missing`;
   outside_project   evidence or acceptance names an absolute path on a host (`/opt/x`, `~/x`, `C:\\x`) that is not under the project;
   consumer_proof    the acceptance of a LIBRARY task asks for the suite of another project (a room runs its own project's suites only; a consumer's proof is the rig's);
@@ -38,7 +41,7 @@ import rigcore.common.measure as _measure
 import rigcore.common.projectlist as _projectlist
 import rigcore.common.taskfile as _taskfile
 
-RULES = ("evidence_missing", "no_check", "check_on_base", "check_not_collected", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
+RULES = ("evidence_missing", "files_missing", "no_check", "check_on_base", "check_not_collected", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
 WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
 QUEUE_SETTING = "tasks.queue_check"                    # off | shadow | on: whether the dispatcher asks this check of a task already in the queue (`eligibility.judge_task`)
@@ -290,15 +293,34 @@ def check_findings(meta, tree):
     """`[(code, detail)]` of the task's own `check:` line against the project's tree: `check_on_base` for each test file it runs that already exists
     (unless `check_expect:` says the check is red on the base), `check_not_collected` for a test file the runner never collects."""
     cmd = " ".join(_ready_texts((meta or {}).get("check"))).strip()
-    if not cmd or not _plan.plan_check(cmd)[0]:
-        return []                                       # a line no runner reads: the dispatcher's own measurability rule says why
     files = _plan.file_list(" ".join(_ready_texts((meta or {}).get("files"))))
-    out = [("check_on_base", {"path": spec}) for spec in _measure.existing_on_base(cmd, files, lambda path: tree.exists(path), (meta or {}).get("check_expect"),
-                                                                     " ".join(_ready_texts((meta or {}).get("generated_by"))))]
-    for spec in _measure.specs_of(cmd, files):
-        verdict, why = _collected.collected_by_runner(tree.root, spec)
+    new = _plan.file_list(" ".join(_ready_texts((meta or {}).get("new_files"))))
+    out = path_findings(files, new, cmd, lambda path: tree.exists(path), tree.root)
+    if not cmd or not _plan.plan_check(cmd)[0]:
+        return out                                      # a line no runner reads: the dispatcher's own measurability rule says why
+    return [("check_on_base", {"path": spec}) for spec in _measure.existing_on_base(cmd, files, lambda path: tree.exists(path), (meta or {}).get("check_expect"),
+                                                                      " ".join(_ready_texts((meta or {}).get("generated_by"))))] + out
+
+
+def path_findings(files, new_files, check, exists, root):
+    """`[(code, detail)]` for the paths of ONE task or stage - the one rule of where its files are, asked by `check_findings` (the queue's door) and by the splitter's
+    `split.validate_plan` (for a stage before it is written), so the two cannot disagree: `files_missing` for each plain `files` path that `exists` denies, that
+    `new_files` does not declare and that is not a test file (a room writes an absent test: `measure.base_class`; where it sits is judged instead); `check_not_collected` for each test file the check
+    runs, and each absent test file `files`/`new_files` lists, that the runner does not collect (`collected.collected_by_runner`)."""
+    files, new_files, check = list(files or []), list(new_files or []), str(check or "")
+    steps = _plan.plan_check(check)[0] if check else []
+    specs = _measure.specs_of(check, files + new_files) if steps else []
+    playwright = {str(step["args"].get("spec") or "") for step in steps if step["tool"] == "run_e2e"}
+    out = [("files_missing", {"path": path}) for path in files
+           if path not in new_files and path not in specs and not is_test_file(path) and not _GLOB.search(path) and not path.endswith("/") and not exists(path)]
+    for path in dict.fromkeys(specs + [path for path in new_files + files if is_test_file(path) and not exists(path)]):       # an absent test is a new one: where it sits is judged
+        if path in playwright or "e2e" in path.split("/")[:-1]:               # an e2e spec is Playwright's: its testDir decides, never the unit runner's include
+            why = _collected.e2e_why(root, path)
+            verdict = False if why else None
+        else:
+            verdict, why = _collected.collected_by_runner(root, path)
         if verdict is False:
-            out.append(("check_not_collected", {"path": spec, "why": why}))
+            out.append(("check_not_collected", {"path": path, "why": why}))
     return out
 
 
@@ -331,7 +353,7 @@ def check_ready(project_root, meta, body, split_above_h=None, tree=None):
     elsewhere = set(labelled_elsewhere([acceptance] + evidence))                   # `[project X] path`: another project's file, said so by its writer
     for path in sorted(elsewhere):
         say("other_repo", path=path)
-    for text in [acceptance] + evidence:                                            # a room reads these as given: no way out of the project in them
+    for text in [acceptance] + evidence + [" ".join(_ready_texts(meta.get("files")))]:       # a room reads these as given: no way out of the project in them (`files:` too)
         for path in named_paths([text], tree):
             reach = _ready_reach(path, tree, project)
             if reach and reach != "scratch" and _LINE.sub("", path) not in elsewhere:
@@ -384,5 +406,5 @@ def describe_findings(found, catalogue):
 
 
 __all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "INSPECT_COMMANDS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_findings", "check_ready", "check_ready_text", "describe_findings",
-           "estimate_hours", "is_test_file", "labelled_elsewhere", "named_paths", "names_a_check", "notes", "other_suite", "project_tree", "refusals",
+           "estimate_hours", "is_test_file", "labelled_elsewhere", "named_paths", "names_a_check", "notes", "other_suite", "path_findings", "project_tree", "refusals",
            "split_above_hours", "too_big_note", "tracked_files"]

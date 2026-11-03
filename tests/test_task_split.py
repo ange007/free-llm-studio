@@ -344,7 +344,7 @@ def test_the_planner_is_one_script_gathered_input_not_an_agent(tmp_path):
     root = _repo(tmp_path, {"big-1": BIG})
     (root / "PROJECT-MAP.md").write_text("map of the project\n", encoding="utf-8")
     ctx = s.gather_context(str(root), BIG, ["src/a.ts"], ["why"], extra="hits")
-    assert set(ctx) == {"text", "reasons", "extra", "project_map", "outlines"} and "map of" in ctx["project_map"]
+    assert set(ctx) == {"text", "reasons", "extra", "project_map", "outlines", "listing"} and "map of" in ctx["project_map"]
     assert ctx["outlines"]["src/a.ts"][0] == 1
     system, user = s.build_messages("big-1", PROJECT, ctx)
     assert "map of the project" in user and "MORE CONTEXT:\nhits" in user and "src/a.ts (1 lines)" in user

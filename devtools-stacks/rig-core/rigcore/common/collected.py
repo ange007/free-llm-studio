@@ -467,14 +467,43 @@ def playwright_config_for(root, path):
     if not _PW_SPEC.search(path) or "__tests__" in path.split("/")[:-1]:
         return ""
     best = ("", -1)
+    for cfg, folder in playwright_dirs(root):
+        if (not folder or path.startswith(folder + "/")) and len(folder) > best[1]:
+            best = (cfg, len(folder))
+    return best[0]
+
+
+def playwright_dirs(root):
+    """`[(config, testDir folder)]` of every `playwright.config.*` of the tree, the folder relative to `root` ("" when the config's testDir is the root)."""
+    out = []
     for cfg in (f for f in _listing_at_head(root)["files"] if _PW_CONFIG.search(f)):
         text = _read_text(os.path.join(str(root), cfg))
         found = re.search(r"\btestDir\s*:\s*(['\"])(.*?)\1", _uncommented(text or ""))
         folder = os.path.normpath(os.path.join(os.path.dirname(cfg), found.group(2) if found else ".")).replace(os.sep, "/")
-        folder = "" if folder == "." else folder
-        if (not folder or path.startswith(folder + "/")) and len(folder) > best[1]:
-            best = (cfg, len(folder))
-    return best[0]
+        out.append((cfg, "" if folder == "." else folder))
+    return out
+
+
+def e2e_home(root, path):
+    """The path an e2e spec `path` must have to be collected, or "" when it is not an e2e spec that falls outside every Playwright testDir of a project that
+    has one (a spec in an `e2e` folder, collected by no config: it names a directory the runner never reads). The place: the testDir that shares the
+    longest leading path with it, the file name kept."""
+    path = str(path or "").replace("\\", "/")
+    if not _PW_SPEC.search(path) or "e2e" not in path.split("/")[:-1] or "__tests__" in path.split("/")[:-1] or playwright_config_for(root, path):
+        return ""
+    dirs = [folder for _cfg, folder in playwright_dirs(root) if folder]
+    if not dirs:
+        return ""
+    shared = lambda folder: len(os.path.commonprefix([folder.split("/"), path.split("/")]))      # noqa: E731
+    return "%s/%s" % (max(dirs, key=lambda folder: (shared(folder), -len(folder))), os.path.basename(path))
+
+
+def e2e_why(root, path):
+    """The sentence saying an e2e spec `path` sits outside every Playwright testDir of the project (`e2e_home`), or "". The one judgement of an e2e spec's place:
+    a spec run by Playwright is judged by this and never by the unit runner's include (`taskready.path_findings`)."""
+    if not e2e_home(root, path):
+        return ""
+    return "no Playwright config's testDir holds it (%s)" % ", ".join(sorted({f for _c, f in playwright_dirs(root) if f})[:3])
 
 
 def collected_by_runner(root, path):
@@ -489,6 +518,9 @@ def collected_by_runner(root, path):
     cfg = playwright_config_for(root, path)
     if cfg:
         return True, "playwright collects it (%s)" % cfg            # its own runner, not vitest's globs: an e2e spec is no unit test
+    why = e2e_why(root, path)
+    if why:
+        return False, why
     rule = runner_rule(root, path)
     if rule:
         verdict = _rule_says(rule, path)
@@ -586,7 +618,7 @@ def spec_problem(project, path, root):
     verdict, why = collected_by_runner(root, path)
     if verdict is not False:
         return ""
-    better = collected_spec_path(project, path, _stem_of_test(path), root)
+    better = e2e_home(root, path) or collected_spec_path(project, path, _stem_of_test(path), root)
     return "the project's test runner does not collect %s (%s)%s" % (path, why, "; name it %s" % better if better and better != path else "")
 
 
@@ -594,8 +626,8 @@ def rename_to_collected(project, path, root):
     """`path` when the runner collects it (or cannot say), else the path it would collect: same test, same stem, collected name."""
     if collected_by_runner(root, path)[0] is not False:
         return path
-    return collected_spec_path(project, path, _stem_of_test(path), root) or path
+    return e2e_home(root, path) or collected_spec_path(project, path, _stem_of_test(path), root) or path
 
 
-__all__ = ["JS_EXTS", "collected_by_runner", "playwright_config_for", "collected_spec_path", "convention_of", "forget", "glob_match", "rename_to_collected",
+__all__ = ["JS_EXTS", "collected_by_runner", "e2e_home", "e2e_why", "playwright_config_for", "playwright_dirs", "collected_spec_path", "convention_of", "forget", "glob_match", "rename_to_collected",
            "runner_rule", "spec_problem"]

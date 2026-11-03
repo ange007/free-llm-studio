@@ -280,6 +280,9 @@ def build_messages(task, project, ctx, max_chars=24000):
         parts.append("PROJECT MAP:\n" + str(ctx["project_map"])[:3000])
     if ctx.get("extra"):
         parts.append("MORE CONTEXT:\n" + str(ctx["extra"])[:4000])
+    if ctx.get("listing"):
+        parts.append("FILES THAT EXIST (git ls-files of the directories the task names; `files` must be from here, a new file goes in `new_files`):\n" + "\n".join(
+            "%s/: %s" % (folder, ", ".join(names)) for folder, names in sorted(ctx["listing"].items()))[:3500])
     room = max_chars - sum(len(p) for p in parts)
     for path, (lines, head) in sorted((ctx.get("outlines") or {}).items()):
         block = "FILE %s (%s lines), first lines:\n%s" % (path, lines, head)
@@ -625,6 +628,19 @@ def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=No
     for path in [p for p in files if not exists(p) and (_is_test(p) or (isdir(os.path.dirname(p)) and any(os.path.basename(p) in str(s) for s in stage["steps"])))]:
         files.remove(path)
         new.append(path)
+    # a file the plan names where the tree has none, which the tree holds once under another directory (pie-js dark-theme s2: the element's file one directory up,
+    # 263 actions burned): the file the tree has, by name - ambiguity is left refused. A refusal the rig can mend is mended, never handed to a person.
+    missing = [p for p in files if root and not exists(p) and not _is_test(p)]
+    if missing:
+        held = _taskready.tracked_files(root)
+        renames_files = {}
+        for path in missing:
+            same = [t for t in held if t.rsplit("/", 1)[-1] == os.path.basename(path)]
+            if len(same) == 1 and same[0] not in files + new:
+                renames_files[path] = same[0]
+        if renames_files:
+            files = [renames_files.get(p, p) for p in files]
+            stage = dict(stage, steps=[_renamed(str(s), renames_files) for s in stage["steps"]], check=_renamed(str(stage.get("check") or ""), renames_files))
     # the check runs a NEW spec the stage forgot to list (6 parks on 2026-10-27, "the check's test X is not one of the stage's own files"): it is the
     # stage's new file - a spec that already exists on the base stays refused (it proves nothing), and so does one with no room or no directory
     for step in _plan.plan_check(stage.get("check"))[0]:
@@ -762,9 +778,15 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
             problems.append("%s names no file" % tag)
         if len(files) + len(new) > MAX_FILES_PER_STAGE:
             problems.append("%s touches %d files (at most %d)" % (tag, len(files) + len(new), MAX_FILES_PER_STAGE))
-        for path in files:
-            if not exists(path):
-                problems.append("%s: %s does not exist" % (tag, path))
+        check = str(stage.get("check") or "").strip()
+        # where the stage's files are: the queue's own rule (`taskready.path_findings`), asked here before the stage is written, so the door never refuses what was cut
+        for code, detail in _taskready.path_findings(files, new, check, exists, root):
+            if detail["path"] in known_specs or os.path.basename(detail["path"]) in known_stems:
+                continue                                       # a spec an earlier stage 0 creates: that stage is judged for it
+            if code == "files_missing":
+                problems.append("%s: %s does not exist" % (tag, detail["path"]))
+            elif root:
+                problems.append("%s: its check runs a test that is never collected: %s" % (tag, _collected.spec_problem(project, detail["path"], root)))
         for path in new:
             if exists(path):
                 problems.append("%s: %s is listed as new but already exists" % (tag, path))
@@ -772,7 +794,6 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
                 problems.append("%s: the directory of new file %s does not exist" % (tag, path))
         covered.update(files)
         covered.update(new)
-        check = str(stage.get("check") or "").strip()
         if whole and " ".join(check.split()) == whole and number < len(stages):
             problems.append("%s: its check is the whole task's check `%s`; only the LAST stage carries it - give this stage a check "
                             "that runs only its own spec file" % (tag, whole[:80]))
@@ -798,10 +819,6 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
                     problems.append("%s: the check's test %s is not one of the stage's own files" % (tag, stem[:60]))
                 else:
                     problems.extend(_spec_file_problems(tag, spec, files, new, exists, stage.get("steps")))
-                    if root and s_tool.get(spec) in ("run_unit_spec", "run_phpunit"):
-                        said = _collected.spec_problem(project, spec, root)
-                        if said:
-                            problems.append("%s: its check runs a test that is never collected: %s" % (tag, said))
             # the readiness rule of the queue's door (`taskready.check_on_base`), for the stages the splitter writes past that door
             if str(stage.get("check_expect") or "") not in ("", "red"):
                 problems.append("%s: check_expect may only be \"red\" (the stage fixes an existing test that fails on the base)" % tag)
@@ -948,14 +965,16 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
     there (`rigcore.scout.stage_lane_for`, owner 2026-10-21: a medium stage starts on `strong`); written as `lane:`, which `ladder.first_rung` reads."""
     sid = stage_id(task, number, stage)
     files = list(stage.get("files") or []) + list(stage.get("new_files") or [])
+    new = list(stage.get("new_files") or [])           # written as `new_files:`: the queue's readiness check (`taskready.path_findings`) reads a `files:` path the base lacks as an error unless it is declared
     if carried:
+        new += [f for f in carried.get("files") or [] if f not in files and f not in new]           # the stage-0 head is merged into this stage's branch: its files are not on the base
         files += [f for f in carried.get("files") or [] if f not in files]
     earlier = [f for f in earlier or [] if f not in files]
     files += earlier
     depends = ", ".join(dict.fromkeys(d for d in (previous, (carried or {}).get("id")) if d))
     # `steps:` as a YAML list is what worker_brief() prints under STEPS: - the brief IS the plan, not "figure it out"
     fields = [("id", sid), ("project", project), ("source", "analysis"), ("severity", severity),
-              ("depends_on", depends or None), ("carried_from", (carried or {}).get("id") or None), ("parent", task), ("files", ", ".join(files)),
+              ("depends_on", depends or None), ("carried_from", (carried or {}).get("id") or None), ("parent", task), ("files", ", ".join(files)), ("new_files", ", ".join(new) or None),
               ("lane", lane or None), ("complexity", clean_complexity(stage.get("complexity")) or None),
               ("complexity_why", (clean_why(stage.get("complexity_why")) if clean_complexity(stage.get("complexity")) else "") or None),
               ("check", stage["check"].strip()), ("check_expect", stage.get("check_expect") or None),
@@ -1309,12 +1328,38 @@ def outlines_for(root, files, head_lines=60):
     return out
 
 
+def listing_for(root, text, files, per_dir=40, total=160):
+    """`git ls-files` of the directories the task names, as `{directory: [file names]}`: those of its named files, a `dir/` the text writes, and the
+    testDir of each Playwright config (where an e2e spec must sit). The planner picks `files` from this list instead of inventing a path
+    (measured 2026-10-31: stages named a directory file and an editor file inside it that were absent; a spec under a `test/e2e` the runner never reads)."""
+    if not root or not os.path.isdir(root):
+        return {}
+    dirs = [os.path.dirname(p) for p in files if os.path.dirname(p)]
+    dirs += [m.group(1).strip("/") for m in re.finditer(r"(?<![\w./-])((?:[\w@.-]+/)+)(?![\w.-])", str(text or ""))]
+    dirs += [folder for _cfg, folder in _collected.playwright_dirs(root) if folder]
+    wanted = list(dict.fromkeys(d for d in dirs if d and _PATH.match(d) and ".." not in d))
+    if not wanted:
+        return {}
+    by_dir = {}
+    for path in _taskready.tracked_files(root):
+        folder, _, name = path.rpartition("/")
+        if folder in wanted:
+            by_dir.setdefault(folder, []).append(name)
+    out, left = {}, total
+    for folder in wanted:
+        names = sorted(by_dir.get(folder) or [])[:min(per_dir, left)]
+        if names:
+            out[folder] = names
+            left -= len(names)
+    return out
+
+
 def gather_context(root, text, files, reasons=None, extra=""):
     """The planner's whole input, gathered by a script - the planner is ONE completion, not an agent. A scout
     passes `extra` (grep hits, the check command it found); the splitter passes nothing more."""
     return {"text": str(text), "reasons": list(reasons or []), "extra": str(extra or ""),
             "project_map": _read(os.path.join(root, "PROJECT-MAP.md"), 6000) or "",
-            "outlines": outlines_for(root, files)}
+            "outlines": outlines_for(root, files), "listing": listing_for(root, text, files)}
 
 
 def plan_record(res, role="split"):

@@ -3426,3 +3426,13 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
   burned room's branch does not hold (`checkpointref.off_branch`, read in `dispatcher.taskstate.ladder_split_extra`), and the stage cut from it can `git show` it. Removal: `checkpointref.drop` runs
   once the merge has archived the branch head as `refs/rig/merged/<task>/<cid8>` (`merge.finish.git_finish_branch`, `merge.conflicts.apply_conflict_patch`); a room whose task is never merged
   keeps its refs on purpose. Why: 2026-10-27, three goal records named heads no ref contained (pie-js export-scale: a whole implementation); `refs/rig/best/<cid>` pointed at the plan-only commit.
+
+### A stage's paths exist, and its tests sit where the runner collects them (`taskready.path_findings`, 2026-11-04)
+- Rule: the readiness check (`rigcore.common.taskready`, the one door) refuses a `files:` path the tree does not have unless `new_files:` declares it (`files_missing`; an absent test file is a new one and is
+  judged for where it sits instead), a test file the check runs or `new_files:` lists that the runner does not collect (`check_not_collected`; an e2e spec outside every Playwright `testDir` is one:
+  `collected.e2e_why`, a spec run by Playwright is judged by its testDir and never by the unit runner's include), and a `files:` path into another repository (`other_repo`). The splitter's `split.validate_plan`
+  asks the same `taskready.path_findings` for each stage before it is written - there is no second copy of the rule - and writes `new_files:` into every stage file (and the carried stage-0 files), so the door
+  does not refuse what the splitter cut. The planner is given `git ls-files` of the directories the task names and of each Playwright testDir (`split.listing_for`). Why: pie-js dark-theme s2 burned 263 actions on
+  two absent files; the multi-page s8 stages passed the door with a spec under a `test/e2e` the runner never reads.
+- Rule: a splitter refusal of this kind is mended and re-cut, never sent to a person for form (task-lifecycle plan D2, efficiency plan step 2): `split._repair_stage` replaces an absent `files` path by the one file the
+  tree holds under that name, and renames a new e2e spec into the testDir (`collected.rename_to_collected`); only a refusal left after the mends and the redos is the existing `a person decides` line, unchanged.

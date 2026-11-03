@@ -65,7 +65,7 @@ def project_task_prefix_and_next(project):
 
 
 
-EXTRA_FIELDS = ("evidence", "estimate_h", "priority", "source", "files", "check", "check_expect", "generated_by", "steps", "assumptions")
+EXTRA_FIELDS = ("evidence", "estimate_h", "priority", "source", "files", "new_files", "check", "check_expect", "generated_by", "steps", "assumptions")
 MAX_EXTRA_ITEMS, MAX_EXTRA_TEXT = 12, 800
 
 
