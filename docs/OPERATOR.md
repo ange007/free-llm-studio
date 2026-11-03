@@ -1477,11 +1477,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   The registry row `rooms.pause_sweep_live` (on by default; off only lists "would handle", read `journalctl -u room-superseded-close`). A pause a person makes in the canvas page is unrecorded and is resumed too (after 15 min,
   once); pause from Telegram or the panel instead. Tests: `tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py`.
 
-### During an outage the rig pauses dispatch only below 30 % battery (owner, 2026-11-03)
+### During an outage the rig pauses dispatch only below 40 % battery (owner, 2026-11-03)
 - Rule: Home Assistant's automation «Живлення - сервер і відключення світла» calls `server-outage-levers dispatch off` (and stops CT 110)
-  only when the battery SoC is under 30 %; the autonomy-forecast clause (battery short of the grid +1 h) is gone - it paused the rig at 58 %.
+  only when the battery SoC is under 40 % (running rooms still finish); the autonomy-forecast clause (battery short of the grid +1 h) is gone - it paused the rig at 58 %.
   It restores what it changed 10 min after the grid is back, from `input_text.server_outage_state`.
-- Apply: `dispatch.mode = off` (who `hass`) during an outage above 30 % is not this rule - read the memory text first. To resume
+- Apply: `dispatch.mode = off` (who `hass`) during an outage above 40 % is not this rule - read the memory text first. To resume
   mid-outage, drop `dispatch=` from that text (keep `llm=on`) and set dispatch on through the panel.
 
 ### After an unclean host stop the rig resumes where it stood (owner, 2026-11-02)
