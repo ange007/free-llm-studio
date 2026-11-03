@@ -11,7 +11,7 @@ other call for its whole timeout: measured 2026-11-02, never marked by the share
 the rest of the decision:
 
   * `head_failing_rules(pol)` the numbers, the same for the demotion of `served` and for the mark: the shipped defaults are `settings.SERVED_*` and `settings.HEAD_FAILING_*`, the policy's `head_failing:`
-                    block (`answered_min`, `restore_margin`, `min_calls`, `window_minutes`, `dwell_minutes`, `max_age_hours`, `streak`, `timeout_max`) overrides them, a bad value is ignored;
+                    block (`answered_min`, `restore_margin`, `min_calls`, `window_minutes`, `dwell_minutes`, `max_age_hours`, `streak`, `timeout_max`, `timeout_hours`) overrides them, a bad value is ignored;
   * `head_failing(item, lane)` True when the live config marks the route failing ON THAT LANE: a head that fails on one lane is not judged by its calls on another.
 
 What the mark does is `ordering.head_blocked` (a failing route may not lead) and `stability.step_off_failing_head` (the head it sits on gives way to the first link that may lead, and a
@@ -33,8 +33,8 @@ def _number(value, default, low, high=None):
 
 
 def head_failing_rules(pol):
-    """The numbers that say a head fails its calls: `{"answered_min", "restore_margin", "min_calls", "window", "dwell", "max_age", "streak", "timeout_max"}` (window, dwell and
-    max_age in seconds; `timeout_max` 0 = no timeout leg)."""
+    """The numbers that say a head fails its calls: `{"answered_min", "restore_margin", "min_calls", "window", "dwell", "max_age", "streak", "timeout_max", "timeout_window"}` (window, dwell, max_age and
+    timeout_window in seconds; `timeout_max` 0 = no timeout leg; `timeout_window` the span of a lane's calls that leg reads, 0 = the window alone)."""
     own = (pol or {}).get("head_failing")
     own = own if isinstance(own, dict) else {}
     return {
@@ -46,6 +46,7 @@ def head_failing_rules(pol):
         "max_age": 3600.0 * _number(own.get("max_age_hours"), _settings.HEAD_FAILING_MAX_AGE_HOURS, 0.0),
         "streak": int(_number(own.get("streak"), _settings.HEAD_FAILING_STREAK, 1.0)),
         "timeout_max": _number(own.get("timeout_max"), _settings.HEAD_FAILING_TIMEOUT_MAX, 0.0, 1.0),
+        "timeout_window": 3600.0 * _number(own.get("timeout_hours"), _settings.HEAD_FAILING_TIMEOUT_HOURS, 0.0),
     }
 
 

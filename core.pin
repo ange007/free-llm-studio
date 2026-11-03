@@ -1,3 +1,3 @@
-commit a6eb492eb069a015a050b3d3b166ca3f0f0951ff
-tree b67eb2ce49ac15c99c2ccb124fded52597b701e9
-subject model-health: executable again
+commit 560cf3a20fa85bf819f1aeb5f02497b317e563b4
+tree 141177556599ae42736027cc89acb6080e1da32c
+subject failing mark: the timeout leg reads a lane's last six hours of calls, so a head asked a few times an hour is judged by more than one

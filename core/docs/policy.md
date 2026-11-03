@@ -129,10 +129,10 @@ number). `local_floor` names the model every lane may fall back to.
 last hour, or - asked fewer than five times there, as a head is once rooms have pinned the link that answered - when its last two calls there both failed and under half
 of the hour answered; a failure is a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest). It is marked as well when, with five or more calls, the share
 of them that ran out their time with no answer (a stream with no first token by its row's timeout, a timeout, a call held until the client hung up) is clearly over
-`timeout_max` - its Wilson lower bound is over it, so two timeouts of seven or five of thirty-seven do not mark, sixteen of thirty-three do: a head that answers half of its calls and holds the
+`timeout_max` - its Wilson lower bound is over it, so two timeouts of seven or five of thirty-seven do not mark, sixteen of thirty-three do; the share is read over the last `timeout_hours` (six) of the lane's calls as well as the hour, so a head a lane asks three times an hour is judged by its day's calls, not by an hour that never holds five: a head that answers half of its calls and holds the
 other half for its whole timeout costs every call on the lane as much as one that fails outright. A failing route does not lead that lane (`head_blocked`, `head_failed`), and the head it
 sits on gives way to the first link that may lead and goes behind the links that work - in the chain, never removed. A lane whose every link is marked keeps its head: the last live link is
-never skipped. The mark is set at once, cleared after two hours once the route answers at least 65% of five or more calls with no more than `timeout_max` of them out of time (or, with fewer, its last two answered), and let go after six hours with no calls to judge it by. The numbers are one
+never skipped. The mark is set at once, cleared after two hours once the route answers at least 65% of five or more calls with no more than `timeout_max` of them out of time, in the hour and in the `timeout_hours` window (or, with fewer, its last two answered), and let go after six hours with no calls to judge it by. The numbers are one
 block, and the planner's demotion of a head that did not serve a lane's calls reads the same ones; every key is optional:
 
 ```yaml
@@ -145,6 +145,7 @@ head_failing:
   max_age_hours: 6       # a mark with no calls to judge it by is let go after this
   streak: 2              # with fewer than min_calls calls: this many failures in a row mark it, as many answers in a row clear it
   timeout_max: 0.15      # the share of calls that may run out their time (default 0.15, the share the time-box may cut); 0 = no timeout leg
+  timeout_hours: 6       # the timeout leg reads the lane's calls over this many hours (at least window_minutes); 0 = the window alone
 ```
 
 ## Capacity, and why it is per provider rather than per model

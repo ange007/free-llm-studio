@@ -251,17 +251,18 @@ def wilson_lower(successes, trials, z=1.96):
     return max(0.0, (centre - spread) / denominator)
 
 
-def failing_verdict(was_failing, answered, failed, rules, age=0.0, outcomes=None, timeouts=None):
+def failing_verdict(was_failing, answered, failed, rules, age=0.0, outcomes=None, timeouts=None, spell=None):
     """Failing on a lane or not, with hysteresis and only on evidence. `answered` / `failed`: the deployment's calls on that lane in the window (a failure: a timeout that
     was not a chain cap); `rules`: `modelplan.answering.head_failing_rules`; `age`: seconds since the mark last flipped; `outcomes`: the same calls in time order, True for
     an answer (None: the streak below is not read); `timeouts`: how many of the failures ran out the call's time with no answer (a stream with no first token by its
     row's timeout, a timeout, a call held until the client hung up - not an empty answer; None: not counted).
+    `spell`: `(timeouts, calls)` of the same lane over `rules["timeout_window"]` (hours, not the one hour; None: no longer window).
 
-    In: at least `min_calls` calls and a share that answered under `answered_min` - at once; or, with `min_calls` calls, a share of timeouts whose Wilson lower bound
+    In: at least `min_calls` calls and a share that answered under `answered_min` - at once; or, with `min_calls` calls in the hour or in the longer window (`spell`), a share of timeouts whose Wilson lower bound
     (`wilson_lower`, so a thin hour cannot do it) is over `timeout_max`. A head that answers 55% of its calls and runs out its 120 s on the rest costs every call
     on the lane a minute on average before the next link answers: measured 2026-11-02 on one gateway, a review head answered 17 of 33, 18 of 29 and 11 of 15 in three
     hours (the share leg never fired) and ran out its 120 s on the other 31 of those 77 calls. Out: a mark that has stood `dwell`, with at least `min_calls` calls,
-    `answered_min + restore_margin` of them answered and timeouts on no more than `timeout_max` of them (the observed share: entering needs the bound over it, so the
+    `answered_min + restore_margin` of them answered and timeouts on no more than `timeout_max` of them, in the hour and in the longer window (the observed share: entering needs the bound over it, so the
     band between the two is the hysteresis). A lane the route is asked seldom on (a room pins the link that answered after a few falls, so a failing head gets two
     or three calls an hour) is judged by its last `streak` calls when it has fewer than `min_calls`: all of them failed and the window under `answered_min` marks it, all of
     them answered and the window at the restore share clears it after `dwell`. A lane with `min_calls` calls is judged by its shares alone, so a busy head's two failures in
@@ -271,7 +272,10 @@ def failing_verdict(was_failing, answered, failed, rules, age=0.0, outcomes=None
     share = answered / float(calls) if calls else 0.0
     late = min(int(timeouts or 0), int(failed))
     limit = float(rules.get("timeout_max") or 0.0)
-    late_ok = limit <= 0 or late <= limit * calls
+    spell_late, spell_calls = (int(spell[0]), int(spell[1])) if spell else (0, 0)
+    late_ok = limit <= 0 or (late <= limit * calls and (spell_calls < rules["min_calls"] or spell_late <= limit * spell_calls))
+    if limit > 0 and calls >= 1 and spell_calls >= rules["min_calls"] and wilson_lower(spell_late, spell_calls) > limit:
+        return True                                  # the longer window's evidence: a head asked a few times an hour on a lane is judged by the hours it was asked in (a call in the window itself says it is still asked: old evidence alone marks nothing)
     if calls >= rules["min_calls"]:
         if share < rules["answered_min"] or (limit > 0 and wilson_lower(late, calls) > limit):
             return True
@@ -365,10 +369,13 @@ def failing_marks(rows, found, model, now, rules, gap_open, report):
         answered = len([1 for _t, ok in seen if ok])
         failed = len(seen) - answered
         late = len([1 for t in info.get("timeouts") or [] if now - rules["window"] <= t <= now])
-        on = [row for row in rows if lane_of(row.get("model_name")) == lane]
+        horizon = max(rules["window"], rules.get("timeout_window") or 0.0)         # the timeout leg reads a longer window: an hour of a lane's calls is too few to be sure of a share
+        spell = (len([1 for t in info.get("timeouts") or [] if now - horizon <= t <= now]),
+                 len([1 for t, _d in info.get("ok") or [] if now - horizon <= t <= now]) + len([1 for t in info.get("fail") or [] if now - horizon <= t <= now]))
+        on =[row for row in rows if lane_of(row.get("model_name")) == lane]
         was = any(_adapt(row).get("failing") for row in on)
         age = now - max([float(_adapt(row).get("failing_at") or 0) for row in on])
-        verdict = failing_verdict(was, answered, failed, rules, age, [ok for _t, ok in seen], late)
+        verdict = failing_verdict(was, answered, failed, rules, age, [ok for _t, ok in seen], late, spell)
         if verdict == was:
             continue
         if gap_open:

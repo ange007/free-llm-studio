@@ -48,7 +48,7 @@ def adapt_main(now=None):
     pol = _stores.load_policy()
     rules = _answering.head_failing_rules(pol)                # what "a head that fails its calls" means: the one definition the demotion of `served` reads too
     try:
-        stats = lp.load_stats(now=now, window=rules["window"])
+        stats = lp.load_stats(now=now, window=max(rules["window"], rules["timeout_window"]))
     except Exception as error:                                # noqa: BLE001 - no evidence, no change
         print("adapt: the spend log could not be read (%s) - the config is left as it is" % str(error)[:100])
         return 0

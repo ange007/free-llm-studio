@@ -15,6 +15,8 @@ and no model is named anywhere. Plain assertions: `python3 tests/head-timing-out
   4. an empty answer is a failure of the share, never a timeout: 16 empty answers of 33 do not mark by the timeout leg
   5. it comes back when it answers in time: cleared after the dwell at the restore share with timeouts at or under `timeout_max`, kept between the bound
      and the share (no flap)
+  6. a head a lane asks a few times an hour is judged over `timeout_hours` (default 6, the same as the mark's own `max_age`), not over the one hour: measured
+     2026-11-03 on one gateway, a head cut 14.9% of 141 calls in 12 h with at most 46 in any hour; the lane's own calls count, never the route's on another lane
 """
 import importlib
 import os
@@ -130,6 +132,59 @@ soon = NOW + 1800
 _f, _r, marked = marks(spend(17, 16) + link_rows())
 found, _r, _c = marks(spend(20, 0, at=soon - 60), cfg=marked, now=soon)
 check("...and no clear before the dwell, however well it answers", found == {("review", HEAD): True}, found)
+
+# ---- 6. a head asked a few times an hour is judged by the hours it was asked in ----------------------------------------------------------------------
+print("6. the timeout leg's window")
+
+
+def spaced(kinds, hours=6.0, end=NOW - 60, model=HEAD, lane="review"):
+    """One deployment's calls on one lane spread evenly over `hours`, oldest first: the few-calls-an-hour head of a lane (a room pins the link that answered)."""
+    step = hours * 3600.0 / len(kinds)
+    return [[model, end - (len(kinds) - 1 - i) * step, 30.0 if kind == "ok" else None, lane, kind] for i, kind in enumerate(kinds)]
+
+
+def pattern(total, timeouts_at):
+    return ["timeout" if i in timeouts_at else "ok" for i in range(total)]
+
+
+THIN = spaced(pattern(18, {0, 2, 4, 6, 8, 10, 12}))                                  # 3 calls an hour for 6 h, 7 of 18 ran out their time, the last hour all answered
+hour_only = answering.head_failing_rules({"head_failing": {"timeout_hours": 0}})
+rules_now = answering.head_failing_rules(None)
+check("the leg's window is data: `head_failing_rules` carries `timeout_window` (the shipped default, a policy `head_failing.timeout_hours`, 0 = the hour alone)",
+      rules_now.get("timeout_window") == 3600.0 * getattr(settings, "HEAD_FAILING_TIMEOUT_HOURS", 0) > rules_now["window"] and hour_only.get("timeout_window") == 0.0
+      and answering.head_failing_rules({"head_failing": {"timeout_hours": 2}}).get("timeout_window") == 7200.0, (rules_now.get("timeout_window"), hour_only.get("timeout_window")))
+found, report, cfg = marks(THIN + link_rows())
+check("7 timeouts in 18 calls over six hours (3 calls an hour, 39%: its bound is over the line) mark the head though no hour of it holds five calls",
+      found == {("review", HEAD): True} and report["failing"] == [("review", HEAD, True)], (found, report["failing"]))
+found, _r, _c = marks(THIN + link_rows(), rules=hour_only)
+check("...the hour alone never saw it (the leg with `timeout_hours: 0` marks nothing)", found == {}, found)
+found, _r, _c = marks(spaced(pattern(18, {3, 9})) + link_rows())
+check("2 timeouts in 18 calls over the same six hours do not mark", found == {}, found)
+found, _r, _c = marks(spaced(pattern(30, {2, 8, 14, 20, 26})) + link_rows())
+check("5 timeouts in 30 (17%, bound under the line) do not mark: the longer window is evidence, not a lower bar", found == {}, found)
+busy = spaced(pattern(1500, set(range(0, 1500, 60))), hours=6.0)                    # a busy healthy head: 25 timeouts in 1500 calls (1.7%)
+found, _r, _c = marks(busy + link_rows())
+check("a busy head that ran out its time on 1.7% of 1,500 calls stays unmarked", found == {}, found)
+old = spaced(pattern(18, {0, 2, 4, 6, 8, 10, 12}), hours=2.0, end=NOW - 7 * 3600) + [[HEAD, NOW - 60, 30.0, "review", "ok"]]
+found, _r, _c = marks(old + link_rows())
+check("timeouts older than the window are no evidence", found == {}, found)
+found, _r, _c = marks(old + link_rows(), rules=answering.head_failing_rules({"head_failing": {"timeout_hours": 12}}))
+check("...and a policy that widens the window counts them", found == {("review", HEAD): True}, found)
+found, _r, _c = marks(old[:-1] + link_rows(), rules=answering.head_failing_rules({"head_failing": {"timeout_hours": 12}}))
+check("...but evidence with no call in the window itself marks nothing, even widened (a head nobody asks is holding nobody)", found == {}, found)
+both = config()
+both["model_list"].append({"model_name": "code", "litellm_params": {"model": HEAD, "timeout": 120}, "model_info": {}})
+found, _r, _c = marks(spaced(pattern(18, {1, 3, 5, 7, 9, 11, 13}), lane="review") + spaced(pattern(18, set()), lane="code") + link_rows(), cfg=both)
+check("it is judged per lane: the same route answering every call on another lane is marked on `review` only", found == {("review", HEAD): True}, found)
+
+_f, _r, marked = marks(THIN + link_rows())
+soon, later = NOW + 2.5 * 3600, NOW + 3 * 3600
+found, _r, _c = marks(THIN + spaced(["ok"] * 6, hours=0.5, end=soon - 60), cfg=marked, now=soon)
+check("a mark stays after the dwell while the window still holds over the line's share of timeouts (3 of 17), though the last hour answered in full",
+      found == {("review", HEAD): True}, found)
+_f, _r, marked = marks(THIN + link_rows())
+found, report, _c = marks(THIN + spaced(["ok"] * 6, hours=0.5, end=later - 60), cfg=marked, now=later)
+check("...and clears once the window is at the line (2 of 15), the planner told", found == {} and report["failing"] == [("review", HEAD, False)], (found, report["failing"]))
 
 print("")
 if failed:
