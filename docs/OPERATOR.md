@@ -2512,8 +2512,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: five parallel agents on one checkout (2026-09-13) rewound each other's commits and reverted edits; one
   isolated agent (2026-09-14) still committed to `main` and its report named the wrong branch.
 - Apply: merge the agent's branch back; do not assume its commits landed. Remove finished agents' worktrees
-  (`git worktree remove --force`, branches stay) and orphan directories, then `git worktree prune`, after each
-  batch (133 worktrees plus 205 orphans took 16 GB once and made the next launch refuse). Do not prune from WSL while
+  (`git worktree remove --force`, branches stay) and orphan directories, then `git worktree prune`, right after the
+  agent's branch ships, not "after the batch" (133 worktrees plus 205 orphans took 16 GB once and made the next launch refuse;
+  2026-11-04 it was 48 directories, 8.3 GB, again). Do not prune from WSL while
   Windows-created agent worktrees are alive: WSL git cannot resolve their `.git` path and deletes the registration.
 
 ### Agent brief rules
