@@ -256,7 +256,7 @@ def of_spend(reg, row, deployments=None):
     logs the route and nothing else). `openai` in the provider field is never explicit."""
     found = reg.endpoint(row.get("api_base")) if row.get("api_base") else NONE
     if found.sure:
-        return found
+        return _conflict(reg, row, found)
     entry = reg.by_prefix(row.get("custom_llm_provider") or row.get("provider"))
     if entry is not None:
         return Who(entry, "named", (entry,))
@@ -267,6 +267,15 @@ def of_spend(reg, row, deployments=None):
             return joined if joined.sure else found
     entry = reg.by_prefix(str(row.get("model") or "").partition("/")[0])
     return Who(entry, "prefix", (entry,)) if entry is not None else found
+
+
+def _conflict(reg, row, found):
+    """`found` (the endpoint's answer for a spend row), unless the row's route names another provider by a non-generic head: a failed attempt
+    of a fallback walk logs one link's `model` beside another's `api_base`. Such a row is no one's: not sure, both entries kept as candidates."""
+    head = reg.by_prefix(str(row.get("model") or "").partition("/")[0])
+    if found.entry is None or head is None or head["id"] == found.entry["id"]:
+        return found
+    return Who(None, None, (found.entry, head))
 
 
 def of_row(reg, row):
@@ -343,6 +352,27 @@ def model_key(upstream_id, who=None, reg=None):
     if cut and cut.start() > 0:
         family = family[:cut.start()]
     return Key(product, (rating_match.unsnap(name) or name) + tag, family)
+
+
+_LETTERS, _PARTS = re.compile(r"[a-z]{4,}"), re.compile(r"[^a-z0-9]+")
+
+
+def _repeats(org, name):
+    """True when the directory `org` only repeats the family `name` starts with (`acme/acme3-7b`, `acme-ai/acme-3`): the directory's first word is
+    the name's leading letters (four or more) and any word after it is one or two letters. `acme-labs/acme3` and `lab/acme3` are other owners."""
+    lead, words = _LETTERS.match(name), [word for word in _PARTS.split(org) if word]
+    return bool(lead and words) and words[0] == lead.group() and all(len(word) <= 2 for word in words[1:])
+
+
+def deployment_key(upstream_id, who=None):
+    """The id a deployment goes by, lower-cased, with a directory that only repeats the family taken off (`Acme/Acme3-7B` is `acme3-7b`): the
+    spellings a provider accepts for one deployment; two ids of one endpoint and key with the same answer are one route. The tier tag, a snapshot
+    and the precision (`-fp8`) stay: `model_key` says the same weights, this says the same deployment. `who` takes off the route prefix its entry
+    writes; without it a prefix (`openai/`) is a directory of its own and is left."""
+    parts = _route_stripped(who, upstream_id).lower().split("/")
+    if len(parts) > 1 and _repeats(parts[-2], parts[-1]):
+        del parts[-2]
+    return "/".join(parts)
 
 
 # ---------------------------------------------------------------------------------------------- what does it cost

@@ -28,6 +28,12 @@ from modelplan import settings as _settings
 from modelplan import state as _state
 
 
+def same_ids(item):
+    """The catalogue id of `item` and every other id of the same deployment (`limits.one_per_deployment` filed them in `_same_as`): the names a store
+    may hold its evidence under."""
+    return [str(item.get("id") or "")] + [str(other) for other in item.get("_same_as") or ()]
+
+
 def key_env(provider):
     """`os.environ/NAME` for the variable holding this provider's key, or None (a local runtime has none)."""
     name = provider_map.env_of(provider)
@@ -249,4 +255,4 @@ def measured_pass_expiry(pol, lane):
     except Exception:                                             # noqa: BLE001 - the planner never fails on a side store
         return {}
 
-__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'lane_demand', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'prefix_word', 'step_tokens']
+__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'lane_demand', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'prefix_word', 'same_ids', 'step_tokens']

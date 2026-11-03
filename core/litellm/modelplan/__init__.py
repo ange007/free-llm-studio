@@ -34,7 +34,7 @@ LAYERS = {
     "state": 0,         # the run singletons, `reset()`, their writer -> reader table (`FLOWS`); `Run` comes with S10
     "stores": 1,        # load_yaml, load_policy, load_json_cached, load_module (the one loader), env_names, notify_warn
     "quota": 2,         # failing providers, quota pauses, quota rows, scarce/paced/spent, free tier, verify_answer
-    "answering": 2,     # whether a lane head answers: the numbers (`head_failing_rules`) and the live mark (`head_failing`) of `model-plan --adapt`
+    "answering": 2,     # the numbers (`head_failing_rules`) that say a route fails its calls, for the mark of `model-plan --adapt` and the demotion of `served`
     "evidence": 2,      # reliability, latency/p95, bench-big, tool evidence, health, stored probes, answer and link evidence, `learned_row`
     "rows": 2,          # serving headers, `ensure_callback`, keyless refusal, local context fallbacks
     "limits": 2,        # per-minute limits, request caps, share_account_rates, basket maps, route_key, deny_names, `request_tokens_for`

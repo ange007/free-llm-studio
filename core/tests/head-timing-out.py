@@ -4,7 +4,7 @@
 Measured 2026-11-02 on one gateway (LiteLLM 1.99, 6 h of the journal and the spend log): 78 `stream_deadline` cuts ("no answer after 120 s against this
 deployment's timeout of 120 s") on two routes, and one of them was the head of `review`: it answered 17 of 33, 18 of 29 and 11 of 15 calls in three
 hours and ran out its 120 s on the other 31, so every room call on the lane waited two minutes on it about two times in five before the next link
-answered. The failing mark of `model-plan --adapt` (`latency_plan.failing_verdict`, the one rule that steps a head that fails its calls off its lane)
+answered. The failing mark of `model-plan --adapt` (`latency_plan.failing_verdict`, the one rule that marks a head that fails its calls, which the gateway then holds out of its lane)
 asked only "did it answer under half", and the head stayed. The mark now has a timeout leg: with `min_calls` calls in the window, the Wilson lower
 bound of the share that ran out their time over `timeout_max` (policy `head_failing.timeout_max`, default 0.10). No provider
 and no model is named anywhere. Plain assertions: `python3 tests/head-timing-out.py`.

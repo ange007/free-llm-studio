@@ -1,28 +1,20 @@
-"""`modelplan.answering` - whether a lane's head answers: the one owner of the numbers that say a route "fails its calls", and the reader of the mark `model-plan --adapt` leaves on a
-(lane, deployment) that does. Level 2: it may import `settings` and `state`, and no module of its own level.
+"""`modelplan.answering` - the one owner of the numbers that say a route "fails its calls". Level 2: it may import `settings` and no module of its own level.
 
 Measured 2026-10-23 on one gateway: a lane's head timed out on 36 of its 37 calls (the next link answered 116 of 116) and another lane's head on 27 of 28, and both stayed head for the day.
-Three rules already asked the question "does this head answer" and none of them saw it: `served.demote_non_serving_head` (24 h, room lanes only, and only when one model served half
-of the lane), `stability.head_failed` (the reliability buckets, whole days) and `evidence.answered_now` (positive evidence for a route that is not leading yet). The live answer is the
-mark: `latency_plan.adapt_cfg` writes `model_info.adapt.failing` on the rows of a lane whose deployment answered under `answered_min` of at least `min_calls` calls in the last
+The live answer is the mark: `latency_plan.adapt_cfg` writes `model_info.adapt.failing` on the rows of a lane whose deployment answered under `answered_min` of at least `min_calls` calls in the last
 `window` minutes - or, with fewer calls than that there (a room pins a link after a few falls, so a failing head is asked seldom), whose last `streak` calls all
 failed, or, with `min_calls` calls, whose calls ran out their time with no answer on clearly more than `timeout_max` of them (a head that answers 55% and holds every
-other call for its whole timeout: measured 2026-11-02, never marked by the share alone) - and clears it only at `answered_min + restore_margin` after `dwell` (so a share on the line does not flip a head each run: a flip is a gateway restart). This module is
-the rest of the decision:
+other call for its whole timeout: measured 2026-11-02, never marked by the share alone) - and clears it only at `answered_min + restore_margin` after `dwell`.
 
   * `head_failing_rules(pol)` the numbers, the same for the demotion of `served` and for the mark: the shipped defaults are `settings.SERVED_*` and `settings.HEAD_FAILING_*`, the policy's `head_failing:`
-                    block (`answered_min`, `restore_margin`, `min_calls`, `window_minutes`, `dwell_minutes`, `max_age_hours`, `streak`, `timeout_max`, `timeout_hours`) overrides them, a bad value is ignored;
-  * `head_failing(item, lane)` True when the live config marks the route failing ON THAT LANE: a head that fails on one lane is not judged by its calls on another.
+                    block (`answered_min`, `restore_margin`, `min_calls`, `window_minutes`, `dwell_minutes`, `max_age_hours`, `streak`, `timeout_max`, `timeout_hours`) overrides them, a bad value is ignored.
 
-What the mark does is `ordering.head_blocked` (a failing route may not lead) and `stability.step_off_failing_head` (the head it sits on gives way to the first link that may lead, and a
-lane whose every link fails keeps its order: the last live link is never skipped). Nothing here names a provider or a model.
+The planner does not read the mark: it is load-dependent (a head carries the load, collects the refusals and loses the head, and the next one inherits them), so it is no input to the order of a
+chain. What the mark does is a hold at call time: `quota_gate.async_filter_deployments` leaves a link marked failing on its lane out of the candidate list (`live_timeout.failing_links`), the call goes to the
+next link, and a lane whose every link is marked keeps them all (the last live link is never skipped). Nothing here names a provider or a model.
 """
 
-import plan_gate
-import provider_map
-
 from modelplan import settings as _settings
-from modelplan import state as _state
 
 
 def _number(value, default, low, high=None):
@@ -50,11 +42,4 @@ def head_failing_rules(pol):
     }
 
 
-def head_failing(item, lane):
-    """True when the live config marks this route failing on lane `lane` (`model-plan --adapt`; `state.ADAPT_FAILING`, loaded once per run)."""
-    lane = plan_gate.lane_of(lane)
-    route = provider_map.route_prefix(item.get("provider")) + str(item.get("id") or "")
-    return bool(_state.ADAPT_FAILING.get((lane, route)) or _state.ADAPT_FAILING.get((lane, str(item.get("id") or ""))))
-
-
-__all__ = ["head_failing", "head_failing_rules"]
+__all__ = ["head_failing_rules"]

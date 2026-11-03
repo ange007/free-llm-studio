@@ -128,6 +128,11 @@ routed = next(e for e in REG.entries if identity._word(e.get("prefix")) and iden
 failed = identity.of_spend(REG, {"model": identity._word(routed["prefix"]) + "/some-model:free", "api_base": "", "provider": ""})
 check("a failed call that logged only its route is filed by the route's head", (ident(failed), failed.by) == (routed["id"], "prefix"))
 check("... a generic head names nobody", identity.of_spend(REG, {"model": "openai/some-model"}).entry is None)
+mixed = identity.of_spend(REG, {"model": identity._word(routed["prefix"]) + "/x", "api_base": HETZNER + "/chat/completions", "provider": "openai"})
+check("a failed link's row with one provider's route and another's endpoint is no one's: not sure, both kept as candidates",
+      mixed.entry is None and not mixed.sure and sorted(e["id"] for e in mixed.candidates) == sorted([routed["id"], "hetzner"]), mixed)
+check("... a route and an endpoint of one provider are sure as before", identity.of_spend(REG, {"model": "nvidia_nim/x", "api_base": NIM + "/chat/completions"}).sure)
+check("... a generic head says nothing against the endpoint", identity.of_spend(REG, {"model": "openai/x", "api_base": HETZNER + "/chat/completions"}).sure)
 named = identity.of_spend(REG, {"custom_llm_provider": "gemini", "model": "m"})
 check("a spend row's own provider field names an entry when it is no generic word", (ident(named), named.by) == ("google", "named"))
 
@@ -315,6 +320,23 @@ check("`inline_noise` words are weights-tail words too, and no `mode_tail` word 
       set(WORDS["inline_noise"]) <= set(WORDS["weights_tail"]) and not set(WORDS["mode_tail"]) & set(WORDS["weights_tail"]))
 check("the roles are kept apart: `preview` is noise but not a weights tail, `it` is no flat stem",
       "preview" in WORDS["dash_noise"] and "preview" not in WORDS["weights_tail"] and "it" in WORDS["dash_noise"] and "it" not in WORDS["flat_stem"] and "it" not in WORDS["rating_variant"])
+
+# ---------------------------------------------------------------------------------------------- one deployment, several spellings
+print("-- deployment_key: the ids one endpoint accepts for one deployment")
+dkey = identity.deployment_key
+check("a directory that only repeats the family is no part of the deployment", dkey("Qwen/Qwen3.8-27B") == dkey("Qwen3.8-27B") == "qwen3.8-27b", dkey("Qwen/Qwen3.8-27B"))
+check("... with a one- or two-letter word after it (`-ai`)", dkey("deepseek-ai/DeepSeek-V4-Pro") == "deepseek-v4-pro")
+check("a directory that names another owner stays: another family, a longer word after the family, another word first",
+      (dkey("google/gemma-3-27b"), dkey("openai/gpt-oss-120b"), dkey("unsloth/Qwen3-8B"), dkey("Qwen-Ambassador/Qwen3.8-27B"), dkey("meta-llama/Llama-3.3-70B"), dkey("stepfun-ai/step-5-preview")) ==
+      ("google/gemma-3-27b", "openai/gpt-oss-120b", "unsloth/qwen3-8b", "qwen-ambassador/qwen3.8-27b", "meta-llama/llama-3.3-70b", "stepfun-ai/step-5-preview"))
+check("a family of less than four letters is no repeat", dkey("ab/abc-1") == "ab/abc-1" and dkey("abc/abc-1") == "abc/abc-1")
+check("the precision, a snapshot and the tier tag stay: those are other deployments",
+      len({dkey("Qwen/Qwen3.6-35B-A3B"), dkey("Qwen/Qwen3.6-35B-A3B-FP8"), dkey("acme/acme3-0731"), dkey("acme/acme3"), dkey("acme/acme3:free")}) == 5)
+check("a route as written is read the same way, its prefix a directory of its own", dkey("openai/Qwen/Qwen3.8-27B") == dkey("openai/Qwen3.8-27B") == "openai/qwen3.8-27b")
+hz = identity.of_params(REG, {"model": "openai/Qwen/Qwen3.8-27B", "api_base": HETZNER})
+check("with the entry it names, the route prefix it writes comes off first", dkey("openai/Qwen/Qwen3.8-27B", hz) == dkey("Qwen3.8-27B", hz) == "qwen3.8-27b")
+check("only the directory next to the name is looked at", dkey("a/b/Qwen/Qwen3-8B") == "a/b/qwen3-8b" and dkey("Qwen/x/Qwen3-8B") == "qwen/x/qwen3-8b")
+check("nothing to take off in a bare id or an empty one", dkey("") == "" and dkey(None) == "" and dkey("model") == "model")
 
 # ---------------------------------------------------------------------------------------------- the module holds no names
 print("-- lib/identity.py holds no provider name and no word list")

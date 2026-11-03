@@ -187,7 +187,7 @@ def leading_deployments(picked, lane, pol):
     paid-to-the-tail pass may put in front of a paid one. Asked right after the lane is planned: `head_blocked` reads flags
     that `chain_for` sets for one lane at a time."""
     return {(provider_map.route_prefix(m["provider"]) + m["id"], provider_map.base_of(m["provider"]) or "")
-            for m in picked if _stability.may_lead(m, lane, pol, failing=False)}
+            for m in picked if _stability.may_lead(m, lane, pol)}
 def lead_rank(entry, pol, paid, leaders):
     """`chain_rank`, except that a free deployment which may not lead (`leaders`, a set of `deployment_key`; None = every
     one may) is 3: it holds no place a paid deployment has to yield to."""

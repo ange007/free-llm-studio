@@ -8,11 +8,11 @@ head), so the provider behind whatever led saturated and a quota-limited one spe
 scratch directory: `python3 tests/room-start-planner.py`.
 
   1. the fit set: the head and the links that may lead in its place - in the band of the row that heads the lane (its rating and `TIE_WINDOW` under), admitted, nothing missing, not spent, not
-     marked failing, not kept apart; the head's other bars are not asked of a link a room starts on (2026-11-03: they left one member per lane): a lead penalty, a time-box and a longer head clock do not keep a link out
+     kept apart (a link marked failing is dropped at call time, `live_timeout.starts_of`, not by the planner); the head's other bars are not asked of a link a room starts on (2026-11-03: they left one member per lane): a lead penalty, a time-box and a longer head clock do not keep a link out
   2. the weights per mode, each times the share of its provider's day the lanes booked before left free; a provider booked full gets no rooms
   3. the booking: each fit link books its share of the lane's demand; `off` books the head as before
   4. the rows: `model_info.room_start` on the fit rows of a spread lane only, never on a standby copy
-  5. the served check judges a spread head by its share of the set, the lane as served when the set answered it; a failing head still steps down
+  5. the served check judges a spread head by its share of the set, the lane as served when the set answered it; a head that did not serve still steps down
   6. `off` plans as before: no set, no weight, no line, the head's booking, the same chain
 """
 import contextlib
@@ -97,12 +97,10 @@ def policy(**overrides):
 ROWS = [model("nim", "alpha", 80), model("mistral", "bravo", 78), model("groq", "charlie", 76), model("openrouter-free", "delta", 60)]
 
 
-def plan(module, lane, rows, pol, marks=(), usage=None, booked=None):
+def plan(module, lane, rows, pol, usage=None, booked=None):
     """One lane planned the way a run plans it (`plan_lane`, its `_book` included). Returns (chain, stdout)."""
     lane_rules, state = importlib.import_module("modelplan.lane_rules"), importlib.import_module("modelplan.state")
     state.reset()
-    for mark in marks:
-        state.ADAPT_FAILING[mark] = True
     state.BOOKED.update(booked or {})
     tiers = {name: dict(tier) for name, tier in pol["tiers"].items()}
     lane_rules.resolve_lane_rules(rows, pol, tiers)
@@ -144,10 +142,8 @@ try:
           set(starts) == {"alpha", "bravo", "charlie"}, str(starts))
     check("the planner says which links a new room may start on", "room start (equal): 3 links" in said, said[-600:])
 
-    def fit_of(pol, rows=ROWS, lane="code", marks=(), kept_apart=None, flags=None):
+    def fit_of(pol, rows=ROWS, lane="code", kept_apart=None, flags=None):
         state.reset()
-        for mark in marks:
-            state.ADAPT_FAILING[mark] = True
         tiers = {name: dict(tier) for name, tier in pol["tiers"].items()}
         lane_rules.resolve_lane_rules(rows, pol, tiers)
         mine = [dict(m, **((flags or {}).get(m["id"]) or {})) for m in rows]
@@ -155,8 +151,6 @@ try:
 
     base = fit_of(policy())
     check("`room_start_fit` itself: the same set, head first", base == ["alpha", "bravo", "charlie"], str(base))
-    check("a link marked failing on the lane is not a start (no new room goes to a route failing its calls here)",
-          fit_of(policy(), marks=[("code", route("groq") + "charlie")]) == ["alpha", "bravo"])
     check("a link whose account window is used up is not a start", fit_of(policy(), flags={"bravo": {"_spent": 1}}) == ["alpha", "charlie"])
     check("a link whose tool call is not measured (the head's tool bar: a measured verdict, no lead penalty) is not a start",
           "bravo" not in fit_of(policy(require_tool_calls=["code"]), flags={"bravo": {"_tools_unknown": True}}) and "bravo" in fit_of(policy(require_tool_calls=["code"])))

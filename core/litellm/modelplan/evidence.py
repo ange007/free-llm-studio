@@ -116,10 +116,9 @@ def reliability_record(item):
         _reliability_days(buckets.get("providers") or {}, (prefix, provider)))
     if prior_evidence < _settings.RELIABILITY_MIN_EVIDENCE:
         prior = None
-    model = str(item.get("id") or "")
     own, own_evidence = _reliability_rate(_reliability_days(
         buckets.get("deployments") or {},
-        ("%s/%s" % (prefix, model), "%s/%s" % (provider, model))))
+        tuple(name for model in _stores.same_ids(item) for name in ("%s/%s" % (prefix, model), "%s/%s" % (provider, model)))))
     if own is None and prior is None:
         return record
     if own is None:
@@ -173,9 +172,8 @@ def latency_record(item):
     table = ((_stores.load_json_cached(_settings.RELIABILITY) or {}).get("_latency") or {}).get("deployments") or {}
     if not isinstance(table, dict):
         return None
-    model = str(item.get("id") or "")
     provider = item.get("provider")
-    for name in (provider_map.route_prefix(provider) + model, "%s/%s" % (_stores.prefix_word(provider), model)):
+    for name in [n for model in _stores.same_ids(item) for n in (provider_map.route_prefix(provider) + model, "%s/%s" % (_stores.prefix_word(provider), model))]:
         row = table.get(name)
         if isinstance(row, dict) and row.get("p95") is not None:
             return row
@@ -355,7 +353,7 @@ def big_for(item):
     # 2026-09-23, when OpenRouter's basket was still `openrouter-free`: `openrouter-free|openrouter/free` (tools never measured)
     # hid `openrouter|openrouter/free` (tools 1.0 via proxy:code-fb1, 30k 2/2), and the verdict could flip
     # between two runs of this planner.
-    names = [model] + ([model.replace(":free", "")] if ":free" in model else [])
+    names = [name for each in _stores.same_ids(item) for name in [each] + ([each.replace(":free", "")] if ":free" in each else [])]
     keys = []
     for prov in [provider] + sorted(siblings - {provider}):
         for name in names:
@@ -529,11 +527,11 @@ def _find_row(key, model_id):
 def stored_probe(item):
     """The row `model-probe` keeps for this route (`basket|model`, our provider names), or None."""
     store = _stores.load_json_cached(_settings.PROBE_STORE_FILE) or {}
-    model = str(item.get("id") or "")
-    for basket in provider_map.names_of(str(item.get("provider") or "")):
-        for candidate in ("%s|%s" % (basket, model), "%s|%s" % (basket, model.split("/")[-1])):
-            if candidate in store:
-                return store[candidate]
+    for model in _stores.same_ids(item):
+        for basket in provider_map.names_of(str(item.get("provider") or "")):
+            for candidate in ("%s|%s" % (basket, model), "%s|%s" % (basket, model.split("/")[-1])):
+                if candidate in store:
+                    return store[candidate]
     return None
 
 

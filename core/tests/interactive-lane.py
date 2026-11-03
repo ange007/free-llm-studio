@@ -21,7 +21,7 @@ Plain assertions, no pytest, no litellm, no network: `python3 tests/interactive-
      a faster route under the floor stays behind, failures count in the wait, equal waits put image input first, each provider's fastest route enters the chain
   3. the clock: the rows the planner writes (head 25 s, links 25 s, a 50 s budget), `--adapt` never grows the head past its share, the gateway's walk
      opens the next link after a cut head and stops before the client hangs up
-  4. head step-down still applies: a head marked failing on the lane steps down; a live head is replaced by a clearly faster one only
+  4. a failing mark does not reorder the lane (the gateway holds the head at call time: tests/failing-head-hold.py); a live head is replaced by a clearly faster one only
   5. rooms are excluded: no room lane counts it, a room's key is refused on it and on its links, every other caller is not, and the gate is listed first
 """
 import asyncio
@@ -135,13 +135,11 @@ def policy(**overrides):
     return pol
 
 
-def plan(module, rows, pol, marks=(), lane=LANE):
-    """One lane planned the way a run plans it (the lane rules first, the failing marks `marks` = (lane, route) of the live config set). Returns (chain, tiers)."""
+def plan(module, rows, pol, lane=LANE):
+    """One lane planned the way a run plans it (the lane rules first). Returns (chain, tiers)."""
     lane_rules, state = importlib.import_module("modelplan.lane_rules"), importlib.import_module("modelplan.state")
     state.reset()
     state.POLICY_CACHE.update(pol)
-    for mark in marks:
-        state.ADAPT_FAILING[mark] = True
     tiers = {name: dict(tier) for name, tier in pol["tiers"].items()}
     lane_rules.resolve_lane_rules([dict(m) for m in rows], pol, tiers)
     pol = dict(pol, tiers=tiers)
@@ -371,13 +369,11 @@ try:
     for name in ("litellm", "litellm.integrations", "litellm.integrations.custom_logger", "litellm.router", "chain_deadline"):
         sys.modules.pop(name, None)
 
-    # ---- 4. head step-down still applies -----------------------------------------------------------------------------------------------
+    # ---- 4. a failing head is held at call time, the planner does not reorder for it ----------------------------------------------------
     module = load_model_plan(scratch, POOL)
-    marked, _tiers = plan(module, POOL, pol, marks=[(LANE, route("groq", "lite-x"))])
-    check("a head marked failing on the lane (`model-plan --adapt`) steps down: the next fastest leads, the marked one stays in the chain",
-          ids(marked)[0] == "quick-x" and "lite-x" in ids(marked), str(ids(marked)))
-    other, _tiers = plan(module, POOL, pol, marks=[("code", route("groq", "lite-x"))])
-    check("the mark is the lane's own: marked on `code`, the route still leads this lane", ids(other)[0] == "lite-x", str(ids(other)))
+    leading, _tiers = plan(module, POOL, pol)
+    check("the planner does not read a failing mark: the same head leads the lane (the gateway holds a failing head at call time: tests/failing-head-hold.py)",
+          ids(leading)[0] == "lite-x" and "quick-x" in ids(leading), str(ids(leading)))
     fail_cfg = {"model_list": [{"model_name": LANE, "litellm_params": {"model": route("groq", "lite-x"), "timeout": 25}, "model_info": {}},
                                {"model_name": LANE + "-fb1", "litellm_params": {"model": route("nim", "quick-x"), "timeout": 25}, "model_info": {}}]}
     answering = importlib.import_module("modelplan.answering")

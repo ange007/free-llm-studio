@@ -26,7 +26,6 @@ Level 3: it may import levels 0-2 and no module of its own level.
 """
 
 import math
-import re
 import time
 
 import gateway_store
@@ -104,7 +103,7 @@ def outcome_build(pol, now=None):
         for lane, routes in (((data.get("since") or {}).get("lane_routes")) or {}).items():
             cells = {}
             for route, row in (routes or {}).items():
-                cell = cells.setdefault(re.sub(r":free$", "", str(route)), {"rooms": 0, "merged": 0, "left": 0})
+                cell = cells.setdefault(_limits.canonical_route(route), {"rooms": 0, "merged": 0, "left": 0})
                 cell["rooms"] += int((row or {}).get("rooms") or 0)
                 cell["merged"] += int((row or {}).get("merged_rooms") or 0)
                 cell["left"] += int((row or {}).get("left_rooms") or 0)
@@ -123,7 +122,7 @@ def outcome_build(pol, now=None):
         for model, entry in (docs.get("routes") or {}).items():
             cell = (entry or {}).get("all") or {}
             models[str(model)] = {"n": int(cell.get("n") or 0), "ok": int(cell.get("ok") or 0), "rooms": int(cell.get("rooms") or 0),
-                                  "names": [re.sub(r":free$", "", str(n)) for n in ((entry or {}).get("names") or [])]}
+                                  "names": [_limits.canonical_route(n) for n in ((entry or {}).get("names") or [])]}
         total_n, total_ok = sum(m["n"] for m in models.values()), sum(m["ok"] for m in models.values())
         for model, m in models.items():
             m["sign"] = (outcome_sign(m["ok"], m["n"], total_ok - m["ok"], total_n - m["n"], need_rounds) if m["rooms"] >= need_rooms else None)

@@ -9,8 +9,8 @@ This timer (quota-replan.timer, every 5 minutes) does that, and says so once.
 
 The same tick runs `model-plan --adapt`: each chain row's timeout and slow mark
 follow its deployment's last 30 minutes in the spend log - no model is called, a timeout-only write restarts
-nothing. When a failing mark moves (at most once per 30 minutes) the planner runs once for that lane
-(`--lanes`) so its order follows; a slow mark moving asks for no run (the planner no longer reads it); a failed run is asked again after 15 minutes.
+nothing. A failing mark that moves is a gateway hold from the next read of config.yaml (`quota_gate` leaves the link out of the candidate list at call time); no plan is asked for it,
+and neither is one for a slow mark (the planner reads neither).
 
 What it watches, all read through `quota_gate.spent_now` / `quota_402` (one reader of the state):
 
@@ -48,7 +48,6 @@ for _base in (ETC, HERE):
     if os.path.isfile(os.path.join(_base, "gateway_store.py")) and _base not in sys.path:
         sys.path.insert(0, _base)
 import gateway_store                                               # noqa: E402  (the one door to every JSON store)
-import latency_plan                                                # noqa: E402  (what `model-plan --adapt` answers: the exit code and the lanes line)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(HERE, "lib"), "/usr/local/lib/free-llm"):
     if _lib and os.path.isfile(os.path.join(_lib, "notify.py")):
@@ -117,9 +116,7 @@ def run_plan(lanes=()):
 
 
 def run_adapt():
-    """`model-plan --adapt`: timeouts move in place (no restart). None when no failing mark moved; else the lanes
-    of a moved mark - the only lane orders that may change - ([] when the planner did not say: all lanes).
-    Reads the spend log only; any failure is "nothing moved"."""
+    """`model-plan --adapt`: timeouts, slow flags and failing marks move in place in config.yaml (no restart, no plan). Reads the spend log only; any failure is "nothing moved"."""
     if not os.path.exists(MODEL_PLAN):
         return None
     try:
@@ -127,13 +124,10 @@ def run_adapt():
     except Exception as error:                                # noqa: BLE001
         say("quota-replan: model-plan --adapt could not run: %s" % str(error)[:120])
         return None
-    lanes = []
     for line in (done.stdout or "").splitlines():
-        if line.strip().startswith(latency_plan.ADAPT_LANES_LINE):
-            lanes = [lane for lane in line.strip()[len(latency_plan.ADAPT_LANES_LINE):].split(",") if lane.strip()]
         if line.strip().startswith("adapt"):
             say("quota-replan: " + line.strip())
-    return lanes if done.returncode == latency_plan.ADAPT_REPLAN else None
+    return None
 
 
 def pick_model(basket):
@@ -279,24 +273,12 @@ def tick(now=None, dry=False, probe=None, plan=None, adapt=None):
     for severity, kind, text in notes:
         if not dry:
             notify(severity, kind, text)
-    # Every tick also moves the rows' timeouts, slow marks and failing marks by their
-    # deployments' recent calls (spend log only). A moved failing mark is the one input that can reorder a lane (a slow mark no longer
-    # does: `model-plan --adapt` names no lane for it), so it asks for the planner once - at most once per 30 minutes
-    # (latency_plan.REORDER_GAP) - for the lane of the mark only (a whole-planner run with live probes moved members of unrelated lanes: 7 runs on
-    # 2026-10-10); a failed run is asked again after RETRY, for the same lanes plus any moved since.
-    moved = None if dry else (adapt or run_adapt)()
-    moved = [] if moved is True else (None if moved is False else moved)       # a bare yes/no names no lane: all
-    pending = (state.get("adapt_lanes") or []) if state.get("adapt_retry_at") else None    # [] = every lane
-    if not dry and (moved is not None or (pending is not None and now >= state["adapt_retry_at"])) and not ready:
-        every = moved == [] or pending == []
-        lanes = [] if every else sorted(set(moved or ()) | set(pending or ()))
-        code = (plan or run_plan)(lanes)
-        say("quota-replan: a failing mark moved - model-plan --apply --write for %s %s"
-            % (", ".join(lanes) or "every lane", "ran once" if code == 0 else "exited %s, asked again in 15 min" % code))
-        state["adapt_retry_at"] = 0 if code == 0 else now + RETRY
-        state["adapt_lanes"] = None if code == 0 else lanes
-        write_state(state)
-        return []
+    # Every tick also moves the rows' timeouts, slow marks and failing marks by their deployments' recent calls (spend log only). None of them asks for a plan: a failing
+    # mark is a hold the gateway applies at call time (`quota_gate`, from config.yaml), not a reason to reorder a lane.
+    if not dry:
+        (adapt or run_adapt)()
+        state.pop("adapt_retry_at", None)                  # the retry of a plan a failing mark once asked for: nothing asks for it now
+        state.pop("adapt_lanes", None)
     if not ready:
         if not dry:
             write_state(state)

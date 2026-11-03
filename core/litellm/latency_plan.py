@@ -43,17 +43,15 @@ fixed timeout is wrong. These are the pure rules; `model-plan` calls them and ow
     answer to a long question (`RECENT_SQL`). Measured 2026-10-23: a lane's head timed out on 36 of 37 calls and
     another's on 27 of 28 and both stayed head all day. A head that answers half of its calls but runs out its time on many of the rest is failing too: the
     timeout leg (`timeout_max`, the Wilson lower bound of the share of calls that ran out their time with no answer; measured 2026-11-02, a review head
-    answered 46 of 77 calls in three hours and ran out its 120 s on the other 31). The planner's `ordering.head_blocked` then does not let a failing route lead that lane, and `stability.step_off_failing_head` puts it
-    behind the links that work - unless it is the lane's last live link. Hysteresis and dwell like the slow flag, from the same rules the planner's demotion of a head that did not
+    answered 46 of 77 calls in three hours and ran out its 120 s on the other 31). The mark is a gateway hold, not an input of the planner: `quota_gate` leaves a failing (lane, deployment) out of the candidate list at call time (`live_timeout.failing_links`) and the call goes to the next link;
+    a lane whose every link is marked keeps them all (the last live link is never skipped), and the order of the chain does not change. Hysteresis and dwell like the slow flag, from the same rules the planner's demotion of a head that did not
     serve reads (`modelplan.answering.head_failing_rules`; policy `head_failing:`; `adapt_cfg` takes them as `fail_rules=`, with none it marks nothing): the mark is set at once, cleared
-    only after `dwell` and at `answered_min + restore_margin` of at least `min_calls` calls, and let go after `max_age` with no calls to judge it by. It shares the 30-minute reorder gap
-    (`failing_at` counts in `last_reorder`) and never touches a timeout. Nothing is removed: a failing link stays in its chain, behind the ones that work.
+    only after `dwell` and at `answered_min + restore_margin` of at least `min_calls` calls, and let go after `max_age` with no calls to judge it by. A flip is written at once (a hold that waited for a gap would keep calling a dead head)
+    and never touches a timeout. Nothing is removed: a failing link stays in its chain, in its place.
 
 The config row is the state: `litellm_params.timeout` plus `model_info.adapt` {base, at, p90, slow,
 flag_at}. No state file, no second writer of lane order. A row is rewritten only when it changes MATERIALLY: a
-timeout moves by at least MATERIAL (25%) of its value (or snaps to base / the ceiling), a flag flips - and a flag
-flips at most once per REORDER_GAP, because a flag change is the only input that can reorder a lane and so the
-only one that can cost a gateway restart. A timeout-only write never restarts anything (live_timeout.py reads
+timeout moves by at least MATERIAL (25%) of its value (or snaps to base / the ceiling), a flag flips, a failing mark flips. A flag flips at most once per DWELL per deployment. A timeout-only write never restarts anything (live_timeout.py reads
 the row at call time; litellm-reload counts `timeout` and `model_info.adapt` as soft).
 """
 import json
@@ -85,10 +83,6 @@ MEDIAN_MIN = 20                 # successes in 24 h before a median is believed
 SLOW_MIN_SAMPLES = 10           # calls in the window before a p90 may MARK a deployment slow (the timeout uses 5)
 SLOW_MAX_AGE = 6 * 3600.0       # a mark with no evidence either way is let go after this
 DWELL = 2 * 3600.0              # one deployment's mark does not flip again sooner than this after it last flipped
-# At most one latency-driven change of a deployment's PLACE (a slow flag flipping) per this many seconds. A flag
-# is the only latency input that can reorder a lane, and a reorder is the only one that can cost a gateway
-# restart (litellm-reload sees a changed lane): so this is the "at most one latency-driven reload per 30 minutes".
-REORDER_GAP = 1800.0
 CHAIN_SECONDS = 240.0           # chain_deadline.CHAIN_SECONDS: the room's patience minus margins
 LEAD_SECONDS = 900.0            # chain_deadline.LEAD_SECONDS
 CLIENT_SECONDS = 300.0          # the room client's own timeout (openhands-sdk, `timeout: 300`)
@@ -100,10 +94,6 @@ TIMEOUT_CLASSES = ("Timeout", "APITimeoutError", "ReadTimeout", "TimeoutError")
 TIMEOUT_CLASSES_SQL = ", ".join("'%s'" % name for name in TIMEOUT_CLASSES)     # the same, as an SQL list
 LINK = re.compile(r"-fb\d+$")
 ENV_FILE = os.environ.get("LATENCY_PLAN_ENV", "/etc/litellm/.env")
-# The contract between `model-plan --adapt` and its caller `quota-replan`, written here once: the exit code of a run in which a failing mark
-# moved (a lane order may change, so the caller plans the lanes of those marks; a slow flag moving asks for nothing), and the line that names those lanes.
-ADAPT_REPLAN = 10
-ADAPT_LANES_LINE = "adapt: re-plan lanes "
 
 
 def percentile(values, fraction):
@@ -322,7 +312,7 @@ def flags(cfg):
 
 
 def failing(cfg):
-    """{(lane, litellm model): True} for every deployment the config marks failing on a lane: the planner's input to `head_blocked` (`modelplan.answering.head_failing`)."""
+    """{(lane, litellm model): True} for every deployment the config marks failing on a lane (the raw marks; the gateway reads them through `live_timeout.failing_links`, which keeps a lane's last live link)."""
     return {(lane_of(row.get("model_name")), str(row["litellm_params"].get("model") or "")): True
             for row in adaptive_rows(cfg) if _adapt(row).get("failing")}
 
@@ -330,11 +320,6 @@ def failing(cfg):
 def lane_of(group):
     """`code` for `code` and `code-fb3`."""
     return LINK.sub("", str(group or ""))
-
-
-def last_reorder(cfg):
-    """Epoch of the last latency-driven flag change (a slow flag or a failing mark) anywhere in the config (0 when none)."""
-    return max([float(_adapt(row).get(field) or 0) for row in adaptive_rows(cfg) for field in ("flag_at", "failing_at")] or [0.0])
 
 
 def _set_adapt(row, **fields):
@@ -357,10 +342,9 @@ def _note_hang(row, hang):
         _set_adapt(row, hang=int(round(hang)))
 
 
-def failing_marks(rows, found, model, now, rules, gap_open, report):
+def failing_marks(rows, found, model, now, rules, report):
     """{lane: failing} for the lanes of one deployment's `rows` whose mark flips in this run (`failing_verdict` over the deployment's calls on that lane in
-    `rules["window"]`). A flip waits for the reorder gap like the slow flag's (`gap_open`; the lane is then listed in `report["held"]`); a flip made is
-    listed in `report["failing"]`."""
+    `rules["window"]`). A flip is made in this run, at once, and listed in `report["failing"]`."""
     out = {}
     for lane in sorted({lane_of(row.get("model_name")) for row in rows}):
         info = (found.get("lanes") or {}).get(lane) or {}
@@ -378,11 +362,8 @@ def failing_marks(rows, found, model, now, rules, gap_open, report):
         verdict = failing_verdict(was, answered, failed, rules, age, [ok for _t, ok in seen], late, spell)
         if verdict == was:
             continue
-        if gap_open:
-            out[lane] = verdict
-            report["failing"].append((lane, model, verdict))
-        else:
-            report["held"].append(model)
+        out[lane] = verdict
+        report["failing"].append((lane, model, verdict))
     return out
 
 
@@ -391,15 +372,14 @@ def adapt_cfg(cfg, stats, now, tier_timeouts=None, fail_rules=None):
     "median24": seconds or None, "n24": int, "p90_24": seconds, "lanes": {lane: {"ok": [(epoch, seconds)],
     "n24": int, "p90_24": seconds, "fail": [epoch]}}} (`lanes`: the same deployment's successes per lane, for the hang timeout, and its timeouts, for the failing mark).
     `fail_rules`: `modelplan.answering.head_failing_rules` (None: no failing mark is set or cleared). Returns {"timeouts": [(group, model, old, new)], "flags":
-    [(model, slow)], "failing": [(lane, model, failing)], "held": [model], "changed": bool}."""
+    [(model, slow)], "failing": [(lane, model, failing)], "changed": bool}."""
     tier_timeouts = tier_timeouts or {}
     chained = chained_heads(cfg)
     budgets = lane_budgets(cfg)
-    report = {"timeouts": [], "flags": [], "failing": [], "held": [], "changed": False}
+    report = {"timeouts": [], "flags": [], "failing": [], "changed": False}
     by_model = {}
     for row in adaptive_rows(cfg):
         by_model.setdefault(str(row["litellm_params"].get("model") or ""), []).append(row)
-    gap_open = now - last_reorder(cfg) >= REORDER_GAP
     for model, rows in sorted(by_model.items()):
         found = stats.get(model) or {}
         recent = [(t, d) for t, d in (found.get("ok") or []) if now - WINDOW <= t <= now]
@@ -412,12 +392,11 @@ def adapt_cfg(cfg, stats, now, tier_timeouts=None, fail_rules=None):
         age = now - max([float(_adapt(row).get("flag_at") or 0) for row in rows])
         slow = slow_verdict(was_slow, p90, len(recent), median, len(quiet_timeouts), age, found.get("p90_24"))
         if slow != was_slow:
-            if gap_open and age >= DWELL:            # every flip of one run is one batch: one reorder
+            if age >= DWELL:                           # a flag flips at most once per DWELL
                 flipped = slow
             else:
                 slow = was_slow
-                report["held"].append(model)
-        marks = failing_marks(rows, found, model, now, fail_rules, gap_open, report) if fail_rules else {}
+        marks = failing_marks(rows, found, model, now, fail_rules, report) if fail_rules else {}
         for row in rows:
             params, state = row["litellm_params"], _adapt(row)
             group = str(row.get("model_name") or "")

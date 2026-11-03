@@ -8,6 +8,7 @@ import re
 import lane_policy
 import plan_gate
 import provider_map
+import identity                           # provider_map has put its directory on the path
 from modelplan import state as _state
 from modelplan import stores as _stores
 
@@ -34,9 +35,47 @@ def deny_names(item):
     return (model, model.split("/")[-1], "%s/%s" % (prefix, model), "%s/%s" % (provider, model))
 
 
+def canonical_route(route):
+    """A written route as the one key every spelling of its deployment shares (`identity.deployment_key`), without `:free`: `model-outcomes`
+    files a room's calls under the route as written, and two ids one endpoint accepts for one model are one row of it."""
+    head, slash, rest = re.sub(r":free$", "", str(route or "")).partition("/")
+    return head + slash + identity.deployment_key(rest) if slash else identity.deployment_key(head)    # the route's own prefix is never a repeated directory
+
+
 def route_key(item):
-    """The route the planner writes for a row (`provider_map.route_prefix` + id), without `:free`: the key `model-outcomes` files a room's calls under."""
-    return re.sub(r":free$", "", provider_map.route_prefix(item.get("provider")) + str(item.get("id") or ""))
+    """`canonical_route` of the route the planner writes for a row (`provider_map.route_prefix` + id): the key `model-outcomes` is read by."""
+    return canonical_route(provider_map.route_prefix(item.get("provider")) + str(item.get("id") or ""))
+
+
+def deployment_id(item):
+    """`(route prefix, key variable, address, deployment_key)` of a row: what one endpoint, under one key, accepts as one model."""
+    provider = item.get("provider")
+    return (provider_map.route_prefix(provider), provider_map.env_of(provider) or str(provider or ""), provider_map.base_of(provider) or "",
+            identity.deployment_key(str(item.get("id") or "")))
+
+
+def one_per_deployment(rows, say=None):
+    """`rows` with one row per deployment (`deployment_id`): the first spelling that carries no repeated directory (`Acme3` over `Acme/Acme3`),
+    else the first listed, stands for the others, which are filed in its `_same_as` (their evidence is read with its own: `stores.same_ids`). Order
+    is kept. Two rows of one deployment in a chain eat a link: the same endpoint and key refuse the same call twice."""
+    groups = {}
+    for row in rows:
+        groups.setdefault(deployment_id(row), []).append(row)
+    out = []
+    for row in rows:
+        group = groups.get(deployment_id(row))
+        if group is None:
+            continue
+        del groups[deployment_id(row)]
+        keep = next((r for r in group if identity.deployment_key(str(r.get("id") or "")) == str(r.get("id") or "").lower()), group[0])
+        others = [r for r in group if r is not keep]
+        if others:
+            keep["_same_as"] = sorted(str(r.get("id") or "") for r in others)
+            if say is not None:
+                say("%s: %s is the same deployment as %s - one route, their evidence read together" % (
+                    keep.get("provider"), keep.get("id"), ", ".join(keep["_same_as"])))
+        out.append(keep)
+    return out
 
 
 def entry_request_cap(item, pol):
@@ -498,4 +537,4 @@ def token_bound(item, pol, learned=None, tier_limits=None, units=()):
     return any(UNIT_COUNTS_TOKENS.get(str(unit), False) for unit in units)
 
 
-__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'candidate_key', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'free_share', 'limit_of', 'model_limit', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']
+__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'candidate_key', 'canonical_route', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_id', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'free_share', 'limit_of', 'model_limit', 'one_per_deployment', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']

@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-"""A slow flag moving asks for no replan and does not reach the order; a failing mark still does, for its own lane.
+"""A slow flag or a failing mark moving asks for no replan and does not reach the order.
 
 Measured 2026-11-03 on one gateway (7 days): `quota-replan` ran `model-plan --apply --write` 221 times (~32 a day) because an `--adapt` slow flag moved, and
 `ordering.tail_of` counted that flag as "over the lane's bound" though it is relative to the row's own 24 h median (a model at p95 6.8 s was demoted); the
 heads of the main lanes changed 26-37 times a day, the review and plan heads swapping between the same two models. The flag is still written (the timeouts
-and the failing marks with it); what changed: the exit code of `--adapt` names a lane only for a failing mark, and `tail_of` reads the lane's bound alone.
+and the failing marks with it); what changed: the exit code of `--adapt` is 0 for both (a failing mark is a gateway hold at call time: tests/failing-head-hold.py), and `tail_of` reads the lane's bound alone.
 Plain assertions, offline, every store in a scratch directory: `python3 tests/adapt-slow-no-replan.py`.
 
   1. `write.adapt_main` after a run that only flips a slow flag: the flag and the timeouts are written, the exit code is 0 and no lane is named
-  2. a run that sets a failing mark: the config is written and the exit code asks for a replan of that lane (and that lane only)
-  3. a run that does both: the lane of the failing mark, not the lanes holding the slow row
+  2. a run that sets a failing mark: the config is written and the exit code is 0, no lane is named
+  3. the replan contract (`replan_lanes`, `ADAPT_REPLAN`, `ADAPT_LANES_LINE`) is gone
   4. `ordering.tail_of` ignores a slow flag: 0 inside the lane's bound; the p95 legs (1 over the bound, 2 beyond the link timeout) stand
 """
 import contextlib
@@ -116,23 +116,20 @@ try:
     check("fixture: the head's slow flag flipped and the config was written (the flag stays in the config, as before)",
           wrote is not None and lp.flags(wrote) == {HEAD: True} and "adapt: %s is slow" % HEAD in said, said[-400:])
     check("...no failing mark was set", lp.failing(wrote or {}) == {}, str(lp.failing(wrote or {})))
-    check("`--adapt` exits 0 and names no lane: quota-replan runs no planner for a slow flag", code == 0 and lp.ADAPT_LANES_LINE not in said, "%s %s" % (code, said[-300:]))
+    check("`--adapt` exits 0 and names no lane: quota-replan runs no planner for a slow flag", code == 0 and "re-plan lanes" not in said, "%s %s" % (code, said[-300:]))
 
     # ---- 2. a failing mark -------------------------------------------------------------------------------------------------------------------
     print("2. a failing mark")
     code, wrote, said = adapt(failing_spend())
-    check("fixture: the head is marked failing on `condense`", wrote is not None and lp.failing(wrote) == {("condense", HEAD): True}, str(lp.failing(wrote or {})))
-    check("`--adapt` asks for a replan of that lane only (the same deployment heads `strong` and is not marked there)",
-          code == lp.ADAPT_REPLAN, "%s %s" % (code, said[-300:]))
-    check("...the lanes line names `condense` and not `strong`", [l for l in said.splitlines() if l.startswith(lp.ADAPT_LANES_LINE)] == [lp.ADAPT_LANES_LINE + "condense"], said[-300:])
+    check("fixture: the head is marked failing on `condense` (written to the config: the gateway holds it out of the lane from there)", wrote is not None and lp.failing(wrote) == {("condense", HEAD): True}, str(lp.failing(wrote or {})))
+    check("`--adapt` exits 0 and names no lane: a failing mark asks for no replan either (it is a hold at call time, not a reason to reorder)",
+          code == 0 and "re-plan lanes" not in said, "%s %s" % (code, said[-300:]))
+    check("...and says the gateway holds it", "the gateway holds it out of the candidate lists" in said, said[-300:])
 
-    # ---- 3. both -----------------------------------------------------------------------------------------------------------------------------
-    print("3. both in one run")
-    report = {"timeouts": [], "flags": [(HEAD, True)], "failing": [("condense", FALLBACK, True)], "held": [], "changed": True}
-    check("`replan_lanes`: the lane of the failing mark, not the lanes holding the row whose slow flag moved (`condense` and `strong` both hold it)",
-          write.replan_lanes(report) == ["condense"], str(write.replan_lanes(report)))
-    check("`replan_lanes`: a slow flag alone, or nothing, names none", write.replan_lanes(dict(report, failing=[])) == [] and write.replan_lanes({"flags": [], "failing": []}) == [])
-    check("`replan_lanes`: a failing mark that clears still asks (the lane's order follows it back)", write.replan_lanes({"flags": [], "failing": [("strong", OTHER, False)]}) == ["strong"])
+    # ---- 3. the contract is gone -------------------------------------------------------------------------------------------------------------
+    print("3. no replan contract")
+    check("`write.replan_lanes`, `latency_plan.ADAPT_REPLAN` and `ADAPT_LANES_LINE` are gone: nothing between `--adapt` and `quota-replan` asks for a plan",
+          not hasattr(write, "replan_lanes") and not hasattr(lp, "ADAPT_REPLAN") and not hasattr(lp, "ADAPT_LANES_LINE"))
 
     # ---- 4. tail_of --------------------------------------------------------------------------------------------------------------------------
     print("4. tail_of")

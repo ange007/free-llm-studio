@@ -1,5 +1,4 @@
 {
-  "ADAPT_FAILING": "state",
   "AUDITIONED": "state",
   "AUDITIONS_PER_LANE": "settings",
   "AUDITIONS_PER_PROVIDER_DAY": "settings",
@@ -224,7 +223,6 @@
   "head_blocked": "ordering",
   "head_evidence_hours": "evidence",
   "head_failed": "stability",
-  "head_failing": "answering",
   "head_failing_rules": "answering",
   "head_gaps": "ordering",
   "head_order": "ordering",
@@ -381,7 +379,6 @@
   "spread_providers": "ordering",
   "stable_key": "ordering",
   "stall_ratio": "evidence",
-  "step_off_failing_head": "stability",
   "step_off_routes": "writer",
   "step_tokens": "stores",
   "stepped_off": "writer",

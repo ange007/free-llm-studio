@@ -2,7 +2,6 @@
 a lane, the condense window), `provider_headroom`, `lane_need`, `head_bar`, `below_head_bar`, the default lanes. Level 5: it may import levels 0-4 and no module of its own level.
 """
 
-import re
 import time
 import gateway_store
 import lane_roles
@@ -177,7 +176,7 @@ def outcomes_evidence(lane, pol, now=None):
     for route, row in ((((data.get("since") or {}).get("lane_routes") or {}).get(lane)) or {}).items():
         merged = int((row or {}).get("merged_rooms") or 0)
         if merged >= 1:
-            key = re.sub(r":free$", "", str(route))
+            key = _limits.canonical_route(route)
             found[key] = found.get(key, 0) + merged
     return found
 def room_window(pol):

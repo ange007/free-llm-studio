@@ -72,6 +72,11 @@ A provider is spent when, and only until its own reset:
     held like the account's: the model leaves the candidate lists while it carries that many (a hold with the reason, `lane_wait` reads its end), instead of
     being sent into the next 429. It is believed for 12 h after its last 429, then the model is tried again and the next 429 re-learns it at once. Data of one
     row; no model is named here.
+  * a LINK `model-plan --adapt` marks failing on its lane (`failing_filter`; `model_info.adapt.failing`, read from config.yaml at call time by `live_timeout.failing_links`): out of that
+    lane's candidate list while the mark stands, the call goes to the next link, and nothing is re-planned or restarted. The hold is half open: one call per `TRICKLE_SECONDS` (300) per (lane, link) goes
+    through, never one that has a pin (a room's cache is on its link), so the mark sees fresh calls and clears when the route answers; the lane's last live link (every other link marked, spent or held) stays usable. The mark is the planner's evidence (an hour of answered share, the
+    6 h share of calls that ran out their time) and its clearing rules (dwell, restore margin, max age) end the hold; a lane whose every link is marked holds none. The planner does not
+    read it: it is load-dependent (a head carries the load, collects the refusals and loses the head), so it is no input of the order. One journal line per change.
 
 Fails open. A file that is missing, unreadable or not what it should be gives no verdict, and a hook that
 raises returns the list it was given: the gate may only ever remove a deployment on positive evidence.
@@ -117,6 +122,11 @@ try:
     import pool_limits                                            # noqa: E402  (what an account and a model may be sent: registry, policy, learned)
 except ImportError:                                               # pragma: no cover - the proxy has them beside this file
     call_meter = model_throttle = pool_limits = None
+
+try:
+    import live_timeout                                           # noqa: E402  (config.yaml at call time: the links `model-plan --adapt` marks failing on a lane)
+except ImportError:                                               # pragma: no cover - the proxy has it beside this file
+    live_timeout = None
 
 provider_map.load()      # at start-up: a wrong basket spends the wrong allowance, so no registry is an error, not a fallback
 
@@ -494,6 +504,79 @@ def hold_label(pool):
 ACCOUNT_MODEL = "*"                    # the model of a hold on a whole key
 KEY_WAIT = float(os.environ.get("KEY_RATE_WAIT_SECONDS", "5"))
 _METER_SAID = {}                       # (key, model) -> True while its hold was last said
+
+
+_FAILING_SAID = {}                     # (lane, model) -> True while the hold of a failing link was last said
+# The hold is half open: a held link is let through for ONE call per TRICKLE_SECONDS per (lane, link), so the mark's own rules (`latency_plan.failing_verdict`: the
+# answered share, the restore margin, the dwell) see fresh calls and clear it as soon as the route answers again, instead of waiting for `max_age` with no calls at all.
+# 300 s: at most 12 probes an hour, so a lane's hour holds the 5 calls the share rule wants (`min_calls`) even when it is quiet, a probe that times out costs one
+# call one head timeout, and on a lane asked 100 times an hour the held link carries about 10% at most. A call that already has a pin (a room's: its cache is on that link) never is the probe.
+TRICKLE_SECONDS = 300.0
+_TRICKLE = {}                          # (lane, model) -> when a call was last let through the hold
+
+
+def _pinned_call(request_kwargs):
+    """True for a call that already has a pin elsewhere: the room-sticky wrapper marked its metadata (`rig_pinned`), or it is a sticky-class caller that was started at a
+    chosen link (`fallbacks` in its kwargs: a pin, or a home other than the head). Such a call is never the probe: its prompt cache is on the link it is pinned to.
+    A client that writes `rig_pinned` itself only keeps its own calls from being the probe."""
+    kwargs = request_kwargs if isinstance(request_kwargs, dict) else {}
+    for name in ("litellm_metadata", "metadata"):
+        meta = kwargs.get(name)
+        if isinstance(meta, dict) and meta.get("rig_pinned"):
+            return True
+    try:
+        import callers
+        return bool("fallbacks" in kwargs and callers.alias_of(kwargs) and callers.class_policy(kwargs)["sticky"])
+    except Exception:                                       # noqa: BLE001 - no reading of the class: the call is treated as pinned, which only withholds the probe
+        return True
+
+
+def _other_link_usable(group, held, spent, now):
+    """True when the lane of `group` has a link that is not marked and is not out of the candidate lists for another reason (a spent provider, a hold, a key at its limit):
+    the books `keep` reads. Without one, the marked link is the lane's last live link and stays usable."""
+    for row in live_timeout.lane_links(group, now):
+        params = row.get("litellm_params") or {}
+        if str(params.get("model") or "") not in held and keep({"litellm_params": params, "model_info": row.get("model_info")}, spent or {}, now):
+            return True
+    return False
+
+
+def failing_filter(group, deployments, now=None, request_kwargs=None, spent=None):
+    """`deployments` of the group `group` without the links `model-plan --adapt` marks failing on its lane (`live_timeout.failing_links`: config.yaml at call time, so a mark
+    or its clearing is seen within READ_EVERY seconds, with no re-plan and no restart). The call goes to the next link of the chain: an empty list is the no-deployment answer the router
+    moves on from, as for a spent provider. The hold is half open: one call per TRICKLE_SECONDS per (lane, link) is let through so the mark sees fresh evidence (and never a call
+    that has a pin, `_pinned_call`); a lane whose every link is marked, or whose other links are all spent or held, holds none (the last live link is never skipped). The mark's own
+    clearing rules (dwell, restore margin, max age: `latency_plan.failing_verdict`) end the hold. One journal line per change. Fails open: on any error the list is returned whole."""
+    try:
+        if live_timeout is None:
+            return list(deployments)
+        now = time.time() if now is None else now
+        lane = re.sub(r"-fb\d+$", "", str(group or ""))
+        held = live_timeout.failing_links(group, now)
+        for name in [name for name in _FAILING_SAID if name[0] == lane and name[1] not in held]:
+            del _FAILING_SAID[name]
+            _TRICKLE.pop(name, None)
+            print("quota_gate: hold %s %s ends - it no longer fails its calls on the lane" % name)
+        usable = None
+        kept = []
+        for deployment in deployments:
+            model = str(((deployment or {}).get("litellm_params") or {}).get("model") or "")
+            if model not in held:
+                kept.append(deployment)
+                continue
+            if not _FAILING_SAID.get((lane, model)):
+                _FAILING_SAID[(lane, model)] = True
+                print("quota_gate: hold %s %s - it fails its recent calls on the lane (`model-plan --adapt`); one call in %d s still goes there, the rest to the next link" % (lane, model, TRICKLE_SECONDS))
+            if usable is None:
+                usable = _other_link_usable(group, held, spent, now)
+            if not usable:
+                kept.append(deployment)                         # the lane's last live link
+            elif not _pinned_call(request_kwargs) and now - _TRICKLE.get((lane, model), 0.0) >= TRICKLE_SECONDS:
+                _TRICKLE[(lane, model)] = now
+                kept.append(deployment)                         # the probe
+        return kept
+    except Exception:                                       # noqa: BLE001 - the mark may only ever remove a link on positive evidence
+        return list(deployments)
 
 
 _POOL_BY_ID = {}                       # router deployment id -> its pool (key env name, upstream model): what a success or failure event of that deployment is filed under
@@ -1195,6 +1278,7 @@ class QuotaGate(CustomLogger):
         try:
             spent = self._verdict()
             kept = [d for d in healthy_deployments if keep(d, spent)] if spent else healthy_deployments
+            kept = failing_filter(model, kept, request_kwargs=request_kwargs, spent=spent)                  # a link marked failing on its lane is held out, as a spent provider is (the lane's last live link excepted)
             return await meter_gate(kept) if call_meter is not None else kept      # the counter is read at once, not from the 20 s verdict
         except Exception:                                   # noqa: BLE001 - never remove on an error
             return healthy_deployments

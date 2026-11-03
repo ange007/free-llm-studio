@@ -635,12 +635,6 @@ def _hold(lane, picked):
     return picked
 
 
-def _step_off(lane, picked):
-    """After the hold, so a held head cannot undo it, on every lane: a head marked failing on this lane (it answered under half of its recent calls here,
-    `model-plan --adapt`) gives way to the first link that may lead, unless it is the lane's last live link (`stability.step_off_failing_head`)."""
-    return _stability.step_off_failing_head(lane.name, lane.tier, picked, lane.pol, lane.heads_taken)
-
-
 def _kept_apart(lane, picked):
     """The test `room_start_fit` leaves a row out by on a lane kept apart from others (role `apart_from`): the row is the model that heads, or really
     serves, one of those lanes (`lane_order.apart_models`, the reading `keep_apart` uses). None when the lane is kept apart from nothing."""
@@ -680,7 +674,21 @@ def _audition(lane, picked):
     return picked
 
 
-PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _step_off, _serve, _apart, _audition)
+def _one_per_model(lane, picked):
+    """No two links of one chain are one deployment (`limits.deployment_id`: the same endpoint, key and model under two spellings): the first
+    stays. The pool carries one row per deployment already (`limits.one_per_deployment`); this holds for a row a later pass brought in."""
+    seen, out = set(), []
+    for row in picked:
+        key = _limits.deployment_id(row)
+        if key in seen:
+            print("   %s: %s is the same deployment as a link ahead of it - removed" % (lane.name, str(row.get("id"))[:44]))
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
+PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _serve, _apart, _audition, _one_per_model)
 
 
 def _room_start_weights(lane, picked):

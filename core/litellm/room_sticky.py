@@ -417,6 +417,15 @@ def failed_start(key, lane, start):
         _release(key, lane, pin, "a request started there and failed altogether")
 
 
+def _mark_pinned(kwargs):
+    """Say on the request's own metadata dict that the room has a pin (`rig_pinned`); a request with no such dict gets none (no argument is invented for it)."""
+    for name in ("litellm_metadata", "metadata"):
+        meta = kwargs.get(name)
+        if isinstance(meta, dict):
+            meta["rig_pinned"] = True
+            return
+
+
 def _install():
     original = Router.acompletion
 
@@ -428,6 +437,8 @@ def _install():
         if act is None:
             return await original(self, model, messages, stream=stream, **kwargs)
         key, lane, chain, start, plan = act
+        if key in _PINS:
+            _mark_pinned(kwargs)                             # the quota gate never makes a pinned call the probe of a held link (`quota_gate.failing_filter`)
         if plan is not None:
             try:
                 stamp(self, kwargs, lane, start, plan, key not in _PINS)

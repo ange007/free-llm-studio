@@ -311,7 +311,7 @@ SERVED_MIN_ANSWERED = 0.5
 # challenger) takes the head only when it answers at least SERVED_MIN_ANSWERED + this margin of its attempts, so a ratio near the line does not flip the
 # head every run (each flip is a proxy restart and a lost prompt cache).
 SERVED_RESTORE_MARGIN = 0.15
-# A lane's head that fails its calls is stepped off it by the same numbers, live (`answering`, policy `head_failing:`): `model-plan --adapt` marks a (lane, deployment)
+# A lane's head that fails its calls is held out of its candidate list by the same numbers, live (`answering`, policy `head_failing:`; `quota_gate.failing_filter`): `model-plan --adapt` marks a (lane, deployment)
 # `failing` when it answered under SERVED_MIN_ANSWERED of at least SERVED_MIN_ATTEMPTS calls in the last HEAD_FAILING_WINDOW_MINUTES, and clears the mark only after
 # HEAD_FAILING_DWELL_MINUTES and at SERVED_MIN_ANSWERED + SERVED_RESTORE_MARGIN; a mark with no calls to judge it by is let go after HEAD_FAILING_MAX_AGE_HOURS.
 HEAD_FAILING_WINDOW_MINUTES = 60

@@ -169,7 +169,7 @@ try:
 
     works = {"failed": "", "lead": True, "gaps": []}
     stability.head_failed = lambda item, name, pol, limit: works["failed"]
-    stability.may_lead = lambda item, lane, pol, failing=True: works["lead"]
+    stability.may_lead = lambda item, lane, pol: works["lead"]
     ordering.head_gaps = lambda item, name, tier, pol: list(works["gaps"])
 
     def run(head_since, picked=None, taken=None, counted="groq"):
@@ -209,15 +209,15 @@ try:
     print("4. the pipeline")
     with open(os.path.join(HERE, "..", "litellm", "modelplan", "chain.py"), encoding="utf-8") as fh:
         source = fh.read()
-    hold = source[source.index("def _hold(lane, picked):"):source.index("def _step_off(lane, picked):")]
+    hold = source[source.index("def _hold(lane, picked):"):source.index("def _kept_apart(lane, picked):")]
     check("`_hold` runs it last, after hold_members, hold_head and measured_head_first, and not for an urgent lane",
           hold.index("keep_head_tenure") > hold.index("measured_head_first") > hold.index("hold_head") > hold.index("hold_members")
           and hold.index("keep_head_tenure") > hold.index("URGENT"))
     check("... with the provider this lane is counted on (the run's HEAD_COUNT delta since the lane began)",
           "counted=counted" in hold and "lane.counts_before" in hold and "counts_before=dict(_state.HEAD_COUNT)" in source)
     passes = source[source.index("PASSES = ("):]
-    check("the failing, not-serving and apart passes still run after `_hold`",
-          passes.index("_hold") < passes.index("_step_off") < passes.index("_serve") < passes.index("_apart"))
+    check("the not-serving and apart passes still run after `_hold`",
+          passes.index("_hold") < passes.index("_serve") < passes.index("_apart") and "_step_off" not in passes)
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 

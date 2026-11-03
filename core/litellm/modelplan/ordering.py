@@ -8,7 +8,6 @@ import plan_gate
 import provider_map
 from gateway_store import lane_chain
 
-from modelplan import answering as _answering
 from modelplan import eligibility as _eligibility
 from modelplan import evidence as _evidence
 from modelplan import lane_rules as _lane_rules
@@ -193,15 +192,14 @@ def bound_leg(item, name, pol, now=None):
     return "late" if (late.get(_route_of(item)) or late.get(str(item.get("id") or ""))) and bound <= _settings.LINK_TIMEOUT_SECONDS else ""
 
 
-def head_blocked(item, name, pol, evidence=True, failing=True):
-    """A route that cannot lead whatever it is rated: fails at our size, local, paid on a lane where paid only falls back, named unfit for agent work by the
-    policy, or marked failing on this lane (`answering.head_failing`; `failing=False` reads it as a route that may still lead, for the lane's last live link).
+def head_blocked(item, name, pol, evidence=True):
+    """A route that cannot lead whatever it is rated: fails at our size, local, paid on a lane where paid only falls back, or named unfit for agent work by the
+    policy. A failing mark is not read here: it is load-dependent, so it is a hold at call time (`quota_gate`), not a fact of the order.
     On a room lane also: a day's allowance a room spends in minutes, and no fresh evidence that it answers (`answer_evidence`). The evidence leg is for who may
-    START leading (`head_failed` passes `evidence=False`, so a live head is not dropped for a quiet window); the failing mark is the live head's own calls, and drops it."""
+    START leading (`head_failed` passes `evidence=False`, so a live head is not dropped for a quiet window)."""
     paid = {p for p, ok in ((pol or {}).get("paid") or {}).items() if ok}
     loop = _scoring.is_loop(name, pol)
     return bool(_evidence.big_unusable(item) or provider_map.is_local(item.get("provider"))
-                or (failing and _answering.head_failing(item, name))
                 or (loop and item.get("_below_room_floor"))    # a day's allowance a room spends in minutes
                 or (loop and evidence and _evidence.answer_evidence(item, pol) == "")
                 or (loop and evidence and over_lane_bound(item, name, pol))
@@ -222,7 +220,6 @@ def head_order(name, rows, pol, use_outcomes=None):
     tier = _lane_rules.lane_tier(name, pol)
     speed_first = tuple(_scoring.role(name, pol)["rank"])[:1] == ("speed",)
     usable = [(i, r) for i, r in enumerate(rows) if not head_blocked(r, name, pol)]
-    usable = usable or [(i, r) for i, r in enumerate(rows) if not head_blocked(r, name, pol, failing=False)]    # a failing route leads only as the lane's last live link
     if not usable:
         return []
     classes = {i: _scoring.quality_class(r, name, tier) for i, r in usable}
@@ -328,8 +325,6 @@ def floor_reason(name, tier, rows, pol, bar=None):
             why = "named unfit for agent work"
         elif _evidence.big_unusable(row):
             why = "fails at our request size"
-        elif _answering.head_failing(row, name):
-            why = "fails most of its recent calls on this lane"
         elif over_lane_bound(row, name, pol):
             why = "answers, but slower than this lane's %g s bound" % lane_head_bound(name, pol)
         elif _evidence.answer_evidence(row, pol) == "":
@@ -647,8 +642,6 @@ def lead_reasons(item, name, pol):
             out.append("unproven")
     if _evidence.big_unusable(item):
         out.append("fails at our request size")
-    if _answering.head_failing(item, name):
-        out.append("failing its recent calls on this lane (marked by `--adapt`)")
     leg, bound = bound_leg(item, name, pol), lane_head_bound(name, pol)          # the-planner-reads-a-heads-latency-tail
     if leg == "p95":
         out.append("real p95 %.0f s over the %.0f s head bound" % (read_p95(item, name, pol), bound))

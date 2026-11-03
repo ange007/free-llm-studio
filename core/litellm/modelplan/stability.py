@@ -1,5 +1,5 @@
 """`modelplan.stability` - what keeps a lane steady from one plan to the next: widening a lane that came out too short (`widen_lane`, `widen_blocker`,
-`widen_report`), settling ties, holding the live head and the live members until `plan_gate` says they may go (`hold_head`, `hold_members`), who may lead and the head that fails its calls giving way (`may_lead`, `step_off_failing_head`), the urgent order of a caller that
+`widen_report`), settling ties, holding the live head and the live members until `plan_gate` says they may go (`hold_head`, `hold_members`), who may lead (`may_lead`), the urgent order of a caller that
 measured a lane dead (`parse_urgent`, `urgent_order`). Level 7: it may import levels 0-6 and no module of its own level.
 """
 
@@ -215,10 +215,8 @@ def settle_ties(name, tier, picked, pol):
 
 
 def head_failed(item, name, pol, limit):
-    """Why this current head may no longer be kept, or "": marked failing on this lane (`answering.head_failing`, any lane), unusable
+    """Why this current head may no longer be kept, or "": unusable
     (`head_blocked`), resting under `model-health`, or a recent failure share over `limit` backed by enough evidence to be believed."""
-    if _answering.head_failing(item, name):
-        return "it is failing its recent calls on this lane"
     # the unfit / big-size rules are room-lane rules
     if _scoring.is_loop(name, pol) and _ordering.head_blocked(item, name, pol, evidence=False):
         return "it can no longer lead (spent, unusable or unfit)"
@@ -232,14 +230,14 @@ def head_failed(item, name, pol, limit):
     return ""
 
 
-def may_lead(item, lane, pol, failing=True):
+def may_lead(item, lane, pol):
     """Can this candidate head `lane` at all: the same admission the ranking applies to a head.
 
-    Not blocked (`head_blocked`: fails at our size, spent window, no fresh answer, a day too small to carry a room, failing its recent calls here -
-    `failing=False` leaves that one out), and on the lane's floor - a room lane takes only a model rated at or above `min_quality`
+    Not blocked (`head_blocked`: fails at our size, spent window, no fresh answer, a day too small to carry a room),
+    and on the lane's floor - a room lane takes only a model rated at or above `min_quality`
     (`quality_class` 0), any other lane one that clears the floor without the free relief (`clears_strict_floor`). Never decided by what stands behind it."""
     tier = _lane_rules.lane_tier(lane, pol)
-    if _ordering.head_blocked(item, lane, pol, failing=failing):
+    if _ordering.head_blocked(item, lane, pol):
         return False
     if _scoring.is_loop(lane, pol):
         return _scoring.quality_class(item, lane, tier) == 0
@@ -269,7 +267,7 @@ def _head_band(name, tier, picked, pol):
 def room_start_fit(name, tier, picked, pol, kept_apart=None):
     """The rows of lane `name`'s chain `picked` a NEW room may start on (`room_start`), head first: the head, and every link the planner would let
     lead the lane in its place by the head's own admission - `may_lead` admits it (the floor, the head bound, an answer seen lately, a day a room does not
-    spend in minutes, not failing here), it is in the band of the row that heads the lane (`_head_band`: its quality class or better, within `TIE_WINDOW`
+    spend in minutes), it is in the band of the row that heads the lane (`_head_band`: its quality class or better, within `TIE_WINDOW`
     points of ITS rating), no measured requirement is missing (`ordering.head_gaps`: a measured tool call where the role needs one), its account's window
     is not used up (`_spent`) and it is not the model of a lane this one is kept apart from (`kept_apart(row)`). What a head is held to for being ONE
     row that carries a whole lane is not asked of a link a room merely starts on: no lead penalty (tool rate, tokens a minute, the day's allowance: the
@@ -287,39 +285,6 @@ def room_start_fit(name, tier, picked, pol, kept_apart=None):
             continue
         fit.append(row)
     return fit
-
-
-def step_off_failing_head(name, tier, picked, pol, heads_taken=None):
-    """The chain with a head that is marked failing on this lane (`answering.head_failing`: it answered under half of its recent calls here) behind it:
-    the first link that `may_lead` takes the head, and the failing one goes to the tail of the working links, ahead of the local floor - kept, never removed
-    (a provider that is `midchain_unsafe` may not sit behind a link, so there it leaves the chain, as `_cut_midchain` would have it). When no link may lead,
-    the failing head stays: the lane's last live link is never skipped. A room lane's contenders (`head_order`) already leave such a head out; this is the
-    same decision for a lane that has no contenders (a condenser, a lane of one completion per call) and for a head a hold put back."""
-    if len(picked) < 2 or pol is None or not _answering.head_failing(picked[0], name):
-        return picked
-    ready = next((r for r in picked[1:] if may_lead(r, name, pol)), None)
-    head = picked[0]
-    if ready is None:
-        print("   %s: %s is failing its recent calls, but no link may lead - it stays, the lane's last live link" % (name, str(head.get("id"))[:40]))
-        return picked
-    rest = [r for r in picked[1:] if r is not ready]
-    unsafe = set(pol.get("midchain_unsafe") or ()) if name not in _state.TOOLS_OPTIONAL_TIERS else set()
-    behind = [] if head.get("provider") in unsafe else [head]
-    cut = next((i for i, r in enumerate(rest) if provider_map.is_local(r.get("provider"))), len(rest))
-    out = _ordering.spread_providers(name, [ready] + rest[:cut] + behind + rest[cut:], pol)
-    rules = _answering.head_failing_rules(pol)
-    print("   %s: %s leads - %s is failing its recent calls on this lane (answered under %.0f%% of them, or ran out its time on clearly over %.0f%%)%s"
-          % (name, str(ready.get("id"))[:40], str(head.get("id"))[:40], 100 * rules["answered_min"], 100 * rules["timeout_max"],
-             "" if behind else " and may not stand behind a link"))
-    old, new = str(head.get("provider") or ""), str(ready.get("provider") or "")
-    if _scoring.is_loop(name, pol) and old != new:                # the head count the lanes are kept apart by follows the head (as `hold_head` and `keep_apart` do)
-        _state.HEAD_COUNT[old] = max(0, _state.HEAD_COUNT.get(old, 0) - 1)
-        _state.HEAD_COUNT[new] = _state.HEAD_COUNT.get(new, 0) + 1
-        if heads_taken is not None:
-            if not _state.HEAD_COUNT[old]:
-                heads_taken.discard(old)
-            heads_taken.add(new)
-    return out
 
 
 def clearly_better(challenger, head, name, tier, pol, margin):
@@ -434,10 +399,10 @@ def keep_head_tenure(name, tier, picked, pol, heads_taken=None, now=None, counte
     Measured 2026-10-26 on the reference gateway, 7 days of config.yaml: 222 head changes, 89 of them back to a head that had left the lane
     in the 6 h before. `hold_head` let them through because its dwell counts from `since`, and a member of many days that took the head an
     hour ago had "served" it; 166 of the 222 left no `replaces` line at all (an ordering pass, or a provider another lane's head took).
-    Whatever pass moved the head, it is put back here when it still works: it is still in the chain, not failing (`head_failed`), still
+    Whatever pass moved the head, it is put back here when it still works: it is still in the chain, still working (`head_failed`), still
     admitted to lead (`may_lead`), lacks no measured requirement (`ordering.head_gaps`), and no lane planned before this one took its
-    provider for its own head (diversity, as `hold_head` keeps it). The passes after this one still judge it: a head failing its calls steps
-    off (`step_off_failing_head`), one that did not serve gives way (`served`), and a lane kept apart from another lane's head stays apart.
+    provider for its own head (diversity, as `hold_head` keeps it). The passes after this one still judge it: one that did not serve
+    gives way (`served`), and a lane kept apart from another lane's head stays apart.
     A head with no `head_since` led before the record and has served its tenure. Nothing here names a provider or a model.
 
     `counted` is the provider this lane's head is counted on in this run's `HEAD_COUNT` (None: the lane is not counted, as for a lane
@@ -561,4 +526,4 @@ def urgent_order(name, picked):
         return picked[1:] + picked[:1]
     return picked
 
-__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'room_start_fit', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report', 'within_bound']
+__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'room_start_fit', 'settle_ties', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report', 'within_bound']

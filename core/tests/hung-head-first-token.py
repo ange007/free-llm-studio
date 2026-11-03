@@ -304,7 +304,7 @@ spend = ([[HEAD, NOW - 600 - i, None, "review", "timeout"] for i in range(12)]  
          + [[HEAD, NOW - 900 - i, 200.0, "review", "ok"] for i in range(2)]
          + [[LINK, NOW - 600 - i, 20.0, "review", "ok"] for i in range(12)])
 report = lp.adapt_cfg(cfg, lp.build_stats(spend, {}), NOW, fail_rules=rules)
-check("12 stamped timeouts of 14 calls mark the head failing on `review` (the planner's `head_blocked` then steps it down), and not the link",
+check("12 stamped timeouts of 14 calls mark the head failing on `review` (the gateway then holds it out of the lane), and not the link",
       lp.failing(cfg) == {("review", HEAD): True}, lp.failing(cfg))
 stats = lp.build_stats([[EMPTY, NOW - 10, None, "review", "empty"], [EMPTY, NOW - 20, 3.0, "review", "ok"]], {})
 check("an empty answer is a failure of the lane's mark and never a timeout (no growth, no slow flag)",

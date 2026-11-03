@@ -3,6 +3,21 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-03 — a failing head is a gateway hold at call time, not a reason to reorder a chain
+
+Measured on the reference gateway (7 days to 2026-11-03): the planner changed the heads of the main lanes 26-37 times a day, and the failing mark was one of the loop's inputs - a head carries the load, collects the
+refusals and loses the head, and the next one inherits them. A mark is load-dependent evidence, so it belongs where the load is: the gateway, at call time, the way a key or a model after a 429 is held.
+
+* **`quota_gate.failing_filter`**: a link `model-plan --adapt` marks failing on its lane (`model_info.adapt.failing`, read from config.yaml by `live_timeout.failing_links` at call time, within
+  `READ_EVERY` seconds) is left out of that lane's candidate list; the call goes to the next link. No config rewrite, no replan, no restart. A lane whose every link is marked holds none. One journal line per change.
+* **The hold is half open** (`quota_gate.TRICKLE_SECONDS`, 300): one call per (lane, link) per 5 minutes goes to a held link - at most 12 probes an hour, enough for the share rule's 5 calls; a call that has a pin
+  (`rig_pinned` on its metadata from `room_sticky`, or a sticky-class caller started at a chosen link) is never the probe; with every other link of the lane marked, spent or held the link stays usable.
+* **The mark and its clearing rules are unchanged** (`latency_plan.failing_verdict`: the hour's answered share, the 6 h Wilson timeout leg, dwell, restore margin, max age) - and a flip is written at once.
+* **Deleted**: `stability.step_off_failing_head` and its chain pass, `answering.head_failing`, `state.ADAPT_FAILING` and the planner's load of the marks, the `failing` leg of `ordering.head_blocked` / `stability.may_lead` / `head_failed`,
+  the `--adapt` exit that asked `quota-replan` for a replan (`latency_plan.ADAPT_REPLAN`, `ADAPT_LANES_LINE`, `write.replan_lanes`) and `quota-replan`'s retry of it, and the 30-minute reorder gap (`REORDER_GAP`,
+  `last_reorder`; a slow flag keeps its two-hour `DWELL`).
+* `tests/failing-head-hold.py`; `tests/head-failing.py`, `tests/adapt-slow-no-replan.py` and the tests that set a mark on the planner follow.
+
 ## 2026-11-01 (e) — a model one account refuses is refused on that account, not the account; the marked lanes ask their head once
 
 Measured the same day: an account answered one model 200 and two others 402 "this model is not included in your free usage" - the quota gate

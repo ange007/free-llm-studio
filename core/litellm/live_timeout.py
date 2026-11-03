@@ -17,6 +17,8 @@ the router holds - in place, the ids untouched. Measured 2026-10-26 on the refer
 changes in 7 days (552 snapshots of config.yaml) moved an rpm/tpm share, so that drift alone asked for a restart every 6 h
 (`litellm-reload`'s former RELOAD_SOFT_MAX_SECONDS) for as long as the planner ran.
 
+A failing mark (`model_info.adapt.failing`) is read the same way and is a hold, not a reason to re-plan (`failing_links`; `quota_gate.failing_filter` leaves the link out of the candidate list).
+
 Fails open: a file that is missing, unreadable or without the row gives None and the row's own in-memory
 value stands. `litellm-reload` leaves `timeout`, `rpm`, `tpm` (and `model_info.adapt`) out of what needs a restart, so
 such a write never causes one; a restart that happens anyway loads the same values natively.
@@ -40,6 +42,8 @@ _boxes = {}                         # (model_name, litellm model) -> the row's t
 _budgets = {}                       # lane -> the wall clock of one request on it (model_info.chain_budget: the planner's, for a lane that waits for its answer)
 _rates = {}                         # (model_name, litellm model) -> {"rpm": n, "tpm": n}: the numbers the row carries (none: {})
 _starts = {}                        # (model_name, litellm model) -> {mode: weight}: the row's `model_info.room_start` (a room may start there), not marked failing
+_links = {}                         # lane -> [config row]: every row of the lane (the trickle asks whether another link of it is usable)
+_failing = {}                      # lane -> {litellm model}: the links `model-plan --adapt` marks failing on it (not the lane's last live link): held at call time
 _stamp = None                       # (mtime, size) the index was built from
 RATES_MARK = "_free_llm_rates_stamp"  # the attribute on a Router that names the `_stamp` whose rates it has taken
 _checked = 0.0
@@ -150,8 +154,34 @@ def starts_of(config):
     return out
 
 
+def links_of(config):
+    """{lane: [row]}: every row of the parsed config under its lane (`code-fb2` is lane `code`), the row as the config has it. Read by `quota_gate.failing_filter` to
+    ask whether another link of a lane is usable, with the same books it filters by."""
+    out = {}
+    for row in (config or {}).get("model_list") or []:
+        if isinstance(row, dict):
+            out.setdefault(re.sub(r"-fb\d+$", "", str(row.get("model_name") or "")), []).append(row)
+    return out
+
+
+def failing_of(config):
+    """{lane: {litellm model}} from a parsed config: the models `model-plan --adapt` marks failing on that lane (`model_info.adapt.failing` on the lane's rows), which the gateway
+    holds out of the candidate lists at call time (`quota_gate`). A lane whose every model is marked is not in the answer: its last live link is never skipped, so a lane
+    where everything fails keeps its own order. A lane is the group without its `-fbN` (`code-fb2` is lane `code`)."""
+    marked, every = {}, {}
+    for row in (config or {}).get("model_list") or []:
+        if not isinstance(row, dict):
+            continue
+        params = row.get("litellm_params") or {}
+        lane, model = re.sub(r"-fb\d+$", "", str(row.get("model_name") or "")), str(params.get("model") or "")
+        every.setdefault(lane, set()).add(model)
+        if ((row.get("model_info") or {}).get("adapt") or {}).get("failing"):
+            marked.setdefault(lane, set()).add(model)
+    return {lane: models for lane, models in marked.items() if models < every[lane]}
+
+
 def _reload():
-    global _index, _bases, _boxes, _budgets, _rates, _starts, _stamp
+    global _index, _bases, _boxes, _budgets, _rates, _starts, _failing, _links, _stamp
     stat = os.stat(CONFIG)
     stamp = (stat.st_mtime, stat.st_size)
     if stamp == _stamp:
@@ -162,6 +192,11 @@ def _reload():
         config = yaml.load(handle, Loader=loader)                 # noqa: S506 - SafeLoader
     _index, _bases, _boxes, _budgets = index_of(config), bases_of(config), boxes_of(config), budgets_of(config)
     _rates = rates_of(config)
+    try:
+        _failing = failing_of(config)
+        _links = links_of(config)
+    except Exception:                                             # noqa: BLE001 - no marks read: nothing is held, which is how the gateway ran before the marks
+        _failing, _links = {}, {}
     try:
         _starts = starts_of(config)
     except Exception:                                             # noqa: BLE001 - no weights read: no room is spread, every other reading stands
@@ -257,6 +292,26 @@ def start_weights(group, model, now=None):
         return dict(_starts.get((str(group or ""), str(model or ""))) or {})
     except Exception:                                             # noqa: BLE001 - no weight: the room starts where it always did
         return {}
+
+
+def failing_links(group, now=None):
+    """The litellm models config.yaml marks failing on the lane of `group` (`failing_of`), a set; empty when none, the lane's every link is marked, or no file. The gateway holds them
+    out of the candidate lists (`quota_gate.failing_filter`): the call goes to the next link, nothing is re-planned. Read at call time, as the timeout is."""
+    global _checked
+    now = time.time() if now is None else now
+    try:
+        if now - _checked >= READ_EVERY:
+            _checked = now
+            _reload()
+        return set(_failing.get(re.sub(r"-fb\d+$", "", str(group or ""))) or ())
+    except Exception:                                             # noqa: BLE001 - no verdict, nothing held
+        return set()
+
+
+def lane_links(group, now=None):
+    """The config rows of the lane of `group` (`links_of`); [] when none or no file. Read at call time like `failing_links`."""
+    failing_links(group, now)                                     # refreshes the index
+    return list(_links.get(re.sub(r"-fb\d+$", "", str(group or ""))) or ())
 
 
 def hang_cut_line(group, model, timeout):

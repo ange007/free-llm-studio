@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""A tool call written as text is a failed answer of its route: the empty-answer count that already steps a route off a lane sees it.
+"""A tool call written as text is a failed answer of its route: the empty-answer count that already marks a route failing on a lane sees it.
 
 Measured 2026-10-20 on one gateway: a room ended "finished, 0 commits" after a free model answered a tool turn with the call as plain text in
 `content` (no `tool_calls`), so the caller had nothing to run and the route kept its lane. The rule that counts answers that do nothing is the

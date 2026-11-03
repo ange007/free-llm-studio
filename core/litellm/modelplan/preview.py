@@ -57,15 +57,7 @@ def gather(run):
     cat = provider_map.rename_tree(gateway_store.read_json(_settings.CATALOG, strict=True))    # a basket still filed under a former name (registry `aliases`) is the account it names
     pol = _stores.load_policy()
     _state.POLICY_CACHE.update(pol)
-    # The failing marks `--adapt` left on the live rows reach `answering.head_failing` (its slow flags reach nothing).
     lp = _stores.load_module("latency_plan", _stores.installed("latency_plan.py"))    # the latency rules; None: nothing latency-driven happens
-    _state.ADAPT_FAILING.clear()
-    if lp is not None and os.path.exists(gateway_store.CONFIG):
-        try:
-            live = _stores.load_yaml(gateway_store.CONFIG)
-            _state.ADAPT_FAILING.update(lp.failing(live))     # the lanes a deployment fails its recent calls on (`answering.head_failing`)
-        except Exception:                                     # noqa: BLE001 - no marks: the p95 reading stands
-            pass
     tiers = pol.get("tiers") or {}
     if not tiers:
         print("%s has no `tiers` section — there is nothing to plan." % gateway_store.POLICY)
@@ -284,6 +276,9 @@ def build_pool(run):
                 spent_out[prov] = spent_out.get(prov, 0) + 1      # no new member until the reset; a live one stays (`hold_members`)
                 m["_spent"] = hit[0]
             models.append(m)
+    # One row per deployment: two ids one endpoint and one key accept for one model are one route (the second is `_same_as` of the first, and its
+    # evidence is read with the first's). Two rows of one deployment in a chain share a key's limit and fail together: no fallback at all.
+    models = _limits.one_per_deployment(models, lambda line: print("  " + line))
     print("Catalogue: %d models from the enabled services (%s)" % (sum(1 for m in models if not m.get("_spent")), ", ".join(sorted(enabled))))
     for prov, count in sorted(spent_out.items()):
         print("  %s: %d model(s) left out of every lane - its quota window is used up until the reset" % (prov, count))
@@ -424,7 +419,7 @@ def prepare_plan(run):
     run.plan.leads, run.plan.ordered_tiers, run.plan.plan, run.plan.prober, run.plan.scorer, run.plan.store, run.plan.usage_now = leads, ordered_tiers, plan, prober, scorer, store, usage_now
 def lead_block(item, name, tier, pol):
     """Why `item` may not head room lane `name` by the lane's own head rules beyond its lead penalty, in words, or "" when it may
-    (`stability.may_lead`: under the floor, over the head bound, a day a room spends in minutes, no answer seen lately, failing here).
+    (`stability.may_lead`: under the floor, over the head bound, a day a room spends in minutes, no answer seen lately).
     Read while the lane's flags are on the rows. The lead penalty alone counted a route rated under the floor or over the bound as a
     head that passes: measured 2026-10-26 on one gateway, `strong` "passed" on a provider whose only candidate had a p95 of 197 s against 120 s.
     A live member of an account whose quota window is used up (`_spent`, held in its place until the reset) does not pass until the reset."""

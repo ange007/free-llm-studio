@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""A lane's head that fails its calls does not stay head: it is marked failing on that lane and steps down, and comes back when it answers again.
+"""A lane's head that fails its calls is marked failing on that lane (the gateway then holds it out of the lane at call time); the mark clears when it answers again.
 
 Measured 2026-10-23 on one gateway: the head of a condensing lane timed out on 36 of its 37 calls (its fallback answered 116 of 116) and another lane's head on 27 of 28, and both stayed
 head all day: the planner's head rules read latency, a day's reliability and a served share of room lanes, and none of them reads "this deployment answered under half of its calls on this
-lane in the last hour". `model-plan --adapt` (`latency_plan`) marks a (lane, deployment) `failing`; the planner (`ordering.head_blocked`, `stability.step_off_failing_head`,
-`stability.head_failed`) reads the mark; the numbers are one reader (`answering.head_failing_rules`), the demotion of `served` reads them too. Plain assertions: `python3 tests/head-failing.py`.
+lane in the last hour". `model-plan --adapt` (`latency_plan`) marks a (lane, deployment) `failing`; the gateway holds the marked link out of the lane at call time (tests/failing-head-hold.py) and the planner does
+not read the mark; the numbers are one reader (`answering.head_failing_rules`), the demotion of `served` reads them too. Plain assertions: `python3 tests/head-failing.py`.
 
   1. the rules are data: the shipped defaults are the planner's demotion numbers, the policy's `head_failing:` overrides them, a bad value is ignored; `served` reads the same ones
   2. the mark (`latency_plan`): 36 failures of 37 mark the lane's head, 2 of 37 do not, the failures of another lane do not, one failure alone does not; the mark is per (lane, deployment)
-  3. hysteresis: it is not cleared before the dwell, nor between the two shares, is cleared after the dwell on a recovered share, and is let go when nothing can judge it; one reorder gap is shared with the slow flag
+  3. hysteresis: it is not cleared before the dwell, nor between the two shares, is cleared after the dwell on a recovered share, and is let go when nothing can judge it; no reorder gap holds a mark back
   4. the numbers come from the rules handed in (a stricter policy marks what the default does not)
   4b. a lane the route is asked seldom on: under `min_calls` calls, its last `streak` calls failing mark it and as many answering clear it (the evidence of 2026-10-24: a review
      head failed 2 calls of 2 while two links answered 28 and 27); a busy lane is judged by its share alone, so two failures in a row there flip nothing
-  5. the planner: a marked route may not lead and does not head a lane (a room lane's contenders and a lane with none), it goes behind the links that work and stays in the chain, a lane
-     whose every link fails keeps its head (the last live link is never skipped), the mark is the lane's own, and a held head is not kept for it (`head_failed`)
+  5. the planner does not read the mark: with the head (or every link) marked failing the chain keeps its order, `head_blocked`, `head_order`, `head_failed` and the lead reasons say nothing of it, and the
+     step-off pass, `answering.head_failing` and `ADAPT_FAILING` are gone (the hold is the gateway's: tests/failing-head-hold.py)
 """
 import importlib
 import importlib.machinery
@@ -93,11 +93,10 @@ def policy(**overrides):
 
 
 def plan(module, lane, rows, pol, marks=()):
-    """One lane planned the way a run plans it, with the live config's failing marks (`marks`: (lane, route)) set first. Returns the chain."""
+    """One lane planned the way a run plans it; `marks` ((lane, route)) is set the way the planner used to load the live config's failing marks. Returns the chain."""
     lane_rules, state = importlib.import_module("modelplan.lane_rules"), importlib.import_module("modelplan.state")
     state.reset()
-    for mark in marks:
-        state.ADAPT_FAILING[mark] = True
+    state.ADAPT_FAILING = {mark: True for mark in marks}          # what the planner once loaded from the live rows: it reads nothing like it now, so a stand-in changes no order
     tiers = {name: dict(tier) for name, tier in pol["tiers"].items()}
     lane_rules.resolve_lane_rules(rows, pol, tiers)
     picked, _full = module.plan_lane(lane, tiers[lane], [dict(m) for m in rows], pol)
@@ -218,12 +217,11 @@ try:
     check("with no calls to judge it by (a stepped-off head is asked less) the mark stands", lp.failing(marked) == {("condense", HEAD): True})
     lp.adapt_cfg(marked, lp.build_stats([], {}), NOW + 7 * 3600, fail_rules=RULES)
     check("...until it is `max_age` old, then it is let go for a fresh look", lp.failing(marked) == {})
-    # the reorder gap: a flag that changed place 10 minutes ago holds the next one back, and says so
+    # no reorder gap: a mark is a hold, and a hold that waited would keep calling a dead head. A flag that flipped 10 minutes ago (another deployment) holds nothing back.
     held = config()
     held["model_list"][3]["model_info"] = {"adapt": {"slow": True, "flag_at": NOW - 600, "base": 120, "at": NOW - 600}}
     report = lp.adapt_cfg(held, lp.build_stats(spend(36, 1), {}), NOW, fail_rules=RULES)
-    check("one latency-driven reorder per gap: a slow flag that flipped 10 minutes ago holds the mark back", lp.failing(held) == {} and HEAD in report["held"], str(report["held"]))
-    check("...and the mark counts in the gap itself (`last_reorder`)", lp.last_reorder(marked) > 0 and lp.last_reorder(config()) == 0)
+    check("a slow flag that flipped 10 minutes ago does not hold the mark back: it is written in this run, and no `held` list is left", lp.failing(held) == {("condense", HEAD): True} and "held" not in report and not hasattr(lp, "REORDER_GAP") and not hasattr(lp, "last_reorder"), str(report))
 
     # ---- 4. the numbers come from the rules ----------------------------------------------------------------------------------------------
     stricter = answering.head_failing_rules(policy(head_failing={"answered_min": 0.9}))
@@ -288,45 +286,28 @@ try:
     check("`failing_verdict` with no call order (an older caller) keeps the share rule alone: 2 failures of 2 are no evidence",
           lp.failing_verdict(False, 0, 2, RULES) is False and lp.failing_verdict(False, 0, 2, RULES, outcomes=[False, False]) is True)
 
-    # ---- 5. the planner --------------------------------------------------------------------------------------------------------------------
+    # ---- 5. the planner does not read the mark ---------------------------------------------------------------------------------------------
     rows = [model("nim", "alpha", 80), model("mistral", "bravo", 78), model("groq", "charlie", 76)]
     route = importlib.import_module("provider_map").route_prefix
-    alpha_mark = ("code", route("nim") + "alpha")
+    ordering, stability, chain = importlib.import_module("modelplan.ordering"), importlib.import_module("modelplan.stability"), importlib.import_module("modelplan.chain")
     free = plan(module, "code", rows, policy())
     check("fixture: without a mark the best rated route leads the room lane", ids(free)[0] == "alpha", str(ids(free)))
-    marked_chain = plan(module, "code", rows, policy(), marks=[alpha_mark])
-    check("a route marked failing on a room lane does not lead it: the next contender does, and the marked one is still in the chain (a fallback, never removed)",
-          ids(marked_chain)[0] != "alpha" and "alpha" in ids(marked_chain), str(ids(marked_chain)))
-    other_lane = plan(module, "code", rows, policy(), marks=[("strong", route("nim") + "alpha")])
-    check("the mark is the lane's own: the same route marked on another lane still leads this one", ids(other_lane)[0] == "alpha", str(ids(other_lane)))
-    state.reset()
-    clean = module.head_blocked(dict(rows[0]), "code", policy())
-    state.ADAPT_FAILING[alpha_mark] = True
-    check("`head_blocked` says it (and `failing=False` reads it as a route that may still lead), and `head_order` leaves it out of the contenders",
-          clean is False and module.head_blocked(dict(rows[0]), "code", policy()) is True and module.head_blocked(dict(rows[0]), "code", policy(), failing=False) is False
-          and "alpha" not in [r["id"] for r in module.head_order("code", [dict(r) for r in rows], policy())])
-    state.reset()
-    state.ADAPT_FAILING.update({("code", route("nim") + "alpha"): True, ("code", route("mistral") + "bravo"): True, ("code", route("groq") + "charlie"): True})
-    check("a lane whose every link is marked still has contenders (`head_order`: the last live link may lead), and its head is not stepped off",
-          [r["id"] for r in module.head_order("code", [dict(r) for r in rows], policy())] != [] and ids(plan(module, "code", rows, policy(), marks=list(state.ADAPT_FAILING)))[0] == "alpha")
-    only = plan(module, "code", rows[:1], policy(), marks=[alpha_mark])
-    check("a lane with ONE link keeps it as head, marked or not (the last live link is never skipped)", ids(only)[:1] == ["alpha"], str(ids(only)))
-    free_c = plan(module, "condense", rows, policy())
-    head0 = ids(free_c)[0]
-    mark_c = ("condense", route(next(m["provider"] for m in rows if m["id"] == head0)) + head0)
-    stepped = plan(module, "condense", rows, policy(), marks=[mark_c])
-    check("a lane with no contenders (a condenser: not a room lane) steps its marked head down too: another link leads, the marked one stays in the chain behind the links that work",
-          ids(stepped)[0] != head0 and head0 in ids(stepped) and all(ids(stepped).index(head0) > ids(stepped).index(other) for other in ids(stepped) if other not in (head0,)), "%s -> %s" % (ids(free_c), ids(stepped)))
-    all_c = plan(module, "condense", rows, policy(), marks=[("condense", route(m["provider"]) + m["id"]) for m in rows])
-    check("...and when every link of it is marked the head stays", ids(all_c)[0] == head0, str(ids(all_c)))
-    state.reset()
-    state.ADAPT_FAILING[alpha_mark] = True
-    check("`head_failed` gives a marked live head up, and a clean one is kept",
-          "failing" in module.head_failed(dict(rows[0]), "code", policy(), 0.4) and module.head_failed(dict(rows[1]), "code", policy(), 0.4) == "")
-    state.reset()
-    state.ADAPT_FAILING[("condense", route("nim") + "alpha")] = True
-    check("...on a lane that is not a room lane as well", "failing" in module.head_failed(dict(rows[0]), "condense", policy(), 0.4))
-    check("the lead reasons name it (the report says why a route does not lead)", any("failing" in why for why in module.lead_reasons(dict(rows[0]), "condense", policy())))
+    for lane in ("code", "condense"):
+        base = plan(module, lane, rows, policy())
+        marked_head = {(lane, route(next(m["provider"] for m in rows if m["id"] == ids(base)[0])) + ids(base)[0])}
+        same = plan(module, lane, rows, policy(), marks=marked_head)
+        every = plan(module, lane, rows, policy(), marks=[(lane, route(m["provider"]) + m["id"]) for m in rows])
+        check("%s: the order of the chain is the same with the head marked failing on the lane (the gateway holds it at call time, `tests/failing-head-hold.py`), and with every link marked" % lane,
+              ids(same) == ids(base) and ids(every) == ids(base), "%s %s %s" % (ids(base), ids(same), ids(every)))
+    check("a route marked failing on a room lane still heads it: `head_blocked` and `head_order` do not read the mark",
+          module.head_blocked(dict(rows[0]), "code", policy()) is False and ids(module.head_order("code", [dict(r) for r in rows], policy()))[0] == "alpha")
+    check("the step-off is gone: no `step_off_failing_head` in the stability rules, no `_step_off` pass in the chain, no `head_failing` reader, no `ADAPT_FAILING` singleton, no `failing` leg on `head_blocked` or `may_lead`",
+          not hasattr(stability, "step_off_failing_head") and not hasattr(chain, "_step_off") and not hasattr(answering, "head_failing") and "ADAPT_FAILING" not in state.SINGLETONS
+          and "failing" not in ordering.head_blocked.__code__.co_varnames[:ordering.head_blocked.__code__.co_argcount] and "failing" not in stability.may_lead.__code__.co_varnames[:stability.may_lead.__code__.co_argcount])
+    state.ADAPT_FAILING = {("code", route("nim") + "alpha"): True}
+    check("`head_failed` does not give a marked live head up either (it asks about the head's spent, resting and reliability)",
+          module.head_failed(dict(rows[0]), "code", policy(), 0.4) == "", module.head_failed(dict(rows[0]), "code", policy(), 0.4))
+    check("the lead reasons do not name a mark", not any("failing" in why for why in module.lead_reasons(dict(rows[0]), "condense", policy())))
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 
