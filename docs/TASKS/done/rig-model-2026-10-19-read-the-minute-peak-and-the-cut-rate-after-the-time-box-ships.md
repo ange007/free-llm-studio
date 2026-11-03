@@ -1,4 +1,6 @@
 ---
+status: superseded
+superseded_by: "docs/research/2026-11-03-model-selection-plan.md S5 (paced day buckets) and S7 (rpm-per-key head cap)"
 severity: medium
 priority: P2
 estimate_h: 2

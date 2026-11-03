@@ -1,7 +1,8 @@
 ---
 id: rig-room-2026-11-01-repeat-reads-are-a-quarter-of-all-room-actions
 project: free-llm-studio
-status: proposed
+status: superseded
+superseded_by: "docs/research/2026-11-03-room-efficiency-plan.md step 5 (file-view range cap + dedupe after simulating observation bytes)"
 priority: P3
 severity: moderate
 source: measurement

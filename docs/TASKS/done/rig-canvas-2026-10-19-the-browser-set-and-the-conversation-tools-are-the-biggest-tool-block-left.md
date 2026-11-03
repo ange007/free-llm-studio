@@ -1,4 +1,6 @@
 ---
+status: superseded
+superseded_by: "docs/research/2026-11-03-room-efficiency-plan.md step 6 (tool trimming per profile)"
 id: rig-canvas-2026-10-19-the-browser-set-and-the-conversation-tools-are-the-biggest-tool-block-left
 project: free-llm-studio
 source: measurement

@@ -1,7 +1,8 @@
 ---
 id: rig-dispatch-2026-10-31-a-budget-cut-stage-of-a-stage-gets-one-heir-before-the-owner
 project: free-llm-studio
-status: proposed
+status: superseded
+superseded_by: "docs/research/2026-11-03-task-lifecycle-plan.md step C (owner 2026-11-03: a burned depth-2 stage re-cuts its parent once, not one heir)"
 priority: P1
 evidence:
   - "2026-10-31 inbox: 5 'ladder' parks are action-budget cuts of a stage of a stage after ONE room (00597cf4 233/220, 2ef79c5b 263/240, ecc9da92 244/240, 291f4a31 243/240, 14c1f796 265/240); none got the last-chance or strong-peer attempt; every branch held partial work"
