@@ -128,7 +128,9 @@ def test_an_estimate_above_the_setting_is_a_note_that_makes_the_scout_split_firs
 
 
 def test_the_limit_is_a_registered_setting_and_the_dispatcher_reads_the_same_rule():
-    entry = settings.BY_KEY[ready.SETTING]
+    live = conftest.registry()                       # the settings module `ready` reads at call time, pointed at this test's own EMPTY store (never the host's: CT 109 holds the owner's 8)
+    assert not os.path.exists(live.STORE) and not os.path.exists(live.STORE_RO), "the default is asserted against an empty store"
+    entry = live.BY_KEY[ready.SETTING]
     assert (entry.default, entry.kind, entry.group) == (6, "int", "work") and ready.split_above_hours() == entry.default
     assert ready.split_above_hours(9) == 9.0
     big, small = "---\nid: a\nestimate_h: 24\n---\n\n# A\n", "---\nid: a\nestimate_h: 2\n---\n\n# A\n"

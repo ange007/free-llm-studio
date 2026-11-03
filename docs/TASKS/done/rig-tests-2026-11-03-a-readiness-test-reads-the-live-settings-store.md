@@ -1,7 +1,9 @@
 ---
 id: rig-tests-2026-11-03-a-readiness-test-reads-the-live-settings-store
 project: free-llm-studio
-status: proposed
+status: done
+resolved_on: 2026-11-04
+outcome: "the test takes the settings module through conftest.registry() (imported and pointed at the test own empty store, the one taskready reads at call time) and asserts the store is absent before the default. Could not reproduce the red on CT 109 in two narrow runs of the old file (it passes there when the module was not purged first); the fix removes the dependence on import order."
 priority: P3
 severity: minor
 source: measurement
