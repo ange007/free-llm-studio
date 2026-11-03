@@ -337,6 +337,7 @@ ROUTED = {
     "rig-core/rigcore/common/taskdone.py": ("$TREV", "$HREV", "TASKS_REF"),
     "rig-core/rigcore/common/taskfile.py": ("$TREV",),
     "rig-core/rigcore/merge/policy.py": ("$TREV",),
+    "rig-core/rigcore/gate/followups.py": ("$TREV",),
     "rig-core/rigcore/state/inputs.py": (", sha,",),
     "host-scripts/overseer_facts.py": ("rev,",),
 }

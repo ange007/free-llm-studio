@@ -74,12 +74,12 @@ def _gate(bridge, manifests, sk, project="libs/php-foundation"):
 
 def test_manifests_decide_the_runner(bridge):
     m = bridge.module
-    for files, want in ((COMPOSER_AND_XML, {"npm": False, "php": True, "e2e": False}),
-                        ({"phpunit.xml.dist": "<phpunit/>"}, {"npm": False, "php": True, "e2e": False}),
-                        (PACKAGE_TEST, {"npm": True, "php": False, "e2e": False}),
-                        (dict(PACKAGE_TEST, **COMPOSER_AND_XML), {"npm": True, "php": True, "e2e": False}),
+    for files, want in ((COMPOSER_AND_XML, {"npm": False, "php": True, "e2e": False, "typecheck": False, "build": False}),
+                        ({"phpunit.xml.dist": "<phpunit/>"}, {"npm": False, "php": True, "e2e": False, "typecheck": False, "build": False}),
+                        (PACKAGE_TEST, {"npm": True, "php": False, "e2e": False, "typecheck": False, "build": False}),
+                        (dict(PACKAGE_TEST, **COMPOSER_AND_XML), {"npm": True, "php": True, "e2e": False, "typecheck": False, "build": False}),
                         ({"package.json": "{}", "composer.json": json.dumps({"scripts": {"lint": "x"}})},
-                         {"npm": False, "php": False, "e2e": False})):
+                         {"npm": False, "php": False, "e2e": False, "typecheck": False, "build": False})):
         m.oh_post = lambda path, body, files=files: {"stdout": _manifests(**files)}
         assert m.project_runners("libs/x", "task/x") == want, files
     m.oh_post = lambda path, body: {"stdout": "git: not a repository"}

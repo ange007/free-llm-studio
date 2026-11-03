@@ -237,7 +237,7 @@ def test_a_project_without_a_test_e2e_script_is_gated_as_before(bridge, monkeypa
 def test_the_manifest_probe_tells_a_browser_suite_from_none(bridge):
     m = bridge.module
     m.oh_post = lambda path, body: {"stdout": "@@@package.json\n%s\n@@@END\n" % PACKAGE}
-    assert m.project_runners("components/pie-js", "task/x") == {"npm": True, "php": False, "e2e": True}
+    assert m.project_runners("components/pie-js", "task/x") == {"npm": True, "php": False, "e2e": True, "typecheck": False, "build": False}
     m.oh_post = lambda path, body: {"stdout": "@@@package.json\n%s\n@@@END\n" % json.dumps({"scripts": {"test": "x"}})}
     assert m.project_runners("components/x", "task/x")["e2e"] is False
 

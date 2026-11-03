@@ -1,7 +1,7 @@
 ---
 id: rig-gate-2026-11-02-a-library-merges-with-a-build-that-does-not-build
 project: free-llm-studio
-status: proposed
+status: done
 priority: P1
 severity: major
 source: measurement
@@ -26,3 +26,12 @@ named follow-up no task carries.
 ## Out of scope
 
 Switching consumer_checks on (its own task); applications' gate plans.
+
+## Outcome
+
+Done on branch `fix/library-gate-builds` (2026-11-03). `rigcore.gate.builds` adds the library's `typecheck` (else `build` when it has only that) to
+`gate.tests._component_gate_run` beside `unit`; a red one holds the merge with its own line, a typecheck red with the same errors on the canonical base is
+forgiven, a stage 0, a docs/test-only diff and a red unit run earn none, an application keeps its plan. `rigcore.gate.followups` reads a changed spec's
+`FOLLOW_UPS = [...]` and puts a file no task names on the merge card (`test_follow_ups`). Measured on efi (app host): unit 495 s, typecheck 46 s, build 147 s
+(exclusive heavy lock) - typecheck chosen. Tests: tests/test_library_gate_builds_2026_11_02.py. Rule: docs/OPERATOR.md "A library's own gate proves it compiles".
+Not covered: a multi-package workspace library (the workspace path runs per-package unit only).

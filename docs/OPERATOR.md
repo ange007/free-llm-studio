@@ -111,6 +111,18 @@ Where things are:
 - Apply: the owner is `rigcore.gate.consumers` (measure from `gate.tests.gate_run`, read by `merge_gate`); a new edge kind is a change to
   `shared-map-gen`, not a special case. Needs the serverkit image rebuilt (`/consumer-suite`) and the app-host scripts shipped before `shadow`.
 
+### A library's own gate proves it compiles (2026-11-03)
+- Rule: besides `unit`, a library's (`records.is_library_project`: `components/*`, `libs/*`, the consumer check's own definition) gate runs its
+  `typecheck` (a `typecheck` / `type-check` script), or `build` when it has only that; a red one holds the merge with its own line
+  (`library: typecheck red - ...`). Not run: a stage 0 (`check_expect: runs`), a docs/test-only diff (`consumers.diff_exempt`), a red unit run; an
+  application keeps its plan (`run_tests`), a standalone project its packs' gate suites. A typecheck red with the same errors on the canonical base is
+  forgiven (`gate.builds.forgiven_by_base`); `build` writes into its tree, so it is never run on the base. Why typecheck and not both: measured on
+  efi 2026-11-03 unit 495 s, typecheck 46 s, build 147 s and `build` takes the app host's exclusive heavy lock; the break that held 47 vbb tasks
+  was a TS2305. Also: a changed spec that declares `FOLLOW_UPS = [...]` naming a file no task of the project names (`docs/TASKS/*.md`, `proposed/`,
+  the room's own task excluded) puts it on the merge card (`test_follow_ups`, `gate.followups`); it holds nothing.
+- Apply: the owner is `rigcore.gate.builds` (called from `gate.tests._component_gate_run`); another suite for libraries is a row in
+  `builds.library_suite`, not a branch for one project. The workspace path (a library with several packages) is not covered yet.
+
 ### One table for "when": a clock lives in `common/waits.py`, a count in `common/budgets.py` (2026-10-23)
 - Rule: a time may stand between a task and its next attempt for five reasons only: `lane_back`, `measurement`, `look`, `owner_veto`, `spacing`. Each such clock is an entry of
   `rigcore/common/waits.py` (name, kind, value, reason); every count that bounds how often the rig tries (rooms per task, rejected and failed rooms, heirs, fix rounds, "N tries, then a

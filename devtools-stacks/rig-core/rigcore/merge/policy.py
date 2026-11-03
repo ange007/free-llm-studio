@@ -15,6 +15,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.taskfile as _taskfile
+import rigcore.gate.followups as _followups
 import rigcore.gate.consumers as _consumers
 import rigcore.gate.check as _check
 import rigcore.gate.hygiene as _hygiene
@@ -544,6 +545,9 @@ def merge_gate(cid):
         # The gate read a red run against the dispatch base and found no new failure (`gate.tests.base_red_line`).
         if row.get("test_vs_base"):
             ok_line += " - %s" % row["test_vs_base"]
+        # a stage that leaves a named follow-up no task carries says so (`gate.followups`); it holds nothing
+        if row.get("test_follow_ups"):
+            ok_line += " - %s" % _followups.line_for(list(row["test_follow_ups"]))
         # a-branch-carries-junk-and-nobody-checks: a non-empty list is its own merge condition,
         # right beside the run and the review - the owner can still overrule it (`hygiene_overruled`).
         hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)

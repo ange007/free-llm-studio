@@ -15,6 +15,8 @@ import rigcore.common.waits as _waits
 import rigcore.actions.result as _result
 import rigcore.gate.validate as _validate
 import rigcore.gate.check as _check
+import rigcore.gate.builds as _builds
+import rigcore.gate.followups as _followups
 import rigcore.gate.consumers as _consumers
 import rigcore.gate.landing as _landing
 import rigcore.gate.e2e as _e2e
@@ -287,6 +289,13 @@ def measure_run(cid, project=None):
     distinct_scopes = list(dict.fromkeys(scopes)) if scopes else []
     row["test_scope"] = distinct_scopes[0] if len(distinct_scopes) == 1 else (
         "повний" if not distinct_scopes else "мішаний: " + ", ".join(distinct_scopes))
+    # a stage whose spec names a follow-up no task carries (`gate.followups`): kept for the merge card; unknown is silent
+    left = [f for app in apps if green and row.get("branch")
+            for f in _followups.unfiled_follow_ups(app, row.get("branch"), _validate.changed_file_paths(app, row.get("branch")), row.get("task"))]
+    if left:
+        row["test_follow_ups"] = left[:10]
+    else:
+        row.pop("test_follow_ups", None)
     row["test_by"] = MEASURED_BY
     row["test_apps"] = ",".join(apps)
     for stale in ("test_unmeasured", "test_unmeasured_head", "test_unmeasured_ts", "test_base_broken", "test_base_broken_head"):
@@ -745,6 +754,12 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None, ref=No
         # the declared smoke set and known-red list: the merge target's head (`target`), never the branch's own edit of them
         e2e = _e2e.component_e2e_part(project, key, ref or branch, changed, runners, report, decl=target)
         parts.append(("e2e", e2e and e2e + (scope,)))
+    if not any(got is not None and got[0] is False for _name, got in parts):
+        # the library must still compile (`gate.builds`): its typecheck (else build), not for a stage 0, a docs/test-only diff or a red unit run
+        stage0 = bool(cid) and (_records.recall_goal(cid) or {}).get("check_expect") == _check.EXPECT_RUNS
+        scope = next((got[3] for _name, got in parts if got is not None), "")
+        built = _builds.library_part(project, key, runners, changed, stage0, report)
+        parts.append(("library", built and built + (scope,)))
     parts = [(name, got) for name, got in parts if got is not None]
     if not parts:
         return None, _i18n.t("gate.tests.php_no_suite_ran"), "", "повний"
@@ -788,7 +803,10 @@ def project_runners(project, branch=None):
     return {"npm": bool(str(scripts("package.json").get("test") or "").strip()),
             "php": bool(str(scripts("composer.json").get("test") or "").strip()
                         or "phpunit.xml" in found or "phpunit.xml.dist" in found),
-            "e2e": bool(str(scripts("package.json").get("test:e2e") or "").strip())}
+            "e2e": bool(str(scripts("package.json").get("test:e2e") or "").strip()),
+            # the library's own compile proof (`gate.builds`): the pack's `typecheck` is the first of `typecheck` / `type-check` the project has
+            "typecheck": any(str(scripts("package.json").get(n) or "").strip() for n in ("typecheck", "type-check")),
+            "build": bool(str(scripts("package.json").get("build") or "").strip())}
 
 
 def _npm_suite(project, key, branch, report, fallback=True):
