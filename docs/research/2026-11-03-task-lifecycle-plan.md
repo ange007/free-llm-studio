@@ -45,3 +45,8 @@ round suffices.
 Efficiency plan: its step 1 becomes D2's "measure once and re-cut" (the held branch fix/efficiency-steps-1-2 is re-targeted), its step 2
 fits D2's "splitter refusals -> mend then re-cut", its step 4 carries C. Lifecycle review step 7 (one more room on the next rung) is dropped.
 Owner policy question: a burned depth-2 stage (CUT_DEPTH_MAX = 2, 8 of 16 cards) - owner card or a parent re-cut?
+
+## Status 2026-11-03 18:5x UTC
+
+- Owner: start A+B+C now (branch fix/lifecycle-abc from installed); D after their metrics.
+- Owner policy: a burned depth-2 stage re-cuts its parent once (with what is done); only a failed re-cut becomes one owner card.
