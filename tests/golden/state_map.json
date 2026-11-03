@@ -7,14 +7,6 @@
    "gather"
   ]
  },
- "ADAPT_SLOW": {
-  "readers": [
-   "tail_of"
-  ],
-  "writers": [
-   "gather"
-  ]
- },
  "BOOKED": {
   "readers": [
    "free_share",

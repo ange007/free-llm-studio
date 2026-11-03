@@ -1,5 +1,4 @@
    adapt: flash-25 gemini/gemini-2.5-flash timeout 90 -> 149 s
-   adapt: mistral/codestral-2508 is slow - placed later among equally fit routes
-   adapt: nvidia_nim/mistralai/mistral-nemotron is slow - placed later among equally fit routes
+   adapt: mistral/codestral-2508 is slow - noted; it no longer changes the order
+   adapt: nvidia_nim/mistralai/mistral-nemotron is slow - noted; it no longer changes the order
 adapt: wrote /etc/litellm/config.yaml in one step (1 timeout(s), 2 flag(s), 0 failing mark(s))
-adapt: re-plan lanes codestral,nemo-mistral,snippet
