@@ -165,6 +165,7 @@ UNLEASED = {
     "git.py": "git helpers that run in the canvas sandbox on room worktrees; the canonical commit of a task is `commit_files`",
     "gate/validate.py": "a room's worktree", "gate/landing.py": "a room's worktree", "gate/rounds.py": "a room's worktree",
     "gate/refresh.py": "a room's worktree", "review/tree.py": "a reviewer's scratch tree",
+    "common/taskconflict.py": "shell helpers the landing tree and the squash run on a scratch index, and the refresh on a room's worktree: no canonical tree write",
     "review/patchapply.py": "a room's own worktree (the reviewer's patch is applied there, in the canvas sandbox)",
     "merge/conflicts.py": "the conflict resolver's patch door: a later task",
     "review/patchapply.py": "a room's worktree (a reviewer's patch on the reviewed head)",

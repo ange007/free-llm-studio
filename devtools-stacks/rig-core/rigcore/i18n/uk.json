@@ -371,6 +371,8 @@
  "merge.core_pin_unpinned": "Гілка змінює core/ ({files}), але не core.pin. core/ - закріплена копія репозиторію free-llm лише для читання: змініть код там і виконайте rig/core-pin <ref>, що перепише core/ і core.pin разом.",
  "merge.core_pin_deleted": "Гілка видаляє core.pin. Закріплений core/ не відкріплюють: core.pin переписує лише rig/core-pin.",
  "merge.core_pin_tree": "У цій гілці core/ має дерево {have}, а core.pin закріплює {pinned}. core/ - закріплена копія лише для читання: її пише тільки rig/core-pin разом із core.pin. Виконайте rig/core-pin <ref> або відновіть core/.",
+ "merge.conflict_task_done": "розійшлись: {files} (задачу вже виконано в базі: без розв'язувача, гілку закрито як виконану)",
+ "merge.merge_check_tasks_only": "• {project}: лягає на `{base}` - конфлікт лише у файлах задач, злиття візьме копію бази ({files})",
  "merge.result.merged": "злито",
  "merge.result.already": "вже злито",
  "merge.result.missing": "гілки немає, злиття не доведено",

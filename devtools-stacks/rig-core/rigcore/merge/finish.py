@@ -24,6 +24,7 @@ import rigcore.merge.dirt as _dirt
 import rigcore.merge.policy as _policy
 import rigcore.merge.squash as _squash
 import rigcore.gate.landing as _landing
+import rigcore.common.i18n as _i18n
 import rigcore.common.taskconflict as _taskconflict
 from rigcore import outcome as _outcome
 import rigcore.merge.conflicts as _conflicts
@@ -622,7 +623,7 @@ def _conflict_result(cid, project, branch, title, conflict_files):
         conflicts[project] = {"key": key, "files": list(conflict_files), "state": _taskconflict.TASK_DONE_STATE}
         _records.update_goal(cid, lambda fresh: fresh.update(conflicts=dict(fresh.get("conflicts") or {}, **{project: conflicts[project]})) or fresh)
         _common.log("merge:", "%s: conflict in %s - the task is already done on the base: no resolver, the branch is closed as done" % (project, bconf))
-        return _code.CONFLICT, "розійшлись: %s (задачу вже виконано в базі)" % bconf
+        return _code.CONFLICT, _i18n.t("merge.conflict_task_done", files=bconf)
     conflicts[project] = {"key": key, "files": list(conflict_files), "state": "pending"}
     fresh_row["conflicts"] = conflicts
     _records.save_goal(cid, fresh_row)

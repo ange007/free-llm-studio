@@ -24,9 +24,13 @@ def _capped(folder):
         editsig.note_room(str(folder), "p", "t")
 
 
-def test_the_attempts_cap_alone_is_still_a_park(tmp_path):
+WORKED = [{"_cid": "room%d-xxxx" % i, "task": "t", "project": "p", "created": "2026-10-26T0%d:00:00Z" % i, "checkpoint_heads": ["h%d" % i]} for i in range(6)]
+
+
+def test_the_attempts_cap_alone_is_still_a_hold(tmp_path):
     _capped(tmp_path)
-    assert hold(tmp_path)[0] == cause.PARK_ATTEMPTS
+    assert hold(tmp_path, rows=WORKED)[0] == cause.PARK_ATTEMPTS, "six rooms that worked (2026-11-03: a dead room is not counted)"
+    assert hold(tmp_path)[0] == "", "rooms with no record of having worked fill no cap"
 
 
 def test_a_ready_room_outranks_the_attempts_cap(tmp_path):

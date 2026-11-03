@@ -48,7 +48,8 @@ def test_a_cleared_on_dated_after_the_park_lifts_it(review_server_live):
     path.write_text(path.read_text(encoding="utf-8").replace("severity: minor", "severity: minor\ncleared_on: 2099-01-01"), encoding="utf-8")
     status, body = get_json(base_url, "/api/dash/task-parks")
     assert status == 200
-    rows = {p["task"]: p for p in body["parks"]}
+    assert [p["task"] for p in body["parks"]] == ["demo-parked"], "a lifted park holds nothing: not listed (2026-11-03)"
+    rows = {p["task"]: p for p in get_json(base_url, "/api/dash/task-parks?include_closed=1")[1]["parks"]}
     assert rows["demo-other"]["active"] is False and rows["demo-parked"]["active"] is True
 
 
@@ -60,7 +61,8 @@ def test_an_edit_of_the_brief_lifts_a_park_tied_to_its_version(review_server_liv
     path = tmp_path / "projects" / "demo" / "docs" / "TASKS" / "demo-parked.md"
     path.write_text(path.read_text(encoding="utf-8") + "\nAn owner's note.\n", encoding="utf-8")
     rs._CACHE.clear()
-    rows = {p["task"]: p for p in get_json(base_url, "/api/dash/task-parks")[1]["parks"]}
+    assert "demo-parked" not in {p["task"] for p in get_json(base_url, "/api/dash/task-parks")[1]["parks"]}
+    rows = {p["task"]: p for p in get_json(base_url, "/api/dash/task-parks?include_closed=1")[1]["parks"]}
     assert rows["demo-parked"]["active"] is False and rows["demo-parked"]["holds"] == ""
 
 

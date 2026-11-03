@@ -371,6 +371,8 @@
  "merge.core_pin_unpinned": "This branch changes core/ ({files}) but not core.pin. core/ is a pinned, read-only copy of the free-llm repository: change the code there, then run rig/core-pin <ref>, which rewrites core/ and core.pin together.",
  "merge.core_pin_deleted": "This branch deletes core.pin. A pinned core/ is never unpinned: only rig/core-pin rewrites core.pin.",
  "merge.core_pin_tree": "In this branch core/ is tree {have} but core.pin pins {pinned}. core/ is a pinned, read-only copy: it is written only by rig/core-pin, together with core.pin. Run rig/core-pin <ref>, or restore core/.",
+ "merge.conflict_task_done": "conflicts: {files} (the task is already done on the base: no resolver, the branch is closed as done)",
+ "merge.merge_check_tasks_only": "• {project}: lands on `{base}` - the conflict is only in task files, the merge takes the base's copy ({files})",
  "merge.result.merged": "merged",
  "merge.result.already": "already merged",
  "merge.result.missing": "branch missing, not proven merged",

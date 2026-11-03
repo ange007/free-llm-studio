@@ -9,6 +9,7 @@ from datetime import datetime
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
 import rigcore.common.taskconflict as _taskconflict
 from rigcore import findings as _findings
 import rigcore.gate.hygiene as _hygiene
@@ -256,7 +257,7 @@ def card_merge_note(cid):
                 text += " (відтоді, як гілку відгалужено, `%s` пішла вперед на %s коміт(ів))" % (base, behind)
             lines.append(text)
         elif marks.get("RC") == "1" and _taskconflict.kind(files, str(row.get("task") or "")) == _taskconflict.TASK_FILES:
-            lines.append("• %s: лягає на `%s` - конфлікт лише у файлах задач, злиття візьме копію бази (%s)" % (project, base, ", ".join(files[:6])))
+            lines.append(_i18n.t("merge.merge_check_tasks_only", project=project, base=base, files=", ".join(files[:6])))
         elif marks.get("RC") == "1":
             lines.append("• %s: злиття в `%s` дасть конфлікт - %s" % (project, base, ", ".join(files[:6]) or "?"))
         else:

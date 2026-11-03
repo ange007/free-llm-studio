@@ -170,7 +170,7 @@ def test_the_end_of_a_stages_ladder_still_stops_it_whatever_the_clock_says(autod
 
 
 def test_four_rooms_in_a_day_still_stop_a_task_whose_rooms_all_failed_with_no_clock_between_them(autodispatch, tmp_path, monkeypatch):
-    rooms = [room(steps_out={"lane": "code", "at": 1.0})]
+    rooms = [room(cid="room%d" % index, steps_out={"lane": "code", "at": 1.0}) for index in range(4)]      # rooms that worked count (2026-11-03)
     ad, _path = world(autodispatch, tmp_path, monkeypatch, rooms)
     for index in range(4):
         roomburn.note(str(tmp_path / "goals"), "opened", "room%d" % index, "", PROJECT, TASK, now=time.time() - 3600 + index)

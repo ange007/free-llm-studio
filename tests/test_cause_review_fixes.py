@@ -214,13 +214,16 @@ def test_a_missing_entry_is_version_unknown_never_an_edit(tmp_path):
     assert parked.owner_hold_detail([], park, "p", "t", None, folder=folder, sig=taskfile.brief_sig(TEXT + "Real edit.\n"), now=NOW)[0] == ""
 
 
+WORKED = [{"_cid": "room%d-xxxx" % i, "task": "t", "project": "p", "created": "2033-05-18T0%d:00:00Z" % i, "checkpoint_heads": ["h%d" % i]} for i in range(6)]
+
+
 def test_the_continued_room_is_not_counted_against_the_caps_it_continues(tmp_path):
     folder = str(tmp_path)
     editsig.observe(folder, "p", "t", SIG, now=1)
     for i in range(cause.ATTEMPTS_PER_DAY):
         roomburn.note(folder, "opened", "room%d-xxxx" % i, "", "p", "t", now=NOW - 600 + i)
-    assert parked.owner_hold_detail([], {}, "p", "t", None, folder=folder, sig=SIG, now=NOW)[0] == cause.PARK_ATTEMPTS_DAY
-    assert parked.owner_hold_detail([], {}, "p", "t", None, folder=folder, sig=SIG, now=NOW, continuing="room0-xxxx")[0] == "", "its own heir or fix round"
+    assert parked.owner_hold_detail(WORKED, {}, "p", "t", None, folder=folder, sig=SIG, now=NOW)[0] == cause.PARK_ATTEMPTS_DAY
+    assert parked.owner_hold_detail(WORKED, {}, "p", "t", None, folder=folder, sig=SIG, now=NOW, continuing="room0-xxxx")[0] == "", "its own heir or fix round"
 
 
 def test_a_dry_run_writes_no_state(autodispatch, tmp_path, monkeypatch):
@@ -296,14 +299,15 @@ def test_the_continued_room_is_subtracted_only_when_it_was_counted_under_this_ve
     for i in range(cause.ATTEMPTS_PER_SIG):
         editsig.note_room(folder, "p", "t")
         roomburn.note(folder, "opened", "room%d-xxxx" % i, "", "p", "t", now=NOW - 90000 + i)       # a day+ ago: the per-day cap is not in play
-    assert parked.owner_hold_detail([], {}, "p", "t", None, folder=folder, sig=SIG, now=NOW)[0] == cause.PARK_ATTEMPTS
-    assert parked.owner_hold_detail([], {}, "p", "t", None, folder=folder, sig=SIG, now=NOW, continuing="room0-xxxx")[0] == "", "counted under this version: subtracted"
+    assert parked.owner_hold_detail(WORKED, {}, "p", "t", None, folder=folder, sig=SIG, now=NOW)[0] == cause.PARK_ATTEMPTS
+    assert parked.owner_hold_detail(WORKED, {}, "p", "t", None, folder=folder, sig=SIG, now=NOW, continuing="room0-xxxx")[0] == "", "counted under this version: subtracted"
     # an owner edit resets the count; the continued room opened BEFORE it is not in the new count, so nothing is subtracted for it
     edited = taskfile.brief_sig(TEXT + "Edited.\n")
     editsig.observe(folder, "p", "t", edited, now=NOW - 50)
     for _ in range(cause.ATTEMPTS_PER_SIG):
         editsig.note_room(folder, "p", "t")
-    assert parked.owner_hold_detail([], {}, "p", "t", None, folder=folder, sig=edited, now=NOW, continuing="room0-xxxx")[0] == cause.PARK_ATTEMPTS
+    after = [dict(r, _cid="new%d-xxxx" % i, created=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 10))) for i, r in enumerate(WORKED)]
+    assert parked.owner_hold_detail(after, {}, "p", "t", None, folder=folder, sig=edited, now=NOW, continuing="room0-xxxx")[0] == cause.PARK_ATTEMPTS
 
 
 def test_record_new_room_looks_at_the_brief_before_it_counts(tmp_path, monkeypatch):

@@ -161,7 +161,10 @@ def test_a_merge_conflict_is_owed_a_round_unless_the_room_is_parked_spent_or_ans
     monkeypatch.setattr(redgate._fixbudget, "spent", lambda row, kind: bool(row.get("_spent")))
     assert redgate.round_due(record) is True, "2e79ccc0: a pending entry with no resolver is nobody's"
     assert redgate.round_due(dict(record, task_parked="held")) is False, "47b80640 until its held mark is lifted"
-    assert redgate.round_due(dict(record, _spent=True)) is False
+    # 2026-11-03: a round that only reconciles is bounded by redgate.RECONCILE_ROUNDS and its one card, not by the check budget
+    assert redgate.round_due(dict(record, _spent=True)) is True
+    red = dict(record, check_cmd="npx vitest run x.test.ts", check_green=False, check_line="1 failed", check_excerpt="FAIL x")
+    assert redgate.round_due(dict(red, _spent=True)) is False, "a round that also fixes a red check spends the check budget"
     assert redgate.round_due(dict(record, red_gate_told=redgate.red_gate_key(record))) is False
     in_hand = dict(record, conflicts={PIE: dict(record["conflicts"][PIE], rcid="ffff0000")})
     assert redgate.round_due(in_hand) is False, "a resolver works on it"
