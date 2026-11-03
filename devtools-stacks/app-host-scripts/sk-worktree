@@ -187,6 +187,62 @@ repair_pointers() {
 # read-only over /app/node_modules, and docker resolves a symlink at that destination rather than
 # failing on it. Verified live with the overlay: /app/node_modules is a symbolic link, .bin/vite
 # resolves through it, and `npx --no-install vite --version` answers vite/5.4.21.
+#
+# A workspace monorepo (pie-js) is the exception: its node_modules links to its own packages, and through a link to the whole canonical directory
+# those resolve into the canonical tree, so the room never sees its own change. `link_deps_overlay` gives the tree a real node_modules of relative
+# links, one per canonical entry, in which a link to a workspace package of the project names the TREE's package (when the tree has it).
+# `.rig-links` marks the directory as the rig's, never a room's own install.
+
+# $1 a canonical node_modules, $2 one entry of it: true when it is a link to a package of the project itself (not into node_modules).
+workspace_link() {
+  [ -L "$2" ] || return 1
+  wl_proj="$(readlink -f "$1/..")"; wl_real="$(readlink -f "$2")"
+  case "$wl_real" in "$wl_proj"/node_modules/*|"$wl_proj"/node_modules) return 1 ;; "$wl_proj"/*) return 0 ;; esac
+  return 1
+}
+
+has_workspace_links() {
+  for hw_e in "$1"/* "$1"/@*/*; do
+    workspace_link "$1" "$hw_e" && return 0
+  done
+  return 1
+}
+
+# $1 a canonical entry, $2 the link to make in the tree's node_modules.
+overlay_one() {
+  ov_tgt="$1"
+  if workspace_link "$ov_nm" "$1"; then
+    ov_real="$(readlink -f "$1")"
+    ov_own="$ov_dir/${ov_real#"$ov_proj"/}"
+    [ -e "$ov_own" ] && ov_tgt="$ov_own"
+  fi
+  ov_rel="$(realpath -s --relative-to="$(dirname "$2")" "$ov_tgt" 2>/dev/null)" || return 0
+  ln -sfn "$ov_rel" "$2"
+}
+
+link_deps_overlay() {
+  ov_dir="$1"; ov_nm="$2/node_modules"; ov_out="$1/node_modules"; ov_proj="$(readlink -f "$2")"
+  [ -f "$ov_out/.rig-links" ] && [ ! "$ov_nm" -nt "$ov_out/.rig-links" ] && return 0
+  rm -rf "$ov_out"            # a symlink, or the rig's own previous overlay: a room's real install returned in link_deps
+  mkdir -p "$ov_out" || return 0
+  for ov_e in "$ov_nm"/* "$ov_nm"/.[!.]*; do
+    [ -e "$ov_e" ] || [ -L "$ov_e" ] || continue
+    ov_n="$(basename "$ov_e")"
+    case "$ov_n" in
+      @*) if [ -d "$ov_e" ] && [ ! -L "$ov_e" ]; then
+            mkdir -p "$ov_out/$ov_n"
+            for ov_s in "$ov_e"/*; do
+              [ -e "$ov_s" ] || [ -L "$ov_s" ] || continue
+              overlay_one "$ov_s" "$ov_out/$ov_n/$(basename "$ov_s")"
+            done
+            continue
+          fi ;;
+    esac
+    overlay_one "$ov_e" "$ov_out/$ov_n"
+  done
+  date +%s > "$ov_out/.rig-links" && echo "  $ov_out: per-tree links to the workspace packages of $(basename "$2")"
+}
+
 link_deps() {
   dir="$1"      # a tree, e.g. $ROOT/<key>/<leaf>
   projdir="$2"  # the project's canonical directory
@@ -195,7 +251,15 @@ link_deps() {
   # A room that ran its own install owns its tree's copy — that is the one case where a tree's
   # dependencies may legitimately differ from the project's, and it is not ours to replace.
   # (`-e` is false for a dangling link, so a link whose target moved is repaired below rather than kept.)
-  if [ -e "$dir/node_modules" ] && [ ! -L "$dir/node_modules" ]; then return 0; fi
+  if [ -e "$dir/node_modules" ] && [ ! -L "$dir/node_modules" ] && [ ! -f "$dir/node_modules/.rig-links" ]; then return 0; fi
+  # A workspace monorepo's node_modules holds links to its own packages (`@scope/core -> ../../packages/core`); one link to the whole canonical
+  # directory would resolve them inside the CANONICAL tree, so a room's validate read the canonical build output of a package the room changed
+  # (measured 2026-10-31, pie-js room 91e32427: a false TS2353 on `locales`). Such a project gets a per-tree directory instead.
+  if has_workspace_links "$projdir/node_modules"; then
+    link_deps_overlay "$dir" "$projdir"
+    return 0
+  fi
+  [ -f "$dir/node_modules/.rig-links" ] && rm -rf "$dir/node_modules"
   rel="$(realpath --relative-to="$dir" "$projdir/node_modules" 2>/dev/null)"
   [ -n "$rel" ] || return 0
   [ "$(readlink "$dir/node_modules" 2>/dev/null)" = "$rel" ] && return 0

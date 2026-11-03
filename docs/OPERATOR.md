@@ -110,6 +110,20 @@ Where things are:
   Setting `consumer_checks`: `off` (default, nothing), `shadow` (measures, records `consumer_checks` on the goal record, holds nothing), `on`.
 - Apply: the owner is `rigcore.gate.consumers` (measure from `gate.tests.gate_run`, read by `merge_gate`); a new edge kind is a change to
   `shared-map-gen`, not a special case. Needs the serverkit image rebuilt (`/consumer-suite`) and the app-host scripts shipped before `shadow`.
+- Rule (2026-11-04, rules 2): a consumer suite that is red with NO readable failing test id (a script that stopped before any test) is `unverified`
+  with the reason, red only with readable ids the canonical library lacks; the mounted library tree gets the canonical `node_modules`, or the
+  library's `nodedeps_<name>` volume when the checkout keeps none (`sk-run-verbs.sh lib_overlay_setup`); a laravel skeleton with no `artisan`
+  (template-project) is kind `template` in `shared-map-gen`: listed, never checked; a map that cannot be read is asked for twice and then
+  `unverified` ("could not be read"), never "the map does not know the library"; each consumer suite keeps `head` and `base` `{state, exit}` in the record.
+  Live steps: ship the app-host scripts, run `shared-map-gen` once, restart the bridge; then a week of shadow.
+
+### A room's tree resolves workspace packages to its own sources (2026-11-04)
+- Rule: a room tree's `node_modules` is one relative link to the canonical one, EXCEPT for a project whose canonical `node_modules` holds links to
+  its own workspace packages (`@scope/core -> ../../packages/core`): there the tree gets a real `node_modules` (marked `.rig-links`) of relative
+  links, in which each such entry names the tree's package, so validate and the tests see the room's change, never the canonical build output.
+  A room's own real install (no marker) is never replaced. Owner: `sk-worktree link_deps` (`link_deps_overlay`), read by `sk-run-tools.sh tool_mounts`.
+  Live step: `sk-worktree repair` (the hourly gc does it too) after the app-host scripts are shipped. Not done: rebuilding the canonical build
+  output after a merge into a library package (needs a serverkit build route).
 
 ### A library's own gate proves it compiles (2026-11-03)
 - Rule: besides `unit`, a library's (`records.is_library_project`: `components/*`, `libs/*`, the consumer check's own definition) gate runs its

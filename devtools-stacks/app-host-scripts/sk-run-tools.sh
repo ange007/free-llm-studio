@@ -386,10 +386,14 @@ tool_mounts() {
   # where the link resolves instead - /.worktrees/<key>/<leaf>, the Domains layout the host and the
   # canvas see - and the package's canonical node_modules is the shared volume, read-only.
   wt_at="$workdir"
-  if [ -n "$wt" ] && [ -L "$wt/node_modules" ]; then
-    lk_canon="$(readlink -f "$(app_source "$target")/node_modules" 2>/dev/null)"
-    [ -n "$lk_canon" ] && [ "$(readlink -f "$wt/node_modules" 2>/dev/null)" = "$lk_canon" ] ||
-      deny "$wt/node_modules links to '$(readlink "$wt/node_modules")', which is not $target's own node_modules - remove the link (the shared volume is used then) or give the tree a real install"
+  # The same for the per-tree overlay of a workspace monorepo (sk-worktree link_deps_overlay, marked `.rig-links`): a real directory of the same
+  # relative links, whose links to the project's own packages name the tree's.
+  if [ -n "$wt" ] && { [ -L "$wt/node_modules" ] || [ -f "$wt/node_modules/.rig-links" ]; }; then
+    if [ -L "$wt/node_modules" ]; then
+      lk_canon="$(readlink -f "$(app_source "$target")/node_modules" 2>/dev/null)"
+      [ -n "$lk_canon" ] && [ "$(readlink -f "$wt/node_modules" 2>/dev/null)" = "$lk_canon" ] ||
+        deny "$wt/node_modules links to '$(readlink "$wt/node_modules")', which is not $target's own node_modules - remove the link (the shared volume is used then) or give the tree a real install"
+    fi
     [ "$verb" = install ] &&
       deny "$wt/node_modules is the rig's link to $target's canonical node_modules: an install through it rewrites the links every room reads (that is how pie-js's @pie-js/* came to point into a deleted tree). Remove the link, then install --in again, to give this room its own"
     wt_at="/.worktrees/$(basename "$(dirname "$wt")")/$(basename "$wt")"
