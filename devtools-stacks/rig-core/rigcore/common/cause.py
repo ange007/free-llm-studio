@@ -167,7 +167,8 @@ def decide_end(kind, gate, ledger, now=0.0):
     `ledger`: `empties` (rooms that left nothing for this version of the file, INCLUDING this one), `version_rooms` and `day_rooms`
     (rooms opened), `top_rung` (the room ran on the top rung), `collapsed` (`code` and `strong` resolve to the same links), `fix_spent` (the
     review fix budget is used up), `check_heads` (distinct heads that ended on `named_test_missing`), `watcher_up`, `unknown_since` and
-    `paused_s` (how long it has been unreadable, and for how long the clock stood still)."""
+    `paused_s` (how long it has been unreadable, and for how long the clock stood still), `caps_by_hold` (the room caps are the rig's wait, counted by
+    `parked._cap_hold`: this answers none of them)."""
     led = ledger or {}
     if kind == DEFERRED:
         return _step(WAIT_LOOK, "the bridge has not looked yet")
@@ -207,6 +208,8 @@ def decide_end(kind, gate, ledger, now=0.0):
         step = _step(RETRY_RUNG, "the room left nothing: one retry on the next rung")
     else:
         return _step(NONE, "unknown kind")
+    if led.get("caps_by_hold"):
+        return step                      # the caps are counted once, by `parked._cap_hold` (over the rooms that worked), as the rig's wait - never an owner park here
     if int(led.get("version_rooms") or 0) >= ATTEMPTS_PER_SIG:
         return _step(OWNER, "%d rooms were opened for this version of the file" % ATTEMPTS_PER_SIG, PARK_ATTEMPTS)
     if int(led.get("day_rooms") or 0) >= ATTEMPTS_PER_DAY:

@@ -3,11 +3,21 @@
 The caps: rooms that left nothing per version of the file, rooms opened per version, rooms opened per task per day (from the `roomburn` ledger).
 Parks tied to the file's version are lifted by an owner edit or a once-used `cleared_on`; the per-version cap only by an edit; the per-day cap only
 by a once-used `cleared_on`. The dispatcher's read of the audit is `unknown` holds, `empty` does not, and a retried empty is not a breaker failure.
+
+These are the rules with `lifecycle.caps_are_waits` OFF (every opened room counts, the caps are owner parks): the setting's way back. With it on
+(the default since 2026-11-03) only rooms that worked count and a cap is the rig's wait: `tests/test_caps_are_waits_2026_11_03.py`.
 """
 import time
 
+import pytest
+
 import conftest  # noqa: F401
 from rigcore.common import cause, editsig, parked, roomburn, taskfile
+
+
+@pytest.fixture(autouse=True)
+def _caps_are_owner_parks(monkeypatch):
+    monkeypatch.setattr(parked, "caps_wait", lambda: False)
 
 NOW = 2_000_000_000.0
 TEXT = "---\nid: t\nacceptance: x\n---\n# T\n\nDo it.\n"

@@ -416,6 +416,8 @@ def task_cause_fields(project, task, cleared_on, room, now=None, recommended=Non
     except Exception:                                              # noqa: BLE001 - a store that cannot be read puts no hold on the card
         kind, why = "", ""
     owner_hold = {"kind": kind, "reason": why[:300]} if kind else None
+    if owner_hold:
+        owner_hold.update(_parked.wait_fields(kind, goal_rows, project, task, now))     # a cap is the rig's wait, never an owner card
     rooms = _parked.task_rooms(goal_rows, project, task)
     # the cause is the record of the room the row speaks for (`room`, as the state model reads its holder's), the newest record only when the row
     # names no room with one: 2026-10-27, pie-js-untrack-example-bundles read 26a4895e's (newer, another branch) and said "changes returned, yours"

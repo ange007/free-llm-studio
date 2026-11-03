@@ -480,7 +480,7 @@ def _owner_holds(env, projects, rows, now):
             except Exception:                                    # noqa: BLE001 - a store that cannot be read puts no hold on the card
                 kind, why = "", ""
             if kind:
-                out["%s/%s" % (project, task["id"])] = {"kind": kind, "reason": _scrub.scrub(why, 300)}
+                out["%s/%s" % (project, task["id"])] = dict({"kind": kind, "reason": _scrub.scrub(why, 300)}, **_parked.wait_fields(kind, rows, project, task["id"], now))
     return out
 
 

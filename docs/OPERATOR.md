@@ -1698,6 +1698,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Off: `lifecycle.task_file_conflicts` false restores every conflict as a round and the file-list signature. Check: `rig/slot-test <slot>
   tests/test_task_file_conflicts_resolve_themselves_2026_11_03.py`.
 
+### A cap on rooms is the rig's wait, not "the rig gave up" (`lifecycle.caps_are_waits`, 2026-11-03)
+- Rule (owner, task lifecycle plan step B): the two room caps (`attempts`: `ATTEMPTS_PER_SIG` rooms per version of the task file; `attempts_day`:
+  `ATTEMPTS_PER_DAY` per day) are counted ONCE, by `parked._cap_hold`, over the rooms that worked (`parked.worked_rooms`, `attempts.worked`: a room
+  made and removed, or one that never ran, is not counted). The hold still stops a new room, but it is a `waiting` hold whose next actor is the rig
+  (`parked.wait_fields` -> `panel.states` `cap_wait`): the rig list, never a "gave up" card; `attempts_day` says when it lifts by itself. A stored park
+  of a cap kind holds nothing (the counter is read now); `cause.decide_end` answers no cap (`caps_by_hold`, set by its two callers), so no cap park is
+  written. A rig-keyed wait older than `parked.WAIT_DIGEST_DAYS` (7) is `wait_old` and listed in the inbox's `digest` for the operator - never a card.
+- Rule: `parkclose.list_parks` (`/api/dash/task-parks`, the MCP `parks`) lists only the parks that hold their task; the lifted, outranked and cap ones
+  only with `include_closed`.
+- Why: 2026-11-03 on CT 109 the inbox had 14 "gave up" cards, 3 of them `attempts` caps; 34 of 47 listed parks no longer held their task.
+- Off: `lifecycle.caps_are_waits` false restores the caps as owner parks counting every opened room and lists every park. Check: `rig/slot-test <slot>
+  tests/test_caps_are_waits_2026_11_03.py tests/test_owner_hold_caps_by_cause.py`.
+
 ### A mergeable task always has a next actor: auto-merge merges it, or the owner is asked once, with the reason
 - Rule: on an auto-merge project the auto-merge pass never schedules a head it will not merge. When it will not act (the project's
   breaker is tripped, the due-time run refused it, git refused the merge, the

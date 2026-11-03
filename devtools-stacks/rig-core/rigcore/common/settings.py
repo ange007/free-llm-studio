@@ -267,6 +267,12 @@ SETTINGS = (
     Setting("lifecycle.task_file_conflicts", "bool", True, "operator", reload="read",
             owner="rigcore.common.taskconflict (gate.landing, merge.squash, gate.refresh, common.cause, review.redgate)",
             page={"section": "operator"}),
+    # Step B: the caps (rooms per version of the file, per day) are counters, and 3 of the 16 "gave up" cards were caps a dead room filled. On: a cap is a
+    # wait of the rig's (its rig list, the operator digest after 7 days), counted over the rooms that worked; a park that no longer holds is not listed.
+    # Off: the caps are owner parks, every opened room counts, every park entry is listed.
+    Setting("lifecycle.caps_are_waits", "bool", True, "operator", reload="read",
+            owner="rigcore.common.parked (_cap_hold, owner_hold_detail), common.cause.decide_end's callers, panel.states, common.parkclose.list_parks",
+            page={"section": "operator"}),
     Setting("theme", "choice", "system", "look", scope="browser",
             options=("dark", "light", "system"),
             page={"section": "appearance"}),

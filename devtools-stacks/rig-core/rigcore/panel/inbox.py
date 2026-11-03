@@ -319,7 +319,7 @@ def starts_of(starts, project, task, cid):
 
 
 def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None, extra=(), refusals=None, starts=None):
-    """`{cards, info, rig, stopped, closed, count, gaveup, open, groups}`.
+    """`{cards, info, rig, stopped, closed, digest, count, gaveup, open, groups}` (`digest`: the rig lines whose wait is older than `parked.WAIT_DIGEST_DAYS`, for the operator).
 
     `tasks` is `/api/dash/tasks` (`{project: {open: [row...]}}`), `asks` the open questions
     (`asks_from_state`), `rooms` the `/api/dash/rooms` rows (to name a room whose task is not open any more, and to say
@@ -416,7 +416,10 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     cards += [c for c in extra or () if c.get("group") in GROUPS]
     cards.sort(key=lambda c: (GROUPS.index(c["group"]), -c["waiting_min"], c["id"]))
     groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
-    return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups}, **counts(cards, rig + stopped))
+    # the operator's digest: the rig's own waits older than `parked.WAIT_DIGEST_DAYS` (`states`, code `wait_old`) - listed for the operator, never a card
+    digest = [line for line in rig if (line.get("reason") or {}).get("code") == "wait_old"]
+    return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups, "digest": digest},
+                **counts(cards, rig + stopped))
 
 
 def task_answers(answer):

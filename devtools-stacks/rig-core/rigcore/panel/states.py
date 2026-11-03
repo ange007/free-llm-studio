@@ -178,6 +178,10 @@ def _judge(task, room, open_ids, automerge):
     # any park is the owner's turn, whatever its kind (`owner_hold` is `parked.owner_hold_detail` of the task, put on the dashboard row); a room running
     # now is a newer attempt, and it wins. The way out is in the reason: edit the file, or clear it for the per-day cap.
     hold = task.get("owner_hold") or {}
+    if hold.get("kind") and hold.get("wait") and status not in LIVE_STATUSES:
+        # a cap on rooms is a counter of the rig's (`parked.wait_fields`): the rig's wait, lifting when its window passes - never a "gave up" card;
+        # older than `parked.WAIT_DIGEST_DAYS` it is listed for the operator's digest (`inbox`), still the rig's
+        return _answer("waiting", "wait_old" if hold.get("old") else "cap_wait", kind=str(hold["kind"]), reason=str(hold.get("reason") or "")[:300])
     if hold.get("kind") and hold["kind"] not in NOT_A_PARK and status not in LIVE_STATUSES:
         return _answer("gaveup", "owner_park", kind=str(hold["kind"]), reason=str(hold.get("reason") or "")[:300])
     cause = task.get("cause") or {}

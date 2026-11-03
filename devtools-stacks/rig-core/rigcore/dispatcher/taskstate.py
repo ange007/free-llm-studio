@@ -97,7 +97,7 @@ def cause_step(project, task, room, verdict, now=None):
     entry = _editsig.observe(_knobs.GOAL_DIR, project, task, _editsig.file_sig(_knobs.PROJECTS_ROOT, project, task), now, write=not _DRY["on"])
     empties = _editsig.empties_of(entry)
     lane = str((empties[-1] if empties else {}).get("lane") or "")
-    ledger = {"empties": len(empties), "version_rooms": int(entry.get("rooms") or 0), "watcher_up": True,
+    ledger = {"empties": len(empties), "version_rooms": int(entry.get("rooms") or 0), "watcher_up": True, "caps_by_hold": _parked.caps_wait(),
               "day_rooms": _roomburn.opened_since(_roomburn.read(_knobs.GOAL_DIR), project, task, now - 86400.0),
               "top_rung": bool(empties) and not _ladder.retry_lane(lane, empties=len(empties)),
               "collapsed": kind == "empty" and _laneread.room_lanes_collapse(),

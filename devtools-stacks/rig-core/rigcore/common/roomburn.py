@@ -74,12 +74,20 @@ def per_task(entries, now=None):
     return out
 
 
-def opened_since(entries, project, task, since, exclude=""):
-    """How many rooms the ledger shows opened for the task after `since` (an epoch), without the ones that ended on an infrastructure fault."""
+def opened_events(entries, project, task, since, exclude="", only=None):
+    """The `opened` events of the task after `since` (an epoch), without the rooms that ended on an infrastructure fault, `exclude` (a room id) and, when
+    `only` is given (a set of 8-character room ids), every room not in it."""
     spoiled = {e.get("room") for e in entries if e.get("infra")}
-    return len([e for e in entries if e.get("event") == "opened" and e["at"] > since and e.get("task") == task
-                and (e.get("project") or "") == (project or "") and e.get("room") not in spoiled
-                and not (exclude and str(e.get("room") or "")[:8] == str(exclude)[:8])])
+    return [e for e in entries if e.get("event") == "opened" and e["at"] > since and e.get("task") == task
+            and (e.get("project") or "") == (project or "") and e.get("room") not in spoiled
+            and not (exclude and str(e.get("room") or "")[:8] == str(exclude)[:8])
+            and (only is None or str(e.get("room") or "")[:8] in only)]
+
+
+def opened_since(entries, project, task, since, exclude="", only=None):
+    """How many rooms the ledger shows opened for the task after `since` (an epoch), without the ones that ended on an infrastructure fault
+    (`opened_events`)."""
+    return len(opened_events(entries, project, task, since, exclude, only))
 
 
 def of_task(snap_dir, now=None):
@@ -87,4 +95,4 @@ def of_task(snap_dir, now=None):
     return per_task(read(snap_dir), now)
 
 
-__all__ = ["DAY", "EMPTY_MAX", "KEEP_BYTES", "LEDGER", "note", "of_task", "opened_since", "per_task", "read"]
+__all__ = ["DAY", "EMPTY_MAX", "KEEP_BYTES", "LEDGER", "note", "of_task", "opened_events", "opened_since", "per_task", "read"]

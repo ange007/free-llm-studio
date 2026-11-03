@@ -702,24 +702,80 @@ def _way_out(kind):
     return "edit the task file or write `cleared_on:` with today's date"
 
 
-def _cap_hold(entry, project, task, cleared, folder, now, continuing=""):
+CAP_WAITS = (_cause.PARK_ATTEMPTS, _cause.PARK_ATTEMPTS_DAY)      # the caps of retry-by-cause: counters - the rig's wait, not an owner card (`caps_wait`)
+CAPS_SETTING = "lifecycle.caps_are_waits"
+WAIT_DIGEST_DAYS = 7                    # a rig-keyed wait older than this goes to the operator digest (`panel.inbox`), never to an owner card
+
+
+def caps_wait():
+    """True while a cap is a wait of the rig's, counted over the rooms that worked, and a park that no longer holds is not listed (setting
+    `lifecycle.caps_are_waits`, default on; off: the caps are owner parks and every opened room counts)."""
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(CAPS_SETTING))
+    except Exception:                                             # noqa: BLE001 - the default is the new behaviour
+        return True
+
+
+def worked_rooms(rows, project, task):
+    """`{cid8}` of the task's rooms that did something on it (`attempts.worked`): the only rooms a cap counts - a room made and removed, or one that
+    never ran, leaves none of the marks (2026-11-03: 3 caps of the 16 "gave up" cards were filled by dead rooms)."""
+    return {str(r.get("_cid") or "")[:8] for r in task_rooms(rows, project, task) if _attempts.worked(r, has_own_review(r))}
+
+
+def wait_since(rows, project, task):
+    """When a cap wait of the task began: the newest room of the task that worked (`created`), 0.0 when none says."""
+    worked = worked_rooms(rows, project, task)
+    stamps = [_parks_epoch(r.get("created")) or 0.0 for r in task_rooms(rows, project, task) if str(r.get("_cid") or "")[:8] in worked]
+    return max(stamps or [0.0])
+
+
+def wait_fields(kind, rows, project, task, now=None):
+    """The fields an `owner_hold` card row carries when its kind is a cap and caps are waits (`caps_wait`): `{wait: True, since, old}` - `panel.states`
+    answers it `waiting` (next actor the rig), and `old` (a wait older than `WAIT_DIGEST_DAYS`) puts it in the operator digest (`panel.inbox`), never
+    on a card. {} for any other hold. The one reading the panel's rows and the state model share."""
+    if kind not in CAP_WAITS or not caps_wait():
+        return {}
+    now = time.time() if now is None else now
+    since = wait_since(rows, project, task)
+    return {"wait": True, "since": since, "old": bool(since) and now - since > WAIT_DIGEST_DAYS * 86400.0}
+
+
+def _cap_hold(entry, project, task, cleared, folder, now, continuing="", rows=None):
     """`(kind, sentence)` when one of the caps of retry-by-cause (docs/research/2026-10-15) is reached, else ("", ""). All caps are counted HERE and nowhere
     else, so the dispatcher and the bridge (every heir, findings room and fix round) are held by the same count: rooms that left nothing for this
     version of the file (`EMPTIES_PER_SIG`), rooms opened for this version (`ATTEMPTS_PER_SIG`: lifted only by an edit of the brief) and rooms opened for
-    the task in the last day (`ATTEMPTS_PER_DAY`: from the `roomburn` ledger, never lifted by an edit; a once-used `cleared_on` lifts it)."""
+    the task in the last day (`ATTEMPTS_PER_DAY`: from the `roomburn` ledger, never lifted by an edit; a once-used `cleared_on` lifts it).
+    With `caps_wait()` (and the goal records `rows`) only rooms that worked count (`worked_rooms`), and the two room caps are worded as the rig's wait."""
     empties = _editsig.empties_of(entry)
     if len(empties) >= _cause.EMPTIES_PER_SIG:
         return _cause.PARK_EMPTY, "parked for the owner (empty): %s; %s" % (_cause.empty_reason(empties), _way_out(_cause.PARK_EMPTY))
+    waits = caps_wait() and rows is not None
+    worked = worked_rooms(rows, project, task) if waits else None
     # the room being continued (its own fix round, its heir) is not an attempt against the cap it is continuing: it was counted when it opened
     ledger = _roomburn.read(folder)
+    edit_at = float(entry.get("owner_edit_at") or 0)
     own = 1 if continuing and int(entry.get("rooms") or 0) and any(
-        e.get("event") == "opened" and str(e.get("room") or "")[:8] == str(continuing)[:8] and float(e["at"]) > float(entry.get("owner_edit_at") or 0)
+        e.get("event") == "opened" and str(e.get("room") or "")[:8] == str(continuing)[:8] and float(e["at"]) > edit_at
         for e in ledger) else 0                  # only when it was counted under THIS version (an edit resets the count: a room from before it is not in it)
-    if int(entry.get("rooms") or 0) - own >= _cause.ATTEMPTS_PER_SIG:
+    version = int(entry.get("rooms") or 0) - own
+    if waits:
+        mine = [r for r in task_rooms(rows, project, task) if str(r.get("_cid") or "")[:8] in worked
+                and (_parks_epoch(r.get("created")) or 0.0) > edit_at and not (continuing and str(r.get("_cid") or "")[:8] == str(continuing)[:8])]
+        version = min(version, len(mine))
+    if version >= _cause.ATTEMPTS_PER_SIG:
+        if waits:
+            return _cause.PARK_ATTEMPTS, ("waits (attempts): %d rooms that worked were opened for this version of the task file; the rig opens no more on "
+                                          "it until the brief is edited" % _cause.ATTEMPTS_PER_SIG)
         return _cause.PARK_ATTEMPTS, ("parked for the owner (attempts): %d rooms were opened for this version of the task file; %s"
                                       % (_cause.ATTEMPTS_PER_SIG, _way_out(_cause.PARK_ATTEMPTS)))
-    day = _roomburn.opened_since(ledger, project, task, max(now - _roomburn.DAY, float(cleared or 0)), exclude=continuing)
-    if day >= _cause.ATTEMPTS_PER_DAY:
+    since = max(now - _roomburn.DAY, float(cleared or 0))
+    events = _roomburn.opened_events(ledger, project, task, since, exclude=continuing, only=worked)
+    if len(events) >= _cause.ATTEMPTS_PER_DAY:
+        if waits:
+            lifts = min(float(e["at"]) for e in events) + _roomburn.DAY
+            return _cause.PARK_ATTEMPTS_DAY, ("waits (attempts_day): %d rooms that worked were opened for this task in the last day; the cap lifts by "
+                                              "itself at %s UTC" % (_cause.ATTEMPTS_PER_DAY, time.strftime("%Y-%m-%d %H:%M", time.gmtime(lifts))))
         return _cause.PARK_ATTEMPTS_DAY, ("parked for the owner (attempts_day): %d rooms were opened for this task in the last day; %s"
                                           % (_cause.ATTEMPTS_PER_DAY, _way_out(_cause.PARK_ATTEMPTS_DAY)))
     return "", ""
@@ -758,6 +814,8 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         return READY, ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
                                   "not another attempt" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
     park = (parks or {}).get(key)
+    if park and park.get("kind") in CAP_WAITS and caps_wait():
+        park = None                       # a cap is a counter (`_cap_hold` below reads it now), never an owner park a dead room once filled
     if entry.get("_new") and park and park.get("kind") in SIG_KINDS and str(park.get("sig") or "").startswith("v") and write:
         # the store has no entry for the task (lost, or never written): that is "version unknown", never an edit - the park's own version stands
         _editsig.adopt_version(folder, project, task, park["sig"])
@@ -791,7 +849,7 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         return str(park.get("kind") or "parked"), "parked for the owner (%s, room %s, %s): %s" % (
             park.get("kind") or "?", park.get("cid") or "?", park.get("branch") or "no branch", park.get("why") or "")
     if entry:
-        capped = _cap_hold(entry, project, task, cleared, folder, now, continuing)
+        capped = _cap_hold(entry, project, task, cleared, folder, now, continuing, rows=rows)
         if capped[0]:
             return capped
     # the burn decisions read the rooms made since the brief last changed (`brief_since`), never since a `cleared_on`: clearing a park does not
@@ -855,6 +913,6 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+__all__ = ["CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]

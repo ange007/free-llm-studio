@@ -200,12 +200,14 @@ def test_after_the_sweep_the_list_reads_the_stored_closing_and_still_hides_it(tm
     assert DONE_TASK not in {p["task"] for p in parkclose.list_parks(folder, root, rows=[])}
 
 
-def test_a_park_the_owner_lifted_is_still_listed_as_inactive_not_as_closed(tmp_path):
+def test_a_park_the_owner_lifted_is_listed_only_with_the_closed_ones_as_inactive_not_as_closed(tmp_path):
+    # 2026-11-03 (`lifecycle.caps_are_waits`): 33 of 48 listed parks no longer held their task - a park that holds nothing is not in the plain list
     folder, root = _world(tmp_path)
     parked.park(folder, PROJECT, OPEN_TASK, "same_red", "an old park", "bbbbbbbb", "task/old", now=1_000_000_000.0)    # parked long ago
     task_file = os.path.join(root, PROJECT, "docs", "TASKS", OPEN_TASK + ".md")
     _write(task_file, "---\nseverity: low\ncleared_on: 2026-10-01\nacceptance: it passes\n---\n# the task\n")        # the owner's own mark, later than the park
-    got = {p["task"]: p for p in parkclose.list_parks(folder, root, rows=[])}
+    assert OPEN_TASK not in {p["task"] for p in parkclose.list_parks(folder, root, rows=[])}
+    got = {p["task"]: p for p in parkclose.list_parks(folder, root, include_closed=True, rows=[])}
     assert got[OPEN_TASK]["closed"] is False and got[OPEN_TASK]["active"] is False
 
 

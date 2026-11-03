@@ -118,7 +118,8 @@ def close_dead_parks(folder, root, now=None, write=True):
 def list_parks(folder, root, include_closed=False, rows=None):
     """`[{project, task, kind, why, cid, branch, at, active, holds, reason, closed, closed_why, closed_at}]`, newest park first: what the panel's
     `/api/dash/task-parks` and the MCP tool `parks` read. `active` is true while the park is what holds the task (`holds` is the kind that holds it
-    now, `reason` its sentence): a park the owner lifted (`cleared_on`, an edit of the brief, a later approval) stays in the list as `active: false`.
+    now, `reason` its sentence): a park that no longer holds (lifted by `cleared_on`, an edit of the brief, a later approval; outranked; a cap that is a
+    wait now) is listed only with `include_closed` (`parked.caps_wait`; with that setting off it stays in the list as `active: false`, as before).
     A park whose task is done or gone is `closed` (by the sweep, or judged from the files now) and listed only with `include_closed`.
     Read-only: nothing is written. `rows` are the goal records (`parked.load_rows`) when the caller has them."""
     every = _parked.read_parks(folder, include_closed=True)
@@ -139,6 +140,8 @@ def list_parks(folder, root, include_closed=False, rows=None):
             except Exception:                                  # noqa: BLE001 - a store that cannot be read says nothing about this park
                 kind, why = "", ""
         own = str(entry.get("kind") or "parked")
+        if not shut and kind != own and not include_closed and _parked.caps_wait():
+            continue                                           # it no longer holds the task (lifted, outranked, a cap that is a wait now): not a park to list
         out.append({"project": project, "task": task, "kind": own, "why": str(entry.get("why") or "")[:400], "cid": str(entry.get("cid") or ""),
                     "branch": str(entry.get("branch") or ""), "at": entry.get("at"), "active": bool(not shut and kind == own), "holds": kind,
                     "reason": (why or shut)[:300], "closed": bool(shut), "closed_why": shut, "closed_at": entry.get(_parked.CLOSED)})

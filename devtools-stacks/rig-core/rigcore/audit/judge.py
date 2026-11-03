@@ -101,7 +101,7 @@ def ledger_of(project, task, entry, lane, empties, now):
     the top rung (`ladder.retry_lane` has no lane to retry on)."""
     return {"empties": len(empties), "version_rooms": int((entry or {}).get("rooms") or 0),
             "day_rooms": _roomburn.opened_since(_roomburn.read(_config.GOAL_DIR), project, task, now - 86400.0),
-            "top_rung": not _ladder.retry_lane(lane, empties=len(empties)), "watcher_up": True}
+            "top_rung": not _ladder.retry_lane(lane, empties=len(empties)), "watcher_up": True, "caps_by_hold": _parked.caps_wait()}
 
 
 def record_errors(mark, cid):
