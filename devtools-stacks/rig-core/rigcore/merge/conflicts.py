@@ -11,6 +11,7 @@ import requests
 
 from rigcore import common as _common
 import rigcore.common.backend as _backend
+import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -646,6 +647,7 @@ def apply_conflict_patch(cid, project, branch, entry, title):
         return False, ("не злилось: %s" % said) if code == _code.NOT_MERGED else said, None
     if branch_head:
         _canvas.oh_post("/bash/execute_bash_command", {"command": "git -C %s update-ref %s %s" % (canon, ref, branch_head), "timeout": 60})
+        _checkpointref.drop(_checkpointref.canvas_runner(canon, _canvas.oh_post), cid)           # the task is done: its checkpoint refs go
     detail = "застосовано"
     if crlf_note:
         detail = "%s (%s)" % (detail, crlf_note)

@@ -1,6 +1,7 @@
 ---
 id: rig-bridge-2026-10-27-a-rooms-checkpoint-commits-are-kept-by-no-ref
-status: open
+status: done
+outcome: "each checkpoint head and each head a round reset throws away is kept as refs/rig/checkpoint/<cid>/<n> (rigcore.common.checkpointref); burned_sections names the newest head the branch lacks; the refs are dropped when the merge archives the branch head. tests/test_checkpoint_heads_are_kept_by_a_ref_2026_10_27.py: 5 passed on CT 109. Not installed."
 project: free-llm-studio
 source: measurement
 severity: major

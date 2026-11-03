@@ -22,6 +22,7 @@ from datetime import datetime
 
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
@@ -343,6 +344,11 @@ def _set_checkpoint(cid, project, sha):
     _sh('git -C "%s" update-ref refs/rig/best/%s %s' % (root, cid, sha), 60)
 
 
+def _keep_checkpoint(cid, project, sha):
+    root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
+    return _checkpointref.keep(_checkpointref.canvas_runner(root, _canvas.oh_post), cid, sha)
+
+
 def checkpoint_sha(cid, project):
     """The commit `refs/rig/best/<cid>` names, "" when there is none yet."""
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
@@ -441,6 +447,7 @@ def round_regression_check(cid):
         if top and top["head"] == head:
             _set_checkpoint(cid, project, head)
         return False
+    _keep_checkpoint(cid, project, head)                 # the head the reset throws away stays reachable (`checkpointref`)
     if not _reset_to(cid, row, branch, best["head"], head):
         snap["worse"] = False                            # could not undo it: do not call the head bad
         _records.save_goal(cid, row)

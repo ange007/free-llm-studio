@@ -7,6 +7,7 @@ import time
 
 import rigcore.common.basebranch as _basebranch
 import rigcore.common.cause as _cause
+import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.editsig as _editsig
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.handover_note as _handover_note
@@ -82,7 +83,12 @@ def ladder_split_extra(project, task):
     if branch:
         root = os.path.join(_knobs.PROJECTS_ROOT, project)
         work = _basebranch.branch_work(_basebranch.subprocess_runner(root), head=branch)
-    left = _handover_note.burned_sections(task, branch, work, found, last.get("_cid") or "")
+    cid = str(last.get("_cid") or "")
+    kept = ""
+    if cid:
+        run = _basebranch.subprocess_runner(os.path.join(_knobs.PROJECTS_ROOT, project))
+        kept = _checkpointref.off_branch(run, cid, branch) if branch else _checkpointref.newest(run, cid)
+    left = _handover_note.burned_sections(task, branch, work, found, cid, kept)
     head = "The review rejected this task on the code lane and again on the strong lane, so it is too big for one room."
     decided = _parked.attempt_decision(rows, project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task), root=_knobs.PROJECTS_ROOT)
     if decided["action"] == "split":                      # the rooms' own evidence (`rigcore.common.attempts`): spread findings, or rooms burned on one

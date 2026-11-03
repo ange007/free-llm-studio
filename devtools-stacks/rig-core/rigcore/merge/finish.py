@@ -12,6 +12,7 @@ import time
 
 from rigcore import common as _common
 import rigcore.common.cause as _cause
+import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.mergecode as _code
@@ -710,6 +711,8 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
         if "RC:0" not in str(archived.get("stdout") or "").split():
             _common.log("merge:", "%s: the branch head %s was NOT archived as %s: %s"
                         % (project, got["head"][:12], ref, " ".join(str(archived.get("stdout") or "").split())[:120]))
+        else:
+            _checkpointref.drop(_checkpointref.canvas_runner(canon, _canvas.oh_post), cid)       # the task is done: its checkpoint refs go
         _common.log("merge:", "%s: %s landed as %s on %s (one commit; the branch kept as %s)" % (project, branch, final_sha[:12], base_name, ref))
         return {"code": _code.MERGED, "detail": detail, "sha": final_sha, "branch_head": got["head"], "base": old_target,
                 "autogen": got["autogen"]}

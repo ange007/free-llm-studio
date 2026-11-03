@@ -217,16 +217,20 @@ def branch_holds(branch, work, findings=(), source=""):
     return "\n\n".join(parts)
 
 
-def burned_sections(task, branch, work, findings=(), source=""):
+def burned_sections(task, branch, work, findings=(), source="", kept=""):
     """What every stage cut from `task` after its rooms burned (owner, 2026-10-24) carries in its body, so its room does not start blind: the
     branch those rooms left (`branch_state_line`; its commits and files from `work`, `basebranch.branch_work` of that branch) and the open findings
-    of the newest rejected room `source`. The branch is not merged and the stage starts from the base: it is there to read and take from. ""
-    when the rooms left neither a branch nor a finding."""
+    of the newest rejected room `source`. The branch is not merged and the stage starts from the base: it is there to read and take from. `kept`
+    is the newest checkpoint head of that room the branch does not contain (`checkpointref.off_branch`: work a round reset or a lost tree left
+    only under `refs/rig/checkpoint/<cid>/<n>`); it is named so the stage can `git show` it. "" when the rooms left no branch, finding or head."""
     asked = _section("## What the review of room %s asked (the cut task's last rejection: do not repeat it)" % str(source)[:8],
                      finding_lines(findings), 2400) if findings else ""
-    if not branch and not asked:
+    if not branch and not asked and not kept:
         return ""
     parts = ["## What the rooms of %s left before this cut" % task]
+    if kept:
+        parts.append("Work of the room %s that its branch does not hold is kept at commit `%s` (ref `refs/rig/checkpoint/%s/`): read it with `git show %s` "
+                     "and `git diff <base>..%s`, and take what fits this stage." % (str(source)[:8], str(kept)[:12], source or "<room>", str(kept)[:12], str(kept)[:12]))
     if branch:
         work = work or {}
         parts.append(branch_state_line(branch, work.get("ahead") if work else None)

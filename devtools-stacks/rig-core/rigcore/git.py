@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
+import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.basebranch as _basebranch
 import rigcore.common.config as _config
 import rigcore.common.diskcache as _diskcache
@@ -642,6 +643,9 @@ def checkpoint_commit(cid, min_age=None):
                                  "(%s). Нічого не надіслано." % ", ".join("%s %d" % (p, n)
                                                                          for p, n in dirty.items() if n))
     heads = [h for _p, h, _l in made if h]
+    for project, head, _line in made:
+        if head:                                                  # kept by a ref: `git gc` cannot drop it (`checkpointref`)
+            _checkpointref.keep(_checkpointref.canvas_runner(_records.task_root(cid, project), _canvas.oh_post), cid, head)
     stamp = time.time()                       # an attempt counts, even a refused one: not retried every pass
     _records.update_goal(cid, lambda fresh: fresh.update({"checkpoint_at": stamp,
                                                             "checkpoint_heads": heads}) or fresh)
