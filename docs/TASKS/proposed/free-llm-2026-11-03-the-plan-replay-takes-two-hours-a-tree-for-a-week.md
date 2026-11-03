@@ -26,6 +26,13 @@ One input pass per step, shared by all trees of the run: the spend log is read o
 are read once per snapshot commit; the regenerated stores (health, reliability, usage) are computed once per step and handed to every tree.
 `run` takes several `--tree` values and runs their planners on the same inputs (in parallel up to the host's free cores, under `nice`).
 
+The data is small, the table is not: 14 days are 73,218 spend rows, but "LiteLLM_SpendLogs" is 914 MB (message and metadata JSON),
+and every step re-reads its window through the as-of CTE (`plan_replay.asof_sql`) - one cached answer is ~200 KB of the same rows
+(model, start, latency, lane, status) shifted by 5 minutes. So the run first copies the window (plus the readers' longest look-back) with
+only the columns the readers use into one small scratch table (a few MB), and `asof_sql` points its CTE at that table instead of the
+real one: the planner's own SQL stays unchanged and each step's read is milliseconds. No averaging: the readers take tails and rates
+(p95 latency, Wilson bounds), which averages lose.
+
 No result cache across runs: the `--cache` of child-process answers goes (2026-11-03 it held 369 MB plus 148 MB of per-step work dirs
 in LXC 104's /tmp, which is tmpfs - RAM on an overcommitted host - and lasts only until a reboot). With one shared input pass a run needs no
 cache to be fast. Scratch goes under a disk directory, not /tmp, and the run deletes it when it ends (also on a timeout or a kill).
