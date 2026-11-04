@@ -34,3 +34,8 @@ a848229 and the live spend log; installed files md5-identical to origin/main).
 Held: core fix/room-start-band-from-head (cb5ee97) is superseded by S3.
 Open questions (to settle on the way): does LiteLLM 1.99 consult async_filter_deployments on every fallback hop (one live check with a
 held link); which fit-set bar empties each lane (a verbose --check); pacing per role so a decisive 09:00 review batch is not starved.
+
+## Status 2026-11-05
+
+- S5 live (core 79f51f3): google 429 share 13-15 UTC predicted 88.4 % -> 5.2 %. Per-model 429 hold on router-opened streams fixed (d29afa4).
+- S7 deferred with reasons: BOOKED/HEAD_COUNT feed many selection passes (heads cannot stay identical), keep_head_tenure was added on purpose (10-26: 222 changes, 89 flips), the per-key rpm cap needs several-keys first, and the replay must run with --replan-every 60 to judge the hold stack. Order when resumed: keep_head_tenure into hold_members (one dwell from head_since), then BOOKED, then HEAD_COUNT/keep_apart, each with its own replay.
