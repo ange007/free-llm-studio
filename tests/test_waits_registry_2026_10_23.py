@@ -223,7 +223,7 @@ ALLOWED = (
     ("host-scripts/canvas-workspace-guard", "plumbing", "keep", "COOLDOWN_S"),
     ("host-scripts/goal-watch-run", "P11", "keep", "QUIESCE_STALE_S"),
     ("host-scripts/litellm-usage-push", "plumbing", "keep", "STALE_MIN"),
-    ("host-scripts/model-outcomes", "P15", "keep", "SETTLE_HOURS SPEND_QUIET_S"),   # SPEND_QUIET_S: a room quiet this long when its spend was read is not read again
+    ("host-scripts/model-outcomes", "P15", "keep", "SETTLE_HOURS"),
     ("host-scripts/model-watch-notify", "U03", "keep", "STALE_MINUTES"),
     ("host-scripts/oh-conversation-monitor", "plumbing", "keep", "HEARTBEAT_MINUTES STALL_MINUTES"),
     ("host-scripts/oh-sandbox-reap", "plumbing", "keep", "MIN_IDLE_MIN"),

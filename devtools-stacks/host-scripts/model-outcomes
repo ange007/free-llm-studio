@@ -471,12 +471,6 @@ def lanes_left(row):
 # if one ever appears, is still read first; the spend log only fills the rooms it does not hold.
 SPEND_DAYS_ALL = 180
 _RF = None
-# A room's spend rows are kept here between runs. Measured 2026-11-02: one paged spend-log query per room took 4.3 s, 296 rooms ran past
-# the unit's 20 min timeout and every run failed. A room whose record has not changed since its rows were read, and whose last call was
-# already SPEND_QUIET_S old then, is not asked again.
-SPEND_CACHE = os.environ.get("MODEL_OUTCOMES_SPEND_CACHE", "/var/lib/review-server/model-outcomes-spend.json")
-SPEND_QUIET_S = 3600
-SPEND_SAVE_EVERY = 25                                          # new reads between two saves of the cache
 
 
 def room_failures_module():
@@ -502,44 +496,18 @@ def room_failures_module():
     return None
 
 
-def fetch_room_spend(cid, row):
-    """The room's spend-log rows as `room-failures.fetch_spend` trims them (newest first), or None when
-    the log cannot be read. Tests replace this."""
+def spend_fetch(days=SPEND_DAYS_ALL):
+    """A `fetch(cid, row)` over ONE read of the log's window (every room key alias at once, through the one spend library): the room's rows as
+    `room-failures.fetch_spend` trims them (newest first), [] for a room the window holds no call of, None when the log cannot be read. The
+    log keeps 30 days, so the read is capped there (room-failures.SPEND_MAX_DAYS)."""
     rf = room_failures_module()
-    if rf is None:
-        return None
-    return rf.fetch_spend(rf.alias_of(cid, row, row.get("task")), days=SPEND_DAYS_ALL)
-
-
-def cached_spend_fetch(cache, now=None, changed_at=None, fetch=None, save=None, save_every=SPEND_SAVE_EVERY):
-    """A `fetch(cid, row)` over `cache` ({cid: {"at", "last", "rows"}}, updated in place). `changed_at(cid)` is when the room's
-    record last changed (default: the goal file's mtime). Rows older than what a new read returns are kept: the log ages out.
-    `save()` runs after every `save_every` new reads, so a run the unit's timeout kills keeps what it read (2026-11-02: an empty
-    cache took 26 min, past the 20 min timeout, and the cache was written only at the end)."""
-    now = time.time() if now is None else now
-    fetch = fetch or fetch_room_spend
-    changed_at = changed_at or (lambda cid: os.path.getmtime(os.path.join(GOAL_DIR, cid + ".goal.json")))
-    reads = [0]
+    by_alias = rf.fetch_spend_by_alias(days) if rf is not None else None
 
     def get(cid, row):
-        entry = cache.get(cid)
-        if entry:
-            try:
-                changed = changed_at(cid)
-            except OSError:
-                changed = now
-            if changed <= entry["at"] and entry["at"] - entry["last"] >= SPEND_QUIET_S:
-                return entry["rows"]
-        got = fetch(cid, row)
-        if got is None:
-            return entry["rows"] if entry else None
-        cut = min([t for t in (spend_time(r) for r in got) if t] or [float("inf")])
-        got = list(got) + [r for r in (entry or {}).get("rows") or [] if (spend_time(r) or 0) < cut]
-        cache[cid] = {"at": now, "last": max([t for t in (spend_time(r) for r in got) if t] or [0]), "rows": got}
-        reads[0] += 1
-        if save and reads[0] % save_every == 0:
-            save()
-        return got
+        if by_alias is None:
+            return None
+        alias = rf.alias_of(cid, row, row.get("task"))
+        return by_alias.get(alias, []) if alias else None
     return get
 
 
@@ -586,7 +554,7 @@ def usage_from_spend(rows, since_days, fetch=None, now=None):
     """{"since": {cid8: entry}, "all_time": {cid8: entry}} for every goal record, from the spend log.
     `since` keeps only spend rows inside the window; a room whose log rows all fall outside it, or that has
     none, is absent (counted unattributed, the same as before)."""
-    fetch = fetch or fetch_room_spend
+    fetch = fetch or spend_fetch()
     horizon = (now or time.time()) - since_days * 86400 if since_days else None
     since, all_time = {}, {}
     for cid, row in rows.items():
@@ -774,10 +742,7 @@ def main():
     print("  %d room(s) merged by git that the record's flag does not say" % merged_from_git(rows))
     usage = load_json(ROOM_MODEL_USAGE, {})
     if os.environ.get("MODEL_OUTCOMES_SPEND", "1") != "0":
-        cache = load_json(SPEND_CACHE, {})
-        keep = lambda: _fs.write_json(SPEND_CACHE, {cid: entry for cid, entry in cache.items() if cid in rows})
-        spend = usage_from_spend(rows, since_days, fetch=cached_spend_fetch(cache, save=keep))
-        keep()
+        spend = usage_from_spend(rows, since_days)
         for window in ("since", "all_time"):
             filled = dict(spend[window])
             filled.update(usage.get(window) or {})                 # a real usage file wins per room

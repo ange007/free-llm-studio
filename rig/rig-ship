@@ -2401,6 +2401,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     if args.dry_run:
         say("\ndry-run: nothing was written or staged.")
         stack_env_step(tr, False)
+        spend_window_step(tr, False)
         if unreachable:
             say("hosts NOT checked (unreachable from here): %s" % ", ".join(unreachable))
             return j.USAGE
@@ -2552,6 +2553,7 @@ def record_only(g, tr, sha, base, plan, args, run=None):
                         "not-ancestor": "installed (%s) is not an ancestor of %s: it would NOT be moved" % (old[:8], sha[:8])}[status])
     if args.dry_run:
         stack_env_step(tr, False)
+        spend_window_step(tr, False)
         say("\ndry-run: nothing was moved.")
         return j.OK
     if status != "move":
@@ -3087,6 +3089,80 @@ def stack_env_step(tr, apply, want_md5=None):
     return "FAILED recreating %s" % ", ".join(failed) if failed else "ok (changed: %s)" % " ".join(changed)
 
 
+# The narrow spend route (core lib/spend_window.py, served by rig-api on LXC 104 as `POST /spend-window`) is read from CT 109 through two files in
+# /etc/free-llm: its URL (not secret, 0644) and the token (rig-api's own, the one 104 keeps in /etc/litellm/rig-api-token; root:root 0600, which is
+# the only mode spend_window.route_config() accepts). Every ship makes them equal to 104's: the token travels from one ssh to the other through a
+# pipe, never into this process's memory or output; only its length and mode are printed.
+GATEWAY_RIG_API_TOKEN = "/etc/litellm/rig-api-token"
+SPEND_WINDOW_DIR = "/etc/free-llm"
+
+
+def spend_window_url(conf_text):
+    """The route's URL from the gateway's /etc/rig.conf text: RIG_API_ADDR, else the host of LITELLM_URL (rig-api's own bind rule), on RIG_API_PORT
+    (default 4010); None when neither names a host."""
+    conf = {}
+    for line in str(conf_text or "").splitlines():
+        found = re.match(r"^\s*([A-Z_][A-Z0-9_]*)=(.*)$", line)
+        if found:
+            conf[found.group(1)] = re.split(r"\s+#", found.group(2).strip())[0].strip().strip("\"'")
+    host = conf.get("RIG_API_ADDR", "")
+    if not host:
+        named = re.match(r"^\w+://(\[[^\]]+\]|[^/:?#]+)", conf.get("LITELLM_URL", ""))
+        host = named.group(1).strip("[]") if named else ""
+    if not host:
+        return None
+    port = conf.get("RIG_API_PORT", "")
+    port = port if port.isdigit() else "4010"
+    return "http://%s:%s/spend-window" % ("[%s]" % host if ":" in host else host, port)
+
+
+def script_spend_window_place(url):
+    """CT 109: read the token from stdin into /etc/free-llm/spend-window.token (root:root 0600, replaced by a rename; a token under 16 bytes is
+    refused and the old file stays) and write the URL file (0644). Prints lengths and modes only."""
+    d = SPEND_WINDOW_DIR
+    return ("set -e\numask 077\nmkdir -p %(d)s\nchmod 755 %(d)s\nT=%(d)s/.spend-window.token.new\ncat > \"$T\"\nn=$(wc -c < \"$T\")\n"
+            "if [ \"$n\" -lt 16 ]; then rm -f \"$T\"; echo \"TOKEN-SHORT $n bytes: not placed\"; exit 4; fi\n"
+            "chown root:root \"$T\"; chmod 600 \"$T\"; mv -f \"$T\" %(d)s/spend-window.token\n"
+            "U=%(d)s/.spend-window.url.new\nprintf '%%s\\n' %(url)s > \"$U\"; chmod 644 \"$U\"; mv -f \"$U\" %(d)s/spend-window.url\n"
+            "echo \"spend-window: token $n bytes, mode $(stat -c %%a %(d)s/spend-window.token), url file mode $(stat -c %%a %(d)s/spend-window.url)\"\n"
+            % {"d": d, "url": shlex.quote(url)})
+
+
+def spend_window_step(tr, apply):
+    """Make CT 109's /etc/free-llm/spend-window.{url,token} equal to LXC 104's rig-api (see above) -> "ok ...", "skipped ..." (104 holds no rig-api
+    token yet) or "FAILED <why>". A dry run only says what a ship would do."""
+    say("  spend-window route files (104's rig-api -> CT 109 %s%s):" % (SPEND_WINDOW_DIR, "" if apply else ", dry run"))
+    try:
+        rc, conf = tr.run("104", "cat /etc/rig.conf", timeout=30)
+        url = spend_window_url(conf) if rc == 0 else None
+        rc2, have = tr.run("104", "test -s %s && echo present || echo missing" % GATEWAY_RIG_API_TOKEN, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        say("    LXC 104 did not answer: %s" % exc)
+        return "FAILED LXC 104 did not answer: %s" % exc
+    if not url:
+        say("    /etc/rig.conf on 104 names no RIG_API_ADDR or LITELLM_URL host")
+        return "FAILED no rig-api address in 104's rig.conf"
+    if rc2 != 0 or "present" not in have:
+        say("    no rig-api token on 104 (%s): nothing to carry" % GATEWAY_RIG_API_TOKEN)
+        return "skipped no rig-api token on 104"
+    if not apply:
+        say("    would write %s (0644) and carry the token of 104 to %s/spend-window.token (root:root 0600)" % (url, SPEND_WINDOW_DIR))
+        return "ok"
+    producer = subprocess.Popen(tr.argv("104", "cat %s" % GATEWAY_RIG_API_TOKEN), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, env=tr.env)
+    try:
+        rc, out = tr.pipe("109", script_spend_window_place(url), producer)
+    except (OSError, subprocess.SubprocessError) as exc:
+        say("    CT 109 did not take it: %s" % exc)
+        return "FAILED the files were not placed: %s" % exc
+    for line in out.splitlines():
+        if line.strip():
+            say("    " + line.rstrip())
+    if rc != 0:
+        return "FAILED the files were not placed (exit %d)" % rc
+    return "ok %s" % url
+
+
 def record_with_stack_env(g, sha, base, tr):
     """record(), then - once CT 109's kit checkout is at the shipped commit - the stack env step as one more record step (`stack_env`)."""
     steps = record(g, sha, base, tr)
@@ -3097,6 +3173,7 @@ def record_with_stack_env(g, sha, base, tr):
         say("  stack env: %s is not in %s: not run" % (STACK_ENV_REL, sha[:8]))
         return steps
     steps["stack_env"] = stack_env_step(tr, True, md5_of(blob))
+    steps["spend_window"] = spend_window_step(tr, True)
     return steps
 
 

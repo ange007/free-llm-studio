@@ -1,7 +1,9 @@
 ---
 id: rig-gateway-2026-11-04-rig-readers-page-the-wide-spend-log-over-http
 project: free-llm-studio
-status: proposed
+status: done
+resolved_on: 2026-11-04
+outcome: "room-failures and model-outcomes read the spend log through core lib/spend_window.py (model-outcomes in one read for every room, its private spend cache deleted); rig-api serves POST /spend-window; rig-ship places /etc/free-llm/spend-window.{url,token} on CT 109 every ship. litellm-usage-push never read the log (it carries files) and independence.py stays on /spend/logs/v2 (the bridge container has no /etc/free-llm)."
 priority: P2
 severity: moderate
 source: measurement

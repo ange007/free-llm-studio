@@ -12,9 +12,9 @@ review still asks for changes; the canvas says `error`; or it ran an unsafe comm
 none of those is left alone.
 
 Inputs, none of them written by this file: the goal record (`run-snapshots/<cid>.goal.json`), the canvas
-event log, the branch (git), and LiteLLM's spend log read through `room_keys.call("/spend/logs/v2")` with
-the room's key alias - the management key this host already holds is allowed exactly that route, so no
-new inbound path to the gateway exists. A source that cannot be read leaves its fields `null`; it never
+event log, the branch (git), and LiteLLM's spend log read through the one spend library (`spend_window`: the narrow columns of the room's key alias, not the wide rows)
+- the database where this host can read it, else the gateway host's narrow route (a root-only token in /etc/free-llm), else the management route. A
+source that cannot be read leaves its fields `null`; it never
 makes the record wrong or the pass fail.
 
 Idempotent per room and ending: the key is `<cid8>:<reasons>`, a second pass over the same room writes
@@ -71,6 +71,10 @@ try:
     import room_keys
 except Exception:                                                  # noqa: BLE001 - spend fields go null
     room_keys = None
+try:
+    import spend_window as _sw                                     # the one reader of the spend log (core lib/spend_window.py)
+except Exception:                                                  # noqa: BLE001 - spend fields go null
+    _sw = None
 
 CLASSES = ("infra", "gave-up-early", "context-exhausted", "big-file", "tool-misuse", "wrong-approach",
            "test-red", "validate-fail", "review-loop", "misreport", "unsafe-action")
@@ -253,38 +257,57 @@ def row_deployment(row):
     return "%s@?" % row["served"]
 
 
+# The spend log is read through the one spend library (core lib/spend_window.py: the database where it is readable, else the gateway host's
+# narrow route, else `/spend/logs/v2`), never by paging the wide table from here.
+SPEND_COLUMNS = ("start_us", "model_group", "model", "prompt_tokens", "model_id", "api_base", "completion_tokens", "status",
+                 "error_information", "key_alias")
+SPEND_MAX_DAYS = 30                                                # the log keeps 30 days; the narrow route serves at most 31
+
+
+def spend_row(row):
+    """One spend row of `spend_window` (SPEND_COLUMNS) trimmed to the fields used here."""
+    info = row.get("error_information") or {}
+    start = row.get("start_us")
+    when = (datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(microseconds=int(start))).isoformat() if start is not None else None
+    return {
+        "t": when, "group": row.get("model_group") or row.get("model") or "",
+        "served": row.get("model") or "", "in": int(row.get("prompt_tokens") or 0),
+        "mid": str(row.get("model_id") or ""), "host": host_of(row.get("api_base")),
+        "out": int(row.get("completion_tokens") or 0),
+        "ok": str(row.get("status") or "").lower() != "failure",
+        "err": str(info.get("error_class") or "")[:60],
+        "msg": str(info.get("error_message") or "")[:200],
+    }
+
+
+def _spend_read(days, alias=None):
+    """The window's rows of `spend_window` (oldest first), or None when the log cannot be read."""
+    if _sw is None:
+        return None
+    try:
+        return _sw.spend_window(SPEND_COLUMNS, time.time() - min(days, SPEND_MAX_DAYS) * 86400, None, alias)
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
 def fetch_spend(alias, days=DAYS + 2):
     """The room's spend-log rows (newest first), trimmed to the fields used; None when unreadable."""
-    if room_keys is None or not alias:
+    if not alias:
         return None
-    end = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
-    start = end - datetime.timedelta(days=days + 1)
-    rows, page = [], 1
-    while page <= 30:
-        query = ("/spend/logs/v2?start_date=%s&end_date=%s&page=%d&page_size=1000&key_alias=%s"
-                 % (urllib.parse.quote(start.strftime("%Y-%m-%d %H:%M:%S")),
-                    urllib.parse.quote(end.strftime("%Y-%m-%d %H:%M:%S")), page,
-                    urllib.parse.quote(alias)))
-        try:
-            got = room_keys.call(query, timeout=90)
-        except Exception:                                          # noqa: BLE001
-            return rows or None
-        for row in got.get("data") or []:
-            meta = row.get("metadata") or {}
-            info = meta.get("error_information") or {}
-            rows.append({
-                "t": row.get("startTime"), "group": row.get("model_group") or row.get("model") or "",
-                "served": row.get("model") or "", "in": int(row.get("prompt_tokens") or 0),
-                "mid": str(row.get("model_id") or ""), "host": host_of(row.get("api_base")),
-                "out": int(row.get("completion_tokens") or 0),
-                "ok": str(meta.get("status") or "").lower() != "failure",
-                "err": str(info.get("error_class") or "")[:60],
-                "msg": str(info.get("error_message") or "")[:200],
-            })
-        if page >= int(got.get("total_pages") or 1):
-            break
-        page += 1
-    return rows
+    got = _spend_read(days, alias)
+    return None if got is None else [spend_row(row) for row in reversed(got)]
+
+
+def fetch_spend_by_alias(days=DAYS + 2):
+    """{key alias: that room's spend rows (newest first)} of every key in the window in one read; None when unreadable."""
+    got = _spend_read(days)
+    if got is None:
+        return None
+    out = {}
+    for row in reversed(got):
+        if row.get("key_alias"):
+            out.setdefault(row["key_alias"], []).append(spend_row(row))
+    return out
 
 
 def branch_stats(project, branch, paths=()):

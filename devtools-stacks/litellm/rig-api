@@ -55,6 +55,10 @@ Request and response, in full:
     404 {"ok": false, "error": "not found"}             any other path, action or provider
     503 {"ok": false, "error": "busy"}                  more than MAX_INFLIGHT at once
     504 {"ok": false, "error": "timeout"}               the dispatch did not answer in time
+
+    POST /spend-window                                  (the same token; the one spend library's narrow read, spend_window.serve)
+    {"columns": [...], "since": epoch, "until": epoch | null, "key_alias": text | null}
+    200 {"ok": true, "columns": [...], "rows": [[...], ...]}    400 bad request    503 the spend log could not be read
 """
 import hmac
 import io
@@ -71,6 +75,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, "/usr/local/lib")
 sys.path.insert(0, "/etc/litellm")      # this host is provisioned on its own: its libs (filestore, envfile, rigconf) sit beside the proxy config
+sys.path.insert(0, "/usr/local/lib/free-llm")   # spend_window.py (the one spend reader), for POST /spend-window
 import rigconf                     # /etc/rig.conf: what differs between rigs - the one reader of the file
 
 
@@ -287,7 +292,11 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(401, {"ok": False, "error": "unauthorized"})
             return
 
-        if urllib.parse.urlsplit(self.path).path != "/signin":
+        route = urllib.parse.urlsplit(self.path).path
+        if route == "/spend-window":
+            self._spend_window(body)
+            return
+        if route != "/signin":
             log("404 path from %s" % self.client_address[0])
             self._nope()
             return
@@ -316,6 +325,28 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             self.answer(*dispatch(key, command))
+        finally:
+            _inflight.release()
+
+    def _spend_window(self, body):
+        """`POST /spend-window`: the narrow spend-log read of the one spend library (`spend_window.serve`), for a host with no database. The
+        token was checked already; the request is a window and column names, nothing else reaches the log or the filesystem."""
+        try:
+            data = json.loads(body.decode("utf-8")) if body else {}
+        except (ValueError, UnicodeDecodeError):
+            self.answer(400, {"ok": False, "error": "bad request"})
+            return
+        if not _inflight.acquire(blocking=False):
+            self.answer(503, {"ok": False, "error": "busy"})
+            return
+        try:
+            try:
+                import spend_window                                     # noqa: PLC0415 - installed beside the gateway's other shared modules
+            except ImportError:
+                log("spend-window: spend_window.py is not installed in /usr/local/lib/free-llm")
+                self.answer(503, {"ok": False, "error": "the spend log could not be read"})
+                return
+            self.answer(*spend_window.serve(data))
         finally:
             _inflight.release()
 

@@ -509,6 +509,7 @@ def run_main(monkeypatch, git, argv, live=None, record=None, tty=False, pin_live
         monkeypatch.setattr(rs, "record_refusal", _REAL["record_refusal"])
     # the stack env step (rig-stack-env on CT 109): a clean no-op unless a test asks for the real one (stack_env="real") or its own stand-in
     monkeypatch.setattr(rs, "stack_env_step", _REAL["stack_env_step"] if stack_env == "real" else stack_env or (lambda *a, **k: "ok"))
+    monkeypatch.setattr(rs, "spend_window_step", lambda *a, **k: "ok")      # the spend-window route files (104 -> CT 109): tests/test_rig_spend_readers_narrow_2026_11_04.py
     monkeypatch.setattr(rs.sys.stdin, "isatty", lambda: tty, raising=False)
     monkeypatch.setenv("RIG_SHIP_STATE_DIR", str(state_dir) if state_dir else os.path.join(_STATE_ROOT, str(next(_STATE_COUNT))))
     return rs.main(argv)
