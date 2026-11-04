@@ -199,6 +199,7 @@ core/systemd/model-autoroute-refresh.timer
 core/litellm/lane_chain.py
 core/litellm/room_sticky.py
 core/litellm/room_start.py
+core/litellm/reader_bar.py
 core/litellm/room_gate.py
 core/litellm/session_header.py
 core/litellm/room_switches.py
