@@ -14,6 +14,7 @@ rig's own commits (hygiene, autofix) and heads that survive only under an `attem
 """
 
 import rigcore.common.refusal as _refusal
+import rigcore.common.settings as _settings
 import rigcore.common.budgets as _budgets
 import rigcore.common.taskconflict as _taskconflict
 import rigcore.common.waits as _waits
@@ -121,7 +122,7 @@ def classify_end(room_row, goal_row, facts):
 
 def gate_of(goal_row, head=""):
     """The gate of a room's work as one of `ok | red | named_test_missing | rig_unmeasured | review_changes | review_stale |
-    merge_refused_other | none`, from the goal record's `check_*` fields and review verdict. NEVER from the `merge_why` sentence (a human
+    merge_refused_other | none`, from the goal record's `check_*` fields, review verdict and gate code. NEVER from the `merge_why` sentence (a human
     line that words a consumer check "unverified" too). `head`: the branch head now, when the caller knows it (a review of an older head is stale)."""
     row = goal_row or {}
     verdict = str(row.get("review_verdict") or "")
@@ -138,7 +139,7 @@ def gate_of(goal_row, head=""):
         return NAMED_TEST_MISSING if (row.get("check_cause") == NAMED_TEST_MISSING and expect not in EXPECT_NO_MEASURE) else RIG_UNMEASURED
     check_ok = not cmd or row.get("check_green") is True or expect == "runs"
     if row.get("merge_ok") is False and check_ok and verdict == "ok":
-        return _refusal.refusal_gate(row, head)          # red / review_stale / rig_unmeasured / merge_refused_other, by the one table
+        return _refusal.refusal_gate(row, head)          # by the gate's code (`merge_code`): red / review_stale / rig_unmeasured / merge_refused_other / none
     blocked = row.get("automerge_blocked")
     if (check_ok and verdict == "ok" and row.get("merge_ok") is True and isinstance(blocked, dict) and blocked.get("why")
             and (not head or str(head).startswith(str(blocked.get("key") or "?").split(":")[0]))):
@@ -273,8 +274,10 @@ def red_gate_reason(goal_row):
             out.append(("base", "the base %s does not merge into your branch, it conflicts in: %s" % (str(refresh.get("base_head") or "")[:12],
                                                                                                  ", ".join(refresh["files"])[:300]),
                         "\n".join(refresh["files"]), conflict_key(refresh["files"], refresh.get("base_head"))))
-    elif (not row.get("check_cmd") and row.get("test_green") is False and not row.get("test_base_broken")
-          and expect not in EXPECT_NO_MEASURE):
+    elif (row.get("test_green") is False and not row.get("test_base_broken") and expect not in EXPECT_NO_MEASURE
+          and (not row.get("check_cmd") or (row.get("check_green") is True and _settings.get("review.green_suite")))):
+        # a green task check over a red suite is red too (`review.green_suite`): no review starts on it (`gate.check.red_at_head`), so the run goes back
+        # to the room here - else such a room had neither a review nor a fix round (31 `done` rooms over a red suite, 2026-11-03)
         out.append(("run", str(row.get("test_line") or ""), str(row.get("test_fail_excerpt") or "")))
     for project, entry in open_merge_conflicts(row):
         if any(o[0] == "base" for o in out):

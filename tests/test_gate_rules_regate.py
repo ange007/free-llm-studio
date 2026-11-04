@@ -95,6 +95,12 @@ def test_a_skipped_clean_up_is_retried_a_few_passes(world, monkeypatch):
     assert len(scans) == hyg.CLEAN_TRIES                      # tried, then the finding stands and is cached
 
 
+def _refused(mods, row, why, code):
+    """`row` as `publish_merge_gate` leaves it: the refusal, its code and the inputs it was decided on - so only the code says whether it is asked again."""
+    row.update({"merge_ok": False, "merge_why": str(why), "merge_code": code})
+    row["merge_inputs"] = mods["rigcore.common.mergecode"].inputs_key(row)
+
+
 def test_a_connection_error_reading_the_overlap_is_a_refusal_the_next_pass_asks_again(world, monkeypatch):
     mods, row = world
     policy = mods["rigcore.merge.policy"]
@@ -103,10 +109,10 @@ def test_a_connection_error_reading_the_overlap_is_a_refusal_the_next_pass_asks_
         raise ConnectionError("HTTPConnectionPool(host='agent-canvas', port=8000): Max retries exceeded")
     monkeypatch.setattr(mods["rigcore.canvas"], "oh_post", down)
     ok, why = policy.owner_merge_overlap(["proj"], "task/x")
-    assert ok is False and policy.OVERLAP_UNMEASURED in why
+    assert ok is False and policy.OVERLAP_UNMEASURED in why and why.code == mods["rigcore.common.mergecode"].UNMEASURED
     asked = []
     monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
-    row.update({"merge_ok": False, "merge_why": why})
+    _refused(mods, row, why, why.code)
     assert policy.republish_remeasurable_refusal(CID) is True and asked == [CID]
 
 
@@ -114,9 +120,10 @@ def test_a_real_verdict_or_a_merged_room_is_not_asked_again(world, monkeypatch):
     mods, row = world
     policy = mods["rigcore.merge.policy"]
     monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: pytest.fail("asked"))
-    row.update({"merge_ok": False, "merge_why": "proj: незакомічене в основній теці (a.ts)"})
+    _refused(mods, row, "proj: незакомічене в основній теці (a.ts)", "other")
     assert policy.republish_remeasurable_refusal(CID) is False
-    row.update({"merge_why": policy.OVERLAP_UNMEASURED, "merged": True})
+    _refused(mods, row, policy.OVERLAP_UNMEASURED, "unmeasured")
+    row.update({"merged": True})
     assert policy.republish_remeasurable_refusal(CID) is False
     row.update({"merged": False, "merge_ok": True})
     assert policy.republish_remeasurable_refusal(CID) is False
@@ -136,12 +143,13 @@ def test_no_green_run_starts_the_measured_run_and_junk_starts_the_clean_up_then_
     monkeypatch.setattr(mods["rigcore.canvas"], "conversation_status", lambda cid: "finished")
     asked = []
     monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
-    row.update({"merge_ok": False, "merge_why": "зеленого прогону не зафіксовано - невідоме це не зелене"})
+    _refused(mods, row, "зеленого прогону не зафіксовано - невідоме це не зелене", "no_run")
     assert policy.republish_remeasurable_refusal(CID) is True
     assert calls == ["run", "check"] and asked == [CID]
     assert policy.republish_remeasurable_refusal(CID) is True        # throttled: same head, just measured
     assert calls == ["run", "check"]
-    row.update({"merge_why": "у гілці сміття (1): сміття/ігнороване: 1", "merge_heal_head": ""})
+    row.update({"merge_heal_head": ""})
+    _refused(mods, row, "у гілці сміття (1): сміття/ігнороване: 1", "outside")
     assert policy.republish_remeasurable_refusal(CID) is True
     assert calls == ["run", "check", "hyg"] and row["hygiene_head"] == ""
 
@@ -151,11 +159,13 @@ def test_a_room_in_the_middle_of_a_turn_is_not_measured_behind_its_back(world, m
     policy = mods["rigcore.merge.policy"]
     monkeypatch.setattr(mods["rigcore.gate.tests"], "gate_run", lambda cid: pytest.fail("measured a busy room"))
     monkeypatch.setattr(mods["rigcore.canvas"], "conversation_status", lambda cid: "running")
-    assert policy.self_heal_refusal(CID, "зеленого прогону не зафіксовано - x") is False
+    code = mods["rigcore.common.mergecode"]
+    assert policy.self_heal_refusal(CID, code.GateWhy("зеленого прогону не зафіксовано - x", code.NO_RUN)) is False
     monkeypatch.setattr(mods["rigcore.gate.tests"], "gate_run", lambda cid: (True, "ok"))
     monkeypatch.setattr(mods["rigcore.gate.check"], "check_gate_run", lambda cid: (None, ""))
     monkeypatch.setattr(mods["rigcore.records"], "update_goal", lambda cid, fn: fn(row))
-    assert policy.self_heal_refusal(CID, "зеленого прогону не зафіксовано - x", force=True) is True   # a pressed button
+    assert policy.self_heal_refusal(CID, code.GateWhy("зеленого прогону не зафіксовано - x", code.NO_RUN), force=True) is True   # a pressed button
+    assert policy.self_heal_refusal(CID, "зеленого прогону не зафіксовано - x", force=True) is False, "the words alone measure nothing"
 
 
 def test_every_no_run_refusal_starts_the_measured_run_whatever_its_words(world, monkeypatch):
@@ -170,12 +180,13 @@ def test_every_no_run_refusal_starts_the_measured_run_whatever_its_words(world, 
     monkeypatch.setattr(mods["rigcore.records"], "update_goal", lambda cid, fn: fn(row))
     monkeypatch.setattr(mods["rigcore.canvas"], "conversation_status", lambda cid: "finished")
     monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
-    row.update({"merge_ok": False, "merge_why": "у записі немає голови, яку виміряв прогін", "merge_code": code.NO_RUN})
+    _refused(mods, row, "у записі немає голови, яку виміряв прогін", code.NO_RUN)
     assert policy.republish_remeasurable_refusal(CID) is True and calls == ["run", "check"] and asked == [CID]
     row.update({"merge_heal_head": ""})
     assert policy.self_heal_refusal(CID, code.GateWhy("перевірка задачі: невідомо, на якій голові", code.NO_RUN), force=True) is True
     assert calls == ["run", "check", "run", "check"]
-    row.update({"merge_why": "рев'ю не проходило", "merge_code": code.NEEDS_REVIEW, "merge_heal_head": ""})
+    row.update({"merge_heal_head": ""})
+    _refused(mods, row, "рев'ю не проходило", code.NEEDS_REVIEW)
     assert policy.republish_remeasurable_refusal(CID) is False and calls == ["run", "check", "run", "check"]      # a verdict, not a gap
 
 
@@ -185,9 +196,38 @@ def test_an_open_gate_is_asked_again_at_start_unless_its_head_cannot_be_read(wor
     policy = mods["rigcore.merge.policy"]
     rows = {"open": {"merge_ok": True, "merge_code": "ok", "branch": "task/a", "projects": ["proj"]},
             "closed": {"merge_ok": False, "merge_code": "red", "branch": "task/b"}}
+    rows["closed"]["merge_inputs"] = mods["rigcore.common.mergecode"].inputs_key(rows["closed"])    # answered on the inputs it holds: not asked
     asked = []
     monkeypatch.setattr(policy._records, "iter_goals", lambda *a, **kw: iter(list(rows.items())))
     monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
     assert policy.republish_unpublished_gates() == 1 and asked == ["open"]
     monkeypatch.setattr(mods["rigcore.git"], "branch_head", lambda cid, project: None)
     assert policy.republish_unpublished_gates() == 0 and asked == ["open"]
+    # gate.on_read (2026-11-04): a refusal written before its inputs were kept beside it, or whose inputs moved since, is asked again too
+    mc = mods["rigcore.common.mergecode"]
+    del rows["closed"]["merge_inputs"]
+    asked.clear()
+    assert policy.republish_unpublished_gates() == 1 and asked == ["closed"]
+    rows["closed"]["merge_inputs"] = mc.inputs_key(rows["closed"])
+    assert policy.republish_unpublished_gates() == 0 and asked == ["closed"], "an answer on the same inputs is not asked again"
+    rows["closed"]["test_green"] = True
+    assert policy.republish_unpublished_gates() == 1 and asked == ["closed", "closed"]
+
+
+def test_a_refusal_whose_inputs_moved_is_asked_again_and_only_then(world, monkeypatch):
+    """030d9a39 (vbb, 2026-10-31): "done, but no acceptance quote" stayed after its quote problem was emptied: green, strongly approved, refused for days.
+    The refusal now carries what it was decided on; a move of those inputs asks the gate again (`refusal_due_again`); off, the code alone decides."""
+    mods, row = world
+    policy = mods["rigcore.merge.policy"]
+    asked = []
+    monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
+    monkeypatch.setattr(policy, "self_heal_refusal", lambda *a, **kw: False)
+    row.update({"outcome": "done", "outcome_quote_problem": "the quote is in no output", "review_ok": True})
+    _refused(mods, row, "кімната сказала done, але цитати приймання немає", "blocked")
+    assert policy.republish_remeasurable_refusal(CID) is False and asked == []
+    row["outcome_quote_problem"] = ""
+    assert policy.republish_remeasurable_refusal(CID) is True and asked == [CID]
+    settings = mods["rigcore.common.settings"]
+    real = settings.get
+    monkeypatch.setattr(settings, "get", lambda key, project=None: False if key == "gate.on_read" else real(key, project))
+    assert policy.refusal_due_again(row) is False, "off: only the codes the rig measures itself are asked again"

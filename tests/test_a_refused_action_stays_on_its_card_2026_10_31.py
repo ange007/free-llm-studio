@@ -121,7 +121,7 @@ def test_files_outside_the_task_are_named_and_the_owners_press_accepts_them_for_
     findings = [{"project": "components/pie-js", "path": "examples", "kind": "mass_delete", "what": "x"}]
     rec = {CID: {"hygiene_head": "abc", "hygiene_findings": findings, "branch": "task/x"}}
     ok, why = hygiene.hygiene_gate(CID, dict(rec[CID]))
-    assert not ok and "components/pie-js/examples" in why and why.startswith(policy.JUNK_REFUSAL)
+    assert not ok and "components/pie-js/examples" in why and "(1)" in why
 
     def update(cid, fn, light=False):
         fn(rec[cid])

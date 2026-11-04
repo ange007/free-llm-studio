@@ -211,6 +211,7 @@ def _room_row(env, cache, conv, goal, audit, ledger):
             "parent": str(conv.get("parent_conversation_id") or "") or tags.get("inheritof") or "", "inherit_of": tags.get("inheritof") or str(goal.get("inherit_of") or ""),
             "origin": _origin(cid, tags, goal, ledger), "has_goal": bool(goal),
             "merged": _mergetruth.tags_merged(tags) or _mergetruth.is_merged(goal), "merge_ok": _tag_on(tags, "mergeok"), "merge_why": _scrub.scrub(tags.get("mergewhy"), 200),
+            "merge_code": str(tags.get("mergecode") or ""),
             "reviewed": _tag_on(tags, "reviewok"), "carried_ok": _tag_on(tags, "carriedok"), "check_state": tags.get("checkstate") or "",
             "check_line": _scrub.scrub(tags.get("checkline"), 200), "outcome": tags.get("outcome") or "", "outcome_note": _scrub.scrub(tags.get("outcomenote"), 200),
             "fail_code": fail.get("code") or "", "fail_kind": fail.get("kind") or "", "fail_retryable": fail.get("retryable"), "pending_action": pending,

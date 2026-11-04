@@ -936,8 +936,8 @@ for cid, row in b.iter_goals():                                        # a recor
                             continue
                     except Exception as exc:                      # noqa: BLE001
                         print("   перед рев'ю: не зміряв - %s" % str(exc)[:120])
-                    # The task's own check is red here: its output went to the room above (`check_fix_note`), and
-                    # review waits for green. `start_reviewer` refuses the same case; this `continue` keeps the
+                    # The task's own check, or the suite (`review.green_suite`), is red here: its output went to the room above
+                    # (`check_fix_note`, the run note, the red-gate round), and review waits for green. `start_reviewer` refuses the same case; this `continue` keeps the
                     # pass from asking the merge question as if a reviewer had been tried.
                     red = b.red_at_head(b.recall_goal(cid) or row, head)
                     if red:

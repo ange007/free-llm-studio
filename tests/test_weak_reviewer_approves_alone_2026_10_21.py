@@ -155,7 +155,7 @@ def test_the_refusal_is_a_decision_for_the_owner_in_both_languages(bridge):
         m.STATE["lang"] = lang
         allowed, why = _gate(m)
         assert allowed is False and why.startswith(word) and "{" not in why and "x/gamma-small" in why, why
-    assert refusal.refusal_text_gate(why) == "" and refusal.refusal_gate({"review_ok": True, "merge_why": why}) == "merge_refused_other"
+    assert refusal.refusal_gate({"review_ok": True, "merge_why": why, "merge_code": "weak_approval"}) == "merge_refused_other"
 
 
 def test_the_refusal_says_whether_a_second_review_is_running(bridge):

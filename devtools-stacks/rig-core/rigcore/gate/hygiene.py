@@ -677,7 +677,7 @@ def hygiene_gate(cid, row=None):
     findings = split_findings(row.get("hygiene_findings"))[0]            # a flagged gate_config is for a person, not a block
     if not findings:
         return True, _i18n.t("gate.hygiene.clean")
-    # Not in the catalogue: merge.policy.JUNK_REFUSAL finds this refusal by its Ukrainian prefix (`in why`) to re-measure it. The paths are named:
+    # The refusal is coded `mergecode.OUTSIDE` by `merge_gate` (re-measured by that code, never by these words). The paths are named:
     # the card shows them, and the owner's press merges them (`mergecode.OUTSIDE`).
     named = ", ".join("%s%s" % (("%s/" % f["project"]) if f.get("project") else "", f.get("path") or "?") for f in findings[:HYGIENE_NAMED])
     more = " +%d" % (len(findings) - HYGIENE_NAMED) if len(findings) > HYGIENE_NAMED else ""

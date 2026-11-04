@@ -297,6 +297,19 @@ SETTINGS = (
     Setting("rounds.scope_own_over_base", "bool", True, "operator", reload="read",
             owner="rigcore.gate.rounds (outside_task, worse_reasons)",
             page={"section": "operator"}),
+    # 2026-11-04 (merge gate plan, steps 4-5). gate.on_read: a published refusal was re-asked only on events or by its words, so 030d9a39 said "done, but no
+    # acceptance quote" for days after the problem was gone, green and strongly approved. On: the gate's inputs are kept beside its answer (`merge_inputs`);
+    # a refusal whose inputs moved is asked again by the bridge and read as no answer meanwhile. Off: a refusal is asked again only for the codes the rig
+    # measures itself (`policy.REMEASURABLE_CODES`). The gate codes (no `blocked` for a `done`) and the readers of codes hold either way.
+    Setting("gate.on_read", "bool", True, "operator", reload="read",
+            owner="rigcore.common.mergecode.published_stale (merge.policy.refusal_due_again, republish_unpublished_gates; common.refusal.refusal_gate)",
+            page={"section": "operator"}),
+    # review.green_suite: 90 of 587 review rounds read a head whose suite was red; 56 such approvals could never merge. On: no review starts on a head
+    # whose suite is red at that head (a stage 0 and the stuck-room escape aside), and a green task check over a red suite gets the red-gate round.
+    # Off: the task check alone decides.
+    Setting("review.green_suite", "bool", True, "operator", reload="read",
+            owner="rigcore.gate.check.red_at_head (review.start.review_refused, goal-watch), common.cause.red_gate_reason",
+            page={"section": "operator"}),
     Setting("theme", "choice", "system", "look", scope="browser",
             options=("dark", "light", "system"),
             page={"section": "appearance"}),

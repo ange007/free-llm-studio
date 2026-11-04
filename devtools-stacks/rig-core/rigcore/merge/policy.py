@@ -286,15 +286,16 @@ def room_outcome_blocks(row, head=None):
     (`blocked`, `partial`, `wrong-task`) is the room saying it did not solve the task; no state at all
     is not a claim and blocks nothing. `done` blocks only over a red run or one that never reached the
     task's own package (rig-bridge-2026-09-30-a-re-dispatched-task-inherits-the-broken-branch). `head`: the branch's current head - a
-    green run vouches for a `done` whose quote is no result only for the head it measured (`outcome.gate_green`)."""
+    green run vouches for a `done` whose quote is no result only for the head it measured (`outcome.gate_green`). The answer is a
+    `mergecode.GateWhy`: `blocked` for a room that says it did not solve the task, `red` / `no_run` for a `done` (`outcome.done_claim_code`)."""
     state = str((row or {}).get("outcome") or "").strip().lower()
     if state == "done":
         problem = _outcome.done_claim_problem(row, head)
-        return "кімната сказала done, але %s" % problem if problem else ""
+        return _code.GateWhy("кімната сказала done, але %s" % problem, _outcome.done_claim_code(row, head)) if problem else ""
     if not state:
         return ""
     note = " ".join(str(row.get("outcome_note") or "").split())[:160]
-    return "кімната сама каже: %s%s" % (state, " - " + note if note else "")
+    return _code.GateWhy("кімната сама каже: %s%s" % (state, " - " + note if note else ""), _code.BLOCKED)
 
 
 def branch_without_source_change(cid, projects, branch):
@@ -426,7 +427,8 @@ def review_approval_stale(cid, row=None):
     reviewer judged, written beside `review_ok`). It reads false when the head differs - this includes the
     bridge's own commit of left work, whose diff goes back through a review. An owner's overrule is the owner
     speaking and is not bound. A record with no `review_ok_head` predates the binding and is not touched.
-    A bound approval whose head cannot be read is refused: unknown is not approved.
+    A bound approval whose head cannot be read is refused: unknown is not approved. A refusal is a `mergecode.GateWhy`: `review_stale` (the rig
+    reviews the new head itself) or `unmeasured` (the head was not read; asked again).
     """
     row = row if row is not None else (_records.recall_goal(cid) or {})
     if not row.get("review_ok") or row.get("review_overruled"):
@@ -440,10 +442,9 @@ def review_approval_stale(cid, row=None):
     except Exception:                                            # noqa: BLE001
         now = ""
     if not now:
-        return "голову гілки не прочитав - схвалення рев'ю не перевірити"
+        return _code.GateWhy("голову гілки не прочитав - схвалення рев'ю не перевірити", _code.UNMEASURED)
     if now != bound:
-        return ("рев'ю схвалило голову %s, а гілка тепер на %s - потрібне нове рев'ю"
-                % (bound[:8], now[:8]))
+        return _code.GateWhy("рев'ю схвалило голову %s, а гілка тепер на %s - потрібне нове рев'ю" % (bound[:8], now[:8]), _code.REVIEW_STALE)
     return ""
 
 
@@ -466,7 +467,7 @@ def merge_gate(cid):
     head = _git.row_head(cid, row) if str(row.get("outcome") or "").strip().lower() == "done" else ""
     blocked = room_outcome_blocks(row, head)
     if blocked:
-        return _shut_with(_code.BLOCKED, blocked)
+        return False, _code.GateWhy(blocked, getattr(blocked, "code", "") or _code.BLOCKED)   # blocked, or red / no_run for a done
     if not row.get("review_ok"):
         rounds = int(row.get("review_rounds") or 0)
         if rounds:
@@ -481,7 +482,7 @@ def merge_gate(cid):
         return _shut_with(_code.NEEDS_REVIEW, "рев'ю не проходило - без нього злиття немає")
     stale = review_approval_stale(cid, row)
     if stale:
-        return _shut_with(_code.NEEDS_REVIEW, stale)
+        return False, _code.GateWhy(stale, getattr(stale, "code", "") or _code.NEEDS_REVIEW)    # review_stale, or unmeasured: a head not read
     # rig-review-2026-10-19: an heir's approval counts only when a review of its own approved this head, and never over a head or tree that a
     # room of its lineage had rejected (`merge.heirok`). Read here, so the button, the command and the watchdog all meet it.
     heir_why = _heirok.approval_refusal(cid, row)
@@ -502,7 +503,8 @@ def merge_gate(cid):
     # `validate_gate`'s own docstring for the two measured cases a green *test* run said nothing about.
     val_ok, val_why = _validate.validate_gate(cid, row)
     if not val_ok:
-        return _shut_with(_code.OTHER, val_why)
+        # errors in the branch's files are red, as a red run is; "validate saw no file of the branch" is the rig's unmeasured
+        return _shut_with(_code.RED if row.get("validate_ok") is False else _code.UNMEASURED, val_why)
     no_src, no_src_why = branch_without_source_change(cid, _records.row_projects(row), row.get("branch"))
     if no_src is True:
         return _shut_with(_code.OTHER, no_src_why)
@@ -525,7 +527,7 @@ def merge_gate(cid):
             return _shut_with(_code.OUTSIDE, hyg_why)
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
-            return _shut_with(_code.OTHER, ov_why)
+            return False, _code.GateWhy(ov_why, getattr(ov_why, "code", "") or _code.OTHER)
         return True, "етап 0 (зробити перевірку): тест запускається, червоний очікується - %s" % (
             str(row.get("check_line") or "")[:120])
     if row.get("test_green") is True:
@@ -567,7 +569,7 @@ def merge_gate(cid):
         # rule, file for file, when the merge actually runs (`git_finish_branch`).
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
-            return _shut_with(_code.OTHER, ov_why)
+            return False, _code.GateWhy(ov_why, getattr(ov_why, "code", "") or _code.OTHER)
         return True, ok_line
     if row.get("test_green") is False:
         return _shut_with(_code.RED, "останній прогін червоний: %s" % (_findings.clean_test_line(row.get("test_line")) or "без подробиць"))
@@ -580,7 +582,7 @@ def merge_gate(cid):
             return _shut_with(_code.OUTSIDE, hyg_why)
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
-            return _shut_with(_code.OTHER, ov_why)
+            return False, _code.GateWhy(ov_why, getattr(ov_why, "code", "") or _code.OTHER)
         return True, "дифф без коду (лише текст) - прогін тут незастосовний"
     # an `ok` review is not an approval on its own: the run on this head is what is missing, and the gate says why
     why = " ".join(str(row.get("test_unmeasured") or "").split())[:200]
@@ -758,13 +760,15 @@ def publish_merge_gate(cid):
         return None
     row = _records.recall_goal(cid) or {}
     code = _code.gate_code(allowed, why)
+    inputs = _code.inputs_key(row)        # what this answer was decided on (`gate.on_read`): a refusal whose inputs move is asked again
     if (row.get("merge_ok") == bool(allowed) and row.get("merge_why") == why and row.get("merge_code") == code
-            and bool(row.get("carried_ok")) == carried):
+            and bool(row.get("carried_ok")) == carried and row.get("merge_inputs") == inputs):
         return allowed                    # already written - do not rewrite the tags every cycle
     row["merge_ok"] = bool(allowed)
     row["merge_why"] = str(why)
     row["merge_code"] = code              # what the sentence is about, as a code: the panel and the buttons decide from it, never from the words
     row["carried_ok"] = carried           # a stage-0 room approved to be carried to the last stage (`merge_verdict`)
+    row["merge_inputs"] = inputs
     _records.save_goal(cid, row)
     _common.log("ворота:", "%s: %s - %s" % (str(cid)[:8], "можна" if allowed else "не можна", str(why)[:90]))
     return allowed
@@ -775,10 +779,11 @@ def republish_unpublished_gates():
     (`merge_ok` on the record, no `merge_code`). The panel reads the code and nothing else, so such a room would read as waiting for a review
     until something else republished it. An OPEN gate is asked again too: it was judged by the rules of the code that ran then, and a rule
     added since (2026-10-25: a run or check must name the head it measured) left two efi rooms "mergeable" on the panel for 42 h while the
-    bridge refused them. A merged room, a reviewer, a room with no branch is not asked. Returns how many it asked."""
+    bridge refused them. A refusal whose inputs moved since it was written (`mergecode.published_stale`, setting `gate.on_read`: also one written
+    before the inputs were kept beside it) is asked again as well. A merged room, a reviewer, a room with no branch is not asked. Returns how many it asked."""
     asked = 0
     for cid, row in list(_records.iter_goals()):
-        if "merge_ok" not in row or (row.get("merge_code") and row.get("merge_ok") is not True) or not row.get("branch") or row.get("review_of") or _mergetruth.is_merged(row):
+        if "merge_ok" not in row or (row.get("merge_code") and row.get("merge_ok") is not True and not _code.published_stale(row, unknown=True)) or not row.get("branch") or row.get("review_of") or _mergetruth.is_merged(row):
             continue
         if row.get("merge_ok") is True and not _git.row_head(cid, row):
             continue                                              # a canvas not up yet is no verdict: an open gate is not closed on "unread"
@@ -924,32 +929,26 @@ def owner_real_dirt(dirty_lines, unstaged_ignoring_cr_clean, staged_ignoring_cr_
 
 
 OVERLAP_UNMEASURED = "не перевірив перетин"
-NO_GREEN_RUN = "зеленого прогону не зафіксовано"
-JUNK_REFUSAL = "у гілці сміття"
-# What a refusal says when it was a failed measurement, an older record or a wait for something the rig can do itself,
-# not a verdict: asked again on a later pass. The two dirt sentences are the main tree's, which a person may have
-# cleaned (or a leftover been moved aside) since the refusal was written.
-REMEASURABLE_REFUSALS = (OVERLAP_UNMEASURED, JUNK_REFUSAL, "останній прогін червоний", NO_GREEN_RUN,
-                         _dirt.PERSON_PREFIX, "злиття торкається файлів з незакоміченою")
-# The same for a refusal by its code (`merge_code`, the record's): "no measured run for this head" is one code however it is worded
-# (no green run, a run with no recorded head, a task check measured on an unknown head), and the rig can run it itself.
-REMEASURABLE_CODES = (_code.NO_RUN,)
+# The refusals the rig asks again on a later pass by their CODE (`merge_code`), never by their words: no measured run of this head (it runs it itself),
+# a read that failed (the head, the owner's tree), files outside the task (the hygiene clean-up may lift them) and the owner's uncommitted work (a
+# person may commit or clean it). Any other refusal is asked again when the record's gate inputs move (`mergecode.published_stale`, `gate.on_read`).
+REMEASURABLE_CODES = (_code.NO_RUN, _code.UNMEASURED, _code.OUTSIDE, _code.OWNER_TREE)
 MEASURE_RETRY_S = _waits.MEASURE_UNKNOWN_AGAIN_S        # a measurement that said "unknown" is not repeated more often than this per head
 _BUSY_STATES = ("running", "waiting_for_confirmation")
 
 
 def self_heal_refusal(cid, why, force=False, code=None):
-    """Do what a refusal is waiting for, once: "no green run" starts the measured run (`gate_run`, which also brings a
-    released tree back), "junk in the branch" runs the hygiene auto-clean (`hygiene_check` -> `hygiene_clean_branch`).
+    """Do what a refusal is waiting for, once: `no_run` starts the measured run (`gate_run`, which also brings a
+    released tree back), `outside` (files outside the task) runs the hygiene auto-clean (`hygiene_check` -> `hygiene_clean_branch`).
     "Unknown is not green" stays: this only measures, the gate then judges what it measured. True when it measured.
 
     Throttled per branch head (`merge_heal_head`/`merge_heal_ts`, MEASURE_RETRY_S) so a run that cannot be measured is
     not started on every pass; `force` (a person pressed merge) skips the throttle and the busy-room guard.
-    `code` is the refusal's gate code (a `GateWhy` carries its own): a run is due for every `NO_RUN` refusal, whatever its words.
+    `code` is the refusal's gate code (a `GateWhy` carries its own); its words are never read.
     """
     code = code or getattr(why, "code", "")
     why = str(why or "")
-    kind = "run" if code in REMEASURABLE_CODES or NO_GREEN_RUN in why else "junk" if JUNK_REFUSAL in why else ""
+    kind = "run" if code == _code.NO_RUN else "junk" if code == _code.OUTSIDE else ""
     if not kind:
         return False
     row = _records.recall_goal(cid) or {}
@@ -987,14 +986,21 @@ def self_heal_refusal(cid, why, force=False, code=None):
     return True
 
 
-def republish_remeasurable_refusal(cid):
-    """Ask the merge gate again for a room whose recorded refusal is one a fresh measurement can lift (a connection error
-    reading the overlap is "not yet measured", never a verdict; a missing run or junk the rig can clean is done first).
-    True when it asked."""
-    row = _records.recall_goal(cid) or {}
+def refusal_due_again(row):
+    """True when the record's published refusal is to be asked again now: its code is one the rig measures or reads again
+    (`REMEASURABLE_CODES`), or the gate's inputs moved since it was written (`mergecode.published_stale`: setting `gate.on_read`).
+    2026-11-03: 030d9a39 kept "done, but no acceptance quote" for days after its quote problem was gone - green, strongly approved."""
+    row = row or {}
     if _mergetruth.is_merged(row) or row.get("merge_ok") is not False:
         return False
-    if row.get("merge_code") not in REMEASURABLE_CODES and not any(m in str(row.get("merge_why") or "") for m in REMEASURABLE_REFUSALS):
+    return row.get("merge_code") in REMEASURABLE_CODES or _code.published_stale(row, unknown=True)
+
+
+def republish_remeasurable_refusal(cid):
+    """Ask the merge gate again for a room whose recorded refusal is due again (`refusal_due_again`); what the rig can measure or clean
+    itself is done first (`self_heal_refusal`). True when it asked."""
+    row = _records.recall_goal(cid) or {}
+    if not refusal_due_again(row):
         return False
     self_heal_refusal(cid, row.get("merge_why"), code=row.get("merge_code"))
     publish_merge_gate(cid)
@@ -1014,7 +1020,8 @@ def owner_merge_overlap(projects, branch):
     will really happen, without ever building anything first.
 
     Never returns None: a read that fails is refused, the same way an unmeasured test run is - the
-    unknown does not count as safe.
+    unknown does not count as safe. A refusal is a `mergecode.GateWhy`: `unmeasured` (the tree was not read), `owner_tree` (the
+    owner's work touches the branch's files), `other` (no branch or project).
     """
     if not branch or not projects:
         return False, "немає гілки чи проекту"
@@ -1037,7 +1044,7 @@ def owner_merge_overlap(projects, branch):
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 90}) or {}
         except Exception as e:                                    # noqa: BLE001
-            return False, "%s: %s (%s)" % (project, OVERLAP_UNMEASURED, str(e)[:80])
+            return False, _code.GateWhy("%s: %s (%s)" % (project, OVERLAP_UNMEASURED, str(e)[:80]), _code.UNMEASURED)
         dirty, merge_files = [], []
         crdiff_ok = crdiff_cached_ok = False
         in_status = in_diff = False
@@ -1089,7 +1096,7 @@ def owner_merge_overlap(projects, branch):
             if rest:
                 overlap_all.append(_dirt.say_dirt(project, writers, rest))
     if overlap_all:
-        return False, "; ".join(overlap_all)
+        return False, _code.GateWhy("; ".join(overlap_all), _code.OWNER_TREE)
     return True, "; ".join(auto_notes) or "не перетинається з незакоміченим"
 
 
@@ -1135,4 +1142,4 @@ AUTOMERGE_DENY_RE = re.compile(
 # edit worth blocking a merge over.
 _CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
 
-__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'JUNK_REFUSAL', 'MEASURE_RETRY_S', 'NO_GREEN_RUN', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', 'REMEASURABLE_REFUSALS', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'owner_merge_allowed', 'OWNER_SOURCES', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']
+__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'MEASURE_RETRY_S', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'owner_merge_allowed', 'OWNER_SOURCES', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'refusal_due_again', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']

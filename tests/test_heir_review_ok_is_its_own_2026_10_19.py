@@ -115,9 +115,9 @@ def test_the_refusal_reaches_the_owner_by_name_in_both_languages(bridge):
         assert done == [("demo-project", mergecode.NO_GREEN, why)]
         card = m.merge_unblock("demo-project", done[0][1], done[0][2])
         assert why in card, card
-    # not an answer the rig finds by itself: a person decides (`refusal_gate`), and the text matches no other kind
+    # not an answer the rig finds by itself: a person decides (`refusal_gate`, by the code; the words are never read)
     from rigcore.common import refusal
-    assert refusal.refusal_text_gate(why) == "" and refusal.refusal_gate({"review_ok": True, "merge_why": why}) == "merge_refused_other"
+    assert refusal.refusal_gate({"review_ok": True, "merge_why": why, "merge_code": "needs_review"}) == "merge_refused_other"
 
 
 def test_every_refusal_text_is_in_both_catalogues_with_the_same_names():

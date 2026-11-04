@@ -303,8 +303,8 @@ def measure_run(cid, project=None):
     row["test_head"] = head_now or _git.branch_head(cid, apps[0])
     hist = row.get("test_history") or []
     if isinstance(hist, list):
-        hist.append({"at": row["test_at"], "green": green, "line": summary,
-                     "by": MEASURED_BY, "apps": ",".join(apps)})
+        hist.append({"at": row["test_at"], "green": green, "line": summary, "head": str(row.get("test_head") or ""),
+                     "by": MEASURED_BY, "apps": ",".join(apps)})   # the head: `check.red_heads_need_review` counts red heads of the suite too
         if vs_base:
             hist[-1]["vs_base"] = vs_base[:300]
         if made:

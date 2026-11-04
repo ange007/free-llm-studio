@@ -71,6 +71,7 @@ def _room_dict(row, room, bundle, ask):
             "outcome", "outcome_note", "fail_code", "pending_action", "auto_fix_rounds", "review_rounds", "review_cid", "review_verdict", "held", "held_attempts",
             "held_gave_up")
     out = {key: row[key] for key in keys}
+    out["merge_code"] = str(row.get("merge_code") or "")     # the gate's code: what the panel decides from (`panel.ending`), never the sentence
     out.update(room_id=row["cid"], cid=row["cid"][:8], merged=room["merged"], deciding=dec, dead=room["live"] == "stuck", ask_open=bool(ask),
                released=room["released"])
     return out

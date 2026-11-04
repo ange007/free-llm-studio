@@ -79,7 +79,12 @@ def test_a_run_that_is_missing_stale_partial_or_unmeasured_is_no_run(monkeypatch
 def test_the_other_refusals_and_the_open_gate(monkeypatch):
     assert _gate(monkeypatch, {"outcome": "partial"})[2] == mc.BLOCKED
     assert _gate(monkeypatch, {"review_ok": True, "test_green": True}, **{"_hygiene.hygiene_gate": lambda cid, r: (False, "junk")})[2] == mc.OUTSIDE      # files outside the task: the owner decides (2026-10-27)
-    assert _gate(monkeypatch, {"review_ok": True, "test_green": True}, **{"_validate.validate_gate": lambda cid, r: (False, "1 FAIL")})[2] == mc.OTHER
+    # 2026-11-04 (merge gate step 4): errors validate found in the branch's files are red; validate that saw no file of the branch is unmeasured
+    assert _gate(monkeypatch, {"review_ok": True, "test_green": True, "validate_ok": False}, **{"_validate.validate_gate": lambda cid, r: (False, "1 FAIL")})[2] == mc.RED
+    assert _gate(monkeypatch, {"review_ok": True, "test_green": True}, **{"_validate.validate_gate": lambda cid, r: (False, "no file seen")})[2] == mc.UNMEASURED
+    # a `done` is never `blocked`: over a red run it is red, with no green run of this head behind it it is no_run (the rig measures)
+    assert _gate(monkeypatch, {"outcome": "done", "test_green": False, "test_line": "3 failed"})[2] == mc.RED
+    assert _gate(monkeypatch, {"outcome": "done", "outcome_quote_problem": "the quote is in no output", "test_green": True})[2] == mc.NO_RUN
     allowed, why, code = _gate(monkeypatch, {"review_ok": True, "test_green": True, "test_line": "301 passed"})
     assert allowed is True and code == mc.GATE_OK
 

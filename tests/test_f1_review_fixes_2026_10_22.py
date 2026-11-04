@@ -234,11 +234,13 @@ def test_a_gate_published_before_the_code_existed_is_republished_once(monkeypatc
     def publish(cid):
         asked.append(cid)
         rows[cid]["merge_code"] = "red"
+        rows[cid]["merge_inputs"] = mergecode.inputs_key(rows[cid])
 
     monkeypatch.setattr(policy._records, "iter_goals", lambda *a, **kw: iter(list(rows.items())))
     monkeypatch.setattr(policy, "publish_merge_gate", publish)
-    assert policy.republish_unpublished_gates() == 1 and asked == ["old"]
-    assert policy.republish_unpublished_gates() == 0 and asked == ["old"], "idempotent: the second pass finds nothing"
+    # gate.on_read (2026-11-04): a coded refusal written before its inputs were kept beside it is asked again once too
+    assert policy.republish_unpublished_gates() == 2 and asked == ["old", "coded"]
+    assert policy.republish_unpublished_gates() == 0 and asked == ["old", "coded"], "idempotent: the second pass finds nothing"
 
 
 def test_the_bridge_starts_that_pass_once_at_start():

@@ -1823,8 +1823,31 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   it carried a code is republished once at bridge start (`policy.republish_unpublished_gates`).
 - Apply: a `missing` answer is a person's question, never a retry loop; find why the branch is gone (`git reflog`, the room's
   record), then press merge again or "mark merged". Not yet moved (audit F1 steps 2-5, F10 steps 2-4): the `branch -D` sites without a merged check, `review-server:400`,
-  `taskdone BRANCH:merged`, `breaker._landed`, `policy.REMEASURABLE_REFUSALS`, `panel/ending.RED`, `common/refusal.REFUSAL_TABLE`,
-  `throughput._TP_MERGE_TEXT_RE`, the dispatcher's `blocked_code`.
+  `taskdone BRANCH:merged`, `breaker._landed`, `throughput._TP_MERGE_TEXT_RE`, the dispatcher's `blocked_code` (`policy.REMEASURABLE_REFUSALS`,
+  `panel/ending.RED` and `common/refusal.REFUSAL_TABLE` are gone, 2026-11-04, below).
+
+### The gate is read by its code and asked again when its inputs move; review waits for a green suite (merge gate plan steps 4-5, 2026-11-04)
+- Rule (step 4): no reader decides from the gate's sentence. `cause.gate_of` -> `refusal.refusal_gate` maps `merge_code` (`KIND_OF_CODE`: `red` -> red,
+  `no_run`/`unmeasured` -> rig_unmeasured, `review_stale` -> review_stale; `blocked`, `other`, `needs_review`, `weak_approval`, `consumer` read the run and
+  validate fields; `outside`, `owner_tree` are the owner's); `panel.ending` reads `merge_code == red`. The codes are finer at the source: a stale approval
+  is `review_stale`, an unread head / owner tree / validate that saw no file is `unmeasured`, validate errors are `red`, the owner's uncommitted work is
+  `owner_tree`; the merge button starts a reviewer on `mergecode.REVIEW_DUE`. `blocked` is only a room that says `partial`/`blocked`/`wrong-task`: a `done`
+  over a red run or red check at the head is `red`, a `done` no green run of this head backs is `no_run` (`outcome.done_claim_code`; the rig measures it).
+- Rule (`gate.on_read`, default on): `publish_merge_gate` writes `merge_inputs` (`mergecode.inputs_key` over `GATE_INPUTS`) beside its answer. A refusal
+  whose inputs moved (or that has none: published before) is asked again by goal-watch (`policy.refusal_due_again` in `republish_remeasurable_refusal`)
+  and by the start pass (`republish_unpublished_gates`), and reads as `none` (no answer yet) meanwhile. Codes asked again regardless:
+  `policy.REMEASURABLE_CODES` (`no_run`, `unmeasured`, `outside`, `owner_tree`). Off: only those codes are asked again; the codes and readers stay.
+- Rule (step 5, `review.green_suite`, default on): `gate.check.red_at_head` refuses a review on a head whose suite is red AT that head (`test_head`), as it
+  did for a red task check; not for a stage 0, a suite red only where the base is red (recorded green), or a room with 3 red heads (check or suite,
+  `test_history` entries now carry `head`) since its last round (`red_heads_need_review`). A green task check over a red suite goes to the room as a
+  red-gate round (`cause.red_gate_reason` item `run`). Off: the task check alone decides.
+- Why: 0061c36f/030d9a39 (vbb) stayed "blocked: no acceptance quote" on a green, strongly approved head (030d9a39's problem was gone since 10-31; 5 such stale refusals in the window, 2 of them approved: 030d9a39, e7d53397); 40 of 64
+  `done` refusals in the window were "done over a red suite" coded `blocked` (panel bucket "waiting for review"); 101 of 638 rounds read a red suite, 66
+  approvals of them, 62 in rooms never merged; the new rule would have started 1 of the 101. Replay: `tests/test_gate_steps_4_5_replay_2026_11_04.py` (fixtures `tests/fixtures/gate_steps_4_5/`).
+- Check: `rig/slot-test <slot> tests/test_gate_steps_4_5_replay_2026_11_04.py tests/test_needs_me_refusal_kinds.py tests/test_gate_rules_regate.py
+  tests/test_gate_states_are_codes_2026_10_22.py`. Install: rigcore (common/mergecode, refusal, cause, settings, outcome, merge/policy, gate/check, gate/tests,
+  gate/hygiene, decide, review/start, panel/ending, state/inputs, state/model, i18n en+uk), the bridge restart (the start pass republishes every open
+  refusal once), review-server restart. Read: `merge_inputs` on a goal record; `docker logs studio-bridge | grep ворота:` shows the re-asks.
 
 ### A task lands as ONE squashed commit; a moved base is built on again; a refusal stays on its card (owner report, 2026-10-31)
 - Rule: every merge (`merge.finish.git_finish_branch`: the panel, Telegram, auto-merge, the fix loop) and the resolver's patch
@@ -2087,7 +2110,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   No model or provider name is in the rule; with fewer than 3 rated models there is no floor: the floor clause is off, an unknown rating is still weak and the author clause still applies.
 - A weak `ok` is refused by `merge_gate` (button, command, auto-merge and watchdog alike; `merge.weak_approval`, uk and en): it names the reviewer's model, its
   rating against the bar it failed (the floor, or the author's rating) and the findings still open (those of the last `changes` round and the approving round's own).
-  It matches no `REFUSAL_TABLE` row, so it is the owner's card (`merge_refused_other`); the owner's overrule passes as always. `start.second_review` asks ONCE
+  Its code `weak_approval` names no kind of its own (`refusal.refusal_gate`), so it is the owner's card (`merge_refused_other`); the owner's overrule passes as always. `start.second_review` asks ONCE
   per approved head, automatically, for a review on a model rated at or over BOTH the floor and the author's rating less the tolerance (`reviewstrength.needed_rating`; `review_min_rating` on the record -> `choose_reviewer_lane(min_rating=)`, `review_refused` lets that head be read again; the other
   refusals stand), and says so on the card; with no such model it says that instead (`review_second: none`). A stronger reader that asks for changes withdraws a weak `ok` at once,
   without the arbiter's hold that protects a strong one. A weak `no` blocks exactly as any `no` does.

@@ -580,7 +580,7 @@ def card_merge(cid, row, projects, branch, title, source=""):
     if not branch:
         return "refused", "Гілки в цієї задачі немає - зливати нічого."
     allowed, why = _policy.owner_merge_allowed(cid, source)
-    if not allowed and _code.gate_code(allowed, why) == _code.NEEDS_REVIEW:
+    if not allowed and _code.gate_code(allowed, why) in _code.REVIEW_DUE:
         # Unchanged from the Telegram button: a missing review is a step, not a dead end.
         rcid = row.get("review_cid")
         if not rcid:

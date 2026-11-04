@@ -206,6 +206,18 @@ def test_a_gave_up_card_says_how_the_last_room_really_ended_on_the_live_records(
     """About 12 of 16 cards said 'a second empty run'. The old rule knew only a room that died on an error; a room that
     finished, was sent back by the review, said `partial` or came out red was all 'empty'."""
     data = fx()
+
+    def coded(node):
+        # recorded 2026-10-04, before the gate published its code: the code it publishes for a red validate or a red run (`panel.ending` reads the code)
+        if isinstance(node, dict):
+            if str(node.get("merge_why") or "").startswith(("validate:", "останній прогін червоний")):
+                node["merge_code"] = "red"
+            for value in node.values():
+                coded(value)
+        elif isinstance(node, list):
+            for value in node:
+                coded(value)
+    coded(data)
     cards = by_task(ib.inbox_answer(data["tasks"], rooms=data["rooms"], now=NOW))
     assert cards[GONE]["ended"] == {"code": "review", "vars": {"rounds": 1}}, "the room got 'рев'ю просило правки'"
     assert cards["foundation-i18n-15-locales-in-the-boot-bundle"]["ended"]["code"] == "partial"
@@ -230,13 +242,13 @@ def test_a_room_that_died_on_a_gateway_auth_error_says_so_not_empty():
 def test_the_ending_goes_by_how_much_each_fact_is_worth():
     audit = {"state": "gaveup", "reason": {"code": "owner_park", "vars": {"kind": "empty", "reason": "x"}}}
     base = {"status": "finished", "cid": "aaaaaaaa-0", "outcome": "partial", "review_verdict": "changes", "review_rounds": 2,
-            "merge_why": "останній прогін червоний", "verdict_why": "the room stopped without reporting an outcome at all"}
+            "merge_why": "останній прогін червоний", "merge_code": "red", "verdict_why": "the room stopped without reporting an outcome at all"}
     assert ending.ended(dict(base, status="error", fail_detail="429 quota exceeded"), audit)["code"] == "error"
     assert ending.ended(base, audit)["code"] == "partial", "what the room said of its own work"
     assert ending.ended(dict(base, outcome="blocked"), audit)["code"] == "blocked"
     assert ending.ended(dict(base, outcome=""), audit) == {"code": "review", "vars": {"rounds": 2}}
     assert ending.ended(dict(base, outcome="", review_verdict="ok"), audit)["code"] == "red"
-    assert ending.ended(dict(base, outcome="", review_verdict="", merge_why=""), audit) is None, "a room that stopped and said nothing: the park's own reason stands"
+    assert ending.ended(dict(base, outcome="", review_verdict="", merge_why="", merge_code=""), audit) is None, "a room that stopped and said nothing: the park's own reason stands"
     # only a reason that does not already name the end is second-guessed, and an error with no readable cause says nothing new
     assert ending.ended(base, {"state": "gaveup", "reason": {"code": "out_of_steps", "vars": {}}}) is None
     assert ending.ended({"status": "error"}, {"state": "gaveup", "reason": {"code": "room_error", "vars": {}}}) is None

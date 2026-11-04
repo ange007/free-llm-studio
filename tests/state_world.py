@@ -22,7 +22,7 @@ def room(cid, task, status="finished", ago=3600, created_ago=None, project=PROJE
     """A room row as `inputs` makes it. `ago`: seconds since its last word; `created_ago`: since it began (default: a day before its last word)."""
     row = {"cid": cid, "kind": "attempt" if task else "service", "project": project, "projects": [project], "task": task, "review_of": "", "of": "",
            "status": status, "queue": "code", "created": iso(created_ago if created_ago is not None else ago + 86400), "updated": iso(ago), "last_step": None,
-           "workdir": "", "branch": "", "parent": "", "inherit_of": "", "origin": "rig", "has_goal": True, "merged": False, "merge_ok": False, "merge_why": "",
+           "workdir": "", "branch": "", "parent": "", "inherit_of": "", "origin": "rig", "has_goal": True, "merged": False, "merge_ok": False, "merge_why": "", "merge_code": "",
            "reviewed": False, "carried_ok": False, "check_state": "", "check_line": "", "outcome": "", "outcome_note": "", "fail_code": "", "fail_kind": "",
            "fail_retryable": None, "pending_action": "", "auto_fix_rounds": 0, "review_rounds": 0, "review_cid": "", "review_verdict": "", "held": False,
            "held_attempts": 0, "held_gave_up": False}

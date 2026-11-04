@@ -9,20 +9,18 @@ ends, and an error is not a verdict on the task. `ended()` reads the facts in th
        fault, a spent quota is the provider's, an auth failure is a key's) - the park is then history
     2. what the room itself reported: `partial` or `blocked` (its own words stay on the card, folded and scrubbed)
     3. the review: it returned changes for the room's branch - a room that has a review verdict wrote code
-    4. the run: the room's merge answer says the run, or validate, came out red
+    4. the run: the room's merge gate code is `red` (the run, the task check or validate came out red; `common.mergecode`)
 
 The answer is `{code, vars}`, never a sentence (the page owns the wording, in both languages). The room's own words are
 not here: `card.why` carries them scrubbed, and the page folds them.
 
 Pure rules, no I/O.
 """
-import re
-
+import rigcore.common.mergecode as _mergecode
 import rigcore.common.scrub as _scrub
 
 RIG_FAULT = ("model",)                      # kinds of error that no task could have caused
 REPORTED = ("partial", "blocked")           # what a finished room may say of its own work
-RED = re.compile(r"(?i)червон|\bFAIL\b|\bred\b")        # the bridge's merge answer for a run or a validate that failed
 
 
 def _error(last, status):
@@ -54,6 +52,6 @@ def ended(last, answer):
         return {"code": outcome, "vars": {}}
     if str(last.get("review_verdict") or "") == "changes":
         return {"code": "review", "vars": {"rounds": int(last.get("review_rounds") or 0)}}
-    if RED.search(str(last.get("merge_why") or "")):
+    if str(last.get("merge_code") or "") == _mergecode.RED:
         return {"code": "red", "vars": {}}
     return None

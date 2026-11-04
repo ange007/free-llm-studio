@@ -38,6 +38,7 @@ import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
 import rigcore.common.runverdict as _runverdict
+import rigcore.common.settings as _settings
 import rigcore.common.taskfile as _taskfile
 from rigcore import basebroken as _basebroken
 from rigcore import canvas as _canvas
@@ -491,13 +492,17 @@ RED_HEADS_BEFORE_REVIEW = 3       # distinct red heads since the last review rou
 
 
 def red_heads_need_review(row):
-    """True once the room has pushed RED_HEADS_BEFORE_REVIEW different heads, all red on its check, since the last review round:
+    """True once the room has pushed RED_HEADS_BEFORE_REVIEW different heads, all red on its check or its suite (`test_history` entries that name
+    their head, `review.green_suite`), since the last review round:
     the room is stuck, or the check itself is wrong, and only a reader can tell which - without this, a room whose check can
     never pass would get no review, no rejection and so no rung of the ladder (rigcore.common.ladder)."""
     rounds = (row or {}).get("review_rounds_history") or []
     since = float((rounds[-1] or {}).get("at") or 0) if rounds else 0.0
     heads = set()
-    for entry in (row or {}).get("check_history") or []:
+    entries = list((row or {}).get("check_history") or [])
+    if _settings.get("review.green_suite"):
+        entries += [e for e in (row or {}).get("test_history") or [] if isinstance(e, dict)]
+    for entry in entries:
         try:                                       # `at` is datetime.utcnow().isoformat(), see check_gate_run
             at = calendar.timegm(time.strptime(str(entry.get("at") or "")[:19], "%Y-%m-%dT%H:%M:%S"))
         except ValueError:
@@ -508,14 +513,21 @@ def red_heads_need_review(row):
 
 
 def red_at_head(row, head):
-    """The sentence when the task's own check is red AT `head`, else "". A task with no check, a check not measured on this head
-    and a stage-0 check (`EXPECT_RUNS`: red on purpose until the later stages land) are not red here. Review reads code that
-    already passes its own check; a red one goes back to the room as `check_fix_note`, with no review round spent on it."""
+    """The sentence when the task's own check, or the suite (`review.green_suite`), is red AT `head`, else "". A task with no check, a run
+    not measured on this head and a stage 0 (`EXPECT_RUNS`: its check and the suite are red on purpose until the later stages land) are not red
+    here; nor is a suite red only where the base is red (the gate records that green, `gate.tests.base_red_line`). Review reads code that
+    already passes its own check and suite; a red one goes back to the room (`check_fix_note`, the red-gate round), with no review round spent on
+    it - 2026-11-03: 90 of 587 rounds read a red suite and 56 of their approvals could never merge. A room stuck on RED_HEADS_BEFORE_REVIEW red
+    heads is read anyway (`red_heads_need_review`)."""
     row = row or {}
-    if (row.get("check_cmd") and row.get("check_expect") != EXPECT_RUNS and row.get("check_green") is False
-            and head and row.get("check_head") == head and not red_heads_need_review(row)):
+    if not head or row.get("check_expect") == EXPECT_RUNS or red_heads_need_review(row):
+        return ""
+    if row.get("check_cmd") and row.get("check_green") is False and row.get("check_head") == head:
         return "перевірка задачі червона на цій голові (%s) - рев'ю після зеленої" % (
             str(row.get("check_line") or row.get("check_cmd"))[:120])
+    if (_settings.get("review.green_suite") and row.get("test_green") is False
+            and _runverdict.same_head(row.get("test_head"), head)):
+        return _i18n.t("gate.check.suite_red_at_head", line=str(row.get("test_line") or "")[:120])
     return ""
 
 

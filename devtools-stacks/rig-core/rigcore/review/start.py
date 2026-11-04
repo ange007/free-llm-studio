@@ -122,8 +122,9 @@ def review_refused(cid, projects=None, branch=None):
 
     *Unchanged head.* The head did not move since the last verdict (`lifecycle.unchanged_head`).
 
-    *Red check.* The task's own check is red at this head (`gate.check.red_at_head`): goal-watch hands its output to the
-    room, and review starts once it is green. 16 of 135 rounds ran red; one room had ten in six hours.
+    *Red check or suite.* The task's own check, or the suite (`review.green_suite`), is red at this head (`gate.check.red_at_head`): goal-watch
+    hands its output to the room, and review starts once it is green. 16 of 135 rounds ran on a red check (one room had ten in six hours);
+    90 of 587 on a red suite (2026-11-03).
 
     And not: "the task room ended in `error`". That was the tempting fourth rule and it is wrong.
     Measured on this rig the day this was written, all five task rooms were `error` or `paused`, and

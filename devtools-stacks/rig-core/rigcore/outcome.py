@@ -9,6 +9,7 @@ import re
 import time
 
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergecode as _code
 import rigcore.common.prompts as _prompts
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.text as _text
@@ -222,6 +223,17 @@ def done_claim_problem(row, head=None):
     return run_problem(row) or ("" if gate_green(row, head) else str((row or {}).get("outcome_quote_problem") or ""))
 
 
+def done_claim_code(row, head=None):
+    """The gate code of a `done` that `done_claim_problem` refuses: `red` when the run is red (a stage 0's red on purpose aside) or the gate's own run
+    (the task's check when it has one, else the suite) is red AT `head`; else `no_run` - no green run of this head backs it yet, and the rig measures
+    that itself. Never `blocked`: that is a room saying it did not solve the task (2026-11-03: 31 `done` rooms over a red suite were coded blocked)."""
+    row = row or {}
+    expected_red = row.get("check_expect") == "runs" and row.get("check_green") is True
+    verdict = _runverdict.task_check_verdict if row.get("check_cmd") else _runverdict.suite_verdict
+    red = (row.get("test_green") is False and not expected_red) or verdict(row, head)[0] == _runverdict.RED
+    return _code.RED if red else _code.NO_RUN
+
+
 def gate_green(row, head=None):
     """Whether the gate's own run is green FOR `head`, the branch's current head (the task's check when it has one, else the test run): a
     quote that cannot be matched to the room's outputs does not outweigh that. A green counts for the head it measured and no other
@@ -271,4 +283,4 @@ def choose_base(target, tip, best, why):
                                                              tip=_fails(tip_failed)))}
 
 
-__all__ = ['BAD_OUTCOMES', 'NOT_REACHED', 'attempt_ended_badly', 'choose_base', 'done_claim_problem', 'run_failed_count', 'run_problem', 'OUTCOME_MARKER', 'OUTCOME_STATES', 'OUTCOME_TOOL', 'OUTCOME_TOOL_NAMES', 'OUTCOME_TOOL_SPEC', 'outcome_tool_call', 'render_outcome_section']
+__all__ = ['BAD_OUTCOMES', 'NOT_REACHED', 'attempt_ended_badly', 'choose_base', 'done_claim_code', 'done_claim_problem', 'run_failed_count', 'run_problem', 'OUTCOME_MARKER', 'OUTCOME_STATES', 'OUTCOME_TOOL', 'OUTCOME_TOOL_NAMES', 'OUTCOME_TOOL_SPEC', 'outcome_tool_call', 'render_outcome_section']
