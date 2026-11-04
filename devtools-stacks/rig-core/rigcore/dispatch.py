@@ -797,6 +797,23 @@ def _create_retryable(error):
     return isinstance(error, (OSError, _canvas.CanvasUnavailable))  # requests' ConnectionError and Timeout are OSErrors too
 
 
+def room_lineage_fields(serves, task, owner_started, reader=None):
+    """What a new room's record says before the canvas creates it (`start_conversation`): the room it serves (`task_of`), its task, a person's own start
+    (`owner_started`) and what a reviewer room asks the gateway for (`review_reader`, read by `room_reader_of`). Only the fields that are set."""
+    return {k: v for k, v in (("task_of", serves), ("task", task), ("owner_started", bool(owner_started)),
+                              ("review_reader", reader if isinstance(reader, dict) else None)) if v}
+
+
+def room_reader_of(cid):
+    """The reader a reviewer room asks the gateway for (`review_reader` on its record, written before the room is created: `review.start.start_reviewer`),
+    or None. Read wherever the room's spend header is written - its creation, the panel's key, a lane switch - so no switch drops it."""
+    try:
+        found = (_records.peek_goal(cid) or {}).get("review_reader") if cid else None
+    except Exception:                                             # noqa: BLE001 - no record read: no reader asked, the room runs as before
+        return None
+    return found if isinstance(found, dict) else None
+
+
 def provision_room(cid, lane="", task="", project="", keys=None, key_required=False, get=None, post=None, verify_landed=False):
     """Put a created, idle room on its lane, under its own gateway key, with the rig's spend header - before its first model call.
 
@@ -843,7 +860,8 @@ def provision_room(cid, lane="", task="", project="", keys=None, key_required=Fa
     llm.update(sdk_llm_patience(_ladder.base_lane(str(llm.get("model") or ""))))
     # A witness, and a second belt: `api_key` is write-only and reads back as null, so a field that does read back is the only proof
     # the swap landed - and the header names the room if the key path ever fails (the proxy reads it into `spend_logs_metadata`).
-    llm["extra_headers"] = dict(llm.get("extra_headers") or {}, **_gateway.spend_metadata(CALLER_ROOM, room=cid, task=task, project=project))
+    llm["extra_headers"] = dict(llm.get("extra_headers") or {}, **_gateway.spend_metadata(CALLER_ROOM, room=cid, task=task, project=project,
+                                                                                         reader=room_reader_of(cid)))
     try:
         post("/conversations/%s/switch_llm" % cid, {"llm": llm})
         if verify_landed:
@@ -1022,7 +1040,9 @@ def record_new_room(cid, projects, task, inherit_from="", tree=""):
 
 def start_conversation(text, title=None, projects=None, tools_profile=None, tier=None, force=False, needs_claim=True, parent=None, work_dir=None, extra_tools=None, no_topic=False,
                        inherit_from=None, max_iterations=None, keep_native_branch=False, agent_profile=None,
-                       before_brief=None, reviewer=False, owner=False, of=None, topic_by_caller=False, role=None, task=""):
+                       before_brief=None, reviewer=False, owner=False, of=None, topic_by_caller=False, role=None, task="", reader=None):
+    # `reader`: what a reviewer room asks the gateway for (`review.independence.reader_ask`), written into its record with the lineage, before the
+    # create, as `review_reader`: every writer of its spend header reads it there (`room_reader_of`).
     # `role` (`chat` by default, `heir` with `inherit_from`, `reviewer`, `resolver`) and `task` (the task file's slug, which an heir passes on so
     # its spend rows carry the same name as its predecessor's) go to `room_spec`: what a room is made of is decided there.
     # `topic_by_caller`: the caller makes and binds the room's topic itself (a person's /new, /next), so this
@@ -1148,8 +1168,8 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
             # BEFORE the create, with the lineage: the first notice and the start gate read the room's task from this record. `owner_started`: a person's
             # own start (`owner`, a /new they typed) - the only room `review.parkhold` leaves running on a parked task.
             try:
-                _records.update_goal(spec.room_cid, lambda row: row.update(
-                    {k: v for k, v in (("task_of", serves), ("task", room_task), ("owner_started", bool(owner or topic_by_caller))) if v}), light=True)
+                _records.update_goal(spec.room_cid, lambda row: row.update(room_lineage_fields(serves, room_task, bool(owner or topic_by_caller), reader)),
+                                     light=True)
             except Exception as e:                                # noqa: BLE001
                 _common.log("topic:", "the lineage was not recorded: %s" % str(e)[:100])
         # The one create: the guard, the body (the standing instruction beside the profile), the title, then the lane, the key and the
@@ -1515,7 +1535,7 @@ def switch_profile(cid, name, rung="", key=None):
                                 "base_url": _config.LITELLM_URL,
                                 "api_key": key,
                                 "usage_id": switch_usage_id(name, _rung_tag(timeout)),
-                                "extra_headers": _gateway.spend_metadata("bridge-tier", room=cid),
+                                "extra_headers": _gateway.spend_metadata("bridge-tier", room=cid, reader=room_reader_of(cid)),
                                 **sdk_llm_patience(name, timeout)}})
     return _canvas.oh_post("/app-conversations/%s/switch_profile" % cid, {"profile_name": name})
 

@@ -72,6 +72,27 @@ def load_ratings(paths=None):
     return {}
 
 
+_INDEX_NAMES = {"of": None, "keys": {}}     # the names map of the last index read (`named_keys`): one index object, one map
+
+
+def named_keys(index):
+    """`{model_key(name): index key}` over the `names` each entry of the index answers to (core `quality-index-build` writes them, the names its own
+    matcher reads from aliases.json): a provider's id spelled as one of them (`mistral-large-4-0` of `mistral-large-4`) is that key, as the gateway
+    rates it. A name two keys share is no answer. Kept for the last index object read."""
+    if _INDEX_NAMES["of"] is index:
+        return _INDEX_NAMES["keys"]
+    found, shared = {}, set()
+    for key, entry in (index or {}).items():
+        for name in ((entry.get("names") or ()) if isinstance(entry, dict) else ()):
+            for spelled in {model_key(name), model_key(name).replace(".", "")}:
+                if spelled and found.setdefault(spelled, key) != key:
+                    shared.add(spelled)
+    for spelled in shared:
+        found.pop(spelled, None)
+    _INDEX_NAMES.update(of=index, keys=found)
+    return found
+
+
 def _entry(model, index):
     key = model_key(model)
     if not key or not index:
@@ -79,6 +100,10 @@ def _entry(model, index):
     for cand in (key, key.replace(".", "")):
         if isinstance(index.get(cand), dict):
             return cand, index[cand]
+    named = named_keys(index)
+    for cand in (key, key.replace(".", "")):
+        if isinstance(index.get(named.get(cand)), dict):
+            return named[cand], index[named[cand]]
     # One name may extend the other only by a parameter size ("nemotron3super" / "nemotron3super120ba12b"); a
     # version tail ("lagunaxs2.1" against "lagunaxs2") is a different model and does not match.
     best = None
@@ -651,6 +676,8 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     pick["author_source"] = source
     pick["author_shares"] = served["shares"]
     pick["author_calls"] = served["calls"]
+    # every model that wrote the work this round reads (the reviewed turns' and the whole room's real shares): what the reviewer room's chain leaves out (`reader_ask`)
+    pick["reader_exclude"] = sorted(set(m for m in [model] + also + bar_models if m))
     pick["overall"] = rating_of(pick.get("model"), index, ("overall",)) if pick.get("model") else None
     pick["floor"], pick["floor_source"] = floor, floor_source
     return pick
@@ -672,6 +699,24 @@ def first_review_pick(cid, row, pool=REVIEW_POOL, **kw):
     if own.get("model") and own.get("same_model") and _strength.assess(own)["strength"] == _strength.STRONG:
         return dict(own, fresh_same=True)
     return pick
+
+
+READER_EXCLUDE_MAX = 16     # the gateway reads at most this many (core `reader_bar.MAX_EXCLUDED`)
+
+
+def reader_ask(pick, same_ok=False):
+    """What a reviewer room asks the gateway for (core `reader_bar`, the request's `reader`): `{"exclude": the models that wrote the work, "min": the
+    bar}` - so the lane's chain is walked only over readers the strength rule (`common.reviewstrength`) calls strong, and a link of the author's model
+    or one under the bar never answers in the picked head's place (217 of 587 rounds were weak that way, docs/research/2026-11-03). `same_ok` (a second
+    review's last resort, `review_second_same`) and a first review started on the author's own model in a fresh room (`fresh_same`) leave nothing out:
+    there the author's model IS the reader. None when there is nothing to ask (no author known and no bar). The gateway fails open: a chain with no reader
+    stands as it is. Pure."""
+    pick = pick if isinstance(pick, dict) else {}
+    authors = pick.get("reader_exclude") or [pick.get("author_model")]
+    exclude = [] if (same_ok or pick.get("fresh_same")) else [str(m) for m in authors if m][:READER_EXCLUDE_MAX]
+    bar = pick.get("bar")
+    bar = float(bar) if isinstance(bar, (int, float)) and not isinstance(bar, bool) and bar > 0 else None
+    return {"exclude": exclude, "min": bar} if exclude or bar is not None else None
 
 
 def readers_at_bar(tiers, index, need, exclude=()):
@@ -702,6 +747,6 @@ def bar_reachable(need, exclude=()):
         return True
 
 
-__all__ = ["REVIEW_POOL", "AGENT_POOL", "first_review_pick", "readers_at_bar", "bar_reachable", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "author_tolerance", "load_guard", "guard_paths",
+__all__ = ["REVIEW_POOL", "AGENT_POOL", "first_review_pick", "readers_at_bar", "reader_ask", "named_keys", "bar_reachable", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "author_tolerance", "load_guard", "guard_paths",
            "lane_head", "choose_reviewer_lane", "dominant_model", "served_counts", "shares_of", "spend_epoch", "last_round_at",
            "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task", "WORK_LANES", "work_rows", "reviewer_served", "judged_pick"]

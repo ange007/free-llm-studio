@@ -356,6 +356,8 @@ def start_reviewer(cid, projects, branch, title=None):
         _common.log("review:", "%s: packet of %d characters (%s), check %s" % (
             str(cid)[:8], packet["chars"], "in the brief" if packet["inline"] else "a file", "to run" if packet["check_missing"] else "measured"))
     kin = {}                                      # never `parent`: it would hand over the parent's directory
+    # merge-gate step 6: the reviewer room's chain holds only readers the strength rule calls strong - the author's models out, the bar in (core `reader_bar`)
+    reader = _independence.reader_ask(pick, same_ok=bool(row.get("review_second_same")))
     _dispatch.NO_PLACE[0] = ""
     try:
         # rig-prompts-2026-10-04-bridge-made-rooms-skip-the-worker-and-reviewer-profiles: the `reviewer` profile -
@@ -365,7 +367,7 @@ def start_reviewer(cid, projects, branch, title=None):
                                   needs_claim=False, reviewer=True,
                                   extra_tools=[_revverdict.REVIEW_TOOL_SPEC],
                                   work_dir=home, no_topic=True, role="reviewer", task=_dispatch.task_of_room(cid, row),
-                                  tier=lane, of=cid, **kin)
+                                  tier=lane, of=cid, reader=reader, **kin)
     except Exception as e:                                        # noqa: BLE001
         _common.log("review:", "the reviewer was not created: %s" % str(e)[:120])
         return None

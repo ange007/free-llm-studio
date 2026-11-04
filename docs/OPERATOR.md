@@ -1134,6 +1134,20 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: a lane whose fit set is one link is unchanged (on 2026-11-03 only `reasoning` had two). Read the A/B by mode and home_model:
   rooms, success share, cache share of first calls, cuts and 429s.
 
+### A reviewer room's chain holds only readers at the bar, not the author's model (merge-gate step 6, core `reader_bar`, 2026-11-04)
+- Rule: `start_reviewer` writes `review_reader` (`independence.reader_ask`: the author's models - the reviewed turns' and the whole room's real
+  shares, `pick.reader_exclude` - and the pick's `bar`) into the reviewer's record BEFORE the create; every writer of the room's spend header
+  (`provision_room`, the panel's `/api/dash/room-key`, `switch_profile`) reads it there (`dispatch.room_reader_of`) and sends it as `reader`.
+  The gateway's `room_sticky` then walks only the groups of the lane chain that hold a route that is not the author's model (deployment key,
+  family or exact index key) and is rated at the bar (core `rating_match`), and its deployment filter keeps only those routes inside them.
+  A chain with none stands as it is (fail open, `reader_bar: ... fail open` in the gateway journal). A fresh room on the author's own model
+  (`fresh_same`, `review_second_same`) excludes nothing. Each reviewer call's spend row carries `rig_reader` (fit, open, out, min, excluded).
+- Switch: hooks.env `READER_BAR=off` on LXC 104 (read per request, no restart) restores today's routing; the rig keeps sending the ask.
+- Why: replay of 671 judged rounds (10-15..11-04; core tests/reader-bar.py): weak 291 -> 18 (250 by an at-bar non-author reader of the
+  round's own chain, 23 by the fresh-room rule), no strong round loses its reader. The judge's rating reads the index's `names` too
+  (`independence.named_keys`; core `quality-index-build` writes them): a2a909a1 was refused for `mistral/mistral-large-4-0` "rating unknown".
+- Later (step 7): the weak-round machinery (`answered_under_ask`, `reask_second`, `SAME_FIRST`, ...) is deleted once this holds 7 days.
+
 ### A working room is told its budget (`nudges.nudge_budget`)
 - Rule: the bridge sends a running work room one fixed-wording message at 50, 75 and 90 percent of the larger of its steps/`max_iterations`
   and its chain's calls/call ceiling (`common.budget`, setting `BUDGET_RUNGS`, `off` disables): numbers, "wrap up", run the DONE WHEN calls, report.

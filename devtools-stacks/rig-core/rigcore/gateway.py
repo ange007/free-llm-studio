@@ -11,7 +11,7 @@ import rigcore.common.config as _config
 import rigcore.common.ladder as _ladder
 
 
-def spend_metadata(caller, room="", task="", project="", rung="", parent=""):  # a-room-speaks-with-its-own-voice
+def spend_metadata(caller, room="", task="", project="", rung="", parent="", reader=None):  # a-room-speaks-with-its-own-voice
     """The header that tells the gateway's spend log which of us made a call.
 
     Measured 2026-09-10: 0 of 65293 rows in `LiteLLM_SpendLogs` said who made the request, and the
@@ -38,6 +38,10 @@ def spend_metadata(caller, room="", task="", project="", rung="", parent=""):  #
     # A sub-agent's call names the room that spawned it (`caller: subagent`, `parent: <room>`), so its spend is the room's.
     if parent:
         said["parent"] = str(parent)
+    # A reviewer room asks the gateway for a reader (core `reader_bar`): the author's models left out of its chain and the bar a reader must reach
+    # (`review.independence.reader_ask`). The gateway reads it from here; a gateway without `reader_bar` only logs it.
+    if isinstance(reader, dict) and (reader.get("exclude") or reader.get("min") is not None):
+        said["reader"] = {"exclude": [str(m) for m in (reader.get("exclude") or ()) if m], "min": reader.get("min")}
     return {"x-litellm-spend-logs-metadata": json.dumps(said, sort_keys=True)}
 def litellm_tiers(url=None, key=None):
     """Alias -> model, whether it is paid, and its daily cap, straight from the proxy. A host script that keeps the gateway key
