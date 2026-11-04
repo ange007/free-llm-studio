@@ -319,7 +319,9 @@ def starts_of(starts, project, task, cid):
 
 
 def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None, extra=(), refusals=None, starts=None):
-    """`{cards, info, rig, stopped, closed, digest, count, gaveup, open, groups}` (`digest`: the rig lines whose wait is older than `parked.WAIT_DIGEST_DAYS`, for the operator).
+    """`{cards, info, rig, stopped, closed, digest, fixes, count, gaveup, open, groups}` (`digest`: the rig lines whose wait is older than `parked.WAIT_DIGEST_DAYS`, for the operator;
+    `fixes`: task lifecycle D1 in shadow - `by_actor`, who fixes each open task's hold (`owner_hold.fix`, `parked.hold_fix`), and `cards_off`, the owner
+    cards whose hold another actor fixes; counted only, nothing acts on it).
 
     `tasks` is `/api/dash/tasks` (`{project: {open: [row...]}}`), `asks` the open questions
     (`asks_from_state`), `rooms` the `/api/dash/rooms` rows (to name a room whose task is not open any more, and to say
@@ -343,6 +345,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     names = {str(r.get("cid") or ""): (r.get("project") or "", r.get("task") or "") for r in rooms or []}
     status_of = {str(r.get("cid") or ""): str(r.get("status") or "") for r in rooms or []}
     cards, info, rig, stopped, closed = [], [], [], [], []
+    fixes = {"by_actor": {}, "cards_off": 0}
     live = _states.speaking_rooms_by_task(rooms)
     busy = _working.working_tasks(rooms)                   # tasks a room works on now: their changing actions are off
     writing = _working.working_tasks(rooms, writers_only=True)       # ... and the merge, while a room that can change the branch does
@@ -374,6 +377,11 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
             if parent_of.get(stage):
                 stages_of.setdefault(parent_of[stage], []).append(stage)
         for row, room, cid, ask, answer in judged:
+            fix = ((row.get("owner_hold") or {}).get("fix") or {}).get("actor")
+            if fix:                                         # task lifecycle D1, shadow: who would fix each hold, and which owner cards it would take off
+                fixes["by_actor"][fix] = fixes["by_actor"].get(fix, 0) + 1
+                if answer["next_actor"] == "owner" and fix != "owner":
+                    fixes["cards_off"] += 1
             if answer["next_actor"] == "owner":
                 kind, group = GAVEUP if answer["state"] == "gaveup" else KIND_OF.get(
                     answer["reason"]["code"], ("merge", "merge"))
@@ -418,7 +426,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
     # the operator's digest: the rig's own waits older than `parked.WAIT_DIGEST_DAYS` (`states`, code `wait_old`) - listed for the operator, never a card
     digest = [line for line in rig if (line.get("reason") or {}).get("code") == "wait_old"]
-    return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups, "digest": digest},
+    return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups, "digest": digest, "fixes": fixes},
                 **counts(cards, rig + stopped))
 
 

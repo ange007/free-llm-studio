@@ -53,6 +53,9 @@ def test_a_park_of_an_older_task_sig_stops_nothing(tmp_path, monkeypatch):
 
 
 def test_a_park_of_the_current_task_sig_still_holds_and_stops(tmp_path, monkeypatch):
+    # with `lifecycle.who_fixes` on a split refused for its form is the splitter's, never a hold (test_who_fixes_a_hold_2026_11_04): this is the switch off
+    monkeypatch.setattr(admission._parked, "fixes_on", lambda: False)
+    monkeypatch.setattr(parked, "fixes_on", lambda: False)
     snap = _bridge(tmp_path, monkeypatch, file_text=OLD, parked_text=OLD)
     assert _dispatch(snap)[0] == parked.SPLIT_PERSON
     assert admission.parked_hold([PROJECT], TASK)[0] == parked.SPLIT_PERSON

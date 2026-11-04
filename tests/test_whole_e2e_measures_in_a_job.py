@@ -144,7 +144,7 @@ def test_the_dispatcher_hands_its_jobs_dir_to_the_verdict_and_words_the_hold(aut
     ad = autodispatch
     seen = {}
 
-    def verdict(project, root, text, cache, run, jobs=None, launch=None, base=""):
+    def verdict(project, root, text, cache, run, jobs=None, launch=None, base="", once=False):
         seen["jobs"], seen["base"] = jobs, base
         return "check_measuring_on_base", "its measurement is running on the base (started 2 min ago, `e2e kontrl`): the task waits for the result, no room is opened", ""
     ad.rig_onbase = type("O", (), {"dispatch_verdict": staticmethod(verdict)})

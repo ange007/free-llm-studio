@@ -585,10 +585,11 @@ def run(force_dry):
             row = dict(row)
             fields, _text = front_matter(os.path.join(PROJECTS_ROOT, project, "docs", "TASKS",
                                                       row["id"] + ".md"))
-            if chosen == "on" and hasattr(rig_split, "is_parse_park") and rig_split.is_parse_park((fields or {}).get("blocked_on")):
-                # the old splitter parked a task for ONE unreadable answer; the repairing splitter asks again
-                sha, bad = rig_split.unpark(os.path.join(PROJECTS_ROOT, project), row["id"], PROJECTS_ROOT)
-                say_line("  %s/%s: the old `wants a split by a person` mark was an unreadable answer - %s"
+            form = _parked.fixes_on()          # `lifecycle.who_fixes`: every mark of the splitter's own is the rig's to cut again, never a person's
+            if chosen == "on" and hasattr(rig_split, "is_parse_park") and rig_split.is_parse_park((fields or {}).get("blocked_on"), form):
+                # the old splitter parked a task for ONE unreadable answer (or, with `form`, for a plan's form); the repairing splitter asks again
+                sha, bad = rig_split.unpark(os.path.join(PROJECTS_ROOT, project), row["id"], PROJECTS_ROOT, form)
+                say_line("  %s/%s: the old `wants a split by a person` mark was the splitter's own - %s"
                     % (project, row["id"], ("lifted (%s), the splitter asks again" % sha[:8]) if sha else "kept (%s)" % bad))
                 if sha:
                     fields, _text = front_matter(os.path.join(PROJECTS_ROOT, project, "docs", "TASKS", row["id"] + ".md"))

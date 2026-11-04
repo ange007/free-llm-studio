@@ -391,27 +391,30 @@ def attempts_sentence(history):
         "%d: %s" % (n, why) for n, why in history))
 
 
-def is_parse_park(blocked):
+def is_parse_park(blocked, form=False):
     """True for the `blocked_on` the OLD splitter wrote when one unreadable answer was enough to park a task: the
     machine reason `wants a split by a person: the answer ...`. Those were the model's formatting, not a task that
-    needs a person; `unpark` lifts them so the (now repairing) splitter asks again."""
-    return str(blocked or "").startswith(PERSON_MARK + ": the answer ")
+    needs a person; `unpark` lifts them so the (now repairing) splitter asks again. `form` (`lifecycle.who_fixes`): every mark of
+    the splitter's own (`PERSON_MARK`: the rules refused the plan's form, or no lane gave a readable one) - never a person's question."""
+    said = str(blocked or "")
+    return said.startswith(PERSON_MARK) if form else said.startswith(PERSON_MARK + ": the answer ")
 
 
-def unpark(root, task, scratch_base):
-    """Remove an old parse-failure mark from `docs/TASKS/<task>.md` and commit it. Returns `(sha, "")`, or
-    `("", why)` when the file carries another reason (a person's own block is never touched)."""
+def unpark(root, task, scratch_base, form=False):
+    """Remove an old parse-failure mark (with `form`, any mark of the splitter's own: `is_parse_park`) from `docs/TASKS/<task>.md` and commit it.
+    Returns `(sha, "")`, or `("", why)` when the file carries another reason (a person's own block is never touched)."""
     path = os.path.join(root, "docs", "TASKS", task + ".md")
     text = _read(path)
     if text is None:
         return "", "no such task file"
-    if not is_parse_park(_taskfile.parse(text)[0].get("blocked_on")):
+    if not is_parse_park(_taskfile.parse(text)[0].get("blocked_on"), form):
         return "", "not blocked by an unreadable split answer"
     new = _taskfile.set_fields(text, {"blocked_on": None})
     if new is None:
         return "", "no front matter"
     return commit_files(root, scratch_base, "unpark-" + task, {"docs/TASKS/%s.md" % task: new},
-                        "split: %s asked again - the old mark was an unreadable answer, not a task for a person" % task, rig=True)
+                        "split: %s asked again - the old mark was %s, not a task for a person" % (
+                            task, "the splitter's own refusal of a plan's form" if form else "an unreadable answer"), rig=True)
 
 
 # ------------------------------------------------------------------------------------------- the rules
@@ -913,9 +916,10 @@ def recut_stages(tasks_dir, task):
     return retire, max(numbers) + 1
 
 
-def recut_note(tasks_dir, task, burned, told=""):
+def recut_note(tasks_dir, task, burned, told="", why=""):
     """What the planner is told when it re-cuts parent `task`: which of its stages are done (they stay merged: the new stages build on them), which are
-    retired, and what the burned stage `burned` found (`told`: the burned rooms' findings and branch, `dispatcher.taskstate.ladder_split_extra`)."""
+    retired, and what the burned stage `burned` found (`told`: the burned rooms' findings and branch, `dispatcher.taskstate.ladder_split_extra`). `why`
+    replaces "burned its rooms" when the stage is cut again for another reason (its check proved nothing on the base, `lifecycle.who_fixes`)."""
     own = re.compile(r"^%s-s\d+(?:-[^/]*)?\.md$" % re.escape(task))
 
     def listed(sub):
@@ -924,8 +928,9 @@ def recut_note(tasks_dir, task, burned, told=""):
         except OSError:
             return []
     done, open_ = listed("done"), listed("")
-    lines = ["THIS IS A RE-CUT. The task was split into stages before and its stage %s burned its rooms (its own stage of a stage could not be cut "
-             "further)." % burned,
+    lines = [("THIS IS A RE-CUT. The task was split into stages before and its stage %s %s." % (burned, why)) if why else
+             ("THIS IS A RE-CUT. The task was split into stages before and its stage %s burned its rooms (its own stage of a stage could not be cut "
+              "further)." % burned),
              "Already done and merged (do NOT plan them again; the new stages build on what they landed): %s." % (", ".join(done) or "none"),
              "Still open and replaced by your new stages: %s." % (", ".join(open_) or "none"),
              "Cut what is LEFT of the task into new stages, smaller than the one that burned, each with its own check; the LAST stage's check is the "
@@ -999,14 +1004,20 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
     return _taskfile.render_task(fields, "\n".join(body) + "\n")
 
 
-def close_measured(root, scratch_base, task, text, line, date):
-    """(sha, why): the task file of `task` moved to `docs/TASKS/done/` with the measured `line` as its outcome - a measurement
-    task whose acceptance already holds on the base (`rigcore.onbase`) is closed, not dispatched."""
-    body = (text.rstrip("\n") + "\n\n## Outcome (rig, %s)\n\nClosed without a room: the acceptance already holds on the base. "
-            "Measured: %s\n" % (date, line))
+CLOSED_MEASURED = ("the acceptance already holds on the base", "already measures as its acceptance says")
+# `lifecycle.who_fixes`: a file the rig wrote (a stage, an improvement) whose check is green on the base before any work is done - never the owner's card
+CLOSED_GREEN = ("its check is green on the base before any work, and the rig wrote this task file", "is green on the base and the rig wrote it")
+
+
+def close_measured(root, scratch_base, task, text, line, date, said=CLOSED_MEASURED):
+    """(sha, why): the task file of `task` moved to `docs/TASKS/done/` with the measured `line` as its outcome - a task the base already
+    satisfies is closed, not dispatched: a measurement task whose acceptance holds (`rigcore.onbase`, `CLOSED_MEASURED`), or a file the rig wrote
+    whose check is green there (`CLOSED_GREEN`). `said` is (the outcome's reason, the commit's)."""
+    body = (text.rstrip("\n") + "\n\n## Outcome (rig, %s)\n\nClosed without a room: %s. "
+            "Measured: %s\n" % (date, said[0], line))
     return commit_files(root, scratch_base, "close-" + task,
                         {"docs/TASKS/%s.md" % task: None, "docs/TASKS/done/%s.md" % task: body},
-                        "close: %s already measures as its acceptance says (rig-autodispatch)" % task)
+                        "close: %s %s (rig-autodispatch)" % (task, said[1]))
 
 
 def close_nothing_left(root, scratch_base, task, text, outcome):
@@ -1441,7 +1452,7 @@ def _run_whole(res, root, scratch_base, task, text, date, write):
 
 def run_split(root, project, task, complete, scratch_base, write=False, records=None, date="", now=None,
               force=False, min_stages=MIN_STAGES, extra="", role="split", first_stage=None, assumptions=None,
-              complete_alt=None, stage_lane=None, burned="", ended=False, recut=None):
+              complete_alt=None, stage_lane=None, burned="", ended=False, recut=None, form_waits=False):
     """Decide, and when `write`, perform, the split of one task. Never raises for a model/IO problem.
 
     `recut` (`{"stage": <the burned stage of a stage>}`, owner 2026-11-03): `task` is a parent that was split already and one of its stages' stages
@@ -1480,8 +1491,12 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
       `person`     - any doubt: the parent is marked `wants a split by a person` (when `write`);
       `split`      - stage files written (when `write`) or ready to be (`dry`);
       `whole`      - the plan was one stage: the parent says `run_whole` (when `write`) and is dispatched as it is;
-      `failed`     - the plan was fine but could not be committed (transient, nothing marked).
+      `failed`     - the plan was fine but could not be committed (transient, nothing marked);
+      `refused`    - (`form_waits`, setting `lifecycle.who_fixes`) the rules refused the plan's form after every mend and redo: nothing is written and no
+                     person is asked - the rig's own limit, asked again for the next rig version or brief. With `form_waits` an unreadable answer is
+                     `unavailable` (the planner's, retried), never `person`.
     plus `reasons`, `why`, `stages` (ids), `files` ({rel: text}) and `plan`.
+    `recut["why"]`: why the parent is cut again when it is not a burned stage (a stage whose check proved nothing on the base).
     """
     date = date or time.strftime("%Y-%m-%d", time.gmtime(now))
     tasks_dir = os.path.join(root, "docs", "TASKS")
@@ -1493,6 +1508,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         res["status"] = "not-found"
         return res
     retire, recut_from = {}, None
+    recut_why = str((recut or {}).get("why") or "burned its rooms")
     if recut:
         if not says_split(text):
             res["status"], res["why"] = "not-split", "the parent does not say it was split: there is nothing to re-cut"
@@ -1613,10 +1629,19 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         # every refusal is the rig's own gap (sk-run will not run that verb for this kind): not a task to split by hand
         res["status"], res["gap"], res["why"] = "rig_gap", gaps[0], _measure.gap_sentence(gaps[0])
         return res
+    if problems and unreadable and form_waits:
+        res["status"], res["why"] = "unavailable", attempts_sentence(history)      # the planner's answer, not the task: asked again after the retry window
+        return res
     if problems and unreadable:
         return person(attempts_sentence(history), person_decides([], unreadable=True))
+    refused = "; ".join(problems[:4]) + (" (+%d more)" % (len(problems) - 4) if len(problems) > 4 else "")
+    if problems and form_waits:
+        # the rules refused the plan's FORM after every mend and redo: the rig's own limit, never a person; nothing is written, the caller waits for
+        # the next rig version or brief (`parked.split_wait_key`)
+        res["status"], res["why"] = "refused", refused
+        return res
     if problems:
-        return person("; ".join(problems[:4]) + (" (+%d more)" % (len(problems) - 4) if len(problems) > 4 else ""), person_decides(problems))
+        return person(refused, person_decides(problems))
     if len(plan["stages"]) == 1 and min_stages > 1 and not first_stage and not (ended and _ladder.cuttable(task)):
         return _run_whole(res, root, scratch_base, task, text, date, write)
     files, ids, previous = {}, [], ""
@@ -1659,14 +1684,14 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     for rel, body in retire.items():                       # a re-cut retires the parent's open stages: moved to rejected/ with the reason, replaced by `ids`
         files[rel] = None
         files["docs/TASKS/rejected/" + rel.rsplit("/", 1)[-1]] = body.rstrip("\n") + (
-            "\n\n## Outcome (rig, %s)\n\nRetired: its parent %s was cut again after %s burned its rooms; replaced by %s.\n"
-            % (date, task, res.get("recut_of") or "a stage", ", ".join(ids)))
+            "\n\n## Outcome (rig, %s)\n\nRetired: its parent %s was cut again after %s %s; replaced by %s.\n"
+            % (date, task, res.get("recut_of") or "a stage", recut_why, ", ".join(ids)))
     res["stages"], res["files"], res["retired"] = ids, files, sorted(retire)
     if not write:
         res["status"] = "split"
         return res
     sha, bad = commit_files(root, scratch_base, task, files,
-                            ("split: re-cut %s after %s burned its rooms, into %d stages (rig-autodispatch)" % (task, res["recut_of"], len(ids))) if recut
+                            ("split: re-cut %s after %s %s, into %d stages (rig-autodispatch)" % (task, res["recut_of"], recut_why, len(ids))) if recut
                             else "split: %s into %d stages (rig-autodispatch)" % (task, len(ids)), rig=True)
     res["commit"] = sha
     if not sha:

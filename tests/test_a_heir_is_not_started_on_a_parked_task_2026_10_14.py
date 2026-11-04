@@ -118,7 +118,8 @@ def test_start_conversation_asks_the_check_for_a_heir_and_a_person_overrides_it(
 def test_there_is_one_implementation_the_dispatcher_imports(gate):
     import rigcore.common.parked as P
     source = conftest.read_source(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-autodispatch"))
-    assert "_parked.owner_hold(" in source and "_parked.file_hold(" in source and "_editsig.cleared_used(" in source
+    # `owner_hold_detail` since 2026-11-04: the dispatcher reads the hold's kind too (who fixes it, `eligibility.fix_shadow`) - the same one rule
+    assert "_parked.owner_hold_detail(" in source and "_parked.file_hold(" in source and "_editsig.cleared_used(" in source
     for gone in ("def parse_cleared_on", "CLEARED_ON_RE = ", "_parked.ladder_end(run_read(\"rows\"), project, task, since=cleared)\n    if ended == \"park\""):
         assert gone not in source, "the dispatcher keeps no copy of the rule"
     assert "_parked.owner_hold_detail(" in open(gate["A"].__file__, encoding="utf-8").read(), "the bridge's gate asks the same rule, with its kind (`task_hold_detail`)"

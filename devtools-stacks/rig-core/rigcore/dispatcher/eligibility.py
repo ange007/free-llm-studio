@@ -10,6 +10,7 @@ import time
 import rigcore.common.waits as _waits
 import rigcore.common.cause as _cause
 import rigcore.common.cooloff as _cooloff
+import rigcore.common.editsig as _editsig
 import rigcore.common.holds as _holds
 import rigcore.common.i18n as _i18n
 import rigcore.common.parked as _parked
@@ -106,8 +107,9 @@ def judge_task(project, row, audit, recent, state, holding=None):
 
     # The owner's turn, not a room's: a parked task (a failing branch is not handed on) and a branch already green, reviewed and
     # unmerged. Both cost rooms and tokens for nothing (2026-10-06: 538M prompt tokens in 48 h, no merge).
-    owner = _taskstate.task_owner_hold(project, task, row)
+    kind, owner = _taskstate.task_owner_hold(project, task, row, detail=True)
     if owner:
+        fix_shadow(state, project, task, kind, owner)
         return False, owner, "other"
 
     # Retry by cause, not by timer (docs/research/2026-10-15): a room that ended and left the task file alone is read by room-outcome-audit, and what
@@ -196,12 +198,16 @@ def judge_task(project, row, audit, recent, state, holding=None):
 
     unready = not_ready_hold(project, task, text, state)
     if unready:
+        fix_shadow(state, project, task, "not_ready", unready, text)
         return False, unready, "other"
 
     # The static half of the check rule (can it be measured at all): no ServerKit run here, this runs for every open
     # task. The run on the base is `check_on_base`, for the one task about to be dispatched.
     code, why, mark = check_verdict(project, text, state, run=False, task=task)
     if code:
+        # a base answer kept for this head (`once`): what follows it is decided here too, never only on the pass that measured it
+        why = door_fix(project, task, text, code, why, state, not _taskstate._DRY["on"])
+        fix_shadow(state, project, task, code, why, text)
         return False, why, "other"
     row["_check_mark"] = mark
     return True, "", ""
@@ -253,7 +259,7 @@ def check_verdict(project, text, state, run, task="?"):
         # a whole e2e measurement takes 10-16 min and this unit ends at 420 s: it runs as a job (`rigcore.common.measurejob`), the task is held
         # as "measuring on base" until a later tick reads the result
         got = _optional.rig_onbase.dispatch_verdict(project, os.path.join(_knobs.PROJECTS_ROOT, project), text,
-                                          state.setdefault("check_base", {}), run, jobs=_knobs.MEASURE_JOBS, base=base)
+                                          state.setdefault("check_base", {}), run, jobs=_knobs.MEASURE_JOBS, base=base, once=_parked.fixes_on())
         return got
     except Exception as error:                                         # noqa: BLE001 - a guard that cannot read says nothing
         _explain.say_line("  check rule: %s/%s not judged (%s)" % (project, task, str(error)[:100]))
@@ -325,6 +331,80 @@ def report_rig_gap(state, gap, task=""):
          urgent=True, kind="rig-gap-%s-%s" % (gap["project"], gap["verb"]), state=state, every_h=24 * 365)
 
 
+FIX_SHADOW_KEEP = 2000              # tasks whose last who-fixes answer the state remembers (one journal line per change)
+PROOF_KEEP = 200                    # "proved nothing" findings kept for their stages' re-cut; the oldest go first
+
+
+def fix_shadow(state, project, task, kind, why, text=None):
+    """Task lifecycle D1, shadow: who fixes the hold `kind` of `task` (`parked.hold_fix` -> `cause.who_fixes`), said in ONE journal line each time the
+    answer changes and counted per actor in `last.json` `fix_shadow`. It acts on nothing: what acts is D2 (`lifecycle.who_fixes`), on its own paths."""
+    if not kind or state is None:
+        return
+    try:
+        fix = _parked.hold_fix(kind, why, project, task, _knobs.PROJECTS_ROOT, _knobs.GOAL_DIR, text=text)
+    except Exception as error:                                         # noqa: BLE001 - a shadow that cannot read says so and holds nothing
+        _explain.say_line("  who fixes %s/%s: not judged (%s)" % (project, task, str(error)[:100]))
+        return
+    if not fix["actor"]:
+        return
+    counts = _explain._LAST.setdefault("fix_shadow", {})
+    counts[fix["actor"]] = counts.get(fix["actor"], 0) + 1
+    seen = state.setdefault("fix_shadow", {})
+    key, said = "%s/%s" % (project, task), "%s|%s|%s" % (kind, fix["actor"], fix["key"])
+    if seen.get(key) != said:
+        if len(seen) >= FIX_SHADOW_KEEP:
+            seen.clear()
+        seen[key] = said
+        _explain.say_line("  %s: shadow - who fixes it: %s (%s, key %s) - %s" % (key, fix["actor"], kind, fix["key"] or "-", fix["why"]))
+
+
+def door_fix(project, task, text, code, why, state, live):
+    """`why` with what the rig does about a base answer before any room (`lifecycle.who_fixes`, live passes only), else `why` as it is: a file the rig
+    wrote whose check is green on the base is closed as done (`rig_file_done`); a check that proved nothing goes to `proved_nothing` (the owner's file:
+    one card; a stage the rig wrote: its parent is re-cut). Asked where the answer is first measured (`check_on_base`) AND where a kept answer holds the
+    task on later passes (`judge_task`), so neither depends on the pass that measured it."""
+    if not live or not _parked.fixes_on():
+        return why
+    if code == _parked.CHECK_GREEN and _taskfile.is_rig_written(text):
+        return rig_file_done(project, task, text, why)
+    if code == "check_base_unmeasured":
+        return "%s - %s" % (why, proved_nothing(project, task, text, why, state))
+    return why
+
+
+def rig_file_done(project, task, text, why):
+    """(`lifecycle.who_fixes`) a file the rig wrote (a stage, an improvement) whose check is green on the base before any work is done: it is closed as done
+    (`split.close_measured` with `CLOSED_GREEN`: moved to `done/` with the measured line, one commit) - never the owner's card. Returns `why` with the
+    outcome; a close that could not be committed holds the task for this pass only and is tried again next pass."""
+    if _optional.rig_split is None:
+        return why
+    sha, bad = _optional.rig_split.close_measured(os.path.join(_knobs.PROJECTS_ROOT, project), _knobs.PROJECTS_ROOT, task, text,
+                                                  why.split("(", 1)[-1].rstrip(")"), time.strftime("%Y-%m-%d", time.gmtime()),
+                                                  said=_optional.rig_split.CLOSED_GREEN)
+    return "%s - %s" % (why, "the rig wrote this file: closed as done (commit %s)" % sha[:8] if sha else "not closed: %s" % bad)
+
+
+def proved_nothing(project, task, text, why, state):
+    """(`lifecycle.who_fixes`) what follows a check that ran on the base and proved nothing - measured once per base head (`onbase.dispatch_verdict(once=)`),
+    never re-run every RETRY_S - as the clause its hold line ends with. A file the owner wrote: ONE owner card (a `check_unmeasurable` park of the file's
+    version; an edit lifts it, nothing measures it meanwhile). A stage the splitter wrote: the finding is kept (`state["proof"]`) and its parent is cut again
+    with it by `picking.recut_pass`, once per (parent brief, base head). Any other file the rig wrote: it waits for the next base head."""
+    if not _taskfile.is_rig_written(text):
+        entry = _editsig.observe(_knobs.GOAL_DIR, project, task, _editsig.file_sig(_knobs.PROJECTS_ROOT, project, task))
+        _parked.park(_knobs.GOAL_DIR, project, task, _cause.PARK_CHECK_UNMEASURABLE, why, sig=_editsig.version_tag(entry))
+        _taskstate._RUN_READ.pop("parks", None)
+        return "the owner's file: parked for the owner (one card), not measured again until the file changes"
+    base = _optional.rig_onbase.checkout_head(os.path.join(_knobs.PROJECTS_ROOT, project)) if _optional.rig_onbase is not None else ""
+    found = state.setdefault("proof", {})
+    for old in sorted(found, key=lambda k: float((found[k] or {}).get("at") or 0))[:-PROOF_KEEP]:
+        found.pop(old, None)
+    found["%s/%s" % (project, task)] = {"base": base[:12], "line": why[:300], "at": time.time()}
+    parent = _parked.proof_recut_due(_knobs.GOAL_DIR, _knobs.PROJECTS_ROOT, project, task, base)
+    if parent:
+        return "measured once on this base head; its parent %s is cut again with that finding" % parent
+    return "measured once on this base head: the rig's file waits for the next base head"
+
+
 def check_on_base(entry, state, live):
     """True when the task about to be dispatched may go. One ServerKit run on the base when its check names a test
     that already exists (cached per base commit); a hold goes to the panel's held list like every other one, and the
@@ -342,14 +422,17 @@ def check_on_base(entry, state, live):
         sha, bad = _optional.rig_split.close_measured(os.path.join(_knobs.PROJECTS_ROOT, project), _knobs.PROJECTS_ROOT, row["id"], text,
                                             why.split("(", 1)[-1].rstrip(")"), time.strftime("%Y-%m-%d", time.gmtime()))
         why = "%s - %s" % (why, "closed (commit %s)" % sha[:8] if sha else "not closed: %s" % bad)
-    if code == _parked.CHECK_GREEN and live:
+    fixed = door_fix(project, row["id"], text, code, why, state, live)
+    if code == _parked.CHECK_GREEN and live and fixed == why:
         # the same base gives the same answer on every pass: the owner's turn (close it, or make the check stricter), parked so every page says so;
         # the park is tied to the file's content, an edit lifts it and the next pass measures again
         _parked.park(_knobs.GOAL_DIR, project, row["id"], _parked.CHECK_GREEN, why, sig=_parked.task_sig(_knobs.PROJECTS_ROOT, project, row["id"]))
+    why = fixed
     if code == "check_verb_refused" and _optional.rig_measure is not None and live:
         gap = _optional.rig_measure.gap_of(_optional._checkplan.field(text, "check"), project)
         if gap:
             report_rig_gap(state, gap, row["id"])
+    fix_shadow(state, project, row["id"], _explain.hold_code(why), why, text)
     _explain.say_line("  %s/%s: held before dispatch - %s" % (project, row["id"], why))
     _explain._LAST.setdefault("held", []).append({"project": project, "why": why[:160], "category": "other", "code": _explain.hold_code(why),
                                          "count": 1, "tasks": [row["id"]]})
@@ -446,4 +529,4 @@ def rank(project, row):
             -float(row.get("age") or 0))
 
 
-__all__ = ['BASE_BROKEN_RECHECK_S', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'not_ready_hold', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']
+__all__ = ['BASE_BROKEN_RECHECK_S', 'FIX_SHADOW_KEEP', 'PROOF_KEEP', 'door_fix', 'fix_shadow', 'proved_nothing', 'rig_file_done', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'not_ready_hold', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']

@@ -182,6 +182,18 @@ def is_improvement_task(source):
     return flat(meta).get("generated_by", "").strip().lower() == IMPROVEMENT_BY
 
 
+# The `generated_by:` values of the rig's own writers: the splitter (`split.render_stage`) and the review's improvement tasks. Every other value - an
+# operator's, an agent's, `review`, `owner`, none - is a file a person or a person's agent wrote and the owner queued: the owner's file.
+RIG_WRITERS = ("split", IMPROVEMENT_BY)
+
+
+def is_rig_written(source):
+    """True when the task file (`source`: its text or its front matter dict) was written by the rig itself (`RIG_WRITERS`): a defect in it is the rig's
+    to fix (close it, re-cut it), never an owner card. The one reading of who wrote a task file (task lifecycle plan, D1/D2)."""
+    meta = source if isinstance(source, dict) else parse(str(source or ""))[0]
+    return flat(meta).get("generated_by", "").strip().lower() in RIG_WRITERS
+
+
 SPLIT_INTO = "split into"    # what a parent's `blocked_on:` starts with once it is split
 RUN_WHOLE = "run_whole"      # the front-matter key the panel's "whole" action writes: `<ISO time> by owner`
 
@@ -698,7 +710,7 @@ def show_script(base_cmd, root, rel):
     return "%sR=%s; %s[ -n \"$TREV_OK\" ] && git -C \"$R\" show \"$TREV:docs/TASKS/%s\" 2>/dev/null" % (base_cmd, shlex.quote(str(root)), rev_sh(root), rel)
 
 
-__all__ = ["IMPROVEMENT_BY", "is_improvement_task", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
+__all__ = ["IMPROVEMENT_BY", "is_improvement_task", "RIG_WRITERS", "is_rig_written", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task",
            "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",

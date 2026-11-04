@@ -394,9 +394,103 @@ def read_recuts(folder):
 
 def note_recut(folder, project, parent, sig, stage, status, stages=(), why="", now=None):
     """Record the one re-cut of `parent` for its brief hash `sig`: `status` the splitter's (`split`, `person`, `rig_gap`, ...), the burned `stage` that
-    asked for it and the new stage ids. Read by `recut_state`: the next burned stage of that parent (same brief) is the owner's card."""
+    asked for it and the new stage ids. Read by `recut_state`: the next burned stage of that parent (same brief) is the owner's card. A re-cut for a check
+    that proved nothing (`note_proof_recut`) is kept beside it, never counted as this one."""
     entry = {"sig": str(sig), "stage": str(stage), "status": str(status), "stages": list(stages)[:20], "why": str(why)[:300], "at": now or time.time()}
-    return _parks_update(folder, RECUT_FILE, lambda store: store.update({"%s/%s" % (project, parent): entry}) or True)
+    key = "%s/%s" % (project, parent)
+
+    def put(store):
+        store[key] = dict({k: v for k, v in (store.get(key) or {}).items() if k.startswith("proof")}, **entry)
+        return True
+    return _parks_update(folder, RECUT_FILE, put)
+
+
+# ------------------------------------------------------------------------------------------- who fixes a hold (task lifecycle plan D1, D2)
+#
+# `hold_fix` is the one reading of who acts next on a hold (`cause.who_fixes`, from the evidence stored with it). D1 says it in shadow (the dispatcher's
+# journal, the panel's count); D2 (`lifecycle.who_fixes`, default on) acts on the rig's own task files: green on the base -> closed as done, a check that
+# proved nothing -> measured once per base head and its stage re-cut (`proof_recut_due`), a split refused for its form -> a wait for the next rig version.
+FIXES_SETTING = "lifecycle.who_fixes"
+_UNREADABLE_SPLIT = ("no usable plan", "no lane gave a readable plan", "the answer ")
+
+
+def fixes_on():
+    """True while the rig fixes the holds of its own task files (setting `lifecycle.who_fixes`, default on); off restores the owner's cards and parks."""
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(FIXES_SETTING))
+    except Exception:                                             # noqa: BLE001 - the default is the new behaviour
+        return True
+
+
+def rig_version():
+    """The installed rig's release sha (`rigcore.__version__`, "0" in a checkout): what a wait on the rig's own rules is keyed on."""
+    import rigcore
+    return str(getattr(rigcore, "__version__", "0") or "0")
+
+
+def split_wait_key(text):
+    """The key a split the rules refused for its form waits on: the brief hash of the task file `text` and the rig version. Either moving asks again."""
+    return "%s@%s" % (_taskfile.brief_sig(text or ""), rig_version())
+
+
+def proof_parent(root, project, task, text=None):
+    """The split parent of `task` when the task is a stage the splitter wrote (`generated_by: split`) and its `parent:` file says it was split: the parent
+    the splitter re-cuts when the stage's check proves nothing. "" otherwise (an owner's file, an improvement, a parent gone or not split)."""
+    text = _task_text(root, project, task) if text is None else text
+    if not text or _taskfile.field(text, "generated_by").strip().lower() != "split":
+        return ""
+    parent = _taskfile.field(text, "parent").strip().strip("\"'")
+    if not parent or parent == task:
+        return ""
+    said = _task_text(root, project, parent)
+    return parent if said and _taskfile.says_split(said) else ""
+
+
+def proof_key(root, project, parent, base):
+    """The key of a re-cut for a check that proved nothing: the parent's brief hash and the base head it was measured on."""
+    return "%s@%s" % (_taskfile.brief_sig(_task_text(root, project, parent) or ""), str(base or "")[:12])
+
+
+def proof_recut_due(folder, root, project, task, base):
+    """The parent to re-cut once because the check of `task` (a stage the rig wrote) proved nothing on the base head `base`, else "": the rule on, the
+    parent re-cuttable (`proof_parent`) and not yet re-cut for (its brief, that base head). The same head never asks twice; a new head may, once."""
+    if not base or not fixes_on():
+        return ""
+    parent = proof_parent(root, project, task)
+    if not parent:
+        return ""
+    entry = read_recuts(folder).get("%s/%s" % (project, parent)) or {}
+    return "" if entry.get("proof") == proof_key(root, project, parent, base) else parent
+
+
+def note_proof_recut(folder, project, parent, key, stage, status, stages=(), now=None):
+    """Record the re-cut of `parent` made because the check of its stage `stage` proved nothing (`key`: `proof_key`). Kept beside the burned-stage re-cut
+    (`note_recut`), which it never uses up."""
+    name = "%s/%s" % (project, parent)
+
+    def put(store):
+        store[name] = dict(store.get(name) or {}, proof=str(key), proof_stage=str(stage), proof_status=str(status), proof_stages=list(stages)[:20],
+                           proof_at=now or time.time())
+        return True
+    return _parks_update(folder, RECUT_FILE, put)
+
+
+def hold_fix(kind, why, project, task, root="", folder="", base="", cid="", text=None):
+    """`cause.who_fixes` for a hold of `kind` (sentence `why`) on `task`: the evidence gathered here - who wrote the file, its split parent, the burned-stage
+    re-cut state, whether the same red gate is a base conflict, an unreadable split - and the keys' parts (the file's hash, `base`, the rig version, `cid`)."""
+    if not kind:
+        return _cause.who_fixes("")
+    if text is None:                       # who wrote the file is read where it is: open, or closed since (a park outlives its task's move)
+        text = next((t for t in (_task_text(root, project, task), _task_text(root, project, "done/" + task), _task_text(root, project, "rejected/" + task))
+                     if t is not None), None) if root else _task_text(root, project, task)
+    said = str(why or "")
+    facts = {"rig": _taskfile.is_rig_written(text or ""), "stage": bool(text) and bool(proof_parent(root, project, task, text)),
+             "recut": recut_state(folder, root, project, task) if kind == "ladder" or kind in _cause.ROOM_ENDS else "",
+             "unreadable": kind == SPLIT_PERSON and any(n in said for n in _UNREADABLE_SPLIT),
+             "conflict": "does not merge into" in said, "sig": task_sig(root, project, task) if root else "", "base": base,
+             "version": rig_version(), "cid": cid}
+    return _cause.who_fixes(kind, facts)
 
 
 def recut_state(folder, root, project, task):
@@ -874,6 +968,10 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
             # "green on the base before any work" is about opening a NEW room. A room being continued (its heir, its fix round) carries its own
             # work and its own check result, and a branch its review approved is the owner's merge decision, not "nothing to do": 47b80640's
             # heir was refused by this park, the room marked `task_parked`, and its reviewed fix showed as a given-up task (2026-10-23)
+            park = None
+        elif fixes_on() and (park["kind"] == SPLIT_PERSON or _taskfile.is_rig_written(_task_text(root, project, task) or "")):
+            # (`lifecycle.who_fixes`) the rig's own file green on the base is closed as done by the dispatcher's next measurement (`eligibility.check_on_base`),
+            # and a split the rules refused for its form is the splitter's to cut again (`picking`): neither is the owner's card
             park = None
         elif park["kind"] == CHECK_GREEN:
             return CHECK_GREEN, "%s: not dispatched again until the task file changes" % (park.get("why") or "its check is green on the base before any work")

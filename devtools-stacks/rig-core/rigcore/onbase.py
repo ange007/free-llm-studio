@@ -218,6 +218,11 @@ def _git_out(root, *args):
         return None
 
 
+def checkout_head(root):
+    """The commit the checkout `root` stands on (the dispatch base), "" when git cannot say: what a base answer is keyed by."""
+    return (_git_out(root, "rev-parse", "HEAD") or "").strip()
+
+
 def _whole_e2e(steps):
     """A whole browser suite (no spec named): `run_e2e`, or a pack's `e2e*` suite through `run_suite` (`proj-test <app> e2e-desktop`)."""
     return any(_plan.is_e2e_step(s) and not (s["args"].get("spec") or s["args"].get("arg")) for s in steps)
@@ -246,7 +251,7 @@ def measure_on_base(project, root, cmd, want, cache=None, jobs=None, launch=None
     here: the first tick starts a job for (project, base head, command, expectation), later ticks read its result into `cache` (the answer is
     then kept per base head like every other), and until it arrives `pending` says so and the task is held. Every other measurement is a count
     that fits the tick and runs inline, within the per-tick budget (`limit_suite_runs`). Without `jobs` everything runs inline."""
-    base = (_git_out(root, "rev-parse", "HEAD") or "").strip()
+    base = checkout_head(root)
     steps, _why = _plan.plan_check(cmd)
     if not base or not steps or not _measurement.expected(want):
         return "", "", ""
@@ -291,7 +296,7 @@ def run_job(key, jobs=None):
     jobs = jobs or _job.JOBS_DIR
     spec = _job.job_read(jobs, key).get("spec") or {}
     steps, why = _plan.plan_check(spec.get("cmd") or "")
-    head = (_git_out(spec["root"], "rev-parse", "HEAD") or "").strip() if spec.get("root") else ""
+    head = checkout_head(spec["root"]) if spec.get("root") else ""
     if steps and head and spec.get("base") and head != spec["base"]:
         # The run measures the checkout, not a commit: the base moved since the tick asked. Its answer would be about another head,
         # so it is stored as `stale` and keyed to the head the checkout is on; the next tick asks about that head under its own key.
@@ -313,7 +318,7 @@ def _tracked_at(root, base):
     return _git_out(root, "ls-tree", "-r", "--name-only", base)
 
 
-def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launch=None, base=""):
+def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launch=None, base="", once=False):
     """`(code, why, mark)` for the task file `text` of `project` (checkout `root`): `code` is "" when the task may go,
     else one of `check_no_runner`, `check_verb_refused`, `check_runner_absent` (the line cannot be measured),
     `check_green_on_base` (the test exists and already passes), `check_base_unmeasured` (it ran on the base and proved
@@ -322,6 +327,7 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     `run` False (a dry run) asks no ServerKit run: a check that would need one answers mark `existing`.
     `jobs` (a directory): a whole-e2e measurement runs as a job outside the caller's tick (`measure_on_base`); until its result is there the
     answer is `check_measuring_on_base` (the task is held, nothing is spent).
+    `once`: an `unmeasured` answer stands for its base head (the cache key holds the head and the command): measured once per head, never every RETRY_S.
 
     `base`: the commit a room of this task was already dispatched from (`parked.dispatch_base`). Whether the check names a test that EXISTS is
     read there, not on today's checkout: a task whose test file did not exist when its room was cut creates that test, and a file of the same
@@ -361,10 +367,13 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     suite = kind == _measure.CLASS_REGRESSION
     if suite and red_now:
         return "", "", kind
-    base = (_git_out(root, "rev-parse", "HEAD") or "").strip()
+    base = checkout_head(root)
     key = hashlib.sha1(("%s|%s|%s|%s" % (project, base, cmd, kind)).encode("utf-8")).hexdigest()[:16]
     seen = (cache or {}).get(key) or {}
-    if not seen.get("state") or (seen["state"] in (UNMEASURED, UNREACHABLE) and time.time() - seen.get("at", 0) > RETRY_S):
+    # `once` (`lifecycle.who_fixes`): a check that ran and proved nothing (`unmeasured`) is not run again on the same base head and command - 2,336 base runs
+    # a week went to ~30 dead stages re-measured every RETRY_S; only an unreachable ServerKit is asked again
+    retry = (UNREACHABLE,) if once and not suite else (UNMEASURED, UNREACHABLE)
+    if not seen.get("state") or (seen["state"] in retry and time.time() - seen.get("at", 0) > RETRY_S):
         if not run or not base or (suite and _SUITE_LEFT[0] is not None and _SUITE_LEFT[0] <= 0):
             return "", "", kind
         if suite and _SUITE_LEFT[0] is not None:
@@ -388,5 +397,5 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     return "", "", _measure.CLASS_EXISTING
 
 
-__all__ = ['GREEN', 'PHP', 'RED', 'UNMEASURED', 'UNREACHABLE', 'app_of', 'base_broken', 'recheck_broken', 'dispatch_verdict', 'failures_on_base', 'red_on_base',
+__all__ = ['GREEN', 'PHP', 'RED', 'UNMEASURED', 'UNREACHABLE', 'app_of', 'checkout_head', 'base_broken', 'recheck_broken', 'dispatch_verdict', 'failures_on_base', 'red_on_base',
            'red_only_where_base_is_red', 'limit_suite_runs', 'measure_on_base', 'measured_line_on_base', 'run_job', 'run_steps', 'suite_on_base']

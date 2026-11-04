@@ -35,11 +35,12 @@ def run_read(what):
     return got[1]
 
 
-def task_owner_hold(project, task, row):
+def task_owner_hold(project, task, row, detail=False):
     """The sentence that holds `task` for the owner, or "": `rigcore.common.parked.owner_hold`, the one rule the bridge asks too
-    (`admission.task_hold_refusal`) before it opens an heir, a findings room or a fix round."""
-    return _parked.owner_hold(run_read("rows"), run_read("parks"), project, task,
-                              cleared_used_of(project, task, row), _knobs.PROJECTS_ROOT, folder=_knobs.GOAL_DIR, write=not _DRY["on"])
+    (`admission.task_hold_refusal`) before it opens an heir, a findings room or a fix round. `detail`: `(kind, sentence)` instead."""
+    got = _parked.owner_hold_detail(run_read("rows"), run_read("parks"), project, task,
+                                    cleared_used_of(project, task, row), _knobs.PROJECTS_ROOT, folder=_knobs.GOAL_DIR, write=not _DRY["on"])
+    return got if detail else got[1]
 
 
 def ladder_split_why(project, task, row=None):
@@ -68,6 +69,21 @@ def recut_due(project, task):
     except Exception as error:                                       # noqa: BLE001 - a record that cannot be read re-cuts nothing
         _explain.say_line("  re-cut state of %s/%s not read: %s" % (project, task, str(error)[:80]))
         return ""
+
+
+def proof_due(project, task, state):
+    """`(parent, finding)` when the check of `task` - a stage the splitter wrote - ran on the base and proved nothing (`eligibility.proved_nothing` kept the
+    finding, `{base, line, at}`, in `state["proof"]`) and its parent was not yet cut again for (its brief, that base head) (`parked.proof_recut_due`);
+    else `("", {})` (`lifecycle.who_fixes`). The stage is not dispatched meanwhile; `picking.recut_parent` makes the re-cut."""
+    found = ((state or {}).get("proof") or {}).get("%s/%s" % (project, task)) or {}
+    if not found.get("base"):
+        return "", {}
+    try:
+        parent = _parked.proof_recut_due(_knobs.GOAL_DIR, _knobs.PROJECTS_ROOT, project, task, found["base"])
+    except Exception as error:                                       # noqa: BLE001 - a record that cannot be read re-cuts nothing
+        _explain.say_line("  proof re-cut of %s/%s not read: %s" % (project, task, str(error)[:80]))
+        return "", {}
+    return (parent, found) if parent else ("", {})
 
 
 def ladder_split_extra(project, task):
@@ -159,4 +175,4 @@ def cleared_used_of(project, task, row):
 # every part of the rig shares (rigcore.common.taskfile).
 front_matter = _taskfile.read_flat
 
-__all__ = ['_DRY', '_RUN_READ', 'cause_step', 'cleared_on_of', 'cleared_used_of', 'front_matter', 'ladder_split_extra', 'ladder_split_why', 'owner_edit_at', 'recut_due', 'run_read', 'task_owner_hold']
+__all__ = ['_DRY', '_RUN_READ', 'cause_step', 'cleared_on_of', 'cleared_used_of', 'front_matter', 'ladder_split_extra', 'ladder_split_why', 'owner_edit_at', 'proof_due', 'recut_due', 'run_read', 'task_owner_hold']

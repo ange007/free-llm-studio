@@ -291,7 +291,80 @@ def red_gate_reason(goal_row):
     return out
 
 
-__all__ = ["AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
+# ------------------------------------------------------------------------------------------- who fixes a hold (task lifecycle plan D1)
+#
+# Every hold that stops a task - a park, a cap, a hold at the queue door or before dispatch - has ONE next actor, read from the evidence the rig stored
+# (who wrote the task file, the parent it was cut from, the re-cut record, the conflict key, the base head, the runner): the owner (one card), the
+# splitter (a re-cut of the stage's parent, or of the task's own split), a wait of the rig's (keyed on what would change the answer) or done (close the
+# task). Owner rules: a rig or environment cause is never the owner's card; a defect in a file the owner wrote is one card.
+FIX_OWNER, FIX_RECUT, FIX_WAIT, FIX_DONE = "owner", "recut", "wait", "done"
+FIX_ACTORS = (FIX_OWNER, FIX_RECUT, FIX_WAIT, FIX_DONE)
+# holds of a check the rig judged before any room: the task FILE's defect (its check proves nothing, or is not ready for the queue)
+FILE_DEFECTS = ("check_base_unmeasured", PARK_CHECK_UNMEASURABLE, "not_ready")
+# holds whose answer only the runner, the base or the rig's own tools change: a wait keyed on them
+RUNNER_WAITS = ("check_no_runner", "check_verb_refused", "check_runner_absent", "rig_gap", "check_measure_failed", "check_measuring_on_base")
+BASE_WAITS = ("check_base_unrunnable", "base_broken", PARK_BASE_RED)
+ROOM_ENDS = (PARK_EMPTY, "rejected", "same_red", "same_blocker", "heir_cap")    # the task's rooms ended without a result
+
+
+def who_fixes(kind, facts=None):
+    """`{"actor", "key", "why"}`: who acts next on a hold of `kind` (a park kind, an `owner_hold_detail` kind or a dispatcher hold code). `actor` is one of
+    `FIX_ACTORS`, "" for no hold or a task a person took by hand. `facts` (gathered by `parked.hold_fix`, none read here): `rig` (the rig wrote the task
+    file: `taskfile.is_rig_written`), `stage` (a stage whose parent says it was split: the splitter can re-cut it), `recut` (`parked.recut_state` of a
+    burned stage of a stage: `due` / `used` / ""), `unreadable` (a split that got no readable plan), `conflict` (the same red gate is a base conflict),
+    and the keys' parts `sig` (the file), `base` (the base head), `version` (the rig's) and `cid`. Pure: the same evidence gives the same answer."""
+    f = facts or {}
+    rig = bool(f.get("rig"))
+
+    def out(actor, key, why):
+        return {"actor": actor, "key": key, "why": why}
+    base, sig, version = str(f.get("base") or "")[:12], str(f.get("sig") or "")[:16], str(f.get("version") or "")[:12]
+    if not kind or kind == "held":
+        return out("", "", "")
+    if kind == "ready_unmerged":
+        return out(FIX_OWNER, "merge", "a green, approved branch waits for the owner's merge")
+    if kind == "carried":
+        return out(FIX_WAIT, "carry:%s" % f.get("cid", ""), "a stage-0 branch waits for the last stage that carries it")
+    if kind == "check_green_on_base":
+        return (out(FIX_DONE, "base:%s" % base, "the rig wrote the file and its check is green on the base: the task is done") if rig else
+                out(FIX_OWNER, "file:%s" % sig, "the owner's check is green on the base before any work: done, or it proves nothing"))
+    if kind in FILE_DEFECTS:
+        if not rig:
+            return out(FIX_OWNER, "file:%s" % sig, "the owner's file is the defect: one card")
+        if f.get("stage"):
+            return out(FIX_RECUT, "proof:%s@%s" % (sig, base), "a stage the rig wrote: its parent is re-cut with the finding")
+        return out(FIX_WAIT, "base:%s" % base, "a file the rig wrote and the splitter cannot re-cut: measured once per base head")
+    if kind in RUNNER_WAITS:
+        return out(FIX_WAIT, "runner:%s" % version, "the rig cannot measure the check yet (runner, verb or measurement job)")
+    if kind in BASE_WAITS:
+        return out(FIX_WAIT, "base:%s" % base, "the base is red or does not load before any work: the next base head decides")
+    if kind == "split_person":
+        if f.get("unreadable"):
+            return out(FIX_WAIT, "planner:%s" % version, "no lane gave a readable plan: the planner is the rig's")
+        return out(FIX_RECUT, "split:%s@%s" % (sig, version), "the rules refused the plan's form: mended and cut again, never a person")
+    if kind == "ladder":
+        if f.get("recut") == "due":
+            return out(FIX_RECUT, "recut:%s" % sig, "a burned stage of a stage: its parent is re-cut once")
+        return out(FIX_OWNER, "brief:%s" % sig, "the stage burned again after its parent's one re-cut (or cannot be cut)")
+    if kind in ROOM_ENDS:
+        if rig and f.get("recut") == "due":
+            return out(FIX_RECUT, "recut:%s" % sig, "the rig's stage: its parent is re-cut once")
+        if kind == PARK_EMPTY:           # a room that left nothing is the lanes' (the independent review: 0 of 8 the task's), never the owner's card
+            return out(FIX_WAIT, "lanes:%s" % version, "rooms left nothing: the rig's lanes, asked again when the rig changes")
+        return out(FIX_OWNER, "brief:%s" % sig, "the task's rooms ended without a result")
+    if kind == PARK_RED_GATE_SAME:
+        if f.get("conflict"):
+            return out(FIX_WAIT, "conflict:%s" % base, "the same red gate is a conflict with a moving base: the room's reconcile round")
+        return out(FIX_OWNER, "gate", "the same red gate after a fix round")
+    if kind == PARK_UNREAD:
+        return out(FIX_WAIT, "look:%s" % f.get("cid", ""), "the bridge never recorded its look at the room's tree: the rig's")
+    if kind in (PARK_ATTEMPTS, PARK_ATTEMPTS_DAY):
+        return out(FIX_WAIT, "cap:%s" % kind, "a cap on rooms is a counter of the rig's")
+    return out(FIX_OWNER, kind, "the owner decides")
+
+
+__all__ = ["FIX_ACTORS", "FIX_DONE", "FIX_OWNER", "FIX_RECUT", "FIX_WAIT", "FILE_DEFECTS", "RUNNER_WAITS", "BASE_WAITS", "ROOM_ENDS", "who_fixes",
+           "AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
            "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NOFINISH", "NONE", "NOTICE", "nofinish_waits", "OK", "OWNER", "REREVIEW", "SECOND_REVIEW", "PARK_ATTEMPTS",
            "PARK_ATTEMPTS_DAY", "PARK_BASE_MOVES", "PARK_BASE_RED", "RED_GATE_BLOCKS", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
            "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "conflict_in_hand", "conflict_key", "open_merge_conflicts", "decide_end", "empty_reason", "gate_of",

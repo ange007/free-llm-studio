@@ -53,7 +53,7 @@ HOLD_CODES = (("not ready for the queue:", "not_ready"),         # first: the se
               ("cannot run on the base", "check_base_unrunnable"),
               ("the task check could not be run", "check_rig_unmeasured"), ("its fix round comes first", "fix_round_pending"),
               ("the bridge has not yet looked", "look_pending"),
-              ("ended with a person", "split_person"), ("parked for the owner", "task_parked"), ("waits for the owner's merge", "ready_unmerged"),
+              ("ended with a person", "split_person"), ("its split was refused for its form", "split_refused"), ("parked for the owner", "task_parked"), ("waits for the owner's merge", "ready_unmerged"),
               ("automation is off for it", "project_off"), (" until released", "project_paused"), ("project held by", "project_held"))
 
 

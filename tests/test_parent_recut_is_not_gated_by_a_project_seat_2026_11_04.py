@@ -38,7 +38,7 @@ def _pass(tmp_path, monkeypatch, usable, due, dirty=""):
     monkeypatch.setattr(ad, "project_priority", lambda project: 0)
     monkeypatch.setattr(mods["taskstate"], "recut_due", lambda project, task: "t-s2-a" if task in due else "")
 
-    def recut(project, stage, parent, state, live, called):
+    def recut(project, stage, parent, state, live, called, proof=None):
         cuts.append((project, stage, parent, called))
         return True
     monkeypatch.setattr(mods["picking"], "recut_parent", recut)

@@ -1760,6 +1760,32 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Off: `lifecycle.measure_at_budget_edge` false cuts on the record alone; `lifecycle.parent_recut` false parks a burned depth-2 stage for the owner at
   once. Check: `rig/slot-test <slot> tests/test_budget_edge_and_parent_recut_2026_11_03.py tests/test_owner_turn_not_another_room.py`.
 
+### Who fixes a hold: the rig fixes its own task files (task lifecycle D1, D2; `lifecycle.who_fixes`, 2026-11-04)
+- Rule (D1, shadow): every hold - a park, a cap, a hold at the queue door or before dispatch - has ONE next actor, `cause.who_fixes` (owner / splitter
+  re-cut / wait on a key / done), read from stored evidence by `parked.hold_fix` (who wrote the file: `taskfile.is_rig_written`, `generated_by` in
+  `taskfile.RIG_WRITERS` = `split`, `review-improvements`; any other value is the owner's file; the split parent; the burned-stage re-cut state; a base
+  conflict; the base head; the rig version). It acts on nothing: the dispatcher says it in one journal line per change (`eligibility.fix_shadow`,
+  `last.json` `fix_shadow`), the panel puts it on the row (`owner_hold.fix`) and counts it in the inbox (`fixes`: `by_actor`, `cards_off`).
+- Rule (D2a): a file the rig wrote whose check is green on the base before any work is closed as done (`eligibility.rig_file_done` ->
+  `split.close_measured(said=CLOSED_GREEN)`, one commit to `done/`), never parked; a stored `check_green_on_base` park of such a file holds nothing. An
+  owner's file still parks (one card).
+- Rule (D2b, D2d): a check that ran on the base and proved nothing is measured ONCE per (base head, command) (`onbase.dispatch_verdict(once=True)`; only an
+  unreachable ServerKit is asked again). What follows is `eligibility.door_fix`, asked where the answer is measured (`check_on_base`) and wherever the
+  kept answer holds the task (`judge_task`): a stage the splitter wrote -> its parent is re-cut with the finding (`proved_nothing` keeps it in
+  `state["proof"]`; `picking.recut_pass` -> `recut_parent(proof=)`), once per (parent brief, base head) (`parked.proof_recut_due`,
+  `note_proof_recut`: kept beside the burned-stage re-cut in `parent-recuts.json`, never using it up); a file the owner wrote -> ONE owner card
+  (`check_unmeasurable` park of the file's version); any other rig file -> waits for the next base head. Never an open-ended re-run, never an owner
+  card for the rig's file.
+- Rule (D2c): a split the rules refuse for the plan's FORM after the mends and redos is `refused` (`split.run_split(form_waits=True)`): nothing is
+  written, no person is asked; the dispatcher holds it (`split_refused`) until the rig version or the brief changes (`parked.split_wait_key`), the
+  same for a re-cut. An unreadable plan is `unavailable` (retried after `SPLIT_RETRY_H`). The splitter's own `wants a split by a person` marks
+  are lifted (`split.is_parse_park(form=True)`, `unpark`) and a `split_person` park holds nothing.
+- Why: CT 109, 2026-11-04 replay (`tests/fixtures/lifecycle_d_2026_11_04.json`): 11 of 13 `check_green_on_base` parks were rig-written (11 cards ->
+  0); 2,332 "proved nothing" base runs in 7 days on 34 stages (-> 34, one each, then a re-cut or one card); 18 open `split_person` cards -> 0;
+  3 owner-written files held silently at the door -> 3 cards. D1 agrees with the independent review's blame of the live parks in 92.7 %.
+- Off: `lifecycle.who_fixes` false restores the parks, the person marks and the re-run every `RETRY_S`; D1's shadow line and count stay. Check:
+  `rig/slot-test <slot> tests/test_who_fixes_a_hold_2026_11_04.py`.
+
 ### A mergeable task always has a next actor: auto-merge merges it, or the owner is asked once, with the reason
 - Rule: on an auto-merge project the auto-merge pass never schedules a head it will not merge. When it will not act (the project's
   breaker is tripped, the due-time run refused it, git refused the merge, the
@@ -3415,8 +3441,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   read -> `split.runnable_check` drops a redirect (`2>&1`, `>/dev/null`), an output trimmer piped after a step (`| tail`, `| head`, `| cat`),
   reads `;` as `&&`, and turns `[!] grep -q[EFi] <text> <file>` into a NEW vitest spec beside the stage's code that reads the file and
   expects the same (a first step writes it), only where vitest runs and the stage has room for a third file; a basic grep with `\|` or `+`,
-  a pipe into anything else, or `||` is not a rule's call. What is still refused names what a person decides (`split.person_decides`:
-  "a person decides: ..." in the `blocked_on` mark and the card).
+  a pipe into anything else, or `||` is not a rule's call. What is still refused is the rig's wait (`refused`, `lifecycle.who_fixes`); with the switch
+  off it names what a person decides (`split.person_decides`: "a person decides: ..." in the `blocked_on` mark and the card).
 - The waiting `split` cards are re-attempted through their own door, never by hand-editing the file: the card's `resplit` button
   (Ukrainian label on the page), or `POST /api/dash/task {"action": "split", "project": ..., "task": ...}` - the panel unmarks the person
   mark and runs `rigcore.panel.taskfile.resplit` with the installed splitter; `GET /api/dash/task-job` says how it went.
@@ -3453,7 +3479,7 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
 82 red, 153 unverified - the reds are being classified (real catch vs red on the base already) before 2026-11-02.
 
 ### A park tied to the task file is judged by the file's current hash, in every process (2026-11-01)
-- Rule: a park of `parked.FILE_KINDS` (`split_person`, `check_green_on_base`) holds only while the task file is the version that was parked (`parked.task_sig`, the one check: the
+- Rule: a park of `parked.FILE_KINDS` (`split_person`, `check_green_on_base` of an owner's file; with `lifecycle.who_fixes` a `split_person` park and the green park of a rig-written file hold nothing) holds only while the task file is the version that was parked (`parked.task_sig`, the one check: the
   dispatcher, `admission.task_hold_detail`/`parked_hold` and so the room-stop sweep `review.parkhold` all read it through `owner_hold_detail`); a park for an older version is inert
   everywhere, with no second rule. The bridge's container has no projects tree (`/workspace` is the canvas's), so `task_sig` there asks the reader the process registered
   (`hooks.set_task_sig_reader` = `admission.task_sig_remote`, `sha1sum` through the canvas shell: the dispatcher's hash, not one computed from shell text). Before this the bridge got "" and
@@ -3481,6 +3507,6 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
   does not refuse what the splitter cut. The planner is given `git ls-files` of the directories the task names and of each Playwright testDir (`split.listing_for`). Why: pie-js dark-theme s2 burned 263 actions on
   two absent files; the multi-page s8 stages passed the door with a spec under a `test/e2e` the runner never reads.
 - Rule: a splitter refusal of this kind is mended and re-cut, never sent to a person for form (task-lifecycle plan D2, efficiency plan step 2): `split._repair_stage` replaces an absent `files` path by the one file the
-  tree holds under that name, and renames a new e2e spec into the testDir (`collected.rename_to_collected`); only a refusal left after the mends and the redos is the existing `a person decides` line, unchanged.
+  tree holds under that name, and renames a new e2e spec into the testDir (`collected.rename_to_collected`); a refusal left after the mends and the redos is `refused`, the rig's wait for its next version (`lifecycle.who_fixes`, "Who fixes a hold"); only with the switch off is it the old `a person decides` line.
 - Rule: the rig reads the gateway's spend log through ONE library, core `lib/spend_window.py` (installed as /usr/local/lib/free-llm/spend_window.py on 104 and 109), never by paging `/spend/logs/v2` (that route reads the wide row: 914 MB for a few columns). Source order: the database where it is readable (104), else the narrow route `POST /spend-window` that rig-api serves on 104 (same `X-Rig-Api-Token`, LAN only; `spend_window.serve`), else `/spend/logs/v2`. CT 109 reaches the route through `/etc/free-llm/spend-window.url` (0644, `http://<RIG_API_ADDR or the LITELLM_URL host>:<RIG_API_PORT, 4010>/spend-window`) and `/etc/free-llm/spend-window.token` (a copy of 104's /etc/litellm/rig-api-token, root:root 0600: any other mode and the library ignores it); `rig-ship` makes both files equal to 104's on every ship (record step `spend_window`), never by hand. `room-failures` and `model-outcomes` read through it (model-outcomes in one read for every room; its own spend cache is gone); `rigcore.review.independence` stays on `/spend/logs/v2` because the bridge container mounts /usr/local/lib/free-llm but not /etc/free-llm. Look at the files by mode and length only, never print the token.
 - Rule: `validate` never turns a config-scope error into a room error: TS6059 (not under `rootDir`) and TS6307 (not in the file list) on a file no tsconfig covers (an e2e spec next to a `src`-only tsconfig) are dropped by `sk-validate-ts.cjs`, which also ignores `rootDir` (nothing is emitted); real type errors in the file still make it red. Why: pie-js room 0d437352 - every new e2e spec was refused for the tsconfig, not for its code.

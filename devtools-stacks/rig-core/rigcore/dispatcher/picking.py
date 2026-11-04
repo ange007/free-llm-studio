@@ -61,8 +61,8 @@ def pick_after_split(candidates, state, live, called=False):
             if _eligibility.check_on_base(entry, state, live):
                 return entry
             continue
-        if _taskstate.recut_due(project, task):          # a stage of a stage that burned: its parent is cut by `recut_pass` (before this), the stage is never dispatched again
-            continue
+        if _taskstate.recut_due(project, task) or _taskstate.proof_due(project, task, state)[0]:
+            continue        # a burned stage of a stage, or a stage whose check proved nothing: its parent is cut by `recut_pass` (before this), the stage is never dispatched
         if _optional.rig_split.has_stages(tasks_dir, task):
             if _eligibility.check_on_base(entry, state, live):
                 return entry
@@ -146,6 +146,9 @@ def pick_after_split(candidates, state, live, called=False):
         if last.get("status") == "rig_gap" and _optional.rig_measure is not None and _optional.rig_measure.gap_open(last.get("gap") or {}):
             _explain.hold_task(project, task, _optional.rig_measure.gap_sentence(last["gap"]), "rig_gap")      # asked again every pass: clears when the rig can
             continue
+        if last.get("status") == "refused" and last.get("wait") == _parked.split_wait_key(text):
+            _explain.hold_task(project, task, refused_sentence(last), "split_refused")      # the same rules on the same brief refuse the same form
+            continue
         if called and not used:
             _explain.say_line("  %s/%s: large (%s) - its split waits for the next tick (one model call per tick)"
                 % (project, task, why))
@@ -162,10 +165,12 @@ def pick_after_split(candidates, state, live, called=False):
                                      role="scout" if forced else "split", first_stage=stage0,
                                      min_stages=1 if stage0 else _optional.rig_split.MIN_STAGES,
                                      assumptions=mine.get("assumptions") or None, stage_lane=_scouting.stage_lane_fn(root), burned=left,
-                                     ended=bool(ladder))
+                                     ended=bool(ladder), form_waits=_parked.fixes_on())
         status = result["status"]
         kept[task] = {"status": status, "at": time.time(), "why": str(result.get("why") or "")[:300],
                       "stages": result.get("stages") or [], "gap": result.get("gap") or None}
+        if status == "refused":
+            kept[task]["wait"] = _parked.split_wait_key(text)
         # The plan as data, beside the panel's own state: the same record a later scout writes (rigcore.split.plan_record).
         record = _optional.rig_split.plan_record(result)
         if forced:
@@ -179,7 +184,9 @@ def pick_after_split(candidates, state, live, called=False):
         if status == "split":
             _explain.say_line("  stages: %s" % ", ".join(result["stages"]))
         sentence = _optional.rig_split.notice(result)
-        if status == "rig_gap" and result.get("gap") and _optional.rig_measure is not None:
+        if status == "refused":
+            _explain.hold_task(project, task, refused_sentence(kept[task]), "split_refused")      # the rig's wait (`lifecycle.who_fixes`), never a person
+        elif status == "rig_gap" and result.get("gap") and _optional.rig_measure is not None:
             _eligibility.report_rig_gap(state, result["gap"], task)         # the rig's topic, once - never the task's "split by a person"
             _explain.hold_task(project, task, result["why"], "rig_gap")
         elif sentence:
@@ -206,30 +213,49 @@ def recut_pass(entries, state, live):
     depth-2 stages waited behind components/pie-js 2/2). `entries` is `[(project, task)]`, best first; the first due one is cut, the others wait for
     the next tick (`recut_parent`'s own one-call rule). Returns whether this tick's model call is spent."""
     called = False
+    entries = list(entries)
+    # a stage whose check proved nothing is held before the pool (`judge_task` reads the kept base answer): its finding names it (`state["proof"]`)
+    entries += [tuple(k.rsplit("/", 1)) for k in sorted((state.get("proof") or {})) if tuple(k.rsplit("/", 1)) not in entries]
     for project, task in entries:
-        parent = _taskstate.recut_due(project, task)
+        parent, proof = _taskstate.recut_due(project, task), {}
+        if not parent:
+            parent, proof = _taskstate.proof_due(project, task, state)
         if parent:
-            called = recut_parent(project, task, parent, state, live, called)
+            called = recut_parent(project, task, parent, state, live, called, proof=proof)
     return called
 
 
-def recut_parent(project, stage, parent, state, live, called):
+PROOF_WHY = "had a check that proved nothing on the base"
+
+
+def refused_sentence(kept):
+    """The hold line of a split (or re-cut) the rules refused for its form (`lifecycle.who_fixes`): the rig's wait, asked again for the next rig version or brief."""
+    return ("its split was refused for its form after every mend (%s): the rig's own limit, asked again when the rig or the brief changes"
+            % str((kept or {}).get("why") or "")[:160])
+
+
+def recut_parent(project, stage, parent, state, live, called, proof=None):
     """Cut `parent` once more because its stage of a stage `stage` burned its rooms (owner, 2026-11-03; `parked.recut_state`): one strong completion,
     under the tick's one-model-call and time budget like any split, told what is done and what the stage found (`split.recut_note`, the burned rooms'
     sections in every new stage). A final answer is recorded per (parent, brief hash) (`parked.note_recut`): `split` retires the open stages and the
     burned stage with them; anything else makes the burned stage the owner's one card. A transient answer is tried again after `SPLIT_RETRY_H`.
-    Returns whether this tick's model call is spent."""
+    `proof` (`lifecycle.who_fixes`, `{base, line}`: the stage's check proved nothing on that base head): the same cut, told that finding, recorded per
+    (parent brief, base head) (`parked.note_proof_recut`) beside the burned-stage one, and never an owner card. A plan the rules refuse for its form
+    (`refused`) waits for the next rig version or brief, never a person. Returns whether this tick's model call is spent."""
     kept = state.setdefault("split", {})
-    key = "recut:%s" % stage
+    key = ("proof:%s" if proof else "recut:%s") % stage
     root = os.path.join(_knobs.PROJECTS_ROOT, project)
     tasks_dir = os.path.join(root, "docs", "TASKS")
     if not live:
-        _explain.say_line("  DRY RUN: %s/%s burned its rooms - its parent %s would be cut once more" % (project, stage, parent))
+        _explain.say_line("  DRY RUN: %s/%s %s - its parent %s would be cut once more" % (project, stage, PROOF_WHY if proof else "burned its rooms", parent))
         return called
     last = kept.get(key) or {}
     if last.get("status") in ("failed", "unavailable") and time.time() - float(last.get("at") or 0) < _knobs.SPLIT_RETRY_H * 3600:
         _explain.say_line("  %s/%s: the re-cut of %s %s at %s - retried after %.0f h" % (
             project, stage, parent, last["status"], time.strftime("%H:%M", time.gmtime(last["at"])), _knobs.SPLIT_RETRY_H))
+        return called
+    if last.get("status") == "refused" and last.get("wait") == _parked.split_wait_key(_taskfile.read_flat(os.path.join(tasks_dir, parent + ".md"))[1] or ""):
+        _explain.hold_task(project, stage, refused_sentence(last), "split_refused")
         return called
     if called:
         _explain.say_line("  %s/%s: the re-cut of its parent %s waits for the next tick (one model call per tick)" % (project, stage, parent))
@@ -238,18 +264,36 @@ def recut_parent(project, stage, parent, state, live, called):
         return called
     try:
         with io.open(os.path.join(tasks_dir, parent + ".md"), encoding="utf-8", errors="replace") as fh:
-            sig = _taskfile.brief_sig(fh.read(200000))
+            parent_text = fh.read(200000)
     except OSError:
         return called
-    told, left = _taskstate.ladder_split_extra(project, stage)
-    _explain.say_line("re-cutting %s/%s: its stage %s burned its rooms" % (project, parent, stage))
+    sig = _taskfile.brief_sig(parent_text)
+    if proof:
+        told, left, why = ("Its check ran on the base %s and proved nothing: %s. Give the work that is left checks the project's runner collects and that "
+                           "report their tests." % (proof.get("base") or "?", str(proof.get("line") or "")[:300])), "", PROOF_WHY
+    else:
+        (told, left), why = _taskstate.ladder_split_extra(project, stage), ""
+    _explain.say_line("re-cutting %s/%s: its stage %s %s" % (project, parent, stage, why or "burned its rooms"))
     result = _optional.rig_split.run_split(root, project, parent, _scouting.split_complete_for(parent), _knobs.PROJECTS_ROOT, write=True,
                                            complete_alt=_scouting.split_alt_complete_for(parent), records=_panelio.read_room_failures(),
-                                           force=True, extra=_optional.rig_split.recut_note(tasks_dir, parent, stage, told), role="recut",
-                                           stage_lane=_scouting.stage_lane_fn(root), burned=left, ended=True, recut={"stage": stage})
+                                           force=True, extra=_optional.rig_split.recut_note(tasks_dir, parent, stage, told, why=why), role="recut",
+                                           stage_lane=_scouting.stage_lane_fn(root), burned=left, ended=True,
+                                           recut=dict({"stage": stage}, **({"why": why} if why else {})), form_waits=_parked.fixes_on())
     status = str(result.get("status") or "")
     kept[key] = {"status": status, "at": time.time(), "why": str(result.get("why") or "")[:300], "stages": result.get("stages") or []}
     _explain.say_line("  re-cut result: %s%s" % (status, (" - " + str(result["why"])[:300]) if result.get("why") else ""))
+    if status == "refused":                  # the rules refused its form: the rig's wait for its next version, never the owner's card
+        kept[key]["wait"] = _parked.split_wait_key(parent_text)
+        _explain.hold_task(project, stage, refused_sentence(kept[key]), "split_refused")
+    if proof:
+        if status in RECUT_FINAL or status == "refused":     # once per (parent brief, base head); the stage waits for the next head, never the owner
+            _parked.note_proof_recut(_knobs.GOAL_DIR, project, parent, _parked.proof_key(_knobs.PROJECTS_ROOT, project, parent, proof.get("base")),
+                                     stage, status, result.get("stages") or [])
+        if status == "split":
+            _explain.tell("*rig-autodispatch: re-cut %s/%s.* Its stage %s %s; the parent is cut once more into %s (the open stages %s are retired)."
+                          % (project, parent, stage, PROOF_WHY, ", ".join(result.get("stages") or []), ", ".join(result.get("retired") or []) or "-"),
+                          kind="recut-%s" % parent, state=state, category="rooms", every_h=24 * 365, task=parent)
+        return True
     if status in RECUT_FINAL:
         _parked.note_recut(_knobs.GOAL_DIR, project, parent, sig, stage, status, result.get("stages") or [], result.get("why") or "")
         _taskstate._RUN_READ.pop("parks", None)
@@ -363,4 +407,4 @@ def pick_with_lane_gate(candidates, state, live, lane, called=False):
     return None, refused
 
 
-__all__ = ['RECUT_FINAL', 'pick_after_split', 'pick_with_lane_gate', 'recut_parent', 'recut_pass', 'scout_dry_run', 'split_dry_run']
+__all__ = ['PROOF_WHY', 'RECUT_FINAL', 'refused_sentence', 'pick_after_split', 'pick_with_lane_gate', 'recut_parent', 'recut_pass', 'scout_dry_run', 'split_dry_run']

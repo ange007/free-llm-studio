@@ -150,6 +150,7 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "project_paused": "project held by claude until released - freezing it",
     "not_ready": "not ready for the queue: The task names no check: put a test file or test name, a spec, or the exact test command in its acceptance.",
     "split_person": "the split of the task ended with a person (stage 1: its check runs a.spec.ts, which no step writes): not asked again until the task file changes",
+    "split_refused": "its split was refused for its form after every mend (stage 1 touches 5 files (at most 3)): the rig's own limit, asked again when the rig or the brief changes",
 }
 
 

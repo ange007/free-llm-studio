@@ -533,9 +533,11 @@ def test_the_scheduler_splits_a_large_task_and_dispatches_the_next_small_one(tmp
     assert state["split"]["big-1"]["record"].endswith("plans/big-1.plan.json")
 
 
-def test_a_doubtful_split_tells_a_person_urgently(tmp_path):
+def test_a_doubtful_split_tells_a_person_urgently(tmp_path, monkeypatch):
     _repo(tmp_path, {"big-1": BIG})
     ad = _ad(tmp_path)
+    # `lifecycle.who_fixes` off; on, an unreadable plan is the planner's and retried (test_who_fixes_a_hold_2026_11_04)
+    monkeypatch.setattr(ad.pick_after_split.__globals__["_parked"], "fixes_on", lambda: False)
     ad.split_complete_for = lambda task: _model("nonsense")
     told = []
     ad.tell = lambda text, **kw: told.append((text, kw)) or True

@@ -33,9 +33,12 @@ def _counting(answer):
 
 # ------------------------------------------------------------------------------------------ 1: a person answer is remembered
 
-def test_a_split_that_ends_with_a_person_is_not_asked_again_until_the_file_changes(tmp_path):
+def test_a_split_that_ends_with_a_person_is_not_asked_again_until_the_file_changes(tmp_path, monkeypatch):
     root = _repo(tmp_path, {"big-1": BIG})
     ad = _ad_with_goals(tmp_path)
+    # `lifecycle.who_fixes` off: the splitter's person mark and park as before (on: test_who_fixes_a_hold_2026_11_04)
+    for fn in (ad.pick_after_split, ad.task_owner_hold, ad.judge_task):
+        monkeypatch.setattr(fn.__globals__["_parked"], "fixes_on", lambda: False)
     model = _counting("nonsense")
     ad.split_complete_for = lambda task: model
     state = {}
