@@ -1,3 +1,3 @@
-commit 79f51f3cdb77459360e22dbd5cb057d68f228fcc
-tree 1f8b728829f423167d3d0118d4260e0d0b49ccf9
-subject gateway: a learned day is counted and paced per model; an agent waits 10 s at a counter hold; model-daily-cap parks no learned limit
+commit d29afa46179bc6a15d74da83df9b7a0f212de17e
+tree 5d1b97d61132eb94574db630c1192d7c9b3c852b
+subject gateway: a 429 on a stream the router opens holds its model; a 429 naming another model's quota holds that model too

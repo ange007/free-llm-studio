@@ -3,6 +3,19 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-04 (e) — a 429 on a stream the router opens holds its model
+
+Measured 2026-11-03 13:00-14:18 UTC (spend log + journal, LXC 104): `gemini-3.5-flash` on the direct `auto` group answered Google 429s about once a minute
+for 78 minutes and the journal has no `quota_gate: hold` line for it, while the same 429s of non-streamed calls held their model. Reproduced on 104 with a
+fake provider answering that 429: LiteLLM 1.99 runs no failure callback for a streamed call through the router (`Router._acompletion` awaits
+`CustomStreamWrapper.fetch_stream` for the first chunk, and its failure is re-raised without a logged failure), so `QuotaGate` never saw it - no hold, the
+call stayed counted in flight, the key's health never counted it.
+
+* **The failure is reported** (`quota_gate.learn_open_failure`, called by `chain_deadline._make_call`): the router's failed stream open is handed to the
+  gate as the event LiteLLM would have made, once (an exception the callback already learned is skipped).
+* **A 429 that names another model's quota holds that model too** (`quota_gate.quota_models`): the 429 of `gemini-3.5-flash` names `gemini-3.6-flash`
+  (one 20-a-day quota); with a stated end the named model is held until the same moment, from the body's own fields, for any provider.
+
 ## 2026-11-04 (d) — a learned day is counted and paced at the gateway; an agent waits 10 s at a counter's hold
 
 Measured 2026-10-28..11-04 (spend log, final rows and `rig_failed_links`): the free account whose models allow 20 requests a day each answered

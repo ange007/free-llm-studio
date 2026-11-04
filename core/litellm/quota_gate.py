@@ -98,6 +98,7 @@ import os
 import re
 import sys
 import time
+import traceback
 import types
 
 for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
@@ -168,6 +169,7 @@ ZERO_LIMIT_RE = re.compile(r"metric:\s*\S*?(request|token)\S*,\s*limit:\s*0\b", 
 WORDS_LIMIT_RE = re.compile(r"(request|token)s?\s+per\s+(day|minute)\b[^:\n]{0,24}:\s*limit\s+(\d+)", re.I)   # "requests per day (RPD): Limit 1000"
 HEADER_LIMIT_RE = re.compile(r'x-ratelimit-limit(?:-(request|token)s?)?"?\s*[:=]\s*"?(\d+)', re.I)   # a header, or one a body carries
 WINDOW_RE = re.compile(r"per[ _-]?(day|minute|min)\b|\b(daily)\b", re.I)
+QUOTA_MODEL_RE = re.compile(r'(?:\\?"model\\?"\s*:\s*\\?"|\bmodel:\s*)(?:models/)?([A-Za-z0-9][\w./:-]*?)(?=[\\"\s,;)]|$)')   # the model a quota names: a QuotaFailure dimension, "model: x"
 # litellm loads a callback by file path WITHOUT registering the module, so the gateway has two copies of this file (the
 # callback's, and the one `lane_wait` imports): the holds live in a module both find in sys.modules.
 HOLDS = sys.modules.setdefault("rig_quota_holds", types.ModuleType("rig_quota_holds")).__dict__.setdefault("rows", {})
@@ -706,6 +708,8 @@ def failing_filter(group, deployments, now=None, request_kwargs=None, spent=None
 
 
 _POOL_BY_ID = {}                       # router deployment id -> its pool (key env name, upstream model): what a success or failure event of that deployment is filed under
+_ROUTE_BY_ID = sys.modules["rig_quota_holds"].__dict__.setdefault("routes", {})   # router deployment id -> its route string: what an event LiteLLM never made (`learn_open_failure`) is built from; shared like HOLDS
+_GATES = sys.modules["rig_quota_holds"].__dict__.setdefault("gates", [])   # the proxy's QuotaGate (the one LiteLLM calls back), for the failures the router sees and LiteLLM does not log
 
 
 def deployment_pool(deployment):
@@ -721,6 +725,7 @@ def deployment_pool(deployment):
     ident = ((deployment or {}).get("model_info") or {}).get("id")
     if pool is not None and ident and pool[0] != "-":
         _POOL_BY_ID[str(ident)] = pool
+        _ROUTE_BY_ID[str(ident)] = model
     return pool, basket
 
 
@@ -968,6 +973,51 @@ def hold_refused(pool, now, until, why):
     return True
 
 
+def quota_models(text, own):
+    """The models other than `own` that a 429 names as the owner of the quota it refused (Google: a QuotaFailure's `quotaDimensions.model`, "limit: 20, model: x"),
+    in the order they appear. Measured 2026-11-03: the 429 of `gemini-3.5-flash` names `gemini-3.6-flash`, the two share one daily quota."""
+    own = str(own or "").lower()
+    out = []
+    for name in QUOTA_MODEL_RE.findall(text or ""):
+        name = name.rstrip(".")
+        if name and name.lower() != own and name not in out:
+            out.append(name)
+    return out
+
+
+def _stream_opening(error):
+    """True when `error` was raised while the router opened a stream (`CustomStreamWrapper.fetch_stream`, which `Router._acompletion` awaits for the first
+    chunk): LiteLLM 1.99 runs no failure callback for it (measured on 104 with a fake provider answering 429: the callback ran for a call that was not streamed
+    and for a stream iterated without the router, never for a streamed call through the router)."""
+    tb = getattr(error, "__traceback__", None)
+    while tb is not None:
+        if tb.tb_frame.f_code.co_name == "fetch_stream":
+            return True
+        tb = tb.tb_next
+    return False
+
+
+async def learn_open_failure(error, deployment_id=None):
+    """A failure the router saw while opening a stream, which LiteLLM never reports to a callback: handed to the proxy's gate as the event LiteLLM would have
+    made (the route of the deployment that failed, the exception), so the 429 holds its model, the call leaves flight and the key's health counts it. The
+    deployment is the id the router stamped on the exception (`failed_deployment_id`) as the filter had seen it (`_POOL_BY_ID`). True when it was handed over."""
+    try:
+        ident = str(deployment_id or getattr(error, "failed_deployment_id", "") or "")
+        route = _ROUTE_BY_ID.get(ident)
+        if not _GATES or not route or getattr(error, "_rig_quota_learned", False) or not _stream_opening(error):
+            return False
+        prefix, _, model = route.partition("/")
+        if not model:
+            prefix, model = "", route
+        params = {"api_base": "", "custom_llm_provider": prefix, "model_info": {"id": ident}, "metadata": {"deployment": route}}
+        kwargs = {"model": model, "custom_llm_provider": prefix, "litellm_params": params, "exception": error,
+                  "traceback_exception": "".join(traceback.format_exception(error))[-4000:]}
+        await asyncio.to_thread(_GATES[0]._learn_from_failure, kwargs)
+        return True
+    except Exception:                                       # noqa: BLE001 - learning is a bonus
+        return False
+
+
 def hold_released(pool):
     """Forget `pool` after a success; True when it was held (or had a step to forget)."""
     return HOLDS.pop(pool, None) is not None
@@ -1202,6 +1252,7 @@ class QuotaGate(CustomLogger):
         self._limits = {}                                    # pool -> (the limits its last 429 named, when): an unchanged one costs no file read
         self._kinds = {}                                     # pool -> the allowance kind its last refusal named: an unchanged one costs no file read
         self._refused = {}                                   # pool -> until when its account's refusal of the model is on file: a burst writes once
+        _GATES[:] = [self]
         # A fresh proxy publishes at once: until it does, the holds file names the dead pid and the dispatcher
         # refuses every tick ("the gateway has not said"), for as long as no hold changes - hours on a quiet night.
         # Only the proxy itself: model-cooldowns, model-plan, llm-stats and model-daily-cap import this module too,
@@ -1225,6 +1276,10 @@ class QuotaGate(CustomLogger):
         try:
             kwargs = kwargs or {}
             params = kwargs.get("litellm_params") or {}
+            try:
+                kwargs["exception"]._rig_quota_learned = True     # the router's own report (`learn_open_failure`) then leaves this one alone
+            except Exception:                               # noqa: BLE001 - no exception, or one that takes no attribute
+                pass
             text = "%s %s" % (kwargs.get("exception") or "", kwargs.get("traceback_exception") or "")
             found = learn_429(str(kwargs.get("model") or params.get("model") or ""),
                               str(params.get("api_base") or kwargs.get("api_base") or ""), text, time.time())
@@ -1318,6 +1373,13 @@ class QuotaGate(CustomLogger):
             print("quota_gate: hold %s %s for %d s until %s (429%s)"
                   % (pool[0], pool[1], changed[0], time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(changed[1])),
                      ", as the 429 said" if hint else ""))
+        for other in (quota_models(text, pool[1]) if hint else ()):      # the quota the 429 names is another model's: that model is out until it lifts too
+            held_pool = (pool[0], other)
+            if hold_refused(held_pool, now, hint, "%s's 429 names its quota, held until %s" % (pool[1], time.strftime("%H:%M UTC", time.gmtime(hint)))):
+                self._read_at = 0.0
+                publish_holds()
+                print("quota_gate: hold %s %s until %s (the 429 of %s names its quota)"
+                      % (held_pool[0], held_pool[1], time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(hint)), pool[1]))
 
     def _learn_refusal(self, kwargs, params, text, now=None):
         """A refusal that says this account does not serve this ONE model (`plan_limits.model_refusal`: a 402 "not included in your plan",

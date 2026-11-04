@@ -99,6 +99,12 @@ except Exception:                                                 # noqa: BLE001
     param_refusal = None
     _patched("param_refusal import", "FAILED", "a refused parameter fails over as before")
 
+try:
+    import quota_gate
+except Exception:                                                 # noqa: BLE001 - a stream that fails to open teaches the gate nothing
+    quota_gate = None
+    _patched("quota_gate import", "FAILED", "a stream the router fails to open holds no model")
+
 DEADLINE_HEADER = "x-rig-deadline"
 MAX_PARAM_RETRIES = 3          # refused parameters fixed in place per request (one retry each, never the same link and parameter twice)
 _REQUEST = contextvars.ContextVar("rig_request", default=None)    # the proxy's HTTP request of the call being served
@@ -306,6 +312,8 @@ async def _make_call(self, original_function, *args, **kwargs):
                 continue
             _remember(state, error)
             _say_hang_cut(state, error, kwargs)
+            if quota_gate is not None:                                # LiteLLM runs no failure callback for a stream the router fails to open
+                await quota_gate.learn_open_failure(error)
             raise
     if state is not None:
         _PENDING_CUT.pop(state["id"], None)
