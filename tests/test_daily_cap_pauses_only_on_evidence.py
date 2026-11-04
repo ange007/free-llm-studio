@@ -50,7 +50,7 @@ NOW = 1791114000.0                                                         # 202
 
 def _cap(attempts):
     return conftest.load_symbols_from_script(
-        DAILY_CAP, ["owner_cap_reason", "day_limit_reached", "learned_day_limits", "owner_cap_pauses"],
+        DAILY_CAP, ["owner_cap_reason", "owner_cap_pauses"],
         extra_globals={"io": _FakeIO(), "provider_map": _Map, "outcomes_today": lambda: attempts,
                        "lane_policy": _load_lane_policy(), "day_window": _load_day_window()})
 
@@ -87,46 +87,6 @@ def test_an_owner_cap_not_yet_reached_or_set_on_a_free_provider_pauses_nothing()
     assert ns["owner_cap_pauses"](below, NOW) == (below, [])
     free = "paid: {mistral: false}\npaid_daily_cap: {mistral: 100}\n"          # a cap on a band that is not paid for is not a setting
     assert ns["owner_cap_pauses"](free, NOW) == (free, [])
-
-
-@pytest.fixture
-def limits(tmp_path, monkeypatch):
-    spec = importlib.util.spec_from_file_location("plan_limits_for_pause_test", os.path.join(LITELLM, "plan_limits.py"))
-    store_module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(store_module)
-    store_module.FILE = str(tmp_path / "model-limits.json")
-    monkeypatch.setitem(sys.modules, "plan_limits", store_module)
-    return store_module
-
-
-def _learn(module, model, limits_, now=None):
-    import time
-    store = module.load()
-    module.record(store, "SOME_KEY", model, "p", limits_, time.time() if now is None else now)
-    module.save(store)
-
-
-def test_a_learned_per_day_limit_reached_pauses_the_model(limits):
-    _learn(limits, "gemini-3.8-flash", {"requests": {"day": 20}})
-    ns = _cap({})
-    said = ns["learned_day_limits"]()
-    assert said == {"gemini-3.8-flash": 20}
-    assert ns["day_limit_reached"](20, said["gemini-3.8-flash"]) is True
-    assert ns["day_limit_reached"](19, said["gemini-3.8-flash"]) is False
-
-
-def test_nothing_learned_or_a_limit_that_is_not_a_per_day_figure_pauses_nothing(limits):
-    ns = _cap({})
-    assert ns["learned_day_limits"]() == {}                                    # no file: nothing learned
-    _learn(limits, "a-model", {"requests": {"minute": 30}})                    # a per-minute limit is the gate's, not a day's pause
-    _learn(limits, "off-plan", {"requests": {"day": 0}})                       # 0 = not on this plan: the planner never places it
-    assert ns["learned_day_limits"]() == {}
-    assert ns["day_limit_reached"](10 ** 6, None) is False and ns["day_limit_reached"](5, 0) is False
-
-
-def test_a_learned_limit_nobody_confirmed_for_a_month_is_not_believed(limits):
-    _learn(limits, "old-model", {"requests": {"day": 20}}, now=1.0)
-    assert _cap({})["learned_day_limits"]() == {}
 
 
 def test_a_402_pauses_the_provider_in_the_planner(tmp_path, monkeypatch):

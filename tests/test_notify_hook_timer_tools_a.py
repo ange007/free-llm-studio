@@ -66,7 +66,7 @@ def _daily_cap_notices(monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "recheck_denies", lambda text, day, dry_run=False, limit=3, tools_limit=2: (text, ["[!!] recheck c/d"]))
     for name in ("probe_primaries", "refusal_storms", "owner_cap_pauses"):
         monkeypatch.setattr(mod, name, lambda text, today, dry_run=False: (text, []))
-    for name in ("counts_today", "probe_tokens_today", "tokens_today", "token_caps", "learned_day_limits"):
+    for name in ("probe_tokens_today", "tokens_today", "token_caps"):
         monkeypatch.setattr(mod, name, lambda *a, **k: {})
     monkeypatch.setattr(mod, "current_blocks", lambda text: {})
     monkeypatch.setattr(mod, "save", lambda text, original: True)
