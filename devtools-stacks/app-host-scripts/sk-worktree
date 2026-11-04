@@ -636,6 +636,45 @@ sweep_tree() {
   echo "removed a tree holding nothing, whose room is gone: $st_wt${st_br:+ (branch $st_br, not ahead of $st_base)}"
 }
 
+# 2026-11-04: 480 room trees held 27 GB and `/` was 98 % full; 19 GB of it was real `node_modules` of trees idle for days, and every one of those
+# trees is kept (unmerged commits or changes), so the judgement above freed nothing. The dependencies are not work: a tree whose room is not live
+# (the roster's own rule: `room_alive`, a fresh roster, a tree older than it) and whose files outside node_modules and .git have not been written
+# for SK_NM_IDLE_DAYS loses its REAL node_modules directories, then `link_deps` puts the shared links back at once, so a resumed room finds its
+# dependencies (the hourly pass would too). Never a link, never a directory the rig marked `.rig-links`, never anything git tracks, never a tree
+# git cannot read; the canonical tree is not under $ROOT.
+SK_NM_IDLE_DAYS="${SK_NM_IDLE_DAYS:-2}"
+prune_idle_deps() {
+  pi_wt="$1"; pi_pd="$2"
+  [ -d "$pi_wt" ] || return 0
+  roster_fresh || return 0
+  room_alive "$(basename "$(dirname "$pi_wt")")" && return 0
+  tree_predates_roster "$pi_wt" || return 0
+  pi_found="$(find "$pi_wt" -name .git -prune -o -name node_modules -type d -prune -print 2>/dev/null)"
+  [ -n "$pi_found" ] || return 0
+  [ -z "$(find "$pi_wt" -mindepth 1 \( -name node_modules -o -name .git \) -prune -o -mmin "-$(( SK_NM_IDLE_DAYS * 1440 ))" -print -quit 2>/dev/null)" ] || return 0
+  pi_mb=0
+  while IFS= read -r pi_nm; do
+    [ -n "$pi_nm" ] && [ ! -L "$pi_nm" ] && [ -d "$pi_nm" ] || continue
+    [ -f "$pi_nm/.rig-links" ] && continue
+    pi_rel="${pi_nm#"$pi_wt"/}"
+    pi_tracked="$(git -C "$pi_wt" ls-files -- "$pi_rel" 2>/dev/null)" || continue
+    [ -z "$pi_tracked" ] || continue
+    pi_size="$(du -sm "$pi_nm" 2>/dev/null | cut -f1)"; pi_size="${pi_size:-0}"
+    if [ -n "$SK_GC_DRY_RUN" ]; then
+      echo "would remove idle dependencies (${pi_size} MB): $pi_nm"
+    else
+      rm -rf "$pi_nm" && pi_mb=$(( pi_mb + pi_size ))
+    fi
+  done <<EOT
+$pi_found
+EOT
+  if [ -z "$SK_GC_DRY_RUN" ] && [ "$pi_mb" -gt 0 ]; then
+    echo "freed ${pi_mb} MB of dependencies of an idle tree (idle >= ${SK_NM_IDLE_DAYS} days, room not live): $pi_wt"
+    link_deps "$pi_wt" "$pi_pd"
+  fi
+  return 0
+}
+
 # rig-canvas-2026-09-23-two-room-trees-shared-one-git-admin-entry: the canvas registers a room's tree
 # in its container's spelling (`/workspace/.worktrees/<id>/<leaf>/.git`), a path that did not exist on
 # this host, so ANY `git worktree prune` run here - this script's own gc, or anybody's by hand - removed
@@ -887,6 +926,7 @@ case "$cmd" in
         # the one removal condition never came true, because nothing on this rig deletes a task
         # branch. Both halves are replaced by one judgement that reads the tree itself.
         sweep_tree "$wt" "$projdir" "$app"
+        prune_idle_deps "$wt" "$projdir"
       done
       if [ -n "$SK_GC_DRY_RUN" ]; then
         echo "would prune registrations dead in every view of $projdir (skipped in a dry run)"

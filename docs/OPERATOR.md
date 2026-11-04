@@ -1694,6 +1694,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   green one stands for its head as every run does.
 - A tree whose key starts with `_` is the rig's own scratch tree (`_<cid7>`; `_merge-`, `_cfapply-` and `_taskclose-` are left by builds before 2026-11-02): `rig-worktree-gc`, `rig-tree-skeletons` and
   `sk-worktree gc` never judge, link or remove it (`panel.roomstops._room_of_tree` reads the same mark).
+- Rule: the hourly `sk-worktree gc` removes the REAL `node_modules` directories (never a link, a `.rig-links` directory or anything git tracks) of a kept tree whose room is not live and whose files outside node_modules/.git are `SK_NM_IDLE_DAYS` (2) old, logs `freed N MB`, and relinks the shared dependencies at once (`prune_idle_deps`; 2026-11-04: 19 GB of dependencies in kept trees, `/` 98 % full).
 - Why: rooms 413ca6a2 and c6cffa54 (pie-js-document-source-by-reference-s1) were refused "said done, but the run is red: e2e 464 passed 12 failed": 6 were the
   project's known-red, 6 the `[wrappers]` playground tests, because the branch was cut before `packages/playground` was restored on `future`. And the record
   said "the report does not name every failing test" of a log that named all twelve: `rigcore.serverkit.sk_parse` read the MCP event stream as Latin-1
