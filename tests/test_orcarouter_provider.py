@@ -110,17 +110,17 @@ def test_the_prompt_cap_400_is_the_size_of_our_request_not_the_models_failure(mo
 
 
 def test_the_spend_log_query_asks_for_the_registry_marker(monkeypatch):
+    # model-health reads the log once through core spend_window and counts in Python (core 8c5c7b0): the registry marker is in the size rule
     module = _health(monkeypatch)
-    asked = []
-
-    class Done:
-        returncode, stdout, stderr = 0, "", ""
-    monkeypatch.setattr(module, "env_value", lambda name: "postgres://user:pw@db.invalid:5432/litellm")
-    monkeypatch.setattr(module.subprocess, "run", lambda args, **kw: asked.append(args) or Done())
-    assert module.rows_from_log(30) == ([], "")
-    query = asked[0][asked[0].index("-tAc") + 1]
-    assert "err_free_prompt_cap" in query and "max_tokens|err_free_prompt_cap)" in query
-    assert "interval '30 minutes'" in query and "%" not in query
+    assert "err_free_prompt_cap" in module.size_markers_sql() and "%" not in module.size_markers_sql()
+    module._CALLS.update(at=None, since=None, rows=None, error="")
+    now = 1_800_000_000.0
+    row = {"start_us": int((now - 60) * 1e6), "key_alias": "room-x", "status": "failure", "api_base": "https://orca.example/v1",
+           "custom_llm_provider": "openai", "model": "m", "model_group": "code", "prompt_tokens": 10, "completion_tokens": 0,
+           "error_information": {"error_class": "BadRequestError", "error_code": "400", "error_message": "err_free_prompt_cap"}}
+    groups, error = module.rows_from_log(30, now=now, read=lambda columns, since: [dict(row)])
+    assert error == "" and groups, "the stubbed read is the only source: no database, no network"
+    assert any("1" in [str(cell) for cell in (g if isinstance(g, (list, tuple)) else g.values())] for g in groups), "the marker counts as a size refusal"
 
 
 def test_a_marker_that_is_not_a_plain_word_never_reaches_the_query(monkeypatch):

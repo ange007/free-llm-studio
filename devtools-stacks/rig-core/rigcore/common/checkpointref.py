@@ -22,7 +22,7 @@ def _ref_dir(cid):
     return "%s/%s" % (PREFIX, cid) if _CID.match(cid) else ""
 
 
-def held(run, cid):
+def checkpoints_held(run, cid):
     """The room's checkpoint refs as `[(n, sha)]`, lowest number first; [] for none or when git cannot say."""
     base = _ref_dir(cid)
     if not base:
@@ -37,7 +37,7 @@ def held(run, cid):
     return sorted(found)
 
 
-def keep(run, cid, sha):
+def keep_head(run, cid, sha):
     """Keep `sha` under the room's next checkpoint ref. Returns the ref name, "" when it could not be made; a commit already held answers its ref."""
     base = _ref_dir(cid)
     if not base or not re.fullmatch(r"[0-9a-f]{7,40}", str(sha or "")):
@@ -46,7 +46,7 @@ def keep(run, cid, sha):
     full = (full or "").strip()
     if code != 0 or not _SHA.match(full):
         return ""
-    have = held(run, cid)
+    have = checkpoints_held(run, cid)
     for n, held_sha in have:
         if held_sha == full:
             return "%s/%d" % (base, n)
@@ -57,24 +57,24 @@ def keep(run, cid, sha):
 
 def newest(run, cid):
     """The commit of the room's highest-numbered checkpoint ref, "" for none."""
-    have = held(run, cid)
+    have = checkpoints_held(run, cid)
     return have[-1][1] if have else ""
 
 
 def off_branch(run, cid, branch):
     """The newest checkpoint head the branch does not contain (work a burned room did that its branch lost), "" for none."""
-    for _n, sha in reversed(held(run, cid)):
+    for _n, sha in reversed(checkpoints_held(run, cid)):
         code, _out = run(["merge-base", "--is-ancestor", sha, str(branch)])
         if code == 1:
             return sha
     return ""
 
 
-def drop(run, cid):
+def drop_checkpoints(run, cid):
     """Remove all of the room's checkpoint refs (its task is done). Returns how many went."""
     gone = 0
     base = _ref_dir(cid)
-    for n, _sha in held(run, cid):
+    for n, _sha in checkpoints_held(run, cid):
         code, _out = run(["update-ref", "-d", "%s/%d" % (base, n)])
         gone += 1 if code == 0 else 0
     return gone
@@ -92,4 +92,4 @@ def canvas_runner(root, post, timeout=60):
     return run
 
 
-__all__ = ["PREFIX", "canvas_runner", "drop", "held", "keep", "newest", "off_branch"]
+__all__ = ["PREFIX", "canvas_runner", "checkpoints_held", "drop_checkpoints", "keep_head", "newest", "off_branch"]

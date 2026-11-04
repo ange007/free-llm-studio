@@ -346,7 +346,7 @@ def _set_checkpoint(cid, project, sha):
 
 def _keep_checkpoint(cid, project, sha):
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
-    return _checkpointref.keep(_checkpointref.canvas_runner(root, _canvas.oh_post), cid, sha)
+    return _checkpointref.keep_head(_checkpointref.canvas_runner(root, _canvas.oh_post), cid, sha)
 
 
 def checkpoint_sha(cid, project):

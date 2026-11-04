@@ -3460,7 +3460,7 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
 ### A room's checkpoint commits are kept by a ref (`rigcore.common.checkpointref`, 2026-11-04)
 - Rule: every checkpoint head the rig records (`git.checkpoint_commit`) and every head the round guard resets away from (`gate.rounds.round_regression_check`) is kept as
   `refs/rig/checkpoint/<full room id>/<n>` (n counts from 1, the same commit is never kept twice), so `git gc` cannot drop it. `handover_note.burned_sections` names the newest such head the
-  burned room's branch does not hold (`checkpointref.off_branch`, read in `dispatcher.taskstate.ladder_split_extra`), and the stage cut from it can `git show` it. Removal: `checkpointref.drop` runs
+  burned room's branch does not hold (`checkpointref.off_branch`, read in `dispatcher.taskstate.ladder_split_extra`), and the stage cut from it can `git show` it. Removal: `checkpointref.drop_checkpoints` runs
   once the merge has archived the branch head as `refs/rig/merged/<task>/<cid8>` (`merge.finish.git_finish_branch`, `merge.conflicts.apply_conflict_patch`); a room whose task is never merged
   keeps its refs on purpose. Why: 2026-10-27, three goal records named heads no ref contained (pie-js export-scale: a whole implementation); `refs/rig/best/<cid>` pointed at the plan-only commit.
 

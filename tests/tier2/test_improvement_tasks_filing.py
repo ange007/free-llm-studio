@@ -33,6 +33,11 @@ def world(review_server_live, monkeypatch):
     import rigcore.panel.improvefile as improvefile
     base_url, token, rs, tmp_path = review_server_live
     root = controls._world(rs, tmp_path)
+    for path in ("app/a.py", "app/b.py"):                       # the files the review's items name exist, as they do on a merged branch (taskready files_missing)
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text("x = 1\n", encoding="utf-8")
+    controls._git(root, "add", "app")
+    controls._git(root, "commit", "-qm", "app files")
     monkeypatch.setattr(config, "SNAP_DIR", str(tmp_path / "run-snapshots"))     # the records writer and the sweep's reader are one folder, as on the host
     improvefile._TRIED.clear()
     return base_url, token, rs, tmp_path, root, improvefile

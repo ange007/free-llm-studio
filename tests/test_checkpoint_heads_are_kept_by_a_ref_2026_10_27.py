@@ -42,19 +42,19 @@ def test_a_head_is_kept_under_a_numbered_ref_once(tmp_path):
     run = subprocess_runner(str(tmp_path))
     first = commit(tmp_path, "a.txt")
     second = commit(tmp_path, "b.txt")
-    assert C.keep(run, CID, first) == "refs/rig/checkpoint/%s/1" % CID
-    assert C.keep(run, CID, second[:12]) == "refs/rig/checkpoint/%s/2" % CID, "a short sha is resolved"
-    assert C.keep(run, CID, first) == "refs/rig/checkpoint/%s/1" % CID, "the same commit is never kept twice"
+    assert C.keep_head(run, CID, first) == "refs/rig/checkpoint/%s/1" % CID
+    assert C.keep_head(run, CID, second[:12]) == "refs/rig/checkpoint/%s/2" % CID, "a short sha is resolved"
+    assert C.keep_head(run, CID, first) == "refs/rig/checkpoint/%s/1" % CID, "the same commit is never kept twice"
     assert refs(tmp_path) == ["refs/rig/checkpoint/%s/1 %s" % (CID, first), "refs/rig/checkpoint/%s/2 %s" % (CID, second)]
     assert C.newest(run, CID) == second
-    assert C.keep(run, CID, "not-a-sha") == "" and C.keep(run, "../x", first) == "", "a bad sha or room id makes no ref"
+    assert C.keep_head(run, CID, "not-a-sha") == "" and C.keep_head(run, "../x", first) == "", "a bad sha or room id makes no ref"
 
 
 def test_a_kept_commit_survives_gc_when_nothing_else_names_it(tmp_path):
     base = repo(tmp_path)
     run = subprocess_runner(str(tmp_path))
     lost = commit(tmp_path, "work.txt")
-    C.keep(run, CID, lost)
+    C.keep_head(run, CID, lost)
     git(tmp_path, "reset", "-q", "--hard", base)
     git(tmp_path, "reflog", "expire", "--expire=now", "--all")
     git(tmp_path, "gc", "-q", "--prune=now")
@@ -82,8 +82,8 @@ def test_burned_sections_name_the_newest_head_the_branch_does_not_hold(tmp_path)
     git(tmp_path, "checkout", "-q", "-b", "scratch", base)
     off = commit(tmp_path, "implementation.txt")
     git(tmp_path, "checkout", "-q", "main")
-    C.keep(run, CID, off)
-    C.keep(run, CID, on_branch)
+    C.keep_head(run, CID, off)
+    C.keep_head(run, CID, on_branch)
     assert C.off_branch(run, CID, "task/burned") == off, "the head on the branch is skipped, the lost one is named"
     note = handover_note.burned_sections("t-1-s2", "task/burned", {"ahead": 1}, [], CID, off)
     assert off[:12] in note and "refs/rig/checkpoint/%s/" % CID in note and "git show" in note
@@ -96,12 +96,12 @@ def test_the_refs_of_a_room_go_when_its_task_is_merged(tmp_path):
     repo(tmp_path)
     run = subprocess_runner(str(tmp_path))
     other = "9d9d9d9d-aaaa-bbbb-cccc-0123456789ab"
-    C.keep(run, CID, commit(tmp_path, "a.txt"))
-    C.keep(run, CID, commit(tmp_path, "b.txt"))
-    C.keep(run, other, commit(tmp_path, "c.txt"))
-    assert C.drop(run, CID) == 2
-    assert C.held(run, CID) == [] and len(C.held(run, other)) == 1, "only the merged room's refs go"
+    C.keep_head(run, CID, commit(tmp_path, "a.txt"))
+    C.keep_head(run, CID, commit(tmp_path, "b.txt"))
+    C.keep_head(run, other, commit(tmp_path, "c.txt"))
+    assert C.drop_checkpoints(run, CID) == 2
+    assert C.checkpoints_held(run, CID) == [] and len(C.checkpoints_held(run, other)) == 1, "only the merged room's refs go"
     for name in ("merge/finish.py", "merge/conflicts.py"):                  # both merge paths call it, after the branch head is archived
         text = open(os.path.join(CORE, name), encoding="utf-8").read()
-        assert "_checkpointref.drop(" in text, name
-    assert "_checkpointref.keep(" in open(os.path.join(CORE, "git.py"), encoding="utf-8").read(), "a recorded checkpoint is kept"
+        assert "_checkpointref.drop_checkpoints(" in text, name
+    assert "_checkpointref.keep_head(" in open(os.path.join(CORE, "git.py"), encoding="utf-8").read(), "a recorded checkpoint is kept"
