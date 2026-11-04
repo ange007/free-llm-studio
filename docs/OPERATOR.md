@@ -198,9 +198,11 @@ Where things are:
   A clean run of a commit is a room's tree (`--in=<key>`) or a `proj-test` slot, which is always the branch tip.
 
 ### Test runs for agents: rig/slot-test (2026-10-19)
-- Rule (put it in every agent brief): **iterate with `rig/slot-test <slot> <test files>`, finish with
-  `rig/slot-test <slot> --affected`; the full suite only by the operator once per install batch**
-  (`rig/slot-test <slot> --full`). Never run pytest locally; `rig/slot-test` is the only way an agent runs rig tests.
+- Rule (put it in every agent brief): **an agent runs only the test files that load what it changed (`rig/slot-test <slot>
+  <test files>`); `--affected` once per install batch by the operator, the full suite only when a batch touches shared layers**
+  (owner, 2026-11-04: test only what is needed; two orphaned `--affected` runs of dead agents ran 30+ min on battery).
+  Never run pytest locally; `rig/slot-test` is the only way an agent runs rig tests. CT 109 has 8 cores since 2026-11-04 (was 4):
+  up to 3 agents' narrow runs at once.
 - Why: a narrow run of 89 tests took 561 s end to end (pytest 2.2 s): `git archive` over the UNC share, a 41 MB tar by scp and
   `pct push`, a fresh tree per run, `uv run --with` building an environment per run. And every agent ran the whole suite
   "once at the end" (~2.5-4 GB each, one seat), even when the change was covered by a handful of tests.
