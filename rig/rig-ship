@@ -275,7 +275,7 @@ TARGET_LISTS = {
     },
     "litellm": {
         "serv1": "rig-notify",
-        "109": "identity.py provider_map.py spend_window.py rig-inventory-local rig-notify",
+        "109": "identity.py key_slots.py provider_map.py spend_window.py rig-inventory-local rig-notify",
         "104": """bench-key-migrate budget_gate.py call_meter.py callers.py caller_classes.py capability_carry.py chain-audit identity-shadow chain_deadline.py cooldown_bound.py copilot-signin
             copilot_quota.py free_tier.py gateway_store.py key_health.py lane_demand.py lane_policy.py lane_roles.py lane_served.py
             day_window.py lane_wait.py lane_chain.py room_gate.py room_sticky.py room_start.py reader_bar.py room_switches.py session_header.py last-chance-scrub last-chance-scrub.service last-chance-scrub.timer last_chance.py
@@ -289,7 +289,7 @@ TARGET_LISTS = {
             openrouter-tools-declared plan_gate.py plan_limits.py policy-drift pool_limits.py provider-apply provider-audit
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
             quota-replan.service quota-replan.timer quota-watch quota_gate.py quota_rows.py quota_state.py
-            cache_share.py identity.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
+            cache_share.py identity.py key_slots.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
             rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py strip_thinking.py tool_probe.py workstation-key""",
         "105": "rig-inventory-local",
     },
@@ -348,6 +348,8 @@ LIVE_DIR_OVERRIDE = {
     ("litellm", "104", "budget_gate.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "prune_guard.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "identity.py"): "/usr/local/lib/free-llm",
+    ("litellm", "104", "key_slots.py"): "/usr/local/lib/free-llm",        # identity._kind imports it: ships with identity.py
+    ("litellm", "109", "key_slots.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "spend_window.py"): "/usr/local/lib/free-llm",
     ("litellm", "109", "spend_window.py"): "/usr/local/lib/free-llm",     # the one spend reader (owner, 2026-11-04); the rig's readers import it
     ("litellm", "104", "rating_match.py"): "/usr/local/lib/free-llm",
