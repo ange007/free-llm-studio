@@ -1,6 +1,5 @@
-"""The second ceiling's call count comes from the merged tasks (docs/TASKS/rig-room-2026-10-13-a-per-attempt-call-budget-derived-from-
-merged-rooms.md): FACTOR x the median chain total of the merged tasks, within [FLOOR, SECOND_CEILING_CALLS], and the configured
-constant until MIN_TASKS tasks back it. A chain is the room plus its predecessors since the last review approval, counted in SUCCESSFUL
+"""The second ceiling is the configured constant `SECOND_CEILING_CALLS`, a hard backstop (it was derived from the merged tasks until 2026-11-04,
+efficiency plan step 4: the action budget is the one room-ender). A chain is the room plus its predecessors since the last review approval, counted in SUCCESSFUL
 gateway calls (`ok`), never the refused ones.
 
 The stop path is the existing forced handover (`maybe_auto_handover` on a `running` room): the ceiling only decides WHEN, and the ladder
@@ -14,24 +13,7 @@ import conftest
 
 import rigcore.common.callceiling as C
 
-# an example set of ten merged tasks' chain totals (successful calls): median 55, one 620 outlier, one at 218
-LIVE_MERGED = [18, 29, 42, 44, 55, 55, 57, 66, 218, 620]
-
-
 # ------------------------------------------------------------------------------------------------------------- pure rules
-def test_the_ceiling_is_a_multiple_of_the_median_within_the_floor_and_the_configured_constant():
-    assert C.ceiling(LIVE_MERGED, 600) == 330                       # 6 x 55
-    assert C.ceiling([10] * 9, 600) == C.FLOOR                       # a tiny median never goes below the floor
-    assert C.ceiling([500] * 9, 600) == 600                          # and never above today's constant
-    assert C.ceiling([500] * 9, 150) == 150                          # a constant set below the floor is the owner's choice
-
-
-def test_with_too_few_merged_tasks_the_configured_constant_stands():
-    assert C.ceiling(LIVE_MERGED[:C.MIN_TASKS - 1], 600) == 600
-    assert C.ceiling([], 600) == 600
-    assert C.ceiling([0] * 20, 600) == 600                           # rooms never counted say nothing
-
-
 def test_the_chain_counts_the_room_and_its_predecessors_since_the_last_approval():
     goals = {"a": {"ok_calls": 100, "review_ok": True}, "b": {"ok_calls": 60, "inherit_of": "a"},
              "c": {"ok_calls": 30, "inherit_of": "b"}, "d": {"ok_calls": 5, "inherit_of": "c", "review_ok": True}}
@@ -42,17 +24,11 @@ def test_the_chain_counts_the_room_and_its_predecessors_since_the_last_approval(
     assert C.chain_total("c", load, head_counts=False) == 90
 
 
-def test_merged_totals_take_one_total_per_merged_task_and_skip_reviewers_and_zeros():
-    goals = {"m1": {"merged": True, "ok_calls": 49, "inherit_of": "p"}, "p": {"ok_calls": 186},
-             "m2": {"merged": True, "ok_calls": 72}, "r": {"merged": True, "review_of": "m2", "ok_calls": 9},
-             "z": {"merged": True}, "u": {"ok_calls": 999}}
-    assert sorted(C.merged_totals(list(goals.items()), goals.get)) == [72, 235]
-
-
-def test_the_live_rooms_the_ceiling_must_not_cut_stay_under_it():
-    ceiling = C.ceiling(LIVE_MERGED, 600)
-    assert 72 < ceiling                                              # 7bdf6009, approved at 72 calls
-    assert 184 < ceiling and 184 + 34 < ceiling                      # the pf-04 chain: ef4b95e9, then its heir that merged
+def test_the_ceiling_is_only_the_configured_constant_the_derived_one_is_gone():
+    """Efficiency plan step 4 (2026-11-04): the action budget is the one room-ender; the calls ceiling stays as the hard backstop."""
+    import rigcore.common.config as config
+    assert config.SECOND_CEILING_CALLS == 2 * config.TASK_ITERATIONS or config.SECOND_CEILING_CALLS > 0
+    assert not any(hasattr(C, name) for name in ("ceiling", "merged_totals", "median", "FACTOR", "FLOOR", "MIN_TASKS"))
 
 
 # ------------------------------------------------------------------------------------------------- the stop path, end to end
@@ -96,9 +72,7 @@ def world(tmp_path, monkeypatch):
         store[heir] = dict(carry or {}, inherit_of=cid)
         return heir
     monkeypatch.setattr(H, "_hand_over", hand_over)
-    # twelve merged tasks of 20-70 successful calls: the ceiling derives to 6 x the median
-    for i in range(12):
-        store["merged-%d" % i] = {"merged": True, "ok_calls": 40 + (i % 3) * 10}
+    monkeypatch.setattr(H._config, "SECOND_CEILING_CALLS", 300)           # the backstop constant of these scenarios
     return H, store, made, notes, ok, state
 
 
@@ -109,11 +83,6 @@ def _room(store, cid, **extra):
 
 def _handover(H, cid):
     return H.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running")
-
-
-def test_the_ceiling_is_derived_from_the_merged_tasks_in_the_goal_store(world):
-    H, store, made, notes, ok, state = world
-    assert H.calls_ceiling() == 6 * 50
 
 
 def test_a_chain_over_the_ceiling_hands_over_and_the_heir_starts_on_the_next_rung(world):
@@ -201,12 +170,13 @@ def test_a_keyed_room_is_counted_from_its_key_not_the_canvas_counters(world, mon
     assert R.conversation_calls("c1") == 0
 
 
-def test_with_too_few_merged_tasks_the_old_constant_stands(world):
+def test_merged_tasks_in_the_store_do_not_move_the_ceiling(world):
     H, store, made, notes, ok, state = world
-    for cid in [c for c in store if c.startswith("merged-")][:6]:
-        del store[cid]
-    H._common.cache_drop("")
-    assert H.calls_ceiling() == H._config.SECOND_CEILING_CALLS
+    for i in range(12):
+        store["cheap-%d" % i] = {"merged": True, "ok_calls": 5}
+    _room(store, "r1")
+    ok["r1"] = 299
+    assert _handover(H, "r1") is None and made == [], "twelve cheap merged tasks used to pull the ceiling to 200 and cut this room: now only the constant counts"
 
 
 # ------------------------------------------------------------------------------ what the dispatcher sees of a cut room (parked)

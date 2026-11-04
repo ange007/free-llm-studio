@@ -297,6 +297,11 @@ SETTINGS = (
     Setting("rounds.scope_own_over_base", "bool", True, "operator", reload="read",
             owner="rigcore.gate.rounds (outside_task, worse_reasons)",
             page={"section": "operator"}),
+    # 2026-11-04 (room efficiency plan, step 3): 52 refused rounds, ~40 rooms / 4.1 k calls ended `done` over a red gate. On: one refusal of a `done` ends the room as
+    # `partial` and `cause.decide_end` decides what follows. Off: the room is told once and tries again (`done_refused` round).
+    Setting("rooms.done_refusal_terminal", "bool", True, "operator", reload="read",
+            owner="rigcore.review.claim.reject_done_over_bad_run",
+            page={"section": "operator"}),
     # 2026-11-04 (merge gate plan, steps 4-5). gate.on_read: a published refusal was re-asked only on events or by its words, so 030d9a39 said "done, but no
     # acceptance quote" for days after the problem was gone, green and strongly approved. On: the gate's inputs are kept beside its answer (`merge_inputs`);
     # a refusal whose inputs moved is asked again by the bridge and read as no answer meanwhile. Off: a refusal is asked again only for the codes the rig

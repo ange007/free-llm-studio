@@ -151,15 +151,10 @@ class Rig:
         monkeypatch.setattr(nudges._room, "inject", lambda key, cid, text, via=None: self.sent.append((key, cid, text)) or True)
         monkeypatch.setattr(nudges._notify, "say", lambda chat, text, **kw: self.chat.append(text))
         monkeypatch.setattr(nudges._notify, "conv_target", lambda cid: ("chat", None))
-        monkeypatch.setattr(nudges._handover, "calls_budget", self._no_calls)
         monkeypatch.setattr(nudges._config, "BUDGET_RUNGS", rungs)
         import rigcore.supervise.reviewpace as pace
         monkeypatch.setattr(pace._notify, "conv_target", lambda cid: ("chat", None))
         pace._DUE[0] = 0.0
-
-    @staticmethod
-    def _no_calls(cid, row):
-        raise AssertionError("a reviewer has no chain of calls: nothing asks for a ceiling")
 
     def _update(self, cid, fn):
         row = self.rows.setdefault(cid, {})
@@ -257,7 +252,6 @@ def test_a_work_room_still_hears_the_work_wording_and_the_stage_not_the_goal_rec
     monkeypatch.setattr(nudges._records, "_set_stage", lambda key, **kw: stage.update(kw))
     monkeypatch.setattr(nudges._records, "recall_goal", lambda cid: {"inherit_of": ""})
     monkeypatch.setattr(nudges._canvas, "conversation_details", lambda cid: {"max_iterations": 300})
-    monkeypatch.setattr(nudges._handover, "calls_budget", lambda cid, row: None)
     sent = []
     monkeypatch.setattr(nudges._room, "inject", lambda key, cid, text, via=None: sent.append(text) or True)
     monkeypatch.setattr(nudges._notify, "say", lambda chat, text, **kw: None)

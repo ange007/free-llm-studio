@@ -1,7 +1,7 @@
 """rig-canvas-2026-09-22-a-room-cannot-see-how-much-budget-it-has-left.
 
 Room 902c23b8 ran 300 steps and died at the cap with no source change; nothing in its context said where it stood. The bridge now tells a
-working room once at each rung of `BUDGET_RUNGS` (50, 75, 90 percent of the larger of its step limit and its chain's call ceiling), in
+working room once at each rung of `BUDGET_RUNGS` (50, 75, 90 percent of its step limit; a warning only, the room-ender is the action budget), in
 one fixed-wording user message appended through `room.inject` - the end of the history, so the cached prefix is untouched.
 """
 import conftest  # noqa: F401
@@ -15,12 +15,10 @@ from rigcore.supervise import nudges
 RUNGS = (0.5, 0.75, 0.9)
 
 
-def test_the_share_used_is_the_larger_of_the_two_limits():
+def test_the_share_used_is_of_the_step_limit_only():
     assert budget.share_used(30, 300) == pytest.approx(0.1)
-    assert budget.share_used(30, 300, (450, 600)) == pytest.approx(0.75), "a successor deep in a long chain hears it with few steps of its own"
-    assert budget.share_used(150, 300, (60, 600)) == pytest.approx(0.5)
-    assert budget.share_used(10, 0) == 0.0 and budget.share_used(10, 0, None) == 0.0
-    assert budget.share_used(10, 0, (300, 600)) == pytest.approx(0.5), "an unread step limit leaves the calls to speak"
+    assert budget.share_used(150, 300) == pytest.approx(0.5)
+    assert budget.share_used(10, 0) == 0.0, "an unread step limit says nothing"
 
 
 def test_a_rung_counts_how_many_shares_have_been_passed():
@@ -37,14 +35,13 @@ def test_the_rungs_are_read_from_a_setting_and_a_bad_one_switches_the_warning_of
 class Room:
     """One watched room: its stage record, what was sent to it, and what the canvas and the panel would say."""
 
-    def __init__(self, monkeypatch, limit=300, calls=None, rungs="0.5,0.75,0.9", can_speak=True):
+    def __init__(self, monkeypatch, limit=300, rungs="0.5,0.75,0.9", can_speak=True):
         self.stage, self.sent, self.said, self.limit_reads = {}, [], [], 0
         self.can_speak = can_speak
         monkeypatch.setattr(nudges._records, "_stage", lambda key: self.stage)
         monkeypatch.setattr(nudges._records, "_set_stage", lambda key, **kw: self.stage.update(kw))
         monkeypatch.setattr(nudges._records, "recall_goal", lambda cid: {"inherit_of": ""})
         monkeypatch.setattr(nudges._canvas, "conversation_details", self._details)
-        monkeypatch.setattr(nudges._handover, "calls_budget", lambda cid, row: calls)
         monkeypatch.setattr(nudges._room, "inject", self._inject)
         monkeypatch.setattr(nudges._notify, "say", lambda chat, text, **kw: self.said.append(text))
         monkeypatch.setattr(nudges._config, "BUDGET_RUNGS", rungs)
@@ -101,18 +98,8 @@ def test_a_rung_that_could_not_speak_is_tried_again_on_the_next_cycle(monkeypatc
     assert room.steps(1) is True and len(room.sent) == 1 and room.stage["budget_told"] == 1
 
 
-def test_the_calls_ceiling_speaks_for_a_successor_with_few_steps_of_its_own(monkeypatch):
-    room = Room(monkeypatch, calls=(480, 600))                   # 80 percent of the chain's calls
-    room.steps(30)
-    assert len(room.sent) == 1 and room.stage["budget_told"] == 2
-    assert room.sent[0] == i18n.tr("budget_hint", "30 of 300 steps used, 270 left; 480 of 600 model calls used by this task")
-
-
-def test_an_unread_step_limit_is_not_guessed_and_the_calls_may_still_speak(monkeypatch):
-    room = Room(monkeypatch, limit=0, calls=(500, 600))
-    room.steps(25)
-    assert room.sent == [i18n.tr("budget_hint", "500 of 600 model calls used by this task")]
-    quiet = Room(monkeypatch, limit=0, calls=None)
+def test_an_unread_step_limit_is_not_guessed(monkeypatch):
+    quiet = Room(monkeypatch, limit=0)
     assert quiet.steps(250) is False and quiet.sent == []
 
 
@@ -132,17 +119,13 @@ def test_finish_calls_are_not_steps_and_a_room_off_the_setting_hears_nothing(mon
     assert off.steps(400) is False and off.sent == [], "no rungs: no warning (the action budget is another decision, `common.actionbudget`)"
 
 
-def test_the_calls_a_room_is_told_are_the_ones_the_ceiling_compares(monkeypatch):
+def test_the_derived_call_ceiling_and_the_calls_in_the_warning_are_gone():
+    """Efficiency plan step 4: the action budget is the one meter that ends a room; the warning speaks of the step limit only, the calls
+    ceiling is the configured constant (`SECOND_CEILING_CALLS`), never read from the merged tasks."""
+    import rigcore.common.callceiling as ceiling
     import rigcore.handover as handover
-    chain = {"p": {"ok_calls": 200, "inherit_of": ""}}
-    monkeypatch.setattr(handover._room, "room_ok_calls", lambda cid: 90)
-    monkeypatch.setattr(handover, "_goal_load", lambda cid: chain.get(cid, {}))
-    monkeypatch.setattr(handover, "calls_ceiling", lambda now=None: 600)
-    assert handover.calls_budget("c", {"inherit_of": "p"}) == (290, 600), "the room's own calls plus its predecessors' in the chain"
-    assert handover.calls_budget("c", {}) == (90, 600)
-    monkeypatch.setattr(handover._room, "room_ok_calls", lambda cid: None)
-    assert handover.calls_budget("c", {"inherit_of": "p"}) is None, "no per-key count: nothing honest to show"
-
+    assert not hasattr(handover, "calls_ceiling") and not hasattr(handover, "calls_budget")
+    assert not any(hasattr(ceiling, name) for name in ("ceiling", "merged_totals", "median", "FACTOR", "FLOOR", "MIN_TASKS"))
 
 def test_the_loop_tells_only_a_running_work_room_with_fresh_events():
     import inspect

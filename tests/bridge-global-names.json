@@ -559,7 +559,6 @@
 "cache_drop": "function",
 "cached": "function",
 "call_leaked": "function",
-"calls_ceiling": "function",
 "calls_ceiling_reached": "function",
 "can_manage_topics": "function",
 "canvas_agent_definitions": "function",

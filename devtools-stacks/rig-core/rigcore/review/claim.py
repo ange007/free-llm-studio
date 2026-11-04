@@ -9,6 +9,7 @@ from rigcore import common as _common
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
+import rigcore.common.settings as _settings
 from rigcore import notify as _notify
 from rigcore import outcome as _outcome
 from rigcore import records as _records
@@ -56,15 +57,46 @@ def done_refusal_text(row):
                               % (problem, _prompts.OUTCOME_TOOL_NAME)])
 
 
-def reject_done_over_bad_run(cid):
-    """A `done` over a red or unmeasured last run is not accepted: the room is told once, the round counts
-    on its own counter (`done_refused_rounds`; it is no failure of the review loop's), and `merge_allowed` says why
-    (`policy.room_outcome_blocks`). Returns the problem text, "" when there is none or it was told before."""
+TERMINAL_SETTING = "rooms.done_refusal_terminal"
+REFUSED_KEY = "outcome_refused"          # goal record: the claim (state, notes, quote) a refusal ended as `partial`; the same claim read again is not judged again
+
+
+def claim_key(state, notes, quote):
+    """One string for a room's claim, what `REFUSED_KEY` holds."""
+    return "%s|%s|%s" % (state, str(notes)[:80], str(quote or "")[:80])
+
+
+def end_done_refused(row, problem, key):
+    """A refused `done` ends the room as `partial` (`rooms.done_refusal_terminal`), in place: the claim is kept (`outcome_claimed`), the note says why, and what
+    follows is `cause.decide_end`'s by the gate (a fix round, the next rung, a wait or the owner) - the room is not asked to try again, a retry of the same
+    room is what 52 refused rounds were (docs/research/2026-11-03-room-efficiency-plan.md, step 3)."""
+    row["outcome_claimed"] = "done"
+    row["outcome"] = "partial"
+    row["outcome_note"] = _i18n.t("review.reviewer.done_refused_note", problem=problem)[:400]
+    row[REFUSED_KEY] = key
+    return row
+
+
+def reject_done_over_bad_run(cid, key=""):
+    """A `done` over a red or unmeasured last run is not accepted. With `rooms.done_refusal_terminal` (default on) one refusal ends the room as `partial`
+    (`end_done_refused`) and nothing is sent to it; off, the room is told once and the round counts on its own counter (`done_refused_rounds`; it is no failure
+    of the review loop's). `merge_allowed` says why either way (`policy.room_outcome_blocks`). `key`: the claim as `claim_key` names it. Returns the problem text,
+    "" when there is none or it was told before."""
     row = _records.recall_goal(cid) or {}
     problem = _outcome.done_claim_problem(row, _git.row_head(cid, row))
-    if not problem or row.get("outcome_rejected") == problem:
+    terminal = bool(_settings.get(TERMINAL_SETTING))
+    if not problem or (not terminal and row.get("outcome_rejected") == problem):       # terminal: a new claim over the same red run is a new refusal
         return ""
     row["outcome_rejected"] = problem
+    if terminal:
+        end_done_refused(row, problem, key)
+        _records.save_goal(cid, row)
+        try:
+            _notify.card_note(cid, _i18n.t("review.reviewer.done_refused_partial", problem=problem))
+        except Exception:                                        # noqa: BLE001
+            pass
+        _common.log("outcome:", "%s: done refused - the room ends partial: %s" % (str(cid)[:8], problem))
+        return problem
     if not _fixbudget.spent(row, "done_refused"):
         if _room.deliver_review(cid, row.get("branch"), done_refusal_text(row)):
             _fixbudget.bump(row, "done_refused")
@@ -119,6 +151,8 @@ def capture_outcome(cid, chat_id=None, thread=None):
             # repeat the notice, and is not in TAG_FIELDS so it never reaches the conversation tags.
             said = row.get("outcome_said") or ""
             fresh = "%s|%s" % (state, str(notes)[:80])
+            if row.get(REFUSED_KEY) == claim_key(state, notes, quote):
+                return got               # a done the rig refused and ended as partial: not read as a new claim on every poll
             if (row.get("outcome") == state and row.get("outcome_note") == notes and said == fresh
                     and str(row.get("outcome_quote") or "") == str(quote or "")):      # a corrected quote is judged again
                 return got               # already recorded and already told; do not rewrite tags every poll
@@ -133,11 +167,11 @@ def capture_outcome(cid, chat_id=None, thread=None):
             _common.log("outcome:", "%s said: %s" % (str(cid)[:8], state))
             if tell:
                 say_outcome(chat_id, thread, state, quote, notes)
-            reject_done_over_bad_run(cid)
+            reject_done_over_bad_run(cid, claim_key(state, notes, quote))
             return got
     except Exception as e:                                       # noqa: BLE001
         _common.log("outcome:", "could not be read: %s" % str(e)[:110])
     return None
 
 
-__all__ = ['OUTCOME_MARKS', 'capture_outcome', 'done_refusal_text', 'quote_problem_of', 'reject_done_over_bad_run', 'say_outcome']
+__all__ = ['OUTCOME_MARKS', 'REFUSED_KEY', 'TERMINAL_SETTING', 'capture_outcome', 'claim_key', 'end_done_refused', 'done_refusal_text', 'quote_problem_of', 'reject_done_over_bad_run', 'say_outcome']

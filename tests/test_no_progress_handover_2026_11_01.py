@@ -157,7 +157,6 @@ def test_nudge_budget_stamps_the_progress_with_the_actions(monkeypatch, nudges):
     monkeypatch.setattr(n._records, "_set_stage", lambda key, **kw: stage.update(kw))
     monkeypatch.setattr(n._records, "update_goal", lambda cid, fn, light=False: stamped.update(fn({})))
     monkeypatch.setattr(n._canvas, "conversation_details", lambda cid: {"max_iterations": 300})
-    monkeypatch.setattr(n._handover, "calls_budget", lambda cid, r: None)
     monkeypatch.setattr(n._handover, "end_over_action_budget", lambda cid, r, steps: False)
     sigs.append("aaa")
     action = {"kind": "ActionEvent", "tool_name": "terminal", "action": {"command": "ls"}}

@@ -6,8 +6,10 @@ alone treated a merged room as open: it parked it, swept its tree, handed it ove
 reading (the flag, or git's answer on the record); the readers below that decide something now ask it. A record git proved merged, with no flag
 set, is the case each of these pins.
 """
+import time
+
 import conftest  # noqa: F401
-import rigcore.common.callceiling as ceiling
+import rigcore.common.actionbudget as actions
 import rigcore.common.mergetruth as truth
 import rigcore.common.places as places
 import rigcore.review.parkhold as parkhold
@@ -26,10 +28,11 @@ def test_a_merged_room_is_its_own_work_for_the_parked_sweep():
 
 
 def test_a_git_proved_merged_task_counts_in_the_merged_task_statistics():
-    load = lambda cid: {"ok_calls": 40}
-    assert ceiling.merged_totals([("c1", GIT_ONLY)], load) == [40]
-    assert ceiling.merged_totals([("c1", OPEN)], load) == []
-    assert ceiling.merged_totals([("c1", dict(GIT_ONLY, review_of="x"))], load) == [], "a reviewer's own room is not a task"
+    now = time.time()
+    made = {"actions": 40, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}
+    assert actions.samples([("c1", dict(GIT_ONLY, **made))], now, 14) == [40]
+    assert actions.samples([("c1", dict(OPEN, **made))], now, 14) == []
+    assert actions.samples([("c1", dict(GIT_ONLY, review_of="x", **made))], now, 14) == [], "a reviewer's own room is not a task"
 
 
 def test_an_attempt_that_git_proved_merged_does_not_release_its_siblings_places_as_open():

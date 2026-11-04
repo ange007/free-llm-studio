@@ -648,7 +648,7 @@ def _progress_stamp(cid, fresh, steps):
 
 
 def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
-    """Tell a working room where it stands against its step limit and its call ceiling, once at each rung of `BUDGET_RUNGS`. True when
+    """Warn a working room where it stands against its step limit, once at each rung of `BUDGET_RUNGS` (a warning only: the room-ender is the action budget below). True when
     it said something.
 
     A reviewer (`role=ROLE_REVIEWER`, from `supervise.reviewpace`) is told the same way with its own wording: it has no chain of calls
@@ -657,8 +657,8 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
     Room 902c23b8 ran its 300 steps reading and planning and died at the cap with no source change: nothing in its context carried a
     number. The message is a user message appended at the end of the history (`inject`, the one door), so the prompt prefix the gateway
     caches is untouched; a hook could not do it (the SDK drops what a pre-tool hook prints, and a post-tool hook cannot rewrite an
-    observation). Steps are the room's own action events, counted here as they arrive and kept in the stage; the share used is the larger
-    of steps/limit and calls/ceiling, so a successor in a long chain hears it too. A rung that could not speak (cool-down) is tried again
+    observation). Steps are the room's own action events, counted here as they arrive and kept in the stage; the share used is
+    of steps/limit. A rung that could not speak (cool-down) is tried again
     on the next cycle; a room that is already past several rungs hears only the highest."""
     rungs = _budget.parse_rungs(_config.BUDGET_RUNGS)          # no rungs (`off`) switches the warnings off, not the action budget below
     reviewer = role == ROLE_REVIEWER
@@ -679,12 +679,10 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
         limit = _step_limit(cid) or (_config.REVIEW_ITERATIONS if reviewer else 0)
         if limit:
             stage_set(key, cid, role, budget_limit=limit)
-    calls = _handover.calls_budget(cid, _records.recall_goal(cid) or {}) if steps >= BUDGET_PROBE_STEPS and not reviewer else None
-    reached = _budget.rung_reached(_budget.share_used(steps, limit, calls), rungs)
+    reached = _budget.rung_reached(_budget.share_used(steps, limit), rungs)
     if reached <= int(stage.get("budget_told") or 0):
         return False
-    parts = ([_i18n.tr("budget_steps", min(steps, limit), limit, max(limit - steps, 0))] if limit else []) \
-        + ([_i18n.tr("budget_calls", *calls)] if calls else [])
+    parts = [_i18n.tr("budget_steps", min(steps, limit), limit, max(limit - steps, 0))] if limit else []
     text = _i18n.tr("budget_hint_reviewer", "; ".join(parts), _revbrief.REVIEW_TOOL_NAME) if reviewer \
         else _i18n.tr("budget_hint", "; ".join(parts))
     if not _room.inject(key, cid, text):

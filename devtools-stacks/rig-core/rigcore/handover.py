@@ -273,31 +273,12 @@ def _goal_load(cid):
     return _records.recall_goal(cid) or {}
 
 
-def calls_ceiling(now=None):
-    """The calls a task's room chain may spend (`callceiling`): the configured `SECOND_CEILING_CALLS` until at least `MIN_TASKS` merged
-    tasks say what a task that works costs, then a multiple of their median. Re-read at most every ten minutes."""
-    def derive():
-        goals = list(_records.iter_goals())
-        return _ceiling.ceiling(_ceiling.merged_totals(goals, _goal_load), _config.SECOND_CEILING_CALLS)
-    return _common.cached("calls-ceiling", 600, derive)
-
-
-def calls_budget(cid, row):
-    """`(calls used, ceiling)` of this room's chain, the two numbers `calls_ceiling_reached` compares - for telling the room where it
-    stands. None when the room has no per-key count (nothing honest to show)."""
-    try:
-        mine = _room.room_ok_calls(cid)
-        if mine is None:
-            return None
-        return mine + _ceiling.chain_total((row or {}).get("inherit_of"), _goal_load, head_counts=False), calls_ceiling()
-    except Exception:                                            # noqa: BLE001
-        return None
-
-
 def calls_ceiling_reached(cid, row):
-    """A reason string when the SUCCESSFUL calls of this room and its predecessors on the branch, since the last review approval,
-    passed `calls_ceiling()`; else None. Rooms the review approved, that wait for a merge, merged or were handed over are never
-    cut. A room with no per-key count (no key, no panel) is judged by the canvas count against the configured constant, as before."""
+    """THE HARD BACKSTOP on calls (efficiency plan step 4, 2026-11-04): a reason string when the SUCCESSFUL calls of this room and its
+    predecessors on the branch, since the last review approval, passed the configured `SECOND_CEILING_CALLS` (600); else None. The action budget
+    with its no-progress cut (`end_over_action_budget`) is the one meter that ends a room; this constant only catches a room it cannot
+    (a fix round, one with a green run). Rooms the review approved, that wait for a merge, merged or were handed over are never cut. A room with
+    no per-key count (no key, no panel) is judged by the canvas count against the same constant."""
     if _ceiling.skip(row) or _parked.waits_for_merge(row):
         return None
     try:
@@ -309,9 +290,9 @@ def calls_ceiling_reached(cid, row):
         return ("%d головних викликів (>= %d, подвоєний max_iterations)" % (calls, _config.SECOND_CEILING_CALLS)
                 if calls and calls >= _config.SECOND_CEILING_CALLS else None)
     total = calls + _ceiling.chain_total(row.get("inherit_of"), _goal_load, head_counts=False)
-    limit = calls_ceiling()
+    limit = _config.SECOND_CEILING_CALLS
     if total >= limit:
-        return "%d успішних викликів ланцюга кімнат (>= %d, з даних про злиті задачі)" % (total, limit)
+        return "%d успішних викликів ланцюга кімнат (>= %d, жорсткий поріг)" % (total, limit)
     return None
 
 
@@ -1502,4 +1483,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", str(_waits.WATCH_DEBOUNCE_S)))
 
-__all__ = ['EDGE_DEADLINE_S', 'EDGE_GREEN', 'EDGE_MARK', 'EDGE_PENDING', 'EDGE_SETTING', 'EDGE_WAIT_STEP_S', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['EDGE_DEADLINE_S', 'EDGE_GREEN', 'EDGE_MARK', 'EDGE_PENDING', 'EDGE_SETTING', 'EDGE_WAIT_STEP_S', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']

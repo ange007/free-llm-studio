@@ -128,6 +128,8 @@ def test_a_rejected_done_tells_the_room_once_and_counts_its_own_round(monkeypatc
     monkeypatch.setattr(claim._records, "save_goal", lambda cid, row: store.update(row))
     monkeypatch.setattr(claim._room, "deliver_review", lambda cid, branch, text, projects=None: sent.append(text) or True)
     monkeypatch.setattr(claim._notify, "card_note", lambda cid, text, keyboard=None: None)
+    real = claim._settings.get
+    monkeypatch.setattr(claim._settings, "get", lambda key, project=None: False if key == claim.TERMINAL_SETTING else real(key, project))   # the retry path, switched off
     assert "12 failed" in claim.reject_done_over_bad_run("69368c1b")
     assert store["done_refused_rounds"] == 1 and store["auto_fix_rounds"] == 0   # not a review round
     assert len(sent) == 1 and "Your `done` was refused: the last run is red" in sent[0]
