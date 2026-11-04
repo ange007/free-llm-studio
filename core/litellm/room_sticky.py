@@ -60,6 +60,11 @@ and the room picks again from the set as it is. A room with no fit set, a client
 lane's head as their home: everything above, as it was. Each request the rule covers carries `spend_logs_metadata.rig_room_start` (the mode, the
 home and its model, the group the request started at, the size of the fit set, whether this was the room's first call): the A/B is read from it.
 
+A READER's request (`reader_bar`, 2026-11-04). A request whose spend-log metadata asks for a reader (`reader`: models to leave out, a rating bar)
+walks only the groups of its chain that hold a deployment that reads: its pin, its home and its start are chosen among them (the first of them when
+none of those reads), and this module's deployment filter keeps only the deployments that read inside them. A chain with none that reads stands as
+it is (fail open). Everything above, as it was, for a request that asks for none.
+
 Journal: one `room_sticky: ...` line when a pin moves to a link or a pin on a link is released; never one per request.
 """
 import collections
@@ -71,6 +76,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import callers                                               # noqa: E402  (which key aliases a host lets through, and its numbers)
 import caller_classes                                         # noqa: E402  (which classes are kept on a link)
 import lane_chain                                            # noqa: E402  (a lane and the groups its fallbacks reach)
+import reader_bar                                            # noqa: E402  (a reader's request: the groups and deployments that may answer it)
 import room_start                                            # noqa: E402  (which link a new room starts on: the policy, the pick)
 
 try:
@@ -329,9 +335,18 @@ def learn(router, lane, chain, key, answer, now, home=None):
         _PINS.popitem(last=False)
 
 
-def route(router, model, stream, kwargs, now):
-    """`(key, lane, chain, start, plan)` for a request this module acts on, else None. `start` is the group to ask first (None: the lane); `plan` the
-    room-start plan (`start_plan`), None when that rule does not cover the request."""
+def _reader_plan(router, chain, kwargs):
+    """`reader_bar.plan` for the request (the groups of `chain` that hold a reader it asked for), None when it asks none or on any error."""
+    try:
+        return reader_bar.plan(router, chain, kwargs)
+    except Exception:                                        # noqa: BLE001 - no reading of the ask: the request goes as it came
+        return None
+
+
+def route_reading(router, model, stream, kwargs, now):
+    """`route` and the reader plan of the request (`reader_bar.plan`, None when it asks for no reader): `(key, lane, chain, start, plan, reader)`.
+    A request that asks for a reader and whose chain holds one walks only the groups that read - the pin, the home and the start are chosen among
+    them, its first group when none of those reads; with none that reads, the chain stands (`reader["open"]`)."""
     if stream or "fallbacks" in kwargs or kwargs.get("specific_deployment"):
         return None
     alias = callers.alias_of(kwargs)                         # the same reader every per-caller module uses
@@ -343,11 +358,23 @@ def route(router, model, stream, kwargs, now):
     if len(chain) < 2 or any(lane_chain.lane_of(group) != lane for group in chain):
         return None                                          # nothing to choose between, or a chain that reaches another lane
     key = (alias, lane)
+    reader = _reader_plan(router, chain, kwargs)
+    if reader is not None and not reader["open"]:
+        chain = reader["groups"]                             # a pin or a home outside it is released or passed over below
     plan = start_plan(router, lane, chain, alias, policy.get("class"), now)
     start = pinned_group(router, lane, chain, key, now, plan)
     if start is None:
         start = plan["home"] if plan else lane
-    return key, lane, chain, (start if start != lane else None), plan
+    if start not in chain:
+        start = chain[0]                                     # the lane's head does not read: the first group that does
+    return key, lane, chain, (start if start != lane else None), plan, reader
+
+
+def route(router, model, stream, kwargs, now):
+    """`(key, lane, chain, start, plan)` for a request this module acts on, else None. `start` is the group to ask first (None: the lane); `plan` the
+    room-start plan (`start_plan`), None when that rule does not cover the request."""
+    act = route_reading(router, model, stream, kwargs, now)
+    return None if act is None else act[:5]
 
 
 def decide(router, model, stream, kwargs, now):
@@ -431,12 +458,12 @@ def _install():
 
     async def acompletion(self, model, messages, stream=False, **kwargs):
         try:
-            act = route(self, model, stream, kwargs, _now())
+            act = route_reading(self, model, stream, kwargs, _now())
         except Exception:                                    # noqa: BLE001 - no decision, no pin: the request goes as it came
             act = None
         if act is None:
             return await original(self, model, messages, stream=stream, **kwargs)
-        key, lane, chain, start, plan = act
+        key, lane, chain, start, plan, reader = act
         if key in _PINS:
             _mark_pinned(kwargs)                             # the quota gate never makes a pinned call the probe of a held link (`quota_gate.failing_filter`)
         if plan is not None:
@@ -444,6 +471,13 @@ def _install():
                 stamp(self, kwargs, lane, start, plan, key not in _PINS)
             except Exception:                                # noqa: BLE001 - a record is never worth a request
                 pass
+        if reader is not None:
+            try:
+                reader_bar.mark(kwargs, reader, key[0], lane)
+            except Exception:                                # noqa: BLE001
+                pass
+            if not reader["open"] and start is None:
+                start = lane                                 # the lane reads: still its own walk, over the groups that read only
         if start is None:
             answer = await original(self, model, messages, stream=stream, **kwargs)
         else:
@@ -452,7 +486,8 @@ def _install():
                 answer = await original(self, start, messages, stream=stream,
                                         **dict(kwargs, fallbacks=rest, context_window_fallbacks=context_rest(self, chain, start), content_policy_fallbacks=rest))
             except Exception:
-                failed_start(key, lane, start)
+                if start != lane:                            # a reader's own walk from the head fails as a walk through the lane does
+                    failed_start(key, lane, start)
                 raise
         try:
             learn(self, lane, chain, key, answer, _now(), home=plan["home"] if plan else None)
@@ -470,7 +505,14 @@ def _install():
 
 
 class RoomSticky(CustomLogger):
-    """Registered only so the proxy imports this module; the work is the one Router wrap above."""
+    """Registered so the proxy imports this module; the work is the one Router wrap above, and the one filter a reader's request needs: inside the
+    groups it walks, only the deployments that read (`reader_bar.kept`)."""
+
+    async def async_filter_deployments(self, model, healthy_deployments, messages, request_kwargs=None, parent_otel_span=None):
+        try:
+            return reader_bar.kept(healthy_deployments, request_kwargs)
+        except Exception:                                    # noqa: BLE001 - never remove on an error
+            return healthy_deployments
 
 
 if Router is not None:

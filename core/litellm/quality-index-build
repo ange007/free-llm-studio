@@ -1056,6 +1056,7 @@ def main():
         report_sources(metas, notify=not (force_fail or force_shrink))
         return 1
 
+    carry_names(merged, names)
     gateway_store.write_json(OUT, merged)
     # What the matcher needs next to the index: the names each key answers to, and OpenRouter's rows
     gateway_store.write_json(ALIASES, {"built": time.strftime("%Y-%m-%d %H:%M"),
@@ -1092,6 +1093,17 @@ def main():
     # Last, so `model-refresh`'s `| tail -12` shows it: which copy is old, and which download failed
     report_sources(metas, notify=not (force_fail or force_shrink))
     return 0
+
+
+def carry_names(index, names):
+    """In place: every name a key answers to also on its entry (`names`, sorted; an INDEX_META field the planner and `rating_match.rate` do not read
+    as a score). A reader that carries the index and not aliases.json (a review panel judging a reviewer's rating) then meets a provider's id spelled
+    as one of them - `mistral-large-4-0` is `mistral-large-4` there as it is in `rating_match` - without a matcher of its own that misses it
+    (2026-11-04: an approval refused as "rating unknown" for that id). An entry with no name, or no dict, is left as it is. Returns `index`."""
+    for key, entry in index.items():
+        if isinstance(entry, dict) and names.get(key):
+            entry["names"] = sorted(set(str(n) for n in names[key] if n))
+    return index
 
 
 def report_sources(metas, notify=True):

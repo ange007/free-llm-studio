@@ -13,6 +13,8 @@ lists every name a key is known by.
   5. an index entry that rates nothing is never a match
   6. `quality-index-build` gives a BenchLM row with no score of its own an overall from its raw benchmarks, and only from two categories
   7. the planner's backfill (scoring.near_index_key) reads one BenchLM row kept under two spellings as one row, and still refuses two different rows
+  8. a basket carried over from the last catalogue is rated again
+  9. the index carries the names each key answers to, and they are no score
 """
 import importlib.machinery
 import importlib.util
@@ -261,6 +263,15 @@ check("a row the index met and no longer meets loses that rating, not its measur
 check("an inherited rating stays when nothing meets the row, and gives way to the row's own when something does",
       rows8[3]["quality"] == 55.0 and rows8[3]["quality_inherited_from"] == "other-basket" and rows8[4]["quality"] == 41.0 and "quality_inherited_from" not in rows8[4], (rows8[3], rows8[4]))
 check("an unrated row nothing meets is left alone", rows8[5] == {"id": "vendor/not-a-model", "quality": None, "categories": {}}, rows8[5])
+
+print("-- 9. the index carries the names each key answers to (`quality-index-build.carry_names`)")
+index9 = {"orb4o": {"overall": 70.0}, "zeta970b": {"overall": 60.0, "names": ["stale"]}, "hand": 41.0, "bare": {"overall": 50.0}}
+qib.carry_names(index9, {"orb4o": ["orb-4o", "Orb 4o", "orb-4o", ""], "zeta970b": ["zeta-9-70b"], "hand": ["hand"]})
+check("each entry lists its names, sorted, once; a hand-typed number and an entry with no name are left as they are",
+      index9 == {"orb4o": {"overall": 70.0, "names": ["Orb 4o", "orb-4o"]}, "zeta970b": {"overall": 60.0, "names": ["zeta-9-70b"]}, "hand": 41.0,
+                 "bare": {"overall": 50.0}}, index9)
+check("`names` is no score: a matcher built over such an index rates as before", rating_match.Matcher(index9, {}).match("orb4o")[1]["overall"] == 70.0
+      and "names" in rating_match.META)
 
 print()
 print("%d failed" % len(failed))

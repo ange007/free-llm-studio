@@ -3,6 +3,25 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-04 (f) — a request that asks for a reader at a bar is answered by one: no route of the author's model, none under the bar
+
+Measured on one rig's review loop (goal records of 2026-10-15..11-04, 671 judged review rounds): 291 were weak - 129 answered by the author's own
+model through a link of the lane the reviewer room was sent to (`same_model_first`), 113 more than 5 points under the author, 47 by an unrated
+model - and each weak approval asked a second review. The reviewer was chosen right; the chain served someone else.
+
+* **The ask** (`reader_bar`): a request may say in its spend-log metadata `reader: {exclude: [model ids], min: rating}`. A deployment reads when
+  its model is none of `exclude` (the same deployment key, the same weights, or the same index key matched exactly) and its published rating
+  (`rating_match`, a family match discounted) is at least `min`. `room_sticky` walks only the groups of the chain that hold a reader (its pin,
+  home and start among them) and its new deployment filter keeps only the deployments that read inside them; a chain with none stands as it is
+  (fail open, one journal line per caller and lane an hour). Each request it reached carries `spend_logs_metadata.rig_reader`.
+* **Switch**: hooks.env `READER_BAR=on` (default) | `off` (no ask is read).
+* **The index carries `names`** (`quality-index-build`): every name a key answers to is on its entry too, so a reader of the index without
+  aliases.json meets an id spelled as one of them (`mistral-large-4-0` is `mistral-large-4`; a review panel refused an approval as "rating unknown").
+* Replay (`tests/reader-bar.py`, `tests/reader-bar-rounds.json`: each round's lane chain from the config the gateway ran then, the models that
+  answered near it, today's ratings): weak 291 -> 18 of 671 - 250 answered by an at-bar non-author reader of the round's own chain, 23 by the
+  fresh-room rule the rig has had since 2026-10-26; left: 5 one-shot reviews (no room), 8 whose reader stood on another reviewer lane, 5 with
+  none at the bar anywhere. No strong round loses its reader.
+
 ## 2026-11-04 (e) — a 429 on a stream the router opens holds its model
 
 Measured 2026-11-03 13:00-14:18 UTC (spend log + journal, LXC 104): `gemini-3.5-flash` on the direct `auto` group answered Google 429s about once a minute
