@@ -178,6 +178,68 @@ health.rows_from_log(30, now=T0, read=read)
 health.rows_from_log(30, now=T0 + 600, read=read)
 check("another instant is read again (a replay moves the clock between runs)", len(reads) == 3)
 
+# ------------------------------------------------------------------------------------------------------ 5. the narrow route
+print("5. the narrow route: the gateway serves the module's own read, a host with no database reads through it")
+served = []
+
+
+def local_read(columns, since, until, alias):
+    served.append((list(columns), since, until, alias))
+    return [{"model": "p/a", "start_us": 5, "spend_logs_metadata": {"room": "r"}}, {"model": "p/b", "start_us": 6, "spend_logs_metadata": None}]
+
+
+status, answer = sw.serve({"columns": ["model", "start_us", "spend_logs_metadata"], "since": T0 - 3600, "until": T0, "key_alias": "room-1"}, read=local_read)
+check("a request of the module's own columns over a window is answered from this host's read, as compact rows",
+      status == 200 and answer == {"ok": True, "columns": ["model", "start_us", "spend_logs_metadata"], "rows": [["p/a", 5, {"room": "r"}], ["p/b", 6, None]]}
+      and served[-1] == (["model", "start_us", "spend_logs_metadata"], T0 - 3600, T0, "room-1"))
+bad = [{"columns": ["messages"], "since": T0}, {"columns": [], "since": T0}, {"columns": ["model"]}, {"columns": ["model"], "since": "x"},
+       {"columns": ["model"], "since": T0, "until": T0 - 1}, {"columns": ["model"], "since": T0 - 40 * 86400, "until": T0},
+       {"columns": ["model"], "since": T0, "key_alias": 7}, "not a dict"]
+check("a wide column, no columns, no or a bad window, a window over %d days, a bad alias, a body that is no object: 400, nothing read" % sw.ROUTE_MAX_DAYS,
+      all(sw.serve(item, read=local_read)[0] == 400 for item in bad) and len(served) == 1)
+check("a database that cannot be read is a 503 with no detail", sw.serve({"columns": ["model"], "since": T0 - 60, "until": T0},
+                                                                         read=lambda *a: (_ for _ in ()).throw(RuntimeError("psql failed: host x")))
+      == (503, {"ok": False, "error": "the spend log could not be read"}))
+posted = []
+
+
+def post(url, headers, body):
+    posted.append((url, headers, json.loads(body.decode("utf-8"))))
+    return sw.serve(json.loads(body.decode("utf-8")), read=local_read)
+
+
+rows = sw.read_route(["model", "spend_logs_metadata"], T0 - 60, T0, "room-1", config=("http://gw.example:4010/spend-window", "t0ken"), post=post)
+check("the reader posts the window with the route's token and gets the same rows as dicts",
+      posted[-1][0] == "http://gw.example:4010/spend-window" and posted[-1][1]["X-Rig-Api-Token"] == "t0ken"
+      and posted[-1][2] == {"columns": ["model", "spend_logs_metadata"], "since": T0 - 60, "until": T0, "key_alias": "room-1"}
+      and rows == [{"model": "p/a", "spend_logs_metadata": {"room": "r"}}, {"model": "p/b", "spend_logs_metadata": None}])
+try:
+    sw.read_route(["model"], T0 - 60, T0, config=("http://gw.example", "t"), post=lambda u, h, b: (401, {"ok": False}))
+    check("a refused route raises (the reader says the log could not be read)", False)
+except RuntimeError:
+    check("a refused route raises (the reader says the log could not be read)", True)
+conf = tempfile.mkdtemp(prefix="spend-route-")
+url_file, token_file = os.path.join(conf, "url"), os.path.join(conf, "token")
+sw.ROUTE_URL_FILE, sw.ROUTE_TOKEN_FILE = url_file, token_file
+saved_url = os.environ.pop("SPEND_WINDOW_URL", None)
+check("no address or no token: no route", sw.route_config() is None)
+with open(url_file, "w") as handle:
+    handle.write("http://gw.example:4010/spend-window\n")
+with open(token_file, "w") as handle:
+    handle.write("t0ken\n")
+os.chmod(token_file, 0o644)
+check("a token another user can read is not used", sw.route_config() is None)
+os.chmod(token_file, 0o600)
+check("an address and a root-only token: the route", sw.route_config() == ("http://gw.example:4010/spend-window", "t0ken"))
+saved_env = os.environ.pop("DATABASE_URL", None)
+real_env, real_route, sw.ENV_FILE = sw.ENV_FILE, sw.read_route, os.path.join(conf, "no.env")
+sw.read_route = lambda *a, **k: ["route"]
+check("with no database here and a route configured, the route is read, not /spend/logs/v2", sw.spend_window(["model"], T0 - 60, T0) == ["route"])
+sw.read_route, sw.ENV_FILE = real_route, real_env
+for name, value in (("SPEND_WINDOW_URL", saved_url), ("DATABASE_URL", saved_env)):
+    if value is not None:
+        os.environ[name] = value
+
 # ------------------------------------------------------------------------------------------------------ 4. live, on the gateway
 OLD_ROWS_SQL = (   # model-health 048b20e `rows_from_log`: the reference
     "select coalesce(api_base,''), coalesce(custom_llm_provider,''), coalesce(model,''), coalesce(model_group,''), status, "

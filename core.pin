@@ -1,3 +1,3 @@
-commit 8c5c7b0e7533e4a7483f712486d99dbe5044aff1
-tree 3d8d294042c996410e88289706c2562a880c7342
-subject spend_window: one narrow reader of the spend log (database or /spend/logs/v2); model-health reads the day once a run
+commit f263427e1def1e876bdd0c24284552897b06aca5
+tree dceb6c44c3772dfc10953b1b500b144a7d338eb9
+subject spend_window: a narrow route for a host with no database (serve + a reader with a root-only token), /spend/logs/v2 only without it

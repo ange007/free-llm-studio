@@ -6,8 +6,9 @@
 The log ("LiteLLM_SpendLogs") is wide - 167,000 rows were 914 MB on the reference gateway, 451 MB of it the metadata JSON, 361 MB of that
 LiteLLM's own model map - and its readers want a few columns of a few thousand calls. This module names those columns once (`COLUMNS`) and
 reads them one way: from the database where the gateway's DATABASE_URL is readable (the gateway host: one index range on "startTime", the
-URL's password in psql's environment, never on a command line), else through the gateway's management route `/spend/logs/v2` (a host with
-no database access, CT 109: paged, the same rows mapped to the same columns). The plan replay's narrow copy of a window is made from the same
+URL's password in psql's environment, never on a command line), else through the narrow route this module serves on the gateway host
+(`serve`, behind its control endpoint: a host with the route's address and a root-only token), else through the gateway's management route
+`/spend/logs/v2` (paged, the same rows mapped to the same columns, but the gateway reads the wide row for it). The plan replay's narrow copy of a window is made from the same
 definitions (`copy_select_sql`), so what a replay can read is what this module serves.
 
 Times are UTC. `start_us`, `end_us` are the row's instants in integer microseconds since the epoch (exact: a difference of two is the
@@ -207,10 +208,87 @@ def read_http(columns, since, until=None, key_alias=None, call=None):
     return [item[2] for item in out]
 
 
+# ---------------------------------------------------------------------------------------------- the narrow route (a host with no database)
+# `/spend/logs/v2` answers the wide row (its Prisma SELECT names every column), so a reader on another host that pages it costs the gateway
+# what this module exists to save. The narrow route is this module's own read served on the gateway host by its control endpoint (rig-api:
+# `POST /spend-window`, its own token, LAN only): `serve` is the whole of it. A host with the route's address and token reads through it.
+ROUTE_URL_FILE = os.environ.get("SPEND_WINDOW_URL_FILE") or "/etc/free-llm/spend-window.url"
+ROUTE_TOKEN_FILE = os.environ.get("SPEND_WINDOW_TOKEN_FILE") or "/etc/free-llm/spend-window.token"
+ROUTE_HEADER = "X-Rig-Api-Token"
+ROUTE_MAX_DAYS = 31                    # the longest window the route serves (the log keeps 30 days)
+
+
+def route_config():
+    """(url, token) of the narrow route, or None: the URL from SPEND_WINDOW_URL or its file, the token from a file only root can read (a token
+    another user can read is not used: it would let that user read the log)."""
+    url = os.environ.get("SPEND_WINDOW_URL") or ""
+    try:
+        if not url:
+            with open(ROUTE_URL_FILE, encoding="utf-8") as handle:
+                url = handle.read().strip()
+        info = os.stat(ROUTE_TOKEN_FILE)
+        if info.st_mode & 0o077:
+            return None
+        with open(ROUTE_TOKEN_FILE, encoding="utf-8") as handle:
+            token = handle.read().strip()
+    except OSError:
+        return None
+    return (url, token) if url and token else None
+
+
+def serve(request, read=None):
+    """`(status, answer)` of one request of the narrow route: `{"columns": [...], "since": epoch, "until": epoch or null, "key_alias": text or
+    null}` -> `{"ok": true, "columns": [...], "rows": [[values in that order], ...]}` from the database of this host. Only the module's own
+    columns, a window of at most ROUTE_MAX_DAYS; anything else is a 400 with no detail of the log."""
+    try:
+        columns = [str(name) for name in request.get("columns") or []]
+        since = float(request["since"])
+        until = None if request.get("until") is None else float(request["until"])
+        alias = request.get("key_alias")
+        if (not columns or any(name not in COLUMNS for name in columns) or (until is not None and until < since)
+                or (until if until is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()) - since > ROUTE_MAX_DAYS * 86400
+                or (alias is not None and (not isinstance(alias, str) or len(alias) > 200))):
+            return 400, {"ok": False, "error": "bad request"}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return 400, {"ok": False, "error": "bad request"}
+    try:
+        rows = (read or read_db)(columns, since, until, alias)
+    except Exception:                                                          # noqa: BLE001 - its message could carry the database's address
+        return 503, {"ok": False, "error": "the spend log could not be read"}
+    return 200, {"ok": True, "columns": columns, "rows": [[row.get(name) for name in columns] for row in rows]}
+
+
+def read_route(columns, since, until=None, key_alias=None, config=None, post=None):
+    """The window through the narrow route (`serve` on the gateway host). `post(url, headers, body)` -> (status, JSON) replaces the HTTP call in tests."""
+    url, token = config or route_config() or (None, None)
+    if not url:
+        raise RuntimeError("no narrow route configured")
+    body = json.dumps({"columns": list(columns), "since": since, "until": until, "key_alias": key_alias}).encode("utf-8")
+    status, answer = (post or _post)(url, {ROUTE_HEADER: token, "Content-Type": "application/json"}, body)
+    if status != 200 or not isinstance(answer, dict) or not answer.get("ok"):
+        raise RuntimeError("the narrow route answered %s" % status)
+    names = answer.get("columns") or list(columns)
+    return [dict(zip(names, values)) for values in answer.get("rows") or []]
+
+
+def _post(url, headers, body, timeout=120):
+    import urllib.error                                                        # noqa: PLC0415
+    import urllib.request                                                      # noqa: PLC0415
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            return answer.status, json.loads(answer.read().decode("utf-8") or "null")
+    except urllib.error.HTTPError as error:
+        return error.code, None
+
+
 def spend_window(columns, since, until=None, key_alias=None, source=None, env=None, call=None):
     """[{column: value}] of the calls that started in [since, until) (epoch seconds, UTC; until None: up to now), of one key alias when given,
-    in start order. `source` "db" or "http"; None: the database when its URL is readable here, else the management route."""
+    in start order. `source` "db", "route" or "http"; None: the database when its URL is readable here, else the narrow route when its address
+    and token are (`route_config`), else the management route `/spend/logs/v2`."""
     columns = list(columns)
     if source == "db" or (source is None and (env is not None or database_env() is not None)):
         return read_db(columns, since, until, key_alias, env=env)
+    if source == "route" or (source is None and route_config() is not None):
+        return read_route(columns, since, until, key_alias)
     return read_http(columns, since, until, key_alias, call=call)

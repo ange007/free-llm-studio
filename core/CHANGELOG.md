@@ -19,6 +19,16 @@ and `review-fb1` were one hetzner Qwen3.8-27B under one key: a request whose hea
 * **`identity.deployment_key`**: a directory that runs one or two letters on the family (`mistralai/mistral-large-4-0`) is the bare id's deployment.
 * `tests/failing-head-hold.py` (sections 7, 8), `tests/identity-corpus.py`.
 
+## 2026-11-04 (b) — a host with no database reads the spend log through a narrow route, not the wide `/spend/logs/v2`
+
+`/spend/logs/v2` answers with LiteLLM's Prisma SELECT of every column - the sequential scans of the wide table that sampling could attribute were
+mostly those. `spend_window.serve` is the module's own read as a request (the module's columns only, at most 31 days, a 400 for anything else, a
+503 with no detail when the log cannot be read); the gateway's control endpoint serves it (`POST /spend-window`, its own token, LAN only). A host
+with the route's address (`SPEND_WINDOW_URL` or `/etc/free-llm/spend-window.url`) and a root-only token (`/etc/free-llm/spend-window.token`) reads
+through it; without them, `/spend/logs/v2` as before. Measured on the reference gateway: a day of five columns is 7,653 rows, 1.1 MB, 0.39 s.
+
+* `tests/spend-window.py` (section 5).
+
 ## 2026-11-04 — one reader of the spend log: `spend_window`; model-health reads it once a run, not eight times
 
 Measured on the reference gateway: "LiteLLM_SpendLogs" is 167,000 rows in 914 MB (451 MB metadata, 361 MB of it LiteLLM's model map), never analysed
