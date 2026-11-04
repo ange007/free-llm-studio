@@ -538,12 +538,20 @@ def missing_test_note(row):
                 str((row or {}).get("check_cmd") or "")[:200], str((row or {}).get("check_line") or "")[:200]))
 
 
+def rig_file_unmeasured(project, task, row):
+    """(`lifecycle.who_fixes`) a `check_unmeasurable` of a file the rig wrote is no owner card: the finding goes to the dispatcher (`parked.gate_proof_kept`),
+    which re-cuts the parent once per (parent brief, base head) like a check that proved nothing on the base. True when the rig took it."""
+    import rigcore.onbase as _onbase
+    root = _config.projects_root()
+    return _parked.gate_proof_kept(_config.SNAP_DIR, root, project, task, row.get("check_line"), _onbase.checkout_head("%s/%s" % (root, project)))
+
+
 def unmeasured_round(cid, row, head, say, now=None):
     """What follows a check that could not be measured on `head`, by the CAUSE the gate recorded (`check_cause`, `cause.decide_end`): `""` when nothing is
     due. `named_test_missing`: ONE note per head telling the room to create the test (side kind `check`, capped like the others); the same on a SECOND
     head is an owner park (`check_unmeasurable`, tied to the file's version): the task file is the defect. `rig_unmeasured` (a retired tree, a command
     that does not run, no worktree, serverkit unreachable, a broken base): the rig's fault, ONE notice on the card per head, never a fix round, a
-    park or a rung. Returns `"note"`, `"park"`, `"notice"` or `""`. `say(text)` sends to the room."""
+    park or a rung. A second head on a file the rig wrote is no card: `"recut"` (`rig_file_unmeasured`). Returns `"note"`, `"park"`, `"recut"`, `"notice"` or `""`. `say(text)` sends to the room."""
     row = row or {}
     if not head or row.get("check_cmd") is None or row.get("check_state") != "unmeasured" or row.get("check_told") == head:
         return ""
@@ -558,6 +566,8 @@ def unmeasured_round(cid, row, head, say, now=None):
     if step["action"] == _cause.NOTICE:
         _notify.card_note(cid, _i18n.t("gate.check.rig_unmeasured", why=str(row.get("check_line") or "")[:200]))
         return "notice"
+    if step["action"] == _cause.OWNER and rig_file_unmeasured(project, task, row):
+        return "recut"
     if step["action"] == _cause.OWNER:
         entry = _editsig.read_sig_store(_config.SNAP_DIR).get(_editsig.sig_key(project, task)) or {}
         _parked.park(_config.SNAP_DIR, project, task, step["park_kind"], "%s: %s" % (step["why"], str(row.get("check_line") or "")[:160]),

@@ -1790,6 +1790,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `note_proof_recut`: kept beside the burned-stage re-cut in `parent-recuts.json`, never using it up); a file the owner wrote -> ONE owner card
   (`check_unmeasurable` park of the file's version); any other rig file -> waits for the next base head. Never an open-ended re-run, never an owner
   card for the rig's file.
+- Rule (D2e, 2026-11-05): the gate's `check_unmeasurable` (the named test missing on two heads, `gate.check.unmeasured_round`) of a file the rig wrote is no park and no card: `parked.gate_proof_kept` leaves the finding (`gate-proofs.json`), `picking.recut_pass` folds it into `state["proof"]`, and the parent is re-cut by the same path and once per (parent brief, base head) as a check that proved nothing; an owner's file keeps its one card.
 - Rule (D2c): a split the rules refuse for the plan's FORM after the mends and redos is `refused` (`split.run_split(form_waits=True)`): nothing is
   written, no person is asked; the dispatcher holds it (`split_refused`) until the rig version or the brief changes (`parked.split_wait_key`), the
   same for a re-cut. An unreadable plan is `unavailable` (retried after `SPLIT_RETRY_H`). The splitter's own `wants a split by a person` marks

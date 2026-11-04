@@ -214,6 +214,9 @@ def recut_pass(entries, state, live):
     the next tick (`recut_parent`'s own one-call rule). Returns whether this tick's model call is spent."""
     called = False
     entries = list(entries)
+    if live:                       # the gate's `check_unmeasurable` of a stage the rig wrote: the same finding as a base run that proved nothing
+        for name, found in _parked.take_gate_proofs(_knobs.GOAL_DIR).items():
+            state.setdefault("proof", {})[name] = found
     # a stage whose check proved nothing is held before the pool (`judge_task` reads the kept base answer): its finding names it (`state["proof"]`)
     entries += [tuple(k.rsplit("/", 1)) for k in sorted((state.get("proof") or {})) if tuple(k.rsplit("/", 1)) not in entries]
     for project, task in entries:

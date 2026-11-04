@@ -476,6 +476,31 @@ def note_proof_recut(folder, project, parent, key, stage, status, stages=(), now
     return _parks_update(folder, RECUT_FILE, put)
 
 
+GATE_PROOF_FILE = "gate-proofs.json"
+
+
+def gate_proof_kept(folder, root, project, task, line, base):
+    """The gate's `check_unmeasurable` for a file the rig wrote (`lifecycle.who_fixes`): no owner card. The finding (`{base, line, at}`, the base head the
+    dispatcher measures the re-cut on) is kept for `take_gate_proofs`, and the dispatcher re-cuts the parent through the one path of a check that proved
+    nothing. Returns True when the rig took it (the file is the rig's, the rule on), False for an owner's file (its one card)."""
+    if not fixes_on() or not _taskfile.is_rig_written(_task_text(root, project, task) or ""):
+        return False
+
+    def put(store):
+        store["%s/%s" % (project, task)] = {"base": str(base or "")[:12], "line": str(line or "")[:300], "at": time.time()}
+        return True
+    _parks_update(folder, GATE_PROOF_FILE, put)
+    return True
+
+
+def take_gate_proofs(folder):
+    """The findings `gate_proof_kept` left, `{"<project>/<task>": {base, line, at}}`, removed from the store: the dispatcher folds them into `state["proof"]`."""
+    got = _parks_json(os.path.join(folder, GATE_PROOF_FILE)) if folder else {}
+    if got:
+        _parks_update(folder, GATE_PROOF_FILE, lambda store: bool(store) and not store.clear())
+    return got
+
+
 def hold_fix(kind, why, project, task, root="", folder="", base="", cid="", text=None):
     """`cause.who_fixes` for a hold of `kind` (sentence `why`) on `task`: the evidence gathered here - who wrote the file, its split parent, the burned-stage
     re-cut state, whether the same red gate is a base conflict, an unreadable split - and the keys' parts (the file's hash, `base`, the rig version, `cid`)."""
@@ -1060,6 +1085,6 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+__all__ = ["GATE_PROOF_FILE", "gate_proof_kept", "take_gate_proofs", "RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "lifted", "load_rows", "newest_rejected", "park", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]
