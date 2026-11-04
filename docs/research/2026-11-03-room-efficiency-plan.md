@@ -38,3 +38,7 @@ Open: why 15 rooms said done with the suite green but the task check red (room t
 
 - Step 0 live (tasks.queue_check: on).
 - Steps 1-2 built on branch fix/efficiency-steps-1-2 (eaefc292, f1e92a72) and HELD: step 1 parks for the owner (16-18 new owner cards within ~20 min by its own count) and step 2 sends more splits to a person - both contradict the task-lifecycle review (rig/env causes go to waiting_rig, not owner cards). Re-target them onto the lifecycle plan before shipping.
+
+## Status 2026-11-04
+
+- Step 5 measured and dropped: simulated on 40 rooms / 3,951 calls, the best view cap (100 lines) cuts uncached tokens/call 2.8 % (target >= 5 %) and would force ~350 extra re-reads; repeat ranged views are 9 in 3,951 calls (big-read-guard and dedupe-reads already cover whole-file reads). The input bulk is the ~35 k prompt (system prompt, tool schemas, summaries) and terminal/test output: step 6 and the condenser threshold are where tokens are.
