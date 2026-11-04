@@ -1,6 +1,6 @@
 """Room efficiency steps 3 and 4 (docs/research/2026-11-03-room-efficiency-plan.md).
 
-Step 3: one refusal of a `done` over a red or unmeasured run ends the room as `partial` (`rooms.done_refusal_terminal`, default on); `cause.decide_end`
+Step 3: one refusal of a `done` over a red or unmeasured run ends the room as `partial` (`rooms.done_refusal_terminal`, default off since the owner chose it 2026-11-04); `cause.decide_end`
 decides what follows. Step 4: the action budget with its no-progress cut is the one room-ender; the derived call ceiling is gone (the configured
 constant stays as a backstop), the budget rungs only warn.
 
@@ -93,7 +93,7 @@ def test_the_same_claim_read_again_is_not_a_new_done(claim, monkeypatch):
 
 def test_the_setting_is_registered_default_on():
     import rigcore.common.settings as settings
-    assert settings.BY_KEY["rooms.done_refusal_terminal"].default is True
+    assert settings.BY_KEY["rooms.done_refusal_terminal"].default is False   # owner 2026-11-04: off - 33 of 64 refused rooms merged after a retry
 
 
 # ------------------------------------------------------------------------------------------------------------------ step 4
