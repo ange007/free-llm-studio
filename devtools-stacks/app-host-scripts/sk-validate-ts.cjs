@@ -39,7 +39,14 @@ function parseConfig(ts, tsconfig) {
   return { parsed, diags: errs };
 }
 
+// Config-scope diagnostics, not code errors: TS6059 "File is not under 'rootDir'" and TS6307 "File is not listed
+// within the file list of project". A file no tsconfig covers (an e2e spec next to a src-only rootDir) trips them
+// without any wrong line in it; the project's own typecheck never sees the file. Real type errors still count.
+const SCOPE_CODES = new Set([6059, 6307]);
+const notScope = (d) => !SCOPE_CODES.has(d.code);
+
 function noEmit(options) {
+  delete options.rootDir;   // nothing is emitted, so rootDir only produces scope errors
   return Object.assign(options, {
     noEmit: true, composite: false, incremental: false, declaration: false, declarationMap: false,
     emitDeclarationOnly: false, sourceMap: false, tsBuildInfoFile: undefined,
@@ -104,7 +111,7 @@ function checkWithApi(ts, group, t0) {
   noEmit(options);
   const roots = Array.from(new Set(files.concat(dts)));
   const program = ts.createProgram({ rootNames: roots, options, projectReferences: refs });
-  program.getOptionsDiagnostics().concat(program.getGlobalDiagnostics())
+  program.getOptionsDiagnostics().concat(program.getGlobalDiagnostics()).filter(notScope)
     .forEach((d) => globals.push(flat(ts, d) + ' (TS' + d.code + ')'));
   for (const f of files) {
     const sf = program.getSourceFile(f);
@@ -113,7 +120,7 @@ function checkWithApi(ts, group, t0) {
       continue;
     }
     const diags = program.getSyntacticDiagnostics(sf).concat(program.getSemanticDiagnostics(sf))
-      .filter((d) => d.category === ts.DiagnosticCategory.Error);
+      .filter((d) => d.category === ts.DiagnosticCategory.Error && notScope(d));
     const errors = diags.slice(0, MAX_ERR).map((d) => {
       const lc = d.start !== undefined ? sf.getLineAndCharacterOfPosition(d.start) : { line: -1, character: -1 };
       return { line: lc.line + 1, col: lc.character + 1, msg: 'TS' + d.code + ': ' + flat(ts, d) };
@@ -161,7 +168,9 @@ function checkWithVueTsc(ts, group, t0) {
   const globals = [];
   for (const ln of text.split('\n')) {
     const m = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/.exec(ln);
-    if (m) {
+    if (m && (m[4] === 'TS6059' || m[4] === 'TS6307')) {
+      continue;     // config scope, not a code error
+    } else if (m) {
       const abs = path.resolve(spec.root, m[1]);
       if (want.has(abs)) want.get(abs).push({ line: +m[2], col: +m[3], msg: m[4] + ': ' + m[5].slice(0, 300) });
       else other += 1;
