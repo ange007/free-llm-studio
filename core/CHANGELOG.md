@@ -3,6 +3,30 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-04 (c) — `model-plan-replay`: one narrow copy of the log, one input pass for every tree, no cache; head quality by exposure
+
+A week took 2 h 11 min a tree (2026-11-03, LXC 104): every step re-read its window through the as-of CTE over the 914 MB table, and the
+`--cache` of answers held 369 MB plus 148 MB of work dirs in /tmp (tmpfs). Now:
+
+* **One narrow copy**: the run copies its window plus the readers' longest look-back (7 days) with only what the readers read
+  (`spend_window.copy_select_sql`) into a table of its own schema (`model_plan_replay_<pid>`): 45,082 rows, 50 MB, 9 s for a day's window. The as-of
+  CTE reads it; the planner's SQL is unchanged (a reader asking further back than the copy is listed in the result).
+* **One input pass**: the snapshot files are read once (one `git cat-file --batch`: 1,118 files, 1 s); the regenerated stores (health,
+  reliability, usage) are made by one generator process per distinct generator code (`generator_key`), ahead of the trees, and handed to every
+  tree with that code. `run --tree A --tree B` replays the trees in parallel, one process each, under `nice` (`--jobs`, `--nice`).
+* **No cache**; scratch under `--scratch` (/var/tmp, disk), removed at the end, on a timeout or a signal; a run killed by SIGKILL leaves its
+  schema and directory to the next run, which removes what a dead pid left. psql is the binary itself, not Debian's Perl `pg_wrapper` (56 ms a call).
+* **Head quality by exposure** (`plan_replay.exposure_metrics`): every lane call charged the failure share and failed seconds of the head the
+  replay had then, from that (route, hour)'s attempts on the lane (5 or more) or on every lane; a head with no attempt that hour is unknown,
+  never 0. `diff` gives the resolution |A - real| per total and marks a B - A inside it unresolved; `score run.json` adds the figures to an older
+  result. The 7-day results of 2026-11-03 scored: installed 76c4f85 4.64 failed s a call (fail rate 0.120, unknown 0.146), real 5.16 (0.136),
+  048b20e config head 6.99 (0.139), its effective head 5.63 (0.132); resolution 0.52 s and 0.016: the effective head's fail rate is
+  unresolved, its failed seconds are not (+0.99 s a call).
+* Measured: a 1-day replay of 76c4f85 and 048b20e over two trees gives results identical to the earlier per-tree runs (totals, every lane and
+  timeline, effective heads, real heads, observations, agreement) in 756 s wall on a loaded host (load 19 on 12 cores). What is left is the
+  planner's own work: a full plan is ~10 s of Python (`modelplan.eligibility` / `provider_map.load`), `--adapt` ~0.65 s a step.
+* `tests/model-plan-replay.py` (sections 9, 10).
+
 ## 2026-11-04 — a held deployment is probed once for every lane and less while it stays dead; a request tries a deployment once
 
 Measured on the reference gateway after the hold went live (2026-11-03 21:58-23:59 UTC): 29 calls reached held links in 9.2 held link-hours (3.2 an
@@ -18,6 +42,13 @@ and `review-fb1` were one hetzner Qwen3.8-27B under one key: a request whose hea
   stamped failed links and its open attempt) is left out, as a spent provider is; a retry inside one group is untouched.
 * **`identity.deployment_key`**: a directory that runs one or two letters on the family (`mistralai/mistral-large-4-0`) is the bare id's deployment.
 * `tests/failing-head-hold.py` (sections 7, 8), `tests/identity-corpus.py`.
+
+## 2026-11-04 (c) — a full plan in 5-6 s instead of 9-11 s: registry lookups and the index's match groups made once
+
+Profiled on the reference gateway: one full plan called `provider_map.load` 867,030 times and `scoring.key_stem` 457,391 times (each of ~500 unrated
+ids re-reduced every key of the index). `provider_map.entry_of` / `prefix_of` now answer each name once per registry view (a changed registry is a
+new view, so nothing outlives a change of the file); `backfill_ratings` makes the index's match groups once (`scoring.index_groups`). On LXC 104
+under `nice`, the same staged inputs: 8.9 s / 10.6 s before, 5.2 s / 6.1 s after, the written config.yaml and every store byte-identical.
 
 ## 2026-11-04 (b) — a host with no database reads the spend log through a narrow route, not the wide `/spend/logs/v2`
 
@@ -58,6 +89,22 @@ refusals and loses the head, and the next one inherits them. A mark is load-depe
   the `--adapt` exit that asked `quota-replan` for a replan (`latency_plan.ADAPT_REPLAN`, `ADAPT_LANES_LINE`, `write.replan_lanes`) and `quota-replan`'s retry of it, and the 30-minute reorder gap (`REORDER_GAP`,
   `last_reorder`; a slow flag keeps its two-hour `DWELL`).
 * `tests/failing-head-hold.py`; `tests/head-failing.py`, `tests/adapt-slow-no-replan.py` and the tests that set a mark on the planner follow.
+
+## 2026-11-03 — `model-plan-replay`: a change to model selection judged on a week of history in minutes, read-only
+
+A planner change used to be judged live, over days. `model-plan-replay run --tree DIR` steps a planner tree through a past window every 5 minutes on
+the gateway's own record - the config snapshot repository (policy, probes, quota state and every other tracked store as of each step), the spend log
+as it stood (every reader's `now()` and table rewritten to the step), `health.json`/`reliability.json`/`usage.json` regenerated as of the step - and
+runs the tree's own `quota-replan` tick (`--adapt`, the replan of a moved failing mark) and a periodic full replan. It counts, per lane, head changes
+per day, A->B->A returns, head life, head share of successful calls and hours lost to failed links, plus failing holds, chains holding two routes of
+one deployment and lanes with no live link; `diff A.json B.json` sets two trees side by side. Nothing is written or called outside a scratch directory:
+a Python audit hook refuses it and lists what it refused.
+
+Measured on the reference gateway, 7 days to 2026-11-03: the installed planner replays to 270 head changes (the gateway really had 244; the first review
+counted 224 on a slightly different window) and 115 A->B->A returns (93 real), but the replayed head is the real one at only 46% of the steps: the totals
+are right, the identity of the heads is not. Not reconstructed: provider state, live probes, the guards' and deploys' replans, rooms' own traffic.
+
+* `tests/model-plan-replay.py`.
 
 ## 2026-11-01 (e) — a model one account refuses is refused on that account, not the account; the marked lanes ask their head once
 

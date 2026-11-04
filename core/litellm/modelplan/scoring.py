@@ -325,7 +325,19 @@ def key_stem(key):
     return flat
 
 
-def near_index_key(model_id, index):
+def index_groups(index):
+    """({flat key: [keys]}, {key stem: [keys]}) of the index's rated rows, in index order: what `near_index_key` matches an id against. Made once
+    for a pass over many ids (`backfill_ratings`: ~500 ids against ~1,000 keys was 457,000 stem reductions a planner run)."""
+    by_flat, by_stem = {}, {}
+    for key in index:
+        if not isinstance(index[key], (dict, int, float)):
+            continue
+        by_flat.setdefault(_flat_name(key), []).append(key)
+        by_stem.setdefault(key_stem(key), []).append(key)
+    return by_flat, by_stem
+
+
+def near_index_key(model_id, index, groups=None):
     """(key, status) for an id the catalogue left unrated. `status` is "exact", "variants", "none" or "ambiguous".
 
     Only noise is stripped: the provider directory, `:free`, a precision tag, and a flagship's size tail
@@ -337,12 +349,7 @@ def near_index_key(model_id, index):
     whole, stem = id_stem(model_id)
     if not whole:
         return None, "none"
-    by_flat, by_stem = {}, {}
-    for key in index:
-        if not isinstance(index[key], (dict, int, float)):
-            continue
-        by_flat.setdefault(_flat_name(key), []).append(key)
-        by_stem.setdefault(key_stem(key), []).append(key)
+    by_flat, by_stem = groups if groups is not None else index_groups(index)
     for options in (by_flat.get(whole), by_flat.get(stem) if stem != whole else None,
                     by_stem.get(stem) if stem else None):
         if not options:
@@ -418,13 +425,14 @@ def backfill_ratings(models, index=None, speak=print):
         index = gateway_store.read_json(_settings.QUALITY_INDEX, {})
     if not isinstance(index, dict) or not index:
         return 0
-    done, unclear = 0, []
+    done, unclear, groups = 0, [], None
     for m in models:
         cats = m.get("categories") or {}
         if m.get("quality") is not None or any(isinstance(v, (int, float)) and not isinstance(v, bool)
                                                for v in cats.values()):
             continue
-        key, status = near_index_key(m.get("id"), index)
+        groups = groups if groups is not None else index_groups(index)       # the index is not changed by this pass: its groups are made once
+        key, status = near_index_key(m.get("id"), index, groups)
         if status == "ambiguous":
             unclear.append((m.get("id"), key))
             continue
@@ -480,4 +488,4 @@ def quality_class(item, name, tier):
         return 2
     return 0 if value >= float((tier or {}).get("min_quality") or 0) else 1
 
-__all__ = ['_flat_name', '_log_scale', '_relevant_latency', 'backfill_ratings', 'id_stem', 'is_loop', 'key_stem', 'measured_agentic', 'measures', 'monthly_cost', 'near_index_key', 'needs_tools', 'normalize_pool', 'paid_tail', 'published_rating', 'quality_class', 'quantization_variants', 'rating_of', 'role', 'score', 'weighted_score']
+__all__ = ['_flat_name', '_log_scale', '_relevant_latency', 'backfill_ratings', 'id_stem', 'index_groups', 'is_loop', 'key_stem', 'measured_agentic', 'measures', 'monthly_cost', 'near_index_key', 'needs_tools', 'normalize_pool', 'paid_tail', 'published_rating', 'quality_class', 'quantization_variants', 'rating_of', 'role', 'score', 'weighted_score']

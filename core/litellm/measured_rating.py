@@ -625,7 +625,8 @@ def ambiguous_ids(ids, index):
     try:
         sys.path.append("/usr/local/lib/free-llm")
         from modelplan import scoring
-        return {i for i in ids if scoring.near_index_key(i, index)[1] == "ambiguous"}
+        groups = scoring.index_groups(index)                       # made once for every id
+        return {i for i in ids if scoring.near_index_key(i, index, groups)[1] == "ambiguous"}
     except Exception:                                              # noqa: BLE001
         return set()
 

@@ -265,6 +265,7 @@ class View(object):
         self.generic = {GENERIC_PREFIX} | {word for word, rows in words.items() if len(rows) > 1}
         self.by_word = {word: rows[0] for word, rows in words.items() if word not in self.generic}
         self.by_base = {base: rows[0] for base, rows in bases.items() if len(rows) == 1}   # exact, `os.environ/X` included
+        self.memo = {}                                 # (lookup, name) -> answer: a planner run asks the same names 10^5 times; a new view starts empty
 
     def at(self, base):
         """The entry serving this endpoint (an `api_base`, a request URL such as `.../chat/completions`, a bare host): `identity.Registry.endpoint`'s
@@ -320,11 +321,14 @@ def entry_of(name):
     if not text:
         return None
     view = load()
-    entry = view.by_name.get(text) or view.at(text)
-    if entry is not None:
-        return entry
-    word = text.split("/", 1)[0]
-    return view.by_word.get(word) or view.by_name.get(word)
+    key = ("entry", text)
+    if key not in view.memo:                   # the answer is the view's: a changed registry is a new view with an empty memo
+        entry = view.by_name.get(text) or view.at(text)
+        if entry is None:
+            word = text.split("/", 1)[0]
+            entry = view.by_word.get(word) or view.by_name.get(word)
+        view.memo[key] = entry
+    return view.memo[key]
 
 
 def entry_of_params(params):
@@ -405,9 +409,13 @@ def is_generic(word):
 def prefix_of(name):
     """The LiteLLM prefix WORD a basket's deployments carry (`nvidia_nim` for `nim`), or None when it has none of its
     own (it is served through the generic prefix, or the name is unknown)."""
-    entry = entry_of(name)
-    word = _word(entry.get("route_prefix") or entry.get("prefix")) if entry else ""
-    return word if word and word not in load().generic else None
+    view = load()
+    key = ("prefix", str(name or "").strip())
+    if key not in view.memo:
+        entry = entry_of(name)
+        word = _word(entry.get("route_prefix") or entry.get("prefix")) if entry else ""
+        view.memo[key] = word if word and word not in view.generic else None
+    return view.memo[key]
 
 
 def route_prefix(name):

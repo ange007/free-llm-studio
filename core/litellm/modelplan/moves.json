@@ -234,6 +234,7 @@
   "hold_members": "stability",
   "hook_callbacks": "write",
   "id_stem": "scoring",
+  "index_groups": "scoring",
   "installed": "stores",
   "is_fim_only": "eligibility",
   "is_loop": "scoring",

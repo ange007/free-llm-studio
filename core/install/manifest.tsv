@@ -63,6 +63,7 @@ litellm/lane_wait.py	{etc}/lane_wait.py	644	module	-
 litellm/last_chance_gate.py	{etc}/last_chance_gate.py	644	module	-
 litellm/last_chance.py	{etc}/last_chance.py	644	module	-
 litellm/latency_plan.py	{etc}/latency_plan.py	644	module	-
+litellm/plan_replay.py	{etc}/plan_replay.py	644	module	-
 litellm/lead_gate.py	{etc}/lead_gate.py	644	module	-
 litellm/lead_lane.py	{etc}/lead_lane.py	644	module	-
 litellm/live_timeout.py	{etc}/live_timeout.py	644	module	-
@@ -113,6 +114,7 @@ litellm/model-cooldowns	{prefix}/bin/model-cooldowns	755	tool	-
 litellm/model-daily-cap	{prefix}/bin/model-daily-cap	755	tool	-
 litellm/model-guard	{prefix}/bin/model-guard	755	tool	-
 litellm/model-health	{prefix}/bin/model-health	755	tool	-
+litellm/model-plan-replay	{prefix}/bin/model-plan-replay	755	tool	-
 litellm/modelplan-install	{prefix}/bin/modelplan-install	755	tool	-
 litellm/model-probe	{prefix}/bin/model-probe	755	tool	-
 litellm/model-prune	{prefix}/bin/model-prune	755	tool	-

@@ -1,3 +1,3 @@
-commit f263427e1def1e876bdd0c24284552897b06aca5
-tree dceb6c44c3772dfc10953b1b500b144a7d338eb9
-subject spend_window: a narrow route for a host with no database (serve + a reader with a root-only token), /spend/logs/v2 only without it
+commit c5c6e18bd3d1cc83fa2c390b8d2caf4632fd9f25
+tree c2f8bab49e3372f8328af37cf1409251c375c164
+subject planner: a registry lookup answered once per view, the index's match groups made once per backfill (a full plan 8.9-10.6 s -> 5.2-6.1 s, same config)

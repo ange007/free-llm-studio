@@ -94,6 +94,7 @@ never overwritten by an install. See [docs/policy.md](docs/policy.md).
 | **the policy** | `providers.yaml`: tiers, quality floors, per-provider capacity, denies with reasons, `agent_unfit` |
 | **the catalogue** | `model-catalog`: every model we can reach, with what it claims and what we measured |
 | **`model-plan`** | builds the chains: primary plus fallbacks, never the same provider twice in a row, and the same model through a different provider first |
+| **`model-plan-replay`** | judges a planner change on a past week: steps a planner tree through the gateway's own history (snapshots, spend log as of each step), counts head changes, A-B-A returns, head life and hours lost to failed links, and diffs two trees (several in one run, on one input pass); head quality by exposure; read-only |
 | **`model-guard`** | asks each lane a full-size question with tools every pass; denies what answers rubbish, lowers a floor once per window, waits for a reset and resumes by itself |
 | **`model-refusals`**, **`model-health`** | deny routes that refuse our request size, and rest routes that break; a rate limit is neither |
 | **`model-daily-cap`**, **`quota-watch`**, **`quota-replan`** | allowances, free bands and paid purses, each with its own clock |
