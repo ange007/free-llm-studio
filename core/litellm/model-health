@@ -103,6 +103,7 @@ for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.pat
         sys.path.append(_lib)
         break
 import notify as hook                                              # noqa: E402
+import spend_window                                                # noqa: E402  (the one reader of the spend log: narrow columns, one read a run)
 
 HEALTH = gateway_store.store_path("health")
 ENV_FILE = "/etc/litellm/.env"
@@ -286,116 +287,164 @@ def attribute(base, provider, model, by_base, by_prefix):
     return provider or "unknown"
 
 
-def rows_from_log(minutes):
+# ---------------------------------------------------------------------------------------------- the calls, from the one spend reader
+# The calls of the widest window this run asks (`SLOW_HOURS`), read once through `spend_window` (one index range, the narrow columns) and
+# counted here per window: the run used to send the log eight statements (two per window, four windows), each detoasting the wide metadata.
+# The counting is the statements' own, rule for rule (`rows_from_log_sql` and `failed_links_from_log_sql` are kept as the reference the
+# test holds it to): SQL's NULL logic where a field can be missing, `->>` text of a JSON value, round half away from zero.
+LOG_COLUMNS = ("start_us", "end_us", "api_base", "custom_llm_provider", "model", "model_group", "status", "prompt_tokens", "completion_tokens",
+               "key_alias", "error_information", "spend_logs_metadata")
+_CALLS = {"at": None, "since": None, "rows": None, "error": ""}
+
+
+def log_calls(minutes, now=None, read=None):
+    """(calls since `now` - `minutes`, error): the window of this run, read once per instant (a replay moves the clock between runs)."""
+    now = time.time() if now is None else now
+    want = now - max(int(minutes), SLOW_HOURS * 60) * 60
+    if _CALLS["at"] != now or _CALLS["since"] is None or want < _CALLS["since"]:
+        try:
+            rows, error = (read or spend_window.spend_window)(LOG_COLUMNS, want), ""
+        except Exception as problem:                              # noqa: BLE001 - no log, no health facts: said, not raised
+            rows, error = None, str(problem)[:140]
+        _CALLS.update(at=now, since=want, rows=rows, error=error)
+    if _CALLS["rows"] is None:
+        return [], _CALLS["error"] or "no spend log configured"
+    cut = int(round((now - int(minutes) * 60) * 1e6))
+    return [row for row in _CALLS["rows"] if row["start_us"] is not None and row["start_us"] >= cut], ""
+
+
+def _text(value):
+    """What SQL's `->>` gives of a JSON value: a string as it is, any other value as its JSON text, a missing one None."""
+    if value is None or isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _field(obj, key):
+    return _text(obj.get(key)) if isinstance(obj, dict) else None
+
+
+def _cuts(row):
+    meta = row.get("spend_logs_metadata")
+    cuts = meta.get("rig_box_cuts") if isinstance(meta, dict) else None
+    return cuts if isinstance(cuts, list) else []
+
+
+def _own_cut_row(row):
+    """latency_plan.OWN_CUT_ROW_SQL of one call: capped by the chain's budget, or its own model cut at the box."""
+    if (_field(row.get("spend_logs_metadata"), "rig_capped") or "") == "true":
+        return True
+    model = row.get("model")
+    return model is not None and any(_field(cut, "model") == model for cut in _cuts(row))
+
+
+def _own_cut_link(row, link):
+    """latency_plan.OWN_CUT_LINK_SQL of one failed link of a call."""
+    if (_field(link, "capped") or "") == "true":
+        return True
+    model = _field(link, "model")
+    return model is not None and any(_field(cut, "model") == model for cut in _cuts(row))
+
+
+_STAMP = re.compile(r"[0-9]+([.][0-9]+)?")
+
+
+def link_seconds(row):
+    """latency_plan.LINK_SECONDS of one call, in the database's own float arithmetic; None without its two instants."""
+    if row.get("start_us") is None or row.get("end_us") is None:
+        return None
+    request = (row["end_us"] - row["start_us"]) / 1000000
+    start = _field(row.get("spend_logs_metadata"), "rig_link_start")
+    if start is not None and _STAMP.fullmatch(start):
+        return min(request, max(0.0, row["end_us"] / 1000000 - float(start)))
+    return request
+
+
+def _held(row):
+    """latency_plan.HELD_SQL of one call: its own link held the call (HANG_FLOOR seconds, HUNG_SHARE of the request)."""
+    link = link_seconds(row)
+    return link is not None and link >= latency_plan.HANG_FLOOR and link >= latency_plan.HUNG_SHARE * ((row["end_us"] - row["start_us"]) / 1000000)
+
+
+def _le(value, bound):
+    return value is not None and value <= bound
+
+
+def _ge(value, bound):
+    return value is not None and value >= bound
+
+
+def rows_from_log(minutes, now=None, read=None):
     """Grouped counts per (route, status, error class, code) - no text matching anywhere.
 
     Grouped by the exact fields rather than by a sampled blob: 71.5% of failures sat in groups holding two
     to six distinct error classes, and the old code applied one sampled class to the whole group.
     """
-    url = env_value("DATABASE_URL")
-    match = re.match(r".*://([^:]+):([^@]+)@([^:/]+):?(\d*)/(\S+)", url or "")
-    if not match:
-        return [], "no spend log configured"
-    user, password, host, port, database = match.groups()
-    query = (
-        "select coalesce(api_base,''), coalesce(custom_llm_provider,''), coalesce(model,''), "
-        "       coalesce(model_group,''), status, "
-        "       coalesce(metadata->'error_information'->>'error_class',''), "
-        "       coalesce(metadata->'error_information'->>'error_code',''), "
-        "       count(*), coalesce(min(nullif(prompt_tokens,0)),0), "
-        # Only chat completions: a transcription route returns no completion tokens by construction, and
-        # `whisper-large-v3-turbo` showed 127 of 127 "empty" answers because of it.
-        "       coalesce(round(avg(completion_tokens)), 0), "
-        # A short answer is only evidence against a model when the question was long: these three
-        # routes serve 16-token titles, and counting those as failures slanders the `fast` lane.
-        "       count(*) filter (where completion_tokens <= 3 and prompt_tokens >= 2000), "
-        "       count(*) filter (where prompt_tokens >= 2000), "
-        # Groq (and llm7 fronting it) answers "Request too large for model ..." with the same 429 it uses
-        # for requests a minute. The distinction is in the text and nowhere else, so it is reduced to a
-        # flag here rather than being matched anywhere downstream - and it joins the group key, so a route
-        # that hits both kinds is counted as both.
-        "       (case when coalesce(metadata->'error_information'->>'error_message','') "
-        "                   ~* '(too large|too long|reduce the length|maximum context|context length"
-        "|tokens per request|max_tokens%s)' then 1 else 0 end), "
-        # A "success" of 3 tokens or fewer, whatever the question, and of those the calls this row's own link HELD (latency_plan.HELD_SQL): for a
-        # client that hung up (class ClientDisconnected) the first count is what came back with nothing, the second what this route is to blame for.
-        "       count(*) filter (where completion_tokens <= 3), "
-        "       count(*) filter (where completion_tokens <= 3 and %s), "
-        # A tool call written as text instead of `tool_calls` (`strip_thinking` stamps the row): an empty answer, whatever its size.
-        "       count(*) filter (where %s) "
-        "from \"LiteLLM_SpendLogs\" "
-        # `startTime` is naive UTC while this session is local time (+03): a bare `now()` selected zero
-        # rows for the whole life of the first version of this tool.
-        "where \"startTime\" >= (now() at time zone 'UTC') - interval '%d minutes' "
-        # The monitoring is not work: 3,938 of today's 12,627 requests came from LiteLLM's own health
-        # check, and for six Gemini models it was 100% of the traffic the daily cap then denied them for.
-        "  and coalesce(metadata->>'user_api_key_alias','') <> 'litellm-internal-health-check' "
-        # A timeout the gateway made itself (the chain's budget, the head's time-box) is no attempt of the route's: latency_plan.OWN_CUT_ROW_SQL.
-        "  and not (status <> 'success' and coalesce(metadata->'error_information'->>'error_class','') in (%s) and %s) "
-        "group by 1, 2, 3, 4, 5, 6, 7, 13;" % (size_markers_sql(), latency_plan.HELD_SQL, latency_plan.TEXT_CALL_SQL, int(minutes), latency_plan.TIMEOUT_CLASSES_SQL, latency_plan.OWN_CUT_ROW_SQL))
-    result = subprocess.run(["psql", "-h", host, "-p", port or "5432", "-U", user, "-d", database,
-                             "-tAc", query], capture_output=True, text=True,
-                            env={"PGPASSWORD": password, "PATH": "/usr/bin:/bin"}, timeout=300)
-    if result.returncode:
-        return [], (result.stderr or "").strip()[:140]
-    out = []
-    for line in result.stdout.splitlines():
-        parts = line.split("|")
-        if len(parts) < 13:
-            continue
-        try:
-            count = int(parts[7] or 0)
-        except ValueError:
-            continue
-        out.append({
-            "base": parts[0], "provider": parts[1], "model": parts[2], "group": parts[3],
-            "status": parts[4], "class": parts[5], "code": parts[6], "count": count,
-            "min_prompt": int(parts[8] or 0), "mean_completion": float(parts[9] or 0),
-            "tiny": int(parts[10] or 0), "chat": int(parts[11] or 0),
-            "size_fault": (parts[12] or "0").strip() in ("1", "t", "true"),
-            "nothing": int(parts[13] or 0) if len(parts) > 13 else 0,
-            "held": int(parts[14] or 0) if len(parts) > 14 else 0,
-            "texted": int(parts[15] or 0) if len(parts) > 15 else 0,
-        })
-    rows, error = failed_links_from_log(minutes, user, password, host, port, database)
+    calls, error = log_calls(minutes, now, read)
     if error:
-        sys.stderr.write("  [!] the failed links of the spend log could not be read: %s\n" % error[:120])
-    return out + rows, ""
+        return [], error
+    size = re.compile("(too large|too long|reduce the length|maximum context|context length|tokens per request|max_tokens%s)" % size_markers_sql(), re.I)
+    timeouts = set(latency_plan.TIMEOUT_CLASSES)
+    groups = {}
+    for row in calls:
+        if (row.get("key_alias") or "") == "litellm-internal-health-check":
+            continue
+        info, status = row.get("error_information"), row.get("status")
+        error_class = _field(info, "error_class") or ""
+        if status is None:                                        # `status <> 'success' and ...` is NULL or false: SQL keeps the row only when false
+            if error_class in timeouts and _own_cut_row(row):
+                continue
+        elif status != "success" and error_class in timeouts and _own_cut_row(row):
+            continue
+        sized = 1 if size.search(_field(info, "error_message") or "") else 0
+        key = (row.get("api_base") or "", row.get("custom_llm_provider") or "", row.get("model") or "", row.get("model_group") or "",
+               status, error_class, _field(info, "error_code") or "", sized)
+        acc = groups.setdefault(key, {"count": 0, "min_prompt": None, "sum": 0, "n": 0, "tiny": 0, "chat": 0, "nothing": 0, "held": 0, "texted": 0})
+        prompt, completion = row.get("prompt_tokens"), row.get("completion_tokens")
+        acc["count"] += 1
+        if prompt:
+            acc["min_prompt"] = prompt if acc["min_prompt"] is None else min(acc["min_prompt"], prompt)
+        if completion is not None:
+            acc["sum"] += completion
+            acc["n"] += 1
+        acc["tiny"] += 1 if _le(completion, 3) and _ge(prompt, 2000) else 0
+        acc["chat"] += 1 if _ge(prompt, 2000) else 0
+        acc["nothing"] += 1 if _le(completion, 3) else 0
+        acc["held"] += 1 if _le(completion, 3) and _held(row) else 0
+        acc["texted"] += 1 if (_field(row.get("spend_logs_metadata"), "rig_text_tool_call") or "") == "true" else 0
+    out = []
+    for (base, provider, model, group, status, error_class, code, sized), acc in groups.items():
+        mean = (2 * acc["sum"] + acc["n"]) // (2 * acc["n"]) if acc["n"] else 0          # round(avg(...)): half away from zero (tokens are not negative)
+        out.append({"base": base, "provider": provider, "model": model, "group": group, "status": status if status is not None else "",
+                    "class": error_class, "code": code, "count": acc["count"], "min_prompt": acc["min_prompt"] or 0, "mean_completion": float(mean),
+                    "tiny": acc["tiny"], "chat": acc["chat"], "size_fault": bool(sized), "nothing": acc["nothing"], "held": acc["held"],
+                    "texted": acc["texted"]})
+    return out + failed_links_from_log(calls), ""
 
 
-def failed_links_from_log(minutes, user, password, host, port, database):
+def failed_links_from_log(calls):
     """The attempts that failed before the one that ended their request, as rows of `rows_from_log`'s shape (status `failure`).
 
     The spend log keeps one row per request, the one of the attempt that ended it; `chain_deadline` stamps every attempt that failed and was followed by
     another on that row (`spend_logs_metadata.rig_failed_links`: model, group, api_base, seconds, error class and code). Measured 2026-10-26 on one
     gateway: a lane's head that ran out its 300 s timeout on 363 calls in a day appeared in no row, and the link after it - opened as the room hung up -
     was charged with a 0-token answer each time. `stamped` marks the rows: `gather` counts only the kinds that are the model's (`broken`) from them."""
-    query = (
-        "select coalesce(link->>'api_base',''), '', coalesce(link->>'model',''), coalesce(link->>'group',''), 'failure', "
-        "       coalesce(link->>'error',''), coalesce(link->>'code',''), count(*) "
-        "from %s "
-        "where \"startTime\" >= (now() at time zone 'UTC') - interval '%d minutes' "
-        "  and coalesce(metadata->>'user_api_key_alias','') <> 'litellm-internal-health-check' "
-        "  and not (coalesce(link->>'error','') in (%s) and %s) "          # the gateway's own cut: latency_plan.OWN_CUT_LINK_SQL
-        "group by 1, 2, 3, 4, 5, 6, 7;" % (latency_plan.FAILED_LINKS_FROM, int(minutes), latency_plan.TIMEOUT_CLASSES_SQL, latency_plan.OWN_CUT_LINK_SQL))
-    result = subprocess.run(["psql", "-h", host, "-p", port or "5432", "-U", user, "-d", database,
-                             "-tAc", query], capture_output=True, text=True,
-                            env={"PGPASSWORD": password, "PATH": "/usr/bin:/bin"}, timeout=300)
-    if result.returncode:
-        return [], (result.stderr or "").strip()[:140]
-    out = []
-    for line in result.stdout.splitlines():
-        parts = line.split("|")
-        if len(parts) < 8:
+    timeouts = set(latency_plan.TIMEOUT_CLASSES)
+    groups = {}
+    for row in calls:
+        if (row.get("key_alias") or "") == "litellm-internal-health-check":
             continue
-        try:
-            count = int(parts[7] or 0)
-        except ValueError:
-            continue
-        out.append({"base": parts[0], "provider": parts[1], "model": parts[2], "group": parts[3], "status": parts[4],
-                    "class": parts[5], "code": parts[6], "count": count, "min_prompt": 0, "mean_completion": 0.0,
-                    "tiny": 0, "chat": 0, "size_fault": False, "nothing": 0, "held": 0, "stamped": True})
-    return out, ""
+        meta = row.get("spend_logs_metadata")
+        links = meta.get("rig_failed_links") if isinstance(meta, dict) else None
+        for link in links if isinstance(links, list) else []:
+            error = _field(link, "error") or ""
+            if error in timeouts and _own_cut_link(row, link):
+                continue
+            key = (_field(link, "api_base") or "", "", _field(link, "model") or "", _field(link, "group") or "", "failure", error, _field(link, "code") or "")
+            groups[key] = groups.get(key, 0) + 1
+    return [{"base": base, "provider": provider, "model": model, "group": group, "status": status, "class": error_class, "code": code, "count": count,
+             "min_prompt": 0, "mean_completion": 0.0, "tiny": 0, "chat": 0, "size_fault": False, "nothing": 0, "held": 0, "stamped": True}
+            for (base, provider, model, group, status, error_class, code), count in groups.items()]
 
 
 # What every request in the window was for. Printed and carried because it was invisible: on 2026-09-09

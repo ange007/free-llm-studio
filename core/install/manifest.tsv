@@ -38,6 +38,7 @@ lib/pins.py	{lib}/pins.py	644	lib	-
 lib/pkginstall.py	{lib}/pkginstall.py	644	lib	-
 lib/prune_guard.py	{lib}/prune_guard.py	644	lib	-
 lib/rating_match.py	{lib}/rating_match.py	644	lib	-
+lib/spend_window.py	{lib}/spend_window.py	644	lib	-
 lib/tool_probe.py	{lib}/tool_probe.py	644	lib	-
 
 # proxy callbacks and the modules the tools import

@@ -1,0 +1,216 @@
+# -*- coding: utf-8 -*-
+"""One reader of the gateway's spend log for every tool: the narrow columns of the calls in a window, behind one call.
+
+    spend_window(columns, since, until=None, key_alias=None)   ->  [{column: value}] in start order
+
+The log ("LiteLLM_SpendLogs") is wide - 167,000 rows were 914 MB on the reference gateway, 451 MB of it the metadata JSON, 361 MB of that
+LiteLLM's own model map - and its readers want a few columns of a few thousand calls. This module names those columns once (`COLUMNS`) and
+reads them one way: from the database where the gateway's DATABASE_URL is readable (the gateway host: one index range on "startTime", the
+URL's password in psql's environment, never on a command line), else through the gateway's management route `/spend/logs/v2` (a host with
+no database access, CT 109: paged, the same rows mapped to the same columns). The plan replay's narrow copy of a window is made from the same
+definitions (`copy_select_sql`), so what a replay can read is what this module serves.
+
+Times are UTC. `start_us`, `end_us` are the row's instants in integer microseconds since the epoch (exact: a difference of two is the
+request's duration to the microsecond, as the database computes it); `startTime`, `endTime` the same as float seconds. Standard library only.
+Nothing here names a provider, a model or a lane.
+"""
+import datetime
+import json
+import os
+import subprocess
+import urllib.parse
+
+SPEND_TABLE = '"LiteLLM_SpendLogs"'
+ENV_FILE = os.environ.get("SPEND_WINDOW_ENV") or "/etc/litellm/.env"
+PAGE_SIZE = 1000                       # rows a page of the management route (the rig's readers ask the same)
+MAX_PAGES = 200
+
+
+def _us(column):
+    return '(extract(epoch from %s) * 1000000)::bigint' % column
+
+
+# logical name -> (SQL expression over the log's own row, reader of one `/spend/logs/v2` row)
+def _meta(row):
+    meta = row.get("metadata")
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta)
+        except ValueError:
+            meta = None
+    return meta if isinstance(meta, dict) else {}
+
+
+def _stamp_us(value):
+    """Integer microseconds of an ISO stamp of the route (`2026-11-03T21:58:01.123000`, with or without a zone: UTC), or None."""
+    if not value:
+        return None
+    text = str(value).replace("Z", "+00:00").replace(" ", "T")
+    try:
+        when = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    delta = when - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    return (delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds
+
+
+def _plain(name, column=None):
+    column = column or name
+    return (column, lambda row, _n=name: row.get(_n))
+
+
+COLUMNS = {
+    "request_id": _plain("request_id"), "call_type": _plain("call_type"), "spend": _plain("spend"), "total_tokens": _plain("total_tokens"),
+    "prompt_tokens": _plain("prompt_tokens"), "completion_tokens": _plain("completion_tokens"), "model": _plain("model"), "model_id": _plain("model_id"),
+    "model_group": _plain("model_group"), "custom_llm_provider": _plain("custom_llm_provider"), "api_base": _plain("api_base"),
+    "user": _plain("user", '"user"'), "status": ("status", lambda row: row.get("status") or _meta(row).get("status")),
+    "session_id": _plain("session_id"), "end_user": _plain("end_user"), "request_duration_ms": _plain("request_duration_ms"),
+    "start_us": (_us('"startTime"'), lambda row: _stamp_us(row.get("startTime"))),
+    "end_us": (_us('"endTime"'), lambda row: _stamp_us(row.get("endTime"))),
+    "completion_start_us": (_us('"completionStartTime"'), lambda row: _stamp_us(row.get("completionStartTime"))),
+    "startTime": ('extract(epoch from "startTime")::float8', lambda row: (_stamp_us(row.get("startTime")) or 0) / 1e6 if row.get("startTime") else None),
+    "endTime": ('extract(epoch from "endTime")::float8', lambda row: (_stamp_us(row.get("endTime")) or 0) / 1e6 if row.get("endTime") else None),
+    "key_alias": ("metadata->>'user_api_key_alias'", lambda row: _meta(row).get("user_api_key_alias")),
+    "spend_logs_metadata": ("metadata->'spend_logs_metadata'", lambda row: _meta(row).get("spend_logs_metadata")),
+    "error_information": ("metadata->'error_information'", lambda row: _meta(row).get("error_information")),
+    "cached_tokens": ("metadata->'usage_object'->'prompt_tokens_details'->>'cached_tokens'",
+                      lambda row: (((_meta(row).get("usage_object") or {}).get("prompt_tokens_details") or {}).get("cached_tokens"))),
+}
+
+# ---------------------------------------------------------------------------------------------- the narrow copy (the plan replay's)
+# What a copy of the log keeps for readers that run their own SQL over it: the columns they name, and of metadata the keys they read
+# (whole) and of `usage_object` the one value read. The rest of metadata is ~90% of its size.
+COPIED_COLUMNS = ("request_id", "call_type", "api_key", "spend", "total_tokens", "prompt_tokens", "completion_tokens", '"startTime"',
+                  '"endTime"', '"completionStartTime"', "model", "model_id", "model_group", "custom_llm_provider", "api_base", '"user"',
+                  "status", "request_duration_ms", "end_user", "session_id", "request_tags", "mcp_namespaced_tool_name")
+NOT_COPIED = ("messages", "response", "proxy_server_request", "cache_hit", "cache_key", "team_id", "requester_ip_address", "agent_id",
+              "organization_id", "created_at", "updated_at")
+METADATA_KEYS = ("spend_logs_metadata", "error_information", "user_api_key_alias")
+METADATA_PATHS = (("usage_object", "prompt_tokens_details", "cached_tokens"),)
+
+
+def stamp(epoch):
+    """`2026-11-03 21:58:00.000000`: an epoch as the log's naive-UTC timestamp, to the microsecond."""
+    return datetime.datetime.fromtimestamp(float(epoch), datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def metadata_sql():
+    """The narrow metadata: an object of METADATA_KEYS (as they are, a JSON null kept) and METADATA_PATHS (that value only); a NULL or a
+    non-object metadata as it is."""
+    keys = ", ".join("'%s'" % key for key in METADATA_KEYS)
+    narrow = "(SELECT coalesce(jsonb_object_agg(key, value), '{}'::jsonb) FROM jsonb_each(metadata) WHERE key IN (%s))" % keys
+    for path in METADATA_PATHS:
+        value = "metadata" + "".join("->'%s'" % part for part in path)
+        nested = "to_jsonb(%s)" % value
+        for depth in range(len(path) - 1, 0, -1):
+            nested = "jsonb_build_object('%s', %s)" % (path[depth], nested)
+        narrow = "(%s || CASE WHEN %s IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('%s', %s) END)" % (narrow, value, path[0], nested)
+    return "CASE WHEN jsonb_typeof(metadata) = 'object' THEN %s ELSE metadata END" % narrow
+
+
+def window_where(since, until=None, key_alias=None):
+    """The rows that started in [since, until), of one key alias when given: an index range on "startTime"."""
+    out = '"startTime" >= TIMESTAMP \'%s\'' % stamp(since)
+    if until is not None:
+        out += ' AND "startTime" < TIMESTAMP \'%s\'' % stamp(until)
+    if key_alias:
+        out += " AND metadata->>'user_api_key_alias' = '%s'" % str(key_alias).replace("'", "''")
+    return out
+
+
+def copy_select_sql(start, end, table=SPEND_TABLE):
+    """The SELECT a narrow copy of the rows that started in [start, end] is made of (`CREATE TABLE ... AS`), its columns named as the log's."""
+    return ('SELECT %s, %s AS metadata FROM %s WHERE "startTime" >= TIMESTAMP \'%s\' AND "startTime" <= TIMESTAMP \'%s\''
+            % (", ".join(COPIED_COLUMNS), metadata_sql(), table, stamp(start)[:-3], stamp(end)[:-3]))
+
+
+# ---------------------------------------------------------------------------------------------- the one read
+def select_sql(columns, since, until=None, key_alias=None, table=SPEND_TABLE):
+    """The one statement of a database read: a JSON array of [values in `columns` order] per row, in start order."""
+    unknown = [name for name in columns if name not in COLUMNS]
+    if unknown:
+        raise ValueError("spend_window has no column %s" % ", ".join(unknown))
+    values = ", ".join(COLUMNS[name][0] for name in columns)
+    return ('SELECT coalesce(json_agg(json_build_array(%s) ORDER BY "startTime", request_id), \'[]\'::json) FROM %s WHERE %s'
+            % (values, table, window_where(since, until, key_alias)))
+
+
+def database_env(path=None):
+    """PG* variables for the log from DATABASE_URL (the environment's, else the gateway's environment file), or None. Never printed."""
+    url = os.environ.get("DATABASE_URL") or ""
+    if not url:
+        try:
+            with open(path or ENV_FILE, encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith("DATABASE_URL="):
+                        url = line.split("=", 1)[1].strip().strip('"').strip("'")
+        except OSError:
+            return None
+    if not url:
+        return None
+    parts = urllib.parse.urlparse(url)
+    env = {}
+    for name, value in (("PGHOST", parts.hostname), ("PGPORT", parts.port), ("PGUSER", urllib.parse.unquote(parts.username or "")),
+                        ("PGPASSWORD", urllib.parse.unquote(parts.password or "")), ("PGDATABASE", (parts.path or "/").lstrip("/"))):
+        if value:
+            env[name] = str(value)
+    return env
+
+
+def read_db(columns, since, until=None, key_alias=None, env=None, timeout=120):
+    """The window from the database (psql; the password in its environment). Raises RuntimeError when it cannot be read."""
+    env = env if env is not None else database_env()
+    if env is None:
+        raise RuntimeError("no DATABASE_URL: the spend log cannot be read from here")
+    done = subprocess.run(["psql", "-X", "-At", "-c", select_sql(columns, since, until, key_alias)], capture_output=True, text=True,
+                          timeout=timeout, env=dict(os.environ, **env))
+    if done.returncode != 0:
+        raise RuntimeError("psql failed (exit %d)" % done.returncode)         # its message could carry the address
+    return [dict(zip(columns, row)) for row in json.loads(done.stdout.strip() or "[]")]
+
+
+def _management_call():
+    """The rig's caller of the gateway's management routes (`room_keys.call`, installed beside this module on a host that has the key)."""
+    import room_keys                                                           # noqa: PLC0415 - only where the database is not readable
+    return room_keys.call
+
+
+def read_http(columns, since, until=None, key_alias=None, call=None):
+    """The window through `/spend/logs/v2` (paged, `call(query, timeout=)` -> its JSON), mapped to `columns`, in start order. The route takes
+    whole seconds; rows outside [since, until) are dropped here."""
+    call = call or _management_call()
+    end = until if until is not None else datetime.datetime.now(datetime.timezone.utc).timestamp() + 60
+    first = datetime.datetime.fromtimestamp(float(since), datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    last = datetime.datetime.fromtimestamp(float(end) + 1, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    rows, page = [], 1
+    while page <= MAX_PAGES:
+        query = "/spend/logs/v2?start_date=%s&end_date=%s&page=%d&page_size=%d" % (urllib.parse.quote(first), urllib.parse.quote(last), page, PAGE_SIZE)
+        if key_alias:
+            query += "&key_alias=%s" % urllib.parse.quote(str(key_alias))
+        got = call(query, timeout=60) or {}
+        rows.extend(got.get("data") or [])
+        if page >= int(got.get("total_pages") or 1):
+            break
+        page += 1
+    low, high = int(round(float(since) * 1e6)), (int(round(float(until) * 1e6)) if until is not None else None)
+    out = []
+    for row in rows:
+        start = _stamp_us(row.get("startTime"))
+        if start is None or start < low or (high is not None and start >= high):
+            continue
+        if key_alias and _meta(row).get("user_api_key_alias") not in (None, key_alias):
+            continue
+        out.append((start, str(row.get("request_id") or ""), {name: COLUMNS[name][1](row) for name in columns}))
+    out.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in out]
+
+
+def spend_window(columns, since, until=None, key_alias=None, source=None, env=None, call=None):
+    """[{column: value}] of the calls that started in [since, until) (epoch seconds, UTC; until None: up to now), of one key alias when given,
+    in start order. `source` "db" or "http"; None: the database when its URL is readable here, else the management route."""
+    columns = list(columns)
+    if source == "db" or (source is None and (env is not None or database_env() is not None)):
+        return read_db(columns, since, until, key_alias, env=env)
+    return read_http(columns, since, until, key_alias, call=call)

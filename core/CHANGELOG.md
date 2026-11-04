@@ -19,6 +19,21 @@ and `review-fb1` were one hetzner Qwen3.8-27B under one key: a request whose hea
 * **`identity.deployment_key`**: a directory that runs one or two letters on the family (`mistralai/mistral-large-4-0`) is the bare id's deployment.
 * `tests/failing-head-hold.py` (sections 7, 8), `tests/identity-corpus.py`.
 
+## 2026-11-04 — one reader of the spend log: `spend_window`; model-health reads it once a run, not eight times
+
+Measured on the reference gateway: "LiteLLM_SpendLogs" is 167,000 rows in 914 MB (451 MB metadata, 361 MB of it LiteLLM's model map), never analysed
+since the database started (n_live_tup 12,111); 20 minutes of sampling gave 27 sequential scans, 5.5 M rows read an hour, the attributable ones mostly
+LiteLLM's wide row SELECTs behind `/spend/logs/v2` (the rig's readers page it). model-health asked eight statements a run (two per window of 30, 120,
+360, 1440 minutes), each an index range that detoasts the wide metadata: 2.7 s of the database a run.
+
+* **`lib/spend_window.py`**: `spend_window(columns, since, until=None, key_alias=None)` - the named narrow columns of the calls in a window, in start
+  order, from the database where DATABASE_URL is readable (one index range; the password in psql's environment), else through `/spend/logs/v2`
+  (paged, mapped to the same columns) on a host with no database access. It also holds the narrow-copy definitions the plan replay uses.
+* **model-health** reads the day once through it and counts every window from those rows, rule for rule as its statements did (SQL's NULL logic,
+  `->>` text of a JSON value, the gateway's own cuts, the held link, round half away from zero): 1.0 s a run instead of 2.7 s. Its old statements and
+  the new counting give the same groups on the recorded log for 3 instants x 4 windows (up to 366 groups, 10,329 calls): `tests/spend-window.py --live`.
+* `tests/spend-window.py` (offline: the read, the route's paging and mapping, the counting's edge cases).
+
 ## 2026-11-03 — a failing head is a gateway hold at call time, not a reason to reorder a chain
 
 Measured on the reference gateway (7 days to 2026-11-03): the planner changed the heads of the main lanes 26-37 times a day, and the failing mark was one of the loop's inputs - a head carries the load, collects the
