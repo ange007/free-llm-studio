@@ -507,12 +507,132 @@ _METER_SAID = {}                       # (key, model) -> True while its hold was
 
 
 _FAILING_SAID = {}                     # (lane, model) -> True while the hold of a failing link was last said
-# The hold is half open: a held link is let through for ONE call per TRICKLE_SECONDS per (lane, link), so the mark's own rules (`latency_plan.failing_verdict`: the
-# answered share, the restore margin, the dwell) see fresh calls and clear it as soon as the route answers again, instead of waiting for `max_age` with no calls at all.
-# 300 s: at most 12 probes an hour, so a lane's hour holds the 5 calls the share rule wants (`min_calls`) even when it is quiet, a probe that times out costs one
-# call one head timeout, and on a lane asked 100 times an hour the held link carries about 10% at most. A call that already has a pin (a room's: its cache is on that link) never is the probe.
+# The hold is half open: a held DEPLOYMENT is let through for one call at a time, so the mark's own rules (`latency_plan.failing_verdict`: the answered share,
+# the restore margin, the dwell, the streak of answered calls) see fresh calls and clear it as soon as the route answers again, instead of waiting for `max_age`.
+# One probe stream per deployment (`trickle_key`: its address and `identity.deployment_key` of its route), not per (lane, link): measured live 2026-11-03
+# 21:58-23:29 UTC, one dead deployment held on five lanes was five probe streams, and every probe that timed out cost its caller the full head timeout (9 x
+# 151 s on one lane in 91 min). The wait starts at TRICKLE_SECONDS and doubles with every probe that fails, up to TRICKLE_MAX_SECONDS; a probe that answers
+# sets it back. 300 s first: a lane's hour still holds the probes the share rule wants (`min_calls`) while the route is coming back, and the streak rule
+# (two answered calls) clears a mark that answers from two probes. A call that already has a pin (a room's: its cache is on that link) never is the probe.
 TRICKLE_SECONDS = 300.0
-_TRICKLE = {}                          # (lane, model) -> when a call was last let through the hold
+TRICKLE_MAX_SECONDS = 3600.0
+_TRICKLE = {}                          # trickle_key -> {"at": last probe, "every": the wait now, "lanes": lanes holding it, "probe": the call awaited, or None}
+_TRICKLE_LINKS = {}                    # (lane, model) -> trickle_key of the held link: how a hold that ends finds its deployment
+_TRICKLE_IDS = {}                      # router deployment id -> trickle_key: how the end of a call finds the probe it answers
+try:
+    import identity                                               # noqa: E402  (provider_map put its directory on the path: one deployment rule)
+except ImportError:                                               # pragma: no cover
+    identity = None
+
+
+def trickle_key(params):
+    """The deployment a held link is: its address and `identity.deployment_key` of its route, so one deployment held on several lanes, or spelled two
+    ways, is one probe stream."""
+    params = params if isinstance(params, dict) else {}
+    model = str(params.get("model") or "")
+    return (str(params.get("api_base") or "").rstrip("/"), identity.deployment_key(model) if identity is not None else model.lower())
+
+
+def _call_id(kwargs):
+    kwargs = kwargs if isinstance(kwargs, dict) else {}
+    for holder in (kwargs, kwargs.get("litellm_params") or {}, kwargs.get("metadata") or {}, kwargs.get("litellm_metadata") or {}):
+        if isinstance(holder, dict) and holder.get("litellm_call_id"):
+            return str(holder["litellm_call_id"])
+    return None
+
+
+# One request, one try per deployment across its chain's groups. The planner keeps one route per deployment in a chain, but the head group's standby
+# (`writer.add_standbys`) is a copy of the lane's first link by design, so a group's row can be the deployment a request already tried in another
+# group of its chain: measured live 2026-11-04, `review`'s standby and `review-fb1` were one hetzner Qwen3.8-27B under one key, and a request whose head
+# was held or cooled tried it twice in a row. The attempts a request made are on its own metadata (`chain_deadline`: the stamped failed links, and the
+# attempt open now when it is not the first); a group's row that is one of them is left out, as a spent provider is, and the router moves on. A retry
+# inside one group is the router's own business and is untouched.
+_SEEN_TWICE = {}                       # (group, model) -> True while it was last said
+
+
+def tried_elsewhere(group, request_kwargs):
+    """`trickle_key`s of the deployments this request already tried in another group of its chain."""
+    kwargs = request_kwargs if isinstance(request_kwargs, dict) else {}
+    out = set()
+    for name in ("litellm_metadata", "metadata"):
+        meta = kwargs.get(name)
+        if not isinstance(meta, dict):
+            continue
+        tag = meta.get("spend_logs_metadata") if isinstance(meta.get("spend_logs_metadata"), dict) else {}
+        records = list(tag.get("rig_failed_links") or []) if isinstance(tag.get("rig_failed_links"), list) else []
+        state = meta.get("rig_chain")
+        if isinstance(state, dict) and (state.get("attempts") or 0) > 0 and isinstance(state.get("link"), dict):
+            records.append(state["link"])
+        for record in records:
+            if isinstance(record, dict) and record.get("model") and str(record.get("group") or "") != str(group or ""):
+                out.add(trickle_key(record))
+    return out
+
+
+def once_per_request(group, deployments, request_kwargs):
+    """`deployments` of `group` without the deployments this request already tried in another group of its chain (`tried_elsewhere`). Fails open."""
+    try:
+        tried = tried_elsewhere(group, request_kwargs)
+        if not tried:
+            return list(deployments)
+        kept = []
+        for deployment in deployments:
+            params = (deployment or {}).get("litellm_params") or {}
+            if trickle_key(params) not in tried:
+                kept.append(deployment)
+            elif not _SEEN_TWICE.get((group, str(params.get("model") or ""))):
+                _SEEN_TWICE[(group, str(params.get("model") or ""))] = True
+                print("quota_gate: %s %s skipped for a request that already tried that deployment in another group of its chain" % (group, params.get("model")))
+        return kept
+    except Exception:                                       # noqa: BLE001 - only ever remove on positive evidence
+        return list(deployments)
+
+
+def _trickle_due(lane, deployment, now, request_kwargs):
+    """True when this call is the held deployment's probe: the wait since its last probe is over. The call is remembered, so its end can set the wait."""
+    params = (deployment or {}).get("litellm_params") or {}
+    key = trickle_key(params)
+    state = _TRICKLE.setdefault(key, {"at": 0.0, "every": TRICKLE_SECONDS, "lanes": set(), "probe": None})
+    state["lanes"].add(lane)
+    _TRICKLE_LINKS[(lane, str(params.get("model") or ""))] = key
+    ident = str(((deployment or {}).get("model_info") or {}).get("id") or "")
+    if ident:
+        _TRICKLE_IDS[ident] = key
+    if now - state["at"] < state["every"]:
+        return False
+    state["at"], state["probe"] = now, _call_id(request_kwargs) or True
+    return True
+
+
+def _trickle_release(lane, model):
+    """The hold of `model` on `lane` ended: the lane lets go of the deployment's probe stream, and the stream goes with the last lane that held it."""
+    key = _TRICKLE_LINKS.pop((lane, model), None)
+    state = _TRICKLE.get(key) if key is not None else None
+    if state is not None:
+        state["lanes"].discard(lane)
+        if not state["lanes"]:
+            del _TRICKLE[key]
+
+
+def trickle_outcome(kwargs, failed):
+    """The end of a call: when it is the probe a held deployment awaits, a failure doubles the deployment's wait (up to TRICKLE_MAX_SECONDS) and an answer
+    sets it back to TRICKLE_SECONDS. The call is found by its router deployment id (else its route and address) and, when both carry one, its call id."""
+    if not _TRICKLE:
+        return
+    kwargs = kwargs if isinstance(kwargs, dict) else {}
+    params = kwargs.get("litellm_params") or {}
+    key = _TRICKLE_IDS.get(str((params.get("model_info") or {}).get("id") or ""))
+    if key is None:
+        route = (params.get("metadata") or {}).get("deployment")
+        key = trickle_key({"model": route, "api_base": params.get("api_base") or kwargs.get("api_base")}) if route else None
+    state = _TRICKLE.get(key) if key is not None else None
+    if state is None or state["probe"] is None:
+        return
+    call = _call_id(kwargs)
+    if state["probe"] is not True and call is not None and call != state["probe"]:
+        return
+    state["probe"] = None
+    state["every"] = min(state["every"] * 2, TRICKLE_MAX_SECONDS) if failed else TRICKLE_SECONDS
 
 
 def _pinned_call(request_kwargs):
@@ -544,8 +664,9 @@ def _other_link_usable(group, held, spent, now):
 def failing_filter(group, deployments, now=None, request_kwargs=None, spent=None):
     """`deployments` of the group `group` without the links `model-plan --adapt` marks failing on its lane (`live_timeout.failing_links`: config.yaml at call time, so a mark
     or its clearing is seen within READ_EVERY seconds, with no re-plan and no restart). The call goes to the next link of the chain: an empty list is the no-deployment answer the router
-    moves on from, as for a spent provider. The hold is half open: one call per TRICKLE_SECONDS per (lane, link) is let through so the mark sees fresh evidence (and never a call
-    that has a pin, `_pinned_call`); a lane whose every link is marked, or whose other links are all spent or held, holds none (the last live link is never skipped). The mark's own
+    moves on from, as for a spent provider. The hold is half open: one call per held deployment is let through when its wait is over (TRICKLE_SECONDS, doubling per failed
+    probe up to TRICKLE_MAX_SECONDS: `trickle_outcome`) so the mark sees fresh evidence (and never a call that has a pin, `_pinned_call`); a lane whose every link is marked,
+    or whose other links are all spent or held, holds none (the last live link is never skipped). The mark's own
     clearing rules (dwell, restore margin, max age: `latency_plan.failing_verdict`) end the hold. One journal line per change. Fails open: on any error the list is returned whole."""
     try:
         if live_timeout is None:
@@ -555,7 +676,7 @@ def failing_filter(group, deployments, now=None, request_kwargs=None, spent=None
         held = live_timeout.failing_links(group, now)
         for name in [name for name in _FAILING_SAID if name[0] == lane and name[1] not in held]:
             del _FAILING_SAID[name]
-            _TRICKLE.pop(name, None)
+            _trickle_release(*name)
             print("quota_gate: hold %s %s ends - it no longer fails its calls on the lane" % name)
         usable = None
         kept = []
@@ -566,13 +687,13 @@ def failing_filter(group, deployments, now=None, request_kwargs=None, spent=None
                 continue
             if not _FAILING_SAID.get((lane, model)):
                 _FAILING_SAID[(lane, model)] = True
-                print("quota_gate: hold %s %s - it fails its recent calls on the lane (`model-plan --adapt`); one call in %d s still goes there, the rest to the next link" % (lane, model, TRICKLE_SECONDS))
+                print("quota_gate: hold %s %s - it fails its recent calls on the lane (`model-plan --adapt`); one probe call per deployment every %d s (doubling while "
+                      "it fails, up to %d s) still goes there, the rest to the next link" % (lane, model, TRICKLE_SECONDS, TRICKLE_MAX_SECONDS))
             if usable is None:
                 usable = _other_link_usable(group, held, spent, now)
             if not usable:
                 kept.append(deployment)                         # the lane's last live link
-            elif not _pinned_call(request_kwargs) and now - _TRICKLE.get((lane, model), 0.0) >= TRICKLE_SECONDS:
-                _TRICKLE[(lane, model)] = now
+            elif not _pinned_call(request_kwargs) and _trickle_due(lane, deployment, now, request_kwargs):
                 kept.append(deployment)                         # the probe
         return kept
     except Exception:                                       # noqa: BLE001 - the mark may only ever remove a link on positive evidence
@@ -1096,6 +1217,10 @@ class QuotaGate(CustomLogger):
         except Exception:                                   # noqa: BLE001 - learning is a bonus
             pass
         try:
+            trickle_outcome(kwargs, failed=True)            # a held deployment's probe failed: its next one waits twice as long
+        except Exception:                                   # noqa: BLE001
+            pass
+        try:
             if key_health is not None:
                 key_health.on_failure(kwargs)               # a 401, or a 403 that says the KEY: one more count for its provider
         except Exception:                                   # noqa: BLE001
@@ -1107,6 +1232,10 @@ class QuotaGate(CustomLogger):
     def _release_on_success(self, kwargs):
         try:
             self._hold_from(kwargs or {}, (kwargs or {}).get("litellm_params") or {}, failed=False)
+        except Exception:                                   # noqa: BLE001
+            pass
+        try:
+            trickle_outcome(kwargs, failed=False)           # a held deployment's probe answered: its probes are every TRICKLE_SECONDS again
         except Exception:                                   # noqa: BLE001
             pass
         try:
@@ -1279,6 +1408,7 @@ class QuotaGate(CustomLogger):
             spent = self._verdict()
             kept = [d for d in healthy_deployments if keep(d, spent)] if spent else healthy_deployments
             kept = failing_filter(model, kept, request_kwargs=request_kwargs, spent=spent)                  # a link marked failing on its lane is held out, as a spent provider is (the lane's last live link excepted)
+            kept = once_per_request(model, kept, request_kwargs)            # a deployment this request already tried in another group of its chain
             return await meter_gate(kept) if call_meter is not None else kept      # the counter is read at once, not from the 20 s verdict
         except Exception:                                   # noqa: BLE001 - never remove on an error
             return healthy_deployments

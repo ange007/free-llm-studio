@@ -326,6 +326,9 @@ print("-- deployment_key: the ids one endpoint accepts for one deployment")
 dkey = identity.deployment_key
 check("a directory that only repeats the family is no part of the deployment", dkey("Qwen/Qwen3.8-27B") == dkey("Qwen3.8-27B") == "qwen3.8-27b", dkey("Qwen/Qwen3.8-27B"))
 check("... with a one- or two-letter word after it (`-ai`)", dkey("deepseek-ai/DeepSeek-V4-Pro") == "deepseek-v4-pro")
+check("... or those letters run on to the family's (`mistralai/mistral-large`: the review of 2026-11-04 found it missed)",
+      dkey("mistralai/mistral-large-4-0") == dkey("mistral-large-4-0") == "mistral-large-4-0" and dkey("openai/mistralai/Mistral-Large-4-0") == "openai/mistral-large-4-0")
+check("... but not three or more (`stepfun/step-5`, `acmefun/acme3`: another owner)", dkey("stepfun/step-5-preview") == "stepfun/step-5-preview" and dkey("acmefun/acme3") == "acmefun/acme3")
 check("a directory that names another owner stays: another family, a longer word after the family, another word first",
       (dkey("google/gemma-3-27b"), dkey("openai/gpt-oss-120b"), dkey("unsloth/Qwen3-8B"), dkey("Qwen-Ambassador/Qwen3.8-27B"), dkey("meta-llama/Llama-3.3-70B"), dkey("stepfun-ai/step-5-preview")) ==
       ("google/gemma-3-27b", "openai/gpt-oss-120b", "unsloth/qwen3-8b", "qwen-ambassador/qwen3.8-27b", "meta-llama/llama-3.3-70b", "stepfun-ai/step-5-preview"))

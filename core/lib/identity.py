@@ -358,10 +358,10 @@ _LETTERS, _PARTS = re.compile(r"[a-z]{4,}"), re.compile(r"[^a-z0-9]+")
 
 
 def _repeats(org, name):
-    """True when the directory `org` only repeats the family `name` starts with (`acme/acme3-7b`, `acme-ai/acme-3`): the directory's first word is
-    the name's leading letters (four or more) and any word after it is one or two letters. `acme-labs/acme3` and `lab/acme3` are other owners."""
+    """True when the directory `org` only repeats the family `name` starts with (`acme/acme3-7b`, `acme-ai/acme-3`, `acmeai/acme-3`): its first word is the
+    name's leading letters (four or more), alone or with one or two run on, and any later word is one or two letters. `acme-labs`, `acmefun`, `lab` are others."""
     lead, words = _LETTERS.match(name), [word for word in _PARTS.split(org) if word]
-    return bool(lead and words) and words[0] == lead.group() and all(len(word) <= 2 for word in words[1:])
+    return bool(lead and words) and words[0].startswith(lead.group()) and len(words[0]) <= len(lead.group()) + 2 and all(len(w) <= 2 for w in words[1:])
 
 
 def deployment_key(upstream_id, who=None):

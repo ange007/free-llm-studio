@@ -1,3 +1,3 @@
-commit 048b20eb207ad7dd13f715672455f774a2d09dd5
-tree aaf478189aaae5aac8a1be503a839f87d6bb6123
-subject failing-head hold: half open, one probe call per 5 minutes per link, never a pinned call; the last live link stays usable
+commit 8a8e0f54a078c9b2d5f4e8d748a5f836f6c0227f
+tree 39ac7086f176993cab867bc573ae8e26143228f1
+subject quota_gate: a request tries a deployment once across its chain's groups (the head group's standby is a copy of -fb1)

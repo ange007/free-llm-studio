@@ -12,8 +12,11 @@ Plain assertions, no pytest, no litellm, no network, every store in a scratch di
      that is marked are kept; the journal says it once
   3. it is used again when the mark clears, by the mark's own rules: not before the dwell, after it on a recovered share (`latency_plan.failing_verdict`, real marks from `adapt_cfg`)
   4. fail open: an unreadable config, a missing `live_timeout`, a router that hands in odd deployments - the list is returned whole
-  6. the hold is half open (a circuit breaker): one call per `TRICKLE_SECONDS` per (lane, link) is let through so the mark sees fresh evidence and clears when the route answers; a call that
-     already has a pin is never the probe; a lane whose other links are spent keeps the marked link usable
+  6. the hold is half open (a circuit breaker): one call per `TRICKLE_SECONDS` per held deployment is let through so the mark sees fresh evidence and clears when the route answers; a call
+     that already has a pin is never the probe; a lane whose other links are spent keeps the marked link usable
+  8. one request tries a deployment once across the groups of its chain (`once_per_request`): the head group's standby is a copy of `-fb1`
+  7. one probe stream per deployment (`trickle_key`: address + `identity.deployment_key`), however many lanes hold it; the wait doubles per failed probe up to `TRICKLE_MAX_SECONDS` and
+     an answered probe sets it back; only the probe's own end counts; the stream goes with the last lane's hold
   5. `quota-replan` asks no replan on a mark (the chain order does not change on one either: the planner does not read it, tests/head-failing.py): `--adapt` exits 0 (tests/adapt-slow-no-replan.py), `run_adapt` and `tick`
      run no planner whatever an old `--adapt` would have said
 """
@@ -278,6 +281,102 @@ try:
     lp.adapt_cfg(stuck, lp.build_stats(spend(36, 1, NOW - 600), {}), NOW, fail_rules=RULES)
     lp.adapt_cfg(stuck, lp.build_stats([[HEAD, later - 60, None, "code"], [HEAD, later - 360, None, "code"]], {}), later, fail_rules=RULES)
     check("a probe that still fails keeps the mark: the hold stays", lp.failing(stuck) == {("code", HEAD): True})
+
+    # ---- 7. one probe stream per deployment, backing off ------------------------------------------------------------------------------
+    print("7. one probe stream per deployment, and it backs off while the probes fail")
+    quota_gate._TRICKLE.clear()
+    quota_gate._TRICKLE_LINKS.clear()
+    quota_gate._FAILING_SAID.clear()
+    write(mark(mark(config(), "code", HEAD), "strong", HEAD))
+    check("fixture: the head is held on two lanes", live_timeout.failing_of(mark(mark(config(), "code", HEAD), "strong", HEAD)) == {"code": {HEAD}, "strong": {HEAD}})
+    check("one deployment held on two lanes is one probe stream: the second lane's call in the same wait is not a probe",
+          probe(T0) == [HEAD] and probe(T0 + 1, group="strong") == [] and probe(T0 + 301, group="strong") == [HEAD])
+    quota_gate._TRICKLE.clear()
+    spelled = "openai/Vendor/Vendor3-7B"
+    other = "openai/Vendor3-7B"
+    check("two spellings of one deployment at one address are one stream (identity.deployment_key)",
+          quota_gate.trickle_key({"model": spelled, "api_base": "https://x.example/v1/"}) == quota_gate.trickle_key({"model": other, "api_base": "https://x.example/v1"})
+          and quota_gate.trickle_key({"model": other, "api_base": "https://y.example/v1"}) != quota_gate.trickle_key({"model": other, "api_base": "https://x.example/v1"}))
+
+    def event(model=HEAD, call=None):
+        kwargs = {"litellm_params": {"model": model, "model_info": {"id": "id-" + model}}}
+        if call:
+            kwargs["litellm_call_id"] = call
+        return kwargs
+
+    def schedule(outcomes, start=T0, step=10.0, hours=6):
+        """The instants a call every `step` s for `hours` is let through, each probe's end reported as the next of `outcomes` (True = failed)."""
+        quota_gate._TRICKLE.clear()
+        let, at, left = [], start, list(outcomes)
+        while at < start + hours * 3600:
+            if probe(at) == [HEAD]:
+                let.append(at - start)
+                if left:
+                    quota_gate.trickle_outcome(event(), failed=left.pop(0))
+            at += step
+        return let
+
+    failing = schedule([True] * 100)
+    gaps = [round(b - a) for a, b in zip(failing, failing[1:])]
+    check("each probe that fails doubles the wait from 300 s: 600, 1200, 2400 s, then 3600 s at most", gaps[:5] == [600, 1200, 2400, 3600, 3600], str(gaps[:8]))
+    check("...6 hours of a dead deployment cost 8 probes, against 72 at one every 5 minutes", len(failing) == 8, str(len(failing)))
+    answering_ = schedule([False] * 100)
+    check("a deployment whose probes answer stays at one probe every 300 s, so the streak rule's two answers come in 10 minutes",
+          [round(b - a) for a, b in zip(answering_, answering_[1:])][:5] == [300] * 5)
+    mixed = schedule([True, True, True, False, True])
+    mixed_gaps = [round(b - a) for a, b in zip(mixed, mixed[1:])]
+    check("an answer sets the wait back to 300 s; the next failure starts doubling from there", mixed_gaps[:5] == [600, 1200, 2400, 300, 600], str(mixed_gaps[:7]))
+    quota_gate._TRICKLE.clear()
+    probe(T0, {"litellm_call_id": "probe-1"})
+    quota_gate.trickle_outcome(event(call="another-call"), failed=True)
+    check("the end of another call (a last-live-link call, another lane's) is not the probe's: the wait stays", quota_gate._TRICKLE[quota_gate.trickle_key(dep(HEAD)["litellm_params"])]["every"] == 300)
+    quota_gate.trickle_outcome(event(call="probe-1"), failed=True)
+    check("...the probe's own end is", quota_gate._TRICKLE[quota_gate.trickle_key(dep(HEAD)["litellm_params"])]["every"] == 600)
+    gate = quota_gate.QuotaGate()
+    probe(T0 + 700, {"litellm_call_id": "probe-2"})
+    gate._release_on_success(event(call="probe-2"))
+    check("the proxy's success callback reports it: an answered probe sets the wait back", quota_gate._TRICKLE[quota_gate.trickle_key(dep(HEAD)["litellm_params"])]["every"] == 300)
+    probe(T0 + 1100, {"litellm_call_id": "probe-3"})
+    gate._learn_from_failure(event(call="probe-3"))
+    check("...and the failure callback a failed one", quota_gate._TRICKLE[quota_gate.trickle_key(dep(HEAD)["litellm_params"])]["every"] == 600)
+    write(mark(config(), "strong", HEAD))
+    probe(T0 + 5000)
+    write(config())
+    probe(T0 + 5001)
+    probe(T0 + 5002, group="strong")
+    check("the stream goes when no lane holds the deployment any more", quota_gate.trickle_key(dep(HEAD)["litellm_params"]) not in quota_gate._TRICKLE, str(quota_gate._TRICKLE))
+
+    # ---- 8. one try per deployment across a request's chain ---------------------------------------------------------------------------
+    print("8. a request tries a deployment once across the groups of its chain")
+    quota_gate._TRICKLE.clear()
+    write(config())
+    QWEN = "openai/Vendor/Vendor3.8-27B"
+    base = "https://h.example/api/v1"
+
+    def row_of(model, at=base):
+        return {"litellm_params": {"model": model, "api_base": at}, "model_info": {"id": "id-" + model}}
+
+    def request(*links, open_link=None):
+        """A request's metadata as chain_deadline leaves it: its stamped failed links, and the attempt open now."""
+        meta = {"spend_logs_metadata": {"rig_failed_links": [dict(link) for link in links]}}
+        if open_link:
+            meta["rig_chain"] = {"attempts": 1 + len(links), "link": dict(open_link)}
+        return {"metadata": meta}
+
+    standby = {"model": QWEN, "group": "review", "api_base": base}
+    got = asyncio.run(quota_gate.QuotaGate().async_filter_deployments("review-fb1", [row_of(QWEN)], [], request_kwargs=request(open_link=standby)))
+    check("the head group's standby failed on a request: the same deployment in `-fb1` is not tried again, the router moves on", got == [], str(got))
+    check("...spelled the other way it is the same deployment", quota_gate.once_per_request("review-fb1", [row_of("openai/Vendor3.8-27B")], request(open_link=standby)) == [])
+    check("...also when it failed two links back (a stamped failed link)",
+          quota_gate.once_per_request("review-fb2", [row_of(QWEN)], request(standby, open_link={"model": SECOND, "group": "review-fb1"})) == [])
+    check("another deployment of the group is kept", [d["litellm_params"]["model"] for d in quota_gate.once_per_request("review-fb1", [row_of(QWEN), row_of(THIRD, "")],
+                                                                                                                      request(open_link=standby))] == [THIRD])
+    check("the same model at another address is another deployment", quota_gate.once_per_request("review-fb1", [row_of(QWEN, "https://other.example/v1")],
+                                                                                                   request(open_link=standby)) != [])
+    check("a retry inside the same group is the router's: not removed", quota_gate.once_per_request("review", [row_of(QWEN)], request(open_link=standby)) != [])
+    check("a request's first attempt, or a request with no metadata, keeps everything",
+          quota_gate.once_per_request("review", [row_of(QWEN)], {"metadata": {"rig_chain": {"attempts": 0, "link": standby}}}) != []
+          and quota_gate.once_per_request("review-fb1", [row_of(QWEN)], None) != [] and quota_gate.once_per_request("review-fb1", [row_of(QWEN)], {"metadata": "x"}) != [])
 
     # ---- 5. no reorder, no replan --------------------------------------------------------------------------------------------------------
     print("5. the order does not change and quota-replan asks no replan")

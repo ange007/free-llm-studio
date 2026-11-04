@@ -3,6 +3,22 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-04 — a held deployment is probed once for every lane and less while it stays dead; a request tries a deployment once
+
+Measured on the reference gateway after the hold went live (2026-11-03 21:58-23:59 UTC): 29 calls reached held links in 9.2 held link-hours (3.2 an
+hour), 600 s of callers' time lost to the ones that failed; the second review measured probes timing out at the full head timeout (9 x 151 s on one
+lane in 91 min) and one dead deployment held on five lanes as five probe streams. Live at 23:28 UTC `review`'s standby (a copy of `-fb1`, by design)
+and `review-fb1` were one hetzner Qwen3.8-27B under one key: a request whose head was held or cooled tried it twice in a row.
+
+* **`quota_gate.trickle_key`**: the probe stream is per deployment (address + `identity.deployment_key`), not per (lane, link); **the wait doubles with
+  every failed probe** from `TRICKLE_SECONDS` (300) to `TRICKLE_MAX_SECONDS` (3600) and goes back to 300 on an answered one (`trickle_outcome`, from the
+  proxy's own success and failure callbacks; only the probe's own end counts). A dead deployment: 8 probes in 6 hours, against 72. The mark and its
+  clearing rules are unchanged (two answered probes 5 minutes apart still clear it).
+* **`quota_gate.once_per_request`**: a group's row that is a deployment the request already tried in another group of its chain (`chain_deadline`'s
+  stamped failed links and its open attempt) is left out, as a spent provider is; a retry inside one group is untouched.
+* **`identity.deployment_key`**: a directory that runs one or two letters on the family (`mistralai/mistral-large-4-0`) is the bare id's deployment.
+* `tests/failing-head-hold.py` (sections 7, 8), `tests/identity-corpus.py`.
+
 ## 2026-11-03 — a failing head is a gateway hold at call time, not a reason to reorder a chain
 
 Measured on the reference gateway (7 days to 2026-11-03): the planner changed the heads of the main lanes 26-37 times a day, and the failing mark was one of the loop's inputs - a head carries the load, collects the
