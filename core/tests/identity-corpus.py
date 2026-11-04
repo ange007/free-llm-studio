@@ -361,7 +361,7 @@ word_lists = [[e.value for e in n.elts if isinstance(e, ast.Constant)] for n in 
 check("no list, tuple or set literal holds two of the model words", not [w for w in word_lists if len([x for x in w if x in words]) >= 2], word_lists)
 check("no string is an alternation of words", not [s for s in literals if len(re.findall(r"[A-Za-z0-9]+(?:\|[A-Za-z0-9]+){2,}", s))], [s for s in literals if "|" in s])
 imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-check("stdlib and rating_match only, no file, environment or process", imported <= {"collections", "fnmatch", "hashlib", "json", "re", "urllib.parse", "rating_match"}
+check("stdlib, rating_match and key_slots only, no file, environment or process", imported <= {"collections", "fnmatch", "hashlib", "json", "re", "urllib.parse", "rating_match", "key_slots"}
       and not re.search(r"\bopen\(|\bos\.|subprocess|getenv", source.replace("os.environ/", "")), imported)       # `os.environ/X` is how a config writes a value, not a read
 check("the module stays small", len(source.splitlines()) <= 500, len(source.splitlines()))
 

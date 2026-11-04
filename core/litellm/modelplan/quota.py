@@ -273,7 +273,8 @@ def settled_free(row, prov, free_accounts, now=None):
     if quota_state is not None:
         if "rows" not in _state.QUOTA_KINDS:
             _state.QUOTA_KINDS["rows"] = quota_state.load_kinds(gateway_store.store_path("quota-state", gateway_store.CONFIG))
-        kind = quota_state.kind_of(_state.QUOTA_KINDS["rows"], provider_map.env_of(prov) or "-", row.get("id"), now)
+        kind = next((found for found in (quota_state.kind_of(_state.QUOTA_KINDS["rows"], key, row.get("id"), now)
+                                         for key in (_stores.keys_held(prov) or ("-",))) if found), None)     # the first key's reading first, then another key's
         if kind:
             return kind == "free"
     return free_account(prov, free_accounts) or provider_map.is_local(prov)

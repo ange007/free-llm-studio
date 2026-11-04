@@ -406,9 +406,8 @@ def _tier_covers(entry, product):
 
 
 def _kind(kinds, entry, ids):
-    key = None if entry.get("secret") is False else (entry.get("env") or [None])[0]
-    for ident in ids if key and kinds else ():
-        found = kinds.get("%s|%s" % (key, ident))
+    import key_slots                                      # every key of the provider, the first first: a kind is the account's answer (loaded like rating_match)
+    for found in (kinds.get("%s|%s" % (key, ident)) for key in (key_slots.key_names(entry) if kinds else ()) for ident in ids):
         found = found.get("kind") if isinstance(found, dict) else found
         if found in ("free", "paid"):
             return found

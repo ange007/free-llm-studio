@@ -512,7 +512,12 @@ def learned_row(prov, model_id):
     no module, or a row nobody has confirmed for a month is None - the declared capacity then stands."""
     if plan_limits is None or not _state.LEARNED:
         return None
-    return plan_limits.row_for(_state.LEARNED, provider_map.env_of(prov) or plan_limits.KEYLESS, model_id, time.time())
+    now = time.time()
+    for key in _stores.keys_held(prov) or (plan_limits.KEYLESS,):          # the first key's row first, then another key's (one model, several keys)
+        row = plan_limits.row_for(_state.LEARNED, key, model_id, now)
+        if row is not None:
+            return row
+    return None
 
 
 def learned_refused(row):

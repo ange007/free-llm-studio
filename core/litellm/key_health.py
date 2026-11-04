@@ -16,6 +16,9 @@ What is here:
     the window must not be what clears it). Each row remembers the fingerprint of the key it was learned under: a new key
     is a new row.
   * `invalid(row)` - the verdict `provider-state` publishes as the state `key_invalid`.
+  * A provider that holds several keys (`key_slots`) has a row per key (`row_id`): its first key's row is filed under the basket as
+    before, a second key's under `basket|NAME`. A success on one key ends only that key's episode; `provider-state` judges the provider by
+    its first key and tells the owner once about any other key that is refused.
 
 The gateway's quota gate calls `on_failure` / `on_success` from its failure and success hooks (the router fires them for every
 attempt, including the ones a fallback then hides); `provider-state` reads the verdict, probes a flagged provider to learn when it
@@ -27,6 +30,11 @@ import hashlib
 import os
 import re
 import time
+
+try:
+    import key_slots                                              # (the names of a provider's several keys; the library its importers put on the path)
+except ImportError:                                               # pragma: no cover - a library older than them: one row per provider
+    key_slots = None
 
 
 WINDOW_S = 30 * 60        # auth failures count when they fall inside this window ...
@@ -194,12 +202,29 @@ def _rows(now):
     return _view["rows"]
 
 
+def row_id(basket, name=None):
+    """The store's name for the row of one key: the provider's basket for its first key (as it has always been), `basket|NAME` for a second
+    (third, ...) key (`key_slots.slot_of`), so a key that works never ends the episode of one that is refused, and each is judged alone."""
+    other = bool(name) and key_slots is not None and key_slots.slot_of(name)[1] > 1
+    return "%s|%s" % (basket, name) if other else basket
+
+
 def _call(kwargs):
-    """`(basket, fingerprint)` of the upstream call an event describes, or (None, "") for one that names no provider or no key."""
+    """`(row id, fingerprint)` of the upstream call an event describes (`row_id`: the key's NAME is found from its value in the environment),
+    or (None, "") for one that names no provider or no key."""
     import provider_map
     params = (kwargs or {}).get("litellm_params") or {}
     basket = provider_map.basket_of_params(params)
-    return basket, fingerprint((kwargs or {}).get("api_key") or params.get("api_key"))
+    value = (kwargs or {}).get("api_key") or params.get("api_key")
+    if not basket:
+        return basket, fingerprint(value)
+    fp = fingerprint(value)
+    if fp not in _NAMES:                                          # by fingerprint: the value itself is never a key of anything kept
+        _NAMES[fp] = key_slots.key_name(value, os.environ) if key_slots is not None else None
+    return row_id(basket, _NAMES[fp]), fp
+
+
+_NAMES = {}                           # key fingerprint -> the env var NAME holding it (None: none found)
 
 
 def on_failure(kwargs, now=None):

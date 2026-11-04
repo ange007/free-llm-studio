@@ -45,6 +45,10 @@ import provider_map                                                # noqa: E402
 import gateway_store                                               # noqa: E402
 import day_window                                                  # noqa: E402  (the day a provider counts its allowance in)
 try:
+    import key_slots                                              # noqa: E402  (the names of a provider's several keys)
+except ImportError:                                               # pragma: no cover - a library older than them: one key each
+    key_slots = None
+try:
     import model_throttle                                         # noqa: E402  (what a model's own 429s say it may be sent)
     import plan_limits                                            # noqa: E402  (the learned limits: no module, nothing learned)
 except ImportError:                                               # pragma: no cover - the proxy has it beside this file
@@ -91,6 +95,27 @@ def learned(now=None):
                    lambda: (plan_limits.load() if plan_limits is not None else {}))
 
 
+def keys_of(key):
+    """`key`, then the other keys of its provider this process's environment holds (`key_slots.key_slots` of its first name): whose learned
+    rows stand for `key` while it has none of its own. A limit the provider counts per key is the same figure on each key, so a second key
+    is paced and held from the first one's readings instead of learning them again from its own 429s; each key's calls are still counted
+    on its own (`call_meter`). One key: `(key,)`."""
+    if not key or key == "-" or key_slots is None:
+        return (key,)
+    first, _slot = key_slots.slot_of(key)
+    return (key,) + tuple(name for name in key_slots.key_slots(first) if name != key and os.environ.get(name))
+
+
+def learned_row(key, model, now):
+    """The believed learned row of (`key`, `model`), else of the first other key of its provider (`keys_of`) that has one, else None."""
+    store = learned(now)
+    for name in keys_of(key):
+        row = plan_limits.row_for(store, name, model, now)
+        if row is not None:
+            return row
+    return None
+
+
 def figure(value):
     """A per-minute figure as a positive int; absent, 0 or not a number is no figure."""
     try:
@@ -129,7 +154,7 @@ def account_rpm(basket, key, now=None, pol=None):
             found.append((figure(rows[name]), "providers.yaml provider_rpm"))
             break
     if plan_limits is not None:
-        value = plan_limits.key_minute_limit(learned(now), key, now)
+        value = next((v for v in (plan_limits.key_minute_limit(learned(now), name, now) for name in keys_of(key)) if v), None)
         if value:
             found.append((value, "what the provider's own 429s said"))
     if not found:
@@ -143,7 +168,7 @@ def throttle(key, model, now=None):
     if plan_limits is None or not key or key == "-" or not model:
         return {}
     now = time.time() if now is None else now
-    return plan_limits.throttle_of(learned(now), key, model, now)
+    return next((found for found in (plan_limits.throttle_of(learned(now), name, model, now) for name in keys_of(key)) if found), {})
 
 
 DAY_PACE_MODES = ("on", "off")
@@ -171,7 +196,7 @@ def day_cap(key, basket, model, now=None):
     if plan_limits is None or not key or key == "-" or not model:
         return None
     now = time.time() if now is None else now
-    row = plan_limits.row_for(learned(now), key, model, now)
+    row = learned_row(key, model, now)                            # a second key is paced by its first key's day until its own 429s say otherwise
     limit = (((row or {}).get("limits") or {}).get("requests") or {}).get("day")
     if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0 or plan_limits.unusable(row, now):
         return None
@@ -206,8 +231,11 @@ def caps(key, basket, now=None, model=None):
 
 
 def _throttle_row(key, model, now):
-    row = plan_limits.row_for(learned(now), key, model, now) or {}
-    return row.get("throttle") or {}
+    for name in keys_of(key):
+        row = plan_limits.row_for(learned(now), name, model, now) or {}
+        if row.get("throttle"):
+            return row["throttle"]
+    return {}
 
 
 def published(path=None):

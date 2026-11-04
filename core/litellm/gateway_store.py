@@ -56,6 +56,10 @@ for _dir in (os.path.dirname(os.path.abspath(__file__)), _LIB):
         sys.path.insert(0, _dir)
         break
 import filestore as _fs                                           # noqa: E402
+try:
+    import key_slots                                              # noqa: E402  (the names a provider's several keys go by: `key_twins`)
+except ImportError:                                               # pragma: no cover - a host without the library writes rows as they are
+    key_slots = None
 
 try:                                  # the proxy imports this module for the JSON stores; the config helpers need yaml
     import yaml
@@ -190,6 +194,9 @@ def lane_chain(cfg, lane):
     the links (`chain_links`), and the mirrors come back separately because whatever reorders the chain rewrites them.
     """
     entries = cfg.get("model_list") or []
+    twins = twin_rows(entries)
+    if twins:                                                     # a second key's row is its first key's step, not a step or a standby of its own
+        entries = [e for e in entries if id(e) not in twins]
     group = sorted((e for e in entries if str(e.get("model_name")) == lane),
                    key=lambda e: -int((e.get("litellm_params") or {}).get("weight") or 0))
     rows = [e for link in chain_links(cfg, lane) for e in entries if str(e.get("model_name")) == link]
@@ -255,6 +262,72 @@ def served_names(cfg):
 def _identity(entry):
     params = entry.get("litellm_params") or {}
     return (str(params.get("model") or ""), str(params.get("api_base") or ""), str(params.get("api_key") or ""))
+
+
+# ------------------------------------------------------------------------------------------------ several keys
+# A provider may hold several keys (`key_slots`: its key's name, then `_2` .. `_9`). The planner and every other writer place the
+# row under the FIRST key; this door adds a copy of it under each other key `.env` sets - the same `model_name` and params, another
+# `api_key` - so the router spreads the group's calls over the keys and each key is counted and held by its own name (`quota_gate`). The
+# copies are no rows of anyone's: every write takes them out and makes them again from their first key's row (`key_twins`), and
+# `lane_chain` leaves them out, so a chain, its standby and its order read as with one key. With one key nothing here changes a byte.
+def _key_var(row):
+    key = str(((row or {}).get("litellm_params") or {}).get("api_key") or "")
+    return key.split("os.environ/", 1)[1].strip() if key.startswith("os.environ/") else ""
+
+
+def _route_of(row, name):
+    params = (row or {}).get("litellm_params") or {}
+    return (name, str(params.get("model") or ""), str(params.get("api_base") or ""))
+
+
+def twin_rows(rows):
+    """`{id(row)}` of the rows that are another key's copy of a row under a first key: the key is slot 2+ of a name (`key_slots.slot_of`)
+    and some row carries the same route and address under that first name. A lone `_2` key with no such row is a row of its own."""
+    if key_slots is None:
+        return set()
+    seconds = [(row, key_slots.slot_of(_key_var(row))) for row in rows if isinstance(row, dict) and key_slots.slot_of(_key_var(row))[1] > 1]
+    if not seconds:
+        return set()
+    firsts = {_route_of(row, _key_var(row)) for row in rows if isinstance(row, dict) and _key_var(row) and key_slots.slot_of(_key_var(row))[1] == 1}
+    return {id(row) for row, (first, _slot) in seconds if _route_of(row, first) in firsts}
+
+
+def env_present(path=None):
+    """The names the gateway's `.env` (beside the config `path`) gives a value; None when it cannot be read - then no key's row is added
+    or taken away. Names only: a value never leaves this function."""
+    try:
+        import envfile
+        text = _fs.read_text(os.path.join(os.path.dirname(os.path.abspath(path or CONFIG)), ".env"), default=None)
+        return None if text is None else {name for name, value in envfile.parse(text).items() if str(value or "").strip()}
+    except Exception:                                             # noqa: BLE001 - unreadable: the rows stay as they are
+        return None
+
+
+def key_twins(cfg, present):
+    """Make `cfg`'s rows one per key: the copies of a row under its provider's other keys are taken out, and every row under a first key
+    gets a copy, right behind it, for each other slot of that key `present` names (`.env`, `env_present`). True when the list changed.
+    `present` None changes nothing."""
+    rows = cfg.get("model_list") if isinstance(cfg, dict) else None
+    if key_slots is None or present is None or not isinstance(rows, list):
+        return False
+    twins = twin_rows(rows)
+    out = []
+    for row in rows:
+        if id(row) in twins:
+            continue
+        out.append(row)
+        name = _key_var(row)
+        if not name or key_slots.slot_of(name)[1] > 1:
+            continue
+        for other in key_slots.key_slots(name)[1:]:
+            if other in present:
+                copy_ = copy.deepcopy(row)
+                copy_["litellm_params"]["api_key"] = "os.environ/" + other
+                out.append(copy_)
+    if out == rows:
+        return False
+    cfg["model_list"] = out
+    return True
 
 
 def _steps(cfg, lane):
@@ -384,6 +457,7 @@ def write_config(cfg, why, path=None, before=None, lanes=None, preserve_order=Tr
         if problems:
             raise Refused(problems)
         stamp_heads(before, cfg, time.time())                      # every writer: a head placed by a repair holds its tenure too
+    key_twins(cfg, env_present(path))                              # every writer: a row per key the provider holds (after the stamps, which the copies carry)
     text = header + yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
     yaml.safe_load(text)                                          # refuse to produce something the proxy cannot parse
     _backup(path, why, backup)

@@ -572,6 +572,37 @@ def key_check(item, basket, keys, touched, refusal, now):
     return row if key_health.invalid(row) else None
 
 
+def other_keys(item, basket, keys, touched, present, now, quiet=False):
+    """`[{"slot", "name", "invalid", "code", "error"}]` for every key this provider holds (`key_slots.keys_held`), when it holds more than one;
+    [] otherwise. The first key is judged by `key_check` (its row decides the provider's state); a second key's row (`key_health.row_id`) is
+    dropped when that key was replaced, removed or its episode went stale, and an open episode is told to the owner ONCE - the provider keeps
+    working through its other keys, so its state does not change. No value is read but to fingerprint it."""
+    key_slots = key_health.key_slots
+    if key_slots is None:                                         # a library older than several keys
+        return []
+    held = key_slots.keys_held(item, present)
+    out = []
+    for slot, name in enumerate(key_slots.key_slots(held[0]) if held else (), 1):
+        rid = key_health.row_id(basket, name)
+        row = keys.get(rid) if slot > 1 else keys.get(basket)
+        if slot > 1 and row is not None and (name not in held or row.get("key") != key_health.fingerprint(env_value(name)) or key_health.expired(row, now)):
+            del keys[rid]
+            touched.add(rid)
+            row = None
+        if name not in held:
+            continue
+        bad = key_health.invalid(row)
+        out.append({"slot": slot, "name": name, "invalid": bad, "code": (row or {}).get("code") if bad else None,
+                    "error": (row or {}).get("error") if bad else None})
+        if slot > 1 and bad and not row.get("noticed") and not quiet:
+            text = "provider %s: its key %s is rejected (%s) - the provider works through its other keys; replace or remove this one on the providers page" % (
+                item["id"], name, row.get("code") or "unauthorized")
+            if hook.notify(text, "key-health", urgent=True, kind="key-invalid-" + rid, category="models"):
+                row["noticed"] = now
+                touched.add(rid)
+    return out if len(out) > 1 else []
+
+
 def tell_owner(name, basket, row):
     """The ONE notice of an episode (`row["noticed"]` says it was sent). True when the hook kept it or it was recorded locally."""
     if hook.notify(key_health.notice_text(name, row), "key-health", urgent=True, kind="key-invalid-" + basket, category="models"):
@@ -736,6 +767,10 @@ def main():
             "state": state,
             "answers": bool(answers),
         }
+        if key_health and needs_key and key_present and not signin_state and not local_state:
+            several = other_keys(item, basket, keys, touched, present, out["written"], quiet=args.print)
+            if several:                                # a provider with one key carries no `keys` field: its row reads as it always did
+                out["providers"][item["id"]]["keys"] = several
         if held:
             out["providers"][item["id"]]["key_error"] = {"code": held.get("code"), "error": held.get("error"), "since": held.get("since")}
             if not held.get("noticed") and not args.print and tell_owner(item["id"], basket, held):

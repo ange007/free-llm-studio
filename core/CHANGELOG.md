@@ -3,6 +3,32 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-05 — a provider can hold several keys
+
+Measured 2026-11-03: a free provider documents its limits per API key (10 requests, 4M input / 100k output tokens a minute); its one key served
+nine lanes and the gateway's counter held it 16 times in 24 h at the 10-a-minute line, while every reader of a provider's key took only the first
+name of its `env` list. A second key doubles what such a provider may be sent.
+
+* **The names** (`lib/key_slots.py`, new): a provider's key is its first `env` name, as before; its other keys are that name with `_2` .. `_9`,
+  each set in `.env` or not, and none counts while the first is not set. Two keys of one model are ONE model for ratings, outcomes and every rule
+  of `identity.deployment_key` (it has no key in it), and two deployments for limits.
+* **The config door** (`gateway_store.key_twins`, in `write_config` for every writer and in the planner's proposal): a row per key `.env`
+  holds, the copy right behind its first key's row (same group and params, another `api_key`), made again on every write and gone with its key;
+  `lane_chain` leaves the copies out, so chains, standbys and order read as with one key. The planner still plans one row per (key, model) under
+  the first key (S2, `limits.deployment_id`).
+* **The gateway**: each key is its own pool by NAME, counted and held at its own limit; a group's key twins are one choice in the filter, taken by
+  the key that started the fewest calls in the last minute (`quota_gate.one_key_each`), so the place is still reserved; a request that tried a
+  model under one key may try it under another in another group of its chain, never under the same (`once_per_request`, the attempt's key name
+  on `rig_failed_links` for a second key only). A second key is paced and throttled by its first key's learned rows until its own 429s say
+  otherwise (`pool_limits.keys_of`).
+* **Key health**: a row per key (`key_health.row_id`: the basket for the first key, `basket|NAME` for another), so a key that answers never ends
+  the episode of one that is refused; `provider-state` judges the provider by its first key, lists the keys of a provider that holds more than
+  one (`keys` on its row) and tells the owner once about another key that is refused.
+* **The panel's door** (`provider-apply`): `add_key` (ciphertext) lands in the first free slot, the same key twice is refused; `remove_key`
+  with `slot` takes one out and moves the later ones down; either writes the rows at once and restarts the gateway for its `.env`; `remove`
+  takes every slot. The planner reads a model's learned facts and price kinds under any key of its provider, the first first.
+* With one key nothing changes a byte (`tests/provider-several-keys.py`).
+
 ## 2026-11-04 (f) — a request that asks for a reader at a bar is answered by one: no route of the author's model, none under the bar
 
 Measured on one rig's review loop (goal records of 2026-10-15..11-04, 671 judged review rounds): 291 were weak - 129 answered by the author's own

@@ -424,6 +424,8 @@ def _stamp_failed_link(state, kwargs):
                   "code": str(getattr(error, "status_code", "") or "") if error is not None else ""}
         if link.get("capped"):
             record["capped"] = True
+        if link.get("key"):
+            record["key"] = str(link["key"])                      # the name of a provider's second key (never a value): one try per key
         meta = _metadata(kwargs)
         if not isinstance(meta, dict):
             return
@@ -445,6 +447,9 @@ def _note_link(state, kwargs, data, capped):
         meta = _metadata(kwargs) or {}
         state["link"] = {"group": meta.get("deployment_model_name") or "", "model": meta.get("deployment") or (data or {}).get("model") or "",
                          "api_base": (data or {}).get("api_base") or "", "capped": bool(capped)}
+        key = quota_gate._params_key(data) if quota_gate is not None else None
+        if key:                                                   # a provider's second key, by NAME: `quota_gate.once_per_request` tells it from the first
+            state["link"]["key"] = key
     except Exception:                                             # noqa: BLE001 - never break a request
         pass
 

@@ -592,8 +592,55 @@ def env_unset(name):
 
 
 def env_names_of(item):
-    """Every .env name a registry entry owns: its keys and the variables it derives."""
-    return list(item.get("env") or []) + list(item.get("env_derived") or {})
+    """Every .env name a registry entry owns: its keys (every slot of its key, `key_slots.key_names`) and the variables it derives."""
+    names = list(item.get("env") or [])
+    return names + [name for name in key_names(item) if name not in names] + list(item.get("env_derived") or {})
+
+
+# ---- several keys. A provider's key may be held under several names (`key_slots`: its key's name, then `_2` .. `_9`). The panel sends
+# a new key as `add_key` (ciphertext, like `secret`) and it lands in the first slot that is empty; `remove_key` with `slot` (1 = the first)
+# takes one out and moves the later keys down, so the slots stay contiguous and the first is always set while any is. The config gets a row
+# per key at once (`gateway_store.key_twins` through `update_config`) and the proxy restarts for the `.env` it reads (`litellm-reload`).
+def key_names(item):
+    """`key_slots.key_names` of the entry: every name its key may be held under, the first first; () with a library older than several keys."""
+    try:
+        import key_slots
+    except ImportError:                                           # pragma: no cover - the gateway has the library
+        return ()
+    return key_slots.key_names(item)
+
+
+def key_slots_held(item):
+    """`[(slot, name)]` of the key slots of this provider that `.env` sets, in slot order. Names only."""
+    return [(slot, name) for slot, name in enumerate(key_names(item), 1) if env_has(name)]
+
+
+def refresh_key_rows(why):
+    """One write of the config with a row per key `.env` now holds, then a reload (the proxy must restart for its `.env` anyway). Returns a line."""
+    try:
+        changed = gateway_store.update_config(lambda cfg: gateway_store.key_twins(cfg, gateway_store.env_present(CONFIG)), why, path=CONFIG,
+                                              reload="debounced")
+        if not changed:
+            gateway_store.reload_gateway(why)
+        return "the config now has a row per key%s; the gateway restarts for its keys" % ("" if changed else " (no row changed)")
+    except gateway_store.Refused as refusal:
+        return "the config was left as it is (%s); `model-plan --apply --write` will do it" % "; ".join(refusal.args[0])
+    except Exception as error:                                    # noqa: BLE001
+        return "the config could not be changed (%s); `model-plan --apply --write` will do it" % str(error)[:60]
+
+
+def remove_key(item, slot):
+    """`(changes, refusal)`: the `.env` changes that take the key in `slot` out and move the later keys down one slot, or a sentence saying
+    why not (no such key; the provider's only key - that is `remove`)."""
+    names = key_names(item)
+    held = key_slots_held(item)
+    if not names or not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= len(names) or not env_has(names[slot - 1]):
+        return None, "this provider holds no key in slot %s" % str(slot)[:8]
+    if len(held) < 2:
+        return None, "this is the provider's only key - remove the provider instead"
+    values = [env_get(name) for _slot, name in held if name != names[slot - 1]]
+    changes = {name: (values[place] if place < len(values) else None) for place, name in enumerate(names)}
+    return {name: value for name, value in changes.items() if (value or None) != (env_get(name) or None)}, ""
 
 
 def env_kept_by(known, provider, name):
@@ -741,7 +788,7 @@ def unroute_provider(item, provider):
     the chains that named them - in every chain kind, and with `model_group_alias` counted as resolvable, so rows that still
     resolve are kept - and refuses to leave a lane with no deployment, which the planner then settles.
     """
-    keys = {"os.environ/" + str(name) for name in (item.get("env") or []) if name}
+    keys = {"os.environ/" + str(name) for name in (item.get("env") or []) + list(key_names(item)) if name}
     base = str(item.get("api_base") or "").rstrip("/")
     gone = []
 
@@ -785,11 +832,18 @@ def incoming_values(request, item):
     """
     plain_names = set(item.get("env_plain") or [])
     secret_list = [name for name in item.get("env") or [] if name not in plain_names]
+    slots = list(key_names(item))           # the key's own name first, then the slots of the provider's other keys
+    secret_list += [name for name in slots if name not in secret_list]
     ciphers = {}
     if request.get("secret") and item.get("secret") is not False:
         if not secret_list:
             return None, "", "the registry has no env variable for this provider"
         ciphers[secret_list[0]] = request["secret"]
+    if request.get("add_key") and item.get("secret") is not False:
+        free = next((name for name in slots if not env_has(name) and name not in ciphers), None)
+        if free is None:
+            return None, "", ("every key slot of this provider is taken (%d)" % len(slots)) if slots else "the registry has no key for this provider"
+        ciphers[free] = request["add_key"]
     for name, cipher in (request.get("secrets") or {}).items():
         if name not in secret_list:
             return None, "", "`%s` is not a secret setting of this provider" % str(name)[:40]
@@ -808,6 +862,8 @@ def incoming_values(request, item):
         if bad:
             return None, "", ("the key contains characters a shell would act on (%s) - refused"
                               % ", ".join(repr(ch) for ch in bad))
+        if name in slots and any(other != name and (values.get(other) or env_get(other)) == value for other in slots):
+            return None, "", "this key is already held by the provider (another slot) - refused"
         values[name] = value
     for name, value in (request.get("plain") or {}).items():
         if name not in plain_names:
@@ -848,7 +904,7 @@ def _missing(match):
     raise KeyError(match.group(1))
 
 
-def route_check(item, unwritten=()):
+def route_check(item, unwritten=(), key_name=None):
     """One real request to the provider, or the names that stop it: `{state, missing, detail}`.
 
     `state` is ok | missing | error | none | unchecked. It runs only when every `env` name is set, and
@@ -869,7 +925,7 @@ def route_check(item, unwritten=()):
     if not base:
         return {"state": "none"}
     plain_names = set(item.get("env_plain") or [])
-    key = env_get(next((name for name in item.get("env") or [] if name not in plain_names), ""))
+    key = env_get(key_name or next((name for name in item.get("env") or [] if name not in plain_names), ""))   # `key_name`: one of its other keys
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json",
                "User-Agent": "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)"}
     models = [row for row in item.get("models") or [] if isinstance(row, dict) and row.get("id")]
@@ -909,11 +965,29 @@ def handle(path, known, caps_spec, dry_run):
         return {"ok": False, "error": "no provider `%s` in the registry" % provider[:40]}
 
     action = str(request.get("action") or "check")
-    if action not in ("check", "apply", "remove", "set_base", "signin_start", "signin_forget"):
+    if action not in ("check", "apply", "remove", "remove_key", "set_base", "signin_start", "signin_forget"):
         return {"ok": False,
-                "error": "action must be check, apply, remove, set_base, signin_start or signin_forget"}
+                "error": "action must be check, apply, remove, remove_key, set_base, signin_start or signin_forget"}
 
     out = {"ok": True, "provider": provider, "action": action, "written": int(time.time()), "did": []}
+
+    # ---- one of several keys out (`slot`: 1 is the first); the later keys move down a slot
+    if action == "remove_key":
+        changes, refused = remove_key(item, request.get("slot"))
+        if refused:
+            return {"ok": False, "error": refused}
+        if dry_run:
+            out["did"].append("would take out the key in slot %d and move %d name(s)" % (request["slot"], len(changes)))
+            return out
+        env_set_many(changes)
+        out["did"].append("took out the key in slot %d; %s" % (request["slot"], ", ".join(
+            "%s %s" % (name, "moved down" if value else "cleared") for name, value in sorted(changes.items()))))
+        note = record_provenance(item.get("allowance") or provider, "key %d removed from the panel" % request["slot"])
+        if note:
+            out["did"].append(note)
+        out["did"].append(refresh_key_rows("provider %s: key %d removed from the panel" % (provider, request["slot"])))
+        out["keys"] = [slot for slot, _name in key_slots_held(item)]
+        return out
 
     # ---- the device-code sign-in: a connected account, not a key. Dispatched through
     # `rig-run` as a plain local command - this process already runs as root on the gateway, so it takes
@@ -1031,6 +1105,12 @@ def handle(path, known, caps_spec, dry_run):
             note = record_provenance(item.get("allowance") or provider, "key added from the panel")
             if note:
                 out["did"].append(note)
+            others = [name for name in values if name in key_names(item)[1:]]
+            if others:                                    # another key of a provider: its rows now, and a request under that key alone
+                out["did"].append(refresh_key_rows("provider %s: %s added from the panel" % (provider, ", ".join(others))))
+                out["key_routes"] = {name: route_check(item, key_name=name) for name in others}
+                out["did"] += ["route check of %s: %s" % (name, row.get("detail") or row["state"]) for name, row in out["key_routes"].items()]
+                out["keys"] = [slot for slot, _name in key_slots_held(item)]
     elif action == "apply" and not env_has((item.get("env") or [""])[0]):
         out["did"].append("no key given and none present - the provider stays unconfigured")
     if action == "apply" and not dry_run:

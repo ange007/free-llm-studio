@@ -35,6 +35,10 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map                                                # noqa: E402
+try:
+    import key_slots                                              # noqa: E402  (the names of a provider's several keys)
+except ImportError:                                               # pragma: no cover - a library older than them: the first key's rows only
+    key_slots = None
 
 VALUES = ("all", "strong_last", "last", "off")
 KINDS = ("free", "paid")
@@ -520,8 +524,8 @@ def fact_stores(catalogue=None):
 
 def _owned_limits(limits, entry, now):
     """The believed model-limits rows of this provider: the ones filed under a key variable its registry entry names (a keyless
-    provider: under its prefix word)."""
-    env = set(entry.get("env") or [])
+    provider: under its prefix word). A provider's other keys (`key_slots.key_names`) file its rows too."""
+    env = set(entry.get("env") or []) | set(key_slots.key_names(entry) if key_slots is not None else ())
     word = str(entry.get("prefix") or "").rstrip("/")
     for row in (limits or {}).values():
         if not isinstance(row, dict) or now - float(row.get("at") or 0) >= LEARNED_DAYS * 86400:

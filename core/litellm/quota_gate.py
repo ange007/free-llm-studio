@@ -481,8 +481,8 @@ def _key_name(value):
     if not value:
         return "-"
     if value not in _KEY_NAMES:
-        names = sorted(name for name, held in os.environ.items() if held == value and "KEY" in name.upper())
-        _KEY_NAMES[value] = names[0] if names else "key:%08x" % (hash(value) & 0xffffffff)
+        names = sorted(name for name, held in os.environ.items() if held == value and "KEY" in name.upper())   # = key_slots.key_name
+        _KEY_NAMES[value] = names[0] if names else "key:%08x" % (hash(value) & 0xffffffff)     # a second key is its own name (`X_2`): its own pool
     return _KEY_NAMES[value]
 
 
@@ -530,6 +530,10 @@ try:
     import identity                                               # noqa: E402  (provider_map put its directory on the path: one deployment rule)
 except ImportError:                                               # pragma: no cover
     identity = None
+try:
+    import key_slots as _keys                                     # noqa: E402  (the names of a provider's several keys)
+except ImportError:                                               # pragma: no cover - a library older than them: one key each
+    _keys = None
 
 
 def trickle_key(params):
@@ -557,8 +561,23 @@ def _call_id(kwargs):
 _SEEN_TWICE = {}                       # (group, model) -> True while it was last said
 
 
+def other_key(name):
+    """`name` when it is a provider's second (third, ...) key (`key_slots.slot_of`), else None: what tells a deployment under another key
+    apart from its first key's in `once_per_request` - two keys of one model are two deployments for limits, so a request that tried the
+    model under one key may still try it under another. A first key is None, so a record without a key reads as before."""
+    if not name or _keys is None:
+        return None
+    return str(name) if _keys.slot_of(name)[1] > 1 else None
+
+
+def _params_key(params):
+    """`other_key` of a deployment's key: written `os.environ/NAME` in a config row, the value itself in the router's."""
+    value = str((params or {}).get("api_key") or "")
+    return other_key(value.split("os.environ/", 1)[1] if value.startswith("os.environ/") else (_key_name(value) if value else None))
+
+
 def tried_elsewhere(group, request_kwargs):
-    """`trickle_key`s of the deployments this request already tried in another group of its chain."""
+    """`(trickle_key, other_key)` of the deployments this request already tried in another group of its chain."""
     kwargs = request_kwargs if isinstance(request_kwargs, dict) else {}
     out = set()
     for name in ("litellm_metadata", "metadata"):
@@ -572,7 +591,7 @@ def tried_elsewhere(group, request_kwargs):
             records.append(state["link"])
         for record in records:
             if isinstance(record, dict) and record.get("model") and str(record.get("group") or "") != str(group or ""):
-                out.add(trickle_key(record))
+                out.add((trickle_key(record), other_key(record.get("key"))))
     return out
 
 
@@ -585,7 +604,7 @@ def once_per_request(group, deployments, request_kwargs):
         kept = []
         for deployment in deployments:
             params = (deployment or {}).get("litellm_params") or {}
-            if trickle_key(params) not in tried:
+            if (trickle_key(params), _params_key(params)) not in tried:
                 kept.append(deployment)
             elif not _SEEN_TWICE.get((group, str(params.get("model") or ""))):
                 _SEEN_TWICE[(group, str(params.get("model") or ""))] = True
@@ -797,6 +816,30 @@ def meter_why(block):
     return "%s: %s, held until %s" % (block.key, block.why, time.strftime("%H:%M:%S UTC", time.gmtime(block.until)))
 
 
+def one_key_each(entries, now):
+    """`entries` (`meter_filter`'s `(deployment, pool, caps, block)`, none held) with one deployment per set of key twins: the rows of one route,
+    address and weight under a provider's first key and its other keys (`key_slots.slot_of` of the pool's key name; `gateway_store.key_twins` wrote
+    them) are one choice, and the key that started the fewest calls in the last minute takes it (ties: the first key first). The calls of a group
+    therefore spread over its keys by what each has left, and a list left on one key is reserved on it, as with one key. Anything else is untouched."""
+    if _keys is None or call_meter is None or len(entries) < 2:
+        return entries
+    sets = {}
+    for entry in entries:
+        deployment, pool = entry[0], entry[1]
+        if not pool or pool[0] == "-" or pool[0].startswith("key:"):
+            continue
+        first, slot = _keys.slot_of(pool[0])
+        params = (deployment or {}).get("litellm_params") or {}
+        sets.setdefault((first, pool[1], str(params.get("api_base") or "").rstrip("/"), str(params.get("weight"))), []).append((slot, entry))
+    drop = set()
+    for members in sets.values():
+        if len({slot for slot, _entry in members}) < 2:
+            continue
+        best = min(members, key=lambda member: (call_meter.calls(member[1][1][0], call_meter.ACCOUNT, now), member[0]))
+        drop.update(id(entry) for _slot, entry in members if entry is not best[1])
+    return [entry for entry in entries if id(entry) not in drop] if drop else entries
+
+
 def meter_filter(deployments, now=None):
     """`(kept, blocks)`: `deployments` without the ones whose key is at its account limit or whose model is at its learned one, and `{(key, model): Block}` of
     what was taken out. When every deployment that is left is on one key the call that is about to be sent takes a place on it (`call_meter.reserve`, the
@@ -809,7 +852,7 @@ def meter_filter(deployments, now=None):
             pool, caps = _meter_state(deployment, now)
             block = call_meter.blocked(pool[0], pool[1], caps, now) if pool and caps else None
             entries.append((deployment, pool, caps, block))
-        kept = [entry for entry in entries if entry[3] is None]
+        kept = one_key_each([entry for entry in entries if entry[3] is None], now)
         blocks = {(entry[3].key, entry[3].model): entry[3] for entry in entries if entry[3] is not None}
         keys = {entry[1][0] if entry[1] and entry[2] else None for entry in kept}
         if kept and len(keys) == 1 and None not in keys:

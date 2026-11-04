@@ -613,6 +613,8 @@ def commit(run):
             return 1
     # << paid-money-is-spent-only-by-an-explicit-last-rung
 
+    # A row per key a provider holds, as the store writes it (`gateway_store.key_twins`), so the proposal and its diff show what the file will hold.
+    gateway_store.key_twins(cfg, gateway_store.env_present(gateway_store.CONFIG))
     text = yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
     yaml.safe_load(text)          # refuse to produce something the proxy cannot parse
     proposed = gateway_store.CONFIG + ".proposed"

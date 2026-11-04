@@ -15,6 +15,10 @@ import lane_policy
 import plan_gate
 import provider_map
 try:
+    import key_slots                                              # (the names of a provider's several keys)
+except ImportError:                                               # a library older than them: the first key alone
+    key_slots = None
+try:
     import quota_state                                            # (the one quota state: used-up windows, scarce allowances, purses)
 except ImportError:                                               # then no window is known spent and only the registry says what is scarce
     quota_state = None
@@ -38,6 +42,17 @@ def key_env(provider):
     """`os.environ/NAME` for the variable holding this provider's key, or None (a local runtime has none)."""
     name = provider_map.env_of(provider)
     return "os.environ/" + name if name else None
+
+
+def keys_held(provider):
+    """The names of the keys this provider holds in `.env` (`key_slots.keys_held`), the first first: the names its learned rows may be filed
+    under (a model's facts are the account's, whichever key the gateway learned them on). Its first key's name alone when `.env` names no
+    other or cannot be read; () for a provider with no key."""
+    first = provider_map.env_of(provider)
+    known = env_names()
+    held = (key_slots.keys_held(provider_map.entry_of(provider) or {}, known)
+            if known is not None and key_slots is not None else ())
+    return held or ((first,) if first else ())
 
 
 def prefix_word(provider):
@@ -255,4 +270,4 @@ def measured_pass_expiry(pol, lane):
     except Exception:                                             # noqa: BLE001 - the planner never fails on a side store
         return {}
 
-__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'lane_demand', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'prefix_word', 'same_ids', 'step_tokens']
+__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'keys_held', 'lane_demand', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'prefix_word', 'same_ids', 'step_tokens']
