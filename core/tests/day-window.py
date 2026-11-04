@@ -155,20 +155,20 @@ check("by_day counts each provider in its own day: the zoned one 22, the unzoned
 check("a run that cannot be read is said (ok False) and its rows are not invented",
       day_window.by_day(lambda since: None if since == at(2026, 10, 20) else fake_fetch(since), lambda row: row["model"], NOW)[1] is False)
 
-# model-daily-cap: the counter that parks a model at its learned limit, and the date a parked model comes back on
+# the gateway's counter: the day a model at its learned per-day limit is counted and held in (`call_meter`, `pool_limits.day_cap`)
+import call_meter                                            # noqa: E402
+call_meter.reset()
+for t, _s in sorted(LOG):
+    s, e = day_window.day_window(BASKET, t)
+    call_meter.admit("FIXTURE_KEY", ROUTE, {"day": {"limit": 1000, "start": s, "end": e, "pace": False, "burst": 1}}, t)
+s, e = day_window.day_window(BASKET, NOW)
+check("the gateway counts the zoned model 22 in its provider's day (not the 36 of the UTC day)",
+      call_meter.day_used("FIXTURE_KEY", ROUTE, {"start": s}, NOW) == 22, str(call_meter.day_used("FIXTURE_KEY", ROUTE, {"start": s}, NOW)))
+held = call_meter.blocked("FIXTURE_KEY", ROUTE, {"day": {"limit": 20, "start": s, "end": e, "pace": False, "burst": 1}}, NOW)
+check("...so a learned limit of 20 is reached (22 >= 20) and holds it until the provider's day ends", held is not None and held.until == e and held.kind == "day")
+
+# model-daily-cap: the date a parked model comes back on
 cap = tool("model-daily-cap", "daily_cap_under_test")
-cap._database = lambda: ("u", "p", "h", "5432", "d")
-
-
-def fake_psql(query):
-    since = int(re.search(r"to_timestamp\((\d+)\)", query).group(1))
-    return ["%s|%d" % (row["model"], row["n"]) for row in fake_fetch(since)]
-
-
-cap._psql_lines = fake_psql
-counts = cap.counts_today(NOW)
-check("model-daily-cap counts the zoned model 22 (not 36) and the unzoned one 10", counts == {ROUTE: 22, OTHER: 10}, str(counts))
-check("...so a learned limit of 20 is reached (22 >= 20) but the 36 of the UTC day were never the figure", cap.day_limit_reached(counts[ROUTE], 20) and 36 != counts[ROUTE])
 check("a parked model is dated by its provider's day: 03:00 UTC is still 2026-10-19 there, the next date after the Pacific midnight",
       cap.day_of_route(ROUTE, at(2026, 10, 20, 3)) == "2026-10-19" and cap.day_of_route(ROUTE, at(2026, 10, 20, 7, 1)) == "2026-10-20"
       and cap.day_of_route(OTHER, at(2026, 10, 20, 3)) == "2026-10-20")

@@ -3,6 +3,25 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-04 (d) — a learned day is counted and paced at the gateway; an agent waits 10 s at a counter's hold
+
+Measured 2026-10-28..11-04 (spend log, final rows and `rig_failed_links`): the free account whose models allow 20 requests a day each answered
+88.4 % of 1,423 attempts at 13-15 UTC with a 429 (79.2 % of 3,666 over the week); its learned day was spent by the early afternoon and the per-model
+429 hold did not keep the calls away (gemini-3.7/3.8-flash on fallback links: ~35 429s an hour on 11-04 with no hold line). `model-daily-cap` parked
+such a model from the spend log with a re-plan, late (11-03: `28 of 20`).
+
+* **The day** (`call_meter`, `pool_limits.day_cap`): a model whose 429s named a per-day request limit is counted in its provider's day, one count
+  per call started; at the limit it is held to the day's end (a counter hold: `lane_wait`, `room_sticky`, the cooldown view read it; `lane_wait`
+  counts it far). A model that used its whole day today or on the 2 days before is **paced**: `burst` (a tenth) plus the elapsed share of the
+  day's limit. The count and the last day used whole ride the holds file over a proxy restart. `model-daily-cap` parks nothing by a learned limit
+  any more (`still_spent`, `learned_day_limits`, `day_limit_reached`, `counts_today` deleted).
+* **The wait** (`caller_classes` `key_wait`): a request whose group the counter holds out whole waits up to 10 s for an agent (5 s for every
+  other class, as before) instead of falling to the next link.
+* Policy: `day_pace: {mode: on|off, burst: 0.1}`; `off` = held at the limit only. `callers: {agent: {key_wait: 5}}` restores the old wait.
+* Replay of the week through the gate (`tests/day-pace.py`, a provider model that reproduces the record within 1 point at 13-15 UTC): google 429
+  at 13-15 UTC 88.4 % -> 5.2 % paced (7.5 % with `off`), 79.2 % -> 4.8 % over the day; answered 477 recorded -> 658; room calls that left a
+  google link 594 -> 605; the band account (learned 1000 a day, 0.4 % 429) is never held.
+
 ## 2026-11-04 (c) — `model-plan-replay`: one narrow copy of the log, one input pass for every tree, no cache; head quality by exposure
 
 A week took 2 h 11 min a tree (2026-11-03, LXC 104): every step re-read its window through the as-of CTE over the 914 MB table, and the

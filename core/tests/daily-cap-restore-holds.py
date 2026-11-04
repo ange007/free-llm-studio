@@ -1,16 +1,13 @@
 # -*- coding: utf-8 -*-
-"""`model-daily-cap` does not restore a parked model whose count still reaches its limit - one pass, one decision.
+"""`model-daily-cap` restores a model it parked for a day once the provider's day has turned, and parks none by a learned per-day limit any more.
 
-Measured 2026-10-24 on the reference gateway: a block dated in its provider's day (which ends 7 h after UTC midnight) was read
-back through `route_for`, the first catalogue entry of that id - another provider, with the UTC day. From UTC midnight on, every
-30-minute pass restored it ("blocked since" the day before) and parked it again ("21 of 20 in a day"), rewrote the policy and
-re-planned with an urgent reload: 14 passes, 11 gateway restarts, until the provider's own day ended. Plain assertions, offline:
-`python3 tests/daily-cap-restore-holds.py`.
+Until 2026-11-04 the pass parked a model whose count of the day reached the per-day limit its provider's 429s named, and re-planned the lanes (an urgent
+reload); measured 2026-10-24 on the reference gateway, the restore and the park of the same model alternated over 14 passes and 11 gateway restarts. That
+limit is now the gateway's: it counts the model in its provider's day and holds it there, paced (`call_meter.day_next`, tests/day-pace.py). What is left
+here is the restore of a block written before. Plain assertions, offline: `python3 tests/daily-cap-restore-holds.py`.
 
-  1. `still_spent`: a route of the parked id at or over the limit its provider named -> True; under it, no limit learned, another
-     model, or a failed count -> False
-  2. the pass: with the count still at the limit, a block whose date reads as yesterday stays (no "restored", no re-plan); with the
-     count under it, the block is restored as before
+  1. a pass whose day has turned restores the dated block once and re-plans once;
+  2. a pass parks nothing by a count: no `removed`, no re-plan, when no block is dated and the model was sent more than its limit.
 """
 import importlib.machinery
 import importlib.util
@@ -41,19 +38,7 @@ def check(claim, ok, detail=""):
         print("  FAIL  %s%s" % (claim, "  " + str(detail) if detail else ""))
 
 
-# ------------------------------------------------------------------------------------------------ 1
-print("1. still_spent reads the count of the parked id's routes against the limit their provider named")
-said = {"model-x": 20}
-check("21 of 20 on a route of the parked id: still spent", cap.still_spent("vendor/model-x", {"prov/model-x": 21}, said))
-check("exactly the limit: still spent", cap.still_spent("vendor/model-x", {"prov/model-x": 20}, said))
-check("under the limit: not spent", not cap.still_spent("vendor/model-x", {"prov/model-x": 19}, said))
-check("no limit learned: not spent", not cap.still_spent("vendor/model-x", {"prov/model-x": 500}, {}))
-check("another model's count: not spent", not cap.still_spent("vendor/model-x", {"prov/model-y": 500}, {"model-y": 20}))
-check("no count at all (the query failed): not spent", not cap.still_spent("vendor/model-x", {}, said))
-
-# ------------------------------------------------------------------------------------------------ 2
-print("2. a pass keeps a block whose count still reaches the limit, and restores it once it does not")
-POLICY = """enabled: [prov]
+PARKED = """enabled: [prov]
 tiers: {}
 deny:
   vendor/model-x:
@@ -62,17 +47,18 @@ deny:
     exact: true
     until: '2026-10-24'
 """
+EMPTY = """enabled: [prov]
+tiers: {}
+"""
 
 
-def run_pass(count):
-    """main() on POLICY with the count of the parked route `count`; returns (the notes it made, whether it re-planned)."""
+def run_pass(policy_text):
+    """main() on `policy_text`; returns (what it printed, whether it re-planned)."""
     policy = os.path.join(WORK, "providers.yaml")
     with open(policy, "w", encoding="utf-8") as handle:
-        handle.write(POLICY)
+        handle.write(policy_text)
     cap.POLICY = policy
     planned, notes = [], []
-    cap.counts_today = lambda now=None: {"prov/model-x": count}
-    cap.learned_day_limits = lambda now=None: {"model-x": 20}
     cap.block_day = lambda name, now=None: "2026-10-24"          # the date it is read in: a day after the block's own
     cap.check_pauses = lambda text, today, dry_run=False, now=None: (text, [])
     cap.check_relapse = lambda text, today, dry_run=False: (text, [])
@@ -83,6 +69,7 @@ def run_pass(count):
     cap.probe_tokens_today = lambda: {}
     cap.token_caps = lambda text: {}
     cap.route_for = lambda name: None
+    cap._psql_lines = lambda query: ["prov/model-x|500"]          # whatever the log counts: nothing reads it to park
     cap.save = lambda text, original: notes.append(text) or True
     cap.rebuild = lambda: planned.append(1) or "Proxy restart: ok"
     cap.hook.notify = lambda *a, **k: None
@@ -97,12 +84,14 @@ def run_pass(count):
     return printed, planned
 
 
-printed, planned = run_pass(21)
-check("still 21 of 20: no 'restored', no 'removed', no re-plan", not any("restored" in p or "removed" in p for p in printed)
-      and not planned, printed)
-printed, planned = run_pass(3)
-check("3 of 20 (its day has turned): restored and re-planned once", any(p.startswith("restored vendor/model-x") for p in printed)
-      and planned == [1], printed)
+print("1. a block whose day has turned is restored")
+printed, planned = run_pass(PARKED)
+check("restored and re-planned once", any(p.startswith("restored vendor/model-x") for p in printed) and planned == [1], printed)
+
+print("2. nothing is parked by a learned per-day limit")
+printed, planned = run_pass(EMPTY)
+check("no 'removed', no re-plan", not any("removed" in p for p in printed) and not planned, printed)
+check("the helpers that parked by it are gone", not any(hasattr(cap, name) for name in ("still_spent", "learned_day_limits", "day_limit_reached", "counts_today")))
 
 if failed:
     print("FAILED: %d claim(s)" % len(failed))

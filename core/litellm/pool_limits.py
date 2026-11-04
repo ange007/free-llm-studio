@@ -19,8 +19,19 @@ A model's own limit is the other thing this module hands the counter (`throttle`
 taught, read from the learned-limits store (`plan_limits.throttle_of`) and in force until LAPSE seconds after its last 429. It is data of one (key, model)
 row and names no model here.
 
+A model's DAY is the third (`day_cap`): the per-day request limit its own 429s named (`plan_limits`, `limits.requests.day` of its row), counted in its
+provider's day (`day_window`) and, when it used its whole day lately (`call_meter.scarce`), paced over it by the counter (`call_meter.day_next`); held at
+the limit in any case. The policy's `day_pace:` block says how:
+
+    day_pace:
+      mode: on        # on (default): the day's calls are spread over the day | off: only the limit holds (a model is held once its day is used)
+      burst: 0.1      # the share of the day's limit that may go at once (at least one call)
+
+An unquoted `on` / `off` (YAML reads them as booleans) means what it says; a word it does not know is `off`.
+
 Read at most every READ_EVERY seconds (the files are small, the proxy asks per request). Fails open: a file that cannot be read gives no cap.
 """
+import math
 import os
 import sys
 import time
@@ -32,6 +43,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
         break
 import provider_map                                                # noqa: E402
 import gateway_store                                               # noqa: E402
+import day_window                                                  # noqa: E402  (the day a provider counts its allowance in)
 try:
     import model_throttle                                         # noqa: E402  (what a model's own 429s say it may be sent)
     import plan_limits                                            # noqa: E402  (the learned limits: no module, nothing learned)
@@ -134,6 +146,43 @@ def throttle(key, model, now=None):
     return plan_limits.throttle_of(learned(now), key, model, now)
 
 
+DAY_PACE_MODES = ("on", "off")
+DAY_PACE_DEFAULT = {"mode": "on", "burst": 0.1}
+
+
+def day_pace(pol=None):
+    """`{"mode", "burst"}` of the policy's `day_pace:` block (absent: the defaults); `day_pace: off` alone is mode off."""
+    pol = policy() if pol is None else pol
+    block = pol.get("day_pace") if isinstance(pol, dict) else None
+    if not isinstance(block, dict):
+        block = {} if block is None else {"mode": block}
+    mode = block.get("mode", DAY_PACE_DEFAULT["mode"])
+    if isinstance(mode, bool):                                    # YAML reads an unquoted on / off as a boolean
+        mode = "on" if mode else "off"
+    mode = mode.strip().lower() if isinstance(mode, str) and mode.strip().lower() in DAY_PACE_MODES else "off"
+    burst = block.get("burst", DAY_PACE_DEFAULT["burst"])
+    burst = float(burst) if isinstance(burst, (int, float)) and not isinstance(burst, bool) and 0 <= burst <= 1 else DAY_PACE_DEFAULT["burst"]
+    return {"mode": mode, "burst": burst}
+
+
+def day_cap(key, basket, model, now=None):
+    """`{"limit", "start", "end", "pace", "burst"}` of the day (`key`, `model`) is counted in: the per-day request limit its 429s named (a believed row of
+    the learned-limits store, a positive figure), the provider's day, and how the counter paces it (`day_pace`); None when no such limit is learned."""
+    if plan_limits is None or not key or key == "-" or not model:
+        return None
+    now = time.time() if now is None else now
+    row = plan_limits.row_for(learned(now), key, model, now)
+    limit = (((row or {}).get("limits") or {}).get("requests") or {}).get("day")
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0 or plan_limits.unusable(row, now):
+        return None
+    if day_window._rolling_hours(day_window.zone_of(basket)):
+        return None                                               # a rolling window has no day to count in: it moves with every call
+    start, end = day_window.day_window(basket, now)
+    settings = day_pace(policy(now))
+    return {"limit": limit, "start": start, "end": end, "pace": settings["mode"] == "on",
+            "burst": max(1, int(math.ceil(limit * settings["burst"])))}
+
+
 def forget_learned():
     """Read the learned-limits store again at the next question (the proxy has just written to it)."""
     _CACHE["learned"] = (-1e18, None)
@@ -150,6 +199,9 @@ def caps(key, basket, now=None, model=None):
     taught = throttle(key, model, now)
     if taught:
         out.update(taught, model_why=model_throttle.describe(_throttle_row(key, model, now)))
+    day = day_cap(key, basket, model, now) if model else None
+    if day:
+        out["day"] = day
     return out
 
 

@@ -183,6 +183,24 @@ the set had), `first` (no pin before it: the room's first call or the first afte
 - so an A/B is read per mode from the spend log. The planner prints each spread lane's set (`room start (equal): 3 links ...`), and the served figure
 and the degraded flag judge a spread lane by its set (`lane_served.serves(row, families)`), not by one model's half.
 
+## A model's day is paced at the gateway (`day_pace`)
+
+A model whose 429s named a per-day request limit (`model-limits.json`, `limits.requests.day`) is counted in its provider's day (`day_window`) by the
+gateway's counter (`call_meter`), one count per call it starts. Once the day's limit is used it is held out of every lane until the day ends (a hold
+with its reason, read by `lane_wait`, `room_sticky` and the cooldown view like a key at its limit); until 2026-11-04 `model-daily-cap` parked such a
+model and re-planned the lanes. A model that used its whole day today or on one of the two days before is also **paced**: by any moment it may have
+been sent `burst` of its limit plus the share of the limit the elapsed part of the day stands for, so it is not spent by the afternoon and refused
+for the rest of the day (measured over 2026-10-28..11-04: the free account's 20-a-day models answered 82-96 % of their calls at 13-15 UTC with a 429;
+the replay of that week paced, `tests/day-pace.py`: 5 %). A model that never uses its day is never paced. The count and the last day used whole
+survive a restart of the proxy (the holds file). A request whose group the counter holds out whole waits for the hold's end as long as its caller's
+class says (`callers: {agent: {key_wait: 10}}`; every other class 5 s, `KEY_RATE_WAIT_SECONDS`), else it goes on to the next link.
+
+```yaml
+day_pace:
+  mode: on        # on (default) | off: no pace, the model is only held once its day's limit is used
+  burst: 0.1      # the share of the day's limit that may go at once (at least one call)
+```
+
 ## Capacity, and why it is per provider rather than per model
 
 A daily allowance is usually a **provider's**, not a model's: NVIDIA NIM serves most of a large catalogue on

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Count what each model spent today, park the ones that are out, and bring back the ones whose window has reset.
 
-2026-10-04 - what pauses anything is only what a provider SAID or what the owner CAPPED on a band he pays for. A limit its own 429
-named (`plan_limits`, a per-day figure) parks the model that reached it; a 402 or a quota body is `quota_gate`'s and the planner's; the
+2026-10-04 - what pauses anything is only what a provider SAID or what the owner CAPPED on a band he pays for. A per-day limit its own
+429 named (`plan_limits`) is the gateway's: it counts the model in its provider's day and holds it there, paced (`call_meter.day_next`;
+until 2026-11-04 this script parked such a model, which re-planned the lanes); a 402 or a quota body is `quota_gate`'s and the planner's; the
 owner's `paid_daily_cap` on a `paid` band parks that basket. A declared `capacity:` / `model_capacity:` / `provider_token_cap:` is a
 guess at what a provider gives and parks nothing: it only orders candidates and sizes probes. Measured: `capacity: 2000` paused a
 provider that had answered 2909 of 3046 attempts and had never refused one for its day.
@@ -176,18 +177,6 @@ def day_of_route(route, now=None):
     """The ISO date it is NOW in the day of the provider a route (`prefix/model`, a catalogue id) belongs to."""
     now = datetime.datetime.now(datetime.timezone.utc).timestamp() if now is None else now
     return day_window.day_key(_provider_of(str(route or "")), now)
-
-
-def counts_today(now=None):
-    """Requests per model in each model's provider's day so far, from LiteLLM's own log."""
-    rows, _ok = day_rows("select model, count(*) from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and " + NOT_HEALTH_CHECK + " group by 1;", now)
-    counts = {}
-    for parts in rows:
-        try:
-            counts[parts[0].strip()] = counts.get(parts[0].strip(), 0) + int(parts[-1])
-        except ValueError:
-            continue
-    return counts
 
 
 def allowance(model, policy_text):
@@ -809,7 +798,7 @@ def owner_cap_reason(basket, attempts, answered, policy):
     provider gives, and a guess never pauses anything - measured 2026-10-04, a `capacity` of 2000 a day paused a
     provider that had answered 2909 of 3046 attempts and never once said its day was spent, and the lanes lost it.
     What a provider says (a 402, a quota body, a limit its 429 named) is read from the provider: `quota_gate`,
-    `plan_limits`, and `day_limit_reached` below.
+    `plan_limits`, and the gateway's day count (`call_meter.day_next`).
     """
     cap = (policy.get("paid_daily_cap") or {}).get(basket)
     if not (policy.get("paid") or {}).get(basket) or not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
@@ -817,50 +806,6 @@ def owner_cap_reason(basket, attempts, answered, policy):
     if attempts < cap:
         return ""
     return "the owner's daily cap on this paid band is reached (%d attempts, %d answered, cap %d)" % (attempts, answered, cap)
-
-
-def day_limit_reached(used, limit):
-    """True when `used` requests today reach a per-day limit the provider itself named (a positive `requests.day`)."""
-    return isinstance(limit, int) and limit > 0 and used >= limit
-
-
-def still_spent(name, counts, said):
-    """True when a route of the parked catalogue id `name` has, in its own provider's day so far (`counts`, `counts_today`), reached
-    the per-day limit its provider named (`said`, `learned_day_limits`) - the test that parks a model in the first place.
-
-    A block is dated in the day of the route that was capped; `block_day` reads it back through `route_for`, the first catalogue
-    entry with that id, which can belong to another provider with another day. Measured 2026-10-24 on the reference gateway: a block
-    dated in a provider's day that ends 7 h after UTC midnight was read in the UTC day, so every pass from UTC midnight on restored
-    it ("blocked since" the day before) and parked it again ("21 of 20 in a day") - 14 passes, 11 gateway restarts, until the
-    provider's own day ended. Whatever the dates say, a model whose count still reaches its limit stays parked."""
-    for route, used in counts.items():
-        if not route.startswith("--") and already_parked(route, {name}) \
-                and day_limit_reached(used, said.get(route.rsplit("/", 1)[-1])):
-            return True
-    return False
-
-
-def learned_day_limits(now=None):
-    """{model name tail: requests a day} the providers' own 429s named, from `plan_limits` (believed rows only).
-
-    A limit of 0 means "not on this plan" - the planner never places such a model, so there is nothing to pause. Without the
-    module or the file: {} (nothing learned, nothing paused).
-    """
-    import time as _time
-    try:
-        import plan_limits
-        store = plan_limits.load()
-    except Exception:                                              # noqa: BLE001
-        return {}
-    now = _time.time() if now is None else now
-    out = {}
-    for row in (store.get("models") or {}).values():
-        limit = ((row.get("limits") or {}).get("requests") or {}).get("day")
-        if not isinstance(limit, int) or limit <= 0 or now - float(row.get("at") or 0) >= plan_limits.RECHECK:
-            continue
-        tail = str(row.get("model") or "").rsplit("/", 1)[-1]
-        out[tail] = max(limit, out.get(tail, 0))
-    return out
 
 
 def owner_cap_pauses(policy_text, now, dry_run=False):
@@ -2145,13 +2090,8 @@ def main():
         print(note)
     changed += [n for n in probe_notes if "was parked" in n]
 
-    counts = counts_today()
-    said = learned_day_limits()
-
     for model, day in current_blocks(policy_text).items():
         if day != block_day(model):                      # the provider's own date, not the UTC one: its allowance renews at ITS midnight
-            if still_spent(model, counts, said):
-                continue                                 # restored now, it would be parked again below in this same pass
             policy_text, dropped = drop_block(policy_text, model)
             if dropped:
                 changed.append("restored %s (blocked since %s)" % (model, day))
@@ -2184,19 +2124,10 @@ def main():
             print("   tokens today %-16s %s of %s declared (%.0f%%) - informational: a provider that is out says so (402, 429)"
                   % (provider, used, cap, used * 100.0 / cap))
 
-    blocked_now = set(current_blocks(policy_text))
-    for model, used in sorted(counts.items(), key=lambda kv: -kv[1]):
-        if model.startswith("--") or already_parked(model, blocked_now):
-            continue
-        cap = said.get(model.rsplit("/", 1)[-1])
-        if day_limit_reached(used, cap):
-            policy_text = add_block(policy_text, model, used, cap, day_of_route(model))
-            changed.append("removed %s: %d of %d in a day (the limit its provider's own 429 named)" % (model, used, cap))
-
+    # A model at the per-day limit its 429s named is not parked here any more: the gateway counts it in its provider's day and holds it, paced
+    # (`call_meter.day_next`, 2026-11-04) - parking it re-planned the lanes and restarted the proxy several times a day.
     if not changed:
-        busiest = sorted(counts.items(), key=lambda kv: -kv[1])[:3]
-        print("Nobody exhausted a daily allowance. The busiest: %s"
-              % (", ".join("%s %d" % (name, number) for name, number in busiest) or "none"))
+        print("Nothing to park or restore.")
         # A moved check date is a change too, and without writing it the tool cheerfully announced
         # "next check on the first of September" while leaving yesterday's date in the file.
         if policy_text != original and not args.dry_run:

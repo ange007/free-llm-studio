@@ -72,6 +72,11 @@ A provider is spent when, and only until its own reset:
     held like the account's: the model leaves the candidate lists while it carries that many (a hold with the reason, `lane_wait` reads its end), instead of
     being sent into the next 429. It is believed for 12 h after its last 429, then the model is tried again and the next 429 re-learns it at once. Data of one
     row; no model is named here.
+  * a MODEL at its day's pace (`call_meter.day_next`, `pool_limits.day_cap`): a model whose 429s named a per-day request limit is counted in its provider's
+    day and its calls are spread over it (the policy's `day_pace:`), instead of spending the day by the afternoon and answering 429 for the rest of it; once
+    the day's limit is used it is held until the day ends. A hold of the counter like the two above; the day's count is carried over a restart of the proxy
+    by the holds file (`days`, `restore_days`). A request whose group the counter holds out whole may wait for the hold's end as long as its caller's class
+    says (`key_wait`: an agent 10 s, the rest KEY_WAIT) and otherwise goes on to the next link.
   * a LINK `model-plan --adapt` marks failing on its lane (`failing_filter`; `model_info.adapt.failing`, read from config.yaml at call time by `live_timeout.failing_links`): out of that
     lane's candidate list while the mark stands, the call goes to the next link, and nothing is re-planned or restarted. The hold is half open: one call per `TRICKLE_SECONDS` (300) per (lane, link) goes
     through, never one that has a pin (a room's cache is on its link), so the mark sees fresh calls and clears when the route answers; the lane's last live link (every other link marked, spent or held) stays usable. The mark is the planner's evidence (an hour of answered share, the
@@ -774,10 +779,11 @@ def meter_label(block):
 
 def is_meter_label(label, now=None):
     """True when `label` (a key of `spent_now`'s answer) is a hold of the account counter: a key or a model at its limit, whose end is exact and at most a
-    minute and a second away - not a hold after a provider's 429, whose end is a guess."""
+    minute and a second away - not a hold after a provider's 429, whose end is a guess, and not a model at its day's pace, whose end can be an hour away
+    (`lane_wait` counts it far like a 429's)."""
     now = time.time() if now is None else now
     try:
-        return call_meter is not None and any(meter_label(block) == label for block in call_meter.holds(now))
+        return call_meter is not None and any(meter_label(block) == label and block.kind != "day" for block in call_meter.holds(now))
     except Exception:                                       # noqa: BLE001
         return False
 
@@ -824,15 +830,25 @@ def meter_filter(deployments, now=None):
         return list(deployments), {}
 
 
-async def meter_gate(deployments, sleep=asyncio.sleep, clock=time.time):
-    """`meter_filter`, and when it would leave NO deployment because the counter holds them all, a wait of up to KEY_WAIT seconds for the slot that opens first
-    (once: then the list is whatever the second look leaves). The wait is here, in the filter the router awaits before it picks a deployment, and not in
-    `async_pre_call_check`, which runs inside the router's concurrency slot."""
+def key_wait(request_kwargs):
+    """Seconds the caller of a request may wait in the filter for a counter's hold to end (`caller_classes` `key_wait`: an agent 10, the rest KEY_WAIT)."""
+    try:
+        import callers
+        value = callers.class_policy(request_kwargs if isinstance(request_kwargs, dict) else {}).get("key_wait")
+    except Exception:                                       # noqa: BLE001 - no reading of the class: the wait every caller had
+        return KEY_WAIT
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else KEY_WAIT
+
+
+async def meter_gate(deployments, sleep=asyncio.sleep, clock=time.time, wait_max=None):
+    """`meter_filter`, and when it would leave NO deployment because the counter holds them all, a wait of up to `wait_max` seconds (KEY_WAIT when None; the
+    caller's class says it, `key_wait`) for the slot that opens first (once: then the list is whatever the second look leaves). The wait is here, in the filter
+    the router awaits before it picks a deployment, and not in `async_pre_call_check`, which runs inside the router's concurrency slot."""
     kept, blocks = meter_filter(deployments, clock())
     if kept or not blocks:
         return kept
     wait = min(block.until for block in blocks.values()) - clock()
-    if wait > KEY_WAIT:
+    if wait > (KEY_WAIT if wait_max is None else wait_max):
         return kept
     await sleep(max(0.0, wait) + 0.05)
     return meter_filter(deployments, clock())[0]
@@ -989,8 +1005,20 @@ def publish_holds(now=None, path=None):
         rows += [{"key": block.key, "model": block.model, "until": round(block.until, 1), "step": 0, "why": block.why}
                  for block in (call_meter.holds(now) if call_meter is not None else ())]
         gateway_store.write_json(path, {"version": 1, "pid": os.getpid(), "written": round(now, 1), "holds": rows,
-                                        "meter": call_meter.snapshot(now) if call_meter is not None else {}})
+                                        "meter": call_meter.snapshot(now) if call_meter is not None else {},
+                                        "days": call_meter.days(now) if call_meter is not None else {}})
     except Exception:                                       # noqa: BLE001 - publishing is a bonus, the hold itself stands
+        pass
+
+
+def restore_days(now=None, path=None):
+    """Take back the day counts the proxy published before it restarted (`call_meter.restore_days`): a restart inside a provider's day must not hand a
+    model its day's limit again. Never raises: without them the day is counted from the restart on (fails open)."""
+    try:
+        data = gateway_store.read_json(path or HOLDS_FILE, None)
+        if call_meter is not None and isinstance(data, dict):
+            call_meter.restore_days(data.get("days"), time.time() if now is None else now)
+    except Exception:                                       # noqa: BLE001
         pass
 
 
@@ -1180,6 +1208,7 @@ class QuotaGate(CustomLogger):
         # and their pid in the file would read as "the proxy restarted and has not published".
         if os.path.basename(sys.argv[0] if sys.argv else "") == "litellm":
             try:
+                restore_days()                               # before the first publish overwrites what the last proxy counted
                 publish_holds()
             except Exception:
                 pass
@@ -1409,7 +1438,7 @@ class QuotaGate(CustomLogger):
             kept = [d for d in healthy_deployments if keep(d, spent)] if spent else healthy_deployments
             kept = failing_filter(model, kept, request_kwargs=request_kwargs, spent=spent)                  # a link marked failing on its lane is held out, as a spent provider is (the lane's last live link excepted)
             kept = once_per_request(model, kept, request_kwargs)            # a deployment this request already tried in another group of its chain
-            return await meter_gate(kept) if call_meter is not None else kept      # the counter is read at once, not from the 20 s verdict
+            return await meter_gate(kept, wait_max=key_wait(request_kwargs)) if call_meter is not None else kept      # the counter is read at once, not from the 20 s verdict
         except Exception:                                   # noqa: BLE001 - never remove on an error
             return healthy_deployments
 

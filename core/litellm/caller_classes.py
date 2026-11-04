@@ -15,7 +15,10 @@ one CLASS, and the class says all of it:
 `sticky`: the caller's lane is held to the link that answered last (`room_sticky`). `wait`: how long a request that found its lane out of quota may sleep for the return
 of a link (`lane_wait`): `chain` is the present bound (`min(deadline, start + CHAIN) - MIN_LINK`), a number is the seconds the sleeping may take from the first failed walk, inside
 that bound, and 0 is never. `price`: `lane` - the role's own `paid` rule decides, as before; `client` - the client price rule (priced rows only under the key's paid budget,
-included and unknown rows never). `limits`: what a key tool gives a new key of the class.
+included and unknown rows never). `limits`: what a key tool gives a new key of the class. `key_wait`: how long a request whose group the gateway's counter holds out
+whole (a key at its account limit, a model at its learned one or at its day's pace: `quota_gate.meter_gate`) may wait in the filter for the hold to end instead of falling
+to the next link; None is the gateway's `KEY_RATE_WAIT_SECONDS` (5). An agent waits 10 s: a room's prompt is cached on its link (~22k of 25k tokens on a code step), so a
+few seconds at the link are cheaper than a cold fallback; `callers: {agent: {key_wait: 5}}` puts it back to what every class waited before 2026-11-04.
 
 A key's own metadata may name ONE class, `client` (`KEY_CLASSES`), because that can only move a key down: a client is held to the client price rule and a short wait. `agent` and `service`
 are no business of a key's metadata (a key's owner can update its own metadata, and an agent is held to less); they come from the host's patterns only. `rung` (the last-chance purse)
@@ -34,11 +37,11 @@ MATCH_ORDER = ("agent", "service", "client")           # the first class whose p
 
 TABLE = {
     "agent": {"match": "AGENT_CALLERS", "default": "room-*", "sticky": True, "wait": "chain", "price": "lane",
-              "limits": {"rpm": 120, "paid_budget": 2.0, "window": "24h"}},
-    "service": {"match": "SERVICE_CALLERS", "default": "", "sticky": False, "wait": "chain", "price": "lane", "limits": None},
+              "limits": {"rpm": 120, "paid_budget": 2.0, "window": "24h"}, "key_wait": 10.0},
+    "service": {"match": "SERVICE_CALLERS", "default": "", "sticky": False, "wait": "chain", "price": "lane", "limits": None, "key_wait": None},
     "client": {"match": "CLIENT_CALLERS", "default": "client-*", "sticky": True, "wait": 20.0, "price": "client",
-               "limits": {"rpm": 30, "paid_budget": 0.0, "window": "24h"}},
-    "other": {"match": None, "default": "", "sticky": False, "wait": "chain", "price": "lane", "limits": None},
+               "limits": {"rpm": 30, "paid_budget": 0.0, "window": "24h"}, "key_wait": None},
+    "other": {"match": None, "default": "", "sticky": False, "wait": "chain", "price": "lane", "limits": None, "key_wait": None},
 }
 PRICES = ("lane", "client")
 
@@ -59,6 +62,8 @@ def _valid(field, value):
         return value in PRICES
     if field == "limits":
         return value is None or (isinstance(value, dict) and all(k in ("rpm", "paid_budget", "window") for k in value))
+    if field == "key_wait":
+        return value is None or _seconds(value)
     return False
 
 
