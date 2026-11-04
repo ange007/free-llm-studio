@@ -141,6 +141,8 @@ core/litellm/providers-registry.json
 core/policy/providers.example.yaml
 core/lib/prune_guard.py
 core/litellm/quality-index-build
+core/litellm/model-plan-replay
+core/litellm/plan_replay.py
 core/litellm/quota-replan
 core/litellm/quota-replan.service
 core/litellm/quota-replan.timer
