@@ -1,0 +1,30 @@
+   room start (thompson): not spread - fewer than two links a new room may start on; every room starts on nvidia/nemotron-3-super-120b-a12
+      out: nvidia/nemotron-3-super-120b-a12 - may not lead (openrouter nemotron-3-super-120b-a12b:free: no answer seen in the last 24 h (probe or traffic))
+      out: golden/inherits-tools-5 - may not lead (nim inherits-tools-5: no answer seen in the last 24 h (probe or traffic))
+      out: poolside/laguna-s-2.1:free - may not lead (openrouter laguna-s-2.1:free: fails at our request size)
+      out: golden/inherits-tools-4 - may not lead (nim inherits-tools-4: no answer seen in the last 24 h (probe or traffic))
+   room start (thompson): not spread - fewer than two links a new room may start on; every room starts on gemini-3.5-flash
+      out: nvidia/nemotron-3-super-120b-a12 - outside the band of the head (rating 48.8, the head's 66.0, window 5)
+      out: gemini-3.7-flash - may not lead (google gemini-3.7-flash: no answer seen in the last 24 h (probe or traffic))
+      out: golden/inherits-tools-5 - may not lead (nim inherits-tools-5: no answer seen in the last 24 h (probe or traffic))
+      out: poolside/laguna-s-2.1:free - outside the band of the head (rating 56.0, the head's 66.0, window 5)
+      out: golden/inherits-tools-4 - may not lead (nim inherits-tools-4: no answer seen in the last 24 h (probe or traffic))
+      out: deepseek-ai/deepseek-v4-pro-0813 - may not lead (nim deepseek-v4-pro-0813: fails at our request size)
+   room start (thompson): not spread - fewer than two links a new room may start on; every room starts on gemini-3.5-flash-lite
+      out: nvidia/nemotron-3-super-120b-a12 - outside the band of the head (rating 48.8, the head's 57.0, window 5)
+      out: gemini-3.5-flash - may not lead (google gemini-3.5-flash: 20 requests/day cannot carry a room lane (needs 300))
+      out: golden/inherits-tools-5 - may not lead (nim inherits-tools-5: no answer seen in the last 24 h (probe or traffic))
+      out: poolside/laguna-s-2.1:free - may not lead (openrouter laguna-s-2.1:free: fails at our request size)
+      out: golden/inherits-tools-4 - may not lead (nim inherits-tools-4: no answer seen in the last 24 h (probe or traffic))
+      out: deepseek-ai/deepseek-v4-pro-0813 - may not lead (nim deepseek-v4-pro-0813: fails at our request size)
+   room start (thompson): not spread - fewer than two links a new room may start on; every room starts on gemini-3.5-flash-lite
+      out: golden/inherits-tools-5 - may not lead (nim inherits-tools-5: no answer seen in the last 24 h (probe or traffic))
+      out: poolside/laguna-s-2.1:free - outside the band of the head (rating 56.0, the head's 60.1, window 5)
+      out: golden/inherits-tools-4 - may not lead (nim inherits-tools-4: no answer seen in the last 24 h (probe or traffic))
+      out: nvidia/nemotron-3.5-lightning-30 - outside the band of the head (rating 54.8, the head's 60.1, window 5)
+      out: deepseek-ai/deepseek-v4-pro-0813 - may not lead (nim deepseek-v4-pro-0813: fails at our request size)
+   room start (thompson): not spread - fewer than two links a new room may start on; every room starts on z-ai/glm-5.3-flash
+      out: poolside/laguna-s-2.1:free - outside the band of the head (rating 62.9, the head's 75.1, window 5)
+      out: nvidia/nemotron-3-super-120b-a12 - outside the band of the head (rating 48.8, the head's 75.1, window 5)
+      out: nvidia/nemotron-3-ultra-550b-a55 - outside the band of the head (rating 27.3, the head's 75.1, window 5)
+      out: deepseek-ai/deepseek-v4-pro-0813 - outside the band of the head (rating 67.3, the head's 75.1, window 5)

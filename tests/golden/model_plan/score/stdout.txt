@@ -95,7 +95,7 @@ Served share read from the spend log (24 h): nothing in the log
    code: nvidia_nim/nvidia/nemotron-3-super-120b-a12b stays in place of openrouter/poolside/laguna-s-2.1:free - the challenger is not 5.0 points better
    code: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
    code: head gemini-3.1-flash-lite (rated 52.3, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the live head stays: the challenger is not 5.0 points better
-   room start (equal): 2 links a new room may start on - nvidia/nemotron-3-super-120b-a12 (nim) equal 0.9964 outcome 48.6221 rating 48.6221, gemini-3.1-flash-lite (google) equal 1 outcome 52.3 rating 52.3
+   room start (thompson, picks as equal): 2 links a new room may start on - nvidia/nemotron-3-super-120b-a12 (nim) equal 0.9964 outcome 48.6221 rating 48.6221 thompson 0.9964 beta 2/2 (thompson 48% of new rooms), gemini-3.1-flash-lite (google) equal 1 outcome 52.3 rating 52.3 thompson 1 beta 2/2 (thompson 52% of new rooms)
    reserved at nim: 20 requests/day (230 in total) - 50% of the lane's 40, the share of its new rooms nvidia/nemotron-3-super-120b-a12 starts
    reserved at google: 20 requests/day (20 in total) - 50% of the lane's 40, the share of its new rooms gemini-3.1-flash-lite starts
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
@@ -408,7 +408,7 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 2459 lines (the first 40)
+Difference: 2467 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
   @@ -5,12 +5,16 @@

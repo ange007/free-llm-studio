@@ -557,6 +557,10 @@ model_list:
       equal: 0.9964
       rating: 48.6221
       outcome: 48.6221
+      thompson: 0.9964
+      beta:
+      - 2.0
+      - 2.0
 - model_name: code-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -586,6 +590,10 @@ model_list:
       equal: 1.0
       rating: 52.3
       outcome: 52.3
+      thompson: 1.0
+      beta:
+      - 2.0
+      - 2.0
 - model_name: code-fb3
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
