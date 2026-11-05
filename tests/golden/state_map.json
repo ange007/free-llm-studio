@@ -114,6 +114,7 @@
    "lane_report",
    "outcome_applied",
    "outcome_class",
+   "outcome_counts",
    "outcome_notes",
    "outcome_share",
    "outcome_signs",
