@@ -3,6 +3,16 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-05 (f) — a credit allowance's day may go a burst at once
+
+Measured 2026-11-05 on the reference gateway: a free credit allowance (246 magicubes a day) was read at 17:45 UTC with 4 spent and held `today's
+pace: 4 of 246 magicubes used` until 17:49 UTC. The credits pace allowed `day * elapsed / period + cheapest call` = 3.2; the call counter lets a
+model's day go `day_pace.burst` (0.1) at once, which this window never had.
+
+* `quota-watch` `read_credits`: the allowance is `day * (burst + elapsed / period) + cheapest call`, the burst the policy's `day_pace.burst`
+  (`pool_limits.day_pace`, default 0.1), the hold's end moved by the same figure. 4 of 246 is no hold; 30 of 246 is, until the elapsed share catches up.
+* Percent and counted windows (`pace_day`) are unchanged: their day budget is fixed at the day's start and has no elapsed share.
+
 ## 2026-11-05 (e) — `model-daily-cap` counts routes, never a lane's name
 
 Measured 2026-11-05 on the reference gateway: the day's 612 failures logged under `strong` (560 one account's 402, 52 the gateway's own "No

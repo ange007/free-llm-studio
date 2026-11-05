@@ -50,6 +50,7 @@ import day_window                                                  # noqa: E402 
 import quota_state as qs                                         # noqa: E402
 import lane_policy                                                 # noqa: E402
 import lane_roles                                                  # noqa: E402  (what each lane is for)
+import pool_limits                                                 # noqa: E402  (`day_pace`: how much of a day may go at once)
 import gateway_store                                               # noqa: E402  (the only writer of config.yaml and providers.yaml)
 try:
     import lane_demand                                             # noqa: E402  (what each lane is asked for: the spend log, read once in a few hours)
@@ -58,6 +59,7 @@ except ImportError:                                                # an install 
 
 USER_AGENT = "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)"
 DAY = 86400
+DAY_BURST = pool_limits.DAY_PACE_DEFAULT["burst"]          # the share of a day's allowance that may go at once: the policy's `day_pace.burst`, one reading with the counter's
 HTTP_TIMEOUT = 25
 SOURCE_RANK = {"http": 0, "file": 1, "estimate": 2}
 DEFAULT_ENV_FILE = "/etc/litellm/.env"
@@ -797,7 +799,7 @@ def call_rows(hosts, since):
     return rows
 
 
-def read_credits(entry, quota, env, now, opener, calls, prior):
+def read_credits(entry, quota, env, now, opener, calls, prior, burst=None):
     """The credits window of a per-call credit allowance (`adapter.quota.credits` + `balance`; see quota_state): the provider's own
     balance read from its endpoint, the day's budget fixed when the day starts, and a hold when the balance is under the cheapest
     call (back on the first reading above it) or the day's pace is ahead. When the endpoint cannot be read the window is an estimate:
@@ -846,9 +848,10 @@ def read_credits(entry, quota, env, now, opener, calls, prior):
                                                               "back at the refill" if following else "asked again on the next reading")
     elif following and day_start > 0 and following > day_from:
         period = following - day_from
-        allowed = day_start * (now - day_from) / period + cheapest
+        share = DAY_BURST if burst is None else burst          # the day's share that may go at once, then the elapsed share of the day
+        allowed = day_start * (share + (now - day_from) / period) + cheapest
         if spent >= allowed:
-            ready = day_from + period * (spent - cheapest) / day_start
+            ready = day_from + period * ((spent - cheapest) / day_start - share)
             if ready > now:
                 until, why = min(ready, following), "today's pace: %s of %s %s used" % (_fmt(spent), _fmt(day_start), conf.get("unit") or "credits")
                 paced = True
@@ -867,12 +870,12 @@ def read_credits(entry, quota, env, now, opener, calls, prior):
     return window, ("estimate" if estimated else "http")
 
 
-def read_provider(entry, quota, env, now, opener, spend, prior_row, reserves, calls=None, learned=None, costs=None):
+def read_provider(entry, quota, env, now, opener, spend, prior_row, reserves, calls=None, learned=None, costs=None, burst=None):
     basket = basket_of(entry)
     prior = {str(w.get("kind")): w for w in qs.windows_of(prior_row)}
     windows, sources = [], []
     if qs.credits_conf(quota):
-        window, source = read_credits(entry, quota, env, now, opener, calls, prior.get(qs.CREDITS_KIND))
+        window, source = read_credits(entry, quota, env, now, opener, calls, prior.get(qs.CREDITS_KIND), burst)
         windows.append(window)
         sources.append(source)
     for meter in quota.get("meters") or []:
@@ -1105,6 +1108,7 @@ def main(argv=None, now=None, opener=None, spend=None, calls=None, steps=None, s
     env = load_env()
     policy = policy_text()
     reserves = reserve_override(policy)
+    burst = pool_limits.day_pace(policy_doc(policy))["burst"]
     before = qs.load(path)
     learned = qs.load_learned(path)
     signals = spent_signals(now) if signals is None else signals
@@ -1122,7 +1126,7 @@ def main(argv=None, now=None, opener=None, spend=None, calls=None, steps=None, s
             continue
         prior_row = before.get(basket) or {}
         try:
-            row = read_provider(entry, quota, env, now, opener, spend, prior_row, reserves, calls, learned, costs)
+            row = read_provider(entry, quota, env, now, opener, spend, prior_row, reserves, calls, learned, costs, burst)
             say_source_changes(basket, row, prior_row)
             hit = signal_for(signals, basket)
             if hit and qs.apply_spent(row, hit[0], hit[1], learned, basket, now):
