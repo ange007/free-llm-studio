@@ -58,7 +58,6 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import time
 
@@ -93,7 +92,7 @@ TIMEOUTS_TO_DEMOTE = 2          # timeouts within QUIET that mark a deployment s
 TIMEOUT_CLASSES = ("Timeout", "APITimeoutError", "ReadTimeout", "TimeoutError")
 TIMEOUT_CLASSES_SQL = ", ".join("'%s'" % name for name in TIMEOUT_CLASSES)     # the same, as an SQL list
 LINK = re.compile(r"-fb\d+$")
-ENV_FILE = os.environ.get("LATENCY_PLAN_ENV", "/etc/litellm/.env")
+DAY = 86400.0                   # the span of the medians and the per-lane p90: the spend log's last 24 h
 
 
 def percentile(values, fraction):
@@ -476,22 +475,11 @@ def restore(cfg, before):
 
 # --- the spend log ----------------------------------------------------------------------------------------
 
-def database_url(path=None):
-    """DATABASE_URL from the gateway's environment file, or None. Never printed."""
-    try:
-        with open(path or ENV_FILE, encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("DATABASE_URL="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return None
-
-
-# `startTime` is naive UTC (the proxy writes UTC; the database session runs local time), so every window is
-# anchored to `now() at time zone 'UTC'`. Only rows that name a deployment (`model_id`) and a provider route
-# (`model` has a `/`): the log also holds alias rows. A failure row has no usable duration, so successes
-# carry the latency and only Timeout-class failures are counted.
+# The planner reads the log through `spend_window` (one read of the last day, the narrow columns of `LOG_COLUMNS`) and counts it below, rule for
+# rule as its three statements did (`stats_from_calls`; the statements are kept as the reference in tests/latency-plan-window.py, which holds
+# the counting to them on the recorded log). The rules, in SQL, are the constants that follow: the reference's own definitions, and the words the
+# Python below mirrors. Only rows that name a deployment (`model_id`) and a provider route (`model` has a `/`): the log also holds alias rows.
+# A failure row has no usable duration, so successes carry the latency and only Timeout-class failures are counted.
 # One answering link's own seconds. `chain_deadline` stamps `spend_logs_metadata.rig_link_start` (epoch) on every attempt; the row's
 # `startTime` is the request's, so without it a fallback's time includes every link before it. A row with no stamp (older rows,
 # a call that bypassed the router) falls back to the request's duration; a stamp that reads longer than the request is ignored.
@@ -533,68 +521,119 @@ OWN_CUT_ROW_SQL = ("""(coalesce(metadata->'spend_logs_metadata'->>'rig_capped', 
                    """or exists (select 1 from %s cut where cut->>'model' = model))""" % BOX_CUTS_OF_ROW)
 OWN_CUT_LINK_SQL = ("""(coalesce(link->>'capped', '') = 'true' """
                     """or exists (select 1 from %s cut where cut->>'model' = link->>'model'))""" % BOX_CUTS_OF_ROW)
-RECENT_SQL = """
-select coalesce(json_agg(json_build_array(model, at, seconds, lane, kind)), '[]'::json) from (
-  select model, extract(epoch from "startTime")::float8 at,
-         case when status = 'success' and not <gone> and not <empty> then (<link>)::float8 end seconds,
-         regexp_replace(coalesce(model_group, ''), '-fb[0-9]+$', '') lane,
-         case when status = 'success' and <empty> then 'empty' when status = 'success' and not <gone> then 'ok' else 'timeout' end kind
-  from "LiteLLM_SpendLogs"
-  where "startTime" > (now() at time zone 'UTC') - interval '%(seconds)d seconds'
-    and coalesce(model_id, '') <> '' and position('/' in model) > 0
-    and ((status = 'success' and not (<gone> and not <held>))      -- a client gone while another link held the call is no sample
-         or (metadata->'error_information'->>'error_class' in (%(classes)s)
-             and not <own_cut_row>))                                -- not a chain-budget cap, not a cut at the box
-  union all
-  select link->>'model', extract(epoch from "startTime")::float8, null::float8,
-         regexp_replace(coalesce(link->>'group', ''), '-fb[0-9]+$', ''), 'timeout'
-  from <failed_links>
-  where "startTime" > (now() at time zone 'UTC') - interval '%(seconds)d seconds'
-    and link->>'error' in (%(classes)s) and not <own_cut_link> and position('/' in coalesce(link->>'model', '')) > 0
-) t
-""".replace("<gone>", GONE_EMPTY_SQL).replace("<held>", HELD_SQL).replace("<empty>", EMPTY_SQL).replace(
-    "<failed_links>", FAILED_LINKS_FROM).replace("<own_cut_row>", OWN_CUT_ROW_SQL).replace("<own_cut_link>", OWN_CUT_LINK_SQL).replace(
-    "<link>", LINK_SECONDS)
-MEDIAN_SQL = """
-select coalesce(json_object_agg(model, json_build_array(n, med, p90)), '{}'::json) from (
-  select model, count(*) n,
-         percentile_cont(0.5) within group (order by <link>) med,
-         percentile_cont(0.9) within group (order by <link>) p90
-  from "LiteLLM_SpendLogs"
-  where "startTime" > (now() at time zone 'UTC') - interval '24 hours' and status = 'success' and not <gone> and not <empty>
-    and coalesce(model_id, '') <> '' and position('/' in model) > 0
-  group by 1) t
-""".replace("<gone>", GONE_EMPTY_SQL).replace("<empty>", EMPTY_SQL).replace("<link>", LINK_SECONDS)
-# The same successes per (deployment, lane): the lane is the request's `model_group` without its `-fbN` link suffix,
-# so `strong` and `strong-fb1` ... are one. A deployment is fast in one lane and slow in another (its hang timeout is
-# per lane), and a row carries no lane in the log's `model` column. `-- per-lane` marks the query for the golden stub.
-LANE_SQL = """-- per-lane
-select coalesce(json_object_agg(model, lanes), '{}'::json) from (
-  select model, json_object_agg(lane, json_build_array(n, p90)) lanes from (
-    select model, regexp_replace(model_group, '-fb[0-9]+$', '') lane, count(*) n,
-           percentile_cont(0.9) within group (order by <link>) p90
-    from "LiteLLM_SpendLogs"
-    where "startTime" > (now() at time zone 'UTC') - interval '24 hours' and status = 'success' and not <gone> and not <empty>
-      and coalesce(model_id, '') <> '' and position('/' in model) > 0 and coalesce(model_group, '') <> ''
-    group by 1, 2) t
-  group by 1) u
-""".replace("<gone>", GONE_EMPTY_SQL).replace("<empty>", EMPTY_SQL).replace("<link>", LINK_SECONDS)
+# ---------------------------------------------------------------------------------------------- the rules, in Python
+# The same rules over the calls `spend_window` reads: SQL's NULL logic where a field can be missing, `->>` text of a JSON value, the database's own float
+# arithmetic for a link's seconds. `model-health` counts its rows through these too (one reading of a link's own seconds, a hang, an own cut).
+LOG_COLUMNS = ("start_us", "end_us", "model", "model_id", "model_group", "status", "prompt_tokens", "completion_tokens", "error_information",
+               "spend_logs_metadata")
+_STAMP = re.compile(r"[0-9]+([.][0-9]+)?")
+_NON_CHAT = re.compile("(%s)" % "|".join(NON_CHAT), re.I)
 
 
-def _psql(url, sql):
-    # The URL carries the password: it goes to psql through the environment (PG*), never on the command line, where
-    # `ps` would show it to every user of the host.
-    from urllib.parse import unquote, urlparse
-    parts = urlparse(url)
-    env = dict(os.environ)
-    for name, value in (("PGHOST", parts.hostname), ("PGPORT", parts.port), ("PGUSER", unquote(parts.username or "")),
-                        ("PGPASSWORD", unquote(parts.password or "")), ("PGDATABASE", (parts.path or "/").lstrip("/"))):
-        if value:
-            env[name] = str(value)
-    done = subprocess.run(["psql", "-X", "-At", "-c", sql], capture_output=True, text=True, timeout=60, env=env)
-    if done.returncode != 0:
-        raise RuntimeError("psql failed (exit %d)" % done.returncode)       # the message could carry the URL
-    return json.loads(done.stdout.strip() or "null")
+def sql_text(value):
+    """What SQL's `->>` gives of a JSON value: a string as it is, any other value as its JSON text, a missing one None."""
+    if value is None or isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def sql_field(obj, key):
+    """`obj->>key`: None when `obj` is no object or has no such key."""
+    return sql_text(obj.get(key)) if isinstance(obj, dict) else None
+
+
+def box_cuts(row):
+    """BOX_CUTS_OF_ROW: the request's `rig_box_cuts` when it is an array, else none."""
+    meta = row.get("spend_logs_metadata")
+    cuts = meta.get("rig_box_cuts") if isinstance(meta, dict) else None
+    return cuts if isinstance(cuts, list) else []
+
+
+def own_cut_row(row):
+    """OWN_CUT_ROW_SQL of one call: capped by the chain's budget, or its own model cut at the box."""
+    if (sql_field(row.get("spend_logs_metadata"), "rig_capped") or "") == "true":
+        return True
+    model = row.get("model")
+    return model is not None and any(sql_field(cut, "model") == model for cut in box_cuts(row))
+
+
+def own_cut_link(row, link):
+    """OWN_CUT_LINK_SQL of one failed link of a call."""
+    if (sql_field(link, "capped") or "") == "true":
+        return True
+    model = sql_field(link, "model")
+    return model is not None and any(sql_field(cut, "model") == model for cut in box_cuts(row))
+
+
+def link_seconds(row):
+    """LINK_SECONDS of one call, in the database's own float arithmetic; None without its two instants."""
+    if row.get("start_us") is None or row.get("end_us") is None:
+        return None
+    request = (row["end_us"] - row["start_us"]) / 1000000
+    start = sql_field(row.get("spend_logs_metadata"), "rig_link_start")
+    if start is not None and _STAMP.fullmatch(start):
+        return min(request, max(0.0, row["end_us"] / 1000000 - float(start)))
+    return request
+
+
+def held(row):
+    """HELD_SQL of one call: its own link held the call (HANG_FLOOR seconds, HUNG_SHARE of the request); None where SQL's is NULL (no instants)."""
+    link = link_seconds(row)
+    return None if link is None else link >= HANG_FLOOR and link >= HUNG_SHARE * ((row["end_us"] - row["start_us"]) / 1000000)
+
+
+def gone(row):
+    """GONE_EMPTY_SQL: a client that hung up on a call with 3 tokens or fewer."""
+    return (sql_field(row.get("error_information"), "error_class") or "") == "ClientDisconnected" and (row.get("completion_tokens") or 0) <= 3
+
+
+def empty(row):
+    """EMPTY_SQL: a short answer to a long question, or a tool call written as text, from a text model that did not hang up."""
+    short = (row.get("completion_tokens") or 0) <= 3 and (row.get("prompt_tokens") or 0) >= 2000
+    texted = (sql_field(row.get("spend_logs_metadata"), "rig_text_tool_call") or "") == "true"
+    return bool((short or texted) and not _NON_CHAT.search(row.get("model") or "")
+                and (sql_field(row.get("error_information"), "error_class") or "") != "ClientDisconnected")
+
+
+def _names_a_route(row):
+    """`coalesce(model_id, '') <> '' and position('/' in model) > 0`: a row of a deployment on a provider route (the log also holds alias rows)."""
+    return bool(row.get("model_id")) and "/" in (row.get("model") or "")
+
+
+def stats_rows(calls, now, window=0):
+    """What `build_stats` takes, from the calls of the last day: (the last `max(QUIET, window) + 60` seconds' rows `[model, epoch, seconds or None, lane,
+    kind]` - the calls' own and the failed links stamped on them -, `{model: [n, median, p90]}` over 24 h of answers, `{model: {lane: [n, p90]}}`).
+    `calls`: `LOG_COLUMNS` rows of `spend_window`, any order."""
+    recent_from, day_from = int(round((now - max(QUIET, window) - 60) * 1e6)), int(round((now - DAY) * 1e6))
+    recent, seconds, lanes = [], {}, {}
+    for row in calls:
+        start = row.get("start_us")
+        if start is None:
+            continue
+        success = row.get("status") == "success"
+        hung_up, blank = gone(row), empty(row)
+        if start > recent_from:
+            own = held(row)
+            error = sql_field(row.get("error_information"), "error_class")
+            if _names_a_route(row) and ((success and (not hung_up or own is True)) or (error in TIMEOUT_CLASSES and not own_cut_row(row))):
+                recent.append([row["model"], start / 1e6, link_seconds(row) if success and not hung_up and not blank else None,
+                               LINK.sub("", row.get("model_group") or ""), "empty" if success and blank else "ok" if success and not hung_up else "timeout"])
+            meta = row.get("spend_logs_metadata")
+            links = meta.get("rig_failed_links") if isinstance(meta, dict) else None
+            for link in links if isinstance(links, list) else []:
+                model = sql_field(link, "model")
+                if sql_field(link, "error") in TIMEOUT_CLASSES and not own_cut_link(row, link) and "/" in (model or ""):
+                    recent.append([model, start / 1e6, None, LINK.sub("", sql_field(link, "group") or ""), "timeout"])
+        if start > day_from and success and not hung_up and not blank and _names_a_route(row):
+            found = link_seconds(row)
+            seconds.setdefault(row["model"], []).append(found)
+            if row.get("model_group"):
+                lanes.setdefault(row["model"], {}).setdefault(LINK.sub("", row["model_group"]), []).append(found)
+    medians = {model: [len(found), percentile([v for v in found if v is not None], 0.5), percentile([v for v in found if v is not None], 0.9)]
+               for model, found in seconds.items()}
+    by_lane = {model: {lane: [len(found), percentile([v for v in found if v is not None], 0.9)] for lane, found in each.items()}
+               for model, each in lanes.items()}
+    return recent, medians, by_lane
 
 
 def build_stats(recent_rows, medians, lanes=None):
@@ -631,12 +670,22 @@ def build_stats(recent_rows, medians, lanes=None):
     return stats
 
 
-def load_stats(url=None, now=None, run=_psql, window=0):
-    """The last QUIET seconds (or `window`, when longer) and the 24 h medians from the spend log. Read-only; raises on any failure so the
-    caller leaves the config exactly as it was."""
-    url = url or database_url()
-    if not url:
-        raise RuntimeError("no DATABASE_URL in %s" % ENV_FILE)
-    classes = TIMEOUT_CLASSES_SQL
-    recent = run(url, RECENT_SQL % {"seconds": int(max(QUIET, window)) + 60, "classes": classes})     # `window`: the failing mark's, when a policy makes it longer than the slow flag's evidence
-    return build_stats(recent, run(url, MEDIAN_SQL), run(url, LANE_SQL))
+def _spend_reader():
+    """`spend_window.spend_window`, found where the gateway's lib is installed. Imported on the call: the gateway's callbacks import this module and
+    must not stop where the lib is not on their path."""
+    for lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"), "/usr/local/lib/free-llm"):
+        if lib and os.path.isfile(os.path.join(lib, "spend_window.py")):
+            if lib not in sys.path:
+                sys.path.append(lib)
+            break
+    import spend_window                                            # noqa: PLC0415
+    return spend_window.spend_window
+
+
+def load_stats(now=None, window=0, read=None):
+    """The last QUIET seconds (or `window`, when longer) and the 24 h medians, from one read of the spend log's last day (`read(columns, since)`, default
+    `spend_window.spend_window`: the narrow columns of `LOG_COLUMNS`, one index range) counted by `stats_rows`. Read-only; raises on any failure so the
+    caller leaves the config exactly as it was. `window`: the failing mark's, when a policy makes it longer than the slow flag's evidence."""
+    now = time.time() if now is None else now
+    calls = (read or _spend_reader())(LOG_COLUMNS, now - max(DAY, QUIET, window) - 60)
+    return build_stats(*stats_rows(calls, now, window))

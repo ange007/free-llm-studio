@@ -1,3 +1,3 @@
-commit 0ea38a0e96c2dfdc756840e77957b317f2196b44
-tree 59d5434bee952bb1bdd31d479a84f0eb047ed5db
-subject registry: Hetzner inference moves to https://inference.hetzner.com/v1 (the old /api/v1 stops on 2026-11-10)
+commit 69f70e180eb74d46b409d1abede3830698c79b29
+tree b2ccccd5a6de4f095a975efedbbfcfec0a72617c
+subject latency_plan reads its day once through spend_window

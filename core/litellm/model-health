@@ -313,57 +313,9 @@ def log_calls(minutes, now=None, read=None):
     return [row for row in _CALLS["rows"] if row["start_us"] is not None and row["start_us"] >= cut], ""
 
 
-def _text(value):
-    """What SQL's `->>` gives of a JSON value: a string as it is, any other value as its JSON text, a missing one None."""
-    if value is None or isinstance(value, str):
-        return value
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _field(obj, key):
-    return _text(obj.get(key)) if isinstance(obj, dict) else None
-
-
-def _cuts(row):
-    meta = row.get("spend_logs_metadata")
-    cuts = meta.get("rig_box_cuts") if isinstance(meta, dict) else None
-    return cuts if isinstance(cuts, list) else []
-
-
-def _own_cut_row(row):
-    """latency_plan.OWN_CUT_ROW_SQL of one call: capped by the chain's budget, or its own model cut at the box."""
-    if (_field(row.get("spend_logs_metadata"), "rig_capped") or "") == "true":
-        return True
-    model = row.get("model")
-    return model is not None and any(_field(cut, "model") == model for cut in _cuts(row))
-
-
-def _own_cut_link(row, link):
-    """latency_plan.OWN_CUT_LINK_SQL of one failed link of a call."""
-    if (_field(link, "capped") or "") == "true":
-        return True
-    model = _field(link, "model")
-    return model is not None and any(_field(cut, "model") == model for cut in _cuts(row))
-
-
-_STAMP = re.compile(r"[0-9]+([.][0-9]+)?")
-
-
-def link_seconds(row):
-    """latency_plan.LINK_SECONDS of one call, in the database's own float arithmetic; None without its two instants."""
-    if row.get("start_us") is None or row.get("end_us") is None:
-        return None
-    request = (row["end_us"] - row["start_us"]) / 1000000
-    start = _field(row.get("spend_logs_metadata"), "rig_link_start")
-    if start is not None and _STAMP.fullmatch(start):
-        return min(request, max(0.0, row["end_us"] / 1000000 - float(start)))
-    return request
-
-
-def _held(row):
-    """latency_plan.HELD_SQL of one call: its own link held the call (HANG_FLOOR seconds, HUNG_SHARE of the request)."""
-    link = link_seconds(row)
-    return link is not None and link >= latency_plan.HANG_FLOOR and link >= latency_plan.HUNG_SHARE * ((row["end_us"] - row["start_us"]) / 1000000)
+# The rules of a call - `->>` text, the gateway's own cuts, a link's own seconds, the held link - are latency_plan's (it counts the same calls).
+_text, _field, _cuts = latency_plan.sql_text, latency_plan.sql_field, latency_plan.box_cuts
+_own_cut_row, _own_cut_link, link_seconds, _held = latency_plan.own_cut_row, latency_plan.own_cut_link, latency_plan.link_seconds, latency_plan.held
 
 
 def _le(value, bound):

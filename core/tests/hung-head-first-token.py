@@ -309,9 +309,21 @@ check("12 stamped timeouts of 14 calls mark the head failing on `review` (the ga
 stats = lp.build_stats([[EMPTY, NOW - 10, None, "review", "empty"], [EMPTY, NOW - 20, 3.0, "review", "ok"]], {})
 check("an empty answer is a failure of the lane's mark and never a timeout (no growth, no slow flag)",
       stats[EMPTY]["timeouts"] == [] and stats[EMPTY]["lanes"]["review"]["fail"] == [NOW - 10], stats[EMPTY])
-recent = lp.RECENT_SQL % {"seconds": 5460, "classes": "'Timeout'"}
-check("the planner's query reads the stamped links, leaves out a client gone while another link held the call, and names an empty answer",
-      "rig_failed_links" in recent and "ClientDisconnected" in recent and "'empty'" in recent and "%" not in recent.replace("%(", ""), recent[:200])
+US0 = 1000000
+
+
+def spend_call(age, status="success", completion=50, prompt=100, seconds=10.0, info=None, meta=None):
+    start = int(round((NOW - age) * US0))
+    return {"start_us": start, "end_us": start + int(seconds * US0), "model": HEAD, "model_id": "id", "model_group": "review", "status": status,
+            "prompt_tokens": prompt, "completion_tokens": completion, "error_information": info, "spend_logs_metadata": meta}
+
+
+seen_rows = lp.stats_rows([
+    spend_call(60, meta={"rig_failed_links": [{"model": LINK, "group": "review", "error": "Timeout"}]}),                          # a stamped link that ran out its time
+    spend_call(120, seconds=120.0, completion=1, info={"error_class": "ClientDisconnected"}, meta={"rig_link_start": str(NOW - 120 + 100)}),   # a client gone, held by an earlier link
+    spend_call(180, prompt=3000, completion=1)], NOW)[0]
+check("the planner reads the stamped links, leaves out a client gone while another link held the call, and names an empty answer",
+      sorted((entry[0], entry[4]) for entry in seen_rows) == sorted([(HEAD, "ok"), (LINK, "timeout"), (HEAD, "empty")]), seen_rows)
 
 if failed:
     print("FAILED: %d claim(s)" % len(failed))

@@ -135,30 +135,21 @@ lp = importlib.import_module("latency_plan")
 check("the failing mark's `EMPTY_SQL` counts a stamped row whatever its size, and still only for a text model that did not hang up",
       "rig_text_tool_call" in lp.EMPTY_SQL and lp.TEXT_CALL_SQL in lp.EMPTY_SQL and "ClientDisconnected" in lp.EMPTY_SQL and "whisper" in lp.EMPTY_SQL,
       lp.EMPTY_SQL)
-check("every query that decides on an empty answer holds that one definition",
-      lp.EMPTY_SQL in lp.RECENT_SQL and lp.EMPTY_SQL in lp.MEDIAN_SQL and lp.EMPTY_SQL in lp.LANE_SQL)
+NOW0 = 1_800_000_000.0
+texted_call = {"start_us": int(NOW0 * 1000000), "end_us": int((NOW0 + 5) * 1000000), "model": "openai/vendor/m", "model_id": "id", "model_group": "code", "status": "success",
+               "prompt_tokens": 100, "completion_tokens": 120, "error_information": None, "spend_logs_metadata": {"rig_text_tool_call": True}}
+plain_call = dict(texted_call, spend_logs_metadata=None, start_us=texted_call["start_us"] + 1000000, end_us=texted_call["end_us"] + 1000000)
+recent_rows, medians, _lanes = lp.stats_rows([texted_call, plain_call], NOW0 + 60)
+check("every count that decides on an empty answer holds that one definition: the stamped row is `empty` (no seconds) and no sample of the day, the plain one an answer",
+      [(entry[2], entry[4]) for entry in sorted(recent_rows, key=lambda entry: entry[1])] == [(None, "empty"), (5.0, "ok")] and medians["openai/vendor/m"][0] == 1, recent_rows)
 WORK = tempfile.mkdtemp(prefix="text-tool-call-")
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(HERE, "..", "lib")
 mh = load("model_health_text_call", os.path.join(HERE, "..", "litellm", "model-health"))
-captured = []
-
-
-class Done(object):
-    returncode = 0
-    stdout = ""
-    stderr = ""
-
-
-mh.env_value = lambda name: "postgresql://u:p@h:5432/d" if name == "DATABASE_URL" else None
-real_run = mh.subprocess.run
-mh.subprocess.run = lambda cmd, **kw: (captured.append(cmd[-1]), Done())[1]
-try:
-    mh.rows_from_log(60)
-finally:
-    mh.subprocess.run = real_run
-check("model-health's spend-log query counts the stamped rows", any(lp.TEXT_CALL_SQL in sql for sql in captured), len(captured))
+mh._CALLS.update(at=None, since=None, rows=None, error="")
+counted, _error = mh.rows_from_log(60, now=NOW0 + 60, read=lambda columns, since: [texted_call, plain_call])
+check("model-health's counts of the log count the stamped rows", sum(group["texted"] for group in counted) == 1 and sum(group["count"] for group in counted) == 2, counted)
 
 
 def log_row(count, tiny, texted_):

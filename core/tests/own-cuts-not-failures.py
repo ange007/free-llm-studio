@@ -52,44 +52,37 @@ loader.exec_module(health)
 
 # 1. one rule, in every reader --------------------------------------------------------------------------------------------------------------------------
 print("1. the gateway's own cuts are left out by one rule, in every reader")
-recent = lp.RECENT_SQL % {"seconds": 5460, "classes": lp.TIMEOUT_CLASSES_SQL}
-check("the failing mark's and slow flag's query leaves out a row the gateway cut (chain cap or box)", "not " + lp.OWN_CUT_ROW_SQL in recent)
-check("and a stamped link the gateway cut", "not " + lp.OWN_CUT_LINK_SQL in recent)
 check("a box cut is read from the request's own record (`rig_box_cuts`) and matched on the model", "rig_box_cuts" in lp.OWN_CUT_ROW_SQL
       and "cut->>'model' = model" in lp.OWN_CUT_ROW_SQL and "cut->>'model' = link->>'model'" in lp.OWN_CUT_LINK_SQL)
 check("a chain-budget cap stays left out (`rig_capped` / `capped`)", "rig_capped" in lp.OWN_CUT_ROW_SQL and "link->>'capped'" in lp.OWN_CUT_LINK_SQL)
-check("no placeholder is left in the query", not re.search(r"<[a-z_]+>", recent), re.findall(r"<[a-z_]+>", recent))
 
-queries = []
-
-
-class Done(object):
-    returncode = 0
-    stdout = ""
-    stderr = ""
+# The same rule, in Python, over the calls one read of the log gives (`latency_plan.stats_rows`, and model-health's counts of the same calls).
+NOW, US = 1_800_000_000.0, 1000000
 
 
-def fake_run(argv, **_kw):
-    queries.append(argv[-1])
-    return Done()
+def call(age, status="failure", error="Timeout", meta=None, model="prov/model-a", seconds=30.0):
+    start = int(round((NOW - age) * US))
+    return {"start_us": start, "end_us": start + int(seconds * US), "model": model, "model_id": "id-" + model, "model_group": "strong", "status": status,
+            "prompt_tokens": 100, "completion_tokens": 0, "api_base": "https://x/v1", "custom_llm_provider": "openai", "key_alias": "room-1",
+            "error_information": {"error_class": error} if error else None, "spend_logs_metadata": meta}
 
 
-health.env_value = lambda name: "postgresql://user:secret@db.invalid:5432/spend" if name == "DATABASE_URL" else ""
-real_run = health.subprocess.run
-health.subprocess.run = fake_run
-try:
-    health.rows_from_log(30)
-finally:
-    health.subprocess.run = real_run
-rows_q = [q for q in queries if "rig_failed_links" not in q]
-links_q = [q for q in queries if "rig_failed_links" in q]
-check("model-health read the log twice: the rows and the stamped links", len(rows_q) == 1 and len(links_q) == 1, len(queries))
-check("its row query leaves out a timeout the gateway made itself, by the same rule",
-      bool(rows_q) and ("and %s)" % lp.OWN_CUT_ROW_SQL) in rows_q[0] and lp.TIMEOUT_CLASSES_SQL in rows_q[0])
-check("its stamped-link query too",
-      bool(links_q) and ("and %s)" % lp.OWN_CUT_LINK_SQL) in links_q[0] and lp.TIMEOUT_CLASSES_SQL in links_q[0])
-check("only a timeout class is left out: a 5xx under a capped timeout still counts",
-      bool(rows_q) and "status <> 'success' and coalesce(metadata->'error_information'->>'error_class','') in (%s)" % lp.TIMEOUT_CLASSES_SQL in rows_q[0])
+calls = [call(60), call(120, meta={"rig_capped": "true"}), call(180, meta={"rig_box_cuts": [{"model": "prov/model-a"}]}),
+         call(240, meta={"rig_box_cuts": [{"model": "prov/other"}]}), call(300, error="InternalServerError", meta={"rig_capped": "true"}),
+         call(360, status="success", error=None, model="prov/model-d", meta={"rig_box_cuts": [{"model": "prov/model-a"}], "rig_failed_links": [
+             {"model": "prov/model-b", "group": "strong-fb1", "error": "Timeout", "code": "408"}, {"model": "prov/model-c", "error": "Timeout", "capped": "true"},
+             {"model": "prov/model-a", "error": "Timeout"}]})]
+recent = lp.stats_rows(calls, NOW)[0]
+timeouts = sorted((entry[0], round(NOW - entry[1])) for entry in recent if entry[2] is None)
+check("the failing mark's and slow flag's rows leave out a row the gateway cut (chain cap or box) and a stamped link it cut, and count the rest",
+      timeouts == [("prov/model-a", 60), ("prov/model-a", 240), ("prov/model-b", 360)], timeouts)
+health._CALLS.update(at=None, since=None, rows=None, error="")
+rows, error = health.rows_from_log(30, now=NOW, read=lambda columns, since: calls)
+groups = {(r["model"], r["class"], bool(r.get("stamped"))): r["count"] for r in rows}
+check("model-health's rows leave out a timeout the gateway made itself, by the same rule (and its stamped links, by the link rule)",
+      not error and groups.get(("prov/model-a", "Timeout", False)) == 2 and groups.get(("prov/model-b", "Timeout", True)) == 1
+      and ("prov/model-c", "Timeout", True) not in groups and ("prov/model-a", "Timeout", True) not in groups, groups)
+check("only a timeout class is left out: a 5xx under a capped timeout still counts", groups.get(("prov/model-a", "InternalServerError", False)) == 1, groups)
 
 # 2. data, not names ----------------------------------------------------------------------------------------------------------------------------------
 print("2. the rule names no provider and no model")

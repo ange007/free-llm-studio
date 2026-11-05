@@ -3,6 +3,19 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-05 — the planner's latency evidence is one read of the day
+
+Measured 2026-11-05 on the reference gateway (EXPLAIN ANALYZE, one run of `--adapt`): its three statements over the spend log (the failing mark's
+rows, the 24 h medians, the per-lane p90s) took 1,527 ms in the database and 1.4-1.8 s end to end; one `spend_window` read of the same day takes
+564 ms and 0.7-1.0 s with the counting.
+
+* `latency_plan.load_stats` reads the last day once through `spend_window` (`LOG_COLUMNS`) and counts it in Python (`stats_rows`): the same
+  rules as the statements (a link's own seconds, an empty answer, a client that hung up, the gateway's own cuts, the stamped failed links),
+  `percentile_cont` as linear interpolation. Its stats equal the statements' to the last float as of five recorded instants
+  (`tests/latency-plan-window.py --live`, which keeps the three statements as the reference). `load_stats(now, window, read)` no longer takes a
+  URL or a runner; `RECENT_SQL`, `MEDIAN_SQL`, `LANE_SQL`, `database_url` and `_psql` are gone.
+* The rules of one call that `model-health` also counts (`->>` text, own cut, link seconds, held link) are `latency_plan`'s now: one reading.
+
 ## 2026-11-05 — a provider can hold several keys
 
 Measured 2026-11-03: a free provider documents its limits per API key (10 requests, 4M input / 100k output tokens a minute); its one key served

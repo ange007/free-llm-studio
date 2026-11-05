@@ -235,11 +235,14 @@ try:
     cfg = config()
     lp.adapt_cfg(cfg, lp.build_stats(spend(36, 1, at=NOW - 600), {}), NOW, fail_rules=short)
     check("a window of 5 minutes does not see failures from ten minutes ago", lp.failing(cfg) == {})
-    check("`load_stats` asks the spend log for a window longer than the slow flag's evidence when the policy makes it so",
-          "%d seconds" % (int(max(lp.QUIET, 10 * 3600)) + 60) in lp.RECENT_SQL % {"seconds": int(max(lp.QUIET, 10 * 3600)) + 60, "classes": "'x'"})
+    old_timeout = {"start_us": int((NOW - 3 * 3600) * 1000000), "end_us": int((NOW - 3 * 3600 + 60) * 1000000), "model": HEAD, "model_id": "id", "model_group": "condense",
+                   "status": "failure", "prompt_tokens": 100, "completion_tokens": 0, "error_information": {"error_class": "Timeout"}, "spend_logs_metadata": None}
     seen = []
-    lp.load_stats(url="postgres://x", now=NOW, run=lambda url, sql: seen.append(sql) or [], window=10 * 3600)
-    check("...and it does", any("%d seconds" % (10 * 3600 + 60) in sql for sql in seen), str([s[:40] for s in seen]))
+    long_read = lp.load_stats(now=NOW, read=lambda columns, since: seen.append(since) or [old_timeout], window=10 * 3600)
+    short_read = lp.load_stats(now=NOW, read=lambda columns, since: seen.append(since) or [old_timeout])
+    check("`load_stats` counts a timeout three hours old for a window longer than the slow flag's evidence when the policy makes it so, and not otherwise",
+          len(long_read[HEAD]["timeouts"]) == 1 and HEAD not in short_read, (long_read, short_read))
+    check("...from one read, as far back as the day or that window (the later is read)", seen == [NOW - 86400 - 60, NOW - 86400 - 60], seen)
 
     # ---- 4b. a lane the route is asked seldom on -------------------------------------------------------------------------------------------
     def review_config():
