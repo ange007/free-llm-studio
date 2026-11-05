@@ -36,12 +36,18 @@ ALLOWED = {
     "model-catalog": "the daily download cache of two public price catalogs under /etc/litellm/cache",
     "modelplan/write.py": "config.yaml.proposed: the preview of the config a --dry-run would write (gateway_store owns the config itself)",
     "caller_classes.py": "the install-time `--migrate` of hooks.env and the policy: a one-off translation of the two settings it replaced, run by install.sh (this rig ships the migrated hooks.env, so it finds nothing to write)",
+    "model-plan-replay": "every write lands in its own scratch directory (a Python audit hook refuses any other); the replay stages copies of the stores there",
     "model-score": "the throw-away JavaScript case it runs under /tmp",
     "oh-model-bench": "the throw-away JavaScript case it runs under /tmp",
     "provider-apply": "/etc/litellm/.env, and the request/result files of the provider inbox under /var/lib/provider-requests",
     "rig-inventory-local": "a diagnostic report (inventory-<host>.json) dropped in the shared folder for a human to read; nothing reads it back as a store",
     "rig-notify": "multi-host (109, 104, serv1): waits for rigcore's file store; its notices.jsonl has its own lock and trim",
     "rig-unit-failed": "multi-host: waits for rigcore's file store",
+}
+
+# A script that names store files only to stage copies of them in its own scratch directory (never the live ones), and why.
+NAMES_ALLOWED = {
+    "model-plan-replay": "stages a scratch copy of the stores for the planner under replay; its audit hook refuses a path outside the scratch directory",
 }
 
 WRITING_OPEN_MODES = set("wax+")
@@ -160,6 +166,8 @@ def test_no_script_names_a_store_file_every_path_lives_once_in_the_registry(gs):
     files = sorted({spec[0] for spec in gs.STORES.values()})
     offences = []
     for name, source in _python_files():
+        if name in NAMES_ALLOWED:
+            continue
         offences += ["%s:%d %r" % (name, line, text) for line, text in store_literals(source, files)]
     assert not offences, ("a store's file name belongs to `gateway_store.STORES` alone; ask for the path with `store_path(name)` "
                           "and read or write it with read_json / write_json / update_json:\n  " + "\n  ".join(offences))
