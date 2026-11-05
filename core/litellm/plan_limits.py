@@ -160,7 +160,11 @@ KEY_WORDS_RE = re.compile(r"invalid[ _-]?api[ _-]?key|incorrect api key|api[ _-]
 # An answer that says the MODEL is the paid one and offers a free one instead ("Paid Model - Credits Required ... switch to a free
 # model") is about the model even when its JSON carries the account's balance (`"balance": 0`): that field is why the model is
 # refused, not a verdict on the account's free models.
-PAID_MODEL_RE = re.compile(r"\bpaid[ _-]model\b|\b(?:switch|change|try)(?: \w+)? to a free[ _-]model\b|\bnot a free[ _-]model\b", re.I)
+PAID_MODEL_RE = re.compile(r"\bpaid[ _-]model\b|\b(?:switch|change|try)(?: \w+)? to a free[ _-]model\b|\bnot a free[ _-]model\b|"
+                           r"\bonly available to (?:accounts|users|customers)\b[^\n]{0,40}\b(?:balance|credits?)\b|\b(?:account|you) must have a (?:positive )?balance\b",
+                           re.I)
+# Measured 2026-11-05: one account answered a free model 200 on a $0 balance and another of its free models 402 "only available to accounts
+# with a balance greater than $0" (`reject_no_credit`): the words name the balance, but the answer is about that model - the account is open.
 GONE_SUBJECT_RE =re.compile(r"\b(?:model(?![ _-]?groups?\b)|function|deployment)\b", re.I)     # what a 404 must name: not a page of a wrong address
 STATUS_RE = re.compile(r"(?:error[ _]?code|status[ _]?code|status|http)\W{0,4}(\d{3})\b", re.I)
 NOT_REFUSALS = (401, 408, 429)          # a status that says something else, whatever the words

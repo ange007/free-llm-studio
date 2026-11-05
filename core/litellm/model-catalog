@@ -44,6 +44,7 @@ _install_user_agent()
 # The one name matcher, shared with quality-index-build and provider-discover
 sys.path.insert(0, "/usr/local/lib/free-llm")
 import rating_match                                               # noqa: E402
+from listing_price import per_million, listing_prices             # noqa: E402  (what a listing says a model costs; shared with provider-discover)
 for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
     if os.path.isfile(os.path.join(_base, "lane_policy.py")):
         sys.path.insert(0, _base)
@@ -181,14 +182,6 @@ def rec(provider, mid, context=0, price_in=None, price_out=None, free=None):
             "price_in": None if price_in is None else round(float(price_in), 4),
             "price_out": None if price_out is None else round(float(price_out), 4),
             "free": None if free is None else bool(free)}
-
-
-def per_million(value):
-    """USD per million tokens from a per-token price a provider prints as a string (`"0.000002"`); None when it printed none."""
-    try:
-        return None if value in (None, "") else float(value) * 1e6
-    except (TypeError, ValueError):
-        return None
 
 
 # ---------------------------------------------------------------- providers
@@ -338,8 +331,7 @@ def registry_listing(basket):
             continue
         # A listing that prints a price per token (`pricing.prompt` / `.completion`, USD a token as text) states it: that is the provider's
         # own figure, and a model it prices above zero is priced whatever the account is. Without one the row has no price yet.
-        pricing = m.get("pricing") if isinstance(m.get("pricing"), dict) else {}
-        pin, pout = per_million(pricing.get("prompt")), per_million(pricing.get("completion"))
+        pin, pout = listing_prices(m)
         stated = pin is not None and pout is not None
         row = rec(basket, mid, m.get("context_length") or 0, pin if stated else None, pout if stated else None)
         if stated:

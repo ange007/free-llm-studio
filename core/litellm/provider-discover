@@ -48,6 +48,7 @@ import lane_policy                                              # noqa: E402  (`
 import provider_map                                            # noqa: E402  (the one reader of the provider registry, the host overlay included)
 import identity                                                # noqa: E402  (what a model costs: the one rule the planner reads too)
 import gateway_store                                            # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
+import listing_price                                           # noqa: E402  (what a listing says a model costs, in either of its shapes)
 try:
     import rating_match                                        # noqa: E402
 except ImportError:                                            # discovery then lists and fills, and rates nothing
@@ -165,6 +166,15 @@ def normalise(payload, provider):
             row["price_claimed"] = {key: pricing[key] for key in
                                     ("prompt", "completion", "input", "output", "unit", "currency")
                                     if key in pricing}
+        elif isinstance(item.get("pricings"), dict):
+            # The tiered shape (`pricings.prompt` a list of `{value, unit, ...}`): read as USD per 1M tokens, so a zero is a stated zero.
+            pin, pout = listing_price.listing_prices(item)
+            claimed = {key: value for key, value in (("input", pin), ("output", pout)) if value is not None}
+            if claimed:
+                row["price_claimed"] = dict(claimed, unit="USD per 1M tokens")
+            if pin is not None and pout is not None:
+                row["price_in"], row["price_out"] = round(pin, 4), round(pout, 4)
+                row["price_source"] = "the provider's own listing"
         supported = item.get("supported_parameters")
         if isinstance(supported, list):
             row["tools_claimed"] = any("tool" in str(name).lower() for name in supported)
@@ -458,6 +468,8 @@ def reachable_rows(rows, item, paid_on, free=False):
 # The fields discovery is allowed to fill in. Everything else in a catalogue row was either measured by us
 # or written by `model-catalog`, and a listing must not overwrite a measurement.
 FILLABLE = ("context", "tools_claimed", "tier", "usage_based_only", "price_claimed",
+            # the price a listing states for the model and what follows from it (`free`: a stated zero), where the row has none yet
+            "price_in", "price_out", "price_source", "free",
             "availability_recent", "quality", "quality_inherited_from", "context_inherited_from",
             # a published rating and how it was matched; a claim, not a measurement
             "categories", "matched_as", "matched_by", "rating_source", "rating_weight", "quality_published",

@@ -68,6 +68,7 @@ try:
 except Exception:                                                  # noqa: BLE001 - without it every failure counts against the account, as before
     plan_limits = None
 PROBE_TRIES = 3                    # models one probe may ask when the first ones are refused by the account (each refusal is filed)
+PROBE_SECONDS = 120                # one probe call's patience: a reasoning free model thinks for over a minute before its first answer (measured 2026-11-05: 200 after >60 s)
 
 # One identity for every outbound request in this process. `urllib` otherwise announces
 # `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
@@ -487,7 +488,7 @@ def ask_once(base, key, model, basket):
     if key:
         request.add_header("Authorization", "Bearer " + key)
     try:
-        with urllib.request.urlopen(request, timeout=45) as response:
+        with urllib.request.urlopen(request, timeout=PROBE_SECONDS) as response:
             answer = json.load(response)
         text = ((answer.get("choices") or [{}])[0].get("message") or {}).get("content")
         tool_probe.record_probe_spend(basket, (answer.get("usage") or {}).get("total_tokens"))

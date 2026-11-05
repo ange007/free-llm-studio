@@ -1,3 +1,3 @@
-commit 1b066defb196cd03ad25f0d9045a723f65d4fb7e
-tree 5135325ee5126c1c0e920ab61cba58b40b5b9f43
-subject probe asks a free model first; a paid model 402 refuses the model, not the provider
+commit 0c73e962a37e45baec78f62b611093e8a5d3f4dc
+tree b3438ebd65a9163ec7bdd13a29208b227a9caa3d
+subject catalogue: a listed price of zero is free; a model-only 402 refuses the model
