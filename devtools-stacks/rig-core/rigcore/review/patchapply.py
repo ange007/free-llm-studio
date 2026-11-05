@@ -24,6 +24,7 @@ import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.settings as _settings
 from rigcore import findings as _findings
+import rigcore.review.patchguard as _guard
 import rigcore.gate.refresh as _refresh
 import rigcore.gate.rounds as _rounds
 from rigcore import notify as _notify
@@ -183,6 +184,39 @@ def apply_script(root, branch, head, run_mode, patches, message):
             .replace("@M@", shlex.quote(run_mode)).replace("@G@", shlex.quote(message)).replace("@ITEMS@", items))
 
 
+TAKE_BACK = r'''t=@T@; h=@H@; c=@C@
+if [ "$(git -C "$t" rev-parse HEAD)" = "$c" ] && git -C "$t" reset -q --hard "$h"; then echo RIG_PATCH:taken_back; else echo RIG_PATCH:kept; fi'''
+
+
+def guard_commit(cid, prow, project, judged, commit, applied, patch_of):
+    """"" when the rig's commit of the patches may stay, else why it was taken back (`review.patchguard`: a duplicate attribute, a `validate_code` FAIL on
+    the touched files the base does not have): the branch is reset to the reviewed head `judged`, the reason is logged and noted on the card, and the
+    findings of the round stay unapplied - they go to the author. An unreadable file, a silent checker or a reset that did not happen keep the commit."""
+    paths = sorted({p for i in applied for p in _findings.patch_stats(patch_of[i["index"]])["files"]})
+    root = _records.task_root(cid, project)
+    try:
+        refused = _guard.refusal(project, str(cid)[:8], read_files(root, judged, paths), read_files(root, commit, paths), paths)
+    except Exception as e:                                        # noqa: BLE001 - not measured keeps the patch; the gate measures the head anyway
+        _common.log("review:", "%s: the patch's commit was not checked: %s" % (str(cid)[:8], str(e)[:80]))
+        return ""
+    if not refused:
+        return ""
+    command = TAKE_BACK.replace("@T@", shlex.quote(root)).replace("@H@", shlex.quote(judged)).replace("@C@", shlex.quote(commit))
+    try:
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": command, "timeout": 60}) or {}
+    except Exception as e:                                        # noqa: BLE001
+        out = {"stdout": "", "error": str(e)}
+    if "RIG_PATCH:taken_back" not in str(out.get("stdout") or ""):
+        _common.log("review:", "%s: the reviewer's patch %s is refused (%s) but the branch could not be reset" % (str(cid)[:8], commit[:12], refused[:120]))
+        return ""
+    _common.log("review:", "%s: the reviewer's patch %s is dropped, the branch stays at %s: %s" % (str(cid)[:8], commit[:12], judged[:12], refused[:160]))
+    try:
+        _notify.card_note(cid, _i18n.t("review.patch.dropped", where=", ".join(i["where"] for i in applied)[:200], why=refused[:200]))
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review:", "%s: could not note the dropped patch on the card: %s" % (str(cid)[:8], str(e)[:80]))
+    return refused
+
+
 def _persist(cid, prow):
     """Write what this module changed on `prow` (`KEYS`) onto the stored record. `prow` itself is what the landing saves next, so the two agree."""
     def put(fresh):
@@ -242,6 +276,13 @@ def apply_round(cid, prow, judged, authors, round_no):
         if commit and not any(i["verdict"] == APPLIED for i in candidates):
             commit = ""
         state = state or "failed"
+        if commit:
+            refused = guard_commit(cid, prow, projects[0], str(judged), commit, [i for i in candidates if i["verdict"] == APPLIED], patch_of)
+            if refused:                                           # the branch is back at the reviewed head; the findings stay the author's
+                for item in candidates:
+                    if item["verdict"] == APPLIED:
+                        item.update(verdict=NOT_CLEAN, why=("the check refused the commit: " + refused)[:160])
+                state, why, commit = "dropped", refused[:200], ""
     entry.update(state=state, why=why, commit=commit)
     # what the author round would have been spared: every blocking finding clean (shadow) or applied (on); improvements never had an author round
     blocking = [i for i in items if not i.get("improvement")]
@@ -274,4 +315,4 @@ def apply_round(cid, prow, judged, authors, round_no):
 
 
 __all__ = ["APPLIED", "AUTHORS_KEY", "CLEAN", "KEYS", "LINES_SETTING", "LOG_KEEP", "LOG_KEY", "NOT_CLEAN", "NO_PATCH", "OUTSIDE", "READ_SCRIPT", "SCRIPT", "SETTING", "TOO_BIG",
-           "apply_round", "apply_script", "build_edits", "judge", "max_lines", "mode", "read_answer", "read_files"]
+           "apply_round", "guard_commit", "TAKE_BACK", "apply_script", "build_edits", "judge", "max_lines", "mode", "read_answer", "read_files"]

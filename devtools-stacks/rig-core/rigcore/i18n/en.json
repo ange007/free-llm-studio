@@ -684,6 +684,7 @@
  "review.reviewer.escalation_note": "Automatic fixes on its own tier did not get the branch through - I tried once more on a stronger one ({lane}, {model}). Next is a person's decision.",
  "review.patch.applied": "The reviewer gave the fix of {n} finding(s) and {m} improvement(s) as a patch, and I applied it myself in commit {commit} ({where}). The gate measures that head, and another reader re-checks only that diff.{rest}",
  "review.patch.rest": " The other findings went to the task as a fix round.",
+ "review.patch.dropped": "The reviewer gave a patch ({where}) and I applied it, but the check refused the result ({why}), so I took the commit back: the branch stays at the reviewed head and the finding goes to the task.",
  "review.reviewer.fix_round_handed": "The review asks for fixes (automatic round {round}/{max}) - I handed the findings to the task myself, without a card; it is already working on them, and a new reviewer will read the next commit.{switch_note}",
  "review.reviewer.fix_round_stronger": "The review still asks for fixes (automatic round {round}/{max}) - this round is on the stronger tier {lane} ({model}), because the previous one did not satisfy the review.",
  "review.reviewer.red_gate_round": "The gate is red ({sources}) - I handed the failing lines to the task myself; it is already working on them.",
