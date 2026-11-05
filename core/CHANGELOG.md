@@ -16,6 +16,26 @@ rows, the 24 h medians, the per-lane p90s) took 1,527 ms in the database and 1.4
   URL or a runner; `RECENT_SQL`, `MEDIAN_SQL`, `LANE_SQL`, `database_url` and `_psql` are gone.
 * The rules of one call that `model-health` also counts (`->>` text, own cut, link seconds, held link) are `latency_plan`'s now: one reading.
 
+## 2026-11-05 (b) — a provider's second account is its whole credential set
+
+Until now an extra account was `<KEY>_<n>` alone and every other setting was the first account's: a provider whose address carries its account
+id (`env_derived`, `api_base: os.environ/...`; one in the registry today, with two `env` names) sent a second account's key to the first
+account's URL.
+
+* **The names** (`key_slots`): account `n` is every `env` name of the entry and every name it derives, each with `_n` (`credential_set`); it
+  counts only when every `env` name of it is set (`slot_complete`, `keys_held`), and none counts while the first does not.
+* **The config door** (`key_twins`): account `n`'s row reads every `os.environ/NAME` of the first account's row as `NAME_n` (its key and its
+  base), and is written only when all of them are set; `twin_rows` reads its base back in the first account's spelling. `identity` reads an
+  `os.environ/NAME_n` base as the provider of `NAME`, so the row is the same provider and the same model.
+* **The gateway** (`quota_gate.one_key_each`): two accounts of one route stay one choice though their resolved addresses differ
+  (`key_slots.first_value`).
+* **The panel's door** (`provider-apply`): `add_account` (`secrets` as ciphertext, `plain` in clear, named as the first account's settings)
+  lands whole in the first slot that holds nothing, refused unless it carries every `env` setting or when it repeats an account held; `add_key`
+  is an account of the key alone. Its base is derived from its own id before its rows are written, and its live check asks at its own address
+  with its own key. `remove_key` moves the later accounts down whole; `remove` forgets every name of every account. `provider-state` names an
+  account's settings in its slot (`settings`, names only) when there are several.
+* With one key nothing changes a byte (`tests/provider-credential-sets.py`, `tests/provider-several-keys.py`).
+
 ## 2026-11-05 — a provider can hold several keys
 
 Measured 2026-11-03: a free provider documents its limits per API key (10 requests, 4M input / 100k output tokens a minute); its one key served

@@ -4,6 +4,7 @@ reserve, the unmeasured, the local floor) and `finish` (paid after free, `smart_
 and then `PASSES`, the reorders `main()` applies, in order, one function each. Level 8: it may import levels 0-7 and not `writer`, the other module of its level.
 """
 
+import sys
 import types
 
 import provider_map
@@ -694,25 +695,49 @@ PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _serv
 def _room_start_weights(lane, picked):
     """`[(row, {mode: weight})]` for the fit set of a lane whose rooms are spread (`_room_start_fit`), [] when fewer than two links are fit: then every
     room starts on the head, as before. Per mode: `equal` 1, `rating` the row's published rating on the lane, `outcome` the share of its rooms that
-    merged x 100 where it has `OUTCOME_MIN_ROOMS` of them (`outcome_rank.outcome_share`), else its rating; each times the share of its provider's day
-    the lanes booked before this one left free (`limits.free_share`), so a provider near its limit gets fewer new rooms and one booked full none."""
+    merged x 100 where it has `OUTCOME_MIN_ROOMS` of them (`outcome_rank.outcome_share`), else its rating, `thompson` 1 (the room's draw from the
+    link's posterior is the rest, at the gateway: `room_start.thompson_pick`); each times the share of its provider's day the lanes booked before this
+    one left free (`limits.free_share`), so a provider near its limit gets fewer new rooms and one booked full none. Beside the weights, `beta`: the
+    link's posterior of its merge share on this lane (`room_start.posterior` of `outcome_rank.outcome_counts`)."""
     name, tier = lane.name, lane.tier
     out = []
     for row in _room_start_fit(lane, picked):
         free = _limits.free_share(row)
         rating = float(_scoring.published_rating(row, name, tier) or 0.0)
         merged = _outcome_rank.outcome_share(row, name)
-        base = {"equal": 1.0, "rating": rating, "outcome": 100.0 * merged if merged is not None else rating}
+        base = {"equal": 1.0, "rating": rating, "outcome": 100.0 * merged if merged is not None else rating, "thompson": 1.0}
         weights = {mode: round(value * free, 4) for mode, value in base.items() if round(value * free, 4) > 0}
         if weights:
+            weights[room_start.BETA] = [round(value, 3) for value in room_start.posterior(*_outcome_rank.outcome_counts(row, name))]
             out.append((row, weights))
     return out if len(out) >= 2 else []
 
 
+def _start_shares(starts, by):
+    """[share of the lane's new rooms] of each fit link of `starts` (`_room_start_weights`) under mode `by`: its weight's share of the set's, or under
+    `thompson` the share of rooms its draws win (`room_start.shares`: the gateway's own pick over many room keys); [] when nothing is spread by `by`."""
+    if not by or not starts:
+        return []
+    if by == "thompson":
+        won = room_start.shares({index: weights for index, (_row, weights) in enumerate(starts)})
+        return [won.get(index, 0.0) for index in range(len(starts))]
+    total = sum(weights.get(by, 0.0) for _row, weights in starts)
+    return [weights.get(by, 0.0) / total for _row, weights in starts] if total > 0 else []
+
+
+def _start_words(weights, share=None):
+    """One fit link's weights for the plan's report: `equal 1 rating 80 ...`, the posterior as `beta a/b`, and its Thompson share of new rooms."""
+    words = " ".join("%s %g" % (mode, value) for mode, value in sorted(weights.items()) if mode != room_start.BETA)
+    if weights.get(room_start.BETA):
+        words += " beta %g/%g" % tuple(weights[room_start.BETA])
+    return words + (" (thompson %.0f%% of new rooms)" % (100 * share) if share is not None else "")
+
+
 def _book(lane, picked, usage_now):
     """What the finished chain says and costs: the head under the quality floor, and the day's requests the lane now books on its providers - the
-    head's provider all of it, or, on a lane whose rooms are spread (`room_start`, the policy's mode), each link of its fit set its weight's share of
-    it (`ordering.lane_booking` per link). The fit set and its weights are kept for the write (`state.ROOM_START`: `writer.stamp_room_start`)."""
+    head's provider all of it, or, on a lane whose rooms are spread (`room_start`, the mode the policy picks by), each link of its fit set its share of
+    the lane's new rooms (`_start_shares`: its weight's share, under `thompson` the share its draws win) of it (`ordering.lane_booking` per link). The
+    fit set and its weights are kept for the write (`state.ROOM_START`: `writer.stamp_room_start`)."""
     name, tier, pol, full = lane.name, lane.tier, lane.pol, lane.full
     below = _ordering.below_floor_head(name, tier, picked)
     if below:
@@ -723,14 +748,22 @@ def _book(lane, picked, usage_now):
     if not picked:
         return
     starts = _room_start_weights(lane, picked)
-    by = room_start.picks_by(room_start.settings(pol)["mode"], pol)
+    mode = room_start.settings(pol)["mode"]
+    by = room_start.picks_by(mode, pol)
+    shares = _start_shares(starts, by)
     if starts:
         _state.ROOM_START[name] = {"by": by, "links": {_limits.candidate_key(row): weights for row, weights in starts}}
-        print("   room start (%s): %d links a new room may start on - %s" % (
-            room_start.settings(pol)["mode"], len(starts),
-            ", ".join("%s (%s) %s" % (str(row.get("id"))[:32], row.get("provider"), " ".join("%s %g" % kv for kv in sorted(weights.items()))) for row, weights in starts)))
-    total = sum(weights.get(by, 0.0) for _row, weights in starts) if by else 0.0
-    if total <= 0:
+        told = shares if by == "thompson" else _start_shares(starts, "thompson") if mode == "thompson" else [None] * len(starts)
+        print("   room start (%s%s): %d links a new room may start on - %s" % (
+            mode, "" if by in (mode, None) else ", picks as %s" % by, len(starts),
+            ", ".join("%s (%s) %s" % (str(row.get("id"))[:32], row.get("provider"), _start_words(weights, share))
+                      for (row, weights), share in zip(starts, told))))
+    elif room_start.covers(name, pol) and by:
+        left = [(row, bar) for row, bar in _stability.room_start_bars(name, tier, picked, pol, kept_apart=_kept_apart(lane, picked)) if bar]
+        print("   room start (%s): not spread - fewer than two links a new room may start on; every room starts on %s%s" % (
+            mode, str(picked[0].get("id"))[:32],
+            "".join("\n      out: %s - %s" % (str(row.get("id"))[:32], bar) for row, bar in left)), file=sys.stderr)   # stderr: the run's stdout (and its goldens) is unchanged
+    if sum(shares) <= 0:
         prov0 = picked[0]["provider"]
         booked = _ordering.lane_booking(picked[0], int(usage_now.get(name) or 0), pol)
         _state.BOOKED[prov0] = _state.BOOKED.get(prov0, 0) + booked
@@ -741,8 +774,7 @@ def _book(lane, picked, usage_now):
                      % (int(usage_now[name]), round(_ordering.lane_booking_share(pol) * 100))))
         return
     demand = int(usage_now.get(name) or 0)
-    for row, weights in starts:
-        share = weights.get(by, 0.0) / total
+    for (row, _weights), share in zip(starts, shares):
         booked = _ordering.lane_booking(row, int(round(demand * share)), pol)
         provider = row["provider"]
         _state.BOOKED[provider] = _state.BOOKED.get(provider, 0) + booked

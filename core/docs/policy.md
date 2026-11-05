@@ -152,7 +152,7 @@ head_failing:
 
 Before 2026-11-03 every new room of a lane started on the lane's head; under load the provider behind the head saturated (one morning: 54 of 305
 calls cut at the stream deadline) and a provider with a paced or daily allowance spent it first and then waited. Now the planner writes, on the rows a
-new room may start on, `model_info.room_start: {equal: w, rating: w, outcome: w}`; the gateway (`room_sticky`) starts a room of the `agent` class with
+new room may start on, `model_info.room_start: {equal: w, rating: w, outcome: w, thompson: w, beta: [a, b]}`; the gateway (`room_sticky`) starts a room of the `agent` class with
 no pin on the link a weighted rendezvous hash of its key picks among them, and that link is the room's **home**: the first answer pins the home, a pin
 on another link returns to the home after `ROOM_STICKY_RETURN_SECONDS`, three falls move to the answer nearest the home, and a request that started
 elsewhere and failed altogether releases the pin back to it. The same room picks the same link in every process and after a restart; a link that leaves
@@ -170,18 +170,47 @@ head, as before. The weights are read from config.yaml at call time (`live_timeo
 
 ```yaml
 room_start:
-  mode: equal          # equal (default): one share each | rating: by the published rating | outcome: by the share of a route's rooms that merged
-                       # (with `outcome_min_rooms`, else its rating) | off: every room on the head, exactly as before
+  mode: thompson       # thompson (default; shadow until `thompson: apply`) | equal: one share each | rating: by the published rating | outcome: by
+                       # the share of a route's rooms that merged (with `outcome_min_rooms`, else its rating) | off: every room on the head, exactly as before
   lanes: [code, plan]  # default: the room loop lanes (`lane_roles.loop_lanes`)
   ab: [equal, off]     # optional: each room gets one of these modes by a hash of its key alias (a concurrent A/B; fewer than two = none)
   outcome: shadow      # shadow (default): `outcome` starts rooms as `equal` and records where it would have sent them | apply
+  thompson: shadow     # shadow (default): `thompson` starts rooms as `equal` and records its pick and draw | apply
 ```
 
-A word it does not know, and an unquoted `off` (YAML reads it as false), is `off`. The booking follows `mode` (an A/B with `mode: off` books as before).
-Each covered request carries `spend_logs_metadata.rig_room_start` - `mode`, `home`, `home_model`, `start` (the group it started at), `fit` (how many links
-the set had), `first` (no pin before it: the room's first call or the first after an idle release) and, while `outcome` is shadow, `shadow`/`shadow_model`
-- so an A/B is read per mode from the spend log. The planner prints each spread lane's set (`room start (equal): 3 links ...`), and the served figure
-and the degraded flag judge a spread lane by its set (`lane_served.serves(row, families)`), not by one model's half.
+**Thompson (`thompson`, 2026-11-05).** Each fit link carries, beside its weights, `beta: [a, b]`: the Beta posterior of its merge share on the lane - a
+prior of 4 rooms at the lane's own merge share, plus the rooms the lane started on the link and how many merged (`outcome_rank.outcome_counts`; the
+store's `since.lane_starts` when it carries the lane, else `lane_routes`). A new room draws a share from each link's posterior and starts on the highest
+draw times the link's free share of its provider's day (the `thompson` weight). The draw is seeded by the room's key and the link, so a room draws the
+same in every process and after a restart, and a link that leaves the set moves only its own rooms; a link with few rooms has a wide posterior and still
+gets tried, a link whose rooms merge more gets more. Each link is judged against its own lane only. The planner books each link by the share of rooms its
+draws win over 1,000 keys (`room_start.shares`) and prints it (`room start (thompson, picks as equal): ... beta 9.3/14.7 (thompson 38% of new rooms)`).
+Rollback: `mode: equal` (the 11-03 behaviour, no draw read or stamped).
+
+Why it is shadow. Replayed before it was written (2026-11-05; the rooms of 10-22..11-04, 607 settled (room, lane) starts, deleted rooms included, each
+room counted for the route it started on; a hypothetical fit set of the routes that started 5+ rooms on the lane, because every stamped start of those
+days had `fit: 0`). Merges per 100 rooms, the policy's shares fitted on one part and scored on the rest (out-of-bag bootstrap, 90 % band):
+
+| lane (rooms) | today's starts | `equal` - today | `thompson` - today | `thompson` - `equal` | `thompson` on the store as written today - today |
+|---|---|---|---|---|---|
+| code (281) | 38.1 | -3.1 [-6.4, +0.7] | -5.7 [-14.1, +0.4] | -2.6 [-10.6, +2.4] | -1.8 [-11.2, +6.5] |
+| strong (173) | 27.2 | -4.3 [-7.3, -1.8] | +3.6 [-5.6, +8.4] | +7.9 [+0.9, +12.8] | -3.0 [-12.1, +4.0] |
+| bulk (61) | 23.0 | -0.9 [-5.1, +3.0] | -3.9 [-11.5, +0.8] | -3.0 [-10.8, +1.1] | -4.3 [-10.4, +2.0] |
+
+No gain over the starts of that fortnight is outside the noise (they already went mostly to the best-merging route), and `thompson` beats `equal`
+only on strong. The store as written today misleads it: `lane_routes` leaves out deleted rooms (44 % of code's rooms, 47 % of strong's, 14 of those
+209 merged) and credits a room to the link it fell back to, so a link whose rooms were deleted reads 91 % merged where its starts merged 42 %.
+Room switches per 100 calls (code 9.8, strong 15.0 in the window; 11.3 live) are mostly not the start's: of the code and strong switches 3,653 were
+answered by the lane's own group with no failure between (`room_switches` kind `lane`: the return to the home or the router's choice inside the group),
+1,705 by a fallback link and 102 after a failed request; reweighting the starts moves the rate by 1-2 per 100 either way (code 9.8 -> 8.1 under `thompson` on started rooms, 14.3 on the store as written; strong 15.0 -> 13.2).
+
+A word it does not know, and an unquoted `off` (YAML reads it as false), is `off`. The booking follows the mode the policy picks by (an A/B with
+`mode: off` books as before; a shadow mode books as `equal`). Each covered request carries `spend_logs_metadata.rig_room_start` - `mode`, `home`,
+`home_model`, `start` (the group it started at), `fit` (how many links the set had), `first` (no pin before it: the room's first call or the first after
+an idle release), while `outcome` or `thompson` is shadow `shadow`/`shadow_model` (the link it would have picked) and under `thompson` `draw` (the draw
+of the link it picked or would have picked) - so an A/B is read per mode from the spend log. The planner prints each spread lane's set (`room start
+(equal): 3 links ...`), and the served figure and the degraded flag judge a spread lane by its set (`lane_served.serves(row, families)`), not by one
+model's half.
 
 ## A model's day is paced at the gateway (`day_pace`)
 

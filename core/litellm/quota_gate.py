@@ -830,7 +830,9 @@ def one_key_each(entries, now):
             continue
         first, slot = _keys.slot_of(pool[0])
         params = (deployment or {}).get("litellm_params") or {}
-        sets.setdefault((first, pool[1], str(params.get("api_base") or "").rstrip("/"), str(params.get("weight"))), []).append((slot, entry))
+        base = str(params.get("api_base") or "")
+        base = _keys.first_value(base, slot, os.environ) if slot > 1 else base     # another account's address (its own id in it) read as the first's
+        sets.setdefault((first, pool[1], str(base).rstrip("/"), str(params.get("weight"))), []).append((slot, entry))
     drop = set()
     for members in sets.values():
         if len({slot for slot, _entry in members}) < 2:

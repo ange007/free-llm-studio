@@ -13,6 +13,8 @@ read from the host (the policy, the config's weights, the quota verdict and the 
   5. the record on the request (`spend_logs_metadata.rig_room_start`), with the outcome pick while that mode is shadow
   6. `off` is today's rule: the same requests and answers give the same starts and pins with weights written and the mode off as with no weights at all
   7. the weights are read from the config at call time (`live_timeout.starts_of`: a failing row has none) and are no part of a row's identity (`PLANNER_INFO`)
+  8. `thompson` (S6): the posterior, the per-room draw (deterministic, a leaving link moves only its rooms, a better link gets more, a new one is tried),
+     the shares, shadow by default (the room starts as `equal`, the record carries the Thompson pick and its draw), applied, held, and the rollback to `equal`
 """
 import collections
 import importlib.util
@@ -117,10 +119,12 @@ def room_homed_at(group, fit=(LANE, FB1, FB2), skip=()):
 
 # ---- 1. the rule ------------------------------------------------------------------------------------------------------------------------
 print("1. the rule")
-check("no block: the owner's default, `equal`, on the room loop lanes", room_start.settings({})["mode"] == "equal" and room_start.lanes({}) == tuple(room_start.lane_roles.loop_lanes({})))
+check("no block: the default, `thompson` in shadow (it picks as the owner's `equal`), on the room loop lanes",
+      room_start.settings({})["mode"] == "thompson" and room_start.settings({})["thompson"] == "shadow" and room_start.picks_by("thompson", {}) == "equal"
+      and room_start.lanes({}) == tuple(room_start.lane_roles.loop_lanes({})))
 check("`room_start: off`, an unquoted off (YAML False), `mode: off` and a word it does not know are all off (never a guess)",
       [room_start.settings(p)["mode"] for p in ({"room_start": "off"}, {"room_start": False}, {"room_start": {"mode": False}}, {"room_start": {"mode": "sometimes"}})] == ["off"] * 4)
-check("a mode is read in any case; `lanes` is the policy's list", room_start.settings({"room_start": {"mode": "RATING", "lanes": ["code"]}}) == {"mode": "rating", "lanes": ("code",), "ab": (), "outcome": "shadow"})
+check("a mode is read in any case; `lanes` is the policy's list", room_start.settings({"room_start": {"mode": "RATING", "lanes": ["code"]}}) == {"mode": "rating", "lanes": ("code",), "ab": (), "outcome": "shadow", "thompson": "shadow"})
 check("an A/B needs two modes; one is none", room_start.settings({"room_start": {"ab": ["equal", "off"]}})["ab"] == ("equal", "off") and room_start.settings({"room_start": {"ab": ["equal"]}})["ab"] == ())
 check("`covers`: a lane of the set while some mode spreads; with every mode off, none",
       room_start.covers("code", {"room_start": {"lanes": ["code"]}}) and not room_start.covers("plan", {"room_start": {"lanes": ["code"]}})
@@ -324,6 +328,72 @@ row = {"model_name": LANE, "litellm_params": {"model": MODEL["d0"], "timeout": 6
 weighted = {"model_name": LANE, "litellm_params": {"model": MODEL["d0"], "timeout": 60}, "model_info": {"max_input_tokens": 9, "room_start": {"equal": 0.4}}}
 check("a weight is no part of a row's identity: writing or moving one restarts nothing (`gateway_store.PLANNER_INFO`)",
       "room_start" in gateway_store.PLANNER_INFO and gateway_store._row_digest(row) == gateway_store._row_digest(weighted))
+config["model_list"][0]["model_info"]["room_start"].update(thompson=0.8, beta=[3, 5])
+check("...and reads a row's Thompson weight and posterior", live_timeout.starts_of(config)[(LANE, MODEL["d0"])] == {"equal": 1.0, "rating": 80.0, "thompson": 0.8, "beta": (3.0, 5.0)},
+      str(live_timeout.starts_of(config)))
+
+# ---- 8. thompson --------------------------------------------------------------------------------------------------------------------------
+print("8. thompson")
+check("`thompson: apply` picks by its own weights; shadow (the default, or a word it does not know) picks as `equal`",
+      room_start.picks_by("thompson", {"room_start": {"thompson": "apply"}}) == "thompson" and room_start.picks_by("thompson", {"room_start": {"thompson": "maybe"}}) == "equal"
+      and room_start.picks_by("thompson", {"room_start": {"thompson": False}}) == "equal")
+check("a row's posterior is read beside its weights only when valid (two positive finite numbers) and only on a row that has a weight",
+      room_start.weights_of({"room_start": {"thompson": 1, "beta": [2, 3]}}) == {"thompson": 1.0, "beta": (2.0, 3.0)}
+      and room_start.weights_of({"room_start": {"thompson": 1, "beta": [2, -3]}}) == {"thompson": 1.0}
+      and room_start.weights_of({"room_start": {"thompson": 1, "beta": [2]}}) == {"thompson": 1.0}
+      and room_start.weights_of({"room_start": {"beta": [2, 3]}}) == {})
+check("the posterior: a prior of PRIOR_ROOMS rooms at the lane's own merge share, plus the link's rooms; no lane rooms is an even prior",
+      room_start.posterior(0, 0, 0, 0) == (2.0, 2.0) and room_start.posterior(10, 9, 100, 50) == (11.0, 3.0) and room_start.posterior(3, 5, 0, 0) == (5.0, 2.0))
+check("a draw is the same for the same room and link (every process, every restart) and its own per link",
+      room_start.draw("k", LANE, (2, 3)) == room_start.draw("k", LANE, (2, 3)) and room_start.draw("k", LANE, (2, 3)) != room_start.draw("k", FB1, (2, 3)))
+links = {LANE: {"thompson": 1.0, "beta": (31.0, 71.0)},              # ~30 % merged over ~100 rooms
+         FB1: {"thompson": 1.0, "beta": (71.0, 31.0)},               # ~70 % merged over ~100 rooms
+         FB2: {"thompson": 1.0, "beta": (2.0, 2.0)}}                 # no room yet: the prior alone
+won = {k: room_start.thompson_pick(k, links) for k in keys[:4000]}
+picked = collections.Counter(link for link, _draw in won.values())
+check("a link whose rooms merge more gets more rooms, and a link with no rooms yet still gets tried",
+      picked[FB1] > picked[FB2] > picked[LANE] and picked[FB2] / 4000.0 > 0.05 and picked[LANE] / 4000.0 < 0.02, str(picked))
+check("the draw it returns is the winner's own", all(d == room_start.draw(k, link, links[link]["beta"]) for k, (link, d) in list(won.items())[:200]))
+left = {k: room_start.thompson_pick(k, {LANE: links[LANE], FB1: links[FB1]})[0] for k in keys[:4000]}
+check("a link that leaves moves only the rooms it had", all(left[k] == won[k][0] for k in left if won[k][0] != FB2))
+halved = collections.Counter(room_start.thompson_pick(k, dict(links, **{FB1: {"thompson": 0.5, "beta": (71.0, 31.0)}}))[0] for k in keys[:4000])
+check("the weight (the free share of the link's provider day) scales its draw: half the share, fewer rooms", halved[FB1] < picked[FB1], str(halved))
+check("no Thompson weight, no pick", room_start.thompson_pick("k", {LANE: {"equal": 1.0}}) == (None, None) and room_start.thompson_pick("k", {}) == (None, None))
+expected = room_start.shares(links)
+check("`shares`: the share of keys each link's draws win, every link named, summing to one", set(expected) == set(links) and abs(sum(expected.values()) - 1.0) < 1e-9
+      and abs(expected[FB1] - picked[FB1] / 4000.0) < 0.05, str(expected))
+WEIGHTS.clear()
+WEIGHTS.update({(LANE, MODEL["d0"]): dict(links[LANE], equal=1.0), (FB1, MODEL["d1"]): dict(links[FB1], equal=1.0), (FB2, MODEL["d2"]): dict(links[FB2], equal=1.0)})
+rs._PINS.clear()
+POLICY = {"room_start": {"lanes": [LANE]}}                                   # the default: thompson, shadow
+call = kwargs(alias)
+act = rs.route(Router(), LANE, False, call, T0)
+rs.stamp(Router(), call, LANE, act[3], act[4], first=True)
+record = call["metadata"]["spend_logs_metadata"][room_start.STAMP]
+want, sample = room_start.thompson_pick(room_start.room_key(alias, LANE), links)
+check("shadow (the default): the room starts where `equal` sends it, and the record says where Thompson would have and its draw",
+      act[4]["home"] == room_start.pick(room_start.room_key(alias, LANE), {LANE: 1.0, FB1: 1.0, FB2: 1.0}) and record["mode"] == "thompson"
+      and record["shadow"] == want and record["draw"] == round(sample, 4) and record["fit"] == 3, str(record))
+POLICY = {"room_start": {"lanes": [LANE], "thompson": "apply"}}
+rs._PINS.clear()
+call = kwargs(alias)
+act = rs.route(Router(), LANE, False, call, T0)
+rs.stamp(Router(), call, LANE, act[3], act[4], first=True)
+record = call["metadata"]["spend_logs_metadata"][room_start.STAMP]
+check("applied: the room's home is its Thompson pick, the record carries its draw and no shadow",
+      act[4]["home"] == want and (act[3] or LANE) == want and record["home"] == want and record["draw"] == round(sample, 4) and "shadow" not in record, str(record))
+HELD.add({LANE: "d0", FB1: "d1", FB2: "d2"}[want])
+act = rs.route(Router(), LANE, False, kwargs(alias), T0 + 1)
+others = {g: links[g] for g in links if g != want}
+check("applied: a home that is held leaves the set and the room draws again among the rest", act[4]["home"] == room_start.thompson_pick(room_start.room_key(alias, LANE), others)[0], str(act[3:]))
+HELD.clear()
+POLICY = {"room_start": {"mode": "equal", "lanes": [LANE]}}
+rs._PINS.clear()
+call = kwargs(alias)
+act = rs.route(Router(), LANE, False, call, T0)
+rs.stamp(Router(), call, LANE, act[3], act[4], first=True)
+record = call["metadata"]["spend_logs_metadata"][room_start.STAMP]
+check("rollback `mode: equal`: the 11-03 rule, no draw read or recorded", record["mode"] == "equal" and "draw" not in record and "shadow" not in record, str(record))
 
 print("")
 if failed:

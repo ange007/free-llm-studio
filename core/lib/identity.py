@@ -206,8 +206,9 @@ class Registry(object):
     def _resolve(self, text):
         if not text:
             return NONE
-        if text.startswith("os.environ/"):
-            return self._one(self._bases.get(text.rstrip("/")), "endpoint")
+        if text.startswith("os.environ/"):           # another account's `NAME_2` .. `NAME_9` is its first account's `NAME` (`key_slots.slot_of`)
+            import key_slots
+            return self._one(self._bases.get(text.rstrip("/")) or self._bases.get(key_slots.slot_of(text.rstrip("/"))[0]), "endpoint")
         parsed = self._parse(text)
         if parsed is None:
             return NONE

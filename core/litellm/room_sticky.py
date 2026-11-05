@@ -58,7 +58,8 @@ fallen answer nearest the home in the order the request walks (the home, then th
 than the home and failed altogether releases the pin, so the next one starts at the home again. A pin whose home has left the fit set is released
 and the room picks again from the set as it is. A room with no fit set, a client, a lane the policy does not cover and the mode `off` have the
 lane's head as their home: everything above, as it was. Each request the rule covers carries `spend_logs_metadata.rig_room_start` (the mode, the
-home and its model, the group the request started at, the size of the fit set, whether this was the room's first call): the A/B is read from it.
+home and its model, the group the request started at, the size of the fit set, whether this was the room's first call, and under `thompson` the draw
+of the link it picked - the home, or in shadow the link it would have picked): the A/B is read from it.
 
 A READER's request (`reader_bar`, 2026-11-04). A request whose spend-log metadata asks for a reader (`reader`: models to leave out, a rating bar)
 walks only the groups of its chain that hold a deployment that reads: its pin, its home and its start are chosen among them (the first of them when
@@ -230,28 +231,42 @@ def _held(deployment, now):
         return False
 
 
-def fit_set(router, chain, by, now):
-    """{group: weight} of the groups of `chain` a new room may start on, by the weights of mode `by`: the planner's fit set (its rows' `room_start`
-    weights) less what is held right now - a deployment in a router cooldown, one the quota gate holds, a row marked failing (no weight is read for
-    it). A group's weight is its best deployment's; a weight-0 standby copy is not the group's (`is_standby`)."""
+def fit_rows(router, chain, by, now):
+    """{group: weights} of the groups of `chain` a new room may start on, by the weights of mode `by`: the planner's fit set (its rows' `room_start`
+    weights, `room_start.weights_of`) less what is held right now - a deployment in a router cooldown, one the quota gate holds, a row marked failing
+    (no weight is read for it). A group's weights are its best deployment's by `by`; a weight-0 standby copy is not the group's (`is_standby`)."""
     out = {}
     for group in chain:
         deployments = [d for d in _deployments(router, group) if not is_standby(router, group, _id_of(d))]
         cooling = _cooling(router, [_id_of(d) for d in deployments])
-        best = 0.0
+        best = None
         for deployment in deployments:
-            weight = _start_weights(group, str((deployment.get("litellm_params") or {}).get("model") or "")).get(by)
-            if weight and _id_of(deployment) not in cooling and not _held(deployment, now):
-                best = max(best, float(weight))
-        if best > 0:
+            weights = _start_weights(group, str((deployment.get("litellm_params") or {}).get("model") or ""))
+            weight = weights.get(by)
+            if weight and _id_of(deployment) not in cooling and not _held(deployment, now) and (best is None or float(weight) > best[by]):
+                best = weights
+        if best is not None:
             out[group] = best
     return out
 
 
+def fit_set(router, chain, by, now):
+    """{group: weight} of `fit_rows` by mode `by`."""
+    return {group: float(weights[by]) for group, weights in fit_rows(router, chain, by, now).items()}
+
+
+def _pick_by(key, by, rows):
+    """`(home, draw)` of room `key` over `rows` (`fit_rows` by `by`): the Thompson pick and its draw, or the weighted rendezvous pick and no draw."""
+    if by == "thompson":
+        return room_start.thompson_pick(key, rows)
+    return room_start.pick(key, {group: float(weights[by]) for group, weights in rows.items()}), None
+
+
 def start_plan(router, lane, chain, alias, cls, now):
-    """`{"mode", "fit", "home", "shadow"}` for a request the room-start rule covers (the `agent` class, a lane of `room_start.lanes`, a policy that
-    spreads), else None. `home` is the link a room of no pin starts on: the pick over the fit set, the lane's head when the set is empty (the mode
-    `off` has none); `shadow` the link the outcome weights would have picked (mode `outcome` while it is shadow), else None."""
+    """`{"mode", "fit", "home", "shadow", "draw"}` for a request the room-start rule covers (the `agent` class, a lane of `room_start.lanes`, a policy
+    that spreads), else None. `home` is the link a room of no pin starts on: the pick over the fit set, the lane's head when the set is empty (the mode
+    `off` has none); `shadow` the link the mode's own weights would have picked while it is shadow (`outcome`, `thompson`), else None; `draw` the
+    Thompson draw of the link it picked (the home when applied, the shadow pick in shadow), else None."""
     if cls != room_start.AGENT:
         return None
     pol = _policy()
@@ -259,12 +274,14 @@ def start_plan(router, lane, chain, alias, cls, now):
         return None
     mode = room_start.mode_for(alias, pol)
     by = room_start.picks_by(mode, pol)
-    fit = fit_set(router, chain, by, now) if by else {}
+    rows = fit_rows(router, chain, by, now) if by else {}
     key = room_start.room_key(alias, lane)
+    home, sample = _pick_by(key, by, rows) if rows else (None, None)
     shadow = None
-    if mode == "outcome" and by != "outcome":
-        shadow = room_start.pick(key, fit_set(router, chain, "outcome", now)) or lane
-    return {"mode": mode, "fit": fit, "home": room_start.pick(key, fit) or lane, "shadow": shadow}
+    if mode in room_start.SHADOWED and by != mode:
+        shadow, sample = _pick_by(key, mode, fit_rows(router, chain, mode, now))
+        shadow = shadow or lane
+    return {"mode": mode, "fit": {group: float(weights[by]) for group, weights in rows.items()}, "home": home or lane, "shadow": shadow, "draw": sample}
 
 
 def pinned_group(router, lane, chain, key, now, plan=None):
@@ -395,7 +412,8 @@ def _group_model(router, group):
 def stamp(router, kwargs, lane, start, plan, first):
     """Put the room-start record on the request's spend-log row (`spend_logs_metadata.rig_room_start`): the mode, the home and its model, the group the
     request started at, how many links the fit set had, whether the room had no pin before this call (its first call, or the first after an idle
-    release), and the outcome pick while that is shadow. A request with no metadata dict gets none (no argument is invented for it)."""
+    release), the mode's own pick while it is shadow, and the Thompson draw of the link it picked (`draw`). A request with no metadata dict gets none
+    (no argument is invented for it)."""
     for name in ("litellm_metadata", "metadata"):
         meta = kwargs.get(name)
         if isinstance(meta, dict):
@@ -409,6 +427,8 @@ def stamp(router, kwargs, lane, start, plan, first):
               "fit": len(plan["fit"]), "first": bool(first)}
     if plan.get("shadow"):
         record.update(shadow=plan["shadow"], shadow_model=_group_model(router, plan["shadow"]))
+    if plan.get("draw") is not None:
+        record["draw"] = round(float(plan["draw"]), 4)
     tag[room_start.STAMP] = record
 
 

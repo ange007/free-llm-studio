@@ -116,11 +116,14 @@ lane_roles{}      version 1; written (epoch seconds); lanes{}: per lane of the r
 A client key's `models` are the lanes whose `client` is not `no`. Every `model_list` row also carries `model_info.client` (its lane's value) and `model_info.price_class`
 (`free` | `included` | `priced` | `unknown`, from `identity.price_class`; `unknown` is never free, and an `included` row is written at cost 0 like a free one).
 
-A row a new room of its lane may start on (`room_start`, docs/policy.md) carries `model_info.room_start` (`{equal, rating, outcome}`: the weight of each mode,
-every one > 0); a lane not spread carries none, and its absence means "the head, as before". A request the rule covers carries
-`spend_logs_metadata.rig_room_start` on its spend-log row: `mode` (equal | rating | outcome | off), `home` and `home_model` (the link the room comes back to),
-`start` (the group the request was started at), `fit` (how many links the set had), `first` (true when the room had no pin before it) and, while `outcome`
-is shadow, `shadow` and `shadow_model`. Both are additive. On a spread lane `served`'s dominant model is no longer expected to hold half of the calls: a
+A row a new room of its lane may start on (`room_start`, docs/policy.md) carries `model_info.room_start` (`{equal, rating, outcome, thompson}`: the weight of
+each mode, every one > 0, and `beta: [a, b]`, the link's Beta posterior of its merge share on the lane); a lane not spread carries none, and its absence
+means "the head, as before". A request the rule covers carries `spend_logs_metadata.rig_room_start` on its spend-log row: `mode` (equal | rating | outcome
+| thompson | off), `home` and `home_model` (the link the room comes back to), `start` (the group the request was started at), `fit` (how many links the set
+had), `first` (true when the room had no pin before it), while `outcome` or `thompson` is shadow `shadow` and `shadow_model`, and under `thompson` `draw`
+(the draw of the link picked, or picked in shadow). All of it is additive. The planner reads the posterior's evidence from the outcomes store
+(`model-outcomes.json`, carried from the devtools host): `since.lane_starts[lane][route]` = `{rooms, merged_rooms}` - each room of the lane counted for the
+route it STARTED on, deleted rooms included - when the store carries it, else `since.lane_routes` (the route that served most of the room). On a spread lane `served`'s dominant model is no longer expected to hold half of the calls: a
 reader that asks "does the lane's planned set serve it" sums the shares of the set's models (`lane_served.serves(row, families)`); the `degraded`
 flag means what it meant.
 

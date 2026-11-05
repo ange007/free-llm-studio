@@ -87,12 +87,14 @@ def _setting(pol, name, default):
 
 def outcome_build(pol, now=None):
     """What the two stores say, ready to read: `{"mode", "min_rooms", "lanes": {lane: {"rooms", "merged", "routes": {route: {"rooms", "merged",
-    "left", "sign"}}}}, "verdicts": {"names": {route: model}, "models": {model: {"n", "ok", "rooms", "sign"}}}, "stale": [store, ...]}`. A store that
-    is missing, unreadable or older than its window adds nothing (and a missing one is not stale). Mode `off` reads nothing."""
+    "left", "sign"}}}}, "starts": {lane: {"rooms", "merged", "routes": {route: {"rooms", "merged"}}}}, "verdicts": {"names": {route: model}, "models":
+    {model: {"n", "ok", "rooms", "sign"}}}, "stale": [store, ...]}`. `starts` is `since.lane_starts` when the store carries it: each room counted for the
+    route it STARTED on, deleted rooms included (`outcome_counts`). A store that is missing, unreadable or older than its window adds nothing (and a
+    missing one is not stale). Mode `off` reads nothing."""
     now = time.time() if now is None else now
     mode = outcome_mode(pol)
     min_rooms = int(_setting(pol, "outcome_min_rooms", _settings.OUTCOME_MIN_ROOMS))
-    out = {"mode": mode, "min_rooms": min_rooms, "lanes": {}, "verdicts": {"names": {}, "models": {}}, "stale": []}
+    out = {"mode": mode, "min_rooms": min_rooms, "lanes": {}, "starts": {}, "verdicts": {"names": {}, "models": {}}, "stale": []}
     if mode == "off":
         return out
     data = gateway_store.read_json(_settings.OUTCOMES_FILE, {})
@@ -111,6 +113,14 @@ def outcome_build(pol, now=None):
             for cell in cells.values():
                 cell["sign"] = outcome_sign(cell["merged"], cell["rooms"], merged - cell["merged"], rooms - cell["rooms"], min_rooms)
             out["lanes"][str(lane)] = {"rooms": rooms, "merged": merged, "routes": cells}
+        for lane, routes in (((data.get("since") or {}).get("lane_starts")) or {}).items():
+            cells = {}
+            for route, row in (routes or {}).items():
+                cell = cells.setdefault(_limits.canonical_route(route), {"rooms": 0, "merged": 0})
+                cell["rooms"] += int((row or {}).get("rooms") or 0)
+                cell["merged"] += int((row or {}).get("merged_rooms") or 0)
+            out["starts"][str(lane)] = {"rooms": sum(c["rooms"] for c in cells.values()), "merged": sum(c["merged"] for c in cells.values()),
+                                        "routes": cells}
     docs = gateway_store.read_json(_settings.ROUTE_VERDICTS_FILE, {})
     docs = docs if isinstance(docs, dict) else {}
     if docs and not _fresh(docs, _setting(pol, "route_verdicts_fresh_hours", _settings.VERDICTS_FRESH_HOURS), now):
@@ -181,6 +191,17 @@ def outcome_share(item, lane):
     return float(cell.get("merged") or 0) / float(cell["rooms"])
 
 
+def outcome_counts(item, lane):
+    """`(rooms, merged, lane rooms, lane merged)` of the route on `lane` from this run's `OUTCOME_RANK`, the evidence of its Thompson posterior
+    (`room_start.posterior`): the rooms the lane STARTED on the route (`starts`, deleted rooms included) when the store carries that lane, else the rooms
+    the route served most of (`lanes`; measured 2026-11-05, 14 days: that reading leaves out the deleted rooms - 44 % of code's rooms and 47 % of
+    strong's, 14 of those 209 merged - and credits a room that fell back to the link it fell to). Zeros with no store or the policy at `off`."""
+    rank = _state.OUTCOME_RANK or {}
+    found = ((rank.get("starts") or {}).get(lane)) or ((rank.get("lanes") or {}).get(lane)) or {}
+    cell = (found.get("routes") or {}).get(_limits.route_key(item)) or {}
+    return (int(cell.get("rooms") or 0), int(cell.get("merged") or 0), int(found.get("rooms") or 0), int(found.get("merged") or 0))
+
+
 def outcome_words(item, lane):
     """What the route's rooms say, in words, for the report: `7/9 merged`, `collecting (3/8)`, the first-round verdicts, or `no rooms on record`."""
     rank = _state.OUTCOME_RANK
@@ -221,5 +242,5 @@ def outcome_table(rank, limit=6):
     return lines
 
 
-__all__ = ['NEUTRAL', 'outcome_applied', 'outcome_build', 'outcome_class', 'outcome_demote', 'outcome_mode', 'outcome_share', 'outcome_sign', 'outcome_signs', 'outcome_table', 'outcome_tie',
+__all__ = ['NEUTRAL', 'outcome_applied', 'outcome_build', 'outcome_class', 'outcome_counts', 'outcome_demote', 'outcome_mode', 'outcome_share', 'outcome_sign', 'outcome_signs', 'outcome_table', 'outcome_tie',
            'outcome_wilson', 'outcome_words']

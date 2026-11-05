@@ -592,27 +592,55 @@ def env_unset(name):
 
 
 def env_names_of(item):
-    """Every .env name a registry entry owns: its keys (every slot of its key, `key_slots.key_names`) and the variables it derives."""
+    """Every .env name a registry entry owns: every name of every account (`key_slots.credential_set`: its keys, its other settings and the
+    variables it derives, each with `_2` .. `_9`) and the variables it derives."""
     names = list(item.get("env") or [])
-    return names + [name for name in key_names(item) if name not in names] + list(item.get("env_derived") or {})
+    for slot in range(1, len(key_names(item)) + 1):
+        names += [name for name in account_names(item, slot).values() if name not in names]
+    return names + [name for name in item.get("env_derived") or {} if name not in names]
 
 
-# ---- several keys. A provider's key may be held under several names (`key_slots`: its key's name, then `_2` .. `_9`). The panel sends
-# a new key as `add_key` (ciphertext, like `secret`) and it lands in the first slot that is empty; `remove_key` with `slot` (1 = the first)
-# takes one out and moves the later keys down, so the slots stay contiguous and the first is always set while any is. The config gets a row
-# per key at once (`gateway_store.key_twins` through `update_config`) and the proxy restarts for the `.env` it reads (`litellm-reload`).
-def key_names(item):
-    """`key_slots.key_names` of the entry: every name its key may be held under, the first first; () with a library older than several keys."""
+# ---- several accounts. A provider may hold several accounts, each its whole credential set (`key_slots`: every `env` name of the entry and
+# every name it derives, with `_2` .. `_9` after it for the second .. ninth). The panel sends a new account as `add_account` - `secrets`
+# (ciphertext, like `secrets`) and `plain` (like `plain`), named as the first account's settings are - and it lands in the first slot
+# that holds nothing, refused unless it carries every `env` setting (an older panel's `add_key` is an account of the key alone).
+# `remove_key` with `slot` (1 = the first) takes one account out and moves the later ones down, so the slots stay contiguous and the first
+# is always set while any is. The config gets a row per account at once (`gateway_store.key_twins` through `update_config`) and the proxy
+# restarts for the `.env` it reads (`litellm-reload`).
+def _key_slots():
     try:
         import key_slots
     except ImportError:                                           # pragma: no cover - the gateway has the library
-        return ()
-    return key_slots.key_names(item)
+        return None
+    return key_slots
+
+
+def key_names(item):
+    """`key_slots.key_names` of the entry: every name its key may be held under, the first first (account `n` is named by the `n`th);
+    () with a library older than several keys."""
+    library = _key_slots()
+    return library.key_names(item) if library is not None else ()
+
+
+def account_names(item, slot):
+    """`{first account's name: account slot's name}` (`key_slots.credential_set`); {} for a provider with no key."""
+    library = _key_slots()
+    return library.credential_set(item, slot) if library is not None else {}
 
 
 def key_slots_held(item):
-    """`[(slot, name)]` of the key slots of this provider that `.env` sets, in slot order. Names only."""
-    return [(slot, name) for slot, name in enumerate(key_names(item), 1) if env_has(name)]
+    """`[(slot, key name)]` of the accounts of this provider `.env` holds anything of, in slot order. Names only."""
+    return [(slot, name) for slot, name in enumerate(key_names(item), 1) if any(env_has(held) for held in account_names(item, slot).values())]
+
+
+def accounts_held(item):
+    """The slots of the accounts `.env` holds whole (`key_slots.keys_held`: every `env` setting set), in slot order; none while the first is not."""
+    library = _key_slots()
+    if library is None:
+        return []
+    present = {name for name, value in envfile.read(ENV_FILE).items() if str(value or "").strip()}
+    held = set(library.keys_held(item, present))
+    return [slot for slot, name in enumerate(key_names(item), 1) if name in held]
 
 
 def refresh_key_rows(why):
@@ -630,16 +658,20 @@ def refresh_key_rows(why):
 
 
 def remove_key(item, slot):
-    """`(changes, refusal)`: the `.env` changes that take the key in `slot` out and move the later keys down one slot, or a sentence saying
-    why not (no such key; the provider's only key - that is `remove`)."""
+    """`(changes, refusal)`: the `.env` changes that take the account in `slot` out (every name of its credential set) and move the later
+    accounts down one slot, whole, or a sentence saying why not (no such account; the provider's only one - that is `remove`)."""
     names = key_names(item)
-    held = key_slots_held(item)
-    if not names or not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= len(names) or not env_has(names[slot - 1]):
-        return None, "this provider holds no key in slot %s" % str(slot)[:8]
+    held = [place for place, _name in key_slots_held(item)]
+    if not names or not isinstance(slot, int) or isinstance(slot, bool) or slot not in held:
+        return None, "this provider holds no account in slot %s" % str(slot)[:8]
     if len(held) < 2:
-        return None, "this is the provider's only key - remove the provider instead"
-    values = [env_get(name) for _slot, name in held if name != names[slot - 1]]
-    changes = {name: (values[place] if place < len(values) else None) for place, name in enumerate(names)}
+        return None, "this is the provider's only account - remove the provider instead"
+    kept = [place for place in held if place != slot]
+    changes = {}
+    for target in range(1, len(names) + 1):
+        source = account_names(item, kept[target - 1]) if target <= len(kept) else {}
+        for first, name in account_names(item, target).items():
+            changes[name] = (env_get(source[first]) or None) if source else None
     return {name: value for name, value in changes.items() if (value or None) != (env_get(name) or None)}, ""
 
 
@@ -788,7 +820,7 @@ def unroute_provider(item, provider):
     the chains that named them - in every chain kind, and with `model_group_alias` counted as resolvable, so rows that still
     resolve are kept - and refuses to leave a lane with no deployment, which the planner then settles.
     """
-    keys = {"os.environ/" + str(name) for name in (item.get("env") or []) + list(key_names(item)) if name}
+    keys = {"os.environ/" + str(name) for name in env_names_of(item) if name}       # every account's key
     base = str(item.get("api_base") or "").rstrip("/")
     gone = []
 
@@ -828,22 +860,41 @@ def incoming_values(request, item):
     Secrets arrive encrypted: `secret` is the old single box and goes to the provider's first secret name,
     `secrets` is `{NAME: ciphertext}`. Plain settings (the registry's `env_plain`: an account id) arrive
     in `plain`. A name the registry does not list for this provider in the matching kind is refused, so a
-    request cannot write an arbitrary variable into a file root sources.
+    request cannot write an arbitrary variable into a file root sources. Another account arrives as
+    `add_account` (`{"secrets": {NAME: ciphertext}, "plain": {NAME: value}}`, named as the first account's
+    settings are; `add_key` is an account of the key alone) and lands, whole, in the first slot that holds
+    nothing - refused unless it carries every `env` setting of the provider.
     """
     plain_names = set(item.get("env_plain") or [])
     secret_list = [name for name in item.get("env") or [] if name not in plain_names]
     slots = list(key_names(item))           # the key's own name first, then the slots of the provider's other keys
     secret_list += [name for name in slots if name not in secret_list]
-    ciphers = {}
+    ciphers, plains = {}, [(name, value, name) for name, value in (request.get("plain") or {}).items()]
     if request.get("secret") and item.get("secret") is not False:
         if not secret_list:
             return None, "", "the registry has no env variable for this provider"
         ciphers[secret_list[0]] = request["secret"]
-    if request.get("add_key") and item.get("secret") is not False:
-        free = next((name for name in slots if not env_has(name) and name not in ciphers), None)
+    account = request.get("add_account") or ({"secrets": {slots[0]: request["add_key"]}} if request.get("add_key") and slots else None)
+    if account and item.get("secret") is not False:
+        if not slots:
+            return None, "", "the registry has no key for this provider"
+        if not isinstance(account, dict) or not isinstance(account.get("secrets") or {}, dict) or not isinstance(account.get("plain") or {}, dict):
+            return None, "", "add_account must be an object with `secrets` and `plain`"
+        held = [place for place, _name in key_slots_held(item)]
+        free = next((place for place in range(1, len(slots) + 1) if place not in held
+                     and not set(account_names(item, place).values()) & set(ciphers)), None)
         if free is None:
-            return None, "", ("every key slot of this provider is taken (%d)" % len(slots)) if slots else "the registry has no key for this provider"
-        ciphers[free] = request["add_key"]
+            return None, "", "every account slot of this provider is taken (%d)" % len(slots)
+        names = account_names(item, free)
+        for name, cipher in (account.get("secrets") or {}).items():
+            if name not in names or name in plain_names or name not in (item.get("env") or []):
+                return None, "", "`%s` is not a secret setting of this provider" % str(name)[:40]
+            ciphers[names[name]] = cipher
+        plains += [(names.get(name, name), value, name) for name, value in (account.get("plain") or {}).items()]
+        given = set(ciphers) | {target for target, _value, _name in plains}
+        missing = [name for name in item.get("env") or [] if names.get(name) not in given]
+        if missing:
+            return None, "", "an account of this provider needs every one of its settings; missing: %s" % ", ".join(missing)
     for name, cipher in (request.get("secrets") or {}).items():
         if name not in secret_list:
             return None, "", "`%s` is not a secret setting of this provider" % str(name)[:40]
@@ -862,16 +913,22 @@ def incoming_values(request, item):
         if bad:
             return None, "", ("the key contains characters a shell would act on (%s) - refused"
                               % ", ".join(repr(ch) for ch in bad))
-        if name in slots and any(other != name and (values.get(other) or env_get(other)) == value for other in slots):
-            return None, "", "this key is already held by the provider (another slot) - refused"
         values[name] = value
-    for name, value in (request.get("plain") or {}).items():
+    for target, value, name in plains:
         if name not in plain_names:
             return None, "", "`%s` is not a plain setting of this provider" % str(name)[:40]
         value = str(value).strip()
         if not PLAIN_VALUE.match(value):
             return None, "", "%s may hold letters, digits and . _ : @ / - only" % name
-        values[name] = value
+        values[target] = value
+    # One account twice is no second account: refused when an account this request writes holds the same `env` settings as another.
+    accounts = [account_names(item, place) for place in range(1, len(slots) + 1)]
+    touched = [place for place, names in enumerate(accounts, 1) if set(names.values()) & set(values)]
+    for place in touched:
+        mine = [values.get(accounts[place - 1][name]) or env_get(accounts[place - 1][name]) for name in item.get("env") or []]
+        if any(other != place and all(mine) and mine == [values.get(accounts[other - 1][name]) or env_get(accounts[other - 1][name])
+                                                        for name in item.get("env") or []] for other in range(1, len(slots) + 1)):
+            return None, "", "this account is already held by the provider (another slot) - refused"
     return values, padding, ""
 
 
@@ -880,52 +937,61 @@ def derive_env(item):
 
     LiteLLM reads `api_base` as `os.environ/NAME`, so a URL that contains an account id has to be one
     variable of its own. Runs on every apply, so a Save with empty boxes repairs a gateway that already
-    holds the settings. Returns result lines.
+    holds the settings. Every other account the provider holds anything of gets its own (`NAME_n` from
+    `{FIELD}` read as `FIELD_n`), so a second account's id builds a second account's URL. Returns result lines.
     """
     lines, wanted = [], {}
-    for name, template in (item.get("env_derived") or {}).items():
-        try:
-            value = re.sub(r"\{([A-Z0-9_]+)\}", lambda match: env_get(match.group(1)) or _missing(match), template)
-        except KeyError as error:
-            lines.append("%s not derived: %s is not set" % (name, str(error).strip("'")))
-            continue
-        if not re.match(r"^https?://[A-Za-z0-9._:/@-]+$", value):
-            lines.append("%s not derived: the result is not a plain URL" % name)
-            continue
-        if env_get(name) != value:
-            wanted[name] = value
+    others = [place for place, _name in key_slots_held(item) if place > 1]
+    for slot in [1] + others:
+        names = account_names(item, slot)
+        own = (lambda name: name) if slot == 1 else (lambda name, slot=slot: names.get(name) or "%s_%d" % (name, slot))
+        for derived, template in (item.get("env_derived") or {}).items():
+            name = own(derived)
+            try:
+                value = re.sub(r"\{([A-Z0-9_]+)\}", lambda match: env_get(own(match.group(1))) or _missing(own(match.group(1))), template)
+            except KeyError as error:
+                lines.append("%s not derived: %s is not set" % (name, str(error).strip("'")))
+                continue
+            if not re.match(r"^https?://[A-Za-z0-9._:/@-]+$", value):
+                lines.append("%s not derived: the result is not a plain URL" % name)
+                continue
+            if env_get(name) != value:
+                wanted[name] = value
     if wanted:
         env_set_many(wanted)
         lines.append("set " + ", ".join(wanted) + " (derived)")
     return lines
 
 
-def _missing(match):
-    raise KeyError(match.group(1))
+def _missing(name):
+    raise KeyError(name)
 
 
-def route_check(item, unwritten=(), key_name=None):
+def route_check(item, unwritten=(), slot=1):
     """One real request to the provider, or the names that stop it: `{state, missing, detail}`.
 
     `state` is ok | missing | error | none | unchecked. It runs only when every `env` name is set, and
     says which is missing otherwise. With a `models` list in the registry it sends a 4-token chat
     completion to the cheapest model (a few neurons); otherwise it lists the models. The provider's error
-    text goes through `scrub`, so no key value reaches the result file.
+    text goes through `scrub`, so no key value reaches the result file. `slot` asks as another account:
+    every name of it (its key, and a base built from its own id) read as that account's (`account_names`).
     """
     if item.get("secret") is False or item.get("class") == "local":
         return {"state": "none"}
-    missing = [name for name in item.get("env") or [] if not env_has(name) and name not in unwritten]
+    names = account_names(item, slot) if slot != 1 else {}
+    own = lambda name: names.get(name) or (name if slot == 1 else "%s_%d" % (name, slot))     # noqa: E731
+    missing = [own(name) for name in item.get("env") or [] if not env_has(own(name)) and own(name) not in unwritten]
     if missing:
         return {"state": "missing", "missing": missing, "detail": "not set: " + ", ".join(missing)}
     if unwritten:
         return {"state": "unchecked", "detail": "check only: nothing was written, so no request was made"}
     base = str(item.get("api_base") or "")
     if base.startswith("os.environ/"):
-        base = env_get(base.split("/", 1)[1])
+        base = env_get(own(base.split("/", 1)[1]))
     if not base:
         return {"state": "none"}
     plain_names = set(item.get("env_plain") or [])
-    key = env_get(key_name or next((name for name in item.get("env") or [] if name not in plain_names), ""))   # `key_name`: one of its other keys
+    key = env_get(own(next((name for name in item.get("env") or [] if name not in plain_names), "")))
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json",
                "User-Agent": "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)"}
     models = [row for row in item.get("models") or [] if isinstance(row, dict) and row.get("id")]
@@ -971,22 +1037,22 @@ def handle(path, known, caps_spec, dry_run):
 
     out = {"ok": True, "provider": provider, "action": action, "written": int(time.time()), "did": []}
 
-    # ---- one of several keys out (`slot`: 1 is the first); the later keys move down a slot
+    # ---- one of several accounts out (`slot`: 1 is the first); the later accounts move down a slot, whole
     if action == "remove_key":
         changes, refused = remove_key(item, request.get("slot"))
         if refused:
             return {"ok": False, "error": refused}
         if dry_run:
-            out["did"].append("would take out the key in slot %d and move %d name(s)" % (request["slot"], len(changes)))
+            out["did"].append("would take out the account in slot %d and move %d name(s)" % (request["slot"], len(changes)))
             return out
         env_set_many(changes)
-        out["did"].append("took out the key in slot %d; %s" % (request["slot"], ", ".join(
+        out["did"].append("took out the account in slot %d; %s" % (request["slot"], ", ".join(
             "%s %s" % (name, "moved down" if value else "cleared") for name, value in sorted(changes.items()))))
-        note = record_provenance(item.get("allowance") or provider, "key %d removed from the panel" % request["slot"])
+        note = record_provenance(item.get("allowance") or provider, "account %d removed from the panel" % request["slot"])
         if note:
             out["did"].append(note)
-        out["did"].append(refresh_key_rows("provider %s: key %d removed from the panel" % (provider, request["slot"])))
-        out["keys"] = [slot for slot, _name in key_slots_held(item)]
+        out["did"].append(refresh_key_rows("provider %s: account %d removed from the panel" % (provider, request["slot"])))
+        out["keys"] = accounts_held(item)
         return out
 
     # ---- the device-code sign-in: a connected account, not a key. Dispatched through
@@ -1105,15 +1171,18 @@ def handle(path, known, caps_spec, dry_run):
             note = record_provenance(item.get("allowance") or provider, "key added from the panel")
             if note:
                 out["did"].append(note)
-            others = [name for name in values if name in key_names(item)[1:]]
-            if others:                                    # another key of a provider: its rows now, and a request under that key alone
-                out["did"].append(refresh_key_rows("provider %s: %s added from the panel" % (provider, ", ".join(others))))
-                out["key_routes"] = {name: route_check(item, key_name=name) for name in others}
+            if action == "apply":                         # before the rows: an account's row reads the base its own id builds
+                out["did"] += derive_env(item)
+            names = key_names(item)
+            others = [place for place in range(2, len(names) + 1) if set(account_names(item, place).values()) & set(values)]
+            if others:                                    # another account of a provider: its rows now, and a request as that account alone
+                out["did"].append(refresh_key_rows("provider %s: %s added from the panel" % (provider, ", ".join(names[place - 1] for place in others))))
+                out["key_routes"] = {names[place - 1]: route_check(item, slot=place) for place in others}
                 out["did"] += ["route check of %s: %s" % (name, row.get("detail") or row["state"]) for name, row in out["key_routes"].items()]
-                out["keys"] = [slot for slot, _name in key_slots_held(item)]
+                out["keys"] = accounts_held(item)
     elif action == "apply" and not env_has((item.get("env") or [""])[0]):
         out["did"].append("no key given and none present - the provider stays unconfigured")
-    if action == "apply" and not dry_run:
+    if action == "apply" and not dry_run and not values:     # with values it ran above
         out["did"] += derive_env(item)
 
     # ---- the limits

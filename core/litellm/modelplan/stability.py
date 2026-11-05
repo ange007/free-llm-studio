@@ -277,14 +277,30 @@ def room_start_fit(name, tier, picked, pol, kept_apart=None):
     lane (`room_start.covers`); [head] when nothing else is fit. Read while the lane's own flags are on the rows (right after it is planned)."""
     if not picked or pol is None or not room_start.covers(name, pol):
         return []
+    return [picked[0]] + [row for row, bar in room_start_bars(name, tier, picked, pol, kept_apart) if not bar]
+
+
+def room_start_bars(name, tier, picked, pol, kept_apart=None):
+    """`[(row, bar)]` for every link of `picked` behind the head: "" when `room_start_fit` keeps it, else the FIRST bar that leaves it out, in words
+    (the one reading `room_start_fit` decides by; the planner prints it when a lane is not spread, so a set of one is never silent)."""
     band = _head_band(name, tier, picked, pol)
-    fit = [picked[0]]
+    out = []
     for row in picked[1:]:
-        if (id(row) not in band or row.get("_spent") or not may_lead(row, name, pol) or _ordering.head_gaps(row, name, tier, pol)
-                or (kept_apart is not None and kept_apart(row))):
-            continue
-        fit.append(row)
-    return fit
+        if id(row) not in band:
+            bar = "outside the band of the head (rating %s, the head's %s, window %g)" % (
+                _scoring.published_rating(row, name, tier), _scoring.published_rating(picked[0], name, tier), _settings.TIE_WINDOW)
+        elif row.get("_spent"):
+            bar = "its account's window is used up"
+        elif not may_lead(row, name, pol):
+            bar = "may not lead (%s)" % (_ordering.floor_reason(name, tier, [row], pol) or "see lead_reasons")
+        elif _ordering.head_gaps(row, name, tier, pol):
+            bar = "; ".join(_ordering.head_gaps(row, name, tier, pol))
+        elif kept_apart is not None and kept_apart(row):
+            bar = "kept apart: the model of a lane this one is apart from"
+        else:
+            bar = ""
+        out.append((row, bar))
+    return out
 
 
 def clearly_better(challenger, head, name, tier, pol, margin):
@@ -526,4 +542,4 @@ def urgent_order(name, picked):
         return picked[1:] + picked[:1]
     return picked
 
-__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'room_start_fit', 'settle_ties', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report', 'within_bound']
+__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'keep_head_tenure', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'room_start_bars', 'room_start_fit', 'settle_ties', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report', 'within_bound']

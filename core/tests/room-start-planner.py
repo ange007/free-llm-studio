@@ -14,6 +14,8 @@ scratch directory: `python3 tests/room-start-planner.py`.
   4. the rows: `model_info.room_start` on the fit rows of a spread lane only, never on a standby copy
   5. the served check judges a spread head by its share of the set, the lane as served when the set answered it; a head that did not serve still steps down
   6. `off` plans as before: no set, no weight, no line, the head's booking, the same chain
+  7. `thompson` (S6): the evidence (`lane_starts` before `lane_routes`), the posterior on each fit row, shadow books as `equal`, applied books by the
+     share each link's draws win
 """
 import contextlib
 import importlib
@@ -138,9 +140,9 @@ try:
     chain, said = plan(module, "code", ROWS, policy())
     starts = start_ids(state)
     check("fixture: the best rated route leads `code`, every route is in the chain", ids(chain)[0] == "alpha" and set(ids(chain)) >= {"alpha", "bravo", "charlie", "delta"}, str(ids(chain)))
-    check("with no `room_start:` block (the default, `equal`) a room lane's set is the head and the links rated within the head group's band; the route rated 60 is not in it",
+    check("with no `room_start:` block (the default, `thompson` in shadow) a room lane's set is the head and the links rated within the head group's band; the route rated 60 is not in it",
           set(starts) == {"alpha", "bravo", "charlie"}, str(starts))
-    check("the planner says which links a new room may start on", "room start (equal): 3 links" in said, said[-600:])
+    check("the planner says which links a new room may start on, the mode and what it picks as while shadow", "room start (thompson, picks as equal): 3 links" in said, said[-600:])
 
     def fit_of(pol, rows=ROWS, lane="code", kept_apart=None, flags=None):
         state.reset()
@@ -184,13 +186,47 @@ try:
     check("...a better rated link that may lead is a start as well (the band is the head's rating and up)", fit_of(policy(), rows=HEADED) == ["echo", "best", "near"])
     check("`room_start.mode: off` has no set on such a chain either", fit_of(policy(room_start="off"), rows=HEADED, flags=spent_best) == [])
 
+    # today's `code` and `strong` (live 2026-11-05, measured by a verbose `--check`): every stamped room had fit 0 because the chains held ONE fit link
+    def bars_of(pol, rows, lane, flags, kept_apart=None):
+        state.reset()
+        tiers = {name: dict(tier) for name, tier in pol["tiers"].items()}
+        lane_rules.resolve_lane_rules(rows, pol, tiers)
+        mine = [dict(m, **((flags or {}).get(m["id"]) or {})) for m in rows]
+        return mine, stability.room_start_bars(lane, tiers[lane], mine, pol, kept_apart=kept_apart)
+
+    TODAY_CODE = [model("nim", "step5", 77.6), model("mistral", "large", 55.25), model("openrouter-free", "mini", 45.1), model("groq", "qwen", 61.1), model("nim", "ultra", 55.6)]
+    code_flags = {"step5": {"_below_room_floor": True}, "large": {"_tools_unknown": True}, "qwen": {"_below_room_floor": True}, "ultra": {"_below_room_floor": True}}
+    code_pol = policy(require_tool_calls=["code"])
+    code_fit = fit_of(code_pol, rows=TODAY_CODE, flags=code_flags)
+    _mine, code_bars = bars_of(code_pol, TODAY_CODE, "code", code_flags)
+    check("today's `code`: the head (77.6) that cannot lead heads it alone, every other link is 16 points or more under it: the set is the head, no weight is written",
+          code_fit == ["step5"] and all("outside the band of the head" in bar for _row, bar in code_bars if _row["id"] in ("mini", "qwen", "ultra", "large")), str((code_fit, [b for _r, b in code_bars])))
+    check("`room_start_bars` is the one reading: the links it names no bar for are exactly the head's partners in `room_start_fit`",
+          [r["id"] for r, bar in code_bars if not bar] == code_fit[1:] == [])
+    TODAY_STRONG = [model("nim", "qwen", 78.2), model("mistral", "step5", 77.7), model("groq", "glm", 75.6), model("openrouter-free", "weak", 40.0)]
+    strong_flags = {"step5": {"_below_room_floor": True}, "glm": {"_below_room_floor": True}}
+    strong_pol = policy(tiers={"strong": {"want": "quality", "min_quality": 50}})
+    _mine, strong_bars = bars_of(strong_pol, TODAY_STRONG, "strong", strong_flags, kept_apart=lambda row: row["id"] == "step5")
+    said_by = {row["id"]: bar for row, bar in strong_bars}
+    check("today's `strong`: three links are in the band, but the two that would share it cannot lead (a bar each, named); the set is the head alone",
+          fit_of(strong_pol, rows=TODAY_STRONG, lane="strong", flags=strong_flags, kept_apart=lambda row: row["id"] == "step5") == ["qwen"]
+          and said_by["step5"].startswith("may not lead") and said_by["glm"].startswith("may not lead") and "outside the band" in said_by["weak"], str(said_by))
+    check("...with the second link admitted (its allowance enough) the same lane gets a set of two: the rule spreads whenever two links are in the band and fit",
+          fit_of(strong_pol, rows=TODAY_STRONG, lane="strong", flags={"step5": {"_below_room_floor": True}}) == ["qwen", "glm"],
+          str(fit_of(strong_pol, rows=TODAY_STRONG, lane="strong", flags={"step5": {"_below_room_floor": True}})))
+    said_err = io.StringIO()
+    with contextlib.redirect_stderr(said_err):
+        plan(module, "code", [model("nim", "solo", 80)], policy())
+    check("a lane that is not spread says so (stderr: the run's stdout is unchanged) and names where every room starts", "room start (equal): not spread" in said_err.getvalue()
+          and "solo" in said_err.getvalue(), said_err.getvalue())
+
     # ---- 2. the weights --------------------------------------------------------------------------------------------------------------------
     print("2. the weights")
-    check("`equal` 1, `rating` the published rating, `outcome` the rating while no route has the rooms to judge it by",
-          starts["alpha"] == {"equal": 1.0, "rating": 80.0, "outcome": 80.0} and starts["charlie"]["rating"] == 76.0, str(starts))
+    check("`equal` 1, `rating` the published rating, `outcome` the rating while no route has the rooms to judge it by, `thompson` 1 with the even prior as its posterior",
+          starts["alpha"] == {"equal": 1.0, "rating": 80.0, "outcome": 80.0, "thompson": 1.0, "beta": [2.0, 2.0]} and starts["charlie"]["rating"] == 76.0, str(starts))
     _chain, _said = plan(module, "code", ROWS, policy(), booked={"mistral": 250})
-    check("a provider the lanes before booked a quarter of its band (1000 a day, 250 booked) has its weights times 0.75: fewer new rooms",
-          start_ids(state)["bravo"] == {"equal": 0.75, "rating": 58.5, "outcome": 58.5}, str(start_ids(state)))
+    check("a provider the lanes before booked a quarter of its band (1000 a day, 250 booked) has its weights times 0.75: fewer new rooms (its posterior is no weight)",
+          start_ids(state)["bravo"] == {"equal": 0.75, "rating": 58.5, "outcome": 58.5, "thompson": 0.75, "beta": [2.0, 2.0]}, str(start_ids(state)))
     state.reset()
     state.BOOKED.update({"mistral": 1000, "groq": 400})
     check("`free_share`: 0 for a provider booked full, the free part of the band otherwise, 1 with no band known",
@@ -285,6 +321,44 @@ try:
     check("`off`: no set kept, no weight, the head's booking", off_state == ({"nim": 300}, {}), str(off_state))
     check("`off` prints what a run covering no lane prints, and no room-start line", off_said == none_said and "room start" not in off_said)
     check("the chain itself is the same in every mode (the spread changes where rooms start and what is booked, never the order)", ids(spread_chain) == ids(off_chain) == ids(none_chain))
+
+    # ---- 7. thompson (S6) ------------------------------------------------------------------------------------------------------------------
+    print("7. thompson")
+    room_start = importlib.import_module("room_start")
+    state.reset()
+    state.OUTCOME_RANK.update({"mode": "shadow", "min_rooms": 8,
+                               "lanes": {"code": {"rooms": 13, "merged": 12, "routes": {route("groq") + "charlie": {"rooms": 10, "merged": 9}}},
+                                         "plan": {"rooms": 5, "merged": 1, "routes": {route("groq") + "charlie": {"rooms": 5, "merged": 1}}}},
+                               "starts": {"code": {"rooms": 30, "merged": 9, "routes": {route("groq") + "charlie": {"rooms": 20, "merged": 4}}}}})
+    check("`outcome_counts`: the rooms a lane STARTED on the route when the store carries the lane's starts, else the rooms it served most of",
+          outcome_rank.outcome_counts({"provider": "groq", "id": "charlie"}, "code") == (20, 4, 30, 9)
+          and outcome_rank.outcome_counts({"provider": "groq", "id": "charlie"}, "plan") == (5, 1, 5, 1)
+          and outcome_rank.outcome_counts({"provider": "nim", "id": "alpha"}, "code") == (0, 0, 30, 9)
+          and outcome_rank.outcome_counts({"provider": "nim", "id": "alpha"}, "bulk") == (0, 0, 0, 0))
+    store = {"written": __import__("time").time(), "since": {
+        "lane_routes": {"code": {route("nim") + "alpha": {"rooms": 9, "merged_rooms": 9}, route("groq") + "charlie": {"rooms": 9, "merged_rooms": 1}}},
+        "lane_starts": {"code": {route("nim") + "alpha": {"rooms": 20, "merged_rooms": 4}, route("groq") + "charlie": {"rooms": 20, "merged_rooms": 16}}}}}
+    with open(module.OUTCOMES_FILE, "w", encoding="utf-8") as fh:
+        json.dump(store, fh)
+    built = outcome_rank.outcome_build(policy())
+    check("`outcome_build` reads `since.lane_starts` beside `lane_routes`", built["starts"]["code"]["rooms"] == 40 and built["starts"]["code"]["merged"] == 20
+          and built["starts"]["code"]["routes"][limits.canonical_route(route("groq") + "charlie")] == {"rooms": 20, "merged": 16}, str(built.get("starts")))
+    _chain, said = plan(module, "code", ROWS, policy(), usage={"code": 300})
+    starts = start_ids(state)
+    check("each fit link carries its posterior on the lane: the lane's share (21/42) as a prior of 4 rooms, plus the rooms it started and merged",
+          starts["alpha"]["beta"] == [6.0, 18.0] and starts["charlie"]["beta"] == [18.0, 6.0] and starts["bravo"]["beta"] == [2.0, 2.0], str(starts))
+    check("shadow (the default) books as `equal`, whatever the posteriors say", state.BOOKED == {"nim": 100, "mistral": 100, "groq": 100}, str(state.BOOKED))
+    check("...and the report says each link's Thompson share of new rooms", said.count("of new rooms)") == 3 and "beta 18/6" in said, said[-700:])
+    links = {key: weights for key, weights in state.ROOM_START["code"]["links"].items()}
+    expected = room_start.shares(links)
+    _chain, said = plan(module, "code", ROWS, policy(room_start={"thompson": "apply"}), usage={"code": 300})
+    by_id = {key[0].rsplit("/", 1)[-1]: share for key, share in expected.items()}
+    check("applied: each link books the share of rooms its draws win (the gateway's own pick over many keys, within the noise of 1,000 of them); the better-merging link the most",
+          state.ROOM_START["code"]["by"] == "thompson" and state.BOOKED.get("groq", 0) > state.BOOKED.get("mistral", 0) >= state.BOOKED.get("nim", 0)
+          and abs(state.BOOKED.get("groq", 0) - 300 * by_id["charlie"]) <= 12 and sum(state.BOOKED.values()) in range(298, 303), "%s %s" % (state.BOOKED, by_id))
+    check("...a link with no rooms yet still gets a share (it is tried), a link that merged 4 of 20 almost none", by_id["bravo"] > 0.1 and by_id["alpha"] < 0.05, str(by_id))
+    check("...and the report names the mode with no `picks as`", "room start (thompson): 3 links" in said, said[-700:])
+    os.remove(module.OUTCOMES_FILE)
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 

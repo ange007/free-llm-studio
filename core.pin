@@ -1,3 +1,3 @@
-commit 69f70e180eb74d46b409d1abede3830698c79b29
-tree b2ccccd5a6de4f095a975efedbbfcfec0a72617c
-subject latency_plan reads its day once through spend_window
+commit a9302afaaf70baf73d5cc0f065fa33bf1fd663bb
+tree 3ae3c759c19e2a89625aaa06869bc3da2eb57088
+subject room start: Thompson draw per room from each fit link's merge posterior, shadow by default (S6)

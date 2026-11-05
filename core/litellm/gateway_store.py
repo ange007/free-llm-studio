@@ -265,31 +265,35 @@ def _identity(entry):
 
 
 # ------------------------------------------------------------------------------------------------ several keys
-# A provider may hold several keys (`key_slots`: its key's name, then `_2` .. `_9`). The planner and every other writer place the
-# row under the FIRST key; this door adds a copy of it under each other key `.env` sets - the same `model_name` and params, another
-# `api_key` - so the router spreads the group's calls over the keys and each key is counted and held by its own name (`quota_gate`). The
-# copies are no rows of anyone's: every write takes them out and makes them again from their first key's row (`key_twins`), and
-# `lane_chain` leaves them out, so a chain, its standby and its order read as with one key. With one key nothing here changes a byte.
+# A provider may hold several accounts (`key_slots`: its whole credential set, every name of it with `_2` .. `_9` after it). The planner and
+# every other writer place the row under the FIRST account; this door adds a copy of it for each other account `.env` sets - the same
+# `model_name` and params, every `os.environ/NAME` of them read as `NAME_n` (the key, and a base URL built from that account's id) - so the
+# router spreads the group's calls over the accounts and each key is counted and held by its own name (`quota_gate`). The copies are no
+# rows of anyone's: every write takes them out and makes them again from their first account's row (`key_twins`), and `lane_chain` leaves
+# them out, so a chain, its standby and its order read as with one key. With one key nothing here changes a byte.
 def _key_var(row):
     key = str(((row or {}).get("litellm_params") or {}).get("api_key") or "")
     return key.split("os.environ/", 1)[1].strip() if key.startswith("os.environ/") else ""
 
 
-def _route_of(row, name):
+def _route_of(row, name, slot=1):
+    """`(key name, route, address)` of a row, its address in the first account's spelling (`key_slots.first_ref`: account `slot`'s
+    `os.environ/BASE_<slot>` is the first account's `os.environ/BASE`)."""
     params = (row or {}).get("litellm_params") or {}
-    return (name, str(params.get("model") or ""), str(params.get("api_base") or ""))
+    return (name, str(params.get("model") or ""), str(key_slots.first_ref(str(params.get("api_base") or ""), slot)))
 
 
 def twin_rows(rows):
-    """`{id(row)}` of the rows that are another key's copy of a row under a first key: the key is slot 2+ of a name (`key_slots.slot_of`)
-    and some row carries the same route and address under that first name. A lone `_2` key with no such row is a row of its own."""
+    """`{id(row)}` of the rows that are another account's copy of a row under a first key: the key is slot 2+ of a name (`key_slots.slot_of`)
+    and some row carries the same route and address (read in the first account) under that first name. A lone `_2` key with no such row is a
+    row of its own."""
     if key_slots is None:
         return set()
     seconds = [(row, key_slots.slot_of(_key_var(row))) for row in rows if isinstance(row, dict) and key_slots.slot_of(_key_var(row))[1] > 1]
     if not seconds:
         return set()
     firsts = {_route_of(row, _key_var(row)) for row in rows if isinstance(row, dict) and _key_var(row) and key_slots.slot_of(_key_var(row))[1] == 1}
-    return {id(row) for row, (first, _slot) in seconds if _route_of(row, first) in firsts}
+    return {id(row) for row, (first, slot) in seconds if _route_of(row, first, slot) in firsts}
 
 
 def env_present(path=None):
@@ -304,9 +308,10 @@ def env_present(path=None):
 
 
 def key_twins(cfg, present):
-    """Make `cfg`'s rows one per key: the copies of a row under its provider's other keys are taken out, and every row under a first key
-    gets a copy, right behind it, for each other slot of that key `present` names (`.env`, `env_present`). True when the list changed.
-    `present` None changes nothing."""
+    """Make `cfg`'s rows one per account: the copies of a row for its provider's other accounts are taken out, and every row under a first key
+    gets a copy, right behind it, for each other slot `n` whose every `os.environ/NAME` the row reads `present` names as `NAME_n` (`.env`,
+    `env_present`): the key, and an address built from that account's own id - an account short of one of them gets no row. True when the
+    list changed. `present` None changes nothing."""
     rows = cfg.get("model_list") if isinstance(cfg, dict) else None
     if key_slots is None or present is None or not isinstance(rows, list):
         return False
@@ -319,10 +324,12 @@ def key_twins(cfg, present):
         name = _key_var(row)
         if not name or key_slots.slot_of(name)[1] > 1:
             continue
-        for other in key_slots.key_slots(name)[1:]:
-            if other in present:
+        for slot in range(2, key_slots.KEY_SLOTS + 1):
+            params = {key: key_slots.slot_ref(value, slot) for key, value in row["litellm_params"].items()}
+            refs = [value.split("os.environ/", 1)[1].strip() for value in params.values() if isinstance(value, str) and value.startswith("os.environ/")]
+            if all(ref in present for ref in refs):
                 copy_ = copy.deepcopy(row)
-                copy_["litellm_params"]["api_key"] = "os.environ/" + other
+                copy_["litellm_params"].update((key, value) for key, value in params.items() if value != row["litellm_params"][key])
                 out.append(copy_)
     if out == rows:
         return False

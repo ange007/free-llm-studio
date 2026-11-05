@@ -573,8 +573,8 @@ def key_check(item, basket, keys, touched, refusal, now):
 
 
 def other_keys(item, basket, keys, touched, present, now, quiet=False):
-    """`[{"slot", "name", "invalid", "code", "error"}]` for every key this provider holds (`key_slots.keys_held`), when it holds more than one;
-    [] otherwise. The first key is judged by `key_check` (its row decides the provider's state); a second key's row (`key_health.row_id`) is
+    """`[{"slot", "name", "invalid", "code", "error"}]` for every account this provider holds whole (`key_slots.keys_held`), when it holds more
+    than one; [] otherwise. An account of several settings also names them in its slot (`settings`). The first key is judged by `key_check` (its row decides the provider's state); a second key's row (`key_health.row_id`) is
     dropped when that key was replaced, removed or its episode went stale, and an open episode is told to the owner ONCE - the provider keeps
     working through its other keys, so its state does not change. No value is read but to fingerprint it."""
     key_slots = key_health.key_slots
@@ -594,6 +594,8 @@ def other_keys(item, basket, keys, touched, present, now, quiet=False):
         bad = key_health.invalid(row)
         out.append({"slot": slot, "name": name, "invalid": bad, "code": (row or {}).get("code") if bad else None,
                     "error": (row or {}).get("error") if bad else None})
+        if len(key_slots.required_names(item)) > 1:               # an account of several settings: their names in this slot, never a value
+            out[-1]["settings"] = [key_slots.slot_name(field, slot) for field in key_slots.required_names(item)]
         if slot > 1 and bad and not row.get("noticed") and not quiet:
             text = "provider %s: its key %s is rejected (%s) - the provider works through its other keys; replace or remove this one on the providers page" % (
                 item["id"], name, row.get("code") or "unauthorized")
