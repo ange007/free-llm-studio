@@ -324,10 +324,16 @@ def path_findings(files, new_files, check, exists, root):
     return out
 
 
-def project_tree(project_root):
+def project_tree(project_root, exists=None):
     """The project's tree as `check_ready` reads it. A caller that checks many tasks of one project (the Proposals list) makes it once and passes it as `tree`:
-    the list of the tree's files is then read once, not once per task."""
-    return _ReadyTree(project_root or ".")
+    the list of the tree's files is then read once, not once per task. `exists` (a path -> bool): the caller's own answer for "is this file there" (the splitter
+    asks about a base that is not the checkout on disk); the rest of the tree is read from `project_root`."""
+    tree = _ReadyTree(project_root or ".")
+    if exists is not None:
+        top = tree.root
+        # a directory is asked of the disk: `exists` answers for files
+        tree.exists = lambda rel: bool(exists(rel.strip("/"))) or os.path.isdir(os.path.join(top, *[part for part in rel.strip("/").split("/") if part]))
+    return tree
 
 
 def check_ready(project_root, meta, body, split_above_h=None, tree=None):

@@ -736,6 +736,20 @@ def repair_plan(plan, problems, project, exists, root="", isdir=None):
     return dict(plan, stages=_fix_slugs(stages, slugs) if slugs else stages)
 
 
+DOOR_TEXT_RULES = ("scratch", "other_repo", "outside_project", "consumer_proof")      # the door's rules about what a stage's text names (the others are asked by their own lines)
+
+
+def stage_door_findings(project, stage, files, new, exists, root):
+    """`taskready.check_ready` of one stage as `render_stage` will write it (its front matter and its steps as the body), read against `exists` - the base the stage
+    is cut for - and the checkout `root`: the findings the queue's door would refuse the stage by, minus the ones a stage cannot have (`no_check`: it always has a
+    check; `evidence_missing`: it has no evidence; `needs_split`: a warning)."""
+    meta = {"project": project, "files": ", ".join(files), "new_files": ", ".join(new) or None, "check": str(stage.get("check") or ""),
+            "check_expect": stage.get("check_expect") or None, "acceptance": str(stage.get("acceptance") or ""), "generated_by": "split"}
+    body = "\n".join(str(s) for s in stage["steps"]) if isinstance(stage.get("steps"), list) else ""
+    found = _taskready.check_ready(root, meta, body, tree=_taskready.project_tree(root, exists))
+    return [item for item in _taskready.refusals(found) if item["code"] not in ("no_check", "evidence_missing")]
+
+
 def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, min_stages=MIN_STAGES, known_specs=(),
                   facts=None, gaps=None, whole="", root=""):
     """The list of problems with `plan` - empty means the rules trust it. Rules, not taste:
@@ -782,14 +796,19 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
         if len(files) + len(new) > MAX_FILES_PER_STAGE:
             problems.append("%s touches %d files (at most %d)" % (tag, len(files) + len(new), MAX_FILES_PER_STAGE))
         check = str(stage.get("check") or "").strip()
-        # where the stage's files are: the queue's own rule (`taskready.path_findings`), asked here before the stage is written, so the door never refuses what was cut
-        for code, detail in _taskready.path_findings(files, new, check, exists, root):
-            if detail["path"] in known_specs or os.path.basename(detail["path"]) in known_stems:
+        # the queue's own readiness rules (`taskready.check_ready`: paths, collected specs, a check green on the base, scratch, other repos, host paths, a consumer's
+        # suite), asked here of the stage as it will be written, so the door never refuses what was cut. One call: the splitter keeps no copy of any rule.
+        door = stage_door_findings(project, stage, files, new, exists, root)
+        for found in door:
+            code, detail = found["code"], found["detail"]
+            if code in ("files_missing", "check_not_collected") and detail["path"] in known_specs:
                 continue                                       # a spec an earlier stage 0 creates: that stage is judged for it
             if code == "files_missing":
                 problems.append("%s: %s does not exist" % (tag, detail["path"]))
-            elif root:
+            elif code == "check_not_collected" and root:
                 problems.append("%s: its check runs a test that is never collected: %s" % (tag, _collected.spec_problem(project, detail["path"], root)))
+            elif code in DOOR_TEXT_RULES:
+                problems.append("%s: the queue's door would refuse it (%s: %s) - leave it out of the stage" % (tag, code, ", ".join(str(v) for v in detail.values())[:120]))
         for path in new:
             if exists(path):
                 problems.append("%s: %s is listed as new but already exists" % (tag, path))
@@ -825,8 +844,8 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
             # the readiness rule of the queue's door (`taskready.check_on_base`), for the stages the splitter writes past that door
             if str(stage.get("check_expect") or "") not in ("", "red"):
                 problems.append("%s: check_expect may only be \"red\" (the stage fixes an existing test that fails on the base)" % tag)
-            on_base = [s for s in _measure.existing_on_base(check, files, exists, "red" if stage.get("check_expect") == "red" else "")
-                       if s not in known_specs and os.path.basename(s) not in known_stems]
+            on_base = [f["detail"]["path"] for f in door if f["code"] == "check_on_base"
+                       and f["detail"]["path"] not in known_specs and os.path.basename(f["detail"]["path"]) not in known_stems]
             if on_base:
                 problems.append("%s: its check runs %s, which already exists on the base - it passes before the stage and proves nothing; "
                                 "put a NEW spec file in new_files and make the check run that" % (tag, ", ".join(on_base)[:120]))
