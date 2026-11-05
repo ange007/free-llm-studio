@@ -71,7 +71,7 @@ def test_the_recorded_flap_trips_nothing(world):
     now_store()
     assert breaker.breaker_settle(PROJECT, folder) == "green"
     assert breaker.breaker_tripped([PROJECT], folder) is None
-    assert answers["runs"] == 1, "the red after-head was measured once more, nothing else was run"
+    assert answers["runs"] == 0, "the id is red on the base before the merge too: flaky by the store alone (2026-11-05), no second suite run"
 
 
 def test_a_red_that_is_green_on_the_second_look_trips_nothing(world):
@@ -111,7 +111,7 @@ def test_the_switch_off_is_the_old_rule_the_first_look_trips(world, monkeypatch)
     breaker, folder, answers, now_store = world
     settings = _m("common.settings")
     real = settings.get
-    monkeypatch.setattr(settings, "get", lambda key, project=None: False if key == "breaker.remeasure_red" else real(key, project))
+    monkeypatch.setattr(settings, "get", lambda key, project=None: False if key in ("breaker.remeasure_red", "breaker.ignore_flaky") else real(key, project))
     now_store()
     assert breaker.breaker_settle(PROJECT, folder) == "tripped"
     assert answers["runs"] == 0, "no second measurement with the switch off"

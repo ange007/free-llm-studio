@@ -293,6 +293,12 @@ SETTINGS = (
     Setting("breaker.remeasure_red", "bool", True, "operator", reload="read",
             owner="rigcore.merge.breaker (breaker_settle -> breaker_confirm)",
             page={"section": "operator"}),
+    # 2026-11-05. breaker.ignore_flaky: the same efi test tripped the breaker again (merge af96b177) - red on 9 of 16 base heads, independent of merges. On: a failing
+    # test red on any of the project's last 10 measured base heads (the head under judgement left out) is a known flaky one and never trips the breaker; it is named
+    # once in a notice. Off: such a test trips as before.
+    Setting("breaker.ignore_flaky", "bool", True, "operator", reload="read",
+            owner="rigcore.merge.breaker (breaker_settle -> breaker_without_flaky)",
+            page={"section": "operator"}),
     # rounds.reset_once: 80 of 192 round resets in 14 days repeated the same reset in the same room. On: a room is reset once per set of reasons; a repeat keeps the
     # head, goes on to review with the outside files named in the reviewer's brief. Off: every worse head is reset.
     Setting("rounds.reset_once", "bool", True, "operator", reload="read",

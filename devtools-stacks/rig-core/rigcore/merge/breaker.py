@@ -264,6 +264,8 @@ def breaker_settle(project, folder=None, now=None):
     new = breaker_new_failures(pending[0].get("before"), after)
     if new is None:
         return "unmeasured"
+    if new and _settings.get("breaker.ignore_flaky"):
+        new = breaker_without_flaky(project, head, new, folder)
     if new and _settings.get("breaker.remeasure_red"):
         new = breaker_confirm(project, head, pending[0], new)
         if new is None:
@@ -273,6 +275,45 @@ def breaker_settle(project, folder=None, now=None):
         return "green"
     breaker_trip(project, pending, BREAKER_KIND_RED, new, head=head, folder=folder, now=now)
     return "tripped"
+
+
+def breaker_flaky_ids(project, head, store=None):
+    """The failing-test ids that were red on any of the project's last `BREAKER_FLAKY_HEADS` measured base heads, not counting `head` (the one under
+    judgement: its own red is the question, not the evidence). Read from the base-failures store, so it is the rig's own record, for any project."""
+    seen = _fs.read_json(store or _config.BASE_FAILURES, default={}, want=dict) or {}
+    mine = [(float(v.get("at") or 0), v) for k, v in seen.items() if k.startswith(project + "|") and isinstance(v, dict)
+            and str(v.get("head") or k.split("|", 1)[1]) != str(head)]
+    flaky = set()
+    for _at, entry in sorted(mine, key=lambda item: -item[0])[:BREAKER_FLAKY_HEADS]:
+        if entry.get("state") == _onbase.RED and isinstance(entry.get("ids"), dict):
+            flaky.update(str(name)[:160] for name in entry["ids"])
+    return flaky
+
+
+def breaker_without_flaky(project, head, new, folder=None):
+    """`new` without the known-flaky failures (`breaker_flaky_ids`). They are logged, and named in ONE notice per project and test (the store keeps
+    `flaky`: what was told), so the operator sees each once and can file the test."""
+    try:
+        flaky = breaker_flaky_ids(project, head)
+    except Exception as e:                                        # noqa: BLE001 - an unread store is no evidence: the failures stay
+        _common.log("breaker:", "%s: the flaky tests were not read: %s" % (project, str(e)[:100]))
+        return new
+    known = [name for name in new if name in flaky]
+    if not known:
+        return new
+    _common.log("breaker:", "%s: not the merge's - red on other recent base heads too (flaky): %s" % (project, _failures_text(known)[:300]))
+    told = []
+
+    def put(data):
+        book = data["flaky"] if isinstance(data.get("flaky"), dict) else {}
+        said = list(book.get(project) or [])
+        told.extend(name for name in known if name not in said)
+        book[project] = (said + told)[-BREAKER_KEPT_FAILURES:]
+        data["flaky"] = book
+    _store_update(folder, put)
+    for name in told:
+        _notify.say_all(_i18n.t("automerge.notice.flaky", project=project, name=name))
+    return [name for name in new if name not in flaky]
 
 
 def breaker_confirm(project, head, entry, new):
@@ -403,6 +444,6 @@ def breaker_resume(folder=None, now=None):
 
 
 __all__ = ['BREAKER_FILE', '_BREAKER_LOCK', '_BREAKER_RUNNING', '_before_of', '_failures_text', '_landed', '_mark_attempt', '_store_update', '_trip_texts', 'BREAKER_KEPT_FAILURES', 'BREAKER_KIND_RED', 'BREAKER_KIND_REVERTED', 'BREAKER_NAMED_FAILURES', 'BREAKER_SETTLE_MAX_S', 'BREAKER_SETTLE_RETRY_S', 'breaker_after_merge',
-           'breaker_after_revert', 'breaker_confirm', 'breaker_forget', 'breaker_hold_text', 'breaker_listed', 'breaker_new_failures', 'breaker_path', 'breaker_read',
+           'breaker_after_revert', 'breaker_confirm', 'breaker_flaky_ids', 'breaker_forget', 'breaker_hold_text', 'breaker_listed', 'breaker_new_failures', 'breaker_path', 'breaker_read',
            'breaker_recheck', 'breaker_reset', 'breaker_resume', 'breaker_settle', 'breaker_settling', 'breaker_spawn', 'breaker_trip',
-           'breaker_tripped', 'breaker_watch']
+           'breaker_tripped', 'breaker_watch', 'breaker_without_flaky']

@@ -1848,6 +1848,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`failures_on_base(fresh=True)`) and the base before the merge is read again from the store (`breaker_confirm`); the breaker trips only on a failure that is
   new in both looks. A second measurement with no verdict is asked again later, a baseline unknown stays no trip. Off: the first look trips. (efi,
   2026-11-03 21:14: `pack-smoke > holds the build...` was red on 9 of 16 base heads, merge 37243fdb tripped it.)
+- Rule: a known flaky test never trips the breaker (`breaker.ignore_flaky`, default on, 2026-11-05; off restores the above): a failing id that was red on any of the
+  project's last 10 measured base heads in `base-failures.json` (the head under judgement left out; `breaker_flaky_ids`) is dropped from the new failures before the second
+  measurement; only an id not seen red recently trips. It is logged (`breaker: ... flaky: <ids>`) and told ONCE per project and id (one notice; `flaky` in
+  `automerge-breaker.json`), so file the test. (efi, merge af96b177: `pack-smoke > holds the build...` red on 9 of 16 heads, merge or not.)
 - What a trip does: auto-merge in that project stops; every mergeable task of it becomes the owner's merge card with the reason
   (`automerge_hold` kind `breaker`, picked up by `cause.gate_of`, within one pass); ONE notice names the merge (task, sha) and the new
   failures. Until the merge is measured the next automatic merge into the project waits (a suite run), so the first bad merge is the last.
