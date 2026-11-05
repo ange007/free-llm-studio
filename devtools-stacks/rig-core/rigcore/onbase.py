@@ -22,6 +22,7 @@ import hashlib
 import subprocess
 import time
 
+import rigcore.common.endfacts as _endfacts
 import rigcore.common.waits as _waits
 import rigcore.common.checkplan as _plan
 import rigcore.common.filestore as _fs
@@ -311,6 +312,16 @@ def run_job(key, jobs=None):
     return "%s: %s (holds: %s)" % (key, seen["line"], seen["holds"])
 
 
+def base_reachable_head(root, head):
+    """`head` when it is the base checkout's head or one of its ancestors, else "" (= the base itself). A room's `start_head` can sit on the
+    task's own branch (a task resumed on an earlier branch), where files exist that the base lacks: read there, a test the base does not have looked
+    present and its run died "No test files found" (pie-js-remove-source-text-assertion-tests, room 06e812e0, start_head 6dba33f9)."""
+    head = str(head or "")
+    if not head or not _endfacts.is_ancestor(root, head, "HEAD"):
+        return ""
+    return head
+
+
 def _tracked_at(root, base):
     """The files git tracks at commit `base` of the checkout `root` (`git ls-tree`), or None when `base` is not given or not a commit there."""
     if not base:
@@ -358,7 +369,7 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
             return "check_holds_on_base", "its measurement already holds on the base before any work (%s)" % line[:140], ""
     if expect or measures:
         return "", "", "creates"
-    tracked = _tracked_at(root, base)
+    tracked = _tracked_at(root, base_reachable_head(root, base))
     tracked = _git_out(root, "ls-files") if tracked is None else tracked
     have = set((tracked or "").splitlines())
     kind = _measure.base_class(cmd, _plan.file_list(_plan.field(text, "files")), lambda path: path in have, _plan.field(text, "generated_by"))   # an improvement task's existing test is a regression check
