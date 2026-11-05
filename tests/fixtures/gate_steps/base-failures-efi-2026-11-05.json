@@ -1,0 +1,104 @@
+{
+ "components/vue-edit-form-inputs|0894d5a7ad1759b15e7bd3b4fde4f0f057286672": {
+  "at": 1793810207.6942627,
+  "head": "0894d5a7ad1759b15e7bd3b4fde4f0f057286672",
+  "ids": {},
+  "line": "",
+  "remeasured": true,
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|1392a6973ece1512b369f9ecd68268c05bfa9cea": {
+  "at": 1793816322.9874616,
+  "head": "1392a6973ece1512b369f9ecd68268c05bfa9cea",
+  "ids": {},
+  "line": "",
+  "remeasured": true,
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|4508dd20b0522f13512749992d03ed1eb195a348": {
+  "at": 1793821666.0713978,
+  "head": "4508dd20b0522f13512749992d03ed1eb195a348",
+  "ids": {},
+  "line": "",
+  "remeasured": true,
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|4ab1d07a8b760dda182877e9ce6b9f943e6b09da": {
+  "at": 1793819015.8793359,
+  "head": "4ab1d07a8b760dda182877e9ce6b9f943e6b09da",
+  "ids": {},
+  "line": "",
+  "remeasured": true,
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|4fb76eb6cb4d089447f0484736b9b9ff006b2ab2": {
+  "at": 1793812860.0035336,
+  "head": "4fb76eb6cb4d089447f0484736b9b9ff006b2ab2",
+  "ids": {},
+  "line": "",
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|8fc8e4f9cb68dc7605e520a548d9607863f47396": {
+  "at": 1793841215.8612885,
+  "head": "8fc8e4f9cb68dc7605e520a548d9607863f47396",
+  "ids": {
+   "holds the build and the three documents, nothing else": 1,
+   "vue3 unit/build/pack-smoke.spec.ts > the tarball > holds the build and the three documents, nothing else": 1
+  },
+  "line": "`npm test`: код 1",
+  "remeasured": true,
+  "state": "red"
+ },
+ "components/vue-edit-form-inputs|a6dd892c241118b5239404ad0e5a0055a1149bcf": {
+  "at": 1793850663.9079173,
+  "head": "a6dd892c241118b5239404ad0e5a0055a1149bcf",
+  "ids": {
+   "the checkbox group renders the option badge (html)": 1,
+   "vue3 unit/inputs/bootstrap-next-adapters.spec.ts > bootstrap-vue-next adapters > the checkbox group renders the option badge (html)": 1
+  },
+  "line": "`npm test`: код 1",
+  "state": "red"
+ },
+ "components/vue-edit-form-inputs|a8a41b17298c22d95273c20ffb8130f0ea5dca6b": {
+  "at": 1793828589.5405343,
+  "head": "a8a41b17298c22d95273c20ffb8130f0ea5dca6b",
+  "ids": {},
+  "line": "",
+  "remeasured": true,
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|b5154a5ba9ca75e7b972652ff5212c01ba0901c3": {
+  "at": 1793841779.3450148,
+  "head": "b5154a5ba9ca75e7b972652ff5212c01ba0901c3",
+  "ids": {
+   "holds the build and the three documents, nothing else": 1,
+   "the checkbox group renders the option badge (html)": 1,
+   "vue3 unit/build/pack-smoke.spec.ts > the tarball > holds the build and the three documents, nothing else": 1,
+   "vue3 unit/inputs/bootstrap-next-adapters.spec.ts > bootstrap-vue-next adapters > the checkbox group renders the option badge (html)": 1
+  },
+  "line": "`npm test`: код 1",
+  "state": "red"
+ },
+ "components/vue-edit-form-inputs|c4c753b978af5b5abea07e02fef63511ddb14563": {
+  "at": 1793819908.4497073,
+  "head": "c4c753b978af5b5abea07e02fef63511ddb14563",
+  "ids": {},
+  "line": "",
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|cbf650a3ac740fe598a436a7bc215b9283a1ef7b": {
+  "at": 1793840315.118694,
+  "head": "cbf650a3ac740fe598a436a7bc215b9283a1ef7b",
+  "ids": {},
+  "line": "",
+  "state": "green"
+ },
+ "components/vue-edit-form-inputs|e61b6f860d9f516ecb4fbd513bd097e3d19cbdc8": {
+  "at": 1793824973.126604,
+  "head": "e61b6f860d9f516ecb4fbd513bd097e3d19cbdc8",
+  "ids": {},
+  "line": "",
+  "remeasured": true,
+  "state": "green"
+ }
+}

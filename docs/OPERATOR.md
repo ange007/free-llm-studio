@@ -1851,6 +1851,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - What a trip does: auto-merge in that project stops; every mergeable task of it becomes the owner's merge card with the reason
   (`automerge_hold` kind `breaker`, picked up by `cause.gate_of`, within one pass); ONE notice names the merge (task, sha) and the new
   failures. Until the merge is measured the next automatic merge into the project waits (a suite run), so the first bad merge is the last.
+- Rule: a card's reason ends whole (2026-11-05, efi card cut at "нові паді"): the reason is built to fit `cause.WHY_SHOWN` (300) - at most 2 failure names that
+  fit, then "and N more", else the count; a long task name is shortened at a word - and every slice of it (`panel.rooms`, `state.model`, `automerge_hold`) cuts
+  with `text.trim_words`, never `[:N]`. The full failure list stays in the notice and in `automerge-breaker.json` (`failures`).
 - Reset: only the owner (`POST /api/dash/project` action `automerge_reset`, rig-ops `automerge_reset(project)`), or the base measured green on
   a later head (rechecked every 10 min). State: `run-snapshots/automerge-breaker.json` (`watch`: merges not yet judged, `tripped`: per project).
 - Why: a count slows a good merge as much as a bad one (components/pie-js hit 3 at 01:30 on 2026-10-18 and merged nothing for the rest of the

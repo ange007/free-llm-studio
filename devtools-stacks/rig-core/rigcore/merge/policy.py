@@ -9,6 +9,8 @@ import time
 from rigcore import common as _common
 import rigcore.common.waits as _waits
 import rigcore.common.config as _config
+import rigcore.common.cause as _cause
+import rigcore.common.text as _text
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
@@ -266,7 +268,7 @@ def automerge_hold(row, key, kind, why, now=None):
     now = time.time() if now is None else now
     held = row.get("automerge_blocked") or {}
     same = held.get("key") == key and held.get("kind") == kind
-    new = {"key": key, "kind": kind, "why": " ".join(str(why or "?").split())[:300], "at": held.get("at") if same else now}
+    new = {"key": key, "kind": kind, "why": _text.trim_words(why or "?", _cause.WHY_SHOWN), "at": held.get("at") if same else now}
     if kind in AUTOMERGE_STICKY_HOLDS:
         new["sticky"] = True
     if held == new:

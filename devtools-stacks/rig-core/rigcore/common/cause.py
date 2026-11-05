@@ -21,6 +21,7 @@ import rigcore.common.waits as _waits
 
 AGENT_AUTHOR = "agent"                   # the identity the bridge commits a room's tree under (`git.git_commit_task`)
 TASKS_DIR = "docs/TASKS/"
+WHY_SHOWN = 300                        # the longest reason a card shows (`panel.rooms`, `state.model`, `policy.automerge_hold`): cut at a word, never in one
 LOOK_GRACE_S = _waits.LOOK_GRACE_S                  # how long a finished room's tree may stay unlooked-at before the answer is `unknown`
 UNREAD_PARK_S = 24 * 3600                # how long a room may stay unreadable (watcher up) before the owner is asked
 EMPTIES_PER_SIG = _budgets.EMPTIES_PER_SIG                      # rooms that left nothing, per version of the task file, before the owner is asked

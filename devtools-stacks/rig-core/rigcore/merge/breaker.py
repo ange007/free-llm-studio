@@ -31,6 +31,8 @@ import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.settings as _settings
+import rigcore.common.cause as _cause
+import rigcore.common.text as _text
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 from rigcore import git as _git
@@ -44,6 +46,8 @@ BREAKER_SETTLE_RETRY_S = _waits.MEASURE_AGAIN_S                 # an attempt tha
 BREAKER_KIND_RED, BREAKER_KIND_REVERTED = "red", "reverted"
 BREAKER_NAMED_FAILURES = 5                   # failing tests the notice and the card name; the store keeps more
 BREAKER_KEPT_FAILURES = 20
+BREAKER_HOLD_NAMES = 2                       # failing tests a card's reason names (then "and N more"); the notice names `BREAKER_NAMED_FAILURES`
+BREAKER_FLAKY_HEADS = 10                     # a failing test red on any of the project's last this-many measured base heads is a known flaky one
 _BREAKER_RUNNING = set()                     # projects with a measuring thread in this process
 _BREAKER_LOCK = threading.Lock()
 
@@ -145,17 +149,40 @@ def _failures_text(failures):
     return ", ".join(shown) + (" (+%d)" % rest if rest > 0 else "")
 
 
-def _trip_texts(trip):
-    """The words of a trip, in the language in effect: `what` (what happened to the base) and `detail` (the new failures, or nothing)."""
+def _failures_detail(failures, room):
+    """The detail of a card's reason, at most `room` characters and always whole: the names of at most `BREAKER_HOLD_NAMES` failures that fit, then
+    "and N more"; the count alone when no name fits; nothing when not even that does. Never a name cut in the middle (the efi card ended mid-word, 2026-11-05)."""
+    names = [str(f) for f in (failures or [])]
+    for take in range(min(BREAKER_HOLD_NAMES, len(names)), 0, -1):
+        rest = len(names) - take
+        text = " - " + _i18n.t("automerge.breaker.failures", list=", ".join(names[:take]) + (_i18n.t("automerge.breaker.more", n=rest) if rest else ""))
+        if len(text) <= room:
+            return text
+    count = " - " + _i18n.t("automerge.breaker.count", n=len(names)) if names else ""
+    return count if len(count) <= room else ""
+
+
+def _trip_texts(trip, fit=None):
+    """The words of a trip, in the language in effect: `what` (what happened to the base) and `detail` (the new failures, or nothing). `fit`: the
+    characters the whole sentence may have (a card's reason, `cause.WHY_SHOWN`): the detail shrinks to the room left, the task is shortened at a word."""
     what = _i18n.t("automerge.breaker.what.%s" % trip.get("kind"))
-    failures = _failures_text(trip.get("failures"))
-    return {"project": trip.get("project") or "?", "task": trip.get("task") or "?", "sha": str(trip.get("sha") or "?")[:12], "what": what,
-            "detail": (" - " + _i18n.t("automerge.breaker.failures", list=failures)) if failures else ""}
+    texts = {"project": trip.get("project") or "?", "task": trip.get("task") or "?", "sha": str(trip.get("sha") or "?")[:12], "what": what, "detail": ""}
+    if fit is None:
+        failures = _failures_text(trip.get("failures"))
+        texts["detail"] = (" - " + _i18n.t("automerge.breaker.failures", list=failures)) if failures else ""
+        return texts
+    bare = len(_i18n.t("automerge.hold.breaker", **texts))
+    texts["detail"] = _failures_detail(trip.get("failures"), fit - bare)
+    over = len(_i18n.t("automerge.hold.breaker", **texts)) - fit
+    if over > 0:
+        texts["task"] = _text.trim_words(texts["task"], max(20, len(texts["task"]) - over - 1))
+    return texts
 
 
 def breaker_hold_text(trip):
-    """The reason an owner card carries for a task auto-merge will not merge because the project's breaker is tripped."""
-    return _i18n.t("automerge.hold.breaker", **_trip_texts(trip))
+    """The reason an owner card carries for a task auto-merge will not merge because the project's breaker is tripped: whole, within
+    `cause.WHY_SHOWN` (the full list of failures is in the notice and the breaker's store, `breaker_listed`)."""
+    return _i18n.t("automerge.hold.breaker", **_trip_texts(trip, fit=_cause.WHY_SHOWN))
 
 
 def breaker_trip(project, merges, kind, failures, head="", folder=None, now=None):

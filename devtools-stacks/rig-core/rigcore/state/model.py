@@ -10,6 +10,7 @@ that would read `mergeable` reads `waiting`/`regate_on_base` until `bundle["rega
 measured green (the act phase asks for that measurement); it is then the owner's, whatever the project's auto-merge setting.
 """
 import rigcore.common.cause as _cause
+import rigcore.common.text as _text
 import rigcore.common.places as _places
 import rigcore.common.taskfile as _taskfile
 import rigcore.panel.inbox as _inbox
@@ -55,7 +56,7 @@ def _cause_of(row, goal, task, edit, only_attempt, audit, now):
     gate = _cause.gate_of(goal)
     standing = (goal.get("automerge_blocked") or {}).get("why") if gate == _cause.MERGE_REFUSED_OTHER else ""
     created = _roles.at_of(goal.get("created") or row["created"])
-    cause = {"gate": gate, "why": str(standing or goal.get("merge_why") or goal.get("check_line") or "")[:200],
+    cause = {"gate": gate, "why": _text.trim_words(standing or goal.get("merge_why") or goal.get("check_line") or "", _cause.WHY_SHOWN),
              "kind": str(judged.get("kind") or "") if own else (str(mark.get("kind") or "") if str(mark.get("cid") or "")[:8] == cid8 else ""),
              "next": str(judged.get("next") or "") if own else "", "claim": str(mark.get("claim") or "") if own else "", "pending": pending,
              "stale_brief": bool(edit and created and edit > created), "superseded": bool(gate == _cause.REVIEW_STALE and only_attempt)}

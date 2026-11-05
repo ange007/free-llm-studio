@@ -12,6 +12,7 @@ import time
 
 import rigcore.admission as _admission
 import rigcore.common.cause as _cause
+import rigcore.common.text as _text
 import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.endfacts as _endfacts
@@ -442,7 +443,7 @@ def task_cause_fields(project, task, cleared_on, room, now=None, recommended=Non
     mark = ((audit or {}).get("told") or {}).get(task) or {}
     gate = _cause.gate_of(newest) if newest else ""
     standing = (newest.get("automerge_blocked") or {}).get("why") if gate == _cause.MERGE_REFUSED_OTHER else ""
-    cause = {"gate": gate, "why": str(standing or newest.get("merge_why") or newest.get("check_line") or "")[:200],
+    cause = {"gate": gate, "why": _text.trim_words(standing or newest.get("merge_why") or newest.get("check_line") or "", _cause.WHY_SHOWN),
              "kind": str(judged.get("kind") or "") if own else (str(mark.get("kind") or "") if str(mark.get("cid") or "")[:8] == str(newest.get("_cid") or "")[:8] else ""),
              "next": str(judged.get("next") or "") if own else "", "claim": str(mark.get("claim") or "") if own else "", "pending": pending}
     cause.update(cause_voided(project, task, newest, gate))
