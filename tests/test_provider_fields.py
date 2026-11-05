@@ -133,6 +133,38 @@ def test_a_cipher_of_the_wrong_size_is_refused_per_name(panel):
     assert status == 400 and "RSA block" in body["error"]
 
 
+def test_an_added_key_travels_as_add_key_with_the_same_checks(panel):
+    rs, _providers, _tmp = panel
+    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_key_enc": _cipher()})
+    assert status == 200 and body["encrypted"] is True
+    request = _written(rs, body)
+    assert request["add_key"] and "secret" not in request and "secrets" not in request
+    assert "add_key_enc" not in request
+    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_key_enc": _cipher(10)})
+    assert status == 400 and "RSA block" in body["error"]
+    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_key_enc": "not base64!"})
+    assert status == 400 and "base64" in body["error"]
+    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "check", "add_key_enc": _cipher()})
+    assert status == 400 and "apply" in body["error"]
+
+
+def test_remove_key_carries_a_slot_number_and_no_secret(panel):
+    rs, _providers, _tmp = panel
+    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "remove_key", "slot": 2})
+    assert status == 200 and body["encrypted"] is False
+    request = _written(rs, body)
+    assert request["action"] == "remove_key" and request["slot"] == 2
+    for bad in (None, "", "x", 0, 10):
+        body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "remove_key", "slot": bad})
+        assert status == 400, bad
+
+
+def test_the_newest_remove_key_answer_reaches_the_row_filter():
+    source = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "panel", "providers.py"),
+                  encoding="utf-8").read()
+    assert '"remove", "remove_key")' in source and '"key_routes"' in source
+
+
 def test_status_walks_saved_picked_up_answered(panel):
     rs, _providers, tmp = panel
     body, _status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply",

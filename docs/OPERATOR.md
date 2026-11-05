@@ -374,6 +374,9 @@ Where things are:
   `LiteLLM_SpendLogs`, against the ceiling); the quota gate holds a spent account out of every lane until 00:00 UTC, like any spent
   allowance, and the owner gets one `money-ceiling` notice a day. The box is empty until the owner sets a ceiling: the figure a provider
   publishes is only a hint under it, never enforced.
+
+### A provider can hold several keys (panel, 2026-11-05)
+- Rule: every provider card has an "add another key" box (encrypted like the first key, sent as `add_key_enc`, written as `add_key` in an `apply` request; the gateway picks the slot) and, with 2+ keys, a `remove_key` button per key (`{"action_kind": "remove_key", "slot": n}`); `keys` in providers-state.json names which key the provider refused, never a value.
 - Why: the box was written for a `paid` switch the panel stopped sending, nothing read the block, and the live policy held no such
   line (measured 2026-10-19). The only money limit that held was the key `rung-last-chance`'s `max_budget` of 1.00 USD a day.
 - Apply: that key stays as the outer fuse of the last-chance lane (`last-chance-key --usd-day N` changes it; it is not the owner's per-

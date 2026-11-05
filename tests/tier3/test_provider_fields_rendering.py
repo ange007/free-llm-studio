@@ -93,3 +93,20 @@ def test_save_follows_the_request_to_an_answer_without_a_reload(page, review_ser
         timeout=20000)
     assert "bad token ***" in said.inner_text()
     assert len(calls) >= 3
+
+
+def test_a_provider_with_two_keys_lists_them_with_a_remove_button_and_the_add_box(page, review_server_live):
+    base_url, _token, rs, tmp_path = review_server_live
+    _serve_registry(rs, tmp_path)
+    state = {"cloudflare": {"state": "working", "key_present": True, "keys": [
+        {"slot": 1, "name": "CLOUDFLARE_API_KEY", "invalid": False},
+        {"slot": 2, "name": "CLOUDFLARE_API_KEY_2", "invalid": True, "code": 401, "error": "bad token"}]}}
+    os.makedirs(rs.MIRROR, exist_ok=True)
+    with open(os.path.join(rs.MIRROR, "providers-state.json"), "w") as handle:
+        json.dump({"providers": state}, handle)
+    card = _open_cloudflare(page, base_url)
+    assert card.locator("input[data-addkey]").count() == 1
+    text = card.inner_text()
+    assert "terms of use" in text or "умови використання" in text
+    assert card.locator("[data-do='remove_key:1']").count() == 1 and card.locator("[data-do='remove_key:2']").count() == 1
+    assert "CLOUDFLARE_API_KEY_2" in text and "bad token" in text

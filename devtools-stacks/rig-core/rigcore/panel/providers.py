@@ -259,7 +259,7 @@ def dash_providers():
         # list at the bottom of the page and in a toast, so it was gone by the time anyone looked.
         newest = {}
         for result in results:
-            if result.get("action") in ("check", "apply", "set_base", "remove"):
+            if result.get("action") in ("check", "apply", "set_base", "remove", "remove_key"):
                 newest[str(result.get("provider") or "")] = result
 
         for item in registry.get("providers") or []:
@@ -377,6 +377,8 @@ def dash_providers():
                 # page must not offer a sign-in button for a provider that is a file to place, not a flow.
                 "auth": item.get("auth") or "",
                 "signin": (state.get(item["id"]) or {}).get("signin") or None,
+                # Only with 2+ keys: [{slot, name, invalid, code, error}] from the gateway's row - names, never values.
+                "keys": (state.get(item["id"]) or {}).get("keys") or None,
             }
             # And the live answer over the top of it, where there is one. The state, the key and the note
             # are recomputed from it with the same mapping `provider-state` uses when it writes the file,
@@ -428,6 +430,8 @@ def dash_providers():
                                       "written": result.get("written"),
                                       "error": str(result.get("error") or "")[:240],
                                       "route": result.get("route") or None,
+                                      # {NAME: {state, detail}} per extra key, when the provider holds several (names only)
+                                      "key_routes": result.get("key_routes") or None,
                                       # What the gateway did, in its own words (the last-chance line is
                                       # the result of the save the owner just pressed).
                                       "did": [str(line)[:200] for line in (result.get("did") or [])][:8]}
@@ -439,9 +443,9 @@ def provider_request(data):
     # `action_kind` is what the page has always sent; `action` is what the request file is called and
     # what anybody writing one by hand will reach for. Accepting both costs one `or`.
     action = str(data.get("action_kind") or data.get("action") or "check")
-    if action not in ("check", "apply", "remove", "set_base", "signin_start", "signin_forget"):
-        return {"ok": False, "error": "action must be check, apply, remove, set_base, signin_start or "
-                                      "signin_forget"}, 400
+    if action not in ("check", "apply", "remove", "remove_key", "set_base", "signin_start", "signin_forget"):
+        return {"ok": False, "error": "action must be check, apply, remove, remove_key, set_base, signin_start "
+                                      "or signin_forget"}, 400
     registry, why = _registry()
     if why:
         return {"ok": False, "error": "no registry: %s" % why}, 500
@@ -535,6 +539,16 @@ def provider_request(data):
             if not 1 <= place <= 99:
                 return {"ok": False, "error": "lanes_order must be between 1 and 99"}, 400
             request["lanes_order"] = place
+    if action == "remove_key":
+        # One extra key of a provider that holds several (the gateway moves the later ones down and refuses the only
+        # key - that is `remove`). The slot is a number, never a name: no secret name travels in this request.
+        try:
+            slot = int(data.get("slot"))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "remove_key needs `slot`, the number of the key (1-9)"}, 400
+        if not 1 <= slot <= 9:
+            return {"ok": False, "error": "slot must be between 1 and 9"}, 400
+        request["slot"] = slot
     if data.get("checked_token"):
         request["checked_token"] = str(data["checked_token"])
     if action == "set_base":
@@ -565,14 +579,19 @@ def provider_request(data):
         if name not in secret_names(known[provider]):
             return {"ok": False, "error": "`%s` is not a secret setting of %s" % (provider_label(name), provider)}, 400
     named = {name: str(cipher) for name, cipher in named.items() if cipher}
-    if secret or named:
+    # One more key for the same account, encrypted exactly like `secret_enc`; the gateway files it in the first free slot,
+    # so the panel never names a slot. It rides an `apply` request as `add_key`.
+    add_key = str(data.get("add_key_enc") or "")
+    if add_key and action != "apply":
+        return {"ok": False, "error": "add_key_enc goes with action apply"}, 400
+    if secret or named or add_key:
         published, why_not = provider_key()
         if why_not:
             # Refusing is the point: without a key this panel trusts, the only way to send a provider
             # key would be to a key nobody has checked.
             return {"ok": False, "error": why_not}, 409
         block = provider_key_block(published)
-        for cipher in ([secret] if secret else []) + list(named.values()):
+        for cipher in ([secret] if secret else []) + list(named.values()) + ([add_key] if add_key else []):
             try:
                 raw = base64.b64decode(cipher, validate=True)
             except Exception:                                      # noqa: BLE001
@@ -590,6 +609,8 @@ def provider_request(data):
             request["secret"] = secret
         if named:
             request["secrets"] = named
+        if add_key:
+            request["add_key"] = add_key
 
     # The settings that are not secrets (an account id, a region) travel in clear, by name. Which names
     # those are comes from the registry's `env_plain`, never from how a name looks.
@@ -618,7 +639,7 @@ def provider_request(data):
     except OSError as error:
         return {"ok": False, "error": "the request was not written: %s" % error}, 500
     _legacy_panel._CACHE.pop("dash_providers", None)
-    answer = {"ok": True, "request": name, "encrypted": bool(request.get("secret") or request.get("secrets")),
+    answer = {"ok": True, "request": name, "encrypted": bool(request.get("secret") or request.get("secrets") or request.get("add_key")),
               "via": "relay",
               "note": "the gateway picks it up within two minutes and writes a result next to it"}
     if api_error:

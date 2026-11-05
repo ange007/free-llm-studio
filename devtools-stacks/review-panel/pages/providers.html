@@ -371,6 +371,10 @@ addDict({
     keyPinBad: "опублікований ключ шлюзу не той, що закріплений у панелі (sha256 {got}… замість {want}…). Ключ НЕ надіслано. Перевір дзеркало і перезапусти provider-request-carry.",
     keyNoKey: "шлюз ще не опублікував ключ, шифрувати нічим — ключ не надіслано",
     keyEncFail: "не вдалося зашифрувати в браузері: {why}. Ключ не надіслано.",
+    addKey: "додати ще один ключ", keysHeld: "ключі цього провайдера", keyRefused: "відхилено: {why}", keyAccepted: "приймається",
+    addKeyHint: "Кілька ключів в одному акаунті можуть порушити умови використання провайдера - перевірте їх, перш ніж додавати ключ.",
+    removeKey: "прибрати ключ {n}",
+    removeKeyAsk: "Шлюз забуде цей ключ, а наступні ключі зсунуться вниз. Єдиний ключ так прибрати не можна - для цього є «remove».",
     signinStart: "увійти", signinAgain: "увійти ще раз", signinForget: "забути вхід",
     signinForgetAsk: "Шлюз видалить збережений токен і файли пристрою; провайдер повернеться до стану «не додано».",
     signinQueued: "запитую код у шлюзу…", signinWaiting: "чекаю на код від шлюзу…",
@@ -553,6 +557,10 @@ addDict({
     keyPinBad: "the gateway key the panel was served is not the pinned one (sha256 {got}… instead of {want}…). The key was NOT sent. Check the mirror and re-run provider-request-carry.",
     keyNoKey: "the gateway has published no key, so there is nothing to encrypt to - the key was not sent",
     keyEncFail: "the browser could not encrypt: {why}. The key was not sent.",
+    addKey: "add another key", keysHeld: "this provider's keys", keyRefused: "refused: {why}", keyAccepted: "accepted",
+    addKeyHint: "Several keys on one account may break the provider's terms of use - check them before adding a key.",
+    removeKey: "remove key {n}",
+    removeKeyAsk: "The gateway forgets this key and the later keys move down. The only key cannot be removed this way - that is \"remove\".",
     signinStart: "sign in", signinAgain: "sign in again", signinForget: "forget this sign-in",
     signinForgetAsk: "The gateway deletes the stored token and device files; the provider goes back to not added.",
     // The gateway answers this one directly now (owner decision, 2026-09-14), so `signinQueued` is what
@@ -1435,6 +1443,25 @@ const envField = (row, name) => {
     "<div class=hint>" + esc(keyBoxOpen() ? t("keyHint") : keyClosedWhy()) + "</div></div>";
 };
 
+// A provider may hold several keys (the gateway files the extra ones itself, in the first free slot). Every provider card gets the
+// same "add another key" box - encrypted exactly like the first key, sent as `add_key_enc` with a save - and, once there are 2+ keys,
+// the list the gateway published (`row.keys`: names and what the provider said, never values) with a remove button per key.
+const keysBlock = row => {
+  if(notAdded(row)) return "";
+  const keys = row.keys || [];
+  const list = keys.length < 2 ? "" :
+    "<div class=field><label>" + esc(t("keysHeld")) + "</label>" + keys.map(key =>
+      "<div class=row data-key='" + esc(key.slot) + "'><code>" + esc(key.name) + "</code> " +
+        (key.invalid ? "<span class='pill err'>" + esc(t("keyRefused", {why: [key.code, key.error].filter(Boolean).join(" ")})) + "</span>"
+                     : "<span class='pill ok'>" + esc(t("keyAccepted")) + "</span>") +
+        " <button class='btn quiet' data-do='remove_key:" + esc(key.slot) + "'>" + esc(t("removeKey", {n: key.slot})) + "</button></div>").join("") +
+    "</div>";
+  return list + "<div class=field><label>" + esc(t("addKey")) + "</label>" +
+    "<input type=password data-f=addkey data-addkey=1 autocomplete=off" + (keyBoxOpen() ? "" : " disabled") + " placeholder='sk-…'>" +
+    "<div class=hint>" + esc(t("addKeyHint")) + "</div>" +
+    (keyBoxOpen() ? "" : "<div class=hint>" + esc(keyClosedWhy()) + "</div>") + "</div>";
+};
+
 // A limit box. It is pre-filled with the provider's published figure, and says so until the reader types a
 // value of their own - and an untouched box is not sent (see `payloadOf`).
 const capField = (key, row) => {
@@ -1471,8 +1498,11 @@ const lastLine = row => {
   // The gateway's own sentence for the last-chance mark rides on the same line: it is the result of
   // the save that was just pressed, and the only place that says whether the mark was taken.
   const lc = (last.did || []).filter(line => GATEWAY_LANE_LINE.test(String(line))).join("; ");
-  const text = !last.ok ? t("stFail", {why: last.error || "?"}) : [route, lc].filter(Boolean).join(" · ");
-  return text ? {text: text, bad: !!bad} : null;
+  // Which of several keys the provider refused, by name: only the ones that are not working are worth a sentence.
+  const refused = Object.keys(last.key_routes || {}).filter(name => ["missing", "error"].indexOf((last.key_routes[name] || {}).state) >= 0)
+    .map(name => name + ": " + ((last.key_routes[name] || {}).detail || last.key_routes[name].state)).join("; ");
+  const text = !last.ok ? t("stFail", {why: last.error || "?"}) : [route, lc, refused].filter(Boolean).join(" · ");
+  return text ? {text: text, bad: !!bad || !!refused} : null;
 };
 
 const money = value => Number(value || 0).toFixed(3);
@@ -1569,7 +1599,7 @@ const keyBlock = row =>
     : row.credential ? "<div class=row><span class='pill wait'>" + esc(t("signIn")) + "</span> " +
         esc(row.credential) + "</div>"
     : row.secret === false ? "<div class=row>" + esc(t("noKey")) + "</div>"
-    : (row.env || []).map(name => envField(row, name)).join(""));
+    : (row.env || []).map(name => envField(row, name)).join("") + keysBlock(row));
 
 // The lane setting (rig-panel-2026-10-06), ONE row per price class - the policy's `lanes:` entry, read by rigcore.panel.lane_setting
 // (`row.lanes_setting`): four choices, who made the choice, and the rig's recommendation under it with a tap that applies it WITHOUT
@@ -1827,6 +1857,9 @@ async function payloadOf(box, kind){
     payload.secrets_enc = payload.secrets_enc || {};
     payload.secrets_enc[secret.dataset.secret] = await encryptSecret(secret.value);
   }
+  // An extra key rides a save (never a check), encrypted by the same function as the first one.
+  const extra = box.querySelector("[data-addkey]");
+  if(kind === "save" && extra && extra.value) payload.add_key_enc = await encryptSecret(extra.value);
   changedFields(box).forEach(input => {
     if(!input.dataset.cap) return;
     if(input.value !== "") payload[input.dataset.cap] = Number(input.value);
@@ -1899,6 +1932,11 @@ async function act(box, kind){
     const yes = await ask({action: t("remove"), target: name, what: t("removeAsk"), danger: true});
     if(!yes) return;
     payload = {provider: box.dataset.id, action_kind: "remove"};
+  } else if(kind.indexOf("remove_key:") === 0){
+    const slot = Number(kind.split(":")[1]);
+    const yes = await ask({action: t("removeKey", {n: slot}), target: name, what: t("removeKeyAsk"), danger: true});
+    if(!yes) return;
+    payload = {provider: box.dataset.id, action_kind: "remove_key", slot: slot};
   } else if(kind === "base"){
     payload = {provider: box.dataset.id, action_kind: "set_base",
                api_base: (box.querySelector("[data-base]") || {value: ""}).value.trim()};
@@ -1909,7 +1947,7 @@ async function act(box, kind){
   } else {
     try { payload = await payloadOf(box, kind); }
     catch(error){
-      box.querySelectorAll("[data-secret]").forEach(input => { input.value = ""; });
+      box.querySelectorAll("[data-secret],[data-addkey]").forEach(input => { input.value = ""; });
       tell(t("keyEncFail", {why: String(error && error.message || error)}), true);
       toast(said.textContent, "bad");
       return;
@@ -1922,7 +1960,7 @@ async function act(box, kind){
   // In the card's bar and in a toast: the answer to a save is worth reading even after the card is folded.
   tell(answer.ok ? t("stSaved") : String(answer.error), !answer.ok);
   toast(said.textContent, answer.ok ? "" : "bad");
-  box.querySelectorAll("[data-secret],[data-plain]").forEach(input => { input.value = ""; });
+  box.querySelectorAll("[data-secret],[data-plain],[data-addkey]").forEach(input => { input.value = ""; });
   if(answer.ok && kind === "save"){
     // Handed to the gateway: what was typed is now the baseline, and a limit the reader set is theirs.
     changedFields(box).forEach(input => { const cap = input.closest(".cap"); if(cap) cap.dataset.own = "1"; });
