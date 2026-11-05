@@ -279,17 +279,22 @@ import copilot_quota  # noqa: E402
 capability_carry.ask_live = ask_live
 copilot_quota.probe_call = probe_call
 
-import latency_plan  # noqa: E402
+RECORDED = "latency_plan"
 
 
-def recorded_stats(now=None, window=0, read=None):
-    """`latency_plan.load_stats` from the recorded --spend rows: since core 69f70e1 it reads the day through `spend_window` and counts in Python;
-    the recorded rows are the old statements' answers, so they go to `build_stats` as the psql stub fed them (the same figures)."""
-    rows = spend_rows()
-    return latency_plan.build_stats(rows["recent"], rows["median"], rows.get("lanes"))
+def recorded_exec(self, module):
+    """Every way the planner loads `latency_plan` (its loader, a release's own copy of it) ends in `Loader.exec_module`: after it ran, `load_stats` is answered from
+    the recorded --spend rows. Since core 69f70e1 it reads the day through `spend_window` and counts in Python; the recorded rows are the old statements'
+    answers, so they go to `build_stats` as the psql stub fed them (the same figures)."""
+    super(Loader, self).exec_module(module)
+    if self.name == RECORDED and hasattr(module, "build_stats"):
+        def recorded_stats(now=None, window=0, read=None, lp=module):
+            rows = spend_rows()
+            return lp.build_stats(rows["recent"], rows["median"], rows.get("lanes"))
+        module.load_stats = recorded_stats
 
 
-latency_plan.load_stats = recorded_stats
+Loader.exec_module = recorded_exec
 
 # ---------------------------------------------------------------------------------------------------- run
 HITS = {}
