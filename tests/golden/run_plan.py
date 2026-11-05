@@ -279,6 +279,18 @@ import copilot_quota  # noqa: E402
 capability_carry.ask_live = ask_live
 copilot_quota.probe_call = probe_call
 
+import latency_plan  # noqa: E402
+
+
+def recorded_stats(now=None, window=0, read=None):
+    """`latency_plan.load_stats` from the recorded --spend rows: since core 69f70e1 it reads the day through `spend_window` and counts in Python;
+    the recorded rows are the old statements' answers, so they go to `build_stats` as the psql stub fed them (the same figures)."""
+    rows = spend_rows()
+    return latency_plan.build_stats(rows["recent"], rows["median"], rows.get("lanes"))
+
+
+latency_plan.load_stats = recorded_stats
+
 # ---------------------------------------------------------------------------------------------------- run
 HITS = {}
 WATCH = (os.path.realpath(PLANNER), os.path.join(os.path.realpath(LITELLM), "modelplan") + os.sep)
