@@ -1145,6 +1145,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   family or exact index key) and is rated at the bar (core `rating_match`), and its deployment filter keeps only those routes inside them.
   A chain with none stands as it is (fail open, `reader_bar: ... fail open` in the gateway journal). A fresh room on the author's own model
   (`fresh_same`, `review_second_same`) excludes nothing. Each reviewer call's spend row carries `rig_reader` (fit, open, out, min, excluded).
+- Rule: the lane is picked by its chain's readers when no head is at the bar: `independence.choose_reviewer_lane` asks `readers_at_bar(only=lane)` of each lane whose head is under the bar and picks from the
+  lanes whose chain (rows and `-fbN` links) holds a non-author reader at it (`chain_reader`, reason `CHAIN_READER`); `reviewstrength.assess` rates that round by the reader. A head at the bar still decides.
+  Why: 8 of the 18 weak rounds went to a lane with no reader while another reviewer lane's chain had one.
 - Switch: hooks.env `READER_BAR=off` on LXC 104 (read per request, no restart) restores today's routing; the rig keeps sending the ask.
 - Why: replay of 671 judged rounds (10-15..11-04; core tests/reader-bar.py): weak 291 -> 18 (250 by an at-bar non-author reader of the
   round's own chain, 23 by the fresh-room rule), no strong round loses its reader. The judge's rating reads the index's `names` too

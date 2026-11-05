@@ -70,6 +70,8 @@ def assess(pick):
     read it (a second review's last resort: a fresh reviewer room has none of the author's context, only the reviewer's brief), "" otherwise; the floor is read first. `why` is a short English reason, kept on the record."""
     pick = pick if isinstance(pick, dict) else {}
     rating, floor, author = pick.get("overall"), pick.get("floor"), pick.get("author_overall")
+    if pick.get("reader_overall") is not None:
+        rating = pick["reader_overall"]            # a lane whose head is under the bar, read by its chain's reader at it (`independence.choose_reviewer_lane`)
     tol = tolerance_of(pick)
     out = {"model": str(pick.get("model") or ""), "rating": rating, "floor": floor, "floor_source": str(pick.get("floor_source") or ""),
            "author_rating": author, "author_tolerance": tol, "source": str(pick.get("reviewer_source") or "lane head"),

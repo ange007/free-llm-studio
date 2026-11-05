@@ -84,9 +84,13 @@ def test_the_lane_head_is_the_heaviest_deployment_not_the_first(ind):
 
 
 def test_a_kimi_author_gets_a_different_model_and_it_is_labelled_lower_rated(ind):
-    pick = ind.choose_reviewer_lane("moonshotai/kimi-k3", TIERS, INDEX)
+    low = dict(INDEX, **{"glm5.3": {"agentic": 77.5, "overall": 60.0}})              # the `strong` chain's glm-5.3 link under the bar: no chain reads
+    pick = ind.choose_reviewer_lane("moonshotai/kimi-k3", TIERS, low)
     assert pick["lane"] == "plan" and pick["same_model"] is False
     assert pick["reason"] == "lower-rated reviewer"
+    # with that link at the bar the `strong` chain reads (the head is the author, the gateway walks past it): that lane is picked (chain readers)
+    chain = ind.choose_reviewer_lane("moonshotai/kimi-k3", TIERS, INDEX)
+    assert chain["lane"] == "strong" and chain["reason"] == ind.CHAIN_READER and chain["same_model"] is False and chain["chain_reader"] == "glm53"
 
 
 def test_only_the_authors_own_lane_answering_is_recorded_as_same_model_review(ind):

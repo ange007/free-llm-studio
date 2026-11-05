@@ -48,6 +48,7 @@ QUALITY_INDEX_PATHS = tuple(p for p in (os.environ.get("RIG_QUALITY_INDEX", ""),
                                         "/etc/litellm/quality-index.json") if p)
 SAME_MODEL = "same-model review"
 INDEPENDENT = "independent"
+CHAIN_READER = "independent chain reader"      # the picked lane's head is under the bar; a reader of its chain at the bar answers (`choose_reviewer_lane`)
 MIN_PREFIX = 8          # a shorter name is not allowed to match a longer one by prefix
 SIZE_TAIL = re.compile(r"^\d+(?:\.\d+)?[bm]")
 
@@ -320,8 +321,11 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
         overall = rating_of(head, index, ("overall",))
         if min_rating is not None:
             eligible = eligible and overall is not None and overall >= float(min_rating)
-        cands.append({"lane": lane, "model": head, "rating": rate, "same": same, "eligible": eligible,
-                      "meets": bar > 0 and (allow_same or not same) and overall is not None and overall >= bar,
+        meets = bar > 0 and (allow_same or not same) and overall is not None and overall >= bar
+        # the gateway walks a reviewer room's chain over readers only (`reader_ask`): a head under the bar does not answer, any route of the chain at the bar does
+        reads = [] if meets or bar <= 0 else readers_at_bar(tiers, index, bar, () if allow_same else author_keys, only=lane)
+        cands.append({"lane": lane, "model": head, "rating": rate, "same": same, "eligible": eligible, "meets": meets, "reader": reads[0] if reads else "",
+                      "reader_overall": rating_of(reads[0], index, ("overall",)) if reads else None,
                       "rank": (eligible, eligible and lane == LEAD_LANE, rate if rate is not None else -1.0,
                                lane not in used, -order)})
 
@@ -339,7 +343,8 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
         return out
     # The ranking is by `agentic` (what a loop of steps needs) but the strength of the approval is judged by `overall`: a lane that reaches the bar
     # by `overall` is picked from first, so the normal path yields a strong review and a second review is the exception.
-    cands = [c for c in cands if c["meets"]] or cands
+    # With no head at the bar, a lane whose chain holds a reader at the bar (not the author) is picked from: the room's reader is that route, not the head.
+    cands = [c for c in cands if c["meets"]] or [c for c in cands if c["reader"]] or cands
     # An eligible lane always outranks the others; with none, a different model beats the author's own.
     pick = max(cands, key=lambda c: c["rank"] if c["eligible"] else (False, not c["same"]) + c["rank"][1:])
     # One lane decides a task's review: the lane that judged the previous round judges this one too, so rounds do
@@ -350,7 +355,9 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
     # that is.
     if keep and (keep["eligible"] or not pick["eligible"]):
         pick = keep
-    if pick["eligible"]:
+    if pick["reader"] and not pick["meets"]:
+        reason = CHAIN_READER                       # the head is not who answers: a reader of its chain at the bar is, and the author's own model is out of the walk
+    elif pick["eligible"]:
         reason = INDEPENDENT
     elif pick["same"]:
         reason = SAME_MODEL
@@ -358,7 +365,9 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
         reason = "author model unknown"
     else:
         reason = "unrated reviewer" if pick["rating"] is None else "lower-rated reviewer"
-    out.update(lane=pick["lane"], model=pick["model"], rating=pick["rating"], same_model=pick["same"], reason=reason)
+    out.update(lane=pick["lane"], model=pick["model"], rating=pick["rating"], same_model=pick["same"] and not pick["reader"], reason=reason)
+    if pick["reader"]:
+        out.update(chain_reader=pick["reader"], reader_overall=pick["reader_overall"])      # `reviewstrength.assess` rates the round by it: it is who answers
     return out
 
 
@@ -719,16 +728,17 @@ def reader_ask(pick, same_ok=False):
     return {"exclude": exclude, "min": bar} if exclude or bar is not None else None
 
 
-def readers_at_bar(tiers, index, need, exclude=()):
+def readers_at_bar(tiers, index, need, exclude=(), only=""):
     """The models the gateway has a route for on a review-pool lane - the head or any `-fbN` link, so one that does not head a lane NOW - rated
-    `overall` at or over `need`, best first (canonical keys; a paid route is no reader but `lead`'s, a model in `exclude` is out). Pure: no I/O.
+    `overall` at or over `need`, best first (canonical keys; a paid route is no reader but `lead`'s, a model in `exclude` is out). `only`: only that lane's
+    chain (its rows and its `-fbN` links) - the readers a reviewer room sent to it can reach. Pure: no I/O.
     A reader that is only away (its provider answered 429, a spent allowance with a return time) is still a route of its lane, and the lane's head comes back
     to it; a model no route of the gateway carries is not coming back."""
     barred = {canonical(m, index) for m in (exclude or ()) if m}
     found = {}
     for row in (tiers or []):
         model, lane = str(row.get("model") or ""), _ladder.base_lane(str(row.get("alias") or ""))
-        if not model or lane not in REVIEW_POOL or (row.get("paid") and lane != LEAD_LANE):
+        if not model or lane not in REVIEW_POOL or (row.get("paid") and lane != LEAD_LANE) or (only and lane != only):
             continue
         overall = rating_of(model, index, ("overall",))
         key = canonical(model, index)
