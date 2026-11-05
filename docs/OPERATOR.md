@@ -1782,6 +1782,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   re-cut is recorded per (parent, its brief hash) in `parent-recuts.json` (`parked.note_recut`; the re-cut rewrites only `blocked_on:`, outside the
   hash): a stage of that parent that burns again, or a re-cut that fails (`person`, `rig_gap`), is ONE owner card (`ladder`, "its parent was re-cut
   once already"). An owner edit of the parent's brief allows one more.
+- Rule (2026-11-05): the depth of a cut and the parent to re-cut come from the task files' `parent:` chain (`parked.stage_depth`, `ladder.cut_depth` with
+  a reader; a link counts as a cut only when the child is `<parent>-s<N>-...`, a `-improvements` follow-up stands at its parent's depth), never from the
+  `-s<N>` marks in the id - those are read only where the chain stops at a file with no `parent:`. The splitter takes an echo of the parent's id and any
+  `s<N>` mark off the planner's slug (`split.stage_slug`; `stage-<N>` when nothing is left). A stage of a stage its REJECTED rooms burned (`parked.burn_hold`
+  kind `rejected`, the same reading the `ladder` end uses) re-cuts its parent once exactly like one whose ladder ended (`recut_state`, dispatcher
+  `taskstate.recut_due`); only a burn after that one re-cut is the owner's card.
 - Why: 2026-11-03 on CT 109, 3 of 9 ladder parks had a check measured green on the room's head after the cut; 8 of 16 "gave up" cards were a
   depth-2 stage parked on its first end.
 - Install note: with C3 on, the live `ladder` parks of depth-2 stages whose parent says it was split lift, and their parents are re-cut, one a tick.
@@ -3323,7 +3329,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   last-chance attempt), the action budget ended a room (`handover.end_over_action_budget`), two rooms failed the same way (`parked.should_park`: the same
   red line on the same head, the same review blocker, the heir cap - `ladder_state.by: repeat`), or the rooms' evidence says so (`attempts.decide_attempts`:
   the same finding after the strong lane, or the backstop count of failed rooms, now `split` while the task can be cut). One answer to "split or park" at the
-  end of a ladder: `ladder.end_rung` (the id) refined by `parked.cut_state` (the file). The bound: `ladder.CUT_DEPTH_MAX` = 2 cuts - a task is cut, a stage
+  end of a ladder: `ladder.end_rung` at the task's depth (`parked.stage_depth`: its files' `parent:` chain) refined by `parked.cut_state` (the file). The bound: `ladder.CUT_DEPTH_MAX` = 2 cuts - a task is cut, a stage
   once more, a stage of a stage (`<task>-sN-<slug>-sM-<slug>`) never: its end is the owner's card with the findings that repeated (`lanes.end_ladder`, park kind
   `ladder`). A stage the splitter cannot cut (`carried_from:` - the last stage of a stage-0 split -, `check_expect: runs`, `run_whole`, `AUTODISPATCH_SPLIT=off`)
   is the owner's too (`lanes.stage_not_cut`). The money rung waits for the last cut (owner, 2026-10-24, "спершу перерозбиття"): only a stage of a stage (`ladder.money_rung`) gets the one last-chance attempt; a stage that can still be cut is cut first, and an older ladder that holds `last-chance` for such a stage has it dropped by `next_step`.

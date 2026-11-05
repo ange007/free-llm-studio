@@ -16,8 +16,9 @@ Owner decision 2026-10-12 (docs/research/2026-10-12-rejected-task-ladder.md), on
 Owner decision 2026-10-24 ("a stage that burns rooms is split again, not reopened, and not handed to the owner") amends `park`: a stage whose
 ladder ends - every rung rejected, out of steps on its last rung, the action budget (`handover.end_over_action_budget`), the same finding
 again (`common.attempts`, `parked.should_park`) - is cut once more into smaller stages by the same splitter, each with its own check
-(`end_rung`: `split`). Bounded by the depth of the cut (`CUT_DEPTH_MAX`: a task is cut, a stage once more, a stage of a stage never): only
-past it, or when the splitter cannot cut the file (`parked.cut_state`), is the stage parked for the owner.
+(`end_rung`: `split`). Bounded by the depth of the cut (`CUT_DEPTH_MAX`: a task is cut, a stage once more, a stage of a stage never), counted
+on the task files' `parent:` chain (`cut_depth`, `parked.stage_depth`), never on the id: only past it, or when the splitter cannot cut the file
+(`parked.cut_state`), is the stage parked for the owner.
 
 Owner decision 2026-10-21 ("a smart ladder"), extended 2026-10-22, amends these things and leaves the rest standing:
 
@@ -72,33 +73,47 @@ def is_stage(task):
     return bool(_STAGE_ID.search(str(task or "")))
 
 
-CUT_DEPTH_MAX = 2                     # cuts a task id may carry and still be cut: a task (0) and a stage (1) are cut, a stage of a stage (2) never
+CUT_DEPTH_MAX = 2                     # cuts above a task that still allow one more: a task (0) and a stage (1) are cut, a stage of a stage (2) never
 ENDED_BY_REPEAT = "repeat"            # `ladder_state.by` of a room ended because two rooms failed the same way (`parked.should_park`), not by a rejection
+CHAIN_MAX = 8                         # `parent:` links `cut_depth` follows at most (a loop in the files ends there)
 
 
-def cut_depth(task):
-    """How many cuts of the splitter a task id carries: `t` 0, `t-s2-a` 1, `t-s2-a-s1-b` 2."""
-    return len(_STAGE_ID.findall(str(task or "")))
+def cut_depth(task, parent_of=None):
+    """How many cuts of the splitter lie above `task`: `t` 0, a stage of `t` 1, a stage of that stage 2. Read from the task files' `parent:` chain:
+    `parent_of(id)` answers the `parent:` a task file names ("" for none, or a file that cannot be read - `parked.stage_depth` reads them). A link is a
+    cut when the child is a stage of its parent (`<parent>-s<N>-...`: what the splitter and a person cutting by hand write); any other child of a `parent:`
+    (a review's `-improvements` follow-up) stands at its parent's depth. Never the `-s<N>` marks of the id itself: the planner's slug may echo its
+    parent's id (`...-s5-efi-validation-errors-on-mount-s1-red-mo`, 2026-11-05: a first cut read as two). Only where the chain stops at a file with no
+    `parent:` (a task, or a stage file written before the splitter wrote one) - or with no reader at all (`parent_of` None) - are that id's marks counted."""
+    depth, here, seen = 0, str(task or ""), set()
+    for _link in range(CHAIN_MAX if parent_of is not None else 0):
+        parent = str(parent_of(here) or "").strip()
+        if not parent or parent == here or parent in seen:
+            break
+        seen.add(here)
+        depth += 1 if re.match(r"^%s-s\d+(?:-|$)" % re.escape(parent), here) else 0
+        here = parent
+    return depth + len(_STAGE_ID.findall(here))
 
 
-def cuttable(task):
-    """True when the id still allows a cut (`cut_depth` under `CUT_DEPTH_MAX`): the bound that keeps a re-split from recursing. What the FILE
-    allows is `parked.cut_state`, which asks this first."""
-    return cut_depth(task) < CUT_DEPTH_MAX
+def cuttable(task, depth=None):
+    """True while the cuts above `task` (`depth`, the caller's `parked.stage_depth`; `cut_depth(task)` with no reader when not given) are under
+    `CUT_DEPTH_MAX`: the bound that keeps a re-split from recursing. What the FILE allows is `parked.cut_state`, which asks this first."""
+    return (cut_depth(task) if depth is None else int(depth)) < CUT_DEPTH_MAX
 
 
-def money_rung(task):
-    """Whether a task's ladder holds the one `last-chance` (money) attempt: only a stage the splitter can no longer cut. A stage that can still
-    be cut is cut first - a task its rooms could not do is mostly too big, and the money attempt burned on it too (owner, 2026-10-24: "re-split first
-    "). The one answer `build_ladder`'s callers, `free_lanes` and `next_step` read."""
-    return is_stage(task) and not cuttable(task)
+def money_rung(task, depth=None):
+    """Whether a task's ladder holds the one `last-chance` (money) attempt: only a stage the splitter can no longer cut (`cuttable`). A stage that can
+    still be cut is cut first - a task its rooms could not do is mostly too big, and the money attempt burned on it too (owner, 2026-10-24: "re-split
+    first"). The one answer `build_ladder`'s callers, `free_lanes` and `next_step` read."""
+    return not cuttable(task, depth)
 
 
-def end_rung(task):
-    """The rung a task's ladder ends on: `split` while its id allows a cut (`cuttable`: a task, or a stage whose rooms burned - owner 2026-10-24),
+def end_rung(task, depth=None):
+    """The rung a task's ladder ends on: `split` while a cut is allowed (`cuttable`: a task, or a stage whose rooms burned - owner 2026-10-24),
     `park` past that - which is the owner's card only after its parent was cut once more (owner, 2026-11-03: `parked.recut_state`, `lanes.end_ladder`).
     The one answer `next_step` and the room endings of `handover` give."""
-    return RUNG_SPLIT if cuttable(task) else RUNG_PARK
+    return RUNG_SPLIT if cuttable(task, depth) else RUNG_PARK
 
 
 _LANE_RE = re.compile(r"^[a-z][a-z0-9]{1,20}$")
@@ -199,9 +214,9 @@ def build_ladder(own, strong=STRONG_LANE, stage=False, peers=(), money=None):
     return lanes + [LAST_CHANCE_LANE] if (stage if money is None else money) else lanes
 
 
-def free_lanes(lanes, task=""):
+def free_lanes(lanes, task="", depth=None):
     """`lanes` of an old or a new record without the pay-as-you-go ones - except `last-chance` where it is a rung (`money_rung`)."""
-    keep_last = money_rung(task)
+    keep_last = money_rung(task, depth)
     return [l for l in lanes or [] if l not in (PAID_LANE, LAST_CHANCE_LANE) or (keep_last and l == LAST_CHANCE_LANE)]
 
 
@@ -500,7 +515,7 @@ def rung_of(lane, ladder):
     return RUNG_STRONG if lane in (STRONG_LANE, LEGACY_STRONG) else RUNG_CODE
 
 
-def next_step(ladder, failures, failed_total, usable, task="", money_why="", served=None, current="", avoid=()):
+def next_step(ladder, failures, failed_total, usable, task="", money_why="", served=None, current="", avoid=(), depth=None):
     """What the next attempt of a rejected task is: `{"rung", "lane", "why"}`.
 
     `rung` is `code` or `strong` with the `lane` the attempt runs on; when every lane of the ladder has failed the task, `end_rung`: `split` (the
@@ -508,7 +523,7 @@ def next_step(ladder, failures, failed_total, usable, task="", money_why="", ser
     now (down, cooling off) is not a failure of the task: the answer is that rung with `lane` "" - wait, do not escalate past a lane that was never
     tried. The one exception is the money rung of a stage: when the only lane left is `last-chance` and it is not usable, the money rules said no
     today (`money_why`): the ladder ends at once, with that reason."""
-    if task and not money_rung(task):
+    if task and not money_rung(task, depth):
         ladder = [l for l in ladder or [] if l != LAST_CHANCE_LANE]     # a ladder written before the money attempt waited for the last cut
     lane = pick_lane(ladder, failures, failed_total, usable, served, current, avoid)
     if lane:
@@ -516,9 +531,9 @@ def next_step(ladder, failures, failed_total, usable, task="", money_why="", ser
                 "why": "%d counted rejection(s); the next attempt runs on %s" % (int(failed_total), lane)}
     same = [l for l in ladder or [] if same_served_model(served, l, current, avoid)]      # served by the model the room failed on: spent, not waited for
     left = [l for l in ladder or [] if int((failures or {}).get(l, 0)) < MODEL_FAIL_LIMIT and l not in same]
-    end = end_rung(task)
+    end = end_rung(task, depth)
     after = "it is cut into smaller stages" if end == RUNG_SPLIT else "parked: a stage of a stage is not split again"
-    if left == [LAST_CHANCE_LANE] and money_rung(task):
+    if left == [LAST_CHANCE_LANE] and money_rung(task, depth):
         return {"rung": end, "lane": "",
                 "why": "no money for the stage's one last-chance attempt today (%s): %s" % (money_why or "the lane is not usable", after)}
     if left:
@@ -535,7 +550,7 @@ def state_record(step, failed, at):
     return {"rung": step["rung"], "lane": step["lane"], "why": step["why"], "rejections": int(failed), "at": at}
 
 
-def state_of(row, task=""):
+def state_of(row, task="", depth=None):
     """The ladder state of a goal record - what the panel shows and the dispatcher acts on - for a task already mid-ladder.
 
     A record written by `rotate_worker` carries `ladder_state`: that stands. An older one (a ladder with the pay-as-you-go rung, failed
@@ -549,7 +564,7 @@ def state_of(row, task=""):
     if isinstance(state, dict) and state.get("rung"):
         return state
     record = (row or {}).get("model_ladder")
-    lanes = free_lanes(record.get("lanes") if isinstance(record, dict) else [], task or (row or {}).get("task"))
+    lanes = free_lanes(record.get("lanes") if isinstance(record, dict) else [], task or (row or {}).get("task"), depth)
     if not lanes:
         return {}
     failures = {str(k): int(v) for k, v in ((row or {}).get("model_failures") or {}).items()}
@@ -557,7 +572,7 @@ def state_of(row, task=""):
     # an `ok`, a void round or a round over a run the base broke (`base_broken`) is no rejection
     rejected = [h for h in history if str(h.get("verdict") or "changes") == "changes" and not h.get("base_broken")]
     failed = max(int((row or {}).get("model_attributed") or 0), sum(failures.values()), len(rejected))
-    step = next_step(lanes, failures, failed, set(lanes), task or (row or {}).get("task"))
+    step = next_step(lanes, failures, failed, set(lanes), task or (row or {}).get("task"), depth=depth)
     at = max([float(h.get("at") or 0) for h in history] or [0.0])
     return dict(state_record(step, failed, at), derived=True)
 
@@ -577,7 +592,7 @@ def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILIN
     return int(min(max(float(base), float(want)), max(float(ceiling), float(base))))
 
 
-__all__ = ['CUT_DEPTH_MAX', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
+__all__ = ['CHAIN_MAX', 'CUT_DEPTH_MAX', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
            'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STEPS_OUT_KEY', 'STEPS_OUT_SKIPPED', 'STRONG_CLASS', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
            'base_lane', 'build_ladder', 'credit_failures', 'deployment_class', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
            'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'row_class', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit']

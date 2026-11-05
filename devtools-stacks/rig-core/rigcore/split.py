@@ -907,8 +907,25 @@ def _anchored(path, isdir, max_new_levels=2):
 # ------------------------------------------------------------------------------------------- the files
 
 
+_CUT_MARK = re.compile(r"(?:^|-)s\d+(?=-|$)")
+
+
+def stage_slug(task, number, slug):
+    """The planner's `slug` as the last part of a stage id: kebab case, with an echo of the parent's id taken off - the parent's whole id at its head,
+    or a slug that is only the head of that id (the planner answering the parent's id, cut to the slug's length) - and no `s<N>` cut mark left in it,
+    so the id holds one cut more than its parent and no more (2026-11-05: 5 of 16 re-cuts wrote `<parent>-s4-<the parent's id>`, read as a deeper cut).
+    `stage-<N>` when nothing of its own is left."""
+    slug, parent = re.sub(r"[^a-z0-9]+", "-", str(slug or "").lower()).strip("-"), str(task or "")
+    if slug == parent or slug.startswith(parent + "-"):
+        slug = slug[len(parent):]
+    elif parent.startswith(slug):
+        slug = ""
+    slug = re.sub(r"-{2,}", "-", _CUT_MARK.sub("", slug)).strip("-")
+    return slug if len(slug) >= 4 else "stage-%d" % number
+
+
 def stage_id(task, number, stage):
-    return "%s-s%d-%s" % (task, number, stage["slug"])
+    return "%s-s%d-%s" % (task, number, stage_slug(task, number, stage["slug"]))
 
 
 def recut_stages(tasks_dir, task):
@@ -1661,7 +1678,8 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         return res
     if problems:
         return person(refused, person_decides(problems))
-    if len(plan["stages"]) == 1 and min_stages > 1 and not first_stage and not (ended and _ladder.cuttable(task)):
+    depth = _ladder.cut_depth(task, lambda name: _taskfile.parent_of(os.path.join(tasks_dir, name + ".md")))      # the files' `parent:` chain
+    if len(plan["stages"]) == 1 and min_stages > 1 and not first_stage and not (ended and _ladder.cuttable(task, depth)):
         return _run_whole(res, root, scratch_base, task, text, date, write)
     files, ids, previous = {}, [], ""
     left_out = uncovered(plan, est["files"])

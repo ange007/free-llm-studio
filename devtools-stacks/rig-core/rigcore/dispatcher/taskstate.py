@@ -49,7 +49,8 @@ def ladder_split_why(project, task, row=None):
     the brief last changed (`parked.brief_since`): a `cleared_on` does not turn a cut back into another room on the same brief. (`row` is kept
     for the callers; the file is the record.)"""
     try:
-        ended, why = _parked.ladder_end(run_read("rows"), project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task))
+        ended, why = _parked.ladder_end(run_read("rows"), project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task),
+                                        root=_knobs.PROJECTS_ROOT)
         if ended != "split" or _optional.rig_split is None or _optional.rig_split.has_stages(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS"), task):
             return ""
         return "its ladder ended: %s" % why
@@ -59,13 +60,15 @@ def ladder_split_why(project, task, row=None):
 
 
 def recut_due(project, task):
-    """The parent to cut once more when `task` is a stage of a stage whose ladder ended (`parked.ladder_end`: `park`) and whose parent was not re-cut
-    yet for its brief (`parked.recut_state`), else "" (owner, 2026-11-03). The stage itself is never dispatched again (`picking.recut_parent`)."""
+    """The parent to cut once more when `task` is a stage of a stage its rooms burned (`parked.burn_hold`: its ladder ended, or its rejected rooms
+    leave no other room) and whose parent was not re-cut yet for its brief (`parked.recut_state`), else "" (owner, 2026-11-03). The stage itself is
+    never dispatched again (`picking.recut_parent`)."""
     try:
         if _parked.recut_state(_knobs.GOAL_DIR, _knobs.PROJECTS_ROOT, project, task) != _parked.RECUT_DUE:
             return ""
-        ended, _why = _parked.ladder_end(run_read("rows"), project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task))
-        return _parked.stage_parent(_knobs.PROJECTS_ROOT, project, task) if ended == "park" else ""
+        kind, _why = _parked.burn_hold(run_read("rows"), project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task),
+                                       root=_knobs.PROJECTS_ROOT)
+        return _parked.stage_parent(_knobs.PROJECTS_ROOT, project, task) if kind else ""
     except Exception as error:                                       # noqa: BLE001 - a record that cannot be read re-cuts nothing
         _explain.say_line("  re-cut state of %s/%s not read: %s" % (project, task, str(error)[:80]))
         return ""

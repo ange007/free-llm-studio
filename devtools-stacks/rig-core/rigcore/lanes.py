@@ -445,6 +445,13 @@ def _save_rotation(cid, fallback, **fields):
     return fresh
 
 
+def task_cut_depth(row):
+    """`parked.stage_depth` of a room's task: the cuts above it on its task files' `parent:` chain, read where the tree is (this host has none:
+    `hooks.task_file_read`). What the room's ladder (`ladder.money_rung`, `ladder.end_rung`) and its burned end (`handover._end_burned`) read."""
+    project = str((_records.row_projects(row or {}) or [(row or {}).get("project") or ""])[0])
+    return _parked.stage_depth(_config.CANVAS_PROJECT_ROOT, project, str((row or {}).get("task") or ""))
+
+
 def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     """Decide the next attempt of a rejected task, switch the room to its lane, and record it. Returns `(status, lane)`.
 
@@ -474,7 +481,8 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     stage = _ladder.is_stage(row.get("task"))
     # the free strong-class lanes the gateway lists: a stage that starts on the strong rung gets one of them as its second free attempt (`build_ladder`)
     peers = [lane for lane in _ladder.STRONG_CLASS if _ladder.lane_is_free(rows, lane)]          # every deployment free: money is never a second free attempt
-    money = _ladder.money_rung(row.get("task"))          # the money attempt only past the last cut (`ladder.money_rung`)
+    depth = task_cut_depth(row)                          # the cuts above the task, from its files' `parent:` chain - never its id
+    money = _ladder.money_rung(row.get("task"), depth)   # the money attempt only past the last cut (`ladder.money_rung`)
     if not own or current not in _ladder.build_ladder(own, strong, stage, peers, money):
         own = current
     ladder = _ladder.build_ladder(own, strong, stage, peers, money)
@@ -508,9 +516,9 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     except Exception:                                        # noqa: BLE001 - no evidence = the ladder as before
         served = {}
     step = _ladder.next_step(ladder, failures, failed, usable, task=row.get("task"), money_why=money_why, served=served, current=current,
-                             avoid=avoid)
+                             avoid=avoid, depth=depth)
     # what the ladder would have done on the lane names alone: the skip is recorded only when it changed the pick
-    plain = _ladder.next_step(ladder, failures, failed, usable, task=row.get("task"), money_why=money_why)
+    plain = _ladder.next_step(ladder, failures, failed, usable, task=row.get("task"), money_why=money_why, depth=depth)
     skipped = ([lane for lane in ladder if _ladder.same_served_model(served, lane, current, avoid)]
                if (step["rung"], step["lane"]) != (plain["rung"], plain["lane"]) else [])
     target = step["lane"]
@@ -553,7 +561,7 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     if not took and target == _ladder.LAST_CHANCE_LANE:
         # the gateway's own gate (the key's daily cap, the purse's pacing) or a missing rung key refused the switch: the stage is NOT sent on
         # the lane that already failed it - its ladder ends (`ladder.end_rung`: cut once more, or the owner), and the card says why
-        end = _ladder.end_rung(row.get("task"))
+        end = _ladder.end_rung(row.get("task"), depth)
         ended = {"rung": end, "lane": "", "why": "the last-chance lane refused the stage's one money attempt today (daily ceiling, purse pacing or no "
                                                  "rung key): %s" % ("it is cut into smaller stages" if end == _ladder.RUNG_SPLIT else "parked, not split again")}
         switches.append({"at": time.time(), "failed_rounds": failed, "from": current, "to": target, "model_after": "", "why": why, "failed": True})
@@ -661,4 +669,4 @@ def auto_tier(key, cid, text):
     return (r or {}).get("model") or tier
 
 
-__all__ = ['DEFAULT_WORK_TIER', 'LANE_WAIT_STEPS', 'PEER_LANES', 'USAGE_STALE_AFTER', '_BUDGET_LAST', '_clear_lane_wait', '_lane_backoff', '_lane_wait', '_save_lane_wait', 'auto_tier', 'budget_state', 'budget_watch', 'lane_now', 'lane_of_error', 'next_tier_link', 'reap_stale_lane_waits', 'recovery_budget', 'record_switch', 'end_ladder', 'rotate_worker', 'strong_rung', 'next_rung', 'switch_and_verify', 'switch_for_outage', 'tier_chain', 'usable_worker_lanes', 'wait_for_lane']
+__all__ = ['DEFAULT_WORK_TIER', 'LANE_WAIT_STEPS', 'PEER_LANES', 'USAGE_STALE_AFTER', '_BUDGET_LAST', '_clear_lane_wait', '_lane_backoff', '_lane_wait', '_save_lane_wait', 'auto_tier', 'budget_state', 'budget_watch', 'lane_now', 'lane_of_error', 'next_tier_link', 'reap_stale_lane_waits', 'recovery_budget', 'record_switch', 'end_ladder', 'rotate_worker', 'task_cut_depth', 'strong_rung', 'next_rung', 'switch_and_verify', 'switch_for_outage', 'tier_chain', 'usable_worker_lanes', 'wait_for_lane']

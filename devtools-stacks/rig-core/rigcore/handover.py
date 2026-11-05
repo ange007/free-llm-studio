@@ -946,7 +946,7 @@ def _end_burned(cid, row, why, by, **stamps):
     state = (row or {}).get("ladder_state") or {}
     if state.get("by") == by and state.get("told"):
         return False
-    rung = _ladder.end_rung(row.get("task"))
+    rung = _ladder.end_rung(row.get("task"), _lanes.task_cut_depth(row))
     _stop_and_pause(cid, why=why)                                # stopped and committed BEFORE the mark (`git.commit_before_mark`); a stop seen
     if _stopped(cid):                                            # late is committed by `finish_end`, which the mark below arms
         _git.commit_before_mark(cid, row, why)

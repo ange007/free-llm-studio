@@ -258,7 +258,7 @@ def failed_attempts(rows, project, task, since=None):
 
 def cut_state(root, project, task):
     """Whether the splitter can cut `task`, read from its file under `root`: `yes`; `done` (it is already split: `blocked_on`, stage files open or
-    done - its rooms were rejected by design); `no` (a stage of a stage - `ladder.cuttable`, the bound of the re-split -, no file, `run_whole`, a
+    done - its rooms were rejected by design); `no` (a stage of a stage - `ladder.cuttable` at its `stage_depth`, the bound of the re-split -, no file, `run_whole`, a
     `carried_from:` or a stage-0 check - `check_expect: runs` - whose cut would break the stage-0 carry, the splitter switched off with
     `AUTODISPATCH_SPLIT=off`). A stage whose rooms burned is cut once more (owner, 2026-10-24).
 
@@ -267,7 +267,7 @@ def cut_state(root, project, task):
     2026-10-26: the bridge read "no file" there for every stage, so every stage ladder that ended in `split` became the owner's `ladder` park
     (`lanes.end_ladder`, "the splitter cannot cut this stage's file") while the panel and the dispatcher, which read the file, said "cut it"; the
     owner's fix on efi-a11y-...-s2 (8a21936a) was accepted and then held by that park for good."""
-    if not root or not _ladder.cuttable(task) or os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower() == "off":
+    if not root or os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower() == "off":
         return "no"
     tasks_dir = os.path.join(root, project, "docs", "TASKS")
     if not os.path.isdir(tasks_dir):
@@ -276,7 +276,7 @@ def cut_state(root, project, task):
             text, staged = seen
             if text is None:
                 return "no"
-            return _cut_state_of(str(text), bool(staged))
+            return _cut_state_of(root, project, task, str(text), bool(staged))
         if _hooks.has_task_file_reader():
             return "unknown"
     try:
@@ -284,11 +284,13 @@ def cut_state(root, project, task):
             text = fh.read(200000)
     except OSError:
         return "no"
-    return _cut_state_of(text, _taskfile.has_stages(tasks_dir, task))
+    return _cut_state_of(root, project, task, text, _taskfile.has_stages(tasks_dir, task))
 
 
-def _cut_state_of(text, has_stages):
-    """`cut_state`'s answer from the task file's text and whether its stage files exist."""
+def _cut_state_of(root, project, task, text, has_stages):
+    """`cut_state`'s answer from the task file's text and whether its stage files exist: `no` first for a stage of a stage (`stage_depth`)."""
+    if not _ladder.cuttable(task, stage_depth(root, project, task, text)):
+        return "no"
     if has_stages or _taskfile.says_split(text):
         return "done"
     if _taskfile.owner_runs_whole(text) or _taskfile.field(text, "carried_from").strip() or _taskfile.field(text, "check_expect").strip() == STAGE0_EXPECT:
@@ -375,13 +377,26 @@ def _task_text(root, project, task):
     return seen[0] if seen and seen[0] is not None else None
 
 
+def stage_depth(root, project, task, text=None):
+    """The cuts of the splitter above `task` (`ladder.cut_depth`), read on its task files' `parent:` chain - each file where it is: open, else under
+    `done/` or `rejected/` (a parent merged whole, a stage a re-cut retired), under `root` or where the tree is (`hooks.task_file_read`). `text` is the
+    task's own file when the caller has it. THE depth every decision of a cut reads (`cut_state`, `stage_parent`, `ladder_end`, the bridge's ladder):
+    a file that cannot be read, or names no `parent:`, ends the chain and only there is an id's `-s<N>` counted."""
+    def parent_named(name):
+        found = text if (name == task and text is not None) else next(
+            (got for got in (_task_text(root, project, where + name) for where in ("", "done/", "rejected/")) if got is not None), None)
+        return _taskfile.field(found or "", "parent").strip().strip("\"'")
+    return _ladder.cut_depth(task, parent_named)
+
+
 def stage_parent(root, project, task, text=None):
-    """The parent a stage of a stage was cut from: its file's `parent:`, else its id up to its last `-s<N>-` cut; "" for anything else."""
-    if _ladder.cut_depth(task) < _ladder.CUT_DEPTH_MAX:
-        return ""
+    """The parent a stage of a stage (`stage_depth` at `ladder.CUT_DEPTH_MAX`) was cut from: its file's `parent:`; for a stage file written before the
+    splitter wrote one, its id up to its last `-s<N>-` cut. "" for anything else."""
     text = _task_text(root, project, task) if text is None else text
+    if stage_depth(root, project, task, text) < _ladder.CUT_DEPTH_MAX:
+        return ""
     named = _taskfile.field(text or "", "parent").strip().strip("\"'")
-    if named and named != task and _ladder.cut_depth(named) == _ladder.cut_depth(task) - 1:
+    if named and named != task:
         return named
     cuts = list(re.finditer(r"-s\d+(?:-|$)", task))
     return task[:cuts[-1].start()] if cuts else ""
@@ -521,9 +536,9 @@ def hold_fix(kind, why, project, task, root="", folder="", base="", cid="", text
 def recut_state(folder, root, project, task):
     """`RECUT_DUE` when `task` is a stage of a stage whose parent may be re-cut now (the rule on, the parent's file read, split, and not re-cut yet for
     its current brief hash), `RECUT_USED` when that one re-cut was made (or failed for good) for this brief, "" when the rule does not apply."""
-    if not recut_on() or _ladder.cut_depth(task) < _ladder.CUT_DEPTH_MAX:
+    if not recut_on():
         return ""
-    parent = stage_parent(root, project, task)
+    parent = stage_parent(root, project, task)                # "" for anything but a stage of a stage (`stage_depth`)
     text = _task_text(root, project, parent) if parent else None
     if not text or not _taskfile.says_split(text):
         return ""
@@ -531,22 +546,24 @@ def recut_state(folder, root, project, task):
     return RECUT_USED if entry and entry.get("sig") == _taskfile.brief_sig(text) else RECUT_DUE
 
 
-def ladder_end(rows, project, task, since=None, decision=None):
+def ladder_end(rows, project, task, since=None, decision=None, root=""):
     """`(rung, why)` when the newest room of `task` that has a ladder ended it - `split` (every lane of the ladder rejected the task, or a stage whose
     rooms burned: it is cut into smaller stages) or `park` (the same for a stage of a stage: the owner decides) - and no later approval or `since`
     (the epoch the brief last changed: `brief_since`) supersedes it; else `("", "")`. The room's `ladder_state` is written by `lanes.rotate_worker` (or a
     room ending of `handover`) and kept for its heirs as `ladder_history`; `ladder.state_of` reads the task's view of it (and an older record the same
-    way). Which of the two ends it is, is the CURRENT rule's (`ladder.end_rung`): a stage parked before a stage could be cut again is cut now.
+    way). Which of the two ends it is, is the CURRENT rule's (`ladder.end_rung` at the task's `stage_depth`, read under `root`): a stage parked before a
+    stage could be cut again is cut now.
 
     The rooms' evidence (`attempt_decision`, or the one the caller already has) speaks too: findings spread over many files, or a finding that
     survived the stronger lane, are a `split` even when the ladder did not end, and a park says WHICH findings repeated instead of "every rung rejected"."""
     ended = ("", "")
+    depth = stage_depth(root, project, task)
     for row in reversed(_since_last_approval(task_rooms(rows, project, task))):
-        state = _ladder.state_of(row)               # a record from before `ladder_state` is read under the current rules
+        state = _ladder.state_of(row, depth=depth)  # a record from before `ladder_state` is read under the current rules
         if not state:
             continue
         if state["rung"] in ("split", "park") and (since is None or float(state.get("at") or 0) > since):
-            ended = (_ladder.end_rung(task), str(state.get("why") or ""))
+            ended = (_ladder.end_rung(task, depth), str(state.get("why") or ""))
         break
     decision = decision or attempt_decision(rows, project, task, since)
     if decision["action"] == _attempts.SPLIT and ended[0] != "split":
@@ -554,6 +571,28 @@ def ladder_end(rows, project, task, since=None, decision=None):
     if decision["action"] == _attempts.PARK and ended[0] == "park":
         return "park", decision["why"]
     return ended
+
+
+def burn_hold(rows, project, task, since=None, root="", decision=None):
+    """`(kind, sentence)` when the rooms of `task` burned it and the rig has no rung of its own left on it, else `("", "")`: `ladder` - its ladder ended
+    in `park` (`ladder_end`: a stage of a stage), or in `split` for a stage whose file cannot be cut (`cut_state` "no": a stage-0 carry, `run_whole`,
+    the splitter off); `rejected` - what its rejected rooms have in common says no other room helps (`attempt_decision` `park`), or `MAX_REJECTED` of them
+    were rejected since the last approval (`rejected_hold`). A ladder that ended in `split` is cut by the dispatcher, never held. `since` is the epoch the
+    brief last changed (`brief_since`). THE reading of "the rooms burned it" that the owner's hold (`owner_hold_detail`) and the dispatcher's parent re-cut
+    (`dispatcher.taskstate.recut_due`) share: for a stage of a stage either kind re-cuts its parent once (`recut_state`) before it is anyone's card."""
+    decision = decision or attempt_decision(rows, project, task, since=since, root=root)
+    ended, ended_why = ladder_end(rows, project, task, since=since, decision=decision, root=root)
+    if ended == "park":
+        return "ladder", "parked for the owner (ladder): %s" % ended_why
+    if ended == "split" and root and cut_state(root, project, task) == "no":
+        if _ladder.is_stage(task):
+            return "ladder", "parked for the owner (ladder): %s; %s" % (ended_why, _i18n.t("lanes.stage_not_cut"))
+        ended = ""                       # a whole task the splitter cannot cut (run_whole, already split, splitter off): the plain count still guards
+    if ended == "split":
+        return "", ""
+    # what the rejected rooms have in common says whether another room can help (`rigcore.common.attempts`); the plain count stays as the backstop
+    rejected = ("rejected", decision["why"]) if decision["action"] == _attempts.PARK else rejected_hold(rows, project, task, since=since)
+    return ("rejected", "parked for the owner (%s): %s" % rejected) if rejected else ("", "")
 
 
 def handovers_word(n):
@@ -1023,26 +1062,13 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     # the burn decisions read the rooms made since the brief last changed (`brief_since`), never since a `cleared_on`: clearing a park does not
     # reopen the brief its rooms burned (owner, 2026-10-24)
     burned = edited or None              # `brief_since`, from the entry this reading already has
-    decision = attempt_decision(rows, project, task, since=burned, root=root)
-    ended, ended_why = ladder_end(rows, project, task, since=burned, decision=decision)
-    if ended == "park":                  # a stage of a stage every rung of the ladder rejected: it is not cut again (`ladder.end_rung`)
-        recut = recut_state(folder, root, project, task)
-        if recut == RECUT_DUE:           # its PARENT is re-cut once by the dispatcher (`dispatcher.picking`): the rig's step, nobody's card
-            return "", ""
-        return "ladder", "parked for the owner (ladder): %s%s" % (ended_why, "; its parent was re-cut once already and its stage burned again"
-                                                                  if recut == RECUT_USED else "")
-    if ended == "split" and root and cut_state(root, project, task) == "no":
-        if _ladder.is_stage(task):       # a stage whose file cannot be cut (a stage-0 carry, run_whole, the splitter off): the owner, never another room on it
-            return "ladder", "parked for the owner (ladder): %s; %s" % (ended_why, _i18n.t("lanes.stage_not_cut"))
-        ended = ""                       # a whole task the splitter cannot cut (run_whole, already split, splitter off): the plain count still guards
-    # a task whose ladder ended in `split` is cut into stages by pick_after_split, not held: its rooms were rejected by design
-    rejected = None
-    if ended != "split":
-        # what the rejected rooms have in common says whether another room can help (`rigcore.common.attempts`); the plain count stays as the backstop
-        rejected = ("rejected", decision["why"]) if decision["action"] == _attempts.PARK else rejected_hold(rows, project, task, since=burned)
-    if rejected:
-        return "rejected", "parked for the owner (%s): %s" % rejected
-    return "", ""
+    kind, why = burn_hold(rows, project, task, since=burned, root=root)
+    if not kind:                         # (a task whose ladder ended in `split` is cut into stages by pick_after_split, not held)
+        return "", ""
+    recut = recut_state(folder, root, project, task)
+    if recut == RECUT_DUE:               # a stage of a stage its rooms burned (its ladder, or its rejected rooms): its PARENT is re-cut once by the
+        return "", ""                    # dispatcher (`dispatcher.picking`) - the rig's step, nobody's card
+    return kind, why + ("; its parent was re-cut once already and its stage burned again" if recut == RECUT_USED else "")
 
 
 def owner_hold(rows, parks, project, task, cleared, root="", folder="", sig="", now=None, write=True, continuing=""):
@@ -1085,6 +1111,7 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["GATE_PROOF_FILE", "gate_proof_kept", "take_gate_proofs", "RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+__all__ = ["GATE_PROOF_FILE", "gate_proof_kept", "take_gate_proofs", "RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent",
+           "stage_depth", "burn_hold", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "lifted", "load_rows", "newest_rejected", "park", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]
