@@ -63,6 +63,7 @@
 "core/litellm/litellm-reload": 2,
 "core/litellm/model-catalog": 2,
 "core/litellm/model-guard": 2,
+"core/litellm/model-plan-replay": 18,
 "core/litellm/model-refusals": 2,
 "core/litellm/model-repair": 2,
 "core/litellm/model-score": 2,
@@ -89,7 +90,7 @@
 "devtools-stacks/rig-core/rigcore/panel/worktrees.py": 1,
 "rig/mcp/rig_ops.py": 2
 },
-"total": 246,
+"total": 264,
 "why": {
 "core/litellm/caller_classes.py": "a core file (pinned copy, read-only here): fixed in free-llm-core and re-pinned; 2026-10-27 count of the pin",
 "core/litellm/identity-shadow": "a core file (pinned copy, read-only here): fixed in free-llm-core and re-pinned; 2026-10-27 count of the pin",
