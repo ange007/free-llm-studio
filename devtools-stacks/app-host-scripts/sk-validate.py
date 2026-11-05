@@ -643,7 +643,7 @@ if MODE == "validate" and by_group["ts"]:
             seen.add(f)
             checker = "vue-tsc" if f.endswith(".vue") else "tsc"
             errs = [(e.get("line", 0), e.get("col", 0), e.get("msg", "")) for e in o.get("errors", [])]
-            envs = [e for e in errs if sk_wsprep.is_environment(e[2], canon, ws_pkgs, env_names)]
+            envs = [e for e in errs if sk_wsprep.is_environment(e[2], canon, ws_pkgs, env_names) or sk_wsprep.tree_lacks_import(e[2], f, root, canon)]
             if envs:
                 real = [e for e in errs if e not in envs]
                 env_hits += len(envs)
@@ -666,7 +666,7 @@ if MODE == "validate" and by_group["ts"]:
                 notes.append("%s: %s" % (g, gl))
     if env_hits:
         notes.append("environment: %d unresolved import(s) name a workspace package whose build output this tree lacks "
-                     "and could not be given (the room did not change it) - not counted as the room's errors" % env_hits)
+                     "and could not be given, or a file the tree tracks but does not hold (the room did not change it) - not counted as the room's errors" % env_hits)
     for f in by_group["ts"]:
         if f not in seen:
             tail = out.strip()[-300:] if rc is not None else "timed out after %ds" % ts_budget

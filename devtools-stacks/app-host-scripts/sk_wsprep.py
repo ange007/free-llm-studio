@@ -290,3 +290,31 @@ class tree_lock:
             os.close(self.fd)             # closing releases the flock
             self.fd = None
         return False
+
+
+# ------------------------------------------------------------------ a tree that lost a file it tracks
+SOURCE_EXT = ("", ".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".jsx", ".vue", ".json", ".d.ts", "/index.ts", "/index.tsx", "/index.js", "/index.vue", "/index.d.ts")
+
+
+def relative_module_of(msg):
+    """The relative path a 'cannot find module' message names ('../../src/x'); '' for anything else."""
+    m = re.search(r"^TS(?:2307|2792):.*?module '(\.[^']*)'", msg or "")
+    return m.group(1) if m else ""
+
+
+def tree_lacks_import(msg, file, root, canon):
+    """True when `msg` is a TS2307 for a relative import whose target is not on disk in the room's tree although the tree's own HEAD tracks it (and the
+    canonical checkout holds it): the tree is incomplete (a skeleton or half-restored room tree, measured on room 0431df9c 2026-11-05 - `src/` absent, so
+    `../../../../src/components/inputs` was "not found" in a spec the room had only reformatted), which is the environment's to answer for, not the
+    room's. A target the room's own commit deleted is not tracked at HEAD and stays the room's error."""
+    spec = relative_module_of(msg)
+    if not spec or not file.startswith(root.rstrip("/") + "/"):
+        return False
+    rel = os.path.normpath(os.path.join(os.path.dirname(os.path.relpath(file, root)), spec))
+    if rel.startswith(".."):
+        return False
+    cands = [rel + ext for ext in SOURCE_EXT]
+    if any(os.path.exists(os.path.join(root, c)) for c in cands) or not any(os.path.exists(os.path.join(canon, c)) for c in cands):
+        return False
+    got = subprocess.run(GIT + ["-C", root, "ls-tree", "--name-only", "HEAD", "--"] + cands, capture_output=True, text=True)
+    return got.returncode == 0 and bool(got.stdout.strip())
