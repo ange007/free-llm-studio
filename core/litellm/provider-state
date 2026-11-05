@@ -519,10 +519,18 @@ def env_value(name):
     return ""
 
 
-def catalogue_ids_for(basket):
+def catalogue_ids_for(basket, paid_on=None):
+    """The catalogue ids of `basket` in the order a probe should ask them: the models marked free first, then the ones the catalogue
+    does not price (`free` unknown), and the priced ones (`free` False) only when the provider's paid switch is on - a probe of a
+    priced model on a free-only account answers 402 for the balance and says nothing about the account. `paid_on` None reads the policy."""
     data = gateway_store.read_json(CATALOGUE, {})
-    items = (data.get("models") or {}).get(basket) or []
-    return [str(item.get("id")) for item in items if isinstance(item, dict) and item.get("id")]
+    items = [i for i in (data.get("models") or {}).get(basket) or [] if isinstance(i, dict) and i.get("id")]
+    if paid_on is None:
+        paid_on = bool(paid_map().get(basket))
+    free = [str(i["id"]) for i in items if i.get("free") is True]
+    unknown = [str(i["id"]) for i in items if i.get("free") is None]
+    priced = [str(i["id"]) for i in items if i.get("free") is False] if paid_on else []
+    return free + unknown + priced
 
 
 def local_endpoint_state(item):

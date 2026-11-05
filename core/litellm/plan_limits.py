@@ -156,7 +156,12 @@ ACCOUNT_WORDS_RE = re.compile(
     r"insufficient|\bbalance\b|budget|out of credits?|credits? (?:are |is )?(?:exhausted|spent|depleted|used up)|exceeded your current quota|"
     r"payment[ _-]?method|invalid[ _-]?api[ _-]?key|incorrect api key|api[ _-]?key (?:is )?(?:invalid|expired|revoked|missing)|unauthori[sz]ed",
     re.I)
-GONE_SUBJECT_RE = re.compile(r"\b(?:model(?![ _-]?groups?\b)|function|deployment)\b", re.I)     # what a 404 must name: not a page of a wrong address
+KEY_WORDS_RE = re.compile(r"invalid[ _-]?api[ _-]?key|incorrect api key|api[ _-]?key (?:is )?(?:invalid|expired|revoked|missing)|unauthori[sz]ed", re.I)
+# An answer that says the MODEL is the paid one and offers a free one instead ("Paid Model - Credits Required ... switch to a free
+# model") is about the model even when its JSON carries the account's balance (`"balance": 0`): that field is why the model is
+# refused, not a verdict on the account's free models.
+PAID_MODEL_RE = re.compile(r"\bpaid[ _-]model\b|\b(?:switch|change|try)(?: \w+)? to a free[ _-]model\b|\bnot a free[ _-]model\b", re.I)
+GONE_SUBJECT_RE =re.compile(r"\b(?:model(?![ _-]?groups?\b)|function|deployment)\b", re.I)     # what a 404 must name: not a page of a wrong address
 STATUS_RE = re.compile(r"(?:error[ _]?code|status[ _]?code|status|http)\W{0,4}(\d{3})\b", re.I)
 NOT_REFUSALS = (401, 408, 429)          # a status that says something else, whatever the words
 
@@ -173,9 +178,12 @@ def model_refusal(code, text):
         code = None
     if code not in MODEL_REFUSAL_CODES and code not in NOT_REFUSALS:
         code = next((int(c) for c in STATUS_RE.findall(text) if int(c) in MODEL_REFUSAL_CODES), None)
-    if code not in MODEL_REFUSAL_CODES or ACCOUNT_WORDS_RE.search(text):
+    if code not in MODEL_REFUSAL_CODES:
         return ""
-    if MODEL_REFUSED_RE.search(text) or (code in (404, 410) and GONE_SUBJECT_RE.search(text)):
+    paid_model = code == 402 and PAID_MODEL_RE.search(text) and not KEY_WORDS_RE.search(text)
+    if ACCOUNT_WORDS_RE.search(text) and not paid_model:
+        return ""
+    if paid_model or MODEL_REFUSED_RE.search(text) or (code in (404, 410) and GONE_SUBJECT_RE.search(text)):
         words = " ".join(text.split())[:160]
         return words if words.upper().startswith("HTTP %d" % code) else "HTTP %d %s" % (code, words)
     return ""
