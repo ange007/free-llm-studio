@@ -511,6 +511,20 @@ def _resume_quietly(cid):
         _common.log("передача:", "%s не відновилась: %s" % (str(cid)[:8], str(e)[:100]))
 
 
+def _put_back(cid, row, projects, branch):
+    """A handover that failed after the predecessor let go of its tree gives the predecessor its tree, claims and lane back, so it goes
+    on as before. 2026-11-05: 674352be's heir did not stand on the branch ("not a git repository"), the predecessor stayed paused
+    with no tree and held one of pie-js's two places for the whole silent window (6 h) while its task waited. Returns whether it
+    was put back; a tree that cannot be re-added leaves it paused (its place then lapses as any silent room's does)."""
+    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), projects, branch)
+    if not ok:
+        _common.log("передача:", "%s: дерево не повернулось - кімната лишається на паузі: %s" % (str(cid)[:8], str(why)[:120]))
+        return False
+    _resume_quietly(cid)
+    _restore_claims(cid, projects)
+    return True
+
+
 def _restore_claims(cid, projects):
     try:
         _git.claim_projects(cid, projects)
@@ -1149,6 +1163,7 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
             _common.log("передача:", "%s лишилась на %s замість %s - передачу скасовую"
                 % (str(heir)[:8], seen, branch))
             _drop_heir(heir, cid, row, projects)
+            _put_back(cid, row, projects, branch)
             _handover_warn(cid, "handover_switch_failed",
                            "Передача справ зупинена: наступниця не стала на гілку `%s` (лишилась "
                            "на `%s`). Нової гілки не заводжу; гілка вільна, коміти цілі." % (branch, seen or "?"),
