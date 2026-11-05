@@ -106,16 +106,16 @@ def test_the_door_writes_evidence_files_and_check_the_one_writers_way_and_rechec
     _git(demo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "gone")
     assert _codes(taskedit.read_form("demo", TASK)[0]["ready"]) == ["evidence_missing", "no_check"]
     edit = {"project": "demo", "task": TASK, "evidence": ["src/widget.py:3 counts each item once", "  ", "tests/test_widget.py:4   asserts one per item"],
-            "files": ["src/widget.py", "tests/test_widget_twice.py"], "check": "  pytest   tests/test_widget_twice.py "}
+            "files": ["src/widget.py", "tests/test_widget_twice.py"], "check": "  npx   vitest run   tests/test_widget_twice.py "}
     body, status = taskedit.apply(edit)
     assert status == 200 and body["ok"] and body["changed"] == ["check", "evidence", "files"], body
     assert _codes(body["ready"]) == [], "the answer says what the readiness check reads in the file as written"
     written = _draft_text(demo)
     assert "evidence:\n  - \"src/widget.py:3 counts each item once\"\n  - \"tests/test_widget.py:4 asserts one per item\"\nacceptance:" in written, written
-    assert "\nfiles: src/widget.py, tests/test_widget_twice.py\ncheck: pytest tests/test_widget_twice.py\n---\n" in written, "a new field goes at the end, files in its comma shape"
+    assert "\nfiles: src/widget.py, tests/test_widget_twice.py\ncheck: npx vitest run tests/test_widget_twice.py\n---\n" in written, "a new field goes at the end, files in its comma shape"
     assert _git(demo, "log", "-1", "--format=%an|%s").strip() == "owner|task: %s edited by the owner" % TASK
     form = taskedit.read_form("demo", TASK)[0]
-    assert (form["evidence"][0], form["files"], form["check"]) == ("src/widget.py:3 counts each item once", ["src/widget.py", "tests/test_widget_twice.py"], "pytest tests/test_widget_twice.py")
+    assert (form["evidence"][0], form["files"], form["check"]) == ("src/widget.py:3 counts each item once", ["src/widget.py", "tests/test_widget_twice.py"], "npx vitest run tests/test_widget_twice.py")
     assert taskedit.apply(dict(edit))[0]["code"] == "unchanged", "the same values, normalised, change nothing"
     body, status = taskedit.apply({"project": "demo", "task": TASK, "check": "", "files": "src/widget.py"})
     assert status == 200 and "\ncheck:" not in _draft_text(demo) and "\nfiles: src/widget.py\n" in _draft_text(demo), "an empty value removes the field"

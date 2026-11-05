@@ -3535,6 +3535,9 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
   once the merge has archived the branch head as `refs/rig/merged/<task>/<cid8>` (`merge.finish.git_finish_branch`, `merge.conflicts.apply_conflict_patch`); a room whose task is never merged
   keeps its refs on purpose. Why: 2026-10-27, three goal records named heads no ref contained (pie-js export-scale: a whole implementation); `refs/rig/best/<cid>` pointed at the plan-only commit.
 
+### The door refuses a check the dispatcher cannot run (`taskready` `check_unmeasurable`, 2026-11-05)
+- Rule: `taskready.check_findings` asks `measure.unmeasurable` (the dispatcher's own rule, `onbase.dispatch_verdict`) of the `check:` and refuses what it answers (`no_runner`, `verb_refused`), with the dispatcher's sentence (`measure.unmeasurable_text`); only `runner_absent` (the checkout lacks the runner) stays the dispatcher's. A check is a command the runner maps (a vitest/playwright spec, an npm script), never a `grep -q a && grep -q b` chain; a component runs no mobile Playwright project (an 8 MP fixture at dpr 2.625 became a 55 MP canvas and killed WSL), so a mobile-only check is written as a desktop spec that emulates the phone itself with a capped fixture. Why: two pie-js tasks (ADR own-engine, mobile memory budget) passed the door and were held `no_runner` by the dispatcher for a day, and the spike task behind them waited.
+
 ### A stage's paths exist, and its tests sit where the runner collects them (`taskready.path_findings`, 2026-11-04)
 - Rule: the readiness check (`rigcore.common.taskready`, the one door) refuses a `files:` path the tree does not have unless `new_files:` declares it (`files_missing`; an absent test file is a new one and is
   judged for where it sits instead), a test file the check runs or `new_files:` lists that the runner does not collect (`check_not_collected`; an e2e spec outside every Playwright `testDir` is one:

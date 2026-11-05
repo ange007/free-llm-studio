@@ -23,6 +23,8 @@ The rules (`RULES` is the list, each with the code it answers):
                     green on the base before any work, the dispatcher's measurement would hold it (`measure.existing_on_base`);
   check_not_collected  the `check:` names a test file, or `new_files:` lists one, that the project's runner does not collect (`collected.collected_by_runner`; an e2e
                     spec outside every Playwright testDir included): it can never run;
+  check_unmeasurable  the `check:` is a line the dispatcher cannot run (`measure.unmeasurable`: no runner for the command, a verb sk-run refuses for the project's kind, a mobile Playwright spec of a
+                    component): the dispatcher holds such a task with the same words (`onbase.dispatch_verdict`), so the door refuses it first. `runner_absent` (the checkout lacks the runner) stays the dispatcher's alone;
   scratch          a scratch directory is named anywhere in the task: a room cannot see it;
   other_repo        evidence, acceptance or `files:` reaches into another repository (`../x`, another project's path such as `libs/php-foundation/src/x.php`, a path its writer
                     labels `[project X]`, the rig's own tree from another project) - said as that, not as `evidence_missing`;
@@ -41,7 +43,7 @@ import rigcore.common.measure as _measure
 import rigcore.common.projectlist as _projectlist
 import rigcore.common.taskfile as _taskfile
 
-RULES = ("evidence_missing", "files_missing", "no_check", "check_on_base", "check_not_collected", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
+RULES = ("evidence_missing", "files_missing", "no_check", "check_on_base", "check_not_collected", "check_unmeasurable", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
 WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
 QUEUE_SETTING = "tasks.queue_check"                    # off | shadow | on: whether the dispatcher asks this check of a task already in the queue (`eligibility.judge_task`)
@@ -296,8 +298,12 @@ def check_findings(meta, tree):
     files = _plan.file_list(" ".join(_ready_texts((meta or {}).get("files"))))
     new = _plan.file_list(" ".join(_ready_texts((meta or {}).get("new_files"))))
     out = path_findings(files, new, cmd, lambda path: tree.exists(path), tree.root)
-    if not cmd or not _plan.plan_check(cmd)[0]:
-        return out                                      # a line no runner reads: the dispatcher's own measurability rule says why
+    if not cmd:
+        return out
+    expect = "runs" if str((meta or {}).get("check_expect") or "").strip().lower() == "runs" else ""
+    bad = _measure.unmeasurable(cmd, str((meta or {}).get("project") or "").strip().strip("\"'"), None, expect)      # the dispatcher's one rule, asked here too
+    if bad:
+        return out + [("check_unmeasurable", {"why": _measure.unmeasurable_text(bad)})]
     return [("check_on_base", {"path": spec}) for spec in _measure.existing_on_base(cmd, files, lambda path: tree.exists(path), (meta or {}).get("check_expect"),
                                                                       " ".join(_ready_texts((meta or {}).get("generated_by"))))] + out
 

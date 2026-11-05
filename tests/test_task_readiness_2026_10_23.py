@@ -82,7 +82,8 @@ def test_a_task_names_a_check_in_its_acceptance_its_body_or_a_check_field(tmp_pa
                        "the proj-test run of the unit suite is green", "test_the_loop_exits fails before and passes after"):
         assert _codes(tmp_path, [], acceptance=acceptance) == [], acceptance
     assert _codes(tmp_path, [], acceptance="it works well", body="# T\n\nRun vitest on the element package.\n") == []
-    assert _codes(tmp_path, [], acceptance="it works well", check="make it green") == []
+    assert _codes(tmp_path, [], acceptance="it works well", check="npm test") == []
+    assert _codes(tmp_path, [], acceptance="it works well", check="make it green") == [("check_unmeasurable", "")], "a prose check the dispatcher cannot run is refused at the door"
     assert _codes(tmp_path, [], acceptance="it works well") == [("no_check", "")]
     assert _codes(tmp_path, [], acceptance="e2e drives a gesture and asserts the box grew") == [("no_check", "")], "a word is not a named check"
 

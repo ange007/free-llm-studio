@@ -609,6 +609,7 @@
  "panel.taskready.no_check": "The task names no check: put a test file or test name, a spec, or the exact test command in its acceptance.",
  "panel.taskready.files_missing": "The files list names {path}, which is not in the project's tree and is not declared in new_files: name the file the tree has (a room that looks for an absent file burns its steps on it), or declare it new.",
  "panel.taskready.check_on_base": "The check runs {path}, which already exists in the project: it passes on the base before any work, so the dispatcher holds the task. Name a new test file for the check (and in `files`), or write `check_expect: red` when that test fails on the base now.",
+ "panel.taskready.check_unmeasurable": "The check cannot run on this rig - {why}. Name a check the rig can run (a test file the project's runner collects, or its test command).",
  "panel.taskready.check_not_collected": "The check runs {path}, which the project's test runner never collects ({why}): it can never run. Name a test file in a place and with a name the runner collects.",
  "panel.taskready.scratch": "{path} is in a scratch directory a room cannot see: move what it shows into the project (docs/TASKS/evidence) and cite that.",
  "panel.taskready.other_repo": "{path} is in another repository: a room works in this project's tree only; say in words what it shows.",

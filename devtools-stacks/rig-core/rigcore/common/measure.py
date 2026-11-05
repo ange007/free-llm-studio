@@ -229,6 +229,11 @@ def unmeasurable(cmd, project, facts=None, expect=""):
     return None
 
 
+def unmeasurable_text(bad):
+    """The one sentence an `unmeasurable` answer `(code, why)` is told with: the dispatcher's hold and the queue's door (`taskready` `check_unmeasurable`) say it alike."""
+    return "its check cannot be measured (%s): %s" % (bad[0], bad[1])
+
+
 def specs_of(cmd, files):
     """The test files `cmd` names, as paths. A vitest or playwright spec is its argument; a phpunit `--filter` is a
     class name, found among `files` by its file stem (a method-name filter finds none: those are not returned)."""
@@ -284,4 +289,4 @@ def existing_on_base(cmd, files, exists, expect="", generated_by=""):
 
 
 __all__ = ['RED_BY_DESIGN', 'existing_on_base', 'RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'npm_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
-           'base_class', 'kind_of', 'runner_facts', 'specs_of', 'unmeasurable']
+           'base_class', 'kind_of', 'runner_facts', 'specs_of', 'unmeasurable', 'unmeasurable_text']

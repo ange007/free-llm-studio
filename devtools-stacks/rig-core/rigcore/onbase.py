@@ -345,7 +345,7 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     expect = "runs" if expect == "runs" else ""
     bad = _measure.unmeasurable(cmd, project, _measure.runner_facts(root), expect)
     if bad:
-        return "check_" + bad[0], "its check cannot be measured (%s): %s" % (bad[0], bad[1]), ""
+        return "check_" + bad[0], _measure.unmeasurable_text(bad), ""
     want = _plan.field(text, "check_result")
     if want and run:
         # a measurement task (`check_result:` = the expected counts): when the base already measures so, there is nothing to dispatch
