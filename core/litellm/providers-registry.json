@@ -2238,7 +2238,7 @@
     "HETZNER_INFERENCE_API_KEY"
    ],
    "prefix": "openai/",
-   "api_base": "https://inference.hetzner.com/api/v1",
+   "api_base": "https://inference.hetzner.com/v1",
    "free": true,
    "installed": false,
    "limits_doc": "https://docs.hetzner.com/general/company-and-policy/experiments/inference/",
