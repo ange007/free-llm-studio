@@ -344,6 +344,8 @@ def test_the_stage_directory_is_never_removed_from_an_empty_or_odd_variable():
     assert "[ -n \"$S\" ] || exit 1" in s and s.index("[ -n \"$S\" ] || exit 1") < s.index("rm -rf")
     assert "rm -rf -- \"$S\"" in s
     assert "rm -rf /" not in s
+    # other ships' stages go after a week, only by the stage name pattern, one level under /root
+    assert "find /root -mindepth 1 -maxdepth 1 -type d -name 'stage-????????' -mtime +7" in s
 
 
 def test_every_script_that_changes_a_host_checks_its_stage_variable_first():

@@ -1896,6 +1896,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `panel/ending.RED` and `common/refusal.REFUSAL_TABLE` are gone, 2026-11-04, below).
 
 ### The gate is read by its code and asked again when its inputs move; review waits for a green suite (merge gate plan steps 4-5, 2026-11-04)
+- Rule (2026-11-05, room 06e812e0): a validate verdict is reused only for the same head under the same rules (`validate_rules` == `gate.validate.VALIDATE_RULES`).
+  Bump `VALIDATE_RULES` whenever what counts as a validate FAIL changes; the hourly stale-run sweep then re-measures every unoverruled FAIL measured under
+  older rules (`fail_under_old_rules`). Without the bump a fixed validator never reaches a head it already refused.
 - Rule (step 4): no reader decides from the gate's sentence. `cause.gate_of` -> `refusal.refusal_gate` maps `merge_code` (`KIND_OF_CODE`: `red` -> red,
   `no_run`/`unmeasured` -> rig_unmeasured, `review_stale` -> review_stale; `blocked`, `other`, `needs_review`, `weak_approval`, `consumer` read the run and
   validate fields; `outside`, `owner_tree` are the owner's); `panel.ending` reads `merge_code == red`. The codes are finer at the source: a stale approval

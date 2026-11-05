@@ -1483,12 +1483,15 @@ def stage_dir(sha):
 
 
 def script_stage_reset(sha):
-    """Empty the stage directory - never with an unset or odd variable."""
+    """Empty the stage directory - never with an unset or odd variable - and drop other ships' stages older than a week
+    (2026-11-05: 199 of them, ~1.3 GB, on CT 109; nothing read them after their own ship)."""
     s = stage_dir(sha)
     return ("S=%s\n"
             "case \"$S\" in /root/stage-????????) ;; *) echo \"refusing: bad stage dir [$S]\" >&2; exit 1;; esac\n"
             "[ -n \"$S\" ] || exit 1\n"
-            "rm -rf -- \"$S\" && mkdir -p -- \"$S\"\n") % shlex.quote(s)
+            "rm -rf -- \"$S\" && mkdir -p -- \"$S\"\n"
+            "find /root -mindepth 1 -maxdepth 1 -type d -name 'stage-????????' -mtime +7 -exec rm -rf -- {} + 2>/dev/null || true\n"
+            ) % shlex.quote(s)
 
 
 def script_stage_extract(sha):
