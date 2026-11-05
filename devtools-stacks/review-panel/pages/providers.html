@@ -371,10 +371,11 @@ addDict({
     keyPinBad: "опублікований ключ шлюзу не той, що закріплений у панелі (sha256 {got}… замість {want}…). Ключ НЕ надіслано. Перевір дзеркало і перезапусти provider-request-carry.",
     keyNoKey: "шлюз ще не опублікував ключ, шифрувати нічим — ключ не надіслано",
     keyEncFail: "не вдалося зашифрувати в браузері: {why}. Ключ не надіслано.",
-    addKey: "додати ще один ключ", keysHeld: "ключі цього провайдера", keyRefused: "відхилено: {why}", keyAccepted: "приймається",
-    addKeyHint: "Кілька ключів в одному акаунті можуть порушити умови використання провайдера - перевірте їх, перш ніж додавати ключ.",
-    removeKey: "прибрати ключ {n}",
-    removeKeyAsk: "Шлюз забуде цей ключ, а наступні ключі зсунуться вниз. Єдиний ключ так прибрати не можна - для цього є «remove».",
+    addKey: "додати ще один акаунт", keysHeld: "акаунти цього провайдера", keyRefused: "відхилено: {why}", keyAccepted: "приймається",
+    addKeyHint: "Кілька ключів чи акаунтів в одного власника можуть порушити умови використання провайдера - перевірте їх, перш ніж додавати.",
+    addAccountHint: "Новий акаунт - це всі його поля разом: заповніть кожне, і шлюз збереже їх як окремий акаунт.",
+    removeKey: "прибрати акаунт {n}",
+    removeKeyAsk: "Шлюз забуде всі поля цього акаунта, а наступні акаунти зсунуться вниз. Єдиний акаунт так прибрати не можна - для цього є «remove».",
     signinStart: "увійти", signinAgain: "увійти ще раз", signinForget: "забути вхід",
     signinForgetAsk: "Шлюз видалить збережений токен і файли пристрою; провайдер повернеться до стану «не додано».",
     signinQueued: "запитую код у шлюзу…", signinWaiting: "чекаю на код від шлюзу…",
@@ -557,10 +558,11 @@ addDict({
     keyPinBad: "the gateway key the panel was served is not the pinned one (sha256 {got}… instead of {want}…). The key was NOT sent. Check the mirror and re-run provider-request-carry.",
     keyNoKey: "the gateway has published no key, so there is nothing to encrypt to - the key was not sent",
     keyEncFail: "the browser could not encrypt: {why}. The key was not sent.",
-    addKey: "add another key", keysHeld: "this provider's keys", keyRefused: "refused: {why}", keyAccepted: "accepted",
-    addKeyHint: "Several keys on one account may break the provider's terms of use - check them before adding a key.",
-    removeKey: "remove key {n}",
-    removeKeyAsk: "The gateway forgets this key and the later keys move down. The only key cannot be removed this way - that is \"remove\".",
+    addKey: "add another account", keysHeld: "this provider's accounts", keyRefused: "refused: {why}", keyAccepted: "accepted",
+    addKeyHint: "Several keys or accounts of one owner may break the provider's terms of use - check them before adding one.",
+    addAccountHint: "A new account is all of its settings together: fill in every one and the gateway keeps them as an account of its own.",
+    removeKey: "remove account {n}",
+    removeKeyAsk: "The gateway forgets every setting of this account and the later accounts move down. The only account cannot be removed this way - that is \"remove\".",
     signinStart: "sign in", signinAgain: "sign in again", signinForget: "forget this sign-in",
     signinForgetAsk: "The gateway deletes the stored token and device files; the provider goes back to not added.",
     // The gateway answers this one directly now (owner decision, 2026-09-14), so `signinQueued` is what
@@ -1443,21 +1445,33 @@ const envField = (row, name) => {
     "<div class=hint>" + esc(keyBoxOpen() ? t("keyHint") : keyClosedWhy()) + "</div></div>";
 };
 
-// A provider may hold several keys (the gateway files the extra ones itself, in the first free slot). Every provider card gets the
-// same "add another key" box - encrypted exactly like the first key, sent as `add_key_enc` with a save - and, once there are 2+ keys,
-// the list the gateway published (`row.keys`: names and what the provider said, never values) with a remove button per key.
+// A provider may hold several accounts, each its whole credential set (the gateway files a new one itself, in the first free slot, every
+// setting under its own `_n` name). Every provider card gets the same "add another account" boxes - one per setting the card already asks
+// for, a secret encrypted exactly like the first account's and a plain one sent as typed, together as `add_account` with a save - and, once
+// there are 2+, the list the gateway published (`row.keys`: the key's name, the account's settings by name and what the provider said, never
+// a value) with a remove button per account.
+const accountField = (row, name) => {
+  const several = (row.env || []).length > 1;
+  return (row.env_plain || []).indexOf(name) >= 0
+    ? "<input type=text data-f='addplain:" + esc(name) + "' data-addplain='" + esc(name) + "' autocomplete=off placeholder='" + esc(name) + "'>"
+    : "<input type=password data-f='addsecret:" + esc(name) + "' data-addsecret='" + esc(name) + "' autocomplete=off" +
+        (keyBoxOpen() ? "" : " disabled") + " placeholder='" + esc(several ? name : "sk-…") + "'>";
+};
 const keysBlock = row => {
   if(notAdded(row)) return "";
   const keys = row.keys || [];
+  const several = (row.env || []).length > 1;
   const list = keys.length < 2 ? "" :
     "<div class=field><label>" + esc(t("keysHeld")) + "</label>" + keys.map(key =>
       "<div class=row data-key='" + esc(key.slot) + "'><code>" + esc(key.name) + "</code> " +
+        ((key.settings || []).length > 1 ? "<span class=hint>" + esc(key.settings.join(", ")) + "</span> " : "") +
         (key.invalid ? "<span class='pill err'>" + esc(t("keyRefused", {why: [key.code, key.error].filter(Boolean).join(" ")})) + "</span>"
                      : "<span class='pill ok'>" + esc(t("keyAccepted")) + "</span>") +
         " <button class='btn quiet' data-do='remove_key:" + esc(key.slot) + "'>" + esc(t("removeKey", {n: key.slot})) + "</button></div>").join("") +
     "</div>";
   return list + "<div class=field><label>" + esc(t("addKey")) + "</label>" +
-    "<input type=password data-f=addkey data-addkey=1 autocomplete=off" + (keyBoxOpen() ? "" : " disabled") + " placeholder='sk-…'>" +
+    (row.env || []).map(name => accountField(row, name)).join("") +
+    (several ? "<div class=hint>" + esc(t("addAccountHint")) + "</div>" : "") +
     "<div class=hint>" + esc(t("addKeyHint")) + "</div>" +
     (keyBoxOpen() ? "" : "<div class=hint>" + esc(keyClosedWhy()) + "</div>") + "</div>";
 };
@@ -1857,9 +1871,16 @@ async function payloadOf(box, kind){
     payload.secrets_enc = payload.secrets_enc || {};
     payload.secrets_enc[secret.dataset.secret] = await encryptSecret(secret.value);
   }
-  // An extra key rides a save (never a check), encrypted by the same function as the first one.
-  const extra = box.querySelector("[data-addkey]");
-  if(kind === "save" && extra && extra.value) payload.add_key_enc = await encryptSecret(extra.value);
+  // Another account rides a save (never a check), every setting of it together: its secrets encrypted by the same function as the first
+  // account's, its plain settings as typed. The gateway refuses an account short of a setting, so a half-filled one is sent and said back.
+  const extra = Array.from(box.querySelectorAll("[data-addsecret],[data-addplain]")).filter(input => input.value.trim());
+  if(kind === "save" && extra.length){
+    payload.add_account = {secrets_enc: {}, plain: {}};
+    for(const input of extra){
+      if(input.dataset.addsecret) payload.add_account.secrets_enc[input.dataset.addsecret] = await encryptSecret(input.value);
+      else payload.add_account.plain[input.dataset.addplain] = input.value.trim();
+    }
+  }
   changedFields(box).forEach(input => {
     if(!input.dataset.cap) return;
     if(input.value !== "") payload[input.dataset.cap] = Number(input.value);
@@ -1947,7 +1968,7 @@ async function act(box, kind){
   } else {
     try { payload = await payloadOf(box, kind); }
     catch(error){
-      box.querySelectorAll("[data-secret],[data-addkey]").forEach(input => { input.value = ""; });
+      box.querySelectorAll("[data-secret],[data-addsecret],[data-addplain]").forEach(input => { input.value = ""; });
       tell(t("keyEncFail", {why: String(error && error.message || error)}), true);
       toast(said.textContent, "bad");
       return;
@@ -1960,7 +1981,7 @@ async function act(box, kind){
   // In the card's bar and in a toast: the answer to a save is worth reading even after the card is folded.
   tell(answer.ok ? t("stSaved") : String(answer.error), !answer.ok);
   toast(said.textContent, answer.ok ? "" : "bad");
-  box.querySelectorAll("[data-secret],[data-plain],[data-addkey]").forEach(input => { input.value = ""; });
+  box.querySelectorAll("[data-secret],[data-plain],[data-addsecret],[data-addplain]").forEach(input => { input.value = ""; });
   if(answer.ok && kind === "save"){
     // Handed to the gateway: what was typed is now the baseline, and a limit the reader set is theirs.
     changedFields(box).forEach(input => { const cap = input.closest(".cap"); if(cap) cap.dataset.own = "1"; });

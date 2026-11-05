@@ -46,6 +46,24 @@ def secret_names(item):
     return [name for name in (item or {}).get("env") or [] if name not in plain]
 
 
+def _plain_settings(plain, item, provider):
+    """`({NAME: value}, refusal)` of the settings that are not secrets (an account id, a region): they travel in clear, by name, and
+    which names those are comes from the registry's `env_plain`, never from how a name looks. An empty value is left out."""
+    if not isinstance(plain, dict):
+        return {}, "plain must be {NAME: value}"
+    clean = {}
+    for name, value in plain.items():
+        if name not in ((item or {}).get("env_plain") or []):
+            return {}, "`%s` is not a plain setting of %s" % (provider_label(name), provider)
+        value = str(value).strip()
+        if not value:
+            continue
+        if not _PLAIN_VALUE.match(value):
+            return {}, "%s may hold letters, digits and . _ : @ / - only, up to 200 characters" % name
+        clean[name] = value
+    return clean, ""
+
+
 def allowance_of(item):
     """The name the policy and the usage snapshot know a registry entry by.
 
@@ -579,19 +597,36 @@ def provider_request(data):
         if name not in secret_names(known[provider]):
             return {"ok": False, "error": "`%s` is not a secret setting of %s" % (provider_label(name), provider)}, 400
     named = {name: str(cipher) for name, cipher in named.items() if cipher}
-    # One more key for the same account, encrypted exactly like `secret_enc`; the gateway files it in the first free slot,
-    # so the panel never names a slot. It rides an `apply` request as `add_key`.
-    add_key = str(data.get("add_key_enc") or "")
-    if add_key and action != "apply":
-        return {"ok": False, "error": "add_key_enc goes with action apply"}, 400
-    if secret or named or add_key:
+    # One more account: the provider's whole credential set - every setting its card asks for, the secrets encrypted exactly
+    # like `secrets_enc` and the plain ones checked like `plain`, named as the first account's. The gateway files it whole in
+    # the first free slot (every name with `_n`), so the panel never names a slot. It rides an `apply` request as `add_account`.
+    account = data.get("add_account") or None
+    account_secrets, account_plain = {}, {}
+    if account is not None:
+        if action != "apply":
+            return {"ok": False, "error": "add_account goes with action apply"}, 400
+        if not isinstance(account, dict) or not isinstance(account.get("secrets_enc") or {}, dict):
+            return {"ok": False, "error": "add_account must be {secrets_enc: {NAME: ciphertext}, plain: {NAME: value}}"}, 400
+        for name, cipher in (account.get("secrets_enc") or {}).items():
+            if name not in secret_names(known[provider]):
+                return {"ok": False, "error": "`%s` is not a secret setting of %s" % (provider_label(name), provider)}, 400
+            if cipher:
+                account_secrets[name] = str(cipher)
+        account_plain, why = _plain_settings(account.get("plain") or {}, known[provider], provider)
+        if why:
+            return {"ok": False, "error": why}, 400
+        missing = [name for name in known[provider].get("env") or [] if name not in account_secrets and name not in account_plain]
+        if missing:
+            return {"ok": False, "error": "a new account needs every setting of %s; missing: %s"
+                                          % (provider, ", ".join(provider_label(name) for name in missing))}, 400
+    if secret or named or account_secrets:
         published, why_not = provider_key()
         if why_not:
             # Refusing is the point: without a key this panel trusts, the only way to send a provider
             # key would be to a key nobody has checked.
             return {"ok": False, "error": why_not}, 409
         block = provider_key_block(published)
-        for cipher in ([secret] if secret else []) + list(named.values()) + ([add_key] if add_key else []):
+        for cipher in ([secret] if secret else []) + list(named.values()) + list(account_secrets.values()):
             try:
                 raw = base64.b64decode(cipher, validate=True)
             except Exception:                                      # noqa: BLE001
@@ -609,25 +644,12 @@ def provider_request(data):
             request["secret"] = secret
         if named:
             request["secrets"] = named
-        if add_key:
-            request["add_key"] = add_key
+    if account is not None:
+        request["add_account"] = {"secrets": account_secrets, "plain": account_plain}
 
-    # The settings that are not secrets (an account id, a region) travel in clear, by name. Which names
-    # those are comes from the registry's `env_plain`, never from how a name looks.
-    plain = data.get("plain") or {}
-    if not isinstance(plain, dict):
-        return {"ok": False, "error": "plain must be {NAME: value}"}, 400
-    clean = {}
-    for name, value in plain.items():
-        if name not in (known[provider].get("env_plain") or []):
-            return {"ok": False, "error": "`%s` is not a plain setting of %s" % (provider_label(name), provider)}, 400
-        value = str(value).strip()
-        if not value:
-            continue
-        if not _PLAIN_VALUE.match(value):
-            return {"ok": False, "error": "%s may hold letters, digits and . _ : @ / - only, up to 200 "
-                                          "characters" % name}, 400
-        clean[name] = value
+    clean, why = _plain_settings(data.get("plain") or {}, known[provider], provider)
+    if why:
+        return {"ok": False, "error": why}, 400
     if clean:
         request["plain"] = clean
 
@@ -639,7 +661,7 @@ def provider_request(data):
     except OSError as error:
         return {"ok": False, "error": "the request was not written: %s" % error}, 500
     _legacy_panel._CACHE.pop("dash_providers", None)
-    answer = {"ok": True, "request": name, "encrypted": bool(request.get("secret") or request.get("secrets") or request.get("add_key")),
+    answer = {"ok": True, "request": name, "encrypted": bool(request.get("secret") or request.get("secrets") or account_secrets),
               "via": "relay",
               "note": "the gateway picks it up within two minutes and writes a result next to it"}
     if api_error:

@@ -133,18 +133,26 @@ def test_a_cipher_of_the_wrong_size_is_refused_per_name(panel):
     assert status == 400 and "RSA block" in body["error"]
 
 
-def test_an_added_key_travels_as_add_key_with_the_same_checks(panel):
+def _account(secret=None, plain=None):
+    return {"secrets_enc": {"CLOUDFLARE_API_KEY": _cipher() if secret is None else secret},
+            "plain": {"CLOUDFLARE_ACCOUNT_ID": "0123456789abcdef" if plain is None else plain}}
+
+
+def test_an_added_account_travels_whole_as_add_account_with_the_same_checks(panel):
     rs, _providers, _tmp = panel
-    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_key_enc": _cipher()})
+    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_account": _account()})
     assert status == 200 and body["encrypted"] is True
     request = _written(rs, body)
-    assert request["add_key"] and "secret" not in request and "secrets" not in request
-    assert "add_key_enc" not in request
-    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_key_enc": _cipher(10)})
-    assert status == 400 and "RSA block" in body["error"]
-    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_key_enc": "not base64!"})
-    assert status == 400 and "base64" in body["error"]
-    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "check", "add_key_enc": _cipher()})
+    account = request["add_account"]
+    assert set(account["secrets"]) == {"CLOUDFLARE_API_KEY"} and account["plain"] == {"CLOUDFLARE_ACCOUNT_ID": "0123456789abcdef"}
+    assert "secret" not in request and "secrets" not in request and "plain" not in request and "add_key" not in request
+    for bad, words in ((_account(_cipher(10)), "RSA block"), (_account("not base64!"), "base64"), (_account(plain="bad value;"), "may hold"),
+                       ({"secrets_enc": {"CLOUDFLARE_API_KEY": _cipher()}}, "missing"), ({"secrets_enc": {}, "plain": {"CLOUDFLARE_ACCOUNT_ID": "abc"}}, "missing"),
+                       ({"secrets_enc": {"CLOUDFLARE_ACCOUNT_ID": _cipher()}, "plain": {}}, "not a secret setting"),
+                       (dict(_account(), plain={"CLOUDFLARE_ACCOUNT_ID": "abc", "PATH": "x"}), "not a plain setting")):
+        body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "apply", "add_account": bad})
+        assert status == 400 and words in body["error"], (words, body)
+    body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "check", "add_account": _account()})
     assert status == 400 and "apply" in body["error"]
 
 

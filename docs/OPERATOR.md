@@ -374,15 +374,23 @@ Where things are:
   `LiteLLM_SpendLogs`, against the ceiling); the quota gate holds a spent account out of every lane until 00:00 UTC, like any spent
   allowance, and the owner gets one `money-ceiling` notice a day. The box is empty until the owner sets a ceiling: the figure a provider
   publishes is only a hint under it, never enforced.
-
-### A provider can hold several keys (panel, 2026-11-05)
-- Rule: every provider card has an "add another key" box (encrypted like the first key, sent as `add_key_enc`, written as `add_key` in an `apply` request; the gateway picks the slot) and, with 2+ keys, a `remove_key` button per key (`{"action_kind": "remove_key", "slot": n}`); `keys` in providers-state.json names which key the provider refused, never a value.
 - Why: the box was written for a `paid` switch the panel stopped sending, nothing read the block, and the live policy held no such
   line (measured 2026-10-19). The only money limit that held was the key `rung-last-chance`'s `max_budget` of 1.00 USD a day.
 - Apply: that key stays as the outer fuse of the last-chance lane (`last-chance-key --usd-day N` changes it; it is not the owner's per-
   account ceiling). Known limits: the hold is the whole account (free models too) and is checked every 5 minutes, so one interval of
   spend can pass it; with the spend log unreadable the last reading of today is kept, with none nothing is held and `quota-watch` says so.
   Check: `quota-watch --print` shows the window; the journal line `quota_gate: <account> is out of the candidate lists until ...` follows.
+
+### A provider can hold several accounts, each a whole credential set (panel + core, 2026-11-05)
+- Rule: an extra account is EVERY setting of the provider with `_n` (2..9) after it - its key, its account id or login, and the base its
+  id builds (`CLOUDFLARE_API_KEY_2`, `CLOUDFLARE_ACCOUNT_ID_2`, `CLOUDFLARE_API_BASE_2`) - never a second key that borrows the first
+  account's other settings. Every provider card has "add another account" boxes, one per setting the card asks for (secrets encrypted
+  like the first account's, plain ones as typed), sent together as `add_account` in an `apply` request; the gateway picks the slot and
+  refuses an account short of a setting. With 2+ accounts there is a `remove_key` button per account (`{"action_kind": "remove_key",
+  "slot": n}`, the later accounts move down whole); `keys` in providers-state.json names each account's key and settings and which one
+  the provider refused, never a value. An account counts (rows, planner, state) only when every setting of it is set.
+- Why: owner, 2026-11-05 - some providers need a login or an account id beside the key; a second Cloudflare key used to go to the first
+  account's URL (its account id is part of the address). Core `feat/credential-sets` (`key_slots.credential_set`, `key_twins`, `provider-apply`).
 
 ### A free model with no public rating is measured on our own tests
 - Rule: free and stealth models with no public rating (they live about two days) are measured within hours by
