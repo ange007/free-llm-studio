@@ -49,6 +49,14 @@ long the lane waits for the earliest return inside its bound, as before. A key o
 time and is never counted as far. Measured on one gateway 2026-10-19..20: the head of a lane (step bound 50 s) answered 429 and was held for 60 s
 each time; 41 of 41 answers of the lane's fifth link came after about 134 s of waiting, a step p95 of 141 s.
 
+A walk none of whose attempts could be answered differently by another try (`chain_deadline.live_attempts`: every group held out by the gateway's own
+books, or refused outright by its provider - a 402 "budget exhausted", a 401) is not polled: when a link's return is known and comes within the hold
+wait of the caller's class (`quota_gate.key_wait`: an agent 10 s, the rest 5 s) the request waits for it and walks again, as quota_gate's filter waits
+for a counter's hold; otherwise it ends at once with one `LaneHeldOut` (a 429 that says what held the lane and the earliest known return). A walk
+whose every link has a known return still waits for the earliest one inside its bound, as above. Measured 2026-11-05 on `strong`: one account answered
+402 "API budget exhausted" to every model while the lane's other links were held; each walk failed in milliseconds and the backoff walked it again 4-7
+times (44-97 attempts) until the client hung up at 60-270 s, for about 350 room calls.
+
 One journal line per request that waited or gave up (`lane_wait: ...`); no second set of books.
 
 This replaces `rpm_gate.py` (498 lines, deleted in the same change). rpm_gate decided before the call, once, and
@@ -238,6 +246,40 @@ class LaneOutOfQuota(_BASE_ERROR):
             super().__init__(text)
 
 
+class LaneHeldOut(_BASE_ERROR):
+    """A 429 for a walk nothing could answer differently on another try (the gateway's books hold its links out, or their providers refused the call
+    outright), with no link back within the hold wait: said at once instead of walked again until the client hangs up."""
+
+    def __init__(self, lane, until, error, answered=None):
+        self.lane, self.until = lane, until
+        back = ("the earliest known return is %s" % iso(until)) if until else "no return time is known"
+        said = ("; the last provider answer: %s" % str(getattr(answered, "message", None) or answered)[:300]) if answered is not None else ""
+        text = ("lane %s: no link can take the request now - every link is held out by the gateway (spent, held, marked failing or already "
+                "tried) or refused it outright; %s%s; last error: %s" % (lane, back, said, str(getattr(error, "message", None) or error)[:200]))
+        if litellm is not None:
+            super().__init__(message=text, llm_provider="gateway", model=str(lane))
+        else:
+            super().__init__(text)
+
+
+def _answered(state):
+    """The last error a provider answered this request with (`chain_deadline.last_answer`), or None."""
+    try:
+        import chain_deadline
+        return chain_deadline.last_answer(state)
+    except Exception:                                        # noqa: BLE001 - the message goes without it
+        return None
+
+
+def held_wait(kwargs):
+    """Seconds a caller may wait for a hold to end when its whole walk was held out: its class's `key_wait` (quota_gate's own reading). 0 without it."""
+    try:
+        import quota_gate
+        return float(quota_gate.key_wait(kwargs))
+    except Exception:                                        # noqa: BLE001 - no reading, no wait
+        return 0.0
+
+
 def _lane_lock(alias):
     lock = _LANES.get(alias)
     if lock is None:
@@ -253,11 +295,13 @@ def _spent_now():
         return {}
 
 
-async def _walk_again(router, alias, error, state, walked, limit=None):
+async def _walk_again(router, alias, error, state, walked, limit=None, dead=False, hold_wait=0.0):
     """Decide what follows a failed walk: sleep to the earliest return (and return), or raise.
 
     Raises `error` itself when there is nothing to wait for or the wait does not fit, `LaneOutOfQuota` when
-    the return is known and past the bound. `limit`: the instant a caller of limited patience stops waiting (`caller_classes`), else the chain's bound alone."""
+    the return is known and past the bound. `limit`: the instant a caller of limited patience stops waiting (`caller_classes`), else the chain's bound alone.
+    `dead`: no attempt of the walk could be answered differently by another try (`chain_deadline.live_attempts`); unless every link has a known return,
+    it is walked again only after a return that comes within `hold_wait` seconds, else `LaneHeldOut` at once."""
     if getattr(error, "_rig_chain_stop", False) or client_error(error) or walked >= MAX_WALKS:
         raise error
     bound = bound_of(state)
@@ -268,7 +312,13 @@ async def _walk_again(router, alias, error, state, walked, limit=None):
     now = _now()
     rows, _far = live_rows(router, alias, now, _spent_now())
     when, precise = earliest(rows)
-    if not precise:
+    if dead and not precise:
+        known = [instant for _id, instant in rows if instant is not None]
+        soon = min(known) if known else None
+        if soon is None or soon > min(bound, now + max(0.0, hold_wait or 0.0)):
+            raise LaneHeldOut(alias, soon, error, _answered(state))
+        when = soon                                          # a hold that ends within the caller's hold wait: wait for it, then walk once more
+    elif not precise:
         if not rows or not rate_limited(error):
             raise error                                      # a real failure with links left: not capacity
         when = now + BACKOFF[min(walked - 1, len(BACKOFF) - 1)]
@@ -319,16 +369,22 @@ def _install():
         started, walked, limit = _now(), 0, None
         while True:
             walked += 1
+            live = chain_deadline.live_attempts(state)
             try:
                 answer = await original(self, model, messages, stream=stream, **kwargs)
             except Exception as error:                       # CancelledError is not an Exception: it propagates
                 if isinstance(patience, float) and limit is None:
                     limit = _now() + patience                # the first failed walk starts the sleeping a client with a short patience is given
+                dead = live is not None and chain_deadline.live_attempts(state) == live
                 try:
-                    await _walk_again(self, str(model), error, state, walked, limit)
+                    await _walk_again(self, str(model), error, state, walked, limit, dead=dead, hold_wait=held_wait(kwargs) if dead else 0.0)
                 except LaneOutOfQuota as gone:
                     _say("gave up: %s, %s asked %d time(s) over %.0f s - out of quota until %s"
                          % (model, who, walked, _now() - started, iso(gone.until)))
+                    raise
+                except LaneHeldOut as out:
+                    _say("held out: %s, %s after %.1f s and %d walk(s): no attempt could be answered by another try, %s"
+                         % (model, who, _now() - started, walked, ("earliest known return %s" % iso(out.until)) if out.until else "no return time known"))
                     raise
                 except Exception:
                     if walked > 1:

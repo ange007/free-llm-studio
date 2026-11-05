@@ -59,6 +59,13 @@ can carry it):
     see param_refusal.py. `_get_timeout`, where the router has chosen the deployment, drops or coerces what is known for it; the first refusal is filed
     and the SAME link is retried at once, so the chain does not fail over for a value the model would have answered without. Stamped on
     `spend_logs_metadata.rig_param_fixes`.
+  * every failed attempt is sorted for lane_wait.py, which decides whether a failed walk is walked again (`live_attempts`): it is LIVE when another
+    try could be answered differently - the router chose a deployment and the provider failed it in a way that passes (a timeout, a 429, a 5xx), or the
+    router itself found no deployment the gateway's books had left it (a link at its `rpm`, a cooling one). It is DEAD when the gateway's own books held
+    every deployment of its group out (quota_gate's filter left none and marks the record `held`: `quota_gate.held_out`) or the provider refused the call outright (a 4xx other than 408 and 429,
+    a 402 whose words say the account's budget is spent). Measured 2026-11-05 on `strong`: one account answered every model 402 "API budget exhausted"
+    while the lane's other links were held, so each walk was one 402 in 0.2 s and six "No deployments available"; lane_wait walked it again 4-7 times
+    per request, 44-97 attempts, until the client hung up at 60-270 s. A walk with no live attempt is walked again only for a hold that ends soon.
 
 It never refuses a first attempt and changes nothing for a request that finishes inside the budget.
 """
@@ -115,6 +122,7 @@ MIN_LINK_SECONDS = float(os.environ.get("CHAIN_MIN_LINK_SECONDS", "20"))
 KEY = "rig_chain"
 _LAST = collections.OrderedDict()          # request id -> the last exception a real attempt raised
 _LAST_MAX = 512
+_ANSWERED = collections.OrderedDict()      # request id -> the last error a provider answered (an attempt sent upstream): `last_answer`
 _PENDING_CUT = collections.OrderedDict()   # request id -> (group, model, timeout) of the attempt now running under a hang-lowered row timeout
 
 
@@ -202,7 +210,7 @@ def _state(kwargs, create=False):
         budget = budget_for(kwargs)
         # `patience`: how long a wait for a free link (lane_wait) may last - the room's 240 s, or the lane's own budget where it waits for its answer;
         # never the 900 s of `lead`, whose callers wait for themselves; never past the caller's own deadline.
-        state = {"id": uuid.uuid4().hex[:16], "start": now, "deadline": now + budget, "attempts": 0,
+        state = {"id": uuid.uuid4().hex[:16], "start": now, "deadline": now + budget, "attempts": 0, "live": 0,
                  "patience": min(budget, lane if lane != LEAD_SECONDS else CHAIN_SECONDS)}
         metadata[KEY] = state
     return state
@@ -212,6 +220,51 @@ def chain_clock(kwargs, create=False):
     """The request's `rig_chain` record (`start`, `deadline`, `attempts`), or None. `create` stamps it now.
     For lane_wait.py, which needs the clock before the first link is opened."""
     return _state(kwargs, create)
+
+
+def live_attempts(state):
+    """How many attempts of this request could have been answered differently by another try (see the module's note), or None for a record
+    that does not count them (a clock stamped before this count existed): lane_wait then walks again as it always did."""
+    if not isinstance(state, dict) or not isinstance(state.get("live"), int):
+        return None
+    return state["live"]
+
+
+def _refused_outright(error):
+    """True when the provider's answer would be the same on another try at once: a 4xx other than 408 and 429, or a 402 whose words say the
+    account's budget is spent (quota_gate's reading, for an exception that carries no status)."""
+    code = getattr(error, "status_code", None)
+    if isinstance(code, int) and not isinstance(code, bool):
+        return 400 <= code < 500 and code not in (408, 429)
+    try:
+        return quota_gate is not None and quota_gate.spent_budget(str(getattr(error, "message", None) or error))
+    except Exception:                                             # noqa: BLE001
+        return False
+
+
+def last_answer(state):
+    """The last error a provider itself answered this request with (an attempt the router sent upstream), or None: what a `LaneHeldOut` quotes,
+    rather than the walk's final "No deployments available"."""
+    return _ANSWERED.get((state or {}).get("id")) if isinstance(state, dict) else None
+
+
+def _count_attempt(state, error):
+    """Count a failed attempt as live (`live_attempts`) unless it was held out by the gateway's books or refused outright by its provider."""
+    try:
+        if state is None or not isinstance(state.get("live"), int) or getattr(error, "_rig_chain_stop", False):
+            return
+        if state.get("picked") and state.get("id"):
+            _ANSWERED[state["id"]] = error
+            _ANSWERED.move_to_end(state["id"])
+            while len(_ANSWERED) > _LAST_MAX:
+                _ANSWERED.popitem(last=False)
+        if state.get("picked") and _refused_outright(error):
+            return
+        if not state.get("picked") and state.get("held"):
+            return
+        state["live"] += 1
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
 
 
 def chain_deadline_of(litellm_params):
@@ -300,6 +353,7 @@ async def _make_call(self, original_function, *args, **kwargs):
             _stamp_failed_link(state, kwargs)
         state["attempts"] = (state.get("attempts") or 0) + 1
         state["link_start"] = time.time()
+        state["picked"] = state["held"] = False                  # set by `_get_timeout` (a deployment was chosen) and `held_out` (the gate left none)
         _stamp_link_start(kwargs)
     fixed = 0
     while True:
@@ -311,6 +365,7 @@ async def _make_call(self, original_function, *args, **kwargs):
                 fixed += 1                  # the same link again: `_get_timeout` now drops or coerces what it refused
                 continue
             _remember(state, error)
+            _count_attempt(state, error)
             _say_hang_cut(state, error, kwargs)
             if quota_gate is not None:                                # LiteLLM runs no failure callback for a stream the router fails to open
                 await quota_gate.learn_open_failure(error)
@@ -522,6 +577,7 @@ def _get_timeout(self, kwargs, data):
         state = _state(kwargs)
         if state is None:
             return value
+        state["picked"] = True                                    # the router chose a deployment: this attempt is sent upstream
         _PENDING_CUT.pop(state["id"], None)
         left = state["deadline"] - time.time()
         if left <= 0:

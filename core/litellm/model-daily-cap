@@ -740,14 +740,34 @@ def pol_daily_watch_limit():
         return 2000
     return int(policy.get("probe_watch_below") or 2000)
 
-def outcomes_today():
-    """{model: (successes, failures)} for each model's provider's day so far, straight from the spend log."""
-    rows, _ok = day_rows("select model, status, count(*) from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and " + NOT_HEALTH_CHECK + " group by 1, 2;")
+def lane_names():
+    """Every name the proxy answers to (`gateway_store.served_names` of the live config): a spend row, or a deny, that names one names a lane."""
+    try:
+        import yaml
+        return gateway_store.served_names(yaml.safe_load(io.open("/etc/litellm/config.yaml", encoding="utf-8").read()) or {})
+    except Exception:                                        # noqa: BLE001 - the row's own `model_group` still tells most of them
+        return set()
+
+
+def outcomes_today(lanes=None):
+    """{route: (successes, failures)} for each deployment route's provider's day so far, straight from the spend log.
+
+    Only a row that names a route and was sent to a provider counts (`provider_map.spend_route`, `spend_upstream`). LiteLLM logs a call the router
+    failed under the lane it was asked for, whatever deployment it had chosen, and a lane whose links were all held answers "No deployments
+    available" itself: measured 2026-11-05, 612 failures of one day logged as `strong` (560 one account's 402, 52 sent to nobody) parked the
+    lane's NAME as a model - `deny: strong: "daily limit (2026-11-05), spent 202 of 202"`."""
+    lanes = lane_names() if lanes is None else lanes
+    rows, _ok = day_rows("select model, status, coalesce(model_group, ''), coalesce(api_base, ''), "
+                         "case when coalesce(model_id, '') <> '' then 'id' else '' end, count(*) "
+                         "from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and " + NOT_HEALTH_CHECK + " group by 1, 2, 3, 4, 5;")
     out = {}
     for parts in rows:
-        if len(parts) < 3:
+        if len(parts) < 6:
             continue
-        name, status, number = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        name, status, number = parts[0].strip(), parts[1].strip(), parts[5].strip()
+        row = {"model": name, "model_group": parts[2].strip(), "api_base": parts[3].strip(), "model_id": parts[4].strip()}
+        if not provider_map.spend_route(row, lanes) or not provider_map.spend_upstream(row):
+            continue
         try:
             number = int(number)
         except ValueError:
@@ -2090,7 +2110,13 @@ def main():
         print(note)
     changed += [n for n in probe_notes if "was parked" in n]
 
+    lanes = lane_names()
     for model, day in current_blocks(policy_text).items():
+        if model in lanes and not route_for(model):      # a lane's name parked as a model (its failures were counted as one model's): never a daily limit
+            policy_text, dropped = drop_block(policy_text, model)
+            if dropped:
+                changed.append("dropped the daily limit on %s (since %s): it is a lane's name, not a model" % (model, day))
+            continue
         if day != block_day(model):                      # the provider's own date, not the UTC one: its allowance renews at ITS midnight
             policy_text, dropped = drop_block(policy_text, model)
             if dropped:

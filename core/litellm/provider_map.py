@@ -368,6 +368,25 @@ def basket_of_spend(row, deployments=None):
     return identity.account_of(identity.of_spend(load().registry, row, deployments))
 
 
+def spend_upstream(row):
+    """True when a spend-log row was sent to a provider: it carries the deployment the router chose (`model_id`) or the address it called
+    (`api_base`). A row with neither is the gateway's own answer - "No deployments available" for a lane whose links were all held, cooling or
+    spent - and spent nothing of any account (measured 2026-11-05: 52 such rows of `strong` in a day, `model` the lane's name). `row`: the
+    spend-log columns by name."""
+    return bool(str((row or {}).get("api_base") or "").strip() or str((row or {}).get("model_id") or "").strip())
+
+
+def spend_route(row, lanes=()):
+    """The deployment route a spend-log row names, or '' when its `model` is a lane's name: LiteLLM logs a call the router failed under the
+    group it was asked for (`model` = `model_group`), whatever deployment it had chosen - measured 2026-11-05, 584 failures of one day logged
+    as `strong`, 560 of them one account's 402. Such a row is counted by its provider (`basket_of_spend`: its `api_base`), never as a model.
+    `lanes`: every name the proxy answers to (`gateway_store.served_names`), for a row whose `model_group` is empty."""
+    model = str((row or {}).get("model") or "").strip()
+    if not model or model == str((row or {}).get("model_group") or "").strip() or model in lanes:
+        return ""
+    return model
+
+
 def deployment_basket(params, exact=False):
     """The allowance a written deployment spends, `''` when it names none: the provider `identity.of_params` is sure of (its endpoint, an `env_derived`
     template, or its non-generic prefix). A generic prefix nobody proved gives ''; a prefix the registry does not know stays as written.

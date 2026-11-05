@@ -604,6 +604,21 @@ def tried_elsewhere(group, request_kwargs):
     return out
 
 
+def held_out(request_kwargs):
+    """The filter left the attempt now open no deployment of the ones the router offered: this gate's books hold its whole group out. Marked `held` on the
+    request's `rig_chain` record (`chain_deadline` counts such an attempt as one another try could not change, and lane_wait does not walk such a walk
+    again for nothing). Never raises; a request with no record is left alone."""
+    try:
+        kwargs = request_kwargs if isinstance(request_kwargs, dict) else {}
+        for name in ("litellm_metadata", "metadata"):
+            state = (kwargs.get(name) or {}).get("rig_chain") if isinstance(kwargs.get(name), dict) else None
+            if isinstance(state, dict):
+                state["held"] = True
+                return
+    except Exception:                                       # noqa: BLE001 - an unmarked attempt counts as one that could change
+        pass
+
+
 def once_per_request(group, deployments, request_kwargs):
     """`deployments` of `group` without the deployments this request already tried in another group of its chain (`tried_elsewhere`). Fails open."""
     try:
@@ -1554,7 +1569,11 @@ class QuotaGate(CustomLogger):
             kept = [d for d in healthy_deployments if keep(d, spent)] if spent else healthy_deployments
             kept = failing_filter(model, kept, request_kwargs=request_kwargs, spent=spent)                  # a link marked failing on its lane is held out, as a spent provider is (the lane's last live link excepted)
             kept = once_per_request(model, kept, request_kwargs)            # a deployment this request already tried in another group of its chain
-            return await meter_gate(kept, wait_max=key_wait(request_kwargs)) if call_meter is not None else kept      # the counter is read at once, not from the 20 s verdict
+            if call_meter is not None:
+                kept = await meter_gate(kept, wait_max=key_wait(request_kwargs))      # the counter is read at once, not from the 20 s verdict
+            if healthy_deployments and not kept:
+                held_out(request_kwargs)
+            return kept
         except Exception:                                   # noqa: BLE001 - never remove on an error
             return healthy_deployments
 

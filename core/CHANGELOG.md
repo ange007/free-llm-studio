@@ -3,6 +3,43 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-05 (e) — `model-daily-cap` counts routes, never a lane's name
+
+Measured 2026-11-05 on the reference gateway: the day's 612 failures logged under `strong` (560 one account's 402, 52 the gateway's own "No
+deployments available") read as one model with no answers, and the refusal-storm rule wrote `deny: strong: "daily limit (2026-11-05), spent
+202 of 202"` into the policy.
+
+* `outcomes_today` (the refusal storm and the owner's paid cap) counts only rows that name a deployment route and were sent to a provider
+  (`provider_map.spend_route`, `spend_upstream`).
+* A daily limit already written on a lane's name (a name the proxy serves that is no catalogue model) is dropped on the next pass, with one
+  re-plan. Test: `tests/daily-cap-counts-routes.py`.
+
+## 2026-11-05 (d) — `provider-state` judges an account by its last hour and counts a call where it was spent
+
+Measured 2026-11-05 on the reference gateway: an account answered about 390 calls until 08:21 UTC, then only 402 "API budget exhausted"; its
+row stayed `working` all day (failing needed ALL of the day's calls to fail), and its 560 failures were not even its own - LiteLLM logs a call
+the router failed under the lane's name, which read as whichever provider the config listed last for that lane.
+
+* `failing` also when every call of the last hour failed (`recent_failure`: at least 3, or one 402 whose words say the budget is spent -
+  `quota_gate.spent_budget`, the reading that holds the account at the gateway); the row then carries that hour's error and 402 words, which
+  `quota_gate.quota_402` and the planner's pause read. A day with no call in the last hour is judged by the day, as before.
+* A spend row logged under a lane's name counts against the provider its address names (`provider_map.spend_route`, `basket_of_spend`); a row
+  the gateway answered itself (no deployment, no address: `provider_map.spend_upstream`) counts against nobody. Test:
+  `tests/provider-recent-failure.py`.
+
+## 2026-11-05 (c) — a walk nothing could answer differently is not walked again for nothing
+
+Measured 2026-11-05 on the reference gateway: one account answered every model 402 "API budget exhausted" in 0.2 s while the other links of a
+lane were held; each walk was that 402 and "No deployments available", and `lane_wait` walked it again 4-7 times (44-97 attempts) until the
+client hung up at 60-270 s - about 350 room calls.
+
+* `chain_deadline` sorts every failed attempt (`live_attempts`): dead when quota_gate's filter left its group nothing (`quota_gate.held_out`
+  marks the request's `rig_chain` record) or the provider refused it outright (a 4xx other than 408/429, a 402 whose words say the budget is
+  spent); live otherwise (a 429, a 5xx, a timeout, a group the router itself had nothing for - a link at its `rpm`).
+* `lane_wait`: a walk with no live attempt waits only for a hold that ends within the caller's `key_wait` (an agent 10 s), else ends at once
+  with one `LaneHeldOut` 429 that names the lane, the earliest known return and the provider's last answer. A walk whose every link has a
+  known return waits as before; the backoff for a router's own `rpm` ceiling is unchanged. Test: `tests/held-out-walk.py`.
+
 ## 2026-11-05 — the planner's latency evidence is one read of the day
 
 Measured 2026-11-05 on the reference gateway (EXPLAIN ANALYZE, one run of `--adapt`): its three statements over the spend log (the failing mark's

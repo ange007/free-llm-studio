@@ -12,7 +12,8 @@ facts, and the carrier copies them across:
     paid_on        does the policy have paid requests switched on for it
     in_catalogue   how many of its models the catalogue knows
     calls / failed today, and the last error class, from the spend log
-    state          not_added | waiting | working | failing, decided here rather than in a page
+    state          not_added | waiting | working | failing, decided here rather than in a page: failing when today's calls all failed,
+                   or when the last hour's did (`recent_failure`) - a morning's answers do not keep a provider working all day
 
 `waiting` is the honest state for "the key is in and nothing has used it yet" - which is most of the first
 hour of a new provider's life.
@@ -228,66 +229,51 @@ def routes_to_basket():
     return out
 
 
-def spend_today():
-    """Per provider: successes, failures and the last error text, in the provider's own day so far (`day_window`)."""
-    url = ""
-    try:
-        for line in io.open(ENV_FILE, encoding="utf-8"):
-            if line.startswith("DATABASE_URL="):
-                url = line.split("=", 1)[1].strip().strip('"')
-    except OSError:
-        pass
-    match = re.match(r".*://([^:]+):([^@]+)@([^:/]+):?(\d*)/(\S+)", url or "")
-    if not match:
-        return {}, "no spend log configured"
-    user, password, host, port, database = match.groups()
-    # The fourth column is a window of text around a 402 (when the group has one), so the card can say WHAT the provider asked for;
-    # `|` separates the fields, so it is replaced inside that column. The last column (the whole text) is rejoined on read.
+RECENT_SECONDS = 3600              # the window a provider's state is judged in when it had answers earlier in its day
+RECENT_MIN_FAILED = 3              # failures in that window, none answered, that make it failing (one 402 "budget exhausted" is enough)
+# The columns of one spend-log group: what the row names (`spend_route`, `spend_upstream`) and who it was spent at (`basket_of_spend`). The
+# 402 window (`|` replaced) is the seventh; the last (the whole text) is rejoined on read.
+SPEND_FIELDS = ("model", "status", "model_group", "api_base", "custom_llm_provider", "model_id", "count", "sample")
+
+
+def spend_query():
     sample = "replace(cast(metadata as text), '|', ' ')"
-    query = ("select model, status, count(*), "
-             "max(case when cast(metadata as text) ~ '(^|[^0-9])402([^0-9]|$)' "
-             "then substr(%s, greatest(1, position('402' in %s) - 300), 900) end), "
-             "max(coalesce(cast(metadata as text), '')) "
-             "from \"LiteLLM_SpendLogs\" where \"startTime\" >= @SINCE@ "
-             "group by 1, 2;" % (sample, sample))
-    errors = []
+    return ("select model, status, coalesce(model_group, ''), coalesce(api_base, ''), coalesce(custom_llm_provider, ''), "
+            "case when coalesce(model_id, '') <> '' then 'id' else '' end, count(*), "
+            "max(case when cast(metadata as text) ~ '(^|[^0-9])402([^0-9]|$)' "
+            "then substr(%s, greatest(1, position('402' in %s) - 300), 900) end), "
+            "max(coalesce(cast(metadata as text), '')) "
+            "from \"LiteLLM_SpendLogs\" where \"startTime\" >= @SINCE@ "
+            "group by 1, 2, 3, 4, 5, 6;" % (sample, sample))
 
-    def fetch(since):
-        result = subprocess.run(["psql", "-h", host, "-p", port or "5432", "-U", user, "-d", database,
-                                 "-tAc", query.replace("@SINCE@", day_window.since_sql(since))], capture_output=True, text=True,
-                                env={"PGPASSWORD": password, "PATH": "/usr/bin:/bin"}, timeout=180)
-        if result.returncode:
-            errors.append((result.stderr or "").strip()[:100])
-            return None
-        return [line.split("|") for line in result.stdout.splitlines()]
 
-    by_route = routes_to_basket()
+def spend_fields(parts):
+    """One group of `spend_query` as `{field: text}` plus `detail` (the metadata text, `|` restored), or None for a line that is not one."""
+    if len(parts) < len(SPEND_FIELDS):
+        return None
+    row = {name: parts[index].strip() for index, name in enumerate(SPEND_FIELDS)}
+    row["detail"] = "|".join(parts[len(SPEND_FIELDS):]).strip()
+    return row
 
-    def bucket_of(parts):
-        route = parts[0].strip()
-        # The config first: it is the only place that says which endpoint a route points at. The head of
-        # the model name is the fallback, and it is wrong for every OpenAI-compatible provider.
-        bucket = by_route.get(route)
-        if not bucket:
-            bare = route.split("/")[-1]
-            bucket = by_route.get(bare)
-        if not bucket:
-            head = route.split("/")[0] if "/" in route else route
-            bucket = provider_map.basket_of(head) or head
-        return bucket
 
-    # each row counts in ITS provider's day: the query runs once per distinct day start (two with one non-UTC provider)
-    found, readable = day_window.by_day(fetch, bucket_of, time.time())
-    if not readable and not found:
-        return {}, errors[0] if errors else ""
+def lane_names():
+    """Every name the proxy answers to (`gateway_store.served_names` of the live config): a spend row whose `model` is one names a lane."""
+    try:
+        import yaml
+        return gateway_store.served_names(yaml.safe_load(io.open("/etc/litellm/config.yaml", encoding="utf-8").read()) or {})
+    except Exception:                                             # noqa: BLE001 - the row's own `model_group` still tells most of them
+        return set()
+
+
+def tally(found, bucket_of):
+    """`{bucket: {"calls", "failed", "last_error", ...}}` of the spend groups `found` (`spend_fields` rows): a row the gateway answered itself
+    (no deployment chosen, no address called: `provider_map.spend_upstream`) is no call of any provider and is not counted."""
     out = {}
-    for parts in found:
-        if len(parts) < 3:
+    for fields in found:
+        if fields is None or not provider_map.spend_upstream(fields):
             continue
-        route, status, count = parts[0].strip(), parts[1].strip(), parts[2].strip()
-        sample = parts[3].strip() if len(parts) > 4 else ""
-        detail = "|".join(parts[4:]).strip() if len(parts) > 4 else (parts[3].strip() if len(parts) > 3 else "")
-        bucket = bucket_of(parts)
+        route, status, count, sample, detail = fields["model"], fields["status"], fields["count"], fields["sample"], fields["detail"]
+        bucket = bucket_of(fields)
         row = out.setdefault(bucket, {"calls": 0, "failed": 0, "last_error": ""})
         try:
             number = int(count)
@@ -314,7 +300,101 @@ def spend_today():
                         break
                 else:
                     row["last_error"] = detail[:60]
+    return out
+
+
+def bucket_by(by_route, lanes):
+    """The bucket of one spend group (`spend_fields`): a row that names its route by the config's reading of that route (the config is the only
+    place that says which endpoint a route points at; the head of the name is the fallback, wrong for every OpenAI-compatible provider); a row
+    logged under a lane's name (`provider_map.spend_route`: a call the router failed) by where it was spent (`basket_of_spend`: its address) -
+    by the lane's name it read as whichever provider the config listed last for that lane, and one account's 402s were another's."""
+    def bucket_of(fields):
+        route = fields["model"]
+        if not provider_map.spend_route(fields, lanes):
+            found = provider_map.basket_of_spend(fields)
+            if found:
+                return found
+        bucket = by_route.get(route)
+        if not bucket:
+            bare = route.split("/")[-1]
+            bucket = by_route.get(bare)
+        if not bucket:
+            head = route.split("/")[0] if "/" in route else route
+            bucket = provider_map.basket_of(head) or head
+        return bucket
+    return bucket_of
+
+
+def spend_today(now=None):
+    """Per provider: successes, failures and the last error text, in the provider's own day so far (`day_window`), and the same of the last
+    RECENT_SECONDS under `recent` (`recent_failure` judges by it)."""
+    url = ""
+    try:
+        for line in io.open(ENV_FILE, encoding="utf-8"):
+            if line.startswith("DATABASE_URL="):
+                url = line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    match = re.match(r".*://([^:]+):([^@]+)@([^:/]+):?(\d*)/(\S+)", url or "")
+    if not match:
+        return {}, "no spend log configured"
+    user, password, host, port, database = match.groups()
+    query = spend_query()
+    errors = []
+
+    def fetch(since):
+        result = subprocess.run(["psql", "-h", host, "-p", port or "5432", "-U", user, "-d", database,
+                                 "-tAc", query.replace("@SINCE@", day_window.since_sql(since))], capture_output=True, text=True,
+                                env={"PGPASSWORD": password, "PATH": "/usr/bin:/bin"}, timeout=180)
+        if result.returncode:
+            errors.append((result.stderr or "").strip()[:100])
+            return None
+        return [fields for fields in (spend_fields(line.split("|")) for line in result.stdout.splitlines()) if fields is not None]
+
+    now = time.time() if now is None else now
+    bucket_of = bucket_by(routes_to_basket(), lane_names())
+    # each row counts in ITS provider's day: the query runs once per distinct day start (two with one non-UTC provider)
+    found, readable = day_window.by_day(fetch, bucket_of, now)
+    if not readable and not found:
+        return {}, errors[0] if errors else ""
+    out = tally(found, bucket_of)
+    for bucket, row in tally(fetch(now - RECENT_SECONDS) or [], bucket_of).items():
+        out.setdefault(bucket, {"calls": 0, "failed": 0, "last_error": ""})["recent"] = row
     return out, ""
+
+
+def recent_failure(row):
+    """The note for a provider whose calls of the last RECENT_SECONDS all failed, else '': at least RECENT_MIN_FAILED of them, or one whose 402 says
+    the account's budget is spent (`quota_gate.spent_budget`, the reading that holds the account at the gateway at once). A day's totals kept a
+    provider `working` all day on its morning: measured 2026-11-05, one account answered 390 calls, then from 08:21 UTC only 402 "API budget
+    exhausted" (58 in the next hour, 129 in the busiest), and its card and the planner's pause read it working until midnight. Calls refused for a
+    model outside the account's plan are the model's, not the account's (`refused_model`)."""
+    recent = (row or {}).get("recent") or {}
+    refused = int(recent.get("model_refused") or 0)
+    calls, failed = int(recent.get("calls") or 0) - refused, int(recent.get("failed") or 0) - refused
+    if calls <= 0 or failed < calls:
+        return ""
+    words = "%s %s" % (recent.get("last_error") or "", recent.get("error_text") or "")
+    if failed < RECENT_MIN_FAILED and not (quota_gate is not None and quota_gate.spent_budget(words)):
+        return ""
+    return "all %d call(s) of the last %d minutes failed%s" % (calls, RECENT_SECONDS // 60,
+                                                              (" (%s)" % recent["last_error"]) if recent.get("last_error") else "")
+
+
+def served_state(row):
+    """`(state, note, row)` of a provider that holds a key and served calls today, by the spend log alone (`spend_today`'s row): `failing` when
+    today's calls all failed, or the last hour's did (`recent_failure`: the note says so, and the row returned carries that hour's last error and
+    402 words, which the card, `quota_gate.quota_402` and the planner's pause read); else `working`."""
+    refused = int(row.get("model_refused") or 0)
+    served_calls, served_failed = int(row.get("calls") or 0) - refused, int(row.get("failed") or 0) - refused
+    if served_failed and served_failed >= served_calls:
+        return "failing", "", row
+    lately = recent_failure(row)
+    if not lately:
+        return "working", "", row
+    recent = row["recent"]
+    return "failing", lately, dict(row, last_error=recent.get("last_error") or row.get("last_error"),
+                                   error_text=recent.get("error_text") or row.get("error_text"))
 
 
 def refused_model(detail):
@@ -719,6 +799,9 @@ def main():
                 # Measured 2026-10-05: `working`, 18 calls, 18 failed, while the planner kept placing it.
                 state = "failing"
                 note = "%s; but all %d call(s) today failed - the runtime answers and refuses the model" % (note, calls)
+            elif state == "working" and recent_failure(row):
+                state = "failing"
+                note = "%s; but %s - the runtime answers and refuses the model" % (note, recent_failure(row))
         elif not key_present:
             state = "not_added"
         elif served_calls == 0:
@@ -732,17 +815,16 @@ def main():
                 note = note or "answered a probe; nothing has routed here yet"
             else:
                 state = "waiting"
-        elif served_failed and served_failed >= served_calls:
-            state = "failing"
-            if needs_owner_text(row.get("last_error"), row.get("error_text")):
-                # Today's calls all failed with a 402 that asked for the owner (a payment method). The owner may have done it
-                # since: one probe says so, and a real call is not needed to find out.
+        else:
+            state, note, row = served_state(row)
+            if state == "working":
+                answers = served_calls > served_failed
+            elif needs_owner_text(row.get("last_error"), row.get("error_text")):
+                # Today's (or the last hour's) calls all failed with a 402 that asked for the owner (a payment method). The owner may have done
+                # it since: one probe says so, and a real call is not needed to find out.
                 ok, again = probe(item, basket, tier_first(item, catalogue_ids_for(basket)))
                 if ok:
                     state, note, answers = "working", "answers a probe after today's 402 (%s)" % (again or "ok"), True
-        else:
-            state = "working"
-            answers = served_calls > served_failed
         if refused:
             note = "; ".join(part for part in (note, "%d call(s) refused for model(s) outside the account's plan: %s"
                                                % (refused, ", ".join(sorted(set(row.get("refused_models") or []))[:4]))) if part)
