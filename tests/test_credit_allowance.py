@@ -80,14 +80,14 @@ def test_the_day_is_spent_evenly_not_in_the_first_hour(tmp_path, monkeypatch):
     world.run(balance(100), now=NOON)                                   # the day's budget is what the day starts with
     window = credits_of(world)
     assert window["day_budget"] == 100 and window["hold_until"] is None
-    world.run(balance(90), now=NOON + 600)                              # 10 cubes gone in ten minutes: ahead of the pace
+    world.run(balance(70), now=NOON + 600)                              # 30 cubes gone in ten minutes: past the 10 % burst and the pace
     window = credits_of(world)
-    assert window["day_used"] == 10 and window["day_budget"] == 100
+    assert window["day_used"] == 30 and window["day_budget"] == 100
     period = NEXT_MIDNIGHT - NOON
-    assert window["hold_until"] == int(NOON + period * (10 - 0.5) / 100)
+    assert window["hold_until"] == int(NOON + period * ((30 - 0.5) / 100 - 0.1))   # a day may take 10 % at once (day_pace.burst), then its elapsed share
     until = qs_module().spent(world.rows()["mcube"], NOON + 600)[0]
     assert until == window["hold_until"]
-    world.run(balance(90), now=window["hold_until"] + 5)                # the pace has caught up: the provider is back
+    world.run(balance(70), now=window["hold_until"] + 5)                # the pace has caught up: the provider is back
     assert qs_module().spent(world.rows()["mcube"], window["hold_until"] + 5) is None
 
 
