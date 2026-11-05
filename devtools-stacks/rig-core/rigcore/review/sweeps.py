@@ -19,6 +19,7 @@ from rigcore import findings as _findings
 import rigcore.gate.basered as _basered
 import rigcore.gate.tests as _tests
 import rigcore.gate.tree as _tree
+import rigcore.gate.validate as _validate
 from rigcore import git as _git
 from rigcore import handover as _handover
 from rigcore import lanes as _lanes
@@ -534,6 +535,12 @@ def sweep_stale_runs(dry_run=False):
             latest = _records.latest_attempt(task)
             if latest and latest != cid:
                 continue                                          # an older attempt of this task
+        if not dry_run and _validate.fail_under_old_rules(row):
+            # a FAIL measured before the validator changed is read again under today's rules, once per head
+            try:
+                _validate.validate_gate_run(cid)
+            except Exception as e:                                    # noqa: BLE001
+                _common.log("run:", "%s: validate under new rules failed: %s" % (cid[:8], str(e)[:120]))
         fresh_ok, _why = _tests.run_still_valid(cid, row)
         if fresh_ok:
             continue

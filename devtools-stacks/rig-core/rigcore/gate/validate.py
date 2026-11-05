@@ -180,14 +180,14 @@ def validate_gate_run(cid, row=None, _retry=False):
         return None, ""
     project = projects[0]
     head_now = str(_git.branch_head(cid, project) or "")
-    if head_now and row.get("validate_head") == head_now:
+    if head_now and row.get("validate_head") == head_now and row.get("validate_rules") == VALIDATE_RULES:
         return row.get("validate_ok"), str(row.get("validate_line") or "")
     files = changed_code_file_paths(project, branch)
     row = _records.recall_goal(cid) or row
     if not files:
         row["validate_ok"], row["validate_line"] = True, _i18n.t("gate.validate.no_code")
         row.pop("validate_excerpt", None)
-        row["validate_head"] = head_now
+        row["validate_head"], row["validate_rules"] = head_now, VALIDATE_RULES
         _records.save_goal(cid, row)
         validate_card_publish(cid, True, row["validate_line"], "")
         return True, row["validate_line"]
@@ -255,13 +255,20 @@ def validate_gate_run(cid, row=None, _retry=False):
         row["validate_excerpt"] = excerpt
     else:
         row.pop("validate_excerpt", None)
-    row["validate_head"] = head_now
+    row["validate_head"], row["validate_rules"] = head_now, VALIDATE_RULES
     row["validate_files"] = ",".join(capped)
     row["validate_at"] = datetime.utcnow().isoformat()
     _records.save_goal(cid, row)
     validate_card_publish(cid, ok, line, excerpt)
     _common.log("validate:", "%s: %s" % (str(cid)[:8], line[:160]))
     return ok, line
+
+
+def fail_under_old_rules(row):
+    """True for a validate FAIL measured under rules older than `VALIDATE_RULES` and not overruled: its verdict may be one
+    today's validator no longer gives, so it is measured again before it keeps refusing a merge."""
+    return (row.get("validate_ok") is False and not row.get("validate_overruled")
+            and row.get("validate_rules") != VALIDATE_RULES)
 
 
 def validate_gate(cid, row=None):
@@ -499,6 +506,9 @@ VALIDATE_CHECKABLE_EXT = (".php", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".mts", 
 # never takes more than this many paths; a branch with more changed files than that is capped, not
 # refused (the brief's own "cap ~60 files" rounds down to sk-run's real limit).
 VALIDATE_CAP = 40
+# A validate result is reused only for the same head AND the same rules: bump this when what counts as
+# a FAIL changes, or every head measured under the old rules keeps its stale verdict.
+VALIDATE_RULES = 2
 TS_VUE_EXT = (".ts", ".tsx", ".mts", ".cts", ".vue")
 # rig-bridge-2026-09-29-changed-files-are-not-checked-before-review (owner addendum, "some linters can
 # fix validation problems themselves"): the fixer side of `lint_gate_run` - never called from anywhere
@@ -506,4 +516,4 @@ TS_VUE_EXT = (".ts", ".tsx", ".mts", ".cts", ".vue")
 # `git_commit_task` already runs at, after the room's own plan is closed.
 AUTOFIX_MAX_LINES = 200
 
-__all__ = ['AUTOFIX_MAX_LINES', 'DOCS_ONLY_EXT', 'RIG_DEFAULT_TAGS', 'TS_VUE_EXT', 'VALIDATE_CAP', 'VALIDATE_CHECKABLE_EXT', '_fail_key', '_keep_new_default_findings', '_lint_key', '_validate_fail_lines', '_validate_new_errors_only', '_validate_refused_lines', 'autofix_card_publish', 'autofix_gate_run', 'changed_code_file_paths', 'changed_file_paths', 'lint_card_publish', 'lint_gate_run', 'validate_card_publish', 'validate_gate', 'validate_gate_run']
+__all__ = ['AUTOFIX_MAX_LINES', 'DOCS_ONLY_EXT', 'RIG_DEFAULT_TAGS', 'TS_VUE_EXT', 'VALIDATE_CAP', 'VALIDATE_CHECKABLE_EXT', '_fail_key', '_keep_new_default_findings', '_lint_key', '_validate_fail_lines', '_validate_new_errors_only', '_validate_refused_lines', 'VALIDATE_RULES', 'autofix_card_publish', 'fail_under_old_rules', 'autofix_gate_run', 'changed_code_file_paths', 'changed_file_paths', 'lint_card_publish', 'lint_gate_run', 'validate_card_publish', 'validate_gate', 'validate_gate_run']
