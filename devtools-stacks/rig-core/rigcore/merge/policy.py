@@ -456,6 +456,15 @@ def _shut_with(code, why):
     return False, _code.GateWhy(why, code)
 
 
+def review_changes_rounds(row):
+    """How many counted rounds of the task answered `changes`: a round with another verdict (ok - weak, re-asked or not - or a void one) never was a request for
+    changes. Read from `review_round_log` (every counted round), else from the kept history; 0 when the record names none."""
+    log = [e[1] for e in (row or {}).get("review_round_log") or [] if isinstance(e, (list, tuple)) and len(e) >= 2]
+    if not log:
+        log = [h.get("verdict") for h in (row or {}).get("review_rounds_history") or [] if isinstance(h, dict) and not h.get("void")]
+    return sum(1 for v in log if v == _findings.VERDICT_CHANGES)
+
+
 def merge_gate(cid):
     """What the gate would say if every room were mergeable alone: the old `merge_allowed`, kept whole. A stage-0 room that passes it is
     approved to be CARRIED to the last stage (`merge_verdict`), not merged. Returns (may, reason); a refusal's reason is a
@@ -480,7 +489,10 @@ def merge_gate(cid):
             if row.get("review_verdict") == _findings.VERDICT_NONE:
                 return _shut_with(_code.NEEDS_REVIEW, "рев'ю завершилось без вердикту (кіл: %d) - "
                                "це не заперечення, просто порожня відповідь" % rounds)
-            return _shut_with(_code.NEEDS_REVIEW, "рев'ю просило правки (кіл: %d) і схвалення не давало" % rounds)
+            if row.get("review_verdict") != _findings.VERDICT_CHANGES:
+                # the last counted verdict was not `changes` (an `ok` whose approval was dropped, a diagnosis): nobody asked for changes
+                return _shut_with(_code.NEEDS_REVIEW, "схвалення рев'ю не чинне на цій голові (кіл: %d, правок ніхто не просив) - потрібне нове рев'ю" % rounds)
+            return _shut_with(_code.NEEDS_REVIEW, "рев'ю просило правки (кіл: %d) і схвалення не давало" % max(review_changes_rounds(row), 1))
         return _shut_with(_code.NEEDS_REVIEW, "рев'ю не проходило - без нього злиття немає")
     stale = review_approval_stale(cid, row)
     if stale:
