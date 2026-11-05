@@ -14,6 +14,7 @@ are fixtures; the code under test names none.
   3. the provider-state row of such a 402 (`quota_402`, what turned it into a 6 h account hold): no account hold; a 402 "API budget
      exhausted" still holds the account
   4. the refusal ends with its hold (`plan_limits.unusable`), and a refusal on file is written once
+  5. a real call answered with a 402 "API budget exhausted" holds the account at once (`learn_balance`), without a failing provider-state row
 """
 import os
 import sys
@@ -136,6 +137,21 @@ zero = {"version": 1, "plans": {}, "models": {}}
 plan_limits.record(zero, KEY, REFUSED, BASKET, {"requests": {"day": 0}}, 1000.0)
 check("a learned per-day 0 is not turned into a held refusal", not plan_limits.refuse(zero, KEY, REFUSED, BASKET, "x", 1001.0)
       and plan_limits.unusable(zero["models"]["%s|%s" % (KEY, REFUSED)], 1000.0 + 10 * plan_limits.REFUSED_HOLD))
+
+# 5 ---------------------------------------------------------------------------------------------------------------------------------
+print("5. a real call answered with a 402 that says the account's budget is spent (provider-state still says working)")
+SPENT_BODY = ('litellm.APIError: APIError: VendorException - {"object":"error","message":"API budget exhausted.",'
+              '"type":"billing_api_budget_exhausted","param":null,"code":"2303","raw_status_code":402}')
+check("the 402's budget words are a spent budget", quota_gate.spent_budget(SPENT_BODY))
+check("... budget words without a 402 are not (a proxy's own budget, a 400)", not quota_gate.spent_budget("HTTP 400: budget exceeded"))
+check("... nor a 402 for one model outside the plan", not quota_gate.spent_budget(OUTSIDE))
+OTHER = "vendor/third-model"
+spender = quota_gate.QuotaGate()
+check("before the call another model of the account is in the candidate lists", quota_gate.keep(deployment(OTHER, "d-other"), spender._verdict()))
+spender._learn_from_failure(failure(SERVED, "d-served-3", 402, SPENT_BODY))
+check("the account is learned as spent at once, from the call", BASKET in spender._learned, spender._learned)
+spender._read_at = 0.0
+check("... and every model of it is out of the candidate lists", not quota_gate.keep(deployment(OTHER, "d-other"), spender._verdict()))
 
 print("")
 if failed:

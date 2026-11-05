@@ -1,3 +1,3 @@
-commit a9302afaaf70baf73d5cc0f065fa33bf1fd663bb
-tree 3ae3c759c19e2a89625aaa06869bc3da2eb57088
-subject room start: Thompson draw per room from each fit link's merge posterior, shadow by default (S6)
+commit 776e43e085ef1fc1cfecef9422b8b8637d51f40d
+tree bd4bed7c6a4f1e1b009ae96a815167379aab1f5e
+subject quota gate: a call's 402 'budget exhausted' holds its account at once

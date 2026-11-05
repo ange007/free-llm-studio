@@ -407,6 +407,15 @@ def spent_allowance(text):
     return bool(SPENT_QUOTA_RE.search(text)) and not WAIT_WORDS_RE.search(text) and not PER_DAY_RE.search(text)
 
 
+def spent_budget(text):
+    """True when a 402's words say the account's budget is spent (BUDGET_WORDS_RE: "API budget exhausted"). Measured 2026-11-05: an account's
+    budget ran out mid-day and every model of it answered such a 402 in 0.2 s; provider-state judges a day's totals, so the morning's answers
+    kept the provider `working` and nothing held it. `failing_filter` then counted it a live link of `strong`, held the lane's marked links out
+    for it, and the walk ended on its refusal in milliseconds (70-77 % of the lane's requests failed for 8 h)."""
+    text = str(text or "")
+    return bool(HTTP_402_RE.search(text) and BUDGET_WORDS_RE.search(text))
+
+
 # A 404 that names its model group (`Received Model Group=reasoning ... Nvidia_nimException 404`)
 # says the model behind a lane was removed upstream. The proxy cannot re-plan itself (a plan restarts it), so it asks
 # `model-repair` - the unit that re-plans a lane and drops the dead head - for that one lane, at most once per REPAIR_EVERY.
@@ -446,7 +455,7 @@ def learn_balance(params, text, now):
     RECHECK_HOURS (nobody says when it refills) - unless the registry describes the allowance's refill clock
     (`adapter.quota.credits.refill`): then the provider is out until the next refill. Either way it is back earlier on the first
     reading of its balance that affords a call (`balance_back`)."""
-    if not (BALANCE_RE.search(text or "") or spent_allowance(text)):
+    if not (BALANCE_RE.search(text or "") or spent_allowance(text) or spent_budget(text)):
         return None
     basket = provider_map.basket_of_params(params or {})
     if not basket:
