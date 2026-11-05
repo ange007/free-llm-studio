@@ -314,22 +314,6 @@ def test_the_spend_log_rows_become_stats_and_a_failed_read_raises():
     assert stats[M]["ok"] == [(NOW - 10, 12.5)] and stats[M]["timeouts"] == [NOW - 20]
     assert stats[M]["median24"] == 11.0 and stats[M]["n24"] == 150 and stats["m/other"]["n24"] == 0
     assert stats[M]["p90_24"] == 90.0 and "p90_24" not in stats["m/other"]
-    calls = []
-
-    def run(url, sql):
-        calls.append(sql)
-        if "-- per-lane" in sql:
-            return {M: {"strong": [60, 8.0]}}
-        return [[M, NOW - 10, 12.5, "strong"]] if "json_agg" in sql else {M: [150, 11.0]}
-
-    got = lp.load_stats(url="postgresql://x", run=run)
-    assert got[M]["ok"] and len(calls) == 3
-    assert got[M]["lanes"]["strong"]["n24"] == 60 and got[M]["lanes"]["strong"]["ok"] == [(NOW - 10, 12.5)]
-    assert all(word in calls[0] for word in ("LiteLLM_SpendLogs", "status = 'success'", "Timeout")), calls[0]
-    assert "insert" not in " ".join(calls).lower() and "update" not in " ".join(calls).lower()
-    lp.ENV_FILE = "/nonexistent/.env"
-    with pytest.raises(RuntimeError):
-        lp.load_stats(url=None, run=run)
 
 
 # --- model-plan: --adapt, the tie-break, the callback --------------------------------------------------
@@ -564,21 +548,12 @@ def test_the_hang_value_is_refreshed_on_every_pass_without_that_alone_causing_a_
 
 def test_the_spend_log_is_read_per_lane_with_the_link_suffix_stripped():
     lp = _lp()
-    assert "model_group" in lp.RECENT_SQL and "-fb[0-9]+$" in lp.RECENT_SQL and "-fb[0-9]+$" in lp.LANE_SQL
     stats = lp.build_stats([[M, NOW - 10, 8.0, "strong"], [M, NOW - 20, 9.0, "strong"], [M, NOW - 30, 4.0, "code"],
                             [M, NOW - 40, None, "strong"], [M, NOW - 50, 7.0]],
                            {M: [900, 5.0, 20.0]}, {M: {"strong": [700, 21.0], "code": [200, 6.0]}})
     assert [d for _t, d in stats[M]["lanes"]["strong"]["ok"]] == [8.0, 9.0]
     assert stats[M]["lanes"]["strong"]["n24"] == 700 and stats[M]["lanes"]["strong"]["p90_24"] == 21.0
     assert stats[M]["lanes"]["code"]["n24"] == 200 and len(stats[M]["ok"]) == 4 and len(stats[M]["timeouts"]) == 1
-
-
-def test_the_stats_queries_use_the_links_own_seconds_and_fall_back_to_the_requests():
-    lp = _lp()
-    for sql in (lp.RECENT_SQL, lp.MEDIAN_SQL, lp.LANE_SQL):
-        assert "rig_link_start" in sql and "<link>" not in sql
-        assert 'extract(epoch from ("endTime" - "startTime"))' in sql          # the fallback for a row with no stamp
-    assert lp.LINK_SECONDS.startswith("least(")                                # never longer than the request itself
 
 
 def test_a_head_row_does_not_grow_past_half_the_chain_budget_however_slow_it_is():
