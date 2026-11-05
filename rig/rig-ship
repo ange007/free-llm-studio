@@ -289,7 +289,7 @@ TARGET_LISTS = {
             openrouter-tools-declared plan_gate.py plan_limits.py policy-drift pool_limits.py provider-apply provider-audit
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
             quota-replan.service quota-replan.timer quota-watch quota_gate.py quota_rows.py quota_state.py
-            cache_share.py identity.py key_slots.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
+            cache_share.py identity.py key_slots.py listing_price.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
             rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py strip_thinking.py tool_probe.py workstation-key""",
         "105": "rig-inventory-local",
     },
@@ -349,6 +349,7 @@ LIVE_DIR_OVERRIDE = {
     ("litellm", "104", "prune_guard.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "identity.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "key_slots.py"): "/usr/local/lib/free-llm",        # identity._kind imports it: ships with identity.py
+    ("litellm", "104", "listing_price.py"): "/usr/local/lib/free-llm",    # provider-discover and model-catalog read listing prices through it
     ("litellm", "109", "key_slots.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "spend_window.py"): "/usr/local/lib/free-llm",
     ("litellm", "109", "spend_window.py"): "/usr/local/lib/free-llm",     # the one spend reader (owner, 2026-11-04); the rig's readers import it

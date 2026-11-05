@@ -154,6 +154,7 @@ core/litellm/rating-set/review.json
 core/litellm/rating-set/set.json
 core/lib/identity.py
 core/lib/key_slots.py
+core/lib/listing_price.py
 core/lib/spend_window.py
 core/lib/rating_match.py
 core/litellm/stream_deadline.py
