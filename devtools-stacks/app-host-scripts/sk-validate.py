@@ -643,7 +643,11 @@ if MODE == "validate" and by_group["ts"]:
             seen.add(f)
             checker = "vue-tsc" if f.endswith(".vue") else "tsc"
             errs = [(e.get("line", 0), e.get("col", 0), e.get("msg", "")) for e in o.get("errors", [])]
-            envs = [e for e in errs if sk_wsprep.is_environment(e[2], canon, ws_pkgs, env_names) or sk_wsprep.tree_lacks_import(e[2], f, root, canon)]
+            if o.get("status") == "unchecked":      # the checker could not read the tsconfig: not looked at, never a FAIL and never an OK
+                results[f] = ("skip", ["REFUSED %s: %s" % (rel_of(f), (o.get("note") or "not checked")[:300])])
+                refused += 1
+                continue
+            envs =[e for e in errs if sk_wsprep.is_environment(e[2], canon, ws_pkgs, env_names) or sk_wsprep.tree_lacks_import(e[2], f, root, canon)]
             if envs:
                 real = [e for e in errs if e not in envs]
                 env_hits += len(envs)

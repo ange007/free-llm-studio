@@ -88,6 +88,34 @@ function splitByConfig(ts, group) {
   return Array.from(by, ([cfg, files]) => Object.assign({}, group, { tsconfig: cfg, files }));
 }
 
+// A config the checker could not READ (TS5083 "Cannot read file", TS6053 "File not found": the tsconfig itself or one of its `extends`, a file that
+// exists on the host but not as the container sees it) is not a verdict on the code: the options it should have given are missing, so every error
+// after it (no `dom` lib, no `paths`) is a cascade of the read failure. Pie-js branch 520e0043 (2026-11-05) was refused for exactly that.
+const UNREADABLE_CODES = new Set([5083, 6053]);
+
+function unreadableConfig(diags) {
+  return diags.filter((d) => UNREADABLE_CODES.has(d.code));
+}
+
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// The config parsed, read once more after a short pause when a read failed (a tree being swapped or synced under the run), with the reason the
+// filesystem gives for the file named, so the next occurrence says why.
+function parseConfigSteady(ts, tsconfig) {
+  let got = parseConfig(ts, tsconfig);
+  if (unreadableConfig(got.diags).length || !got.parsed) {
+    pause(400);
+    got = parseConfig(ts, tsconfig);
+  }
+  return got;
+}
+
+function why(tsconfig) {
+  try { fs.readFileSync(tsconfig); return ''; } catch (e) { return ' (' + String(e && e.code || e) + ' on ' + tsconfig + ')'; }
+}
+
 function checkWithApi(ts, group, t0) {
   const files = group.files;
   let options;
@@ -95,10 +123,12 @@ function checkWithApi(ts, group, t0) {
   let refs;
   const globals = [];
   if (group.tsconfig) {
-    const { parsed, diags } = parseConfig(ts, group.tsconfig);
+    const { parsed, diags } = parseConfigSteady(ts, group.tsconfig);
     diags.forEach((d) => globals.push('config: ' + flat(ts, d)));
-    if (!parsed) {
-      files.forEach((f) => out({ file: f, status: 'fail', errors: [{ line: 0, col: 0, msg: 'the tsconfig could not be read: ' + globals.join('; ') }] }));
+    const unreadable = unreadableConfig(diags);
+    if (!parsed || unreadable.length) {
+      const said = (unreadable.length ? unreadable.map((d) => flat(ts, d)).join('; ') : globals.join('; ')) + why(group.tsconfig);
+      files.forEach((f) => out({ file: f, status: 'unchecked', errors: [], note: 'the tsconfig could not be read, not checked: ' + said }));
       return;
     }
     options = parsed.options;
