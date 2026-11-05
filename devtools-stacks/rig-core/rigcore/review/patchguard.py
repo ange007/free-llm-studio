@@ -57,7 +57,7 @@ def red_lines(project, key, paths):
     return _validate._validate_new_errors_only(project, fails, key)[0] if fails else []
 
 
-def refusal(project, key, before, after, paths):
+def patch_refusal(project, key, before, after, paths):
     """Why the commit made of the patch must not stay ("" when it may): a duplicate attribute the head before had not, or a `validate_code` FAIL on the
     touched `paths` that the base does not have. `before` and `after` are the touched files' texts at the reviewed head and at the commit."""
     dups = new_duplicates(before, after)

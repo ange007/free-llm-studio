@@ -195,7 +195,7 @@ def guard_commit(cid, prow, project, judged, commit, applied, patch_of):
     paths = sorted({p for i in applied for p in _findings.patch_stats(patch_of[i["index"]])["files"]})
     root = _records.task_root(cid, project)
     try:
-        refused = _guard.refusal(project, str(cid)[:8], read_files(root, judged, paths), read_files(root, commit, paths), paths)
+        refused = _guard.patch_refusal(project, str(cid)[:8], read_files(root, judged, paths), read_files(root, commit, paths), paths)
     except Exception as e:                                        # noqa: BLE001 - not measured keeps the patch; the gate measures the head anyway
         _common.log("review:", "%s: the patch's commit was not checked: %s" % (str(cid)[:8], str(e)[:80]))
         return ""
