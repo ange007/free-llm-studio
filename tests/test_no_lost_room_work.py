@@ -90,6 +90,23 @@ def test_goal_watch_commits_a_finished_rooms_tree_before_it_calls_the_branch_emp
     assert row["left_work_state"] == "committed" and row["left_work_heads"] == ["abc1234"]
 
 
+def test_after_its_own_commit_goal_watch_reads_the_branch_fresh_not_the_cached_empty(bridge):
+    """2026-11-06, 36f2e4e2: the pass committed the room's work (7f26c693), then a branch load cached ~30 s earlier said "empty" and the
+    room was settled as empty - its ADR never reached the gate. After a commit the head and the load are read fresh."""
+    state = {"dirty": 3, "fresh": []}
+
+    def commit(projects, title, cid=None, extra=None):
+        state["dirty"] = 0
+        return [("kontrl", "7f26c69", None)]
+    m = _finished_room(bridge, "lost-4", lambda: {"kontrl": state["dirty"]}, commit)
+    m.branch_head = lambda c, project, fresh=False: "7f26c69" if fresh else "base"
+    m.branch_is_empty = lambda c, projects=None, branch=None, fresh=False, **k: state["fresh"].append(fresh) or True   # the ending path is not under test
+    _run_pass(m)
+    row = m.recall_goal("lost-4")
+    assert state["fresh"] == [True], "the load after the commit is read fresh"
+    assert row.get("settled_head") == "7f26c69", "the head after the commit is read fresh, not the cached base"
+
+
 def test_goal_watch_records_a_clean_tree_so_an_empty_room_is_still_settled(bridge):
     m = _finished_room(bridge, "lost-3", lambda: {"kontrl": 0}, lambda *a, **k: [])
     _run_pass(m)

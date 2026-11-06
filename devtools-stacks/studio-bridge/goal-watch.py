@@ -670,8 +670,11 @@ for cid, row in b.iter_goals():                                        # a recor
         # a-finished-room-commits-what-it-left: but the branch is empty exactly BECAUSE nobody
         # committed - the agent may not, and the commit below this test was never reached. So a
         # finished room's work in its tree is committed first, and only then is the branch asked.
+        # A commit made here moves the branch: its head and load are read fresh below, not from the ~30 s cache that still says
+        # "empty" (2026-11-06, 36f2e4e2: its work committed as 7f26c693, then settled as an empty branch a second later).
+        just_committed = False
         if status == "finished" and not gone_room:
-            commit_left_work(cid, row, "план закритий або його немає")
+            just_committed = bool(commit_left_work(cid, row, "план закритий або його немає"))
         # rig-bridge-2026-10-03: a room whose ending is complete at this head is not measured again. The
         # measurements are idempotent per head, but each pass still asked sk-run about the unmeasured ones
         # (~58 finished or dead rooms every ~40 min) and printed the same lines (2,975 journal lines in 6 h).
@@ -679,7 +682,7 @@ for cid, row in b.iter_goals():                                        # a recor
         # it holds for SETTLE_SECONDS, then one full pass re-checks, and any new head ends it at once.
         head0 = ""
         try:
-            head0 = str(b.branch_head(cid, (b.row_projects(row) or [None])[0]) or "")
+            head0 = str(b.branch_head(cid, (b.row_projects(row) or [None])[0], **({"fresh": True} if just_committed else {})) or "")
         except Exception:                                          # noqa: BLE001
             head0 = ""
         if is_settled(row, head0):
@@ -695,7 +698,7 @@ for cid, row in b.iter_goals():                                        # a recor
                 except Exception as exc:                          # noqa: BLE001
                     print("   ворота: не перепитав - %s" % str(exc)[:100])
             continue
-        if b.branch_is_empty(cid, row.get("projects"), row.get("branch")) is True:
+        if b.branch_is_empty(cid, row.get("projects"), row.get("branch"), fresh=just_committed) is True:
             # rig-bridge-2026-10-04: an empty branch is "nothing yet" only when the room's tree holds nothing
             # either. A tree still dirty here is one the commit above refused (a key-shaped diff, a tree off the
             # branch) or that is still being worked: never settled for six hours as empty (4c985b71).
