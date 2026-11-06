@@ -140,6 +140,7 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "check_base_unrunnable": "its check cannot run on the base: red there before any work (`npm test`: код 1 · 3 test files failed to load or run)",
     "base_broken": "its base is broken (tests/Unit/Tariff/BenefitsFieldTest.php:96 Parse error: syntax error): every run there dies before its first test, so no room is opened until the base loads its suite again",
     "canon_dirty": "its canonical tree has staged changes that HEAD does not (last room seen writing there: d6eb44ce; docs/TASKS/a.md): no room is opened until the index equals HEAD again - a person resets it",
+    "canon_off_base": "its canonical tree is on branch spike/fabric-objects-agent, not on its base future: no room is opened until a person checks the base out again (other branches belong in their own worktree)",
     "task_parked": "parked for the owner (same_red, room abcd1234, task/x): обидві останні кімнати завершили той самий червоний прогін",
     "ready_unmerged": "room abcd1234's branch task/x is green and review-approved but not merged - the task waits for the owner's merge, not another attempt",
     "carry_missing": "This is the last stage of a split, and its stage-0 test of demo-s0 has no approved head any more: it waits until stage 0 is approved again.",

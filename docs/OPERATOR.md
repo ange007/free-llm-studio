@@ -3564,3 +3564,11 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
 - Rule: `sk-validate.py` calls a relative TS2307 an ENV line, not the room's FAIL, when the target is not on disk in the room's tree but the tree's own HEAD tracks it and the canonical checkout holds it (`sk_wsprep.tree_lacks_import`): the tree is incomplete, not the code wrong (0431df9c, 2026-11-05: `src/` absent at 03:07, whole `src/` re-written at 03:52; the helper's program resolves the import on the repaired tree). A target the room's own commit deleted stays the room's error; the `app-host-scripts` change reaches VM 105 only through `rig-ship`.
 - Rule: the base a task's check is read on (`onbase.dispatch_verdict(base=)`, from `parked.dispatch_base`) is a room's `start_head` only when it is the project checkout's head or an ancestor of it (`onbase.base_reachable_head`); a `start_head` on the task's own branch (a task resumed on an earlier branch) reads the base itself, or a test the base lacks looks existing and parks the task as unmeasurable (pie-js-remove-source-text-assertion-tests, 2026-11-05).
 - Rule: `sk-validate-ts.cjs` reads a tsconfig (and its `extends`) twice before giving up; one it cannot read (TS5083/TS6053) is `unchecked`, printed by `sk-validate.py` as REFUSED (reported, counted, never the room's FAIL and never OK), because the errors that follow an unread config are its cascade (pie-js 520e0043, 2026-11-05).
+
+### A project's canonical tree stays on its base (2026-11-06)
+- Rule: every project declares its base in `.freellm/branch`; the canonical checkout under /opt/data/projects stays on that branch. Another
+  branch (a spike, an agent's or a person's experiment) is opened in its own worktree (`git worktree add /opt/data/projects/.agent-trees/<name>
+  <branch>`), never by `git checkout` in the canonical tree: MEGA syncs that tree to the laptop and the rig reads it. While the tree stands on
+  another branch the dispatcher opens no room in the project (`canon_off_base`, the panel names both branches); merges advance the base by ref.
+- Why: 2026-11-06 an agent checked out `spike/fabric-objects-agent` in pie-js's canonical tree; with no declared base the base rule followed
+  the checkout for ~30 min and readers of the tree's files read the spike's.

@@ -75,6 +75,7 @@ HOLD = {
     "check_base_unrunnable": ("panel.holds.line.check_base_unrunnable", None),
     "base_broken": ("panel.holds.line.base_broken", r"its base is broken \((?P<line>.*?)\): every run"),
     "canon_dirty": ("panel.holds.line.canon_dirty", None),
+    "canon_off_base": ("panel.holds.line.canon_off_base", r"on branch (?P<here>\S+), not on its base (?P<base>\S+):"),
     "task_parked": ("panel.holds.line.task_parked", None),
     "split_person": ("panel.holds.line.split_person", r"ended with a person \((?P<why>.*?)(?:\): not asked|$)"),
     "split_refused": ("panel.holds.line.split_refused", None),      # `lifecycle.who_fixes`: a split refused for its form waits for the next rig version
@@ -134,6 +135,7 @@ UNBLOCK = _Rendered({
     "check_base_unrunnable": "panel.holds.unblock.check_base_unrunnable",
     "base_broken": "panel.holds.unblock.base_broken",
     "canon_dirty": "panel.holds.unblock.canon_dirty",
+    "canon_off_base": "panel.holds.unblock.canon_off_base",
     "task_parked": "panel.holds.unblock.task_parked",
     "split_person": "panel.holds.unblock.split_person",
     "split_refused": "panel.holds.unblock.split_refused",

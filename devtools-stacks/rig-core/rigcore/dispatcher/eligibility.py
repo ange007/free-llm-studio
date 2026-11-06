@@ -9,6 +9,7 @@ import time
 
 import rigcore.common.waits as _waits
 import rigcore.common.cause as _cause
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.cooloff as _cooloff
 import rigcore.common.editsig as _editsig
 import rigcore.common.holds as _holds
@@ -317,6 +318,30 @@ def canon_dirty_hold(project):
             "- a person resets it")
 
 
+def canon_off_base_hold(project):
+    """The sentence that holds `project` for this pass while its canonical tree stands on a branch other than the base it declares in
+    `.freellm/branch`, else "". 2026-11-06: an agent checked out `spike/fabric-objects-agent` in pie-js's canonical tree for ~30 min; with no
+    declared base the base rule followed the checkout, and readers that read the tree's files read the spike's. Asked afresh every pass;
+    nothing switches the tree back (it may be a person's work); a project that declares no base is not held here."""
+    folder = os.path.join(_knobs.PROJECTS_ROOT, project)
+    if not os.path.exists(os.path.join(folder, ".git")):
+        return ""
+    declared = _basebranch.declared_branch(folder)
+    if not declared:
+        return ""
+    try:
+        got = subprocess.run(["git", "-c", "safe.directory=" + folder, "-C", folder, "branch", "--show-current"],
+                             capture_output=True, text=True, timeout=60)
+    except Exception as error:                                         # noqa: BLE001 - a read that fails holds nothing
+        _explain.say_line("  canonical branch: %s not read (%s)" % (project, str(error)[:100]))
+        return ""
+    here = (got.stdout or "").strip()
+    if got.returncode != 0 or not here or here == declared:
+        return ""
+    return ("its canonical tree is on branch %s, not on its base %s: no room is opened until a person checks the base out again "
+            "(other branches belong in their own worktree)" % (here, declared))
+
+
 def report_rig_gap(state, gap, task=""):
     """Record a rig capability gap once per (project, verb) in `state["rig_gaps"]` and tell the RIG topic once (a stable
     `kind`, so every later task and pass folds onto the same notice). A gap whose verb the rig can run now is dropped."""
@@ -495,6 +520,9 @@ def project_usable(project, busy_rooms, troubled_projects, state, policy=None):
     dirty_canon = canon_dirty_hold(project)
     if dirty_canon:
         return False, dirty_canon, "held"
+    off_base = canon_off_base_hold(project)
+    if off_base:
+        return False, off_base, "held"
     folder = os.path.join(_knobs.PROJECTS_ROOT, project)
     if not os.path.isdir(os.path.join(folder, ".git")):
         return False, "not a git repository, so a room cannot get its own branch", "other"
@@ -529,4 +557,4 @@ def rank(project, row):
             -float(row.get("age") or 0))
 
 
-__all__ = ['BASE_BROKEN_RECHECK_S', 'FIX_SHADOW_KEEP', 'PROOF_KEEP', 'door_fix', 'fix_shadow', 'proved_nothing', 'rig_file_done', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'not_ready_hold', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']
+__all__ = ['BASE_BROKEN_RECHECK_S', 'FIX_SHADOW_KEEP', 'PROOF_KEEP', 'door_fix', 'fix_shadow', 'proved_nothing', 'rig_file_done', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'canon_off_base_hold', 'check_on_base', 'check_verdict', 'judge_task', 'not_ready_hold', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']
