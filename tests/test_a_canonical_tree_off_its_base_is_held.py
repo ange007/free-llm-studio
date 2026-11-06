@@ -56,3 +56,37 @@ def test_the_panel_says_which_branch_and_which_base():
     line = holds.line("canon_off_base", why)
     assert "spike/x" in line and "future" in line
     assert holds.UNBLOCK["canon_off_base"]
+
+
+def test_back_to_base_switches_a_clean_tree_and_keeps_the_other_branch(tmp_path):
+    import rigcore.common.basebranch as basebranch
+    _root, canon = _project(tmp_path)
+    _git(canon, "checkout", "-q", "-b", "spike/x")
+    (canon / "b.txt").write_text("spike\n")
+    _git(canon, "add", "-A")
+    _git(canon, "commit", "-q", "-m", "spike work")
+    done, words = basebranch.back_to_base(str(canon))
+    assert done is True and "switched from spike/x to future" in words
+    assert _git(canon, "branch", "--show-current").strip() == "future"
+    assert "spike work" in _git(canon, "log", "--oneline", "-1", "spike/x"), "the other branch keeps its commits"
+    assert basebranch.back_to_base(str(canon)) == (True, "already on future")
+
+
+def test_back_to_base_refuses_uncommitted_work_and_names_it(tmp_path):
+    import rigcore.common.basebranch as basebranch
+    _root, canon = _project(tmp_path)
+    _git(canon, "checkout", "-q", "-b", "spike/x")
+    (canon / "a.txt").write_text("edited on the spike\n")
+    done, words = basebranch.back_to_base(str(canon))
+    assert done is False and "a.txt" in words and "nothing was switched" in words
+    assert _git(canon, "branch", "--show-current").strip() == "spike/x"
+    assert (canon / "a.txt").read_text() == "edited on the spike\n", "the edit is never touched"
+
+
+def test_back_to_base_without_a_declared_base_does_nothing(tmp_path):
+    import rigcore.common.basebranch as basebranch
+    _root, canon = _project(tmp_path, declared="")
+    _git(canon, "checkout", "-q", "-b", "spike/x")
+    done, words = basebranch.back_to_base(str(canon))
+    assert done is False and ".freellm/branch" in words
+    assert _git(canon, "branch", "--show-current").strip() == "spike/x"

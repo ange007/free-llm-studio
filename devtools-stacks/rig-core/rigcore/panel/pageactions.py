@@ -9,6 +9,8 @@ import os
 import threading
 import time
 
+import rigcore.common.basebranch as _basebranch
+import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.holds as _holds
 import rigcore.common.ownerstarts as _ownerstarts
@@ -363,10 +365,17 @@ def project_hold_action(data):
     (`rigcore.merge.breaker`: it tripped when the base went red after an automatic merge, or the owner reverted one); `reset: null` says there
     was none. (answer, http status)."""
     action, project = str(data.get("action") or ""), str(data.get("project") or "")
-    if action not in ("hold", "release", "automerge_reset"):
-        return {"ok": False, "error": "action must be hold, release or automerge_reset"}, 400
+    if action not in ("hold", "release", "automerge_reset", "to_base"):
+        return {"ok": False, "error": "action must be hold, release, automerge_reset or to_base"}, 400
     if not _task_ref_ok(project, "*"):
         return {"ok": False, "error": "which project?"}, 400
+    if action == "to_base":
+        # the owner's "return the base" for a main tree left on another branch (`dispatcher.eligibility.canon_off_base_hold`): never loses
+        # work - a tree with uncommitted changes is refused and named (`basebranch.back_to_base`)
+        if project not in _legacy_panel.known_projects():
+            return {"ok": False, "error": "no project %s on this rig" % project}, 404
+        done, words = _basebranch.back_to_base(os.path.join(_config.projects_root(), project))
+        return ({"ok": True, "said": words}, 200) if done else ({"ok": False, "error": words}, 409)
     if action == "automerge_reset":
         return {"ok": True, "reset": _breaker.breaker_reset(_legacy_panel.SNAP_DIR, project, who=str(data.get("who") or "panel"))}, 200
     _legacy_panel._CACHE.pop("dash_tasks", None)

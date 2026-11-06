@@ -36,7 +36,7 @@ ACTION_INVENTORY = {
     "/api/dash/task": dict({k: KIND_MUTATE for k in ("dispatch", "split", "whole", "note", "assume")},
                            hold=KIND_BRAKE, release=KIND_BRAKE),   # taking a task by hand is the brake on the rig's rooms: it must work while one runs
     "/api/dash/project": {"hold": KIND_BRAKE, "release": KIND_BRAKE,   # stopping a project is the same brake, over every task of it
-                          "automerge_reset": KIND_BRAKE},              # the breaker's reset gives a stop back, like `release`: no task, no room to wait for
+                          "automerge_reset": KIND_BRAKE, "to_base": KIND_BRAKE},   # the main tree back on its base lifts a hold: a brake              # the breaker's reset gives a stop back, like `release`: no task, no room to wait for
     "/api/dash/task-hold": {"clear": KIND_MUTATE, "close": KIND_MUTATE},
     "/api/dash/task-edit": {"": KIND_MUTATE},              # the owner edits or moves the task file from the task list: not while a room works from it
     "/api/dash/task-fix-suggest": {"": KIND_READ},         # a draft of an edit, written nowhere: its "apply" is the task-edit above

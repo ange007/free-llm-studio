@@ -109,6 +109,7 @@ addDict({
     q_notCounted: "Черга не рахується, поки автозапуск вимкнено. Ось відкриті задачі за станом:", q_openSub: "відкритих задач: {n}",
     q_title: "Черга", q_sub: "готових: {e} · тримаються: {h} · виключено: {x}", q_ready: "Готові — візьме, щойно звільниться місце",
     q_held: "Тримаються — чому", q_none: "порожньо", q_audit: "твоя черга", q_raw: "що сказав диспетчер",
+    q_toBase: "повернути базу", q_toBaseAsk: "Повернути в {p} базову гілку? Інша гілка лишиться як є; незакомічені зміни зупинять повернення.",
     o_title: "Квоти й запас", o_left: "лишилось {l} з {m} {u}", o_reset: "скидання о {at} UTC, через {in}",
     o_credit: "нижче порогу ${f} — last-chance закрито", o_creditOk: "поріг ${f}",
     o_spent: "вичерпано до {at}", o_spentIn: "повернеться через {in}", o_out: "баланс вичерпано ({v})", o_pct: "лишилось {l} % з 100 %",
@@ -166,6 +167,7 @@ addDict({
     q_notCounted: "The queue is not counted while autodispatch is off. The open tasks, by state:", q_openSub: "open tasks: {n}",
     q_title: "Queue", q_sub: "{e} ready · {h} held · {x} excluded", q_ready: "Ready - taken as soon as there is room",
     q_held: "Held - why", q_none: "empty", q_audit: "your queue", q_raw: "the dispatcher's own words",
+    q_toBase: "return the base", q_toBaseAsk: "Check the base branch out again in {p}? The other branch stays as it is; uncommitted changes stop the switch.",
     o_title: "Quotas and reserve", o_left: "{l} left of {m} {u}", o_reset: "resets at {at} UTC, in {in}",
     o_credit: "below the ${f} floor - last-chance is closed", o_creditOk: "floor ${f}",
     o_spent: "spent until {at}", o_spentIn: "back in {in}", o_out: "balance spent ({v})", o_pct: "{l} % left of 100 %",
@@ -371,9 +373,11 @@ function drawQueue(d){
   // the held tasks by name (the dispatcher keeps the first three of a group): a held stage was a reason with no task, found only on the tasks page
   const heldTasks = g => (g.tasks || []).length ? "<div class=sub>" + g.tasks.map(task => "<a href='/task?" + new URLSearchParams({project: g.project, task}) + "'>" +
     esc(task) + "</a>").join(", ") + (g.count > g.tasks.length ? " …" : "") + "</div>" : "";
+  // a main tree left on another branch: the owner returns the base from here (`to_base`; refused, with the files named, when work is uncommitted)
+  const toBase = g => g.code === "canon_off_base" ? " <button class=to-base data-project='" + esc(g.project) + "'>" + esc(t("q_toBase")) + "</button>" : "";
   const held = (q.held || []).map(g => "<div class=prow><span class=k>×" + g.count + "</span><span>" + esc(g.project) + ": " +
     reasonOf(g) + (g.unblock && lang === "uk" ? " <b>→ " + esc(g.unblock) + "</b>" : "") + (g.category === "audit" ? " → <a href='/inbox'>" + esc(t("q_audit")) + "</a>" : "") +
-    heldTasks(g) + "</span></div>").join("");
+    toBase(g) + heldTasks(g) + "</span></div>").join("");
   if(q.counted === false){
     const open = q.open || {}, total = Object.keys(open).reduce((n, k) => n + open[k], 0);
     $("queue").innerHTML = "<h2>" + esc(t("q_title")) + " <small>" + esc(t("q_openSub", {n: total})) + "</small></h2>" +
@@ -385,6 +389,14 @@ function drawQueue(d){
       x: (pool.audit || 0) + (pool.other || 0)})) + "</small></h2>" +
     "<div class=sec-h>" + esc(t("q_ready")) + "</div>" + (ready || "<div class=sub>" + esc(t("q_none")) + "</div>") +
     "<div class=sec-h>" + esc(t("q_held")) + "</div>" + (held || "<div class=sub>" + esc(t("q_none")) + "</div>");
+  $("queue").querySelectorAll("button.to-base").forEach(btn => btn.onclick = async () => {
+    const project = btn.dataset.project;
+    if(!confirm(t("q_toBaseAsk", {p: project}))) return;
+    btn.disabled = true;
+    const answer = await post("/api/dash/project", {action: "to_base", project}).catch(error => ({ok: false, error: String(error)}));
+    alert(answer.ok ? answer.said : answer.error);
+    load();
+  });
 }
 
 // One window, in its OWN unit (`r.unit`: neurons, requests, magicubes, usd, or `%` for a window that states only a share). `r.dim`: the

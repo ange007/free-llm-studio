@@ -62,6 +62,41 @@ def declared_branch(main_tree):
         return ""
 
 
+def back_to_base(main_tree, run=None):
+    """Check the declared base (`.freellm/branch`) out again in a project's main tree that stands on another branch: the owner's
+    "return the base" from the panel (the dispatcher's `canon_off_base` hold lifts by itself after it). `(ok, words)`. Never loses work:
+    a tree with uncommitted changes to tracked files is refused and named, nothing is stashed or reset, and the other branch stays as it
+    is (its commits are untouched; open it in its own worktree). Untracked files stay where they are; git itself refuses the switch when
+    one would be overwritten."""
+    if run is None:
+        def run(args):                                             # git's own words on a refusal are on stderr: they are the answer
+            try:
+                done = subprocess.run(["git", "-c", "safe.directory=*", "-C", main_tree] + list(args), capture_output=True, text=True, timeout=120)
+            except Exception:                                      # noqa: BLE001
+                return None, ""
+            return done.returncode, (done.stdout or "") if done.returncode == 0 else (done.stdout or "") + (done.stderr or "")
+    base = declared_branch(main_tree)
+    if not base:
+        return False, "the project declares no base (.freellm/branch)"
+    code, out = run(["branch", "--show-current"])
+    if code != 0:
+        return False, "git did not answer in %s" % main_tree
+    here = out.strip()
+    if here == base:
+        return True, "already on %s" % base
+    code, out = run(["status", "--porcelain", "--untracked-files=no"])
+    if code != 0:
+        return False, "git status did not answer in %s" % main_tree
+    changed = [line[3:] for line in out.splitlines() if line.strip()]
+    if changed:
+        return False, "%s has uncommitted changes to %d file(s) (%s): commit them on %s first; nothing was switched" % (
+            here or "the tree", len(changed), ", ".join(changed[:5]) + (" ..." if len(changed) > 5 else ""), here or "its branch")
+    code, out = run(["checkout", "--quiet", base])
+    if code != 0:
+        return False, "git refused to check %s out: %s" % (base, (out or "").strip()[:300] or "no answer")
+    return True, "switched from %s to %s; %s is kept as it was" % (here or "a detached head", base, here or "its commit")
+
+
 def working_base(run):
     """The project's base branch by name ("" when the tree is no repository), by the rule in the module's docstring.
 
