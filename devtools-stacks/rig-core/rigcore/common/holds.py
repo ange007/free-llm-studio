@@ -88,7 +88,17 @@ def active(folder, project, task, now=None):
     if not folder or not project or not task:
         return None
     held = read_holds(folder, now)
-    return held.get(_ref(project, task)) or held.get(_ref(project, PROJECT))
+    whole = held.get(_ref(project, PROJECT))
+    if whole and exempt(whole, task):
+        whole = None
+    return held.get(_ref(project, task)) or whole
+
+
+def exempt(entry, task):
+    """True when a project hold lets `task` through: it names the task, or the task is one of its stages or follow-ups (`<id>-...`), in `except`.
+    2026-11-06: the owner paused pie-js but for the engine-decision tasks; a hold per task let every new stage and follow-up id through."""
+    task = str(task or "")
+    return any(task == e or task.startswith(e + "-") for e in (entry or {}).get("except") or () if e)
 
 
 def is_project(entry):
@@ -189,5 +199,5 @@ def never_dispatched():
     return set(x for x in str(named).split(",") if x)
 
 
-__all__ = ["DEFAULT_HOURS", "FILE", "HELD", "MAX_HOURS", "OPEN_S", "PROJECT", "active", "clean", "default_hours", "give_back", "hold", "hours_of", "is_indefinite",
+__all__ = ["DEFAULT_HOURS", "FILE", "HELD", "MAX_HOURS", "OPEN_S", "PROJECT", "active", "clean", "default_hours", "exempt", "give_back", "hold", "hours_of", "is_indefinite",
            "is_project", "never_dispatched", "pauses_rooms", "read_holds", "sentence", "until_text"]

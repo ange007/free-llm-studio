@@ -458,7 +458,7 @@ def project_usable(project, busy_rooms, troubled_projects, state, policy=None):
         return (False, "this rig's own repository - a room here rewrites the rig, which a person starts",
                 "other")
     taken = _holds.active(_knobs.GOAL_DIR, project, _holds.PROJECT)       # "project held by <who> until HH:MM UTC - <why>": the owner stopped the project (`common.holds`)
-    if taken:                          # English like every sentence here (`hold_code` matches its text); the gates and the panel word the same hold in the language in effect
+    if taken and not taken.get("except"):   # a hold that lets some tasks through is asked per task (`holds.exempt`); English like every sentence here (`hold_code` matches its text); the gates and the panel word the same hold in the language in effect
         until = "released" if _holds.is_indefinite(taken) else "%s UTC" % _holds.until_text(taken)       # an indefinite pause (the owner's "until I resume") has no end of its own
         return False, "project held by %s until %s%s" % (taken.get("who") or "?", until, " - " + taken["why"] if taken.get("why") else ""), "held"
     holding = busy_rooms.get(project) or []

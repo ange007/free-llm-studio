@@ -43,7 +43,7 @@ def why_no_room(project, folder, policy=None, now=None):
         taken = _holds.active(folder, project, _holds.PROJECT, now)
     except Exception:                                              # noqa: BLE001 - a store that cannot be read stops nothing
         taken = None
-    if taken and _holds.is_project(taken):
+    if taken and _holds.is_project(taken) and not taken.get("except"):     # a hold that lets some tasks through stops the rest per task
         return {"code": "project_paused" if _holds.is_indefinite(taken) else "project_held", "who": str(taken.get("who") or "")[:60],
                 "why": _scrub.scrub(taken.get("why"), 200)}
     if _settings.dispatch_level(project, _settings.projects() if policy is None else policy) == OFF:

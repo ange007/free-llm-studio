@@ -345,6 +345,16 @@ def task_hold_action(action, project, task, data):
     return {"ok": True, "hold": entry, "until_text": _holds.until_text(entry), "sentence": _holds.sentence(entry)}, 200
 
 
+def _project_hold_extra(data):
+    """`pause_rooms`, and `except`: the tasks (with their stages and follow-ups) the project hold lets through (`holds.exempt`)."""
+    extra = {"pause_rooms": _flag(data.get("pause_rooms"))}
+    let = data.get("except")
+    let = [let] if isinstance(let, str) else let
+    if isinstance(let, list) and any(str(t).strip() for t in let):
+        extra["except"] = [str(t).strip()[:200] for t in let if str(t).strip()][:20]
+    return extra
+
+
 def project_hold_action(data):
     """`POST /api/dash/project` `hold` (project, who, hours, why, pause_rooms; `indefinite` for "until I resume", which never writes the project's automation
     level) / `release` (project): stop a whole project - the same hold as a task's
@@ -365,7 +375,7 @@ def project_hold_action(data):
     if project not in _legacy_panel.known_projects():
         return {"ok": False, "error": "no project %s on this rig" % project}, 404
     entry, why = _holds.hold(_legacy_panel.SNAP_DIR, project, _holds.PROJECT, data.get("who"), data.get("why"), data.get("hours"),
-                             extra={"pause_rooms": _flag(data.get("pause_rooms"))}, indefinite=_flag(data.get("indefinite")))
+                             extra=_project_hold_extra(data), indefinite=_flag(data.get("indefinite")))
     if not entry:
         return {"ok": False, "error": why}, (400 if why.startswith(("who", "which")) else 409)
     return {"ok": True, "hold": entry, "until_text": _holds.until_text(entry), "sentence": _holds.sentence(entry)}, 200
