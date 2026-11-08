@@ -233,6 +233,23 @@ def iso(epoch):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
 
 
+HELD_RETRY_SECONDS = 60             # the answer's `Retry-After` when no return time is known: the router's own cooldown
+
+
+def retry_after(until):
+    """Whole seconds from now to `until` (at least 1), else HELD_RETRY_SECONDS: the `Retry-After` of a 429 the gateway itself answers - a client with one
+    deployment to ask (a public `<account>:<model>` name has no chain) is told when to ask again instead of being sent to another model."""
+    try:
+        return max(1, int(float(until) - _now() + 0.999))
+    except (TypeError, ValueError):
+        return HELD_RETRY_SECONDS
+
+
+def _tell_retry(error, until):
+    error.retry_after = retry_after(until)
+    error.headers = dict(getattr(error, "headers", None) or {}, **{"retry-after": str(error.retry_after)})
+
+
 class LaneOutOfQuota(_BASE_ERROR):
     """A 429 that says when the lane is back: every link is cooling or spent and the earliest return is past
     what the request may wait."""
@@ -244,6 +261,7 @@ class LaneOutOfQuota(_BASE_ERROR):
             super().__init__(message=text, llm_provider="gateway", model=str(lane))
         else:
             super().__init__(text)
+        _tell_retry(self, until)
 
 
 class LaneHeldOut(_BASE_ERROR):
@@ -260,6 +278,7 @@ class LaneHeldOut(_BASE_ERROR):
             super().__init__(message=text, llm_provider="gateway", model=str(lane))
         else:
             super().__init__(text)
+        _tell_retry(self, until)
 
 
 def _answered(state):

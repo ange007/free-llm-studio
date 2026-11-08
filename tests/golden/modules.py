@@ -28,7 +28,7 @@ MODULES = {
     "stores": """_ENV_NAMES key_env prefix_word load_yaml load_policy step_tokens load_usage lane_demand load_module load_prober load_json_cached same_ids
         installed notify_warn env_names env_name_of missing_key_name missing_key_for_provider step_seconds patience_for""",
     "rows": """deployments_missing_serving_headers ensure_callback
-        local_context_fallbacks deployments_without_a_key""",
+        local_context_fallbacks deployments_without_a_key PUBLIC_KEEPS provider_model_rows with_provider_model_rows""",
     "quota": """purse_capacity failing_providers quota_pauses paused_now quota_rows quota_row quota_spec registry_quota
         flat_rate_baskets spent_quotas provider_state_row free_tier_of settled_free free_class free_account paced_names scarce_baskets
         scarce_names scarce_capacity credit_capacity verify_answer tail_verified _counts_requests_now""",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Issue a key for a workstation: the free lanes only, its own ceiling, and not the master key.
+"""Issue a key for a workstation: the free lanes and the `<account>:<model>` name of every free deployment only, its own ceiling, and not the master key.
 
 The master key opens every route including the paid ones and has no limit - it stays on the gateway host,
 which is the rule we already follow for the panel. A workstation gets a virtual key instead:
@@ -83,12 +83,29 @@ def find(alias):
     return None, ""
 
 
-def describe(row):
+def public_names():
+    """The `<account>:<model>` names the gateway serves for FREE deployments (`/model/info`: `model_info.public` and `price_class` `free`, both written by the
+    planner). A paid, included or unknown deployment is never listed, so a workstation key is never granted one. Raises SystemExit when the list cannot be
+    read: a key updated without its names would lose them."""
+    info, error = call("/model/info")
+    if error or not isinstance(info, dict):
+        raise SystemExit("  [!!] the gateway's model list could not be read: %s" % (error or "no answer"))
+    marks = [row.get("model_name") for row in info.get("data") or [] if isinstance(row, dict)
+             and (row.get("model_info") or {}).get("public") is True and (row.get("model_info") or {}).get("price_class") == "free"]
+    return sorted({str(name) for name in marks if name})
+
+
+def granted():
+    """What a workstation key may call: the free lanes and aliases, then one name per free deployment."""
+    return MODELS + public_names()
+
+
+def describe(row, names=MODELS):
     print("  alias     %s" % row.get("key_alias"))
     print("  models    %s" % ", ".join(row.get("models") or []) or "all")
     print("  rpm       %s | budget %s USD / %s | spent %s"
           % (row.get("rpm_limit"), row.get("max_budget"), row.get("budget_duration"), row.get("spend")))
-    missing = [name for name in MODELS if name not in (row.get("models") or [])]
+    missing = [name for name in names if name not in (row.get("models") or [])]
     if missing:
         print("  [!!] the key cannot reach: %s" % ", ".join(missing))
         print("       `workstation-key --refresh` brings it up to date without changing the secret")
@@ -119,25 +136,27 @@ def main():
         return 0
 
     if row and args.refresh:
-        done, error = call("/key/update", {"key": row.get("token"), "models": MODELS,
+        names = granted()
+        done, error = call("/key/update", {"key": row.get("token"), "models": names,
                                            "rpm_limit": RPM, "max_budget": BUDGET,
                                            "budget_duration": WINDOW}, "POST")
         if error:
             raise SystemExit("  [!!] the key could not be updated: %s" % error)
         print("  `%s` updated: %d models, rpm %d, budget %s USD / %s"
-              % (args.name, len(MODELS), RPM, BUDGET, WINDOW))
+              % (args.name, len(names), RPM, BUDGET, WINDOW))
         print("  the secret is unchanged - nothing to re-paste on the workstation")
         return 0
 
     if row:
         print("  a key aliased `%s` already exists (%s…)" % (args.name, str(row.get("token"))[:12]))
-        describe(row)
+        describe(row, granted())
         print("  --refresh to update it, --revoke to delete it, --name <machine> for a second one")
         return 0
 
+    names = granted()
     made, error = call("/key/generate", {
         "key_alias": args.name,
-        "models": MODELS,
+        "models": names,
         "rpm_limit": RPM,
         "max_budget": BUDGET,
         "budget_duration": WINDOW,
@@ -147,7 +166,7 @@ def main():
         raise SystemExit("  [!!] the key could not be issued: %s" % error)
     print("  key: %s" % made.get("key"))
     print("  models: %d free lanes and aliases | rpm %d | budget %s USD / %s"
-          % (len(MODELS), RPM, BUDGET, WINDOW))
+          % (len(names), RPM, BUDGET, WINDOW))
     print("  printed once and not stored: put it in client.env on the workstation now")
     return 0
 

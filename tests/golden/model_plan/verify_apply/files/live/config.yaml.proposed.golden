@@ -1567,6 +1567,509 @@ model_list:
     client: agent
     chain_budget: 50
     free: true
+- model_name: google:gemini-2.5-flash
+  litellm_params:
+    model: gemini/gemini-2.5-flash
+    max_tokens: 8192
+    rpm: 15
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-2.5-flash-lite
+  litellm_params:
+    model: gemini/gemini-2.5-flash-lite
+    timeout: 120
+    api_key: os.environ/GEMINI_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 250000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 1048576
+    public: true
+- model_name: google:gemini-3-flash-preview
+  litellm_params:
+    model: gemini/gemini-3-flash-preview
+    max_tokens: 8192
+    rpm: 7
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-3-pro-image
+  litellm_params:
+    model: gemini/gemini-3-pro-image
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 240
+    rpm: 15
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-3.1-flash-lite
+  litellm_params:
+    model: gemini/gemini-3.1-flash-lite
+    max_tokens: 8192
+    rpm: 7
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-3.1-flash-lite-image
+  litellm_params:
+    model: gemini/gemini-3.1-flash-lite-image
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 180
+    rpm: 15
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-3.5-flash
+  litellm_params:
+    model: gemini/gemini-3.5-flash
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 3
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-3.5-flash-lite
+  litellm_params:
+    model: gemini/gemini-3.5-flash-lite
+    max_tokens: 8192
+    rpm: 1
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-3.6-flash
+  litellm_params:
+    model: gemini/gemini-3.6-flash
+    api_key: os.environ/GEMINI_API_KEY
+    rpm: 15
+    timeout: 90
+    max_tokens: 8192
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: google:gemini-3.7-flash
+  litellm_params:
+    model: gemini/gemini-3.7-flash
+    timeout: 120
+    api_key: os.environ/GEMINI_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 250000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 1048576
+    public: true
+- model_name: google:gemini-3.8-flash
+  litellm_params:
+    model: gemini/gemini-3.8-flash
+    timeout: 300
+    api_key: os.environ/GEMINI_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 250000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 1048576
+    public: true
+- model_name: google:gemma-4-26b-a4b-it
+  litellm_params:
+    model: gemini/gemma-4-26b-a4b-it
+    max_tokens: 4096
+    rpm: 15
+    tpm: 16000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    max_input_tokens: 6000
+    public: true
+- model_name: google:gemma-4-31b-it
+  litellm_params:
+    model: gemini/gemma-4-31b-it
+    max_tokens: 4096
+    rpm: 15
+    tpm: 16000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    max_input_tokens: 6000
+    public: true
+- model_name: groq:golden/inherits-tools-g0
+  litellm_params:
+    model: groq/golden/inherits-tools-g0
+    timeout: 120
+    api_key: os.environ/GROQ_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 8000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 7000
+    public: true
+- model_name: groq:golden/inherits-tools-g1
+  litellm_params:
+    model: groq/golden/inherits-tools-g1
+    timeout: 120
+    api_key: os.environ/GROQ_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 8000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 7000
+    public: true
+- model_name: groq:openai/gpt-oss-120b
+  litellm_params:
+    model: groq/openai/gpt-oss-120b
+    max_tokens: 8192
+    api_key: os.environ/GROQ_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 10
+    tpm: 2666
+  model_info:
+    price_class: free
+    max_input_tokens: 7000
+    public: true
+- model_name: groq:qwen/qwen3.8-27b
+  litellm_params:
+    model: groq/qwen/qwen3.8-27b
+    api_key: os.environ/GROQ_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    num_retries: 0
+    tpm: 8000
+  model_info:
+    price_class: free
+    max_input_tokens: 6000
+    public: true
+- model_name: groq:whisper-large-v3-turbo
+  litellm_params:
+    model: groq/whisper-large-v3-turbo
+    api_key: os.environ/GROQ_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 30
+    tpm: 8000
+  model_info:
+    price_class: free
+    public: true
+- model_name: mistral:codestral-2508
+  litellm_params:
+    model: mistral/codestral-2508
+    max_tokens: 8192
+    api_key: os.environ/MISTRAL_API_KEY
+    timeout: 120
+    rpm: 62
+    tpm: 312500
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: mistral:ministral-3b-2512
+  litellm_params:
+    model: mistral/ministral-3b-2512
+    api_key: os.environ/MISTRAL_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 750
+    tpm: 1300000
+  model_info:
+    price_class: free
+    public: true
+- model_name: mistral:ministral-8b-2512
+  litellm_params:
+    model: mistral/ministral-8b-2512
+    max_tokens: 8192
+    api_key: os.environ/MISTRAL_API_KEY
+    timeout: 90
+    rpm: 188
+    tpm: 625000
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: nim:deepseek-ai/deepseek-v4-pro
+  litellm_params:
+    model: nvidia_nim/deepseek-ai/deepseek-v4-pro
+    max_tokens: 8192
+    rpm: 2
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 150
+  model_info:
+    price_class: free
+    public: true
+- model_name: nim:deepseek-ai/deepseek-v4-pro-0813
+  litellm_params:
+    model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 1000000
+    public: true
+- model_name: nim:golden/inherits-tools-4
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-4
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 128000
+    public: true
+- model_name: nim:golden/inherits-tools-5
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-5
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 128000
+    public: true
+- model_name: nim:meta/muse-glimmer-30b
+  litellm_params:
+    model: nvidia_nim/meta/muse-glimmer-30b
+    timeout: 300
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 131072
+    public: true
+- model_name: nim:minimaxai/minimax-m3
+  litellm_params:
+    model: nvidia_nim/minimaxai/minimax-m3
+    max_tokens: 8192
+    rpm: 2
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 140
+    num_retries: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: nim:mistralai/mistral-nemotron
+  litellm_params:
+    model: nvidia_nim/mistralai/mistral-nemotron
+    rpm: 2
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 240
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    public: true
+- model_name: nim:moonshotai/kimi-k3
+  litellm_params:
+    model: nvidia_nim/moonshotai/kimi-k3
+    timeout: 300
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 131072
+    public: true
+- model_name: nim:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 2
+  model_info:
+    price_class: free
+    max_input_tokens: 256000
+    public: true
+- model_name: nim:nvidia/nemotron-3-super-120b-a12b
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 262144
+    public: true
+- model_name: nim:nvidia/nemotron-3-ultra-550b-a55b
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
+    max_tokens: 8192
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 150
+    rpm: 2
+  model_info:
+    price_class: free
+    public: true
+- model_name: nim:nvidia/nemotron-3.5-lightning-30b-a3b
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 1048576
+    public: true
+- model_name: nim:z-ai/glm-5.3-flash
+  litellm_params:
+    model: nvidia_nim/z-ai/glm-5.3-flash
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 131072
+    public: true
+- model_name: ollama:granite4:tiny-h
+  litellm_params:
+    model: ollama_chat/granite4:tiny-h
+    api_base: http://golden.invalid:11434
+    timeout: 300
+    num_retries: 0
+    think: false
+    num_ctx: 8192
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    max_input_tokens: 6144
+    public: true
+- model_name: ollama:qwen3:4b
+  litellm_params:
+    model: ollama_chat/qwen3:4b
+    timeout: 120
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    api_base: http://golden.invalid:11434
+    num_ctx: 8192
+    think: false
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 6144
+    public: true
+- model_name: openrouter:inclusionai/ling-3.0-flash-fin:free
+  litellm_params:
+    model: openrouter/inclusionai/ling-3.0-flash-fin:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 262144
+    public: true
+- model_name: openrouter:inclusionai/ling-3.0-flash-sante:free
+  litellm_params:
+    model: openrouter/inclusionai/ling-3.0-flash-sante:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 262144
+    public: true
+- model_name: openrouter:nvidia/nemotron-3-super-120b-a12b:free
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 262144
+    public: true
+- model_name: openrouter:nvidia/nemotron-3-ultra-550b-a55b:free
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 1000000
+    public: true
+- model_name: openrouter:poolside/laguna-s-2.1:free
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 262144
+    public: true
 router_settings:
   enable_pre_call_checks: true
   fallbacks:

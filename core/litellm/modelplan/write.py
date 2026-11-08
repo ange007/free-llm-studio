@@ -482,6 +482,9 @@ def assemble(run):
         print("   %s: %d deployment(s) set to %s, num_ctx %d, max_input_tokens %d: %s"
               % (entry["id"], len(changed), entry.get("route_prefix") or entry.get("prefix"), window,
                  window - int((entry.get("adapter") or {}).get("output_reserve") or 0), ", ".join(changed)))
+    # After every rate, cap and local rewrite, so a name carries its deployment's final params: one row per free deployment, `<account>:<model>`, no chain.
+    named = _rows.with_provider_model_rows(cfg)
+    print("   %d provider model name(s) written: one free deployment each, no fallbacks%s" % (len(named), (" (%s ...)" % ", ".join(named[:3])) if named else ""))
     hook_callbacks(cfg)
     for sentence in _rows.proxy_general_settings(cfg):
         print(sentence)

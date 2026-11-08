@@ -325,6 +325,23 @@ def store_name(who):
     return who.entry.store if who.sure else None
 
 
+PUBLIC_SEP = ":"                                  # `<account>:<model>`: a lane group's name never holds it
+
+
+def public_name(who, upstream_id, reg=None):
+    """The name a person gives the gateway to reach ONE deployment: `<account>:<model>`, lower case. The account is the basket (`account_of`), the model
+    is `model_key(...).product`, so two accounts serving one upstream id are two names, and a name is the same after every restart. None for an answer
+    that is not sure, an account with no basket or a route with no model: such a deployment has no public name."""
+    account = account_of(who) if who.sure else None
+    product = model_key(upstream_id, who, reg).product if account else ""
+    return ("%s%s%s" % (account, PUBLIC_SEP, product)).lower() if product else None
+
+
+def is_public_name(name):
+    """True for a name `public_name` made (a lane group and its `-fbN` steps never hold the separator)."""
+    return PUBLIC_SEP in str(name or "")
+
+
 def same(first, second):
     """True when two answers are one account."""
     return first.entry is not None and second.entry is not None and first.entry["id"] == second.entry["id"]

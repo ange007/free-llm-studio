@@ -92,6 +92,21 @@ Then, in a new terminal:
 > llm-claude --lane code     # pin one session to a lane by hand
 ```
 
+### Pick one provider's model by name
+
+A lane chooses for you. To work with one model of one provider, name it: `<account>:<model>`, lower case, one name per free deployment
+(`hetzner:qwen3.8-27b`, `nim:qwen/qwen3.8-27b`; two accounts serving the same upstream id are two names). The account is the provider's
+allowance name, the model is the id without its route prefix. `workstation-key --refresh` on the gateway host grants every such name to the key
+(free deployments only; a paid or subscription deployment has no name and cannot be granted), and `GET /v1/models` with that key lists them.
+
+```bash
+export ANTHROPIC_MODEL=hetzner:qwen3.8-27b        # Claude Code on that one deployment
+opencode --model hetzner:qwen3.8-27b              # opencode and any OpenAI-protocol client: the same string as the model
+```
+
+A name goes to that deployment only: no fallback, no lane chain. When the account is held (its pace, a 429 hold, a spent budget) the answer is a 429 with
+`Retry-After`, never another model - choose another name, or `lane`, to carry on.
+
 That is configuration. The proof that it *routes* is an agent that starts and answers with nothing typed -
 measured 2026-09-08 on this workstation:
 

@@ -10,6 +10,7 @@ import copy
 import json
 import os
 
+import identity
 import lane_chain
 import provider_map
 from gateway_store import prune_chain_links
@@ -121,6 +122,38 @@ def group_windows(cfg):
     return out
 
 
+PUBLIC_KEEPS = ("price_class", "free", "max_input_tokens")       # what a deployment's `model_info` says of itself; the rest is a lane's (its weight, its box, its id)
+
+
+def provider_model_rows(model_list):
+    """One row per distinct free deployment of `model_list`, named `<account>:<model>` (`identity.public_name`), with no lane around it: the row's own params
+    and the marks that say what it is (`PUBLIC_KEEPS`), `public: true`, and no `fallbacks` anywhere - a call on the name goes to that deployment or answers
+    its refusal. Free means the row's stamped `price_class` is `free` (`identity.price_class`): a priced, included or unknown row gets no name, so no key
+    can be granted one. The first row of a name wins (two rows of one account and model are one deployment's copies); sorted by name, so the list
+    does not move when the planner reorders lanes."""
+    reg = provider_map.load().registry
+    found = {}
+    for row in model_list or []:
+        info = row.get("model_info") or {}
+        params = row.get("litellm_params") or {}
+        if info.get("price_class") != identity.FREE or identity.is_public_name(row.get("model_name")):
+            continue
+        name = identity.public_name(identity.of_params(reg, params), params.get("model"), reg)
+        if name and name not in found:
+            kept = {key: info[key] for key in PUBLIC_KEEPS if key in info}
+            found[name] = {"model_name": name, "litellm_params": copy.deepcopy(params), "model_info": dict(kept, public=True)}
+    return [found[name] for name in sorted(found)]
+
+
+def with_provider_model_rows(cfg):
+    """`cfg` with its public rows made again from its lane rows: the old ones are dropped first, so a deployment that left every lane, or went
+    paid, loses its name in the same write. Returns the names now served."""
+    lanes = [row for row in cfg.get("model_list") or [] if not identity.is_public_name(row.get("model_name"))]
+    named = provider_model_rows(lanes)
+    cfg["model_list"] = lanes + named
+    return [row["model_name"] for row in named]
+
+
 def local_context_fallbacks(cfg):
     """Give each model group that has ordinary fallbacks its `context_window_fallbacks`: the other groups of its lane's chain (those before it too: chains are ordered by rating, not window) whose window is LARGER than its own.
 
@@ -195,4 +228,4 @@ def deployments_without_a_key(cfg, speak=print):
     prune_chain_links(cfg)
     return [alias for alias, _model, _name in gone]
 
-__all__ = ['deployments_missing_serving_headers', 'deployments_without_a_key', 'ensure_callback', 'group_windows', 'local_context_fallbacks']
+__all__ = ['deployments_missing_serving_headers', 'deployments_without_a_key', 'ensure_callback', 'group_windows', 'local_context_fallbacks', 'provider_model_rows', 'with_provider_model_rows']

@@ -57,7 +57,11 @@ for _dir in (os.path.dirname(os.path.abspath(__file__)), _LIB):
         break
 import filestore as _fs                                           # noqa: E402
 try:
-    import key_slots                                              # noqa: E402  (the names a provider's several keys go by: `key_twins`)
+    import identity                                               # noqa: E402  (a public name `<account>:<model>` is a deployment, not a lane)
+except ImportError:                                               # pragma: no cover
+    identity = None
+try:
+    import key_slots                                             # noqa: E402  (the names a provider's several keys go by: `key_twins`)
 except ImportError:                                               # pragma: no cover - a host without the library writes rows as they are
     key_slots = None
 
@@ -232,9 +236,9 @@ def link_names(before, lane, members):
 
 # ------------------------------------------------------------------------------------------------ validations
 def lane_names(cfg):
-    """The lane groups a config serves: every `model_name` that is not a `-fbN` step."""
+    """The lane groups a config serves: every `model_name` that is not a `-fbN` step and not a public `<account>:<model>` name (one deployment, no chain)."""
     return {str(e.get("model_name")) for e in (cfg.get("model_list") or [])
-            if not re.search(r"-fb\d+$", str(e.get("model_name")))}
+            if not re.search(r"-fb\d+$", str(e.get("model_name"))) and not (identity and identity.is_public_name(e.get("model_name")))}
 
 
 def emptied_lanes(before, cfg, lanes):
