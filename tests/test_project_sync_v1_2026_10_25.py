@@ -385,6 +385,18 @@ def test_sftp_access_exposes_only_the_listed_projects_from_the_lan_and_off_takes
     assert access.show(runner=system)["password"] == password                       # kept sealed for the next "on"
 
 
+def test_a_project_inside_a_listed_one_is_not_mounted_again(hostlib, tmp_path):
+    # 2026-11-08: `components` and `components/pie-js` both listed; the stubs for the nested mounts left /srv/files/components
+    # non-empty and bindfs refused to mount `components` after a reboot.
+    access = hostlib["projaccess"]
+    root = tmp_path / "projects"
+    for rel in ("components/pie-js", "components/vue-x", "libs/@foundation", "kontrl"):
+        (root / rel).mkdir(parents=True)
+    got = access.wanted(["components", "components/pie-js", "components/vue-x", "libs/@foundation", "kontrl", "kontrl-mobile"], str(root))
+    assert got == ["components", "kontrl", "libs/@foundation"]
+    assert access.wanted(["components/pie-js", "components/vue-x"], str(root)) == ["components/pie-js", "components/vue-x"]
+
+
 def test_a_drop_in_sshd_refuses_is_taken_back(hostlib, tmp_path, monkeypatch):
     access = hostlib["projaccess"]
     monkeypatch.setattr(access, "DROPIN", str(tmp_path / "50.conf"))

@@ -99,8 +99,12 @@ def our_mounts():
 
 
 def wanted(projects, root):
-    """The listed projects that may be exposed: a name of the project shape (no dot-directory, no `..`) whose directory is there."""
-    return sorted(p for p in projects or () if NAME.match(p) and ".." not in p and os.path.isdir(os.path.join(root, p)))
+    """The listed projects that may be exposed: a name of the project shape (no dot-directory, no `..`) whose directory is there, and
+    not inside another listed one - that one's mount already shows it. 2026-11-08: `components` and `components/pie-js` were both
+    listed; the chroot stubs made for the nested mounts left /srv/files/components non-empty, so after a reboot bindfs refused to
+    mount `components` at all ("fuse: mountpoint is not empty")."""
+    present = [p for p in projects or () if NAME.match(p) and ".." not in p and os.path.isdir(os.path.join(root, p))]
+    return sorted(p for p in present if not any(p.startswith(q + "/") for q in present if q != p))
 
 
 def _password(runner):
