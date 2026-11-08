@@ -518,7 +518,7 @@ def _put_back(cid, row, projects, branch):
     was put back; a tree that cannot be re-added leaves it paused (its place then lapses as any silent room's does)."""
     ok, why = _git.ensure_task_tree(_git.task_home(cid, row), projects, branch)
     if not ok:
-        _common.log("передача:", "%s: дерево не повернулось - кімната лишається на паузі: %s" % (str(cid)[:8], str(why)[:120]))
+        _common.log("handover:", "%s: its tree did not come back - the room stays paused: %s" % (str(cid)[:8], str(why)[:120]))
         return False
     _resume_quietly(cid)
     _restore_claims(cid, projects)

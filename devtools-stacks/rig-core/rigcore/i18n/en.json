@@ -365,6 +365,8 @@
  "lanes.repeat_split": "Two rooms of this task failed the same way: {why}. It will be cut into smaller stages, each with its own check; no new room opens on the same brief.",
  "lanes.stage_not_cut": "the splitter cannot cut this stage's file (a stage-0 carry, run_whole or the splitter is off): edit the brief or press \"let the lead split again\"",
  "lanes.ladder_split": "The task's ladder: the code level and the strong review level were rejected. The task will be split into stages (s0 «make the check» and steps), no new room will open for it: {why}.",
+ "merge.review_ok_stale": "the review approval is not valid on this head (rounds: {rounds}, nobody asked for changes) - a new review is needed",
+ "merge.review_changes": "the review asked for changes (rounds: {rounds}) and gave no approval",
  "merge.carried": "This stage-0 room is approved but is not merged on its own: its red test is carried to the last stage of the split, which merges this approved head, and both reach the base together. ({why})",
  "merge.carry_missing": "This is the last stage of a split, and its stage-0 test of {stage0} has no approved head any more: it waits until stage 0 is approved again.",
  "merge.no_task": "Not merged: room {room} works branch `{branch}` for a task, but no record of its lineage (inherit_of, task_of, review_of, conflict_of) and no canvas tag names that task, so the merge would leave the task file open and the dispatcher would go on opening rooms. Write `task: <slug>` into the room's goal record (or its ancestor's) and merge again.",

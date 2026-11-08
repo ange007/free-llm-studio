@@ -491,8 +491,8 @@ def merge_gate(cid):
                                "це не заперечення, просто порожня відповідь" % rounds)
             if row.get("review_verdict") != _findings.VERDICT_CHANGES:
                 # the last counted verdict was not `changes` (an `ok` whose approval was dropped, a diagnosis): nobody asked for changes
-                return _shut_with(_code.NEEDS_REVIEW, "схвалення рев'ю не чинне на цій голові (кіл: %d, правок ніхто не просив) - потрібне нове рев'ю" % rounds)
-            return _shut_with(_code.NEEDS_REVIEW, "рев'ю просило правки (кіл: %d) і схвалення не давало" % max(review_changes_rounds(row), 1))
+                return _shut_with(_code.NEEDS_REVIEW, _i18n.t("merge.review_ok_stale", rounds=rounds))
+            return _shut_with(_code.NEEDS_REVIEW, _i18n.t("merge.review_changes", rounds=max(review_changes_rounds(row), 1)))
         return _shut_with(_code.NEEDS_REVIEW, "рев'ю не проходило - без нього злиття немає")
     stale = review_approval_stale(cid, row)
     if stale:
