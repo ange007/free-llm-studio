@@ -3,7 +3,7 @@
 
 Design: docs/research/2026-09-30-test-slots.md; the runners are the toolchain packs' (docs/design/2026-10-25-toolchain-packs.md).
 
-  proj-test <project> <suite> --slot <key> [--branch <ref>] [--in <worktree-path>] [--json] [--arg A]
+  proj-test <project> <suite> [--slot <key>] [--branch <ref>] [--in <worktree-path>] [--json] [--arg A]
             [--spec <file>]... [--grep <title pattern>]      (e2e suites only)
 
 Which runner runs a suite is said by the toolchain packs the project resolves to (read from the canonical checkout: its
@@ -138,6 +138,14 @@ def in_slot(project, pdir, key, branch, in_worktree, json_out, pack, suite, body
     return rc
 
 
+def default_slot(branch, in_worktree):
+    """The slot when none is named: one per branch (or worktree), so a branch's typecheck, unit and e2e share one tree and one build.
+    2026-11-08: an agent named a new slot per suite (uid6c, uid6u, uid6e, uid6sf), and each built the whole project again."""
+    source = os.path.basename(os.path.normpath(in_worktree)) if in_worktree else (branch or "base")
+    slug = "".join(c if c.isalnum() else "-" for c in source.lower()).strip("-")
+    return ("b-" + slug)[:40].rstrip("-") or "b-base"
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in slotenv.LIFECYCLE_VERBS:
@@ -146,7 +154,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="proj-test")
     p.add_argument("project")
     p.add_argument("suite")
-    p.add_argument("--slot", required=True, dest="key")
+    p.add_argument("--slot", dest="key", help="the slot; default: one per branch (or worktree), so every suite of a branch shares one tree and one build")
     p.add_argument("--branch")
     p.add_argument("--in", dest="in_worktree")
     p.add_argument("--json", action="store_true")
@@ -154,6 +162,7 @@ def main(argv=None):
     p.add_argument("--grep")
     p.add_argument("--arg", default="", help="the suite's argument (flutter344 unit: a test file; node22 script: a script name)")
     a = p.parse_args(argv)
+    a.key = a.key or default_slot(a.branch, a.in_worktree)
     narrow = {"spec": a.spec, "grep": a.grep} if (a.spec or a.grep) else None
 
     import packnode

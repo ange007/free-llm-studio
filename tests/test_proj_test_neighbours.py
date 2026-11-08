@@ -175,3 +175,12 @@ def test_a_node_suite_of_a_project_without_package_json_or_on_another_runner_is_
     with pytest.raises(pt.packnode.Refused):
         pt.packnode.run_suite(pt.root, os.path.join(pt.root, "components", "pie-js"), str(tmp_path), "unit", "k1", narrow={"grep": "x"})
     assert "packnode" in sys.modules
+
+
+def test_with_no_slot_named_every_suite_of_a_branch_shares_one_slot(pt):
+    # 2026-11-08: an agent named a new slot per suite (uid6c, uid6u, uid6e, uid6sf) and each built the whole project again.
+    mod = pt
+    assert mod.default_slot("fix/ui-columns-1108", None) == "b-fix-ui-columns-1108"
+    assert mod.default_slot(None, None) == "b-base"
+    assert mod.default_slot(None, "/opt/data/projects/.agent-trees/pie-js-ui6/") == "b-pie-js-ui6"
+    assert len(mod.default_slot("x" * 80, None)) <= 40

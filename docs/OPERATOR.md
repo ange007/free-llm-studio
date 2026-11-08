@@ -3024,6 +3024,15 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   failures. `--spec` and `--grep` exist in `proj-test` (verified).
 - Apply: put it in the brief from the start.
 
+### One slot per branch, one build per change
+- Rule: a branch's suites (typecheck, unit, e2e) run in ONE slot - give no `--slot` (proj-test then uses `b-<branch>`) or always the
+  same one - and one after another; a project's e2e script builds only when its build inputs changed (pie-js:
+  `scripts/build-if-stale.mjs`, a fingerprint stamp in the tree's own `dist`).
+- Why: 2026-11-08 an agent took a new slot per suite (uid6c, uid6u, uid6e, uid6sf) and pie-js's `test:e2e` rebuilt everything on every
+  run: a narrowed e2e was 261 s, of which the tests were ~100 s; the same run on an unchanged tree is now 29 s.
+- Apply: briefs say "no --slot, or one slot for all your runs"; a project whose e2e script always rebuilds gets the same
+  build-if-stale step (fingerprint of the build inputs, stamp inside its own output directory, never a shared cache).
+
 ### A component's merge gate runs its desktop e2e (`rigcore.gate.e2e`, 2026-10-23)
 - Rule: a component whose own `package.json` has a `test:e2e` script is gated by its unit suite AND, once that is not red, by its desktop e2e in the
   tree the gate measures - the branch as it would land, `gate.landing` (`sk-run e2e <component> <spec,spec...> --in=<tree>`, serverkit `run_e2e`): one verdict, one line (`npm: ... | e2e: ...`), one record
