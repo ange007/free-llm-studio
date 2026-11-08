@@ -29,7 +29,7 @@ HOLD_CODES = (("not ready for the queue:", "not_ready"),         # first: the se
               ("working there (limit", "project_busy"), ("there ended in error", "project_error"),
               ("project-caused-refused", "project_backoff"), ("not a git repository", "no_git"),
               ("git will not answer", "git_error"), ("no commit to branch from", "no_commit"),
-              (" is on it", "room_on_it"),
+              (" is on it", "room_on_it"), ("already merged this task into the base", "stage_merged"),
               ("the bridge's look at its tree is not recorded", "audit_unknown"), ("ended on a red base", "base_red_cooloff"), ("cool-off", "cooloff"),
               ("on review:", "on_review"), ("waiting for its merge:", "merge_pending"),
               ("no evidence file path", "overlap_unknown"), ("changed files could not be read", "overlap_unread"),

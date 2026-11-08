@@ -106,6 +106,7 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "git_error": "git will not answer here (timeout)",
     "no_commit": "no commit to branch from - a room needs its own worktree",
     "room_on_it": "room 4fa9bb5f is on it",
+    "stage_merged": "room c94ddfa8 already merged this task into the base (branch task/x): it gets no second room - edit the file or move it back to open to re-open it",
     "audit_unknown": "what room b803a76e left cannot be read yet (the bridge's look at its tree is not recorded or unreadable) - it is read again every pass",
     "check_rig_unmeasured": "the task check could not be run (the rig's fault); it is measured again, and nothing is re-sent meanwhile",
     "fix_round_pending": "the room's gate is red: its fix round comes first, no new room is sent meanwhile",

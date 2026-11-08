@@ -14,6 +14,7 @@ import rigcore.common.cooloff as _cooloff
 import rigcore.common.editsig as _editsig
 import rigcore.common.holds as _holds
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergedstage as _mergedstage
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.settings as _settings
@@ -82,6 +83,26 @@ def same_task_cooloff(project, task, ago_h, row, judged=None):
                                  fix_startable=startable, moved=attempt_moved(rows, project, task, cleared))
 
 
+def _reopened_at(tasks_dir, task):
+    """The epoch the OPEN file of `task` was last committed (added, edited or moved back from `done/`); its mtime when git has no commit for it (a file
+    written and not yet committed); 0.0 when neither can be read."""
+    path = os.path.join(tasks_dir, task + ".md")
+    root = os.path.dirname(os.path.dirname(os.path.dirname(tasks_dir)))
+    said = _branches._git_quiet(root, "log", "-1", "--format=%ct", "--", os.path.relpath(path, root)).strip()
+    try:
+        return float(said) if said else os.path.getmtime(path)
+    except (ValueError, OSError):
+        return 0.0
+
+
+def merged_stage_hold(project, task):
+    """The one line that holds `task` because an earlier attempt of it already merged (`common.mergedstage`), "" when nothing does: no second room for a
+    stage the base already has (2026-11-08: two stages merged twice)."""
+    tasks_dir = os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS")
+    return _mergedstage.hold(_taskstate.run_read("rows"), project, task, _taskfile.task_place(tasks_dir, task),
+                             lambda: _reopened_at(tasks_dir, task))
+
+
 def judge_task(project, row, audit, recent, state, holding=None):
     """(True, "", "") if a machine may pick this task, else (False, the sentence that says why not, a
     category).
@@ -105,6 +126,10 @@ def judge_task(project, row, audit, recent, state, holding=None):
     if _rooms.room_still_holds(room_row, str(row.get("recommended_cid") or "")):
         return False, "room %s is on it" % (str(room_row.get("cid") or room_row.get("room_id") or "")[:8]
                                             or "?"), "held"
+
+    already = merged_stage_hold(project, task)
+    if already:
+        return False, already, "other"
 
     # The owner's turn, not a room's: a parked task (a failing branch is not handed on) and a branch already green, reviewed and
     # unmerged. Both cost rooms and tokens for nothing (2026-10-06: 538M prompt tokens in 48 h, no merge).
