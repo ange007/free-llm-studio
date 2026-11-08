@@ -22,6 +22,16 @@ preview_branch_tree() {
   fi
   printf '%s\n' "$dir"
 }
+# preview_branch_sha <canonical dir> <branch name>: the head of a local branch of the project, so `preview <project> <branch>` serves any
+# branch (a spike, an operator's fix branch) as a disposable tree, not only a room's. Prints the sha, or fails for a name git would not
+# take as a branch or that names none. 2026-11-07: with no way to preview a branch by name, an agent replaced pie-js-demo (the demo that
+# follows the base) with a stack serving its spike tree, and the owner looked at the spike for a day.
+preview_branch_sha() {
+  local canon="$1" name="$2"
+  case "$name" in ""|-*|*..*) return 1 ;; esac
+  git -c safe.directory='*' -C "$canon" check-ref-format --branch "$name" >/dev/null 2>&1 || return 1
+  git -c safe.directory='*' -C "$canon" rev-parse --verify --quiet "refs/heads/$name^{commit}" 2>/dev/null
+}
 # preview_tree_remove <tree dir>: only a disposable tree of this scheme (.worktrees/pv-<12 hex>/<leaf>) is ever removed.
 preview_tree_remove() {
   local dir="$1" top

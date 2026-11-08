@@ -606,7 +606,10 @@ def serve_for(name: str, subdir: str = "", minutes: int = 20, kind: str = "", re
     - a room's branch before it is merged: `serve_for("pie-js", ref="<worktree-id>", minutes=60)` -
       the room's tree built and served with the project's compose.demo.yaml (a unique id prefix is
       enough); the answer carries the URLs and `EXPIRES:`.
-    - a project's own demo: `serve_for("pie-js-demo", minutes=30)`.
+    - any branch of a project, by name or by its 40-hex head: `serve_for("pie-js", ref="spike/fabric-objects", minutes=60)` -
+      its head checked out into a disposable tree, built the same way, removed with the stack.
+    - a project's own demo: `serve_for("pie-js-demo", minutes=30)`. `<project>-demo` follows the project's base branch by
+      itself; never remove it or replace it with another tree - show a branch with `ref=` instead.
     - a directory as it is: `serve_for("crop-look", "components/vue-image-crop/dist", 20)`
       (`kind`: static = nginx, the default; php = `php -S`).
     When the time is up the app host removes the stack, its route and its mDNS name; `remove_app(name)`
@@ -625,7 +628,7 @@ def serve_for(name: str, subdir: str = "", minutes: int = 20, kind: str = "", re
         if subdir or kind:
             return {"app": name, "command": "", "exit_code": None, "output": "",
                     "error": "ref previews a project's own demo: give the project and the ref, no subdir or kind"}
-        if not all(c.isalnum() or c in "._-" for c in ref):
+        if not all(c.isalnum() or c in "._-/" for c in ref) or ".." in ref or ref.startswith(("/", "-")):
             return {"app": name, "command": "", "exit_code": None, "error": "bad ref: %s" % ref, "output": ""}
         return _remote("preview", name, ref, "", 0, "", minutes)
     if subdir and not kind:

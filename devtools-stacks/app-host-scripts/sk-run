@@ -261,22 +261,27 @@ fi
 PREVIEW_SRC=""; PREVIEW_CANON=""; PREVIEW_PROJECT=""; PV_DISPOSABLE=""
 if [ "$verb" = "preview" ]; then
   [ -n "$app" ] && [ -n "$arg" ] && [ -z "$arg2" ] ||
-    deny "preview takes <project> <worktree-id> [--for=<N>m]"
+    deny "preview takes <project> <worktree-id | branch | 40-hex sha> [--for=<N>m]"
   { name_ok "$app" && is_project_app "$app"; } || deny "unknown project '$app'"
-  case "$arg" in *[!a-zA-Z0-9._-]*|.|..|*..*) deny "bad worktree id" ;; esac
+  case "$arg" in *[!a-zA-Z0-9._/-]*|.|..|*..*|/*|-*) deny "bad worktree id or branch" ;; esac
   PREVIEW_CANON="$(app_source "$app")"
   pv_root="$WT_ROOT"
   pv_key="$arg"
   pv_dir=""
   if [ ! -d "$pv_root/$pv_key" ]; then
-    pv_matches=$(ls -d "$pv_root/$pv_key"* 2>/dev/null | wc -l)
-    if [ "$pv_matches" = "0" ] && [ ${#pv_key} -eq 40 ]; then
-      # No tree of that id, and the id is a full commit sha: the room's tree is gone, so its branch head is checked out into a
+    pv_matches=0
+    case "$pv_key" in */*) : ;; *) pv_matches=$(ls -d "$pv_root/$pv_key"* 2>/dev/null | wc -l) ;; esac
+    pv_sha=""
+    if [ "$pv_matches" = "0" ]; then
+      # No tree of that id: a full commit sha (the room's tree is gone) or a branch of the project is checked out into a
       # disposable tree for the build (removed with the stack). The guarantee stays "the demo builds at this head".
-      pv_dir="$(preview_branch_tree "$PREVIEW_CANON" "$pv_key")" || deny "no tree '$pv_key' and that commit cannot be checked out of $PREVIEW_CANON"
-      PV_DISPOSABLE="$pv_dir"; pv_key="pv-${pv_key:0:12}"
+      if [ ${#pv_key} -eq 40 ]; then pv_sha="$pv_key"; else pv_sha="$(preview_branch_sha "$PREVIEW_CANON" "$pv_key")" || pv_sha=""; fi
+    fi
+    if [ -n "$pv_sha" ]; then
+      pv_dir="$(preview_branch_tree "$PREVIEW_CANON" "$pv_sha")" || deny "no tree '$pv_key' and that commit cannot be checked out of $PREVIEW_CANON"
+      PV_DISPOSABLE="$pv_dir"; pv_key="pv-${pv_sha:0:12}"
     else
-      [ "$pv_matches" = "1" ] || deny "worktree id '$pv_key' matches $pv_matches trees - be exact"
+      [ "$pv_matches" = "1" ] || deny "'$pv_key' matches $pv_matches trees and is no branch of $app - be exact"
       pv_key="$(basename "$(ls -d "$pv_root/$pv_key"* 2>/dev/null)")"
     fi
   fi

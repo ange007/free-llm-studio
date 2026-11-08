@@ -110,7 +110,7 @@ def test_the_sweep_removes_an_unclaimed_old_tree_and_keeps_one_a_stack_names(hos
 
 def test_the_preview_verb_uses_the_branch_tree_and_records_it_on_the_stack():
     text = skrun_src.text()
-    assert 'preview_branch_tree "$PREVIEW_CANON" "$pv_key"' in text
+    assert 'preview_branch_tree "$PREVIEW_CANON" "$pv_sha"' in text and 'preview_branch_sha "$PREVIEW_CANON" "$pv_key"' in text
     assert 'echo "$PV_DISPOSABLE" > "$STACKS/$name/$PV_TREE_MARK"' in text
     assert 'preview_tree_remove "$(cat "$where/$PV_TREE_MARK"' in text and "preview_trees_sweep\n" in text
 
@@ -193,3 +193,14 @@ def test_a_head_that_is_not_a_full_sha_is_never_sent_as_a_ref(bridge):
     store["preview"]["head"] = "c16b71e"
     bridge.module.card_build_preview("cid")
     assert len(calls) == 1 and store["preview"]["state"] == "refused"
+
+
+@LINUX
+def test_a_branch_name_resolves_to_its_head_so_any_branch_can_be_previewed(host):
+    # 2026-11-08: with no preview by branch name, an agent replaced pie-js-demo with a stack serving its spike tree.
+    tmp, proj, sha = host
+    out = _run(tmp, 'preview_branch_sha "%s" task/x' % proj)
+    assert out.returncode == 0 and out.stdout.strip() == sha, out.stderr
+    for bad in ("nope", "../etc", "-x", "task/../main", ""):
+        out = _run(tmp, 'preview_branch_sha "%s" "%s"' % (proj, bad))
+        assert out.returncode != 0 and not out.stdout.strip(), bad
