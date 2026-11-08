@@ -1,3 +1,3 @@
-commit 9384b75903d4a6a7330ece85deec7e06f8901d0b
-tree 35ddc7710d9768ade9ed125c4e2cce705cd0e12a
-subject gateway: one name per free deployment, <account>:<model>, past the lanes
+commit 32dd52a00c903e7910fd6816ac5c56752fd22741
+tree caec40a95534639e517edd2e8fd5ddaf8601be9d
+subject modelplan: chain, evidence and ordering under the size limit (start_weights, heads); reader_bar docstring
