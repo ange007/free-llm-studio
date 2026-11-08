@@ -44,6 +44,17 @@ import yaml
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+
+class PanelServer(ThreadingHTTPServer):
+    """A client that hangs up before its answer is written (a probe's --max-time, the bridge's timeout, a closed page) is not a
+    server error: no traceback for it. 2026-11-08: 17 BrokenPipeError tracebacks in an hour, each counted as a failure by rig-ship's
+    verify, so every ship that restarted the panel failed its first verify."""
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
 # One identity for every outbound request in this process. `urllib` otherwise announces
 # `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
 # that works. Installed as the default opener so helper functions get it too.
@@ -3207,7 +3218,7 @@ def serve_tls():
         # Its own handler class, so a request can say which listener it arrived on without
         # inspecting the socket. Everything else about it is Handler.
         secure_handler = type("SecureHandler", (Handler,), {"secure": True})
-        server = ThreadingHTTPServer(("0.0.0.0", TLS_PORT), secure_handler)
+        server = PanelServer(("0.0.0.0", TLS_PORT), secure_handler)
         server.socket = context.wrap_socket(server.socket, server_side=True)
     except Exception as error:                                         # noqa: BLE001
         print("https did not start: %s" % str(error)[:160], flush=True)
@@ -3252,4 +3263,4 @@ if __name__ == "__main__":
     if _rigcore_packforms is not None:         # a toolchain pack's sandbox check followed while no page looks, so its card reaches the inbox
         threading.Thread(target=_rigcore_packforms.pack_poll_loop, daemon=True, name="pack-checks").start()
     _nudge.serve_nudges_here()                  # this process owns the dispatcher unit: its own events schedule a pass directly
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    PanelServer(("0.0.0.0", PORT), Handler).serve_forever()
