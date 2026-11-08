@@ -197,6 +197,16 @@ def tool_output_text(events):
     return squash(" ".join(found))
 
 
+def measured_run_text(row, head):
+    """The lines of the bridge's OWN green runs of `head` on a goal record (`test_line`, `check_line`), squashed: a place a `done`'s acceptance quote
+    may come from beside the room's tool outputs (2026-11-08: four good `done`s were refused over a quote the bridge's green run of that head
+    carries). A red run, one of another head or an unmeasured one adds nothing (`common.runverdict`)."""
+    row = row or {}
+    lines = [row.get(line) for line, verdict in (("test_line", _runverdict.suite_verdict), ("check_line", _runverdict.task_check_verdict))
+             if verdict(row, head)[0] == _runverdict.GREEN]
+    return squash(" ".join(str(line) for line in lines if line))
+
+
 def quote_problem(quote, haystack):
     """Why a `done`'s acceptance_quote is not a result ("" when it is, or there is nothing to check): it is not in any output of
     the room's own tool calls (`haystack`, from `tool_output_text`), or it promises a pass ("would pass") that no output shows.
@@ -283,4 +293,4 @@ def choose_base(target, tip, best, why):
                                                              tip=_fails(tip_failed)))}
 
 
-__all__ = ['BAD_OUTCOMES', 'NOT_REACHED', 'attempt_ended_badly', 'choose_base', 'done_claim_code', 'done_claim_problem', 'run_failed_count', 'run_problem', 'OUTCOME_MARKER', 'OUTCOME_STATES', 'OUTCOME_TOOL', 'OUTCOME_TOOL_NAMES', 'OUTCOME_TOOL_SPEC', 'outcome_tool_call', 'render_outcome_section']
+__all__ = ['BAD_OUTCOMES', 'NOT_REACHED', 'attempt_ended_badly', 'choose_base', 'done_claim_code', 'measured_run_text', 'done_claim_problem', 'run_failed_count', 'run_problem', 'OUTCOME_MARKER', 'OUTCOME_STATES', 'OUTCOME_TOOL', 'OUTCOME_TOOL_NAMES', 'OUTCOME_TOOL_SPEC', 'outcome_tool_call', 'render_outcome_section']

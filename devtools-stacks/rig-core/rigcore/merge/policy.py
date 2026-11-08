@@ -465,7 +465,21 @@ def review_changes_rounds(row):
     return sum(1 for v in log if v == _findings.VERDICT_CHANGES)
 
 
+def _with_words(allowed, why):
+    """`(allowed, why)` where a refusal always has a sentence and a code: a sub-gate that said no without words (2026-11-08: ten finished rooms
+    published `merge_ok` false and no `merge_why`) gets the catalogue's line `merge.no_reason`, under the code it came with (`OTHER` when none)."""
+    if allowed or str(why or "").strip():
+        return allowed, why
+    return False, _code.GateWhy(_i18n.t("merge.no_reason"), getattr(why, "code", "") or _code.OTHER)
+
+
 def merge_gate(cid):
+    """`_gate_answer` with every refusal worded (`_with_words`): the one door, so the button, the command, the watchdog and the published gate
+    all read a sentence."""
+    return _with_words(*_gate_answer(cid))
+
+
+def _gate_answer(cid):
     """What the gate would say if every room were mergeable alone: the old `merge_allowed`, kept whole. A stage-0 room that passes it is
     approved to be CARRIED to the last stage (`merge_verdict`), not merged. Returns (may, reason); a refusal's reason is a
     `common.mergecode.GateWhy`: the sentence, with the code (`.code`) of what refused.

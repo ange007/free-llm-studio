@@ -111,13 +111,17 @@ def reject_done_over_bad_run(cid, key=""):
 
 def quote_problem_of(cid, state, quote):
     """Why a `done`'s acceptance_quote is not a result ("" when it is, or the outcome is not `done`): checked against what the
-    room's own tool calls printed. When those cannot be read, only the "would pass" rule applies."""
+    room's own tool calls printed, or the bridge's own green run line of the same head (`outcome.measured_run_text`). When the outputs cannot be
+    read, only the "would pass" rule applies."""
     if state != "done":
         return ""
     try:
         haystack = _outcome.tool_output_text(_canvas.fetch_events(cid, kinds=["ObservationEvent"], limit=400))
     except Exception:                                            # noqa: BLE001
         haystack = None
+    if haystack is not None:
+        row = _records.recall_goal(cid) or {}
+        haystack = "%s %s" % (haystack, _outcome.measured_run_text(row, _git.row_head(cid, row)))
     return _outcome.quote_problem(quote, haystack or None)
 
 

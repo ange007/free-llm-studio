@@ -369,6 +369,7 @@
  "merge.review_changes": "the review asked for changes (rounds: {rounds}) and gave no approval",
  "merge.carried": "This stage-0 room is approved but is not merged on its own: its red test is carried to the last stage of the split, which merges this approved head, and both reach the base together. ({why})",
  "merge.carry_missing": "This is the last stage of a split, and its stage-0 test of {stage0} has no approved head any more: it waits until stage 0 is approved again.",
+ "merge.no_reason": "The merge gate is shut and its refusal named no reason: the rig reads the gate again on the next pass.",
  "merge.no_task": "Not merged: room {room} works branch `{branch}` for a task, but no record of its lineage (inherit_of, task_of, review_of, conflict_of) and no canvas tag names that task, so the merge would leave the task file open and the dispatcher would go on opening rooms. Write `task: <slug>` into the room's goal record (or its ancestor's) and merge again.",
  "merge.heir_ok_carried": "Not merged: the approval on room {room}'s record came down from {parent}, which it continues, not from a review of this room: no review of its own has judged head {head}. Have that head reviewed (a review of it must pass), or overrule the verdict yourself.",
  "merge.heir_rejected_head": "Not merged: head {head} was rejected by the review of {parent}, a room that {room} continues, and no review of {room} has approved this head since. Have it reviewed again (a review of it must pass), or overrule the verdict yourself.",
