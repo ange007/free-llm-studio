@@ -52,6 +52,7 @@
  "HEAD_COUNT": {
   "readers": [
    "_hold",
+   "_lighter_provider",
    "plan_lane",
    "provider_headroom"
   ],
@@ -96,7 +97,7 @@
    "floor_reason"
   ],
   "writers": [
-   "one_head_per_provider",
+   "_roomier_provider",
    "plan_lane"
   ]
  },

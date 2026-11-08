@@ -240,13 +240,14 @@ def test_with_no_lead_marked_the_lane_is_the_strongest_free_models_by_rating_and
     for gone in ("no-tools", "tiny-context", "dead-route", "grq/fast-one", "or-priced", "oc-"):
         assert gone not in joined, gone
     # a 300 s timeout per call on the lane and its links; every other row keeps its own
-    timeouts = {e["model_name"]: e["litellm_params"]["timeout"] for e in cfg["model_list"]}
+    # a provider model name (`<account>:<model>`, 1145cc027) is a deployment, not a lane row: it carries its deployment's own params, the lead lane's 300 s included
+    timeouts = {e["model_name"]: e["litellm_params"]["timeout"] for e in cfg["model_list"] if not (e.get("model_info") or {}).get("public")}
     assert {timeouts[n] for n, _m in lead} == {300}
     assert {t for n, t in timeouts.items() if not n.startswith("lead")} == {120}
     assert {"lead": [n for n, _m in lead][1:]} in cfg["router_settings"]["fallbacks"]
     assert cfg["litellm_settings"]["callbacks"][0] == "lead_gate.handler"
     # and the room lanes still deny the model the lead lane uses
-    assert "slow-genius" not in json.dumps([e for e in cfg["model_list"] if not e["model_name"].startswith("lead")])
+    assert "slow-genius" not in json.dumps([e for e in cfg["model_list"] if not e["model_name"].startswith("lead") and not (e.get("model_info") or {}).get("public")])
     # unchanged routing: the planner without the lane writes exactly the same code and plan lanes
     _module2, before = _run(tmp_path, monkeypatch, capsys, "off", _pol(), lead_off=True)
     for lane in ("code", "plan"):
@@ -289,7 +290,8 @@ def test_a_lead_only_provider_never_enters_a_room_lane(tmp_path, monkeypatch, ca
     _module, cfg = _run(tmp_path, monkeypatch, capsys, "only", pol)
     lead = [m for _n, m in _rows(cfg, "lead")]
     assert lead[0] == "openrouter/vendor/or-free:free", lead               # its own model heads the lane
-    outside = [e["litellm_params"]["model"] for e in cfg["model_list"] if not e["model_name"].startswith("lead")]
+    # the room lanes only: a provider model name (`<account>:<model>`, 1145cc027) is no lane
+    outside = [e["litellm_params"]["model"] for e in cfg["model_list"] if not e["model_name"].startswith("lead") and not (e.get("model_info") or {}).get("public")]
     assert outside and all(m.startswith("nvidia_nim/") for m in outside), outside
 
 

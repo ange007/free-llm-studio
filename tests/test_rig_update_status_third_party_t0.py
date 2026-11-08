@@ -121,11 +121,14 @@ def test_the_canvas_row_says_behind_when_the_pin_is_older_than_the_settled_relea
     monkeypatch.setattr(ru, "settle_days", lambda where=None: 7)
     pin = {"stack": "agent-canvas", "repo": "ghcr.io/openhands/agent-canvas", "digest": "sha256:" + "9" * 64}
     old = {"version": "1.21.0", "created": ago(60)}
-    rows = [("1.33.0", ago(9), "https://rel/1.33.0"), ("1.34.0", ago(1), "https://rel/1.34.0")]
+    # canvas_row settles against the real clock: the release ages are measured from it, not from the frozen NOW of the other tests
+    def real(days):
+        return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days, hours=1)).isoformat()
+    rows = [("1.33.0", real(9), "https://rel/1.33.0"), ("1.34.0", real(1), "https://rel/1.34.0")]
     row = ru.canvas_row({"component": "agent-canvas", "host": "CT 109"}, pin, old, rows, lambda tag: triple())
     assert row["behind"] == 1 and row["stale"] is True and row["latest"].startswith("1.33.0 ")
     assert row["installed"].startswith("1.21.0 ") and row["target"] == D1
-    same = ru.canvas_row({"component": "agent-canvas", "host": "h"}, dict(pin, digest=D1), {"version": "1.33.0", "created": ago(9)},
+    same = ru.canvas_row({"component": "agent-canvas", "host": "h"}, dict(pin, digest=D1), {"version": "1.33.0", "created": real(9)},
                          rows, lambda tag: triple())
     assert same["behind"] == 0 and not same["stale"]
 

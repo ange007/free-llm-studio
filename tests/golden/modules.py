@@ -36,7 +36,7 @@ MODULES = {
     "evidence": """_reliability_daily _reliability_days _reliability_rate reliability_record reliability_legend reliability_of latency_record
         head_p95_limit slow_tail late_routes _slow_by_p95 latency_text _big_bench confirmed_by_probe big_for tools_evidence big_latency
         big_unusable health_record health_factor resting stored_probe _probe_fresh StoredProbes probe_verdict probe_failure_kind answer_share
-        head_evidence_hours answer_evidence answered_now _spend_log_successes link_evidence observed_capacity
+        head_evidence_hours answer_evidence answered_now _served_days _spend_log_successes link_evidence observed_capacity
         raise_capacity_by_observation route_measured audition_refused _policy_number learned_row _find_row""",
     "limits": """deny_names route_key entry_request_cap per_minute_limits limit_of rpm_levels effective_rpm model_limit request_cap_of
         request_caps_on_deployments share_account_rates chain_rank deployment_key capacity_for
@@ -53,7 +53,7 @@ MODULES = {
     "ordering": """fast_second relax_first lane_head_bound over_lane_bound head_blocked head_order measured_p95 p95_rank banded
         below_floor_head slow_over_weak floor_reason single_shot_order busy_fallback volume_reserve previous_position _read_live_lanes
         live_members live_since stable_key lead_penalty lane_booking_share lane_booking head_gaps measured_head_first lead_reasons
-        chain_penalty smart_first spread_providers one_head_per_provider _route_of tail_of""",
+        chain_penalty smart_first spread_providers _route_of tail_of""",
     "outcome_rank": """""",
     "lane_order": """quality_order""",
     "candidates": """""",
@@ -62,6 +62,8 @@ MODULES = {
     "served": """model_family read_served demote_non_serving_head lane_degraded _dominant_rating served_view write_guard""",
     "stability": """_widen_ok widen_blocker widen_lane widen_report widen_notice settle_ties head_failed clearly_better clearly_faster
         hold_head member_dead hold_members parse_urgent urgent_order may_lead""",
+    "start_weights": """weights shares words""",
+    "heads": """one_head_per_provider""",
     "chain": """chain_for candidates select tail finish plan_lane PASSES _score_the_top _cut_midchain _reorder _widen _settle _hold _serve _audition _one_per_model _book""",
     "audition": """measured_candidates audition_candidates add_auditions""",
     "writer": """stepped_off load_stepped_off step_off_routes write_stepped_off _twin_fits twin_first leading_deployments lead_rank

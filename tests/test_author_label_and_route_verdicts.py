@@ -106,19 +106,24 @@ def test_the_old_label_was_the_whole_room_dominant_model(tmp_path):
         assert old.author_model("c1", SECOND, TIERS, rows_fn=lambda alias: ROWS) == (NEM, "spend")
 
 
+def answering(ind, pick):
+    """The model that answers a pick: the chain reader when the head is not who answers (d9d87f6f0, efec8b9ca: the reviewer room walks past an author head)."""
+    return ind.canonical(pick.get("chain_reader") or pick["model"], INDEX)
+
+
 def test_the_reviewer_differs_from_every_model_with_a_real_share(ind):
     alone = ind.choose_reviewer_lane(NEM, TIERS, INDEX)
     assert alone["lane"] == "strong" and alone["model"] == KIMI
     mixed = ind.choose_reviewer_lane(NEM, TIERS, INDEX, also_authors=[KIMI])
-    assert mixed["model"] != KIMI and mixed["same_model"] is False
+    assert answering(ind, mixed) != ind.canonical(KIMI, INDEX) and mixed["same_model"] is False
     # the same model under the other lane's spelling is still the author
-    assert ind.choose_reviewer_lane("kimi-k3", TIERS, INDEX, also_authors=[NEM])["model"] != KIMI
+    assert answering(ind, ind.choose_reviewer_lane("kimi-k3", TIERS, INDEX, also_authors=[NEM])) != ind.canonical(KIMI, INDEX)
 
 
 def test_pick_for_task_judges_independence_by_the_served_mix_and_returns_the_shares(ind):
     pick = ind.pick_for_task("c1", {}, tiers=TIERS, index=INDEX, rows_fn=lambda alias: ROWS)
     assert pick["author_model"] == NEM and pick["author_shares"] == {NEM: 0.625, KIMI: 0.375}
-    assert pick["model"] != KIMI and not pick["same_model"] and pick["author_source"] == "spend"
+    assert answering(ind, pick) != ind.canonical(KIMI, INDEX) and not pick["same_model"] and pick["author_source"] == "spend"
     small = calls(NEM, range(0, 1000, 100)) + calls(KIMI, [1100])        # 9% kimi: below the share that makes an author
     assert ind.pick_for_task("c1", {}, tiers=TIERS, index=INDEX, rows_fn=lambda alias: small)["model"] == KIMI
 
