@@ -706,23 +706,28 @@ def probe_failure_kind(error):
     return "other"
 
 
-def _spend_log_successes(item):
-    """Successful calls the spend log counted for this deployment (its own days, not its provider's) in the window."""
+def _served_days(item, today=None):
+    """`[(age in days, successful calls)]` of this deployment's own spend-log days (not its provider's) inside the evidence window."""
     import datetime as _dt
     provider = item.get("provider")
     model = str(item.get("id") or "")
     days = _reliability_days((_reliability_daily().get("deployments") or {}),
                              ("%s/%s" % (_stores.prefix_word(provider), model), "%s/%s" % (provider, model)))
-    today = _dt.datetime.now(_dt.timezone.utc).date()
-    total = 0
+    today = today or _dt.datetime.now(_dt.timezone.utc).date()
+    out = []
     for day, (_calls, ok) in days.items():
         try:
             age = (today - _dt.date(*[int(p) for p in str(day).split("-")[:3]])).days
         except (TypeError, ValueError):
             continue
         if 0 <= age <= _settings.WIDEN_EVIDENCE_DAYS:
-            total += int(ok)
-    return total
+            out.append((age, int(ok)))
+    return out
+
+
+def _spend_log_successes(item):
+    """Successful calls the spend log counted for this deployment (its own days, not its provider's) in the window."""
+    return sum(ok for _age, ok in _served_days(item))
 
 
 def link_evidence(item):
@@ -749,23 +754,11 @@ def _policy_number(pol, key, default):
 def observed_capacity(item, pol, today=None):
     """Requests a day this route has shown it serves: the best day of the evidence window by successful calls, each faded by its age
     (half-life `OBSERVED_CAPACITY_HALF_LIFE` days), capped at `OBSERVED_CAPACITY_CAP`. 0 when nothing was served or the cap is 0."""
-    import datetime as _dt
     cap = int(_policy_number(pol, "observed_capacity_cap", _settings.OBSERVED_CAPACITY_CAP))
     if cap <= 0:
         return 0
     half = max(0.1, _policy_number(pol, "observed_capacity_half_life_days", _settings.OBSERVED_CAPACITY_HALF_LIFE))
-    provider, model = item.get("provider"), str(item.get("id") or "")
-    days = _reliability_days((_reliability_daily().get("deployments") or {}),
-                             ("%s/%s" % (_stores.prefix_word(provider), model), "%s/%s" % (provider, model)))
-    today = today or _dt.datetime.now(_dt.timezone.utc).date()
-    best = 0.0
-    for day, (_calls, ok) in days.items():
-        try:
-            age = (today - _dt.date(*[int(p) for p in str(day).split("-")[:3]])).days
-        except (TypeError, ValueError):
-            continue
-        if 0 <= age <= _settings.WIDEN_EVIDENCE_DAYS:
-            best = max(best, int(ok) * 0.5 ** (age / half))
+    best = max([ok * 0.5 ** (age / half) for age, ok in _served_days(item, today)] or [0.0])
     return min(cap, int(best))
 
 
@@ -798,4 +791,4 @@ def audition_refused(item):
     return bool(isinstance(row, dict) and row.get("ok") is False and not row.get("slow") and not row.get("unprobed") and _probe_fresh(row)
                 and probe_failure_kind(row.get("error") or "") != "busy")
 
-__all__ = ['StoredProbes', '_big_bench', '_find_row', '_policy_number', '_probe_fresh', '_reliability_daily', '_reliability_days', '_reliability_rate', '_spend_log_successes', '_tail_count', 'answer_evidence', 'answer_share', 'answered_now', 'audition_refused', 'big_for', 'big_latency', 'big_unusable', 'bound_tolerance', 'box_text', 'cache_held_class', 'confirmed_by_probe', 'head_evidence_hours', 'head_p95_limit', 'health_factor', 'health_record', 'late_routes', 'latency_record', 'latency_text', 'learned_refused', 'learned_row', 'link_evidence', 'observed_capacity', 'probe_failure_kind', 'probe_verdict', 'raise_capacity_by_observation', 'reliability_legend', 'reliability_of', 'reliability_record', 'resting', 'route_measured', 'stall_ratio', 'stored_probe', 'timebox', 'timed', 'tools_evidence']
+__all__ = ['StoredProbes', '_big_bench', '_find_row', '_policy_number', '_probe_fresh', '_reliability_daily', '_reliability_days', '_reliability_rate', '_served_days', '_spend_log_successes', '_tail_count', 'answer_evidence', 'answer_share', 'answered_now', 'audition_refused', 'big_for', 'big_latency', 'big_unusable', 'bound_tolerance', 'box_text', 'cache_held_class', 'confirmed_by_probe', 'head_evidence_hours', 'head_p95_limit', 'health_factor', 'health_record', 'late_routes', 'latency_record', 'latency_text', 'learned_refused', 'learned_row', 'link_evidence', 'observed_capacity', 'probe_failure_kind', 'probe_verdict', 'raise_capacity_by_observation', 'reliability_legend', 'reliability_of', 'reliability_record', 'resting', 'route_measured', 'stall_ratio', 'stored_probe', 'timebox', 'timed', 'tools_evidence']

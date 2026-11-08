@@ -50,6 +50,8 @@ LAYERS = {
     "served": 7,        # read_served, demote_non_serving_head, lane_degraded, write_guard: who really answers a lane (the spend log) and what the plan does about it
     "stability": 7,     # widen_lane, settle_ties, hold_head, hold_members, urgent order
     "audition": 7,     # the late links a lane auditions: measured passes, unrated providers, add_auditions (the last pass of plan_lane)
+    "start_weights": 4, # the weights a lane's new rooms start on its fit links by, the share of new rooms each gets, and the words of the report (cut out of `chain`)
+    "heads": 7,         # one_head_per_provider: two agent lanes never lead on one provider (cut out of `ordering`)
     "chain": 8,         # chain_for as stages, plan_lane as a pass list
     "writer": 8,        # step-off, twin, pin, as_entry, standbys, alias repair, paid_to_the_tail
     "preview": 9,       # the read-only phases of main(): pool, check, --dry-run, the agent-lane printer

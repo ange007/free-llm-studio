@@ -306,7 +306,7 @@
   "note_lane_modes": "lane_rules",
   "notify_warn": "stores",
   "observed_capacity": "evidence",
-  "one_head_per_provider": "ordering",
+  "one_head_per_provider": "heads",
   "outcomes_evidence": "lane_rules",
   "over_lane_bound": "ordering",
   "over_request_cap": "eligibility",

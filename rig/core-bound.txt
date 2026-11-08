@@ -105,6 +105,7 @@ core/litellm/modelplan/cli.py
 core/litellm/modelplan/eligibility.py
 core/litellm/modelplan/evidence.py
 core/litellm/modelplan/lane_rules.py
+core/litellm/modelplan/heads.py
 core/litellm/modelplan/lane_order.py
 core/litellm/modelplan/limits.py
 core/litellm/modelplan/local.py
@@ -120,6 +121,7 @@ core/litellm/modelplan/scoring.py
 core/litellm/modelplan/served.py
 core/litellm/modelplan/settings.py
 core/litellm/modelplan/stability.py
+core/litellm/modelplan/start_weights.py
 core/litellm/modelplan/state.py
 core/litellm/modelplan/stores.py
 core/litellm/modelplan/write.py

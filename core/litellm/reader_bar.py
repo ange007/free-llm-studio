@@ -6,7 +6,7 @@ chain falls through to whatever answers. 217 of 587 review rounds were weak, all
 model through a link of the lane the reviewer was sent to, and every weak approval asked a second review (178, 85 % of which agreed), about 95
 minutes more to a merge. The reviewer was chosen right; the chain served someone else.
 
-The ask. A caller states it in the request's spend-log metadata under `reader` (the `x-litellm-spend-logs-metadata` header, or the key's own
+The ask. A caller states it in the request's spend-log metadata under `reader` (the spend-logs metadata header of the gateway, or the key's own
 `spend_logs_metadata`, which the proxy merges in): `{"exclude": [model ids], "min": number}` - the models that wrote what is read, and the
 published `overall` rating a reader must reach (absent or null: no bar). The ask only narrows the caller's own chain: no route is added and
 none is moved ahead of another.
