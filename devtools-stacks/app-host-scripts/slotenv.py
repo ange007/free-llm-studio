@@ -70,7 +70,8 @@ CONF_PATH = os.environ.get("SLOTENV_CONF", "/etc/slotenv.conf")
 _DEFAULTS = {
     "SLOTENV_ROOT": "/var/lib/rig-slots",
     "SLOTENV_CACHE": "/var/lib/rig-cache",
-    "SLOTENV_HEAVY_JOBS": "2",
+    # Test seats shared with sk-run's heavy_seat: `auto` is half the host's CPUs (2026-11-08: load 22 on 4 vCPU when suites were unbounded).
+    "SLOTENV_HEAVY_JOBS": "auto",
     # Shared with sk-run's own HEAVY_LOCK on the app host: a heavy slotenv job also takes this file, in
     # the same shared/exclusive mode sk-run uses, so the two can never both hold the host at once. On a
     # host with no sk-run (109) this is just slotenv's own lock, nothing else ever opens it.
@@ -126,7 +127,10 @@ def cache_root():
 
 
 def heavy_jobs():
-    return max(1, int(conf("SLOTENV_HEAVY_JOBS")))
+    value = str(conf("SLOTENV_HEAVY_JOBS")).strip()
+    if value in ("", "auto"):
+        return max(1, (os.cpu_count() or 2) // 2)
+    return max(1, int(value))
 
 
 # What an idle slot costs is measured: 88 slots left by one day of test runs were 20 GB and filled a 69 GB root disk

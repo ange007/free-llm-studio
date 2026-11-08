@@ -162,6 +162,41 @@ SLOTENV=/usr/local/lib/slotenv.py
 NODEDEPS=/usr/local/lib/nodedeps.py     # a neighbour's dependency volume is checked against its lock before it is mounted (tool_mounts); proj-test imports the same file
 NM_CACHE_PUBLISH_SRC=""
 
+# A test suite takes one of the host's test seats - the same files slotenv's heavy_acquire takes for proj-test, so rooms and
+# agents share one bound. 2026-11-08: suites took only the shared lock, so any number ran at once; VM 105 (4 vCPU) sat at load 22
+# with two agent e2e runs, a room's eight vitest workers and another room's tsc, every run 3-5 times slower and the timing tests
+# (toast 5 s, groups 30 s, tooltip 500 ms) red for no fault of the branch. Seats: SLOTENV_HEAVY_JOBS of /etc/slotenv.conf, or half
+# the host's CPUs. Taken before the heavy lock, in slotenv's order, so the two tools cannot deadlock.
+HEAVY_SEAT_DIR="${HEAVY_SEAT_DIR:-/var/lib/rig-slots/.heavy}"
+heavy_seats() {
+  local n
+  n="$(sed -n 's/^SLOTENV_HEAVY_JOBS=//p' "${SLOTENV_CONF:-/etc/slotenv.conf}" 2>/dev/null | tail -n 1)"
+  case "$n" in ''|auto) n=$(( $(nproc 2>/dev/null || echo 2) / 2 )) ;; esac
+  case "$n" in ''|*[!0-9]*) n=1 ;; esac
+  [ "$n" -ge 1 ] || n=1
+  echo "$n"
+}
+heavy_seat() {
+  local seats waited=0 i
+  seats="$(heavy_seats)"
+  mkdir -p "$HEAVY_SEAT_DIR" 2>/dev/null
+  while :; do
+    i=0
+    while [ "$i" -lt "$seats" ]; do
+      if exec 5>"$HEAVY_SEAT_DIR/heavy.$i.lock" && flock -n 5; then
+        log "heavy seat $((i + 1)) of $seats"
+        return 0
+      fi
+      exec 5>&-
+      i=$((i + 1))
+    done
+    [ "$waited" -lt "${HEAVY_SEAT_WAIT_S:-900}" ] ||
+      deny "all $seats test seats of this host have been busy for 15 minutes; try again"
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
+
 heavy_guard() {
   # $1: -s for test suites (several at once is fine), -x for builds (the heaviest thing here).
   mode="$1"
@@ -173,6 +208,7 @@ heavy_guard() {
   fi
   [ "${avail:-0}" -ge "$HEAVY_FLOOR_MB" ] ||
     deny "host memory low: ${avail}MB available, need ${HEAVY_FLOOR_MB}MB. The collector already freed what it could - this run would take the host down, so it is refused, not queued."
+  [ "$mode" != -s ] || heavy_seat
   exec 9>"$HEAVY_LOCK" || true
   flock -w 900 "$mode" 9 ||
     deny "another heavy run has been holding this host for 15 minutes; try again"
