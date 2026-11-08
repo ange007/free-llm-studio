@@ -636,6 +636,27 @@ sweep_tree() {
   echo "removed a tree holding nothing, whose room is gone: $st_wt${st_br:+ (branch $st_br, not ahead of $st_base)}"
 }
 
+# The merge gate's fail-to-pass tree (`f2p-<cid8>`, rigcore.gate.base) is base code plus a stage's new tests, made and removed by one
+# gate run, which is bounded (25 min a step). One untouched for GATE_SCRATCH_STALE_MIN was left by a run that crashed or whose removal
+# stopped half-way; it holds no room's work (that is on the room's branch), so it goes, registered or not. Judged as a room's tree
+# instead, 203 of them (7.4 GB) were kept for days as "uncommitted changes" (2026-11-08).
+GATE_SCRATCH_STALE_MIN="${GATE_SCRATCH_STALE_MIN:-360}"
+sweep_gate_scratch() {
+  gs_wt="$1"; gs_pd="$2"
+  if [ -n "$(find "$gs_wt" -maxdepth 1 -mmin -"$GATE_SCRATCH_STALE_MIN" -print -quit 2>/dev/null)" ]; then
+    return 0
+  fi
+  if [ -n "$SK_GC_DRY_RUN" ]; then
+    echo "would remove (a gate scratch tree untouched for ${GATE_SCRATCH_STALE_MIN} min): $gs_wt"
+    return 0
+  fi
+  git -C "$gs_pd" worktree remove --force "$gs_wt" >/dev/null 2>&1
+  rm -rf "$gs_wt"
+  rm -f "$(dirname "$gs_wt")"/.sk-worktree-* 2>/dev/null
+  rmdir "$(dirname "$gs_wt")" 2>/dev/null
+  echo "removed a gate scratch tree untouched for ${GATE_SCRATCH_STALE_MIN} min: $gs_wt"
+}
+
 # 2026-11-04: 480 room trees held 27 GB and `/` was 98 % full; 19 GB of it was real `node_modules` of trees idle for days, and every one of those
 # trees is kept (unmerged commits or changes), so the judgement above freed nothing. The dependencies are not work: a tree whose room is not live
 # (the roster's own rule: `room_alive`, a fresh roster, a tree older than it) and whose files outside node_modules and .git have not been written
@@ -909,7 +930,10 @@ case "$cmd" in
         # The rig's own scratch trees (a key that starts with `_`: a merge's `_merge-`, an apply's `_cfapply-`, the merge gate's `_<cid7>` of a
         # branch merged with its target) are made and removed by the pass that uses them, often while this sweep runs: never judged, linked
         # or repaired here (rig-worktree-gc and rig-tree-skeletons read the same mark).
-        case "$(basename "$(dirname "$wt")")" in _*) continue ;; esac
+        case "$(basename "$(dirname "$wt")")" in
+          _*) continue ;;
+          f2p-*) sweep_gate_scratch "$wt" "$projdir"; continue ;;
+        esac
         # rig-host-2026-09-14: fix the admin link, both ways, before anything below asks git about
         # this tree - a foreign or stale pointer must not make the `prune` at the end of this function
         # mistake a live room for a gone one, which is exactly what one `gc` run did to three of them.

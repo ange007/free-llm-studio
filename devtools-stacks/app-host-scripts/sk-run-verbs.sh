@@ -15,7 +15,15 @@ verb_tree_rm() {
     reg="$(git -c safe.directory='*' -C "$canon" worktree list --porcelain 2>&1)" ||
       deny "cannot read the worktrees of $canon: $(printf '%s' "$reg" | head -1)"
     if printf '%s\n' "$reg" | grep -q "^worktree .*/\.worktrees/$keydir/$app\$"; then
-      deny "$WT_DIR is still a registered worktree of $canon - git worktree remove it first"
+      # The rig's own scratch trees (the gate's fail-to-pass `f2p-<cid8>`, a `_`-key merge tree) hold no room's work and are
+      # deregistered here, as root: the caller's `git worktree remove` runs as uid 10001 over NFS and stops at the first file a
+      # test run made as root, leaving the registration, so this refusal left them on disk (2026-11-08: 203 trees, 7.4 GB).
+      case "$keydir" in
+        f2p-*|_*)
+          git -c safe.directory='*' -C "$canon" worktree remove --force "$WT_DIR" >/dev/null 2>&1 ||
+            { rm -rf "$WT_DIR"; git -c safe.directory='*' -C "$canon" worktree prune >/dev/null 2>&1; } ;;
+        *) deny "$WT_DIR is still a registered worktree of $canon - git worktree remove it first" ;;
+      esac
     fi
     size="$(du -sh "$WT_DIR" 2>/dev/null | cut -f1)"
     rm -rf "$WT_DIR"
