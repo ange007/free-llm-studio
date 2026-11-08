@@ -334,6 +334,15 @@ Where things are:
 - Why: cost. A precise brief on a lighter model beats an expensive model working it out.
 - Apply: always verify a subagent's claims yourself (section 4 has a case where one reported the wrong branch).
 
+### A review agent fixes what it finds
+- Rule (owner, 2026-11-08): an agent sent to review a project (UI/UX, code quality) fixes every finding itself, in any package of
+  that project, core included, before it reports; only a choice that needs the owner comes back, as a question. Design calls are
+  not owner questions.
+- Why: the pie-js UI review of 2026-11-08 was briefed with core off limits and "list what you find"; it left ~12 findings that
+  then had to be filed as tasks for rooms that start without its context.
+- Apply: every review brief says "fix what you find, don't list it" and fences off only what another worker is changing at the
+  same time; a follow-up goes to the same agent (resume it), not to a fresh one or a room.
+
 ### Price and plan facts
 - Rule: an unpriced model is not a free model; a plan named "Free" is not proof of free use.
 - Why: a zero default once made eleven models look free and let them claim the shared purse; one "Free" plan was
