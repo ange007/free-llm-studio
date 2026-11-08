@@ -99,7 +99,7 @@ def merged_stage_hold(project, task):
     """The one line that holds `task` because an earlier attempt of it already merged (`common.mergedstage`), "" when nothing does: no second room for a
     stage the base already has (2026-11-08: two stages merged twice)."""
     tasks_dir = os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS")
-    return _mergedstage.hold(_taskstate.run_read("rows"), project, task, _taskfile.task_place(tasks_dir, task),
+    return _mergedstage.merged_stage_hold_of(_taskstate.run_read("rows"), project, task, _taskfile.task_place(tasks_dir, task),
                              lambda: _reopened_at(tasks_dir, task))
 
 

@@ -24,7 +24,7 @@ def merged_attempt(rows, project, task):
     return best, best_at
 
 
-def hold(rows, project, task, place, reopened_at):
+def merged_stage_hold_of(rows, project, task, place, reopened_at):
     """The one line that holds `task`, or "" when nothing does. `place`: `taskfile.task_place` of the task's files; `reopened_at`: a function giving the
     epoch the open file was last committed (0 when unreadable), asked only when a merge is on record."""
     merged, merged_at = merged_attempt(rows, project, task)
