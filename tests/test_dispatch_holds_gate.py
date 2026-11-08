@@ -13,7 +13,7 @@ import pytest
 import conftest
 
 LINKS = [("plan", "nim"), ("plan", "nim"), ("plan-fb1", "google")]
-NOW = time.time()
+NOW = time.time()                  # module-level only for DAY below; every hold a test checks is built from the clock at that moment (a long suite runs a test 20+ min after import)
 
 
 def _row(model, until=0, kind="", why=""):
@@ -50,16 +50,16 @@ def test_a_lane_with_no_declared_capacity_at_all_is_still_decided_by_its_holds(a
 
 
 def test_one_free_link_among_held_ones_is_enough(autodispatch, tmp_path):
-    day = NOW + 20 * 3600
-    _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", day, "held", "a 429 held it"), _row("nemotron", NOW + 900, "held")],
+    day = time.time() + 20 * 3600
+    _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", day, "held", "a 429 held it"), _row("nemotron", time.time() + 900, "held")],
                                        "plan-fb1": [_row("deep")]})
     fine, line = autodispatch.budget_ok("plan", LINKS)
     assert fine and "deep" in line
 
 
 def test_every_link_held_for_longer_than_a_request_waits_refuses_and_names_each_link(autodispatch, tmp_path):
-    day = NOW + 20 * 3600
-    _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", day, "held", "a 429 held it"), _row("nemotron", NOW + 900, "held")],
+    day = time.time() + 20 * 3600
+    _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", day, "held", "a 429 held it"), _row("nemotron", time.time() + 900, "held")],
                                        "plan-fb1": [_row("deep", day, "spent", "the :free band is spent")]})
     fine, line = autodispatch.budget_ok("plan", LINKS)
     assert not fine
@@ -73,7 +73,7 @@ def test_every_link_held_for_longer_than_a_request_waits_refuses_and_names_each_
 
 
 def test_a_provider_spent_until_tomorrow_blocks_its_links_and_the_others_carry_the_lane(autodispatch, tmp_path):
-    tomorrow = NOW + 9 * 3600
+    tomorrow = time.time() + 9 * 3600
     spent = _row("deep", tomorrow, "spent", "paused in providers.yaml")
     _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", tomorrow, "spent", "x"), _row("nemotron", tomorrow, "spent", "x")],
                                        "plan-fb1": [spent]})
@@ -83,19 +83,19 @@ def test_a_provider_spent_until_tomorrow_blocks_its_links_and_the_others_carry_t
 
 
 def test_a_short_hold_counts_as_available_because_lane_wait_covers_it(autodispatch, tmp_path):
-    soon = NOW + autodispatch.SHORT_HOLD_S - 20
+    soon = time.time() + autodispatch.SHORT_HOLD_S - 20
     _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", soon, "held"), _row("nemotron", soon, "held")],
                                        "plan-fb1": [_row("deep", soon, "held")]})
     assert autodispatch.budget_ok("plan", LINKS)[0]
-    later = NOW + autodispatch.SHORT_HOLD_S + 60
+    later = time.time() + autodispatch.SHORT_HOLD_S + 60
     _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", later, "held"), _row("nemotron", later, "held")],
                                        "plan-fb1": [_row("deep", later, "held")]})
     assert not autodispatch.budget_ok("plan", LINKS)[0]
 
 
 def test_a_hold_that_ended_since_the_snapshot_was_written_does_not_count(autodispatch, tmp_path):
-    _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", NOW - 60, "held"), _row("nemotron", NOW - 60, "held")],
-                                       "plan-fb1": [_row("deep", NOW - 5, "held")]})
+    _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", time.time() - 60, "held"), _row("nemotron", time.time() - 60, "held")],
+                                       "plan-fb1": [_row("deep", time.time() - 5, "held")]})
     assert autodispatch.budget_ok("plan", LINKS)[0]
 
 
@@ -143,7 +143,7 @@ def test_a_snapshot_without_a_holds_section_refuses_the_same_way(autodispatch, t
 
 
 def test_a_config_the_gateway_does_not_list_is_unreadable_not_free(autodispatch, tmp_path):
-    day = NOW + 20 * 3600
+    day = time.time() + 20 * 3600
     _snapshot(tmp_path, autodispatch, {"plan": [_row("glm", day, "held")]})
     fine, line = autodispatch.budget_ok("plan", LINKS)
     assert not fine and "unreadable:" in line and "the gateway lists 1 deployment(s)" in line
