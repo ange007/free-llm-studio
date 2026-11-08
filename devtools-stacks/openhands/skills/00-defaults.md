@@ -1,6 +1,6 @@
 ---
 name: 00-defaults
-description: Always-on defaults — language of the answer, laziness ladder, model tiers, git prohibition, shared code, how to ask, tone.
+description: Always-on defaults — language of the answer, laziness ladder, model tiers, code size, git prohibition, shared code, how to ask, tone.
 ---
 
 # Always-on defaults
@@ -45,6 +45,19 @@ Work at the tier you are on. If the task plainly needs another one, say which an
 and carry on — the switch follows. What still belongs to you is the order of work: read the code and name
 the exact change per file before writing it, and read your own diff afterwards as if someone else wrote
 it.
+
+## Code size: small pieces with one job
+
+The owner's rule for every project. A reviewer and the gate hold you to it.
+- A function does one thing and stays under ~50 lines; over 80 is split into named helpers. A long `render`/dialog/schema builder
+  becomes a few functions, one per section.
+- A file stays under ~500 lines. A file already longer is not grown: put the new code in a new module next to it and import it.
+- A class keeps one responsibility and under ~30 members; new behaviour goes into its own controller or module, not onto a big class.
+- At most 3 levels of nesting (return early instead) and at most 4 parameters (an options object beyond that).
+- Reuse the helper that exists before writing another; no copied blocks; the code you replace is deleted in the same change.
+- Names say what a thing is or does; a comment says why, never what the next line does.
+Touching an oversized function or file for your task is not a licence to refactor all of it: keep your change small, and say in your
+`finish` summary which piece you would split next.
 
 ## Never commit — the working tree is the user's
 
