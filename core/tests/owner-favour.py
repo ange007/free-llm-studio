@@ -190,6 +190,15 @@ try:
     check("a favour naming no deployment of the pool is reported, not placed", "favour NOT placed - openrouter-free:no-such-model" in said and "no deployment of that name" in said, said)
     favours.remove("openrouter-free:no-such-model")
 
+    paid_row = model("openrouter-free", "paidlane-new", None)
+    favours.set_favour("openrouter-free:paidlane-new", now + 86400, "paid lane", ["scratch"], now=now + 7)
+    pol_paid = policy(paid={"openrouter-free": True}, paid_tiers=["code"])      # only `code` takes a paid account: `scratch` takes none
+    pol_paid["tiers"]["scratch"] = {"want": "quality", "min_quality": 50}              # a lane no role names: it takes no deployment of a paid account
+    chain, said = plan(module, "scratch", RATED + [paid_row], pol_paid)
+    check("a lane that takes no deployment of a paid account says so, and does not place a favour of one",
+          "paidlane-new" not in ids(chain) and "favour NOT placed - openrouter-free:paidlane-new" in said and "takes no deployment of a paid account" in said, said)
+    favours.remove("openrouter-free:paidlane-new")
+
     # 5. ended and removed
     favours.remove("nim:second-free")
     favours.remove("groq:third-free")

@@ -19,11 +19,13 @@ def _stamp(favour):
     return {"name": favour["name"], "until": int(favour["until"]), "why": favour["why"], "by": favour["by"], "rank": favour["rank"]}
 
 
-def _check(favour, name, tier, pool, pol, reg):
+def _check(favour, name, tier, pool, models, pol, reg):
     """`(row, "")` - the favoured deployment as a copy that carries the flag, for the first row of the pool that passes the lane's hard checks - or
     `(None, why)`."""
     rows = [m for m in pool if _favours.matches(favour["name"], m, reg)]
     if not rows:
+        if any(_favours.matches(favour["name"], m, reg) for m in models):
+            return None, "the lane takes no deployment of a paid account (its role says `paid: no`) and this deployment's account is one"
         return None, "no deployment of that name is in this lane's pool (its provider is not enabled, or it is kept out of the ordinary lanes)"
     why = []
     for m in rows:
@@ -46,7 +48,7 @@ def place(name, tier, models, picked, pol, now=None):
     pool, reg = _eligibility.lane_pool(name, models, pol), provider_map.load().registry
     front, taken = [], set()
     for favour in live:
-        row, why = _check(favour, name, tier, pool, pol, reg)
+        row, why = _check(favour, name, tier, pool, models, pol, reg)
         if row is None:
             print("   %s: favour NOT placed - %s (until %s, %s): %s" % (name, favour["name"], _favours.until_text(favour["until"]), favour["by"], why))
             continue

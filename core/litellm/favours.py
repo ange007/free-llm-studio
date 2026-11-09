@@ -109,7 +109,7 @@ def set_favour(name, until, why, lanes=(ALL,), rank=0, by="owner", now=None, whe
         raise Refused("a favour names the lanes it leads, or `all`")
     if float(until) <= now:
         raise Refused("a favour must end in the future")
-    mine = {"name": name, "lanes": lanes, "rank": rank, "until": int(until), "by": str(by or "owner"), "why": str(why).strip(), "set_at": int(now)}
+    mine = {"name": name, "lanes": lanes, "rank": rank, "until": int(until), "by": str(by or "owner"), "why": str(why).strip(), "set_at": round(now, 3)}
 
     def mutate(data):
         kept = [row for row in (_clean(raw) for raw in (data.get("favours") or ())) if row and row["name"] != name and row["until"] > now]
