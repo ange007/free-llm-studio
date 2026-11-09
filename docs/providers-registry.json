@@ -204,7 +204,8 @@
        "reset": {
         "calendar": "day"
        },
-       "free_only": true
+       "free_only": true,
+       "spent_words": "free-models-per-day"
       },
       {
        "kind": "credit",

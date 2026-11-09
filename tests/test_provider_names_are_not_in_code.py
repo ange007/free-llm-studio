@@ -57,7 +57,6 @@ NAMED = PROVIDER_LITERALS | {name + "/" for name in PROVIDER_LITERALS}
 
 # (file, literal) -> why it is still there, and which slice takes it out
 REMAINING = {
-    ("quota_gate.py", "openrouter"): "learn_429: the day-band 429 body names its provider (the optional adapter hint is out of s04's scope)",
     ("modelplan/settings.py", "google"): "INDEX_VENDORS: vendor namespaces of a model id, rating data, not providers",
     ("modelplan/settings.py", "openai"): "INDEX_VENDORS: vendor namespaces of a model id, rating data, not providers",
     ("provider-state", "github_copilot"): "the sign-in table: adapter.signin - s08",

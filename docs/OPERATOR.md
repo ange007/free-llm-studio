@@ -3123,6 +3123,17 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the lane `lead` and the last-chance queue are planned apart from the lanes and take no favour. A pin (`litellm-pin`) still wins over a favour at the head.
   The panel's models page does not show favours yet (a task is filed).
 
+### A free model on a paid account is a free row
+- Rule: "paid" is a property of the ROW, not of the account: a row is paid when its account is one of the policy's `paid:` AND its price class
+  (`identity.price_class`: a stated zero or the vendor's free marker) is above free (`lane_policy.paid_row`, asked by `modelplan.quota.row_paid` for a
+  planned candidate and by `modelplan.limits.chain_rank` for a written deployment). A free row of a paid account may lead a `paid: tail` lane and stands in
+  a `paid: no` lane; an included, priced or unknown row stays paid. A 429 or a balance refusal on such a free row holds that row (key and model) and never
+  the account (`quota_gate.free_row_event`). There is no `if provider ==` for it; the favour-only exemption is gone.
+- Why: measured 2026-11-09, 30 calls and 759,920 prompt tokens to three free models of the opencode-go subscription left every window unchanged
+  (rolling 2 / weekly 3 / monthly 96), yet the planner kept them behind the free rows of every `paid: tail` lane and outside `strong` and `fast`.
+- Apply: a subscription whose registry class is `subscription` marks its rows `included` unless the id carries the vendor's free marker
+  (`adapter.catalog.free_marker`): copilot's zero-priced rows stay paid for that reason. A favoured row leads `paid_to_the_tail` by the owner's word.
+
 ### The `/goal` judge is bounded, and a done-then-interrupted room is not resumed
 - Rule: the SDK's `/goal` judge never gets the whole transcript. `canvas_ui_tool._apply_goal_judge_bound` (a `rig-tools` patch, mounted into the
   canvas) keeps its prompt under `GOAL_JUDGE_CHARS` (120,000 characters, `RIG_GOAL_JUDGE_CHARS` overrides it): a smaller transcript goes through
