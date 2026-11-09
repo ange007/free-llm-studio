@@ -13,11 +13,19 @@ import provider_map
 
 from modelplan import eligibility as _eligibility
 from modelplan import limits as _limits
+from modelplan import quota as _quota
 from modelplan import scoring as _scoring
 
 
 def _stamp(favour):
     return {"name": favour["name"], "until": int(favour["until"]), "why": favour["why"], "by": favour["by"], "rank": favour["rank"]}
+
+
+def _free_class(row, pol):
+    """True when the row, written as the planner writes it, is of price class free (`quota.price_class_of`: the identity layer's answer)."""
+    provider = row.get("provider")
+    params = {"model": provider_map.route_prefix(provider) + str(row.get("id") or ""), "api_base": provider_map.base_of(provider) or ""}
+    return _quota.price_class_of(row, params, pol) == "free"
 
 
 def _check(favour, name, tier, pool, models, pol, reg):
@@ -33,10 +41,10 @@ def _check(favour, name, tier, pool, models, pol, reg):
         row = dict(m, _favour=_stamp(favour))
         if not row.get("free"):
             why.append("it is not of a free price class")
-        elif row.get("provider") in paid and _scoring.role(name, pol)["paid"] == "tail":
-            # The lane lets a paid account's deployment stand only behind the free ones (`writer.paid_to_the_tail`, which would move a favoured head
-            # back after the plan was said): the owner's favour does not change which account is paid.
-            why.append("the lane lets a deployment of a paid account stand only behind the free ones (its role says `paid: tail`) and this deployment's account is one")
+        elif row.get("provider") in paid and _scoring.role(name, pol)["paid"] == "tail" and not _free_class(row, pol):
+            # The lane lets a paid account's deployment stand only behind the free ones (`writer.paid_to_the_tail` would move a favoured head back after the
+            # plan was said). A deployment of price class free is free whatever account serves it (`limits.chain_rank`); one that is not is not placed.
+            why.append("the lane lets a deployment of a paid account stand only behind the free ones (its role says `paid: tail`) and this deployment is not of price class free")
         elif _eligibility.eligible(row, tier, pol, name):
             return row, ""
         else:

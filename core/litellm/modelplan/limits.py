@@ -418,10 +418,17 @@ def chain_rank(entry, pol, paid):
     Three classes rather than two because the local model is the documented floor of every chain - *"a
     chain never ends on a provider that can run out - the local model is the floor, always last"* - and a
     rule that pushed the subscription behind an 8B would contradict the thing this file opens with.
+
+    A deployment the owner favoured (`model_info.favour`) whose price class is free (`model_info.price_class`, the identity layer's answer: a stated price of
+    zero) is free whatever account serves it: measured 2026-11-09, 30 calls and 760 thousand prompt tokens to three such models on a subscription left every
+    window of it unchanged, so it spends nothing the rule exists to protect. A favour of any other class, and a deployment that is no favour, is as before.
     """
     service = provider_map.deployment_basket(entry.get("litellm_params") or {})
     if provider_map.is_local(service):
         return 2
+    info = entry.get("model_info") if isinstance(entry.get("model_info"), dict) else {}
+    if service in paid and info.get("favour") and info.get("price_class") == "free":
+        return 0
     return 1 if service in paid else 0
 
 
