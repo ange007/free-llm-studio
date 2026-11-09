@@ -47,8 +47,8 @@ def test_a_patch_on_the_script_reaches_the_module_that_owns_the_name_even_after_
     assert again is not optional, "the purge made a second copy of the module (what a test that re-imports rigcore does)"
     ad.rig_split = None
     assert optional.rig_split is None and scouting.scout_on() is False, "the moved function reads the module it was imported with"
-    ad.MAX_WORDS = 5
-    assert mods["knobs"].MAX_WORDS == 5 and again.__dict__.get("MAX_WORDS") is None
+    ad.MAX_PER_DAY = 5
+    assert mods["knobs"].MAX_PER_DAY == 5 and again.__dict__.get("MAX_PER_DAY") is None
 
 
 def test_a_name_the_dispatcher_did_not_receive_is_never_forwarded(tmp_path):

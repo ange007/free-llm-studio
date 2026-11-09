@@ -180,13 +180,12 @@ def judge_task(project, row, audit, recent, state, holding=None):
     if row.get("boxes") and not row.get("todo"):
         return False, "every box in the file is ticked - it wants a verdict, not a room", "other"
 
-    if int(row.get("words") or 0) > _knobs.MAX_WORDS:
+    if _taskready.too_long(row.get("words")):                       # the readiness check's own rules (`taskready.too_long`, `taskready.queue_gaps`), said here in the hold's words
         return False, ("%d words - a survey, not a unit of work; it wants splitting first"
                        % row["words"]), "other"
 
-    severity = str(row.get("severity") or "")
-    if not _taskfile.severity(severity):
-        return False, "severity is %r, which this does not know how to rank" % severity, "other"
+    if "bad_severity" in _taskready.queue_gaps({"severity": row.get("severity"), "acceptance": "x"}):
+        return False, "severity is %r, which this does not know how to rank" % str(row.get("severity") or ""), "other"
 
     path = os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS", task + ".md")
     fields, text = _taskstate.front_matter(path)
@@ -201,7 +200,7 @@ def judge_task(project, row, audit, recent, state, holding=None):
                   if said.strip().startswith(_taskfile.SPLIT_INTO) else [])
         return False, _parked.umbrella_wait(task, blocked, fields, stages) or blocked, "other"
 
-    if not fields.get("acceptance"):
+    if "no_acceptance" in _taskready.queue_gaps({"acceptance": fields.get("acceptance"), "severity": "major"}):
         return False, "no acceptance criterion - a room would have no way to know it had finished", "other"
 
     person = _taskfile.person_hold(fields, text)

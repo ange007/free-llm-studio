@@ -166,6 +166,11 @@ SETTINGS = (
     Setting("tasks.split_above_h", "int", 6, "work", min=1, max=100, reload="tick",
             owner="rigcore.common.taskready (the readiness check; split.size_marker for the dispatcher's scout-first)",
             page={"section": "work", "widget": "stepper"}),
+    # A task file past this length is a survey, not a unit of work. Measured on the corpus: the files over 6000 words were `pie-js-02` (8905, whose own successor task says it describes a
+    # codebase that no longer exists), `rig-host-32` (7790) and `rig-model-63` (9213) - none of them a thing a room can finish. `rigcore.common.taskready` is the one reader.
+    Setting("tasks.max_words", "int", 6000, "work", min=500, max=100000, reload="tick",
+            owner="rigcore.common.taskready (the readiness check's `too_long`; the dispatcher's judge_task reads the same rule)",
+            page={"section": "work", "widget": "stepper"}),
     # 2026-11-02: 86 of 381 drafts were older than two weeks, the oldest 51 days; the Proposals page marks a draft older than this and filters by it.
     Setting("tasks.proposal_stale_days", "int", 30, "work", min=1, max=365, reload="read",
             owner="rigcore.panel.proposed (the Proposals page's stale mark and filter)",

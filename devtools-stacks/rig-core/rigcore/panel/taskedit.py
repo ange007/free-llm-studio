@@ -276,10 +276,8 @@ def apply(data):
     if target == REJECTED and state != REJECTED and not note:
         return _say("need_reason")
     if target == QUEUE:                                       # the dispatcher holds a queued task with no acceptance or an unknown severity: refuse it here instead
-        if not str(changes.get("acceptance") or flat.get("acceptance") or "").strip():
-            return _say("no_acceptance")
-        if not _taskfile.severity(changes.get("severity") or meta.get("severity")):
-            return _say("bad_severity", values=", ".join(_taskfile.SEVERITIES))
+        for gap in _taskready.queue_gaps({"acceptance": changes.get("acceptance") or flat.get("acceptance"), "severity": changes.get("severity") or meta.get("severity")}):
+            return _say(gap, **({"values": ", ".join(_taskfile.SEVERITIES)} if gap == "bad_severity" else {}))      # the readiness check's own codes
     if target in (DONE, REJECTED):
         if target != state:
             changes["status"] = target

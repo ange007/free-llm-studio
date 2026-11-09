@@ -159,7 +159,6 @@
   "MARKS": "canvas",
   "MAX_EVENT_LIMIT": "canvas",
   "MAX_PER_DAY": "dispatcher.knobs",
-  "MAX_WORDS": "dispatcher.knobs",
   "MCP_PROBE_TIMEOUT": "canvas",
   "MEASURE_JOBS": "dispatcher.knobs",
   "MEDIA_MAX_BYTES": "telegram.transport",

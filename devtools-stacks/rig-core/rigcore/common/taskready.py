@@ -30,6 +30,9 @@ The rules (`RULES` is the list, each with the code it answers):
                     labels `[project X]`, the rig's own tree from another project) - said as that, not as `evidence_missing`;
   outside_project   evidence or acceptance names an absolute path on a host (`/opt/x`, `~/x`, `C:\\x`) that is not under the project;
   consumer_proof    the acceptance of a LIBRARY task asks for the suite of another project (a room runs its own project's suites only; a consumer's proof is the rig's);
+  no_acceptance     the task has no `acceptance:` (a room would have no way to know it had finished; `queue_gaps`, which the dispatcher's own hold and the panel's move read too);
+  bad_severity      `severity:` is none of `taskfile.SEVERITIES` or an alias (`queue_gaps`);
+  too_long          the body is over the setting `tasks.max_words` words: a survey, not a unit of work (`too_long`, which the dispatcher's own hold reads too);
   needs_split       `estimate_h` is above the setting `tasks.split_above_h` - the scout splits it before a room starts (a WARNING).
 """
 import os
@@ -43,9 +46,10 @@ import rigcore.common.measure as _measure
 import rigcore.common.projectlist as _projectlist
 import rigcore.common.taskfile as _taskfile
 
-RULES = ("evidence_missing", "files_missing", "no_check", "check_on_base", "check_not_collected", "check_unmeasurable", "scratch", "other_repo", "outside_project", "consumer_proof", "needs_split")
+RULES = ("evidence_missing", "files_missing", "no_acceptance", "bad_severity", "no_check", "check_on_base", "check_not_collected", "check_unmeasurable", "scratch", "other_repo", "outside_project", "consumer_proof", "too_long", "needs_split")
 WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
+WORDS_SETTING = "tasks.max_words"                      # the registry owns the length past which a task is a survey, not a unit of work
 QUEUE_SETTING = "tasks.queue_check"                    # off | shadow | on: whether the dispatcher asks this check of a task already in the queue (`eligibility.judge_task`)
 SCRATCH = ".scratch"
 CHECK_COMMANDS = ("proj-test", "slot-test", "sk-run", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`, `flutter test`...)
@@ -244,6 +248,34 @@ def split_above_hours(setting=None):
         return float(_settings.BY_KEY[SETTING].default)
 
 
+def max_words(setting=None):
+    """The words above which a task file is a survey, not a unit of work: `setting` when given, else the registry's value of `WORDS_SETTING`."""
+    if setting is not None:
+        return int(setting)
+    import rigcore.common.settings as _settings
+    try:
+        return int(_settings.get(WORDS_SETTING))
+    except Exception:                                    # noqa: BLE001 - an unreadable store is the default, never a refusal
+        return int(_settings.BY_KEY[WORDS_SETTING].default)
+
+
+def too_long(words, setting=None):
+    """Whether a task of `words` words is over the length limit - the one place that decides it (`check_ready` and the dispatcher's `judge_task` read it)."""
+    return int(words or 0) > max_words(setting)
+
+
+def queue_gaps(meta):
+    """The codes (`no_acceptance`, `bad_severity`) of what the front matter `meta` lacks for the queue, in that order: the one place that decides it (`check_ready`, the dispatcher's
+    `judge_task` and the panel's move to the queue all ask it)."""
+    meta = meta or {}
+    out = []
+    if not " ".join(_ready_texts(meta.get("acceptance"))).strip():
+        out.append("no_acceptance")
+    if not _taskfile.severity(meta.get("severity")):
+        out.append("bad_severity")
+    return out
+
+
 def estimate_hours(value):
     """The hours an `estimate_h:` value says (`10`, `1.5`, `6 h`), or None when it says none."""
     found = re.match(r"^\s*(\d+(?:[.,]\d+)?)", str(value or ""))
@@ -342,9 +374,9 @@ def project_tree(project_root, exists=None):
     return tree
 
 
-def check_ready(project_root, meta, body, split_above_h=None, tree=None):
+def check_ready(project_root, meta, body, split_above_h=None, tree=None, max_words_setting=None):
     """`[{"code", "detail"}]`: every rule the task breaks, in the order of `RULES`; [] when it is ready. `meta` is the parsed front matter (`taskfile.parse`),
-    `body` the text under it, `project_root` the project's tree; `split_above_h` overrides the setting (a test, a caller that already read it); `tree` is
+    `body` the text under it, `project_root` the project's tree; `split_above_h` and `max_words_setting` override the settings (a test, a caller that already read them); `tree` is
     `project_tree(project_root)` made earlier."""
     meta = meta or {}
     tree = tree or _ReadyTree(project_root or ".")
@@ -377,6 +409,8 @@ def check_ready(project_root, meta, body, split_above_h=None, tree=None):
         target = inside if inside is not None else path
         if not tree.holds(target) and not (not _EXT.search(target.rstrip("/").rsplit("/", 1)[-1]) and any(tree.holds(target + ext) for ext in SOURCE_EXTENSIONS)):
             say("evidence_missing", path=path)
+    for code in queue_gaps(meta):
+        say(code, **({"values": ", ".join(_taskfile.SEVERITIES)} if code == "bad_severity" else {}))
     if not names_a_check(meta, [acceptance, body], acceptance):
         say("no_check")
     for code, detail in check_findings(meta, tree):
@@ -384,6 +418,8 @@ def check_ready(project_root, meta, body, split_above_h=None, tree=None):
     other = other_suite(project, meta, acceptance, tree)
     if other:
         say("consumer_proof", project=other)
+    if too_long(len(body.split()), max_words_setting):
+        say("too_long", words=len(body.split()), above=max_words(max_words_setting))
     reason = too_big_note(meta.get("estimate_h"), split_above_h)
     if reason:
         say("needs_split", hours="%g" % estimate_hours(meta.get("estimate_h")), above="%g" % split_above_hours(split_above_h))
@@ -417,6 +453,6 @@ def describe_findings(found, catalogue):
     return out
 
 
-__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "INSPECT_COMMANDS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_findings", "check_ready", "check_ready_text", "describe_findings",
+__all__ = ["BARE_EXTENSIONS", "WORDS_SETTING", "max_words", "queue_gaps", "too_long", "CHECK_COMMANDS", "HOST_ROOTS", "INSPECT_COMMANDS", "QUEUE_SETTING", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_findings", "check_ready", "check_ready_text", "describe_findings",
            "estimate_hours", "is_test_file", "labelled_elsewhere", "named_paths", "names_a_check", "notes", "other_suite", "path_findings", "project_tree", "refusals",
            "split_above_hours", "too_big_note", "tracked_files"]
