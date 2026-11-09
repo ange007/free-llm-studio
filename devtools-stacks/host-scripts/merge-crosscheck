@@ -28,6 +28,7 @@ readers that moved to `mergetruth.is_merged` read them: panel rows, the dispatch
 goal-watch, model-outcomes. The rest move one at a time (docs/TASKS rig-records-2026-10-13-readers-of-merged-move-to-the-git-truth).
 """
 import argparse
+import calendar
 import os
 import subprocess
 import sys
@@ -43,6 +44,8 @@ import rigcore.merge.seen as _seen  # noqa: E402
 import rigcore.records as _records  # noqa: E402
 
 KNOWN_NO_S = 86400          # a "no" goal-watch (or an earlier run) wrote for the same heads this recently is not asked again
+MEMO_TTL_S = 7 * 86400      # a no proved unchanged (`mergetruth.no_check`) is asked for real again after this long
+STATS = {}                  # what the last `reconcile` did: rooms, probed, skipped_known, skipped_proved, left
 BUDGET_S = 600.0            # the probes of one run stop here (the unit is killed at 900 s); the rest wait for the next night
 PROJECTS_ROOT = _config.projects_root()
 LEDGER = os.environ.get("MERGE_LEDGER") or os.path.join(os.path.dirname(_config.SNAP_DIR.rstrip("/")), "merges.jsonl")
@@ -89,16 +92,34 @@ def projects_of(goals, ledger):
     return sorted(p for p in names if p and os.path.isdir(os.path.join(PROJECTS_ROOT, p, ".git")))
 
 
+def activity(row):
+    """The newest time (epoch) the record keeps of work on the room: `created` and every `*_at` stamp but this check's own memory."""
+    best = 0.0
+    for key, value in (row or {}).items():
+        if key in ("merged_git_at", "crosscheck_no") or not (key == "created" or key.endswith("_at")):
+            continue
+        try:
+            best = max(best, float(value))
+        except (TypeError, ValueError):
+            try:
+                best = max(best, calendar.timegm(time.strptime(str(value).split(".")[0].rstrip("Z"), "%Y-%m-%dT%H:%M:%S")))
+            except ValueError:
+                pass
+    return best
+
+
 def reconcile(goals, apply, budget=BUDGET_S, now=None):
     """Rooms git shows merged and whose cached flag says otherwise: `[(cid8, project, how)]`; with `apply` `merged_git` and
-    `merged_via` are written (report-only: never `merged`). One probe costs seconds on a large history (a "no" is the dearest: the
-    squash search diffs up to 300 base commits), so a room whose "no" for the same heads is on its record (`merged_git_key`,
-    `merged_git_at`, the memory `rigcore.merge.seen` keeps) from the last day, asked after the base last moved, is skipped, a fresh "no" is written back with `apply`,
-    and the probes stop after `budget` seconds: the rest are asked the next night, which the memory makes cheaper each time."""
+    `merged_via` are written (report-only: never `merged`). The rooms are asked most recently active first, so the budget goes where a merge
+    most likely just happened. A room is NOT asked when its "no" is on its record from the last day for the same heads and the base has not
+    moved since, or when `mergetruth.no_check` proves the earlier "no" (the room's own `crosscheck_no`: base and branch tip it saw) still
+    stands because the base's changes since touch none of the branch's files. A fresh "no" is written back with `apply`. The probes stop
+    after `budget` seconds; the counts of the run are in `STATS`."""
     found = []
     now = time.time() if now is None else now
     stop = time.monotonic() + budget
     moved = {}
+    todo = []
     for cid, row in goals.items():
         if row.get("merged") or row.get("merged_git") or row.get("review_of") or row.get("parked") or not (row.get("branch") or _truth.row_heads(row)):
             continue
@@ -106,6 +127,11 @@ def reconcile(goals, apply, budget=BUDGET_S, now=None):
         root = os.path.join(PROJECTS_ROOT, project)
         if not project or not os.path.isdir(os.path.join(root, ".git")):
             continue
+        todo.append((activity(row), cid, row, project, root))
+    todo.sort(key=lambda item: -item[0])
+    STATS.clear()
+    STATS.update(rooms=len(todo), probed=0, skipped_known=0, skipped_proved=0, left=0)
+    for done, (_at, cid, row, project, root) in enumerate(todo):
         if project not in moved:
             moved[project] = base_moved_at(root)
         # a "no" holds for the same heads and only while the base has not moved since it was asked: a merge by hand (a squash) moves only the
@@ -113,17 +139,32 @@ def reconcile(goals, apply, budget=BUDGET_S, now=None):
         asked = float(row.get("merged_git_at") or 0)
         if (row.get("merged_git_key") == _seen.check_key(row) and now - asked < KNOWN_NO_S
                 and moved[project] is not None and asked > moved[project]):
+            STATS["skipped_known"] += 1
             continue
         if time.monotonic() > stop:
-            print("  [!!] probe budget (%ds) spent: the rooms left are asked on the next run" % budget)
+            STATS["left"] = len(todo) - done
+            print("  [!!] probe budget (%ds) spent: the %d room(s) left are asked on the next run" % (budget, STATS["left"]))
             break
-        merged, how = _truth.merged_in_git(row, root, bash, _git.base_branch_cmd(root), str(row.get("task") or ""), cid)
+        base_cmd = _git.base_branch_cmd(root)
+        memo = row.get("crosscheck_no")
+        memo = memo if isinstance(memo, dict) and now - float(memo.get("at") or 0) < MEMO_TTL_S else None
+        state, holds = _truth.no_check(row, root, bash, base_cmd, memo, str(row.get("task") or ""))
+        if holds:
+            STATS["skipped_proved"] += 1
+            if apply and state != {"base": memo.get("base"), "tip": memo.get("tip")}:
+                fresh = dict(memo, **state)                    # the proof chains: the same `at`, so it still ends after MEMO_TTL_S
+                _records.update_goal(cid, lambda r, fresh=fresh: r.update({"crosscheck_no": fresh}), light=True)
+            continue
+        STATS["probed"] += 1
+        merged, how = _truth.merged_in_git(row, root, bash, base_cmd, str(row.get("task") or ""), cid)
         if merged:
             found.append((cid[:8], project, how))
             if apply:
                 _records.update_goal(cid, lambda r, how=how: r.update({"merged_git": True, "merged_via": "git:" + how}))
         elif merged is False and apply:
             memo = {"merged_git_key": _seen.check_key(row), "merged_git_at": now}
+            if state:
+                memo["crosscheck_no"] = dict(state, at=now)
             _records.update_goal(cid, lambda r, memo=memo: r.update(memo), light=True)
     return found
 
@@ -205,6 +246,7 @@ def main(argv):
     for line in closed:
         print("  closed gate: %s %s %s  %s" % (line.get("project"), line.get("cid"), line.get("path"), (line.get("gate") or {}).get("why", "")))
     stale = reconcile(goals, args.apply)
+    print("rooms asked: %(rooms)d unmerged, %(probed)d probed, %(skipped_known)d skipped (a recent no, base unmoved), %(skipped_proved)d skipped (a no proved unchanged), %(left)d left over budget" % STATS)
     print("%s %d room(s) git shows merged and the flag does not" % ("marked merged_git:" if args.apply else "would mark merged_git:", len(stale)))
     for cid8, project, how in stale:
         print("  %s %s (%s)" % (cid8, project, how))

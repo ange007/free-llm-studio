@@ -223,6 +223,7 @@ ALLOWED = (
     ("host-scripts/canvas-workspace-guard", "plumbing", "keep", "COOLDOWN_S"),
     ("host-scripts/goal-watch-run", "P11", "keep", "QUIESCE_STALE_S"),
     ("host-scripts/litellm-usage-push", "plumbing", "keep", "STALE_MIN"),
+    ("host-scripts/merge-crosscheck", "plumbing", "keep", "BUDGET_S KNOWN_NO_S MEMO_TTL_S"),   # how long the nightly probe may run, and how long a no is trusted (2026-11-10); decide no work
     ("host-scripts/model-outcomes", "P15", "keep", "SETTLE_HOURS"),
     ("host-scripts/model-watch-notify", "U03", "keep", "STALE_MINUTES"),
     ("host-scripts/oh-conversation-monitor", "plumbing", "keep", "HEARTBEAT_MINUTES STALL_MINUTES"),

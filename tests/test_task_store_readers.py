@@ -345,6 +345,8 @@ ROUTED = {
 NOT_READERS = {
     ("rig-core/rigcore/merge/finish.py", "grep -q '^## Outcome (rig,'"): "greps a file of the merge's integration tree, which step 6 replaces",
     ("rig-core/rigcore/panel/taskwrite.py", "grep -c 'docs/TASKS'"): "prose of a docstring",
+    ("rig-core/rigcore/common/mergetruth.py", '"$M" "$H" -- . ":(exclude)docs/TASKS"'): "an exclude pathspec: the diff of the code, no task file is read",
+    ("rig-core/rigcore/common/mergetruth.py", '"$BASE" "$T" -- . ":(exclude)docs/TASKS"'): "an exclude pathspec: the diff of the code, no task file is read",
     ("host-scripts/rig-overseer", "`git log` over `docs/TASKS`"): "prose of a docstring",
     ("host-scripts/overseer_facts.py", "TASK FILE COMMITS IN THE LAST"): "a printed heading",
     ("rig-core/rigcore/merge/squash.py", "git ls-files -z -- docs/TASKS | git checkout-index"):

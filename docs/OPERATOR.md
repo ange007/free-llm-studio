@@ -2131,6 +2131,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   written before the base's newest commit (a hand squash moves only the base). The panel's task close takes `merged_via: git:same` as the proof.
   Why: the operator's squashes of d48577a3, b06a7cd8, 6d6ed893 were skipped on goal-watch's older "no". Check:
   `rig/slot-test <slot> tests/test_a_squash_of_a_room_branch_is_merged_2026_11_09.py`.
+- Rule (2026-11-10, the nightly `merge-crosscheck` fits its budget): `same()` asks `merge-tree` first and a clean merge is the answer (yes or no);
+  `git cherry` and the patch-id search run only when merge-tree conflicts or the branch changes only task files, and the search is one
+  `git log -p | git patch-id` pass over the base commits that touch the branch's files (it was one `git show` per commit, 14-25 s on pie-js, repeated
+  per recorded head). Rooms are asked most recently active first. A "no" is not asked again when `mergetruth.no_check` proves it (same branch tip, base
+  only grew, nothing of the room in the base, and the base's changes since touch none of the branch's files nor delete a directory holding one;
+  kept as `crosscheck_no` on the record, ends after 7 days). Run: `merge-crosscheck` prints rooms, probed, skipped and left over budget.
+  Check: `rig/slot-test <slot> tests/test_merge_crosscheck_is_cheap_2026_11_10.py`.
 
 ### A green run counts for the head it measured, and every file that is not documentation is code (`rigcore.common.runverdict`, 2026-10-22)
 - Rule: a recorded test run or task check counts for the exact head it measured, or for a head whose diff since touches documentation only

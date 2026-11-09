@@ -81,21 +81,29 @@ _SAME_FN = (
     # other commit ids -
     #   - a cherry-pick or rebase merge: `git cherry` finds commits on REF and every one has a patch-identical commit in the base, or
     #   - a squash of any number of commits: merging REF into the base changes nothing but task files (`merge-tree --write-tree`, no
-    #     checkout) while REF does change something - every change of the branch is in the base, also when the base moved around it, or
-    #   - a squash by patch id: that diff has the patch id of one non-merge base commit made since the room began (the newest 300).
-    #     A hand-edited squash whose edit touches the branch's own lines is neither (the task-close commit, `closed`, still finds it).
+    #     checkout) while REF does change something - every change of the branch is in the base, also when the base moved around it.
+    #     A merge-tree that merges clean has answered, yes or no (a cherry-pick or rebase merge too: its commits are already in the base, so the
+    #     merge is empty), and nothing else is asked. Only a conflict (the base changed the branch's own lines after the work landed) or a
+    #     branch that changes only task files goes on to
+    #   - a cherry-pick or rebase merge: `git cherry` finds commits on REF and every one has a patch-identical commit in the base, or
+    #   - a squash by patch id: that diff has the patch id of one non-merge base commit made since the room began (the newest 300 that touch
+    #     the branch's first 100 files), all asked in ONE `git log -p | git patch-id` pass, not one `git show` per commit.
+    # A commit already asked in this probe (the branch tip is often a recorded head) is not asked twice.
     'same() { H=$(git -C "$R" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1; '
+    'case " $SEEN " in *" $H "*) return 1;; esac; SEEN="$SEEN $H"; '
     '[ "$(git -C "$R" log -1 --format=%ct "$H" 2>/dev/null || echo 0)" -ge @CREATED@ ] || return 1; '
     '! git -C "$R" merge-base --is-ancestor "$H" "$BASE" 2>/dev/null || return 1; '
-    'C=$(git -C "$R" cherry "$BASE" "$H" 2>/dev/null); '
-    'if [ -n "$C" ] && ! printf "%s\\n" "$C" | grep -q "^+"; then return 0; fi; '
     'M=$(git -C "$R" merge-base "$BASE" "$H" 2>/dev/null) || return 1; '
+    'if ! git -C "$R" diff --quiet "$M" "$H" -- . ":(exclude)docs/TASKS" 2>/dev/null; then '
+    'O=$(git -C "$R" merge-tree --write-tree "$BASE" "$H" 2>/dev/null); '
+    'if [ $? -eq 0 ]; then T=$(printf "%s\n" "$O" | head -n1); [ -n "$T" ] || return 1; '
+    'git -C "$R" diff --quiet "$BASE" "$T" -- . ":(exclude)docs/TASKS" 2>/dev/null; return $?; fi; fi; '
+    'C=$(git -C "$R" cherry "$BASE" "$H" 2>/dev/null); '
+    'if [ -n "$C" ] && ! printf "%s\n" "$C" | grep -q "^+"; then return 0; fi; '
     'W=$(git -C "$R" diff "$M" "$H" 2>/dev/null | git patch-id --stable | cut -d" " -f1); [ -n "$W" ] || return 1; '
-    'if ! git -C "$R" diff --quiet "$M" "$H" -- . ":(exclude)docs/TASKS" 2>/dev/null '
-    '&& O=$(git -C "$R" merge-tree --write-tree "$BASE" "$H" 2>/dev/null) && T=$(printf "%s\\n" "$O" | head -n1) && [ -n "$T" ] '
-    '&& git -C "$R" diff --quiet "$BASE" "$T" -- . ":(exclude)docs/TASKS" 2>/dev/null; then return 0; fi; '
-    'for X in $(git -C "$R" log "$BASE" --no-merges --format=%H --since=@CREATED@ -n 300 2>/dev/null); do '
-    '[ "$(git -C "$R" show "$X" 2>/dev/null | git patch-id --stable | cut -d" " -f1)" = "$W" ] && return 0; done; return 1; }')
+    'L=$(git -C "$R" diff --name-only -z "$M" "$H" 2>/dev/null | head -z -n 100 | xargs -0 git -C "$R" --literal-pathspecs log "$BASE" '
+    '--no-merges --format=%H --since=@CREATED@ -n 300 -- 2>/dev/null); [ -n "$L" ] || return 1; '
+    'printf "%s\n" "$L" | git -C "$R" log --no-walk=unsorted --stdin -p 2>/dev/null | git patch-id --stable | cut -d" " -f1 | grep -qx "$W"; }')
 _LANDED_FN = (
     # landed REF: REF is a commit of this repository that the base contains. Asked of a commit the rig's own merge of the room made
     # (`row_merge_commits`): it needs no date and no first-parent test, a merge commit the rig wrote IS the room's work in the base.
@@ -144,7 +152,7 @@ def probe_script(base_cmd, root, row, slug="", cid="", gone=False):
     has_branch = bool(branch and re.match(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$", branch))
     heads = row_heads(row)
     commits = row_merge_commits(row)
-    lines = [base_cmd, "R=%s" % shlex.quote(str(root)), _OK_FN.replace("@CREATED@", str(created)),
+    lines = [base_cmd, "R=%s; SEEN=" % shlex.quote(str(root)), _OK_FN.replace("@CREATED@", str(created)),
              _SAME_FN.replace("@CREATED@", str(created))]
     if commits:
         lines.append(_LANDED_FN)
@@ -191,6 +199,67 @@ def merged_in_git(row, root, run, base_cmd, slug="", cid="", gone=False):
         return verdict(run(script)) if script else (None, "unknown")
     except Exception:                                            # noqa: BLE001 - an unread repository is not an answer
         return None, "unknown"
+
+
+def _anc(sha, of):
+    return 'git -C "$R" merge-base --is-ancestor %s %s 2>/dev/null' % (sha, of)
+
+
+def no_check_script(base_cmd, root, branch, heads, commits, slug="", memo=None):
+    """The script behind `no_check`: prints `STATE:<base sha>:<branch tip sha>` and, when `memo` (`{"base","tip","at"}`, what the last "no" saw)
+    still proves that "no", the lists `P:` (the branch's files) and `X:` (what the base changed since, `git diff --name-status`) then `ENDED`."""
+    q = shlex.quote
+    lines = [base_cmd, "R=%s" % q(str(root)), 'B=$(git -C "$R" rev-parse --verify --quiet "$BASE^{commit}" 2>/dev/null)',
+             'T=$(git -C "$R" rev-parse --verify --quiet %s 2>/dev/null)' % q("refs/heads/%s^{commit}" % branch),
+             'echo "STATE:$B:$T"', '[ -n "$B" ] && [ -n "$T" ] || exit 0']
+    if not memo or not memo.get("base") or not memo.get("tip"):
+        return "\n".join(lines) + "\n"
+    mb, mt = q(str(memo["base"])), q(str(memo["tip"]))
+    lines += ['[ "$T" = %s ] || exit 0' % mt, _anc(mb, '"$B"') + " || exit 0", _anc('"$T"', '"$B"') + " && exit 0"]
+    lines += [_anc(q(c), '"$B"') + " && exit 0" for c in heads + commits]
+    lines += [_anc(q(h), '"$T"') + " || exit 0" for h in heads]
+    if _taskdone.is_task_slug(slug):
+        since = int(float(memo.get("at") or 0)) - SLACK_S
+        lines += [_taskfile.rev_sh(root, "HREV", "history") + '[ -n "$HREV_OK" ] || exit 0',
+                  'git -C "$R" log "$HREV" --since=@%d --format=%%s --fixed-strings --grep=%s 2>/dev/null | grep -q . && exit 0'
+                  % (since, q("file: %s merged" % slug))]
+    lines += ['for A in %s "$B"; do M=$(git -C "$R" merge-base "$A" "$T" 2>/dev/null) || exit 0; '
+              'git -C "$R" diff --name-only "$M" "$T" 2>/dev/null | sed "s/^/P:/"; done' % mb,
+              'git -C "$R" diff --name-status --no-renames %s "$B" 2>/dev/null | sed "s/^/X:/"' % mb, "echo ENDED"]
+    return "\n".join(lines) + "\n"
+
+
+def no_check(row, root, run, base_cmd, memo=None, slug=""):
+    """`(state, holds)`: `state` is `{"base","tip"}` of the room's branch now (None: no such local branch or it could not be read), `holds` is
+    True only when `memo` (what the last "no" saw: base sha, branch tip sha, time) PROVES that "no" still stands without asking again:
+    the branch tip is the same; the base only grew; neither the tip, a recorded head, nor a commit of the rig's own merge is in the base; every
+    recorded head is in the tip's history; no task-close commit for the room came since; and what the base changed since touches none of the
+    branch's files (`merge-tree` and `cherry` for a path decide from the base's, the branch's and the merge-base's versions of that path
+    alone, so they cannot flip while the base's version is untouched) nor deletes a directory that holds one (a directory rename can move a
+    file). A branch with no file outside docs/TASKS never holds. Anything unreadable is "does not hold": the room is asked."""
+    branch = str((row or {}).get("branch") or "")
+    if not root or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$", branch):
+        return None, False
+    try:
+        out = str(run(no_check_script(base_cmd, root, branch, row_heads(row), row_merge_commits(row), str((row or {}).get("task") or ""), memo)) or "")
+    except Exception:                                            # noqa: BLE001 - an unread repository is not an answer
+        return None, False
+    got = next((ln[6:].split(":") for ln in out.splitlines() if ln.startswith("STATE:")), None)
+    if not got or len(got) != 2 or not all(got):
+        return None, False
+    state = {"base": got[0], "tip": got[1]}
+    if "ENDED" not in out.splitlines():
+        return state, bool(memo) and state == {"base": memo.get("base"), "tip": memo.get("tip")}
+    mine = {ln[2:] for ln in out.splitlines() if ln.startswith("P:") and not ln[2:].startswith("docs/TASKS/")}
+    if not mine:
+        return state, False
+    for ln in out.splitlines():
+        if ln.startswith("X:"):
+            status, _, path = ln[2:].partition("\t")
+            folder = path.rsplit("/", 1)[0] + "/" if "/" in path else None
+            if path in mine or (status.startswith("D") and folder and any(m.startswith(folder) for m in mine)):
+                return state, False
+    return state, True
 
 
 _TRUE = ("true", "1", "yes")
@@ -318,5 +387,5 @@ def closed_gates(lines, since=0):
     return out
 
 
-__all__ = ["HEAD_KEYS", "probe_script", "verdict", "merged_in_git", "merged_cached", "is_merged", "tags_merged", "gate_state", "merge_row", "write_line", "recorded_shas",
+__all__ = ["HEAD_KEYS", "probe_script", "verdict", "merged_in_git", "no_check", "no_check_script", "merged_cached", "is_merged", "tags_merged", "gate_state", "merge_row", "write_line", "recorded_shas",
            "unrecorded", "closed_gates", "row_heads", "row_merge_commits", "ACK_PATH"]
