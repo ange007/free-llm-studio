@@ -1133,6 +1133,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   file and nothing else: no `docs/` fallback. A missing copy is "registry not carried" on the providers page, a copy that fails its hash is refused
   (`tests/test_registry_has_one_installed_copy.py`, `tests/test_carried_registry.py`). The file is a record, ignored by git (`.gitignore`); the tracked
   registry is `core/litellm/providers-registry.json`. CT 109's `provider_map` imports `identity.py` (rig-ship and oh-provision lay it beside it).
+- Which provider a spend row names is ONE answer (standing rule, 2026-11-09): core `identity.of_spend` / `identity.spend_lane` / `identity.spend_account`, from
+  the endpoint, the route and the deployment the `model_id` answers at - never the log's provider column, which on a failed call is the LAST link's
+  (12% of a week's failed routes had another `api_base` than their `model_id`; a request that exhausted its lane has no deployment at all). A request that
+  exhausted a lane is `Who.lane`: its own row by error class, never a provider. Every reader (`model-reliability`, `model-usage-json`, `model-health`,
+  `llm-stats`, `provider-state`, `identity-shadow`, and any new one) asks it; the core's `tests/spend-row-identity.py` fails when another file names the
+  column. A rig-side reader of the spend log does the same through `identity`, and never decides a provider from a raw field.
 - Rollback: `git revert` the step 2 commit puts the copies back (they equal `core/`), then `rig/rig-ship <revert sha>`: every restored file
   has its twin, so it reads `already`. Restore the old `rig-carry-tools` on serv1 by shipping the revert.
 

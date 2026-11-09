@@ -22,7 +22,6 @@ def _entry(ok=0, broken=0, throttled=0):
 def _run(monkeypatch, tmp_path, by_window, day, capsys):
     mod = conftest._load_module_from_path(HEALTH, "model_health_own_window", {})
     written = []
-    monkeypatch.setattr(mod, "baskets", lambda: ({}, {}))
     monkeypatch.setattr(mod, "purposes_from_log", lambda *a, **k: ({}, ""))
     monkeypatch.setattr(mod, "load_previous", lambda: {})
     monkeypatch.setattr(mod, "write_atomic", lambda payload: written.append(payload))

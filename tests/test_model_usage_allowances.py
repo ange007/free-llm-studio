@@ -10,7 +10,7 @@ provider-capacity.
 
 `model-usage-json` cannot be imported whole - it dials Postgres and reads `/etc/litellm/*` at module
 scope, with no `if __name__` guard at all. `conftest.load_symbols_from_script` slices the real
-`allowances()` (and what it calls: `PROVIDER_SQL`, `provider_map`) out of the actual file with
+`allowances()` (and what it calls: `PROVIDER_SQL`, `provider_map`, `identity`) out of the actual file with
 `ast` instead, so this test still breaks the moment that function's real behaviour changes.
 """
 import os
@@ -25,10 +25,11 @@ def _load_day_window():
 
 
 def _load_allowances():
+    provider_map = conftest.load_provider_map()
     ns = conftest.load_symbols_from_script(
         conftest.MODEL_USAGE_JSON_PATH,
-        names=["allowances", "day_fields", "PROVIDER_SQL"],
-        extra_globals={"provider_map": conftest.load_provider_map(), "day_window": _load_day_window(), "time": time})
+        names=["allowances", "day_fields", "PROVIDER_SQL", "PROVIDER_COLUMNS"],
+        extra_globals={"provider_map": provider_map, "identity": provider_map.identity, "day_window": _load_day_window(), "time": time})
     return ns["allowances"]
 
 
