@@ -79,6 +79,10 @@ check("a failed call of a generic route is where its `model_id` answered, not wh
       who is not None and account(who) == "hetzner" and who.sure, who)
 check("... with nothing known it stays the row's own (a caller with no map has no better answer)",
       account(new("of_spend", REG, mislabel_generic)) == REG.entry("cohere").allowance)
+unknown_known = {"dep-qwen": "https://unknown.example/v1"}
+who = new("of_spend", REG, mislabel_generic, None, unknown_known)
+check("... where the deployment answered is final even when the registry does not know that endpoint: no provider, never the row's foreign one",
+      who is not None and who.entry is None and not who.sure, who)
 router = [{"model_info": {"id": "dep-qwen"}, "litellm_params": {"model": "openai/Qwen3.8-27B", "api_base": HETZNER}}]
 check("... the router's deployments join it too", account(new("of_spend", REG, mislabel_generic, router)) == "hetzner")
 check("an answered row is read as before", account(new("of_spend", REG, normal)) == REG.entry("nim").allowance)

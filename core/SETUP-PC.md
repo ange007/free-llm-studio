@@ -194,8 +194,9 @@ opencode --model lane
 
 **opencode (CLI and Desktop app) needs none of that on Windows.** `install.ps1` also writes the gateway into opencode's
 global config (`~\.config\opencode\opencode.jsonc`, shared by the CLI and the Desktop app) as the provider `free-llm`
-(`@ai-sdk/openai-compatible`, base URL `<gateway>:4000/v1`) with the models this key can actually reach among
-`lane`, `code`, `strong`, `fast`, `review`, and sets `model: free-llm/lane` and `small_model: free-llm/fast` unless you
+(`@ai-sdk/openai-compatible`, base URL `<gateway>:4000/v1`) with every model name this key can reach, as the
+gateway's `/v1/models` lists it (`lane` first; the `claude-*` aliases of the Anthropic front door are left out). opencode
+does not read that list itself, so run the installer again after the gateway gains a lane. It sets `model: free-llm/lane` and `small_model: free-llm/fast` unless you
 already chose one. It is merged, never overwritten: your other keys stay (a `.bak` of the previous file is kept the first
 time it changes, and comments in a JSONC file are not carried over). The key is not in that file: it is a reference,
 `{file:~/.config/free-llm/opencode.key}`, to a one-line file next to `client.env` with the same user-only ACL. A file
@@ -290,8 +291,9 @@ claude
 
 **opencode (CLI і Desktop) на Windows нічого з цього не потребує.** `install.ps1` дописує шлюз у глобальний конфіг
 opencode (`~\.config\opencode\opencode.jsonc`, спільний для CLI і Desktop) як провайдера `free-llm`
-(`@ai-sdk/openai-compatible`, `<gateway>:4000/v1`) з тими з `lane`, `code`, `strong`, `fast`, `review`, до яких ключ
-справді має доступ, і ставить `model: free-llm/lane`, `small_model: free-llm/fast`, якщо ти не обрав свої. Це злиття,
+(`@ai-sdk/openai-compatible`, `<gateway>:4000/v1`) з усіма назвами, до яких ключ має доступ за `/v1/models` шлюзу
+(`lane` першою; псевдоніми `claude-*` для Claude Code не пишуться). Сам opencode цей список не читає, тож після нової
+ланки на шлюзі запусти інсталятор ще раз. Ставить `model: free-llm/lane`, `small_model: free-llm/fast`, якщо ти не обрав свої. Це злиття,
 а не перезапис: інші ключі лишаються (перша зміна залишає `.bak`; коментарі JSONC не переносяться). Ключа в конфігу
 немає — лише посилання `{file:~/.config/free-llm/opencode.key}` на однорядковий файл поруч із `client.env` з тим самим
 ACL лише для тебе. Файл читає той процес, що завантажує конфіг, тож Desktop працює й зі Start; `{env:FREE_LLM_KEY}`

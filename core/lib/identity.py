@@ -318,16 +318,15 @@ def _joined(reg, row, deployments):
 
 
 def _of_failed(reg, row, deployments, known):
-    """A failed row: the route's non-generic head, else the endpoint its `model_id` is known at, else the deployment its `model_id` joins to, else
+    """A failed row: the route's non-generic head, else the endpoint its `model_id` is known at (whatever the registry says of it), else the deployment its `model_id` joins to, else
     the row's own fields (the last link's, so a guess a caller with `known` or `deployments` never has to make)."""
     head, slash, _rest = str(row.get("model") or "").partition("/")
     entry = reg.by_prefix(head) if slash else None
     if entry is not None:
         return Who(entry, "prefix", (entry,))
     base = (known or {}).get(str(row.get("model_id") or ""))
-    found = reg.endpoint(base) if base else NONE
-    if found.sure:
-        return found
+    if base:                                                       # where this deployment answered: its row's own endpoint is not looked at, even when the registry does not know this one
+        return reg.endpoint(base)
     joined = _joined(reg, row, deployments)
     return joined if joined is not None and joined.sure else None
 

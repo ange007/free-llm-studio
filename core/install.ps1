@@ -393,16 +393,17 @@ function Install-OpencodeProvider([string]$endpoint, [string]$token) {
     & icacls $keyPath /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
     if ($LASTEXITCODE -ne 0) { Warn 'the key file ACL could not be tightened - check the permissions by hand' }
 
-    # Only the names this key may reach: a model the key is refused on would sit in the picker and fail
-    # on first use. If the listing cannot be read, fall back to `lane`, which was just proven above.
-    $wanted = 'lane', 'code', 'strong', 'fast', 'review'
+    # Every name this key may reach, as the gateway lists it - opencode does not read /v1/models itself, so
+    # the picker shows what was written here; a name the key is refused on would sit in it and fail on first
+    # use. `lane` first. The `claude-*` names are the Anthropic front door's aliases for Claude Code (the same
+    # lanes under Claude's model names) and only confuse an OpenAI-protocol picker. Re-run the installer
+    # after the gateway gains a lane. If the listing cannot be read, fall back to `lane`, proven above.
     $names = @('lane')
     try {
         $listing = Invoke-RestMethod -Uri "$endpoint/v1/models" -TimeoutSec 15 -Headers @{ Authorization = "Bearer $token" }
-        $reach = @($listing.data | ForEach-Object { $_.id })
-        $names = @($wanted | Where-Object { $reach -contains $_ })
-        $missing = @($wanted | Where-Object { $reach -notcontains $_ })
-        if ($missing) { Say "opencode  the key cannot reach: $($missing -join ', ') (left out)" }
+        $reach = @($listing.data | ForEach-Object { [string]$_.id } | Where-Object { $_ -and $_ -notlike 'claude-*' } | Sort-Object -Unique)
+        $names = @(@('lane') | Where-Object { $reach -contains $_ }) + @($reach | Where-Object { $_ -ne 'lane' })
+        if (-not $names) { $names = @('lane') }
     } catch {
         Warn "opencode: could not list the key's models ($($_.Exception.Message)); offering lane only"
     }
