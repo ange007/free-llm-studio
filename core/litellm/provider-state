@@ -292,8 +292,9 @@ def tally(found, bucket_of):
             continue
         if status != "success":
             row["failed"] += number
-            if not sample and quota_gate is not None and quota_gate.spent_month(detail):
-                sample = detail                     # a monthly allowance used says so with no 402 (a trial key's 500): its words are the sample
+            month = quota_gate.MONTH_ALLOWANCE_RE.search(detail or "") if not sample and quota_gate is not None else None
+            if month:                               # a monthly allowance used says so with no 402 (a trial key's 500): its words are the sample
+                sample = detail[max(0, month.start() - 200):month.end() + 300]
             if sample and not row.get("error_text"):
                 row["error_text"] = " ".join(sample.split())[:600]
             if detail and not row["last_error"]:

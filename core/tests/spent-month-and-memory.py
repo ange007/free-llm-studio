@@ -84,7 +84,9 @@ loader.exec_module(provider_state)
 fault = provider_state.refusal_402("HTTP 500", TRIAL, "")
 check("the account check files the refusal's kind and words (what quota_402 and the planner's pause read)", (fault or {}).get("kind") == "spent", fault)
 spend_group = {"model": "cohere/command-a-03-2025", "status": "failure", "model_group": "strong-fb4", "api_base": "https://api.cohere.com/v2/chat",
-               "model_id": "id", "count": "11", "sample": "", "detail": '{"error_information": {"error_code": "500", "error_message": "%s"}}' % TRIAL.replace('"', "'")}
+               "model_id": "id", "count": "11", "sample": "",
+               # the spend log's metadata text: the words sit past its first 600 characters, as on the live row
+               "detail": '{"status": "failure", "usage_object": "%s", "error_information": {"error_code": "500", "error_message": "%s"}}' % ("x" * 900, TRIAL.replace('"', "'"))}
 tallied = provider_state.tally([spend_group], lambda fields: "cohere").get("cohere") or {}
 check("...from the spend log: a group with no 402 keeps the words of a used month as its error text (its sample was the 402's only)",
       quota_gate.spent_month(tallied.get("error_text")) and (provider_state.refusal_402(tallied.get("last_error"), tallied.get("error_text"), "") or {}).get("kind") == "spent",

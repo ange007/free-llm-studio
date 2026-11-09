@@ -1,3 +1,3 @@
-commit e196735d1206223d7210d9a00e062f1fb9f684b7
-tree 3b295d497a750ee2e3d5a74f2d4e5f69b69c1492
-subject gateway: a used month is learned from a native provider event and kept by provider-state without a 402
+commit 1d3bbea247f522f5c46141c1fa2e619412b4d3f6
+tree e3d58cc4a6502e638dbdd029aa5e56a1699c6235
+subject provider-state: a used month keeps the words around the match, not the first 600 characters
