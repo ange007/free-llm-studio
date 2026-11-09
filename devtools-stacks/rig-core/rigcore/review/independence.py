@@ -85,9 +85,9 @@ def named_keys(index):
     found, shared = {}, set()
     for key, entry in (index or {}).items():
         for name in ((entry.get("names") or ()) if isinstance(entry, dict) else ()):
-            for spelled in {model_key(name), model_key(name).replace(".", "")}:
-                if spelled and found.setdefault(spelled, key) != key:
-                    shared.add(spelled)
+            spelled = model_key(name)                    # the name as it is: a version is never read with its dot dropped (`x-2.5` is not `x25`, docs/OPERATOR.md)
+            if spelled and found.setdefault(spelled, key) != key:
+                shared.add(spelled)
     for spelled in shared:
         found.pop(spelled, None)
     _INDEX_NAMES.update(of=index, keys=found)
@@ -98,13 +98,11 @@ def _entry(model, index):
     key = model_key(model)
     if not key or not index:
         return key, None
-    for cand in (key, key.replace(".", "")):
-        if isinstance(index.get(cand), dict):
-            return cand, index[cand]
+    if isinstance(index.get(key), dict):                 # the exact key, or a name the index's own entry carries (`names`, written by core `rating_match`): never a spelling with its dots dropped
+        return key, index[key]
     named = named_keys(index)
-    for cand in (key, key.replace(".", "")):
-        if isinstance(index.get(named.get(cand)), dict):
-            return named[cand], index[named[cand]]
+    if isinstance(index.get(named.get(key)), dict):
+        return named[key], index[named[key]]
     # One name may extend the other only by a parameter size ("nemotron3super" / "nemotron3super120ba12b"); a
     # version tail ("lagunaxs2.1" against "lagunaxs2") is a different model and does not match.
     best = None
