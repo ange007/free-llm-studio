@@ -24,7 +24,7 @@ import time
 
 import rigcore.common.filestore as _fs
 import rigcore.common.mergetruth as _mergetruth
-import rigcore.common.packspec as _packspec
+import rigcore.panel.improvecheck as _improvecheck
 import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
@@ -87,9 +87,9 @@ def file_improvement_task(project, task, items, date="", patch_log=()):
     shape = lambda items: sorted((i["hash"], i["where"], i["kind"], i["what"]) for i in items)     # noqa: E731 - the same items in another order are no change
     if own and shape(combined) == shape(own):
         return "unchanged", ""
-    suite = _packspec.whole_suite(root)               # the project's own whole-suite command: the one check an improvement ("behaviour does not change") needs
+    made = _improvecheck.plan(root, project, tid, _improve.without_applied(combined, patch_log))      # a test the rig can run: the files' own, or a new one - never the whole suite
     text = _improve.render_improvement_task(project, task, combined, date or time.strftime("%Y-%m-%d", time.gmtime()),
-                                            "proj-test %s %s" % (project, suite) if suite else "", patch_log)
+                                            made.get("check", ""), patch_log, made.get("new_files", ()))
     message = "task: %s %s by the review of %s" % (tid, "updated" if own else "proposed", task)
     open_findings = _taskready.refusals(_taskready.check_ready_text(root, text))          # the one door of the queue: a proposal is written either way, the page and the commit say what is open
     if open_findings:

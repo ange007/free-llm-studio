@@ -142,10 +142,11 @@ def test_a_refused_commit_is_tried_again_later_and_marks_nothing(world, monkeypa
 
 def test_a_project_that_has_a_toolchain_gets_an_improvement_task_that_names_its_own_check(world):
     _base, _token, _rs, tmp_path, root, improvefile = world
-    (root / "package.json").write_text('{"name": "demo"}', encoding="utf-8")                  # the node22 pack's `detect`: its whole suite is `unit`
+    (root / "package.json").write_text('{"name": "demo", "devDependencies": {"vitest": "1"}}', encoding="utf-8")   # a vitest project: its check is a test, never the whole suite
     controls._git(root, "add", "-A")
     controls._git(root, "commit", "-q", "-m", "a package")
     _row(tmp_path, "aaaa1111", merged=True, review_improvements=ITEMS)
     assert improvefile.file_improvements_once() == {("demo", TASK): "filed"}
-    assert "check: proj-test demo unit" in _file(root).read_text(encoding="utf-8")
+    text = _file(root).read_text(encoding="utf-8")
+    assert "proj-test" not in text and "check: npx vitest run " in text and "new_files:" in text, "a new test file the runner runs, listed in new_files"
     assert controls._git(root, "log", "-1", "--format=%s").strip() == "task: %s proposed by the review of %s" % (IMPROVEMENT, TASK), "nothing is open: it can be queued"

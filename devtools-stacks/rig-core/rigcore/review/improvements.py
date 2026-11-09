@@ -34,6 +34,9 @@ TITLE = "Improvements after %s"       # `panel.proposed` reads the parent from t
 ID_MAX = 150                          # `panel.taskedit.ID_RE`: 151 characters in all
 ACCEPTANCE = ("Every improvement listed below is applied, or struck out of the list with a one-line reason; behaviour does not change, and the "
               "project's own checks are as green as before.")
+ACCEPTANCE_TESTS = " The check `%s` runs the existing test of those files and passes before and after."
+ACCEPTANCE_NEW_TEST = (" The check `%s` runs a NEW test file, `%s`, written first: it asserts what the code named below does today, so it fails before "
+                       "(no file) and passes after every improvement.")
 ITEM = re.compile(r"^\s*(?:\d+\.|[-*])\s+`(?P<where>[^`\s]+)`\s+\((?P<kind>[a-z]+)\)\s+-\s+(?P<what>.+?)\s*$")
 
 
@@ -134,15 +137,18 @@ def combine_improvement_items(own, fresh):
     return out[-MAX_PENDING:]
 
 
-def render_improvement_task(project, parent, items, date, check="", patch_log=()):
+def render_improvement_task(project, parent, items, date, check="", patch_log=(), new_files=()):
     """The text of the improvement task of `parent` in `project`: front matter (`parent:`, `source: review`, `severity: minor`, `generated_by:`, the files
-    the improvements name, an acceptance, and `check:` - the project's own whole-suite command when the caller knows it, which is what lets the readiness
-    check queue the task), the title `Improvements after <parent>`, and one numbered line per improvement: `where` (kind) - the weak spot -> the exact change.
+    the improvements name, an acceptance, and `check:` - a test command the caller made (`panel.improvecheck`: the existing test of those files, or the one
+    NEW test file it lists in `new_files:`; never the whole suite, which is green on the base and which a component path cannot even run),the title `Improvements after <parent>`, and one numbered line per improvement: `where` (kind) - the weak spot -> the exact change.
     An item the reviewer's applied edit already made (`patch_log`: the reviewed room's `review_patch_log`, `without_applied`) is left out."""
     items = without_applied(items, patch_log)
     files = list(dict.fromkeys(_anchors.parse_where(item.get("where"))[0] for item in items if _anchors.parse_where(item.get("where"))[0]))
+    new_files = list(new_files or [])
+    acceptance = ACCEPTANCE + ((ACCEPTANCE_NEW_TEST % (check, new_files[0]) if new_files else ACCEPTANCE_TESTS % check) if check else "")
     fields = [("id", improvement_task_id(parent)), ("project", project), ("source", "review"), ("severity", "minor"), ("parent", parent),
-              ("files", ", ".join(files)), ("acceptance", ACCEPTANCE)] + ([("check", check)] if check else []) + [
+              ("files", ", ".join(files))] + ([("new_files", ", ".join(new_files))] if new_files else []) + [("acceptance", acceptance)] + (
+              [("check", check)] if check else []) + [
               ("generated_by", GENERATED_BY), ("proposed_on", date)]
     body = [TITLE % parent, "",
             "%d improvement%s the reviewer of `%s` noted while it read the diff. None of them blocked the merge; this is a proposal, and the owner "

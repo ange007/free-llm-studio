@@ -68,7 +68,7 @@ def _php_steps(tokens, tool):
     return steps, ""
 
 
-_APP = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_APP = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*$")      # a project is a path under the projects root: `components/pie-js`
 
 
 def is_e2e_step(step):
