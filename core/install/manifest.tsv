@@ -53,6 +53,7 @@ litellm/chain_deadline.py	{etc}/chain_deadline.py	644	module	-
 litellm/cooldown_bound.py	{etc}/cooldown_bound.py	644	module	-
 litellm/copilot_quota.py	{etc}/copilot_quota.py	644	module	-
 litellm/day_window.py	{etc}/day_window.py	644	module	-
+litellm/favours.py	{etc}/favours.py	644	module	-
 litellm/free_tier.py	{etc}/free_tier.py	644	module	-
 litellm/gateway_store.py	{etc}/gateway_store.py	644	module	-
 litellm/key_health.py	{etc}/key_health.py	644	module	-
@@ -115,6 +116,7 @@ litellm/model-catalog	{prefix}/bin/model-catalog	755	tool	-
 litellm/model-context-bench	{prefix}/bin/model-context-bench	755	tool	-
 litellm/model-cooldowns	{prefix}/bin/model-cooldowns	755	tool	-
 litellm/model-daily-cap	{prefix}/bin/model-daily-cap	755	tool	-
+litellm/model-favour	{prefix}/bin/model-favour	755	tool	-
 litellm/model-guard	{prefix}/bin/model-guard	755	tool	-
 litellm/model-health	{prefix}/bin/model-health	755	tool	-
 litellm/model-plan-replay	{prefix}/bin/model-plan-replay	755	tool	-
@@ -149,6 +151,7 @@ litellm/workstation-key	{prefix}/bin/workstation-key	755	tool	-
 # the planner: one release of the modelplan package, its entry and its launcher
 litellm/model-plan	{lib}/modelplan/_entry.py	644	planner	-
 litellm/modelplan/answering.py	{lib}/modelplan/answering.py	644	planner	-
+litellm/modelplan/favour.py	{lib}/modelplan/favour.py	644	planner	-
 litellm/modelplan/audition.py	{lib}/modelplan/audition.py	644	planner	-
 litellm/modelplan/candidates.py	{lib}/modelplan/candidates.py	644	planner	-
 litellm/modelplan/chain.py	{lib}/modelplan/chain.py	644	planner	-

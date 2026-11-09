@@ -3076,6 +3076,20 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   prefix saves nothing (its latency is already in the speed rank).
 - Apply: a new route-metering unit needs a decision in `limits.UNIT_COUNTS_TOKENS` (a test fails until it has one).
 
+### The owner's favour is the one exception to "a secondary signal never outranks the rating"
+- Rule: `model-favour set <provider:model> --lanes all --days N --why "..."` (on the gateway host; core `litellm/favours.py`, store `favours.json`,
+  planner pass `modelplan.favour`) puts that deployment at the head of the lanes it passes the hard checks for, ahead of every rated model, until
+  its end. Several may be live: in a lane they lead in `rank` order, then the time they were set. The hard checks stay (key, deny list, tool
+  calls, context window, request cap, a free price class); the rating floor is the only thing a favour overrides. A deployment that fails one is
+  not placed and the plan says which and why (`favour NOT placed`); an ended favour is ignored; the same deployment set twice is one favour.
+  The plan's notes say which lane carries a favour, until when and why, and the row carries `model_info.favour`.
+- Why: owner, 2026-11-08: a free model with no rating yet sometimes does very well, and our own measured-rating auditions are slow and never
+  head a lane. A favour is not a signal: it is the owner's decision, with an end date, which is why it may outrank the rating while every
+  secondary signal (the prompt-cache class, ties, an outcome class) may not.
+- Apply: a favoured live head is no incumbent (`ordering._read_live_lanes` skips `model_info.favour`), so no head tenure keeps it after the end;
+  the lane `lead` and the last-chance queue are planned apart from the lanes and take no favour. A pin (`litellm-pin`) still wins over a favour at the head.
+  The panel's models page does not show favours yet (a task is filed).
+
 ### The `/goal` judge is bounded, and a done-then-interrupted room is not resumed
 - Rule: the SDK's `/goal` judge never gets the whole transcript. `canvas_ui_tool._apply_goal_judge_bound` (a `rig-tools` patch, mounted into the
   canvas) keeps its prompt under `GOAL_JUDGE_CHARS` (120,000 characters, `RIG_GOAL_JUDGE_CHARS` overrides it): a smaller transcript goes through

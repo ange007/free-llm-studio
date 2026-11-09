@@ -49,6 +49,7 @@ LAYERS = {
     "lane_order": 7,    # the order of an agent lane's chain by rating class and band, who of the head group leads it, and what the outcome class changes there (shadow report)
     "served": 7,        # read_served, demote_non_serving_head, lane_degraded, write_guard: who really answers a lane (the spend log) and what the plan does about it
     "stability": 7,     # widen_lane, settle_ties, hold_head, hold_members, urgent order
+    "favour": 7,        # the owner's favours: the deployments he put first in some lanes until a date, placed at the head if they pass the hard checks (the pass after the auditions)
     "audition": 7,     # the late links a lane auditions: measured passes, unrated providers, add_auditions (the last pass of plan_lane)
     "start_weights": 4, # the weights a lane's new rooms start on its fit links by, the share of new rooms each gets, and the words of the report (cut out of `chain`)
     "heads": 7,         # one_head_per_provider: two agent lanes never lead on one provider (cut out of `ordering`)

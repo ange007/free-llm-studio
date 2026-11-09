@@ -38,6 +38,7 @@ core/litellm/cooldown_bound.py
 core/litellm/copilot-signin
 core/litellm/copilot_quota.py
 core/litellm/day_window.py
+core/litellm/favours.py
 core/litellm/free_tier.py
 core/litellm/gateway_store.py
 core/litellm/key_health.py
@@ -78,6 +79,7 @@ core/litellm/model-catalog
 core/litellm/model-context-bench
 core/litellm/model-cooldowns
 core/litellm/model-daily-cap
+core/litellm/model-favour
 core/litellm/model-guard
 core/litellm/model-health
 core/litellm/model-plan
@@ -100,6 +102,7 @@ core/litellm/modelplan/__init__.py
 core/litellm/modelplan/answering.py
 core/litellm/modelplan/candidates.py
 core/litellm/modelplan/chain.py
+core/litellm/modelplan/favour.py
 core/litellm/modelplan/audition.py
 core/litellm/modelplan/cli.py
 core/litellm/modelplan/eligibility.py

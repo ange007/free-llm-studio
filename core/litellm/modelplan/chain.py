@@ -11,6 +11,7 @@ import provider_map
 import room_start                     # which link of a lane a new room starts on: the mode its weights are booked by
 
 from modelplan import audition as _audition_mod
+from modelplan import favour as _favour
 from modelplan import eligibility as _eligibility
 from modelplan import heads as _heads
 from modelplan import evidence as _evidence
@@ -676,6 +677,11 @@ def _audition(lane, picked):
     return picked
 
 
+def _favoured(lane, picked):
+    """After the auditions, before the last clean-up: the owner's live favours lead their lanes (`favour.place`), whatever the rating says."""
+    return _favour.place(lane.name, lane.tier, lane.models, picked, lane.pol)
+
+
 def _one_per_model(lane, picked):
     """No two links of one chain are one deployment (`limits.deployment_id`: the same endpoint, key and model under two spellings): the first
     stays. The pool carries one row per deployment already (`limits.one_per_deployment`); this holds for a row a later pass brought in."""
@@ -690,7 +696,7 @@ def _one_per_model(lane, picked):
     return out
 
 
-PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _serve, _apart, _audition, _one_per_model)
+PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _serve, _apart, _audition, _favoured, _one_per_model)
 
 
 def _book(lane, picked, usage_now):

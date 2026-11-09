@@ -277,8 +277,8 @@ def below_floor_head(name, tier, picked):
     """`(floor, "rated 11.2" | "unrated")` when the head of an agent lane is rated under the lane's `min_quality` (or not rated at all), else
     None. The planner lets such a model lead only when nothing that clears the floor can (`chain_for`, `head_order`); the caller says so."""
     floor = float((tier or {}).get("min_quality") or 0)
-    if not _scoring.is_loop(name) or not picked or not floor or provider_map.is_local(picked[0].get("provider")):
-        return None
+    if not _scoring.is_loop(name) or not picked or not floor or provider_map.is_local(picked[0].get("provider")) or picked[0].get("_favour"):
+        return None                                  # a favoured head is the owner's word, said in its own line (`favour.place`)
     value = _scoring.published_rating(picked[0], name, tier)
     if value is not None and value >= floor:
         return None
@@ -454,6 +454,9 @@ def _read_live_lanes():
     lanes = sorted({plan_gate.lane_of(e.get("model_name")) for e in (live.get("model_list") or [])})
     for lane in lanes:
         chain, _mirrors = lane_chain(live, lane)
+        # A deployment the owner favoured (`model_info.favour`) led by the owner's word, not by a judgement of the planner: it is no incumbent,
+        # so a head tenure or a dwell never keeps it in front after the favour has ended, and the head behind it is read as it stood.
+        chain = [entry for entry in chain if not (entry.get("model_info") or {}).get("favour")]
         for index, entry in enumerate(chain):
             route = str((entry.get("litellm_params") or {}).get("model") or "")
             if index == 0:

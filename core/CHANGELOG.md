@@ -3,6 +3,19 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-09 — the owner can favour a deployment for some days
+
+A free model no leaderboard rates yet can enter a lane only through our own measured-rating auditions (a few models an hour, never the head), though
+the owner sometimes sees one do very well. `model-favour set <provider:model> --lanes all --days 1 --why "..."` stores a favour in the new
+`favours` store (`{name, lanes, rank, until, by, why, set_at}`, `favours.py`); `model-plan` puts the live favours' deployments at the head of their lanes
+(`modelplan.favour`, the pass after the auditions), in `rank` order then the time they were set, ahead of every rated model - when each passes the
+lane's hard checks (key, deny list, tool calls, context window, request cap, a free price class). One that fails a check is reported in the plan and
+not placed; the rating floor is the only check a favour overrides. The same deployment set twice is one favour; an ended one is ignored and dropped
+by the next write. The plan says which lane carries a favour, until when and why, and writes `model_info.favour` on the row; a favoured live head is
+no incumbent, so no head tenure keeps it in front after the favour has ended. `list` and `remove` complete the tool.
+
+* Tests: `tests/owner-favour.py`.
+
 ## 2026-11-09 — a link marked failing is a request's last resort; a used month and a runtime with no memory leave the lanes
 
 Measured 2026-11-09 on the reference gateway: a reviewer's request asked for a reader rated 71+, which left two groups of `review` (one model paced

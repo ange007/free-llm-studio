@@ -927,6 +927,7 @@ STORES = {
     "tokens": ("tokens.json", "TOKENS_FILE", {"sort": False}),
     "reliability": ("reliability.json", "RELIABILITY_FILE", {"sort": False}),
     "quality-index": ("quality-index.json", "QUALITY_INDEX_FILE", {}),
+    "favours": ("favours.json", "FAVOURS_FILE", {"sort": False}),       # favours: the deployments the owner put first in some lanes until a date
     "measured-rating": ("measured-rating.json", "MEASURED_RATING_FILE", {"sort": False}),   # measured_rating: our own score of an unrated model
     "probe-spend": ("probe-spend.json", "PROBE_SPEND_FILE", {}),
     "probe": ("probe.json", "PROBE_FILE", {}),

@@ -64,8 +64,9 @@ MODULES = {
         hold_head member_dead hold_members parse_urgent urgent_order may_lead""",
     "start_weights": """weights shares words""",
     "heads": """one_head_per_provider""",
-    "chain": """chain_for candidates select tail finish plan_lane PASSES _score_the_top _cut_midchain _reorder _widen _settle _hold _serve _audition _one_per_model _book""",
+    "chain": """chain_for candidates select tail finish plan_lane PASSES _score_the_top _cut_midchain _reorder _widen _settle _hold _serve _audition _favoured _one_per_model _book""",
     "audition": """measured_candidates audition_candidates add_auditions""",
+    "favour": """place _stamp _check""",
     "writer": """stepped_off load_stepped_off step_off_routes write_stepped_off _twin_fits twin_first leading_deployments lead_rank
         paid_fallback_violations _payload_of _put_payload paid_to_the_tail pinned_head resolve_pinned_candidate pin_admitted route_missing
         as_entry add_standbys alias_stale_links""",

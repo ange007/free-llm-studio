@@ -64,6 +64,11 @@ served by the link of its lane that answered last, so it does not move between m
 cache, until that link fails (`room_sticky`; `ROOM_STICKY_CALLERS` names the keys). The planner lists the proxy callbacks the config needs each time it
 writes it.
 
+**The owner can favour a model for some days.** `model-favour set <provider:model> --lanes all --days 1 --why "..."` puts a deployment at the
+head of the lanes it passes the hard checks for (key, tool calls, context window, a free price class), ahead of every rated model, until the day
+it names; `list` and `remove` complete it. It is the one exception to "a secondary signal never outranks the rating": it is the owner's decision
+and it has an end date. The plan says which lane carries a favour, until when and why.
+
 **Models with no public rating are measured on our own tests.** `measured_rating.py` takes a free model the
 rating sources do not know, and checks it on a fixed set of checkable tasks and review items; a pass makes it an
 *audition* link, late in the chain, never the head. It is optional, off by default (`measured-rating.timer`),

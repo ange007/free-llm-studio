@@ -458,6 +458,10 @@ def as_entry(alias, item, link=False):
         entry.setdefault("model_info", {})["chain_budget"] = int(lane_roles.chain_budget(spec))      # `live_timeout.lane_budget`: the request's wall clock on this lane
     if free_row:
         entry.setdefault("model_info", {})["free"] = True        # `quota_gate.free_row`: a window of money (`quota_state.paid_only`) does not hold this row
+    if item.get("_favour"):
+        # The owner's favour placed this deployment first in its lane (`favour.place`): who, until when and why, in the config itself, so a reader of the
+        # lane (and the next plan: `ordering._read_live_lanes`) can tell a favoured head from one the planner chose.
+        entry.setdefault("model_info", {})["favour"] = dict(item["_favour"])
     if item.get("_measured_pass") and item.get("_measured_until"):
         # A measured pass placed this model here (`chain.measured_candidates`): the owner's word for this model on this lane, narrower than the
         # mark that keeps its provider out of the other lanes. The stamp says which lane and until when, so the rule that polices the marks
