@@ -20,6 +20,7 @@ from modelplan import lane_rules as _lane_rules
 from modelplan import limits as _limits
 from modelplan import local as _local
 from modelplan import ordering as _ordering
+from modelplan import quota as _quota
 from modelplan import scoring as _scoring
 from modelplan import served as _served
 from modelplan import settings as _settings
@@ -427,12 +428,11 @@ def finish(name, tier, pol, picked, slow):
     """Stage 4 of `chain_for`: the order the lane is written in. Paid after free on a lane with a paid tail, `smart_first`, deeper for what a limit
     holds back, then `slow` behind the local model and a repeated id removed, each said. Returns the chain."""
     if _scoring.paid_tail(name, pol) and picked:
-        paid = {p for p, ok in (pol.get("paid") or {}).items() if ok}
         # The volume reserve is free but not stronger than paid: its place is before the local model and after
         # the subscription. Otherwise the "free first" reordering lifted it to second place.
         # Being free does not cancel a daily allowance: a model with 20 requests must not lead a tier,
         # otherwise after the twentieth step every request first pays with an error and only then moves on.
-        free_first = [m for m in picked if m.get("provider") not in paid
+        free_first = [m for m in picked if not _quota.row_paid(m, pol)
                       and not provider_map.is_local(m.get("provider"))
                       and not m.get("_reserve") and not m.get("_unproven")
                       and not m.get("_low_capacity") and not m.get("_weak_tools")
@@ -440,13 +440,13 @@ def finish(name, tier, pol, picked, slow):
         reserve_late = [m for m in picked if m.get("_reserve")]
         # Being free does not make an unmeasured model fit to lead a tier: after the measurement it may.
         unproven_late = [m for m in picked if m.get("_unproven") and not m.get("_reserve")]
-        paid_after = [m for m in picked if m.get("provider") in paid and not m.get("_unproven")]
+        paid_after = [m for m in picked if _quota.row_paid(m, pol) and not m.get("_unproven")]
         local_last = [m for m in picked if provider_map.is_local(m.get("provider"))]
         # Unconditionally: a paid model does not lead a tier while any free candidate exists — even a slower
         # one, even one not fully measured. Otherwise, once Gemini was filtered out on its per-minute limit,
         # the subscription ended up at the head with a working NIM model standing right beside it.
         if not free_first:
-            spare = [m for m in picked if m.get("provider") not in paid and not provider_map.is_local(m.get("provider"))]
+            spare = [m for m in picked if not _quota.row_paid(m, pol) and not provider_map.is_local(m.get("provider"))]
             if spare:
                 # Ranked by which rule the model breaks: the per-minute limit hurts most (the third step of a
                 # minute is a refusal), the daily one less, and the volume reserve is our own bookkeeping.
@@ -465,9 +465,9 @@ def finish(name, tier, pol, picked, slow):
                         best["id"][:38],
                         "per-minute limit" if best.get("_low_tpm") else "daily allowance"))
                 free_first = [best]
-                paid_after = [m for m in picked if m.get("provider") in paid]
+                paid_after = [m for m in picked if _quota.row_paid(m, pol)]
                 unproven_free = [m for m in picked
-                                 if m is not best and m.get("provider") not in paid
+                                 if m is not best and not _quota.row_paid(m, pol)
                                  and not provider_map.is_local(m.get("provider"))]
                 print("   paid does not lead the tier: %s is ahead" % best["id"][:44])
         if free_first:
@@ -475,13 +475,13 @@ def finish(name, tier, pol, picked, slow):
             # model stays last: it never hits a limit, and it is the weakest thing we have.
             # Free comes before paid even when it is slower or less measured: a wasted step on a free model
             # costs seconds, while a step on a paid one costs money.
-            weak_free = [m for m in picked if m.get("_weak_tools") and m.get("provider") not in paid]
-            unproven_free = [m for m in unproven_late if m.get("provider") not in paid] + weak_free
-            unproven_paid = [m for m in unproven_late if m.get("provider") in paid]
+            weak_free = [m for m in picked if m.get("_weak_tools") and not _quota.row_paid(m, pol)]
+            unproven_free = [m for m in unproven_late if not _quota.row_paid(m, pol)] + weak_free
+            unproven_paid = [m for m in unproven_late if _quota.row_paid(m, pol)]
             # agent-lanes-survive-one-provider >>
             # A free link that is only short of a limit (tokens/min, the day's allowance left after busier
             # lanes booked it) may not lead, but it was not in any list here and vanished from the chain.
-            limited_free = [m for m in picked if m.get("provider") not in paid
+            limited_free = [m for m in picked if not _quota.row_paid(m, pol)
                             and not provider_map.is_local(m.get("provider"))
                             and not any(m is f for f in free_first)
                             and not m.get("_reserve") and not m.get("_unproven") and not m.get("_weak_tools")
@@ -490,8 +490,7 @@ def finish(name, tier, pol, picked, slow):
             picked = (free_first + limited_free + unproven_free + paid_after + unproven_paid
                       + reserve_late + local_last)
     if picked and _scoring.paid_tail(name, pol):
-        paid_now = {p for p, ok in (pol.get("paid") or {}).items() if ok}
-        if picked[0].get("provider") in paid_now:
+        if _quota.row_paid(picked[0], pol):
             # The rule says: on this tier paid is only a safety net. If it leads anyway, the free pool is
             # empty today, and that has to be known out loud rather than discovered in the invoice at the
             # end of the month.

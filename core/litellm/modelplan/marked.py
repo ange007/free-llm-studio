@@ -105,7 +105,7 @@ def plan_last_chance(marked, pol, hope=()):
     # switch off when the day's money cap is reached, and the queue must stop offering the priced band with
     # it (a provider with a free band as well keeps that band in the normal lanes, so the queue only ever
     # holds its priced rows). Both names of an account count as one.
-    paid_on = last_chance().names_of({"last_chance": {p: 1 for p, ok in (pol.get("paid") or {}).items() if ok}},
+    paid_on = last_chance().names_of({"last_chance": {p: 1 for p in _quota.paid_accounts(pol)}},
                                      registry)
     marked = [row for row in marked
               if row.get("free") or str(row.get("provider") or "") in paid_on]
@@ -151,10 +151,8 @@ def no_free_head(name, tier, pool, picked, pol):
     """
     if _scoring.role(name, pol)["paid_by_design"]:                # paid on purpose: no free model is expected there
         return ""
-    paid = {p for p, ok in (pol.get("paid") or {}).items() if ok}
-
     def is_paid(row):
-        return row.get("provider") in paid and not row.get("free")
+        return _quota.row_paid(row, pol) and not row.get("_prepaid")
 
     if picked and not is_paid(picked[0]):
         return ""
@@ -245,7 +243,7 @@ def plan_lead(free_pool, marked_pool, pol, hope=()):
         return []
     tier = lead_tier(pol)
     registry = last_chance_registry()
-    paid_on = lead().names_of({"lead": {p: 1 for p, ok in (pol.get("paid") or {}).items() if ok}}, registry)
+    paid_on = lead().names_of({"lead": {p: 1 for p in _quota.paid_accounts(pol)}}, registry)
     excluded = set(tier.get("exclude_providers") or ())
 
     def rated(rows):
@@ -347,7 +345,7 @@ def plan_lead(free_pool, marked_pool, pol, hope=()):
 def may_ask(row, pol):
     """True when asking `row` once costs nothing the lane does not already pay for: a free row, an included one, an account paid in
     advance, or a priced row of an account whose paid switch is on (the lane spends there anyway)."""
-    paid = {str(name) for name, on in (pol.get("paid") or {}).items() if on}
+    paid = {str(name) for name in _quota.paid_accounts(pol)}
     names = provider_map.names_of(str(row.get("provider") or ""))
     return bool(row.get("free") or row.get("_prepaid") or names & (paid | _quota.flat_rate_baskets()))
 

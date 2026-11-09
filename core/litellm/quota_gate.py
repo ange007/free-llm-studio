@@ -32,7 +32,7 @@ A provider is spent when, and only until its own reset:
     "not included in your plan", a 400 "has no provider supported", a 404; measured 2026-11-01 on two accounts): out of every lane for
     `plan_limits.REFUSED_HOLD` (a hold with its reason, `hold_refused`), and refused on its row of the learned-limits store
     (`plan_limits.refuse`, which the planner reads), so the next plan leaves it out. The account stays in the candidate lists.
-  * openrouter, learned from the 429 itself: a body naming `free-models-per-day` says the band is spent now,
+  * a free day band, learned from the 429 itself: a body with the words its account's registry entry gives (`spent_words` of its free-only meter) says the band is spent now,
     whatever the quota state (refreshed every few minutes) still claims; out until the reset header, or the next
     the end of the provider's day. Held in memory only - a restart forgets it, which fails open.
 
@@ -119,7 +119,12 @@ except ImportError:                                               # pragma: no c
     quota_state = None
 
 try:
-    import key_health                                             # noqa: E402  (a refused key: counted per provider, so the owner is told)
+    import lane_policy                                            # noqa: E402  (the owner's paid switch as the planner reads it, `lanes:` included)
+except ImportError:                                               # pragma: no cover - the proxy has it beside this file
+    lane_policy = None
+
+try:
+    import key_health                                           # noqa: E402  (a refused key: counted per provider, so the owner is told)
 except ImportError:                                               # pragma: no cover - the proxy has it beside this file
     key_health = None
 
@@ -150,7 +155,6 @@ PROVIDER_STATE_FILE = gateway_store.store_path("providers-state", directory=ETC)
 STATE_FILE = gateway_store.store_path("quota-replan", directory=ETC)       # written by quota-replan: permanent / cleared / checked
 RECHECK_HOURS = 6                      # a 402 whose reset nobody knows is asked again this often
 MONTHLY_RECHECK_HOURS = 24             # a monthly allowance: the billing date is not ours to know, ask daily
-SPENT_DAY_RE = re.compile(r"free-models-per-day", re.I)
 RESET_HEADER_RE = re.compile(r'X-RateLimit-Reset"\s*:\s*"?(\d{10,13})', re.I)
 HTTP_402_RE = re.compile(r"\b402\b")
 BALANCE_RE = re.compile(r"insufficient[ _](balance|credit|funds)|balance (is )?(too low|exhausted|insufficient)|out of credits", re.I)
@@ -382,11 +386,20 @@ def quota_402(now=None, pstate=None, state=None, quota=None):
     return out
 
 
+def spent_words(basket):
+    """The words a 429 of the account `basket` says when its free band is spent for the day: the `spent_words` of its registry quota meters that are `free_only`
+    (a pattern, case-insensitive), else none. A provider's own wording is its registry entry's data, never a name in this file."""
+    quota = provider_map.adapter(basket).get("quota")
+    meters = quota.get("meters") if isinstance(quota, dict) else None
+    return [str(meter["spent_words"]) for meter in meters or () if isinstance(meter, dict) and meter.get("free_only") and meter.get("spent_words")]
+
+
 def learn_429(model, api_base, text, now):
-    """`(provider, until)` when a failed call's text says the OpenRouter day band is spent, else None."""
-    if not SPENT_DAY_RE.search(text or ""):
+    """`(provider, until)` when a failed call's text says its account's free day band is spent (the words its registry entry gives, `spent_words`), else None."""
+    if not text:
         return None
-    if "openrouter" not in ("%s %s" % (model, api_base)).lower():
+    basket = provider_map.basket_of_params({"model": model, "api_base": api_base})
+    if not basket or not any(re.search(words, text, re.I) for words in spent_words(basket)):
         return None
     match = RESET_HEADER_RE.search(text)
     until = None
@@ -395,7 +408,7 @@ def learn_429(model, api_base, text, now):
         until = raw / 1000.0 if raw > 1e11 else raw
     if until is None or until <= now:
         until = day_window.day_window(provider_map.basket_of_params({"model": model, "api_base": api_base}), now)[1]      # the end of the provider's own day
-    return "openrouter", until
+    return _name(basket), until
 
 
 # A room ended on a 429 "You exceeded your current
@@ -1366,6 +1379,19 @@ def holds(hit, free_route, free_row, marker, hold):
     return bool(free_route) if hit[2] else bool(free_route or hold or not marker)
 
 
+def free_row_event(params, now=None):
+    """True when the deployment a failure event came from is a free row of a PAID account: written with price class free (`model_info.price_class`, the identity
+    layer's answer, stamped by the planner) on an account the owner's paid switch names (`paid:`, read as the planner reads it). Such a row costs the account
+    nothing, so what it is refused for is its own limit and not the account's balance; a free row of an account that is free as a whole is not this - a spent
+    balance there is the whole account's (measured 2026-10-06, a free account answered every model "insufficient balance")."""
+    info = (params or {}).get("model_info")
+    if not isinstance(info, dict) or info.get("price_class") != identity.FREE or pool_limits is None or lane_policy is None:
+        return False
+    paid = {str(name) for name, allowed in (lane_policy.normalise(dict(pool_limits.policy(now))).get("paid") or {}).items() if allowed}
+    basket = provider_map.basket_of_params(params) or _route_basket(params)          # as `learn_balance` names the account
+    return bool(basket) and bool(provider_map.names_of(basket) & paid)
+
+
 def price_free(deployment):
     """True when the planner wrote this deployment as the vendor's own free row (`model_info.free`, set by `modelplan.writer.as_entry` for a row of price zero
     that is not a subscription's included one). A price of zero in `litellm_params` is not read: an included row of a flat-rate account is written at zero
@@ -1438,7 +1464,9 @@ class QuotaGate(CustomLogger):
             if found:
                 self._learned[found[0]] = (found[1], "a 429 said the day's band is spent", True)
                 self._read_at = 0.0                          # the next request re-reads and says so once
-            spent = None if self._learn_refusal(kwargs, params, text) else learn_balance(params, text, time.time())
+            # A free row (`free_row_event`: its price class is free) that says "insufficient balance" or "quota exceeded" is refused for ITS OWN allowance, which nobody
+            # publishes: its (key, model) is held (`_hold_from`) and its limits are learned (`_learn_limits`); the account's priced rows stay in the candidate lists.
+            spent = None if self._learn_refusal(kwargs, params, text) or free_row_event(params) else learn_balance(params, text, time.time())
             if spent and spent[0] not in self._learned:
                 self._learned[spent[0]] = (spent[1], "a refusal said the account's balance is spent (until %s)"
                                            % time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(spent[1])), False)

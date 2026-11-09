@@ -3,6 +3,24 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-10 — a free model on a paid account is a free row
+
+Measured 2026-11-09 on the reference gateway: 30 calls and 759,920 prompt tokens to three free models of a subscription account moved none of the
+account's windows (rolling 2.0 / weekly 3.0 / monthly 96.0 before and after), yet the planner treated every row of a paid account as paid - behind the
+free rows of a `paid: tail` lane, outside every `paid: no` lane. Paid is now a property of the ROW (`lane_policy.paid_row`): the account is one of `paid:` AND
+the row's price class (`identity.price_class`, a stated zero or the vendor's free marker) is above free; an included, priced or unknown row stays paid. Every
+place that asked "is this row paid" asks it: `quota.row_paid` for a planned candidate (the chain's order, the head and lead rules, widening, auditions,
+`lane_pool`, the favour pass, the marked lanes), `limits.chain_rank` for a written deployment (`paid_to_the_tail`, `paid_fallback_violations`, `--dry-run`).
+The favour-only exemption of `chain_rank` is gone: it is the general rule. A favoured row now leads by the owner's word in `paid_to_the_tail` as well
+(`leading_deployments`): measured 2026-11-10, a favoured model placed second in five `paid: tail` lanes stood fifth in the config because the vercel copy of the
+head (a free row of a paid account, so "paid") became the first paid row and the free rows that may lead were pulled in front of it.
+
+A 429 or refusal that names a balance or an allowance on a free row of a paid account holds that row (key and model) and learns its limits there
+(`plan_limits`); the account's priced rows stay in the lists (`quota_gate.free_row_event`). `learn_429` no longer names a provider: the words of a spent free
+day band are the `spent_words` of the account's free-only quota meter in the registry.
+
+* Tests: `tests/free-row-on-a-paid-account.py`; `tests/owner-favour.py` follows the rule.
+
 ## 2026-11-09 — the owner can favour a deployment for some days
 
 A free model no leaderboard rates yet can enter a lane only through our own measured-rating auditions (a few models an hour, never the head), though

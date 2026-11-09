@@ -314,6 +314,29 @@ def price_class_of(item, params, pol, now=None):
         return identity.UNKNOWN
 
 
+def paid_accounts(pol):
+    """The accounts the owner's paid switch names (`paid:` of the policy, a true value): the set every "is this row paid" question starts from."""
+    return {name for name, allowed in ((pol or {}).get("paid") or {}).items() if allowed}
+
+
+def row_price_class(item, pol):
+    """The price class of a planned candidate row: the one `build_pool` stamped (`_price_class`), else `price_class_of` of the row as the planner would write it
+    (the route its provider's registry entry gives, its endpoint). Never raises: `unknown`."""
+    stamped = item.get("_price_class")
+    if stamped:
+        return stamped
+    provider = item.get("provider")
+    params = {"model": provider_map.route_prefix(provider) + str(item.get("id") or ""), "api_base": provider_map.base_of(provider) or ""}
+    return price_class_of(item, params, pol)
+
+
+def row_paid(item, pol, accounts=None):
+    """True when the planned candidate row `item` is a PAID row (`lane_policy.paid_row`: its account is paid AND its price class is above free). `accounts` replaces the
+    policy's paid accounts for a caller that reads a narrower set. The class is only worked out for a row of a paid account."""
+    paid = paid_accounts(pol) if accounts is None else accounts
+    return item.get("provider") in paid and lane_policy.paid_row(True, row_price_class(item, pol))
+
+
 def _counts_requests_now(row, now):
     """True when the row holds a counted window (`unit: requests`, a limit) whose period has not ended."""
     return any(w.get("unit") == "requests" and w.get("limit") and float(w.get("reset") or 0) > now
@@ -434,4 +457,4 @@ def tail_verified(rows, lane):
         dropped |= {(prov, mid) for mid in ids if mid not in usable}
     return [row for row in rows if (str(row.get("provider") or ""), str(row.get("id"))) not in dropped]
 
-__all__ = ['_counts_requests_now', 'credit_capacity', 'failing_providers', 'flat_rate_baskets', 'free_account', 'free_class', 'free_tier_of', 'key_invalid_providers', 'meter_units', 'paced_names', 'price_class_of', 'paused_now', 'provider_state_row', 'purse_capacity', 'quota_pauses', 'quota_row', 'quota_rows', 'quota_spec', 'registry_quota', 'scarce_baskets', 'scarce_capacity', 'scarce_names', 'settled_free', 'spent_quotas', 'tail_verified', 'verify_answer']
+__all__ = ['_counts_requests_now', 'credit_capacity', 'failing_providers', 'flat_rate_baskets', 'free_account', 'free_class', 'free_tier_of', 'key_invalid_providers', 'meter_units', 'paced_names', 'price_class_of', 'paid_accounts', 'paused_now', 'provider_state_row', 'purse_capacity', 'quota_pauses', 'quota_row', 'quota_rows', 'quota_spec', 'registry_quota', 'row_paid', 'row_price_class', 'scarce_baskets', 'scarce_capacity', 'scarce_names', 'settled_free', 'spent_quotas', 'tail_verified', 'verify_answer']

@@ -21,30 +21,23 @@ def _stamp(favour):
     return {"name": favour["name"], "until": int(favour["until"]), "why": favour["why"], "by": favour["by"], "rank": favour["rank"]}
 
 
-def _free_class(row, pol):
-    """True when the row, written as the planner writes it, is of price class free (`quota.price_class_of`: the identity layer's answer)."""
-    provider = row.get("provider")
-    params = {"model": provider_map.route_prefix(provider) + str(row.get("id") or ""), "api_base": provider_map.base_of(provider) or ""}
-    return _quota.price_class_of(row, params, pol) == "free"
-
-
 def _check(favour, name, tier, pool, models, pol, reg):
     """`(row, "")` - the favoured deployment as a copy that carries the flag, for the first row of the pool that passes the lane's hard checks - or
     `(None, why)`."""
     rows = [m for m in pool if _favours.matches(favour["name"], m, reg)]
     if not rows:
         if any(_favours.matches(favour["name"], m, reg) for m in models):
-            return None, "the lane takes no deployment of a paid account (its role says `paid: no`) and this deployment's account is one"
+            return None, "the lane takes no paid row (its role says `paid: no`) and this deployment is one: its account is paid and it is not of price class free"
         return None, "no deployment of that name is in this lane's pool (its provider is not enabled, or it is kept out of the ordinary lanes)"
-    why, paid = [], {p for p, ok in (pol.get("paid") or {}).items() if ok}
+    why = []
     for m in rows:
         row = dict(m, _favour=_stamp(favour))
         if not row.get("free"):
             why.append("it is not of a free price class")
-        elif row.get("provider") in paid and _scoring.role(name, pol)["paid"] == "tail" and not _free_class(row, pol):
-            # The lane lets a paid account's deployment stand only behind the free ones (`writer.paid_to_the_tail` would move a favoured head back after the
-            # plan was said). A deployment of price class free is free whatever account serves it (`limits.chain_rank`); one that is not is not placed.
-            why.append("the lane lets a deployment of a paid account stand only behind the free ones (its role says `paid: tail`) and this deployment is not of price class free")
+        elif _scoring.paid_tail(name, pol) and _quota.row_paid(row, pol):
+            # The lane lets a paid row stand only behind the free ones (`writer.paid_to_the_tail` would move a favoured head back after the plan was said). A row is
+            # paid when its account is and its price class is above free (`lane_policy.paid_row`: the one rule); a paid account's free row is not, and is placed.
+            why.append("the lane lets a paid row stand only behind the free ones (its role says `paid: tail`) and this deployment is one: its account is paid and it is not of price class free")
         elif _eligibility.eligible(row, tier, pol, name):
             return row, ""
         else:

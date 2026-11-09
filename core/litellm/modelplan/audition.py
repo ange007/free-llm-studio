@@ -7,6 +7,7 @@ import provider_map
 
 from modelplan import eligibility as _eligibility
 from modelplan import evidence as _evidence
+from modelplan import quota as _quota
 from modelplan import scoring as _scoring
 from modelplan import settings as _settings
 from modelplan import state as _state
@@ -30,7 +31,6 @@ def measured_candidates(name, tier, models, picked, pol, queued=()):
     if not routes:
         return []
     inside = {(m.get("provider"), str(m.get("id"))) for m in picked}
-    paid = {p for p, ok in (pol.get("paid") or {}).items() if ok}
     unsafe = set(pol.get("midchain_unsafe") or ())
     out = []
     have = {(m.get("provider"), str(m.get("id"))) for m in models}
@@ -38,7 +38,7 @@ def measured_candidates(name, tier, models, picked, pol, queued=()):
         route = (m.get("provider"), str(m.get("id")))
         if route not in routes or route in inside or route[0] in unsafe or provider_map.is_local(route[0]):
             continue
-        if (route[0] in paid and not m.get("_prepaid")) or m.get("_spent"):
+        if (_quota.row_paid(m, pol) and not m.get("_prepaid")) or m.get("_spent"):
             continue
         row = dict(m, _measured_pass=True, _measured_until=expiry[route])   # a copy: the flag is about this lane's audition, not about the catalogue row every lane shares
         if not _eligibility.eligible(dict(row), tier, pol, name) or _evidence.audition_refused(m):
@@ -55,7 +55,6 @@ def audition_candidates(name, tier, models, picked, pol, queued=()):
     late = measured_candidates(name, tier, models, picked, pol, queued)
     inside = {(m.get("provider"), str(m.get("id"))) for m in picked} | {(m.get("provider"), str(m.get("id"))) for m in late}
     carried = {m.get("provider") for m in picked}              # a provider with a link in this lane already has a deployment there (and a re-plan keeps an audition)
-    paid = {p for p, ok in (pol.get("paid") or {}).items() if ok}
     unsafe = set(pol.get("midchain_unsafe") or ())
     pool = _eligibility.lane_pool(name, models, pol)
     seen_provider = {}
@@ -68,7 +67,7 @@ def audition_candidates(name, tier, models, picked, pol, queued=()):
     best = {}
     for m in pool:
         prov = m.get("provider")
-        if (seen_provider.get(prov) or prov in carried or prov in paid or prov in unsafe or provider_map.is_local(prov)
+        if (seen_provider.get(prov) or prov in carried or _quota.row_paid(m, pol) or prov in unsafe or provider_map.is_local(prov)
                 or (prov, str(m.get("id"))) in inside):
             continue
         # No gate of `eligible` is lifted: a tool call that is only inherited or not shown is confirmed by a direct probe (`capability_carry`),

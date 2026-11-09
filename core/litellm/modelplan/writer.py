@@ -185,9 +185,11 @@ def twin_first(picked, models):
 def leading_deployments(picked, lane, pol):
     """The `deployment_key`s of the planned candidates `picked` that `may_lead` `lane` - the only free rows the
     paid-to-the-tail pass may put in front of a paid one. Asked right after the lane is planned: `head_blocked` reads flags
-    that `chain_for` sets for one lane at a time."""
+    that `chain_for` sets for one lane at a time. A row the owner favoured (`_favour`) leads by his word: `favour.place` has put it through the lane's hard
+    checks already and the rating floor is the one check he overrides, so the pass must not leave it behind a paid row (measured 2026-11-10: a favoured LongCat,
+    placed second, ended fifth - the free rows that may lead were pulled in front of it)."""
     return {(provider_map.route_prefix(m["provider"]) + m["id"], provider_map.base_of(m["provider"]) or "")
-            for m in picked if _stability.may_lead(m, lane, pol)}
+            for m in picked if m.get("_favour") or _stability.may_lead(m, lane, pol)}
 def lead_rank(entry, pol, paid, leaders):
     """`chain_rank`, except that a free deployment which may not lead (`leaders`, a set of `deployment_key`; None = every
     one may) is 3: it holds no place a paid deployment has to yield to."""
@@ -206,7 +208,7 @@ def paid_fallback_violations(cfg, pol, leads=None):
     `leading_deployments`): a free model under the lane's floor is not what the paid one is standing in front
     of. Without `leads` (a file being checked, `--dry-run`) every free deployment counts.
     """
-    paid = {name for name, allowed in (pol.get("paid") or {}).items() if allowed}
+    paid = _quota.paid_accounts(pol)
     offences = []
     for lane in lane_roles.lanes_where(pol, "paid", "tail"):
         chain, _mirrors = lane_chain(cfg, lane)
@@ -260,7 +262,7 @@ def paid_to_the_tail(cfg, pol, leads):
     between the slots - the `model_name`s, the weights and every `router_settings.fallbacks` row that names
     them stay exactly where they were, so nothing downstream has to know this happened.
     """
-    paid = {name for name, allowed in (pol.get("paid") or {}).items() if allowed}
+    paid = _quota.paid_accounts(pol)
     moved = []
     for lane in lane_roles.lanes_where(pol, "paid", "tail"):
         chain, mirrors = lane_chain(cfg, lane)

@@ -197,13 +197,12 @@ def head_blocked(item, name, pol, evidence=True):
     policy. A failing mark is not read here: it is load-dependent, so it is a hold at call time (`quota_gate`), not a fact of the order.
     On a room lane also: a day's allowance a room spends in minutes, and no fresh evidence that it answers (`answer_evidence`). The evidence leg is for who may
     START leading (`head_failed` passes `evidence=False`, so a live head is not dropped for a quiet window)."""
-    paid = {p for p, ok in ((pol or {}).get("paid") or {}).items() if ok}
     loop = _scoring.is_loop(name, pol)
     return bool(_evidence.big_unusable(item) or provider_map.is_local(item.get("provider"))
                 or (loop and item.get("_below_room_floor"))    # a day's allowance a room spends in minutes
                 or (loop and evidence and _evidence.answer_evidence(item, pol) == "")
                 or (loop and evidence and over_lane_bound(item, name, pol))
-                or (item.get("provider") in paid and _scoring.paid_tail(name, pol or {}))
+                or (_scoring.paid_tail(name, pol or {}) and _quota.row_paid(item, pol or {}))
                 or _eligibility.unfit_reason(item, pol or {})[0])
 
 
@@ -541,8 +540,7 @@ def lead_penalty(item, name, pol):
         score += 8
     if _evidence.big_unusable(item):
         score += 16
-    paid = {p for p, ok in (pol.get("paid") or {}).items() if ok}
-    if item.get("provider") in paid and _scoring.paid_tail(name, pol):
+    if _scoring.paid_tail(name, pol) and _quota.row_paid(item, pol):
         score += 16
     if provider_map.is_local(item.get("provider")):
         score += 32
@@ -695,7 +693,7 @@ def smart_first(name, tier, pol, picked):
     flat = _quota.flat_rate_baskets()
     if _scoring.paid_tail(name, pol):
         flat = set()
-    paid = {p for p, ok in (pol.get("paid") or {}).items() if ok and p not in flat}
+    paid = _quota.paid_accounts(pol) - flat
 
     def rating(m):
         value, _cat = _scoring.rating_of(m, name, tier)
@@ -715,7 +713,7 @@ def smart_first(name, tier, pol, picked):
 
     smart, rest = [], []
     for m in picked:
-        if (m.get("provider") not in paid and not provider_map.is_local(m.get("provider"))
+        if (not _quota.row_paid(m, pol, paid) and not provider_map.is_local(m.get("provider"))
                 and not m.get("_low_tpm")
                 # "demoted on the daily allowance: do not lift it back" (`chain_for`): with the step measured, a 20-requests-a-day model of
                 # rating 67 passed the tokens-a-minute rule and this lifted it over the lane's own head, on a lane that needs thousands

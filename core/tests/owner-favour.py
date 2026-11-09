@@ -190,13 +190,13 @@ try:
     check("a favour naming no deployment of the pool is reported, not placed", "favour NOT placed - openrouter-free:no-such-model" in said and "no deployment of that name" in said, said)
     favours.remove("openrouter-free:no-such-model")
 
-    paid_row = model("openrouter-free", "paidlane-new", None)
+    paid_row = model("openrouter-free", "paidlane-new", None, _prepaid=True)       # a paid account's included row: free to the lane, yet a paid row
     favours.set_favour("openrouter-free:paidlane-new", now + 86400, "paid lane", ["scratch"], now=now + 7)
     pol_paid = policy(paid={"openrouter-free": True}, paid_tiers=["code"])      # only `code` takes a paid account: `scratch` takes none
     pol_paid["tiers"]["scratch"] = {"want": "quality", "min_quality": 50}              # a lane no role names: it takes no deployment of a paid account
     chain, said = plan(module, "scratch", RATED + [paid_row], pol_paid)
-    check("a lane that takes no deployment of a paid account says so, and does not place a favour of one",
-          "paidlane-new" not in ids(chain) and "favour NOT placed - openrouter-free:paidlane-new" in said and "takes no deployment of a paid account" in said, said)
+    check("a lane that takes no paid row says so, and does not place a favour of one",
+          "paidlane-new" not in ids(chain) and "favour NOT placed - openrouter-free:paidlane-new" in said and "takes no paid row" in said, said)
     favours.remove("openrouter-free:paidlane-new")
 
     # a paid account's deployment of price class free (a stated price of zero) may head a `paid: tail` lane: measured 2026-11-09, 30 calls and 760k
@@ -224,9 +224,12 @@ try:
             head["model_info"]["favour"] = {"name": "opencode-go:stamped-new", "until": 1}
         return {"model_list": [head, dict(writer.as_entry("code-fb1", model("nim", "alpha", 80), link=True), model_name="code-fb1")],
                 "router_settings": {"fallbacks": [{"code": ["code-fb1"]}]}}
-    check("the writer moves a paid account's head behind a free link, as before", writer.paid_to_the_tail(entries(False), paid_pol, {"code": None}) != [])
-    check("...and leaves a favoured head of class free in front", writer.paid_to_the_tail(entries(True), paid_pol, {"code": None}) == []
+    check("the writer leaves a paid account's head of price class free in front of a free link, favoured or not (`lane_policy.paid_row`)",
+          writer.paid_to_the_tail(entries(False), paid_pol, {"code": None}) == [] and writer.paid_to_the_tail(entries(True), paid_pol, {"code": None}) == []
           and not writer.paid_fallback_violations(entries(True), paid_pol, {"code": None}))
+    included = entries(True)
+    included["model_list"][0]["model_info"]["price_class"] = "included"
+    check("...and moves a head of any other class behind it, favoured or not", writer.paid_to_the_tail(included, paid_pol, {"code": None}) != [])
 
     # 5. ended and removed
     favours.remove("nim:second-free")

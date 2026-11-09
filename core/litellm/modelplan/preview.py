@@ -100,7 +100,7 @@ def gather(run):
     #     with 403 answered 200 to a direct call of another model on the same key, its account's allowance untouched.
     out = {name for basket in set(on_pause) | set(_quota.key_invalid_providers()) for name in provider_map.account_names(basket)}
     failing = {name for basket in broken_providers for name in provider_map.account_names(basket)}
-    paid_providers = {name for name, allowed in (pol.get("paid") or {}).items() if allowed}
+    paid_providers = _quota.paid_accounts(pol)
     marked_names = set()
     if _marked.last_chance() is not None and _marked.last_chance_baskets(pol):
         marked_names |= _marked.last_chance().names_of(pol, _marked.last_chance_registry())
@@ -211,6 +211,10 @@ def build_pool(run):
                 m["free"], m["_prepaid"] = True, True
             elif m.get("free") is None:
                 m["free"] = _quota.settled_free(m, prov, free_providers)
+            # Paid is a property of the row (`lane_policy.paid_row`): a row of a paid account carries its price class, worked out once here (`quota.row_paid` reads it).
+            m.pop("_price_class", None)
+            if prov in paid_names and not provider_map.is_local(prov):
+                m["_price_class"] = _quota.row_price_class(m, pol)
             # The paid switch gates PRICED models only: a provider with the switch off keeps its free models and loses the rest.
             if not m["free"] and prov not in paid_names and not provider_map.is_local(prov):
                 priced_off[prov] = priced_off.get(prov, 0) + 1
@@ -654,7 +658,7 @@ def dry_run(args):
         print("[!!] %s could not be read as a config: %s" % (args.dry_run, str(error)[:120]))
         return 2
     named = lane_roles.lanes_where(pol, "paid", "tail")
-    paid = {name for name, allowed in (pol.get("paid") or {}).items() if allowed}
+    paid = _quota.paid_accounts(pol)
     print("%s against the `paid: tail` lanes %s (paid: %s)"
           % (args.dry_run, ", ".join(named) or "-", ", ".join(sorted(paid)) or "-"))
     for lane in named:

@@ -16,6 +16,7 @@ from modelplan import lane_rules as _lane_rules
 from modelplan import limits as _limits
 from modelplan import ordering as _ordering
 from modelplan import outcome_rank as _outcome_rank
+from modelplan import quota as _quota
 from modelplan import scoring as _scoring
 from modelplan import settings as _settings
 from modelplan import state as _state
@@ -56,12 +57,11 @@ def widen_lane(name, tier, models, pol, picked, verify=None):
     unsafe = set(pol.get("midchain_unsafe") or ())
     floor = float((tier or {}).get("min_quality") or 0)
     inside = {(m.get("provider"), str(m.get("id"))) for m in picked}
-    paid = {p for p, ok in (pol.get("paid") or {}).items() if ok}
     pool, dropped = [], []
     for m in models:
         if (m.get("provider"), str(m.get("id"))) in inside:
             continue
-        why = "its provider is paid" if m.get("provider") in paid else widen_blocker(m, tier, pol, name)
+        why = "its provider is paid" if _quota.row_paid(m, pol) else widen_blocker(m, tier, pol, name)
         if why:
             dropped.append((str(m.get("id")), str(m.get("provider")), why))
             continue
