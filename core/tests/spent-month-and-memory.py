@@ -83,12 +83,32 @@ provider_state = importlib.util.module_from_spec(spec)
 loader.exec_module(provider_state)
 fault = provider_state.refusal_402("HTTP 500", TRIAL, "")
 check("the account check files the refusal's kind and words (what quota_402 and the planner's pause read)", (fault or {}).get("kind") == "spent", fault)
+spend_group = {"model": "cohere/command-a-03-2025", "status": "failure", "model_group": "strong-fb4", "api_base": "https://api.cohere.com/v2/chat",
+               "model_id": "id", "count": "11", "sample": "", "detail": '{"error_information": {"error_code": "500", "error_message": "%s"}}' % TRIAL.replace('"', "'")}
+tallied = provider_state.tally([spend_group], lambda fields: "cohere").get("cohere") or {}
+check("...from the spend log: a group with no 402 keeps the words of a used month as its error text (its sample was the 402's only)",
+      quota_gate.spent_month(tallied.get("error_text")) and (provider_state.refusal_402(tallied.get("last_error"), tallied.get("error_text"), "") or {}).get("kind") == "spent",
+      tallied)
 
 # 3 ---------------------------------------------------------------------------------------------------------------------------------
 print("3. the gateway's own reading")
 found = quota_gate.learn_balance({"model": "cohere/command-a-03-2025"}, TRIAL, NOW)
 check("a call refused with those words holds the account out until the 1st", found == ("cohere", NEXT_MONTH), found)
 check("a per-minute refusal does not", quota_gate.learn_balance({"model": "cohere/command-a-03-2025"}, MINUTE, NOW) is None)
+EVENT_PARAMS = {"api_base": "https://api.cohere.com/v2/chat", "custom_llm_provider": "cohere_chat", "model_info": {"id": "d-trial"},
+                "metadata": {"deployment": "cohere/command-a-03-2025", "model_group": "strong-fb4"}}     # what the live failure event carried: no route of its own
+found = quota_gate.learn_balance(EVENT_PARAMS, TRIAL, NOW)
+check("...also from a failure event whose params name only the endpoint (the route is read from the deployment)", found == ("cohere", NEXT_MONTH), found)
+
+
+class Trial(Exception):
+    status_code = 500
+
+
+trial_gate = quota_gate.QuotaGate()
+trial_gate._learn_from_failure({"model": "command-a-03-2025", "exception": Trial(TRIAL), "litellm_params": dict(EVENT_PARAMS)})
+check("the gate's failure callback holds the account out until the 1st", (trial_gate._learned.get("cohere") or (None,))[0] == NEXT_MONTH,
+      trial_gate._learned)
 
 # 4 ---------------------------------------------------------------------------------------------------------------------------------
 print("4. a runtime with no memory for the model")

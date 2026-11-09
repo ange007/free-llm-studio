@@ -478,10 +478,26 @@ def learn_balance(params, text, now):
     month = spent_month(text)
     if not (BALANCE_RE.search(text or "") or spent_allowance(text) or spent_budget(text) or month):
         return None
-    basket = provider_map.basket_of_params(params or {})
+    basket = provider_map.basket_of_params(params or {}) or _route_basket(params)
     if not basket:
         return None
     return _name(basket), (_month_start_after(now) if month else balance_return(basket, now))
+
+
+def _route_basket(params):
+    """The basket of the deployment a failure event came from, read from its route (`_ROUTE_BY_ID`, else `metadata.deployment`): a failure
+    event's own params may name only the endpoint LiteLLM called. Measured 2026-11-09: a native provider's event carried the endpoint
+    `https://api.cohere.com/v2/chat`, LiteLLM's own provider word and no route, which names no basket, so its monthly refusal was never
+    learned; the route `cohere/<model>` does."""
+    params = params or {}
+    ident = str((params.get("model_info") or {}).get("id") or "")
+    route = _ROUTE_BY_ID.get(ident) or (params.get("metadata") or {}).get("deployment")
+    if not route:
+        return None
+    try:
+        return provider_map.basket_of_params({"model": str(route), "api_base": params.get("api_base") or ""})
+    except Exception:                                        # noqa: BLE001 - no basket, no hold
+        return None
 
 
 def balance_return(basket, now):

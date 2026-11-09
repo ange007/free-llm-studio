@@ -21,6 +21,9 @@ to 20 calls a day, one marked failing). `failing_filter` held the mark out becau
 * `plan_limits.memory_refusal`: a runtime that says it has no memory to load the model refuses that model for `MEMORY_HOLD` (30 min), a
   keyless runtime included; the gateway holds it out of every lane and the planner's store refuses it for as long.
 * Tests: `tests/held-lane-last-resort.py`, `tests/spent-month-and-memory.py`.
+* Measured live after the first ship: the trial key's failure event named only its endpoint and LiteLLM's provider word (no basket), and
+  `provider-state` kept a sample only for a 402. `learn_balance` reads the basket from the deployment's route (`_route_basket`) and `tally`
+  keeps the words of a used month as the error text.
 
 ## 2026-11-09 - a spend row's provider is `identity`'s answer, in every reader
 

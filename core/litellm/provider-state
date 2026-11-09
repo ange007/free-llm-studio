@@ -292,6 +292,8 @@ def tally(found, bucket_of):
             continue
         if status != "success":
             row["failed"] += number
+            if not sample and quota_gate is not None and quota_gate.spent_month(detail):
+                sample = detail                     # a monthly allowance used says so with no 402 (a trial key's 500): its words are the sample
             if sample and not row.get("error_text"):
                 row["error_text"] = " ".join(sample.split())[:600]
             if detail and not row["last_error"]:

@@ -1,3 +1,3 @@
-commit d368e597d70643c0704f1c9c119af6dad26778b4
-tree d05e00e11273c4537424b2e12dc9bd0b752dbac2
-subject identity: a failed row's deployment endpoint is final once known, even when the registry does not list it
+commit e196735d1206223d7210d9a00e062f1fb9f684b7
+tree 3b295d497a750ee2e3d5a74f2d4e5f69b69c1492
+subject gateway: a used month is learned from a native provider event and kept by provider-state without a 402
