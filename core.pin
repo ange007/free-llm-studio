@@ -1,3 +1,3 @@
-commit 2d3ab85d251a4192c882522ca1f9b9eae18108fb
+commit d1133a11ad75228bd6515850ddfa8d83c7cacbfc
 tree be9685d93ae255ecee20f4608dec22f30bce18ef
-subject favour: the placed head moves no head count
+subject planner: the owner can favour a deployment for some days (favours store, model-favour)
