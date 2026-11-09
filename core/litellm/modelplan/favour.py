@@ -13,6 +13,7 @@ import provider_map
 
 from modelplan import eligibility as _eligibility
 from modelplan import limits as _limits
+from modelplan import scoring as _scoring
 
 
 def _stamp(favour):
@@ -27,11 +28,15 @@ def _check(favour, name, tier, pool, models, pol, reg):
         if any(_favours.matches(favour["name"], m, reg) for m in models):
             return None, "the lane takes no deployment of a paid account (its role says `paid: no`) and this deployment's account is one"
         return None, "no deployment of that name is in this lane's pool (its provider is not enabled, or it is kept out of the ordinary lanes)"
-    why = []
+    why, paid = [], {p for p, ok in (pol.get("paid") or {}).items() if ok}
     for m in rows:
         row = dict(m, _favour=_stamp(favour))
         if not row.get("free"):
             why.append("it is not of a free price class")
+        elif row.get("provider") in paid and _scoring.role(name, pol)["paid"] == "tail":
+            # The lane lets a paid account's deployment stand only behind the free ones (`writer.paid_to_the_tail`, which would move a favoured head
+            # back after the plan was said): the owner's favour does not change which account is paid.
+            why.append("the lane lets a deployment of a paid account stand only behind the free ones (its role says `paid: tail`) and this deployment's account is one")
         elif _eligibility.eligible(row, tier, pol, name):
             return row, ""
         else:

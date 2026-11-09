@@ -199,6 +199,16 @@ try:
           "paidlane-new" not in ids(chain) and "favour NOT placed - openrouter-free:paidlane-new" in said and "takes no deployment of a paid account" in said, said)
     favours.remove("openrouter-free:paidlane-new")
 
+    tail_row = model("openrouter-free", "tail-new", None)
+    favours.set_favour("openrouter-free:tail-new", now + 86400, "tail lane", ["code", "reasoning"], now=now + 8)
+    pol_tail = policy(paid={"openrouter-free": True}, paid_fallback_only=["code"])           # `code` lets a paid account stand behind the free ones only; `reasoning` is open
+    chain, said = plan(module, "code", RATED + [tail_row], pol_tail)
+    check("a `paid: tail` lane does not place a favour of a paid account's deployment, and says why",
+          "tail-new" not in ids(chain)[:1] and "favour NOT placed - openrouter-free:tail-new" in said and "paid: tail" in said, said)
+    chain, said = plan(module, "reasoning", RATED + [tail_row], pol_tail)
+    check("...while a lane open to a paid account places it", ids(chain)[0] == "tail-new", ids(chain))
+    favours.remove("openrouter-free:tail-new")
+
     # 5. ended and removed
     favours.remove("nim:second-free")
     favours.remove("groq:third-free")
