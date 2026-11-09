@@ -447,6 +447,8 @@ def test_autofix_commits_on_change(bridge, tmp_path):
             assert "rig <rig@free-llm.local>" in cmd
             assert "lint: autofix eslint on 1 file(s)" in cmd
             return {"stdout": "abc1234"}
+        if "--grep='^lint: autofix'" in cmd:
+            return {"stdout": "RIG_RC:0\n"}                     # no earlier autofix commit on the branch (`autofix_repeats`)
         pytest.fail("unexpected command: %s" % cmd)
 
     bridge.module.oh_post = oh_post_stub

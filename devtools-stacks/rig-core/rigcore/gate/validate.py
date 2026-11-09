@@ -8,8 +8,10 @@ import shlex
 from datetime import datetime
 
 from rigcore import common as _common
+import rigcore.common.budgets as _budgets
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.places as _places
 import rigcore.common.runverdict as _runverdict
 from rigcore import canvas as _canvas
 from rigcore import serverkit as _serverkit
@@ -409,7 +411,7 @@ def autofix_gate_run(cid, row=None):
     row = row if row is not None else (_records.recall_goal(cid) or {})
     projects = _records.row_projects(row)
     branch = row.get("branch")
-    if not projects or not branch or not row.get("worktree"):
+    if not projects or not branch or not row.get("worktree") or _places.superseded_why(row):
         return "", False
     project = projects[0]
     head_now = str(_git.branch_head(cid, project) or "")
@@ -470,6 +472,17 @@ def autofix_gate_run(cid, row=None):
         autofix_card_publish(cid, row["autofix_line"], tools_used, [], 0, False)
         _common.log("autofix:", "%s: %s" % (str(cid)[:8], row["autofix_line"][:160]))
         return row["autofix_line"], False
+    flapping = autofix_repeats(root, project, touched)
+    if flapping:
+        _canvas.oh_post("/bash/execute_bash_command",
+               {"command": "git -C %s checkout -- %s" % (root, " ".join(shlex.quote(p) for p in touched)), "timeout": 90})
+        row["autofix_line"] = _i18n.t("gate.validate.autofix_flaps", tools=", ".join(tools_used) or _i18n.t("gate.validate.tool_linter"),
+                                      n=AUTOFIX_SAME_FILE_MAX, file=flapping)
+        row["autofix_head"] = head_now
+        _records.save_goal(cid, row)
+        autofix_card_publish(cid, row["autofix_line"], tools_used, [], 0, False)
+        _common.log("autofix:", "%s: %s" % (str(cid)[:8], row["autofix_line"][:160]))
+        return row["autofix_line"], False
     msg = ("lint: autofix %s on %d file(s)" % (", ".join(tools_used) or "linter", len(touched))).replace('"', "'")
     commit_cmd = ('git -C %s add -- %s && git -C %s -c user.name=rig -c user.email=rig@free-llm.local '
                  'commit -q --author "rig <rig@free-llm.local>" -m "%s" && git -C %s rev-parse --short HEAD'
@@ -485,6 +498,30 @@ def autofix_gate_run(cid, row=None):
     autofix_card_publish(cid, row["autofix_line"], tools_used, touched, total_lines, True)
     _common.log("autofix:", "%s: %s" % (str(cid)[:8], row["autofix_line"][:160]))
     return row["autofix_line"], True
+
+
+def autofix_repeats(root, project, touched):
+    """The file of `touched` that each of the branch's last `AUTOFIX_SAME_FILE_MAX` autofix commits already changed, else "": the fixer and the
+    room undo each other on it (8597df74: 113 autofix commits put one unused constant in and out), so a third change is not the fixer's to make.
+    Only the branch's own commits over its base count. Unread (the canvas or git failed) is "": the cap never stops a fixer on a guess."""
+    if AUTOFIX_SAME_FILE_MAX <= 0 or not touched:
+        return ""
+    cmd = (_git.base_branch_cmd("%s/%s" % (_config.CANVAS_PROJECT_ROOT, project))
+           + 'RANGE=HEAD; [ -n "$BASE" ] && RANGE="$BASE..HEAD"; git -C %s log -n %d --author=%s --grep=%s --format=%%x1e --name-only "$RANGE"; echo "RIG_RC:$?"'
+           % (shlex.quote(root), AUTOFIX_SAME_FILE_MAX, shlex.quote(AUTOFIX_AUTHOR), shlex.quote("^lint: autofix")))
+    try:
+        out = str((_canvas.oh_post("/bash/execute_bash_command", {"command": cmd, "timeout": 90}) or {}).get("stdout") or "")
+    except Exception:                                             # noqa: BLE001
+        return ""
+    if "RIG_RC:0" not in out:
+        return ""
+    blocks = [set(ln.strip() for ln in block.splitlines() if ln.strip() and not ln.startswith("RIG_RC:")) for block in out.split("\x1e")[1:]]
+    if len(blocks) < AUTOFIX_SAME_FILE_MAX:
+        return ""
+    common = set(touched)
+    for block in blocks:
+        common &= block
+    return sorted(common)[0] if common else ""
 
 
 # The extensions that cannot break a test suite: text, not behaviour.
@@ -515,5 +552,7 @@ TS_VUE_EXT = (".ts", ".tsx", ".mts", ".cts", ".vue")
 # a room is still turning; only from the ending pass in goal-watch.py, the same moment
 # `git_commit_task` already runs at, after the room's own plan is closed.
 AUTOFIX_MAX_LINES = 200
+AUTOFIX_SAME_FILE_MAX = _budgets.AUTOFIX_SAME_FILE_MAX       # autofix commits in a row that may change one file (`autofix_repeats`)
+AUTOFIX_AUTHOR = "rig@free-llm.local"                    # the e-mail of the identity the fixer commits under (below)
 
-__all__ = ['AUTOFIX_MAX_LINES', 'DOCS_ONLY_EXT', 'RIG_DEFAULT_TAGS', 'TS_VUE_EXT', 'VALIDATE_CAP', 'VALIDATE_CHECKABLE_EXT', '_fail_key', '_keep_new_default_findings', '_lint_key', '_validate_fail_lines', '_validate_new_errors_only', '_validate_refused_lines', 'VALIDATE_RULES', 'autofix_card_publish', 'fail_under_old_rules', 'autofix_gate_run', 'changed_code_file_paths', 'changed_file_paths', 'lint_card_publish', 'lint_gate_run', 'validate_card_publish', 'validate_gate', 'validate_gate_run']
+__all__ = ['AUTOFIX_AUTHOR', 'AUTOFIX_MAX_LINES', 'AUTOFIX_SAME_FILE_MAX', 'autofix_repeats', 'DOCS_ONLY_EXT', 'RIG_DEFAULT_TAGS', 'TS_VUE_EXT', 'VALIDATE_CAP', 'VALIDATE_CHECKABLE_EXT', '_fail_key', '_keep_new_default_findings', '_lint_key', '_validate_fail_lines', '_validate_new_errors_only', '_validate_refused_lines', 'VALIDATE_RULES', 'autofix_card_publish', 'fail_under_old_rules', 'autofix_gate_run', 'changed_code_file_paths', 'changed_file_paths', 'lint_card_publish', 'lint_gate_run', 'validate_card_publish', 'validate_gate', 'validate_gate_run']

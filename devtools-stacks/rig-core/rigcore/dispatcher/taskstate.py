@@ -9,6 +9,7 @@ import rigcore.common.basebranch as _basebranch
 import rigcore.common.cause as _cause
 import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.editsig as _editsig
+import rigcore.common.endfacts as _endfacts
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.handover_note as _handover_note
 import rigcore.common.ladder as _ladder
@@ -141,6 +142,8 @@ def cause_step(project, task, room, verdict, now=None):
               "collapsed": kind == "empty" and _laneread.room_lanes_collapse(),
               "fix_spent": _fixbudget.spent(room or {}), "check_heads": len(_editsig.missing_heads_of(_knobs.GOAL_DIR, project, task)),
               "check_spent": _fixbudget.spent(room or {}, "check")}
+    if kind == _cause.EMPTY:             # a room that changed nothing on a branch with work: that work's gate decides (`decide_end`)
+        ledger["branch_ahead"] = _endfacts.branch_ahead(os.path.join(_knobs.PROJECTS_ROOT, project), str((room or {}).get("branch") or "")) or 0
     step = _cause.decide_end(kind, _cause.gate_of(room or {}), ledger, now)
     if step["action"] == _cause.OWNER and step["park_kind"] and not _DRY["on"]:
         why = ("%s: %s" % (step["why"], _cause.empty_reason(empties))) if step["park_kind"] == _cause.PARK_EMPTY and empties else step["why"]

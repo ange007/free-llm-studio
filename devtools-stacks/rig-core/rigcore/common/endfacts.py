@@ -103,9 +103,26 @@ def gather_end_facts(root, branch, start_head, goal_row, cid="", is_junk=None, p
             "commits": commits, "tip_ahead": tip_ahead, "is_junk": is_junk, "heads": _heads(root, goal_row, cid, start_head or "", branch, base)}
 
 
+def branch_ahead(root, branch):
+    """The commits `branch` holds over the project's base (`rev-list --count base..branch`), 0 for a branch that does not exist, None when git
+    cannot say. What `cause.decide_end` reads as `branch_ahead`: a room that changed nothing on a branch with work is judged by that work."""
+    if not branch:
+        return 0
+    base = base_of(root)
+    if not base:
+        return None
+    code, out = run_git(root, ["rev-parse", "--verify", "--quiet", "refs/heads/" + str(branch)])
+    if code is None:
+        return None
+    if code != 0:
+        return 0
+    code, out = run_git(root, ["rev-list", "--count", "%s..%s" % (base, branch)])
+    return int(out.strip()) if code == 0 and out.strip().isdigit() else None
+
+
 def head_of(root, branch):
     """The full sha the branch tip is at, or ""."""
     return resolve_commit(root, branch) if branch else ""
 
 
-__all__ = ["LOG_LIMIT", "base_of", "commits_in", "gather_end_facts", "head_of", "is_ancestor", "only_under_attempt_tag", "resolve_commit", "run_git"]
+__all__ = ["LOG_LIMIT", "base_of", "branch_ahead", "commits_in", "gather_end_facts", "head_of", "is_ancestor", "only_under_attempt_tag", "resolve_commit", "run_git"]

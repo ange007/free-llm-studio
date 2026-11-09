@@ -21,6 +21,7 @@ import rigcore.common.mailbox as _mailbox
 import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
+import rigcore.common.places as _places
 import rigcore.common.projectmode as _projectmode
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
@@ -919,7 +920,12 @@ def automerge_why_not(projects, task=None):
 
 
 def ask_merge(cid, projects, branch, title):
-    """Ask about merging into master. Buttons, because this is a decision about master, not about an agent's step."""
+    """Ask about merging into master. Buttons, because this is a decision about master, not about an agent's step. None for an attempt another one
+    replaced (`places.superseded_why`): its branch is kept, nobody is asked to merge it (9ac107fb got a merge card 8 days after it was replaced)."""
+    over = _places.superseded_why(_records.recall_goal(cid) or {})
+    if over:
+        _common.log("merge:", "%s: no merge card - %s" % (str(cid)[:8], over))
+        return None
     # A room whose own outcome is blocked/partial/wrong-task did not close the plan (merge gate, same rule).
     try:
         goal = _records.recall_goal(cid) or {}
@@ -1019,7 +1025,7 @@ def maybe_reraise_merge_card(cid):
     (poster-gen-01: 6 attempts, foundation-test-12: 4, e2e-60: 3 more after 2 approved ones). Once per branch (`merge_reraised`)."""
     row = _records.recall_goal(cid) or {}
     branch = row.get("branch")
-    if (not branch or _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of") or row.get("superseded_by")
+    if (not branch or _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of") or _places.superseded_why(row)
             or row.get("handed_over") or row.get("task_parked")
             or row.get("merge_reraised") == branch or not row.get("merge_asked") or not _parked.waits_for_merge(row)):
         return False

@@ -24,6 +24,7 @@ import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.due as _due  # noqa: E402
 import rigcore.common.mergetruth as _mergetruth  # noqa: E402
 import rigcore.common.places as _places  # noqa: E402
+import rigcore.common.i18n as _i18n  # noqa: E402
 import rigcore.supervise.nofinish as _nofinish  # noqa: E402  - a turn that ended without finishing: resumed once before it counts
 import rigcore.merge.seen as _mergeseen  # noqa: E402
 from rigcore import canvas as _canvas  # noqa: E402
@@ -590,6 +591,18 @@ for cid, row in b.iter_goals():                                        # a recor
         b.stop_conversation(cid, "Гілку вже злито, і робити тут більше нічого - зупинив розмову. "
                                  "Якщо лишилось щось несказане, скажи, і почнемо з чистого.")
         continue
+    # An attempt another one replaced is over: no gate, hygiene, autofix, reviewer or merge question, and a room still running is stopped; the
+    # stale sweep ends it (`places.superseded_why`; 8597df74 went on for 32 review rounds after it was replaced). Its branch stays as it is.
+    replaced = _places.superseded_why(row)
+    if replaced:
+        if status in ("running", "waiting_for_confirmation"):
+            print("%s %s and still running - stopped" % (cid[:8], replaced))
+            b.stop_conversation(cid, _i18n.t("goal_watch.superseded_stop", why=replaced))
+        elif row.get("superseded_told") != row.get("superseded_by"):
+            print("%s %s - not driven further" % (cid[:8], replaced))
+            row["superseded_told"] = row.get("superseded_by")
+            put(cid, row, "superseded_told")
+        continue
     if status == "running" and row.get("worktree"):
         alive = b.home_exists(cid, row)
         if alive is False:
@@ -914,6 +927,11 @@ for cid, row in b.iter_goals():                                        # a recor
                     stop_at = ""
                 if stop_at and not row.get("review_ok"):
                     print("   двічі без вердикту на цій голові - нового читача не ставлю")
+                    settle(cid, row, head)
+                    continue
+                capped = "" if rcid else _revstart.rounds_capped(cid)          # the record's review rounds are spent: the owner's one card, no merge question
+                if capped:
+                    print("   %s" % capped)
                     settle(cid, row, head)
                     continue
                 if not rcid and not row.get("review_ok"):

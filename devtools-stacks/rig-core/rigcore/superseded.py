@@ -207,14 +207,12 @@ def _short(cid):
 
 def _reviewer_over(parent, by_short, held_of, done):
     """"" while the room a reviewer reads is still alive, else why not: it is gone from the canvas, over (`places.subject_over_why`,
-    `places.ended_reason`: merged, closed, retired, abandoned), superseded by a newer attempt, or its task is already done."""
+    `places.ended_reason`: merged, closed, retired, abandoned, superseded by a newer attempt), or its task is already done."""
     room = by_short.get(_short(parent))
     held = held_of.get(_short(parent)) or {}
     why = _places.subject_over_why(held, subject_exists=room is not None)
     if not why and room is not None:
         why = _places.ended_reason(held, room.get("tags"))
-    if not why and held.get("superseded_by"):
-        why = "the room it reviews was superseded by %s" % str(held["superseded_by"])[:8]
     if not why and (held.get("handed_over") or held.get("task_parked")):
         why = "the room it reviews was handed over to an heir or its task parked"   # the heir gets its own reviewer; 2026-10-19: two reviewers of a handed-over room stood paused for 14 h
     if not why and room is not None:

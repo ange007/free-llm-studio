@@ -20,6 +20,8 @@ MAX_HEIRS = 3                     # handovers of one task in its lifetime; the 4
 
 # ---------------------------------------------------------------------------------------------------- fix rounds (F07)
 AUTO_FIX_ROUNDS_MAX = 2           # automatic fix rounds the review's changes get (setting `AUTO_FIX_ROUNDS_MAX` overrides)
+REVIEW_ROUNDS_MAX = 10            # review rounds of one record before no reviewer starts and the task is the owner's (setting `REVIEW_ROUNDS_MAX` overrides; `review.start.rounds_cap_why`)
+AUTOFIX_SAME_FILE_MAX = 2         # autofix commits in a row on one branch that changed the same file; the next such change is reverted and reported (`gate.validate`)
 SIDE_CAP = 2                      # rounds of each side kind (hygiene, regression, prereview, check, done_refused, build, patch - the rig applying a reviewer's patch); a round that did not move the head is refunded at most this often (`common.fixbudget`)
 
 # ---------------------------------------------------------------------------------------------------- "N tries, then a person" (F16)
@@ -58,6 +60,8 @@ TABLE = {
     "MAX_FAILED": ("count", MAX_FAILED, "failed rooms with no way left before the owner"),
     "MAX_HEIRS": ("count", MAX_HEIRS, "handovers of one task in its lifetime"),
     "AUTO_FIX_ROUNDS_MAX": ("count", AUTO_FIX_ROUNDS_MAX, "automatic fix rounds of the review's changes"),
+    "REVIEW_ROUNDS_MAX": ("count", REVIEW_ROUNDS_MAX, "review rounds of one record before the owner decides"),
+    "AUTOFIX_SAME_FILE_MAX": ("count", AUTOFIX_SAME_FILE_MAX, "autofix commits in a row that changed the same file before the fixer stops"),
     "SIDE_CAP": ("count", SIDE_CAP, "rounds of each side kind of a fix round"),
     "RECOVERY_LIMIT": ("count", RECOVERY_LIMIT, "model changes per assignment before a person sees it"),
     "STALL_REVIVE_TRIES": ("count", STALL_REVIVE_TRIES, "revives of a stalled running room"),

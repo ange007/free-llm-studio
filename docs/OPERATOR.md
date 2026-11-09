@@ -2126,6 +2126,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Measured 2026-10-18 (CT 109, 102 goal records of 21 days): flag and git agreed on 99; git alone said merged for 3; the flag alone for
   none. Of 86 panel rows 2 read unmerged for a merged room. Fast-forward hand merges are not seen (a branch tip on the base's
   first-parent chain is indistinguishable from a branch reset to the base); no such case in the sample.
+- Rule (2026-11-09): a squash of any number of commits is merged when merging the branch into the base changes nothing but task files
+  (`same()`: `git merge-tree --write-tree`, no checkout), also when the base moved around the work; and `merge-crosscheck` asks again a "no"
+  written before the base's newest commit (a hand squash moves only the base). The panel's task close takes `merged_via: git:same` as the proof.
+  Why: the operator's squashes of d48577a3, b06a7cd8, 6d6ed893 were skipped on goal-watch's older "no". Check:
+  `rig/slot-test <slot> tests/test_a_squash_of_a_room_branch_is_merged_2026_11_09.py`.
 
 ### A green run counts for the head it measured, and every file that is not documentation is code (`rigcore.common.runverdict`, 2026-10-22)
 - Rule: a recorded test run or task check counts for the exact head it measured, or for a head whose diff since touches documentation only
@@ -2309,6 +2314,27 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   45ef214d's weak approval (aff30e2, an ancestor), and the panel's merge of 549ef54e was refused "a room is working on this task" until the operator stopped it.
 - Install: rigcore (gate/tree, review/start, git, panel/working, panel/inbox, panel/taskpage, panel/pageactions, i18n en+uk) and `review-server` on CT 109.
   Check: `rig/slot-test <slot> tests/test_a_superseded_record_keeps_no_reviewer_2026_10_24.py tests/test_panel_no_actions_while_a_room_works_2026_10_15.py`.
+
+### A superseded attempt is over; the autofix does not flap a file; a record's review rounds are capped (2026-11-09)
+- Rule: a record another attempt replaced (`superseded_by`) is over, read in ONE place, `places.superseded_why`: goal-watch drives it no further (no
+  gate, hygiene, autofix, reviewer, merge question; a room still running is stopped; the stale sweep ends it), the review door
+  (`places.subject_over_why`, so also the running-reviewer watch), `decide.ask_merge`, `gate.validate.autofix_gate_run` and the fix-round sweeps ask it.
+- Rule: the autofix does not commit a change of a file each of its last `AUTOFIX_SAME_FILE_MAX` (2, `common/budgets.py`) commits on the branch
+  already changed: the change is reverted and the card says so (`gate.validate.autofix_repeats`).
+- Rule: a record with `REVIEW_ROUNDS_MAX` (10, setting of the same name) review rounds and no approval that holds gets no reviewer from any door
+  (`review.start.rounds_cap_why`, asked by `review_refused`); the first time, the task is parked for the owner (`review_rounds`) with one card note
+  and goal-watch asks no merge question (`rounds_capped`).
+- Why: 8597df74 was replaced by 9adc673d on 2026-11-06 and went on to 32 review rounds and 130 commits (113 "lint: autofix" putting one unused constant
+  out while its fix rounds put it back, each voiding the last approval): the supersede pops `branch`, goal-watch took it back from the conversation's
+  tags and drove the ending again; every other bound was per head. 9ac107fb (superseded 10-28) got a reviewer patch and a merge card on 11-05.
+- Check: `rig/slot-test <slot> tests/test_a_superseded_room_is_left_alone_2026_11_09.py`.
+
+### A room that changed nothing on a branch with work is judged by that work (`cause.decide_end` `branch_ahead`, 2026-11-09)
+- Rule: an `empty` room (no commit of its own) whose branch holds commits over the base (`endfacts.branch_ahead`) is decided as `committed`: a
+  green gate waits for the merge, a red one is a fix round and then the next rung, never an `empty` park; the audit counts no empty for it
+  (`EMPTIES_PER_SIG`) and passes the record's real gate (`audit.judge.note_verdict`, `dispatcher.taskstate.cause_step`).
+- Why: 6 of 18 given-up cards on 2026-11-09 were `empty` on green committed branches (6d6ed893, b06a7cd8, b1402884, 6088833b).
+- Check: `rig/slot-test <slot> tests/test_an_empty_top_rung_on_a_green_branch_is_merge_ready_2026_11_09.py`.
 
 ### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
 - Rule: a review is judged by the reviewer's `overall` rating against the author's, so the planner ranks the `review` lane's routes by that rating and by nothing else

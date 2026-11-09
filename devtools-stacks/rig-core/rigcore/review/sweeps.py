@@ -142,7 +142,7 @@ def _round_ready(cid, row, recommended):
     """`(ok, conflict)`: whether a fix round may be handed to this room now - the checks every automatic round shares (the stale `changes` sweep and the
     red-gate sweep): not superseded or parked, the recommended attempt, a branch, projects with a place, a room not mid-turn, a tree that merges (a
     conflict is returned as the text to reconcile, not a skip) and a readable tree of its own. Every skip logs why."""
-    if row.get("superseded_by") or row.get("parked"):
+    if _places.superseded_why(row) or row.get("parked"):
         return False, ""                              # a replaced or parked attempt - not this room's turn
     projects = _records.row_projects(row)
     branch = row.get("branch")

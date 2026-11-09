@@ -184,9 +184,15 @@ def pause_why(held, paused_at=None, tags=None):
         return "the stall guard gave up on it"
     if held.get("abandoned"):
         return "the room was abandoned"
-    if held.get("superseded_by"):
-        return "superseded by %s" % _short_id(held["superseded_by"])
-    return ended_reason(held, tags)
+    return superseded_why(held) or ended_reason(held, tags)
+
+
+def superseded_why(held):
+    """"" unless another attempt of the task took this record's place (`superseded_by`, written by `superseded.close` and
+    `merge.finish.supersede_sibling_attempts`), then "superseded by <id>". THE reading of "this attempt is over": it gets no review,
+    autofix, hygiene commit or merge card, and goal-watch drives it no further (room 8597df74: 32 review rounds after it was replaced)."""
+    by = (held or {}).get("superseded_by")
+    return "superseded by %s" % _short_id(by) if by else ""
 
 
 def _short_id(cid):
@@ -219,7 +225,8 @@ def child_rooms(cid, conversations, tree=""):
 
 def subject_over_why(subject_held, subject_exists=True, subject_tree_gone=False):
     """"" while the room a reviewer reads may still be reviewed, else why not: the subject is gone from the canvas (abandoned or
-    deleted), its card is over (`ended_reason`: merged, closed, retired), the operator abandoned it (`abandoned` on its record), or its tree is gone. A reviewer of such a subject may not
+    deleted), its card is over (`ended_reason`: merged, closed, retired), the operator abandoned it (`abandoned` on its record), another attempt
+    replaced it (`superseded_why`), or its tree is gone. A reviewer of such a subject may not
     run: it would read a tree that no longer is, and fall back to the canonical one."""
     if not subject_exists:
         return "the room it reviews is gone (abandoned or deleted)"
@@ -228,6 +235,8 @@ def subject_over_why(subject_held, subject_exists=True, subject_tree_gone=False)
         return "the room it reviews is over: %s" % why
     if (subject_held or {}).get("abandoned"):
         return "the room it reviews was abandoned"
+    if superseded_why(subject_held):
+        return "the room it reviews was %s" % superseded_why(subject_held)
     if subject_tree_gone:
         return "the tree of the room it reviews is gone"
     return ""
@@ -537,5 +546,5 @@ def named(refusal):
     return ", ".join(str(entry["cid"])[:8] for entry in refusal["rooms"])
 
 
-__all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
+__all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'superseded_why', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
            'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'parked_for_owner', 'SILENT_STATES']

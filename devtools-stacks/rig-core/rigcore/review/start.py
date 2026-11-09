@@ -9,10 +9,12 @@ import time
 
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.cause as _cause
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.mailbox as _mailbox
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 from rigcore import dispatch as _dispatch
 import rigcore.common.checkplan as _plan
@@ -158,7 +160,39 @@ def review_refused(cid, projects=None, branch=None):
     if void >= _config.REVIEW_MAX_VOID:
         return _i18n.t("review.reviewer.refuse_void", branch=branch, started=len(started), verdicts=verdicts, void=void,
                        limit=_config.REVIEW_MAX_VOID)
-    return ""
+    return rounds_cap_why(row)
+
+
+def rounds_cap_why(row):
+    """"" while the record may get another review round, else why not: it has had `REVIEW_ROUNDS_MAX` rounds (`review_rounds`) without an
+    approval that holds. Every other bound is per head (`review_stop`, `unchanged_head`) or per kind of round (`AUTO_FIX_ROUNDS_MAX`), so a
+    branch whose head moves after every approval (8597df74: an autofix commit voided each of its 32 approvals) was reviewed without end."""
+    rounds = int((row or {}).get("review_rounds") or 0)
+    if (row or {}).get("review_ok") or rounds < _config.REVIEW_ROUNDS_MAX:
+        return ""
+    return _i18n.t("review.reviewer.refuse_rounds", rounds=rounds, limit=_config.REVIEW_ROUNDS_MAX)
+
+
+def rounds_capped(cid):
+    """`rounds_cap_why` of room `cid`'s record; the first time it holds the task is parked for the owner (`cause.PARK_REVIEW_ROUNDS`,
+    `task_parked` on the record) with one card note. Later calls only answer."""
+    row = _records.recall_goal(cid) or {}
+    why = rounds_cap_why(row)
+    if not why or row.get("task_parked") == _cause.PARK_REVIEW_ROUNDS:
+        return why
+    project, task = (_records.row_projects(row) or [""])[0], str(row.get("task") or "")
+    try:
+        if task:
+            _parked.park(_config.SNAP_DIR, project, task, _cause.PARK_REVIEW_ROUNDS, why, str(cid), str(row.get("branch") or ""))
+    except Exception as e:                                       # noqa: BLE001 - the mark below is still written
+        _common.log("review:", "%s: the park was not written: %s" % (str(cid)[:8], str(e)[:100]))
+    _records.update_goal(cid, lambda fresh: fresh.update(task_parked=_cause.PARK_REVIEW_ROUNDS))
+    _common.log("review:", "%s: %s" % (str(cid)[:8], why))
+    try:
+        _notify.card_note(cid, _i18n.t("review.reviewer.rounds_capped", rounds=int(row.get("review_rounds") or 0)))
+    except Exception:                                            # noqa: BLE001
+        pass
+    return why
 
 
 def drop_review_if_subject_over(cid):
@@ -229,7 +263,7 @@ def start_reviewer(cid, projects, branch, title=None):
     # the overseer (`goal-watch.py`), the panel's `.reviewer.json`, the `revsub:` button and the merge
     # button's review-missing fallback all arrive here - so the rule lives here instead of in four
     # copies, and a fifth path added later inherits it.
-    if drop_review_if_subject_over(cid):
+    if drop_review_if_subject_over(cid) or rounds_capped(cid):
         return None
     stop = review_refused(cid, projects, branch)
     if stop:
@@ -608,4 +642,4 @@ def sweep_second_review(cid, row, now=None):
     return 1
 
 
-__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'rejudge_refusal', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_reader_short', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']
+__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'rounds_cap_why', 'rounds_capped', 'is_main_tree', 'pending_reviewer', 'rejudge_refusal', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_reader_short', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']

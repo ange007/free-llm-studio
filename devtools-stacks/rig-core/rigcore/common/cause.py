@@ -37,6 +37,7 @@ NONE, FIX_ROUND, NEXT_RUNG, RETRY_RUNG, OWNER, WAIT_LOOK, REREAD, NOTICE, REREVI
 # park kinds this module names (`parked.SIG_KINDS` lifts the first three by an owner edit or a once-used `cleared_on`)
 PARK_EMPTY, PARK_CHECK_UNMEASURABLE, PARK_UNREAD = "empty", "check_unmeasurable", "unread"
 PARK_RED_GATE_SAME = "red_gate_same"      # the same red gate verdict answered twice and red again: the owner's turn (an owner park, not lifted by a file edit)
+PARK_REVIEW_ROUNDS = "review_rounds"      # a record reviewed `REVIEW_ROUNDS_MAX` times with no approval that held: the owner decides (`review.start.rounds_capped`)
 PARK_BASE_MOVES = "base_moves"              # three reconcile rounds and the base moved on again: the owner decides (`review.redgate`), one card per room
 RED_GATE_BLOCKS = (PARK_RED_GATE_SAME, PARK_BASE_MOVES)    # the blocks a red-gate sweep sets on a room and lifts with its park
 PARK_ATTEMPTS, PARK_ATTEMPTS_DAY = "attempts", "attempts_day"
@@ -168,7 +169,8 @@ def decide_end(kind, gate, ledger, now=0.0):
 
     `ledger`: `empties` (rooms that left nothing for this version of the file, INCLUDING this one), `version_rooms` and `day_rooms`
     (rooms opened), `top_rung` (the room ran on the top rung), `collapsed` (`code` and `strong` resolve to the same links), `fix_spent` (the
-    review fix budget is used up), `check_heads` (distinct heads that ended on `named_test_missing`), `watcher_up`, `unknown_since` and
+    review fix budget is used up), `branch_ahead` (commits the room's branch holds over the base: an `empty` room on such a branch is judged as
+    `committed`, by the branch's gate), `check_heads` (distinct heads that ended on `named_test_missing`), `watcher_up`, `unknown_since` and
     `paused_s` (how long it has been unreadable, and for how long the clock stood still), `caps_by_hold` (the room caps are the rig's wait, counted by
     `parked._cap_hold`: this answers none of them)."""
     led = ledger or {}
@@ -176,6 +178,8 @@ def decide_end(kind, gate, ledger, now=0.0):
         return _step(WAIT_LOOK, "the bridge has not looked yet")
     if kind == SUPERSEDED:
         return _step(NONE, "the owner threw this work away")
+    if kind == EMPTY and int(led.get("branch_ahead") or 0) > 0:
+        kind = COMMITTED                 # the room added nothing, but the branch it continued holds work over the base: that work's gate decides, never an `empty` park
     if kind == UNKNOWN:
         if not led.get("watcher_up", True):
             return _step(NOTICE, "the bridge's watcher is not running: nothing can be read, the clock stands still")
@@ -367,6 +371,6 @@ def who_fixes(kind, facts=None):
 __all__ = ["FIX_ACTORS", "FIX_DONE", "FIX_OWNER", "FIX_RECUT", "FIX_WAIT", "FILE_DEFECTS", "RUNNER_WAITS", "BASE_WAITS", "ROOM_ENDS", "who_fixes",
            "AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
            "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NOFINISH", "NONE", "NOTICE", "nofinish_waits", "OK", "OWNER", "REREVIEW", "SECOND_REVIEW", "PARK_ATTEMPTS",
-           "PARK_ATTEMPTS_DAY", "PARK_BASE_MOVES", "PARK_BASE_RED", "RED_GATE_BLOCKS", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
+           "PARK_ATTEMPTS_DAY", "PARK_BASE_MOVES", "PARK_REVIEW_ROUNDS", "PARK_BASE_RED", "RED_GATE_BLOCKS", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
            "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "conflict_in_hand", "conflict_key", "open_merge_conflicts", "decide_end", "empty_reason", "gate_of",
            "is_work_commit", "red_gate_reason"]

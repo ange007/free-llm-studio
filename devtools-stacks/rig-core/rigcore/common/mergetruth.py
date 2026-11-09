@@ -80,9 +80,10 @@ _SAME_FN = (
     # same REF: REF is a commit the base does NOT contain, committed after the room was created, whose work the base carries under
     # other commit ids -
     #   - a cherry-pick or rebase merge: `git cherry` finds commits on REF and every one has a patch-identical commit in the base, or
-    #   - a squash: REF's whole diff against its fork point has the patch id of one non-merge base commit made since the room began
-    #     (bounded: the newest 300 such commits). Both are patch-id matches: a base that changed the lines around the work
-    #     afterwards, or a hand-edited squash, has another id and is not seen.
+    #   - a squash of any number of commits: merging REF into the base changes nothing but task files (`merge-tree --write-tree`, no
+    #     checkout) while REF does change something - every change of the branch is in the base, also when the base moved around it, or
+    #   - a squash by patch id: that diff has the patch id of one non-merge base commit made since the room began (the newest 300).
+    #     A hand-edited squash whose edit touches the branch's own lines is neither (the task-close commit, `closed`, still finds it).
     'same() { H=$(git -C "$R" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1; '
     '[ "$(git -C "$R" log -1 --format=%ct "$H" 2>/dev/null || echo 0)" -ge @CREATED@ ] || return 1; '
     '! git -C "$R" merge-base --is-ancestor "$H" "$BASE" 2>/dev/null || return 1; '
@@ -90,6 +91,9 @@ _SAME_FN = (
     'if [ -n "$C" ] && ! printf "%s\\n" "$C" | grep -q "^+"; then return 0; fi; '
     'M=$(git -C "$R" merge-base "$BASE" "$H" 2>/dev/null) || return 1; '
     'W=$(git -C "$R" diff "$M" "$H" 2>/dev/null | git patch-id --stable | cut -d" " -f1); [ -n "$W" ] || return 1; '
+    'if ! git -C "$R" diff --quiet "$M" "$H" -- . ":(exclude)docs/TASKS" 2>/dev/null '
+    '&& O=$(git -C "$R" merge-tree --write-tree "$BASE" "$H" 2>/dev/null) && T=$(printf "%s\\n" "$O" | head -n1) && [ -n "$T" ] '
+    '&& git -C "$R" diff --quiet "$BASE" "$T" -- . ":(exclude)docs/TASKS" 2>/dev/null; then return 0; fi; '
     'for X in $(git -C "$R" log "$BASE" --no-merges --format=%H --since=@CREATED@ -n 300 2>/dev/null); do '
     '[ "$(git -C "$R" show "$X" 2>/dev/null | git patch-id --stable | cut -d" " -f1)" = "$W" ] && return 0; done; return 1; }')
 _LANDED_FN = (

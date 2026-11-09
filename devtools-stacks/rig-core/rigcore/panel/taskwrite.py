@@ -367,6 +367,12 @@ def work_landed_in_base(project, have):
     for sha in candidates:
         if _legacy_panel.git_ok_in(root, "merge-base", "--is-ancestor", sha, base):
             return sha, ""
+    if str(have.get("mergedvia") or "") == "git:same":
+        # a squash (or a cherry-pick, a rebase merge) leaves no head in the base: `mergetruth.merged_in_git` found the work under other ids, and
+        # `merge.seen` wrote that answer of git's; the proof named is the base as it stands
+        tip = _legacy_panel.git_in(root, "rev-parse", "--verify", "--quiet", base + "^{commit}").strip()
+        if tip:
+            return tip, ""
     if not candidates:
         return "", "no branch head or merge commit is on record to check against %s" % base
     return "", "the branch is not contained in %s" % base

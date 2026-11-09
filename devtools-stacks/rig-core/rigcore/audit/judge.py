@@ -162,11 +162,16 @@ def note_verdict(known, task, project, cid, lane, verdict, ended_at):
     told[task].update(why=verdict["why"][:200], claim=verdict["claim"][:200], ended=ended_at or 0, lane=lane or "")
     record_errors(told[task], cid)
     if kind == "empty" and _editsig is not None:
+        row = goal_row(cid)
+        root, branch = os.path.join(_config.PROJECTS, project), str(row.get("branch") or "")
+        ahead = _endfacts.branch_ahead(root, branch)
         _editsig.observe(_config.GOAL_DIR, project, task, _editsig.file_sig(_config.PROJECTS, project, task))
-        _editsig.note_empty(_config.GOAL_DIR, project, task, cid, verdict["claim"], lane=lane)
+        if not ahead:                    # a room that changed nothing on a branch WITH work is not an empty of the task: its gate decides (below)
+            _editsig.note_empty(_config.GOAL_DIR, project, task, cid, verdict["claim"], lane=lane)
         entry = _editsig.read_sig_store(_config.GOAL_DIR, _editsig.SIGS_FILE).get(_editsig.sig_key(project, task)) or {}
         empties = _editsig.empties_of(entry)
-        step = _cause.decide_end(kind, _cause.NO_GATE, ledger_of(project, task, entry, lane, empties, time.time()), time.time())
+        ledger = dict(ledger_of(project, task, entry, lane, empties, time.time()), branch_ahead=ahead or 0)
+        step = _cause.decide_end(kind, _cause.gate_of(row, _endfacts.head_of(root, branch)), ledger, time.time())
         told[task]["next"] = step["action"]
         if step["action"] == _cause.OWNER and step["park_kind"]:
             park_owner(project, task, cid, str(goal_row(cid).get("branch") or ""), step, entry, empties)
