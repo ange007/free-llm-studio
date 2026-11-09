@@ -21,7 +21,7 @@ def test_item_of_never_merged_reads_working_not_merged(review_server):
     """The exact live shape: a branch that never diverged (ahead == 0) is trivially "an ancestor of
     its base" too - that alone must not read as a landed merge."""
     rs = review_server
-    rs.branch_state = lambda project, branch, workdir="": _branch_state(ahead=0, merged_into_base=True)
+    rs.branch_state = lambda project, branch, workdir="", idle=False: _branch_state(ahead=0, merged_into_base=True)
     row = {"branch": "task/x", "projects": ["demo"], "execution_status": "finished"}
     item = rs.item_of("cid-empty", row, 0, 0)
     assert item["state"] != "merged", item["state"]
@@ -29,7 +29,7 @@ def test_item_of_never_merged_reads_working_not_merged(review_server):
 
 def test_item_of_a_real_merge_flag_reads_merged(review_server):
     rs = review_server
-    rs.branch_state = lambda project, branch, workdir="": _branch_state(ahead=0, merged_into_base=True)
+    rs.branch_state = lambda project, branch, workdir="", idle=False: _branch_state(ahead=0, merged_into_base=True)
     row = {"branch": "task/x", "projects": ["demo"], "execution_status": "finished", "merged": True}
     item = rs.item_of("cid-real-merge", row, 0, 0)
     assert item["state"] == "merged"
@@ -39,7 +39,7 @@ def test_item_of_merged_flag_ignored_while_dirty(review_server):
     """Unchanged rule, still enforced: `merged` must never be claimed while something is uncommitted -
     the direction to be wrong in, per item_of()'s own docstring."""
     rs = review_server
-    rs.branch_state = lambda project, branch, workdir="": _branch_state(ahead=0, merged_into_base=True, dirty=3)
+    rs.branch_state = lambda project, branch, workdir="", idle=False: _branch_state(ahead=0, merged_into_base=True, dirty=3)
     row = {"branch": "task/x", "projects": ["demo"], "execution_status": "finished", "merged": True}
     item = rs.item_of("cid-dirty-merge", row, 0, 0)
     assert item["state"] != "merged"
@@ -47,7 +47,7 @@ def test_item_of_merged_flag_ignored_while_dirty(review_server):
 
 def test_item_of_real_commits_ahead_still_reads_live(review_server):
     rs = review_server
-    rs.branch_state = lambda project, branch, workdir="": _branch_state(ahead=4, merged_into_base=False)
+    rs.branch_state = lambda project, branch, workdir="", idle=False: _branch_state(ahead=4, merged_into_base=False)
     row = {"branch": "task/x", "projects": ["demo"], "execution_status": "finished"}
     item = rs.item_of("cid-live", row, 0, 0)
     assert item["state"] == "live"

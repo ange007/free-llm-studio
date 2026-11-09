@@ -41,6 +41,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import yaml
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -129,6 +130,7 @@ def git_ok(project, *args, timeout=60):
 # page has drawn.
 CACHE_TTL = 45
 CACHE_TTL_SLOW = 90
+CACHE_TTL_IDLE = 600
 
 
 class _Cache(dict):
@@ -248,14 +250,20 @@ def cache_last_ok(key):
         hit = _CACHE.get(key)
     return hit[0] if hit else None
 
-def tracked_dirty_in(root):
+def idle_ttl(root):
+    """How long an answer about a room nobody is working in is kept: minutes, not seconds, spread by directory so they do not all expire in one pass.
+    Measured 2026-11-09 on 109: every card's `git status` was re-asked every 45 s, load 20 on 8 cores, almost all of it finished rooms."""
+    return CACHE_TTL_IDLE + zlib.crc32(str(root).encode()) % (CACHE_TTL_IDLE // 3)
+
+
+def tracked_dirty_in(root, ttl=CACHE_TTL):
     """Uncommitted changes to **tracked** files in one directory. Cheap: no untracked scan.
 
     Cached by the directory rather than by the project: a room's own worktree and the shared
     checkout are two different answers to the same question, and keying this by project is
     precisely how they became one answer (rig-canvas-19).
     """
-    return cached(("tracked", root), CACHE_TTL, lambda: [
+    return cached(("tracked", root), ttl, lambda: [
         line for line in git_in(root, "status", "--porcelain", "--untracked-files=no").splitlines()
         if line.strip()])
 
@@ -350,7 +358,7 @@ def repoint_to_working_branch(project, workdir, cid, ref=None):
                                                      " ".join(text.split())[:120])
 
 
-def room_tree(project, workdir):
+def room_tree(project, workdir, idle=False):
     """Where this room's own checkout is on this host, and - when it has not got one - why not.
 
     Returns `(host_dir, why)`. `why` is "" exactly when `host_dir` is a real linked worktree of the
@@ -396,10 +404,10 @@ def room_tree(project, workdir):
             return "", "unreadable"
         return here, ""
 
-    return cached(("roomtree", project, workdir), CACHE_TTL, produce)
+    return cached(("roomtree", project, workdir), idle_ttl(workdir) if idle else CACHE_TTL, produce)
 
 
-def branch_state(project, branch, workdir=""):
+def branch_state(project, branch, workdir="", idle=False):
     """What git says about this branch right now: does it exist, is it ahead of its base, how big is it.
 
     Every figure here is asked of the room's **own** worktree when it has a readable one, and of the
@@ -416,12 +424,15 @@ def branch_state(project, branch, workdir=""):
     one. `shared_dirty` carries that borrowed number anyway, unshown, because `item_of`'s chip logic
     still has to be conservative about ever claiming `merged`.
 
+    `idle` says nobody is working in the room (finished, stopped, error): its tree and its status are then kept for minutes, not seconds.
+    Everything read from refs comes from `rigcore.common.branchfacts`, by the two tip ids: a branch whose tips did not move costs no git call.
+
     `dirty` counts **tracked** changes only, because the untracked scan is the ten-second call and this
     function runs once per card. The full count arrives separately through `/api/dirty`, per room or per
     project, and the page fills it in when it does - which is why `dirty_partial` is reported alongside it.
     """
     base = base_branch(project)
-    tree, why = room_tree(project, workdir)
+    tree, why = room_tree(project, workdir, idle)
     state = {"base": base, "exists": False, "ahead": 0, "behind": 0,
              "files": 0, "added": 0, "removed": 0, "dirty": None, "dirty_partial": True, "top": [],
              "merged_into_base": False, "isolated": not why, "tree_why": why,
@@ -430,36 +441,25 @@ def branch_state(project, branch, workdir=""):
         return state
     state["shared_dirty"] = len(tracked_dirty(project))
     if tree:
-        state["dirty"] = len(tracked_dirty_in(tree))
+        state["dirty"] = len(tracked_dirty_in(tree, idle_ttl(tree) if idle else CACHE_TTL))
     else:
         state["dirty_partial"] = False        # nothing arrives later: the field says "unknown", not "few"
-    root = tree or os.path.join(PROJECTS_ROOT, project)
-    if not branch or not cached(("has", root, branch), CACHE_TTL,
-                                lambda: git_in(root, "rev-parse", "--verify", "--quiet", branch).strip()):
+    root = os.path.join(PROJECTS_ROOT, project)          # the refs are the repository's, the same from every tree of it
+    tip, base_tip, facts = _branchfacts.facts_of_branch(root, base, branch) if branch else ("", "", None)
+    if not tip:
         return state
     state["exists"] = True
-    if base:
-        # Asked of the base rather than inferred from a counter: `ahead == 0` is also what a branch
-        # that never committed anything reports, and that is the far end of a task's life from merged.
-        state["merged_into_base"] = cached(
-            ("ancestor", root, branch, base), CACHE_TTL,
-            lambda: git_ok_in(root, "merge-base", "--is-ancestor", branch, base))
-        counts = cached(("counts", root, branch), CACHE_TTL, lambda: git_in(
-            root, "rev-list", "--left-right", "--count", "%s...%s" % (base, branch)).split())
-        if len(counts) == 2 and counts[0].isdigit() and counts[1].isdigit():
-            state["behind"], state["ahead"] = int(counts[0]), int(counts[1])
-        numstat = cached(("numstat", root, branch), CACHE_TTL, lambda: git_in(
-            root, "diff", "--numstat", "%s...%s" % (base, branch)).splitlines())
+    if facts is not None:
+        # `ahead == 0` is also what a branch that never committed anything reports, so "merged" is asked as containment (nothing ahead of the base),
+        # and the chip never reads it alone: `item_of` adds the tree's dirt and the room's own record.
+        state["merged_into_base"] = facts["ahead"] == 0
+        state["behind"], state["ahead"] = facts["behind"], facts["ahead"]
         sizes = []
-        for line in numstat:
-            parts = line.split(None, 2)
-            if len(parts) == 3:
-                added = int(parts[0]) if parts[0].isdigit() else 0
-                removed = int(parts[1]) if parts[1].isdigit() else 0
-                state["files"] += 1
-                state["added"] += added
-                state["removed"] += removed
-                sizes.append((added + removed, parts[2].strip()))
+        for added, removed, path, _raw_added, _raw_removed in facts["files"]:
+            state["files"] += 1
+            state["added"] += added
+            state["removed"] += removed
+            sizes.append((added + removed, path))
         # The three biggest files, for the card itself: deciding whether to open a review is most of the
         # work, and a file list answers that faster than a title does. They cost nothing extra - the numstat
         # this is derived from was already fetched.
@@ -948,6 +948,7 @@ import rigcore.common.config as _dispatch_config    # the one resolver of a rig 
 PROJECTS_ROOT = _dispatch_config.projects_root()           # where things are: one reader (`rigcore.common.config`), the names and defaults in one place
 SNAP_DIR = _dispatch_config.goal_dir()                    # RIG_GOAL_DIR (SNAP_DIR and RUN_SNAP_DIR are old names of it)
 MIRROR = _dispatch_config.litellm_mirror()                # LITELLM_MIRROR, else the repository's litellm/ under PROJECTS_ROOT/KIT_DIR
+import rigcore.common.branchfacts as _branchfacts      # a branch against its base by the two tip ids, one git read per change
 import rigcore.dispatch as _dispatch                  # the one room builder and the one choice of an agent profile
 import rigcore.git as _rigcore_git                    # the one task-done probe (task_done_check) for the dispatch and resume gate
 import rigcore.common.taskdone as _taskdone

@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.common.filestore as _fs
+import rigcore.common.branchfacts as _branchfacts
 import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.places as _places
 import rigcore.panel.roomadmission as _roomadmission
@@ -40,12 +41,14 @@ def item_of(cid, row, created, updated):
     # The directory this room actually edits: from the record when it carries one, and from the
     # canvas otherwise - the bridge's `*.goal.json` records predate worktrees and never do.
     workdir = str(row.get("workdir") or "") or _legacy_panel.room_workdirs().get(cid, "")
-    state = _legacy_panel.branch_state(projects[0] if projects else "", branch, workdir)
+    status = str(row.get("execution_status") or "").lower()
+    # a room the canvas says is not running has nobody editing its tree: its git answers are kept for minutes, not seconds
+    state = _legacy_panel.branch_state(projects[0] if projects else "", branch, workdir, idle=bool(status) and status not in _roomadmission.ACTIVE_ROOM)
     # For deciding the chip, never for display: when a room's own tree cannot be read, the shared
     # checkout's count is the conservative stand-in, because `merged` is the one word a room with
     # pending work must not get. The displayed `dirty` stays None - see branch_state.
     dirty_now = state["dirty"] if state["dirty"] is not None else state["shared_dirty"]
-    running = str(row.get("execution_status") or "").lower() in _roomadmission.ACTIVE_ROOM
+    running = status in _roomadmission.ACTIVE_ROOM
     if running:
         mark = "working"                                               # the agent is still in there
     elif not branch:
@@ -517,11 +520,9 @@ def changed_files(task):
         tree, _tree_why = _legacy_panel.room_tree(project, task.get("workdir") or "")
         root = tree or os.path.join(_legacy_panel.PROJECTS_ROOT, project)
         if branch and base:
-            numstat = {}
-            for line in _legacy_panel.git_in(root, "diff", "--numstat", "%s...%s" % (base, branch)).splitlines():
-                parts = line.split(None, 2)
-                if len(parts) == 3:
-                    numstat[parts[2].strip()] = (parts[0], parts[1])
+            # the counts are the card's own (`branch_state`): one read per pair of tips, shared with every other reader
+            _tip, _base_tip, facts = _branchfacts.facts_of_branch(os.path.join(_legacy_panel.PROJECTS_ROOT, project), base, branch)
+            numstat = {path: (raw_added, raw_removed) for _added, _removed, path, raw_added, raw_removed in (facts or {}).get("files", [])}
             for line in _legacy_panel.git_in(root, "diff", "--name-status", "%s...%s" % (base, branch)).splitlines():
                 parts = line.split(None, 1)
                 if len(parts) == 2:
