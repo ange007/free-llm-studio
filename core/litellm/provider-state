@@ -292,9 +292,10 @@ def tally(found, bucket_of):
             continue
         if status != "success":
             row["failed"] += number
-            month = quota_gate.MONTH_ALLOWANCE_RE.search(detail or "") if not sample and quota_gate is not None else None
-            if month:                               # a monthly allowance used says so with no 402 (a trial key's 500): its words are the sample
-                sample = detail[max(0, month.start() - 200):month.end() + 300]
+            if not sample and quota_gate is not None:
+                own = quota_gate.own_words(error_message(detail))     # this call's own answer, not the fallbacks' tail (other accounts' words)
+                if quota_gate.spent_month(own):     # a monthly allowance used says so with no 402 (a trial key's 500): its words are the sample
+                    sample = own
             if sample and not row.get("error_text"):
                 row["error_text"] = " ".join(sample.split())[:600]
             if detail and not row["last_error"]:
@@ -400,6 +401,14 @@ def served_state(row):
     recent = row["recent"]
     return "failing", lately, dict(row, last_error=recent.get("last_error") or row.get("last_error"),
                                    error_text=recent.get("error_text") or row.get("error_text"))
+
+
+def error_message(detail):
+    """The `error_information.error_message` of one failed spend-log group's metadata, else the text itself."""
+    try:
+        return str(((json.loads(detail) or {}).get("error_information") or {}).get("error_message") or "")
+    except Exception:                                             # noqa: BLE001 - not JSON: the words alone
+        return str(detail or "")
 
 
 def refused_model(detail):

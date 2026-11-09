@@ -431,9 +431,23 @@ MONTH_ALLOWANCE_RE = re.compile(
     r"\bmonthly\s+(?:usage\s+)?(?:limit|quota|allowance)\s+(?:has\s+been\s+|is\s+)?(?:reached|exceeded|exhausted|used\s+up|spent)", re.I)
 
 
+# LiteLLM appends the errors of the fallbacks a failed walk tried after these words: from there on the text is OTHER providers' answers.
+# Measured 2026-11-09: a failed row of one account carried a trial key's "limited to 1000 API calls / month" of another account in that tail,
+# and the account was read as spent for the month.
+FALLBACK_TAIL_RE = re.compile(r"Received Model Group=|Error doing the fallback")
+
+
+def own_words(text):
+    """The words of a failed call's own answer: `text` up to the fallbacks' tail (FALLBACK_TAIL_RE)."""
+    text = str(text or "")
+    found = FALLBACK_TAIL_RE.search(text)
+    return text[:found.start()] if found else text
+
+
 def spent_month(text):
-    """True when a refusal's words say the account's monthly allowance is used (MONTH_ALLOWANCE_RE): out until the month renews (`quota_402`)."""
-    return bool(MONTH_ALLOWANCE_RE.search(str(text or "")))
+    """True when a refusal's OWN words (`own_words`) say the account's monthly allowance is used (MONTH_ALLOWANCE_RE): out until the month
+    renews (`quota_402`)."""
+    return bool(MONTH_ALLOWANCE_RE.search(own_words(text)))
 
 
 # A 404 that names its model group (`Received Model Group=reasoning ... Nvidia_nimException 404`)

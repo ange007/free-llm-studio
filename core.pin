@@ -1,3 +1,3 @@
-commit 1d3bbea247f522f5c46141c1fa2e619412b4d3f6
-tree e3d58cc4a6502e638dbdd029aa5e56a1699c6235
-subject provider-state: a used month keeps the words around the match, not the first 600 characters
+commit 90693bb9e6fab49b856300e06974b1ab0a218bea
+tree f60cb45b6e5f0d9260f1f4b29dd418b5c56301cc
+subject quota_gate: a used month is read from the call own words, never the fallbacks tail

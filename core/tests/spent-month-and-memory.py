@@ -16,6 +16,7 @@ num_ctx 8192 needs about 4645 MB ...; the host has 3919 MB available", and four 
 import calendar
 import importlib.machinery
 import importlib.util
+import json
 import os
 import sys
 import tempfile
@@ -91,6 +92,16 @@ tallied = provider_state.tally([spend_group], lambda fields: "cohere").get("cohe
 check("...from the spend log: a group with no 402 keeps the words of a used month as its error text (its sample was the 402's only)",
       quota_gate.spent_month(tallied.get("error_text")) and (provider_state.refusal_402(tallied.get("last_error"), tallied.get("error_text"), "") or {}).get("kind") == "spent",
       tallied)
+# Measured live 2026-11-09: another account's failed row carried the trial key's words in LiteLLM's fallback tail, and was read as spent.
+TAIL = ("litellm.RateLimitError: RateLimitError: OpenAIException - you have reached your hourly usage limit. Received Model Group=strong-fb2\n"
+        "Available Model Group Fallbacks=['strong-fb4']\nError doing the fallback: " + TRIAL)
+check("words of a used month in the fallbacks' tail are another account's, not this call's", not quota_gate.spent_month(TAIL))
+other_group = dict(spend_group, model="openai/gpt-oss:120b", api_base="https://ollama.com/v1",
+                   detail=json.dumps({"status": "failure", "error_information": {"error_code": "429", "error_message": TAIL}}))
+other = provider_state.tally([other_group], lambda fields: "ollama_cloud").get("ollama_cloud") or {}
+check("...so the account check files no used month for the account whose row carried them",
+      not quota_gate.spent_month(other.get("error_text")) and not provider_state.refusal_402(other.get("last_error"), other.get("error_text"), ""), other)
+check("...and the gateway's own reading holds nothing for them", quota_gate.learn_balance({"model": "openai/gpt-oss:120b", "api_base": "https://ollama.com/v1"}, TAIL, NOW) is None)
 
 # 3 ---------------------------------------------------------------------------------------------------------------------------------
 print("3. the gateway's own reading")
