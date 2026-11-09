@@ -245,7 +245,11 @@ def _rechain(cfg, lane):
     which the running proxy can only take with a restart (gateway_store.link_names). Leaves a lane with no
     deployment left alone (nothing to route to is the caller's report, not something this can repair)."""
     entries = cfg.get("model_list") or []
-    rows = [e for e in entries if base_lane(e.get("model_name")) == lane]
+    # A lane's rows are its head and its `-fbN` links. A public `<account>:<model>` name reads as a "lane" here (`base_lane` keeps what
+    # follows the last `/`: `openrouter:openrouter/free` -> `free`) and has no link number: measured 2026-11-09, every `model-plan --write`
+    # died in this sort (AttributeError on the missing number) once public names were written, so no plan could be written at all.
+    rows = [e for e in entries if base_lane(e.get("model_name")) == lane
+            and (str(e.get("model_name")) == lane or _LINK.search(str(e.get("model_name"))))]
     if not rows:
         return
     settings = cfg.setdefault("router_settings", {})
