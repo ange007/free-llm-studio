@@ -1,0 +1,31 @@
+services:
+  opencode:
+    # The memory limit lives here, not in `docker update`: that one disappears with the container when it is recreated.
+    # Generous on purpose - the point is that the guilty container falls over itself instead of pushing the canvas into swap.
+    mem_limit: 2g
+    build: .
+    container_name: opencode
+    restart: unless-stopped
+    # Everything here comes from this stack's .env, which `rig-stack-env` and `rig-opencode` write (nothing is in this file):
+    # FREE_LLM_URL (rig.conf LITELLM_URL), FREE_LLM_KEY (a gateway key of its own, alias devtools-opencode), OPENCODE_SERVER_PASSWORD
+    # (generated on the host, never printed), WORKSPACE_ROOT and PROJECTS_ROOT (rig.conf).
+    env_file: .env
+    ports:
+    - 4096:4096
+    volumes:
+    # Session data, in a named volume.
+    - opencode-data:/home/opencode
+    # The projects tree as the rooms see it: the canvas mounts the same two paths (agent-canvas/compose.yaml).
+    - ${WORKSPACE_ROOT}:/workspace
+    - ${PROJECTS_ROOT}:${PROJECTS_ROOT}
+    # Behind traefik as opencode.local; the port above stays published as well.
+    networks:
+    - default
+    - proxy_default
+
+volumes:
+  opencode-data:
+
+networks:
+  proxy_default:
+    external: true

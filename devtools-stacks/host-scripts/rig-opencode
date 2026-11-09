@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""rig-opencode - the host half of the opencode web stack on CT 109 (/opt/stacks/opencode).
+
+`rig-stack-env` writes the stack's .env (the gateway address, the projects roots, a generated login password) and leaves FREE_LLM_KEY
+empty: the key is issued by the gateway on LXC 104, which nothing on this host can reach. `rig-ship` mints it there (the core's
+`workstation-key --name devtools-opencode`) and pipes the output into `rig-opencode set-key`; the secret goes from one process to a 0600
+file and is never printed, never in an argument, never in a log. A key that is already in the file is kept.
+
+    rig-opencode status            what the stack holds, by name and length (never a value); exit 0 when it is complete
+    rig-opencode set-key           read the output of `workstation-key` (or the bare key) on stdin into FREE_LLM_KEY when it is empty
+    rig-opencode up                `docker compose up -d --build` once the .env is complete, then wait for `healthy` (deadline 240 s)
+    rig-opencode password-path     the path of the file holding the login (user `opencode`), for the owner
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/usr/local/lib")
+import envfile                     # noqa: E402 - the one reader and writer of KEY=value files
+
+STACKS = os.environ.get("STACKS_DIR", "/opt/stacks")
+FOLDER = os.path.join(STACKS, "opencode")
+ENV = os.path.join(FOLDER, ".env")
+NEEDED = ("FREE_LLM_URL", "FREE_LLM_KEY", "OPENCODE_SERVER_PASSWORD", "WORKSPACE_ROOT", "PROJECTS_ROOT")
+DEADLINE = 240
+
+
+def held():
+    return envfile.read(ENV) if os.path.exists(ENV) else {}
+
+
+def status():
+    if not os.path.isdir(FOLDER):
+        print("stack: absent (%s)" % FOLDER)
+        return 2
+    have = held()
+    missing = [name for name in NEEDED if not have.get(name)]
+    for name in NEEDED:
+        print("%-26s %s" % (name, "(%d chars)" % len(have[name]) if have.get(name) else "MISSING"))
+    return 1 if missing else 0
+
+
+def set_key():
+    if not os.path.isdir(FOLDER):
+        print("stack: absent (%s): nothing to set" % FOLDER)
+        return 2
+    if held().get("FREE_LLM_KEY"):
+        print("FREE_LLM_KEY already set (%d chars): kept" % len(held()["FREE_LLM_KEY"]))
+        return 0
+    text = sys.stdin.read()
+    found = re.search(r"^\s*key:\s*(\S+)\s*$", text, re.M) or re.match(r"^\s*(sk-\S+)\s*$", text)
+    if not found:
+        # Quote the tool's first line only: the secret is printed as `  key: ...`, which did not match, so it cannot be in it.
+        first = (text.strip().splitlines() or ["(no output)"])[0][:140]
+        print("no key in the input: %s" % first)
+        return 3
+    key = found.group(1)
+    if not os.path.exists(ENV):
+        print("%s is absent: run rig-stack-env --apply first" % ENV)
+        return 4
+    error = envfile.set_values(ENV, {"FREE_LLM_KEY": key})
+    if error:
+        print("not written: %s" % str(error)[:120])
+        return 5
+    os.chmod(ENV, 0o600)
+    print("FREE_LLM_KEY written (%d chars)" % len(key))
+    return 0
+
+
+def sh(args, timeout):
+    done = subprocess.run(args, cwd=FOLDER, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    return done.returncode, done.stdout.decode("utf-8", "replace")
+
+
+def up():
+    code = status()
+    if code:
+        print("not complete: the stack is not brought up")
+        return code
+    rc, out = sh(["docker", "compose", "up", "-d", "--build"], 900)
+    print("\n".join(out.strip().splitlines()[-6:]))
+    if rc:
+        return rc
+    end = time.time() + DEADLINE
+    state = ""
+    while time.time() < end:
+        rc, out = sh(["docker", "inspect", "-f", "{{.State.Health.Status}}", "opencode"], 20)
+        state = out.strip()
+        if state == "healthy":
+            print("opencode: healthy")
+            return 0
+        time.sleep(5)
+    print("opencode: %s after %d s" % (state or "no state", DEADLINE))
+    return 6
+
+
+def main():
+    verb = sys.argv[1] if len(sys.argv) > 1 else ""
+    if verb == "status":
+        return status()
+    if verb == "set-key":
+        return set_key()
+    if verb == "up":
+        return up()
+    if verb == "password-path":
+        print(ENV + "  (OPENCODE_SERVER_PASSWORD; user `opencode`)")
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

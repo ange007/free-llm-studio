@@ -27,6 +27,8 @@ bridge on the old root, because a set value was never looked at again. Three sha
              absent, its value is empty, **or its value differs from what rig.conf derives now**
              (`updated <old> -> <new>`); a run that derives the same value is a no-op. A value that
              derives to nothing is left alone.
+  `generate` a secret nobody else needs to know (a web password): made at random when the name is absent or empty, never printed, never
+             replaced once set (opencode's login, 2026-11-09).
   `declare`  a secret only the owner can supply (a BotFather token, an account password). The name is
              written with an empty value once, so `docker compose` has the variable and stops warning,
              and after that an empty value is left alone - an operator who deliberately blanked one is
@@ -59,6 +61,7 @@ The last line names the stacks whose `.env` changed, for `rig-ship` (it recreate
 import io
 import os
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -305,6 +308,15 @@ def plan():
          "mirrored from agent-canvas/.env, the same one key the bridge carries"),
         ("snippet-mcp", "CANVAS_SESSION_KEY", "fill", session_key,
          "mirrored from agent-canvas/.env, the same one key the bridge carries"),
+
+        # opencode web (devtools-stacks/opencode): the gateway, the projects tree the rooms see, and a login that only this host holds.
+        # FREE_LLM_KEY is the one value no run of this tool can issue (the gateway is on LXC 104): `rig-ship` mints it there and
+        # `rig-opencode set-key` places it here, so it is declared empty and left alone.
+        ("opencode", "FREE_LLM_URL", "fill", gateway, "rig.conf LITELLM_URL (the gateway; the config adds /v1)"),
+        ("opencode", "WORKSPACE_ROOT", "fill", workspace, "rig.conf WORKSPACE_ROOT: mounted at /workspace, as the canvas does"),
+        ("opencode", "PROJECTS_ROOT", "fill", app_root, "rig.conf APP_HOST_PROJECTS_ROOT: mounted at itself, as the canvas does (worktrees hold absolute paths)"),
+        ("opencode", "OPENCODE_SERVER_PASSWORD", "generate", None, "random, made once on this host: the login of the web server (user `opencode`)"),
+        ("opencode", "FREE_LLM_KEY", "declare", "", "a gateway key of its own (alias devtools-opencode): rig-ship mints it on 104, `rig-opencode set-key` places it"),
     ]
     return rows
 
@@ -389,6 +401,8 @@ def main():
                 print("  [!!] %-16s %-20s NOT set: no gateway key to mirror yet" % (stack, name))
                 rc = 1
                 continue
+        elif how == "generate":
+            value = secrets.token_urlsafe(24)
         elif value is None:
             value = ""
 

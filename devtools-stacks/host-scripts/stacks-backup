@@ -18,7 +18,7 @@ BRIDGE_STACK="${BRIDGE_STACK:-$(python3 /usr/local/lib/rigconf.py bridge)}"   # 
 # Inside the kit, not hidden beside it: what we share and what we restore from are one tree.
 DEST="${PROJECTS_ROOT}/${KIT_DIR:-free-llm-studio}/devtools-stacks"  # rig-host-56: KIT_DIR, so oh-provision's MIRROR default cannot drift from this again
 STACKS="$BRIDGE_STACK serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy
-        playwright-mcp"
+        playwright-mcp opencode"
 
 mkdir -p "$DEST"
 copied=0

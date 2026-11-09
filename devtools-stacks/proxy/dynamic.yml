@@ -44,6 +44,17 @@ http:
       - websecure
       service: canvas
       tls: {}
+    opencode_local:
+      rule: Host(`opencode.local`) || Host(`opencode.home.local`)
+      entryPoints:
+      - web
+      service: opencode
+    opencode_local_tls:
+      rule: Host(`opencode.local`) || Host(`opencode.home.local`)
+      entryPoints:
+      - websecure
+      service: opencode
+      tls: {}
   services:
     canvas:
       loadBalancer:
@@ -61,6 +72,11 @@ http:
       loadBalancer:
         servers:
         - url: http://host.docker.internal:8443
+    # opencode web (devtools-stacks/opencode): on proxy_default, reached by name; its own login protects it.
+    opencode:
+      loadBalancer:
+        servers:
+        - url: http://opencode:4096
     # The old GUI is gone: the name stays as a synonym for canvas, so that bookmarks and links do not
     # answer with a gateway error.
     openhands:

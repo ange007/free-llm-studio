@@ -176,6 +176,9 @@ PANEL_STATIC = "/usr/local/share/review-panel"
 PANEL_PAGES = PANEL_STATIC + "/pages"
 # agent-canvas bind-mounts this directory at /opt/rig-tools; its modules are read when the canvas starts.
 CANVAS_RIG_TOOLS = "/root/canvas-workspace/rig-tools"
+OPENCODE_PREFIX = "opencode/"                       # devtools-stacks/opencode/: the opencode web stack (compose, Dockerfile, its config)
+OPENCODE_LIVE = "/opt/stacks/opencode"
+PROXY_ROUTES_LIVE = "/opt/stacks/proxy/dynamic.yml"
 SK_TOOLCHAINS = "/usr/local/lib/sk-toolchains"   # the app host's toolchain packs (rigpacks.py reads and builds from here; design 2026-10-25)
 TOOLCHAINS_PREFIX = "app-host-scripts/toolchains/"
 TOOLCHAINS_SOURCE = "devtools-stacks/" + TOOLCHAINS_PREFIX.rstrip("/")   # staged beside rig-core for the rigcore installer (package data)
@@ -227,7 +230,7 @@ TARGET_LISTS = {
             pilot-room-flag plan-coverage project-brief project-map project-notes-publish project-shapes
             review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service
             rig-backup-verify.timer rig-backup.service rig-backup.timer rig-dirt rig-idle-alarm
-            rig-inventory rig-inventory-local rig-mirror-drift rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
+            rig-inventory rig-inventory-local rig-mirror-drift rig-opencode rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
             rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py room-failures
             room-failures-digest.service room-failures-digest.timer room-failures.service room-failures.timer
             room-outcome-audit room-preview-gc room-superseded-close room-superseded-close.service
@@ -483,6 +486,8 @@ RESTART_ON_WRITE = {("109", "/usr/local/bin/review-server"): "review-server"}
 # names, rig-retired.conf, fstrim).
 # A changed pack folder: validated now (lint, space, build within budget, its fixtures as root and as uid 10001), not at a room's first call.
 RUN_ON_WRITE = (
+    # traefik reads its routes from a single bind-mounted file; the ship replaces it by rename, so the container keeps the old one until it restarts.
+    ("109", re.compile(r"^/opt/stacks/proxy/dynamic\.yml$"), "devtools-proxy-restart", "/usr/bin/docker restart devtools-proxy"),
     ("105", re.compile(r"^/usr/local/bin/rig-apphost-gc$"), "rig-apphost-gc-deep", "/usr/local/bin/rig-apphost-gc --deep"),
     ("105", re.compile(r"^/usr/local/lib/sk-toolchains/([a-z][a-z0-9]{1,15})/"), r"rigpack-validate-\1",
      r"/usr/bin/python3 /usr/local/lib/rigpacks.py validate \1"),
@@ -833,6 +838,14 @@ def resolve(path):
         return Res("files", [], ("modelplan",), "")
     if rel.startswith("review-panel/pages/") and rel.endswith(".html") and rel.count("/") == 2:
         return Res("files", [Target("109", PANEL_PAGES + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
+    if rel.startswith(OPENCODE_PREFIX) and rel.count("/") == 1 and not rel.endswith((".example", ".md")):
+        # The opencode web stack (design 2026-11-09): its build context is the stack's own folder on CT 109, written like any file; the
+        # `opencode` step of the record (opencode_step) mints its key and runs `docker compose up -d --build`.
+        return Res("files", [Target("109", OPENCODE_LIVE + "/" + rel[len(OPENCODE_PREFIX):], "write")], (), "")
+    if rel == "proxy/dynamic.yml":
+        # traefik's routes (opencode.local among them): a plain write; RUN_ON_WRITE restarts the proxy, because a file bind-mounted into a
+        # container is the old inode once a write has replaced it by rename.
+        return Res("files", [Target("109", PROXY_ROUTES_LIVE, "write")], (), "")
     if rel.startswith("canvas-workspace/rig-tools/") and rel.count("/") == 2:
         return Res("files", [Target("109", CANVAS_RIG_TOOLS + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
     if rel.startswith(SYNC_PREFIX) and rel.count("/") == 1:
@@ -1549,7 +1562,7 @@ def script_write(sha, writes):
         "  src=\"$S/$1\"; dst=\"$2\"; mode=\"$3\"\n"
         "  [ -f \"$src\" ] || { echo \"NOSRC $src\"; return 1; }\n"
         "  [ -d \"$(dirname \"$dst\")\" ] || case \"$dst\" in\n"
-        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*|/usr/local/lib/rig-lint/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
+        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*|/usr/local/lib/rig-lint/*|/opt/stacks/opencode/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
         "    *) echo \"NODIR $dst\"; return 1 ;;\n"
         "  esac\n"
         "  if [ -e \"$dst\" ]; then cp -p -- \"$dst\" \"$dst.bak-$D-$K\" || return 1; fi\n"
@@ -2407,6 +2420,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     if args.dry_run:
         say("\ndry-run: nothing was written or staged.")
         stack_env_step(tr, False)
+        opencode_step(tr, False)
         spend_window_step(tr, False)
         if unreachable:
             say("hosts NOT checked (unreachable from here): %s" % ", ".join(unreachable))
@@ -2559,6 +2573,7 @@ def record_only(g, tr, sha, base, plan, args, run=None):
                         "not-ancestor": "installed (%s) is not an ancestor of %s: it would NOT be moved" % (old[:8], sha[:8])}[status])
     if args.dry_run:
         stack_env_step(tr, False)
+        opencode_step(tr, False)
         spend_window_step(tr, False)
         say("\ndry-run: nothing was moved.")
         return j.OK
@@ -3095,6 +3110,67 @@ def stack_env_step(tr, apply, want_md5=None):
     return "FAILED recreating %s" % ", ".join(failed) if failed else "ok (changed: %s)" % " ".join(changed)
 
 
+# The opencode web stack (devtools-stacks/opencode, design 2026-11-09). Its files are written by the ship like any file; its `.env` by rig-stack-env
+# (the gateway address, the roots, a generated login password); its gateway key is issued on LXC 104 by the core's `workstation-key --name
+# devtools-opencode` and piped, without ever being printed or held here, into `rig-opencode set-key` on CT 109; then `rig-opencode up` builds and starts it.
+OPENCODE_KEY_ALIAS = "devtools-opencode"
+OPENCODE_CTL = BIN_DIR + "/rig-opencode"
+WORKSTATION_KEY = BIN_DIR + "/workstation-key"
+
+
+def opencode_step(tr, apply):
+    """Mint the stack's gateway key when its .env holds none, then bring the stack up -> "ok ...", "skipped ..." or "FAILED <why>". A dry run
+    only says what a ship would do. A key aliased the same that exists with no copy on CT 109 cannot be read back, so it is revoked and issued again
+    (said out loud, as rig-stack-env does for its own)."""
+    say("  opencode web stack (a gateway key of its own from 104, then `rig-opencode up` on CT 109%s):" % ("" if apply else ", dry run"))
+    try:
+        rc, out = tr.run("109", "%s status" % OPENCODE_CTL, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        say("    CT 109 did not answer: %s" % exc)
+        return "FAILED CT 109 did not answer: %s" % exc
+    for line in out.splitlines():
+        if line.strip():
+            say("    " + line.rstrip())
+    if rc == 127 or "No such file" in out:
+        say("    rig-opencode is not on CT 109 yet: this ship lays it, the step runs after it")
+        return "skipped rig-opencode not installed yet"
+    if "stack: absent" in out:
+        say("    /opt/stacks/opencode does not exist yet: this ship writes it")
+        return "skipped no stack folder yet"
+    if re.search(r"^OPENCODE_SERVER_PASSWORD\s+MISSING", out, re.M) or re.search(r"^FREE_LLM_URL\s+MISSING", out, re.M):
+        say("    the .env is not complete before the key (rig-stack-env writes it first): nothing to do yet")
+        return "skipped the .env is incomplete"
+    key_missing = bool(re.search(r"^FREE_LLM_KEY\s+MISSING", out, re.M))
+    if not apply:
+        say("    would %s, then run `rig-opencode up` (compose up -d --build, wait healthy)" % (
+            "mint `workstation-key --name %s` on 104 and place it" % OPENCODE_KEY_ALIAS if key_missing else "keep the key it holds"))
+        return "ok"
+    if key_missing:
+        for attempt in (1, 2):
+            producer = subprocess.Popen(tr.argv("104", "%s --name %s" % (WORKSTATION_KEY, OPENCODE_KEY_ALIAS)), stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=tr.env)
+            try:
+                rc, out = tr.pipe("109", "%s set-key" % OPENCODE_CTL, producer)
+            except (OSError, subprocess.SubprocessError) as exc:
+                say("    the key was not placed: %s" % exc)
+                return "FAILED the key was not placed: %s" % exc
+            for line in out.splitlines():
+                if line.strip():
+                    say("    " + line.rstrip())
+            if rc == 0:
+                break
+            if attempt == 1 and "already exists" in out:
+                say("    a key aliased `%s` exists with no copy on CT 109 (a secret cannot be read back): revoked and issued again" % OPENCODE_KEY_ALIAS)
+                tr.run("104", "%s --name %s --revoke" % (WORKSTATION_KEY, OPENCODE_KEY_ALIAS), timeout=120)
+                continue
+            return "FAILED no gateway key (exit %d)" % rc
+    rc, out = tr.run("109", "%s up" % OPENCODE_CTL, timeout=1500)
+    for line in out.splitlines()[-8:]:
+        if line.strip():
+            say("    " + line.rstrip())
+    return "ok" if rc == 0 else "FAILED rig-opencode up (exit %d)" % rc
+
+
 # The narrow spend route (core lib/spend_window.py, served by rig-api on LXC 104 as `POST /spend-window`) is read from CT 109 through two files in
 # /etc/free-llm: its URL (not secret, 0644) and the token (rig-api's own, the one 104 keeps in /etc/litellm/rig-api-token; root:root 0600, which is
 # the only mode spend_window.route_config() accepts). Every ship makes them equal to 104's: the token travels from one ssh to the other through a
@@ -3179,6 +3255,7 @@ def record_with_stack_env(g, sha, base, tr):
         say("  stack env: %s is not in %s: not run" % (STACK_ENV_REL, sha[:8]))
         return steps
     steps["stack_env"] = stack_env_step(tr, True, md5_of(blob))
+    steps["opencode"] = opencode_step(tr, True)
     steps["spend_window"] = spend_window_step(tr, True)
     return steps
 

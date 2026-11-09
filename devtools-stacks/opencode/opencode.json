@@ -1,0 +1,24 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "autoupdate": false,
+  "share": "disabled",
+  "provider": {
+    "free-llm": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "free-llm gateway",
+      "options": {
+        "baseURL": "{env:FREE_LLM_URL}/v1",
+        "apiKey": "{env:FREE_LLM_KEY}"
+      },
+      "models": {
+        "lane": { "name": "lane" },
+        "code": { "name": "code" },
+        "strong": { "name": "strong" },
+        "fast": { "name": "fast" },
+        "review": { "name": "review" }
+      }
+    }
+  },
+  "model": "free-llm/lane",
+  "small_model": "free-llm/fast"
+}
