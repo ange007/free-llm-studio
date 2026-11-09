@@ -8,7 +8,7 @@ then called vue-block-builder's base broken and dispatched nothing there).
 
 The ONE record is `.sk-lock-sha` in the volume: the sha256 of the lock it was installed from (`sk-run install` writes it; so does a refresh here). `ensure` is
 the ONE helper both runners call before they mount a neighbour's volume - sk-run-tools.sh `tool_mounts` through this file's command line, proj-test
-`_dep_volume_mounts` by import: a volume whose record is not the lock's hash (or that has none) is rebuilt by `npm ci --ignore-scripts` in the rig's node image
+`_dep_volume_mounts` by import: a volume whose record is not the lock's hash (or that has none) is rebuilt by `npm ci --ignore-scripts` (plus `npm rebuild` of its native addons) in the rig's node image
 into a scratch volume and copied over, so a failed install leaves the volume as it was. A package with no lock, or whose volume does not exist, is left alone
 (`sk-run install` is how a volume is first made). A refresh that failed is not tried again for RETRY_S unless forced, and never stops the call: the run goes
 on with the volume it has and a NOTE names the neighbour and the command that retries.
@@ -33,6 +33,11 @@ STATE = os.environ.get("NODEDEPS_STATE", "/var/lib/rig-nodedeps")       # a lock
 STAMP = ".sk-lock-sha"
 RETRY_S = 3600
 INSTALL_TIMEOUT_S = 1500
+# `--ignore-scripts` also skips a native addon's own install step, which fetches or builds its binary: the volume then holds `canvas` with no
+# build/Release/canvas.node, and every test that draws fails to load (2026-11-09: 127 pie-js test files, every room red for a day). So the packages
+# that carry a binding.gyp (top level or scoped) are rebuilt by name, and only they run their scripts.
+REBUILD_NATIVE = ("native=$(cd node_modules && find . -mindepth 2 -maxdepth 3 -name binding.gyp -not -path './.*' | sed 's|^\./||; s|/binding.gyp$||' | grep -E '^(@[^/]+/)?[^/@]+$'); "
+                  "[ -z \"$native\" ] || npm rebuild --no-audit --fund=false $native")
 COPY_TIMEOUT_S = 600
 
 
@@ -100,7 +105,8 @@ def _refresh(projects, group, pkg, volume, image, run):
         where = "/%s/%s" % (group, pkg)
         install = run(["docker", "run", "--rm", "-v", "%s/components:/components:ro" % projects, "-v", "%s/libs:/libs:ro" % projects,
                        "-v", "%s:%s/node_modules" % (scratch, where), "-w", where, "-e", "HOME=/tmp", image, "sh", "-c",
-                       "npm ci --ignore-scripts --no-audit --fund=false && sha256sum package-lock.json | cut -d' ' -f1 > node_modules/%s" % STAMP],
+                       "npm ci --ignore-scripts --no-audit --fund=false && %s && sha256sum package-lock.json | cut -d' ' -f1 > node_modules/%s"
+                       % (REBUILD_NATIVE, STAMP)],
                       capture_output=True, text=True, timeout=INSTALL_TIMEOUT_S)
         if install.returncode != 0:
             return False, "npm ci failed: %s" % ((install.stdout or "") + (install.stderr or "")).strip()[-300:]

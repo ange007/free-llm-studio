@@ -69,6 +69,7 @@ def test_a_neighbour_volume_older_than_its_lock_is_refreshed_before_it_is_mounte
     assert state == "refreshed" and "vue-edit-form-inputs" in said and SHA[:8] in said and "00000000" in said
     install = docker.ran("npm ci")
     assert len(install) == 1 and "--ignore-scripts" in " ".join(install[0]) and "node:test" in install[0], "the install runs in the rig's node image"
+    assert "npm rebuild" in install[0][-1] and "binding.gyp" in install[0][-1], "native addons are rebuilt: --ignore-scripts alone leaves canvas with no binary"
     assert any(a.startswith("nodedeps_vue-edit-form-inputs.new-") and a.endswith("/components/vue-edit-form-inputs/node_modules") for a in install[0]), \
         "into a scratch volume, over the package's own node_modules path"
     assert "package-lock.json | cut" in install[0][-1] and ".sk-lock-sha" in install[0][-1], "the hash of the lock it was installed from is recorded in the volume"
