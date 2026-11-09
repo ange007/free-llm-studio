@@ -21,6 +21,8 @@ import os
 import subprocess
 import urllib.parse
 
+import identity                        # the provider column is named there and read nowhere else
+
 SPEND_TABLE = '"LiteLLM_SpendLogs"'
 ENV_FILE = os.environ.get("SPEND_WINDOW_ENV") or "/etc/litellm/.env"
 PAGE_SIZE = 1000                       # rows a page of the management route (the rig's readers ask the same)
@@ -65,7 +67,7 @@ def _plain(name, column=None):
 COLUMNS = {
     "request_id": _plain("request_id"), "call_type": _plain("call_type"), "spend": _plain("spend"), "total_tokens": _plain("total_tokens"),
     "prompt_tokens": _plain("prompt_tokens"), "completion_tokens": _plain("completion_tokens"), "model": _plain("model"), "model_id": _plain("model_id"),
-    "model_group": _plain("model_group"), "custom_llm_provider": _plain("custom_llm_provider"), "api_base": _plain("api_base"),
+    "model_group": _plain("model_group"), identity.PROVIDER_FIELD: _plain(identity.PROVIDER_FIELD), "api_base": _plain("api_base"),
     "user": _plain("user", '"user"'), "status": ("status", lambda row: row.get("status") or _meta(row).get("status")),
     "session_id": _plain("session_id"), "end_user": _plain("end_user"), "request_duration_ms": _plain("request_duration_ms"),
     "start_us": (_us('"startTime"'), lambda row: _stamp_us(row.get("startTime"))),
@@ -76,6 +78,7 @@ COLUMNS = {
     "key_alias": ("metadata->>'user_api_key_alias'", lambda row: _meta(row).get("user_api_key_alias")),
     "spend_logs_metadata": ("metadata->'spend_logs_metadata'", lambda row: _meta(row).get("spend_logs_metadata")),
     "error_information": ("metadata->'error_information'", lambda row: _meta(row).get("error_information")),
+    "error_class": ("metadata->'error_information'->>'error_class'", lambda row: (_meta(row).get("error_information") or {}).get("error_class")),
     "cached_tokens": ("metadata->'usage_object'->'prompt_tokens_details'->>'cached_tokens'",
                       lambda row: (((_meta(row).get("usage_object") or {}).get("prompt_tokens_details") or {}).get("cached_tokens"))),
 }
@@ -84,7 +87,7 @@ COLUMNS = {
 # What a copy of the log keeps for readers that run their own SQL over it: the columns they name, and of metadata the keys they read
 # (whole) and of `usage_object` the one value read. The rest of metadata is ~90% of its size.
 COPIED_COLUMNS = ("request_id", "call_type", "api_key", "spend", "total_tokens", "prompt_tokens", "completion_tokens", '"startTime"',
-                  '"endTime"', '"completionStartTime"', "model", "model_id", "model_group", "custom_llm_provider", "api_base", '"user"',
+                  '"endTime"', '"completionStartTime"', "model", "model_id", "model_group", identity.PROVIDER_FIELD, "api_base", '"user"',
                   "status", "request_duration_ms", "end_user", "session_id", "request_tags", "mcp_namespaced_tool_name")
 NOT_COPIED = ("messages", "response", "proxy_server_request", "cache_hit", "cache_key", "team_id", "requester_ip_address", "agent_id",
               "organization_id", "created_at", "updated_at")
@@ -292,3 +295,46 @@ def spend_window(columns, since, until=None, key_alias=None, source=None, env=No
     if source == "route" or (source is None and route_config() is not None):
         return read_route(columns, since, until, key_alias)
     return read_http(columns, since, until, key_alias, call=call)
+
+
+# ---------------------------------------------------------------------------------------------- what the rows say, by who (one grouping for the reports)
+def reliability_report(reg, rows):
+    """How each provider answered, from rows of the columns `start_us, end_us, model, model_id, model_group, <provider column>, api_base, status,
+    error_class`, with every "who" asked of `identity` (`spend_lane`, `of_spend` with the endpoints the answered rows prove):
+
+      providers     {name: {"calls", "failed", "secs"}}  the account of a SURE answer; a lane's requests are no provider's
+      lanes         {lane: {error_class: n}}             requests that exhausted a lane (`identity.spend_lane`): their own section, by error class
+      unattributed  {error_class: n}                     failed calls whose provider nothing proves (a generic route and no known endpoint)
+      daily         {"providers": {name: {day: [calls, answered]}}, "deployments": {route: {day: [calls, answered]}}}   rows that name a deployment
+                    (`model_id`) and a route; a provider is the account, a deployment is the route as logged
+
+    A row that carries a `calls` count counts that many calls (a grouped read)."""
+    known = identity.known_endpoints(rows)
+    providers, lanes, unattributed = {}, {}, {}
+    daily = {"providers": {}, "deployments": {}}
+    for row in rows:
+        calls, ok = int(row.get("calls") or 1), row.get("status") == "success"
+        klass = "" if ok else str(row.get("error_class") or "unclassified")
+        lane = identity.spend_lane(row)
+        who = None if lane else identity.of_spend(reg, row, None, known)
+        name = identity.spend_account(who)
+        if lane:
+            lanes.setdefault(lane, {})[klass] = lanes.get(lane, {}).get(klass, 0) + calls
+            continue
+        if name is None:
+            unattributed[klass] = unattributed.get(klass, 0) + calls
+        else:
+            bucket = providers.setdefault(name, {"calls": 0, "failed": 0, "secs": 0.0})
+            bucket["calls"] += calls
+            bucket["failed"] += 0 if ok else calls
+            if row.get("start_us") is not None and row.get("end_us") is not None:
+                bucket["secs"] += (row["end_us"] - row["start_us"]) / 1e6 * calls
+        route = str(row.get("model") or "")
+        if str(row.get("model_id") or "") and "/" in route and row.get("start_us") is not None:
+            day = datetime.datetime.fromtimestamp(row["start_us"] / 1e6, datetime.timezone.utc).date().isoformat()
+            for table, key in (("providers", name), ("deployments", route)):
+                if key:
+                    cell = daily[table].setdefault(key, {}).setdefault(day, [0, 0])
+                    cell[0] += calls
+                    cell[1] += calls if ok else 0
+    return {"providers": providers, "lanes": lanes, "unattributed": unattributed, "daily": daily}

@@ -106,6 +106,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
         sys.path.insert(0, _base)
         break
 import provider_map                                                # noqa: E402  (loud when the registry cannot be read)
+import identity                                                    # noqa: E402  (provider_map put its directory on the path: the label a call carries)
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
 import day_window                                                  # noqa: E402  (the day a provider's allowance is counted in: its registry `adapter.day_zone`)
 try:
@@ -250,27 +251,28 @@ def quota_row(rows, basket):
     return None
 
 
-def return_time(basket, anchor, now, state=None, quota=None):
+def return_time(basket, anchor, now, state=None, quota=None, monthly=False):
     """`(retry_at, next_check, source)` of a quota 402 first seen at `anchor` (epoch).
 
     retry_at is when the allowance comes back by the provider's own clock: the soonest window reset after `anchor` in the
-    basket's quota-state row, a calendar month for a basket whose registry `adapter.reset` says so, else `anchor` plus
-    `RECHECK_HOURS` (nobody knows). next_check is when `quota-replan` asks one cheap question: the return
+    basket's quota-state row, a calendar month for a basket whose registry `adapter.reset` says so (or whose refusal said its allowance is a
+    month's, `monthly`), else `anchor` plus `RECHECK_HOURS` (nobody knows). next_check is when `quota-replan` asks one cheap question: the return
     time, or for a monthly allowance (whose billing date we do not know) at most a day after the last ask.
     """
     state = state or {}
+    monthly = monthly or _monthly(basket)
     retry_at, source = None, ""
     row = quota_row(quota_rows(quota), basket)
     if row and quota_state is not None:
         resets = [r for r in (_number(w.get("reset")) for w in quota_state.windows_of(row)) if r and r > anchor]
         if resets:
             retry_at, source = min(resets), "the allowance resets (quota-state.json)"
-    if retry_at is None and _monthly(basket):
+    if retry_at is None and monthly:
         retry_at, source = _month_start_after(anchor), "the monthly allowance renews on the 1st (UTC)"
     if retry_at is None:
         retry_at, source = anchor + RECHECK_HOURS * 3600, "reset unknown: asked again every %d h" % RECHECK_HOURS
     next_check = retry_at
-    if _monthly(basket) and source.startswith("the monthly"):
+    if monthly and source.startswith("the monthly"):
         asked = _number((state.get("checked") or {}).get(basket)) or anchor
         next_check = min(retry_at, max(asked, anchor) + MONTHLY_RECHECK_HOURS * 3600)
     return retry_at, next_check, source
@@ -332,6 +334,7 @@ def quota_402(now=None, pstate=None, state=None, quota=None):
     comes back; model-plan used to read every 402 as permanent and dropped 46 Mistral models until somebody
     re-planned by hand. Left out: a 402 `quota-replan` confirmed permanent, one it saw answer since the failure
     (`cleared`), and one whose return time has passed (due: the timer's question, not a pause).
+    A failing row whose words say a MONTHLY allowance is used (`spent_month`, whatever the status) is the same spent allowance, back on the 1st.
     """
     now = time.time() if now is None else now
     data = pstate if pstate is not None else (_json(PROVIDER_STATE_FILE) or {})
@@ -342,7 +345,8 @@ def quota_402(now=None, pstate=None, state=None, quota=None):
         if not isinstance(row, dict) or row.get("state") != "failing":
             continue
         detail = "%s %s" % (row.get("last_error") or "", row.get("note") or "")
-        if not HTTP_402_RE.search(detail):
+        month = spent_month("%s %s" % (detail, row.get("error_text") or ""))
+        if not HTTP_402_RE.search(detail) and not month:
             continue
         basket = str(row.get("basket") or name)
         if is_permanent(basket, state):
@@ -367,9 +371,11 @@ def quota_402(now=None, pstate=None, state=None, quota=None):
                            "reason": info["reason"], "billing_url": info["billing_url"],
                            "detail": " ".join(detail.split())[:120], "provider": _name(basket, str(name))}
             continue
-        retry_at, next_check, source = return_time(basket, anchor, now, state, quota)
+        retry_at, next_check, source = return_time(basket, anchor, now, state, quota, monthly=month)
         if now >= retry_at:
             continue
+        if month and not HTTP_402_RE.search(detail):
+            detail = "%s %s" % (row.get("last_error") or "", row.get("error_text") or "")     # the words that said so, not a bare status
         out[basket] = {"retry_at": retry_at, "next_check": next_check, "source": source, "anchor": anchor,
                        "kind": "spent", "budget": bool(info.get("budget")), "billing_url": info["billing_url"],
                        "detail": " ".join(detail.split())[:120], "provider": _name(basket, str(name))}
@@ -416,6 +422,20 @@ def spent_budget(text):
     return bool(HTTP_402_RE.search(text) and BUDGET_WORDS_RE.search(text))
 
 
+# A refusal whose words say the account's allowance for the MONTH is used, whatever its status: measured 2026-11-02..09, one trial key
+# answered every call "You are using a Trial key, which is limited to 1000 API calls / month" (LiteLLM mapped it to a 500 APIConnectionError,
+# so no 402 and no 429 rule saw it): 0 answers in 7 days while three lanes kept it as a link. The same account's per-minute limit names
+# "/ minute" and is a wait, not this.
+MONTH_ALLOWANCE_RE = re.compile(
+    r"limited to [\d,.]+\s*(?:api\s+)?(?:calls|requests|messages|tokens)\s*(?:/|per|a|each)\s*month\b|"
+    r"\bmonthly\s+(?:usage\s+)?(?:limit|quota|allowance)\s+(?:has\s+been\s+|is\s+)?(?:reached|exceeded|exhausted|used\s+up|spent)", re.I)
+
+
+def spent_month(text):
+    """True when a refusal's words say the account's monthly allowance is used (MONTH_ALLOWANCE_RE): out until the month renews (`quota_402`)."""
+    return bool(MONTH_ALLOWANCE_RE.search(str(text or "")))
+
+
 # A 404 that names its model group (`Received Model Group=reasoning ... Nvidia_nimException 404`)
 # says the model behind a lane was removed upstream. The proxy cannot re-plan itself (a plan restarts it), so it asks
 # `model-repair` - the unit that re-plans a lane and drops the dead head - for that one lane, at most once per REPAIR_EVERY.
@@ -454,13 +474,14 @@ def learn_balance(params, text, now):
     met it first. A balance is the whole account: the provider leaves the candidate lists, and is asked again after
     RECHECK_HOURS (nobody says when it refills) - unless the registry describes the allowance's refill clock
     (`adapter.quota.credits.refill`): then the provider is out until the next refill. Either way it is back earlier on the first
-    reading of its balance that affords a call (`balance_back`)."""
-    if not (BALANCE_RE.search(text or "") or spent_allowance(text) or spent_budget(text)):
+    reading of its balance that affords a call (`balance_back`). A monthly allowance (`spent_month`) is out until the 1st of the next month (UTC)."""
+    month = spent_month(text)
+    if not (BALANCE_RE.search(text or "") or spent_allowance(text) or spent_budget(text) or month):
         return None
     basket = provider_map.basket_of_params(params or {})
     if not basket:
         return None
-    return _name(basket), balance_return(basket, now)
+    return _name(basket), (_month_start_after(now) if month else balance_return(basket, now))
 
 
 def balance_return(basket, now):
@@ -609,12 +630,9 @@ def held_out(request_kwargs):
     request's `rig_chain` record (`chain_deadline` counts such an attempt as one another try could not change, and lane_wait does not walk such a walk
     again for nothing). Never raises; a request with no record is left alone."""
     try:
-        kwargs = request_kwargs if isinstance(request_kwargs, dict) else {}
-        for name in ("litellm_metadata", "metadata"):
-            state = (kwargs.get(name) or {}).get("rig_chain") if isinstance(kwargs.get(name), dict) else None
-            if isinstance(state, dict):
-                state["held"] = True
-                return
+        state = chain_record(request_kwargs)
+        if state is not None:
+            state["held"] = True
     except Exception:                                       # noqa: BLE001 - an unmarked attempt counts as one that could change
         pass
 
@@ -717,13 +735,22 @@ def failing_filter(group, deployments, now=None, request_kwargs=None, spent=None
     moves on from, as for a spent provider. The hold is half open: one call per held deployment is let through when its wait is over (TRICKLE_SECONDS, doubling per failed
     probe up to TRICKLE_MAX_SECONDS: `trickle_outcome`) so the mark sees fresh evidence (and never a call that has a pin, `_pinned_call`); a lane whose every link is marked,
     or whose other links are all spent or held, holds none (the last live link is never skipped). The mark's own
-    clearing rules (dwell, restore margin, max age: `latency_plan.failing_verdict`) end the hold. One journal line per change. Fails open: on any error the list is returned whole."""
+    clearing rules (dwell, restore margin, max age: `latency_plan.failing_verdict`) end the hold. One journal line per change. Fails open: on any error the list is returned whole.
+
+    "Another link is usable" is judged on the lane's books, but what is left for ONE request is narrower: a reader's bar (`reader_bar`), a key at its
+    limit, a context window, a link it already tried. So a marked link this filter holds out is counted on the request's `rig_chain` record
+    (`FAILING_SKIPPED`), and a walk that then found nothing else (`open_failing`, lane_wait) is walked once more with the marked links let in
+    (`FAILING_OPEN`): a marked link is the request's last resort, never a reason to refuse it. Measured 2026-11-09: a reviewer asked for a reader
+    rated 71+, which left two groups of `review` - one model paced to 20 calls a day and one marked failing - and the mark was kept because the
+    lane's unrated links were usable; 355 requests in 3.5 h were refused in about 5 s each with no call sent."""
     try:
         if live_timeout is None:
             return list(deployments)
         now = time.time() if now is None else now
         lane = re.sub(r"-fb\d+$", "", str(group or ""))
         held = live_timeout.failing_links(group, now)
+        record = chain_record(request_kwargs)
+        opened = bool(record is not None and record.get(FAILING_OPEN))
         for name in [name for name in _FAILING_SAID if name[0] == lane and name[1] not in held]:
             del _FAILING_SAID[name]
             _trickle_release(*name)
@@ -741,13 +768,39 @@ def failing_filter(group, deployments, now=None, request_kwargs=None, spent=None
                       "it fails, up to %d s) still goes there, the rest to the next link" % (lane, model, TRICKLE_SECONDS, TRICKLE_MAX_SECONDS))
             if usable is None:
                 usable = _other_link_usable(group, held, spent, now)
-            if not usable:
-                kept.append(deployment)                         # the lane's last live link
+            if opened or not usable:
+                kept.append(deployment)                         # the request's last resort, or the lane's last live link
             elif not _pinned_call(request_kwargs) and _trickle_due(lane, deployment, now, request_kwargs):
                 kept.append(deployment)                         # the probe
+            elif record is not None:
+                record[FAILING_SKIPPED] = int(record.get(FAILING_SKIPPED) or 0) + 1
         return kept
     except Exception:                                       # noqa: BLE001 - the mark may only ever remove a link on positive evidence
         return list(deployments)
+
+
+FAILING_SKIPPED = "failing_skipped"    # on a request's `rig_chain`: marked links `failing_filter` held out of its walk
+FAILING_OPEN = "failing_open"          # on a request's `rig_chain`: its walk lets the marked links in (`open_failing`)
+
+
+def chain_record(request_kwargs):
+    """The request's `rig_chain` record (chain_deadline's), or None."""
+    kwargs = request_kwargs if isinstance(request_kwargs, dict) else {}
+    for name in ("litellm_metadata", "metadata"):
+        meta = kwargs.get(name)
+        state = meta.get("rig_chain") if isinstance(meta, dict) else None
+        if isinstance(state, dict):
+            return state
+    return None
+
+
+def open_failing(state):
+    """True when a request's walk held out a link marked failing and has not yet been walked with them: the record now lets them in, and the
+    caller walks once more. False otherwise (nothing was held out for a mark, or the marked links were already in)."""
+    if not isinstance(state, dict) or state.get(FAILING_OPEN) or not state.get(FAILING_SKIPPED):
+        return False
+    state[FAILING_OPEN] = True
+    return True
 
 
 _POOL_BY_ID = {}                       # router deployment id -> its pool (key env name, upstream model): what a success or failure event of that deployment is filed under
@@ -790,7 +843,7 @@ def event_pool(kwargs, params=None):
         if pool is not None:
             return pool
     model = str(kwargs.get("model") or params.get("model") or "")
-    provider = str(params.get("custom_llm_provider") or kwargs.get("custom_llm_provider") or "") or _name(model.split("/", 1)[0])
+    provider = identity.carried_provider(params, kwargs) or _name(model.split("/", 1)[0])
     return pool_of(provider, model, kwargs.get("api_key") or params.get("api_key"))
 
 
@@ -1078,8 +1131,8 @@ async def learn_open_failure(error, deployment_id=None):
         prefix, _, model = route.partition("/")
         if not model:
             prefix, model = "", route
-        params = {"api_base": "", "custom_llm_provider": prefix, "model_info": {"id": ident}, "metadata": {"deployment": route}}
-        kwargs = {"model": model, "custom_llm_provider": prefix, "litellm_params": params, "exception": error,
+        params = {"api_base": "", identity.PROVIDER_FIELD: prefix, "model_info": {"id": ident}, "metadata": {"deployment": route}}
+        kwargs = {"model": model, identity.PROVIDER_FIELD: prefix, "litellm_params": params, "exception": error,
                   "traceback_exception": "".join(traceback.format_exception(error))[-4000:]}
         await asyncio.to_thread(_GATES[0]._learn_from_failure, kwargs)
         return True
@@ -1402,7 +1455,7 @@ class QuotaGate(CustomLogger):
         failed, is counted as the call leaving flight, and a 429 that names no limit of its own is recorded with what the model was carrying."""
         now = time.time() if now is None else now
         model = str(kwargs.get("model") or params.get("model") or "")
-        provider = str(params.get("custom_llm_provider") or kwargs.get("custom_llm_provider") or "")
+        provider = identity.carried_provider(params, kwargs)
         if not provider:
             provider = _name(model.split("/", 1)[0])
         pool = event_pool(kwargs, params)
@@ -1461,20 +1514,22 @@ class QuotaGate(CustomLogger):
         if not why:
             return False
         pool = event_pool(kwargs, params)
-        if pool is None or pool[0] == "-":                  # no key: a refusal of the proxy itself, or a keyless runtime with rules of its own
+        memory = plan_limits.memory_refusal(text)            # a runtime with no memory to load the model: held while it refuses, keyless or not
+        if pool is None or (pool[0] == "-" and not memory):  # no key: a refusal of the proxy itself, or a keyless runtime with rules of its own
             return True
         now = time.time() if now is None else now
-        until = now + plan_limits.REFUSED_HOLD
-        if hold_refused(pool, now, until, "its account refused it (%s)" % why[:80]):
+        until = now + (plan_limits.MEMORY_HOLD if memory else plan_limits.REFUSED_HOLD)
+        who = "its runtime" if memory else "its account"
+        if hold_refused(pool, now, until, "%s refused it (%s)" % (who, why[:80])):
             self._read_at = 0.0
             publish_holds()
         if self._refused.get(pool, 0) > now:
             return True
         self._refused[pool] = until
         provider = provider_map.basket_of_params(params) or ""
-        if plan_limits.update(lambda store: plan_limits.refuse(store, pool[0], pool[1], provider, why, now)):
-            print("quota_gate: %s %s is refused by its account until %s - %s; the account stays in the candidate lists"
-                  % (pool[0], pool[1], time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until)), why[:120]))
+        if plan_limits.update(lambda store: plan_limits.refuse(store, pool[0], pool[1], provider, why, now, hold=until - now)):
+            print("quota_gate: %s %s is refused by %s until %s - %s; the account stays in the candidate lists"
+                  % (pool[0], pool[1], who, time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until)), why[:120]))
         return True
 
     def _learn_limits(self, pool, provider, limits, now):

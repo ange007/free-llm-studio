@@ -94,6 +94,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         break
 import gateway_store                                               # noqa: E402  (the one door to every JSON store)
 import provider_map                                               # noqa: E402  (the one reader of the provider registry, the host overlay included)
+import identity                                                   # noqa: E402  (which provider a row of the log names)
 import day_window                                                  # noqa: E402  (one calendar for every day-keyed record)
 import latency_plan                                                # noqa: E402  (one reading of a link's own seconds, a hang and an empty answer)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
@@ -219,72 +220,15 @@ def classify(error_class, code, api_base, size_fault=False):
     return "other"
 
 
-def normal_base(value):
-    """A base URL comparable across the shapes the log uses.
-
-    In one two-hour window: `https://integrate.api.nvidia.com/v1`, the same with a trailing slash, and
-    `https://openrouter.ai/api/v1/chat/completions` all appear.
-    """
-    text = str(value or "").strip().rstrip("/")
-    text = re.sub(r"/chat/completions$", "", text)
-    return text.rstrip("/")
-
-
-def host_of(value):
-    """host:port of a base URL, with localhost and 127.0.0.1 as the same machine.
-
-    The log and the registry spell the same endpoint differently (`/v1` vs no suffix, a trailing slash,
-    `zen/go` vs `zen`, `localhost` vs `127.0.0.1`), and an exact comparison filed real traffic under a
-    model's own name.
-    """
-    text = str(value or "").strip()
-    if "//" in text:
-        text = text.split("//", 1)[1]
-    host = text.split("/", 1)[0].lower()
-    if host.startswith("localhost"):
-        host = host.replace("localhost", "127.0.0.1", 1)
-    return host
-
-
-
-def baskets():
-    """{normalised api_base: basket} and {prefix: basket} from the registry, for attribution."""
-    by_base, by_prefix = {}, {}
-    try:
-        registry = provider_map.read_registry(REGISTRY)
-    except Exception as error:                                    # noqa: BLE001
-        sys.stderr.write("  [!] the provider registry could not be read: %s\n" % str(error)[:90])
-        return by_base, by_prefix
-    for item in registry.get("providers") or []:
-        basket = item.get("allowance") or item.get("id")
-        if item.get("api_base"):
-            by_base[normal_base(item["api_base"])] = basket
-            # And by host, for the four ways the same endpoint is spelled between the log and this file.
-            by_base.setdefault("host:" + host_of(item["api_base"]), basket)
-        if item.get("prefix"):
-            by_prefix[str(item["prefix"]).strip("/")] = basket
-        by_prefix.setdefault(str(item.get("id")), basket)
-    return by_base, by_prefix
-
-
-def attribute(base, provider, model, by_base, by_prefix):
-    """The basket this row spends: the endpoint first, the model prefix second, the provider name last.
-
-    `api_base` is on 6,318 of 6,672 failures but only 3,601 of 8,306 successes, and
-    `custom_llm_provider` says `openai` for every OpenAI-compatible provider - so no single field is
-    enough, and the order matters.
-    """
-    hit = by_base.get(normal_base(base)) or by_base.get("host:" + host_of(base))
-    if hit:
-        return hit
-    head = str(model or "").split("/", 1)[0]
-    if head and head != "openai" and head in by_prefix:
-        return by_prefix[head]
-    if provider and provider != "openai" and provider in by_prefix:
-        return by_prefix[provider]
-    if head and head != "openai":
-        return head
-    return provider or "unknown"
+def basket_of_row(row):
+    """`(basket, lane)` of one counted group of the log, from `identity` alone: the endpoint, the route's head and the deployment's own
+    answer in the order a failed row needs (`identity.of_spend`). `lane` is True for a request that exhausted its lane and reached nothing:
+    no route's health. A group nothing proves is filed under `unknown`."""
+    who = identity.of_spend(provider_map.load().registry, {"api_base": row["base"], "provider": row["provider"], "model": row["model"],
+                                                           "model_group": row["group"], "status": row["status"]})
+    if who.lane:
+        return None, True
+    return identity.spend_account(who) or "unknown", False
 
 
 # ---------------------------------------------------------------------------------------------- the calls, from the one spend reader
@@ -292,7 +236,7 @@ def attribute(base, provider, model, by_base, by_prefix):
 # counted here per window: the run used to send the log eight statements (two per window, four windows), each detoasting the wide metadata.
 # The counting is the statements' own, rule for rule (`rows_from_log_sql` and `failed_links_from_log_sql` are kept as the reference the
 # test holds it to): SQL's NULL logic where a field can be missing, `->>` text of a JSON value, round half away from zero.
-LOG_COLUMNS = ("start_us", "end_us", "api_base", "custom_llm_provider", "model", "model_group", "status", "prompt_tokens", "completion_tokens",
+LOG_COLUMNS = ("start_us", "end_us", "api_base", identity.PROVIDER_FIELD, "model", "model_group", "status", "prompt_tokens", "completion_tokens",
                "key_alias", "error_information", "spend_logs_metadata")
 _CALLS = {"at": None, "since": None, "rows": None, "error": ""}
 
@@ -349,7 +293,7 @@ def rows_from_log(minutes, now=None, read=None):
         elif status != "success" and error_class in timeouts and _own_cut_row(row):
             continue
         sized = 1 if size.search(_field(info, "error_message") or "") else 0
-        key = (row.get("api_base") or "", row.get("custom_llm_provider") or "", row.get("model") or "", row.get("model_group") or "",
+        key = (row.get("api_base") or "", row.get(identity.PROVIDER_FIELD) or "", row.get("model") or "", row.get("model_group") or "",
                status, error_class, _field(info, "error_code") or "", sized)
         acc = groups.setdefault(key, {"count": 0, "min_prompt": None, "sum": 0, "n": 0, "tiny": 0, "chat": 0, "nothing": 0, "held": 0, "texted": 0})
         prompt, completion = row.get("prompt_tokens"), row.get("completion_tokens")
@@ -517,7 +461,7 @@ def notify_purposes(purposes):
     _write_notify_state({"bad": bad, "when": int(time.time()), "detail": detail})
 
 
-def gather(minutes, by_base, by_prefix):
+def gather(minutes):
     """{route: counters} for one window, plus the client faults, which belong to nobody's health."""
     rows, error = rows_from_log(minutes)
     routes, client = {}, {"count": 0, "reasons": {}}
@@ -537,7 +481,9 @@ def gather(minutes, by_base, by_prefix):
             label = ("%s %s" % (row["class"] or "?", row["code"] or "")).strip()
             client["reasons"][label] = client["reasons"].get(label, 0) + row["count"]
             continue
-        basket = attribute(row["base"], row["provider"], row["model"], by_base, by_prefix)
+        basket, lane = basket_of_row(row)
+        if lane:
+            continue                         # the gateway's own answer for a lane with nothing to try: no route's health
         bare = str(row["model"] or "").split("/")[-1] or row["group"] or "?"
         key = "%s|%s" % (basket, bare)
         entry = routes.setdefault(key, {"ok": 0, "kinds": {}, "ceiling": 0, "answers": 0, "tiny": 0,
@@ -639,8 +585,7 @@ def main():
                              "(default %.2f)" % BROKEN_FLOOR)
     args = parser.parse_args()
 
-    by_base, by_prefix = baskets()
-    slow, client_slow, error = gather(SLOW_HOURS * 60, by_base, by_prefix)
+    slow, client_slow, error = gather(SLOW_HOURS * 60)
     if error:
         say("  the spend log could not be read: %s" % error)
         return 1
@@ -654,7 +599,7 @@ def main():
     # "too little to decide on" every tick.
     windows, client_fast, client_minutes = [], {"count": 0, "reasons": {}}, 0
     for minutes in FAST_STEPS:
-        routes, client, error = gather(minutes, by_base, by_prefix)
+        routes, client, error = gather(minutes)
         if error:
             continue
         windows.append((minutes, routes))

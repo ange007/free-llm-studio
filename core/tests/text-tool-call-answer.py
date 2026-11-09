@@ -159,12 +159,12 @@ def log_row(count, tiny, texted_):
 
 
 mh.rows_from_log = lambda minutes: ([log_row(10, 1, 4)], "")
-routes, _client, _err = mh.gather(60, {}, {})
+routes, _client, _err = mh.gather(60)
 route = next(iter(routes.values())) if routes else {}
 check("model-health counts 1 short answer and 4 text calls as 5 `empty` answers of the route (`BLAMED`), and the other 5 as answers",
       (route.get("kinds") or {}).get("empty") == 5 and route.get("ok") == 5 and route.get("tiny") == 1, routes)
 mh.rows_from_log = lambda minutes: ([log_row(10, 1, 0)], "")
-route = next(iter(mh.gather(60, {}, {})[0].values()))
+route = next(iter(mh.gather(60)[0].values()))
 check("...and without the stamp the same log row is one `empty` answer, as before", route["kinds"].get("empty") == 1 and route["ok"] == 9, route)
 
 # ---- 5. the failing mark ---------------------------------------------------------------------------------------------------------------------------

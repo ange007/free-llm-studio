@@ -38,6 +38,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map                                                # noqa: E402
+import identity                                                    # noqa: E402  (the spend log's provider column is named there)
 import day_window                                                  # noqa: E402  (a provider's day: its registry `adapter.day_zone`, UTC by default)
 import quota_state                                                 # noqa: E402
 import gateway_store                                               # noqa: E402  (the one door to the JSON stores)
@@ -234,12 +235,12 @@ RECENT_SECONDS = 3600              # the window a provider's state is judged in 
 RECENT_MIN_FAILED = 3              # failures in that window, none answered, that make it failing (one 402 "budget exhausted" is enough)
 # The columns of one spend-log group: what the row names (`spend_route`, `spend_upstream`) and who it was spent at (`basket_of_spend`). The
 # 402 window (`|` replaced) is the seventh; the last (the whole text) is rejoined on read.
-SPEND_FIELDS = ("model", "status", "model_group", "api_base", "custom_llm_provider", "model_id", "count", "sample")
+SPEND_FIELDS = ("model", "status", "model_group", "api_base", identity.PROVIDER_FIELD, "model_id", "count", "sample")
 
 
 def spend_query():
     sample = "replace(cast(metadata as text), '|', ' ')"
-    return ("select model, status, coalesce(model_group, ''), coalesce(api_base, ''), coalesce(custom_llm_provider, ''), "
+    return ("select model, status, coalesce(model_group, ''), coalesce(api_base, ''), coalesce(" + identity.PROVIDER_FIELD + ", ''), "
             "case when coalesce(model_id, '') <> '' then 'id' else '' end, count(*), "
             "max(case when cast(metadata as text) ~ '(^|[^0-9])402([^0-9]|$)' "
             "then substr(%s, greatest(1, position('402' in %s) - 300), 900) end), "
@@ -410,9 +411,10 @@ def refused_model(detail):
 
 
 def refusal_402(*texts):
-    """`{"kind", "billing_url", "reason"}` (`quota_gate.classify_402`) when any of the texts carries a 402, else None."""
+    """`{"kind", "billing_url", "reason"}` (`quota_gate.classify_402`) when any of the texts carries a 402, or words that say a monthly allowance
+    is used (`quota_gate.spent_month`, whatever the status: a trial key's "limited to 1000 API calls / month" arrived as a 500), else None."""
     text = " ".join(str(t or "") for t in texts)
-    if quota_gate is None or not re.search(r"(^|[^0-9])402([^0-9]|$)", text):
+    if quota_gate is None or not (re.search(r"(^|[^0-9])402([^0-9]|$)", text) or quota_gate.spent_month(text)):
         return None
     return quota_gate.classify_402(text)
 
@@ -501,10 +503,11 @@ def ask_once(base, key, model, basket):
             detail = str((payload.get("error") or payload).get("message") or "")[:70]
         except Exception:                                         # noqa: BLE001
             detail = ""
-        if error.code == 402 and raw:
+        words = raw.decode("utf-8", "replace")
+        if raw and (error.code == 402 or (quota_gate is not None and quota_gate.spent_month(words))):
             # The whole refusal, not 70 characters: what a 402 asks for (a payment method, a billing page) is in its words and its
-            # URL, and the card must say it (`quota_gate.classify_402`).
-            return False, "HTTP 402 - %s" % " ".join(raw.decode("utf-8", "replace").split())[:500], (402, raw.decode("utf-8", "replace")[:2000])
+            # URL, and the card must say it (`quota_gate.classify_402`); so is a monthly allowance that is used, whatever its status.
+            return False, "HTTP %s - %s" % (error.code, " ".join(words.split())[:500]), (error.code, words[:2000])
         return False, ("HTTP %s%s" % (error.code, (" - " + detail) if detail else "")), (error.code, raw.decode("utf-8", "replace")[:2000])
     except Exception as error:                                    # noqa: BLE001
         return False, str(error)[:70], None

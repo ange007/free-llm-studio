@@ -258,7 +258,6 @@ FIXTURE = [
 ]
 written = []
 health.rows_from_log = lambda minutes: (list(FIXTURE), "")
-health.baskets = lambda: ({}, {})
 health.purposes_from_log = lambda hours=None: ({}, "")
 health.load_previous = lambda: {}
 health.say = lambda text: None
@@ -273,9 +272,9 @@ try:
 finally:
     sys.argv = old_argv
 routes = (written[-1] if written else {}).get("routes") or {}
-head = routes.get("nvidia_nim|slow-head") or {}
+head = routes.get("nim|slow-head") or {}
 link = routes.get("openrouter|answering-link") or {}
-empty = routes.get("gemini|vendor-empty") or {}
+empty = routes.get("google|vendor-empty") or {}
 hung = routes.get("mistral|vendor-hangs") or {}
 whisper = routes.get("groq|whisper-x") or {}
 check("main() wrote health.json with every route", code == 0 and all((head, link, empty, hung, whisper)), sorted(routes))

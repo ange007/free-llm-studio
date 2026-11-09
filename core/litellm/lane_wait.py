@@ -131,7 +131,7 @@ def bound_of(state):
         return None
 
 
-def returns(router, alias, now, spent=None, held=None):
+def returns(router, alias, now, spent=None, held=None, keep=None):
     """`[(deployment id, instant or None)]` for every deployment of the lane's chain: when it can take a request.
 
     An instant for a cooling deployment (router cooldown cache) or a provider known to be spent
@@ -140,10 +140,14 @@ def returns(router, alias, now, spent=None, held=None):
 
     `held`, when given, is filled with `{deployment id: return instant}` for the deployments whose return is a quota_gate hold after a provider's 429 (a guess at
     when the provider is back), so a caller can tell them from a cooling or spent one and from a key or a model held at its limit by the gateway's own counter
-    (`quota_gate.is_meter_label`: an exact end, at most a minute and a second away)."""
+    (`quota_gate.is_meter_label`: an exact end, at most a minute and a second away).
+
+    `keep`, when given, is the deployment ids the request may be answered by (`request_keeps`: a reader's bar): the others are no return of its."""
     deployments = []
     for group in chain_of(router, alias):
         deployments.extend(d for d in (router.get_model_list(model_name=group) or []) if isinstance(d, dict))
+    if keep:
+        deployments = [d for d in deployments if str((d.get("model_info") or {}).get("id") or "") in keep] or deployments
     ids = [str((d.get("model_info") or {}).get("id") or "") for d in deployments]
     cooling = {}
     try:
@@ -191,14 +195,14 @@ def _seconds(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
 
 
-def live_rows(router, alias, now, spent=None):
+def live_rows(router, alias, now, spent=None, keep=None):
     """`(rows, far)`: `returns` without the links a hold after a provider's 429 keeps out for longer than one step of the lane (`step_bound`), and `{id: return}`
     for those. A link held for longer than a step cannot answer within the step the lane has, so while another link remains the walk goes on with the others.
     When EVERY link is that far out there is nothing to prefer: the lane waits for the earliest return (inside its own bound, else `LaneOutOfQuota` with that
     time), as it always did. A key or a model held by the gateway's own counter ends in at most 61 s at an exact time: it is never far. Measured
     2026-10-19..20: a lane head held for 60 s after each 429, its step bound 50 s, answered by its fifth link after about 134 s of waiting."""
     held = {}
-    rows = returns(router, alias, now, spent, held=held)
+    rows = returns(router, alias, now, spent, held=held, keep=keep) if keep else returns(router, alias, now, spent, held=held)
     step = step_bound(router, alias)
     far = {model_id: when for model_id, when in held.items() if step and when - now > step}
     if len(far) >= len(rows):
@@ -234,13 +238,16 @@ def iso(epoch):
 
 
 HELD_RETRY_SECONDS = 60             # the answer's `Retry-After` when no return time is known: the router's own cooldown
+# The longest `Retry-After` the gateway itself says: a return hours away (a day's allowance) is a reason to go elsewhere, not to sleep until it,
+# and links with no known return may come back sooner. 300 s is a room's patience for one call.
+RETRY_AFTER_MAX = float(os.environ.get("LANE_RETRY_AFTER_MAX", "300"))
 
 
 def retry_after(until):
     """Whole seconds from now to `until` (at least 1), else HELD_RETRY_SECONDS: the `Retry-After` of a 429 the gateway itself answers - a client with one
     deployment to ask (a public `<account>:<model>` name has no chain) is told when to ask again instead of being sent to another model."""
     try:
-        return max(1, int(float(until) - _now() + 0.999))
+        return int(min(RETRY_AFTER_MAX, max(1, int(float(until) - _now() + 0.999))))
     except (TypeError, ValueError):
         return HELD_RETRY_SECONDS
 
@@ -290,6 +297,25 @@ def _answered(state):
         return None
 
 
+def request_keeps(kwargs):
+    """The deployment ids a reader's request may be answered by (`reader_bar.KEEP` on its metadata), else None: every deployment of its chain."""
+    for name in ("litellm_metadata", "metadata"):
+        meta = (kwargs or {}).get(name)
+        keep = meta.get("rig_reader_keep") if isinstance(meta, dict) else None
+        if isinstance(keep, list) and keep:
+            return set(str(i) for i in keep)
+    return None
+
+
+def _open_failing(state):
+    """`quota_gate.open_failing`: True when the walk held out links marked failing and may be walked once more with them in."""
+    try:
+        import quota_gate
+        return quota_gate.open_failing(state)
+    except Exception:                                        # noqa: BLE001 - no reading, no second walk
+        return False
+
+
 def held_wait(kwargs):
     """Seconds a caller may wait for a hold to end when its whole walk was held out: its class's `key_wait` (quota_gate's own reading). 0 without it."""
     try:
@@ -314,13 +340,14 @@ def _spent_now():
         return {}
 
 
-async def _walk_again(router, alias, error, state, walked, limit=None, dead=False, hold_wait=0.0):
+async def _walk_again(router, alias, error, state, walked, limit=None, dead=False, hold_wait=0.0, keep=None):
     """Decide what follows a failed walk: sleep to the earliest return (and return), or raise.
 
     Raises `error` itself when there is nothing to wait for or the wait does not fit, `LaneOutOfQuota` when
     the return is known and past the bound. `limit`: the instant a caller of limited patience stops waiting (`caller_classes`), else the chain's bound alone.
     `dead`: no attempt of the walk could be answered differently by another try (`chain_deadline.live_attempts`); unless every link has a known return,
-    it is walked again only after a return that comes within `hold_wait` seconds, else `LaneHeldOut` at once."""
+    it is walked again only after a return that comes within `hold_wait` seconds, else `LaneHeldOut` at once. `keep`: the deployments the request may be
+    answered by (`request_keeps`), so a return it names is one of its own links."""
     if getattr(error, "_rig_chain_stop", False) or client_error(error) or walked >= MAX_WALKS:
         raise error
     bound = bound_of(state)
@@ -329,7 +356,7 @@ async def _walk_again(router, alias, error, state, walked, limit=None, dead=Fals
     if limit is not None:
         bound = min(bound, limit)                            # a class with a short patience: the sleeping ends by then, inside the chain's own bound
     now = _now()
-    rows, _far = live_rows(router, alias, now, _spent_now())
+    rows, _far = live_rows(router, alias, now, _spent_now(), keep=keep)
     when, precise = earliest(rows)
     if dead and not precise:
         known = [instant for _id, instant in rows if instant is not None]
@@ -351,7 +378,7 @@ async def _walk_again(router, alias, error, state, walked, limit=None, dead=Fals
             await _sleep(delay + random.uniform(0, JITTER))
         async with _lane_lock(alias):
             now = _now()
-            rows_now, _far_now = live_rows(router, alias, now, _spent_now())
+            rows_now, _far_now = live_rows(router, alias, now, _spent_now(), keep=keep)
             when_now, precise_now = earliest(rows_now)
             if now + STAGGER > bound:                        # a long queue must not carry a waiter past its bound
                 if precise_now and when_now > now:
@@ -363,6 +390,16 @@ async def _walk_again(router, alias, error, state, walked, limit=None, dead=Fals
             when = when_now
             if when > bound:
                 raise LaneOutOfQuota(alias, when)
+
+
+def _dead_record(kwargs, model):
+    """The `rig_chain` record of a request none of whose attempts could be answered differently by another try (`chain_deadline.live_attempts` 0), else None."""
+    try:
+        import chain_deadline
+        state = chain_deadline.chain_clock(dict(kwargs, model=model))
+        return state if chain_deadline.live_attempts(state) == 0 else None
+    except Exception:                                        # noqa: BLE001
+        return None
 
 
 def _install():
@@ -384,7 +421,14 @@ def _install():
         except Exception:                                    # noqa: BLE001 - no clock, no wait
             state = None
         if state is None:
-            return await original(self, model, messages, stream=stream, **kwargs)
+            try:
+                return await original(self, model, messages, stream=stream, **kwargs)
+            except Exception:                                # a stream, or a caller that never waits: one more walk only when its marked links were its last resort
+                again = _dead_record(kwargs, model)
+                if again is None or not _open_failing(again):
+                    raise
+                _say("walked again with its links marked failing: %s, %s - nothing else could take the request" % (model, callers.alias_of(kwargs)))
+                return await original(self, model, messages, stream=stream, **kwargs)
         started, walked, limit = _now(), 0, None
         while True:
             walked += 1
@@ -395,8 +439,12 @@ def _install():
                 if isinstance(patience, float) and limit is None:
                     limit = _now() + patience                # the first failed walk starts the sleeping a client with a short patience is given
                 dead = live is not None and chain_deadline.live_attempts(state) == live
+                if dead and _open_failing(state):
+                    _say("walked again with its links marked failing: %s, %s - nothing else could take the request" % (model, who))
+                    continue
                 try:
-                    await _walk_again(self, str(model), error, state, walked, limit, dead=dead, hold_wait=held_wait(kwargs) if dead else 0.0)
+                    await _walk_again(self, str(model), error, state, walked, limit, dead=dead, hold_wait=held_wait(kwargs) if dead else 0.0,
+                                      keep=request_keeps(kwargs))
                 except LaneOutOfQuota as gone:
                     _say("gave up: %s, %s asked %d time(s) over %.0f s - out of quota until %s"
                          % (model, who, walked, _now() - started, iso(gone.until)))

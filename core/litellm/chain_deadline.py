@@ -366,6 +366,7 @@ async def _make_call(self, original_function, *args, **kwargs):
                 continue
             _remember(state, error)
             _count_attempt(state, error)
+            _mark_held(state, error)
             _say_hang_cut(state, error, kwargs)
             if quota_gate is not None:                                # LiteLLM runs no failure callback for a stream the router fails to open
                 await quota_gate.learn_open_failure(error)
@@ -606,8 +607,19 @@ def _get_timeout(self, kwargs, data):
     return value
 
 
+def _mark_held(state, error):
+    """Mark the error of an attempt the gate's books held out whole (no deployment chosen, `held`): a retry of the same group finds the same books, so
+    the router does not sleep before it (`_time_to_sleep_before_retry`). Measured 2026-11-09: such a walk slept twice ~2.5 s before its retries, and
+    every refused request of a held lane took about 5 s instead of milliseconds."""
+    try:
+        if state is not None and state.get("held") and not state.get("picked"):
+            error._rig_held = True
+    except Exception:                                             # noqa: BLE001 - an unmarked error sleeps as before
+        pass
+
+
 def _time_to_sleep_before_retry(self, e, *args, **kwargs):
-    if getattr(e, "_rig_chain_stop", False):
+    if getattr(e, "_rig_chain_stop", False) or getattr(e, "_rig_held", False):
         return 0
     return _original_sleep(self, e, *args, **kwargs)
 

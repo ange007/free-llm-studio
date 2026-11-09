@@ -3,6 +3,44 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-09 — a link marked failing is a request's last resort; a used month and a runtime with no memory leave the lanes
+
+Measured 2026-11-09 on the reference gateway: a reviewer's request asked for a reader rated 71+, which left two groups of `review` (one model paced
+to 20 calls a day, one marked failing). `failing_filter` held the mark out because the lane's unrated links were usable - not for this request - so
+355 requests in 3.5 h ended in a `LaneHeldOut` after about 5 s each, with no call sent, naming the return of a link the reader could not use
+(00:00 UTC, the free band of another account). A trial key answered 0 of its calls in 7 days ("limited to 1000 API calls / month", raised as a
+500), and a local model its runtime had no memory to load failed 49 of 49; both stayed lane links.
+
+* `failing_filter` counts the marked links it holds out on the request's `rig_chain` (`failing_skipped`); a walk none of whose attempts could
+  be answered by another try is walked once more at once with them let in (`quota_gate.open_failing`, `failing_open`), streams included.
+* `lane_wait`: the return a gateway 429 names is one of the request's own links (a reader's `rig_reader_keep`); `Retry-After` is capped at
+  `LANE_RETRY_AFTER_MAX` (300 s).
+* `chain_deadline`: a retry of a group the gate held out whole is not slept before (the ~5 s of every refused request).
+* `quota_gate.spent_month`: a refusal whose words say a monthly allowance is used, whatever its status, is a spent allowance until the 1st
+  (UTC): `quota_402` from the account check's record (`provider-state` keeps those words), and at once from a call (`learn_balance`).
+* `plan_limits.memory_refusal`: a runtime that says it has no memory to load the model refuses that model for `MEMORY_HOLD` (30 min), a
+  keyless runtime included; the gateway holds it out of every lane and the planner's store refuses it for as long.
+* Tests: `tests/held-lane-last-resort.py`, `tests/spent-month-and-memory.py`.
+
+## 2026-11-09 - a spend row's provider is `identity`'s answer, in every reader
+
+Measured 2026-11-09 on the reference gateway (7 days, 5845 failed calls): `model-reliability` filed 3604 failures under a provider `?` and
+failed calls of three providers' models under a fourth. The first are requests that exhausted a lane (no deployment; RouterRateLimitError 1525,
+LaneHeldOut 718, Timeout 402, ...), logged under the lane's name with no endpoint. The second: a failed call's row carries the LAST link's
+`api_base`, provider field and `model_id` beside the `model` of the link that failed (12% of the week's failed routes had an `api_base` other than the
+one their `model_id` answered at).
+
+* `identity.spend_lane(row)` names the lane a failed row is about, `identity.of_spend` says `Who.lane` for one that reached nothing, and reads a
+  failed row route first, then the endpoint its `model_id` is known at (`known_endpoints`), then the router's deployment, and its own fields last.
+  `identity.spend_account` is the account a report files a row under. `identity.SPEND_SELECT` / `SPEND_GROUP` are the columns a reader selects, and
+  `identity.PROVIDER_FIELD` the one place that names the provider column.
+* `model-reliability` prints its provider table and writes the flat means and per-day buckets from one `spend_window` read through `identity`: no
+  provider `?`, a section of lane failures by lane and error class (also `_lane_failures` in the store), and the failed calls nothing proves a provider
+  for. Its daily provider buckets are by account, no longer by the route's prefix (`openai` was twenty providers).
+* `model-usage-json`, `model-health`, `llm-stats`, `provider-state`, `identity-shadow`, `quota_gate`, `stream_deadline` ask `identity` too;
+  `model-health` lost its own `attribute` / `baskets` rule, and a lane's gateway-made failure is no route's health.
+* `tests/spend-row-identity.py` holds it, with a ratchet: no file but `lib/identity.py` names the provider column.
+
 ## 2026-11-05 (f) — a credit allowance's day may go a burst at once
 
 Measured 2026-11-05 on the reference gateway: a free credit allowance (246 magicubes a day) was read at 17:45 UTC with 4 spent and held `today's

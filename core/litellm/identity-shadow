@@ -48,7 +48,7 @@ STALE_AFTER = 86400                        # a carried copy written longer ago t
 CAP = 40                                   # lines of one list
 KIND_BELIEVED = 90 * 86400.0               # quota_state.KIND_BELIEVED: a learned kind older than this is not believed
 SKIPS = []
-SPEND_SQL = ("SELECT coalesce(api_base,''), coalesce(custom_llm_provider,''), coalesce(model,''), coalesce(model_id,''), count(*), "
+SPEND_SQL = ("SELECT coalesce(api_base,''), coalesce(" + identity.PROVIDER_FIELD + ",''), coalesce(model,''), coalesce(model_id,''), count(*), "
              "coalesce(sum(spend),0) FROM \"LiteLLM_SpendLogs\" WHERE \"startTime\" >= (now() AT TIME ZONE 'UTC') - interval '%d days' "
              "AND coalesce(metadata->>'user_api_key_alias','') <> 'litellm-internal-health-check' GROUP BY 1, 2, 3, 4;")
 _ID = re.compile(r"^(?:[0-9a-f]{8,}|[0-9a-f]{8}-[0-9a-f-]{27}|\d{5,}|(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,})$", re.I)
@@ -92,7 +92,7 @@ def spend_rows(days):
     if done.returncode:
         return None, "psql failed: %s" % (done.stderr or "").strip()[:100]
     parts = [line.split("|") for line in done.stdout.splitlines()]
-    return [{"api_base": p[0], "provider": p[1], "custom_llm_provider": p[1], "model": p[2], "model_id": p[3], "calls": int(p[4]), "spend": float(p[5] or 0)}
+    return [{"api_base": p[0], "provider": p[1], identity.PROVIDER_FIELD: p[1], "model": p[2], "model_id": p[3], "calls": int(p[4]), "spend": float(p[5] or 0)}
             for p in parts if len(p) == 6 and p[4].isdigit()], ""
 
 

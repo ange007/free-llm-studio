@@ -8,7 +8,7 @@ if [ "${1:-}" = "--stall" ]; then
   #  1. caller-visible 429s per hour (the access log - request level) with the `lane_wait:` waited / gave up
   #     counts; the router's own "No deployments available" line (router.py:6538) is printed only as a
   #     secondary figure, labelled "per fallback level": litellm writes one per hop, ~3.5 per failed request.
-  #  2. the 429 share per model (prefix and model, NOT custom_llm_provider, which tags gemini/openrouter rows
+  #  2. the 429 share per model (prefix and model, NOT the row's provider column, which tags gemini/openrouter rows
   #     as nvidia_nim); any pool over 20% for the window is flagged.
   #  3. the share of room completions that failed - the same access-log 429 share, per hour, over all
   #     /chat/completions (a day above 5% outside an all-providers-out event is the trigger of the proposed
@@ -79,20 +79,43 @@ ORDER BY calls DESC;
 \""
 echo
 echo "-- quota pressure (calls per provider AND endpoint, last $H h) --"
-# the endpoint names the service, not the protocol: `custom_llm_provider` said `openai` for both
-# opencode.ai (313 calls, the paid subscription) and api.llm7.io (2 calls, a free 1200/day account) on
-# 2026-09-22. Host only, never the path - groq's own endpoint is api.groq.com/openai/v1.
-su - postgres -c "psql -d litellm -P pager=off -c \"
-SELECT COALESCE(NULLIF(custom_llm_provider,''),'(none)')  AS provider,
-       COALESCE(NULLIF(split_part(regexp_replace(COALESCE(api_base,''),'^https?://',''),'/',1),''),'-')
-                                                          AS endpoint,
-       count(*)                                           AS calls,
-       count(*) FILTER (WHERE status <> 'success')         AS failed,
-       sum(prompt_tokens + completion_tokens)             AS tokens
-FROM \\\"LiteLLM_SpendLogs\\\"
-WHERE \\\"startTime\\\" > (now() AT TIME ZONE 'UTC') - interval '$H hours'
-GROUP BY 1, 2 ORDER BY calls DESC;
-\""
+# Who a call went to is `identity`'s answer (`of_spend`: the endpoint, the route, the deployment its id answers at), never the row's provider
+# column: that said `openai` for both opencode.ai (313 calls, the paid subscription) and api.llm7.io (2 calls, a free 1200/day account) on
+# 2026-09-22, and on a failed call it is the last link's. A request that exhausted its lane is its own row, `(lane)`. The endpoint is the host
+# only, never the path - groq's own endpoint is api.groq.com/openai/v1.
+python3 - "$H" <<'IDENT_EOF'
+import collections
+import os
+import sys
+import time
+from urllib.parse import urlsplit
+
+for _base in ("/etc/litellm", "/usr/local/lib/free-llm", os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "..", "lib")):
+    if os.path.isdir(_base):
+        sys.path.insert(0, _base)
+import identity
+import provider_map
+import spend_window
+
+columns = ("model", "model_id", "model_group", "api_base", "status", "prompt_tokens", "completion_tokens", identity.PROVIDER_FIELD)
+try:
+    rows = spend_window.spend_window(columns, time.time() - float(sys.argv[1]) * 3600)
+except Exception as error:                                        # noqa: BLE001 - only the kind of failure is said
+    raise SystemExit("   (the spend log could not be read: %s)" % type(error).__name__)
+known, registry, table = identity.known_endpoints(rows), provider_map.load().registry, collections.OrderedDict()
+for row in rows:
+    lane = identity.spend_lane(row)
+    who = None if lane else identity.of_spend(registry, row, None, known)
+    name = "(lane %s)" % lane if lane else (identity.spend_account(who) or "(unattributed)")
+    host = (urlsplit(str(row.get("api_base") or "")).hostname or "-") if row.get("api_base") else "-"
+    cell = table.setdefault((name, host), [0, 0, 0])
+    cell[0] += 1
+    cell[1] += 0 if row.get("status") == "success" else 1
+    cell[2] += int(row.get("prompt_tokens") or 0) + int(row.get("completion_tokens") or 0)
+print("%-22s %-34s %8s %8s %12s" % ("provider", "endpoint", "calls", "failed", "tokens"))
+for (name, host), (calls, failed, tokens) in sorted(table.items(), key=lambda item: -item[1][0]):
+    print("%-22s %-34s %8d %8d %12d" % (name, host, calls, failed, tokens))
+IDENT_EOF
 echo "-- the caps these are measured against, read from /etc/litellm/providers.yaml --"
 # Read rather than remembered. The line that used to sit here said "Google Gemini ~500 req" and
 # "Mistral generous", against a policy that says gemini 20/day and mistral 2000 - a footer that

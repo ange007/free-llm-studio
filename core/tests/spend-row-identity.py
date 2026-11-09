@@ -1,0 +1,131 @@
+# -*- coding: utf-8 -*-
+"""Who a spend-log row names, asked ONE way: `identity.spend_lane` / `identity.of_spend`, and the reports built on them.
+
+Measured 2026-11-09 on the reference gateway (7 days, 5845 failed calls): `model-reliability` filed 3604 of them under a provider "?" - requests that
+exhausted a lane, logged under the lane's name with no deployment (RouterRateLimitError 1525, LaneHeldOut 718, Timeout 402, ...) - and filed failed
+calls of three other providers' models under one provider, because a failed call's row carries the LAST link's `api_base`, provider field and `model_id`
+beside the `model` of the link that failed (12% of the week's failed routes had an `api_base` other than the one their `model_id` answered at).
+
+Plain assertions: `python3 tests/spend-row-identity.py`. Fixture rows are the shapes the log holds. It also holds the ratchet: no file but
+`lib/identity.py` names the provider column, so a new reader cannot decide a provider by itself.
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..")
+sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
+os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
+
+import identity                                              # noqa: E402
+import spend_window                                          # noqa: E402
+
+with open(os.path.join(ROOT, "litellm", "providers-registry.json"), encoding="utf-8") as handle:
+    REG = identity.Registry(json.load(handle))
+results = []
+
+
+def check(what, condition, detail=""):
+    results.append(bool(condition))
+    print("%s %s%s" % ("ok:  " if condition else "FAIL:", what, "" if condition else "  -> " + str(detail)))
+
+
+def new(name, *args, **kwargs):
+    """A function of the new API, or a failure to call it (so a missing function is one red case, not a crash)."""
+    function = getattr(identity, name, None)
+    return function(*args, **kwargs) if function is not None else None
+
+
+def account(who):
+    return identity.account_of(who) if who is not None and who.entry is not None else None
+
+
+NIM, HETZNER, OTHER = (REG.entry(i)["api_base"] for i in ("nim", "hetzner", "cohere"))
+OTHER_LABEL = REG.entry("cohere").words[0] if REG.entry("cohere").words else "cohere"
+NIM_PREFIX = identity._word(REG.entry("nim")["prefix"])
+NIM_ROUTE = NIM_PREFIX + "/some/model"
+
+# -- the rows
+lane_empty = {"model": "strong", "model_group": "strong", "status": "failure", "api_base": "", "provider": "", "model_id": ""}
+lane_step = {"model": "lead-fb3", "model_group": "", "status": "failure", "api_base": "", "provider": "", "model_id": ""}
+lane_stale = {"model": "code", "model_group": "code", "status": "failure", "api_base": OTHER, "provider": OTHER_LABEL, "model_id": "dep-last"}
+mislabel_prefixed = {"model": NIM_ROUTE, "model_group": "code", "status": "failure", "api_base": OTHER, "provider": OTHER_LABEL, "model_id": "dep-nim"}
+mislabel_generic = {"model": "openai/Qwen3.8-27B", "model_group": "code", "status": "failure", "api_base": OTHER, "provider": OTHER_LABEL, "model_id": "dep-qwen"}
+answered_qwen = {"model": "openai/Qwen3.8-27B", "model_group": "code", "status": "success", "api_base": HETZNER + "/chat/completions", "provider": "openai",
+                 "model_id": "dep-qwen"}
+normal = {"model": NIM_ROUTE, "model_group": "code", "status": "success", "api_base": NIM + "/chat/completions", "provider": NIM_PREFIX, "model_id": "dep-nim"}
+bare_deployment = {"model": "some-model", "model_group": "code", "status": "failure", "api_base": NIM, "provider": "", "model_id": "dep-bare"}
+
+print("-- a request that exhausted its lane")
+check("a failed row under the lane's name with nothing else is the lane", new("spend_lane", lane_empty) == "strong", new("spend_lane", lane_empty))
+check("... a `-fbN` step is its lane", new("spend_lane", lane_step) == "lead", new("spend_lane", lane_step))
+check("... a lane row that carries the last link's endpoint is still the lane's", new("spend_lane", lane_stale) == "code")
+check("... an answered row, a route, and a bare name that reached an endpoint under a name of its own are not",
+      not (new("spend_lane", normal) or new("spend_lane", mislabel_prefixed) or new("spend_lane", bare_deployment)))
+who = new("of_spend", REG, lane_empty)
+check("`of_spend` says `lane, no provider`: `Who.lane`, no entry, not sure", who is not None and getattr(who, "lane", False) and who.entry is None and not who.sure, who)
+check("... a row that reached an endpoint keeps the endpoint's answer (an attempt that was spent there)",
+      account(new("of_spend", REG, lane_stale)) == REG.entry("cohere").allowance)
+
+print("-- a failed row's endpoint is the last link's")
+who = new("of_spend", REG, mislabel_prefixed)
+check("a failed call of one provider's route with another's endpoint and label is the route's provider, sure",
+      who is not None and account(who) == REG.entry("nim").allowance and who.sure, who)
+known = new("known_endpoints", [answered_qwen, mislabel_generic, lane_stale])
+check("`known_endpoints` holds only what answered rows prove", known == {"dep-qwen": HETZNER + "/chat/completions"}, known)
+who = new("of_spend", REG, mislabel_generic, None, known)
+check("a failed call of a generic route is where its `model_id` answered, not where the row says",
+      who is not None and account(who) == "hetzner" and who.sure, who)
+check("... with nothing known it stays the row's own (a caller with no map has no better answer)",
+      account(new("of_spend", REG, mislabel_generic)) == REG.entry("cohere").allowance)
+router = [{"model_info": {"id": "dep-qwen"}, "litellm_params": {"model": "openai/Qwen3.8-27B", "api_base": HETZNER}}]
+check("... the router's deployments join it too", account(new("of_spend", REG, mislabel_generic, router)) == "hetzner")
+check("an answered row is read as before", account(new("of_spend", REG, normal)) == REG.entry("nim").allowance)
+check("a row with no status is read as answered",
+      account(new("of_spend", REG, {"model": "openai/x", "api_base": HETZNER + "/chat/completions", "provider": "openai"})) == "hetzner")
+
+print("-- the report")
+rows = []
+for row, klass, calls in ((lane_empty, "RouterRateLimitError", 30), (lane_empty, "LaneHeldOut", 12), (lane_step, "Timeout", 5), (lane_stale, "Timeout", 7),
+                          (mislabel_prefixed, "403", 4), (mislabel_generic, "429", 6), (answered_qwen, "", 20), (normal, "", 50)):
+    rows.append(dict(row, calls=calls, error_class=klass, start_us=1783000000 * 10 ** 6, end_us=1783000002 * 10 ** 6))
+report = (spend_window.reliability_report(REG, rows) if hasattr(spend_window, "reliability_report")
+          else {"providers": {}, "lanes": {}, "unattributed": {}, "daily": {}})
+check("no provider is `?`, `unknown` or a lane", not [n for n in report["providers"] if n in ("?", "unknown", "strong", "code", "lead")], report["providers"])
+check("lane failures are a section of their own, by lane and error class",
+      report["lanes"] == {"strong": {"RouterRateLimitError": 30, "LaneHeldOut": 12}, "lead": {"Timeout": 5}, "code": {"Timeout": 7}}, report["lanes"])
+nim = report["providers"].get(REG.entry("nim").allowance) or {}
+check("the failed call of the provider's route is the provider's, with its own answered calls", (nim.get("calls"), nim.get("failed")) == (54, 4), nim)
+check("a failed call of a generic route goes to where its deployment answered, not to the label it carried",
+      report["providers"].get("hetzner", {}).get("calls") == 26, report["providers"])
+check("no failed call is filed under the foreign label", REG.entry("cohere").allowance not in report["providers"], report["providers"])
+check("the day buckets are by account and by route, only rows that name a deployment",
+      sorted(report["daily"].get("providers", {})) == sorted(["hetzner", REG.entry("nim").allowance]), report["daily"].get("providers"))
+
+print("-- carried label")
+check("`carried_provider` reads a dict or an object, first non-empty, else ''",
+      new("carried_provider", {}, {getattr(identity, "PROVIDER_FIELD", "?"): "x"}) == "x"
+      and new("carried_provider", type("O", (), {getattr(identity, "PROVIDER_FIELD", "?"): "y"})()) == "y" and new("carried_provider", {}, None) == "")
+check("the SQL fragment names every column a reader needs",
+      all(w in (getattr(identity, "SPEND_SELECT", "") + getattr(identity, "SPEND_GROUP", "")) for w in ("api_base", "model_id", "model_group", "status")))
+
+print("-- ratchet: only lib/identity.py names the provider column")
+FIELD = "custom_llm" + "_provider"                       # spelled in two pieces: this test is not a reader
+found = []
+for base in ("litellm", "lib", "install", "systemd", "policy", "quickstart"):
+    for directory, dirs, files in os.walk(os.path.join(ROOT, base)):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for name in files:
+            path = os.path.join(directory, name)
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    if FIELD in handle.read():
+                        found.append(os.path.relpath(path, ROOT).replace(os.sep, "/"))
+            except (UnicodeDecodeError, OSError):
+                continue
+check("no other file reads the provider column or LiteLLM's field (a reader goes through `identity`)", found == ["lib/identity.py"], found)
+
+print()
+print("%d cases, %d failed" % (len(results), results.count(False)))
+sys.exit(1 if False in results else 0)

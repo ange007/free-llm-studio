@@ -54,13 +54,12 @@ def run(readable):
     """health.json as `main()` would write it when only the fast steps in `readable` could read the log (the slow day always can)."""
     written = []
 
-    def gather(minutes, by_base, by_prefix):
+    def gather(minutes):
         if minutes != health.SLOW_HOURS * 60 and minutes not in readable:
             return {}, {"count": 0, "reasons": {}}, "the log could not be read"
         # a client count that differs by window, so a count read over the wrong step shows
         return {ROUTE: counters()}, {"count": minutes // 10, "reasons": {"x 400": minutes // 10}}, ""
 
-    health.baskets = lambda: ({}, {})
     health.gather = gather
     health.purposes_from_log = lambda hours=None: ({}, "")
     health.load_previous = lambda: {}

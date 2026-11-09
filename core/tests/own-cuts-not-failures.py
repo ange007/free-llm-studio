@@ -108,7 +108,7 @@ stamped = [{"base": "https://api.example/v1", "provider": "", "model": "prov/mod
 real_rows = health.rows_from_log
 health.rows_from_log = lambda minutes: (stamped, "")
 try:
-    routes, _client, _err = health.gather(30, {}, {})
+    routes, _client, _err = health.gather(30)
 finally:
     health.rows_from_log = real_rows
 check("a stamped 429 link is not counted against the route at all", all(not entry.get("kinds") for entry in routes.values()), routes)

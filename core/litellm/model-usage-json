@@ -10,6 +10,7 @@ Two windows on purpose: one hour answers "what is happening now", twenty-four ho
 cost". Both come from one query each, grouped the way the routing is - by the alias the caller asked for and
 the deployment that actually answered.
 """
+import collections
 import io
 import json
 import os
@@ -22,6 +23,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map                                                # noqa: E402
+import identity                                                    # noqa: E402  (which provider a row of the spend log names)
 import lane_policy                                                 # noqa: E402
 import quota_rows                                                  # noqa: E402
 import day_window                                                    # noqa: E402  (the day a provider counts its allowance in: its registry `adapter.day_zone`)
@@ -260,18 +262,23 @@ caps = {"max_step_cost": rules.get("max_step_cost"),
         "model_rpm": rules.get("model_rpm") or {},
         "volume_reserve": rules.get("volume_reserve") or {}}
 
-PROVIDER_SQL = """
-SELECT coalesce(nullif(custom_llm_provider,''), 'unknown') AS provider,
-       coalesce(nullif(api_base,''), '') AS api_base,
-       coalesce(nullif(model,''), 'unknown') AS model,
-       count(*) AS calls,
-       count(*) FILTER (WHERE status <> 'success') AS failed,
-       coalesce(sum(prompt_tokens), 0) AS tok_in
-FROM "LiteLLM_SpendLogs"
-WHERE "startTime" >= %s
-GROUP BY 1, 2, 3
-ORDER BY calls DESC;
-"""
+PROVIDER_SQL = ("SELECT " + identity.SPEND_SELECT + ", count(*) AS calls, count(*) FILTER (WHERE status <> 'success') AS failed, "
+                "coalesce(sum(prompt_tokens), 0) AS tok_in FROM \"LiteLLM_SpendLogs\" WHERE \"startTime\" >= %s GROUP BY " + identity.SPEND_GROUP
+                + " ORDER BY calls DESC;")
+PROVIDER_COLUMNS = ("api_base", "provider", "model", "model_id", "model_group", "status", "calls", "failed", "tok_in")
+
+
+def provider_rows(raw, keys, sums=("calls", "tok_in", "spend")):
+    """The rows of a statement that selects `identity.SPEND_SELECT` beside `keys` and sums, regrouped by the provider `identity` names for each
+    (`of_spend`): its account, else `unknown` - a request that exhausted its lane, or a call nothing proves, is no provider's. The sums add up."""
+    registry, out = provider_map.load().registry, collections.OrderedDict()
+    for row in raw:
+        who = identity.of_spend(registry, row)
+        row["provider"] = identity.account_of(who) if who.entry is not None else "unknown"
+        cell = out.setdefault(tuple(row[key] for key in keys), dict([(key, row[key]) for key in keys] + [(name, 0) for name in sums]))
+        for name in sums:
+            cell[name] += float(row[name]) if name == "spend" else int(row[name])
+    return list(out.values())
 
 
 def day_fields(basket, now):
@@ -335,26 +342,23 @@ def allowances(rules):
         return None, None
 
     def service_of(row):
-        # Endpoint first: it names the service. The SDK name is the fallback, and an endpoint nobody has mapped keeps its SDK name rather than being
-        # folded into another service's account - an unknown row is honest, a misattributed one is not.
-        # Until C6 (`identity.of_spend` with the router's deployments: a failed call logs `model_id`, which joins to its endpoint) this reader keeps its
-        # old answer for a row whose provider field is the generic `openai` and whose endpoint is unknown: the owner of the bare prefix, so the
-        # subscription's usage row is not emptied into an `openai` pseudo-row that `laneread`'s paid / purse checks do not look at.
-        found = provider_map.basket_of(row.get("api_base")) or provider_map.basket_of(row["provider"])
-        if not found and str(row["provider"]).split("/", 1)[0] == provider_map.GENERIC_PREFIX:
-            owner = provider_map.load().registry.owner
-            found = owner.allowance if owner is not None else None
-        return found or row["provider"]
+        # `identity.of_spend` names the service: the endpoint (the protocol is not the service), else the route, else the deployment its id answers
+        # at. An endpoint nobody has mapped keeps its SDK name rather than being folded into another service's account - an unknown row is honest, a
+        # misattributed one is not. A request that exhausted its lane reached no service: None, not counted.
+        who = identity.of_spend(provider_map.load().registry, row)
+        return None if who.lane else identity.account_of(who) or row["provider"]
 
     # "Today" is each service's own day (`day_window`: its registry `adapter.day_zone`, UTC by default), not the UTC day: a provider
     # that renews its allowance at Pacific midnight read 34 calls against a limit of 20 (170%) when its day held 21 of them.
     now = time.time()
     totals = {}
     day_calls, _readable = day_window.by_day(
-        lambda since: rows_of(PROVIDER_SQL % day_window.since_sql(since), ("provider", "api_base", "model", "calls", "failed", "tok_in")),
+        lambda since: rows_of(PROVIDER_SQL % day_window.since_sql(since), PROVIDER_COLUMNS),
         service_of, now)
     for row in day_calls:
         key = service_of(row)
+        if key is None:
+            continue
         entry = totals.setdefault(key, {"calls": 0, "failed": 0, "tok_in": 0, "served": set(), "models": {}})
         entry["calls"] += row["calls"]
         entry["failed"] += row["failed"]
@@ -478,29 +482,21 @@ room_share_day = rows_of(ROOM_SHARE_SQL % 24, room_share_columns)
 # has spent, per room and per provider, and the rung that put the room there. Additive (docs/contract.md
 # section 2, no version bump). A room's rows are found by the `room` and `rung` fields of the
 # `x-litellm-spend-logs-metadata` header the ladder's switch sends (`rigcore.gateway.spend_metadata`);
-# `model_group LIKE 'last-chance%%'` is the lane and its `-fbN` links. `custom_llm_provider` is the LiteLLM
-# prefix (`openrouter`), which the panel matches against the registry id and allowance of each card.
-LAST_CHANCE_SQL = """
-SELECT coalesce(nullif(metadata->'spend_logs_metadata'->>'room',''), nullif(metadata->>'room',''), '?') AS room,
-       coalesce(nullif(custom_llm_provider,''), 'unknown') AS provider,
-       coalesce(nullif(metadata->'spend_logs_metadata'->>'rung',''), nullif(metadata->>'rung',''), '') AS rung,
-       count(*) AS calls,
-       coalesce(sum(prompt_tokens), 0) AS tok_in,
-       coalesce(round(sum(spend)::numeric, 5), 0) AS spend
-FROM "LiteLLM_SpendLogs"
-WHERE model_group LIKE 'last-chance%%'
-  AND "startTime" > (now() AT TIME ZONE 'UTC') - interval '%d hours'
-GROUP BY 1, 2, 3
-ORDER BY spend DESC
-LIMIT 40;
-"""
-LAST_CHANCE_COLUMNS = ("room", "provider", "rung", "calls", "tok_in", "spend")
+# `model_group LIKE 'last-chance%%'` is the lane and its `-fbN` links. The provider is `identity`'s answer, as the account (the registry id and
+# allowance the panel matches against each card), `unknown` for a call nothing proves.
+LAST_CHANCE_SQL = ("SELECT coalesce(nullif(metadata->'spend_logs_metadata'->>'room',''), nullif(metadata->>'room',''), '?') AS room, " + identity.SPEND_SELECT
+                   + ", coalesce(nullif(metadata->'spend_logs_metadata'->>'rung',''), nullif(metadata->>'rung',''), '') AS rung, count(*) AS calls, "
+                   "coalesce(sum(prompt_tokens), 0) AS tok_in, coalesce(round(sum(spend)::numeric, 5), 0) AS spend FROM \"LiteLLM_SpendLogs\" "
+                   "WHERE model_group LIKE 'last-chance%%' AND \"startTime\" > (now() AT TIME ZONE 'UTC') - interval '%d hours' "
+                   "GROUP BY 1, " + identity.SPEND_GROUP + ", 8;")
+LAST_CHANCE_COLUMNS = ("room", "api_base", "provider", "model", "model_id", "model_group", "status", "rung", "calls", "tok_in", "spend")
 
 
 def last_chance_section(rules):
     """usage.json `last_chance`: the queue as the policy has it, and the spend of the last day and week."""
     def rows(hours):
-        out = rows_of(LAST_CHANCE_SQL % hours, LAST_CHANCE_COLUMNS)
+        out = provider_rows(rows_of(LAST_CHANCE_SQL % hours, LAST_CHANCE_COLUMNS), ("room", "provider", "rung"))
+        out = sorted(out, key=lambda row: -float(row["spend"]))[:40]
         for row in out:
             row["spend"] = float(row.get("spend") or 0)
         return out
@@ -517,20 +513,11 @@ def last_chance_section(rules):
 # spent, per provider and per caller kind (split, review, scout). Additive (no version bump). The caller is the
 # `caller` field of the `x-litellm-spend-logs-metadata` header the rig's single-shot callers send
 # (`rigcore.gateway.spend_metadata`, `rigcore.split.gateway_complete`); `model_group` is the lane and its links.
-LEAD_SQL = """
-SELECT coalesce(nullif(metadata->'spend_logs_metadata'->>'caller',''), nullif(metadata->>'caller',''), '?') AS caller,
-       coalesce(nullif(custom_llm_provider,''), 'unknown') AS provider,
-       count(*) AS calls,
-       coalesce(sum(prompt_tokens), 0) AS tok_in,
-       coalesce(round(sum(spend)::numeric, 5), 0) AS spend
-FROM "LiteLLM_SpendLogs"
-WHERE (model_group = 'lead' OR model_group LIKE 'lead-fb%%')
-  AND "startTime" > (now() AT TIME ZONE 'UTC') - interval '%d hours'
-GROUP BY 1, 2
-ORDER BY spend DESC
-LIMIT 60;
-"""
-LEAD_COLUMNS = ("caller", "provider", "calls", "tok_in", "spend")
+LEAD_SQL = ("SELECT coalesce(nullif(metadata->'spend_logs_metadata'->>'caller',''), nullif(metadata->>'caller',''), '?') AS caller, " + identity.SPEND_SELECT
+            + ", count(*) AS calls, coalesce(sum(prompt_tokens), 0) AS tok_in, coalesce(round(sum(spend)::numeric, 5), 0) AS spend FROM \"LiteLLM_SpendLogs\" "
+            "WHERE (model_group = 'lead' OR model_group LIKE 'lead-fb%%') AND \"startTime\" > (now() AT TIME ZONE 'UTC') - interval '%d hours' "
+            "GROUP BY 1, " + identity.SPEND_GROUP + ";")
+LEAD_COLUMNS = ("caller", "api_base", "provider", "model", "model_id", "model_group", "status", "calls", "tok_in", "spend")
 LEAD_KINDS = {"rig-autodispatch-split": "split", "lead-review": "review", "lead-scout": "scout"}
 
 
@@ -538,7 +525,8 @@ def lead_section(rules):
     """usage.json `lead`: the lead providers as the policy has them, and the spend of the last day and week
     per caller kind."""
     def rows(hours):
-        out = rows_of(LEAD_SQL % hours, LEAD_COLUMNS)
+        out = provider_rows(rows_of(LEAD_SQL % hours, LEAD_COLUMNS), ("caller", "provider"))
+        out = sorted(out, key=lambda row: -float(row["spend"]))[:60]
         for row in out:
             row["spend"] = float(row.get("spend") or 0)
             row["kind"] = LEAD_KINDS.get(str(row.get("caller") or ""), "other")

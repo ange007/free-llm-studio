@@ -52,6 +52,11 @@ CANNED_LATENCY = {"window_days": 3, "deployments": {"nvidia_nim/x/step": {
     "n": 4799, "p50": 7.9, "p90": 66.8, "p95": 98.1, "over60": 537, "over": {"40": 700, "80": 300},
     "ttft": {"p50": 1.6, "p95": 27.0, "max": 49.8}, "ttft_over": {"40": 20, "80": 0},
     "short": {"n": 2406, "p95": 49.7}, "long": {"n": 2390, "p95": 114.0}, "cuts": {"45": 1}}}}
+ROUTE, BASE = "nvidia_nim/x/step", "https://integrate.api.nvidia.com/v1"
+NOW_US = 1789000000 * 10 ** 6
+SPEND_ROWS = [[NOW_US, NOW_US + 2 * 10 ** 6, ROUTE, "dep-1", "code", BASE, "success", "", "nvidia_nim"] for _ in range(3)] + [
+    [NOW_US, NOW_US + 10 ** 6, ROUTE, "dep-1", "code", BASE, "failure", "429", "nvidia_nim"],
+    [NOW_US, NOW_US, "strong", "", "strong", "", "failure", "LaneHeldOut", ""]]
 stub = os.path.join(work, "bin")
 os.makedirs(stub)
 sent = os.path.join(work, "sent.sql")
@@ -64,15 +69,14 @@ case "$sql" in
 %(latency)s
 JSON
   ;;
-  *"'providers', coalesce"*) echo '{"window_days": 7, "providers": {"nim": {"2026-10-19": [4, 3]}}, "deployments": {"nvidia_nim/x/step": {"2026-10-19": [4, 3]}}}' ;;
-  *"json_build_object('calls', c"*) echo '{"nim": {"calls": 4, "ok_rate": 0.75}}' ;;
+  *json_agg*)   echo '%(rows)s' ;;                                  # the spend window (`lib/spend_window`): columns start_us, end_us, model, model_id, model_group, api_base, status, error_class, provider
   *"json_build_object('in', pin"*) echo '{"code": {"in": 10, "out": 2}}' ;;
 esac
-""" % {"sent": sent, "latency": json.dumps(CANNED_LATENCY)})
+""" % {"sent": sent, "latency": json.dumps(CANNED_LATENCY), "rows": json.dumps(SPEND_ROWS)})
 os.chmod(os.path.join(stub, "psql"), os.stat(os.path.join(stub, "psql")).st_mode | stat.S_IXUSR)
 reliability, tokens = os.path.join(work, "reliability.json"), os.path.join(work, "tokens.json")
 environment = dict(os.environ, PATH=stub + os.pathsep + os.environ.get("PATH", ""), RELIABILITY_FILE=reliability, TOKENS_FILE=tokens,
-                   FREE_LLM_LIB=os.path.join(ROOT, "lib"), BOX_GRID="40 80", LAT_DAYS="3")
+                   FREE_LLM_LIB=os.path.join(ROOT, "lib"), BOX_GRID="40 80", LAT_DAYS="3", SPEND_WINDOW_ENV=env_file)
 done = subprocess.run(["bash", script, "7"], env=environment, capture_output=True, text=True, timeout=120)
 queries = open(sent, encoding="utf-8").read().split("\n=====\n")
 latency_sql = next((q for q in queries if "ttft_over" in q), "")
@@ -97,10 +101,14 @@ check("nothing compares `completionStartTime` with a zoned value: only differenc
 
 # ------------------------------------------------------------------------------------------------ 2. the file
 print("2. the file")
+print((done.stdout + done.stderr)[-1200:]) if not os.path.exists(reliability) else None
 data = json.load(open(reliability, encoding="utf-8"))
 row = (data.get("_latency") or {}).get("deployments", {}).get("nvidia_nim/x/step") or {}
 check("the file keeps `ttft_over` and `ttft` beside `over`, as the query gave them",
       row.get("ttft_over") == {"40": 20, "80": 0} and row.get("ttft") == {"p50": 1.6, "p95": 27.0, "max": 49.8} and row.get("over") == {"40": 700, "80": 300}, str(row))
+check("the same read gives the providers their per-day buckets and the lane failures their own record, by error class",
+      data.get("_daily", {}).get("providers", {}).get("nim", {}).get(next(iter(data.get("_daily", {}).get("providers", {}).get("nim", {"": 0})))) == [4, 3]
+      and data.get("_lane_failures", {}).get("lanes") == {"strong": {"LaneHeldOut": 1}} and "?" not in data and "unknown" not in data, str(data.get("_lane_failures")))
 check("... and says what each is", "ttft" in data["_latency"]["counts"] and "first token" in data["_latency"]["counts"] and "completionStartTime" in data["_latency"]["counts"],
       str(data["_latency"].get("counts")))
 

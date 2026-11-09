@@ -17,7 +17,13 @@ priced against; a host guess keeps every entry on the host as `candidates`, so a
   config        a route with a generic head that exactly one provider carries in the written config
   host          a host only one entry has, without a path to prove it      (not sure)
   host_owner    a host several entries share, resolved to the entry flagged `host_owner`   (not sure)
+  lane          a failed request that never reached a deployment: it names a lane, no provider   (not sure; `Who.lane`, `spend_lane`)
   None          nothing says
+
+A failed call's spend row is written by the gateway, not by the provider: its `api_base`, provider field and `model_id` can be the LAST link the
+walk tried while its `model` is the link that failed, so on a failed row the route and the deployment the `model_id` joins to speak first and the
+row's own endpoint last (`of_spend`). Every reader of the spend log asks `of_spend` / `spend_lane`, and takes its columns from `SPEND_SELECT`:
+no other file names the provider column (tests/spend-row-identity.py holds that).
 """
 import collections
 import fnmatch
@@ -51,8 +57,29 @@ class Who(collections.namedtuple("Who", ("entry", "by", "candidates"))):
     def sure(self):
         return self.entry is not None and self.by in SURE
 
+    @property
+    def lane(self):
+        """True for the answer "a lane, no provider" (`spend_lane`): nothing was spent at anyone."""
+        return self.by == "lane"
+
 
 NONE = Who()
+LANE = "lane"
+PROVIDER_FIELD = "custom_llm_provider"            # LiteLLM's name for the label a call carries, and the spend log's column: written here and nowhere else
+SPEND_SELECT = ("coalesce(api_base,'') AS api_base, coalesce(%s,'') AS provider, coalesce(model,'') AS model, coalesce(model_id,'') AS model_id, "
+                "coalesce(model_group,'') AS model_group, CASE WHEN status = 'success' THEN 'success' ELSE 'failure' END AS status" % PROVIDER_FIELD)
+SPEND_GROUP = "api_base, %s, model, model_id, model_group, status" % PROVIDER_FIELD     # the GROUP BY of a statement that selects SPEND_SELECT
+_STEP = re.compile(r"-fb\d+$")
+
+
+def carried_provider(*sources):
+    """The label LiteLLM carries on a call (an event's kwargs, a deployment's params, a stream object): the first non-empty of `sources`, dicts or
+    objects. A label to hand back to LiteLLM, never an answer to "which provider": that is `of_params` / `of_spend`."""
+    for source in sources:
+        value = source.get(PROVIDER_FIELD) if isinstance(source, dict) else getattr(source, PROVIDER_FIELD, None)
+        if value:
+            return str(value)
+    return ""
 
 
 class Key(collections.namedtuple("Key", ("product", "line", "family"))):
@@ -251,21 +278,83 @@ def of_params(reg, params):
     return Who(entry, "prefix", (entry,)) if entry is not None else found
 
 
-def of_spend(reg, row, deployments=None):
-    """A spend-log row: the endpoint of its `api_base` (a request URL is fine), else its own provider field when that is a non-generic
-    name, else the deployment its `model_id` joins to, else the head of its `model` when that is a non-generic route word (a failed call
-    logs the route and nothing else). `openai` in the provider field is never explicit."""
-    found = reg.endpoint(row.get("api_base")) if row.get("api_base") else NONE
-    if found.sure:
-        return _conflict(reg, row, found)
-    entry = reg.by_prefix(row.get("custom_llm_provider") or row.get("provider"))
-    if entry is not None:
-        return Who(entry, "named", (entry,))
+def _failed(row):
+    """True for a spend row that says it failed (a row with no `status` is read as answered)."""
+    return str(row.get("status") or "success") != "success"
+
+
+def _reached(row):
+    return bool(str(row.get("api_base") or "").strip() or str(row.get("model_id") or "").strip())
+
+
+def spend_lane(row):
+    """The lane a FAILED spend row is about, else None: the gateway logs a request that exhausted its lane under the lane's name (`model` is the
+    lane or one of its `-fbN` steps, no route), whatever deployment fields the last link left on it. The name is the lane's (`model_group`, else
+    `model`) without the step. A bare name that did reach an endpoint under a name of its own is a deployment, not a lane."""
+    if not _failed(row):
+        return None
+    model, group = str(row.get("model") or "").strip(), str(row.get("model_group") or "").strip()
+    if "/" in model or (model and model != group and _reached(row)):
+        return None
+    return _STEP.sub("", group or model) or "(unnamed)"
+
+
+def known_endpoints(rows):
+    """`{model_id: api_base}` from the rows that were answered: the endpoint a deployment's id really is at. A failed row's own `api_base` is not
+    this: pass the map to `of_spend` as `known`."""
+    out = {}
+    for row in rows:
+        if not _failed(row) and str(row.get("model_id") or "") and str(row.get("api_base") or ""):
+            out.setdefault(str(row["model_id"]), str(row["api_base"]))
+    return out
+
+
+def _joined(reg, row, deployments):
     wanted = str(row.get("model_id") or "")
     for deployment in deployments or []:
         if wanted and wanted == str((deployment.get("model_info") or {}).get("id") or deployment.get("model_id") or ""):
-            joined = of_params(reg, deployment)
-            return joined if joined.sure else found
+            return of_params(reg, deployment)
+    return None
+
+
+def _of_failed(reg, row, deployments, known):
+    """A failed row: the route's non-generic head, else the endpoint its `model_id` is known at, else the deployment its `model_id` joins to, else
+    the row's own fields (the last link's, so a guess a caller with `known` or `deployments` never has to make)."""
+    head, slash, _rest = str(row.get("model") or "").partition("/")
+    entry = reg.by_prefix(head) if slash else None
+    if entry is not None:
+        return Who(entry, "prefix", (entry,))
+    base = (known or {}).get(str(row.get("model_id") or ""))
+    found = reg.endpoint(base) if base else NONE
+    if found.sure:
+        return found
+    joined = _joined(reg, row, deployments)
+    return joined if joined is not None and joined.sure else None
+
+
+def of_spend(reg, row, deployments=None, known=None):
+    """A spend-log row: the endpoint of its `api_base` (a request URL is fine), else its own provider field when that is a non-generic
+    name, else the deployment its `model_id` joins to, else the head of its `model` when that is a non-generic route word (a failed call
+    logs the route and nothing else). `openai` in the provider field is never explicit.
+
+    A FAILED row reads in another order (`_of_failed`; its endpoint and provider field are the last link's, measured: 12% of a week's failed
+    routes had an `api_base` other than the one their `model_id` answered at), and one that names a lane and reached nothing is the lane
+    (`Who.lane`, by `lane`): no provider. `known`: `known_endpoints(rows)`; `deployments`: the router's."""
+    if _failed(row):
+        if spend_lane(row) and not _reached(row):
+            return Who(None, LANE, ())
+        done = _of_failed(reg, row, deployments, known)
+        if done is not None:
+            return done
+    found = reg.endpoint(row.get("api_base")) if row.get("api_base") else NONE
+    if found.sure:
+        return _conflict(reg, row, found)
+    entry = reg.by_prefix(row.get(PROVIDER_FIELD) or row.get("provider"))
+    if entry is not None:
+        return Who(entry, "named", (entry,))
+    joined = _joined(reg, row, deployments)
+    if joined is not None:
+        return joined if joined.sure else found
     entry = reg.by_prefix(str(row.get("model") or "").partition("/")[0])
     return Who(entry, "prefix", (entry,)) if entry is not None else found
 
@@ -312,6 +401,12 @@ def of_route(reg, route, deployments, lane=None):
 def account_of(who):
     """The basket (allowance) of the entry, else None."""
     return who.entry.allowance if who.entry is not None else None
+
+
+def spend_account(who):
+    """The account a report files a spend row under: a sure answer, or a host only one entry has (a log row's address on an older path of that host);
+    None for anything less - a guess is never a provider's record."""
+    return account_of(who) if who is not None and (who.sure or who.by == "host") else None
 
 
 def names_of(who):

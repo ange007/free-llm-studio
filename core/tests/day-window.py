@@ -182,8 +182,8 @@ check("a model the catalogue does not list is the UTC date", cap.block_day("x-fl
 path = os.path.join(ROOT, "litellm", "model-usage-json")
 tree = ast.parse(open(path, encoding="utf-8").read())
 keep = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in ("day_fields", "allowances"))
-        or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "PROVIDER_SQL" for t in n.targets))]
-check("model-usage-json's day counter and its SQL were found", len(keep) == 3)
+        or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in ("PROVIDER_SQL", "PROVIDER_COLUMNS") for t in n.targets))]
+check("model-usage-json's day counter and its SQL were found", len(keep) == 4)
 
 
 def fake_rows_of(sql, columns):
@@ -199,7 +199,7 @@ class ClockAt(object):
         return NOW
 
 
-space = {"provider_map": provider_map, "day_window": day_window, "time": ClockAt, "rows_of": fake_rows_of, "paid_lanes": {}}
+space = {"provider_map": provider_map, "identity": __import__("identity"), "day_window": day_window, "time": ClockAt, "rows_of": fake_rows_of, "paid_lanes": {}}
 exec(compile(ast.Module(keep, []), path, "exec"), space)           # noqa: S102 - the repository's own function, in a namespace with a fake spend log
 rules = {"capacity": {BASKET: 4000}, "model_capacity": {"x-flash": 20}, "enabled": [BASKET], "free_providers": [BASKET]}
 row = next(r for r in space["allowances"](rules) if r["provider"] == BASKET)

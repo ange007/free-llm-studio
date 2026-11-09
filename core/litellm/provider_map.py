@@ -364,7 +364,7 @@ def basket_of_params(params):
 
 def basket_of_spend(row, deployments=None):
     """The basket a spend-log row was spent at (`identity.of_spend`: its endpoint, else its own non-generic provider field, else the deployment
-    its `model_id` joins to, else the head of its route), or None. `row`: `api_base`, `provider` / `custom_llm_provider`, `model`, `model_id`."""
+    its `model_id` joins to, else the head of its route), or None. `row`: `api_base`, `provider`, `model`, `model_id`, `status` (see `identity.of_spend`)."""
     return identity.account_of(identity.of_spend(load().registry, row, deployments))
 
 

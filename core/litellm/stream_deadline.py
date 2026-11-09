@@ -57,6 +57,15 @@ except Exception:                                                 # noqa: BLE001
     except Exception:                                             # noqa: BLE001 - recording never stops a hook
         pass
 
+try:
+    import identity                                               # the label LiteLLM carries on a stream (`carried_provider`), named in one place
+except ImportError:
+    sys.path.append(os.environ.get("FREE_LLM_LIB") or "/usr/local/lib/free-llm")
+    try:
+        import identity
+    except ImportError:
+        identity = None
+
 _original = CustomStreamWrapper.__anext__
 
 # LINKS_ONLY. The deadline binds on a chain link (`code-fb2`), not on a lane head or a by-name group.
@@ -158,6 +167,11 @@ def _chain_end_of(wrapper):
     return end
 
 
+def _carried(stream):
+    """The label LiteLLM put on the stream, to hand back on the exception it expects (`identity.carried_provider`); '' where identity is not beside this file."""
+    return identity.carried_provider(stream) if identity is not None else ""
+
+
 async def _bounded(self):
     if not getattr(self, "_rig_answering", False):
         deadline = _deadline_of(self)
@@ -180,9 +194,8 @@ async def _bounded(self):
                 if over_row and getattr(self, "_rig_hang_cut", None):
                     _say(self._rig_hang_cut)
                 raise MidStreamFallbackError(
-                    message=message, model=self.model or "", llm_provider=self.custom_llm_provider or "",
-                    original_exception=litellm.Timeout(message=message, model=self.model or "",
-                                                       llm_provider=self.custom_llm_provider or ""),
+                    message=message, model=self.model or "", llm_provider=_carried(self),
+                    original_exception=litellm.Timeout(message=message, model=self.model or "", llm_provider=_carried(self)),
                     generated_content="", is_pre_first_chunk=True)
     return await _original(self)
 

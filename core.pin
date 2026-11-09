@@ -1,3 +1,3 @@
-commit 703e08caf707e1f2c6f5b58ea7a18e080cc4d3ff
-tree 5d4a5b1ac499dc1f3e97e8721eeaf8eef053ac9d
-subject listing price: a tier bound printed as a string reads as a number
+commit 06cd61852624d614d41a9158e7c305e4a75d1dbc
+tree 55389fbace748a46f6287695c079279da96f129b
+subject spend rows: one identity answer for every reader; lane failures are their own section, failed rows read route first

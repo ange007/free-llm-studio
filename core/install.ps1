@@ -31,6 +31,10 @@
 .PARAMETER Unattended
     Ask nothing; fail instead if -Url or -Key is missing. For CI.
 
+.PARAMETER SkipOpencode
+    Do not write the `free-llm` provider into opencode's global config (~/.config/opencode). By default it is
+    written when opencode (CLI or Desktop app) is installed, merged into what is there.
+
 .PARAMETER Show
     Print what is configured and what the gateway answers, change nothing.
 
@@ -45,6 +49,7 @@ param(
     [string]$Key,
     [string]$BinDir = (Join-Path $env:LOCALAPPDATA 'free-llm\bin'),
     [switch]$Unattended,
+    [switch]$SkipOpencode,
     [switch]$Show
 )
 
@@ -333,6 +338,120 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0llm-agent.ps1" %*
     }
 }
 
+# ---------------------------------------------------------------- opencode (CLI and Desktop app)
+# opencode keeps its own provider list in a global config, shared by the CLI and the Desktop app, so the
+# gateway is also written there as a provider: `free-llm/lane` then works from either with no launcher.
+# The key is referenced as `{file:...}`, never copied into the config: a file reference is resolved by
+# whichever process reads the config, while `{env:FREE_LLM_KEY}` would need a user environment variable
+# that a Desktop app started from the Start menu does not see until the next logon - and would put the
+# key into the environment of every process the user starts, which client.env deliberately avoids.
+function Read-JsonLoose([string]$text) {
+    # opencode's config is JSONC: comments and trailing commas. Strip them outside of strings so that
+    # ConvertFrom-Json (which accepts neither) can read it.
+    $sb = New-Object Text.StringBuilder
+    $inString = $false; $i = 0
+    while ($i -lt $text.Length) {
+        $c = $text[$i]; $n = if ($i + 1 -lt $text.Length) { $text[$i + 1] } else { [char]0 }
+        if ($inString) {
+            [void]$sb.Append($c)
+            if ($c -eq '\') { if ($i + 1 -lt $text.Length) { [void]$sb.Append($n) }; $i += 2; continue }
+            if ($c -eq '"') { $inString = $false }
+            $i++; continue
+        }
+        if ($c -eq '"') { $inString = $true; [void]$sb.Append($c); $i++; continue }
+        if ($c -eq '/' -and $n -eq '/') { while ($i -lt $text.Length -and $text[$i] -ne "`n") { $i++ }; continue }
+        if ($c -eq '/' -and $n -eq '*') {
+            $i += 2
+            while ($i + 1 -lt $text.Length -and -not ($text[$i] -eq '*' -and $text[$i + 1] -eq '/')) { $i++ }
+            $i += 2; continue
+        }
+        [void]$sb.Append($c); $i++
+    }
+    $clean = [regex]::Replace($sb.ToString(), ',(\s*[}\]])', '$1')
+    return $clean | ConvertFrom-Json
+}
+
+function Install-OpencodeProvider([string]$endpoint, [string]$token) {
+    $opencodeDir = Join-Path $env:USERPROFILE '.config\opencode'
+    if ($SkipOpencode) { Say 'opencode  skipped (-SkipOpencode)'; return }
+    if (-not (Test-Path $opencodeDir) -and -not (Get-Command opencode -ErrorAction SilentlyContinue)) {
+        Say 'opencode  not installed here - skipped (run this again after installing it)'
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $opencodeDir | Out-Null
+
+    # The key goes to its own one-line file: client.env is KEY=value text, and `{file:}` substitutes the
+    # whole file. Same ACL as client.env.
+    $keyPath = Join-Path $ConfigDir 'opencode.key'
+    $keyBefore = if (Test-Path $keyPath) { [IO.File]::ReadAllText($keyPath) } else { '' }
+    if ($keyBefore -eq $token) {
+        Say "opencode  $keyPath (unchanged)"
+    } else {
+        [IO.File]::WriteAllText($keyPath, $token, (New-Object Text.UTF8Encoding($false)))
+        Say "opencode  $keyPath (written)"
+    }
+    & icacls $keyPath /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { Warn 'the key file ACL could not be tightened - check the permissions by hand' }
+
+    # Only the names this key may reach: a model the key is refused on would sit in the picker and fail
+    # on first use. If the listing cannot be read, fall back to `lane`, which was just proven above.
+    $wanted = 'lane', 'code', 'strong', 'fast', 'review'
+    $names = @('lane')
+    try {
+        $listing = Invoke-RestMethod -Uri "$endpoint/v1/models" -TimeoutSec 15 -Headers @{ Authorization = "Bearer $token" }
+        $reach = @($listing.data | ForEach-Object { $_.id })
+        $names = @($wanted | Where-Object { $reach -contains $_ })
+        $missing = @($wanted | Where-Object { $reach -notcontains $_ })
+        if ($missing) { Say "opencode  the key cannot reach: $($missing -join ', ') (left out)" }
+    } catch {
+        Warn "opencode: could not list the key's models ($($_.Exception.Message)); offering lane only"
+    }
+    $models = [ordered]@{}
+    foreach ($name in $names) { $models[$name] = [ordered]@{ name = $name } }
+    $provider = [ordered]@{
+        npm     = '@ai-sdk/openai-compatible'
+        name    = 'free-llm'
+        options = [ordered]@{ baseURL = "$endpoint/v1"; apiKey = '{file:~/.config/free-llm/opencode.key}' }
+        models  = $models
+    }
+
+    # Merge into whichever global config exists; never replace the file.
+    $configFile = @('opencode.jsonc', 'opencode.json') | ForEach-Object { Join-Path $opencodeDir $_ } |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $configFile) { $configFile = Join-Path $opencodeDir 'opencode.json' }
+    $raw = if (Test-Path $configFile) { [IO.File]::ReadAllText($configFile) } else { '' }
+    $config = if ($raw.Trim()) { Read-JsonLoose $raw } else { [pscustomobject]@{} }
+    if (-not $config.PSObject.Properties['$schema']) {
+        $config | Add-Member -NotePropertyName '$schema' -NotePropertyValue 'https://opencode.ai/config.json'
+    }
+    if (-not $config.PSObject.Properties['provider']) {
+        $config | Add-Member -NotePropertyName provider -NotePropertyValue ([pscustomobject]@{})
+    }
+    $json = { param($o) ConvertTo-Json -InputObject $o -Depth 20 -Compress }
+    $same = $config.provider.PSObject.Properties['free-llm'] -and
+            ((& $json $config.provider.'free-llm') -eq (& $json $provider))
+    if (-not $same) { $config.provider | Add-Member -NotePropertyName 'free-llm' -NotePropertyValue $provider -Force }
+    # The default model only when the user has not chosen one.
+    $defaults = [ordered]@{ model = 'free-llm/lane'; small_model = 'free-llm/fast' }
+    $defaultsSet = @()
+    foreach ($key in $defaults.Keys) {
+        if (-not $config.PSObject.Properties[$key]) {
+            $config | Add-Member -NotePropertyName $key -NotePropertyValue $defaults[$key]
+            $defaultsSet += $key
+        }
+    }
+    if ($raw.Trim() -and $same -and -not $defaultsSet) {
+        Say "opencode  provider free-llm in $configFile (unchanged)"
+        return
+    }
+    if ($raw.Trim()) { Copy-Item -LiteralPath $configFile -Destination "$configFile.bak" -Force }
+    $text = (ConvertTo-Json -InputObject $config -Depth 20) -replace "`r`n", "`n"
+    [IO.File]::WriteAllText($configFile, $text + "`n", (New-Object Text.UTF8Encoding($false)))
+    Say "opencode  provider free-llm in $configFile (written; models: $($names -join ', ')$(if ($defaultsSet) { "; set $($defaultsSet -join ', ')" }))"
+    if ($raw.Trim()) { Say "opencode  previous config kept as $configFile.bak (comments in it are not carried over)" }
+}
+Install-OpencodeProvider $Url $Key
+
 # ---------------------------------------------------------------- PATH
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (($userPath -split ';') -notcontains $BinDir) {
@@ -347,7 +466,7 @@ Write-Host ''
 Say 'ready. In a new terminal:'
 Say '    llm-claude --show      what it will use, without starting anything'
 Say '    llm-claude             Claude Code against the gateway, on the `lane` alias'
-Say '    llm-opencode           opencode, same key, OpenAI protocol'
+Say '    llm-opencode           opencode, same key, OpenAI protocol (Desktop app and plain `opencode`: model free-llm/lane)'
 Say '    llm-codex              Codex, same key'
 Say ''
 Say 'The key is in the config file only, never in the environment of your shell and never in its history.'

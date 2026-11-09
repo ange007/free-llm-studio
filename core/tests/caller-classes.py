@@ -185,7 +185,7 @@ try:
 
     def walk(returns_in, limit):
         clock[0], slept[:] = T0, []
-        lw.live_rows = lambda router, alias, now, spent=None: ([("d0", T0 + returns_in)], {})
+        lw.live_rows = lambda router, alias, now, spent=None, keep=None: ([("d0", T0 + returns_in)], {})
         try:
             asyncio.run(lw._walk_again(None, "lane", Exception("429"), state, 1, limit))
             return "slept %.0f" % sum(slept)

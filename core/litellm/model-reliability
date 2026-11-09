@@ -30,20 +30,54 @@ with open(sys.argv[2], encoding="utf-8") as handle:
 PY
 }
 
-echo "== provider reliability over $DAYS days"
-# The spend log's `startTime` is naive UTC while this database's session is local time (+03).
-# Every window over that column therefore uses `(now() at time zone 'UTC')`:
-# with a bare `now()` the last 30 minutes selected 0 rows while 300 requests
-# were in it, and "today" began at 21:00 the previous day.
-psql "$URL" -P pager=off -c "
-select coalesce(nullif(custom_llm_provider,''),'?') as provider,
-       count(*) as calls,
-       count(*) filter (where status <> 'success') as failed,
-       round(100.0 * count(*) filter (where status = 'success') / nullif(count(*),0), 1) as success_pct,
-       round(avg(extract(epoch from (\"endTime\"-\"startTime\")))::numeric,1) as avg_sec
-from \"LiteLLM_SpendLogs\"
-where \"startTime\" > (now() at time zone 'UTC') - interval '$DAYS days'
-group by 1 order by 2 desc limit 12;"
+# Who a call went to is `identity`'s answer, never the row's provider column: on a failed call that column (and `api_base`, `model_id`) are the LAST
+# link's, so 423 failures of one provider's deployments were filed under another, and a request that exhausted its lane (no deployment, 3604 of a
+# week's 5845 failures) under a provider `?`. Those are their own section, by error class (`identity.spend_lane`, `spend_window.reliability_report`).
+# The same read writes the flat means ($OUT_REL.tmp) and the per-day buckets ($OUT_REL.daily) the planner weights at read time.
+# The spend log's `startTime` is naive UTC and the window is `now - N days` in UTC (a bare local `now()` once selected 0 rows while 300 were in it).
+python3 - "$DAYS" "$OUT_REL.tmp" "$OUT_REL.daily" <<'PY'
+import json
+import sys
+import time
+
+sys.path[:0] = ["/etc/litellm", "/usr/local/lib/free-llm"]
+import identity
+import provider_map
+import spend_window
+
+days, flat_path, daily_path = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+columns = ("start_us", "end_us", "model", "model_id", "model_group", "api_base", "status", "error_class", identity.PROVIDER_FIELD)
+try:
+    rows = spend_window.spend_window(columns, time.time() - days * 86400)
+    report = spend_window.reliability_report(provider_map.load().registry, rows)
+except Exception as error:                                        # noqa: BLE001 - only the kind of failure is said
+    print("  [!] the spend log could not be read (%s): no provider table, no reliability" % type(error).__name__)
+    raise SystemExit(0)
+
+
+def table(title, head, lines):
+    print("== %s" % title)
+    print(" | ".join(head))
+    for line in lines:
+        print(" | ".join(str(cell) for cell in line))
+    print("(%d rows)" % len(lines))
+    print()
+
+
+providers = sorted(report["providers"].items(), key=lambda item: -item[1]["calls"])
+table("provider reliability over %d days" % days, ("provider", "calls", "failed", "success_pct", "avg_sec"),
+      [(name, c["calls"], c["failed"], round(100.0 * (c["calls"] - c["failed"]) / c["calls"], 1), round(c["secs"] / c["calls"], 1)) for name, c in providers])
+lanes = sorted(((lane, klass, n) for lane, kinds in report["lanes"].items() for klass, n in kinds.items()), key=lambda line: -line[2])
+table("requests that exhausted a lane (no deployment, no provider) over %d days" % days, ("lane", "error_class", "requests"), lanes)
+if report["unattributed"]:
+    table("failed calls no provider could be proved for over %d days" % days, ("error_class", "calls"),
+          sorted(report["unattributed"].items(), key=lambda item: -item[1]))
+with open(flat_path, "w", encoding="utf-8") as handle:
+    json.dump({name: {"calls": c["calls"], "ok_rate": round(1.0 * (c["calls"] - c["failed"]) / c["calls"], 3)} for name, c in providers}, handle)
+with open(daily_path, "w", encoding="utf-8") as handle:
+    json.dump({"window_days": days, "providers": report["daily"]["providers"], "deployments": report["daily"]["deployments"], "lanes": report["lanes"],
+               "unattributed": report["unattributed"]}, handle)
+PY
 
 echo "== request size per tier — the cost is computed from it"
 psql "$URL" -P pager=off -c "
@@ -56,15 +90,7 @@ from \"LiteLLM_SpendLogs\"
 where \"startTime\" > (now() at time zone 'UTC') - interval '$DAYS days' and total_tokens > 0
 group by 1 having count(*) > 2 order by 2 desc limit 12;"
 
-# machine-readable: success rate per provider, and mean tokens per tier
-psql "$URL" -Atc "
-select json_object_agg(p, json_build_object('calls', c, 'ok_rate', r)) from (
-  select coalesce(nullif(custom_llm_provider,''),'unknown') as p,
-         count(*) as c,
-         round(1.0 * count(*) filter (where status = 'success') / nullif(count(*),0), 3) as r
-  from \"LiteLLM_SpendLogs\" where \"startTime\" > (now() at time zone 'UTC') - interval '$DAYS days'
-  group by 1) t;" > "$OUT_REL.tmp" 2>/dev/null
-
+# machine-readable: mean tokens per tier (the per-provider flat means are written above, with the table)
 psql "$URL" -Atc "
 select json_object_agg(g, json_build_object('in', pin, 'out', pout)) from (
   select coalesce(nullif(\"model_group\",''),'unknown') as g,
@@ -88,46 +114,18 @@ else
   echo "  [!] $OUT_REL not updated (empty result)"
 fi
 
-# The same file, now saying what its number is an average of.
+# The same file, now saying what its number is an average of: the per-day buckets above (`$OUT_REL.daily`) are the evidence behind each flat mean.
 #
-# The flat per-provider mean above is left exactly as it was, for every reader that already knows it.
-# Beside it goes the evidence it came from: one row per deployment per day. `model-plan` weights those
-# days by age at *read* time, which is the point — a figure decayed at write time freezes silently if
-# this script stops running, and an aggregate that cannot tell you it is stale is the whole defect
-# (openrouter read 0.407 on 2026-09-13 after five days at 92–100%, because one model's two-day outage
-# on 09-07/09-08 was still inside a flat seven-day window).
+# The flat per-provider mean is left exactly as it was, for every reader that already knows it. Beside it goes one row per provider and per
+# deployment per day. `model-plan` weights those days by age at *read* time, which is the point - a figure decayed at write time freezes silently if
+# this script stops running, and an aggregate that cannot tell you it is stale is the whole defect (openrouter read 0.407 on 2026-09-13 after five
+# days at 92-100%, because one model's two-day outage on 09-07/09-08 was still inside a flat seven-day window).
 #
-# Two things this query does not take on trust. Only rows with a `model_id` are counted: the log also
-# holds alias-level rows that name no deployment, and they are all-or-nothing — an alias that never
-# reached one (`reasoning-fb1`, 812 of 812 failed) or a bare model name (`codestral-2508`, 1294 of
-# 1294 succeeded). Mixing them biased every provider; groq reads 0.989 that way and 0.864 on
-# deployment rows alone. And the provider is the routed prefix rather than `custom_llm_provider`,
-# because that column is wrong on failures: 423 rows naming an `nvidia_nim` deployment are filed under
-# `openrouter`, every one of them a failure.
-#
-# `startTime` is naive UTC, as the queries above already note, so this window is `(now() at time zone
-# 'UTC')` like the rest. `dt` rather than `day` for the column: `day` is a keyword here and the parser
-# refuses it.
-psql "$URL" -Atc "
-select json_build_object(
-  'window_days', $DAYS,
-  'providers', coalesce((select json_object_agg(p, d) from (
-      select p, json_object_agg(dt, json_build_array(c, o)) d from (
-        select split_part(model,'/',1) p, date(\"startTime\")::text dt,
-               count(*) c, count(*) filter (where status = 'success') o
-        from \"LiteLLM_SpendLogs\"
-        where \"startTime\" > (now() at time zone 'UTC') - interval '$DAYS days'
-          and coalesce(model_id,'') <> '' and position('/' in model) > 0
-        group by 1,2) a group by 1) b), '{}'::json),
-  'deployments', coalesce((select json_object_agg(m, d) from (
-      select m, json_object_agg(dt, json_build_array(c, o)) d from (
-        select model m, date(\"startTime\")::text dt,
-               count(*) c, count(*) filter (where status = 'success') o
-        from \"LiteLLM_SpendLogs\"
-        where \"startTime\" > (now() at time zone 'UTC') - interval '$DAYS days'
-          and coalesce(model_id,'') <> '' and position('/' in model) > 0
-        group by 1,2) a group by 1) b), '{}'::json)
-);" > "$OUT_REL.daily" 2>/dev/null
+# Two things this does not take on trust. Only rows with a `model_id` and a route are counted in the buckets: the log also holds lane-level rows that
+# name no deployment, and they are all-or-nothing (an alias that never reached one, `reasoning-fb1`, failed 812 of 812; a bare model name,
+# `codestral-2508`, answered 1294 of 1294) - mixing them biased every provider (groq reads 0.989 that way and 0.864 on deployment rows alone). And
+# the provider is `identity`'s answer for the row, not the provider column, which is wrong on failures (423 rows of one provider's deployment filed under
+# another, every one a failure) and was once replaced here by the route's prefix, which names twenty providers at once when it is the generic one.
 
 # the-planner-reads-a-heads-latency-tail: how long each deployment takes to answer, from the same log.
 # `model-plan` scored speed from one 30k bench request or a two-token probe; measured 2026-09-24 over three
@@ -233,12 +231,14 @@ out = {"_meta": {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "as_of": as_of,
     "window_days": window,
-    "counts": "deployment rows only (model_id present); provider is the routed prefix",
+    "counts": "deployment rows only (model_id present); provider is identity's answer for the row (the account), never the log's provider column",
     "read_by": "model-plan weights _daily by age at read time - see reliability_record()",
 }}
 for name in sorted(k for k in rel if not str(k).startswith("_")):
     out[name] = rel[name]
 out["_daily"] = {"providers": providers, "deployments": deployments}
+# requests that exhausted a lane, by lane and error class, and the failed calls nothing proves a provider for: no provider's record, kept for whoever asks
+out["_lane_failures"] = {"lanes": daily.get("lanes") or {}, "unattributed": daily.get("unattributed") or {}}
 # the-planner-reads-a-heads-latency-tail: p50/p95 per deployment, successful rows, `window_days` days.
 try:
     with open(sys.argv[3], encoding="utf-8") as handle:

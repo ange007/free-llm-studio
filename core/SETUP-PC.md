@@ -192,6 +192,18 @@ opencode --model lane
 # Codex / Cline / Continue: set the base URL and key in their own settings, then pick `code` as the model
 ```
 
+**opencode (CLI and Desktop app) needs none of that on Windows.** `install.ps1` also writes the gateway into opencode's
+global config (`~\.config\opencode\opencode.jsonc`, shared by the CLI and the Desktop app) as the provider `free-llm`
+(`@ai-sdk/openai-compatible`, base URL `<gateway>:4000/v1`) with the models this key can actually reach among
+`lane`, `code`, `strong`, `fast`, `review`, and sets `model: free-llm/lane` and `small_model: free-llm/fast` unless you
+already chose one. It is merged, never overwritten: your other keys stay (a `.bak` of the previous file is kept the first
+time it changes, and comments in a JSONC file are not carried over). The key is not in that file: it is a reference,
+`{file:~/.config/free-llm/opencode.key}`, to a one-line file next to `client.env` with the same user-only ACL. A file
+reference is read by whichever process loads the config, so the Desktop app works from the Start menu; `{env:FREE_LLM_KEY}`
+would need a user environment variable that an already-running desktop session does not see, and would hand the key to
+every process you start. Run again: `opencode  provider free-llm in ... (unchanged)`. `-SkipOpencode` leaves it alone;
+if opencode is not installed the step is skipped. Then `opencode run "say hi"` answers through `free-llm/lane`.
+
 ## 4. Which lane to pick
 
 Names are lanes, not models: what sits behind a lane is decided by measurement and changes. `model-guard`
@@ -275,6 +287,16 @@ claude
 
 **Клієнти протоколу OpenAI** (opencode, Codex, Cline, Continue): `OPENAI_BASE_URL=http://<gateway>:4000/v1`
 і той самий ключ.
+
+**opencode (CLI і Desktop) на Windows нічого з цього не потребує.** `install.ps1` дописує шлюз у глобальний конфіг
+opencode (`~\.config\opencode\opencode.jsonc`, спільний для CLI і Desktop) як провайдера `free-llm`
+(`@ai-sdk/openai-compatible`, `<gateway>:4000/v1`) з тими з `lane`, `code`, `strong`, `fast`, `review`, до яких ключ
+справді має доступ, і ставить `model: free-llm/lane`, `small_model: free-llm/fast`, якщо ти не обрав свої. Це злиття,
+а не перезапис: інші ключі лишаються (перша зміна залишає `.bak`; коментарі JSONC не переносяться). Ключа в конфігу
+немає — лише посилання `{file:~/.config/free-llm/opencode.key}` на однорядковий файл поруч із `client.env` з тим самим
+ACL лише для тебе. Файл читає той процес, що завантажує конфіг, тож Desktop працює й зі Start; `{env:FREE_LLM_KEY}`
+потребував би змінної середовища, якої вже запущений сеанс не бачить, і роздавав би ключ усім процесам. Повторний
+запуск друкує `(unchanged)`. `-SkipOpencode` пропускає крок; якщо opencode не стоїть — крок пропускається.
 
 **Яку смугу брати. Найкраще — `lane`.** Це не смуга, а псевдонім, який `model-guard` сам переставляє на ту
 смугу, яку щойно заміряв як робочу, і ніколи — на ту, що в `agent_unfit`. ПК отримує це рішення просто через

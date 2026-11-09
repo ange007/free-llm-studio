@@ -168,18 +168,35 @@ PAID_MODEL_RE = re.compile(r"\bpaid[ _-]model\b|\b(?:switch|change|try)(?: \w+)?
 GONE_SUBJECT_RE =re.compile(r"\b(?:model(?![ _-]?groups?\b)|function|deployment)\b", re.I)     # what a 404 must name: not a page of a wrong address
 STATUS_RE = re.compile(r"(?:error[ _]?code|status[ _]?code|status|http)\W{0,4}(\d{3})\b", re.I)
 NOT_REFUSALS = (401, 408, 429)          # a status that says something else, whatever the words
+# A RUNTIME WITH NO MEMORY FOR THE MODEL. Measured 2026-11-02..09: a local runtime's memory guard answered every call of one model "loading
+# <model> at num_ctx 8192 needs about 4645 MB ...; the host has 3919 MB available" (49 of 49 failed, a 500 by the time LiteLLM raised it), and the
+# model stayed a link of four lanes. Its own answer says it cannot load the model now: the model is out of every lane for MEMORY_HOLD (memory
+# frees, so the hold is short), then asked again. Any status but 401/408/429; the words of the guard or of the runtime itself.
+MEMORY_HOLD = 1800.0
+MEMORY_REFUSED_RE = re.compile(
+    r"needs about [\d,.]+\s*[MG]i?B\b[^\n]{0,200}?\bavailable\b|requires more system memory|"
+    r"not enough (?:free |system )?memory (?:to load|for)|insufficient (?:system )?memory (?:to load|for)", re.I)
+
+
+def memory_refusal(text):
+    """True when an answer's words say the runtime has no memory to load the model now (MEMORY_REFUSED_RE)."""
+    return bool(MEMORY_REFUSED_RE.search(str(text or "")))
 
 
 def model_refusal(code, text):
     """The answer's words, cut short, when it says this account does not serve this ONE model, else "": a 404 or 410 that names a
     model (a bare "page not found" is a wrong address, not a model), or a 400, 402 or 403 whose words say the model is not supported,
-    not included, unavailable, has no provider or does not exist - and no word of the account (a balance, a budget, a key). `code` is
+    not included, unavailable, has no provider or does not exist - and no word of the account (a balance, a budget, a key); or a runtime that
+    says it has no memory to load the model (`memory_refusal`, held for MEMORY_HOLD only). `code` is
     the HTTP status when the caller has it, else it is read from the text."""
     text = str(text or "")
     try:
         code = int(code) if code is not None else None
     except (TypeError, ValueError):
         code = None
+    if code not in NOT_REFUSALS and memory_refusal(text):
+        words = " ".join(text.split())[:160]
+        return "the runtime cannot load the model: %s" % words
     if code not in MODEL_REFUSAL_CODES and code not in NOT_REFUSALS:
         code = next((int(c) for c in STATUS_RE.findall(text) if int(c) in MODEL_REFUSAL_CODES), None)
     if code not in MODEL_REFUSAL_CODES:
@@ -199,6 +216,8 @@ def refuse(store, key, model, provider, why, now, hold=REFUSED_HOLD):
     row = store["models"].setdefault("%s|%s" % (key, model), {"key": key, "model": model})
     if unusable(row, now):
         return False                                        # held already, or refused without a hold (a learned 0, a plan verdict)
+    if memory_refusal(why):
+        hold = min(hold, MEMORY_HOLD)                       # memory frees: the model is asked again soon, whoever filed the refusal
     row.update(usable=False, at=round(now, 1), refused_until=round(now + hold, 1), refused_why=str(why)[:200])
     if provider:
         row["provider"] = provider
