@@ -76,6 +76,11 @@ check("a flat per-token zero string is (0, 0)", listing_price.listing_prices(BY_
 check("a flat per-token price is per million", listing_price.listing_prices(BY_ID["vendor-i/flat-paid"]) == (2.0, 10.0))
 check("a per-thousand-token unit converts", listing_price.tiered_price([tier(0.002, "perKTokens")]) == 2.0)
 
+check("a tier bound printed as a string sorts with the numbers (no TypeError); unreadable is 0",
+      listing_price.tiered_price([tier(4, gte="32"), tier(2), tier(3, gte="x")]) == 2.0)
+check("string bounds and a missing bound mixed: the tier without a bound is the base",
+      listing_price.tiered_price([tier(1, gte="200"), tier(5, gte=None), tier(3, gte="32")]) == 5.0)
+
 print("2. discovery marks a stated zero free and files the price")
 path = os.path.join(ROOT, "litellm", "provider-discover")
 spec = importlib.util.spec_from_loader("discover_zero", importlib.machinery.SourceFileLoader("discover_zero", path))

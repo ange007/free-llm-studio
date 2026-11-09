@@ -17,6 +17,14 @@ def per_million(value):
         return None
 
 
+def _bound(raw):
+    """A tier's `gte` as a number: a listing may print it as a string; missing or unreadable is 0."""
+    try:
+        return float(raw or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def tiered_price(tiers):
     """USD per million tokens out of `pricings.<kind>`. The base tier (lowest `gte`, or none) is the price; a model is free only when
     EVERY tier is zero, so a zero base tier with a paid tier above it is priced at the cheapest paid tier. A tier in a unit that is not
@@ -31,7 +39,7 @@ def tiered_price(tiers):
         except (KeyError, TypeError, ValueError):
             continue
         condition = (tier.get("conditions") or {}).get("prompt_tokens") if isinstance(tier.get("conditions"), dict) else None
-        values.append(((condition or {}).get("gte") or 0, value))
+        values.append((_bound((condition or {}).get("gte")), value))
     if not values:
         return None
     values.sort()
