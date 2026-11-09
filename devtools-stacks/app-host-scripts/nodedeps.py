@@ -36,7 +36,7 @@ INSTALL_TIMEOUT_S = 1500
 # `--ignore-scripts` also skips a native addon's own install step, which fetches or builds its binary: the volume then holds `canvas` with no
 # build/Release/canvas.node, and every test that draws fails to load (2026-11-09: 127 pie-js test files, every room red for a day). So the packages
 # that carry a binding.gyp (top level or scoped) are rebuilt by name, and only they run their scripts.
-REBUILD_NATIVE = ("native=$(cd node_modules && find . -mindepth 2 -maxdepth 3 -name binding.gyp -not -path './.*' | sed 's|^\./||; s|/binding.gyp$||' | grep -E '^(@[^/]+/)?[^/@]+$'); "
+REBUILD_NATIVE = ("native=$(cd node_modules && find . -mindepth 2 -maxdepth 3 -name binding.gyp -not -path './.*' | sed 's|^[.]/||; s|/binding.gyp$||' | grep -E '^(@[^/]+/)?[^/@]+$'); "
                   "[ -z \"$native\" ] || npm rebuild --no-audit --fund=false $native")
 COPY_TIMEOUT_S = 600
 
