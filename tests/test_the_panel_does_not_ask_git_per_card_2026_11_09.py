@@ -131,3 +131,12 @@ def test_facts_are_kept_by_the_two_ids_and_a_contained_branch_has_no_diff(tmp_pa
     assert branchfacts.pair_facts(str(root), base, merged)["ahead"] == 0
     assert counter.count("diff --numstat") == 1, "a branch inside its base has an empty diff: not asked"
     assert branchfacts.tip_of(str(root), "no/such") == ""
+
+
+def test_where_a_head_lives_is_asked_once_not_per_row(tmp_path, monkeypatch):
+    import rigcore.common.endfacts as endfacts
+    root = _repo(tmp_path / "projects")
+    sha = _git(root, "rev-parse", "master").strip()
+    counter = _Counter(monkeypatch)
+    assert [endfacts.only_under_attempt_tag(str(root), sha) for _ in range(5)] == [False] * 5
+    assert counter.count("branch -a --contains") == 1, counter.calls

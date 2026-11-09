@@ -5,6 +5,7 @@ never a guess: `classify_end` turns it into `unknown`.
 """
 import re
 import subprocess
+import time
 
 import rigcore.common.basebranch as _basebranch
 
@@ -52,9 +53,23 @@ def is_ancestor(root, older, newer):
     return code == 0
 
 
+_UNDER_TAG = {}                          # (root, sha) -> (read at, answer): `branch -a --contains` walks every branch, and the open-task list asks it per row
+UNDER_TAG_TTL = 600
+
+
 def only_under_attempt_tag(root, sha):
     """True when `sha` is on no branch and some `attempt/*` tag holds it: work the owner threw away on purpose (`reset_task_branch` tags the old
-    head first)."""
+    head first). Kept for `UNDER_TAG_TTL` seconds per (repository, sha)."""
+    now = time.time()
+    hit = _UNDER_TAG.get((root, sha))
+    if hit and now - hit[0] < UNDER_TAG_TTL:
+        return hit[1]
+    answer = _only_under_attempt_tag(root, sha)
+    _UNDER_TAG[(root, sha)] = (now, answer)
+    return answer
+
+
+def _only_under_attempt_tag(root, sha):
     code, out = run_git(root, ["branch", "-a", "--contains", sha])
     if code != 0 or out.strip():
         return False
