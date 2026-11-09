@@ -39,8 +39,11 @@ import rigcore.common.config as _config  # noqa: E402
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.mergetruth as _truth  # noqa: E402
 import rigcore.git as _git  # noqa: E402
+import rigcore.merge.seen as _seen  # noqa: E402
 import rigcore.records as _records  # noqa: E402
 
+KNOWN_NO_S = 86400          # a "no" goal-watch (or an earlier run) wrote for the same heads this recently is not asked again
+BUDGET_S = 600.0            # the probes of one run stop here (the unit is killed at 900 s); the rest wait for the next night
 PROJECTS_ROOT = _config.projects_root()
 LEDGER = os.environ.get("MERGE_LEDGER") or os.path.join(os.path.dirname(_config.SNAP_DIR.rstrip("/")), "merges.jsonl")
 RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
@@ -76,22 +79,35 @@ def projects_of(goals, ledger):
     return sorted(p for p in names if p and os.path.isdir(os.path.join(PROJECTS_ROOT, p, ".git")))
 
 
-def reconcile(goals, apply):
+def reconcile(goals, apply, budget=BUDGET_S, now=None):
     """Rooms git shows merged and whose cached flag says otherwise: `[(cid8, project, how)]`; with `apply` `merged_git` and
-    `merged_via` are written (report-only: never `merged`)."""
+    `merged_via` are written (report-only: never `merged`). One probe costs seconds on a large history (a "no" is the dearest: the
+    squash search diffs up to 300 base commits), so a room whose "no" for the same heads is on its record (`merged_git_key`,
+    `merged_git_at`, the memory `rigcore.merge.seen` keeps) from the last day is skipped, a fresh "no" is written back with `apply`,
+    and the probes stop after `budget` seconds: the rest are asked the next night, which the memory makes cheaper each time."""
     found = []
+    now = time.time() if now is None else now
+    stop = time.monotonic() + budget
     for cid, row in goals.items():
         if row.get("merged") or row.get("merged_git") or row.get("review_of") or row.get("parked") or not (row.get("branch") or _truth.row_heads(row)):
+            continue
+        if row.get("merged_git_key") == _seen.check_key(row) and now - float(row.get("merged_git_at") or 0) < KNOWN_NO_S:
             continue
         project = (_records.row_projects(row) or [""])[0]
         root = os.path.join(PROJECTS_ROOT, project)
         if not project or not os.path.isdir(os.path.join(root, ".git")):
             continue
+        if time.monotonic() > stop:
+            print("  [!!] probe budget (%ds) spent: the rooms left are asked on the next run" % budget)
+            break
         merged, how = _truth.merged_in_git(row, root, bash, _git.base_branch_cmd(root), str(row.get("task") or ""), cid)
         if merged:
             found.append((cid[:8], project, how))
             if apply:
                 _records.update_goal(cid, lambda r, how=how: r.update({"merged_git": True, "merged_via": "git:" + how}))
+        elif merged is False and apply:
+            memo = {"merged_git_key": _seen.check_key(row), "merged_git_at": now}
+            _records.update_goal(cid, lambda r, memo=memo: r.update(memo), light=True)
     return found
 
 
