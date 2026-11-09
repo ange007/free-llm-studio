@@ -3590,3 +3590,16 @@ carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - 
   another branch the dispatcher opens no room in the project (`canon_off_base`, the panel names both branches); merges advance the base by ref.
 - Why: 2026-11-06 an agent checked out `spike/fabric-objects-agent` in pie-js's canonical tree; with no declared base the base rule followed
   the checkout for ~30 min and readers of the tree's files read the spike's.
+
+### opencode web on CT 109 (2026-11-09)
+- Rule: `devtools-stacks/opencode/` is a rig stack (`/opt/stacks/opencode`, container `opencode`, port 4096 on CT 109, `http://opencode.local` through traefik). Everything is
+  installed by `rig/rig-ship`: the stack files are plain writes to CT 109, `rig-stack-env` writes its `.env` (FREE_LLM_URL, WORKSPACE_ROOT, PROJECTS_ROOT from rig.conf; a
+  generated OPENCODE_SERVER_PASSWORD), and the record step `opencode` (`opencode_step`) mints the stack's gateway key with the core's `workstation-key --name devtools-opencode`
+  on 104, pipes it into `rig-opencode set-key` on CT 109 (never printed, never an argument) and runs `rig-opencode up` (`docker compose up -d --build`, waits `healthy`).
+  A key already in the `.env` is kept; an alias that exists with no copy here is revoked and issued again.
+- Login: user `opencode`, password in `/opt/stacks/opencode/.env` (`OPENCODE_SERVER_PASSWORD`, root-only 0600; `rig-opencode password-path` names it). Without it the server is unsecured.
+- Image: `node:22-slim` + `opencode-ai@<OPENCODE_VERSION>` pinned in the Dockerfile (the config schema moves between releases: 1.19.5 reads `provider`/`options`, not `providers`/`settings`),
+  git, ssh, ripgrep; uid 10001 like a room, so it writes where a room writes. Config `opencode.json` is baked (`OPENCODE_CONFIG`), the key comes by `{env:FREE_LLM_KEY}`.
+  Session data is the named volume `opencode-data`. The projects are mounted as the canvas mounts them (`${WORKSPACE_ROOT}:/workspace`, `${PROJECTS_ROOT}` at itself).
+- A change to `proxy/dynamic.yml` is a plain write plus a `docker restart devtools-proxy` (the single-file bind mount is the old inode after a rename).
+- Not done: the rig-ops MCP is an operator tool (WSL, ssh to serv1) and does not run beside the container; the key's alias is not in `CLIENT_CALLERS` (hooks.env), so the gateway counts it as `other`.

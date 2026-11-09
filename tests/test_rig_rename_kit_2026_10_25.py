@@ -310,7 +310,7 @@ def test_repo_renames_the_live_literals_and_keeps_history_and_other_names(tmp_pa
 # Files that now name the CORE checkout `~/Domains/free-llm` (task rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm, step 2):
 # the kit's old name is the core's name since 2026-10-26, so the scan cannot tell them apart. Do not run `rig-rename-kit repo --apply` again.
 CORE_NAMED = {".claude/skills/rig-architecture/SKILL.md", ".claude/skills/rig-change/SKILL.md", "devtools-stacks/sync/units.json", "docs/OPERATOR.md",
-              "rig/core-pin", "rig/releasecut.py", "rig/rig-ship", "tests/test_core_checkout_is_free_llm_2026_10_26.py"}
+              "devtools-stacks/opencode/opencode.json", "rig/core-pin", "rig/releasecut.py", "rig/rig-ship", "tests/test_core_checkout_is_free_llm_2026_10_26.py"}
 PROCEDURE_PENDING = ()          # files rig-ship installs by another procedure that kept the old name until it could settle them; empty since 2026-10-26
 
 

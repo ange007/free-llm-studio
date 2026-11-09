@@ -287,6 +287,17 @@ host = "devtools"
 container = "snippet-mcp/snippet-mcp"
 container_path = "/app/write_code.py"
 
+[[deploy_parity]]
+repo_path = "devtools-stacks/opencode/opencode.json"
+host = "devtools"
+live_path = "/opt/stacks/opencode/opencode.json"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/opencode/opencode.json"
+host = "devtools"
+container = "opencode/opencode"
+container_path = "/etc/opencode/opencode.json"
+
 # the tool that finds and fixes the above (stack-update.sh calls it after every `up -d`)
 [[deploy_parity]]
 repo_path = "devtools-stacks/host-scripts/baked-files"

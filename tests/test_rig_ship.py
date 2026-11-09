@@ -153,7 +153,7 @@ def test_a_canvas_room_skill_goes_where_oh_provision_puts_it_and_its_new_folder_
         ("109", "/root/.openhands-canvas/skills/task-writing/SKILL.md", "write")]
     assert targets("openhands-canvas/skills/ws-plans/SKILL.md") == [("109", "/root/.openhands-canvas/skills/ws-plans/SKILL.md", "write")]
     assert rs.resolve(DS + "openhands-canvas/skills/01-workspace.md").kind == "skip", "the rendered one keeps its own row"
-    assert "/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*|/usr/local/lib/rig-lint/*) mkdir -p" in rs.script_write("0" * 40, [])
+    assert "/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*|/usr/local/lib/rig-update/pins/*|/usr/local/lib/rig-lint/*|/opt/stacks/opencode/*) mkdir -p" in rs.script_write("0" * 40, [])
     assert targets("app-host-scripts/toolchains/node22/Dockerfile") == [("105", "/usr/local/lib/sk-toolchains/node22/Dockerfile", "write")]
 
 
