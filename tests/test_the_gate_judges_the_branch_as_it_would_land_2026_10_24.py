@@ -108,7 +108,8 @@ def test_the_two_worktree_sweeps_and_the_app_host_gc_never_touch_a_scratch_tree(
     assert 'SCRATCH_PREFIX = "_"' in gc and "cid.startswith(SCRATCH_PREFIX)" in gc
     assert 'SCRATCH_PREFIX = "_"' in skeletons and "cid.startswith(SCRATCH_PREFIX)" in skeletons
     loop = skw[skw.index('for wt in "$ROOT"/*/"$app"; do'):skw.index("sweep_tree \"$wt\"")]
-    assert 'case "$(basename "$(dirname "$wt")")" in _*) continue ;; esac' in loop and loop.index("_*) continue") < loop.index("link_deps")
+    # the case grew a second arm (8777a08cf: an `f2p-` gate scratch tree is swept by its own rule); the scratch arm is still the first thing the loop does
+    assert 'case "$(basename "$(dirname "$wt")")" in' in loop and "_*) continue ;;" in loop and loop.index("_*) continue") < loop.index("link_deps")
     assert landing().KEY_PREFIX == "_"
 
 

@@ -9,7 +9,7 @@ import time
 import pytest
 
 import conftest
-from rigcore.common import cause, editsig, mergecode as mc, refusal
+from rigcore.common import cause, editsig, endfacts, mergecode as mc, refusal
 from rigcore.panel import inbox as ib
 from rigcore.panel import states as st
 
@@ -163,6 +163,7 @@ def test_a_task_reset_from_scratch_voids_its_stale_approval_and_an_edit_voids_an
     # the same record with the approved head still on a branch is NOT superseded: the rig reviews it again
     _git(root, "branch", "keep", approved)
     rs._CACHE.clear()
+    endfacts._UNDER_TAG.clear()          # where a head lives is kept per sha for UNDER_TAG_TTL (3010a0d10): the branch is new to a fresh reading
     _hold, got = rs.task_cause_fields("demo-proj", "t", "", {"status": "finished", "updated": "2026-10-14T10:05:00Z"})
     assert got["gate"] == "review_stale" and got["superseded"] is False
     # the owner edits the task file after that room started
