@@ -481,7 +481,7 @@ def sweep_gave_up_early(dry_run=False):
     candidates, the proof that this sweep, on a rig with nothing stuck this way, finds none."""
     out = 0
     try:
-        items = _canvas.conversations(limit=200)
+        items = _canvas.conversations(limit=None)                 # every room (the canvas refuses a page over 100)
     except Exception:                                            # noqa: BLE001
         return 0
     for room in items or []:

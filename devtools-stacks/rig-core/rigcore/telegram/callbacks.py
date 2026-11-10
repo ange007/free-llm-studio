@@ -16,6 +16,7 @@ from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.mergecode as _code
+import rigcore.common.places as _places
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import decide as _decide
@@ -112,8 +113,7 @@ def cb_drop(tap):
     short = data.split(":", 1)[1]
     found = None
     try:
-        listing = _canvas.oh_get("/conversations/search", limit=50) or {}
-        items = listing.get("items") if isinstance(listing, dict) else listing
+        items = _places.every_room(lambda params: _canvas.oh_get("/conversations/search", **params))     # the room a button names may be any room
         for item in items or []:
             if str(item.get("id") or "").startswith(short):
                 found = str(item["id"])

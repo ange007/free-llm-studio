@@ -86,7 +86,7 @@ def _canvas_rows():
     """The canvas half of `rooms()`: one row per listed room. Slow (it calls the canvas), so `may_start` reads it before
     it takes the grants lock."""
     rows = []
-    for room in _canvas.conversations(limit=100):
+    for room in _canvas.conversations(limit=None):              # every room: an old paused one past the first page holds its place too
         cid = str(room.get("id") or "")
         tags = room.get("tags") or {}
         # Only a silent room that has a project, is not abandoned or handed over and has no rig step in flight needs the canvas's

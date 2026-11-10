@@ -95,6 +95,7 @@ def sweep_parked_rooms(dry_run=False):
     """Pause every running room of a parked task (`parked_candidates`). Returns how many were paused (or listed, `dry_run`)."""
     if not dry_run:
         _holds.clean(_config.SNAP_DIR)                            # a hold past its time leaves the file here too
+    # one page on purpose: only RUNNING rooms are paused here, and the canvas lists the newest first
     running = {str(c.get("id") or "") for c in _canvas.conversations(limit=100) if str(c.get("execution_status") or "").lower() in _places.LANE_STATES}
     if not running:
         return 0

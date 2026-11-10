@@ -41,7 +41,7 @@ def live_reviewer_conversations(limit=30):
     """
     out = []
     try:
-        rooms = _canvas.all_conversations(limit) or []
+        rooms = _canvas.all_conversations(limit) or []          # one page on purpose: a reviewer that just errored or stuck is among the newest, and each listed room costs a lookup
     except Exception as e:                                        # noqa: BLE001
         _common.log("review watch:", "the list could not be read: %s" % str(e)[:100])
         return out

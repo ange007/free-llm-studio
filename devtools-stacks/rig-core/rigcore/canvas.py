@@ -107,8 +107,12 @@ def oh_post(path, body):
 
 
 def conversations(limit=10):
-    """App conversations. Cached briefly: the loop asks for this constantly."""
+    """App conversations, newest first, cached briefly: the loop asks for this constantly. `limit=None` is EVERY room (`places.every_room`,
+    page after page): a reader that needs all rooms (admission, the sweeps, adoption, a lookup by id) asks that. A number is one page of at
+    most 100, for a reader that wants only the newest or the running rooms."""
     path = "/conversations/search"
+    if limit is None:
+        return _common.cached("app:every", 10, lambda: _places.every_room(lambda params: oh_get(path, **params)))
     return _common.cached("app:%d" % limit, 10,
                   lambda: (oh_get(path, limit=limit).get("items") or []))
 
@@ -197,6 +201,9 @@ def all_conversations(limit=20):
 
 def find_conversation(prefix):
     prefix = prefix.replace("-", "")
+    for c in conversations(None):                              # an id the person typed: any room, not only the newest page
+        if (c.get("id") or "").replace("-", "").startswith(prefix):
+            return dict(c, agent_cid=resolve_agent_cid(c))
     for c in all_conversations(50):
         if (c.get("id") or "").startswith(prefix) or (c.get("agent_cid") or "").startswith(prefix):
             return c
@@ -982,7 +989,7 @@ def turn_seconds(key):
 
 def sandbox_state(cid):
     """(sandbox_id, sandbox_status) for a conversation, from the app server's own record."""
-    for c in conversations(50):
+    for c in conversations(None):
         if (c.get("id") or "").replace("-", "") == (cid or "").replace("-", ""):
             return c.get("sandbox_id"), (c.get("sandbox_status") or "").upper()
     return None, ""

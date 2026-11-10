@@ -200,7 +200,8 @@ _LIST_GAVE_UP = [False]           # a list already failed every try in this pass
 
 
 def list_rooms(limit, what):
-    """The canvas's newest `limit` rooms (`/conversations/search`), asked up to LIST_TRIES times LIST_RETRY_S apart: a slow canvas
+    """The canvas's newest `limit` rooms (`/conversations/search`; one page on purpose: every caller resumes rooms that just stopped, and the
+    canvas lists the newest first), asked up to LIST_TRIES times LIST_RETRY_S apart: a slow canvas
     (a boot, a load) answers a later try. None when no try answered - said once, with the last error, and the caller acts on nothing.
     After one list of this pass failed every try, the others try once, so a canvas that is down does not run the unit past its timeout."""
     error = None
@@ -224,7 +225,7 @@ def rooms_on_dead_lanes(dead):
     """Running rooms whose lane the guard measured and found not answering (`dead_lanes`; a lane it does not
     measure is unknown, not dead)."""
     try:
-        found = req("/conversations/search?limit=20").get("items") or []
+        found = req("/conversations/search?limit=20").get("items") or []     # one page on purpose: RUNNING rooms, newest first
     except Exception as error:                                    # noqa: BLE001
         say("  [!!] could not list rooms: %s" % str(error)[:60])
         return []

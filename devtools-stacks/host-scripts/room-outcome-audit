@@ -98,6 +98,8 @@ def main():
     known.setdefault("told", {})
 
     try:
+        # one page of 30 on purpose: the pass acts on rooms that just ended (each costs event reads in a 900 s budget); older ends are the
+        # mark store's (`revisit_marks`), and the key sweep reads the whole list itself (`room_keys.live_rooms`)
         rooms = (call(CANVAS + "/api/conversations/search?limit=30").get("items") or [])
     except Exception as error:                                    # noqa: BLE001
         say("could not list rooms: %s" % str(error)[:70])

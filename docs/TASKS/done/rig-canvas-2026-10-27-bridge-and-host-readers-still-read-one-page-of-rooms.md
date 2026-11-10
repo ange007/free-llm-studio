@@ -18,3 +18,13 @@ proposed_on: 2026-10-27
 
 Left out of the shadow fix on purpose: these readers mostly want running rooms (always on the first page), and changing the bridge's
 admission count is its own install. Past 100 rooms an old paused room is invisible to them, the same failure the task list had at 40.
+
+## Outcome (2026-11-10)
+
+`canvas.conversations(None)` is every page (`places.every_room`, cached 10 s). Moved: `admission._canvas_rows`, `loop.adopt_rooms`,
+`review.sweeps.sweep_gave_up_early` (it asked `limit=200`, which the canvas refuses: the sweep read nothing), `telegram.callbacks`,
+`canvas.find_conversation`/`sandbox_state`, goal-watch's `adopt_panel_rooms`, `room-failures`. Kept one page with the reason on the line:
+`parkhold` (running rooms), `review.watch` (a just-errored reviewer; each listed room costs a lookup), `canvas-watch`, `canvas-lane-follow`,
+`room-outcome-audit` (30 just-ended rooms in a 900 s budget; older ends are the mark store's). `rig-backup`, `room_keys`, `rig-worktree-gc`,
+`rig-update`, `room-superseded-close`, `sk-worktree-rooms` already paged. Ratchet: `ONE_PAGE_READS` in
+`tests/test_one_state_shadow_causes_2026_10_27.py` names every one-page read with its reason.

@@ -89,8 +89,7 @@ def _room_age(stamp):
 
 def adopt_rooms():
     """Bring every room of ours that no topic watches under supervision; let go of the ones that ended."""
-    found = _canvas.oh_get("/conversations/search", limit=100) or {}
-    items = found.get("items") if isinstance(found, dict) else found
+    items = _places.every_room(lambda params: _canvas.oh_get("/conversations/search", **params))     # every room, fresh: one past the first page is still ours
     bound = _poller.bound_conversation_ids()
     listed, changed = {}, []
     with _state.LOCK:

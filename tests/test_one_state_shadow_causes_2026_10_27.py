@@ -11,6 +11,8 @@ D. The cause is the record of the room the row speaks for (`rooms.task_cause_fie
 E. One ranking of attempts (`attemptrank.pick_recommended_attempt`): the model's copy had lost `replaced_by_newer`.
 """
 import json
+import os
+import re
 import time
 
 import conftest  # noqa: F401  - puts this checkout's rigcore on the path
@@ -183,3 +185,61 @@ def test_only_a_difference_that_stands_unchanged_for_three_passes_is_standing():
     moved = dict(diff, old={"state": "working"})
     assert shadow.standing_count([moved], age) == 0, "a changed answer starts again"
     assert shadow.standing_count([], age) == 0 and age == {}
+
+
+# ------------------------------------------------------------------------------------------------ one page of rooms (2026-11-10)
+# rig-canvas-2026-10-27-bridge-and-host-readers-still-read-one-page-of-rooms: a reader that needs ALL rooms reads `places.every_room`
+# (in rigcore `canvas.conversations(None)`); one that reads a single page says why. Every one-page read of the canvas list left in the
+# code is named here with its reason; a new one fails until it is named (or reads every page).
+ONE_PAGE_READS = {
+    "devtools-stacks/host-scripts/canvas-watch": (2, "a liveness probe of 2, and the RUNNING rooms (newest first)"),
+    "devtools-stacks/host-scripts/canvas-lane-follow": (2, "resumes rooms that just stopped, and the RUNNING rooms on a dead lane"),
+    "devtools-stacks/host-scripts/room-outcome-audit": (1, "30 rooms that just ended, in a 900 s budget; older ends are the mark store's"),
+    "devtools-stacks/host-scripts/oh-provision": (1, "the RUNNING rooms before a recreate"),
+    "devtools-stacks/host-scripts/oh-pending-flush": (1, "no timer on any host (retired with the canvas configuration task)"),
+    "devtools-stacks/host-scripts/oh-sandbox-reap": (1, "no timer on any host (retired with the canvas configuration task)"),
+    "devtools-stacks/host-scripts/oh-conversation-monitor": (2, "no timer on any host (retired with the canvas configuration task)"),
+    "devtools-stacks/rig-core/rigcore/panel/throughput.py": (1, "a liveness probe of 1"),
+    "devtools-stacks/host-scripts/room_keys.py": (1, "pages: `live_rooms` adds `page_id` on the next line (SWEEP_PAGES)"),
+    "devtools-stacks/host-scripts/rig-backup": (1, "the manifest example in the docstring; the live list pages (next_page/page_param)"),
+    "devtools-stacks/conversation-mcp/server.py": (2, "the RUNNING room that called the tool (baked image)"),
+    "devtools-stacks/snippet-mcp/server.py": (1, "the RUNNING room that called the tool (baked image)"),
+}
+_PAGED = re.compile(r"page_id|next_page|every_room")
+_ONE_PAGE = re.compile(r"""conversations/search(?:\?limit=|["']\s*,\s*limit=)""")
+
+
+def _one_page_reads():
+    found = {}
+    for base in ("devtools-stacks", "rig/mcp"):
+        for folder, dirs, names in os.walk(os.path.join(conftest.REPO_ROOT, base)):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "node_modules", ".git")]
+            for name in names:
+                if ".bak" in name or name.endswith((".md", ".json", ".toml", ".html", ".js")):
+                    continue
+                path = os.path.join(folder, name)
+                try:
+                    with open(path, encoding="utf-8") as handle:
+                        lines = handle.read().splitlines()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                n = sum(1 for line in lines if _ONE_PAGE.search(line) and not _PAGED.search(line))
+                if n:
+                    found[os.path.relpath(path, conftest.REPO_ROOT).replace(os.sep, "/")] = n
+    return found
+
+
+def test_a_one_page_read_of_the_room_list_is_named_with_its_reason():
+    found = _one_page_reads()
+    extra = {f: n for f, n in found.items() if n > ONE_PAGE_READS.get(f, (0, ""))[0]}
+    assert not extra, "a reader of one page of rooms - read places.every_room (canvas.conversations(None)) or name it here: %s" % extra
+    fell = {f: (n, found.get(f, 0)) for f, (n, _why) in ONE_PAGE_READS.items() if found.get(f, 0) < n}
+    assert not fell, "fewer one-page reads than named - lower ONE_PAGE_READS: %s" % fell
+
+
+def test_rigcore_readers_of_all_rooms_ask_for_every_page(monkeypatch):
+    import rigcore.canvas as canvas
+    pages = {"": {"items": [{"id": "a"}], "next_page_id": "p2"}, "p2": {"items": [{"id": "b"}]}}
+    monkeypatch.setattr(canvas, "oh_get", lambda path, **params: pages[params.get("page_id", "")])
+    monkeypatch.setattr(canvas._common, "cached", lambda key, ttl, fn: fn())
+    assert [c["id"] for c in canvas.conversations(None)] == ["a", "b"]

@@ -327,11 +327,11 @@ def release_review(stamp):
 
 def adopt_panel_rooms():
     try:
-        found = b.oh_get("/conversations/search", limit=100) or {}
+        found = _places.every_room(lambda params: b.oh_get("/conversations/search", **params))     # every room, not the newest page
     except Exception as e:                                         # noqa: BLE001
         print("кімнати панелі не прочитались: %s" % str(e)[:80])
         return
-    for item in (found.get("items") or []):
+    for item in (found or []):
         cid = str(item.get("id") or "")
         tags = item.get("tags") or {}
         if not cid or not isinstance(tags, dict):

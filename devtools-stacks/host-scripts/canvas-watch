@@ -112,6 +112,7 @@ def running_rooms():
     """Ids of conversations the canvas says are running, or None when the list cannot be read."""
     import json
     try:
+        # one page on purpose: only RUNNING rooms are wanted, and the canvas lists the newest first
         with urllib.request.urlopen(BASE + "/api/conversations/search?limit=100", timeout=25) as response:
             items = json.loads(response.read().decode("utf-8", "replace")).get("items") or []
     except Exception:                                                  # noqa: BLE001 - unknown, not none
