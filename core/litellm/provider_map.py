@@ -654,7 +654,8 @@ def model_rules(model):
 
 
 def signin(name):
-    """The sign-in of an account that is connected, not keyed (registry `adapter.signin`: `{"auth_provider", "verbs": {"start", "forget", "status"}}`),
+    """The sign-in of an account that is connected, not keyed (registry `adapter.signin`: `{"auth_provider", "verbs": {"start", "forget", "status"}, "listing"}`: `listing` is the module that holds the account's credentials, and says that
+    `provider-discover` lists the account's models through it),
     or {}. `name` is a name `entry_of` reads, or a registry entry itself (a tool that read the registry file). The one reader of the sign-in table:
     a second sign-in provider is added by registry data alone."""
     found = ((name.get("adapter") or {}) if isinstance(name, dict) else adapter(name)).get("signin")
