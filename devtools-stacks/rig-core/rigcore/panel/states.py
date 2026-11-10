@@ -21,6 +21,7 @@ import time
 
 import rigcore.common.holds as _holds
 import rigcore.common.hoststop as _hoststop
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
@@ -142,7 +143,7 @@ def _judge(task, room, open_ids, automerge):
         status = "stuck"
     blocked = str(task.get("blocked_on") or "").strip()
     rounds = int(room.get("auto_fix_rounds") or 0)
-    if room.get("merged"):
+    if _mergetruth.is_merged(room):
         return _answer("merged", "merged")
     if room.get("deciding"):                                  # the owner has decided: nothing is theirs until the rig is done
         return _answer("deciding", "deciding", action=str(room["deciding"].get("action") or ""),
@@ -304,7 +305,7 @@ def mergeable_attempt(task):
     """The task's CURRENT attempt (`task["room"]`: `taskrows.current_attempts`, the `attemptrank` pick) when its branch waits for the owner's merge
     (`parked.waits_for_merge`: the merge gate said `merge_ok`), else None. Not a merged one and not a stage 0 that a later stage carries."""
     room = (task or {}).get("room") or {}
-    if room and not room.get("merged") and not room.get("carried_ok") and _parked.waits_for_merge(room):
+    if room and not _mergetruth.is_merged(room) and not room.get("carried_ok") and _parked.waits_for_merge(room):
         return room
     return None
 

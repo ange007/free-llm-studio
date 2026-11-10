@@ -34,6 +34,7 @@ import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.taskfile as _taskfile
 
@@ -178,7 +179,7 @@ def approved_room(rows, project, task):
     (`CHECK_GREEN`) is not that task's state."""
     for row in reversed(task_rooms(rows, project, task)):
         if (row.get("branch") and has_own_review(row) and str(row.get("review_verdict") or "") == "ok" and not _mergetruth.is_merged(row)
-                and not (row.get("superseded_by") or row.get("parked") or row.get("handed_over"))):
+                and not (_places.superseded_why(row) or row.get("parked") or row.get("handed_over"))):
             return row
     return None
 
@@ -774,7 +775,7 @@ def _carried_rows(rows, project, names, task=None):
     handed-over record is not one), of `task` or of every task of `project`. `names`: `is_carried`'s."""
     return [row for row in rows
             if (task is None or str(row.get("task") or "") == task) and project in _projects_of(row) and row.get("branch") and is_carried(row, names)
-            and row.get("carried_ok") is True and not (_mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by")
+            and row.get("carried_ok") is True and not (_mergetruth.is_merged(row) or row.get("parked") or _places.superseded_why(row)
                                                        or row.get("review_of") or row.get("handed_over") or row.get("task_parked"))]
 
 
@@ -819,7 +820,7 @@ def ready_unmerged(rows, project, task):
     for row in rows:
         branch = row.get("branch")
         if (str(row.get("task") or "") != task or project not in _projects_of(row) or not branch or branch in merged
-                or _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by") or row.get("review_of")
+                or _mergetruth.is_merged(row) or row.get("parked") or _places.superseded_why(row) or row.get("review_of")
                 or row.get("handed_over") or row.get("task_parked")):
             continue
         if waits_for_merge(row):
@@ -838,7 +839,7 @@ def awaiting_fix_round(rows, project, now=None):
         at = float((history[-1] or {}).get("at") or 0)
         if (row.get("review_verdict") != "changes" or not row.get("review_findings") or not row.get("branch")
                 or project not in _projects_of(row) or now - at > FIX_HOLD_S or _fixbudget.review_rounds(row)
-                or _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by") or row.get("review_of")
+                or _mergetruth.is_merged(row) or row.get("parked") or _places.superseded_why(row) or row.get("review_of")
                 or row.get("handed_over") or row.get("task_parked")):
             continue
         out.append(row)
@@ -851,7 +852,7 @@ def auto_round_coming(row, startable=True):
     dispatcher's split. False - the owner's turn - when the round cannot start (`startable`, from `admission.fix_round_startable`), the ladder
     parked the task, or the budget is spent and no ladder state names a rung left. The panel reads this as `cause.fix_pending`."""
     row = row or {}
-    if row.get("review_verdict") != "changes" or _mergetruth.is_merged(row) or row.get("superseded_by") or row.get("parked") or not startable:
+    if row.get("review_verdict") != "changes" or _mergetruth.is_merged(row) or _places.superseded_why(row) or row.get("parked") or not startable:
         return False
     spent = _fixbudget.spent(row)
     step = _cause.decide_end(_cause.COMMITTED, _cause.REVIEW_CHANGES, {"fix_spent": spent})

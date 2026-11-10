@@ -58,3 +58,21 @@ Readers of `merged` (goal row, or the same value as a canvas tag), by what a wro
 
 - Each reader moved is named in its commit, with what a wrong answer would have done there.
 - `merge-crosscheck` (no `--apply`) has been read by a person on at least three nights with no false positive in its "git shows merged" list.
+
+## Outcome (2026-11-10)
+
+Every remaining reader of `merged` asks `mergetruth.is_merged(row)` / `tags_merged(tags)`; what a wrong "merged" did at each:
+`previewgc.finished_reason` (kept a merged room's preview), `places.ended_reason` (a merged room could be resumed; it also read only the
+flag, not `merged_git`/`mergedgit`), `supervise.nofinish.eligible` (answered a merged room's ending), `dispatcher.rooms` x4 and
+`dispatcher.eligibility` (counted a merged room against the scheduler, as holding its task, as a pending look), `panel.states`
+(`merged` state, mergeable attempt), `panel.taskpage`, `panel.taskrows` (the chip), `panel.now.scheduled_merges`, `gate.tests` and
+`gate.consumers` (re-measured a merged branch), `merge.finish` (the "already merged at this head" answer), `unexplained` (an
+unexplained pause of a merged room), `common.cooloff` (its own word list), `conv-retire` (kept or retired a merged room), `room-failures`
+x4 (a merged room counted as failed), `merge-crosscheck` (its own two-flag test), `rig/weak-review-report`, and `decide` revert (now also
+refuses a merge made outside the merge step: no rig commit to revert). `panel.dash_rooms` no longer passes a tag's own word through
+(`"false"` read truthy on the page). Writers keep the merge step's own True (`telegram`), and the state model reads the value
+`state.inputs` took from mergetruth. Ratchet: `tests/test_merged_readers_read_the_one_truth_2026_10_22.py::test_no_reader_of_merged_but_mergetruth`
+(exact per-file allowance, AST); behaviour: `tests/test_merged_readers_read_the_one_truth_2026_11_10_moved.py`. The same sweep moved every
+`superseded_by` reader onto `places.superseded_why` (ratchet in `tests/test_a_superseded_room_is_left_alone_2026_11_09.py`).
+The "read by a person three nights" half of the acceptance was not re-done here: `merged_git` has been the written answer since 10-18
+and the nightly crosscheck since 11-09/11-10 decides squashes by `same()`.

@@ -16,6 +16,7 @@ import rigcore.common.cause as _cause
 import rigcore.common.due as _due
 import rigcore.common.hoststop as _hoststop
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.waits as _waits
@@ -58,7 +59,7 @@ def eligible(row):
     row = row or {}
     if not str(row.get("branch") or "").startswith("task/") or row.get("review_of"):
         return False
-    if any(row.get(k) for k in ("merged", "handed_over", "task_parked", "ceiling_cut", "left_work_state")) or _places.rig_stopped(row):
+    if _mergetruth.is_merged(row) or any(row.get(k) for k in ("handed_over", "task_parked", "ceiling_cut", "left_work_state")) or _places.rig_stopped(row):
         return False
     if _parked.waits_for_merge(row):
         return False

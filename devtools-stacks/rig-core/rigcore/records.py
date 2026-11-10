@@ -855,7 +855,7 @@ def open_attempt_of_each_task(snap_dir=None, wanted=None):
         task = str(row.get("task") or "")
         if not task or (wanted is not None and task not in wanted):
             continue
-        if _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of") or row.get("superseded_by"):
+        if _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of") or _places.superseded_why(row):
             continue
         created = row.get("created")
         if created:

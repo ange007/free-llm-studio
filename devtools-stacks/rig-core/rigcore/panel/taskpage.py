@@ -19,6 +19,7 @@ import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.ladder as _ladder
 import rigcore.common.mergecode as _mergecode
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.panel.inbox as _inbox
 import rigcore.common.scrub as _scrub
@@ -372,7 +373,7 @@ def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), au
         owner_card = (card_out["cards"] or [None])[0]
     else:
         owner_card = None
-        merged = room.get("merged") or str(task) in closed
+        merged = _mergetruth.is_merged(room) or str(task) in closed
         answer = {"state": "merged" if merged else "queued", "next_actor": "nobody",
                   "reason": {"code": "merged" if merged else "queued", "vars": {}}}
     findings = findings_of(goal, card)

@@ -155,7 +155,7 @@ def _eligible(room, goal, edit, bundle):
     may be (`places.speaks_for_task(current=True)`, the pages' rule: owner decision 2026-10-31) - made after the owner's last edit of the brief,
     its approved head on its branch."""
     goal = goal or {}
-    if (_places.task_moved_on(goal) and not _places.parked_for_owner(goal)) or goal.get("superseded_by"):
+    if (_places.task_moved_on(goal) and not _places.parked_for_owner(goal)) or _places.superseded_why(goal):
         return False
     if edit and room["created"] <= edit:
         return False

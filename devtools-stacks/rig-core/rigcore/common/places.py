@@ -141,7 +141,9 @@ def ended_reason(held, tags=None):
     `run`/`continue`): a merged room's tree is gone, and a conversation woken there works in whatever directory is left
     (2026-10-14: it wrote the canonical tree). A person's own explicit resume skips this reading, never the tree check."""
     held, tags = held or {}, tags or {}
-    for key in ("merged", "closed", "retired"):
+    if _mergetruth.is_merged(held) or _mergetruth.tags_merged(tags):
+        return "the room is merged: its work is over, nothing resumes it"
+    for key in ("closed", "retired"):
         if str(held.get(key) or tags.get(key) or "").strip().lower() in TRUE_TAGS:
             return "the room is %s: its work is over, nothing resumes it" % key
     return ""

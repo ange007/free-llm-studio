@@ -75,7 +75,7 @@ def candidates(rooms, goals, now, hours=DEFAULT_HOURS):
         row = goals.get(cid) or {}
         if not key or room.get("execution_status") not in CLOSABLE or row.get("review_of"):
             continue
-        if _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by"):
+        if _mergetruth.is_merged(row) or row.get("parked") or _places.superseded_why(row):
             continue
         if _keeps(room, rooms, goals):
             continue
@@ -153,7 +153,7 @@ def done_candidates(rooms, goals, now, hours, done):
         row = goals.get(cid) or {}
         if not key or str(room.get("execution_status") or "") in FINAL or row.get("review_of"):
             continue
-        if _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by"):
+        if _mergetruth.is_merged(row) or row.get("parked") or _places.superseded_why(row):
             continue
         if _mergetruth.tags_merged(room.get("tags")):
             continue
@@ -273,7 +273,7 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
         if not key:
             continue
         task = key[1]
-        if row.get("superseded_by"):
+        if _places.superseded_why(row):
             out.append((room, "superseded", str(row["superseded_by"])[:8]))
             continue
         pick, created = recommended.get(task), _epoch(room.get("created_at"))

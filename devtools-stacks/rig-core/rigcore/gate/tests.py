@@ -10,6 +10,7 @@ from datetime import datetime
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.waits as _waits
 import rigcore.actions.result as _result
@@ -868,7 +869,7 @@ def maybe_regate_stale_run(cid, row=None):
     that stays red is reported, not re-measured every sweep. Returns True once it actually re-measured.
     """
     row = row if row is not None else (_records.recall_goal(cid) or {})
-    if not row.get("branch") or row.get("merged") or row.get("parked") or row.get("review_of"):
+    if not row.get("branch") or _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of"):
         return False
     fresh_ok, _why = run_still_valid(cid, row)
     if fresh_ok:

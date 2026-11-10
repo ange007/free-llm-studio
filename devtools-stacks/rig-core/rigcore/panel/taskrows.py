@@ -14,6 +14,7 @@ import urllib.request
 import rigcore.common.filestore as _fs
 import rigcore.common.branchfacts as _branchfacts
 import rigcore.common.attemptrank as _attemptrank
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.panel.roomadmission as _roomadmission
 import rigcore.panel.dash_rooms as _dash_rooms
@@ -59,16 +60,15 @@ def item_of(cid, row, created, updated):
         mark = "gone"
     elif state["ahead"] > 0:
         mark = "live"                                                  # commits to review
-    elif row.get("merged") and not dirty_now:
+    elif _mergetruth.is_merged(row) and not dirty_now:
         # rig-canvas-2026-09-29 (operator addendum, item 3d): `merged_into_base` alone is not enough -
         # a branch that never diverged from its base (`ahead == 0`, the room produced no commits at
         # all) is trivially "an ancestor of its base" too, the same answer a real, landed merge gives.
         # Measured live: 6bd9c23a (pie-js-14), f54fe6b0 (pf-03), 8f4423be (kontrl-ts-16e), c0c54265
         # (kontrl-e2e-61) and 6e1e5425 (pie-js-20) all read `state=merged` this way with zero commits
         # ahead and no task file in `done/` - the rooms produced nothing, and "merged" said they had
-        # landed work. `row["merged"]` is bridge.py's own record (`git_finish_branch()`'s own flag,
-        # never inferred) - the same field `record_outcome()`/`room_gate()` already trust elsewhere in
-        # this file for the identical claim.
+        # landed work. `mergetruth.is_merged` reads the merge step's own flag or git's answer (`merged_git`, which counts a head
+        # only when it is newer than the room and off the base's first-parent chain), never `ahead == 0`.
         mark = "merged"
     else:
         mark = "working"
@@ -142,6 +142,7 @@ def overlay_fix_loop_fields(card, dash_row):
     card["review_cid"] = dash_row.get("review_cid") or card.get("review_cid") or ""
     card["review_verdict"] = dash_row.get("review_verdict") or card.get("review_verdict") or ""
     card["fail_code"] = dash_row.get("fail_code") or ""
+    card["fail_kind"] = dash_row.get("fail_kind") or ""
 
 
 def fold_continuation(parent, item):

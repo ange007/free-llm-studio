@@ -121,7 +121,7 @@ def reconcile(goals, apply, budget=BUDGET_S, now=None):
     moved = {}
     todo = []
     for cid, row in goals.items():
-        if row.get("merged") or row.get("merged_git") or row.get("review_of") or row.get("parked") or not (row.get("branch") or _truth.row_heads(row)):
+        if _truth.is_merged(row) or row.get("review_of") or row.get("parked") or not (row.get("branch") or _truth.row_heads(row)):
             continue
         project = (_records.row_projects(row) or [""])[0]
         root = os.path.join(PROJECTS_ROOT, project)

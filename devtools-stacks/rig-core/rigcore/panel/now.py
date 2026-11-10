@@ -19,6 +19,7 @@ from collections import Counter
 
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.panel.allowance as _allowance
 import rigcore.panel.carried_registry as _carried
 import rigcore.panel.holds as _holds
@@ -343,7 +344,7 @@ def scheduled_merges(goals, now):
     itself" and never when: the owner read a branch waiting its 30 minutes as one nothing happens to (2026-10-20, pie-js-32-s3)."""
     out = []
     for row in goals or []:
-        if not isinstance(row, dict) or not row.get("automerge_at") or row.get("automerge_stopped") or row.get("merged"):
+        if not isinstance(row, dict) or not row.get("automerge_at") or row.get("automerge_stopped") or _mergetruth.is_merged(row):
             continue
         try:
             at = float(row["automerge_at"])

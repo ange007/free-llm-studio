@@ -275,7 +275,7 @@ def dash_rooms():
                 "outcome_note": tags.get("outcomenote") or "",
                 "base_note": tags.get("basenote") or "",
                 # the merge step's own flag, or git's answer (`merge.seen.note_git_merge`: a merge made outside the merge step)
-                "merged": tags.get("merged") or ("True" if _mergetruth.tags_merged(tags) else ""),
+                "merged": "True" if _mergetruth.tags_merged(tags) else "",      # never a tag's own word ("false" is truthy on the page)
                 "merged_via": tags.get("mergedvia") or "",
                 "fail_code": fail.get("code") or "",
                 "fail_detail": fail.get("detail") or "",

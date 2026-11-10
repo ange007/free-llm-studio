@@ -41,3 +41,71 @@ def test_an_attempt_that_git_proved_merged_does_not_release_its_siblings_places_
             {"cid": "bbbb", "task": "t", "project": "p", "status": "error", "created": "2026-10-01T10:00:00Z"}]
     assert places.superseded_by_merge(rows) == {"bbbb"}
     assert places.superseded_by_merge([dict(rows[0], merged_git=False), rows[1]]) == set(), "no merge, nothing released"
+
+
+# ------------------------------------------------------------------------------------------------ the ratchet (2026-11-10)
+# rig-records-2026-10-13-readers-of-merged-move-to-the-git-truth: every reader of a goal record's or a room row's "merged" asks
+# `mergetruth.is_merged(row)` / `tags_merged(tags)`. A raw `x.get("merged")` / `x["merged"]` is allowed only where the dict is not a
+# goal record or a room row (a counter, a group), where the state model reads the value `state.inputs` already took from
+# mergetruth, or where a writer keeps the merge step's own True. Counts are exact: a new reader fails, a removed one asks to lower it.
+MERGED_READS_ALLOWED = {
+    "devtools-stacks/rig-core/rigcore/common/mergetruth.py": (2, "the owner"),
+    "devtools-stacks/rig-core/rigcore/telegram/commands_room.py": (1, "a writer: never False over the merge step's own True"),
+    "devtools-stacks/rig-core/rigcore/telegram/callbacks.py": (1, "a writer: never False over the merge step's own True"),
+    "devtools-stacks/rig-core/rigcore/state/model.py": (1, "the state model's room, whose `merged` state.inputs took from mergetruth"),
+    "devtools-stacks/rig-core/rigcore/state/roles.py": (3, "the state model's rows, whose `merged` state.inputs took from mergetruth"),
+    "devtools-stacks/rig-core/rigcore/panel/improvefile.py": (2, "its own group dict"),
+    "devtools-stacks/host-scripts/model-outcomes": (1, "its own counter cell"),
+    "rig/room-steps": (5, "/api/dash/rooms rows (the panel's mergetruth answer) and its own summary"),
+    "rig/weak-review-report": (3, "its own report items"),
+}
+
+
+def _python_sources():
+    import os
+    for base in ("devtools-stacks", "rig"):
+        for folder, dirs, names in os.walk(os.path.join(conftest.REPO_ROOT, base)):
+            dirs[:] = sorted(d for d in dirs if d not in ("__pycache__", "node_modules", ".git", "applied", "attic"))
+            for name in sorted(names):
+                path = os.path.join(folder, name)
+                if ".bak" in name or (base == "rig" and name.startswith(".")):
+                    continue
+                if not name.endswith(".py"):
+                    if os.path.splitext(name)[1]:
+                        continue
+                    with open(path, "rb") as handle:
+                        first = handle.readline(200)
+                    if not (first.startswith(b"#!") and b"python" in first):
+                        continue
+                yield os.path.relpath(path, conftest.REPO_ROOT).replace(os.sep, "/"), path
+
+
+def key_reads(key):
+    """`{file: count}` of `x.get(key)` calls and `x[key]` loads over the rig's python sources."""
+    import ast
+    found = {}
+    for rel, path in _python_sources():
+        try:
+            with open(path, encoding="utf-8") as handle:
+                tree = ast.parse(handle.read())
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        n = 0
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args \
+                    and isinstance(node.args[0], ast.Constant) and node.args[0].value == key:
+                n += 1
+            elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and isinstance(node.slice, ast.Constant) \
+                    and node.slice.value == key:
+                n += 1
+        if n:
+            found[rel] = n
+    return found
+
+
+def test_no_reader_of_merged_but_mergetruth():
+    found = key_reads("merged")
+    extra = {f: n for f, n in found.items() if n > MERGED_READS_ALLOWED.get(f, (0, ""))[0]}
+    assert not extra, "a raw read of `merged` - ask mergetruth.is_merged(row) / tags_merged(tags) instead: %s" % extra
+    fell = {f: (n, found.get(f, 0)) for f, (n, _why) in MERGED_READS_ALLOWED.items() if found.get(f, 0) < n}
+    assert not fell, "fewer raw reads than allowed - lower MERGED_READS_ALLOWED: %s" % fell

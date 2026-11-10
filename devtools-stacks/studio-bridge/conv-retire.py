@@ -23,6 +23,7 @@ import urllib.request
 loader = importlib.machinery.SourceFileLoader("bridge", "/app/bridge.py")
 b = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
 loader.exec_module(b)
+import rigcore.common.mergetruth as _mergetruth  # noqa: E402  - the one reading of "merged" (bridge.py put rigcore on the path)
 
 IDLE_HOURS = float(os.environ.get("RETIRE_IDLE_HOURS", "6"))
 APPLY = os.environ.get("RETIRE_APPLY", "0") == "1"
@@ -94,7 +95,7 @@ for position, cid in enumerate(ids):
     # Незлита робота не є завершеною, хай статус каже інакше: кнопка злиття живе в розмові й
     # зникає разом із нею. 26.08.2026 так пропала задача vicus - гілка зелена, рев'ю схвалило,
     # злиття не було. Невідомість тут теж вважаємо «несе роботу»: не видалити зайве дешевше.
-    if goal and not goal.get("merged"):
+    if goal and not _mergetruth.is_merged(goal):
         empty = b.branch_is_empty(cid, goal.get("projects"), goal.get("branch"))
         if empty is not True:
             kept.append((cid, "гілка %s не злита" % (goal.get("branch") or "?")))

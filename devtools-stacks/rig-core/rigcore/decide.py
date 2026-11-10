@@ -489,8 +489,10 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
     elif action == "mark_merged":
         state, text = card_mark_merged(cid, row, projects, source)
     elif action == "revert":
-        if not row.get("merged"):
+        if not _mergetruth.is_merged(row):
             state, text = "refused", "Ця задача ще не злита - відкочувати нічого."
+        elif not _mergetruth.row_merge_commits(row):
+            state, text = "refused", _i18n.t("decide.revert.not_the_rigs")
         else:
             commits = dict(row.get("merged_commits") or {})
             if not commits and row.get("merged_commit"):

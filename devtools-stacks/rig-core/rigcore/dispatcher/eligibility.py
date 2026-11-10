@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.waits as _waits
 import rigcore.common.cause as _cause
 import rigcore.common.basebranch as _basebranch
@@ -158,7 +159,7 @@ def judge_task(project, row, audit, recent, state, holding=None):
     # `deferred`: the newest room has ended and room-outcome-audit has not read it yet (the bridge's look at its tree comes first) - no new room on a branch
     # whose look is pending, bounded by LOOK_GRACE_S after the room ended (then the audit reads it `unknown`)
     room_row = row.get("room") or {}
-    if str(room_row.get("status") or "") == "finished" and not room_row.get("merged") and room_row.get("cid"):
+    if str(room_row.get("status") or "") == "finished" and not _mergetruth.is_merged(room_row) and room_row.get("cid"):
         judged_cid = str((((audit or {}).get("judged") or {}).get(task) or {}).get("cid") or "")[:8]
         last = room_row.get("last_step")           # the room's last AGENT step: `updated` is bumped by the rig's own tag writes
         ended_at = last if last is not None else _places.epoch(room_row.get("updated"))

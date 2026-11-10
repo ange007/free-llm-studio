@@ -41,7 +41,7 @@ LAYERS = {
     "roomplan": 3,       # imports scout (2) and split (1): a strong plan before a medium or high-complexity task's first room
     "notify": 3,
     "admission": 3,
-    "previewgc": 0,      # stdlib only: how a preview stack is named and when it must go
+    "previewgc": 1,      # how a preview stack is named and when it must go; reads common's one "merged" and "superseded"
     "superseded": 3,     # imports records (2); the hourly close of attempts a newer room replaced
     "roomtask": 3,       # imports canvas (1) and records (2); the task a room works, read along the rooms it continues
     "unexplained": 3,    # imports records (2); the last pass of that hourly close: a paused room nothing explains is resumed once, warned about, then ended

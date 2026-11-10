@@ -20,11 +20,11 @@ import re
 
 import rigcore.common.cause as _cause
 import rigcore.common.fixbudget as _fixbudget
+import rigcore.common.mergetruth as _mergetruth
 
 REJECTED_VERDICTS = ("changes", "diagnosis")      # parked.REJECTED_VERDICTS: the review asked for changes or rejected
 GOOD_OUTCOMES = ("done",)
 _BASE_NOTE = re.compile(r"\bbase\b[^.\n]{0,60}\b(red|broken|fail\w*)\b|\b(red|broken|failing)\b[^.\n]{0,20}\bbase\b", re.I)
-_TRUE = ("1", "true", "yes", "y")
 FIX_FIRST = "the room's gate is red: its fix round comes first, no new room is sent meanwhile"     # ends with the round's budget, a green gate, or FIX_FIRST_MAX_H
 FIX_FIRST_MAX_H = 3.0      # safety net: the bridge's fix sweep (`sweeps.sweep_red_gate_rounds`) sends the round within the hour; if none came by now a new room continues the branch
 SAME_RUNG = "the same rung on the same brief is not re-sent at once"        # what the short guard says it is for
@@ -96,7 +96,7 @@ def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False
     if moved:
         return ""                                                                # the ladder moves on: the next attempt is on another rung or a refreshed plan
     outcome = str(room.get("outcome") or "")
-    if str(room.get("review_verdict") or "") == "ok" or room.get("merge_ok") is True or str(room.get("merged") or "").strip().lower() in _TRUE:
+    if str(room.get("review_verdict") or "") == "ok" or room.get("merge_ok") is True or _mergetruth.is_merged(room):
         return _waiting_merge(room, ago_h, review_wait_h)
     if outcome in GOOD_OUTCOMES:
         return _on_review(room, ago_h, review_wait_h)

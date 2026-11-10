@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from rigcore.common import config                              # noqa: E402
 from rigcore.review import independence as ind                # noqa: E402
 from rigcore.common import reviewstrength as strength                         # noqa: E402
+from rigcore.common import mergetruth                         # noqa: E402
 
 SNAP = config.goal_dir()
 
@@ -51,7 +52,7 @@ def read(snap):
                 row = json.load(fh)
         except (OSError, ValueError):
             continue
-        if isinstance(row, dict) and (row.get("merged") or row.get("merged_git")):
+        if isinstance(row, dict) and mergetruth.is_merged(row):
             yield os.path.basename(path).split(".")[0], row, path
 
 

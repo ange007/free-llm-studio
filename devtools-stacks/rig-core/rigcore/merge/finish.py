@@ -17,6 +17,7 @@ import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.places as _places
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.treelease as _treelease
 import rigcore.common.stageclose as _stageclose
@@ -317,7 +318,7 @@ def sibling_attempts(cid, row):
         other_branch = str(other.get("branch") or "")
         if not other_branch or other_branch == branch:
             continue                                                # this attempt's own branch, not a sibling
-        if _mergetruth.is_merged(other) or other.get("superseded_by"):
+        if _mergetruth.is_merged(other) or _places.superseded_why(other):
             continue
         out.append((other_cid, other))
     return out
@@ -761,7 +762,7 @@ def _git_finish_branch_locked(cid, projects, branch, title, source=""):
     # is recorded together with the head that was merged.
     row_now = _records.recall_goal(cid) or {}
     head_now = _git.branch_head(cid, (_records.row_projects(row_now) or [None])[0])
-    if row_now.get("merged") and head_now and row_now.get("merged_head") == head_now:
+    if _mergetruth.is_merged(row_now) and head_now and row_now.get("merged_head") == head_now:
         _common.log("merge:", "%s: голова %s уже злита - другий раз не зливаю"
             % (str(cid)[:8], str(head_now)[:8]))
         return [(p, _code.ALREADY, str(row_now.get("merged_commit") or head_now)[:12])

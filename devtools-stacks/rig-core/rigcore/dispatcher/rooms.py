@@ -13,6 +13,7 @@ import time
 
 import rigcore.admission as _admission
 import rigcore.common.calltext as _calltext
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.settings as _settings
 import rigcore.common.stale as _stale
@@ -97,7 +98,7 @@ def room_ended_badly(project, row):
     canvas-lane-follow's auto-resume does (shared, not copied) - unread or unavailable counts as *not*
     infra-classified, so a room this cannot ask about still judges exactly as it did before this."""
     status = str(row.get("status") or "")
-    if str(row.get("merged") or "").strip().lower() in _places.TRUE_TAGS:
+    if _mergetruth.is_merged(row):
         return False, "merged"                      # its branch is in the base - whatever the canvas still calls the room (d362cf9b: `error`, merged 02:34)
     if status == "error":
         cid = str(row.get("cid") or "")
@@ -136,7 +137,7 @@ def merged_tasks(rooms_by_cid):
     asked (`task_merged`)."""
     out = set()
     for row in rooms_by_cid.values():
-        if str(row.get("merged") or "").strip().lower() in _places.TRUE_TAGS and row.get("task"):
+        if _mergetruth.is_merged(row) and row.get("task"):
             out.update((project, str(row["task"])) for project in _places.room_projects(row.get("project"), row.get("projects")))
     return out
 
@@ -221,7 +222,7 @@ def room_still_holds(room_row, recommended_cid=""):
     HOLD_SILENT_MIN) - the rule the state model's holder reads too."""
     if not room_row:
         return False
-    if str(room_row.get("merged") or "").strip().lower() in _places.TRUE_TAGS:
+    if _mergetruth.is_merged(room_row):
         return False
     cid8 = str(room_row.get("cid") or room_row.get("room_id") or "")[:8]
     if recommended_cid and cid8 and recommended_cid != cid8:
@@ -343,7 +344,7 @@ def project_locks(rows):
     for room in rows:
         status = str(room.get("status") or "")
         cid8 = str(room.get("cid") or "")[:8]
-        done = str(room.get("cid") or "") in over or str(room.get("merged") or "").strip().lower() in _places.TRUE_TAGS
+        done = str(room.get("cid") or "") in over or _mergetruth.is_merged(room)
         # a room the rig stopped because its task was parked (`review.parkhold`) or abandoned holds nothing whatever its state: ef420d6f, paused by the
         # `attempts` park at 00:35, was counted for its whole silent window - and an errored one the same (`places.task_moved_on`).
         moved = status in _knobs.TROUBLED_STATES and _places.task_moved_on(_records.peek_goal(str(room.get("cid") or ""), _knobs.GOAL_DIR))

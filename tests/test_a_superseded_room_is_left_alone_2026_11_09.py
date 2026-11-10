@@ -187,3 +187,21 @@ def test_a_record_with_review_rounds_max_rounds_gets_no_reviewer_and_one_owner_p
     assert len(notes) == 1, "one card for the owner, not one per pass"
     assert start.rounds_cap_why(dict(row, review_rounds=config.REVIEW_ROUNDS_MAX - 1)) == ""
     assert start.rounds_cap_why(dict(row, review_ok=True)) == "", "an approval that holds is not capped: the merge question goes on"
+
+
+# The ratchet (2026-11-10): "this attempt was replaced" is read in ONE place, `places.superseded_why`. A raw `x.get("superseded_by")` is
+# allowed only in the owner, where goal-watch keeps its own "told" marker, and where a reader names the replacing id after asking the owner.
+SUPERSEDED_READS_ALLOWED = {
+    "devtools-stacks/rig-core/rigcore/common/places.py": 1,         # the owner
+    "devtools-stacks/studio-bridge/goal-watch.py": 2,               # the `superseded_told` marker, after superseded_why said yes
+    "devtools-stacks/rig-core/rigcore/superseded.py": 1,            # names the replacing id, after superseded_why said yes
+}
+
+
+def test_no_reader_of_superseded_by_but_places():
+    from test_merged_readers_read_the_one_truth_2026_10_22 import key_reads
+    found = key_reads("superseded_by")
+    extra = {f: n for f, n in found.items() if n > SUPERSEDED_READS_ALLOWED.get(f, 0)}
+    assert not extra, "a raw read of `superseded_by` - ask places.superseded_why(row) instead: %s" % extra
+    fell = {f: (n, found.get(f, 0)) for f, n in SUPERSEDED_READS_ALLOWED.items() if found.get(f, 0) < n}
+    assert not fell, "fewer raw reads than allowed - lower SUPERSEDED_READS_ALLOWED: %s" % fell

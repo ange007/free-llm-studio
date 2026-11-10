@@ -14,6 +14,9 @@ import re
 import time
 from datetime import datetime, timezone
 
+import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.places as _places
+
 MARK = "-pv-"
 DEFAULT_HOURS = 6.0
 DEFAULT_CAP = 6
@@ -54,9 +57,9 @@ def finished_reason(row, card, pv, now=None, hours=DEFAULT_HOURS):
     now = time.time() if now is None else now
     if not row:
         return "the room's record is gone"
-    if row.get("merged"):
+    if _mergetruth.is_merged(row):
         return "merged"
-    if row.get("parked") or row.get("superseded_by") or not row.get("branch"):
+    if row.get("parked") or _places.superseded_why(row) or not row.get("branch"):
         return "the branch is parked, superseded or gone"
     if (card or {}).get("state", "open") == "open":
         return ""

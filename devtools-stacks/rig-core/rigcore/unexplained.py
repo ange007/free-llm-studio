@@ -16,6 +16,7 @@ end those), is handled by the same hourly pass that ends stale rooms (`room-supe
 
 Host-safe: panel rows (`/api/dash/rooms`), goal records and three injected calls, nothing else."""
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.roomgc as _roomgc
 import rigcore.records as _records
@@ -59,7 +60,7 @@ def unexplained_candidates(rows, goals, now, minutes=UNEXPLAINED_MIN, close_h=CL
             continue
         step = row.get("last_step")
         held = goals.get(_short_cid(row.get("cid"))) or {}
-        if step is None or _places.pause_why(held, step, {"merged": row.get("merged")}):
+        if step is None or _places.pause_why(held, step, {"merged": _mergetruth.is_merged(row)}):
             continue
         silent = (now - float(step)) / 60.0
         if silent < minutes or _has_successor(row, rows, goals):

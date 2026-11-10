@@ -58,7 +58,9 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.infraend as _infraend  # noqa: E402  - the one answer to "was this error the lane's or the gateway's"
-import rigcore.common.lastevent as _lastevent  # noqa: E402  - the one reader of a room's end (a host stop is not a failure)
+import rigcore.common.lastevent as _lastevent  # noqa: E402
+import rigcore.common.mergetruth as _mergetruth  # noqa: E402  - the one reading of "merged"  - the one reader of a room's end (a host stop is not a failure)
+import rigcore.common.places as _places  # noqa: E402  - the one room list (every page)
 import rigcore.common.secretmask as _secretmask  # noqa: E402
 import rigcore.common.basebranch as _basebranch  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
@@ -549,7 +551,7 @@ def follow_up(task, cid, created, meta, goals):
     if later:
         _, other, info = min(later, key=lambda item: item[0])
         peer = goals.get(other) or {}
-        result = ("merged" if peer.get("merged") else
+        result = ("merged" if _mergetruth.is_merged(peer) else
                   "running" if info.get("status") == "running" else
                   "ended with outcome " + str(peer.get("outcome") or "none"))
         return {"retried": True, "room": other[:8], "lane": info.get("lane"), "result": result}
@@ -557,7 +559,7 @@ def follow_up(task, cid, created, meta, goals):
     if rounds:
         last = rounds[-1]
         return {"retried": False, "fix_rounds": len(rounds), "lane": last.get("lane"),
-                "result": "merged" if row.get("merged") else "still open"}
+                "result": "merged" if _mergetruth.is_merged(row) else "still open"}
     return {"retried": False, "result": "nothing yet"}
 
 
@@ -692,10 +694,11 @@ def build_record(cid, meta, goal, events, spend, stats, goals=None, rooms_meta=N
     commits = (stats or {}).get("commits")
     if commits is None and goal.get("committed") is not None:
         commits = 1 if goal["committed"] else None
-    if goal.get("merged"):
+    merged = _mergetruth.is_merged(goal)
+    if merged:
         commits = commits if commits is not None else 1
     reasons = ending_reasons(status, goal, commits, digest)
-    if not reasons or (goal.get("merged") and "unsafe-action" not in reasons):
+    if not reasons or (merged and "unsafe-action" not in reasons):
         return None
     task, project = meta.get("task") or goal.get("task"), meta.get("project") or goal.get("project")
     edges = (digest or {}).get("user_messages") or []
@@ -874,7 +877,7 @@ def run_pass(days=DAYS, force=False, dry_run=False, rooms=None, path=None, only=
     goals = goal_rows()
     if rooms is None:
         try:
-            rooms = http_json("/api/conversations/search?limit=100").get("items") or []
+            rooms = _places.every_room(lambda params: http_json("/api/conversations/search?" + urllib.parse.urlencode(params)))
         except Exception as error:                                 # noqa: BLE001
             say("room-failures: could not list rooms: %s" % str(error)[:100])
             rooms = []

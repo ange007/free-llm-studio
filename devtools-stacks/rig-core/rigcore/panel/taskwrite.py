@@ -14,6 +14,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
+import rigcore.common.places as _places
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
 import rigcore.common.text as _text
@@ -480,7 +481,7 @@ def close_carried_stage0s_once():
         sha, task = _parked.carried_sha(row), str(row.get("task") or "")
         project = str(row.get("project") or (row.get("projects") or [""])[0] or "")
         if (not task or not project or not sha or row.get("carried_ok") is not True or not _parked.is_carried(row, {task})
-                or _mergetruth.is_merged(row) or row.get("superseded_by") or row.get("review_of")):
+                or _mergetruth.is_merged(row) or _places.superseded_why(row) or row.get("review_of")):
             continue
         tags = {"source": "panel-dispatch", "task": task, "project": project, "carriedok": "true", "reviewokhead": sha,
                 "mergewhy": str(row.get("merge_why") or ""), "reviewverdict": str(row.get("review_verdict") or ""),

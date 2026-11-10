@@ -16,6 +16,7 @@ import time
 import rigcore.actions.result as _result
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.settings as _settings
 import rigcore.common.sharedmap as _sharedmap
@@ -190,7 +191,7 @@ def ensure_consumers(cid, row=None):
 def _ensure_consumers(cid, row):
     how = check_mode()
     row = row if row is not None else (_records.recall_goal(cid) or {})
-    if how == OFF or not row.get("branch") or row.get("merged") or row.get("parked") or row.get("review_of"):
+    if how == OFF or not row.get("branch") or _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of"):
         return None
     libs = [p for p in _records.row_projects(row) if _records.is_library_project(p)]
     head = str(_git.branch_head(cid, libs[0]) if libs else "")
