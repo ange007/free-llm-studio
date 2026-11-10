@@ -6,7 +6,7 @@ stand for every page: the inbox's state, next actor and room, the task list's ro
 before step 4 lets a page read the snapshot.
 
 The pages are cached (up to 120 s) and read inputs of their own a moment apart, so a page can say what the model said a few builds ago: each build's
-answers are kept for WINDOW_S (`remember`), and a page whose answer the model gave within that window is the page reading an earlier moment,
+answers are kept for WINDOW_S (`remember_build`), and a page whose answer the model gave within that window is the page reading an earlier moment,
 not a disagreement (`drop_timing`): each page (the inbox's state, next actor, code and room; the task list's room) is compared with the model
 at any one build of the window, so the count measures two rules disagreeing (2026-11-10: about 1,000 of 2,522 standing episodes in a week
 were state/code pairs that flipped within minutes).
@@ -59,7 +59,7 @@ def model_answer(task):
     return {"state": task["state"], "next_actor": task["next_actor"], "code": task["reason"]["code"], "room": task["holder"][:8], "dash_room": task["holder"][:8]}
 
 
-def remember(recent, snapshot, keep_s=WINDOW_S):
+def remember_build(recent, snapshot, keep_s=WINDOW_S):
     """Keep this build's answers in `recent` (`[(at, {key: answer})]`, updated in place), dropping builds older than `keep_s`."""
     recent.append((float(snapshot["at"]), {key: model_answer(task) for key, task in snapshot["tasks"].items()}))
     recent[:] = [(at, answers) for at, answers in recent if at >= float(snapshot["at"]) - keep_s]

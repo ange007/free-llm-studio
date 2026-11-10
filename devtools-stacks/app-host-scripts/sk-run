@@ -502,7 +502,6 @@ fi
 TEST_ENV="-e APP_ENV=testing -e BACKUP_NOTIFICATION_EMAIL=tests@example.com \
   -e DB_USERNAME=$app -e DB_PASSWORD=$app -e DB_DATABASE=$TEST_DB"
 
-app_lib_deps_setup
 [ -z "$LIB_SPEC" ] || lib_overlay_setup
 
 run() {

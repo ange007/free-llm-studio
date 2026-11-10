@@ -92,7 +92,7 @@ def shadow_pass(folder, snapshot, memory, pages, say=print):
     """Read the pages, log the tasks on which the model answers otherwise. `pages()` returns what `shadow.read_pages` does."""
     recent = memory.setdefault("shadow_recent", [])
     if not recent or recent[-1][0] != float(snapshot["at"]):
-        _shadow.remember(recent, snapshot)
+        _shadow.remember_build(recent, snapshot)
     diffs, timing = _shadow.drop_timing(_shadow.diff_answers(snapshot, _shadow.page_answers(pages())), recent)
     count = _shadow.log_new_differences(folder, diffs, memory.setdefault("shadow_last", {}), snapshot["at"], snapshot["build"], say)
     standing = _shadow.standing_count(diffs, memory.setdefault("shadow_age", {}))
@@ -120,7 +120,7 @@ def run_producer(env=None, folder=_publish.STATE_DIR, interval=INTERVAL_S, gap=M
             notify("WATCHDOG=1\nSTATUS=build %d, %d ms, %d tasks, %d standing finding(s)" % (snapshot["build"], snapshot["built_ms"], len(snapshot["tasks"]),
                                                                                         len(_invariants.standing(snapshot["violations"]))))
             try:                                                 # what is only watched never fails a build
-                _shadow.remember(memory.setdefault("shadow_recent", []), snapshot)
+                _shadow.remember_build(memory.setdefault("shadow_recent", []), snapshot)
                 log_dry_acts(folder, snapshot, memory.get("prev"), memory, say)
                 if clock() - shadow_at >= _shadow.SHADOW_EVERY_S:
                     shadow_at = clock()

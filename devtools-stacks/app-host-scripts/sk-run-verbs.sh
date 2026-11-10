@@ -129,6 +129,7 @@ verb_npm() {
           docker compose $COMPOSE_FILES restart ssr >/dev/null 2>&1 && \
           echo 'ssr restarted, so it serves the bundle that was just built' || true; }"
     else
+      app_lib_deps_setup
       run docker compose $COMPOSE_FILES run --rm app npm run "${arg:-test}"
     fi
 }
@@ -232,6 +233,7 @@ verb_unit() {
     if is_component "$app"; then
       tool_run "$app" npx --no-install vitest run "$arg"
     else
+      app_lib_deps_setup
       run docker compose $COMPOSE_FILES run --rm app npx --no-install vitest run "$arg"
     fi
 }
@@ -306,7 +308,8 @@ lib_overlay_setup() {
 # (tool_mounts): a canonical library checkout that keeps no install of its own (no node_modules, or an empty one) gets its `nodedeps_<name>`
 # volume, read-only, with a tmpfs over its vite cache. 2026-11-10: kontrl's unit runs vue-edit-form-inputs' own suite (`npm test --prefix
 # ../components/vue-edit-form-inputs`), whose canonical node_modules is an empty directory: its config did not load, exit 1 and no test named,
-# on the base and with every branch. The library a consumer check mounts (lib_overlay_setup) is that function's, not this one's.
+# on the base and with every branch. The library a consumer check mounts (lib_overlay_setup) is that function's, not this one's. Called by the
+# verb once it has accepted its arguments (a refused call runs nothing).
 app_lib_deps_setup() {
   [ "$APP_KIND" = application ] || return 0
   case "$verb" in npm) [ "${arg:-test}" != build ] || return 0 ;; unit) : ;; *) return 0 ;; esac

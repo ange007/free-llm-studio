@@ -60,14 +60,14 @@ def test_the_inbox_room_is_the_task_lists_room_when_the_model_named_it():
 
 
 def _snap(at, state, holder):
-    return {"at": at, "tasks": {"%s/%s" % (PROJECT, TASK): {"state": state, "next_actor": "rig", "reason": {"code": state}, "holder": holder,
+    return {"at": at, "rooms": {}, "tasks": {"%s/%s" % (PROJECT, TASK): {"state": state, "next_actor": "rig", "reason": {"code": state}, "holder": holder,
                                                               "holder_rule": "d"}}}
 
 
 def test_a_page_that_says_what_the_model_said_a_build_ago_is_timing_not_a_difference():
     recent = []
     for at, state in ((1000.0, "queued"), (1020.0, "queued"), (1040.0, "working")):
-        shadow.remember(recent, _snap(at, state, LIVE))
+        shadow.remember_build(recent, _snap(at, state, LIVE))
     now = _snap(1040.0, "working", LIVE)
     late = {"%s/%s" % (PROJECT, TASK): {"state": "queued", "next_actor": "rig", "code": "queued", "room": LIVE[:8], "dash_room": LIVE[:8]}}
     real, timing = shadow.drop_timing(shadow.diff_answers(now, late), recent)
@@ -76,5 +76,5 @@ def test_a_page_that_says_what_the_model_said_a_build_ago_is_timing_not_a_differ
     real, timing = shadow.drop_timing(shadow.diff_answers(now, other), recent)
     assert len(real) == 1 and timing == [], "a room the model never named in the window is a disagreement"
     assert shadow.drop_timing(shadow.diff_answers(now, {}), recent)[0], "a task no page lists is never timing"
-    shadow.remember(recent, _snap(1040.0 + shadow.WINDOW_S + 1, "working", LIVE))
+    shadow.remember_build(recent, _snap(1040.0 + shadow.WINDOW_S + 1, "working", LIVE))
     assert [at for at, _a in recent] == [1040.0 + shadow.WINDOW_S + 1], "a build older than the window is forgotten"
