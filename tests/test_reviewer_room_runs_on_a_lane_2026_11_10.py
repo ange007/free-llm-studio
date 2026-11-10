@@ -20,6 +20,15 @@ def test_other_lanes_never_include_a_public_name(ind):
     assert ind._other_lanes(tiers, ind.REVIEW_POOL) == ["code", "fast"]
 
 
+def test_other_lanes_never_include_a_lane_a_room_key_may_not_call(ind):
+    """ede67fab and c75d0f96 started on `lead` (refused to a room key: LEAD_CALLERS) when the agent pool was headed by the author's model."""
+    tiers = [row("review", "openai/Qwen3.8-27B"), row("lead", "gemini/gemini-3.7-flash"), row("plan-paid", "x/y"), row("last-chance", "x/z"),
+             row("review-static", "x/s"), row("code-fb1", "x/c"), row("fast", "x/f")]
+    assert ind._other_lanes(tiers, ind.AGENT_POOL) == ["fast"]
+    pick = ind.choose_reviewer_lane("openai/Qwen3.8-27B", tiers, INDEX, pool=ind.AGENT_POOL)
+    assert pick["lane"] not in ("lead", "plan-paid", "last-chance", "review-static")
+
+
 def test_a_pool_headed_by_the_author_falls_to_another_lane_not_a_public_name(ind):
     tiers = [row("review", "openai/Qwen3.8-27B"), row("google:gemini-3.7-flash", "gemini/gemini-3.7-flash")]
     pick = ind.choose_reviewer_lane("openai/Qwen3.8-27B", tiers, INDEX)

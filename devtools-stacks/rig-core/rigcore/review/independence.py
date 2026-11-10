@@ -269,12 +269,13 @@ def _paid(tiers, lane):
 
 
 def _other_lanes(tiers, pool):
-    """Gateway lanes outside `pool`, in gateway order: a lane's own name, never a `-fbN` link of another and never a public name
-    (`<account>:<model>`, a deployment: a room on it has no chain behind it, 42 of 49 lane failures in an hour, room 955edbbf)."""
+    """Gateway lanes outside `pool`, in gateway order, that a ROOM may be put on: `ladder.routable` (a plain lane name that is not the paid, last-chance or
+    presiding lane - `lead` is refused to a room key by the gateway, LEAD_CALLERS), never a `-fbN` link of another, never a public name (`<account>:<model>`,
+    a deployment with no chain behind it). Measured 2026-11-10: rooms 955edbbf (`google:...`), ede67fab and c75d0f96 (`lead`) were started on such names."""
     seen = []
     for row in (tiers or []):
         alias = str(row.get("alias") or "")
-        if alias and alias not in pool and alias not in seen and _ladder.base_lane(alias) == alias and ":" not in alias:
+        if alias and alias not in pool and alias not in seen and _ladder.base_lane(alias) == alias and _ladder.routable(alias) == alias:
             seen.append(alias)
     return seen
 
