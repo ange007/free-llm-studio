@@ -349,14 +349,22 @@ def failing_marks(rows, found, model, now, rules, report):
         info = (found.get("lanes") or {}).get(lane) or {}
         seen = sorted([(t, True) for t, _d in info.get("ok") or [] if now - rules["window"] <= t <= now]
                       + [(t, False) for t in info.get("fail") or [] if now - rules["window"] <= t <= now])
+        streak = int(rules.get("streak") or 0)
+        on =[row for row in rows if lane_of(row.get("model_name")) == lane]
+        was = any(_adapt(row).get("failing") for row in on)
+        if streak and len(seen) < streak and rules.get("streak_window") and (seen or was):
+            # a lane asked seldom: the hour cannot hold a streak, so its last `streak` calls over the longer window are the evidence, when they all failed (anything else is judged as the hour was).
+            # Old calls alone mark nothing (a call in the hour says the head is still asked); they only keep a mark that stands
+            longer = sorted([(t, True) for t, _d in info.get("ok") or [] if now - rules["streak_window"] <= t <= now]
+                            + [(t, False) for t in info.get("fail") or [] if now - rules["streak_window"] <= t <= now])[-streak:]
+            if len(longer) == streak and not any(ok for _t, ok in longer):
+                seen = longer
         answered = len([1 for _t, ok in seen if ok])
         failed = len(seen) - answered
         late = len([1 for t in info.get("timeouts") or [] if now - rules["window"] <= t <= now])
         horizon = max(rules["window"], rules.get("timeout_window") or 0.0)         # the timeout leg reads a longer window: an hour of a lane's calls is too few to be sure of a share
         spell = (len([1 for t in info.get("timeouts") or [] if now - horizon <= t <= now]),
                  len([1 for t, _d in info.get("ok") or [] if now - horizon <= t <= now]) + len([1 for t in info.get("fail") or [] if now - horizon <= t <= now]))
-        on =[row for row in rows if lane_of(row.get("model_name")) == lane]
-        was = any(_adapt(row).get("failing") for row in on)
         age = now - max([float(_adapt(row).get("failing_at") or 0) for row in on])
         verdict = failing_verdict(was, answered, failed, rules, age, [ok for _t, ok in seen], late, spell)
         if verdict == was:

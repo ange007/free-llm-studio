@@ -25,7 +25,7 @@ def _number(value, default, low, high=None):
 
 
 def head_failing_rules(pol):
-    """The numbers that say a head fails its calls: `{"answered_min", "restore_margin", "min_calls", "window", "dwell", "max_age", "streak", "timeout_max", "timeout_window"}` (window, dwell, max_age and
+    """The numbers that say a head fails its calls: `{"answered_min", "restore_margin", "min_calls", "window", "dwell", "max_age", "streak", "streak_window", "timeout_max", "timeout_window"}` (window, dwell, max_age and
     timeout_window in seconds; `timeout_max` 0 = no timeout leg; `timeout_window` the span of a lane's calls that leg reads, 0 = the window alone)."""
     own = (pol or {}).get("head_failing")
     own = own if isinstance(own, dict) else {}
@@ -37,6 +37,7 @@ def head_failing_rules(pol):
         "dwell": 60.0 * _number(own.get("dwell_minutes"), _settings.HEAD_FAILING_DWELL_MINUTES, 0.0),
         "max_age": 3600.0 * _number(own.get("max_age_hours"), _settings.HEAD_FAILING_MAX_AGE_HOURS, 0.0),
         "streak": int(_number(own.get("streak"), _settings.HEAD_FAILING_STREAK, 1.0)),
+        "streak_window": 3600.0 * _number(own.get("streak_hours"), _settings.HEAD_FAILING_STREAK_HOURS, 0.0),
         "timeout_max": _number(own.get("timeout_max"), _settings.HEAD_FAILING_TIMEOUT_MAX, 0.0, 1.0),
         "timeout_window": 3600.0 * _number(own.get("timeout_hours"), _settings.HEAD_FAILING_TIMEOUT_HOURS, 0.0),
     }

@@ -322,6 +322,10 @@ HEAD_FAILING_MAX_AGE_HOURS = 6
 # head. With fewer calls than that, its last HEAD_FAILING_STREAK calls all failing (and under SERVED_MIN_ANSWERED of the window answered) mark it too; the last
 # HEAD_FAILING_STREAK all answering (at the restore share, after the dwell) clear it. A lane with SERVED_MIN_ATTEMPTS calls in the window is judged by its share alone.
 HEAD_FAILING_STREAK = 2
+# ...and a lane asked only a few times a day (a lead lane's head gets 2 to 8 calls a day) has fewer than HEAD_FAILING_STREAK calls in any hour, so the hour could never mark it and the mark was
+# let go at HEAD_FAILING_MAX_AGE_HOURS: measured 2026-11-10, a head with 0 of 8 and 0 of 6 calls answered on two days headed `lead` again. With fewer than the streak in the hour, its last
+# HEAD_FAILING_STREAK calls over this many hours are read instead (the spend log holds a day); the mark is let go at max age only when that window has no streak of failures either.
+HEAD_FAILING_STREAK_HOURS = 24
 # ...and a head that answers but runs out its time on too many of the rest is failing as well (policy `head_failing.timeout_max`; 0 turns the leg off): with
 # SERVED_MIN_ATTEMPTS calls in the window, the Wilson lower bound of the share that ran out their time with no answer (a stream with no first token by its row's
 # timeout, a timeout, a call held until the client hung up) over this. 0.10, under the time-box's cut share (TIMEBOX_MAX_CUT_SHARE, 0.15) on purpose: a cut here costs the whole timeout, and measured 2026-11-03 on one gateway a head cut on 14 to 18 percent of its calls never had a bound over 0.15 (0.112 over 12 h of 368 calls, 0.150 over 24 h of 836) and led its lanes all day; at 0.10 the replay of the day marked it for 8 to 11 of 12 h and left healthy busy heads (1 to 2 percent) alone. One number for how often a head may be cut before its answer starts is no longer shared with the box:
