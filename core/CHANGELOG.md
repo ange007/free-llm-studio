@@ -3,6 +3,19 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-10 — the catalogue says who each row is and what it costs
+
+A reader with no gateway module (the rig's panel host: `identity` needs the rating matcher, which reads the gateway's stores) kept its own copy of the
+model-name rules (`modelident`), and its price rule of the account's state (`settled_free`). Measured 2026-11-10 on the reference gateway: the panel's
+key and the core's `model_key` differed on 185 of 2668 catalogue rows (a snapshot, a `:tag`, a size read as a precision), and its price rule on the
+subscription's 0x models and the flag-beside-a-price rows the planner already settles by `identity.price_class`.
+
+* `litellm/catalogue_stamp.py` writes two keys beside every catalogue row: `identity` (`product`, `line`, `family` from `identity.model_key`, and `name`,
+  `rating_match.display_name`: no vendor directory, `:tag` or `-free`) and `price_class` (`class`, `source` from `modelplan.quota.row_class`, the learned
+  kinds and the owner's free accounts read). A row nothing can judge is stamped `unknown`. `model-catalog` stamps all it writes, `provider-discover`
+  stamps in `carry_over` (all three of its writes), so a row either adds is stamped by the other's next pass.
+* The family is the key rows of different providers are one model by; the product is one deployment.
+
 ## 2026-11-10 — one policy loop: the policy writers are stages of `model-policy`, one write and one plan per pass
 
 Measured 2026-11-07..10 on the reference gateway: ten timers ran the eight tools that write `providers.yaml` or ask the planner (quota-watch and

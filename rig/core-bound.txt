@@ -31,6 +31,7 @@ core/litellm/cache_share.py
 core/litellm/caller_classes.py
 core/litellm/callers.py
 core/litellm/capability_carry.py
+core/litellm/catalogue_stamp.py
 core/litellm/chain-audit
 core/litellm/identity-shadow
 core/litellm/chain_deadline.py

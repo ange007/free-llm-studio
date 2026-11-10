@@ -110,6 +110,20 @@ def canon(model_id):
     return s.strip("-")
 
 
+_FREE_TAIL = re.compile(r"-free$")
+
+
+def display_name(model_id):
+    """The id as a person reads it: lower case, no vendor directory, no `~`, no `:tag`, no `-free` (a snapshot stays: it says which version). The name a
+    table shows for a model whose rows are several ids (`x` and `x:free`); never an identity (`identity.model_key` is)."""
+    name = str(model_id or "").lower().strip().lstrip("~").rsplit("/", 1)[-1].split(":", 1)[0]
+    while True:
+        shorter = _FREE_TAIL.sub("", name)
+        if shorter == name or not shorter:
+            return name
+        name = shorter
+
+
 def flat(s):
     return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 

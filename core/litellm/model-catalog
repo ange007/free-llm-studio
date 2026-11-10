@@ -53,6 +53,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
 import lane_policy                                                # noqa: E402  (`paid:` may be implied by `lanes:`)
 import provider_map                                               # noqa: E402  (which headers an endpoint requires: `serving_headers`)
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
+import catalogue_stamp                                           # noqa: E402  (who each row is and what it costs, written beside it)
 import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 
 ENV ="/etc/litellm/.env"
@@ -582,6 +583,7 @@ def main():
         # a basket carried from the last catalogue was rated when it was filed: rate it again with today's index and matcher
         for basket in sorted(set(catalog) - listed):
             rerated[basket] = rating_match.rerate(catalog[basket], _matcher(quality))
+        catalogue_stamp.stamp(catalog, pol.get("free_providers"))
         built = {"policy": pol, "errors": errors,
                  "counts": {k: len(v) for k, v in catalog.items()},
                  "models": catalog}

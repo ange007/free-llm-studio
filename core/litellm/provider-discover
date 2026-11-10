@@ -48,6 +48,7 @@ import lane_policy                                              # noqa: E402  (`
 import provider_map                                            # noqa: E402  (the one reader of the provider registry, the host overlay included)
 import identity                                                # noqa: E402  (what a model costs: the one rule the planner reads too)
 import gateway_store                                            # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
+import catalogue_stamp                                         # noqa: E402  (who each row is and what it costs, written beside it)
 import listing_price                                           # noqa: E402  (what a listing says a model costs, in either of its shapes)
 try:
     import rating_match                                        # noqa: E402
@@ -209,6 +210,7 @@ def rating_matcher():
 def carry_over(catalogue):
     """Fill the capabilities each provider left empty from the same model elsewhere (`capability_carry`) and write what was carried per
     basket beside the enrichment record (`enriched.<basket>.inherited`). Returns the counts, or None when the matcher or the module is missing."""
+    catalogue_stamp.stamp(catalogue.get("models") or {}, host_policy().get("free_providers"))      # a row this run adds or fills is stamped with the rest
     matcher = rating_matcher()
     if matcher is None:
         return None
