@@ -38,3 +38,18 @@ def test_an_error_answer_is_not_kept_and_a_missing_or_old_file_seeds_nothing(mon
 def test_a_value_json_cannot_hold_does_not_break_the_build(monkeypatch, tmp_path):
     _panel(monkeypatch, tmp_path)
     assert pa._keep_now({"at": {1, 2}}) == {"at": {1, 2}}          # `default=str` writes it; the build's answer is returned either way
+
+
+def test_the_proposed_badge_is_read_in_the_build_and_not_on_every_request(monkeypatch, tmp_path):
+    fake = _panel(monkeypatch, tmp_path)
+    kept = {}
+    fake.cached_warm = lambda key, ttl, produce: kept[key] if key in kept else kept.setdefault(key, produce())
+    fake._rigcore_now = SimpleNamespace(now_answer=lambda *args: {"rooms": 2}, failed_units_here=lambda: [])
+    fake.MIRROR, fake.AUTODISPATCH_STATE = "", ""
+    asked = []
+    monkeypatch.setattr(pa._proposed, "proposed_count", lambda: asked.append(1) or 7)
+    monkeypatch.setattr(pa, "task_holds_listed", lambda: [])
+    assert pa.panel_now() == {"rooms": 2, "proposed": 7, "holds": []}
+    pa.panel_now()
+    pa.panel_now()
+    assert len(asked) == 1

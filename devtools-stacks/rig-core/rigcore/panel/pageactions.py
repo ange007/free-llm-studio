@@ -239,15 +239,20 @@ def panel_now():
     """
     if _legacy_panel._rigcore_now is None:
         return {"error": "rigcore.panel.now is not installed on this host: " + _legacy_panel.RIGCORE_NOW_WHY}
-    answer = _legacy_panel.cached_warm("panel_now", 15, lambda: _keep_now(_legacy_panel._rigcore_now.now_answer(
-        {"rooms": _dash_rooms.dash_rooms, "tasks": _dash_tables.dash_tasks, "queues": _dash_tables.dash_queues, "health": _throughput.dash_health,
-         "units": _legacy_panel._rigcore_now.failed_units_here, "marks": _throughput.throughput_audit_marks,
-         "asks": bridge_asks, "deciding": deciding_now, "automerge": lambda: automerging_now(),
-         "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
-         "goals": lambda: _rooms.cause_stores()[0],            # the goal records, read once per 5 s: the merges auto-merge has scheduled
-         "packcards": owner_pack_cards},                              # the toolchain packs to admit: counted on the badge as the inbox counts them
-        _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE)))
-    return dict(answer, holds=task_holds_listed(), proposed=_proposed.proposed_count()) if isinstance(answer, dict) else answer      # `proposed`: the top bar's badge on the Proposals page
+    def build():
+        answer = _legacy_panel._rigcore_now.now_answer(
+            {"rooms": _dash_rooms.dash_rooms, "tasks": _dash_tables.dash_tasks, "queues": _dash_tables.dash_queues, "health": _throughput.dash_health,
+             "units": _legacy_panel._rigcore_now.failed_units_here, "marks": _throughput.throughput_audit_marks,
+             "asks": bridge_asks, "deciding": deciding_now, "automerge": lambda: automerging_now(),
+             "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
+             "goals": lambda: _rooms.cause_stores()[0],            # the goal records, read once per 5 s: the merges auto-merge has scheduled
+             "packcards": owner_pack_cards},                              # the toolchain packs to admit: counted on the badge as the inbox counts them
+            _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE)
+        if isinstance(answer, dict):                                  # `proposed`: the top bar's badge on the Proposals page. Read here, in the build, not per request: its read is
+            answer = dict(answer, proposed=_proposed.proposed_count())    # ~5 s once its own cache lapses, and every request after that paid it (2026-11-10)
+        return _keep_now(answer)
+    answer = _legacy_panel.cached_warm("panel_now", 15, build)
+    return dict(answer, holds=task_holds_listed()) if isinstance(answer, dict) else answer
 
 
 def task_holds_listed():
