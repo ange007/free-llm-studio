@@ -29,3 +29,11 @@ literals through slice s04.
 
 ## Rules for every slice
 - Tests run only in the 109/105 slots, never locally. Each slice deploys alone; the replacement deletes what it replaces.
+
+## Outcome (2026-11-10)
+
+Rig side done: `rig-run` takes any `(verb, auth provider)` pair the registry's `adapter.signin.verbs` names (no `copilot-*` verb in its code,
+the lock is `signin-start-<provider>.lock`), and `rig-api` builds its exact-match allow-list from the same table, so a second sign-in provider
+is registry data alone (tests/test_signin_table_is_the_registrys.py runs rig-run against a stub helper). `grep -i copilot` over
+devtools-stacks/litellm and host-scripts leaves the helper's own name (`copilot-signin`) and comments. The `discover: copilot` keyword is read
+only by the core's `provider-discover`; it moves with `free-llm-core-2026-11-10-the-core-tools-write-through-filestore`.

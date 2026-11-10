@@ -267,3 +267,18 @@ No owner may branch on a provider, model or project name.
 Moved onto filestore: the panel's notices-read state (`panel.notices`), the bridge users file (`panel.settings`), the demo state
 (`panel.mcp_demos`), rig-autodispatch's last decision and state (write and read). `tests/persisted-writes-ratchet.json` lowered by 12
 (those four files leave it). Still open: steps 6-11 as listed (258 sites, most in core, the app host and the hypervisor scripts).
+
+## Progress (2026-11-10, batch 2)
+
+`tests/persisted-writes-ratchet.json` 258 -> 177 (the installed tree scanned 266: rig-baseline-follow and rig-opencode had come in unbaselined).
+89 rig sites now go through filestore: every tmp + replace JSON state of the 109/serv1/105 host scripts (canvas-watch, mega-revert-watch,
+model-watch-notify, rig-gateway-watch, rig-idle-alarm, shared-checkout-write-watch, site-watch, rig-apphost-guard, rig-baseline-follow,
+rig-host-memory, rig-inventory-local x2, rig-opencode, rig-overseer state and key file (0600 from the temp file on), rig-vhost-nfs-guard,
+rig-worktree-gc, shared-perms-guard x2, sk-worktree-rooms, pilot-room-flag, project-brief, project-map, project-notes-publish,
+project-shapes, oh-hooks-apply, oh-topology-skill), the app host's projects-root-watch, sk-demo.py, sk-mem and slotenv's slot meta, the hook
+state of big-read-guard / dedupe-reads / obs-cap-guard and git-guard's hook files (filestore.py now ships beside the hooks: rig-ship target,
+the stale Oct 7 copy there is replaced), oh-model-bench's result, and the panel's provider request, task-close outcome and worktree `.git`
+pointer. Every file still counted has its reason in the ratchet's `why` (120 rig sites: streams and journals, create-only `x` opens, the slot
+engine's own locks, the notifiers that must work without the shared libs, the hypervisor's self-contained backup/self-update, sandbox and
+container code with no filestore, installers; 57 core sites point at `free-llm-core-2026-11-10-the-core-tools-write-through-filestore`).
+Not done: step 7 (task files: one parser/writer), step 8 (env/rig.conf writers), step 10 (panel reads), step 11 (strict, baseline 0).

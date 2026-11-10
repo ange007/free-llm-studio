@@ -28,3 +28,10 @@ is display only and does not duplicate it.
 
 ## Rules for every slice
 - Tests run only in the 109/105 slots, never locally. Each slice deploys alone; the replacement deletes what it replaces.
+
+## Outcome (2026-11-10)
+
+1. `rigcore/gateway.py` has no prefix guess left: `litellm_tiers` reads each deployment's `model_info.price_class` (`ladder.deployment_class`).
+2. `/providers` shows each entry's adapter keys as chips in the card's details (`provider_state.adapter_chips`, carried as `row.adapter`): the
+   reason is the key's `<key>_source`, else its own `why`/`source`/`note`, else a short form of its value; the page words every live key in
+   Ukrainian and English (`ad_<key>`); an entry with no adapter shows none (tests/test_providers_adapter_chips_2026_11_10.py).

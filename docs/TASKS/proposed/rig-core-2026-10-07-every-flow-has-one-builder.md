@@ -287,3 +287,18 @@ create site already holds (`dispatch.py`; `canvas.py`'s two hits are the sandbox
 smoke test). Still open: step 6 (`panel.brief.worker_brief` beside `prompts`), step 7 (`openhands/oh-subagents/` is written by
 `stacks-backup` from the live `/root/oh-subagents` and read by `oh-provision`, so dropping the twin needs the direction of that flow
 decided first), step 8 (strict guard).
+
+## Progress (2026-11-10, batch 2)
+
+- Step 6: the worker's steps, the default slice rule and the ASSUMPTIONS line are `rigcore.common.prompts` texts (`worker_steps`,
+  `assumptions_line`, `text_list`); `panel.brief.worker_brief` gathers the facts and renders through them, and `prompts.task_block` (heir, fix
+  round, clean round) now carries the task's ASSUMPTIONS and STEPS too (`gate.check.task_facts` reads both; a record cached without them is
+  read again once). The findings-room literal and one goal rule are still open.
+- Step 7, decided by the operator under the owner's rule "everything on a host is installed from the repo": live `/root/oh-subagents` was
+  md5-equal to the repo on all ten files, so the direction switched with nothing to bring back. `devtools-stacks/oh-subagents/` is the one
+  source (rig-ship installs it, oh-hooks-apply renders the canvas's agents from it), `stacks-backup` no longer copies the live directory into
+  the repo, `oh-provision` lays the same source, and the twin `openhands/oh-subagents/` is deleted (tests/test_subagents_have_one_source_2026_11_10.py).
+- Step 8: `tests/test_flow_builders_ratchet.py` is strict: an owner list per category with a reason per file, no baseline file; comments and
+  docstrings do not count. The spend header has one builder, `rigcore.common.spendmeta` (level 0, so the splitter and the host scripts reach
+  it; `gateway.spend_metadata` is the same function); rig-overseer, the splitter and the dispatcher's read-back use it; canvas-llm-profiles
+  maps a lane through `ladder.lane_model`; rig-overseer, shared-checkout-write-watch and `ai` read their settings through rigconf.
