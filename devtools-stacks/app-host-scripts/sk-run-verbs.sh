@@ -182,7 +182,7 @@ verb_install() {
         case "$nm_owner" in *[!0-9:]*|"") deny "cannot read the owner of $src/node_modules" ;; esac
         TOOL_OWN_DEPS=yes
         TOOL_DOCKER_ARGS="--user $nm_owner -e HOME=/tmp"
-        tool_run "$app" sh -c 'cp package-lock.json /tmp/lock.before && npm install --no-audit --fund=false; rc=$?; cmp -s package-lock.json /tmp/lock.before || { cp /tmp/lock.before package-lock.json; echo "package-lock.json was changed by npm and has been put back: this tree needs more than a relink"; exit 3; }; exit $rc'
+        tool_run "$app" sh -c 'cp package-lock.json /tmp/lock.before && npm install --no-audit --fund=false; rc=$?; cmp -s package-lock.json /tmp/lock.before || { cp /tmp/lock.before package-lock.json; echo "package-lock.json was changed by npm and has been put back: this tree needs more than a relink"; exit 3; }; [ "$rc" -ne 0 ] || sha256sum package-lock.json | cut -d" " -f1 > node_modules/.sk-lock-sha; exit $rc'
       elif [ -f "$src/package-lock.json" ]; then
         if [ -n "${WT_DIR:-}" ] && [ -r "$SLOTENV" ]; then
           nm_cached="$(python3 "$SLOTENV" cache nm-get "$src/package-lock.json" 2>/dev/null || true)"

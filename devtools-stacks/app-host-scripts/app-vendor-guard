@@ -24,6 +24,11 @@ Two checks, one timer (app-vendor-guard.timer, every 5 minutes), nothing in it n
      lock to change or an hour to pass and says nothing a second time. npm drift is told once per lock and left to a person
      (`sk-run refresh-deps <app> --npm --restart`): `npm ci` replaces packages every room and build reads, and a node_modules
      that is newer than its lock breaks no service.
+     A LIBRARY (components/<name>, libs/<name>) whose checkout keeps a node_modules of its own is read the same way: an application's
+     node test run reads that install (sk-run mounts a library's volume only where the checkout keeps none), so one that fell behind its
+     lock turned every consumer red with no failure named (vue-block-builder 2026-11-10: installed 2026-09-02, its lock wanted
+     @vitejs/plugin-vue since 2026-10-22, an owner commit no merge notice followed). It is told once per lock with the repair
+     (`sk-run install <library> tree`) and never repaired by the guard.
   2. RESTART LOOP. For every container of an application stack the restart count is sampled each tick; a rise of
      APP_VENDOR_LOOP_RESTARTS (default 5) within APP_VENDOR_LOOP_MINUTES (default 10) is one critical notice with the
      container's name and the last fatal line of its log (secrets scrubbed), once per incident: the incident ends
@@ -36,7 +41,8 @@ Settings (/etc/rig.conf, environment wins):
 
 Usage:
   app-vendor-guard                  one pass: repair drift, watch restarts, tell the owner (the timer's call)
-  app-vendor-guard check [APP]      read-only: print the drift of every application (or APP), exit 1 on drift
+  app-vendor-guard check [APP]      read-only: print the drift of every application and of every library with an install of its own
+                                    (or APP, a name or `components/<name>`), exit 1 on drift
   app-vendor-guard drift APP [--kind composer|npm]
                                     the drift lines of one application (sk-run refresh-deps reads these), exit 1 on drift
   app-vendor-guard services APP     the compose services whose volumes mount APP's tree, one per line (what a restart touches)
@@ -163,6 +169,40 @@ def npm_drift(tree):
         elif got.get("version") != package.get("version"):
             reasons.append("%s is installed at %s, locked at %s" % (path[path.rindex("node_modules/") + 13:], got.get("version"), package.get("version")))
     return reasons
+
+
+def libraries(root):
+    """{`<components|libs>/<name>`: tree} - a library checkout with a package.json, a package-lock.json and a node_modules of its own that
+    holds something (one with none is read from its volume, which `nodedeps` keeps fresh: nothing to compare here)."""
+    found = {}
+    for group in ("components", "libs"):
+        base = os.path.join(root, group)
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            continue
+        for name in names:
+            tree = os.path.join(base, name)
+            modules = os.path.join(tree, "node_modules")
+            if name.startswith(".") or not os.path.isfile(os.path.join(tree, "package.json")) or not os.path.isfile(os.path.join(tree, "package-lock.json")):
+                continue
+            try:
+                if os.path.isdir(modules) and any(entry != ".cache" for entry in os.listdir(modules)):
+                    found["%s/%s" % (group, name)] = tree
+            except OSError:
+                continue
+    return found
+
+
+def library_step(name, found, signature, record, now):
+    """-> (notice or None, new record). A library's npm drift is told once per lock (a person runs `sk-run install <library> tree`: the guard repairs nothing)."""
+    if not found:
+        return None, {}
+    if record.get("signature") == signature:
+        return None, record
+    return ("app-vendor-guard: %s's own node_modules differ from its package-lock.json (%s). Every application whose node tests read this library "
+            "runs against them. Not refreshed automatically: `sk-run install %s tree` runs npm install from the lock."
+            % (name, "; ".join(drift_lines(found, 2)), name.split("/", 1)[1])), {"signature": signature, "at": now}
 
 
 def drift(tree, kind=""):
@@ -399,8 +439,16 @@ def tick(root, state, now, notify, run_cmd=run, stacks_dir=None):
     """One pass over every application. -> (new state, number of things found wrong)."""
     restarts = conf_int("APP_VENDOR_LOOP_RESTARTS", DEFAULT_RESTARTS)
     minutes = conf_int("APP_VENDOR_LOOP_MINUTES", DEFAULT_MINUTES)
-    old_drift, old_loops = state.get("drift") or {}, state.get("loops") or {}
-    new_drift, new_loops, wrong = {}, {}, 0
+    old_drift, old_loops, old_libs = state.get("drift") or {}, state.get("loops") or {}, state.get("libs") or {}
+    new_drift, new_loops, new_libs, wrong = {}, {}, {}, 0
+    for name, tree in libraries(root).items():
+        found = drift(tree, "npm")
+        message, record = library_step(name, found, lock_signature(tree), old_libs.get(name) or {}, now)
+        if record:
+            new_libs[name] = record
+        wrong += bool(found)
+        if message:
+            notify(message, False, "app-vendor-guard:library:" + name)
     for app, tree in applications(root, stacks_dir).items():
         found = drift(tree)
         message, record = drift_step(app, found, lock_signature(tree), old_drift.get(app) or {}, now,
@@ -417,7 +465,7 @@ def tick(root, state, now, notify, run_cmd=run, stacks_dir=None):
             _code, log = run_cmd(["docker", "logs", "--tail", "60", name], timeout=30)
             notify(loop_notice(name, rise, minutes, rows, log), True, "app-vendor-guard:loop:" + name)
             wrong += 1
-    return {"drift": new_drift, "loops": new_loops}, wrong
+    return {"drift": new_drift, "loops": new_loops, "libs": new_libs}, wrong
 
 
 def load_state(path):
@@ -435,6 +483,7 @@ def main(argv=None):
         del args[at:at + 2]
     root = projects_root()
     apps = applications(root)
+    libs = libraries(root) if command == "check" else {}
     if command in ("check", "drift", "services"):
         wanted = args[0] if args else ""
         if command != "check" and (not wanted or wanted not in apps):
@@ -445,10 +494,10 @@ def main(argv=None):
                 print(name)
             return 0
         bad = 0
-        for app, tree in apps.items():
-            if wanted and app != wanted:
+        for app, tree in dict(apps, **libs).items():
+            if wanted and wanted not in (app, app.split("/")[-1]):
                 continue
-            lines = drift_lines(drift(tree, kind), limit=3 if command == "check" else 10)
+            lines = drift_lines(drift(tree, kind or ("npm" if app in libs else "")), limit=3 if command == "check" else 10)
             bad += bool(lines)
             if command == "drift":
                 if lines:
