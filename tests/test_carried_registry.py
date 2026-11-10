@@ -89,3 +89,13 @@ def test_the_stamp_of_when_is_no_part_of_the_hash_and_a_day_old_copy_is_warned_a
     assert "3 days old" in carried.registry_warning(registry, now) and "publisher" in carried.registry_warning(registry, now)
     assert carried.registry_warning(dict(registry, _written=now - 3600), now) == "", "an hour old is fresh"
     assert carried.registry_warning(data, now) == "" and carried.registry_warning({}, now) == "", "a copy with no stamp is not called old"
+
+
+def test_the_words_that_name_no_provider_are_the_cores_generic_words():
+    """The panel's generic prefix words (`generic_words`) are core identity's `Registry.generic` on the shipped registry: no `openai` literal
+    in the panel (identity cutover C11)."""
+    path = os.path.join(conftest.REPO_ROOT, "core", "litellm", "providers-registry.json")
+    with open(path, encoding="utf-8") as fh:
+        registry = json.load(fh)
+    assert carried.generic_words(registry) == frozenset(_identity().Registry(registry).generic) != frozenset()
+    assert carried.generic_words({"providers": [{"id": "a", "prefix": "x/"}, {"id": "b", "route_prefix": "x/"}, {"id": "c", "prefix": "y/"}]}) == {"x"}

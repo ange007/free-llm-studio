@@ -54,7 +54,7 @@ FILES += package_files(LITELLM)
 RIGCORE = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore")
 FILES += [os.path.join(RIGCORE, *name.split("/")) for name in (
     "gateway.py", "common/ladder.py", "dispatcher/laneread.py", "telegram/commands_settings.py", "review/independence.py", "panel/attemptlane.py",
-    "panel/dispatching.py", "dispatch.py", "lanes.py")]
+    "panel/dispatching.py", "dispatch.py", "lanes.py", "panel/models.py", "panel/allmodels.py", "panel/carried_registry.py")]
 
 PROVIDER_LITERALS = {
     "ollama", "ollama_chat", "lmstudio", "nvidia_nim", "nim", "gemini", "google", "openrouter", "openrouter-free", "mistral",
@@ -112,10 +112,12 @@ def test_the_migrated_files_name_no_provider_in_a_conditional_or_a_table():
     assert not stale, "REMAINING lists literals that are gone - delete the entries: %r" % stale
 
 
-def test_the_provider_reader_itself_names_nothing_but_the_generic_prefix():
-    source = open(os.path.join(LITELLM, "provider_map.py"), encoding="utf-8").read()
-    names = {node.value for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
-    assert not (names & (PROVIDER_LITERALS - {"openai"})), names & PROVIDER_LITERALS
+def test_the_provider_readers_name_no_provider_not_even_the_generic_prefix():
+    """C11 of the identity cutover: the generic words are the registry's `endpoint.generic_prefixes`; provider_map and identity name none."""
+    for path in (os.path.join(LITELLM, "provider_map.py"), os.path.join(LITELLM, os.pardir, "lib", "identity.py")):
+        source = open(path, encoding="utf-8").read()
+        names = {node.value for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        assert not (names & NAMED), (path, names & NAMED)
 
 
 def test_the_planner_package_is_inside_the_scan(tmp_path):

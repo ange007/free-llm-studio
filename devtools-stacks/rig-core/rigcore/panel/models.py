@@ -25,7 +25,6 @@ LANE_SUFFIX = re.compile(r"-fb\d+$")                 # a lane's fallback links: 
 _ENTRY = re.compile(r"^- model_name:\s*(\S+)")
 _PARAM = re.compile(r"^    (model|api_base):\s*(\S+)")
 TOOLS = ("measured", "inherited", "declared", "refused", "unknown")
-GENERIC_PREFIX = "openai"          # the OpenAI-compatible SDK's name (provider_map.GENERIC_PREFIX): it names no provider
 
 
 def _unquoted(value):
@@ -94,9 +93,10 @@ def config_aliases(text):
     return out
 
 
-def lanes_by_model(item, deployments, lanes):
+def lanes_by_model(item, deployments, lanes, generic=()):
     """`{model id: [lane, ...]}` for one provider: the deployments whose route is `<prefix>/<id>` (and, when both name one, whose
-    `api_base` is the provider's), counted only when the lane is one of `lanes` (the plan's own lane names)."""
+    `api_base` is the provider's), counted only when the lane is one of `lanes` (the plan's own lane names). `generic` are the prefix words
+    that name no provider (`carried_registry.generic_words`): a route under one is the provider's only when its endpoint is."""
     words = [w for w in (str((item or {}).get(k) or "").strip().strip("/") for k in ("route_prefix", "prefix")) if w]
     base = str((item or {}).get("api_base") or "").rstrip("/")
     out = {}
@@ -108,8 +108,8 @@ def lanes_by_model(item, deployments, lanes):
         given = str(dep.get("api_base") or "").rstrip("/")
         if given and base and given != base:
             continue
-        # the SDK's generic name serves twenty providers: only the endpoint says whose a route under it is
-        if prefix == GENERIC_PREFIX and not (given and given == base):
+        # a generic word serves many providers: only the endpoint says whose a route under it is
+        if prefix in generic and not (given and given == base):
             continue
         found = out.setdefault(route[len(prefix) + 1:], [])
         if lane not in found:
@@ -257,12 +257,12 @@ def _measured(entry):
 
 
 def provider_models(item, catalog, limits_store=None, plan=None, health=None, deployments=None, now=None,
-                    kinds=None, free_account=False, flat=False, measured=None):
+                    kinds=None, free_account=False, flat=False, measured=None, generic=()):
     """`{provider, count, lanes_known, models: [row]}` - every catalogue model of one registry entry, best quality first.
 
     `item` the registry entry; `catalog` its list in model-catalog.json (`models[basket]`); `limits_store` model-limits.json;
     `plan` its entry of plan-membership.json (None: not published); `health` health.json's `routes`; `deployments` `deployments_of`.
-    `measured` the `models` of measured-rating.json (`basket|id` -> record).
+    `measured` the `models` of measured-rating.json (`basket|id` -> record); `generic` the prefix words that name no provider.
     A row: id, quality, categories, imputed, rating_source, quality_from, measured {date, n, passed} | None, context, context_from, max_output, tools {code, from},
     price {in, out} | None, free True | False | None and `free_from` (price | learned | account | prepaid | None: where "free" came from;
     a subscription (`flat`) has every model `prepaid`),
@@ -275,7 +275,7 @@ def provider_models(item, catalog, limits_store=None, plan=None, health=None, de
     # Which lane a model is in is read from the written deployments: a provider that has lanes but whose deployments were not
     # handed over is NOT "in none" for every model - the rows then say nothing about lanes.
     lanes_known = plan is not None and (not lane_names or bool(deployments))
-    placed = lanes_by_model(item, deployments, lane_names) if lane_names else {}
+    placed = lanes_by_model(item, deployments, lane_names, generic) if lane_names else {}
     placed_exact, placed_tails = placed, {_tail(k): v for k, v in placed.items()}
     learned_rows = [dict(r) for r in _state.owned_rows(limits_store, item, now)]
     learned_exact, learned_tails = _index(learned_rows)

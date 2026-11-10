@@ -296,12 +296,12 @@ def _rating(joined):
             "source": joined.get("rating_source"), "from": joined.get("quality_from"), "measured": joined.get("measured")}
 
 
-def _names_of(item, basket):
+def _names_of(item, basket, generic=()):
     """Every name the gateway may file a provider's holds under: its id, its allowance basket, its former names and its route
-    prefixes - except the SDK's generic prefix, which names no provider."""
+    prefixes - except a generic word (`generic`, `carried_registry.generic_words`), which names no provider."""
     words = [str(item.get(k) or "").strip().strip("/") for k in ("route_prefix", "prefix")]
     return [n for n in dict.fromkeys([str(item.get("id") or ""), str(basket or ""), *(str(a) for a in item.get("aliases") or ()), *words])
-            if n and n != _models.GENERIC_PREFIX]
+            if n and n not in generic]
 
 
 def provider_rows(prow, item, answer, catalog, ctx, hold, now):
@@ -472,7 +472,7 @@ def build_providers(providers, ctx, now):
     placed, owners = {}, {}
     for one in providers:
         item = one["item"]
-        placed[item["id"]] = _models.lanes_by_model(item, deps, names)
+        placed[item["id"]] = _models.lanes_by_model(item, deps, names, ctx.get("generic") or ())
         words = [w for w in (str(item.get(k) or "").strip().strip("/") for k in ("route_prefix", "prefix")) if w]
         for row in one["answer"]["models"]:
             for route in {w + "/" + row["id"] for w in words}:
@@ -483,7 +483,7 @@ def build_providers(providers, ctx, now):
     for one in providers:
         item, prow = one["item"], one["prow"]
         basket = prow.get("allowance") or item.get("id")
-        hold = holds_for(ctx["holds"], _names_of(item, basket))
+        hold = holds_for(ctx["holds"], _names_of(item, basket, ctx.get("generic") or ()))
         rows, spent = provider_rows(prow, item, one["answer"], one["catalog"], ctx, hold, now)
         if rows:
             groups.append(provider_header(prow, item, rows, spent, ctx["usage_rows"].get(basket)))
@@ -492,7 +492,7 @@ def build_providers(providers, ctx, now):
     def owner_of(entry):
         for one in providers:
             for mid in _models.lanes_by_model(one["item"], [{"lane": entry["alias"], "route": entry["route"], "api_base": entry["api_base"]}],
-                                              {entry["alias"]}):
+                                              {entry["alias"]}, ctx.get("generic") or ()):
                 return one["item"]["id"], mid
         return None
 

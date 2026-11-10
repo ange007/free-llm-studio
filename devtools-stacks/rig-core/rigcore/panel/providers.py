@@ -862,6 +862,7 @@ def _build_all_models():
     health = health_file.get("routes")
     kinds, measured = _mirror_json("quota-state.json").get("kinds"), _mirror_json("measured-rating.json").get("models")
     deployments = _deployments()
+    generic = _carried.generic_words(registry)           # the prefix words that name no provider: the registry's answer, no literal here
     providers = []
     for item in registry.get("providers") or []:
         basket = allowance_of(item)
@@ -871,11 +872,11 @@ def _build_all_models():
         quota = (states.get(item["id"]) or {}).get("quota")
         answer = _models.provider_models(
             item, catalog, limits, plan.get(basket), health, deployments, now, kinds=kinds, free_account=_free_account(item),
-            flat=_view.flat_billing(item, quota), measured=measured)
+            flat=_view.flat_billing(item, quota), measured=measured, generic=generic)
         providers.append({"item": item, "prow": cards[item["id"]], "answer": answer, "catalog": catalog})
     usage = _dash_tables.usage_snapshot()
     gateway = str(_legacy_panel.rigconf.get("LITELLM_URL", "") or "").strip().rstrip("/")
-    ctx = {"aliases": _aliases(), "bench": _mirror_json("bench-big.json"),
+    ctx = {"aliases": _aliases(), "bench": _mirror_json("bench-big.json"), "generic": generic,
            "latency": (_mirror_json("reliability.json").get("_latency") or {}).get("deployments") or {},
            "usage_rows": {str(row.get("provider") or ""): row for row in usage.get("allowances") or []},
            "holds": _allowance.holds_of(usage, now), "required": (catalogue.get("policy") or {}).get("require_tool_calls") or [],

@@ -42,6 +42,21 @@ def read_carried(path):
     return value, ""
 
 
+def generic_words(registry):
+    """The route-prefix words that name no provider: the registry's `endpoint.generic_prefixes`, and any word (`prefix`, `route_prefix`) two entries
+    carry - the core identity's own rule (`identity.Registry.generic`; tests/test_carried_registry.py holds the two equal on the shipped registry)."""
+    carriers = {}
+    for entry in (registry or {}).get("providers") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        for key in ("prefix", "route_prefix"):
+            word = str(entry.get(key) or "").strip().rstrip("/")
+            if word:
+                carriers.setdefault(word, set()).add(entry["id"])
+    end = (registry or {}).get("endpoint") if isinstance((registry or {}).get("endpoint"), dict) else {}
+    return frozenset({str(w) for w in end.get("generic_prefixes") or []} | {w for w, ids in carriers.items() if len(ids) > 1})
+
+
 def signin_providers(registry):
     """`{registry id: auth provider}` of every account that is connected by a sign-in, not keyed (`adapter.signin.auth_provider`, the core's
     `provider_map.signin`): the one sign-in table, read from the registry - a second sign-in provider is registry data alone."""

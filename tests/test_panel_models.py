@@ -200,7 +200,7 @@ def test_a_route_under_the_generic_prefix_is_claimed_only_by_the_endpoint_it_nam
                    {"lane": "code", "route": "openai/m2", "api_base": "https://other.test/v1"},
                    {"lane": "code", "route": "openai/m3", "api_base": ""},
                    {"lane": "code", "route": "plan/m4", "api_base": ""}]
-    assert pm.lanes_by_model(shared, deployments, {"code"}) == {"m1": ["code"], "m4": ["code"]}
+    assert pm.lanes_by_model(shared, deployments, {"code"}, {"openai"}) == {"m1": ["code"], "m4": ["code"]}
 
 
 def test_a_subscriptions_models_are_prepaid_whatever_free_the_catalogue_stamped():
