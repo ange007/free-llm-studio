@@ -644,7 +644,7 @@ def discover(score, widen, pol, say=print):
     by_name = {str(e.get("allowance") or e.get("id")): e for e in entries}
     state = (gateway_store.read_json(gateway_store.store_path("providers-state"), {}) or {}).get("providers") or {}
     # a subscription is not in `enabled`; its paid switch is what turns it on
-    on = set(pol.get("enabled") or ()) | {p for p, flag in (pol.get("paid") or {}).items() if flag}
+    on = set(pol.get("enabled") or ()) | lane_policy.paid_accounts(pol)
     names = free_providers(entries, on, set(pol.get("paused") or ()), set(pol.get("free_providers") or ()), lane_policy.is_metered)
     dev = dev_outputs(gateway_store.read_json(DEV_CACHE, {}))
     catalogue = gateway_store.read_json(gateway_store.store_path("model-catalog"), {})     # its `included` rows: what a subscription account prepays

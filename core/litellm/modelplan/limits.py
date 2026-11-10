@@ -54,8 +54,11 @@ def row_key(item):
 
 
 def store_keys(item):
-    """The keys a route-keyed store is read by for a row, the new one first: `row_key` (written since 2026-11-10), then the legacy `route_key`
-    while rows written under it remain. A reader sums or takes the first; nothing is re-keyed by guess."""
+    """The keys the outcomes store (and the live chain's record) is read by for a row, the new one first: `row_key` (written since 2026-11-10), then the
+    legacy `route_key` while rows written under it remain. A reader sums or takes the first; nothing is re-keyed by guess. The outcomes store counts the
+    rooms of 30 days and its writer keys only the rooms since the store key: measured 2026-11-10 on one gateway, 11 cells of 130 rooms still sit under a
+    route string a proven provider writes (`code`: 83 rooms of one route against 2 under its store key), so the second key stays until they have aged out
+    (the latency and cache-share stores are rebuilt each run and read the store key alone: `evidence._store_names`)."""
     return list(dict.fromkeys((row_key(item), route_key(item))))
 
 

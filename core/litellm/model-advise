@@ -60,10 +60,7 @@ def capacity_of(prov, model_id, pol):
 
 def candidates(cat, pol, tier_name, tier, limit=6, probe_cache=None):
     """The models that clear this tier's hard conditions, with everything known about each."""
-    enabled = set(pol.get("enabled") or [])
-    for name, allowed in (pol.get("paid") or {}).items():
-        if allowed:
-            enabled.add(name)
+    enabled = set(pol.get("enabled") or []) | lane_policy.paid_accounts(pol)
     min_ctx = pol.get("min_context", 0)
     cats_wanted = {"plan": "reasoning", "review": "coding", "code": "coding",
                    "reasoning": "agentic"}.get(tier_name)

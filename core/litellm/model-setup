@@ -40,6 +40,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map  # noqa: E402  (a provider's key variable and where a key is checked: the registry's)
+import lane_policy  # noqa: E402  (the owner's paid switch: one reading, `lanes:` included)
 
 # Overridable so the wizard can be run against a copy, and so a different layout is not a fork.
 POLICY = os.environ.get("LITELLM_POLICY", "/etc/litellm/providers.yaml")
@@ -201,7 +202,7 @@ def show_state():
     have = env_keys()
     print("Policy: %s" % POLICY)
     print("  enabled: %s" % ", ".join(pol.get("enabled") or []) or "nothing")
-    print("  paid:    %s" % (", ".join(k for k, v in (pol.get("paid") or {}).items() if v) or "nothing"))
+    print("  paid:    %s" % (", ".join(sorted(lane_policy.paid_accounts(pol))) or "nothing"))
     print("  local:   %s (floor: %s)" % (", ".join(pol.get("local_models") or []) or "—",
                                              pol.get("local_floor") or "—"))
     print()
@@ -277,10 +278,7 @@ def main():
 
     old = read_policy()
     have = env_keys()
-    was = set(old.get("enabled") or [])
-    for name, allowed in (old.get("paid") or {}).items():
-        if allowed:
-            was.add(name)
+    was = set(old.get("enabled") or []) | lane_policy.paid_accounts(old)
 
     # --- 1. which services
     items = []

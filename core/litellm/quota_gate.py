@@ -1385,7 +1385,7 @@ def free_row_event(params, now=None):
     info = (params or {}).get("model_info")
     if not isinstance(info, dict) or info.get("price_class") != identity.FREE or pool_limits is None or lane_policy is None:
         return False
-    paid = {str(name) for name, allowed in (lane_policy.normalise(dict(pool_limits.policy(now))).get("paid") or {}).items() if allowed}
+    paid = lane_policy.paid_accounts(lane_policy.normalise(dict(pool_limits.policy(now))))
     basket = provider_map.basket_of_params(params) or _route_basket(params)          # as `learn_balance` names the account
     return bool(basket) and bool(provider_map.names_of(basket) & paid)
 

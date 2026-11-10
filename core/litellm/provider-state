@@ -123,7 +123,7 @@ def policy_doc():
 
 def paid_map(pol=None):
     data = policy_doc() if pol is None else pol
-    return {name: bool(on) for name, on in (data.get("paid") or {}).items()}
+    return lane_policy.paid_switches(data)
 
 
 def recommended(basket, pol, stores, now):
@@ -869,6 +869,9 @@ def main():
         rec = recommended(basket, pol, stores, out["written"])
         if rec:
             out["providers"][item["id"]]["recommended"] = rec
+        ceiling = lane_policy.money_ceiling(pol, basket, out["written"], entry=item)
+        if ceiling:                                    # the owner's daily money ceiling and when the provider's own day ends: the card words the end from it
+            out["providers"][item["id"]]["money_ceiling"] = ceiling
 
     for name, row in sorted(out["providers"].items()):
         say("  %-14s %-10s key=%-5s catalogue=%-4s %s/%s%s"

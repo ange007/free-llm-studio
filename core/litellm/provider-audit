@@ -145,7 +145,7 @@ def policy_free_and_paid():
     # filters on the value. Discarding it here meant nine of ten providers whose `paid:` entry is `false`
     # were still counted as paid, so `basket not in paid_list` almost never fired - measured on the
     # 2026-09-15 policy, where 9/10 keys under `paid:` are `false`.
-    paid = {name for name, on in (data.get("paid") or {}).items() if on}
+    paid = lane_policy.paid_accounts(data)
     return free, paid
 
 

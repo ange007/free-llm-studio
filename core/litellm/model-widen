@@ -205,7 +205,7 @@ def main():
     # /usr/local/bin/model-plan is only its fixed launcher now and has no names to read. /usr/local/lib/free-llm is on the path above.
     from modelplan import _entry as planner
     policy = lane_policy.normalise(yaml.safe_load(io.open(POLICY, encoding="utf-8")) or {})
-    enabled = set(policy.get("enabled") or []) | {p for p, on in (policy.get("paid") or {}).items() if on}
+    enabled = set(policy.get("enabled") or []) | lane_policy.paid_accounts(policy)
     paused = set((policy.get("paused") or {}))
     denied = dict(policy.get("deny") or {})
     min_context = int(policy.get("min_context") or 25000)
@@ -253,7 +253,7 @@ def main():
             # external rating, which NIM models do not have — so they sat at the very end and went unmeasured.
             room = int((policy.get("capacity") or {}).get(provider) or 0)
             bonus = 12 if room >= 20000 else (6 if room >= 5000 else 0)
-            if provider in {p for p, on in (policy.get("paid") or {}).items() if on}:
+            if provider in lane_policy.paid_accounts(policy):
                 bonus -= 8
             # A vendor saying "this model takes a `tools` parameter" is not a measurement of this rig's
             # fixture through this rig's proxy, and it is never allowed to be one. It is a decent prior on

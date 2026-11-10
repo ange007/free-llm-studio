@@ -5,6 +5,7 @@ a lane, the condense window), `provider_headroom`, `lane_need`, `head_bar`, `bel
 import time
 import gateway_store
 import lane_roles
+import provider_map
 
 try:
     import quota_state                      # the one quota state: used-up windows, scarce allowances, purses
@@ -277,12 +278,31 @@ def publish_floors(tiers, pol, path="guard", now=None):
     own `floors` holds the policy's pins only. One locked read-modify-write and an atomic replace. Returns the view written."""
     return _publish("lane_floors", lane_floors(tiers, pol), path, now)
 def publish_roles(pol, path="guard", now=None):
-    """Put `lane_roles` into guard.json, beside `lane_floors`: `{version, written, lanes}` with `lane_roles.client_view(pol)` (which lanes a person's tool may call, and why),
-    so the key tool that sets a client key's `models` reads it instead of holding a list. Same write as `publish_floors`. Returns the view written."""
-    return _publish("lane_roles", lane_roles.client_view(pol), path, now)
-def _publish(key, lanes, path, now):
-    """One locked read-modify-write of guard.json: `key` becomes `{version: 1, written, lanes}`, every other key stays. Returns the view."""
-    view = {"version": 1, "written": int(time.time() if now is None else now), "lanes": lanes}
+    """Put `lane_roles` into guard.json, beside `lane_floors`: `{version, written, lanes, pools}` with `lane_roles.client_view(pol)` (which lanes a person's tool
+    may call, and why, and what each lane is for) and `lane_roles.pools(pol)` (the lanes of each purpose, in order), so the key tool that sets a client key's
+    `models` and the rig that picks a lane read them instead of holding lists. Same write as `publish_floors`. Returns the view written."""
+    return _publish("lane_roles", lane_roles.client_view(pol), path, now, pools=lane_roles.pools(pol))
+def publish_order(cfg, path="guard", now=None):
+    """Put `lane_order` into guard.json: `{version, written, lanes}` with `written_order(cfg)`, the order the config just written holds every lane in (head first),
+    so a reader that shows a lane's queue (usage.json `lead.queue`, the panel) shows the written order and not the policy's. Returns the view written."""
+    return _publish("lane_order", written_order(cfg), path, now)
+def written_order(cfg):
+    """`{lane: [{"alias", "provider", "model"}, ...]}`: each lane's links as the config holds them, head first (the lane's own row, then `-fb1`, `-fb2`, ...).
+    `provider` is the account the row is filed under (`provider_map.deployment_basket`, else the route's basket), None when nothing names one."""
+    rows = {}
+    for entry in (cfg or {}).get("model_list") or []:
+        alias = str((entry or {}).get("model_name") or "")
+        params = (entry or {}).get("litellm_params") or {}
+        if not alias or not isinstance(params, dict):
+            continue
+        base, _, tail = alias.rpartition("-fb")
+        lane, place = (base, int(tail)) if base and tail.isdigit() else (alias, 0)
+        provider = provider_map.deployment_basket(params) or provider_map.basket_of_params(params)
+        rows.setdefault(lane, []).append((place, {"alias": alias, "provider": provider or None, "model": str(params.get("model") or "")}))
+    return {lane: [row for _place, row in sorted(links, key=lambda pair: pair[0])] for lane, links in sorted(rows.items())}
+def _publish(key, lanes, path, now, **extra):
+    """One locked read-modify-write of guard.json: `key` becomes `{version: 1, written, lanes, **extra}`, every other key stays. Returns the view."""
+    view = dict({"version": 1, "written": int(time.time() if now is None else now), "lanes": lanes}, **extra)
 
     def put(state):
         state = state if isinstance(state, dict) else {}
@@ -291,4 +311,4 @@ def _publish(key, lanes, path, now):
     gateway_store.update_json(path, put, default=dict)
     return view
 
-__all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'publish_roles', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share']
+__all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'publish_order', 'publish_roles', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share', 'written_order']

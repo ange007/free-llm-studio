@@ -9,8 +9,8 @@ refused. The stores the planner reads (the rig's outcomes, the latency and cache
 Plain assertions: `python3 tests/store-keys-identity.py`. Claims:
   1. two providers serving one route string are two store keys; two spellings of one deployment are one; nothing unproven is keyed by guess
   2. the live chain (`ordering._read_live_lanes`) and a candidate row (`limits.row_key`) meet on the store key; a record set by route still matches
-  3. the readers read the store key first and the legacy route while it remains: outcomes (summed, the sign worked out on the sum), merged-room
-     evidence, latency, cache share
+  3. the readers: outcomes and merged-room evidence read the store key and the legacy route while it remains (summed, the sign worked out on the sum;
+     the store counts 30 days of rooms), latency and cache share the store key alone (their writers rebuild them each run)
   4. the writers: `cache_share.summarise` files a row under its deployment; `plan_gate.stamp_since` keeps a deployment's `since` per store key
   5. ratchet: no planner reader looks a store up by the legacy route alone
 """
@@ -96,12 +96,20 @@ with open(reliability, "w", encoding="utf-8") as handle:
     json.dump({"_latency": {"deployments": {key_b: {"n": 9, "p95": 40.0}, route: {"n": 99, "p95": 10.0}}}}, handle)
 settings.RELIABILITY = reliability
 state._JSON_CACHE.clear()
-check("latency: the store key first (the other provider's row under the shared route is not this one's)", evidence.latency_record(row_b)["p95"] == 40.0
-      and evidence.latency_record(row_a)["p95"] == 10.0, (evidence.latency_record(row_b), evidence.latency_record(row_a)))
+check("latency: the store key alone (the shared route's row is no proven deployment's, so neither provider reads it)", evidence.latency_record(row_b)["p95"] == 40.0
+      and evidence.latency_record(row_a) is None, (evidence.latency_record(row_b), evidence.latency_record(row_a)))
+nobody = {"provider": "nobody", "id": "x"}
+with open(reliability, "w", encoding="utf-8") as handle:
+    json.dump({"_latency": {"deployments": {limits.row_key(nobody): {"n": 9, "p95": 33.0}}}}, handle)
+state._JSON_CACHE.clear()
+check("... a route nothing proves is read by its route as written: the unproven case, how the writer files it",
+      evidence._store_names(nobody) == [limits.row_key(nobody)] and (evidence.latency_record(nobody) or {}).get("p95") == 33.0, evidence._store_names(nobody))
 snapshot = {"models": [{"model": route, "key": key_b, "held_share": 0.95, "held_calls": 500}, {"model": route, "held_share": 0.1, "held_calls": 500}]}
-check("cache share: a row filed under its store key answers for its own deployment, the legacy row for the other",
+check("cache share: a row filed under its store key answers for its own deployment; the route row answers for no proven one",
       cache_share.held_class(cache_share.row_of(snapshot, evidence._store_names(row_b))) == 4
-      and cache_share.held_class(cache_share.row_of(snapshot, evidence._store_names(row_a))) == 0)
+      and cache_share.row_of(snapshot, evidence._store_names(row_a)) is None)
+check("the latency and cache-share keys of a proven deployment are its store keys only, never a route spelling",
+      evidence._store_names(row_a) == [key_a] and all("|" in k for k in evidence._store_names(row_b)), (evidence._store_names(row_a), evidence._store_names(row_b)))
 
 print("4. the writers")
 rows = [(route, cache_share.HIT, 300, 300000, 290000, provider_map.base_of(A)), (route, cache_share.HIT, 300, 300000, 10000, provider_map.base_of(B))]
@@ -123,6 +131,10 @@ for name in sorted(os.listdir(os.path.join(ROOT, "litellm", "modelplan"))):
         text = open(os.path.join(ROOT, "litellm", "modelplan", name), encoding="utf-8").read()
         lookups += ["%s: %s" % (name, hit) for hit in re.findall(r"\.get\(_limits\.route_key\([^)]*\)\)", text)]
 check("no planner reader looks a route-keyed store up by the legacy route alone (`limits.store_keys` / `stored` / `stored_sum`)", not lookups, lookups)
+import inspect                                               # noqa: E402
+ev = inspect.getsource(evidence._store_names)
+spelled = re.findall(r"prefix_word\(|route_prefix\(provider\) \+ model", ev)
+check("the latency and cache-share reader builds no legacy route spelling (`evidence._store_names`: the store key, else the route as written)", not spelled, spelled)
 
 if failed:
     print("\n%d FAILED" % len(failed))

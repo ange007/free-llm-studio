@@ -408,7 +408,7 @@ def host_policy():
 def paid_is_on(item, pol=None):
     """Does the policy have paid requests switched on for this provider?"""
     basket = item.get("allowance") or item["id"]
-    return bool(((host_policy() if pol is None else pol).get("paid") or {}).get(basket))
+    return bool(lane_policy.paid_switches(host_policy() if pol is None else pol).get(basket))
 
 
 def free_account(item, pol=None):

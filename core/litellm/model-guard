@@ -1028,7 +1028,7 @@ def record_lane_verdicts(rows):
 
 
 # The keys of guard.json that `model-plan` owns (docs/contract.md): this tool never writes them, it only carries what is on disk.
-PLANNER_KEYS = ("served", "degraded", "lane_floors", "lane_roles")
+PLANNER_KEYS = ("served", "degraded", "lane_floors", "lane_roles", "lane_order")
 
 
 def write_state(state, rows, actions, paused_until, note, best, gateway_down=False):

@@ -197,11 +197,16 @@ def cache_held_class(item):
 
 
 def _store_names(item):
-    """The keys a store the gateway derives from its log files this route under, the new first: `provider_map.store_key` of each id of the deployment
-    (since 2026-11-10), then the route as written and the prefix word's spelling (the legacy keys, read while a store still holds them)."""
+    """The keys the latency and cache-share stores (derived from the gateway's log) file this route under, one per id of the deployment:
+    `provider_map.store_key` of the deployment as written, else - nothing proves its provider - the route as written, which is how the writers file the
+    unproven case. The legacy spellings (the route, the prefix word's) of a proven deployment are not read: measured 2026-11-10 on one gateway, after a run
+    of each writer every latency row (39 of 39) and every cache-share row of a proven call carry the store key."""
     provider, ids = item.get("provider"), _stores.same_ids(item)
-    keys = [provider_map.store_key(provider_map.written_params(provider, model)) for model in ids]
-    return [k for k in keys if k] + [n for model in ids for n in (provider_map.route_prefix(provider) + model, "%s/%s" % (_stores.prefix_word(provider), model))]
+    names = []
+    for model in ids:
+        params = provider_map.written_params(provider, model)
+        names.append(provider_map.store_key(params) or params["model"])
+    return list(dict.fromkeys(names))
 
 
 def head_p95_limit(pol):

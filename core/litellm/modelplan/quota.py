@@ -313,8 +313,8 @@ def row_class(item, free_accounts=None, now=None):
 
 
 def paid_accounts(pol):
-    """The accounts the owner's paid switch names (`paid:` of the policy, a true value): the set every "is this row paid" question starts from."""
-    return {name for name, allowed in ((pol or {}).get("paid") or {}).items() if allowed}
+    """The accounts the owner's paid switch turns on: `lane_policy.paid_accounts`, the one reading of it (`lanes:` or the old `paid:`)."""
+    return lane_policy.paid_accounts(pol)
 
 
 def row_price_class(item, pol):

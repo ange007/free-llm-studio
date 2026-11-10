@@ -75,7 +75,7 @@ def main():
     # line in that list ("denied `minimax-m3` is still routed as `reasoning-paid-value`") was printed
     # underneath them where nobody read it.
     enabled = set(policy.get("enabled") or ())
-    enabled |= {name for name, allowed in (policy.get("paid") or {}).items() if allowed}
+    enabled |= lane_policy.paid_accounts(policy)
     paused = {name: rule for name, rule in (policy.get("paused") or {}).items()
               if still_paused(name, rule, time.time())}
     unfit = policy.get("agent_unfit") or {}

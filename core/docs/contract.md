@@ -89,7 +89,7 @@ floor_original{}  where each floor started, so a restore cannot invent a number
 actions[]         what this pass changed: deny | floor | floor-restore | pause | resume | alias
 ```
 
-Four more keys are written by `model-plan`, not by `model-guard` (which keeps them when it rewrites the file): `served` and `degraded` (who answered each
+Five more keys are written by `model-plan`, not by `model-guard` (which keeps them when it rewrites the file): `served` and `degraded` (who answered each
 lane over 24 h and 7 days, and which lane's head or real server the index does not back) and
 
 ```
@@ -111,7 +111,29 @@ lane_roles{}      version 1; written (epoch seconds); lanes{}: per lane of the r
   why             the sentence that says why the lane is open or closed, from the role's own fields
   patience        seconds a person's client waits on the lane (its chain ends inside them), null for a room's 300 s
   rooms           false: a room's key may not call the lane (`room_gate`), true otherwise
+  paid            any | tail (only behind every free row) | no: where a priced row may stand on the lane
+  paid_by_design  true: no free model is expected on the lane
+  steps           true: a call is a room-sized agent conversation
+  few_calls       true: one completion per call, a few a day
+  pools[]         the pools (below) the lane is in
+pools{}           {pool: [lane, ...]}, each in the pool's own order (a caller that takes one lane takes the first): work (a room works a task on it and is
+                  moved between them sideways), start (where a room starts when nothing routed it), escalation (the rung a work-lane room escalates to),
+                  resolver (where a conflict resolver works), presiding (the strong single-shot lane), review (every lane a review may run on, preferred
+                  first), static_review (a review round's rotation), paid_rung, last_resort (the pay-as-you-go queue), and from the role fields:
+                  agent_review (the review lanes a room runs steps on), loop (a room's own agent loop), client, paid (paid is not `no`), paid_by_design
 ```
+
+and, written by `model-plan` after each config it writes:
+
+```
+lane_order{}      version 1; written (epoch seconds); lanes{}: per lane of the config, its links in the order the config holds them, head first
+  alias           the row's `model_name` (the lane, then `<lane>-fb1`, ...)
+  provider        the account the row is filed under, null when nothing names one
+  model           the row's `litellm_params.model`
+```
+
+usage.json `lead.queue` and `last_chance.queue` list the lane's providers in this written order (`place` 1 = the head's provider, `order` the policy's number), then a
+marked provider with nothing written (`place` null).
 
 A client key's `models` are the lanes whose `client` is not `no`. Every `model_list` row also carries `model_info.client` (its lane's value) and `model_info.price_class`
 (`free` | `included` | `priced` | `unknown`, from `identity.price_class`; `unknown` is never free, and an `included` row is written at cost 0 like a free one).

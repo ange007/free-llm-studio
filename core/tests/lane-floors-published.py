@@ -169,8 +169,9 @@ try:
           str({lane: view[lane]["client"] for lane in closed}))
     check("a lane the table does not know is closed too (BASE), and `client_lanes` lists the open ones in table order",
           lane_roles.role_of("some-new-lane")["client"] == "no" and lane_roles.client_lanes(pol) == ["code", "reasoning", "strong", "fast", "interactive"], str(lane_roles.client_lanes(pol)))
-    check("every entry says its client value, shape, tools, category, why, the client's patience and whether a room may call it",
-          all(set(v) == {"client", "shape", "tools", "category", "why", "patience", "rooms"} and v["why"] for v in view.values()), str(view["code"]))
+    check("every entry says its client value, shape, tools, category, why, the client's patience, whether a room may call it, and what it is for (paid, steps, pools)",
+          all(set(v) == {"client", "shape", "tools", "category", "why", "patience", "rooms", "paid", "paid_by_design", "steps", "few_calls", "pools"} and v["why"]
+              for v in view.values()), str(view["code"]))
     own = {"roles": {"code": {"client": "no"}, "plan": {"client": "think"}, "fast": {"client": "bogus"}}}
     changed = lane_roles.client_view(own)
     check("the policy's `roles:` block moves a lane in or out of the client set, and a value it cannot hold is ignored",
@@ -181,8 +182,8 @@ try:
     written = lane_rules.publish_roles(pol, path=roles_path, now=4000)
     with open(roles_path, encoding="utf-8") as fh:
         stored = json.load(fh)
-    check("`lane_roles` is written as {version, written, lanes}, beside the floors, which it leaves as they are",
-          stored["lane_roles"] == written and set(written) == {"version", "written", "lanes"} and written["written"] == 4000 and written["lanes"]["code"]["client"] == "agent"
+    check("`lane_roles` is written as {version, written, lanes, pools}, beside the floors, which it leaves as they are",
+          stored["lane_roles"] == written and set(written) == {"version", "written", "lanes", "pools"} and written["written"] == 4000 and written["lanes"]["code"]["client"] == "agent"
           and stored["lane_floors"]["written"] == 7 and stored["served"] == {"day": {}}, str(stored)[:300])
     check("model-guard carries `lane_roles` through its rewrite of the file", "lane_roles" in guard.PLANNER_KEYS, str(guard.PLANNER_KEYS))
 finally:

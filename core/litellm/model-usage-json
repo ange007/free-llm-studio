@@ -236,7 +236,7 @@ def policy():
 
 
 rules = policy()
-paid_lanes = {name: bool(value) for name, value in (rules.get("paid") or {}).items()}
+paid_lanes = lane_policy.paid_switches(rules)
 
 # One row per window of every basket in the quota state (`lane_on` since version 2: the policy's own `paid:` switch for
 # the lane, which is not the same question as `allowances[].auto_routed` one block down), and a "no reader" row for a paid
@@ -500,21 +500,25 @@ LAST_CHANCE_SQL = ("SELECT coalesce(nullif(metadata->'spend_logs_metadata'->>'ro
 LAST_CHANCE_COLUMNS = ("room", "api_base", "provider", "model", "model_id", "model_group", "status", "rung", "calls", "tok_in", "spend")
 
 
+def written_links(lane):
+    """The links of `lane` as the planner last wrote them, head first (guard.json `lane_order`, `modelplan.lane_rules.publish_order`); [] when it is not published."""
+    try:
+        doc = (gateway_store.read_json(gateway_store.store_path("guard", beside=gateway_store.CONFIG), {}) or {}).get("lane_order") or {}
+    except Exception:                                             # noqa: BLE001 - no published order: the policy's marks alone
+        return []
+    links = (doc.get("lanes") or {}).get(lane) if isinstance(doc, dict) else None
+    return links if isinstance(links, list) else []
+
+
 def last_chance_section(rules):
-    """usage.json `last_chance`: the queue as the policy has it, and the spend of the last day and week."""
+    """usage.json `last_chance`: the queue in the lane's written order (`lane_policy.written_queue`), and the spend of the last day and week."""
     def rows(hours):
         out = provider_rows(rows_of(LAST_CHANCE_SQL % hours, LAST_CHANCE_COLUMNS), ("room", "provider", "rung"))
         out = sorted(out, key=lambda row: -float(row["spend"]))[:40]
         for row in out:
             row["spend"] = float(row.get("spend") or 0)
         return out
-    queue = []
-    for basket, value in (rules.get("last_chance") or {}).items():
-        if value in (False, None, 0):
-            continue
-        order = value if isinstance(value, int) and not isinstance(value, bool) else None
-        queue.append({"provider": str(basket), "order": order})
-    queue.sort(key=lambda row: (row["order"] is None, row["order"] or 0, row["provider"]))
+    queue = lane_policy.written_queue(written_links("last-chance"), rules.get("last_chance"))
     return {"queue": queue, "day": rows(24), "week": rows(168)}
 
 # What the presiding lane `lead` has
@@ -530,8 +534,8 @@ LEAD_KINDS = {"rig-autodispatch-split": "split", "lead-review": "review", "lead-
 
 
 def lead_section(rules):
-    """usage.json `lead`: the lead providers as the policy has them, and the spend of the last day and week
-    per caller kind."""
+    """usage.json `lead`: the lead providers in the lane's written order (`lane_policy.written_queue`: the head's provider first, then a marked one
+    with nothing written), and the spend of the last day and week per caller kind."""
     def rows(hours):
         out = provider_rows(rows_of(LEAD_SQL % hours, LEAD_COLUMNS), ("caller", "provider"))
         out = sorted(out, key=lambda row: -float(row["spend"]))[:60]
@@ -539,13 +543,7 @@ def lead_section(rules):
             row["spend"] = float(row.get("spend") or 0)
             row["kind"] = LEAD_KINDS.get(str(row.get("caller") or ""), "other")
         return out
-    queue = []
-    for basket, value in (rules.get("lead") or {}).items():
-        if value in (False, None, 0):
-            continue
-        order = value if isinstance(value, int) and not isinstance(value, bool) else None
-        queue.append({"provider": str(basket), "order": order})
-    queue.sort(key=lambda row: (row["order"] is None, row["order"] or 0, row["provider"]))
+    queue = lane_policy.written_queue(written_links("lead"), rules.get("lead"))
     return {"queue": queue, "day": rows(24), "week": rows(168)}
 
 

@@ -181,6 +181,75 @@ def money_ceilings(pol):
     return out
 
 
+def money_ceiling(pol, basket, now, entry=None):
+    """`{usd, resets_at, reset_label, day_zone}` of the account's money ceiling (`money_ceilings`), None when the policy sets none: `resets_at` the epoch its
+    day ends at - the provider's own day (`day_window`, its registry `adapter.day_zone`; UTC when it states none), when the gateway's hold on it lifts -
+    and `reset_label` that moment as a person reads it (`00:00 UTC`, `00:00 <zone> (HH:MM UTC)`). `entry` (its registry entry) saves a registry lookup.
+    `provider-state` publishes it for the panel, so no reader words the end of a ceiling's day by itself."""
+    usd = money_ceilings(pol).get(provider_map.basket_of(str(basket)) or str(basket))
+    if usd is None:
+        return None
+    import day_window                                             # the provider's own day: one reading, the one `quota-watch` holds the ceiling by
+    who = entry if isinstance(entry, dict) else basket
+    return {"usd": usd, "resets_at": int(day_window.window_in(day_window.zone_of(who), now)[1]), "reset_label": day_window.label(who, now),
+            "day_zone": day_window.zone_of(who)}
+
+
+def _raw_switches(pol):
+    """`{account: bool}` of the policy's own `paid:` block as written (the legacy block `lanes:` replaces); {} when there is none."""
+    raw = (pol or {}).get("paid") if isinstance(pol, dict) else None
+    return {str(b): bool(v) for b, v in raw.items()} if isinstance(raw, dict) else {}
+
+
+def paid_switches(pol):
+    """`{account: bool}`: the owner's paid switch per account - the ONE reading of it (with `paid_accounts`). A policy that holds `lanes:` says it there (the
+    priced class is not `off`; the live policy has no `paid:` block at all), an account `lanes:` does not name keeps the old `paid:` value; a policy
+    `normalise` already read gives the same answer. Every "is this account paid" question starts here, so a tool that reads the raw block of a policy with
+    `lanes:` cannot see no paid account at all. Whether a ROW is paid is `identity.paid_row` over this and the row's price class."""
+    out = _raw_switches(pol)
+    lanes = lanes_of(pol)
+    if not lanes:
+        return out
+    named = set()
+    for basket in lanes:
+        named |= {basket} | provider_map.account_names(basket)       # either spelling of an account `lanes:` names
+    out = {b: v for b, v in out.items() if b not in named}
+    out.update({basket: setting(pol, basket, "paid") != "off" for basket in sorted(lanes)})
+    return out
+
+
+def paid_accounts(pol):
+    """The accounts the owner's paid switch turns on (`paid_switches`, a true value): the set every "is this row paid" question starts from."""
+    return {name for name, on in paid_switches(pol).items() if on}
+
+
+def written_queue(links, marked):
+    """usage.json's `queue` of a lane (`lead`, `last-chance`): the providers in the lane's WRITTEN order (`links`, the planner's guard.json `lane_order` rows of the
+    lane, head first), each once at its first link, `{provider, order, place, model}` (`order` the policy's number for it, `place` 1 for the head's provider), then
+    the providers the policy marks (`marked`: `{basket: order}`, the `lead` / `last_chance` view) with nothing written, `place` None, by their order. A provider is
+    matched under any of its names, so the written row's account and the policy's spelling are one."""
+    def order_of(value):
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+    marked = {str(b): v for b, v in (marked or {}).items() if v not in (False, None, 0)}
+    spelled = {}
+    for basket in marked:
+        for name in {basket} | provider_map.account_names(basket):
+            spelled.setdefault(name, basket)
+    queue, seen = [], set()
+    for link in links or ():
+        provider = str((link or {}).get("provider") or "")
+        if not provider:
+            continue
+        basket = spelled.get(provider) or next((spelled[n] for n in provider_map.account_names(provider) if n in spelled), None) or provider
+        if basket in seen:
+            continue
+        seen.add(basket)
+        queue.append({"provider": basket, "order": order_of(marked.get(basket)), "place": len(queue) + 1, "model": str(link.get("model") or "")})
+    rest = [{"provider": b, "order": order_of(v), "place": None, "model": None} for b, v in marked.items() if b not in seen]
+    rest.sort(key=lambda row: (row["order"] is None, row["order"] or 0, row["provider"]))
+    return queue + rest
+
+
 def split_account(names):
     """True when the account has a free daily band beside its paid balance (its registry quota meters say `free_only`, `provider_map.free_band`):
     the legacy `last_chance:` mark covered only the priced band of such an account. Used to read an old policy as settings."""
@@ -214,7 +283,7 @@ def derived(pol, name, kind):
     mark = ("strong_last" if _legacy_order((pol or {}).get("lead"), name) is not None
             else "last" if _legacy_order((pol or {}).get("last_chance"), name) is not None else None)
     if kind == "paid":
-        on = any(bool(v) for b, v in ((pol or {}).get("paid") or {}).items() if str(b) in names)
+        on = any(v for b, v in _raw_switches(pol).items() if b in names)
         return (mark or "all") if on else "off"
     # a provider with one band was wholly the queue's when marked; one with a free band under its own name kept that band in the room lanes
     return mark if mark and not split_account(names) else "all"
@@ -347,7 +416,7 @@ def migrate(pol):
         entry = {"free": derived(pol, basket, "free"), "paid": derived(pol, basket, "paid")}
         keys = {basket} | provider_map.account_names(basket)
         entry["owner_set"] = {"free": any(_legacy_order((pol or {}).get(k), basket) is not None for k in ("lead", "last_chance")),
-                              "paid": any(str(b) in keys for b in ((pol or {}).get("paid") or {}))}
+                              "paid": any(b in keys for b in _raw_switches(pol))}
         last, lead = _legacy_order((pol or {}).get("last_chance"), basket), _legacy_order((pol or {}).get("lead"), basket)
         place = last if last is not None else lead
         if place is not None and place != NO_ORDER:

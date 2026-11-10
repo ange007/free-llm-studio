@@ -39,10 +39,10 @@ def stepped_off(pol, enabled):
     subscription, not about every paid switch. A flat-rate account the policy lists in `free_providers` costs
     nothing, so its `paid: false` is not a step off.
     """
-    paid = pol.get("paid") or {}
+    paid = lane_policy.paid_switches(pol)
     free = set(pol.get("free_providers") or ())
     return {basket for basket in _quota.flat_rate_baskets()
-            if basket in paid and paid[basket] is False and basket not in enabled and basket not in free}
+            if paid.get(basket) is False and basket not in enabled and basket not in free}
 def load_stepped_off():
     data = gateway_store.read_json(_settings.STEPPED_OFF, {})
     return data if isinstance(data, dict) else {}

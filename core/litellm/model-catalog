@@ -550,10 +550,7 @@ def main():
     pol, have_policy = policy()
     quality = gateway_store.read_json(QUALITY, {})
     bench = resolve_bench(gateway_store.read_json(BENCH, {}))
-    enabled = set(pol.get("enabled") or [])
-    for name, allowed in (pol.get("paid") or {}).items():
-        if allowed:
-            enabled.add(name)
+    enabled = set(pol.get("enabled") or []) | lane_policy.paid_accounts(pol)
 
     listers = dict(PROVIDERS, **registry_listings())
     wanted = [args.provider] if args.provider else list(listers)
@@ -617,7 +614,7 @@ def main():
         print("No policy at %s — using the default: %s\n" % (POLICY, ", ".join(pol["enabled"])))
     print("Policy: enabled %s | paid: %s | minimum context %d" % (
         ", ".join(sorted(enabled)) or "nothing",
-        ", ".join(k for k, v in (pol.get("paid") or {}).items() if v) or "nothing",
+        ", ".join(sorted(lane_policy.paid_accounts(pol))) or "nothing",
         pol.get("min_context", 0)))
     print()
 

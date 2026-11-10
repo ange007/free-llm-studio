@@ -338,7 +338,7 @@ The policy holds `lead: {basket: order}`,
         current = loaded.get("lead") or {}
         both = basket in (loaded.get("last_chance") or {}) and (loaded.get("last_chance") or {}).get(basket) not in (
             False, None, 0)
-        paid = bool((loaded.get("paid") or {}).get(basket))
+        paid = bool(lane_policy.paid_switches(loaded).get(basket))
     except Exception:                                             # noqa: BLE001
         current, both, paid = {}, False, False
     taken = {b: v for b, v in current.items() if isinstance(v, int) and not isinstance(v, bool) and v > 0}

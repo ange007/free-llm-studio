@@ -1,3 +1,3 @@
-commit b112cb8c585ce26185db6c9e0ac53255309f683c
-tree 997c577447bc4bef8f3b454cb9f1cd714cbca86d
-subject the catalogue stamps each row with its identity and price class for readers that cannot ask the core
+commit 2cbf202279158dbd05a5dbd60117ae38ac86f105
+tree aeae70c52a47b7efc48d05fa023d9be6f0a79d54
+subject the core publishes lane pools, the written lane order and a money ceiling reset; the paid switch has one reading

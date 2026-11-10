@@ -113,7 +113,9 @@ ROLES = {
     "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic", "client": "agent", "apart_from": ("code",)},
     "plan-paid": {**_THINKS, "shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     "last-chance": {"shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
-    "lead": {**_THINKS, "shape": "decisive"},
+    # `lead`'s marked providers come first in the owner's order, their priced rows too while the account's paid switch is on (`modelplan.marked.plan_lead`):
+    # a priced row may lead it, as the presiding reviewer the rig asks.
+    "lead": {**_THINKS, "shape": "decisive", "paid": "any"},
     "review-static": {**_ONE_CALL, **_THINKS, "category": "coding"},
     "arbiter": {**_ONE_CALL, **_THINKS, "category": "reasoning", "strict_rating": True},
     "fast": {"client": "quick"},
@@ -372,15 +374,56 @@ def client_why(spec):
 
 
 def client_view(pol=None):
-    """`{lane: {"client", "shape", "tools", "category", "why"}}` for every lane of `table(pol)`: the document the planner publishes (guard.json
-    `lane_roles`), so a key tool reads which lanes a client may call and why instead of holding a list of its own."""
-    out = {}
+    """`{lane: {"client", "shape", "tools", "category", "why", "patience", "rooms", "paid", "paid_by_design", "steps", "few_calls", "pools"}}` for every
+    lane of `table(pol)`: the document the planner publishes (guard.json `lane_roles.lanes`), so a key tool reads which lanes a client may call and why,
+    and the rig what a lane is for, instead of holding a list of its own."""
+    out, member = {}, _membership(pol)
     for lane, spec in table(pol).items():
         out[lane] = {"client": spec["client"], "shape": spec["shape"], "tools": spec["tools"], "category": spec["category"], "why": client_why(spec),
-                     "patience": spec["patience"], "rooms": spec["rooms"]}
+                     "patience": spec["patience"], "rooms": spec["rooms"], "paid": spec["paid"], "paid_by_design": spec["paid_by_design"],
+                     "steps": spec["steps"], "few_calls": spec["few_calls"], "pools": member.get(lane, [])}
     return out
 
 
 def client_lanes(pol=None):
     """The lanes a client may call, in `table` order: the names a client key's `models` hold."""
-    return [lane for lane, view in client_view(pol).items() if view["client"] != "no"]
+    return [lane for lane, spec in table(pol).items() if spec["client"] != "no"]
+
+
+# ---- what a lane is FOR to the caller that picks one: published as guard.json `lane_roles.pools`, read by the rig instead of its own lists ----------------
+# A purpose no role field decides is named here, once, in the order a caller takes the lanes in (the first is the one it takes when it takes one).
+# Owner, 2026-11-11: the rig held seven copies of these (its peer lanes, review pools, the panel's main lanes, the ladder's rungs); they read this now.
+POOLS = {
+    "work": ("reasoning", "code", "plan", "review"),         # a room works a task on it and is moved between them sideways, never onto a rung
+    "start": ("code",),                                      # where a room starts when nothing routed it elsewhere
+    "escalation": ("strong",),                               # the rung a room on a work lane escalates to (the automatic ladder's one step up)
+    "resolver": ("reasoning",),                              # where a merge-conflict resolver proposes its patch: a reasoning lane, not the cheapest
+    "presiding": ("lead",),                                  # the strong single-shot lane a split, a scout and a presiding review ask
+    "review": ("lead", "strong", "reasoning", "review", "plan", "code", "review-static"),   # every lane a review may run on, preferred first
+    "static_review": ("review-static", "review", "reasoning"),                             # a review round's rotation: the one-completion reviewer first
+    "paid_rung": ("plan-paid",),                             # the paid planning rung an owner's switch puts a room on
+    "last_resort": ("last-chance",),                         # the pay-as-you-go queue: reached only by an explicit switch, never by the automatic ladder
+}
+
+
+def pools(pol=None):
+    """`{pool: [lane, ...]}`: the `POOLS` of lanes `table(pol)` holds, in their own order, and the pools the role fields decide, in `table` order -
+    `agent_review` (the review lanes a room runs steps on: `room_runs`), `loop` (`loop_lanes`), `client` (`client_lanes`), `paid` (a priced row may
+    stand: `paid` is not `no`) and `paid_by_design`. The document the planner publishes as guard.json `lane_roles.pools`."""
+    tab = table(pol)
+    out = {name: [lane for lane in lanes if lane in tab] for name, lanes in POOLS.items()}
+    out["agent_review"] = [lane for lane in out["review"] if room_runs(tab[lane])]
+    out["loop"] = loop_lanes(pol)
+    out["client"] = [lane for lane, spec in tab.items() if spec["client"] != "no"]
+    out["paid"] = [lane for lane, spec in tab.items() if spec["paid"] != "no"]
+    out["paid_by_design"] = [lane for lane, spec in tab.items() if spec["paid_by_design"]]
+    return out
+
+
+def _membership(pol=None):
+    """`{lane: [pool, ...]}`: the pools each lane is in (`pools`), in `pools` order."""
+    out = {}
+    for name, lanes in pools(pol).items():
+        for lane in lanes:
+            out.setdefault(lane, []).append(name)
+    return out

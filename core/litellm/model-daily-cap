@@ -855,7 +855,7 @@ def owner_cap_reason(basket, attempts, answered, policy):
     `plan_limits`, and the gateway's day count (`call_meter.day_next`).
     """
     cap = (policy.get("paid_daily_cap") or {}).get(basket)
-    if not (policy.get("paid") or {}).get(basket) or not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+    if not lane_policy.paid_switches(policy).get(basket) or not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
         return ""
     if attempts < cap:
         return ""
