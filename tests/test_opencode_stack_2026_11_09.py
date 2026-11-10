@@ -81,3 +81,60 @@ def test_rig_opencode_takes_the_key_only_from_the_tools_key_line_and_keeps_one_i
     assert "FREE_LLM_KEY=sk-secret-value" in env.read_text(encoding="utf-8")
     monkeypatch.setattr(sys, "stdin", In("  key: sk-other\n"))
     assert mod.set_key() == 0 and "FREE_LLM_KEY=sk-secret-value" in env.read_text(encoding="utf-8")
+
+
+class _Answer:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self):
+        return json.dumps(self.body).encode()
+
+
+def _ctl():
+    return load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-opencode"), "rig_opencode_models")
+
+
+def test_the_models_are_what_the_gateway_lists_for_the_key_without_the_claude_aliases_and_lane_first():
+    mod = _ctl()
+    seen = {}
+
+    def opener(request, timeout):
+        seen["auth"] = request.get_header("Authorization")
+        seen["url"] = request.full_url
+        return _Answer({"data": [{"id": "code"}, {"id": "claude-opus-5"}, {"id": "lane"}, {"id": "strong"}, {"id": "google:gemini-3.7-flash"}, {"id": "code"}]})
+    assert mod.model_ids("http://gw:4000/", "sk-test", opener) == ["lane", "code", "strong", "google:gemini-3.7-flash"]
+    assert seen["url"] == "http://gw:4000/v1/models" and seen["auth"] == "Bearer sk-test"
+    assert mod.model_ids("http://gw", "k", lambda *a, **k: _Answer({"data": []})) is None
+
+
+def test_the_generated_config_keeps_the_provider_and_swaps_only_the_models(monkeypatch, tmp_path):
+    mod = _ctl()
+    base = json.load(open(os.path.join(STACK, "opencode.json"), encoding="utf-8"))
+    conf = mod.build_config(base, ["lane", "strong"])
+    assert list(conf["provider"]["free-llm"]["models"]) == ["lane", "strong"]
+    assert conf["provider"]["free-llm"]["options"] == base["provider"]["free-llm"]["options"] and conf["model"] == "free-llm/lane"
+    assert len(base["provider"]["free-llm"]["models"]) == 5            # the shipped fallback is not touched
+    (tmp_path / "opencode.json").write_text(json.dumps(base))
+    monkeypatch.setattr(mod, "BASE", str(tmp_path / "opencode.json"))
+    monkeypatch.setattr(mod, "GENERATED", str(tmp_path / "opencode.generated.json"))
+    monkeypatch.setattr(mod, "held", lambda: {"FREE_LLM_URL": "http://gw", "FREE_LLM_KEY": "sk-x"})
+    monkeypatch.setattr(mod, "model_ids", lambda url, key, opener=None: ["lane", "strong", "bulk"])
+    assert mod.write_models() == (0, True)
+    assert list(json.load(open(mod.GENERATED))["provider"]["free-llm"]["models"]) == ["lane", "strong", "bulk"]
+    assert mod.write_models() == (0, False)                            # same list: nothing to restart
+    monkeypatch.setattr(mod, "model_ids", lambda url, key, opener=None: None)
+    assert mod.write_models() == (0, False)                            # the gateway silent: the file it has stands
+
+
+def test_the_stack_reads_the_generated_config_and_the_devtools_key_is_a_client():
+    assert "./opencode.generated.json:/etc/opencode/opencode.json:ro" in open(os.path.join(STACK, "compose.yaml"), encoding="utf-8").read()
+    env = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "litellm", "hooks.env"), encoding="utf-8").read()
+    line = next(l for l in env.splitlines() if l.startswith("CLIENT_CALLERS="))
+    assert "devtools-opencode" in line.split("=", 1)[1].strip('"').split(",")

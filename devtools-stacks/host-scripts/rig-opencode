@@ -8,14 +8,18 @@ file and is never printed, never in an argument, never in a log. A key that is a
 
     rig-opencode status            what the stack holds, by name and length (never a value); exit 0 when it is complete
     rig-opencode set-key           read the output of `workstation-key` (or the bare key) on stdin into FREE_LLM_KEY when it is empty
-    rig-opencode up                `docker compose up -d --build` once the .env is complete, then wait for `healthy` (deadline 240 s)
+    rig-opencode up                write the generated config (models from the gateway's /v1/models for this key), `docker compose up -d --build`
+                                   once the .env is complete, restart the container when the models moved, then wait for `healthy` (deadline 240 s)
+    rig-opencode models            write the generated config only (what `up` does first); prints the model count, never the key
     rig-opencode password-path     the path of the file holding the login (user `opencode`), for the owner
 """
+import json
 import os
 import re
 import subprocess
 import sys
 import time
+import urllib.request
 
 sys.path.insert(0, "/usr/local/lib")
 import envfile                     # noqa: E402 - the one reader and writer of KEY=value files
@@ -25,6 +29,10 @@ FOLDER = os.path.join(STACKS, "opencode")
 ENV = os.path.join(FOLDER, ".env")
 NEEDED = ("FREE_LLM_URL", "FREE_LLM_KEY", "OPENCODE_SERVER_PASSWORD", "WORKSPACE_ROOT", "PROJECTS_ROOT")
 DEADLINE = 240
+BASE = os.path.join(FOLDER, "opencode.json")                 # shipped from the repo: the provider, the options and a short fallback list of models
+GENERATED = os.path.join(FOLDER, "opencode.generated.json")  # what the container reads (compose mounts it): the base with the key's own models
+FIRST = "lane"
+HIDDEN = ("claude-",)                                         # the Claude aliases are for the Claude clients, not for opencode
 
 
 def held():
@@ -69,6 +77,68 @@ def set_key():
     return 0
 
 
+def model_ids(url, key, opener=urllib.request.urlopen):
+    """The model names the gateway lists for `key` (`GET /v1/models`), the Claude aliases out, `lane` first, the rest in the gateway's order. None
+    when the gateway did not answer a usable list (the caller keeps what it has)."""
+    request = urllib.request.Request(url.rstrip("/") + "/v1/models", headers={"Authorization": "Bearer " + key})
+    try:
+        with opener(request, timeout=20) as answer:
+            rows = (json.loads(answer.read().decode("utf-8")) or {}).get("data") or []
+    except Exception as error:                                # noqa: BLE001 - the error text carries no key (it is in a header)
+        print("models: the gateway did not answer: %s" % str(error)[:120])
+        return None
+    ids = []
+    for row in rows:
+        name = str((row or {}).get("id") or "") if isinstance(row, dict) else ""
+        if name and not name.startswith(HIDDEN) and name not in ids:
+            ids.append(name)
+    if not ids:
+        return None
+    return sorted(ids, key=lambda name: name != FIRST)      # stable: only `lane` moves
+
+
+def build_config(base, ids):
+    """`base` (the shipped config) with the `free-llm` provider's models replaced by `ids`; the rest untouched. Pure."""
+    conf = json.loads(json.dumps(base))
+    conf["provider"]["free-llm"]["models"] = {name: {"name": name} for name in ids}
+    return conf
+
+
+def write_models():
+    """Write GENERATED from BASE and the gateway's list. Returns (code, changed): 0 with the file in place (a gateway that did not answer keeps the
+    file it has, or the base's own short list on a first run)."""
+    have = held()
+    try:
+        with open(BASE, encoding="utf-8") as fh:
+            base = json.load(fh)
+    except (OSError, ValueError) as error:
+        print("models: the shipped config is unreadable: %s" % str(error)[:120])
+        return 7, False
+    ids = model_ids(have.get("FREE_LLM_URL", ""), have.get("FREE_LLM_KEY", "")) if have.get("FREE_LLM_KEY") else None
+    if ids is None:
+        if os.path.exists(GENERATED):
+            print("models: kept the generated config as it is")
+            return 0, False
+        print("models: none from the gateway; the shipped list stands")
+    conf = build_config(base, ids) if ids else base
+    text = json.dumps(conf, indent=2) + chr(10)
+    before = open(GENERATED, encoding="utf-8").read() if os.path.exists(GENERATED) else None
+    if before == text:
+        print("models: %d, unchanged" % len((conf["provider"]["free-llm"]["models"])))
+        return 0, False
+    tmp = GENERATED + ".new"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, GENERATED)
+    print("models: %d written" % len(conf["provider"]["free-llm"]["models"]))
+    return 0, True
+
+
+def models():
+    return write_models()[0]
+
+
 def sh(args, timeout):
     done = subprocess.run(args, cwd=FOLDER, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     return done.returncode, done.stdout.decode("utf-8", "replace")
@@ -102,6 +172,8 @@ def main():
         return status()
     if verb == "set-key":
         return set_key()
+    if verb == "models":
+        return models()
     if verb == "up":
         return up()
     if verb == "password-path":
