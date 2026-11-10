@@ -69,7 +69,7 @@ _DOUBLE = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
 _SINGLE = re.compile(r"^'((?:[^']|'')*)'\s*(?:#.*)?$")
 
 
-def _close(text):
+def _fence_end(text):
     """Where the front matter's closing `---` line starts (its newline), or -1 when the text has none: THE fence rule."""
     return text.find("\n---", 3) if text.startswith("---") else -1
 
@@ -77,7 +77,7 @@ def _close(text):
 def split(text):
     """`(front matter text, body)`; the front matter is None when the text has none."""
     text = str(text or "")
-    end = _close(text)
+    end = _fence_end(text)
     if end < 0:
         return None, text
     return text[3:end], text[end + 4:].lstrip("\n")
@@ -86,7 +86,7 @@ def split(text):
 def fence(text):
     """`(front matter with both fences, the body after it as written)`; the first part is "" when the text has none."""
     text = str(text or "")
-    end = _close(text)
+    end = _fence_end(text)
     return (text[:end + 4], text[end + 4:]) if end >= 0 else ("", text)
 
 
@@ -325,7 +325,7 @@ def set_fields(text, fields, overwrite=True):
             while stop > start + 1 and not rows[stop - 1].strip():
                 stop -= 1
             rows[start:stop] = new
-    return text[:3] + "\n".join(rows) + text[_close(text):]
+    return text[:3] + "\n".join(rows) + text[_fence_end(text):]
 
 
 def write_task(path, text):
@@ -720,7 +720,7 @@ def show_script(base_cmd, root, rel):
 
 
 __all__ = ["IMPROVEMENT_BY", "is_improvement_task", "RIG_WRITERS", "is_rig_written", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
-           "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
+           "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split", "fence",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task",
            "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",
            "is_task_project", "place_rev", "rev_resolves", "rev_sh", "show_script", "uses_store"]
