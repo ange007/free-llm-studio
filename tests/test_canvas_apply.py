@@ -174,3 +174,15 @@ def test_the_hooks_check_writes_nothing_and_says_what_a_run_would_change(tmp_pat
     assert hooks.main([]) == 0
     capsys.readouterr()
     assert hooks.main(["--check"]) == 0
+
+
+def test_a_check_that_exits_one_for_a_difference_is_one_difference_and_no_failure(tmp_path, monkeypatch, capsys):
+    apply = _load("canvas-apply")
+    _conf(tmp_path, monkeypatch, apply)
+    said = {"oh-hooks-apply": (["  [ ? ] proj    hooks:written  git:ok"], 1)}
+    monkeypatch.setattr(apply, "run_step", lambda name, check: said.get(name, (["  [ok] fine"], 0)))
+    assert apply.main(["--check"]) == 1
+    assert "1 difference(s), 0 failure(s)" in capsys.readouterr().out
+    monkeypatch.setattr(apply, "run_step", lambda name, check: (["  boom"], 1))
+    assert apply.main(["--check"]) == 1
+    assert "5 failure(s)" in capsys.readouterr().out

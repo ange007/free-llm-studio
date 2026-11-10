@@ -192,6 +192,45 @@ def panel_projects():
         deciding=deciding_now(), holds=task_holds_listed(), limits=room_limits_now())
 
 
+NOW_FILE = "panel-now.json"      # the last good Now answer, in the goal-records folder: what a restarted panel serves while it builds the first one
+NOW_MAX_AGE_S = 6 * 3600         # an older file is not served: the rig it describes is gone
+
+
+def _now_path():
+    return os.path.join(_legacy_panel.SNAP_DIR, NOW_FILE)
+
+
+def _keep_now(answer):
+    """Write the answer of a finished build for the next start; a failed or half answer (an `error` key) is never kept."""
+    if isinstance(answer, dict) and not answer.get("error"):
+        try:
+            _fs.write_json(_now_path(), answer, default=str)
+        except (OSError, TypeError, ValueError):
+            pass
+    return answer
+
+
+def seed_now_from_disk():
+    """Put the last kept Now answer into the panel's warm cache as an expired entry, so the first `/api/now` after a restart is answered at once
+    (stale) while the build runs behind it (`cached_warm`). A cold build is 60-70 s on CT 109 (a goal-record read, ~570 git questions on NFS and ~270
+    canvas counts per room, measured 2026-11-10) and every ship's own post-check asks for it first. True when something was seeded."""
+    path = _now_path()
+    try:
+        stamp = os.stat(path).st_mtime
+    except OSError:
+        return False
+    if time.time() - stamp > NOW_MAX_AGE_S:
+        return False
+    value, status = _fs.read_status(path, None, dict)
+    if status != "ok" or value.get("error"):
+        return False
+    with _legacy_panel._CACHE_LOCK:
+        if _legacy_panel._CACHE.get("panel_now"):
+            return False
+        _legacy_panel._CACHE["panel_now"] = (stamp, value)
+    return True
+
+
 def panel_now():
     """`GET /api/now`: what the rig is doing, from the sources the other pages already read (rigcore.panel.now).
 
@@ -200,14 +239,14 @@ def panel_now():
     """
     if _legacy_panel._rigcore_now is None:
         return {"error": "rigcore.panel.now is not installed on this host: " + _legacy_panel.RIGCORE_NOW_WHY}
-    answer = _legacy_panel.cached_warm("panel_now", 15, lambda: _legacy_panel._rigcore_now.now_answer(
+    answer = _legacy_panel.cached_warm("panel_now", 15, lambda: _keep_now(_legacy_panel._rigcore_now.now_answer(
         {"rooms": _dash_rooms.dash_rooms, "tasks": _dash_tables.dash_tasks, "queues": _dash_tables.dash_queues, "health": _throughput.dash_health,
          "units": _legacy_panel._rigcore_now.failed_units_here, "marks": _throughput.throughput_audit_marks,
          "asks": bridge_asks, "deciding": deciding_now, "automerge": lambda: automerging_now(),
          "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
          "goals": lambda: _rooms.cause_stores()[0],            # the goal records, read once per 5 s: the merges auto-merge has scheduled
          "packcards": owner_pack_cards},                              # the toolchain packs to admit: counted on the badge as the inbox counts them
-        _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE))
+        _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE)))
     return dict(answer, holds=task_holds_listed(), proposed=_proposed.proposed_count()) if isinstance(answer, dict) else answer      # `proposed`: the top bar's badge on the Proposals page
 
 

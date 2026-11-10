@@ -62,7 +62,8 @@ def main(argv):
         for line in shown:
             print(line)
         differ += sum(1 for l in lines if DIFF in l)
-        failed += (1 if rc else 0) + sum(1 for l in lines if FAIL in l)
+        said_diff = check and rc == 1 and any(DIFF in l for l in lines)       # a check that exits 1 for a difference is not a failure of its own
+        failed += (1 if rc and not said_diff else 0) + sum(1 for l in lines if FAIL in l)
     if check:
         print("canvas-apply: %d difference(s), %d failure(s) - %s" % (differ, failed, "the canvas matches canvas.json" if not (differ or failed) else "run canvas-apply to apply"))
         return 1 if (differ or failed) else 0

@@ -3279,6 +3279,12 @@ if __name__ == "__main__":
         threading.Thread(target=_rigcore_packforms.pack_poll_loop, daemon=True, name="pack-checks").start()
     _nudge.serve_nudges_here()                  # this process owns the dispatcher unit: its own events schedule a pass directly
 
+    import rigcore.panel.pageactions as _now_pages
+    try:
+        _now_pages.seed_now_from_disk()         # the last kept Now answer is served at once (stale) while the build below runs behind it
+    except Exception as error:                  # noqa: BLE001 - no seed is the cold start it replaces
+        print("no kept /api/now answer: %s" % str(error)[:120], flush=True)
+
     def _warm_now():                            # the Now answer is built before the first page asks (a cold build was 6-70 s after every restart; the badges of every page ask for it)
         try:
             panel_now()
