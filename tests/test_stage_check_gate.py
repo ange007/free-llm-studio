@@ -591,7 +591,8 @@ def test_the_bridge_mirrors_the_check_into_the_tags(bridge):
 def test_sk_run_and_serverkit_can_run_what_the_planner_promises():
     sk = skrun_src.text()
     assert "\n  unit) verb_unit ;;\n" in sk and "vitest run \"$arg\"" in sk
-    assert "typecheck) : ;;" in sk
+    import rigcore.common.packspec as packspec
+    assert "typecheck" in packspec.NPM_SCRIPTS and "packspec.NPM_SCRIPTS" in sk
     assert "def run_unit_spec(" in _src("devtools-stacks", "serverkit-mcp", "server.py")
 
 

@@ -122,9 +122,8 @@ def test_npm_scripts_match_the_tool_docstring_and_checkplan():
     tree = ast.parse(_read(SERVERKIT))
     doc = [ast.get_docstring(n) for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run_npm_script"][0]
     allowed = [s.strip() for s in re.search(r"Allowed scripts: ([^.]+)\.", doc).group(1).split(",")]
-    checkplan = conftest.load_symbols_from_script(
-        os.path.join(ROOT, "devtools-stacks", "rig-core", "rigcore", "common", "checkplan.py"), ["NPM_SCRIPTS"])
-    assert allowed == list(checkplan["NPM_SCRIPTS"])
+    import rigcore.common.checkplan as checkplan
+    assert allowed == list(checkplan.NPM_SCRIPTS)
     assert "typecheck" in allowed
     assert "vue3:readiness" not in _text(), "a tool's own description is not copied into the always-on skill"
 

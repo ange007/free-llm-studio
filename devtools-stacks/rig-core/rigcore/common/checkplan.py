@@ -13,10 +13,9 @@ import shlex
 import rigcore.common.packspec as _packspec
 import rigcore.common.taskfile as _taskfile
 
-# The npm scripts sk-run's `npm` verb accepts. A script outside it would come back DENIED, so it is refused here
-# with its own name instead of surfacing as a runner failure.
-NPM_SCRIPTS = ("test", "build", "lint", "type-check", "typecheck", "type-check:checkjs", "vue3:readiness",
-               "build:lib", "build:types", "test:vue2", "test:coverage")
+# The npm scripts a check may name (`packspec.NPM_CHECKS`: what sk-run's `npm` verb accepts, minus the ones that write). A script
+# outside it would come back DENIED, so it is refused here with its own name instead of surfacing as a runner failure.
+NPM_SCRIPTS = _packspec.NPM_CHECKS
 _BAD_SYNTAX = re.compile(r"\|\||[|;<>`\n]|\$\(|\$\{")
 _SPEC_OK = re.compile(r"^[A-Za-z0-9._/@-]+$")
 MAX_STEPS = 6

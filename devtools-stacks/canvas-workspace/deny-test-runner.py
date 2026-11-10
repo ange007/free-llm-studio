@@ -34,7 +34,8 @@ STATE_DIR = os.environ.get("HOOKS_STATE_DIR", "/home/openhands/.openhands/hooks-
 MAX_REFUSALS = 8
 WORKTREE = re.compile(r"^(?P<root>.*?)/\.worktrees/(?P<room>[^/]+)/(?P<leaf>[^/]+)(?:/(?P<sub>.*))?$")
 
-# The npm scripts sk-run's `npm` verb accepts (rigcore.common.checkplan.NPM_SCRIPTS; a copy, this container has no rigcore).
+# The npm scripts a check may name (rigcore.common.packspec.NPM_CHECKS, the one list; a copy because this container has no rigcore,
+# held equal by tests/test_npm_scripts_have_one_owner_2026_11_10.py).
 NPM_SCRIPTS = ("test", "build", "lint", "type-check", "typecheck", "type-check:checkjs", "vue3:readiness",
                "build:lib", "build:types", "test:vue2", "test:coverage")
 

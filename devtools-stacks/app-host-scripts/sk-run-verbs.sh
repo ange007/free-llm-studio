@@ -89,18 +89,11 @@ verb_npm() {
     # `type-check` and `vue3:readiness` only read the tree: the first is `vue-tsc --noEmit`, the second
     # a node script counting patterns removed in Vue 3. Both are named in tasks' acceptance criteria, so
     # without them those tasks cannot be proven in the place where they are proven.
-    case "${arg:-test}" in
-      test|build|lint|type-check|type-check:checkjs|vue3:readiness) : ;;
-      # The components declare these; a suite that cannot be named cannot be run.
-      build:lib|build:types|test:vue2|test:coverage) : ;;
-      # a-stage-is-done-when-its-check-passes: pie-js names its type check `typecheck` (scripts/typecheck.mjs); a stage's `check:` runs it.
-      typecheck) : ;;
-      # `lint:fix` is `eslint --ext … src --fix`: it writes inside the package's own `src` and nowhere else.
-      # Two tasks (efi-04, vbb-05) are formatting sweeps whose acceptance is `lint -> ---EXIT:0---`, and the
-      # mechanical half of that is exactly this script; without it the work cannot happen where it is proven.
-      lint:fix) : ;;
-      *) deny "npm script '$arg' not allowed" ;;
-    esac
+    # The scripts allowed are packspec.NPM_SCRIPTS, the one list (beside this file as $SK_LIB/packspec.py, shipped with it): `lint:fix`
+    # (writes inside the package's own `src`: the formatting sweeps efi-04, vbb-05) is in it, and packspec.NPM_WRITES keeps it out of checks.
+    # Read as text (the tuple's quoted names), so the check needs no python and the file stays the one place that names them.
+    sed -n '/^NPM_SCRIPTS = (/,/)$/p' "$SK_LIB/packspec.py" 2>/dev/null | grep -o '"[^"]*"' | tr -d '"' | grep -qxF -e "${arg:-test}" \
+      || deny "npm script '$arg' not allowed"
     # A frontend build is the heaviest thing run here, and the host is the same one serving the live
     # sites. One such run already took all the memory: load average 137, ServerKit stopped answering,
     # the sites crawled. Hence: do not start without memory; yield the queue; cap node's heap.

@@ -53,6 +53,13 @@ BUILTIN_SUITES = {
         "lint": {"verb": "lint", "arg": "@path", "parser": "", "heavy": "s"},
     },
 }
+# THE list of npm scripts a room may run (sk-run's `npm` verb reads it from this file on the app host). `NPM_WRITES` change the tree
+# (`lint:fix`: formatting sweeps whose acceptance is `lint`): a room may run them, a task's `check:` may not name them, so the scripts
+# a check may name (`checkplan.NPM_SCRIPTS`, the run_npm_script tool's description, the canvas hook's copy) are `NPM_CHECKS`.
+NPM_SCRIPTS = ("test", "build", "lint", "type-check", "typecheck", "type-check:checkjs", "vue3:readiness",
+               "build:lib", "build:types", "test:vue2", "test:coverage", "lint:fix")
+NPM_WRITES = ("lint:fix",)
+NPM_CHECKS = tuple(s for s in NPM_SCRIPTS if s not in NPM_WRITES)
 WHOLE_SUITES = ("unit", "tests")         # the suite of a pack that runs the project's whole test suite: `unit` (node22, flutter344, go127), `tests` (php83)
 VITEST_CONFIGS = tuple("vitest.config." + e for e in ("ts", "mts", "js", "mjs", "cts", "cjs"))   # collected.py and measure read these
 SUITE_DEFAULTS = {"cmd": "", "arg": None, "after": [], "inputs": [], "writes": False, "parser": "", "heavy": "s", "timeout_s": 900,
