@@ -8,42 +8,14 @@ import requests
 
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.spendmeta as _spendmeta
 import rigcore.common.ladder as _ladder
 import rigcore.common.scrub as _scrub
 
 
-def spend_metadata(caller, room="", task="", project="", rung="", parent="", reader=None):  # a-room-speaks-with-its-own-voice
-    """The header that tells the gateway's spend log which of us made a call.
-
-    Measured 2026-09-10: 0 of 65293 rows in `LiteLLM_SpendLogs` said who made the request, and the
-    bridge, the panel, the conversation MCP and every room shared one key alias. A room now gets a key
-    of its own; the bridge's own calls cannot, so they say their name.
-
-    `x-litellm-spend-logs-metadata` is read into the request's `spend_logs_metadata` by the proxy
-    itself (`litellm/proxy/litellm_pre_call_utils.py:998`). Nothing in it is secret - it is a caller's
-    name, a room uuid and a task id.
-    """
-    said = {"caller": str(caller), "via": "header"}
-    if room:
-        said["room"] = str(room)
-    if task:
-        said["task"] = str(task)
-    # The same four fields a room key's own `spend_logs_metadata` carries, so a bridge room and a
-    # panel-dispatched room produce the same row shape and one query answers for both.
-    if project:
-        said["project"] = str(project)
-    # rig-model-2026-09-30-paid-money-is-spent-only-by-an-explicit-last-rung: the rung of the ladder that put
-    # the room on the pay-as-you-go lane (`code>strong>last-chance`), so a spend row says why it was spent.
-    if rung:
-        said["rung"] = str(rung)[:80]
-    # A sub-agent's call names the room that spawned it (`caller: subagent`, `parent: <room>`), so its spend is the room's.
-    if parent:
-        said["parent"] = str(parent)
-    # A reviewer room asks the gateway for a reader (core `reader_bar`): the author's models left out of its chain and the bar a reader must reach
-    # (`review.independence.reader_ask`). The gateway reads it from here; a gateway without `reader_bar` only logs it.
-    if isinstance(reader, dict) and (reader.get("exclude") or reader.get("min") is not None):
-        said["reader"] = {"exclude": [str(m) for m in (reader.get("exclude") or ()) if m], "min": reader.get("min")}
-    return {"x-litellm-spend-logs-metadata": json.dumps(said, sort_keys=True)}
+# The one builder of the spend header lives in `rigcore.common.spendmeta` (level 0, so `split` and the host scripts reach it too); this name
+# stays for every caller that reads it here.
+spend_metadata = _spendmeta.spend_metadata
 def litellm_tiers(url=None, key=None):
     """Alias -> model, whether it is paid, and its daily cap, straight from the proxy. A host script that keeps the gateway key
     in a file of its own (the panel) names the address and the key; the bridge uses its own configuration."""

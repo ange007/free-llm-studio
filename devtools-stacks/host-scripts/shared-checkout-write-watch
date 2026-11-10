@@ -50,7 +50,7 @@ if "/usr/local/lib/free-llm" not in sys.path:
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                                        # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
 ROOT = rigconf.projects_root()
-PANEL = os.environ.get("PANEL_URL", "http://127.0.0.1:8099")
+PANEL = rigconf.get("PANEL_URL", "http://127.0.0.1:8099")
 PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
 NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
 # `rig-notify` reads its Telegram credentials from `LITELLM_ENV`, default `/etc/litellm/.env` - which is

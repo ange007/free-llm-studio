@@ -6,10 +6,10 @@ docs/TASKS/proposed/rig-core-2026-10-07-every-flow-has-one-builder.md, step 0. T
 read /etc/rig.conf with a parser of their own beside an env-only core. They disagreed, and the disagreement was live (a panel
 room that lost its worker profile whenever a standing instruction was set; an heir that spent on the shared key).
 
-A RATCHET, like `test_persisted_writes_ratchet`: `tests/flow-builders-ratchet.json` holds, per category and file, how many
-occurrences are left. The test fails when a count rises, when a file with a count appears that is not in the baseline, and when
-a count FALLS without the baseline being lowered, so the number only goes down. Regenerate after fixing a file:
-`FLOW_BUILDERS_RATCHET_WRITE=1 pytest tests/test_flow_builders_ratchet.py`.
+STRICT since step 8 (2026-11-10; it was a ratchet over `tests/flow-builders-ratchet.json` from step 0): a category may occur only in the
+files `OWNERS` names for it, each with the reason it is the owner or cannot reach the owner (a container or sandbox that carries no rigcore,
+a core file, a hypervisor tool kept self-contained). Any other file with an occurrence fails, and so does an owner entry whose file no
+longer has one (the allow-list never outlives its reason). Comments and docstrings do not count: a sentence about the header is no builder.
 
 Categories (each counted as text, per file, over the python files of `devtools-stacks/**`; one-off `rig/*.py` patch scripts and
 tests are out):
@@ -22,13 +22,14 @@ tests are out):
   rig_conf_open the quoted literal `"/etc/rig.conf"` in python outside `rigconf.py` (a private parser of the file)
 """
 # slot-test: reads every source file
-import json
+import ast
+import io
 import os
 import re
+import tokenize
 
 import conftest
 
-BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flow-builders-ratchet.json")
 ROOT = "devtools-stacks"
 SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv"}
 EXAMPLE = os.path.join(ROOT, "host-scripts", "rig.conf.example")
@@ -41,6 +42,76 @@ HEADER_RE = re.compile(r"x-litellm-spend-logs-metadata")
 LANE_MODEL_RE = re.compile(r"""["']litellm_proxy/["']\s*\+|litellm_proxy/%s|re\.sub\(\s*r["']\[\^/\]\+\$["']""")
 RIG_CONF_RE = re.compile(r"""["']/etc/rig\.conf["']""")
 KEY_LINE = re.compile(r"^#?\s*([A-Z][A-Z0-9_]{2,})=")
+
+NO_RIGCORE_SANDBOX = "runs in the agent sandbox image (/usr/local/lib/rig), which carries no rigcore"
+NO_RIGCORE_CANVAS = "runs inside the OpenHands container from the read-only rig-tools mount, which carries no rigcore"
+CONTAINER_ENV = "a stack container: rig-stack-env writes its environment from /etc/rig.conf; it has no rigconf inside"
+HV_SELF_CONTAINED = ("a hypervisor tool kept self-contained on purpose (backup, self-update, the guest-id table): it must run when the shared "
+                     "libraries in /usr/local/lib are missing or broken, since it is what restores them")
+APP_ROOT_OVERRIDE = ("a one-off environment override of the APP host's projects root; rigconf's PROJECTS_ROOT is the devtools host's view, so "
+                     "rigconf.get would read the wrong root (the default is rigconf.app_host_projects_root)")
+CORE = "a core file (the pinned copy at core/, read-only here): the core takes its settings from its environment and hooks.env by design"
+OWNERS = {
+    "create": {
+        "devtools-stacks/rig-core/rigcore/dispatch.py": "the owner: the one create body (create_room) and the one switch_llm request",
+        "devtools-stacks/rig-core/rigcore/canvas.py": "the canvas transport: the sandbox GET/POST helpers under /api/conversations/<id>, no create body",
+        "devtools-stacks/host-scripts/rig-update": "the post-install smoke test makes one throwaway conversation and deletes it (the hypervisor, no rigcore)",
+    },
+    "spend_header": {
+        "devtools-stacks/rig-core/rigcore/common/spendmeta.py": "the owner: SPEND_HEADER and spend_metadata, the one builder",
+        "devtools-stacks/canvas-workspace/ai_command.py": NO_RIGCORE_SANDBOX,
+        "devtools-stacks/canvas-workspace/rig-tools/canvas_ui_tool.py": NO_RIGCORE_CANVAS,
+        "devtools-stacks/snippet-mcp/write_code.py": "the snippet-mcp container, which carries no rigcore",
+    },
+    "lane_model": {
+        "devtools-stacks/canvas-workspace/rig-tools/canvas_ui_tool.py": NO_RIGCORE_CANVAS,
+    },
+    "env_conf_key": {
+        "core/litellm/model-prune": CORE,
+        "devtools-stacks/app-host-scripts/proj-test": APP_ROOT_OVERRIDE,
+        "devtools-stacks/host-scripts/rig-tree-skeletons": APP_ROOT_OVERRIDE,
+        "devtools-stacks/canvas-workspace/ai_command.py": NO_RIGCORE_SANDBOX,
+        "devtools-stacks/conversation-mcp/server.py": CONTAINER_ENV,
+        "devtools-stacks/snippet-mcp/server.py": CONTAINER_ENV,
+        "devtools-stacks/host-scripts/oh-workspace-scan.py": "runs inside the canvas container that owns /workspace, which has no rigconf",
+    },
+    "rig_conf_open": {
+        "devtools-stacks/host-scripts/rig-backup": HV_SELF_CONTAINED,
+        "devtools-stacks/host-scripts/rig-hv-pull": HV_SELF_CONTAINED,
+        "devtools-stacks/host-scripts/rigguests.py": HV_SELF_CONTAINED,
+        "devtools-stacks/app-host-scripts/projects-root-watch": ("the app host's projects watch: it reads a whole set of its keys at once from a "
+                                                                 "file it may be pointed elsewhere (PWATCH_CONF) for its own tests and dry runs"),
+    },
+}
+
+
+def code_only(text):
+    """The source with its comments and docstrings blanked (same line count): only code counts. Not Python, or not parsable: as it is."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return text
+    lines = text.splitlines(True)
+    drop = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            drop.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+    cuts = {}
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.COMMENT:
+                cuts[tok.start[0]] = tok.start[1]
+    except (tokenize.TokenError, IndentationError):
+        pass
+    out = []
+    for number, line in enumerate(lines, 1):
+        if number in drop:
+            out.append("\n")
+        elif number in cuts:
+            out.append(line[:cuts[number]] + "\n")
+        else:
+            out.append(line)
+    return "".join(out)
 
 
 def _is_python(path):
@@ -81,7 +152,7 @@ def scan():
     for rel, path in _files():
         try:
             with open(path, encoding="utf-8", errors="replace") as handle:
-                text = handle.read()
+                text = code_only(handle.read())
         except OSError:
             continue
         counts = {"create": len(CREATE_RE.findall(text)), "spend_header": len(HEADER_RE.findall(text)),
@@ -95,23 +166,21 @@ def scan():
     return found
 
 
-def test_a_decision_is_not_made_in_a_second_place():
+def test_a_decision_is_made_in_its_one_place():
     found = scan()
-    if os.environ.get("FLOW_BUILDERS_RATCHET_WRITE"):
-        with open(BASELINE, "w", encoding="utf-8") as handle:
-            json.dump({"total": sum(sum(v.values()) for v in found.values()), "files": found}, handle, indent=0, sort_keys=True)
-            handle.write("\n")
-    with open(BASELINE, encoding="utf-8") as handle:
-        baseline = json.load(handle)["files"]
-    rose, fell = [], []
+    stray, stale = [], []
     for category, rows in found.items():
-        was = baseline.get(category) or {}
-        rose += ["%s %s: %d, baseline %d" % (category, rel, n, was.get(rel, 0)) for rel, n in rows.items() if n > was.get(rel, 0)]
-    for category, was in baseline.items():
-        rows = found.get(category) or {}
-        fell += ["%s %s: %d, baseline %d" % (category, rel, rows.get(rel, 0), n) for rel, n in was.items() if rows.get(rel, 0) < n]
-    assert not rose, ("a second builder of a decision the rig already makes in one place - a conversation-create body belongs to "
-                      "rigcore.dispatch.create_room, a spend header to rigcore.gateway.spend_metadata, a lane's model string to "
-                      "rigcore.common.ladder.lane_model, and a setting to rigcore.common.config.get / rigconf:\n  " + "\n  ".join(rose))
-    assert not fell, ("fewer occurrences than the baseline - lower tests/flow-builders-ratchet.json "
-                      "(FLOW_BUILDERS_RATCHET_WRITE=1):\n  " + "\n  ".join(fell))
+        owners = OWNERS.get(category) or {}
+        stray += ["%s %s: %d" % (category, rel, n) for rel, n in sorted(rows.items()) if rel not in owners]
+    for category, owners in OWNERS.items():
+        stale += ["%s %s" % (category, rel) for rel in owners if rel not in (found.get(category) or {})]
+    assert not stray, ("a second builder of a decision the rig already makes in one place - a conversation-create body belongs to "
+                       "rigcore.dispatch.create_room, a spend header to rigcore.common.spendmeta.spend_metadata, a lane's model string to "
+                       "rigcore.common.ladder.lane_model, and a setting to rigcore.common.config.get / rigconf:\n  " + "\n  ".join(stray))
+    assert not stale, "an owner entry whose file no longer has the occurrence - drop it from OWNERS:\n  " + "\n  ".join(stale)
+
+
+def test_comments_and_docstrings_are_not_builders():
+    text = 'def f():\n    """a `x-litellm-spend-logs-metadata` note"""\n    return 1  # "/conversations"\n'
+    assert not HEADER_RE.search(code_only(text)) and not CREATE_RE.search(code_only(text))
+    assert HEADER_RE.search(code_only('H = {"x-litellm-spend-logs-metadata": 1}\n'))

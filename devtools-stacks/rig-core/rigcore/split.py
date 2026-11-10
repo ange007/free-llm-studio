@@ -35,6 +35,7 @@ import rigcore.common.ladder as _ladder
 import rigcore.common.measure as _measure
 import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
+import rigcore.common.spendmeta as _spendmeta
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
 import rigcore.common.taskstore as _taskstore
@@ -1281,7 +1282,7 @@ def gateway_complete(url, key, system, user, task="", lane=LANE, max_tokens=MAX_
     """
     if not url or not key:
         raise RuntimeError("no gateway url/key configured")
-    meta = json.dumps({"caller": caller, "task": task, "via": "header"}, sort_keys=True)
+    meta = _spendmeta.spend_metadata(caller, task=task)[_spendmeta.SPEND_HEADER]
     try:
         return _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok, deadline)
     except urllib.error.HTTPError as exc:
@@ -1324,7 +1325,7 @@ def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, 
         request = urllib.request.Request(
             url.rstrip("/") + "/v1/chat/completions", data=body, method="POST",
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + key,
-                     "x-litellm-spend-logs-metadata": meta})
+                     _spendmeta.SPEND_HEADER: meta})
         try:
             with urllib.request.urlopen(request, timeout=wait) as answer:
                 data = json.loads(answer.read().decode("utf-8"))

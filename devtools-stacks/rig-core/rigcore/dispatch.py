@@ -15,6 +15,7 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
+import rigcore.common.spendmeta as _spendmeta
 import rigcore.common.editsig as _editsig
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.filestore as _fs
@@ -872,7 +873,7 @@ def provision_room(cid, lane="", task="", project="", keys=None, key_required=Fa
         switch_llm(cid, llm, post)
         if verify_landed:
             landed = (((get("/conversations/" + str(cid)) or {}).get("agent") or {}).get("llm")) or {}
-            if landed.get("usage_id") != llm["usage_id"] or not (landed.get("extra_headers") or {}).get("x-litellm-spend-logs-metadata"):
+            if landed.get("usage_id") != llm["usage_id"] or not (landed.get("extra_headers") or {}).get(_spendmeta.SPEND_HEADER):
                 raise RuntimeError("switch_llm answered 200 and the room still carries the old LLM - first-write-wins on usage_id %r"
                                    % llm.get("usage_id"))
     except Exception:                                             # noqa: BLE001

@@ -74,6 +74,7 @@ import urllib.request
 
 sys.path.insert(0, "/usr/local/lib/free-llm")
 import rigcore.common.taskfile as _taskfile  # noqa: E402
+import rigcore.common.spendmeta as _spendmeta  # noqa: E402 - the one spend-header builder
 import overseer_drafts  # noqa: E402 - the task index in git, and where a draft lands
 import overseer_facts  # noqa: E402 - four digest facts, stated as they are
 try:
@@ -112,7 +113,7 @@ REFS = rigconf.get("OVERSEER_REFS", overseer_drafts.DEFAULT_REFS)
 # The confirmation gate: a draft is committed on the branch `overseer-drafts` and nowhere else. It was written
 # straight into the synced checkout before (never `git add`ed: 20 untracked drafts by 2026-10-18, 20 of 20 unreal).
 
-PANEL = os.environ.get("PANEL_URL", "http://localhost:8099")
+PANEL = rigconf.get("PANEL_URL", "http://localhost:8099")
 # rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: `http://192.168.1.162:4000` was
 # this rig's own gateway, and a fresh rig with no `LITELLM_URL` set would have silently spent this
 # one's key instead of failing where the mistake is obvious. `rigconf.get` (env, then rig.conf) - a
@@ -688,10 +689,8 @@ def qualitative(digest, key, log, index):
     status, said = http(GATEWAY + "/v1/chat/completions", body=body,
                         headers={"Authorization": "Bearer " + key,
                                  # A name, not a credential: it makes this pass's own row in the spend log
-                                 # tell the truth about who made it.
-                                 "x-litellm-spend-logs-metadata":
-                                     json.dumps({"caller": "rig-overseer", "via": "header"},
-                                                sort_keys=True)},
+                                 # tell the truth about who made it (the one builder, `rigcore.common.spendmeta`).
+                                 **_spendmeta.spend_metadata("rig-overseer")},
                         timeout=LLM_TIMEOUT)
     took = time.time() - began
     if status != 200:

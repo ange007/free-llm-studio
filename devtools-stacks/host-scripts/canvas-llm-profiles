@@ -99,6 +99,9 @@ import urllib.request
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")     # appended: a checkout's own rigcore (the tests') stays ahead of the install
+import rigcore.common.ladder as _ladder  # noqa: E402 - the one lane-to-model mapper
 
 
 # The contract this tool reads a core fact under. `CANVAS_LANES` mirrors `model-bootstrap`'s LANES;
@@ -253,7 +256,7 @@ def main():
 
     saved, unvalidated, rc, unreachable = [], [], 0, False
     for lane in LANES:
-        llm = {"model": "litellm_proxy/" + lane, "base_url": GATEWAY, "api_key": key,
+        llm = {"model": _ladder.lane_model("", lane), "base_url": GATEWAY, "api_key": key,
                "usage_id": "default"}
         status, said = canvas("/api/profiles/" + lane, {"llm": llm, "include_secrets": True})
         if status not in (200, 201):

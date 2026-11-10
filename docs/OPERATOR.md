@@ -1104,7 +1104,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `core/` and from the rig's `devtools-stacks/litellm`); `rig/model-plan-live-diff`, `rig/modelplan-state-map` and the move tool's default
   (`_movelib.py`: read the planner at `core/litellm`; a move itself is made in a core checkout with `--package-root` and `--source`);
   `rig-carry-tools` (see its section above); the ratchets (`rig/core-bound.txt`, `core-greps-ratchet.json`, `persisted-writes-ratchet.json`,
-  `flow-builders-ratchet.json`; the scans of `test_single_writer`, `test_one_door_for_json_stores`, `test_policy_writers_take_turns`,
+  the strict owner list of `test_flow_builders_ratchet`; the scans of `test_single_writer`, `test_one_door_for_json_stores`, `test_policy_writers_take_turns`,
   `test_no_private_addresses_in_working_code` and the other guards read `core/` as well as `devtools-stacks/`). Removed with the copies:
   `tests/test_core_parity.py` and its allow-list, `rig/make-core.sh`, `rig/core-manifest.py`, `rig/split-inventory.py`.
 - Kept in both places, on purpose: `filestore.py` (`devtools-stacks/rig-core/rigcore/common/filestore.py`, imported as
