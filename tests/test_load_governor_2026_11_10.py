@@ -37,7 +37,7 @@ class Rig:
     """Runs readings through `governor_step` and carries out its actions the way `rig-load-governor tick` does (every act works)."""
 
     def __init__(self):
-        self.state, self.status, self.log, self.at = {}, {}, [], NOW
+        self.state, self.status, self.log, self.at, self.lag = {}, {}, [], NOW, False
 
     def step(self, one, mode="on", extra=()):
         self.at += 60
@@ -46,7 +46,7 @@ class Rig:
         for action, cid in actions:
             if mode == "on" or action in (loadgov.RESUME, loadgov.RELEASE):
                 self.state = loadgov.governor_applied(self.state, action, cid, True, self.at, next((r for r in listed if r["cid"] == cid), None))
-                if action == loadgov.PAUSE:
+                if action == loadgov.PAUSE and not self.lag:          # `lag`: the step in flight has not ended, it still reads running
                     self.status[cid] = "paused"
                 if action == loadgov.RESUME:
                     self.status[cid] = "running"
@@ -94,7 +94,8 @@ def test_it_never_resumes_a_room_it_did_not_pause_nor_one_somebody_moved():
     stranger = {"cid": "other", "status": "paused", "task": "t-other", "project": "p", "created": 50.0, "rank": 3}
     for value in (25, 25, 25, 25):
         rig.step(reading(value), extra=[stranger])
-    rig.status["minor1"] = "running"                                      # a person resumed it
+    rig.at += loadgov._waits.LOAD_PAUSE_SETTLE_S                          # long after its pause had landed...
+    rig.status["minor1"] = "running"                                      # ...a person resumed it
     rig.step(reading(25), extra=[stranger])
     assert "minor1" in rig.state["spared"] and "minor1" not in [p["cid"] for p in rig.state["paused"]]
     assert all(cid != "minor1" for actions in rig.log[-1:] for _a, cid in actions)    # not paused again this episode
@@ -157,3 +158,13 @@ def test_it_writes_neither_the_switch_nor_a_hold():
     script = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-load-governor")
     text = open(script, encoding="utf-8").read()
     assert "dispatch.mode\"" not in text and "/api/dash/settings" not in text
+
+
+def test_a_room_still_finishing_its_step_stays_its_own_and_is_not_counted_as_running():
+    rig = Rig()
+    rig.lag = True                                                        # `/pause` lands when the step in flight ends
+    for value in (25, 25, 25, 25):
+        rig.step(reading(value))
+    assert rig.log[-2:] == [[(loadgov.PAUSE, "minor2")], [(loadgov.PAUSE, "minor1")]]
+    assert rig.step(reading(25)) == []                                    # crit is the one left: the two still finishing do not count
+    assert [p["cid"] for p in rig.state["paused"]] == ["minor2", "minor1"] and rig.state["spared"] == []

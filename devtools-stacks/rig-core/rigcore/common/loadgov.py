@@ -68,7 +68,8 @@ def governor_step(state, readings, rooms, mode, high, low, now):
             room = by_cid.get(one["cid"])
             if room is None or room.get("status") in _places.ENDED_STATES:
                 continue                                   # gone or over: nothing to bring back
-            if room.get("status") != "paused":
+            settling = room.get("status") in _places.LANE_STATES and now - float(one.get("at") or 0) < _waits.LOAD_PAUSE_SETTLE_S
+            if room.get("status") != "paused" and not settling:      # `/pause` lands when the step in flight ends: running until then
                 spared.append(one["cid"])                  # somebody else moved it: it is theirs, not paused again this episode
                 continue
             kept.append(one)
@@ -91,9 +92,9 @@ def governor_step(state, readings, rooms, mode, high, low, now):
         if not held:
             actions.append((HOLD, ""))
         elif rooms is not None:
-            running = [r for r in rooms if r.get("status") in _places.LANE_STATES and r.get("task")]
             mine = {p["cid"] for p in paused}
-            order = [r for r in governor_pause_order(running) if str(r.get("cid")) not in mine and str(r.get("cid")) not in spared]
+            running = [r for r in rooms if r.get("status") in _places.LANE_STATES and r.get("task") and str(r.get("cid")) not in mine]
+            order = [r for r in governor_pause_order(running) if str(r.get("cid")) not in spared]
             if len(running) > 1 and order:
                 actions.append((PAUSE, str(order[0]["cid"])))
     return st, actions

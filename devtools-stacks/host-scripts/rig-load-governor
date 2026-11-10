@@ -21,6 +21,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PRESSURE_FILES = {"serv1": "/proc/pressure/%s", "ct109": "/sys/fs/cgroup/lxc/%(ct)s/%%s.pressure",
@@ -101,7 +102,7 @@ def rigcore_modules():
 
 def canvas_rooms(places):
     def page(params):
-        url = CANVAS + "/api/conversations/search?" + "&".join("%s=%s" % kv for kv in params.items())
+        url = CANVAS + "/api/conversations/search?" + urllib.parse.urlencode(params)
         with urllib.request.urlopen(url, timeout=30) as response:
             return json.loads(response.read().decode() or "{}")
     return places.every_room(page)
@@ -169,9 +170,12 @@ def carry_out(loadgov, records, config, st, action, cid, rooms, now):
         return (loadgov.governor_applied(st, action, cid, not refused, now, room),
                 "paused %s (%s/%s)" % (cid[:8], (room or {}).get("project"), (room or {}).get("task")) + (" REFUSED: " + refused if refused else ""))
     held = records.peek_goal(cid, config.goal_dir()) or {}
-    if str((held.get("paused_by") or {}).get("by") or "") != loadgov.WHO:
+    note = held.get("paused_by") if isinstance(held.get("paused_by"), dict) else {}
+    mine = next((p for p in st.get("paused") or [] if p["cid"] == cid), {})
+    other = note.get("by") and note.get("by") != loadgov.WHO and float(note.get("at") or 0) > float(mine.get("at") or 0)
+    if other or held.get("operator_stopped"):              # paused again since by somebody else, or a person stopped it: theirs now
         st = dict(st, paused=[p for p in st.get("paused") or [] if p["cid"] != cid])
-        return st, "let go of %s: paused since by %s" % (cid[:8], (held.get("paused_by") or {}).get("by") or "somebody else")
+        return st, "let go of %s: %s since" % (cid[:8], "stopped by a person" if held.get("operator_stopped") else "paused by %s" % note.get("by"))
     refused = panel_room(loadgov, "run", cid)
     return loadgov.governor_applied(st, action, cid, not refused, now, room, refused), "resumed %s" % cid[:8] + (" REFUSED: " + refused if refused else "")
 
