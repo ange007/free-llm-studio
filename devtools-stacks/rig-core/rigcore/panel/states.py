@@ -319,9 +319,12 @@ def task_room(task, project, speaking, rooms=None):
     else the attempt whose green, approved branch waits for its merge (`ready_room`: a newer attempt that ran out of steps or
     lost its tree does not hide the one decision that works - 2026-10-25, efi-api-server-errors-channel, pie-js-30-s4), else a failed room that is
     the recommended one or newer (the rooms list knows it is held for a retry, the task copy does not), else the recommended one. Every page
-    that states a task's state asks this, so none can disagree."""
+    that states a task's state asks this, so none can disagree. A row whose room the one state model named (`room_by` "state",
+    `common.stateholders`: it already weighed the working, deciding and merge-ready rooms) is that room, or none."""
     row = speaking.get((project, (task or {}).get("id")))
     chosen = (task or {}).get("room") or {}
+    if (task or {}).get("room_by") == "state":
+        return dict(chosen, room_id=str(chosen.get("room_id") or chosen.get("cid") or "")) if chosen else {}
     status = str((row or {}).get("status") or "").lower()
     if row and status in BUSY_STATUSES:
         return dict(row, room_id=str(row.get("cid") or ""))

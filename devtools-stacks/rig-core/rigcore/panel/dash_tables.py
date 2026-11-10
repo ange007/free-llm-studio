@@ -15,6 +15,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.scrub as _scrub
+import rigcore.common.stateholders as _stateholders
 import rigcore.common.taskfile as _taskfile
 import rigcore.panel.models as _rigcore_models
 import rigcore.panel.stores as _stores
@@ -188,7 +189,8 @@ def dash_tasks():
         # `recommended_cid` field - "" rather than an AttributeError - even when the outer canvas call
         # itself fails and `taken` is thrown away below.
         recommended_cid = {}
-        bridge = _stores.bridge_state()                                  # the stall guard's tries and give-ups (`stores.stall_of`)
+        model = _stateholders.holders() or {}                            # the state model's holders, {} when it has not built lately
+        bridge = _stores.bridge_state()                                # the stall guard's tries and give-ups (`stores.stall_of`)
         try:
             for room in _legacy_panel.canvas_rooms(timeout=45):
                 tag = (room.get("tags") or {}).get("task")
@@ -252,6 +254,7 @@ def dash_tasks():
             # decide door) is the task's room, parked for the owner too (`places.speaks_for_task(current=True)`, owner decision 2026-10-31: the
             # card names it and offers what its doors accept); when the canvas does not list it the row has NO room - never another attempt's
             # (2026-10-31, 8 refused fixes). Only when nothing names a current attempt does the speaking room that worked last stand in.
+            # The one state model's holder, while its snapshot is fresh, is that current attempt (`common.stateholders`); a task it names no room for has none.
             try:
                 recommended_cid = _taskrows.current_attempts()
             except Exception:                                    # noqa: BLE001 - falls back to the room that worked last
@@ -261,7 +264,7 @@ def dash_tasks():
                 picked = pick_task_room(rooms_by_cid, best)
                 if picked is not None:
                     taken[tag] = picked
-                elif not best and speakers.get(tag):
+                elif (by_tag_project.get(tag, ""), tag) not in recommended_cid and speakers.get(tag):
                     taken[tag] = max(speakers[tag].values(), key=lambda r: str(r.get("updated") or ""))
         except Exception:                                          # noqa: BLE001 - the list is still useful
             taken = {}
@@ -280,6 +283,7 @@ def dash_tasks():
                 task["stop"] = stop
                 task["carried_by"] = carriers.get(task["id"], [])
                 task["room"] = taken.get(task["id"]) or {}
+                task["room_by"] = "state" if (project, task["id"]) in model else ""      # `states.task_room` takes it as it is then
                 task["owner_hold"], task["cause"] = _rooms.task_cause_fields(project, task["id"], task.get("cleared_on"), task["room"],
                                                                          recommended=fix_recommended.get(project) or {})
                 # the stages this one depends on whose stage-0 room is approved and carried: nothing to wait for, they are never merged alone

@@ -4,6 +4,12 @@ For a day the model runs beside the pages and changes nothing. Each pass reads `
 stand for every page: the inbox's state, next actor and room, the task list's room) and names every open task on which the model answers otherwise:
 `{key, what, new, old, rule}`. A difference is written once to `shadow.jsonl` when it first appears or changes, so the day's file is the list to classify
 before step 4 lets a page read the snapshot.
+
+The pages are cached (up to 120 s) and read inputs of their own a moment apart, so a page can say what the model said a few builds ago: each build's
+answers are kept for WINDOW_S (`remember`), and a page whose answer the model gave within that window is the page reading an earlier moment,
+not a disagreement (`drop_timing`): each page (the inbox's state, next actor, code and room; the task list's room) is compared with the model
+at any one build of the window, so the count measures two rules disagreeing (2026-11-10: about 1,000 of 2,522 standing episodes in a week
+were state/code pairs that flipped within minutes).
 """
 import json
 import urllib.request
@@ -16,6 +22,8 @@ STANDING_PASSES = 3                # a difference the same for this many passes 
 SHADOW_FILE = "shadow.jsonl"
 KEEP_ROWS = 20000
 FIELDS = ("state", "next_actor", "code", "room", "dash_room")
+PAGE_FIELDS = (("state", "next_actor", "code", "room"), ("dash_room",))    # what the inbox says, what the task list says
+WINDOW_S = 300.0                   # how long a build's answers are kept: past every page cache and the inputs the pages read on their own
 
 
 def fetch_page(url, timeout=60):
@@ -46,11 +54,35 @@ def page_answers(pages):
     return out
 
 
+def model_answer(task):
+    """One task of the snapshot as the pages' answers are shaped (`page_answers`)."""
+    return {"state": task["state"], "next_actor": task["next_actor"], "code": task["reason"]["code"], "room": task["holder"][:8], "dash_room": task["holder"][:8]}
+
+
+def remember(recent, snapshot, keep_s=WINDOW_S):
+    """Keep this build's answers in `recent` (`[(at, {key: answer})]`, updated in place), dropping builds older than `keep_s`."""
+    recent.append((float(snapshot["at"]), {key: model_answer(task) for key, task in snapshot["tasks"].items()}))
+    recent[:] = [(at, answers) for at, answers in recent if at >= float(snapshot["at"]) - keep_s]
+    return recent
+
+
+def drop_timing(diffs, recent):
+    """`(differences, timing)`: `timing` are those where each page said what the model said at some build of `recent` - a page reading an earlier
+    moment; the rest is a disagreement. A task no page lists is never timing."""
+    real, timing = [], []
+    for diff in diffs:
+        old = diff["old"]
+        late = old is not None and all(any(past.get(diff["key"]) and all(old.get(f) == past[diff["key"]][f] for f in fields) for _at, past in recent)
+                                       for fields in PAGE_FIELDS)
+        (timing if late else real).append(diff)
+    return real, timing
+
+
 def diff_answers(snapshot, answers):
     """Every open task of the snapshot on which the pages answer otherwise: `[{key, what, new, old, rule}]` (`old` None: no page lists the task)."""
     out = []
     for key, task in sorted(snapshot["tasks"].items()):
-        new = {"state": task["state"], "next_actor": task["next_actor"], "code": task["reason"]["code"], "room": task["holder"][:8], "dash_room": task["holder"][:8]}
+        new = model_answer(task)
         old = answers.get(key)
         what = list(FIELDS) if old is None else [f for f in FIELDS if old.get(f) != new[f]]
         if what:

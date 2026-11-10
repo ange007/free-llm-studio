@@ -8,9 +8,10 @@ import os
 import time
 
 import rigcore.common.filestore as _fs
+import rigcore.common.stateholders as _stateholders
 
-STATE_DIR = "/var/lib/rig-state"
-SNAPSHOT = "state.json"
+STATE_DIR = _stateholders.STATE_DIR_DEFAULT
+SNAPSHOT = _stateholders.SNAPSHOT
 POKE = "poke"
 PUBLISH_WAIT_S = 5.0
 WAIT_STEP_S = 0.25

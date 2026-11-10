@@ -16,6 +16,7 @@ import rigcore.common.branchfacts as _branchfacts
 import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
+import rigcore.common.stateholders as _stateholders
 import rigcore.panel.roomadmission as _roomadmission
 import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.stores as _stores
@@ -344,11 +345,16 @@ def tasks_cached():
     return _legacy_panel.cached_warm("tasks", TASKS_TTL_S, tasks)
 
 
-def current_attempts(cards=None):
-    """`{(project, task): cid}`: THE current attempt of every task - the card `tasks()` keeps per task (`fold_task_attempts`,
-    `attemptrank.pick_recommended_attempt`), the list `/api/tasks` serves to the decide door (`admission.not_current_attempt`). Every
-    card and page that names a task's room reads it here; none keeps a picker of its own."""
-    return {(card.get("project") or "", card["task"]): card["cid"] for card in (tasks_cached() if cards is None else cards) if card.get("task")}
+def current_attempts(cards=None, model=None):
+    """`{(project, task): cid}`: THE current attempt of every task - the one state model's holder (`common.stateholders`, "" when the model
+    names no room) for every task its fresh snapshot holds, else the card `tasks()` keeps per task (`fold_task_attempts`,
+    `attemptrank.pick_recommended_attempt`). The list `/api/tasks` serves to the decide door (`admission.not_current_attempt`). Every card and
+    page that names a task's room reads it here; none keeps a picker of its own (2026-11-10: the fold named an older room of a branch its
+    heir continued, 638 standing shadow episodes in a week). `model` is `stateholders.holders()`'s answer, read when not given."""
+    out = {(card.get("project") or "", card["task"]): card["cid"] for card in (tasks_cached() if cards is None else cards) if card.get("task")}
+    model = _stateholders.holders() if model is None else model
+    out.update(model or {})
+    return out
 
 
 # rig-panel-2026-09-27: "In review I see 2 items per task... not clear what to merge in which
