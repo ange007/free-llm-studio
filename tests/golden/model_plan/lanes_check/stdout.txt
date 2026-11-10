@@ -34,8 +34,8 @@ Served share read from the spend log (24 h): nothing in the log
    code: gemini-3.5-flash-lite leads (39.7) - nvidia/nemotron-3-super-120b-a12b:free was ahead of it (48.8)
    code: gemini-3.1-flash-lite leads - gemini-3.5-flash-lite had reached the head with a lower rating or none (penalty 0 against 0)
    code: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
-   code: nvidia_nim/nvidia/nemotron-3-super-120b-a12b stays in place of openrouter/poolside/laguna-s-2.1:free - the challenger is not 5.0 points better
-   code: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
+   code: nim|nvidia/nemotron-3-super-120b-a12b stays in place of openrouter|poolside/laguna-s-2.1:free - the challenger is not 5.0 points better
+   code: nim|openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
    code: head gemini-3.1-flash-lite (rated 52.3, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the live head stays: the challenger is not 5.0 points better
    room start (thompson, picks as equal): 2 links a new room may start on - nvidia/nemotron-3-super-120b-a12 (nim) equal 1 outcome 48.8 rating 48.8 thompson 1 beta 2/2 (thompson 48% of new rooms), gemini-3.1-flash-lite (google) equal 1 outcome 52.3 rating 52.3 thompson 1 beta 2/2 (thompson 52% of new rooms)
    reserved at nim: 20 requests/day (20 in total) - 50% of the lane's 40, the share of its new rooms nvidia/nemotron-3-super-120b-a12 starts

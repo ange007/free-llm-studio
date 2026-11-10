@@ -38,8 +38,8 @@
   "github_copilot": {
    "lanes": {
     "last-chance": [
-     "last-chance-fb5",
-     "last-chance-fb6"
+     "last-chance-fb2",
+     "last-chance-fb3"
     ],
     "lead": [
      "lead-fb7",
@@ -238,9 +238,9 @@
   "opencode-go": {
    "lanes": {
     "last-chance": [
-     "last-chance-fb2",
-     "last-chance-fb3",
-     "last-chance-fb4"
+     "last-chance-fb4",
+     "last-chance-fb5",
+     "last-chance-fb6"
     ],
     "lead": [
      "lead-fb2",

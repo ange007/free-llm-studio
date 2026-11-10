@@ -1490,43 +1490,31 @@ model_list:
     since: 1788791400
 - model_name: last-chance-fb2
   litellm_params:
-    model: openai/kimi-k3
+    model: github_copilot/kimi-k3
     timeout: 120
-    api_key: os.environ/OPENCODE_GO_API_KEY
-    api_base: https://opencode.ai/zen/go/v1
-    drop_params: true
-    extra_headers:
-      x-opencode-session: rig
-      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
-    max_input_tokens: 131072
+    max_input_tokens: 128000
     price_class: included
     client: 'no'
     free: true
     since: 1788791400
 - model_name: last-chance-fb3
   litellm_params:
-    model: openai/qwen3.8-max
+    model: github_copilot/gpt-5-mini
     timeout: 120
-    api_key: os.environ/OPENCODE_GO_API_KEY
-    api_base: https://opencode.ai/zen/go/v1
-    drop_params: true
-    extra_headers:
-      x-opencode-session: rig
-      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
-    max_input_tokens: 131072
+    max_input_tokens: 128000
     price_class: included
     client: 'no'
     free: true
     since: 1788791400
 - model_name: last-chance-fb4
   litellm_params:
-    model: openai/grok-4.5
+    model: openai/kimi-k3
     timeout: 120
     api_key: os.environ/OPENCODE_GO_API_KEY
     api_base: https://opencode.ai/zen/go/v1
@@ -1544,24 +1532,36 @@ model_list:
     since: 1788791400
 - model_name: last-chance-fb5
   litellm_params:
-    model: github_copilot/kimi-k3
+    model: openai/qwen3.8-max
     timeout: 120
+    api_key: os.environ/OPENCODE_GO_API_KEY
+    api_base: https://opencode.ai/zen/go/v1
+    drop_params: true
+    extra_headers:
+      x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
-    max_input_tokens: 128000
+    max_input_tokens: 131072
     price_class: included
     client: 'no'
     free: true
     since: 1788791400
 - model_name: last-chance-fb6
   litellm_params:
-    model: github_copilot/gpt-5-mini
+    model: openai/grok-4.5
     timeout: 120
+    api_key: os.environ/OPENCODE_GO_API_KEY
+    api_base: https://opencode.ai/zen/go/v1
+    drop_params: true
+    extra_headers:
+      x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
-    max_input_tokens: 128000
+    max_input_tokens: 131072
     price_class: included
     client: 'no'
     free: true
@@ -2713,21 +2713,21 @@ router_settings:
   - interactive-fb5:
     - interactive
   - last-chance:
-    - last-chance-fb2
-    - last-chance-fb3
     - last-chance-fb4
+    - last-chance-fb5
+    - last-chance-fb6
   - last-chance-fb1:
-    - last-chance-fb2
-    - last-chance-fb3
     - last-chance-fb4
-  - last-chance-fb5:
-    - last-chance-fb2
-    - last-chance-fb3
+    - last-chance-fb5
+    - last-chance-fb6
+  - last-chance-fb2:
     - last-chance-fb4
-  - last-chance-fb6:
-    - last-chance-fb2
-    - last-chance-fb3
+    - last-chance-fb5
+    - last-chance-fb6
+  - last-chance-fb3:
     - last-chance-fb4
+    - last-chance-fb5
+    - last-chance-fb6
   - lead:
     - lead-fb2
     - lead-fb3

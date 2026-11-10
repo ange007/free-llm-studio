@@ -34,10 +34,10 @@ Served share read from the spend log (24 h): nothing in the log
    rejected nvidia/nemotron-3-super-120b-a12b        nim            HTTP 503 {"error":{"message":"Service temporarily overloaded
    bulk: 1 fallback position(s) dropped - midchain_unsafe google
    bulk: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
-   bulk: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b stays in place of openrouter/nvidia/nemotron-3-super-120b-a12b:free - the challenger is not 5.0 points better
-   bulk: groq/openai/gpt-oss-120b is replaced by mistral/codestral-2508 - the head carries a heavier penalty
-   bulk: nvidia_nim/poolside/laguna-xs-2.1 is replaced by nvidia_nim/meta/muse-glimmer-30b - a better quality class
-   bulk: groq/openai/gpt-oss-20b leaves - the chain is shorter and nothing takes its place
+   bulk: nim|nvidia/nemotron-3-ultra-550b-a55b stays in place of openrouter|nvidia/nemotron-3-super-120b-a12b:free - the challenger is not 5.0 points better
+   bulk: groq|openai/gpt-oss-120b is replaced by mistral|codestral-2508 - the head carries a heavier penalty
+   bulk: nim|poolside/laguna-xs-2.1 is replaced by nim|meta/muse-glimmer-30b - a better quality class
+   bulk: groq|openai/gpt-oss-20b leaves - the chain is shorter and nothing takes its place
    bulk: head nvidia/nemotron-3-nano-omni-30b-a3b-reas (rated 46.0, p50/p95 -) against the live head nvidia/nemotron-3-ultra-550b-a55b (rated 49.0, p50/p95 -) - the challenger leads: its failure share is 42% (limit 40%)
    reserved at nim: 120 requests/day (120 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
@@ -62,9 +62,9 @@ Served share read from the spend log (24 h): nothing in the log
    deeper into the chain: qwen3.8-27b (tokens/min)
    fast: 2 fallback position(s) dropped - midchain_unsafe google
    fast: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
-   fast: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b stays in place of openrouter/inclusionai/ling-3.0-flash-fin:free - the challenger is not 5.0 points better
-   fast: groq/openai/gpt-oss-120b is replaced by mistral/codestral-2508 - the head carries a heavier penalty
-   fast: nvidia_nim/moonshotai/kimi-k3 stays in place of nvidia_nim/meta/muse-glimmer-30b - the challenger is not 5.0 points better
+   fast: nim|nvidia/nemotron-3-ultra-550b-a55b stays in place of openrouter|inclusionai/ling-3.0-flash-fin:free - the challenger is not 5.0 points better
+   fast: groq|openai/gpt-oss-120b is replaced by mistral|codestral-2508 - the head carries a heavier penalty
+   fast: nim|moonshotai/kimi-k3 stays in place of nim|meta/muse-glimmer-30b - the challenger is not 5.0 points better
    fast: head codestral-2508 (unrated, p50/p95 -) against the live head nvidia/nemotron-3-ultra-550b-a55b (rated 49.0, p50/p95 -) - the challenger leads: its failure share is 42% (limit 40%)
    fast: codestral-2508 does not lead - it has no rating above zero for overall
    reserved at nim: 90 requests/day (210 in total)
@@ -90,8 +90,8 @@ Served share read from the spend log (24 h): nothing in the log
    code: gemini-3.5-flash-lite leads (39.7) - nvidia/nemotron-3-super-120b-a12b:free was ahead of it (48.8)
    code: gemini-3.1-flash-lite leads - gemini-3.5-flash-lite had reached the head with a lower rating or none (penalty 0 against 0)
    code: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
-   code: nvidia_nim/nvidia/nemotron-3-super-120b-a12b stays in place of openrouter/poolside/laguna-s-2.1:free - the challenger is not 5.0 points better
-   code: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
+   code: nim|nvidia/nemotron-3-super-120b-a12b stays in place of openrouter|poolside/laguna-s-2.1:free - the challenger is not 5.0 points better
+   code: nim|openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
    code: head gemini-3.1-flash-lite (rated 52.3, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the live head stays: the challenger is not 5.0 points better
    room start (thompson, picks as equal): 2 links a new room may start on - nvidia/nemotron-3-super-120b-a12 (nim) equal 0.9964 outcome 48.6221 rating 48.6221 thompson 0.9964 beta 2/2 (thompson 48% of new rooms), gemini-3.1-flash-lite (google) equal 1 outcome 52.3 rating 52.3 thompson 1 beta 2/2 (thompson 52% of new rooms)
    reserved at nim: 20 requests/day (230 in total) - 50% of the lane's 40, the share of its new rooms nvidia/nemotron-3-super-120b-a12 starts
@@ -116,7 +116,7 @@ Served share read from the spend log (24 h): nothing in the log
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
    review: 1 fallback position(s) dropped - midchain_unsafe google
    review: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
-   review: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
+   review: nim|openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
    reserved at google: 25 requests/day (45 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
@@ -138,7 +138,7 @@ Served share read from the spend log (24 h): nothing in the log
    reasoning: 1 fallback position(s) dropped - midchain_unsafe google
    reasoning: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
    reasoning: no candidate on a provider outside google, nim leads with the same evidence - left alone
-   reasoning: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
+   reasoning: nim|openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
    reasoning: head gemini-3.5-flash-lite (rated 57.0, p50/p95 -) against the live head nvidia/nemotron-3-super-120b-a12b (rated 48.8, p50/p95 -) - the challenger leads: a better quality class
    reserved at google: 12 requests/day (57 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
@@ -174,7 +174,7 @@ Served share read from the spend log (24 h): nothing in the log
    to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 200
    to the fallbacks gemini-3.8-flash                         20 requests/day, and the primary needs 200
    the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
-   plan-paid: ollama_chat/qwen3:4b leaves - it no longer meets the lane's conditions (the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`))
+   plan-paid: ollama|qwen3:4b leaves - it no longer meets the lane's conditions (the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`))
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
@@ -218,9 +218,9 @@ Served share read from the spend log (24 h): nothing in the log
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
    to the tail, after the local one: nvidia/nemotron-3-ultra-550b-a55b:free does not answer at 30k, or answers wrongly
    review-static: 2 link(s) reordered so no two in a row share a provider (longest run now 2)
-   review-static: nvidia_nim/poolside/laguna-xs-2.1 leaves - it no longer meets the lane's conditions (prose at agent request size (2026-09-10))
-   review-static: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-rea leaves - it no longer meets the lane's conditions (agent_unfit `nemotron-3-nano-omni`: answers with non-text tokens (2026-09-04, 2026-09-07))
-   review-static: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b is replaced by nvidia_nim/golden/inherits-tools-5 - a better quality class
+   review-static: nim|poolside/laguna-xs-2.1 leaves - it no longer meets the lane's conditions (prose at agent request size (2026-09-10))
+   review-static: nim|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning leaves - it no longer meets the lane's conditions (agent_unfit `nemotron-3-nano-omni`: answers with non-text tokens (2026-09-04, 2026-09-07))
+   review-static: nim|nvidia/nemotron-3-ultra-550b-a55b is replaced by nim|golden/inherits-tools-5 - a better quality class
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
@@ -319,11 +319,11 @@ Served share read from the spend log (24 h): nothing in the log
    first    Qwen/Qwen3-Coder-480B                    modelscope       (place 2 in the queue)
    then 1   deepseek-ai/DeepSeek-V3.2                modelscope       (place 2 in the queue)
    then 2   zai-org/GLM-5                            modelscope       (place 2 in the queue)
-   then 3   kimi-k3                                  opencode-go      (place 3 in the queue)
-   then 4   qwen3.8-max                              opencode-go      (place 3 in the queue)
-   then 5   grok-4.5                                 opencode-go      (place 3 in the queue)
-   then 6   kimi-k3                                  github_copilot   (scarce: after the free links, no money)
-   then 7   gpt-5-mini                               github_copilot   (scarce: after the free links, no money)
+   then 3   kimi-k3                                  github_copilot   (scarce: after the free links, no money)
+   then 4   gpt-5-mini                               github_copilot   (scarce: after the free links, no money)
+   then 5   kimi-k3                                  opencode-go      (place 3 in the queue)
+   then 6   qwen3.8-max                              opencode-go      (place 3 in the queue)
+   then 7   grok-4.5                                 opencode-go      (place 3 in the queue)
 
   [!!] llm7 is enabled and none of its 3 models is in any lane. Why, by lane checks:
           15  the key it reads, LLM7_API_KEY, is not in the environment
