@@ -42,6 +42,14 @@ import subprocess
 import sys
 import time
 
+for _base in (os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"),
+              os.environ.get("FREE_LLM_LIB") or "/usr/local/lib/free-llm"):   # beside this file (/etc/litellm), a checkout's lib/, else $FREE_LLM_LIB
+    if os.path.isfile(os.path.join(_base, "filestore.py")):
+        if _base not in sys.path:
+            sys.path.insert(0, _base)
+        break
+import filestore as fs                                           # noqa: E402  (the one door every file is written through; stdlib only)
+
 STATE_ROOT = os.environ.get("COPILOT_SIGNIN_STATE", "/var/lib/litellm-signin")
 
 # The two members of this contract, and only these two (a general framework waits until a
@@ -102,10 +110,7 @@ def _read_json(path):
 
 
 def _write_json(path, data):
-    tmp = path + ".tmp"
-    io.open(tmp, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False))
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    fs.write_json(path, data, mode=0o600, keep=False, ensure_ascii=False)
 
 
 def _log(provider, line):
@@ -151,11 +156,8 @@ def cmd_start(provider):
     _home_guard()
     state_dir = _state_dir(provider)
     lock_path = os.path.join(state_dir, "start.lock")
-    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-    import fcntl
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = fs.try_lock(lock_path)                                      # held to the end of this call (the umask in _home_guard makes the file 0600)
+    if lock is None:
         # Somebody else is mid-start. Answer with whatever is already pending rather than refuse - the
         # same "answered, not refused" rule `rig-run check-now` uses for its own cooldown.
         pending = _read_json(os.path.join(state_dir, "pending.json"))
@@ -232,11 +234,8 @@ def cmd_poll(provider):
     everything it needs to say goes into `poll.log`, which never carries a token."""
     _home_guard()
     state_dir = _state_dir(provider)
-    lock_fd = os.open(os.path.join(state_dir, "poll.lock"), os.O_CREAT | os.O_RDWR, 0o600)
-    import fcntl
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = fs.try_lock(os.path.join(state_dir, "poll.lock"))           # held for the whole poll
+    if lock is None:
         _log(provider, "_poll: another poller already holds the lock, exiting")
         return
 

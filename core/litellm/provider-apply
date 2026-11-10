@@ -52,6 +52,7 @@ import envfile                                                    # noqa: E402  
 import lane_policy                                                # noqa: E402  (the one reader and text writer of `lanes:`)
 import provider_map                                               # noqa: E402  (every name an account is filed under)
 import gateway_store                                              # noqa: E402  (the only writer of config.yaml and providers.yaml)
+import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 
 # This host has no mirror mounted, and that is on purpose: the gateway is not reachable from
 # outside and does not reach out. Requests are carried in by  on the
@@ -1365,10 +1366,8 @@ def main():
             if not args.dry_run:
                 corner = os.path.join(REQUESTS, "poison")
                 try:
-                    os.makedirs(corner, exist_ok=True)
-                    io.open(os.path.join(corner, name + ".result.json"), "w",
-                            encoding="utf-8").write(json.dumps(result, ensure_ascii=False, indent=1))
-                    os.replace(path, os.path.join(corner, name))
+                    fs.write_json(os.path.join(corner, name + ".result.json"), result, ensure_ascii=False, indent=1)
+                    fs.move(path, corner, name)
                 except OSError as problem:
                     say("  [!!] %s could not be set aside (%s) - it will be retried" % (name, problem))
                 say("%-28s poisonous: %s" % (name, result["error"]))
@@ -1377,8 +1376,7 @@ def main():
                           else "refused: " + str(result.get("error"))))
         if args.dry_run:
             continue
-        io.open(path.replace(".json", ".result.json"), "w", encoding="utf-8").write(
-            json.dumps(result, ensure_ascii=False, indent=1))
+        fs.write_json(path.replace(".json", ".result.json"), result, ensure_ascii=False, indent=1)
         os.remove(path)
     return 0
 

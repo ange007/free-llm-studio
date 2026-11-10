@@ -23,7 +23,6 @@ probe is padded to `PROBE_TOKENS` on purpose - a short probe is exactly what mis
 """
 import argparse
 import datetime
-import fcntl
 import io
 import atexit
 import json
@@ -54,6 +53,7 @@ sys.path.insert(0, "/usr/local/lib/free-llm")
 import budget_gate                                                # noqa: E402
 import provider_map                                              # noqa: E402  (budget_gate has put it on sys.path)
 import gateway_store                                              # noqa: E402  (the only writer of config.yaml and providers.yaml)
+import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
              "/usr/local/lib/free-llm"):
@@ -456,10 +456,8 @@ def main():
     parser.add_argument("--window", type=int, default=WINDOW_HOURS, help="hours of log to read")
     args = parser.parse_args()
 
-    lock = io.open(LOCK, "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = fs.try_lock(LOCK)
+    if lock is None:
         say("another pass is running — nothing to do")
         return 0
 

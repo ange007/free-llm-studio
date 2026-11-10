@@ -62,6 +62,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: atomic write)
+import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 import live_timeout                                                # noqa: E402  (whole_rates: one reading of a row's rpm/tpm, the proxy's and this tool's)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
@@ -320,13 +321,7 @@ def save(state):
 
 def hold():
     """Serialise the callers. Returns the handle, or None if somebody else is in the door right now."""
-    import fcntl
-    try:
-        handle = io.open(LOCK, "w")
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return handle
-    except OSError:
-        return None
+    return fs.try_lock(LOCK)
 
 
 def acquire(args, wait=None):

@@ -1,3 +1,3 @@
-commit 5593a65b50a8f583e88ba9f45a824e5e500432ce
-tree 2648aa1eb7547ca06d8271582f766d3d5d0463d8
-subject model-catalog reads its own registry file: a listing description and the free class of a listed id come from it
+commit cd0fa582901f39a7f901c2905fe3ad69901c48bc
+tree 8b5c808efaa33975c7a85b1b5bc3d28cca47d2aa
+subject model-setup words its services and local-model note from the registry and the bench; test for the filestore writes, the account listing and the wizard

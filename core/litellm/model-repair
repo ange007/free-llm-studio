@@ -28,7 +28,6 @@ repair that worked gets no pause: the next pass sees the tier answering and does
 throughput tier, where slow is not the same as broken.
 """
 import argparse
-import fcntl
 import io
 import atexit
 import json
@@ -49,6 +48,7 @@ for _base in reversed((os.path.dirname(os.path.abspath(__file__)), "/usr/local/l
 import tool_probe                                                  # noqa: E402  (probe.json: the verdicts the planner reads)
 import gateway_store                                              # noqa: E402  (the only writer of config.yaml and providers.yaml)
 import provider_map                                               # noqa: E402  (a free band's spent words: the registry's, never a string here)
+import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
              "/usr/local/lib/free-llm"):
@@ -467,10 +467,8 @@ def main():
                         help="seconds to wait for a tool call (default: derived per lane from its head's measured latency)")
     args = parser.parse_args()
 
-    lock = open(LOCK, "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = fs.try_lock(LOCK)
+    if lock is None:
         say("another repair is already running — leaving it alone")
         return 0
 

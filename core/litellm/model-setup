@@ -45,28 +45,55 @@ import provider_map  # noqa: E402  (a provider's key variable and where a key is
 POLICY = os.environ.get("LITELLM_POLICY", "/etc/litellm/providers.yaml")
 ENVFILE = os.environ.get("LITELLM_ENV", "/etc/litellm/.env")
 
-# name -> (label, what the free tier gives, requests per day we assume): the wizard's own words. The key variable is the registry's
-# (`provider_map.env_of`), never a second copy of it here.
-_WIZARD = {
-    "google": ("Google AI Studio", "Gemma 4: 14,400 requests/day; Gemini Flash ~500/day", 14400),
-    "mistral": ("Mistral La Plateforme", "free tier, Codestral 30/min and 2,000/day", 2000),
-    "nim": ("NVIDIA NIM", "40 requests/min, the richest catalogue among the free ones", 57600),
-    "groq": ("Groq", "very fast, but the models are weak (llama-3.3-70b, index 9)", 1000),
-    "openrouter": ("OpenRouter (free models)", "50 requests/day across ALL free models together; 1,000 past $10", 50),
-    "ollama": ("Local Ollama", "no limits, slow; the floor of every chain", 1000000),
-}
-_WIZARD_PAID = {
-    "openrouter": ("OpenRouter (priced models)", "Claude Opus 5, GPT-5.6, DeepSeek — paid, from your own money", 1000),
-}
+# The wizard's own words come from the registry, never from a table here: a service is a registry entry the gateway ships (`installed`) that
+# a person may switch on without paying per token (access free_tier, free_tier_topup or local); its name in the policy is its allowance, its
+# label the entry's `name`, its note the entry's own limits, its capacity the daily request limit the entry states. An account that a top-up
+# also opens to priced models (`free_tier_topup`) is asked about once more, on its own, because that spends money.
+FREE_ACCESS = ("free_tier", "free_tier_topup", "local")
 
 
-def _with_key_variable(table):
-    """name -> (label, env var, note, requests a day): the wizard's words with the key variable the registry names."""
-    return {name: (label, provider_map.env_of(name) or "", note, cap) for name, (label, note, cap) in table.items()}
+def _limits_note(entry):
+    """What the entry's limits say, in a line: `<n> requests/min, <n> requests/day`, and where the number comes from."""
+    limits = entry.get("limits") or {}
+    parts = ["%d requests/min" % limits["rpm"] if limits.get("rpm") else "", "%d requests/day" % limits["day"] if limits.get("day") else ""]
+    parts = [part for part in parts if part]
+    if entry.get("access") == "local":
+        return "on this machine: no limits, slow; the floor of every chain"
+    return "%s (%s)" % (", ".join(parts) or "limits not stated", str(entry.get("access") or "free tier").replace("_", " "))
 
 
-SERVICES = _with_key_variable(_WIZARD)
-PAID = _with_key_variable(_WIZARD_PAID)
+def _wizard(registry=None):
+    """({name: (label, env var, note, requests a day)} of the free services, the same of the paid ones), from the registry entries."""
+    free, paid = {}, {}
+    for entry in registry if registry is not None else provider_map.load().entries:
+        if not entry.get("installed") or entry.get("access") not in FREE_ACCESS:
+            continue
+        name = str(entry.get("allowance") or entry.get("id"))
+        day = int((entry.get("limits") or {}).get("day") or 0)
+        topup = entry.get("access") == "free_tier_topup"
+        free[name] = (str(entry.get("name") or name) + (" (free models)" if topup else ""), provider_map.env_of(name) or "", _limits_note(entry), day)
+        if topup:
+            usd = ((entry.get("free_tier") or {}).get("topup") or {}).get("usd")
+            paid[name] = (str(entry.get("name") or name) + " (priced models)", provider_map.env_of(name) or "",
+                          "the priced models of the same account, paid from your own money%s" % (" (a top-up of %s USD lifts the free band)" % usd if usd else ""), day)
+    return free, paid
+
+
+SERVICES, PAID = _wizard()
+
+
+def local_note(model):
+    """What the bench measured of a local model's tool calls, as a note ("" when it never failed or was never measured): a model whose
+    gateway or direct verdict is False is left off by default, the measurement says so - no model name does."""
+    try:
+        import capability_carry
+        measured = capability_carry.bench_verdict(gateway_store.read_json("bench-big", {}))
+        for name in SERVICES:
+            if provider_map.is_local(name) and measured(name, model) is False:
+                return "tool calls failed in the bench"
+    except Exception:                                              # noqa: BLE001 - no bench, no claim
+        pass
+    return ""
 
 DEFAULT_TIERS = {
     "plan": {"want": "quality", "min_quality": 40},
@@ -206,7 +233,7 @@ def selftest():
     found = ollama_models()
     litems = []
     for m in found:
-        note = "broken tool calls (an upstream bug)" if m.startswith("qwen2.5-coder") else ""
+        note = local_note(m)
         litems += [m, note or "a local model", "off"]
     print("local checklist: %d items (%d models)" % (len(litems), len(litems) // 3))
     if len(litems) % 3:
@@ -309,7 +336,7 @@ def main():
             prev = set(old.get("local_models") or found)
             items = []
             for m in found:
-                note = "broken tool calls (an upstream bug)" if m.startswith("qwen2.5-coder") else ""
+                note = local_note(m)
                 items += [m, note or "a local model", "on" if m in prev and not note else "off"]
             ok, out = whiptail("--title", "Local models", "--checklist",
                                "Which local models may go into the fallbacks:", "16", "90",

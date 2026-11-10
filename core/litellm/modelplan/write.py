@@ -3,9 +3,11 @@
 
 import copy
 import os
+import stat
 import subprocess
 import time
 import gateway_store
+import filestore                                     # gateway_store has put it on the path
 import lane_policy
 import lane_roles
 import plan_gate
@@ -626,8 +628,11 @@ def commit(run):
     text = yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
     yaml.safe_load(text)          # refuse to produce something the proxy cannot parse
     proposed = gateway_store.CONFIG + ".proposed"
-    with open(proposed, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    try:
+        live_mode = stat.S_IMODE(os.stat(gateway_store.CONFIG).st_mode)     # the proposal is made with the live file's mode
+    except OSError:
+        live_mode = 0o644
+    filestore.atomic_write(proposed, text, mode=live_mode)
     print("Proposal: %s" % proposed)
 
     kept = len([e for e in (before.get("model_list") or []) if e.get("model_name") in plan])

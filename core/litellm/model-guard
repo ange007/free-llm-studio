@@ -44,7 +44,6 @@ the once-per-window guards for a check by hand.
 """
 import argparse
 import datetime
-import fcntl
 import io
 import atexit
 import json
@@ -74,6 +73,7 @@ sys.path.insert(0, "/usr/local/lib/free-llm")
 import tool_probe                                                # noqa: E402
 import provider_map                                              # noqa: E402  (tool_probe has put it on sys.path)
 import gateway_store                                            # noqa: E402  (the only writer of config.yaml and providers.yaml)
+import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 import day_window                                                # noqa: E402  (the day a provider counts its allowance in: its registry `adapter.day_zone`)
 # The owner's rule, part 2: before a sweep spends real requests, weigh its cost
 # against what is left of the provider's day. Parts 1 and 3 already live here (`live_traffic`, the idle
@@ -1106,10 +1106,8 @@ def main():
                         help="ask one lane in turn instead of all four; a bad answer escalates by itself")
     args = parser.parse_args()
 
-    lock = io.open(LOCK, "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = fs.try_lock(LOCK)
+    if lock is None:
         say("another pass is running")
         return 0
 

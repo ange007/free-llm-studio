@@ -53,6 +53,14 @@ import sys
 import time
 import urllib.request
 
+for _base in (os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"),
+              os.environ.get("FREE_LLM_LIB") or "/usr/local/lib/free-llm"):   # beside this file (/etc/litellm), a checkout's lib/, else $FREE_LLM_LIB
+    if os.path.isfile(os.path.join(_base, "filestore.py")):
+        if _base not in sys.path:
+            sys.path.insert(0, _base)
+        break
+import filestore as fs                                           # noqa: E402  (the one door every file is written through; stdlib only)
+
 CGROUP = os.environ.get("LITELLM_ENGINE_WATCH_CGROUP", "/sys/fs/cgroup/system.slice/litellm.service")
 OUT_DIR = os.environ.get("LITELLM_ENGINE_WATCH_DIR", "/var/log/litellm-engine-watch")
 THRESHOLD_MB = int(os.environ.get("LITELLM_ENGINE_WATCH_MB", "1024"))
@@ -226,11 +234,7 @@ def snapshot(procs, trace, threshold_mb, why):
     w(json.dumps(engine_metrics(cmd), indent=1, sort_keys=True)[:20000] + "\n")
     w("\n== proxy journal, last %d s (secrets redacted)\n" % LOG_SECONDS)
     w(proxy_log())
-    tmp = path + ".tmp"
-    with io.open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(body.getvalue())
-    os.chmod(tmp, 0o640)
-    os.replace(tmp, path)
+    fs.atomic_write(path, body.getvalue(), mode=0o640, keep=False)
     prune()
     return path
 

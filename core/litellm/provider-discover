@@ -315,14 +315,14 @@ def inherit_quality(rows):
 # holds the signed-in token and refreshes it, so the listing goes through `copilot_quota.credentials()` and
 # the account's own `/models` endpoint. The plan and what is left of it are `quota-watch`'s (quota-state.json), not
 # recorded here.
-def copilot_module():
-    """`copilot_quota`, or None when it is not installed beside this script or in /etc/litellm."""
+def copilot_module(name="copilot_quota"):
+    """The module `name` (the registry's `adapter.signin.listing`), or None when it is not installed beside this script or in /etc/litellm."""
     try:
         import importlib
         for base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
             if base not in sys.path:
                 sys.path.insert(0, base)
-        return importlib.import_module("copilot_quota")
+        return importlib.import_module(name)
     except Exception:                                             # noqa: BLE001
         return None
 
@@ -524,11 +524,13 @@ def merge_into_basket(basket, rows):
 
 
 def discover(item, classes, write, write_all=False, merge=False):
-    # A provider the registry marks `discover: copilot` lists through the signed-in account (see above).
-    copilot = item.get("discover") == "copilot"
-    quota = copilot_module() if copilot else None
+    # An account that is connected by a sign-in (the registry's `adapter.signin`) lists through it when the sign-in names the module that holds
+    # its credentials (`adapter.signin.listing`): no key to ask with (see above). A sign-in with no `listing` is listed as its class says.
+    listing_module = str(provider_map.signin(item).get("listing") or "")
+    copilot = bool(listing_module)
+    quota = copilot_module(listing_module) if copilot else None
     if copilot and quota is None:
-        return None, "copilot_quota.py is not installed beside provider-discover or in /etc/litellm"
+        return None, "%s.py is not installed beside provider-discover or in /etc/litellm" % listing_module
     kind = classes.get(item.get("class") or "", {})
     if not kind and not copilot:
         return None, "the class `%s` is not in the registry" % item.get("class")

@@ -34,7 +34,6 @@ sends one info notice through the notice hook. A failed run keeps them waiting a
 State: /etc/litellm/quota-replan.json {waiting, permanent, cleared, checked, last_replan}.
 """
 import argparse
-import fcntl
 import importlib.machinery
 import importlib.util
 import os
@@ -48,6 +47,7 @@ for _base in (ETC, HERE):
     if os.path.isfile(os.path.join(_base, "gateway_store.py")) and _base not in sys.path:
         sys.path.insert(0, _base)
 import gateway_store                                               # noqa: E402  (the one door to every JSON store)
+import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(HERE, "lib"), "/usr/local/lib/free-llm"):
     if _lib and os.path.isfile(os.path.join(_lib, "notify.py")):
@@ -335,12 +335,11 @@ def main(argv=None):
     if args.status:
         return status()
     os.makedirs(os.path.dirname(LOCK_FILE) or ".", exist_ok=True)
-    with open(LOCK_FILE, "a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            say("quota-replan: another run holds the lock - nothing to do")
-            return 0
+    lock = fs.try_lock(LOCK_FILE)
+    if lock is None:
+        say("quota-replan: another run holds the lock - nothing to do")
+        return 0
+    with lock:
         tick(dry=args.dry_run)
     return 0
 

@@ -53,6 +53,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
 import lane_policy                                                # noqa: E402  (`paid:` may be implied by `lanes:`)
 import provider_map                                               # noqa: E402  (which headers an endpoint requires: `serving_headers`)
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
+import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 
 ENV ="/etc/litellm/.env"
 POLICY = os.environ.get("LITELLM_POLICY", "/etc/litellm/providers.yaml")
@@ -338,9 +339,7 @@ def cached_json(url, name, max_age=86400):
         except Exception:
             return {}
     try:
-        os.makedirs(CACHE_DIR, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(d, fh)
+        fs.write_json(path, d)
     except Exception:
         pass
     return d

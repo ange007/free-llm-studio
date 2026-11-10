@@ -31,6 +31,14 @@ Stdlib only; imported by the gateway callbacks, which the proxy loads from its o
 import os
 import sys
 
+for _base in (os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"),
+              os.environ.get("FREE_LLM_LIB") or "/usr/local/lib/free-llm"):   # beside this file (/etc/litellm), a checkout's lib/, else $FREE_LLM_LIB
+    if os.path.isfile(os.path.join(_base, "filestore.py")):
+        if _base not in sys.path:
+            sys.path.insert(0, _base)
+        break
+import filestore as fs                                           # noqa: E402  (the one door every file is written through; stdlib only)
+
 CLASSES = ("agent", "service", "client", "other")
 KEY_CLASSES = ("client",)                                # the only class a key's metadata may name: it can only move a key down
 MATCH_ORDER = ("agent", "service", "client")           # the first class whose patterns fit the alias wins; `other` is what no class claims
@@ -149,22 +157,7 @@ def translate(env):
 
 def _write_through(path, body):
     """Replace the file at `path` (its link target when it is a symlink: the link stays a link) with `body`, atomically, keeping its mode and owner; a new file is 0644."""
-    real = os.path.realpath(path)
-    tmp = real + ".migrate"
-    try:
-        info = os.stat(real)
-    except OSError:
-        info = None
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(body)
-    if info is not None:
-        os.chmod(tmp, info.st_mode & 0o7777)
-        try:
-            os.chown(tmp, info.st_uid, info.st_gid)
-        except OSError:
-            pass                                         # not allowed to give the file back to its owner (not root): the mode is what protects it
-    os.replace(tmp, real)
+    fs.atomic_write(os.path.realpath(path), body, mode=0o644)    # an existing file keeps its mode and owner (a non-root caller cannot give the owner back: the mode protects it)
 
 
 def migrate(hooks_path, policy_path=None, write=True):
