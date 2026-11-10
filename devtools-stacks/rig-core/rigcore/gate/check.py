@@ -123,7 +123,8 @@ def task_facts(cid, row=None):
     rig-prompts-2026-10-04-a-fix-round-forgets-the-task-and-restates-old-fixes."""
     row = row if row is not None else (_records.recall_goal(cid) or {})
     have = row.get("task_facts")
-    if isinstance(have, dict) and have.get("task") and have.get("task") == str(row.get("task") or have["task"]):
+    # a record kept before the facts carried the steps and the assumptions is read again once (`prompts.task_block` prints both)
+    if isinstance(have, dict) and have.get("task") and "steps" in have and have.get("task") == str(row.get("task") or have["task"]):
         return dict(have)
     project = _project_of(row)
     if not project:
@@ -138,6 +139,9 @@ def task_facts(cid, row=None):
                  "acceptance": _plan.field(body, "acceptance"), "check_expect": _plan.field(body, "check_expect"),
                  "carried_from": _plan.field(body, "carried_from"), "tools": _plan.field(body, "tools"),
                  "files": _plan.file_list(_plan.field(body, "files"))}
+        meta = _taskfile.parse(body)[0] if body.lstrip().startswith("---") else {}
+        facts["steps"] = _prompts.text_list((meta or {}).get("steps"))
+        facts["assumptions"] = _prompts.text_list((meta or {}).get("assumptions"))
 
         def keep(fresh):
             fresh["task_facts"] = facts

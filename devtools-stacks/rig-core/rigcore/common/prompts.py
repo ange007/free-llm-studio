@@ -152,9 +152,40 @@ def _done_when(check, acceptance, app, worktree, expect=""):
             "acceptance_quote.")
 
 
+# The worker's steps around the task's own (`steps:` in the front matter): one list for the dispatched room's brief (`panel.brief.worker_brief`)
+# and for every successor's task block (heir, fix round, clean round: `task_block`), so neither loses what the other says.
+WORKER_STEPS_FIRST = ("Run `git status` in WORKDIR and note what you found in the task file; read the task "
+                      "file and `PROJECT-MAP.md`.")
+WORKER_STEPS_DEFAULT = (
+    "Work one slice at a time; after each, write the command and its output into the task file.",
+)
+WORKER_STEPS_LAST = "Run `validate_code` on the files you changed, then the DONE WHEN calls."
+
+
+def text_list(value):
+    """A front-matter list (`steps:`, `assumptions:`, `files:`) as stripped strings: a YAML list, or one comma-separated line."""
+    if isinstance(value, (list, tuple)):
+        return [str(item).strip() for item in value if str(item).strip()]
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def worker_steps(steps):
+    """The numbered steps a worker follows: the first and last rig steps around the task's own `steps:` (the default slice rule when it has none)."""
+    return [WORKER_STEPS_FIRST] + (text_list(steps) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
+
+
+def assumptions_line(assumed):
+    """The scout's defaults for what the task leaves open (`assumptions:`, the owner may have edited them), as the one line every room is told; ""
+    when there are none."""
+    assumed = text_list(assumed)
+    return ("ASSUMPTIONS (decided for you; work to them, do not ask; the task file wins if it says otherwise): " + "; ".join(assumed)
+            if assumed else "")
+
+
 def task_block(facts):
-    """The task in four lines (R10): TASK, DONE WHEN, FILES, the plan file. `facts` keys: task, title, taskfile,
-    check, acceptance, files, app, worktree, library (a `lib` room); or `text` alone for a room with no task file (a chat task)."""
+    """The task in four lines (R10): TASK, DONE WHEN, FILES, the plan file - and, when the task file has them, its ASSUMPTIONS and its STEPS
+    (the same lines the first room's brief carries: an heir or a fix round must not lose them). `facts` keys: task, title, taskfile, check,
+    acceptance, files, app, worktree, library (a `lib` room), assumptions, steps; or `text` alone for a room with no task file (a chat task)."""
     facts = facts or {}
     task = str(facts.get("task") or "").strip()
     if not task:
@@ -168,9 +199,15 @@ def task_block(facts):
                              facts.get("worktree") or "", facts.get("check_expect") or "", facts.get("carried_from") or "")]
     if facts.get("library"):
         lines.append(consumers_rule())
+    assumed = assumptions_line(facts.get("assumptions"))
+    if assumed:
+        lines.append(assumed)
     files = [str(f) for f in (facts.get("files") or []) if str(f).strip()]
     if files:
         lines.append("FILES: %s" % ", ".join(files))
+    if text_list(facts.get("steps")):
+        lines.append("STEPS OF THE TASK (check each against the branch before you do it):")
+        lines += ["  %d. %s" % (n, s) for n, s in enumerate(text_list(facts.get("steps")), 1)]
     lines.append("Plan file: %s." % plan_path(task))
     return "\n".join(lines)
 

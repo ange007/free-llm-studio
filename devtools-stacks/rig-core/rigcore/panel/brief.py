@@ -11,6 +11,7 @@ from rigcore import outcome as _outcome
 import rigcore.common.codewhere as _codewhere
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.prompts as _prompts
 import rigcore.common.taskfile as _taskfile
 import rigcore.panel.settings as _settings
 import rigcore.panel.worktrees as _worktrees
@@ -39,12 +40,9 @@ RULES
   - Stuck after 2 different attempts: report `blocked` with the exact error and options.
   - Bulk reading: a sub-agent (`task` tool, `code-explorer`) given a directory and a question.
 FINISH: call `%(outcome)s` once (done | partial | blocked | wrong-task); `acceptance_quote`: the last DONE WHEN result."""
-WORKER_STEPS_FIRST = ("Run `git status` in WORKDIR and note what you found in the task file; read the task "
-                      "file and `PROJECT-MAP.md`.")
-WORKER_STEPS_DEFAULT = (
-    "Work one slice at a time; after each, write the command and its output into the task file.",
-)
-WORKER_STEPS_LAST = "Run `validate_code` on the files you changed, then the DONE WHEN calls."
+WORKER_STEPS_FIRST = _prompts.WORKER_STEPS_FIRST          # the steps and the assumptions are `rigcore.common.prompts`' texts: one builder for the
+WORKER_STEPS_DEFAULT = _prompts.WORKER_STEPS_DEFAULT      # first room's brief and every successor's task block
+WORKER_STEPS_LAST = _prompts.WORKER_STEPS_LAST
 
 
 def worker_profiles():
@@ -89,9 +87,7 @@ def brief_skills(names, project, workdir):
 
 
 def _brief_list(value):
-    if isinstance(value, (list, tuple)):
-        return [str(item).strip() for item in value if str(item).strip()]
-    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+    return _prompts.text_list(value)
 
 
 def worker_brief(task, project, workdir, branch, task_path, profile_name="", boxes="", carried=""):
@@ -147,8 +143,7 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
     # them): the room works to them and asks nobody
     assumed = _brief_list(meta.get("assumptions"))
     if assumed:
-        done += (_legacy_panel.NEWLINE + "ASSUMPTIONS (decided for you; work to them, do not ask; the task file wins if it says "
-                 "otherwise): " + "; ".join(assumed))
+        done += _legacy_panel.NEWLINE + _prompts.assumptions_line(assumed)
     # the plan a strong completion wrote for this room before it started (`rigcore.roomplan`: `## Plan` in the task file), cut to a cap: the room
     # works to it and says in the task file where the code made it wrong
     # (the section `taskfile.plan_section` reads, spelled out here: tests slice this function with a bare namespace and an old `rigcore` may be loaded)
@@ -160,7 +155,7 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
                                            if carried else
                                            "PLAN (written for you by a stronger model before you started; follow it, and where the code shows it wrong, "
                                            "say so in the task file and do what the code needs):") + _legacy_panel.NEWLINE + plan)
-    steps = [WORKER_STEPS_FIRST] + (_brief_list(meta.get("steps")) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
+    steps = _prompts.worker_steps(meta.get("steps"))
     # WHERE: the lines where the names this brief and its task file talk about are defined in the room's own tree, asked of code-index
     # once (`rigcore.common.codewhere`): a room searched for a name its brief had named in 1031 of 2113 searches (2026-10-23). The first
     # message survives every condensation, so the room can go back to a range instead of searching again. "" when the tool is not there.
