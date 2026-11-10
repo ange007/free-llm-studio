@@ -19,9 +19,13 @@ FILES = [conftest.gateway_file(name) for name in (
     "provider_map.py", "plan_limits.py", "capability_carry.py", "quota_gate.py", "last_chance.py", "lane_policy.py", "lane_roles.py", "last-chance-scrub",
     "latency_plan.py", "local_window.py", "model-plan", "model-daily-cap", "model-usage-json",
     "provider-state", "model-context-bench", "chain-audit", "policy-drift", "model-watch", "model-guard", "model-refusals",
-    "model-autoroute", "model-widen", "model-repair")] + [
+    "model-autoroute", "model-widen", "model-repair",
+    # 2026-11-10 (one source of provider identity): the files whose provider tables became registry data - the body quirks, the sign-in, a direct
+    # call's endpoint and key, the free band
+    "strip_thinking.py", "model-probe", "model-score", "nim-triage", "provider-apply", "capability_carry.py", "model-context-bench",
+    "free_tier.py", "gateway_store.py")] + [
     os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-autodispatch")] + [
-    os.path.join(conftest.GATEWAY_LIB, name) for name in ("budget_gate.py", "prune_guard.py", "tool_probe.py")]
+    os.path.join(conftest.GATEWAY_LIB, name) for name in ("budget_gate.py", "prune_guard.py", "tool_probe.py", "identity.py", "spend_window.py")]
 
 
 def package_files(litellm):
@@ -59,7 +63,6 @@ NAMED = PROVIDER_LITERALS | {name + "/" for name in PROVIDER_LITERALS}
 REMAINING = {
     ("modelplan/settings.py", "google"): "INDEX_VENDORS: vendor namespaces of a model id, rating data, not providers",
     ("modelplan/settings.py", "openai"): "INDEX_VENDORS: vendor namespaces of a model id, rating data, not providers",
-    ("provider-state", "github_copilot"): "the sign-in table: adapter.signin - s08",
 }
 
 
