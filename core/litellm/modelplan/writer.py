@@ -2,6 +2,7 @@
 """
 
 import copy
+import re
 import time
 import json
 import day_window                      # a provider's own calendar: a pin's `until` date is read in it
@@ -602,5 +603,39 @@ def alias_stale_links(cfg, plan):
             added.append(link)
     settings["model_group_alias"] = aliases
     return added, removed
+_CHAIN_LINK = re.compile(r"-fb\d+$")                # a chain link (`code-fb8`): it keeps its own rows
+def alias_fallbacks(cfg):
+    """`{alias: <its target lane's chain>}` for every client alias (`lane`, `claude-opus-5`): the router resolves an alias for the deployment pick but
+    looks the fallbacks up under the name the client SENT, so an alias with no row of its own is refused at the first 429 of the lane's head
+    ("No fallback model group found for original model_group=lane", measured 2026-11-10). A chain link (`code-fb8`) and a name that is a group of its
+    own keep what they have. A row the alias already had is replaced. Run after the alias map and the chains are final. Returns the aliases written.
+    """
+    names = {str(item.get("model_name")) for item in (cfg.get("model_list") or [])}
+    settings = cfg.setdefault("router_settings", {})
+    aliases = settings.get("model_group_alias") or {}
+    fallbacks = settings.get("fallbacks")
+    if not isinstance(fallbacks, list):
+        return []
+    chains = {}
+    for entry in fallbacks:
+        if isinstance(entry, dict):
+            for head, chain in entry.items():
+                chains.setdefault(str(head), list(chain or []))
+    written = []
+    for alias, target in sorted(aliases.items()):
+        alias, target = str(alias), str(target)
+        chain = [link for link in chains.get(target, []) if link != alias]
+        if alias in names or _CHAIN_LINK.search(alias) or not chain:
+            continue
+        mine = [entry for entry in fallbacks if isinstance(entry, dict) and alias in entry]
+        # A hand-written row (`review-paid: [deep-review, agent]`) is the owner's; only a row made of this target's own links is ours to refresh.
+        if any(str(link) != target and not str(link).startswith(target + "-fb") for entry in mine for link in (entry[alias] or [])):
+            continue
+        if len(mine) == 1 and len(mine[0]) == 1 and list(mine[0][alias] or []) == chain:
+            continue
+        fallbacks[:] = [entry for entry in fallbacks if not (isinstance(entry, dict) and alias in entry)]
+        fallbacks.append({alias: chain})
+        written.append(alias)
+    return written
 
-__all__ = ['_payload_of', '_put_payload', '_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'stamp_price_class', 'stamp_room_start', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']
+__all__ = ['_payload_of','_put_payload', '_twin_fits', 'add_standbys', 'alias_fallbacks', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'stamp_price_class', 'stamp_room_start', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']

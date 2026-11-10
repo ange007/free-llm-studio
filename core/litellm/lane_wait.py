@@ -117,7 +117,16 @@ def _say(text):
         pass
 
 
-chain_of = lane_chain.chain_of                              # the chain of a lane, read from the router's fallbacks (lane_chain.py)
+def _refused(model, who, error, walked, started):
+    """One journal line for a request the client is refused (a 429 / 5xx it will see) on its first walk: it used to leave none, so "No fallback
+    model group found" (alias `lane`, 2026-11-10) was invisible. A request's own 4xx fault is not a refusal. Called once per request: it raises right after."""
+    if client_error(error):
+        return
+    _say("refused: %s, %s after %.1f s and %d walk(s): %s %s" % (model, who, _now() - started, walked,
+                                                               getattr(error, "status_code", None) or type(error).__name__, " ".join(str(error).split())[:200]))
+
+
+chain_of = lane_chain.chain_of                             # the chain of a lane, read from the router's fallbacks (lane_chain.py)
 
 
 def bound_of(state):
@@ -410,7 +419,7 @@ def _install():
     original = Router.acompletion
 
     async def acompletion(self, model, messages, stream=False, **kwargs):
-        who, state, patience = None, None, None
+        who, state, patience, _t0 = None, None, None, _now()
         try:
             if not stream:
                 who = callers.alias_of(kwargs)               # the one reader: proxy-set fields only
@@ -423,9 +432,10 @@ def _install():
         if state is None:
             try:
                 return await original(self, model, messages, stream=stream, **kwargs)
-            except Exception:                                # a stream, or a caller that never waits: one more walk only when its marked links were its last resort
+            except Exception as error:                       # a stream, or a caller that never waits: one more walk only when its marked links were its last resort
                 again = _dead_record(kwargs, model)
                 if again is None or not _open_failing(again):
+                    _refused(model, who, error, 1, _t0)
                     raise
                 _say("walked again with its links marked failing: %s, %s - nothing else could take the request" % (model, callers.alias_of(kwargs)))
                 return await original(self, model, messages, stream=stream, **kwargs)
@@ -457,6 +467,8 @@ def _install():
                     if walked > 1:
                         _say("gave up: %s, %s after %.0f s and %d walk(s): %s"
                              % (model, who, _now() - started, walked, type(error).__name__))
+                    else:
+                        _refused(model, who, error, walked, started)
                     raise
                 continue
             if walked > 1:

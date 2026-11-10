@@ -471,6 +471,11 @@ def assemble(run):
               "fills that slot and no longer sits behind an alias shadowing it: %s"
               % (len(restored), ", ".join(restored[:8]) + (" …" if len(restored) > 8 else "")))
 
+    # A client alias of a lane (`lane`, `claude-*`) walks its target's chain: the router keys fallbacks by the name the client sent.
+    walks = _writer.alias_fallbacks(cfg)
+    if walks:
+        print("   %d client alias(es) given their lane's fallback chain: %s" % (len(walks), ", ".join(walks[:8]) + (" …" if len(walks) > 8 else "")))
+
     # The one door the file has: whatever route a deployment took into `cfg`, it does not leave here
     # with a key nobody has.
     # Before the key gate, and for the same reason it exists: this is the last point that sees every
