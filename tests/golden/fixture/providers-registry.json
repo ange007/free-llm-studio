@@ -703,7 +703,7 @@
    ],
    "prefix": "opencode_go/",
    "route_prefix": "openai/",
-   "owns_bare_prefix": true,
+   "host_owner": true,
    "api_base": "https://opencode.ai/zen/go/v1",
    "free": false,
    "installed": true,
