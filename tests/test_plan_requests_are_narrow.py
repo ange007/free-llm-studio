@@ -58,7 +58,7 @@ def test_a_head_the_caller_measured_dead_leaves_the_head_even_when_it_would_be_h
     picked, _full = module.plan_lane(LANE, REASONING, [a, b], _pol(), prober=None, heads_taken=set())
     assert picked[0]["id"] == "model-a", "without a verdict the live head stays"
     module.URGENT.clear()
-    module.URGENT[LANE] = module._route_of(a)
+    module.URGENT[LANE] = module._route(a)          # the caller names the route as written
     _live_head(module, a)
     picked, _full = module.plan_lane(LANE, REASONING, [a, b], _pol(), prober=None, heads_taken=set())
     assert [m["id"] for m in picked][:1] == ["model-b"] and picked[-1]["id"] == "model-a", "the dead head goes to the tail"

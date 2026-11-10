@@ -73,7 +73,8 @@ def test_openrouter_prices_come_from_its_listing_and_a_model_without_one_is_unkn
         {"id": "d/no-price-stated"},
         {"id": "e/prompt-only", "pricing": {"prompt": "0"}},
     ]})
-    rows = {r["id"]: r for r in catalog.openrouter()}      # one account, one list: each row carries its own price class
+    monkeypatch.setattr(catalog, "OLLAMA_REGISTRY", os.path.join(LITELLM, "providers-registry.json"))     # the shipped registry's listing description
+    rows = {r["id"]: r for r in catalog.registry_listing("openrouter")}      # one account, one list: each row carries its own price class
     assert {r["provider"] for r in rows.values()} == {"openrouter"}
     free = {i: r for i, r in rows.items() if r["free"] is True}
     paid = rows
@@ -245,9 +246,9 @@ def _written_models(module):
 def test_the_paid_switch_gates_priced_models_only_and_a_model_with_no_price_is_paid_unless_the_account_is_free(
         tmp_path, monkeypatch, capsys):
     catalogue = {
-        "nim": [_model("nim", "nvidia/free-a", quality=80, free=None), _model("nim", "nvidia/priced-b", quality=79, free=False),
-                _model("nim", "nvidia/stated-free-c", quality=78, free=True)],
-        "groq": [_model("groq", "grq/unknown-price", quality=77, free=None)],
+        "nim": [_model("nim", "nvidia/free-a", quality=80, free=None, price_in=None, price_out=None),
+                _model("nim", "nvidia/priced-b", quality=79, free=False), _model("nim", "nvidia/stated-free-c", quality=78, free=True)],
+        "groq": [_model("groq", "grq/unknown-price", quality=77, free=None, price_in=None, price_out=None)],      # no price stated: `free` None
     }
     pol = _policy(enabled=["nim", "groq"], free_providers=["nim"])      # groq is not declared free: its unpriced model is paid
     module, _run = _world(tmp_path, monkeypatch, capsys, catalogue, pol)
@@ -270,7 +271,8 @@ def test_with_the_switch_on_the_priced_models_are_planned_too(tmp_path, monkeypa
 
 def test_a_last_chance_member_that_is_not_scarce_still_gets_its_accounts_free_flag(tmp_path, monkeypatch, capsys):
     """The unpriced models of a queue member must not be dropped as paid just because the provider is not scarce: its account is a free one."""
-    catalogue = {"nim": [_model("nim", "nvidia/q-a", quality=80, free=None), _model("nim", "nvidia/q-b", quality=75, free=None)],
+    catalogue = {"nim": [_model("nim", "nvidia/q-a", quality=80, free=None, price_in=None, price_out=None),
+                         _model("nim", "nvidia/q-b", quality=75, free=None, price_in=None, price_out=None)],
                  "groq": [_model("groq", "grq/ordinary", quality=70, free=True)]}      # the ordinary lanes need a model of their own
     pol = _policy(enabled=["nim", "groq"], free_providers=["nim", "groq"], last_chance={"nim": 1})
     module, _run = _world(tmp_path, monkeypatch, capsys, catalogue, pol)

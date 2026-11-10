@@ -235,7 +235,7 @@ def test_late_is_a_latency_fact_and_does_not_erase_the_evidence_of_answering(tmp
     _health(module, nim__slowpoke=20)
     slow = _row("nim", "slowpoke", 80.0, 5000)
     pol = _pol(["strong", "code"])
-    _late(module, module._route_of(slow))
+    _late(module, module._route(slow))          # model-refusals files a late route as written
     assert module.answer_evidence(slow, pol), "it answered"
     assert module.over_lane_bound(slow, "code", pol) is True
     assert module.over_lane_bound(slow, "strong", pol) is True, "a late route would cost a strong head half the chain"
