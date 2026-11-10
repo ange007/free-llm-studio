@@ -2408,6 +2408,74 @@ router_settings:
     - last-chance-fb6
   - last-chance-fb5:
     - last-chance-fb6
+  - claude-3-5-haiku-20241022:
+    - fast-fb1
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
+  - claude-3-5-sonnet-20241022:
+    - code-fb1
+    - code-fb2
+    - code-fb3
+    - code-fb4
+  - claude-fable-5:
+    - fast-fb1
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
+  - claude-haiku-4-5:
+    - fast-fb1
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
+  - claude-haiku-4-5-20251001:
+    - fast-fb1
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
+  - claude-opus-4-5:
+    - reasoning-fb1
+    - reasoning-fb2
+    - reasoning-fb3
+    - reasoning-fb4
+    - reasoning-fb5
+    - reasoning-fb6
+  - claude-opus-5:
+    - reasoning-fb1
+    - reasoning-fb2
+    - reasoning-fb3
+    - reasoning-fb4
+    - reasoning-fb5
+    - reasoning-fb6
+  - claude-sonnet-4-5:
+    - code-fb1
+    - code-fb2
+    - code-fb3
+    - code-fb4
+  - claude-sonnet-5:
+    - code-fb1
+    - code-fb2
+    - code-fb3
+    - code-fb4
+  - lane:
+    - code-fb1
+    - code-fb2
+    - code-fb3
+    - code-fb4
+  - reasoning-paid:
+    - reasoning-fb1
+    - reasoning-fb2
+    - reasoning-fb3
+    - reasoning-fb4
+    - reasoning-fb5
+    - reasoning-fb6
+  - reasoning-paid-cheap:
+    - reasoning-fb1
+    - reasoning-fb2
+    - reasoning-fb3
+    - reasoning-fb4
+    - reasoning-fb5
+    - reasoning-fb6
   cooldown_time: 60
   allowed_fails: 4
   retry_policy:
