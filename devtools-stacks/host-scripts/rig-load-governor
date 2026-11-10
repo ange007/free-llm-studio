@@ -167,6 +167,12 @@ def carry_out(loadgov, records, config, st, action, cid, rooms, now):
     if action == loadgov.PAUSE:
         why = "host pressure %.0f%% over the high mark %.0f%%" % (st.get("pressure") or 0, st.get("high") or 0)
         refused = panel_room(loadgov, "pause", cid, why)
+        if refused:
+            # the canvas's `/pause` answers when the step in flight ends, which may be after the panel gave up (2026-11-10, 32349185: timed
+            # out at 60 s, paused all the same): the room's record, written before the pause was asked, says whether it was asked
+            note = (records.peek_goal(cid, config.goal_dir()) or {}).get("paused_by") or {}
+            if note.get("by") == loadgov.WHO and float(note.get("at") or 0) >= now:
+                refused = ""
         return (loadgov.governor_applied(st, action, cid, not refused, now, room),
                 "paused %s (%s/%s)" % (cid[:8], (room or {}).get("project"), (room or {}).get("task")) + (" REFUSED: " + refused if refused else ""))
     held = records.peek_goal(cid, config.goal_dir()) or {}
