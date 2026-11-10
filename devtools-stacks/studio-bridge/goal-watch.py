@@ -157,29 +157,59 @@ def start_next_queued(freed=None):
 OVERLAP_ACTIVE_STATES = _places.BUSY_FOR_DISPATCH
 
 
+_FILES_MEMO = {}       # project -> {branch: (base sha, head sha, files)}: a branch's file list over the base is a function of those two commits
+
+
 def branches_files(project, branches):
     """{branch: the files it has touched over the project's own default branch, None = unknown} for all `branches` of
     one project in ONE canvas call (a call costs 3-4 s on a busy canvas: one per branch made the pass's overlap check
-    ~23 s of its ~29 s, measured 2026-10-17 on 109)."""
+    ~23 s of its ~29 s, measured 2026-10-17 on 109). The script reads the base head and every branch head with one
+    `for-each-ref` and diffs only the branches whose (base, head) pair is not the one the last pass saw (2026-11-10: 24
+    pie-js diffs per pass, each in D state over NFS, for answers that had not changed)."""
     branches = sorted(branches)
     root = "%s/%s" % (b.CANVAS_PROJECT_ROOT, project)
-    probe = b.base_branch_cmd(root) + "".join(
-        'echo "@@%d"; git -C %s diff --name-only %s 2>/dev/null || echo NEMAE\n' % (n, root, b.diff_range(branch))
-        for n, branch in enumerate(branches))
+    memo = _FILES_MEMO.get(project) or {}
+    lines = ['BH=$(git -C %s rev-parse --verify -q "refs/heads/$BASE" 2>/dev/null); ' % root,
+             'HEADS=$(git -C %s for-each-ref --format="@@H %%(refname:short) %%(objectname)" refs/heads/ 2>/dev/null); ' % root,
+             'echo "@@BASE $BH"; echo "$HEADS"\n']
+    for n, branch in enumerate(branches):
+        diff = 'git -C %s diff --name-only %s 2>/dev/null || echo NEMAE' % (root, b.diff_range(branch))
+        known = memo.get(branch)
+        if known:
+            lines.append('echo "@@%d"; if [ "$BH" = "%s" ] && case "$HEADS" in *"@@H %s %s"*) true;; *) false;; esac; then echo "@@SAME"; else %s; fi\n'
+                         % (n, known[0], branch, known[1], diff))
+        else:
+            lines.append('echo "@@%d"; %s\n' % (n, diff))
+    probe = b.base_branch_cmd(root) + "".join(lines)
     try:
         out = b.oh_post("/bash/execute_bash_command", {"command": probe, "timeout": 60 + 10 * len(branches)}) or {}
     except Exception:                                              # noqa: BLE001
         return {branch: None for branch in branches}
-    found, cur = {}, None
+    found, cur, base_sha, heads, same = {}, None, "", {}, set()
     for line in str(out.get("stdout") or out.get("output") or "").splitlines():
         line = line.strip()
-        if line.startswith("@@") and line[2:].isdigit() and int(line[2:]) < len(branches):
+        if line.startswith("@@BASE"):
+            base_sha = line[6:].strip()
+        elif line.startswith("@@H "):
+            parts = line.split()
+            if len(parts) == 3:
+                heads[parts[1]] = parts[2]
+        elif line.startswith("@@") and line[2:].isdigit() and int(line[2:]) < len(branches):
             cur = branches[int(line[2:])]
             found[cur] = set()
+        elif line == "@@SAME" and cur is not None:
+            same.add(cur)
         elif line == "NEMAE" and cur is not None:
             found[cur] = None                                      # the diff failed: unknown, whatever came before
         elif line and cur is not None and found[cur] is not None:
             found[cur].add(line)
+    kept = {}
+    for branch in branches:
+        if branch in same and memo.get(branch):
+            found[branch] = set(memo[branch][2])
+        if found.get(branch) is not None and base_sha and heads.get(branch):
+            kept[branch] = (base_sha, heads[branch], sorted(found[branch]))
+    _FILES_MEMO[project] = kept
     return {branch: found.get(branch) for branch in branches}
 
 

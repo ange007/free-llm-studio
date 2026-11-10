@@ -41,7 +41,7 @@ class _Bridge:
 
 def _ns(bridge, rooms=None):
     src = open(GOAL_WATCH, encoding="utf-8").read()
-    part = src[src.index("def branches_files"):src.index("def active_rooms_by_project")]
+    part = src[src.index("_FILES_MEMO = {}"):src.index("def active_rooms_by_project")]
     part += src[src.index("def check_overlaps"):src.index("# a-finished-room-commits-what-it-left")]
     ns = {"b": bridge, "put": lambda *a: None, "active_rooms_by_project": lambda: rooms or {}}
     exec(compile(part, GOAL_WATCH, "exec"), ns)
@@ -77,3 +77,52 @@ def test_the_overlap_check_asks_once_per_project_and_tells_both_rooms():
     assert len(b.calls) == 1, b.calls
     assert sorted(cid for cid, _t in b.said) == ["c-a", "c-b"]
     assert all("shared.ts" in t for _c, t in b.said)
+
+
+def test_a_branch_whose_base_and_head_are_unchanged_is_not_diffed_again():
+    first = _Bridge(lambda cmd: "@@BASE b1\n@@H task/a s1\n@@H task/b s2\n@@0\na.txt\n@@1\nb.txt\n")
+    ns = _ns(first)
+    assert ns["branches_files"]("p", ["task/a", "task/b"]) == {"task/a": {"a.txt"}, "task/b": {"b.txt"}}
+    second = _Bridge(lambda cmd: "@@BASE b1\n@@H task/a s1\n@@H task/b s3\n@@0\n@@SAME\n@@1\nnew.txt\n")
+    ns["b"] = second
+    assert ns["branches_files"]("p", ["task/a", "task/b"]) == {"task/a": {"a.txt"}, "task/b": {"new.txt"}}
+    assert '"$BH" = "b1"' in second.calls[0] and "@@H task/a s1" in second.calls[0] and "@@H task/b s2" in second.calls[0]
+
+
+def test_the_probe_runs_in_a_real_shell_and_skips_the_diff_of_an_unchanged_branch(tmp_path):
+    import subprocess
+    repo = tmp_path / "proj"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True, text=True).stdout
+    git("init", "-q", "-b", "master")
+    (repo / "base.txt").write_text("x")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "task/a")
+    (repo / "a.txt").write_text("a")
+    git("add", ".")
+    git("commit", "-q", "-m", "a")
+    git("checkout", "-q", "master")
+
+    class Real(_Bridge):
+        CANVAS_PROJECT_ROOT = str(tmp_path)
+
+        def base_branch_cmd(self, root):
+            return "BASE=master; "
+
+        def oh_post(self, path, body):
+            self.calls.append(body["command"])
+            return {"stdout": subprocess.run(["bash", "-c", body["command"]], capture_output=True, text=True).stdout}
+    b = Real(None)
+    ns = _ns(b)
+    assert ns["branches_files"]("proj", ["task/a"]) == {"task/a": {"a.txt"}}
+    assert ns["branches_files"]("proj", ["task/a"]) == {"task/a": {"a.txt"}}
+    assert "@@SAME" in b.calls[1]
+    (repo / "c.txt").write_text("c")
+    git("checkout", "-q", "task/a")
+    git("add", ".")
+    git("commit", "-q", "-m", "c")
+    git("checkout", "-q", "master")
+    assert ns["branches_files"]("proj", ["task/a"]) == {"task/a": {"a.txt", "c.txt"}}

@@ -1144,20 +1144,28 @@ def branch_load(project, branch, fresh=False):
 
 
 def _read_project_loads(project):
-    """`{task branch: commits over the base}` for every `task/*` branch of the project, in ONE canvas call; {} when it could not be read."""
+    """`{task branch: commits over the base}` for every `task/*` branch of the project, in ONE canvas call; {} when it could not be read.
+    One `for-each-ref` with `%(ahead-behind:<base>)` counts them all in one git process (git 2.41+, `@@FAST` says it ran); a git that does
+    not know it fails that command and the per-branch `rev-list` loop answers instead."""
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
-    script = (base_branch_cmd(root) + "for b in $(git -C @R@ for-each-ref --format='%(refname:short)' refs/heads/task/ 2>/dev/null); do "
-              "echo \"@@L $b $(git -C @R@ rev-list --count \"$BASE\"..\"$b\" 2>/dev/null)\"; done\n").replace("@R@", shlex.quote(root))
-    try:
-        out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 90}) or {}
-    except Exception:                                             # noqa: BLE001
-        return {}
-    loads = {}
-    for line in str(out.get("stdout") or out.get("output") or "").splitlines():
-        parts = line.split()
-        if len(parts) == 3 and parts[0] == "@@L" and parts[2].isdigit():
-            loads[parts[1]] = int(parts[2])
-    return loads
+    fast = ("git -C @R@ for-each-ref --format='@@L %(refname:short) %(ahead-behind:'\"$BASE\"')' refs/heads/task/ 2>/dev/null && echo @@FAST\n")
+    slow = ("for b in $(git -C @R@ for-each-ref --format='%(refname:short)' refs/heads/task/ 2>/dev/null); do "
+            "echo \"@@L $b $(git -C @R@ rev-list --count \"$BASE\"..\"$b\" 2>/dev/null)\"; done\n")
+    for body in (fast, slow):
+        script = (base_branch_cmd(root) + body).replace("@R@", shlex.quote(root))
+        try:
+            out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 90}) or {}
+        except Exception:                                         # noqa: BLE001
+            return {}
+        said = str(out.get("stdout") or out.get("output") or "")
+        loads = {}
+        for line in said.splitlines():
+            parts = line.split()
+            if 3 <= len(parts) <= 4 and parts[0] == "@@L" and parts[2].isdigit():
+                loads[parts[1]] = int(parts[2])
+        if loads or "@@FAST" in said:
+            return loads
+    return {}
 
 
 def _read_branch_load(project, branch):
