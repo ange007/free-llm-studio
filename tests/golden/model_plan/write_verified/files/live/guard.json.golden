@@ -88,7 +88,20 @@
     "category": "coding",
     "why": "an agent loop with tool calls: a person waits on every step",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "tail",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "work",
+     "start",
+     "review",
+     "agent_review",
+     "loop",
+     "client",
+     "paid"
+    ]
    },
    "plan": {
     "client": "no",
@@ -97,7 +110,18 @@
     "category": "reasoning",
     "why": "closed: its head is sized to the host's own measured demand, not to a person's",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "any",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "work",
+     "review",
+     "agent_review",
+     "loop",
+     "paid"
+    ]
    },
    "review": {
     "client": "no",
@@ -106,7 +130,19 @@
     "category": "overall",
     "why": "closed: its head is sized to the host's own measured demand, not to a person's",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "tail",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "work",
+     "review",
+     "static_review",
+     "agent_review",
+     "loop",
+     "paid"
+    ]
    },
    "reasoning": {
     "client": "think",
@@ -115,7 +151,21 @@
     "category": "overall",
     "why": "a hard question: a few calls, a minute may be fine",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "tail",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "work",
+     "resolver",
+     "review",
+     "static_review",
+     "agent_review",
+     "loop",
+     "client",
+     "paid"
+    ]
    },
    "strong": {
     "client": "agent",
@@ -124,7 +174,18 @@
     "category": "agentic",
     "why": "an agent loop with tool calls: a person waits on every step",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "escalation",
+     "review",
+     "agent_review",
+     "loop",
+     "client"
+    ]
    },
    "plan-paid": {
     "client": "no",
@@ -133,7 +194,16 @@
     "category": "overall",
     "why": "closed: gated or paid by design",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "any",
+    "paid_by_design": true,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "paid_rung",
+     "paid",
+     "paid_by_design"
+    ]
    },
    "last-chance": {
     "client": "no",
@@ -142,7 +212,16 @@
     "category": "overall",
     "why": "closed: gated or paid by design",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "any",
+    "paid_by_design": true,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "last_resort",
+     "paid",
+     "paid_by_design"
+    ]
    },
    "lead": {
     "client": "no",
@@ -151,7 +230,15 @@
     "category": "overall",
     "why": "closed: a decisive lane, a few calls that decide something",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": false,
+    "pools": [
+     "presiding",
+     "review"
+    ]
    },
    "review-static": {
     "client": "no",
@@ -160,7 +247,16 @@
     "category": "coding",
     "why": "closed: a decisive lane, a few calls that decide something",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "tail",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": true,
+    "pools": [
+     "review",
+     "static_review",
+     "paid"
+    ]
    },
    "arbiter": {
     "client": "no",
@@ -169,7 +265,14 @@
     "category": "reasoning",
     "why": "closed: a decisive lane, a few calls that decide something",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "tail",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": true,
+    "pools": [
+     "paid"
+    ]
    },
    "fast": {
     "client": "quick",
@@ -178,7 +281,14 @@
     "category": "overall",
     "why": "a short chat that needs no tools",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": false,
+    "pools": [
+     "client"
+    ]
    },
    "bulk": {
     "client": "no",
@@ -187,7 +297,12 @@
     "category": "overall",
     "why": "closed: internal short-prompt work",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": false,
+    "pools": []
    },
    "condense": {
     "client": "no",
@@ -196,7 +311,12 @@
     "category": "overall",
     "why": "closed: internal short-prompt work",
     "patience": null,
-    "rooms": true
+    "rooms": true,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": false,
+    "pools": []
    },
    "interactive": {
     "client": "agent",
@@ -205,8 +325,1081 @@
     "category": "agentic",
     "why": "an agent loop with tool calls: a person waits on every step; its chain ends inside the client's 60 s",
     "patience": 60.0,
-    "rooms": false
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": false,
+    "pools": [
+     "client"
+    ]
    }
+  },
+  "pools": {
+   "work": [
+    "reasoning",
+    "code",
+    "plan",
+    "review"
+   ],
+   "start": [
+    "code"
+   ],
+   "escalation": [
+    "strong"
+   ],
+   "resolver": [
+    "reasoning"
+   ],
+   "presiding": [
+    "lead"
+   ],
+   "review": [
+    "lead",
+    "strong",
+    "reasoning",
+    "review",
+    "plan",
+    "code",
+    "review-static"
+   ],
+   "static_review": [
+    "review-static",
+    "review",
+    "reasoning"
+   ],
+   "paid_rung": [
+    "plan-paid"
+   ],
+   "last_resort": [
+    "last-chance"
+   ],
+   "agent_review": [
+    "strong",
+    "reasoning",
+    "review",
+    "plan",
+    "code"
+   ],
+   "loop": [
+    "code",
+    "plan",
+    "review",
+    "reasoning",
+    "strong"
+   ],
+   "client": [
+    "code",
+    "reasoning",
+    "strong",
+    "fast",
+    "interactive"
+   ],
+   "paid": [
+    "code",
+    "plan",
+    "review",
+    "reasoning",
+    "plan-paid",
+    "last-chance",
+    "review-static",
+    "arbiter"
+   ],
+   "paid_by_design": [
+    "plan-paid",
+    "last-chance"
+   ]
+  }
+ },
+ "lane_order": {
+  "version": 1,
+  "written": 1788791400,
+  "lanes": {
+   "agent": [
+    {
+     "alias": "agent",
+     "provider": "ollama",
+     "model": "ollama_chat/granite4:tiny-h"
+    }
+   ],
+   "arbiter": [
+    {
+     "alias": "arbiter",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
+    },
+    {
+     "alias": "arbiter-fb1",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    },
+    {
+     "alias": "arbiter-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "arbiter-fb3",
+     "provider": "google",
+     "model": "gemini/gemini-3.7-flash"
+    },
+    {
+     "alias": "arbiter-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "arbiter-fb5",
+     "provider": "google",
+     "model": "gemini/gemini-3.6-flash"
+    }
+   ],
+   "auto": [
+    {
+     "alias": "auto",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash"
+    }
+   ],
+   "bulk": [
+    {
+     "alias": "bulk",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "bulk-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "bulk-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "bulk-fb3",
+     "provider": "groq",
+     "model": "groq/golden/inherits-tools-g0"
+    },
+    {
+     "alias": "bulk-fb4",
+     "provider": "ollama",
+     "model": "ollama_chat/qwen3:4b"
+    },
+    {
+     "alias": "bulk-fb5",
+     "provider": "groq",
+     "model": "groq/golden/inherits-tools-g1"
+    }
+   ],
+   "cheap": [
+    {
+     "alias": "cheap",
+     "provider": "google",
+     "model": "gemini/gemma-4-31b-it"
+    }
+   ],
+   "cloud-fast": [
+    {
+     "alias": "cloud-fast",
+     "provider": "groq",
+     "model": "groq/openai/gpt-oss-120b"
+    }
+   ],
+   "code": [
+    {
+     "alias": "code",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b"
+    },
+    {
+     "alias": "code",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "code-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "code-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "code-fb3",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "code-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    }
+   ],
+   "code-local": [
+    {
+     "alias": "code-local",
+     "provider": "ollama",
+     "model": "ollama_chat/granite4:tiny-h"
+    }
+   ],
+   "code-was": [
+    {
+     "alias": "code-was",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    }
+   ],
+   "codestral": [
+    {
+     "alias": "codestral",
+     "provider": "mistral",
+     "model": "mistral/codestral-2508"
+    }
+   ],
+   "condense": [
+    {
+     "alias": "condense",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "condense-fb1",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    },
+    {
+     "alias": "condense-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "condense-fb3",
+     "provider": "google",
+     "model": "gemini/gemini-3-flash-preview"
+    },
+    {
+     "alias": "condense-fb4",
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
+    },
+    {
+     "alias": "condense-fb5",
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-sante:free"
+    }
+   ],
+   "critic": [
+    {
+     "alias": "critic",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    }
+   ],
+   "deep-review": [
+    {
+     "alias": "deep-review",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro"
+    }
+   ],
+   "fast": [
+    {
+     "alias": "fast",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "fast-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "fast-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "fast-fb3",
+     "provider": "groq",
+     "model": "groq/golden/inherits-tools-g1"
+    },
+    {
+     "alias": "fast-fb4",
+     "provider": "ollama",
+     "model": "ollama_chat/qwen3:4b"
+    }
+   ],
+   "fast-local": [
+    {
+     "alias": "fast-local",
+     "provider": "ollama",
+     "model": "ollama_chat/granite4:tiny-h"
+    }
+   ],
+   "flash-25": [
+    {
+     "alias": "flash-25",
+     "provider": "google",
+     "model": "gemini/gemini-2.5-flash"
+    }
+   ],
+   "flash-3": [
+    {
+     "alias": "flash-3",
+     "provider": "google",
+     "model": "gemini/gemini-3-flash-preview"
+    }
+   ],
+   "flash-lite": [
+    {
+     "alias": "flash-lite",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    }
+   ],
+   "flash-lite-31": [
+    {
+     "alias": "flash-lite-31",
+     "provider": "google",
+     "model": "gemini/gemini-3.1-flash-lite"
+    }
+   ],
+   "gemini": [
+    {
+     "alias": "gemini",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash"
+    }
+   ],
+   "gemini36": [
+    {
+     "alias": "gemini36",
+     "provider": "google",
+     "model": "gemini/gemini-3.6-flash"
+    }
+   ],
+   "gemma26": [
+    {
+     "alias": "gemma26",
+     "provider": "google",
+     "model": "gemini/gemma-4-26b-a4b-it"
+    }
+   ],
+   "google:gemini-2.5-flash": [
+    {
+     "alias": "google:gemini-2.5-flash",
+     "provider": "google",
+     "model": "gemini/gemini-2.5-flash"
+    }
+   ],
+   "google:gemini-2.5-flash-lite": [
+    {
+     "alias": "google:gemini-2.5-flash-lite",
+     "provider": "google",
+     "model": "gemini/gemini-2.5-flash-lite"
+    }
+   ],
+   "google:gemini-3-flash-preview": [
+    {
+     "alias": "google:gemini-3-flash-preview",
+     "provider": "google",
+     "model": "gemini/gemini-3-flash-preview"
+    }
+   ],
+   "google:gemini-3-pro-image": [
+    {
+     "alias": "google:gemini-3-pro-image",
+     "provider": "google",
+     "model": "gemini/gemini-3-pro-image"
+    }
+   ],
+   "google:gemini-3.1-flash-lite": [
+    {
+     "alias": "google:gemini-3.1-flash-lite",
+     "provider": "google",
+     "model": "gemini/gemini-3.1-flash-lite"
+    }
+   ],
+   "google:gemini-3.1-flash-lite-image": [
+    {
+     "alias": "google:gemini-3.1-flash-lite-image",
+     "provider": "google",
+     "model": "gemini/gemini-3.1-flash-lite-image"
+    }
+   ],
+   "google:gemini-3.5-flash": [
+    {
+     "alias": "google:gemini-3.5-flash",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash"
+    }
+   ],
+   "google:gemini-3.5-flash-lite": [
+    {
+     "alias": "google:gemini-3.5-flash-lite",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    }
+   ],
+   "google:gemini-3.6-flash": [
+    {
+     "alias": "google:gemini-3.6-flash",
+     "provider": "google",
+     "model": "gemini/gemini-3.6-flash"
+    }
+   ],
+   "google:gemini-3.7-flash": [
+    {
+     "alias": "google:gemini-3.7-flash",
+     "provider": "google",
+     "model": "gemini/gemini-3.7-flash"
+    }
+   ],
+   "google:gemini-3.8-flash": [
+    {
+     "alias": "google:gemini-3.8-flash",
+     "provider": "google",
+     "model": "gemini/gemini-3.8-flash"
+    }
+   ],
+   "google:gemma-4-26b-a4b-it": [
+    {
+     "alias": "google:gemma-4-26b-a4b-it",
+     "provider": "google",
+     "model": "gemini/gemma-4-26b-a4b-it"
+    }
+   ],
+   "google:gemma-4-31b-it": [
+    {
+     "alias": "google:gemma-4-31b-it",
+     "provider": "google",
+     "model": "gemini/gemma-4-31b-it"
+    }
+   ],
+   "groq:golden/inherits-tools-g0": [
+    {
+     "alias": "groq:golden/inherits-tools-g0",
+     "provider": "groq",
+     "model": "groq/golden/inherits-tools-g0"
+    }
+   ],
+   "groq:golden/inherits-tools-g1": [
+    {
+     "alias": "groq:golden/inherits-tools-g1",
+     "provider": "groq",
+     "model": "groq/golden/inherits-tools-g1"
+    }
+   ],
+   "groq:openai/gpt-oss-120b": [
+    {
+     "alias": "groq:openai/gpt-oss-120b",
+     "provider": "groq",
+     "model": "groq/openai/gpt-oss-120b"
+    }
+   ],
+   "groq:qwen/qwen3.8-27b": [
+    {
+     "alias": "groq:qwen/qwen3.8-27b",
+     "provider": "groq",
+     "model": "groq/qwen/qwen3.8-27b"
+    }
+   ],
+   "groq:whisper-large-v3-turbo": [
+    {
+     "alias": "groq:whisper-large-v3-turbo",
+     "provider": "groq",
+     "model": "groq/whisper-large-v3-turbo"
+    }
+   ],
+   "image": [
+    {
+     "alias": "image",
+     "provider": "google",
+     "model": "gemini/gemini-3.1-flash-lite-image"
+    }
+   ],
+   "image-pro": [
+    {
+     "alias": "image-pro",
+     "provider": "google",
+     "model": "gemini/gemini-3-pro-image"
+    }
+   ],
+   "interactive": [
+    {
+     "alias": "interactive",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    },
+    {
+     "alias": "interactive",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "interactive-fb1",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "interactive-fb2",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "interactive-fb3",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "interactive-fb4",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "interactive-fb5",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "last-chance": [
+    {
+     "alias": "last-chance",
+     "provider": "modelscope",
+     "model": "openai/deepseek-ai/DeepSeek-V3.2"
+    },
+    {
+     "alias": "last-chance-fb1",
+     "provider": "modelscope",
+     "model": "openai/zai-org/GLM-5"
+    },
+    {
+     "alias": "last-chance-fb2",
+     "provider": "github_copilot",
+     "model": "github_copilot/kimi-k3"
+    },
+    {
+     "alias": "last-chance-fb3",
+     "provider": "github_copilot",
+     "model": "github_copilot/gpt-5-mini"
+    },
+    {
+     "alias": "last-chance-fb4",
+     "provider": "opencode-go",
+     "model": "openai/kimi-k3"
+    },
+    {
+     "alias": "last-chance-fb5",
+     "provider": "opencode-go",
+     "model": "openai/qwen3.8-max"
+    },
+    {
+     "alias": "last-chance-fb6",
+     "provider": "opencode-go",
+     "model": "openai/grok-4.5"
+    }
+   ],
+   "lead": [
+    {
+     "alias": "lead",
+     "provider": "modelscope",
+     "model": "openai/deepseek-ai/DeepSeek-V3.2"
+    },
+    {
+     "alias": "lead-fb1",
+     "provider": "modelscope",
+     "model": "openai/zai-org/GLM-5"
+    },
+    {
+     "alias": "lead-fb2",
+     "provider": "opencode-go",
+     "model": "openai/kimi-k3"
+    },
+    {
+     "alias": "lead-fb3",
+     "provider": "opencode-go",
+     "model": "openai/qwen3.8-max"
+    },
+    {
+     "alias": "lead-fb4",
+     "provider": "opencode-go",
+     "model": "openai/qwen3.7-max"
+    },
+    {
+     "alias": "lead-fb5",
+     "provider": "nim",
+     "model": "nvidia_nim/moonshotai/kimi-k3"
+    },
+    {
+     "alias": "lead-fb6",
+     "provider": "google",
+     "model": "gemini/gemini-3.8-flash"
+    },
+    {
+     "alias": "lead-fb7",
+     "provider": "github_copilot",
+     "model": "github_copilot/kimi-k3"
+    },
+    {
+     "alias": "lead-fb8",
+     "provider": "github_copilot",
+     "model": "github_copilot/gpt-5-mini"
+    }
+   ],
+   "minimax": [
+    {
+     "alias": "minimax",
+     "provider": "nim",
+     "model": "nvidia_nim/minimaxai/minimax-m3"
+    }
+   ],
+   "ministral": [
+    {
+     "alias": "ministral",
+     "provider": "mistral",
+     "model": "mistral/ministral-3b-2512"
+    }
+   ],
+   "ministral8": [
+    {
+     "alias": "ministral8",
+     "provider": "mistral",
+     "model": "mistral/ministral-8b-2512"
+    }
+   ],
+   "mistral:codestral-2508": [
+    {
+     "alias": "mistral:codestral-2508",
+     "provider": "mistral",
+     "model": "mistral/codestral-2508"
+    }
+   ],
+   "mistral:ministral-3b-2512": [
+    {
+     "alias": "mistral:ministral-3b-2512",
+     "provider": "mistral",
+     "model": "mistral/ministral-3b-2512"
+    }
+   ],
+   "mistral:ministral-8b-2512": [
+    {
+     "alias": "mistral:ministral-8b-2512",
+     "provider": "mistral",
+     "model": "mistral/ministral-8b-2512"
+    }
+   ],
+   "nemo-mistral": [
+    {
+     "alias": "nemo-mistral",
+     "provider": "nim",
+     "model": "nvidia_nim/mistralai/mistral-nemotron"
+    }
+   ],
+   "nemotron-ultra-nim": [
+    {
+     "alias": "nemotron-ultra-nim",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
+    }
+   ],
+   "nim:deepseek-ai/deepseek-v4-pro": [
+    {
+     "alias": "nim:deepseek-ai/deepseek-v4-pro",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro"
+    }
+   ],
+   "nim:deepseek-ai/deepseek-v4-pro-0813": [
+    {
+     "alias": "nim:deepseek-ai/deepseek-v4-pro-0813",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "nim:golden/inherits-tools-4": [
+    {
+     "alias": "nim:golden/inherits-tools-4",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    }
+   ],
+   "nim:golden/inherits-tools-5": [
+    {
+     "alias": "nim:golden/inherits-tools-5",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    }
+   ],
+   "nim:meta/muse-glimmer-30b": [
+    {
+     "alias": "nim:meta/muse-glimmer-30b",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
+    }
+   ],
+   "nim:minimaxai/minimax-m3": [
+    {
+     "alias": "nim:minimaxai/minimax-m3",
+     "provider": "nim",
+     "model": "nvidia_nim/minimaxai/minimax-m3"
+    }
+   ],
+   "nim:mistralai/mistral-nemotron": [
+    {
+     "alias": "nim:mistralai/mistral-nemotron",
+     "provider": "nim",
+     "model": "nvidia_nim/mistralai/mistral-nemotron"
+    }
+   ],
+   "nim:moonshotai/kimi-k3": [
+    {
+     "alias": "nim:moonshotai/kimi-k3",
+     "provider": "nim",
+     "model": "nvidia_nim/moonshotai/kimi-k3"
+    }
+   ],
+   "nim:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": [
+    {
+     "alias": "nim:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    }
+   ],
+   "nim:nvidia/nemotron-3-super-120b-a12b": [
+    {
+     "alias": "nim:nvidia/nemotron-3-super-120b-a12b",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b"
+    }
+   ],
+   "nim:nvidia/nemotron-3-ultra-550b-a55b": [
+    {
+     "alias": "nim:nvidia/nemotron-3-ultra-550b-a55b",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
+    }
+   ],
+   "nim:nvidia/nemotron-3.5-lightning-30b-a3b": [
+    {
+     "alias": "nim:nvidia/nemotron-3.5-lightning-30b-a3b",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b"
+    }
+   ],
+   "nim:z-ai/glm-5.3-flash": [
+    {
+     "alias": "nim:z-ai/glm-5.3-flash",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    }
+   ],
+   "ollama:granite4:tiny-h": [
+    {
+     "alias": "ollama:granite4:tiny-h",
+     "provider": "ollama",
+     "model": "ollama_chat/granite4:tiny-h"
+    }
+   ],
+   "ollama:qwen3:4b": [
+    {
+     "alias": "ollama:qwen3:4b",
+     "provider": "ollama",
+     "model": "ollama_chat/qwen3:4b"
+    }
+   ],
+   "openrouter:inclusionai/ling-3.0-flash-fin:free": [
+    {
+     "alias": "openrouter:inclusionai/ling-3.0-flash-fin:free",
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
+    }
+   ],
+   "openrouter:inclusionai/ling-3.0-flash-sante:free": [
+    {
+     "alias": "openrouter:inclusionai/ling-3.0-flash-sante:free",
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-sante:free"
+    }
+   ],
+   "openrouter:nvidia/nemotron-3-super-120b-a12b:free": [
+    {
+     "alias": "openrouter:nvidia/nemotron-3-super-120b-a12b:free",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    }
+   ],
+   "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": [
+    {
+     "alias": "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    }
+   ],
+   "openrouter:poolside/laguna-s-2.1:free": [
+    {
+     "alias": "openrouter:poolside/laguna-s-2.1:free",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    }
+   ],
+   "oss-groq": [
+    {
+     "alias": "oss-groq",
+     "provider": "groq",
+     "model": "groq/openai/gpt-oss-120b"
+    }
+   ],
+   "plan": [
+    {
+     "alias": "plan",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    },
+    {
+     "alias": "plan",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "plan-fb1",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "plan-fb2",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "plan-fb3",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "plan-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b"
+    },
+    {
+     "alias": "plan-fb5",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "plan-paid": [
+    {
+     "alias": "plan-paid",
+     "provider": "google",
+     "model": "gemini/gemini-3.6-flash"
+    }
+   ],
+   "reasoning": [
+    {
+     "alias": "reasoning",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    },
+    {
+     "alias": "reasoning",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b"
+    },
+    {
+     "alias": "reasoning-fb1",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b"
+    },
+    {
+     "alias": "reasoning-fb2",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash"
+    },
+    {
+     "alias": "reasoning-fb3",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "reasoning-fb4",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "reasoning-fb5",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "reasoning-fb6",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "review": [
+    {
+     "alias": "review",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    },
+    {
+     "alias": "review",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash"
+    },
+    {
+     "alias": "review-fb1",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b"
+    },
+    {
+     "alias": "review-fb2",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash"
+    },
+    {
+     "alias": "review-fb3",
+     "provider": "google",
+     "model": "gemini/gemini-3.7-flash"
+    },
+    {
+     "alias": "review-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "review-fb5",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "review-fb6",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "review-fb7",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "review-static": [
+    {
+     "alias": "review-static",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-5"
+    },
+    {
+     "alias": "review-static-fb1",
+     "provider": "google",
+     "model": "gemini/gemini-2.5-flash-lite"
+    },
+    {
+     "alias": "review-static-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/golden/inherits-tools-4"
+    },
+    {
+     "alias": "review-static-fb3",
+     "provider": "google",
+     "model": "gemini/gemini-3.1-flash-lite"
+    },
+    {
+     "alias": "review-static-fb4",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "review-static-fb5",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    }
+   ],
+   "review-was": [
+    {
+     "alias": "review-was",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    }
+   ],
+   "smart-reserve": [
+    {
+     "alias": "smart-reserve",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
+    }
+   ],
+   "snippet": [
+    {
+     "alias": "snippet",
+     "provider": "mistral",
+     "model": "mistral/codestral-2508"
+    },
+    {
+     "alias": "snippet-fb3",
+     "provider": "groq",
+     "model": "groq/openai/gpt-oss-120b"
+    },
+    {
+     "alias": "snippet-fb4",
+     "provider": "groq",
+     "model": "groq/qwen/qwen3.8-27b"
+    },
+    {
+     "alias": "snippet-fb5",
+     "provider": "ollama",
+     "model": "ollama_chat/granite4:tiny-h"
+    }
+   ],
+   "strong": [
+    {
+     "alias": "strong",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "strong",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "strong-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "strong-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b"
+    },
+    {
+     "alias": "strong-fb3",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    },
+    {
+     "alias": "strong-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "transcribe": [
+    {
+     "alias": "transcribe",
+     "provider": "groq",
+     "model": "groq/whisper-large-v3-turbo"
+    }
+   ],
+   "vision": [
+    {
+     "alias": "vision",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash"
+    }
+   ]
   }
  }
 }

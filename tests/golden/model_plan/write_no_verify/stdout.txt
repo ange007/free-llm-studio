@@ -448,6 +448,7 @@ Difference: 2983 lines (the first 40)
 Wrote /etc/litellm/config.yaml in one step (a copy of the previous one: /etc/litellm/config.yaml.bak-plan)
 Wrote `lane_floors` (12 lane(s)) into guard.json
 Wrote `lane_roles` (14 lane(s), 5 open to a client) into guard.json
+Wrote `lane_order` (83 lane(s)) into guard.json
 Wrote /etc/litellm/answer-seen.json (26 route(s) seen answering)
 Wrote /etc/litellm/plan-membership.json (20 provider(s))
 Proxy restart: ok
