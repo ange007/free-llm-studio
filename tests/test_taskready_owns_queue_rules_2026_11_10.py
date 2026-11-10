@@ -20,7 +20,7 @@ def _read(*parts):
 
 
 def _codes(root, body="# T\n\nDo it.\n", **fields):
-    base = [("id", "demo-1-t"), ("project", "demo"), ("check", "tests/test_x.py::test_it")]
+    base = [("id", "demo-1-t"), ("project", "demo")]
     base += [(name, value) for name, value in fields.items() if value is not None]
     text = taskfile.render_task(base, body)
     return [item["code"] for item in ready.check_ready(str(root), taskfile.parse(text)[0], taskfile.split(text)[1], split_above_h=6, max_words_setting=50)]
@@ -28,19 +28,19 @@ def _codes(root, body="# T\n\nDo it.\n", **fields):
 
 def test_a_task_with_a_check_and_no_acceptance_is_not_ready(tmp_path):
     assert "no_acceptance" in _codes(tmp_path, severity="major")
-    assert "no_acceptance" not in _codes(tmp_path, severity="major", acceptance="the check passes")
+    assert "no_acceptance" not in _codes(tmp_path, severity="major", acceptance="tests/test_x.py::test_it passes")
     assert "no_acceptance" in _codes(tmp_path, severity="major", acceptance="   ")
 
 
 def test_an_unknown_or_missing_severity_is_not_ready(tmp_path):
-    assert "bad_severity" in _codes(tmp_path, acceptance="the check passes")
-    assert "bad_severity" in _codes(tmp_path, severity="urgentish", acceptance="the check passes")
-    assert "bad_severity" not in _codes(tmp_path, severity="major", acceptance="the check passes")
-    assert "bad_severity" not in _codes(tmp_path, severity=taskfile.SEVERITIES[0], acceptance="the check passes")
+    assert "bad_severity" in _codes(tmp_path, acceptance="tests/test_x.py::test_it passes")
+    assert "bad_severity" in _codes(tmp_path, severity="urgentish", acceptance="tests/test_x.py::test_it passes")
+    assert "bad_severity" not in _codes(tmp_path, severity="major", acceptance="tests/test_x.py::test_it passes")
+    assert "bad_severity" not in _codes(tmp_path, severity=taskfile.SEVERITIES[0], acceptance="tests/test_x.py::test_it passes")
 
 
 def test_a_task_over_the_length_setting_is_too_long_and_a_short_one_is_not(tmp_path):
-    ok = dict(severity="major", acceptance="the check passes")
+    ok = dict(severity="major", acceptance="tests/test_x.py::test_it passes")
     assert "too_long" in _codes(tmp_path, body="# T\n\n" + "word " * 80, **ok)
     assert "too_long" not in _codes(tmp_path, body="# T\n\n" + "word " * 20, **ok)
     assert ready.too_long(51, 50) and not ready.too_long(50, 50)

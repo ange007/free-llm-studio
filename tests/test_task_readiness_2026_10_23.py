@@ -213,7 +213,7 @@ def test_the_skills_good_example_passes_the_check_and_its_bad_one_does_not(tmp_p
         _put(tmp_path, path.split(":")[0])
     assert ready.check_ready_text(str(tmp_path), good, split_above_h=6) == [], "the example a writer copies must pass the check it is taught for"
     bad = [item["code"] for item in ready.check_ready_text(str(tmp_path), _block("bad-task"), split_above_h=6)]
-    assert sorted(bad) == sorted(["no_check", "outside_project", "needs_split"]), bad
+    assert sorted(bad) == sorted(["bad_severity", "no_check", "outside_project", "needs_split"]), bad
 
 
 def test_the_skill_the_room_pointer_and_the_mcp_restate_no_rule_the_check_owns():
