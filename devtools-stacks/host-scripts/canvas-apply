@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Make the live canvas match /etc/openhands/canvas.json, or say what differs.
 
-    canvas-apply --check   read-only: compare the canvas's MCP servers, agent profiles and worker profiles with the file; exit 1 when any differ
-    canvas-apply           write: apply them, in the order the references need (servers, then agent profiles, then worker profiles)
+    canvas-apply --check   read-only: compare the canvas's LLM profiles, MCP servers, agent profiles, worker profiles and the project/sub-agent hooks
+                           with what the repo declares; exit 1 when any differ
+    canvas-apply           write: apply the MCP servers, then the agent profiles, then the worker profiles (the order their references need)
 
 It is the one front door over the three writers that read canvas.json (rig-canvas-2026-10-05-canvas-configuration-is-one-file) and is the
 check that replaced the old comparison with a backend that is gone. The writers stay the only code that writes: each is idempotent and has its own
-`--check`, so a second run changes nothing. Applying edits the canvas's settings through its API and restarts nothing; a profile is read when a
+`--check`, so a second run changes nothing. The LLM profiles (one per gateway lane) and the hooks have their own provisioning steps
+(`oh-apply-config` 3 and 4c) and are only compared here, so a run does not write them twice. Applying edits the canvas's settings through its API and restarts nothing; a profile is read when a
 conversation is created, so a running room keeps the one it started with.
 """
 import json
@@ -17,6 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 CANVAS_CONF = os.environ.get("CANVAS_CONF", "/etc/openhands/canvas.json")
 STEPS = ("canvas-mcp-servers", "canvas-agent-profiles", "canvas-worker-profiles")
+CHECKED = ("canvas-llm-profiles", "canvas-mcp-servers", "canvas-agent-profiles", "canvas-worker-profiles", "oh-hooks-apply")   # what `--check` compares, in order
 DIFF, FAIL = "[ ? ]", "[!!]"
 
 
@@ -52,7 +55,7 @@ def main(argv):
         if not os.path.exists(path):
             print("  %s canvas.json names %s, which is not there" % (DIFF, path))
             differ += 1
-    for name in STEPS:
+    for name in (CHECKED if check else STEPS):
         lines, rc = run_step(name, check)
         shown = [l for l in lines if DIFF in l or FAIL in l or l.startswith("    ")] if check else lines
         print("-- %s%s" % (name, " --check" if check else ""))

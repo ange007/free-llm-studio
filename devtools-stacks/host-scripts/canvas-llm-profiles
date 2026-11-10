@@ -211,13 +211,44 @@ def canvas(path, body=None, method=None, timeout=90):
         return status, raw[:300]
 
 
+def check_profiles():
+    """`--check`: read-only. Each lane's profile must exist, carry the lane's model and this gateway's address, and hold a key; a difference
+    is a `[ ? ]` line (the key itself is never read back: `api_key_set` only). Exit 1 when any differ or the canvas cannot be read."""
+    differ = 0
+    for lane in LANES:
+        status, said = canvas("/api/profiles/" + lane)
+        if status != 200 or not isinstance(said, dict):
+            print("  [ ? ] %-10s %s" % (lane, "no such profile" if status == 404 else "GET /api/profiles/%s -> %s %s" % (lane, status, str(said)[:120])))
+            differ += 1
+            continue
+        config = said.get("config") or {}
+        want = _ladder.lane_model("", lane)
+        wrong = []
+        if config.get("model") != want:
+            wrong.append("model %s, wants %s" % (config.get("model"), want))
+        if GATEWAY and config.get("base_url") != GATEWAY:
+            wrong.append("base_url %s, wants %s" % (config.get("base_url"), GATEWAY))
+        if not said.get("api_key_set"):
+            wrong.append("no key set")
+        print("  %s %-10s %s" % ("[ ? ]" if wrong else "[ok]", lane, "; ".join(wrong) or "matches"))
+        differ += 1 if wrong else 0
+    print("  canvas-llm-profiles: %d lane(s), %d differ" % (len(LANES), differ))
+    return 1 if differ else 0
+
+
 def main():
+    check = False
     for arg in sys.argv[1:]:
         if arg in ("-h", "--help"):
             print(__doc__.strip())
             return 0
+        if arg == "--check":
+            check = True
+            continue
         print("unknown argument: %s" % arg)
         return 2
+    if check:
+        return check_profiles()
 
     if not GATEWAY:
         print("  [!!] no LITELLM_URL in /etc/rig.conf, and this host's own address could not be"

@@ -15,7 +15,8 @@ whose hooks come from its definition, and without the line a sub-agent runs with
 (rig-canvas-2026-09-23-a-sub-agent-runs-with-no-pre-tool-use-guard). agent-canvas must restart for an
 already registered definition to pick a change up.
 
-Idempotent: run it again after adding a project, or let oh-apply-config do it.
+Idempotent: run it again after adding a project, or let oh-apply-config do it. `--check` writes nothing and prints a `[ ? ]` line for every
+project config, git-exclude, ignore rule or sub-agent definition that a run would change (`canvas-apply --check` runs it); exit 1 when any would.
 """
 import rigconf                      # /etc/rig.conf: where this rig keeps its project root
 import json
@@ -150,7 +151,31 @@ def ensure_subagent_hooks(path, want):
     return "written"
 
 
-def main():
+class _Dry:
+    """`filestore` with its writers turned into no-ops: what `--check` runs the unchanged `ensure_*` functions against, so the check cannot drift from the write."""
+    def __getattr__(self, name):
+        return getattr(_real_fs, name)
+
+    @staticmethod
+    def write_json(*_a, **_k):
+        return None
+
+    @staticmethod
+    def atomic_write(*_a, **_k):
+        return None
+
+
+_real_fs = fs
+
+
+def main(argv=()):
+    global fs
+    check = "--check" in argv
+    if [a for a in argv if a != "--check"]:
+        print("usage: oh-hooks-apply [--check]")
+        return 2
+    fs = _Dry() if check else _real_fs
+    mark = "[ ? ]" if check else "[->]"
     try:
         with open(SOURCE, encoding="utf-8") as f:
             want = json.load(f)
@@ -161,14 +186,15 @@ def main():
         print("  [!!] %s is empty — nothing to lay out" % SOURCE)
         return 1
 
-    written = excluded = 0
+    written = excluded = changed = 0
     for project in projects():
         state = ensure_hooks(project, want)
         git = ensure_git_exclude(project)
         written += state == "written"
         excluded += git == "excluded"
         if state != "ok" or git == "excluded":
-            print("  [->] %-46s hooks:%-8s git:%s" % (project.replace(ROOT + "/", ""), state, git))
+            print("  %s %-46s hooks:%-8s git:%s" % (mark, project.replace(ROOT + "/", ""), state, git))
+            changed += 1
 
     # ignore rules live at each sync root, one level under the projects root
     for name in sorted(os.listdir(ROOT)):
@@ -176,7 +202,8 @@ def main():
         if os.path.isdir(root) and name not in SKIP and not name.startswith("."):
             r = ensure_megaignore(root)
             if r == "added":
-                print("  [->] %s/.megaignore: %s" % (name, IGNORE_RULE))
+                print("  %s %s/.megaignore: %s" % (mark, name, IGNORE_RULE))
+                changed += 1
 
     if os.path.isdir(AGENTS_DIR):
         states = {}
@@ -190,14 +217,15 @@ def main():
                 state = "written"
             states[state] = states.get(state, 0) + 1
             if state != "ok":
-                print("  [%s] sub-agent %-24s %s" % ("->" if state == "written" else "!!", name, state))
+                print("  %s sub-agent %-24s %s" % (mark if state == "written" else "[!!]", name, state))
+                changed += 1
         print("  sub-agents in %s: %s" % (AGENTS_DIR, ", ".join("%s %d" % kv for kv in sorted(states.items()))))
 
     total = len(projects())
-    print("  projects: %d | configs written: %d | added to git-exclude: %d"
-          % (total, written, excluded))
-    return 0
+    print("  projects: %d | configs %s: %d | added to git-exclude: %d"
+          % (total, "that differ" if check else "written", written, excluded))
+    return 1 if check and changed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -37,7 +37,8 @@ def test_check_passes_the_flag_to_every_writer_in_order_and_is_clean_when_none_d
     calls = []
     monkeypatch.setattr(apply, "run_step", lambda name, check: (calls.append((name, check)) or ["  [ok] fine"], 0))
     assert apply.main(["--check"]) == 0
-    assert calls == [("canvas-mcp-servers", True), ("canvas-agent-profiles", True), ("canvas-worker-profiles", True)]
+    assert calls == [("canvas-llm-profiles", True), ("canvas-mcp-servers", True), ("canvas-agent-profiles", True),
+                     ("canvas-worker-profiles", True), ("oh-hooks-apply", True)]
     assert "0 difference(s), 0 failure(s)" in capsys.readouterr().out
 
 
@@ -65,7 +66,7 @@ def test_the_write_form_runs_the_writers_without_the_flag(tmp_path, monkeypatch)
     calls = []
     monkeypatch.setattr(apply, "run_step", lambda name, check: (calls.append((name, check)) or ["  [->] written"], 0))
     assert apply.main([]) == 0
-    assert [c[1] for c in calls] == [False, False, False]
+    assert calls == [("canvas-mcp-servers", False), ("canvas-agent-profiles", False), ("canvas-worker-profiles", False)]   # the LLM profiles and hooks keep their own steps
 
 
 def test_a_writer_that_fails_fails_the_apply(tmp_path, monkeypatch):
@@ -131,3 +132,45 @@ def test_the_retired_canvas_tools_are_gone_and_nothing_live_names_them():
         if any(name in text for name in dead):
             offenders.append(rel)
     assert not offenders, offenders
+
+
+def test_the_llm_profile_check_names_a_wrong_lane_and_writes_nothing(monkeypatch, capsys):
+    llm = _load("canvas-llm-profiles")
+    monkeypatch.setattr(llm, "LANES", ["code", "fast", "plan"])
+    monkeypatch.setattr(llm, "GATEWAY", "http://gw:4000")
+    monkeypatch.setattr(llm._ladder, "lane_model", lambda _a, lane: "litellm_proxy/%s" % lane)
+    seen = []
+
+    def canvas(path, body=None, method=None, timeout=90):
+        seen.append((method, body))
+        if path.endswith("/code"):
+            return 200, {"api_key_set": True, "config": {"model": "litellm_proxy/code", "base_url": "http://gw:4000"}}
+        if path.endswith("/fast"):
+            return 200, {"api_key_set": False, "config": {"model": "litellm_proxy/old", "base_url": "http://gw:4000"}}
+        return 404, {}
+    monkeypatch.setattr(llm, "canvas", canvas)
+    monkeypatch.setattr(sys, "argv", ["canvas-llm-profiles", "--check"])
+    assert llm.main() == 1
+    out = capsys.readouterr().out
+    assert "[ok] code" in out and "[ ? ] fast" in out and "wants litellm_proxy/fast" in out and "no key set" in out
+    assert "[ ? ] plan" in out and "no such profile" in out and "2 differ" in out
+    assert all(body is None for _m, body in seen)
+
+
+def test_the_hooks_check_writes_nothing_and_says_what_a_run_would_change(tmp_path, monkeypatch, capsys):
+    hooks = _load("oh-hooks-apply")
+    project = tmp_path / "proj"
+    (project / ".git" / "info").mkdir(parents=True)
+    want = tmp_path / "hooks.json"
+    want.write_text(json.dumps({"pre_tool_use": []}))
+    monkeypatch.setattr(hooks, "ROOT", str(tmp_path))
+    monkeypatch.setattr(hooks, "SOURCE", str(want))
+    monkeypatch.setattr(hooks, "AGENTS_DIR", str(tmp_path / "no-agents"))
+    monkeypatch.setattr(hooks, "projects", lambda: [str(project)])
+    assert hooks.main(["--check"]) == 1
+    out = capsys.readouterr().out
+    assert "[ ? ] proj" in out and "hooks:written" in out and "git:excluded" in out
+    assert not (project / ".openhands").exists() and not list((project / ".git" / "info").iterdir())
+    assert hooks.main([]) == 0
+    capsys.readouterr()
+    assert hooks.main(["--check"]) == 0

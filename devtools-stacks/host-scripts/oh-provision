@@ -205,7 +205,7 @@ fi
 step "3. /etc/openhands"
 act "directory" mkdir -p /etc/openhands
 # Every file of the mirror's etc-openhands, not a list of two: worker-suffix.md and
-# worker-tool-profiles.json were missing from the old list, and step 4e1 (canvas-worker-profiles) died on
+# worker-tool-profiles.json were missing from the old list, and step 4e (canvas-apply, its worker step) died on
 # `No such file: /etc/openhands/worker-tool-profiles.json` in the 2026-10-05 rebuild drill of 109.
 for f in "$MIRROR"/etc-openhands/*; do
   [ -f "$f" ] || continue
@@ -918,6 +918,7 @@ if [ "$APPLY" = 1 ]; then
     sleep 4
   done
 fi
+# oh-apply-config runs canvas-apply (MCP servers, agent and worker profiles) at its step 4e
 act "oh-apply-config" bash -c "/usr/local/bin/oh-apply-config"
 
 step "7a. resume rooms this run left paused"

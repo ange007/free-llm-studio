@@ -216,19 +216,7 @@ echo "-- 3. the canvas's LLM profiles: one per gateway lane --"
   || err "canvas-llm-profiles did not finish — until it does, no conversation can be created"
 
 echo
-echo "-- 3b. the canvas's MCP servers: the tool sets the agent profiles name --"
-# There was no MCP step here at all, and `agent_settings.mcp_config` is `{}` on a fresh host. The four
-# servers the live rig runs on were configured by hand in August — no repository, no mirror, no
-# installer — which is the same shape the LLM profiles were in, found the same way: a fresh rig
-# dispatching from its own panel was refused with
-#   422 {"dangling_mcp_server_refs":["serverkit"]}
-# because `canvas-agent-profiles` writes `mcp_server_refs: ["serverkit"]` into `default`, and `default`
-# is the profile the panel dispatches with. A room opens with `lite`, which names none, and that is the
-# only reason the earlier proof got as far as it did.
-#
-# Before 4e, for the same reason step 3 is: the referent has to exist before the reference is written.
-/usr/local/bin/canvas-mcp-servers \
-  || err "canvas-mcp-servers did not finish — a conversation on the \`default\` profile will be refused"
+echo "-- 3b. the canvas's MCP servers: applied with the agent profiles at 4e (canvas-apply, in the order their references need) --"
 
 echo "-- 4. the condenser and the built-in critic --"
 echo "  [ok] in canvas this is /root/.openhands-canvas/settings.json (condenser, critic_model_name);"
@@ -273,14 +261,12 @@ echo "-- 4d. checking the skills' front matter (one number in triggers breaks th
 /usr/local/bin/oh-skills-lint || true
 
 echo
-echo "-- 4e. Canvas agent profiles (the GUI's equivalent of /tools; default must carry our tuning) --"
-/usr/local/bin/canvas-agent-profiles || true
-
-echo
-echo "-- 4e1. worker agent profiles (per-stack tools, narrowed serverkit, no keyword skills) --"
-# rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window. After 4e: it copies the LLM
-# reference from the default profile. Re-run after a skill is added, so the new one is disabled for workers.
-[ -x /usr/local/bin/canvas-worker-profiles ] && /usr/local/bin/canvas-worker-profiles || true
+echo "-- 4e. the canvas's MCP servers, agent profiles and worker profiles from /etc/openhands/canvas.json (canvas-apply) --"
+# One front door over canvas-mcp-servers, canvas-agent-profiles and canvas-worker-profiles, in the order their references need: the MCP
+# servers first (an agent profile writes `mcp_server_refs: ["serverkit"]`, and a conversation on `default` is refused 422 while that dangles),
+# then the agent profiles, then the worker profiles (they copy the LLM reference from `default`). Step 3 above has made the LLM profiles they
+# name. Re-run after a skill is added, so the new one is disabled for workers. `canvas-apply --check` is the read-only diff of all of it.
+/usr/local/bin/canvas-apply   || err "canvas-apply did not finish — a conversation on the \`default\` profile may be refused; run canvas-apply --check"
 
 echo "-- 5. verification --"
 for f in planner.md test_runner.md code_reviewer.md bash_runner.md code_explorer.md web_researcher.md default.md; do

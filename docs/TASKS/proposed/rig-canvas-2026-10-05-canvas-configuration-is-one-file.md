@@ -98,3 +98,17 @@ rig-notify's md5 (a rebuild of them, `rig/state-backup/build.sh`, drops it), and
 profiles, hooks, suffix patches and rendered skills are not in `canvas-apply` yet (they have no `--check`); `common/backend.py` and its 9 callers;
 s3 upstream labels; `rigcore.dispatch.TOOL_PROFILES` (the bridge's room tool sets) is a code constant read by many tests and is the one that is not
 moved: it needs its own change with `rigcore/install`; acceptance (4) 3,500 lines leaving the tree and (5) the rebuild drill are open.
+
+## Progress (2026-11-10, third pass)
+
+**Done:** `oh-apply-config` calls `canvas-apply` at its step 4e in place of the old 3b (`canvas-mcp-servers`), 4e (`canvas-agent-profiles`) and 4e1
+(`canvas-worker-profiles`) lines, so a provisioning run and the daily check share one front door and one order (MCP servers, agent profiles, worker
+profiles); `oh-provision` runs `oh-apply-config`, so it reaches it too. `canvas-llm-profiles --check` (each lane's profile exists, carries the lane's model and
+the gateway's address, holds a key; the key is never read back) and `oh-hooks-apply --check` (the unchanged `ensure_*` functions run against a `filestore` whose
+writers are no-ops, so the check cannot drift from the write) exist, and `canvas-apply --check` runs them first and last. A write run of `canvas-apply` still
+runs the three config writers only: the LLM profiles (`oh-apply-config` step 3) and the hooks (4c) keep their own steps, so nothing is written twice.
+
+**Left:** the suffix patches (`oh-suffix-patch.py`, `oh-skills-snapshot-patch.py`) and the rendered skills (`oh-topology-skill`, `oh-workspace-skill`) have no `--check`
+(they patch live settings in place; a check is a second copy of each patch's anchor logic, not a mechanical addition); `rigcore/common/backend.py` and its 9 callers
+(not a mechanical move: the callers read the backend switch's answer, so each needs its own look); s3 upstream labels; `rigcore.dispatch.TOOL_PROFILES`;
+acceptance (4) and (5).
