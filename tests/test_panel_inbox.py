@@ -360,7 +360,7 @@ def test_busy_means_the_room_is_running_a_finished_room_is_continued_not_refused
         assert actions(card_of(status))["continue"] == (True, None), status
     busy = tasks_of(row("t", owner_hold={"kind": "empty", "reason": "(told as 1)"}, room={"room_id": CID_A, "status": "running", "held_gave_up": True}))
     assert actions(by_task(ib.inbox_answer(busy, now=NOW))["t"])["continue"] == (False, "room_busy")
-    assert set(st.BUSY_STATUSES) == {"running", "waiting_for_confirmation"}, "the one definition the host script reads too"
+    assert set(st.BUSY_STATUSES) == {"running"} and set(st.HANDS_ON_STATUSES) == {"running", "starting", "waiting_for_confirmation"}, "the one definition the host script reads too (`places.HANDS_ON`)"
 
 
 def test_a_question_with_no_text_from_a_room_that_has_stopped_is_closed_not_a_decision():

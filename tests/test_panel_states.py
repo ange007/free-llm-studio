@@ -282,7 +282,7 @@ def test_the_nowpage_window_for_an_errored_room_is_the_one_the_dispatcher_holds_
 def test_a_room_judged_with_its_task_gives_the_tasks_state_and_adds_only_liveness():
     row = {"cid": "c" * 8, "status": "paused", "updated": iso(1)}
     own = st.room_state(row, NOW, None, task(owner_hold={"kind": "empty", "reason": "(told as 1)"}))
-    assert (own["state"], own["live"]) == ("gaveup", False)
+    assert (own["state"], own["live"]) == ("gaveup", True)       # paused is live on the state pages too (owner, 2026-11-10)
     quiet = {"cid": "c" * 8, "status": "running", "updated": iso(5)}
     got = st.room_state(quiet, NOW, None, task())
     assert (got["state"], got["reason"]["code"], got["live"]) == ("waiting", "quiet", True)

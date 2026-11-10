@@ -143,7 +143,8 @@ def test_room_still_holds_active_room_with_no_recommendation_known(tmp_path):
     ad = conftest.load_autodispatch(tmp_path)
     assert ad.room_still_holds(_room(status="idle", cid="0c6429f5")) is True
     assert ad.room_still_holds(_room(status="running", cid="0c6429f5")) is True
-    assert ad.room_still_holds(_room(status="stuck", cid="0c6429f5")) is True
+    assert ad.room_still_holds(_room(status="stuck", cid="0c6429f5")) is False      # stuck releases its place (owner, 2026-11-10)
+    assert ad.room_still_holds(_room(status="starting", cid="0c6429f5")) is True
     assert ad.room_still_holds(_room(status="waiting_for_confirmation", cid="0c6429f5")) is True
 
 

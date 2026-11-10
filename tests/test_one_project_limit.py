@@ -68,12 +68,12 @@ def test_a_second_room_on_a_held_task_is_refused_but_a_continuation_uses_its_own
 
 def test_what_holds_a_place():
     p = _places()
-    assert all(p.room_holds(s) for s in ("running", "idle", "waiting_for_confirmation", "stuck"))
-    assert not any(p.room_holds(s) for s in ("finished", "error", "stopped"))
+    assert all(p.room_holds(s) for s in ("running", "starting", "idle", "waiting_for_confirmation"))
+    assert not any(p.room_holds(s) for s in ("finished", "error", "stopped", "stuck"))      # stuck releases its place (owner, 2026-11-10)
     assert p.room_holds("paused") and not p.room_holds("paused", stale=True)
     # a silent room gives its place back once stale; a working one or one waiting for a person keeps it
     assert not any(p.room_holds(s, stale=True) for s in ("idle", "stuck"))
-    assert all(p.room_holds(s, stale=True) for s in ("running", "waiting_for_confirmation"))
+    assert all(p.room_holds(s, stale=True) for s in ("running", "starting", "waiting_for_confirmation"))
     assert not p.room_holds("running", merged=True)
 
 

@@ -1581,25 +1581,26 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   Enable once after the ship: on serv1 `systemctl daemon-reload && systemctl enable --now rig-load-governor.timer`. Test seats are not
   capped: CT 109's pytest seats are pt.py's fixed count and the one registry knob (`tests.e2e_seats`) is read on VM 105 from rig.conf.
   Tests: `tests/test_load_governor_2026_11_10.py`.
-- What a room status means to each reader (2026-11-10; one table, `rigcore.common.places`, same table in its docstring). The governor pauses
-  a `running` room (`LANE_STATES`) and so moves it into the `paused` row. "yes" = the status is in that set. Behaviour is unchanged; the five
-  rows marked * are where readers disagree, and each waits for an owner decision
-  (`docs/TASKS/proposed/rig-core-2026-11-10-the-owner-decides-what-each-room-status-means.md`).
+- What a room status means to each reader (owner decisions, 2026-11-10; one table, `rigcore.common.places`, same table in its docstring; pinned by
+  `tests/test_one_room_status_table_2026_11_10.py::test_the_owner_decisions_hold`). The governor pauses a `running` room (`LANE_STATES`) and so
+  moves it into the `paused` row. "yes" = the status is in that set.
 
   | status | spends a lane `LANE_STATES` | working `WORKING_STATES` | busy now `BUSY_NOW` | holds a place `HOLD_STATES` | holds the project for dispatch `BUSY_FOR_DISPATCH` | alive on the rooms page `ALIVE_ON_PANEL` | live on the state pages `LIVE_ON_PANEL` | failed `FAILED_STATES` | resumable `RESUMABLE_STATES` |
   |---|---|---|---|---|---|---|---|---|---|
   | running | yes | yes | yes | yes | yes | yes | yes | - | - |
-  | starting * | - | yes | - | - | - | - | - | - | - |
-  | waiting_for_confirmation * | - | yes | yes | yes | yes | yes | - | - | - |
-  | idle * | - | - | - | yes (until stale) | yes | yes | yes | - | yes |
-  | paused * | - | - | - | only until stale (`SILENT_STATES`) | yes | yes | - | - | yes |
-  | stuck * | - | - | - | yes (until stale) | yes | - | - | yes | yes |
+  | starting | - | - | - | yes | yes | yes | yes | - | - |
+  | waiting_for_confirmation | - | - | - | yes | yes | yes | yes | - | - |
+  | idle | - | - | - | yes (until stale) | yes | yes | yes | - | yes |
+  | paused | - | - | - | only until stale (`SILENT_STATES`) | yes | yes | yes | - | yes |
+  | stuck | - | - | - | no: released at once (`RELEASED_STATES`) | no | - | - | yes | yes |
   | error | - | - | - | - | for the machine only (`TROUBLED_FOR_DISPATCH`) | - | - | yes | yes |
 
-  The disagreements: `paused` holds the project for dispatch and is alive on the rooms page, but is not live on the state pages; `stuck`
-  holds the project and a place, but is not alive on the rooms page and counts as failed; `starting` is working but holds no project, so
-  dispatch may start a second room on its project; `waiting_for_confirmation` holds the project and counts as working, but is not live on
-  the state pages and spends no lane; `idle` is live and holds the project, but is not working nor busy now.
+  The decisions: `starting`, `waiting_for_confirmation` and `idle` hold the project place and are live everywhere, and none of them counts as
+  working right now (the work counters read `running` only; the regate, the merge pass, `continue` and the panel's action lockout still
+  wait for a room that may be writing its branch: `HANDS_ON` = running, starting, waiting_for_confirmation); `paused` holds its place until stale and is shown
+  as live on the state pages (the Now page and the lane count still leave it out: `ON_PAUSE`); `stuck` releases its project place and the
+  dispatcher's project hold at once, keeping its branch, record and tree (`treekeep`, `rig-worktree-gc` still keep the tree); it is not reopened
+  by this rule. The load governor reads `LANE_STATES` only: a paused room is never "running" for its never-the-last rule.
 
 ### After an unclean host stop the rig resumes where it stood (owner, 2026-11-02)
 - Rule (rooms): ONE reading of "interrupted by the host" - `rigcore.common.hoststop.interrupted`: the room's newest

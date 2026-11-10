@@ -21,6 +21,7 @@ import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.loadgov as _loadgov
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.places as _places
 import rigcore.panel.allowance as _allowance
 import rigcore.panel.carried_registry as _carried
 import rigcore.panel.holds as _holds
@@ -322,7 +323,7 @@ def room_rows(rooms, now, limits, tasks=None, asks=None, deciding=None, judged=N
         out.append(dict({
             "cid": cid[:8], "task": reviewed_task(row, by_cid) if row.get("review_of") else row.get("task") or "", "project": row.get("project") or "",
             "queue": row.get("queue") or "", "model": row.get("model") or "", "status": str(row.get("status") or ""),
-            "state": got["state"], "next_actor": got["next_actor"], "reason": got["reason"], "live": got["live"], "dead": got["dead"],
+            "state": got["state"], "next_actor": got["next_actor"], "reason": got["reason"], "live": got["live"] and str(row.get("status") or "").lower() not in _places.ON_PAUSE, "dead": got["dead"],     # the Now page counts rooms running now: a paused room is live on the state pages, not here
             "silent_min": got["silent_min"], "stuck_in_min": got["stuck_in_min"],
             "steps": int(row.get("events") or 0), "budget": STEP_BUDGET, "calls": int(row.get("calls") or 0),
             "refusals": int(row.get("refusals") or 0),

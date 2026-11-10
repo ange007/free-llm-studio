@@ -1,14 +1,11 @@
 """One table of room statuses (2026-11-10): `rigcore.common.places` owns every named set of canvas `execution_status` words.
 
-Before this, thirteen modules wrote their own tuples by hand and they disagreed. The disagreements are kept as they were (each moved name keeps
-exactly its members) and named in `places` for what each answers:
-- `paused` holds a project for the dispatcher (`BUSY_FOR_DISPATCH`) and is alive on the rooms page (`ALIVE_ON_PANEL`), but is not live on the
-  panel's state pages (`LIVE_ON_PANEL`) and holds a place only until it is stale (`SILENT_STATES`, not `HOLD_STATES`);
-- `stuck` holds a project for the dispatcher and a place (`HOLD_STATES`), but is not alive on the rooms page and is a failure on the state pages
-  (`FAILED_STATES`);
-- `starting` is working (`WORKING_STATES`: the panel's card actions and `places.holds_place`) but does not hold a project for the dispatcher;
-- `waiting_for_confirmation` holds a project and is working, but is not live on the panel's pages and spends no lane;
-- `idle` holds a project and is live on the panel, but is not working (`WORKING_STATES`) nor busy now (`BUSY_NOW`).
+Before this, thirteen modules wrote their own tuples by hand and they disagreed. The owner decided each disagreement on 2026-11-10
+(`test_the_owner_decisions_hold` pins the answers):
+- `paused` holds its project place until it is stale (`SILENT_STATES`) and is live on the state pages too (`LIVE_ON_PANEL`);
+- `stuck` RELEASES the project place at once (`RELEASED_STATES`: not `HOLD_STATES`, not `BUSY_FOR_DISPATCH`); it keeps its branch and record;
+- `starting`, `waiting_for_confirmation` and `idle` hold the project place and are live everywhere, and none counts as working right now
+  (`WORKING_STATES`, `BUSY_NOW`: `running` only).
 
 The ratchet: no module under rigcore/ except common/places.py assigns a tuple, list or set of canvas statuses to a name (an alias of a
 `places` set is fine).
@@ -71,14 +68,15 @@ def test_the_ratchet_sees_a_hand_written_set():
 
 
 def test_each_moved_name_keeps_its_members():
-    assert knobs.BUSY_STATES == ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
+    assert knobs.BUSY_STATES == ("running", "starting", "idle", "paused", "waiting_for_confirmation")
     assert knobs.TROUBLED_STATES == ("error",)
-    assert states.LIVE_STATUSES == ("running", "idle")
-    assert states.ACTIVE_STATUSES == ("running", "idle", "waiting_for_confirmation")
+    assert states.LIVE_STATUSES == ("running", "starting", "idle", "paused", "waiting_for_confirmation")
+    assert states.RUNS_STATUSES == ("running", "idle")
+    assert states.ACTIVE_STATUSES == ("running", "starting", "idle", "waiting_for_confirmation")
     assert states.FAILED_STATUSES == ("error", "stuck")
-    assert states.BUSY_STATUSES == ("running", "waiting_for_confirmation")
-    assert places.WORKING_STATES == ("running", "starting", "waiting_for_confirmation")
-    assert places.ALIVE_ON_PANEL == ("running", "idle", "paused", "waiting_for_confirmation")
+    assert states.BUSY_STATUSES == ("running",)
+    assert places.WORKING_STATES == ("running",)
+    assert places.ALIVE_ON_PANEL == ("running", "starting", "idle", "paused", "waiting_for_confirmation")
     assert places.SETTLED_STATES == ("finished", "error", "stuck", "deleting", "paused")
     assert places.LEFT_RUNNING == ("finished", "error", "stuck", "paused")
     assert places.ENDED_STATES == ("finished", "deleted", "deleting")
@@ -86,7 +84,36 @@ def test_each_moved_name_keeps_its_members():
     assert places.STALE_ENDABLE == ("paused", "idle", "finished", "error")
 
 
-def test_the_disagreements_are_still_what_they_were():
-    assert "paused" in places.BUSY_FOR_DISPATCH and "paused" in places.ALIVE_ON_PANEL and "paused" not in places.LIVE_ON_PANEL
-    assert "stuck" in places.BUSY_FOR_DISPATCH and "stuck" not in places.ALIVE_ON_PANEL
-    assert "starting" in places.WORKING_STATES and "starting" not in places.BUSY_FOR_DISPATCH
+def _sets_of(status):
+    """The names of the `places` sets a status is in."""
+    names = ("HOLD_STATES", "RELEASED_STATES", "SILENT_STATES", "LANE_STATES", "WORKING_STATES", "BUSY_NOW", "BUSY_FOR_DISPATCH", "ALIVE_ON_PANEL",
+             "LIVE_ON_PANEL", "AWAKE_STATES", "FAILED_STATES", "RESUMABLE_STATES", "HANDS_ON")
+    return {n for n in names if status in getattr(places, n)}
+
+
+def test_the_owner_decisions_hold():
+    """Owner, 2026-11-10: paused is live too; stuck releases its place; starting / waiting_for_confirmation / idle hold it, are live everywhere and
+    are not working right now. Each status is in exactly these sets."""
+    assert _sets_of("paused") == {"SILENT_STATES", "BUSY_FOR_DISPATCH", "ALIVE_ON_PANEL", "LIVE_ON_PANEL", "RESUMABLE_STATES"}
+    assert _sets_of("stuck") == {"RELEASED_STATES", "SILENT_STATES", "FAILED_STATES", "RESUMABLE_STATES"}
+    assert _sets_of("starting") == {"HOLD_STATES", "BUSY_FOR_DISPATCH", "ALIVE_ON_PANEL", "LIVE_ON_PANEL", "AWAKE_STATES", "HANDS_ON"}
+    assert _sets_of("waiting_for_confirmation") == {"HOLD_STATES", "BUSY_FOR_DISPATCH", "ALIVE_ON_PANEL", "LIVE_ON_PANEL", "AWAKE_STATES", "HANDS_ON"}
+    assert _sets_of("idle") == {"HOLD_STATES", "SILENT_STATES", "BUSY_FOR_DISPATCH", "ALIVE_ON_PANEL", "LIVE_ON_PANEL", "AWAKE_STATES", "RESUMABLE_STATES"}
+    # the readers agree: a stuck room holds no place and no project, a paused one holds until stale, the three others hold
+    assert places.holds_place("stuck", {}, None) is False and places.released("stuck", {}, None) is True
+    assert places.room_holds("stuck") is False
+    assert places.holds_place("paused", {}, None) is True
+    for status in ("starting", "waiting_for_confirmation", "idle", "running"):
+        assert places.holds_place(status, {}, None) is True and places.room_holds(status) is True
+    assert places.room_holds("paused") is True and places.room_holds("paused", stale=True) is False
+    assert knobs.BUSY_STATES == places.BUSY_FOR_DISPATCH and "stuck" not in knobs.BUSY_STATES
+    assert states.LIVE_STATUSES == places.LIVE_ON_PANEL and "paused" in states.LIVE_STATUSES
+    for status in ("starting", "waiting_for_confirmation", "idle", "paused", "stuck"):
+        assert status not in places.WORKING_STATES and status not in places.BUSY_NOW and status not in places.LANE_STATES
+    assert places.WORKING_STATES == places.BUSY_NOW == places.LANE_STATES == ("running",)
+
+
+def test_the_disagreements_are_settled():
+    assert "paused" in places.BUSY_FOR_DISPATCH and "paused" in places.ALIVE_ON_PANEL and "paused" in places.LIVE_ON_PANEL
+    assert "stuck" not in places.BUSY_FOR_DISPATCH and "stuck" not in places.ALIVE_ON_PANEL and "stuck" in places.FAILED_STATES
+    assert "starting" in places.BUSY_FOR_DISPATCH and "starting" in places.HOLD_STATES and "starting" not in places.WORKING_STATES

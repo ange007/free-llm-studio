@@ -963,7 +963,7 @@ OVERLAP_UNMEASURED = "не перевірив перетин"
 # person may commit or clean it). Any other refusal is asked again when the record's gate inputs move (`mergecode.published_stale`, `gate.on_read`).
 REMEASURABLE_CODES = (_code.NO_RUN, _code.UNMEASURED, _code.OUTSIDE, _code.OWNER_TREE)
 MEASURE_RETRY_S = _waits.MEASURE_UNKNOWN_AGAIN_S        # a measurement that said "unknown" is not repeated more often than this per head
-_BUSY_STATES = _places.BUSY_NOW
+_BUSY_STATES = _places.HANDS_ON
 
 
 def self_heal_refusal(cid, why, force=False, code=None):

@@ -3,7 +3,7 @@
 The owner, 2026-10-15: "On the task page, review actions are available while the room is working. That is not safe. Remove the buttons
 that make changes and could break something. Viewing files is fine."
 
-One predicate, `room_active(row)`: the room is running, starting or waiting for a yes/no. A fix round and a review round are rooms
+One predicate, `room_active(row)`: the room is running, starting or waiting for a yes/no (`places.HANDS_ON`: it may still write the branch, though it does not count as working now, owner 2026-11-10). A fix round and a review round are rooms
 too (an heir and a reviewer), so a task is "working" when ANY of its rooms is (`task_working`); it is "writing" when an active room can
 still change the branch (`room_writes`, `writers_only`): any active room but a reviewer, which reads the branch and never moves it.
 One table, `ACTION_INVENTORY`: every endpoint the panel POSTs to, and what each of its actions is:
@@ -24,7 +24,7 @@ Pure rules, no I/O: the host hands over the room rows (`/api/dash/rooms`).
 
 import rigcore.common.places as _places
 
-WORKING_STATUSES = _places.WORKING_STATES
+WORKING_STATUSES = _places.HANDS_ON      # a room that may still write the branch: running, starting, waiting for a yes/no
 WORKING_WHY = "a room is working on this task"
 WORKING_OFF = "working"                 # the code an action carries when this is why it is off
 
@@ -74,7 +74,7 @@ PANEL_KEY_ACTION = {
 
 
 def room_active(row):
-    """True when this room is working now: running, starting, or waiting for a yes/no."""
+    """True when this room is working now: running, starting, or waiting for a yes/no (`places.HANDS_ON`)."""
     return str((row or {}).get("status") or "").lower() in WORKING_STATUSES
 
 

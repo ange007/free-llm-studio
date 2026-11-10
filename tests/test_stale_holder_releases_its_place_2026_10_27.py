@@ -37,7 +37,7 @@ def test_a_silent_room_is_released_past_the_hold_and_holds_its_place_before():
     assert places.holds_place("paused", {}, old, w.NOW) is False
     assert places.released("paused", {}, fresh, w.NOW) is False
     assert places.holds_place("paused", {}, fresh, w.NOW) is True
-    assert places.holds_place("idle", {}, old, w.NOW) is False and places.holds_place("stuck", {}, fresh, w.NOW) is True
+    assert places.holds_place("idle", {}, old, w.NOW) is False and places.holds_place("stuck", {}, fresh, w.NOW) is False      # stuck releases its place at once (owner, 2026-11-10)
 
 
 def test_an_unknown_age_holds_a_working_room_holds_and_an_ended_one_never_does():

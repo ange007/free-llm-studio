@@ -219,9 +219,9 @@ def test_dispatch_room_holds_matrix(tmp_path):
     rs = conftest.load_review_server(tmp_path)
     ago = {"cidfresh": 300, "cidstale": 7 * 3600}                      # a room's last agent step, seconds ago
     rs.room_last_step = lambda cid, created="": time.time() - ago.get(cid, 5)
-    for status in ("running", "idle", "waiting_for_confirmation", "stuck"):
+    for status in ("running", "starting", "idle", "waiting_for_confirmation"):
         assert rs.dispatch_room_holds(status, "cid1", "") is True, status
-    for status in ("finished", "error", "stopped", "parked", "merged", "abandoned", ""):
+    for status in ("finished", "error", "stopped", "stuck", "parked", "merged", "abandoned", ""):      # stuck releases its place (owner, 2026-11-10)
         assert rs.dispatch_room_holds(status, "cid1", "") is False, status
     # paused, fresh: holds
     assert rs.dispatch_room_holds("paused", "cidfresh", "") is True

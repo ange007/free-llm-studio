@@ -20,17 +20,20 @@ unless the owner asked for it (`owner=True`). A reviewer or helper room is a lan
 came back canvas-lane-follow's `run` (through the panel) and the bridge's resumes put them all back to work at once, none
 of them asking anyone; two of the seven worked the same task (pie-js-24-s15-add-image-object). A resume is a start.
 
-What each status means to each reader (the sets below; * = readers disagree, the owner decides each one:
-docs/TASKS/proposed/rig-core-2026-11-10-the-owner-decides-what-each-room-status-means.md; docs/OPERATOR.md has the same table):
+What each status means to each reader (the sets below; the owner decided every row on 2026-11-10, docs/OPERATOR.md has the same table):
 
     status                    lane  working busy-now place        dispatch-hold  alive(rooms) live(state) failed resumable
     running                   yes   yes     yes      yes          yes            yes          yes         -      -
-    starting *                -     yes     -        -            -              -            -           -      -
-    waiting_for_confirmation* -     yes     yes      yes          yes            yes          -           -      -
-    idle *                    -     -       -        until stale  yes            yes          yes         -      yes
-    paused *                  -     -       -        until stale  yes            yes          -           -      yes
-    stuck *                   -     -       -        until stale  yes            -            -           yes    yes
+    starting                  -     -       -        yes          yes            yes          yes         -      -
+    waiting_for_confirmation  -     -       -        yes          yes            yes          yes         -      -
+    idle                      -     -       -        until stale  yes            yes          yes         -      yes
+    paused                    -     -       -        until stale  yes            yes          yes         -      yes
+    stuck                     -     -       -        released     -              -            -           yes    yes
     error                     -     -       -        -            machine only   -            -           yes    yes
+
+`starting`, `waiting_for_confirmation` and `idle` hold the project place and are live everywhere, and none of them is "working right now" (the
+work counters read `running` only; the regate, the merge pass and the action lockout still wait for a room that may be writing: `HANDS_ON`); `paused` holds its place until stale and is shown as live on the state pages;
+`stuck` RELEASES its project place at once (it keeps its branch, record and tree, and is not reopened by this rule: `RESUMABLE_STATES`).
 """
 
 import calendar
@@ -46,23 +49,31 @@ import rigcore.common.mergetruth as _mergetruth
 # hand; where two answer one question differently, both are kept and named for what they answer (the list is in the test's docstring).
 #
 # A room in one of these states holds its place; a paused one only while it is neither handed over nor stale.
-HOLD_STATES = ("running", "idle", "waiting_for_confirmation", "stuck")
+HOLD_STATES = ("running", "starting", "idle", "waiting_for_confirmation")
+# A room in one of these holds NO place and no project (owner, 2026-11-10: `stuck`), though its branch, record and tree stay: the one rule `released` and
+# `holds_place` read. The tree keepers (`treekeep.HELD_STATES`, rig-worktree-gc) still keep its tree.
+RELEASED_STATES = ("stuck",)
 # A room in one of these is not working, and it stops holding once it is stale (handed over, parked, or silent past
 # the hold hours - the caller judges). 2026-10-10: a `stuck` room silent for 27 h and an `idle` one silent for 36 h
-# held the only places of @foundation and pie-js, and every fix round there waited on them.
+# held the only places of @foundation and pie-js, and every fix round there waited on them. `stuck` is in it for the readers that fetch a silent
+# room's last step; it never holds (RELEASED_STATES).
 SILENT_STATES = ("paused", "idle", "stuck")
+HOLD_ALWAYS = tuple(s for s in HOLD_STATES if s not in SILENT_STATES)     # holds its place with no staleness to judge: running, starting, waiting_for_confirmation
 # A room in one of these is spending a lane (a model call is in flight or about to be). One waiting for a person's
 # yes/no is not.
 LANE_STATES = ("running",)
-WORKING_STATES = ("running", "starting", "waiting_for_confirmation")      # a room in one of these is doing (or is about to do) its task's work
+WORKING_STATES = ("running",)      # doing its task's work right now (owner, 2026-11-10: not `starting`, not a wait for a yes/no, not `idle`)
+ON_PAUSE = ("paused",)          # live on the state pages (LIVE_ON_PANEL) but not running: the Now page, the lane count and the work counters leave it out
+SAYS_RUNNING = ("running", "idle")             # says it runs: silence past the stuck limit makes it dead, the stall guard revives it (`panel.states`); not LIVE_ON_PANEL
 # The dispatcher's project lock and the panel's "this agent has not stopped" (`dispatcher.knobs.BUSY_STATES`, `panel.roomadmission.ACTIVE_ROOM`).
-BUSY_FOR_DISPATCH = ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
+BUSY_FOR_DISPATCH = ("running", "starting", "idle", "paused", "waiting_for_confirmation")
 TROUBLED_FOR_DISPATCH = ("error",)              # ... and these hold a project for the machine only (`dispatcher.knobs.TROUBLED_STATES`)
-ALIVE_ON_PANEL = ("running", "idle", "paused", "waiting_for_confirmation")    # the rooms page's "alive" verdict (`panel.rooms.ROOM_ALIVE`)
-LIVE_ON_PANEL = ("running", "idle")             # polled as live, shown as live (`panel.states.LIVE_STATUSES`, `panel.dash_rooms.LIVE_STATES`)
-AWAKE_STATES = ("running", "idle", "waiting_for_confirmation")    # has not stopped: speaks for its task, takes an answer unresumed (`states.ACTIVE_STATUSES`, `inbox.ROOM_ON`)
+ALIVE_ON_PANEL = ("running", "starting", "idle", "paused", "waiting_for_confirmation")    # the rooms page's "alive" verdict (`panel.rooms.ROOM_ALIVE`)
+LIVE_ON_PANEL = ("running", "starting", "idle", "paused", "waiting_for_confirmation")     # polled as live, shown as live (`panel.states.LIVE_STATUSES`, `panel.dash_rooms.LIVE_STATES`)
+AWAKE_STATES = ("running", "starting", "idle", "waiting_for_confirmation")    # has not stopped: speaks for its task, takes an answer unresumed (`states.ACTIVE_STATUSES`, `inbox.ROOM_ON`)
 FAILED_STATES = ("error", "stuck")              # a newer attempt that failed still speaks for its task (`panel.states.FAILED_STATUSES`)
-BUSY_NOW = ("running", "waiting_for_confirmation")    # working this minute: the panel's "busy", the regate and the merge pass wait for it
+BUSY_NOW = ("running",)    # working this minute: the panel's "busy" (`panel.states.BUSY_STATUSES`: the task's speaking room)
+HANDS_ON = ("running", "starting", "waiting_for_confirmation")    # a branch or tree something may still be writing, whatever it counts as: the regate, the merge pass, the panel's `continue` and its action lockout wait for it
 SETTLED_STATES = ("finished", "error", "stuck", "deleting", "paused")    # nothing moves the room: the bridge polls it less (`loop.SETTLED_STATES`)
 LEFT_RUNNING = ("finished", "error", "stuck", "paused")     # a room seen running and now in one of these freed its lane (`loop.LEFT_RUNNING`)
 ENDED_STATES = ("finished", "deleted", "deleting")     # over: not a pending heir, not a place holder, not a room a sweep closes again
@@ -398,14 +409,15 @@ def released(status, held, step_at, now=None):
     Its task is dispatchable again, and the next room continues its branch. THE answer the dispatcher (`holds_place`), the state model
     (`roles.holds_a_place`) and the pages' card (`states.task_state`, reason `released`) all give for a paused holder past `HOLD_SILENT_MIN`
     (2026-10-27: the model kept 15 tasks' places for paused rooms silent 30-100 h while the dispatcher had let them go after 6 h)."""
-    return str(status or "").lower() in SILENT_STATES and stale(held, step_at, now)
+    status = str(status or "").lower()
+    return status in RELEASED_STATES or (status in SILENT_STATES and stale(held, step_at, now))
 
 
 def holds_place(status, held, step_at, now=None):
     """Whether a room of an open task holds its project's place (and its file claims): a working room does; a silent one only until it is
-    `released`; any other state (error, finished) does not. `step_at` as for `stale` (an epoch, a function, or None for an unknown age)."""
+    `released` (a `stuck` one at once); any other state (error, finished) does not. `step_at` as for `stale` (an epoch, a function, or None for an unknown age)."""
     status = str(status or "").lower()
-    if status in WORKING_STATES:
+    if status in HOLD_ALWAYS:
         return True
     return status in SILENT_STATES and not released(status, held, step_at, now)
 
@@ -433,7 +445,7 @@ def superseded_by_merge(rows):
     out = set()
     for row in rows:
         mine = epoch(row.get("created"))
-        if mine is None or not row.get("task") or _mergetruth.is_merged(row) or row.get("reviewer") or str(row.get("status") or "") in WORKING_STATES:
+        if mine is None or not row.get("task") or _mergetruth.is_merged(row) or row.get("reviewer") or str(row.get("status") or "") in HOLD_ALWAYS:
             continue
         if any(merged_at.get((project, row["task"]), -1.0) >= mine for project in _row_projects(row)):
             out.add(str(row.get("cid") or ""))
@@ -442,8 +454,8 @@ def superseded_by_merge(rows):
 
 def room_holds(status, merged=False, stale=False):
     """Whether a room in this state still holds its place. A merged room holds nothing, whatever it still says; a
-    silent one (SILENT_STATES) holds nothing once `stale`."""
-    if merged or (stale and status in SILENT_STATES):
+    silent one (SILENT_STATES) holds nothing once `stale`, a `stuck` one never holds."""
+    if merged or status in RELEASED_STATES or (stale and status in SILENT_STATES):
         return False
     return status in HOLD_STATES or status == "paused"
 
@@ -577,5 +589,5 @@ def named(refusal):
     return ", ".join(str(entry["cid"])[:8] for entry in refusal["rooms"])
 
 
-__all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'superseded_why', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
+__all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'superseded_why', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'RELEASED_STATES', 'HOLD_ALWAYS', 'SAYS_RUNNING', 'ON_PAUSE', 'HANDS_ON', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
            'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'parked_for_owner', 'SILENT_STATES']

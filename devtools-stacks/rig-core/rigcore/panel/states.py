@@ -41,10 +41,12 @@ NEXT_ACTOR = {"needs": "owner", "gaveup": "owner", "mergeable": "owner", "merged
 
 QUIET_MIN = 2              # no event for this long: "quiet"
 STUCK_MIN = 15             # no event for this long: "stuck"
-LIVE_STATUSES = _places.LIVE_ON_PANEL
+LIVE_STATUSES = _places.LIVE_ON_PANEL      # shown as live: the live flag of a room state
+RUNS_STATUSES = _places.SAYS_RUNNING       # says it runs: the stall guard, the dead reading and the task judge (a paused room is live, but not one of these)
 ACTIVE_STATUSES = _places.AWAKE_STATES   # a room that speaks for its task over any older attempt
 FAILED_STATUSES = _places.FAILED_STATES                        # ... and so does a newer one that failed
-BUSY_STATUSES = _places.BUSY_NOW      # a room that is working now: what "busy" means, everywhere
+BUSY_STATUSES = _places.BUSY_NOW
+HANDS_ON_STATUSES = _places.HANDS_ON      # a room that may still write its branch: `continue` is refused while it is      # a room that is working now: what "busy" means, everywhere
 ERROR_WINDOW_H = _stale.ERROR_HOLD_H     # an errored room nobody retries stays on the Now page this long - and holds its project
 
 # `blocked_on:` words that name the owner as the one who has to act (a decision the rig cannot take).
@@ -105,7 +107,7 @@ def reviving(row):
     """`{tries, of}` while the bridge's stall guard is working a room that says it runs (its tries are on the row as `stall_tries`, `stall_of`, and it has
     not given up: `stall_gave_up`; `panel.stores.stall_of` is the one reader), else None. Silence is not the end while the guard still has a try left:
     the rig acts, nothing is asked of the owner (2026-10-24, room 6b7cf896: given up on the card for 28 minutes of the guard's two revives)."""
-    if str(row.get("status") or "").lower() not in LIVE_STATUSES or row.get("stall_gave_up"):
+    if str(row.get("status") or "").lower() not in RUNS_STATUSES or row.get("stall_gave_up"):
         return None
     tries = int(row.get("stall_tries") or 0)
     return {"tries": tries, "of": max(int(row.get("stall_of") or 0), tries)} if tries > 0 else None
@@ -115,7 +117,7 @@ def room_dead(row, now, limits=None):
     """True when a room that still says it runs (`running`, `idle`) has said nothing for the stuck limit (the lane's, else the rig's): the canvas keeps
     the word, and nothing is working. Such a room does not speak for its task - a park or a cap holds it, and a task with none is given up on,
     the same as `room_state` says of the room itself. Not while the stall guard is reviving it (`reviving`): that room is the rig's work."""
-    if str(row.get("status") or "").lower() not in LIVE_STATUSES or reviving(row):
+    if str(row.get("status") or "").lower() not in RUNS_STATUSES or reviving(row):
         return False
     limits = limits or DEFAULT_THRESHOLDS
     lane = (limits.get("lanes") or {}).get(str(row.get("queue") or "")) or {}
@@ -139,7 +141,7 @@ def task_state(task, room=None, open_ids=(), automerge=False):
 def _judge(task, room, open_ids, automerge):
     room = room or task.get("room") or {}
     status = str(room.get("status") or "").lower()
-    if room.get("dead") and status in LIVE_STATUSES:        # it says it runs and is silent: not a newer attempt, but a room that stopped (`stuck`)
+    if room.get("dead") and status in RUNS_STATUSES:        # it says it runs and is silent: not a newer attempt, but a room that stopped (`stuck`)
         status = "stuck"
     blocked = str(task.get("blocked_on") or "").strip()
     rounds = int(room.get("auto_fix_rounds") or 0)
@@ -163,7 +165,7 @@ def _judge(task, room, open_ids, automerge):
     if str(task.get("kind") or "").lower() == "decision" or OWNER_BLOCK.search(blocked):
         return _answer("needs", "decision", what=blocked[:160])
     # an umbrella is never run, reviewed or merged itself: its stages are judged, and it waits for them
-    if _stages.is_umbrella(blocked) and status not in LIVE_STATUSES:
+    if _stages.is_umbrella(blocked) and status not in RUNS_STATUSES:
         return _answer("waiting", "umbrella")
     # a branch the merge gate passed is the owner's merge, whatever its room does next unless it works right now: stopped, idle, stuck, out of
     # steps, its task parked (`task_room` names the current attempt for it, `mergeable_attempt`). 2026-10-31: ebb293cb, merge_ok, carded `room_stuck`
@@ -179,16 +181,16 @@ def _judge(task, room, open_ids, automerge):
     # any park is the owner's turn, whatever its kind (`owner_hold` is `parked.owner_hold_detail` of the task, put on the dashboard row); a room running
     # now is a newer attempt, and it wins. The way out is in the reason: edit the file, or clear it for the per-day cap.
     hold = task.get("owner_hold") or {}
-    if hold.get("kind") and hold.get("wait") and status not in LIVE_STATUSES:
+    if hold.get("kind") and hold.get("wait") and status not in RUNS_STATUSES:
         # a cap on rooms is a counter of the rig's (`parked.wait_fields`): the rig's wait, lifting when its window passes - never a "gave up" card;
         # older than `parked.WAIT_DIGEST_DAYS` it is listed for the operator's digest (`inbox`), still the rig's
         return _answer("waiting", "wait_old" if hold.get("old") else "cap_wait", kind=str(hold["kind"]), reason=str(hold.get("reason") or "")[:300])
-    if hold.get("kind") and hold["kind"] not in NOT_A_PARK and status not in LIVE_STATUSES:
+    if hold.get("kind") and hold["kind"] not in NOT_A_PARK and status not in RUNS_STATUSES:
         return _answer("gaveup", "owner_park", kind=str(hold["kind"]), reason=str(hold.get("reason") or "")[:300])
     cause = task.get("cause") or {}
     if cause.get("superseded") or cause.get("stale_brief"):   # the owner threw that work away, or edited the brief after the room started: the room's gate is not the task's
         cause = {}
-    if cause and status not in LIVE_STATUSES:
+    if cause and status not in RUNS_STATUSES:
         if cause.get("gate") == "red":                        # a red run, a failed validate or a check that does not run: the room's to fix (a fix round, then the next rung)
             return _answer("queued", "gate_failing", why=str(cause.get("why") or "")[:200])
         if cause.get("gate") == "review_changes" and cause.get("fix_pending"):   # the review returned changes and the rig runs the fix round or the next rung itself
@@ -214,7 +216,7 @@ def _judge(task, room, open_ids, automerge):
             return _answer("waiting", "unread")
     if _scrub.hit_step_limit(room.get("fail_code")) or room.get("held_gave_up"):
         return _answer("gaveup", "out_of_steps" if room.get("fail_code") else "gave_up")
-    if str(room.get("review_verdict") or "") == "changes" and status not in LIVE_STATUSES and rounds >= 2:
+    if str(room.get("review_verdict") or "") == "changes" and status not in RUNS_STATUSES and rounds >= 2:
         return _answer("gaveup", "review_exhausted", rounds=rounds)
     if status in ("error", "stuck") and _stale.resumes_itself(room):     # a transient end (a timeout, an outage, the host stopped under it): the rig resumes it
         return _answer("waiting", "resuming", fail=str(room.get("fail_code") or ""))
@@ -229,7 +231,7 @@ def _judge(task, room, open_ids, automerge):
     revive = reviving(room)
     if revive:                                              # silent, and the stall guard is still reviving it: the rig's turn, try n of N
         return _answer("waiting", "reviving", **revive)
-    if status in LIVE_STATUSES or room.get("held"):
+    if status in RUNS_STATUSES or room.get("held"):
         return _answer("working", "fix_round" if rounds else "room", rounds=rounds)
     if room.get("review_cid") and not room.get("review_verdict"):
         return _answer("reviewing", "review_running")
@@ -390,7 +392,7 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
     stuck = lane_limits.get("stuck_min", limits.get("stuck_min", STUCK_MIN))
     silent = silent_minutes(row, now)
     extra = {"silent_min": None if silent is None else round(silent, 1), "stuck_in_min": None,
-             "live": status in LIVE_STATUSES or status == "waiting_for_confirmation", "dead": room_dead(row, now, limits)}
+             "live": status in LIVE_STATUSES, "dead": room_dead(row, now, limits)}
 
     def done(state, code, **vars_):
         out = _answer(state, code, **vars_)
@@ -410,7 +412,7 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
         if row.get("stall_gave_up"):
             return done("gaveup", "stall_gave_up", tries=int(row.get("stall_tries") or row.get("stall_of") or 0))
         return done("paused", "paused")
-    if status in LIVE_STATUSES:
+    if status in RUNS_STATUSES:
         revive = reviving(row)
         if revive:
             return done("waiting", "reviving", **revive)

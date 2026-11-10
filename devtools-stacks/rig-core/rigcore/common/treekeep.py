@@ -18,7 +18,7 @@ import os
 import rigcore.common.places as _places
 
 GONE = None                                          # `status` for "the canvas answered 404": no conversation references the tree
-HELD_STATES = tuple(_places.HOLD_STATES)             # running, idle, waiting_for_confirmation, stuck
+HELD_STATES = tuple(_places.HOLD_STATES) + tuple(_places.RELEASED_STATES)     # running, starting, idle, waiting_for_confirmation, and stuck: it holds no place but keeps its tree
 OVER_STATES = _places.ENDED_STATES    # an heir in one of these is not a successor that is pending
 PREFIX = "tree-removal:"
 

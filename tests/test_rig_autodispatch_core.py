@@ -6,7 +6,7 @@ the failure breaker trips on 3 bad rooms and not when one good room is among the
 
 def test_busy_states_includes_waiting_for_confirmation(autodispatch):
     assert "waiting_for_confirmation" in autodispatch.BUSY_STATES
-    assert set(autodispatch.BUSY_STATES) == {"running", "idle", "paused", "stuck", "waiting_for_confirmation"}
+    assert set(autodispatch.BUSY_STATES) == {"running", "starting", "idle", "paused", "waiting_for_confirmation"}
 
 
 def test_lane_states_counts_only_running(autodispatch):

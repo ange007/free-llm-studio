@@ -765,7 +765,7 @@ GOAL_WATCH = _setting("GOAL_WATCH", "/data/tools/goal-watch.py")
 # `test_head` (`run_still_valid()` - "потрібен новий") sat stale forever otherwise - nothing re-ran
 # the gate on its own. Measured live: 16e641ba (kontrl-tariff-34) stuck exactly this way after its own
 # escalation round (aa43442d) added commits past the last gate run.
-REGATE_BUSY_STATES = _places.BUSY_NOW
+REGATE_BUSY_STATES = _places.HANDS_ON
 
 
 def held_secret_values():

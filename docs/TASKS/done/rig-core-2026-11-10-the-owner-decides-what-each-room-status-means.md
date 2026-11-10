@@ -1,6 +1,9 @@
 ---
 id: rig-core-2026-11-10-the-owner-decides-what-each-room-status-means
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-10
+outcome: "The owner decided on 2026-11-10 and places.py now holds it: paused is live on the state pages too (holds its place until stale); stuck releases its project place and the dispatcher hold (RELEASED_STATES); starting, waiting_for_confirmation and idle hold the place and are live everywhere, and none counts as working now (WORKING_STATES, BUSY_NOW = running; HANDS_ON keeps the regate, merge pass and action lockout waiting for a room that may be writing). test_the_owner_decisions_hold pins each status's sets."
 source: review
 severity: moderate
 estimate_h: 2
@@ -41,3 +44,15 @@ below; this task waits in the proposals for those answers (readiness check: read
 
 ## Out of scope
 The readers themselves (they import the sets), the load governor's thresholds.
+
+## Outcome (2026-11-10)
+The owner answered; the sets in `rigcore.common.places`, its docstring table and the OPERATOR.md table now say:
+- `paused`: `LIVE_ON_PANEL` added (still `BUSY_FOR_DISPATCH`, `ALIVE_ON_PANEL`, `SILENT_STATES`: holds its place until stale). The Now page and the lane
+  count leave it out (`ON_PAUSE`), because they count rooms running now; `panel.states` keeps its stall-guard and dead readings on `SAYS_RUNNING`.
+- `stuck`: out of `HOLD_STATES` and `BUSY_FOR_DISPATCH`, in the new `RELEASED_STATES` (`places.released` and `holds_place` answer at once). Its tree is still
+  kept (`treekeep.HELD_STATES`, `rig-worktree-gc`); `RESUMABLE_STATES` and `FAILED_STATES` are unchanged.
+- `starting`: into `HOLD_STATES`, `BUSY_FOR_DISPATCH`, `ALIVE_ON_PANEL`, `LIVE_ON_PANEL`, `AWAKE_STATES`; out of `WORKING_STATES`.
+- `waiting_for_confirmation`: into `LIVE_ON_PANEL`; out of `WORKING_STATES` and `BUSY_NOW`.
+- `idle`: unchanged (already holds, live, not working).
+- New `HANDS_ON` (running, starting, waiting_for_confirmation) for the readers that protect a tree or branch (regate, merge pass, panel `continue`, the
+  action lockout, review-server's busy test): they behave as before.

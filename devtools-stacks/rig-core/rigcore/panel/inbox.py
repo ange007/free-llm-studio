@@ -149,7 +149,7 @@ def _off(needs, card, gates, key="", hold=""):
         return "no_room", ""
     if key in CURRENT_ONLY and not _attemptrank.is_current(room, card.get("current")):
         return "not_current", ""
-    if needs == "continue" and card["room_status"] in _states.BUSY_STATUSES:     # busy means running, nothing else
+    if needs == "continue" and card["room_status"] in _states.HANDS_ON_STATUSES:     # a room that may still write its branch
         return "room_busy", ""
     if needs in ("continue", "answer"):
         code, why = _room_run(card, gates)
