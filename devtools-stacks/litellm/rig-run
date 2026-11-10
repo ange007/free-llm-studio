@@ -32,11 +32,10 @@
 #      answer, so an on-demand press does not burn a fresh 13 provider calls for a fact already known.
 #
 # usage (as SSH_ORIGINAL_COMMAND):  rig-run check-now [--to CHAT[:THREAD]]
-#                                    rig-run copilot-login <auth provider>   (one the registry signs in: adapter.signin)
-#                                    rig-run copilot-status <auth provider>   (one the registry signs in: adapter.signin)
-#                                    rig-run copilot-forget <auth provider>   (one the registry signs in: adapter.signin)
+#                                    rig-run <sign-in verb> <auth provider>   (the registry's adapter.signin: its `verbs` name the
+#                                                                              start / status / forget verb of each auth provider)
 #
-# The three copilot-* verbs (rig-panel-75) are the sign-in half of the two connected-account providers -
+# The sign-in verbs (rig-panel-75) are the sign-in half of the connected-account providers -
 # a GitHub/ChatGPT account has no key to paste, only a device-code flow LiteLLM's own installed package
 # already knows how to perform. `copilot-signin` (in $BIN) does the actual work; these verbs are a thin,
 # guarded dispatch to it, on the same one-mechanism principle check-now was built on - not a second
@@ -72,26 +71,37 @@ set -- $cmd
 # called both ways depending on how the caller builds the string.
 [ "${1:-}" = "rig-run" ] && shift
 
+# The sign-in table is the registry's (`adapter.signin` of each connected account, read by `provider_map.signin`): which auth providers sign in,
+# and the verb each of start / status / forget is called by. Printed as `<verb> <auth provider> <action>` lines and compared word by word, never
+# evaluated: no provider and no verb name is written here, and a second sign-in provider is registry data alone.
+SIGNIN_LIB="${RIG_RUN_LIB:-/usr/local/lib/free-llm:/etc/litellm}"
+signin_table() {
+  RIG_RUN_LIB="$SIGNIN_LIB" python3 -I -c 'import os, sys
+sys.path[:0] = [p for p in os.environ["RIG_RUN_LIB"].split(":") if p]
+import provider_map
+for entry in provider_map.load().entries:
+    flow = provider_map.signin(entry)
+    for action, verb in sorted((flow.get("verbs") or {}).items()):
+        if action in ("start", "status", "forget") and verb:
+            print(verb, flow["auth_provider"], action)' 2>/dev/null
+}
+
 verb="${1:-}"; shift || true
 case "$verb" in
   check-now) ;;
-  copilot-login|copilot-status|copilot-forget)
+  *)
     provider="${1:-}"; shift || true
+    table="$(signin_table)"
+    action=""
+    while read -r v p a; do
+      [ "$v" = "$verb" ] && [ "$p" = "$provider" ] && action="$a"
+    done <<< "$table"
+    if [ -z "$action" ]; then
+      verbs="$(printf '%s\n' "$table" | awk 'NF{print $1}' | sort -u | tr '\n' ' ')"
+      deny "unknown verb '${verb:-}' for '${provider:-}' (check-now, or a sign-in verb and auth provider of the registry: ${verbs:-none readable})"
+    fi
     [ $# -eq 0 ] || deny "unexpected argument after '$provider'"
-    # The accounts connected by a sign-in are the registry's (`adapter.signin.auth_provider`, read by `provider_map.signin`): no provider name
-    # here. The answer is a list of words compared one by one, never evaluated.
-    allowed="$(python3 -I -c 'import sys; sys.path[:0] = ["/usr/local/lib/free-llm", "/etc/litellm"]; import provider_map; print(" ".join(sorted({provider_map.signin(e).get("auth_provider") for e in provider_map.load().entries} - {None, ""})))' 2>/dev/null)"
-    known=0
-    for name in $allowed; do [ "$name" = "$provider" ] && known=1; done
-    [ "$known" = 1 ] || deny "provider must be one the registry signs in (${allowed:-none readable}), not '${provider:-}'"
-    # `${verb#copilot-}` maps copilot-status -> status and copilot-forget -> forget correctly,
-    # but copilot-login -> login, and copilot-signin only knows `start`. Named explicitly instead
-    # of trusting the strip to happen to match on all three.
-    case "$verb" in
-      copilot-login) action="start" ;;
-      *) action="${verb#copilot-}" ;;
-    esac
-    # `copilot-login` gets its own lock, separate from check-now's: a login press must never wait behind
+    # `start` gets its own lock, separate from check-now's: a login press must never wait behind
     # a running provider check, and a running login must never be raced by a second press into a second
     # device-code request (GitHub/OpenAI both rate-limit that endpoint). `status` and `forget` are cheap
     # and idempotent respectively, so neither needs one.
@@ -102,22 +112,21 @@ case "$verb" in
     # `flock` had both been skipped. The whole guard was dead for exactly the press it exists to guard.
     if [ "$action" = "start" ]; then
       mkdir -p "$STATE_DIR" 2>/dev/null || deny "cannot create $STATE_DIR"
-      exec 8>"$STATE_DIR/copilot-login-$provider.lock"
+      exec 8>"$STATE_DIR/signin-start-$provider.lock"
       if ! flock -n 8; then
         # Answered, not refused - the same rule check-now's cooldown uses. A second press while a login
         # is already starting gets the status of the one already in flight.
         "$BIN/copilot-signin" status "$provider"
-        log "copilot-login $provider: already starting, answered with status instead"
+        log "sign-in start $provider: already starting, answered with status instead"
         exit 0
       fi
     fi
     out="$("$BIN/copilot-signin" "$action" "$provider" 2>&1)"
     rc=$?
     printf '%s\n' "$out"
-    log "copilot-$action $provider: rc=$rc"
+    log "sign-in $action $provider: rc=$rc"
     exit "$rc"
     ;;
-  *) deny "unknown verb '${verb:-}' (one of check-now, copilot-login, copilot-status, copilot-forget)" ;;
 esac
 
 TO=""

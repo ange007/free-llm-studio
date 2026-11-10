@@ -27,9 +27,11 @@ def test_the_panel_reads_the_signin_table_from_the_carried_registry():
 def test_rig_api_builds_its_allow_list_from_the_registry(monkeypatch):
     monkeypatch.syspath_prepend(conftest.GATEWAY_DIR)
     module = conftest._load_module_from_path(os.path.join(LITELLM, "rig-api"), "rig_api_signin", {})
-    assert set(module.COMMANDS) == {(action, account) for account in ("chatgpt", "github_copilot") for action in ("start", "status", "forget")}
-    assert module.COMMANDS[("start", "github_copilot")] == [module.DISPATCH, "copilot-login", "github_copilot"], "rig-panel-75: start is rig-run's copilot-login"
-    assert module.COMMANDS[("forget", "chatgpt")] == [module.DISPATCH, "copilot-forget", "chatgpt"]
+    registry = {e["adapter"]["signin"]["auth_provider"]: e["adapter"]["signin"]["verbs"]
+                for e in _registry()["providers"] if (e.get("adapter") or {}).get("signin")}
+    assert set(module.COMMANDS) == {(action, account) for account, verbs in registry.items() for action in verbs}
+    for (action, account), line in module.COMMANDS.items():
+        assert line == [module.DISPATCH, registry[account][action], account], "rig-panel-75: the verb is the registry's, never derived from the action"
 
 
 def test_no_rig_code_holds_the_signin_table():
@@ -38,6 +40,37 @@ def test_no_rig_code_holds_the_signin_table():
     with open(os.path.join(LITELLM, "rig-run"), encoding="utf-8") as handle:
         run = handle.read()
     assert "github_copilot|chatgpt" not in run and "provider_map.signin" in run
+    assert "copilot-login" not in run and "copilot-status" not in run and "copilot-forget" not in run, "the verbs are the registry's"
     with open(os.path.join(LITELLM, "rig-api"), encoding="utf-8") as handle:
         api = handle.read()
-    assert '"github_copilot"' not in api and '"chatgpt"' not in api
+    assert '"github_copilot"' not in api and '"chatgpt"' not in api and "copilot-login" not in api
+
+
+def _rig_run(tmp_path, *argv):
+    """rig-run with the checkout's provider_map and a copy of the core registry, its sign-in helper a stub that prints its arguments."""
+    import subprocess
+    reg = tmp_path / "providers-registry.json"
+    reg.write_text(json.dumps(_registry()))
+    script = tmp_path / "rig-run"
+    text = open(os.path.join(LITELLM, "rig-run"), encoding="utf-8").read()
+    script.write_text(text.replace("BIN=/usr/local/bin", "BIN=%s" % tmp_path).replace("STATE_DIR=/var/lib/rig-check", "STATE_DIR=%s/state" % tmp_path))
+    stub = tmp_path / "copilot-signin"
+    stub.write_text("#!/bin/sh\necho helper \"$@\"\n")
+    stub.chmod(0o755)
+    env = dict(os.environ, RIG_RUN_LIB="%s:%s" % (conftest.GATEWAY_DIR, conftest.GATEWAY_LIB), PROVIDER_REGISTRY=str(reg))
+    env.pop("SSH_ORIGINAL_COMMAND", None)
+    return subprocess.run(["bash", str(script)] + list(argv), capture_output=True, text=True, env=env, timeout=60)
+
+
+def test_rig_run_takes_the_registrys_verbs_and_nothing_else(tmp_path):
+    flows = {e["adapter"]["signin"]["auth_provider"]: e["adapter"]["signin"]["verbs"]
+             for e in _registry()["providers"] if (e.get("adapter") or {}).get("signin")}
+    account, verbs = sorted(flows.items())[0]
+    done = _rig_run(tmp_path, verbs["start"], account)
+    assert done.returncode == 0 and done.stdout.strip() == "helper start %s" % account, done.stderr
+    done = _rig_run(tmp_path, verbs["forget"], account)
+    assert done.stdout.strip() == "helper forget %s" % account, done.stderr
+    refused = _rig_run(tmp_path, "made-up-verb", account)
+    assert refused.returncode == 2 and "DENIED" in refused.stderr
+    refused = _rig_run(tmp_path, verbs["start"], "not-a-registry-account")
+    assert refused.returncode == 2 and "DENIED" in refused.stderr

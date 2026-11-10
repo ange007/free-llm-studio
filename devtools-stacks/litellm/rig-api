@@ -90,28 +90,36 @@ HEADER = "X-Rig-Api-Token"
 # API path and the relay fallback behave identically rather than nearly identically.
 DISPATCH = os.environ.get("RIG_API_DISPATCH", "/usr/local/bin/rig-run")
 
-# `rig-run`'s own verb for each action, written out: `copilot-login` is its name for `copilot-signin start`; naming it here rather than deriving it
-# from the action is deliberate, because deriving it is precisely the bug rig-panel-75 shipped (`copilot-login` was sent to a tool that only knows
-# `start`).
-RUN_VERBS = {"start": "copilot-login", "status": "copilot-status", "forget": "copilot-forget"}
+ACTIONS = ("start", "status", "forget")
 
 
-def signin_accounts():
-    """The auth providers of every account the registry connects by a sign-in (`provider_map.signin`: `adapter.signin.auth_provider`), sorted;
-    () when the registry cannot be read (then nothing is allowed). The provider names are registry data, never written here."""
+def signin_flows():
+    """`{auth provider: {action: rig-run verb}}` of every account the registry connects by a sign-in (`provider_map.signin`: `adapter.signin`'s
+    `auth_provider` and `verbs`); {} when the registry cannot be read (then nothing is allowed). The providers and the verbs are registry data,
+    never written here: deriving a verb from the action is the bug rig-panel-75 shipped (`login` sent to a tool that only knows `start`)."""
     for base in ("/usr/local/lib/free-llm", "/etc/litellm", os.path.join(os.path.dirname(os.path.abspath(__file__)))):
         if os.path.isfile(os.path.join(base, "provider_map.py")) and base not in sys.path:
             sys.path.insert(0, base)
     try:
         import provider_map
-        return tuple(sorted({provider_map.signin(entry).get("auth_provider") for entry in provider_map.load().entries} - {None, ""}))
+        out = {}
+        for entry in provider_map.load().entries:
+            flow = provider_map.signin(entry)
+            if flow:
+                out[flow["auth_provider"]] = {action: str(verb) for action, verb in (flow.get("verbs") or {}).items() if action in ACTIONS and verb}
+        return out
     except Exception:                                              # noqa: BLE001 - no registry is no sign-in, never a guessed one
-        return ()
+        return {}
+
+
+def signin_accounts():
+    """The auth providers the registry signs in, sorted."""
+    return tuple(sorted(signin_flows()))
 
 
 # Every command line this process can produce: an exact-match lookup of (action, auth provider), the provider one the registry names. Not a
 # template and not a join applied to caller input - the table is built once at start, from data the caller does not touch.
-COMMANDS = {(action, account): [DISPATCH, verb, account] for account in signin_accounts() for action, verb in RUN_VERBS.items()}
+COMMANDS = {(action, account): [DISPATCH, verb, account] for account, verbs in signin_flows().items() for action, verb in verbs.items()}
 
 # `start` requests a device code over the network before it answers; the other two read and delete local
 # files. Both are well under systemd's own patience and under the panel's.
