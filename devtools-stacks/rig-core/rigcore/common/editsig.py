@@ -59,8 +59,25 @@ def update_store(folder, name, change):
     return bool(changed)
 
 
+_READ = {}      # path -> (inode, mtime_ns, size, store): the last parse of a store; the panel asks for it once per task (552 parses in one cold `/api/now`, 2026-11-10)
+
+
 def read_sig_store(folder, name=SIGS_FILE):
-    return _fs.read_status(os.path.join(folder, name), {}, dict)[0]
+    """The store as a dict, parsed again only when the file changed (a writer replaces the file, so its inode and mtime move). The dict is shared: read it, never change it."""
+    path = os.path.join(folder, name)
+    try:
+        seen = os.stat(path)
+        stamp = (seen.st_ino, seen.st_mtime_ns, seen.st_size)
+    except OSError:
+        _READ.pop(path, None)
+        return _fs.read_status(path, {}, dict)[0]
+    hit = _READ.get(path)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    value, status = _fs.read_status(path, {}, dict)
+    if status == "ok":
+        _READ[path] = (stamp, value)
+    return value
 
 
 def sig_key(project, task):

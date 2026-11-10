@@ -3278,4 +3278,11 @@ if __name__ == "__main__":
     if _rigcore_packforms is not None:         # a toolchain pack's sandbox check followed while no page looks, so its card reaches the inbox
         threading.Thread(target=_rigcore_packforms.pack_poll_loop, daemon=True, name="pack-checks").start()
     _nudge.serve_nudges_here()                  # this process owns the dispatcher unit: its own events schedule a pass directly
+
+    def _warm_now():                            # the Now answer is built before the first page asks (a cold build was 6-70 s after every restart; the badges of every page ask for it)
+        try:
+            panel_now()
+        except Exception as error:              # noqa: BLE001 - a failed warm-up costs the first caller the build it would have paid anyway
+            print("warm-up of /api/now failed: %s" % str(error)[:120], flush=True)
+    threading.Thread(target=_warm_now, daemon=True, name="warm-now").start()
     PanelServer(("0.0.0.0", PORT), Handler).serve_forever()

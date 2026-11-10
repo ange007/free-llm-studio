@@ -175,7 +175,7 @@ def fold_continuation(parent, item):
 # dd27b3bd (conversation deleted 2026-09-27) over 40b95573, the room that had actually continued
 # vicus-web-50's branch that same day (actions.log: "room branch continues prior attempt", 40b95573,
 # "continuing vicus-web-50's own branch (previous attempt dd27b3bd)").
-def _reidentify_to_latest_attempt(card, latest=None):
+def _reidentify_to_latest_attempt(card, latest=None, rows=None):
     """Mutates `card` in place: if `latest_attempt()` - one rule, shared with the container's own
     gate/regate/automerge, for "which attempt of this task is current" - names a *different* room
     still holding this same branch, the card's own identity fields are swapped to that room's, so
@@ -202,7 +202,8 @@ def _reidentify_to_latest_attempt(card, latest=None):
         return
     if card["cid"].startswith(recommended_cid) or recommended_cid.startswith(card["cid"][:8]):
         return                                                      # already the latest attempt
-    rows = _legacy_panel.raw_rows()
+    if rows is None:                                                # `tasks()` hands over the rows it read: one read per list, not one per card
+        rows = _legacy_panel.raw_rows()
     hit = [args for args in rows if args[0].startswith(recommended_cid)]
     if not hit:
         return
@@ -284,7 +285,7 @@ def tasks():
             card["verdict"] = verdicts[0]["verdict"]
         project = (card["projects"] or [""])[0]
         _taskrelations.attach_task_relations(card, project)
-        _reidentify_to_latest_attempt(card, latest_by_task)
+        _reidentify_to_latest_attempt(card, latest_by_task, rows)
         dash_row = dash_by_cid.get(card["cid"]) or {}
         refresh_live_status(card, dash_row)
         card["active"] = _places.epoch(dash_row.get("updated")) or 0.0     # the canvas's last activity of the room (`replaced_by_newer`)
