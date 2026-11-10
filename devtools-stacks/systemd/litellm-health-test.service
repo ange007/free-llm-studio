@@ -1,0 +1,25 @@
+[Unit]
+Description=Test LiteLLM with its own health-check routing (127.0.0.1:4001, no client; stage s3 measurement)
+Documentation=file:///usr/local/bin/litellm-health-test
+After=network-online.target litellm.service
+Wants=network-online.target
+
+[Service]
+Environment=PYTHONPATH=/etc/litellm
+Environment=LITELLM_BIN=/root/.local/bin/litellm
+EnvironmentFile=-/etc/default/litellm
+EnvironmentFile=/etc/litellm/.env
+# The live gateway's config with the two health flags on and only the lane heads and first fallbacks checked, written by the planner's own writer.
+ExecStartPre=/usr/local/bin/litellm-health-test config
+# No DATABASE_URL, no STORE_MODEL_IN_DB: no spend log of its own and no model store to reconcile against the live one's. Loopback only.
+ExecStart=/usr/bin/env -u DATABASE_URL -u STORE_MODEL_IN_DB ${LITELLM_BIN} --config /etc/litellm/config.healthtest.yaml --port 4001 --host 127.0.0.1
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=20
+# Measured 2026-11-11: ~0.8 GB resident with 162 rows. Beside the live gateway (its own cap is 4608M, its memory-watch reloads at 3226M) on a 6000 MB box.
+MemoryMax=1200M
+MemorySwapMax=0
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Once per health cycle of the test gateway
+
+[Timer]
+# The test gateway checks every 3600 s and a cycle takes about a minute, so a cycle comes every ~3660 s: a record every 3720 s never reads one cycle
+# twice (a cycle read late is read; one now and then is skipped, and the next record's window still covers the time between).
+OnBootSec=10min
+OnUnitActiveSec=3720s
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
