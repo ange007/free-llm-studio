@@ -52,6 +52,7 @@ def _cap(attempts):
     return conftest.load_symbols_from_script(
         DAILY_CAP, ["owner_cap_reason", "owner_cap_pauses"],
         extra_globals={"io": _FakeIO(), "provider_map": _Map, "outcomes_today": lambda: attempts,
+                       "_provider_of": lambda route: route.partition("/")[0],      # the route's own named prefix (core `identity.of_route`)
                        "lane_policy": _load_lane_policy(), "day_window": _load_day_window()})
 
 

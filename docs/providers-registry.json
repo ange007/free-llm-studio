@@ -205,7 +205,7 @@
         "calendar": "day"
        },
        "free_only": true,
-       "spent_words": "free-models-per-day"
+       "spent_words": "free-models-per-day|openrouter_free_tier_daily"
       },
       {
        "kind": "credit",
@@ -221,7 +221,8 @@
        "hold": false
       }
      ]
-    }
+    },
+    "key_check": "https://openrouter.ai/api/v1/auth/key"
    },
    "api_base": "https://openrouter.ai/api/v1",
    "free": true,
@@ -240,7 +241,8 @@
    "access_source": "measured: the `:free` basket answers without a balance; a one-time top-up of 10 USD raises the free models from 50 to 1000 requests a day (openrouter.ai/docs/limits) - already spent on our key, so the live band reads 1000",
    "free_tier": {
     "models": [
-     "*:free"
+     "*:free",
+     "free"
     ],
     "limits": {
      "rpm": 20,
@@ -281,7 +283,8 @@
     "kinds": {
      "free": "free[_-]?tier",
      "paid": "paid[_-]?tier"
-    }
+    },
+    "openai_base": "https://generativelanguage.googleapis.com/v1beta/openai"
    },
    "free": true,
    "installed": true,
@@ -347,6 +350,11 @@
        "period_days": 30
       }
      ]
+    },
+    "body": {
+     "prompt_cache_key": "room",
+     "empty_assistant_turn": "fix",
+     "source": "measured on the gateway against api.mistral.ai, 2026-10-03: a stable prefix hit 0-20% of the cache without prompt_cache_key and 99% with the room id as the key; an assistant turn with neither text nor a tool call answers 400 (content \"\", null, or \"\" with tool_calls []), a single space answers 200"
     }
    },
    "api_base": "https://api.mistral.ai/v1",
@@ -423,7 +431,8 @@
     },
     "env_alias": [
      "OLLAMA_API_BASE"
-    ]
+    ],
+    "openai_base": "http://127.0.0.1:11434/v1"
    },
    "free": true,
    "installed": true,
@@ -1951,6 +1960,14 @@
        "plan_default_unknown": 200
       }
      ]
+    },
+    "signin": {
+     "auth_provider": "github_copilot",
+     "verbs": {
+      "start": "copilot-login",
+      "forget": "copilot-forget",
+      "status": "status"
+     }
     }
    },
    "api_base": "https://api.githubcopilot.com",
@@ -2009,7 +2026,17 @@
    ],
    "key_how": "There is no key and no CLI. LiteLLM's own `chatgpt` provider performs GitHub-style OAuth device-code sign-in itself: it prints a URL and a one-time code, stores the credential on the gateway host under `~/.config/litellm/chatgpt/auth.json` (`CHATGPT_TOKEN_DIR`, `CHATGPT_AUTH_FILE` override it) and refreshes it afterwards with a refresh-token grant. An active ChatGPT plan on that account is what decides whether it answers.",
    "route": "from_litellm",
-   "route_source": "derived 2026-09-14 from LiteLLM's model map; `provider-audit` re-checks it against the installed package on the gateway"
+   "route_source": "derived 2026-09-14 from LiteLLM's model map; `provider-audit` re-checks it against the installed package on the gateway",
+   "adapter": {
+    "signin": {
+     "auth_provider": "chatgpt",
+     "verbs": {
+      "start": "copilot-login",
+      "forget": "copilot-forget",
+      "status": "status"
+     }
+    }
+   }
   },
   {
    "id": "azure_openai",
@@ -2480,5 +2507,12 @@
    "colour": "warn",
    "note": "nobody publishes what it costs; treated as paid until one measured window says otherwise, because a wrong `free` sends traffic at a paywall"
   }
- }
+ },
+ "model_quirks": [
+  {
+   "pattern": "nemotron",
+   "strip": "preamble",
+   "source": "measured 2026-09-27: a nemotron head answered 'Reply with exactly: OK' with a prose reasoning preamble and no tag; chat_template_kwargs.thinking=false (the vLLM/NIM family's switch) stops it"
+  }
+ ]
 }

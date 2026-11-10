@@ -155,7 +155,7 @@ def test_the_gate_names_providers_through_the_registry(tmp_path, monkeypatch):
                                     ("openrouter/qwen/x:free", {}, "openrouter"), ("mistral/codestral", {}, "mistral"),
                                     ("groq/llama", {}, "groq"), ("ollama_chat/qwen3:4b", {}, "ollama_chat"),
                                     ("openai/glm", {"api_base": "https://opencode.ai/inference/go/openai/v1"}, "opencode-go"),
-                                    ("openai/x", {"api_base": "https://unknown.example/v1"}, "openai")):
+                                    ("openai/x", {"api_base": "https://unknown.example/v1"}, "")):    # a generic prefix nobody proves names nobody
         assert module.provider_of(_dep(route, **params))[0] == provider, route
     assert module.provider_of(cf)[0] == "cloudflare"
     assert module._name("nim") == "nvidia_nim" and module._name("openrouter-free") == "openrouter"

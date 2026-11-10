@@ -79,7 +79,7 @@ def callers(rig, gateway, monkeypatch):
         "PROBE_TOKENS": 0, "gateway_store": tool_probe.gateway_store})
     ns_repair = conftest.load_symbols_from_script(REPAIR, names=["probe", "why_refused"], extra_globals={
         "tool_probe": tool_probe, "CONFIG": rig["config"], "POLICY": rig["policy"], "PROXY": "http://proxy.test",
-        "LAST_REFUSAL": {}, "re": __import__("re"), "time": time, "gateway_store": tool_probe.gateway_store})
+        "LAST_REFUSAL": {}, "re": __import__("re"), "time": time, "gateway_store": tool_probe.gateway_store, "provider_map": tool_probe.provider_map})
 
     def guard(lane, patience=None):
         return ns_guard["probe"](lane, "k")
