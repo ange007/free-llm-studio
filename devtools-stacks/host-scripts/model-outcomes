@@ -512,14 +512,10 @@ def spend_fetch(days=SPEND_DAYS_ALL):
 
 
 def store_key(spend_row):
-    """The key the planner reads a route's rooms by: `provider_map.store_key` of the call's route and address (`<store name>|<deployment key>`, the
-    account the address proves - two providers serving one route string are two keys), else None (no provider proven: the route as written stays the key,
-    never a guess). Without the gateway library on this host, None."""
-    try:
-        import provider_map
-        return provider_map.store_key({"model": spend_row.get("served") or "", "api_base": spend_row.get("base") or ""})
-    except Exception:                                              # noqa: BLE001 - the legacy key, as before
-        return None
+    """The key the planner reads a route's rooms by: the call's store key `room-failures` worked out (`provider_map.store_key` of its route and
+    address: `<store name>|<deployment key>`, two providers serving one route string are two keys), else None (no provider proven: the route as
+    written stays the key, never a guess)."""
+    return spend_row.get("key") or None
 
 
 def spend_deployment(spend_row):

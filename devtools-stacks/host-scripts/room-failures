@@ -266,6 +266,22 @@ SPEND_COLUMNS = ("start_us", "model_group", "model", "prompt_tokens", "model_id"
 SPEND_MAX_DAYS = 30                                                # the log keeps 30 days; the narrow route serves at most 31
 
 
+def store_key_of(served, api_base):
+    """The key the planner reads a call's deployment by (`provider_map.store_key`: the account the address proves and the id, never the address
+    itself - an endpoint can carry a key in its query), or "" when no provider is proven or the gateway library is not on this host."""
+    try:
+        if not os.environ.get("PROVIDER_REGISTRY"):              # this host has no registry of its own: the gateway's merged copy, carried to the mirror
+            import rigcore.common.config as _config
+            import rigcore.panel.carried_registry as _carried
+            carried = _carried.carried_path(_config.litellm_mirror())
+            if os.path.isfile(carried):
+                os.environ["PROVIDER_REGISTRY"] = carried
+        import provider_map
+        return provider_map.store_key({"model": str(served or ""), "api_base": str(api_base or "")}) or ""
+    except Exception:                                              # noqa: BLE001 - the route as written stays the key, never a guess
+        return ""
+
+
 def spend_row(row):
     """One spend row of `spend_window` (SPEND_COLUMNS) trimmed to the fields used here."""
     info = row.get("error_information") or {}
@@ -274,7 +290,7 @@ def spend_row(row):
     return {
         "t": when, "group": row.get("model_group") or row.get("model") or "",
         "served": row.get("model") or "", "in": int(row.get("prompt_tokens") or 0),
-        "mid": str(row.get("model_id") or ""), "host": host_of(row.get("api_base")), "base": str(row.get("api_base") or ""),
+        "mid": str(row.get("model_id") or ""), "host": host_of(row.get("api_base")), "key": store_key_of(row.get("model"), row.get("api_base")),
         "out": int(row.get("completion_tokens") or 0),
         "ok": str(row.get("status") or "").lower() != "failure",
         "err": str(info.get("error_class") or "")[:60],

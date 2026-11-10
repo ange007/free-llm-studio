@@ -113,7 +113,7 @@ def old_fetch_spend(module, call, alias, days):
             rows.append({
                 "t": row.get("startTime"), "group": row.get("model_group") or row.get("model") or "",
                 "served": row.get("model") or "", "in": int(row.get("prompt_tokens") or 0),
-                "mid": str(row.get("model_id") or ""), "host": module.host_of(row.get("api_base")), "base": str(row.get("api_base") or ""),
+                "mid": str(row.get("model_id") or ""), "host": module.host_of(row.get("api_base")), "key": module.store_key_of(row.get("model"), row.get("api_base")),
                 "out": int(row.get("completion_tokens") or 0),
                 "ok": str(meta.get("status") or "").lower() != "failure",
                 "err": str(info.get("error_class") or "")[:60],

@@ -100,9 +100,9 @@ def test_a_call_is_filed_under_the_deployment_its_address_proves_not_the_route_s
     module.spend_deployment = lambda r: r["served"]
     module.spend_time = lambda r: 1.0
     route = provider_map.route_prefix("hetzner") + "Qwen/Qwen3.8-27B"
-    rows = [{"served": route, "base": provider_map.base_of("hetzner"), "group": "code", "in": 1, "out": 1, "ok": True},
-            {"served": route, "base": provider_map.base_of("modelscope"), "group": "code-fb1", "in": 1, "out": 1, "ok": True},
-            {"served": "p/x", "base": "", "group": "code", "in": 1, "out": 1, "ok": True}]
     keys = [provider_map.store_key({"model": route, "api_base": provider_map.base_of(name)}) for name in ("hetzner", "modelscope")]
     assert None not in keys and keys[0] != keys[1], keys
+    rows = [{"served": route, "key": keys[0], "group": "code", "in": 1, "out": 1, "ok": True},      # room-failures' spend row carries the key
+            {"served": route, "key": keys[1], "group": "code-fb1", "in": 1, "out": 1, "ok": True},
+            {"served": "p/x", "key": "", "group": "code", "in": 1, "out": 1, "ok": True}]
     assert module.usage_entry_from_spend(rows)["routes"] == {"code": {keys[0]: 1, keys[1]: 1, "p/x": 1}}
