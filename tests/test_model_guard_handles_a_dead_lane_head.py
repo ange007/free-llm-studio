@@ -59,10 +59,10 @@ def _run_main(monkeypatch, tmp_path, rows, finish_after_replan):
         "AGENT_REQUEST_TOKENS": 1000, "floors": lambda: {}, "os": os, "sys": sys,
     })
     import argparse
-    import fcntl
+    import filestore
     import io
     import time
-    ns.update({"argparse": argparse, "fcntl": fcntl, "io": io, "time": time})
+    ns.update({"argparse": argparse, "fs": filestore, "io": io, "time": time})
     monkeypatch.setattr(sys, "argv", ["model-guard"])
     try:
         ns["main"]()

@@ -23,7 +23,7 @@ _BY_FILE = {
     "model-catalog": (("ollama",), "the local runtime's own lister (its tags, then each model's `/api/show`): every other account is listed by the registry's "
                                     "listing description (provider-map s07, 2026-11-10)"),
     "model-bootstrap": (("ollama",), "a local-basket test (lines 179, 306): to be asked of `provider_map.is_local`"),
-    "model-setup": (("google", "groq", "mistral", "nim", "ollama", "openrouter"), "the setup wizard's basket tables (lines 120, 326, 340): " + _BASKET_TABLES),
+    "model-setup": (("ollama",), "the local runtime's own model list (`ollama list` over its tags endpoint): the wizard's services, labels and limits are the registry's (provider-map s07, 2026-11-10)"),
     "llm-verify": (("gemini", "mistral"), _BASKET_TABLES),
     "copilot-signin": (("chatgpt", "github_copilot"), "the sign-in flow of two providers: `adapter.signin` (provider-map s08)"),
     "modelplan/settings.py": (("cohere", "google", "openai", "xai", "zai"), "INDEX_VENDORS: vendor namespaces of a model id, rating data, not providers"),

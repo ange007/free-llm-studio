@@ -70,7 +70,7 @@ class World:
             world.said.append(str(text))
 
         ns = conftest.load_symbols_from_script(MODEL_REPAIR, names=SYMBOLS, extra_globals={
-            "__doc__": "model-repair test", "argparse": __import__("argparse"), "fcntl": __import__("fcntl"),
+            "__doc__": "model-repair test", "argparse": __import__("argparse"), "fs": __import__("filestore"),
             "re": __import__("re"), "time": __import__("time"),
             "LOCK": str(world.tmp_path / "lock"), "CONFIG": "", "SNAPSHOT": "",
             "gateway_store": Store, "tool_probe": Probe,

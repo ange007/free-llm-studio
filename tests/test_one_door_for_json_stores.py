@@ -30,16 +30,11 @@ posix_only = pytest.mark.skipif(os.name == "nt", reason="flock and file modes: t
 # wait for the shared `rigcore` file store). Remove a line when its file stops writing.
 ALLOWED = {
     "copilot-signin": "the vendor client's own token files (access token, api key) and its sign-in state under /var/lib/litellm-signin",
-    "litellm-engine-watch": "a diagnostic report of the engine, written for a human, not a store anything reads back",
     "identity-shadow": "its --json report under /tmp, written for the operator, not a store anything reads back",
     "litellm-local-fixes": "patches the installed litellm package source (a backup and an atomic swap of THAT file)",
-    "model-catalog": "the daily download cache of two public price catalogs under /etc/litellm/cache",
-    "modelplan/write.py": "config.yaml.proposed: the preview of the config a --dry-run would write (gateway_store owns the config itself)",
-    "caller_classes.py": "the install-time `--migrate` of hooks.env and the policy: a one-off translation of the two settings it replaced, run by install.sh (this rig ships the migrated hooks.env, so it finds nothing to write)",
     "model-plan-replay": "every write lands in its own scratch directory (a Python audit hook refuses any other); the replay stages copies of the stores there",
     "model-score": "the throw-away JavaScript case it runs under /tmp",
     "oh-model-bench": "the throw-away JavaScript case it runs under /tmp",
-    "provider-apply": "/etc/litellm/.env, and the request/result files of the provider inbox under /var/lib/provider-requests",
     "rig-notify": "multi-host (109, 104, serv1): waits for rigcore's file store; its notices.jsonl has its own lock and trim",
     "rig-unit-failed": "multi-host: waits for rigcore's file store",
 }
