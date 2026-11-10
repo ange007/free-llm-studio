@@ -1139,6 +1139,15 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   exhausted a lane is `Who.lane`: its own row by error class, never a provider. Every reader (`model-reliability`, `model-usage-json`, `model-health`,
   `llm-stats`, `provider-state`, `identity-shadow`, and any new one) asks it; the core's `tests/spend-row-identity.py` fails when another file names the
   column. A rig-side reader of the spend log does the same through `identity`, and never decides a provider from a raw field.
+- "Is this row free" is ONE answer (standing rule, 2026-11-10): core `identity.price_class` (a deployment: the planner's stamp `model_info.price_class`),
+  read through `provider_map.row_price_class` / `entry_price_class` or `modelplan.quota.row_class`; the lanes' free/paid key and a spent window's scope
+  read `identity.costs_nothing` (free, or an included row its subscription rates at nothing: Copilot's 0x models are `included`, owner 2026-11-10).
+  No tool tests a `:free` suffix, a vendor marker or a zero cost by itself; the core's `tests/spend-row-identity.py` fails on a new reader of a row's
+  free flag and on a deleted free rule coming back.
+- A store or a live chain files a deployment under ONE key (standing rule, 2026-11-10): `identity.store_key` (`<store name>|<deployment key>`, the
+  account the address proves), never a route string two providers share; an address no entry proves keeps the route, never a guess. A reader takes the
+  store key first and a legacy route while a store still holds one (`limits.store_keys`). A provider's model listing is registry data
+  (`adapter.listing`, `provider_map.listing`, `listing_price.listed_items`): a tool holds no parser of one provider's listing.
 - Rollback: `git revert` the step 2 commit puts the copies back (they equal `core/`), then `rig/rig-ship <revert sha>`: every restored file
   has its twin, so it reads `already`. Restore the old `rig-carry-tools` on serv1 by shipping the revert.
 
