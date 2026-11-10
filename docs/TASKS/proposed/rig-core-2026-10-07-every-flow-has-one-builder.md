@@ -278,3 +278,12 @@ Steps 0-5 are in code; 6 (brief and goal), 7 (sub-agents) and 8 (strict guard, b
 ## Triage note (2026-10-13)
 
 Scope narrowed by the verifier (2026-10-13): steps 1-5 are done (4a43fca8 (archive: «rooms: one builder, one lane owner, one key and one spend header for…»), 21c72db1 (archive: «config: one resolver, one name per setting…»), ede8175d (archive: «tests: flow-builders ratchet guard (create bodies, spend headers…»)). Steps 6-8 were never started: `worker_brief` is still in review-server:4049 (step 6); both `devtools-stacks/oh-subagents/` and `devtools-stacks/openhands/oh-subagents/` exist (step 7); tests/flow-builders-ratchet.json still counts 4 create sites in dispatch.py, 2 in canvas.py and 1 in lanes.py, so the guard is not strict with baseline 0 (step 8). Acceptance '1 production create site' is unmet.
+
+## Progress (2026-11-10)
+
+`dispatch.switch_llm(cid, llm, post)` is the one switch_llm request; `provision_room` and both branches of `switch_profile` build their LLM
+object and post it there (`flow-builders-ratchet.json` dispatch.py 4 -> 2: the one create body and that one switch). The one production
+create site already holds (`dispatch.py`; `canvas.py`'s two hits are the sandbox GET/POST helpers, `lanes.py` a docstring, `rig-update` the
+smoke test). Still open: step 6 (`panel.brief.worker_brief` beside `prompts`), step 7 (`openhands/oh-subagents/` is written by
+`stacks-backup` from the live `/root/oh-subagents` and read by `oh-provision`, so dropping the twin needs the direction of that flow
+decided first), step 8 (strict guard).

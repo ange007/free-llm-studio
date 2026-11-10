@@ -814,6 +814,12 @@ def room_reader_of(cid):
     return found if isinstance(found, dict) else None
 
 
+def switch_llm(cid, llm, post=None):
+    """THE one `switch_llm` request of a room (`flow-builders-ratchet`: one route, one body shape `{"llm": ...}`); every switch builds its
+    LLM object and posts it here."""
+    return (post or _canvas.oh_post)("/conversations/%s/switch_llm" % cid, {"llm": llm})
+
+
 def provision_room(cid, lane="", task="", project="", keys=None, key_required=False, get=None, post=None, verify_landed=False):
     """Put a created, idle room on its lane, under its own gateway key, with the rig's spend header - before its first model call.
 
@@ -863,7 +869,7 @@ def provision_room(cid, lane="", task="", project="", keys=None, key_required=Fa
     llm["extra_headers"] = dict(llm.get("extra_headers") or {}, **_gateway.spend_metadata(CALLER_ROOM, room=cid, task=task, project=project,
                                                                                          reader=room_reader_of(cid)))
     try:
-        post("/conversations/%s/switch_llm" % cid, {"llm": llm})
+        switch_llm(cid, llm, post)
         if verify_landed:
             landed = (((get("/conversations/" + str(cid)) or {}).get("agent") or {}).get("llm")) or {}
             if landed.get("usage_id") != llm["usage_id"] or not (landed.get("extra_headers") or {}).get("x-litellm-spend-logs-metadata"):
@@ -1509,14 +1515,13 @@ def switch_profile(cid, name, rung="", key=None):
                                % RUNG_KEY_PROFILE)
         if not _config.LITELLM_URL:
             raise RuntimeError("LITELLM_URL is not set - switching the model through the Canvas is impossible without it")
-        return _canvas.oh_post("/conversations/%s/switch_llm" % cid,
-                       {"llm": {"model": _ladder.lane_model("", name),
+        return switch_llm(cid, {"model": _ladder.lane_model("", name),
                                 "base_url": _config.LITELLM_URL,
                                 "api_key": key,
                                 "usage_id": switch_usage_id(name, rung or "ladder"),
                                 "extra_headers": _gateway.spend_metadata("ladder-last-chance", room=cid,
                                                                          rung=rung or "ladder"),
-                                **sdk_llm_patience()}})
+                                **sdk_llm_patience()})
     if _backend.is_canvas() and not _config.LITELLM_URL:
         raise RuntimeError("LITELLM_URL is not set - switching the model through the Canvas is impossible without it")
     timeout = _gateway.lane_timeout(name)          # once per switch: the registry id and the body must carry the same number
@@ -1530,13 +1535,12 @@ def switch_profile(cid, name, rung="", key=None):
         # it still switches on the shared one - unchanged behaviour, and its rows still name it
         # through `extra_headers`.
         key = room_key_for(cid) or key or _config.LITELLM_KEY
-        return _canvas.oh_post("/conversations/%s/switch_llm" % cid,
-                       {"llm": {"model": _ladder.lane_model("", name),
+        return switch_llm(cid, {"model": _ladder.lane_model("", name),
                                 "base_url": _config.LITELLM_URL,
                                 "api_key": key,
                                 "usage_id": switch_usage_id(name, _rung_tag(timeout)),
                                 "extra_headers": _gateway.spend_metadata("bridge-tier", room=cid, reader=room_reader_of(cid)),
-                                **sdk_llm_patience(name, timeout)}})
+                                **sdk_llm_patience(name, timeout)})
     return _canvas.oh_post("/app-conversations/%s/switch_profile" % cid, {"profile_name": name})
 
 # -- the client tool the agent asks the owner through, moved here from bridge.py
@@ -1598,4 +1602,4 @@ def arm_conversation(cid):
         return False
 
 
-__all__ = ['AGENT_PROFILES_TTL', 'ALWAYS_TOOLS', 'ASK_TOOL', 'ASK_TOOL_NAMES', 'ASK_TOOL_SPEC', 'CONFIRM_POLICY', 'FERNET_PREFIX', 'RESOLVER_PROFILE', 'REVIEWER_PROFILE', 'ROLE_PROFILES', 'ROOM_KEY_PROFILE', 'RUNG_KEY_PROFILE', 'SECURITY_ANALYZER', 'TOOL_PROFILES', '_VISUAL_WORDS', '_profile_for', 'agent_profile_id', 'arm_conversation', 'canvas_agent_definitions', 'canvas_agent_settings', 'canvas_hooks', 'canvas_secrets', 'canvas_working_dir', 'chat_room', 'heir_profile', 'mcp_tools_missing', 'narrow_serverkit_url', 'pick_profile', 'profile_room_llm', 'profiles', 'projects_taken', 'push_secrets', 'queue_task', 'room_key_for', 'room_profile', 'rung_key_for', 'sdk_llm_patience', 'settings_mcp_servers', 'start_conversation', 'starting_instruction', 'switch_profile', 'switch_usage_id']
+__all__ = ['AGENT_PROFILES_TTL', 'ALWAYS_TOOLS', 'ASK_TOOL', 'ASK_TOOL_NAMES', 'ASK_TOOL_SPEC', 'CONFIRM_POLICY', 'FERNET_PREFIX', 'RESOLVER_PROFILE', 'REVIEWER_PROFILE', 'ROLE_PROFILES', 'ROOM_KEY_PROFILE', 'RUNG_KEY_PROFILE', 'SECURITY_ANALYZER', 'TOOL_PROFILES', '_VISUAL_WORDS', '_profile_for', 'agent_profile_id', 'arm_conversation', 'canvas_agent_definitions', 'canvas_agent_settings', 'canvas_hooks', 'canvas_secrets', 'canvas_working_dir', 'chat_room', 'heir_profile', 'mcp_tools_missing', 'narrow_serverkit_url', 'pick_profile', 'profile_room_llm', 'profiles', 'projects_taken', 'push_secrets', 'queue_task', 'room_key_for', 'room_profile', 'rung_key_for', 'sdk_llm_patience', 'settings_mcp_servers', 'start_conversation', 'starting_instruction', 'switch_llm', 'switch_profile', 'switch_usage_id']

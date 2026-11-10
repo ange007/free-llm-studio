@@ -3,7 +3,7 @@
 "create": {
 "devtools-stacks/host-scripts/rig-update": 1,
 "devtools-stacks/rig-core/rigcore/canvas.py": 2,
-"devtools-stacks/rig-core/rigcore/dispatch.py": 4,
+"devtools-stacks/rig-core/rigcore/dispatch.py": 2,
 "devtools-stacks/rig-core/rigcore/lanes.py": 1
 },
 "env_conf_key": {
@@ -42,5 +42,5 @@
 "devtools-stacks/snippet-mcp/write_code.py": 1
 }
 },
-"total": 43
+"total": 41
 }
