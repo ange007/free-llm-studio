@@ -319,7 +319,7 @@ def test_a_red_with_no_readable_failing_id_is_unverified_not_red(bridge, world):
     one = rec["libraries"]["libs/@foundation"]["consumers"]["kontrl"]
     assert one["state"] == "unverified" and one["line"].startswith("unit: ") and "typecheck: green" in one["line"] and "TS" not in one["line"]
     assert rec["state"] == "unverified"
-    assert not [a for a in world.asked if a[:3] == ("kontrl", "unit", "")], "an unreadable red needs no base run: it is no verdict either way"
+    assert [a for a in world.asked if a[:3] == ("kontrl", "unit", "")], "an unreadable red is read on the base too (a green base leaves it unverified)"
 
 
 def test_the_record_keeps_head_and_base_per_suite(bridge, world):

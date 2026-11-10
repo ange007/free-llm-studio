@@ -799,5 +799,6 @@
  "gate.consumers.base_unread": "red ({line}) and the same suite on the canonical library could not be read",
  "gate.consumers.red_unreadable": "{line} - but the report names no failing test (a crash before any test, or a script that stopped): not a verdict",
  "gate.consumers.red_on_base": "{count} failure(s), all red on the canonical library too",
+ "gate.consumers.unreadable_on_base": "{line} with no readable failing test - the same on the canonical library (same exit, no fewer tests passed): not the branch's",
  "gate.consumers.conflict": "the branch does not merge into its target - consumers not measured"
 }

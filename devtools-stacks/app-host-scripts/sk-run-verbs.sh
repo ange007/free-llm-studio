@@ -270,11 +270,12 @@ lib_overlay_setup() {
   lb_at="$(tool_workdir "$lb_name")"
   lb_canon="$(app_source "$lb_name")"
   lb_file="$(mktemp "${TMPDIR:-/tmp}/sk-lib-overlay.XXXXXX")" || deny "cannot make the overlay file"
-  trap 'rm -f "$lb_file"' EXIT
+  SK_TMP_FILES="${SK_TMP_FILES:-} $lb_file"
+  trap 'rm -f $SK_TMP_FILES' EXIT
   { echo "services:"; echo "  app:"; echo "    volumes:"; echo "      - \"$lb_real:$lb_at\""; } > "$lb_file"
   lb_has_nm=""
   for lb_nm in "$lb_canon/node_modules" "$lb_canon"/*/node_modules; do
-    [ -d "$lb_nm" ] || continue
+    [ -n "$(ls -A "$lb_nm" 2>/dev/null)" ] || continue          # an empty directory is no install (vue-edit-form-inputs' canonical one, 2026-11-10)
     lb_rel="${lb_nm#"$lb_canon"/}"; lb_up="$(dirname "$lb_rel")"; [ "$lb_up" = . ] && lb_up=""
     lib_lock_agrees "$lb_name" "$lb_up" "$lb_canon" "$lb_real"
     echo "      - \"$lb_nm:$lb_at/$lb_rel:ro\"" >> "$lb_file"
@@ -299,6 +300,51 @@ lib_overlay_setup() {
     deny "override not effective: the $app container does not see the tree $lb_real at $lb_at - the consumer would be measured against the canonical library, which proves nothing"
   LIB_PROBE_LINE="CONSUMER_PROBE:ok library=$lb_name at=$lb_at tree=$lb_key"
   log "lib overlay app=$app library=$lb_name tree=$lb_real"
+}
+
+# An application's node test run (`npm test`, `unit`, a built-in suite rewritten to one) sees each library as the library's own runs do
+# (tool_mounts): a canonical library checkout that keeps no install of its own (no node_modules, or an empty one) gets its `nodedeps_<name>`
+# volume, read-only, with a tmpfs over its vite cache. 2026-11-10: kontrl's unit runs vue-edit-form-inputs' own suite (`npm test --prefix
+# ../components/vue-edit-form-inputs`), whose canonical node_modules is an empty directory: its config did not load, exit 1 and no test named,
+# on the base and with every branch. The library a consumer check mounts (lib_overlay_setup) is that function's, not this one's.
+app_lib_deps_setup() {
+  [ "$APP_KIND" = application ] || return 0
+  case "$verb" in npm) [ "${arg:-test}" != build ] || return 0 ;; unit) : ;; *) return 0 ;; esac
+  ad_skip="${LIB_SPEC#*:}"; [ -n "$LIB_SPEC" ] || ad_skip=""
+  ad_mounts=""; ad_tmpfs=""; ad_vols=""
+  for ad_root in components libs; do
+    for ad_dir in "$PROJECTS"/$ad_root/*/; do
+      ad_pkg="$(basename "$ad_dir")"
+      [ -f "$ad_dir/package.json" ] && [ "$ad_pkg" != "$ad_skip" ] || continue
+      case "${ad_pkg#@}" in ""|*[!a-zA-Z0-9._-]*) continue ;; esac
+      [ -z "$(ls -A "$ad_dir/node_modules" 2>/dev/null)" ] || continue          # the checkout's own install stands
+      ad_vol="$(dep_volume "$ad_pkg")"
+      docker volume inspect "$ad_vol" >/dev/null 2>&1 || continue
+      ad_mounts="$ad_mounts      - \"$ad_vol:/$ad_root/$ad_pkg/node_modules:ro\"
+"
+      ad_vols="$ad_vols  $ad_vol:
+    external: true
+"
+      ad_mp="$(docker volume inspect -f '{{.Mountpoint}}' "$ad_vol" 2>/dev/null)"
+      if [ -n "$ad_mp" ] && [ -d "$ad_mp" ]; then
+        # a suite writes vite's cache at start; a read-only volume answers EROFS (vite_cache_tmpfs): an empty .vite to lay a tmpfs on
+        mkdir -p "$ad_mp/.vite" 2>/dev/null && [ ! -L "$ad_mp/.vite" ] && ad_tmpfs="$ad_tmpfs      - /$ad_root/$ad_pkg/node_modules/.vite
+"
+        ad_had="$(cat "$ad_mp/.sk-lock-sha" 2>/dev/null)"; ad_want="$(lock_sha "$ad_dir/package-lock.json")"
+        [ -z "$ad_want" ] || [ "$ad_had" = "$ad_want" ] ||
+          echo "NOTE: $ad_root/$ad_pkg's volume $ad_vol was not installed from its current package-lock.json - mounted as it is; a run of $ad_pkg's own suite refreshes it"
+      fi
+    done
+  done
+  [ -n "$ad_mounts" ] || return 0
+  ad_file="$(mktemp "${TMPDIR:-/tmp}/sk-lib-deps.XXXXXX")" || deny "cannot make the library dependencies file"
+  SK_TMP_FILES="${SK_TMP_FILES:-} $ad_file"
+  trap 'rm -f $SK_TMP_FILES' EXIT
+  { printf 'services:\n  app:\n    volumes:\n%s' "$ad_mounts"
+    [ -z "$ad_tmpfs" ] || printf '    tmpfs:\n%s' "$ad_tmpfs"
+    printf 'volumes:\n%s' "$ad_vols"; } > "$ad_file"
+  COMPOSE_FILES="$COMPOSE_FILES -f $ad_file"
+  log "library dependencies app=$app $(printf '%s' "$ad_mounts" | sed -n 's/.*"\([^:]*\):.*/\1/p' | tr '\n' ' ')"
 }
 
 # `suite <project> <suite> [argument] [--in=<tree id>]` (toolchain packs design 2026-10-25, section 3): a suite of a DECLARATIVE pack the

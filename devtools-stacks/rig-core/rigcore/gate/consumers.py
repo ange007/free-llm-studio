@@ -32,7 +32,7 @@ from rigcore import onbase as _onbase
 from rigcore import records as _records
 from rigcore import serverkit as _serverkit
 
-RULES = 2                                   # a verdict measured under older rules is measured again (2: an unreadable red is unverified; an unreadable map is its own state)
+RULES = 3                                   # a verdict measured under older rules is measured again (2: an unreadable map is its own state; 3: an unreadable red is read on the base)
 OFF, SHADOW, ON = "off", "shadow", "on"
 GREEN, RED, UNVERIFIED, EXEMPT = "green", "red", "unverified", "exempt"
 NODE_SUITES = ("unit", "typecheck")         # what a node edge is proven by (the pack's own suite names, `sk-run suites <app>`)
@@ -104,11 +104,21 @@ def run_consumer_suite(app, suite, library="", tree=""):
     return _result.interpret(got, "%s %s" % (app, suite), "consumer-suite", _i18n.t("gate.consumers.no_answer"))
 
 
+def same_unreadable_red(got, base):
+    """True when the canonical library's run is the candidate's unreadable red: red, no readable failing ids either, the same exit code, and the
+    candidate reported no fewer passing and no more failing tests (a candidate that stops earlier than the base is not the base's red)."""
+    if base.get("state") != _result.RED or _result.failing_ids(base["said"]) is not None or got.get("exit") != base.get("exit"):
+        return False
+    mine, theirs = got.get("counts") or {}, base.get("counts") or {}
+    return int(mine.get("passed") or 0) >= int(theirs.get("passed") or 0) and int(mine.get("failed") or 0) <= int(theirs.get("failed") or 0)
+
+
 def judge_suite(app, suite, library, tree):
     """`{state, line, head, base}` of one suite of one consumer with the library at the candidate; `head` and `base` are `{state, exit}` of the run with the
     candidate and of the same suite on the canonical library (`base` is None when it was not needed). A red run with no readable failing ids is not a
-    verdict (a crash before any test, a script that stopped): unverified. A readable red is read against the canonical library: only failures it does
-    not have are the candidate's (`onbase.red_only_where_base_is_red`); a base that cannot be read leaves it unverified."""
+    verdict on its own (a crash before any test, a script that stopped), so it is read against the canonical library too, like a readable one: the
+    same unreadable red there (`same_unreadable_red`) is not the candidate's; a green or unreadable base leaves it unverified. A readable red: only
+    failures the canonical library does not have are the candidate's (`onbase.red_only_where_base_is_red`)."""
     got = run_consumer_suite(app, suite, library, tree)
     head = {"state": got["state"], "exit": got.get("exit")}
     if got["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
@@ -117,12 +127,14 @@ def judge_suite(app, suite, library, tree):
         return {"state": UNVERIFIED, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.no_probe")), "head": head, "base": None}
     if got["state"] == _result.GREEN:
         return {"state": GREEN, "line": "%s: green" % suite, "head": head, "base": None}
-    if _result.failing_ids(got["said"]) is None:
-        return {"state": UNVERIFIED, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.red_unreadable", line=got["line"][:100])), "head": head, "base": None}
     base = run_consumer_suite(app, suite)
     seen = {"state": base["state"], "exit": base.get("exit")}
     if base["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
         return {"state": UNVERIFIED, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.base_unread", line=got["line"][:100])), "head": head, "base": seen}
+    if _result.failing_ids(got["said"]) is None:
+        if same_unreadable_red(got, base):
+            return {"state": GREEN, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.unreadable_on_base", line=got["line"][:100])), "head": head, "base": seen}
+        return {"state": UNVERIFIED, "line": "%s: %s" % (suite, _i18n.t("gate.consumers.red_unreadable", line=got["line"][:100])), "head": head, "base": seen}
     if base["state"] == _result.RED:
         same = _onbase.red_only_where_base_is_red(got["said"], {"state": _result.RED, "ids": _result.failing_ids(base["said"])})
         if same is not None:
@@ -249,4 +261,4 @@ def consumer_hold(row, head):
 
 
 __all__ = ["EXEMPT", "GREEN", "OFF", "ON", "RED", "RULES", "SHADOW", "UNVERIFIED", "describe_consumers", "diff_exempt", "ensure_consumers", "consumer_hold", "check_mode", "read_consumer_map",
-           "suites_for", "verdict_for"]
+           "same_unreadable_red", "suites_for", "verdict_for"]
