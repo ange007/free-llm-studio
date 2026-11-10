@@ -304,6 +304,7 @@ Not done: step 7 (task files: one parser/writer), step 8 (env/rig.conf writers),
   `rig-core-2026-11-10-the-owner-decides-what-each-room-status-means`).
 - **Step 11 (strict guard): partial.** `tests/test_persisted_writes_ratchet.py::test_strict_every_counted_site_is_an_exception_with_its_reason`:
   a direct write is allowed only in filestore or in a file the baseline names with a reason; a regenerated baseline keeps the reasons; a
-  core site names the core task. Ratchet 177 (120 rig sites, every one a named exception: streams, create-only opens, the slot engine's
-  locks, tools that must run without the shared libs, sandbox code; 57 core sites waiting for the core task). The baseline reaches 0 only
-  if those exceptions are given up, which this task does not ask; what is left to do is the core's 57.
+  core site names the core task. Ratchet 153 after the core filestore ship of the same day (120 rig sites, every one a named exception:
+  streams, create-only opens, the slot engine's locks, tools that must run without the shared libs, sandbox code; 33 core sites in 6 files,
+  model-plan-replay 18 of them, each naming the core task or the core's copy of the installer). The baseline reaches 0 only if those
+  exceptions are given up, which this task does not ask; what is left is the core's 33.
