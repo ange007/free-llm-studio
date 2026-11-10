@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""rig-baseline-follow - keep the testmon baseline of `rig/slot-test --affected` close to `installed`, on CT 109, without a person.
+
+The baseline (/var/lib/rig-test-base/<sha>.testmondata) is the commit `--affected` compares a change against. It was rebuilt by hand only: on
+2026-11-10 it was from 2026-11-08 while ~30 ships had moved `installed`, so `--affected` picked 682 of the ~8000 tests' modules and ran past 25 min.
+
+rig-ship runs `rig-baseline-follow --ship` after every successful ship (the step never fails a ship). The script counts the ship, applies the
+rule below and, when it says so, starts `pt.py --baseline` on the installed commit detached: one at a time (a lock), `nice 19` and `ionice -c3`,
+log in /var/lib/rig-test-base/follow-<time>.log. It returns at once.
+
+    rig-baseline-follow --ship      count this ship, then decide and start
+    rig-baseline-follow --status    what it sees and what the rule says; starts nothing
+    rig-baseline-follow --ships N   with --ship: the ship threshold of this call (default MAX_SHIPS), for a proof
+
+Rule (`decide`): none while a rebuild runs or the newest baseline already is `installed`; else start when the baseline is MAX_SHIPS or more ships
+behind (the ships counted since it was built, whoever built it), or older than MAX_AGE, or there is none.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+BASES = os.environ.get("RIG_TEST_BASES", "/var/lib/rig-test-base")
+REPO = os.environ.get("RIG_TEST_REPO", "/srv/rig-test.git")
+CHECKOUT = os.environ.get("RIG_TEST_CHECKOUT", "/mnt/mega/free-llm-studio")
+PT = os.environ.get("RIG_TEST_PT", "/root/pt.py")
+LOCK = os.environ.get("RIG_BASELINE_LOCK", "/run/rig-baseline-follow.lock")
+COUNT = os.path.join(BASES, "ships-since-baseline.json")
+MAX_SHIPS = 4
+MAX_AGE = 12 * 3600
+SLOT = "baseline-follow"
+
+
+def decide(installed, base, age, ships, running, max_ships=MAX_SHIPS, max_age=MAX_AGE):
+    """(start?, why). `base` the newest baseline's sha ("" none), `age` its seconds, `ships` counted since it. Pure."""
+    if running:
+        return False, "a rebuild is already running"
+    if not base:
+        return True, "no baseline"
+    if base == installed:
+        return False, "the baseline is of installed"
+    if ships >= max_ships:
+        return True, "%d ships behind (limit %d)" % (ships, max_ships)
+    if age >= max_age:
+        return True, "%.1f h old (limit %d h)" % (age / 3600.0, max_age // 3600)
+    return False, "%d ship(s) behind, %.1f h old: inside the limits" % (ships, age / 3600.0)
+
+
+def newest_baseline():
+    """(sha, mtime) of the newest stored baseline, ("", 0) when none."""
+    best = ("", 0.0)
+    if os.path.isdir(BASES):
+        for name in os.listdir(BASES):
+            if name.endswith(".testmondata"):
+                stamp = os.path.getmtime(os.path.join(BASES, name))
+                if stamp > best[1]:
+                    best = (name[:-len(".testmondata")], stamp)
+    return best
+
+
+def installed_sha():
+    if os.path.isdir(CHECKOUT):
+        try:
+            subprocess.run(["git", "--git-dir", REPO, "fetch", "-q", CHECKOUT, "+refs/heads/installed:refs/heads/installed"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except subprocess.TimeoutExpired:
+            pass
+    done = subprocess.run(["git", "--git-dir", REPO, "rev-parse", "--verify", "refs/heads/installed"], stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return done.stdout.decode().strip() if done.returncode == 0 else ""
+
+
+def counted(base):
+    """Ships counted since baseline `base`: the file's count when it is for this baseline, else 0 (a baseline built by hand starts the count over)."""
+    try:
+        with open(COUNT, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return int(data["ships"]) if data.get("base") == base else 0
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
+def save_count(base, ships):
+    os.makedirs(BASES, exist_ok=True)
+    with open(COUNT + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump({"base": base, "ships": ships}, fh)
+    os.replace(COUNT + ".tmp", COUNT)
+
+
+def is_running():
+    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def start(sha):
+    """The rebuild, detached from this process, under the lock, at the lowest CPU and disk priority. Returns the log path."""
+    log = os.path.join(BASES, "follow-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
+    ionice = "ionice -c 3 " if subprocess.run(["which", "ionice"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0 else ""
+    cmd = "exec flock -n %s nice -n 19 %spython3 %s %s %s nobundle --baseline" % (LOCK, ionice, PT, SLOT, sha)
+    with open(log, "w") as out:
+        subprocess.Popen(["setsid", "sh", "-c", cmd], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True)
+    return log
+
+
+def main(argv):
+    ship = "--ship" in argv
+    status = "--status" in argv
+    limit = int(argv[argv.index("--ships") + 1]) if "--ships" in argv else MAX_SHIPS
+    if not (ship or status):
+        print(__doc__)
+        return 2
+    installed = installed_sha()
+    base, stamp = newest_baseline()
+    ships = counted(base) + (1 if ship else 0)
+    if ship:
+        save_count(base, ships)
+    age = time.time() - stamp if stamp else 0
+    go, why = decide(installed, base, age, ships, is_running(), max_ships=limit)
+    print("baseline follow: installed %s, baseline %s, %d ship(s) counted: %s -> %s" % (
+        installed[:8] or "?", base[:8] or "none", ships, why, "start" if go and ship else "start (not asked)" if go else "no"))
+    if not (go and ship):
+        return 0
+    if not installed:
+        print("baseline follow: installed is unknown: not started")
+        return 0
+    log = start(installed)
+    save_count(installed, 0)
+    print("baseline follow: rebuild started (nice 19, one at a time), log %s" % log)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

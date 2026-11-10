@@ -231,7 +231,7 @@ TARGET_LISTS = {
             pilot-room-flag plan-coverage project-brief project-map project-notes-publish project-shapes
             review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service
             rig-backup-verify.timer rig-backup.service rig-backup.timer rig-dirt rig-idle-alarm
-            rig-inventory rig-inventory-local rig-mirror-drift rig-opencode rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
+            rig-inventory rig-inventory-local rig-mirror-drift rig-opencode rig-baseline-follow rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
             rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py room-failures
             room-failures-digest.service room-failures-digest.timer room-failures.service room-failures.timer
             room-outcome-audit room-preview-gc room-superseded-close room-superseded-close.service
@@ -3173,6 +3173,27 @@ def opencode_step(tr, apply):
     return "ok" if rc == 0 else "FAILED rig-opencode up (exit %d)" % rc
 
 
+# The testmon baseline follows `installed` (host-scripts/rig-baseline-follow on CT 109): after a ship it counts the ship and, when the baseline is
+# 4 ships or 12 h behind, starts a rebuild detached (one at a time, nice 19, ionice idle). The step answers at once and never fails a ship.
+BASELINE_FOLLOW = BIN_DIR + "/rig-baseline-follow"
+
+
+def baseline_follow_step(tr):
+    """-> "ok <what it said>" or "skipped <why>"; an unreachable CT 109 or a script not laid yet is said, never an error of the ship."""
+    say("  testmon baseline follow (CT 109):")
+    try:
+        rc, out = tr.run("109", "%s --ship" % BASELINE_FOLLOW, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        say("    CT 109 did not answer: %s" % exc)
+        return "skipped CT 109 did not answer"
+    lines = [ln.rstrip() for ln in out.splitlines() if ln.strip()]
+    for line in lines:
+        say("    " + line)
+    if rc != 0:
+        return "skipped rig-baseline-follow exit %d" % rc
+    return "ok " + (lines[-1][:160] if lines else "")
+
+
 # The narrow spend route (core lib/spend_window.py, served by rig-api on LXC 104 as `POST /spend-window`) is read from CT 109 through two files in
 # /etc/free-llm: its URL (not secret, 0644) and the token (rig-api's own, the one 104 keeps in /etc/litellm/rig-api-token; root:root 0600, which is
 # the only mode spend_window.route_config() accepts). Every ship makes them equal to 104's: the token travels from one ssh to the other through a
@@ -3258,6 +3279,7 @@ def record_with_stack_env(g, sha, base, tr):
         return steps
     steps["stack_env"] = stack_env_step(tr, True, md5_of(blob))
     steps["opencode"] = opencode_step(tr, True)
+    steps["baseline_follow"] = baseline_follow_step(tr)
     steps["spend_window"] = spend_window_step(tr, True)
     return steps
 
