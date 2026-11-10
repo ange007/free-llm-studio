@@ -19,6 +19,18 @@ unless the owner asked for it (`owner=True`). A reviewer or helper room is a lan
 2026-10-04, 22:20: rig-autodispatch printed "lanes in use: 7 of 2". A lane hold had parked the rooms, and when the lane
 came back canvas-lane-follow's `run` (through the panel) and the bridge's resumes put them all back to work at once, none
 of them asking anyone; two of the seven worked the same task (pie-js-24-s15-add-image-object). A resume is a start.
+
+What each status means to each reader (the sets below; * = readers disagree, the owner decides each one:
+docs/TASKS/proposed/rig-core-2026-11-10-the-owner-decides-what-each-room-status-means.md; docs/OPERATOR.md has the same table):
+
+    status                    lane  working busy-now place        dispatch-hold  alive(rooms) live(state) failed resumable
+    running                   yes   yes     yes      yes          yes            yes          yes         -      -
+    starting *                -     yes     -        -            -              -            -           -      -
+    waiting_for_confirmation* -     yes     yes      yes          yes            yes          -           -      -
+    idle *                    -     -       -        until stale  yes            yes          yes         -      yes
+    paused *                  -     -       -        until stale  yes            yes          -           -      yes
+    stuck *                   -     -       -        until stale  yes            -            -           yes    yes
+    error                     -     -       -        -            machine only   -            -           yes    yes
 """
 
 import calendar
