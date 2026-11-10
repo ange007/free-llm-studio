@@ -19,7 +19,7 @@ invented:
     - `deny:` entries with `kind: structural` - `recheck_after` (a date), lifted only by `model-daily-cap
       --recheck`'s own evidence bar (20 successes, 2+ days, 95%+). This watchdog does not force that
       evidence into existing early; a `recheck_after` long past due with no `recheck_ok_days` ever
-      recorded says the nightly `model-deny-recheck.timer` is not reaching this entry - report only.
+      recorded says the nightly re-check (the `deny-recheck` stage of `model-policy`) is not reaching this entry - report only.
     - `deny:` entries with `kind: temporal` - `until` (a park model-daily-cap's own day-rollover check
       lifts unconditionally in `main()`). Auto-liftable.
     - `pin_head:` entries - `until`, cross-checked against `model-repair`'s own state
@@ -279,7 +279,7 @@ def check_deny(now, grace_hours=DEFAULT_GRACE_H, recheck_grace_hours=DENY_RECHEC
 
     `kind: structural` carries `recheck_after` and, once anything has answered, `recheck_ok_days`. Nothing
     here may force the evidence bar (`LIFT_MIN_OK` successes over `LIFT_MIN_OK_DAYS` days) early - only the
-    nightly `model-deny-recheck.timer` earns that. A `recheck_after` long overdue with **no**
+    nightly re-check (the `deny-recheck` stage of `model-policy`) earns that. A `recheck_after` long overdue with **no**
     `recheck_ok_days` at all says that nightly job has stopped reaching this entry: report only.
     """
     policy = _read_yaml(policy_path)
@@ -306,7 +306,7 @@ def check_deny(now, grace_hours=DEFAULT_GRACE_H, recheck_grace_hours=DENY_RECHEC
                 holds.append(Hold(
                     "104", "deny-structural", name, True,
                     "recheck_after=%s, %d+ h overdue with no recheck_ok_days logged - "
-                    "model-deny-recheck.timer looks stuck, not this entry's own evidence" % (
+                    "the nightly deny-recheck stage of model-policy looks stuck, not this entry's own evidence" % (
                         day, recheck_grace_hours),
                     liftable=False, since=str(day), bound=str(day)))
             # else: not due, or due and already being probed (recheck_ok_days non-empty) - the evidence
