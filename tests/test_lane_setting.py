@@ -105,13 +105,3 @@ def test_there_is_one_recommender_and_the_panel_shows_what_the_gateway_published
     view = ls.lane_view({"lanes": {"acme": {"free": "all", "paid": "off"}}}, {"id": "acme"}, recommended)
     assert view["free"]["recommended"] == "strong_last" and view["free"]["differs"] is True
     assert ls.lane_view({"lanes": {"acme": {"free": "all"}}}, {"id": "acme"}, None)["free"]["recommended"] is None,         "nothing published yet: nothing shown"
-
-
-def test_the_two_settled_free_rules_say_the_same_of_a_metered_account_and_a_subscription_row(lp):
-    metered = next(i for i in REGISTRY if lp.is_metered(i.get("allowance") or i["id"]))
-    from rigcore.panel import models as pm
-    assert pm.is_metered(metered) is True
-    plain = next(i for i in REGISTRY if not lp.is_metered(i.get("allowance") or i["id"]))
-    assert pm.is_metered(plain) is False
-    for item in REGISTRY:
-        assert pm.is_metered(item) == lp.is_metered(item.get("allowance") or item["id"]), item["id"]

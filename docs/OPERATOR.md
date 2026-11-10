@@ -1141,6 +1141,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   file and nothing else: no `docs/` fallback. A missing copy is "registry not carried" on the providers page, a copy that fails its hash is refused
   (`tests/test_registry_has_one_installed_copy.py`, `tests/test_carried_registry.py`). The file is a record, ignored by git (`.gitignore`); the tracked
   registry is `core/litellm/providers-registry.json`. CT 109's `provider_map` imports `identity.py` (rig-ship and oh-provision lay it beside it).
+- A reader with no gateway module (the panel host) takes who a model is and what it costs from the catalogue, not from a rule of its own (standing rule,
+  2026-11-10; identity R4/R5): core `litellm/catalogue_stamp.py` writes `identity` (`product`, `line`, `family`, `name`) and `price_class` (`class`, `source`)
+  beside every row of `model-catalog.json` (`model-catalog` and `provider-discover` call it), and `rigcore.panel.allmodels.ident_of` / `models.settled_free`
+  read the stamps. The models table merges rows of every provider by `identity.family`; a row with no stamp is its own model and unknown-priced. The panel's
+  `modelident.py` and its price rule (kinds, free accounts, flat billing) are deleted. Test: `tests/test_panel_reads_catalogue_stamps_2026_11_10.py`.
 - Which provider a spend row names is ONE answer (standing rule, 2026-11-09): core `identity.of_spend` / `identity.spend_lane` / `identity.spend_account`, from
   the endpoint, the route and the deployment the `model_id` answers at - never the log's provider column, which on a failed call is the LAST link's
   (12% of a week's failed routes had another `api_base` than their `model_id`; a request that exhausted its lane has no deployment at all). A request that
@@ -3024,6 +3029,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: `app-vendor-guard check` (read-only) lists every application's drift; enable the timer with
   `systemctl enable --now app-vendor-guard.timer` after `rig-ship` (units are never enabled by it). Same cause, same
   fix, whenever a service of a stack restart-loops on "Class/file not found" under `vendor/`.
+
+- A library's own install is read too (2026-11-10): `app-vendor-guard check` also lists every `components/<name>` and `libs/<name>` whose checkout keeps a
+  node_modules (package-lock.json against node_modules/.package-lock.json) and the timer tells it once per lock with `sk-run install <library> tree`; it never
+  repairs it. Why: vue-block-builder's install (2026-09-02) lacked a package its lock needed from 2026-10-22, and every kontrl node run read it red with no
+  failure named. `install <library> tree` writes `node_modules/.sk-lock-sha` as the volume install does. Test: `tests/test_app_vendor_guard_reads_library_locks.py`.
 
 ### A failed unit tells the owner once per incident (`rig-failed-units`)
 - Rule: every service a host runs for the rig carries `OnFailure=rig-notify@%n.service`; the template runs

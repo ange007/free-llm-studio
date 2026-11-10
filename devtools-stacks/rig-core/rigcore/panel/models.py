@@ -149,61 +149,35 @@ def _price(row):
     return {"in": low, "out": high}
 
 
-KIND_BELIEVED_D = 90                                 # the gateway's own rule (quota_state.KIND_BELIEVED): an older reading is not believed
+FROM = {"kind": "learned", "account": "account", "local": "account", "budget": "account", "included": "prepaid"}      # the core's price source, in the words the rows carry
 
 
-def is_metered(item):
-    """True when the registry says the account bills per use (`lane_policy.is_metered` on the gateway, which the panel host does not
-    carry): the entry is `free: false`, or its quota adapter's `billing` is `metered`. Such an account is never a free one, whatever
-    the owner's list of free providers holds, so a model with no stated price on it is paid."""
-    item = item or {}
-    quota = (item.get("adapter") or {}).get("quota")
-    return item.get("free") is False or (isinstance(quota, dict) and quota.get("billing") == "metered")
-
-
-def settled_free(row, item, kinds=None, free_account=False, now=None, flat=False):
-    """`(free, from)` for one catalogue row, the way the planner settles it (`model-plan` `settled_free`; the panel host does not
-    carry that module): a price the provider stated decides (`free` True/False, from `price`); a row with none is free only while the
-    ACCOUNT says so - the kind a refusal named for this key and model (`quota-state.json` `kinds`, from `learned`), else the owner's
-    statement that the account is free (`free_account`, from `account`). Otherwise `(None, None)`: unknown, and unknown is paid.
-    A flat/prepaid subscription (`flat`, see `provider_state.flat_billing`) is the exception to all of it: its models are prepaid, so
-    `(False, "prepaid")`, whatever `free` the catalogue stamped on a row - the paid switch is what turns them on and off.
-    The exception to the exception: a row the vendor gives away (the catalogue names its source for the free claim, and the row has no list price) is `(True, "price")`."""
-    if flat:
-        # The one exception: a row the vendor itself gives away (the catalogue says free AND names where it read that - the vendor's free marker, a zero in the
-        # provider's own table - and states no list price). It costs the subscription nothing, so it is neither prepaid nor held by the subscription's spent window.
-        # A row stamped free by the account alone (no source) and one that has a list price stay prepaid, as measured on 2026-10-05.
-        if row.get("free") is True and row.get("price_source") and not any(isinstance(row.get(k), (int, float)) and row[k] > 0 for k in ("price_in", "price_out")):
-            return True, "price"
+def settled_free(row):
+    """`(free, from)` for one catalogue row: the class the core stamped on it (`price_class`, `catalogue_stamp`: `identity.price_class` of the row as the
+    planner writes it - the price the provider stated, the account's kind, the owner's free accounts, a subscription's 0x models). `free` -> `(True, source)`;
+    `included` (a subscription's model, prepaid) -> `(False, "prepaid")`; `priced` -> `(False, source)`; `unknown` or no stamp -> `(None, None)`: unknown is paid.
+    `source` is `price` unless the class came from a learned kind (`learned`) or the account's own setting (`account`), for a free and a priced row alike."""
+    stamp = row.get("price_class") if isinstance(row, dict) else None
+    klass = stamp.get("class") if isinstance(stamp, dict) else None
+    if klass == "included":
         return False, "prepaid"
-    if row.get("included") and row.get("free") is not True:
-        return False, "prepaid"                 # a subscription's model with no stated zero price: prepaid, of the priced class
-    if isinstance(row.get("free"), bool):
-        return row["free"], "price"
-    now = time.time() if now is None else now
-    key = (item.get("env") or ["-"])[0]
-    mid = str(row.get("id") or "")
-    found = (kinds or {}).get("%s|%s" % (key, mid))
-    if found is None:
-        found = next((v for name, v in (kinds or {}).items()
-                      if name.split("|", 1)[0] == key and _tail(name.split("|", 1)[-1]) == _tail(mid)), None)
-    if isinstance(found, dict) and found.get("kind") in ("free", "paid") \
-            and now - float(found.get("at") or 0) < KIND_BELIEVED_D * 86400:
-        return found["kind"] == "free", "learned"
-    if free_account and not is_metered(item):
-        return True, "account"
+    if klass == "free":
+        return True, FROM.get(stamp.get("source"), "price")
+    if klass == "priced":
+        return False, FROM.get(stamp.get("source"), "price")
     return None, None
 
 
-def price_split(catalog, item, kinds=None, free_account=False, now=None, flat=False):
-    """`{"free": n, "paid": n}` - how many of a provider's catalogue models are free to use and how many are priced or of unknown
-    price (both are paid), for the card's line about them. A flat/prepaid subscription has neither: `{"free": 0, "paid": 0,
-    "prepaid": n}` - the models its subscription includes."""
-    total = sum(1 for row in catalog or [] if isinstance(row, dict))
-    if flat:
-        return {"free": 0, "paid": 0, "prepaid": total}
-    free = sum(1 for row in catalog or [] if isinstance(row, dict) and settled_free(row, item, kinds, free_account, now)[0])
-    return {"free": free, "paid": total - free}
+def price_split(catalog):
+    """`{"free": n, "paid": n}` - how many of a provider's catalogue models are free to use and how many are priced or of unknown price (both are paid), for the
+    card's line about them; `prepaid` (the models a subscription includes) when it has any."""
+    rows = [row for row in catalog or [] if isinstance(row, dict)]
+    free = sum(1 for row in rows if settled_free(row)[0])
+    prepaid = sum(1 for row in rows if settled_free(row)[1] == "prepaid")
+    split = {"free": free, "paid": len(rows) - free - prepaid}
+    if prepaid:
+        split["prepaid"] = prepaid
+    return split
 
 
 def _tools(row, learned, now):
@@ -257,7 +231,7 @@ def _measured(entry):
 
 
 def provider_models(item, catalog, limits_store=None, plan=None, health=None, deployments=None, now=None,
-                    kinds=None, free_account=False, flat=False, measured=None, generic=()):
+                    measured=None, generic=()):
     """`{provider, count, lanes_known, models: [row]}` - every catalogue model of one registry entry, best quality first.
 
     `item` the registry entry; `catalog` its list in model-catalog.json (`models[basket]`); `limits_store` model-limits.json;
@@ -265,7 +239,7 @@ def provider_models(item, catalog, limits_store=None, plan=None, health=None, de
     `measured` the `models` of measured-rating.json (`basket|id` -> record); `generic` the prefix words that name no provider.
     A row: id, quality, categories, imputed, rating_source, quality_from, measured {date, n, passed} | None, context, context_from, max_output, tools {code, from},
     price {in, out} | None, free True | False | None and `free_from` (price | learned | account | prepaid | None: where "free" came from;
-    a subscription (`flat`) has every model `prepaid`),
+    a subscription's model is `prepaid`; all of it from the catalogue row's `price_class` stamp, `settled_free`),
     lanes [..], why_none {code, vars} | None, calls, failed, p90_s | None,
     usable True | False | None, unavailable, limits [{unit, window, value}], limits_source {how, at, why} | None, in_lane.
     """
@@ -300,7 +274,7 @@ def provider_models(item, catalog, limits_store=None, plan=None, health=None, de
         quality = row.get("quality") if isinstance(row.get("quality"), (int, float)) else None
         cats = row.get("categories") if isinstance(row.get("categories"), dict) else {}
         p90 = health_row.get("p90", health_row.get("p90_24"))
-        free, free_from = settled_free(row, item or {}, kinds, free_account, now, flat)
+        free, free_from = settled_free(row)
         out.append({
             "id": mid, "quality": quality,
             "categories": {k: v for k, v in cats.items() if k != "imputed" and isinstance(v, (int, float))},

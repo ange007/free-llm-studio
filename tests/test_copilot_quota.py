@@ -152,7 +152,7 @@ def test_write_puts_the_models_in_the_catalogue(listed, tmp_path):
     assert error is None
     catalogue = json.loads((tmp_path / "model-catalog.json").read_text())
     assert [row["id"] for row in catalogue["models"]["github_copilot"]] == ["exec-agent-a", "gpt-5-mini", "kimi-k3"]
-    assert catalogue["models"]["nim"] == [{"id": "x"}], "another basket is left alone"
+    assert [row["id"] for row in catalogue["models"]["nim"]] == ["x"] and catalogue["models"]["nim"][0].get("price_class"),         "another basket keeps its rows (and carries the stamp every write of the catalogue lays on all of them)"
     record = catalogue["discovered"]["github_copilot"]
     assert record["from"] == "https://api.individual.githubcopilot.com/models" and record["count"] == 3
     assert "SECRET" not in json.dumps(catalogue)

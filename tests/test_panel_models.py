@@ -11,7 +11,12 @@ from rigcore.panel import models as pm
 NOW = 1_800_000_000.0
 ITEM = {"id": "acme", "allowance": "acme", "prefix": "acme/", "env": ["ACME_KEY"], "api_base": "https://api.acme.test/v1"}
 
-CATALOG = [
+def _stamped(rows):
+    """The rows with the price class the core writes beside each (`catalogue_stamp`): a stated free flag is free, a stated not-free is priced, nothing stated is unknown."""
+    return [dict(r, price_class={"class": {True: "free", False: "priced", None: "unknown"}[r.get("free")], "source": "flag"}) if isinstance(r, dict) else r for r in rows]
+
+
+CATALOG = _stamped([
     {"id": "m-priced", "quality": 80.0, "categories": {"agentic": 82.0, "coding": 60.5, "imputed": ["coding"]}, "context": 128000,
      "max_output": 8192, "price_in": 1.5, "price_out": 6.0, "free": False, "tool_call": True, "rating_source": "arena"},
     {"id": "m-free", "quality": 60.0, "context": 32000, "price_in": 0.0, "price_out": 0.0, "free": True, "tool_call": False},
@@ -24,7 +29,7 @@ CATALOG = [
     {"id": "m-none"},
     {"quality": 99.0},                      # no id: not a model
     "garbage",
-]
+])
 LIMITS = {"models": {
     "ACME_KEY|m-free": {"key": "ACME_KEY", "model": "m-free", "at": NOW - 100, "tools": True, "tools_at": NOW - 100, "usable": True},
     "ACME_KEY|m-refused": {"key": "ACME_KEY", "model": "m-refused", "at": NOW - 100, "tools": False, "tools_at": NOW - 100},
@@ -98,7 +103,7 @@ def test_price_free_and_unknown_price_are_three_different_things():
     # nothing stated is None, not free and not a price of zero: the page words it "unknown, counted as paid"
     assert (by_id["m-unknown"]["free"], by_id["m-unknown"]["price"]) == (None, None)
     # a catalogue that carries a `price` of its own (dict or number) is read as well
-    _o, other = join(catalog=[{"id": "x", "price": {"input": 2, "output": 4}, "free": False}, {"id": "y", "price": 3}])
+    _o, other = join(catalog=_stamped([{"id": "x", "price": {"input": 2, "output": 4}, "free": False}, {"id": "y", "price": 3}]))
     assert other["x"]["price"] == {"in": 2, "out": 4} and other["y"]["price"] == {"in": 3, "out": None}
 
 
@@ -169,29 +174,28 @@ def test_missing_sources_say_unknown_and_never_fail():
     assert out["provider"] == "" and out["count"] == 8
 
 
-# ------------------------------------------------------------------ the account's allowance kind (rig-model-2026-10-05)
+# ------------------------------------------------------------------ the price class is the core's (`price_class`, written by `catalogue_stamp`)
 
-def test_a_model_with_no_price_is_free_only_while_the_account_says_so():
-    row = {"id": "m-unknown"}
-    assert pm.settled_free({"id": "m", "free": False}, ITEM, free_account=True, now=NOW) == (False, "price"), "a priced model stays priced"
-    assert pm.settled_free({"id": "m", "free": True}, ITEM, now=NOW) == (True, "price")
-    assert pm.settled_free(row, ITEM, now=NOW) == (None, None), "nothing stated, nobody called the account free: unknown, and paid"
-    assert pm.settled_free(row, ITEM, free_account=True, now=NOW) == (True, "account")
-    kinds = {"ACME_KEY|m-unknown": {"kind": "paid", "at": NOW - 10}}
-    assert pm.settled_free(row, ITEM, kinds, free_account=True, now=NOW) == (False, "learned"), "the account's own refusal outranks the policy"
-    assert pm.settled_free({"id": "other/m-unknown"}, ITEM, kinds, free_account=True, now=NOW) == (False, "learned"), "the vendor path does not matter"
-    old = {"ACME_KEY|m-unknown": {"kind": "paid", "at": NOW - 91 * 86400}}
-    assert pm.settled_free(row, ITEM, old, free_account=True, now=NOW) == (True, "account"), "an old reading is not believed"
-    assert pm.settled_free(row, ITEM, {"OTHER_KEY|m-unknown": {"kind": "paid", "at": NOW}}, free_account=True, now=NOW)[1] == "account"
+def priced(klass, source="price", **row):
+    return dict(row, price_class={"class": klass, "source": source})
+
+
+def test_the_cost_of_a_row_is_the_class_the_core_stamped_and_a_row_with_none_is_unknown():
+    assert pm.settled_free(priced("free")) == (True, "price") and pm.settled_free(priced("free", "kind")) == (True, "learned")
+    assert pm.settled_free(priced("free", "account")) == (True, "account") and pm.settled_free(priced("free", "local")) == (True, "account")
+    assert pm.settled_free(priced("priced")) == (False, "price") and pm.settled_free(priced("priced", "kind")) == (False, "learned")
+    assert pm.settled_free(priced("included", "zero_rated")) == (False, "prepaid"), "a subscription's model: prepaid, of the priced class"
+    assert pm.settled_free(priced("unknown", "none")) == (None, None), "unknown is paid"
+    for row in ({"id": "m"}, {"id": "m", "free": True}, {"id": "m", "price_class": "free"}, {"id": "m", "price_class": {"class": "nonsense"}}, None, "junk"):
+        assert pm.settled_free(row) == (None, None), "no stamp is unread, never free, whatever the row's own flag says"
 
 
 def test_the_card_counts_free_and_paid_models_the_same_way_the_rows_do():
-    catalog = [{"id": "a", "free": True}, {"id": "b", "free": False}, {"id": "c"}, "junk"]
-    assert pm.price_split(catalog, ITEM, None, False, NOW) == {"free": 1, "paid": 2}, "the unpriced one is paid"
-    assert pm.price_split(catalog, ITEM, None, True, NOW) == {"free": 2, "paid": 1}, "...unless the account is a free one"
-    assert pm.price_split(None, ITEM) == {"free": 0, "paid": 0}
-    out = pm.provider_models(ITEM, catalog[:3], free_account=True, now=NOW)
-    assert [(m["id"], m["free"], m["free_from"]) for m in out["models"]] == [("a", True, "price"), ("b", False, "price"), ("c", True, "account")]
+    catalog = [priced("free", id="a"), priced("priced", id="b"), priced("unknown", "none", id="c"), priced("included", "account", id="d"), "junk"]
+    assert pm.price_split(catalog) == {"free": 1, "paid": 2, "prepaid": 1}, "the unpriced one is paid; a subscription's model is counted apart"
+    assert pm.price_split(None) == {"free": 0, "paid": 0}
+    out = pm.provider_models(ITEM, catalog[:4])
+    assert [(m["id"], m["free"], m["free_from"]) for m in out["models"]] == [("a", True, "price"), ("b", False, "price"), ("c", None, None), ("d", False, "prepaid")]
 
 
 def test_a_route_under_the_generic_prefix_is_claimed_only_by_the_endpoint_it_names():
@@ -201,41 +205,3 @@ def test_a_route_under_the_generic_prefix_is_claimed_only_by_the_endpoint_it_nam
                    {"lane": "code", "route": "openai/m3", "api_base": ""},
                    {"lane": "code", "route": "plan/m4", "api_base": ""}]
     assert pm.lanes_by_model(shared, deployments, {"code"}, {"openai"}) == {"m1": ["code"], "m4": ["code"]}
-
-
-def test_a_subscriptions_models_are_prepaid_whatever_free_the_catalogue_stamped():
-    # measured 2026-10-05: 36 models of a flat-rate subscription read "free, always available" while its switch, turned off, removed all 36
-    catalog = [{"id": "a", "free": True, "price_in": 0.15}, {"id": "b", "free": False}, {"id": "c"}]
-    assert pm.settled_free(catalog[0], ITEM, flat=True) == (False, "prepaid")
-    assert pm.price_split(catalog, ITEM, None, True, NOW, flat=True) == {"free": 0, "paid": 0, "prepaid": 3}
-    out = pm.provider_models(ITEM, catalog, free_account=True, now=NOW, flat=True)
-    assert [(m["id"], m["free"], m["free_from"]) for m in out["models"]] == [(i, False, "prepaid") for i in "abc"]
-    assert pm.price_split(catalog, ITEM, None, False, NOW) == {"free": 1, "paid": 2}, "a metered provider is untouched"
-
-
-# ------------------------------------------------------------------ the planner's rules (model-plan settled_free, lane_policy.is_metered)
-
-def test_a_metered_account_is_never_a_free_account_whatever_the_owners_list_holds():
-    metered = dict(ITEM, free=False)
-    billing = dict(ITEM, adapter={"quota": {"billing": "metered"}})
-    row = {"id": "m-unknown"}
-    for item in (metered, billing):
-        assert pm.is_metered(item) is True
-        assert pm.settled_free(row, item, free_account=True, now=NOW) == (None, None), "its unpriced rows are paid"
-        assert pm.price_split([row, {"id": "z", "free": True}], item, None, True, NOW) == {"free": 1, "paid": 1}
-    assert pm.is_metered(ITEM) is False and pm.is_metered(dict(ITEM, free=True)) is False and pm.is_metered(None) is False
-    assert pm.settled_free(row, ITEM, free_account=True, now=NOW) == (True, "account"), "an unmarked account is still free by the owner's word"
-    kinds = {"ACME_KEY|m-unknown": {"kind": "free", "at": NOW - 10}}
-    assert pm.settled_free(row, metered, kinds, free_account=False, now=NOW) == (True, "learned"), "its own refusal still decides"
-
-
-def test_a_row_a_subscription_includes_is_prepaid_unless_the_provider_stated_a_zero_price():
-    included = {"id": "inc", "included": True}
-    assert pm.settled_free(included, ITEM, free_account=True, now=NOW) == (False, "prepaid"), "priced class, even on a free account"
-    assert pm.settled_free(dict(included, free=False), ITEM, now=NOW) == (False, "prepaid")
-    assert pm.settled_free(dict(included, free=True), ITEM, now=NOW) == (True, "price"), "a stated zero is still free"
-    catalog = [{"id": "a", "free": True}, included, {"id": "b"}]
-    assert pm.price_split(catalog, ITEM, None, True, NOW) == {"free": 2, "paid": 1}, "the card counts it with the paid ones"
-    out = pm.provider_models(ITEM, catalog, free_account=True, now=NOW)
-    by = {m["id"]: (m["free"], m["free_from"]) for m in out["models"]}
-    assert by["inc"] == (False, "prepaid") and by["b"] == (True, "account") and by["a"] == (True, "price")

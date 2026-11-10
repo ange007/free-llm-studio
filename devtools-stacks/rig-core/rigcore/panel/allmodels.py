@@ -10,10 +10,10 @@ written config) with what a person choosing a model for an IDE agent also needs,
   usage.json           today's calls per model, the provider's own day (`day_label`, `resets_at`), its capacity; `cooldowns.holds`
                        (a provider spent until a reset, one model held after a 429)
   model-limits.json    the model's own learned rpm / rpd / tpm (already in the joined row)
-  quality-index.json   the published rating of a model, and which keys are one model in several precisions (`modelident`)
+  quality-index.json   the published rating of a model (the key a row's `matched_by` names)
 
-The rows of every provider are then MERGED by the model they are (`modelident.identity`: the planner's own rating key, else a normalized
-id): one compact row per model carrying its published rating, the lanes it holds and one CHIP per provider that lists it (state now,
+The rows of every provider are then MERGED by the model they are (the catalogue row's `identity.family`, which the core stamps: `identity.model_key`,
+the same weights at any provider): one compact row per model carrying its published rating, the lanes it holds and one CHIP per provider that lists it (state now,
 whether it is used from there). The page filters and sorts those rows itself; what a chip's popover shows (every fact about the model AT
 that provider) is fetched per model, on demand (`detail_of`).
 
@@ -26,7 +26,6 @@ import re
 import time
 
 import rigcore.panel.allowance as _allowance
-import rigcore.panel.modelident as _ident
 import rigcore.panel.models as _models
 
 LANE_RANK = {"own": 0, "link": 1, "lane": 2}        # which name to hand a client first: a name of its own, then one link, then a lane
@@ -304,6 +303,54 @@ def _names_of(item, basket, generic=()):
             if n and n not in generic]
 
 
+_MOVING = " (moving alias)"
+_BASE_OF = ("model-plan quantization-variants: base ", "model-plan near key ")
+_LOWEST_OF = "model-plan quantization-variants: lowest of "
+
+
+def _alnum(text):
+    return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+
+
+def index_key(matched_by):
+    """The quality-index key a row's `matched_by` names, as `(key, kind)`: kind `key` (a key of the index), `variants` (one of several keys the planner took for one
+    model in several precisions: `key` is the first), `family` (the match was to another snapshot of the line) or `(None, None)`. That is a RATING fact (which
+    published figure the row answers to), not an identity: who a model is comes from the stamp (`ident_of`)."""
+    text = str(matched_by or "").strip()
+    if text.endswith(_MOVING):
+        text = text[:-len(_MOVING)]
+    for head in _BASE_OF:
+        if text.startswith(head):
+            return text[len(head):].strip(), "key"
+    if text.startswith(_LOWEST_OF):
+        return text[len(_LOWEST_OF):].split(",")[0].strip(), "variants"
+    if "=" in text:
+        return text.split("=", 1)[1].strip(), "key"
+    if "~" in text:
+        tail = text.split("~", 1)[1]
+        return (tail.split("+", 1)[0], "key") if "+" in tail else (tail, "family")
+    return None, None
+
+
+def ident_of(catalog_row, mid):
+    """`{k, name, key, kind, as}` of one row: `k` the merge key and `name` what a table calls it - the `identity.family` and `identity.name` the core stamped on the
+    catalogue row (`catalogue_stamp`); a row with no stamp (written before the stamp, not yet re-stamped) is its own model, by its lower-case id. `key`, `kind`
+    and `as` say which published rating the row answers to (`index_key`, the catalogue's `matched_as`)."""
+    row = catalog_row or {}
+    stamp = row.get("identity") if isinstance(row.get("identity"), dict) else {}
+    key, kind = index_key(row.get("matched_by"))
+    return {"k": str(stamp.get("family") or str(mid).lower()), "name": str(stamp.get("name") or str(mid).lower()),
+            "key": key if key and _alnum(key) else None, "kind": kind if key and _alnum(key) else None, "as": row.get("matched_as")}
+
+
+def display_name(names):
+    """The name of a merged model: the most common name of its rows, the shortest among equals, then the first in the alphabet."""
+    count = {}
+    for name in names:
+        count[name] = count.get(name, 0) + 1
+    return sorted(count, key=lambda n: (-count[n], len(n), n))[0] if count else ""
+
+
 def provider_rows(prow, item, answer, catalog, ctx, hold, now):
     """The enriched rows of one provider: `answer` is `models.provider_models` for it, `catalog` its raw catalogue list, `hold` its
     `holds_for`, `ctx` the shared inputs (see `build_table`)."""
@@ -333,7 +380,7 @@ def provider_rows(prow, item, answer, catalog, ctx, hold, now):
                 now, ctx.get("health_at"))),
             "latency": latency_of([w + "/" + mid for w in words], ctx["latency"], ctx["owners"]),
             "lanes": lanes, "alias": alias, "in_use": bool(alias["call_as"]),
-            "ident": _ident.identity(raw.get(mid), mid, ctx["variants"]),
+            "ident": ident_of(raw.get(mid), mid),
         })
     return rows, spent
 
@@ -477,8 +524,7 @@ def build_providers(providers, ctx, now):
         for row in one["answer"]["models"]:
             for route in {w + "/" + row["id"] for w in words}:
                 owners[route] = owners.get(route, 0) + 1
-    ctx = dict(ctx, kinds=kinds_of(aliases), placed=placed, owners=owners, required=set(ctx["required"]),
-               variants=_ident.variant_stems(ctx.get("index")))
+    ctx = dict(ctx, kinds=kinds_of(aliases), placed=placed, owners=owners, required=set(ctx["required"]))
     groups, by_provider = [], {}
     for one in providers:
         item, prow = one["item"], one["prow"]
@@ -558,7 +604,7 @@ def published_rating(rows, index):
         if ident["key"] and ident["kind"] == "key" and ident["as"] == "exact":
             keys[ident["key"]] = keys.get(ident["key"], 0) + 1
     whole = rows[0]["ident"]["k"]
-    for key in sorted(keys, key=lambda k: (_ident.flat_name(k) != whole, -keys[k], k)):      # the unquantized key (the one that IS the identity) first
+    for key in sorted(keys, key=lambda k: (_alnum(k) != _alnum(whole), -keys[k], k)):      # the unquantized key (the one that IS the identity) first
         entry = (index or {}).get(key)
         if isinstance(entry, dict) and _num(entry.get("overall")) is not None:
             return {"overall": _round(entry["overall"]), "coding": _round(entry.get("coding")),
@@ -591,7 +637,7 @@ DETAIL_KEYS = ("id", "cost", "context", "max_output", "tools", "limits", "limits
 
 
 def merge(groups, index):
-    """`(models, detail)`: the providers' rows merged by the model they are (`modelident`). `models` are the table's compact rows -
+    """`(models, detail)`: the providers' rows merged by the model they are (`ident_of`: the stamped `identity.family`). `models` are the table's compact rows -
     `k` the identity, `n` the canonical name, `o` the overall and `c` the coding rating (published, see `published_rating`; `ci` set when
     the coding figure is an estimate), `x` the largest context any provider gives, `t` the best tool-call verdict (see `chip_of`), `l` the
     lanes it holds, `p` the chips, one per provider that lists it. `detail` maps `k` to what a chip's popover shows: for each provider
@@ -606,7 +652,7 @@ def merge(groups, index):
         rating = published_rating(rows, index)
         chips = sorted((chip_of(gi, per[gi]) for gi in per), key=lambda c: (c["s"] != "a", not c.get("w"), c["p"]))
         contexts = [r["context"] for r in rows if _num(r["context"])]
-        model = {"k": ident, "n": _ident.display_name([r["id"] for r in rows], any(r["ident"]["keyed"] for r in rows)),
+        model = {"k": ident, "n": display_name([r["ident"]["name"] for r in rows]),
                  "o": rating["overall"], "c": rating["coding"], "x": max(contexts) if contexts else None,
                  "t": TOOLS_CODE[max((r["tools"]["code"] for r in rows), key=TOOLS_RANK.get)], "l": held_lanes(rows), "p": chips}
         if rating["coding_imputed"] and rating["coding"] is not None:

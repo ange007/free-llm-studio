@@ -5,7 +5,7 @@ group of two deployments, a link whose lane is not there. What is held: the kind
 client is handed is an own name first, then a link, then a lane; a tool-call verdict through the gateway outranks the others; the rows of every
 provider merge into ONE row per model with a chip per provider (its state now, whether it is used from there, when it returns), the published
 rating is the index's own, the lanes are those of every provider, and the default order is available now first, then the coding rating.
-(Who is the same model is `tests/test_panel_modelident.py`.)
+(Who is the same model is the core's: the stamp on the catalogue row, `ident_of` below.)
 """
 import os
 import re
@@ -76,7 +76,7 @@ def test_a_tool_verdict_through_the_gateway_outranks_a_direct_one_a_probe_and_a_
 # ---------------------------------------------------------------- one model across providers (the table is a row per MODEL)
 
 
-def row(provider, mid, ident=None, key=None, kind="key", as_="exact", overall=None, coding=None, imputed=False, source="benchlm", status="available", until=None,
+def row(provider, mid, ident=None, key=None, kind="key", as_="exact", name=None, overall=None, coding=None, imputed=False, source="benchlm", status="available", until=None,
         cost="free", tools="unmeasured", lanes=(), call_as=None, context=None, paid=None):
     """One enriched provider row of `provider_rows`, only what the merge reads."""
     return {"id": mid, "provider": provider,
@@ -88,7 +88,7 @@ def row(provider, mid, ident=None, key=None, kind="key", as_="exact", overall=No
             "lanes": [{"lane": lane, "pos": pos} for lane, pos in lanes],
             "alias": {"call_as": {"name": call_as, "kind": "own"} if call_as else None, "lane_head": None, "aliases": []},
             "in_use": bool(call_as or lanes),
-            "ident": {"k": ident or mid, "keyed": bool(key), "key": key, "kind": kind if key else None, "as": as_ if key else None}}
+            "ident": {"k": ident or mid, "name": name or ident or mid, "key": key, "kind": kind if key else None, "as": as_ if key else None}}
 
 
 def group(provider, *rows):
@@ -415,14 +415,18 @@ def test_the_gateways_scope_of_a_spent_window_reaches_the_row_through_the_allowa
     assert allowance.reading(dict(quota, spent_scope="free"), now=now)["spent"]["scope"] == "free"
 
 
-def test_a_row_a_subscription_gives_away_is_free_and_every_other_row_of_it_is_prepaid():
-    item = {"id": "p", "env": ["P_KEY"]}
-    free_marker = {"id": "m-free", "free": True, "price_source": "the vendor's free marker"}
-    assert pm.settled_free(free_marker, item, flat=True) == (True, "price"), "the catalogue names its source and states no list price"
-    assert pm.settled_free(dict(free_marker, price_in=0, price_out=0), item, flat=True) == (True, "price"), "a stated zero"
-    assert pm.settled_free(dict(free_marker, price_in=0.15), item, flat=True) == (False, "prepaid"), "a list price: it draws on the subscription"
-    assert pm.settled_free({"id": "m", "free": True}, item, flat=True) == (False, "prepaid"), "stamped free by the account alone: still prepaid (measured 2026-10-05)"
-    assert pm.settled_free({"id": "m", "free": False, "price_source": "a table", "price_in": 1.0}, item, flat=True) == (False, "prepaid")
+def test_who_a_row_is_comes_from_the_catalogue_stamp_and_which_rating_it_answers_to_from_matched_by():
+    stamped = {"identity": {"family": "step-5", "name": "step-5-preview"}, "matched_by": "id=step5", "matched_as": "exact"}
+    assert am.ident_of(stamped, "vendor/Step-5-Preview") == {"k": "step-5", "name": "step-5-preview", "key": "step5", "kind": "key", "as": "exact"}
+    assert am.ident_of(None, "Vendor/Step-5") == {"k": "vendor/step-5", "name": "vendor/step-5", "key": None, "kind": None, "as": None}, "no stamp: its own model, by its id"
+    forms = {"id=kimi26": ("kimi26", "key"), "openrouter:hugging_face_id=qwen3.827b": ("qwen3.827b", "key"), "id~nemotron3ultra+550b-a55b": ("nemotron3ultra", "key"),
+             "id:gpt-4o~gpt-4o": ("gpt-4o", "family"), "model-plan near key kimik2.7code": ("kimik2.7code", "key"),
+             "model-plan quantization-variants: base beam1.0501ba23b": ("beam1.0501ba23b", "key"),
+             "model-plan quantization-variants: lowest of beam1.0501ba23bfp8, beam1.0501ba23bnvfp4": ("beam1.0501ba23bfp8", "variants"),
+             "id=gemini3.5flash (moving alias)": ("gemini3.5flash", "key"), "": (None, None), None: (None, None), "something nobody wrote": (None, None)}
+    for text, want in forms.items():
+        assert am.index_key(text) == want, text
+    assert am.display_name(["b-x", "a-xy", "b-x", "a-xy"]) == "b-x" and am.display_name(["zz", "a"]) == "a" and am.display_name([]) == ""
 
 
 def test_the_limits_a_chip_carries_are_those_its_own_429s_named_and_nothing_when_none_were():

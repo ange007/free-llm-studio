@@ -246,7 +246,6 @@ def dash_providers():
         for row in snapshot.get("allowances") or []:
             live.setdefault(str(row.get("provider") or ""), []).append(row)
         full_catalogue = _mirror_json("model-catalog.json").get("models") or {}      # with prices: the split of free and paid models
-        kinds_state = _mirror_json("quota-state.json").get("kinds")
 
         # any result the gateway sent back - read before the rows, because a card needs to know whether discovery already ran for it
         results = []
@@ -308,8 +307,7 @@ def dash_providers():
                 "seen": bool(rows), "models": len(rows),
                 # How many of them are free to use and how many are priced or of unknown price (both paid): the card's lines about
                 # its free models and its priced ones, and whether the paid switch gates the latter.
-                "model_split": _models.price_split(full_catalogue.get(alias), item, kinds_state,
-                                                   bool({alias, item["id"]} & _names(policy, "free_providers")), flat=flat),
+                "model_split": _models.price_split(full_catalogue.get(alias)),
                 # Which lanes its free models and its priced ones should be offered to, from what the gateway knows about it (one rule, no
                 # provider named: `lane_policy.recommend_for` on the gateway). Shown beside the setting and applied by its tap.
                 "recommended": recommended,
@@ -827,15 +825,6 @@ def _deployments():
     return _legacy_panel.cached("provider_models:deployments", 300, produce)
 
 
-def _free_account(item):
-    """Does the owner's policy call this provider's account a free one (`free_providers`, either name of it)? The policy is the mirrored
-    `providers.yaml`, read once a minute."""
-    def produce():
-        return _stores.mirror_yaml("providers.yaml", {})              # no policy: no account is called free
-    policy = _legacy_panel.cached("provider_models:policy", 60, produce)
-    return bool({allowance_of(item), item.get("id")} & _names(policy, "free_providers"))
-
-
 def _aliases():
     """The names the written config exposes (`models.config_aliases`), cached for five minutes: the file is large."""
     def produce():
@@ -857,10 +846,9 @@ def _build_all_models():
     now = time.time()
     catalogue = _mirror_json("model-catalog.json")
     plan = _mirror_json("plan-membership.json").get("providers") or {}
-    states = _mirror_json("providers-state.json").get("providers") or {}
     limits, health_file = _mirror_json("model-limits.json"), _mirror_json("health.json")
     health = health_file.get("routes")
-    kinds, measured = _mirror_json("quota-state.json").get("kinds"), _mirror_json("measured-rating.json").get("models")
+    measured = _mirror_json("measured-rating.json").get("models")
     deployments = _deployments()
     generic = _carried.generic_words(registry)           # the prefix words that name no provider: the registry's answer, no literal here
     providers = []
@@ -869,10 +857,7 @@ def _build_all_models():
         catalog = (catalogue.get("models") or {}).get(basket)
         if not isinstance(catalog, list) or not catalog or item.get("id") not in cards:
             continue
-        quota = (states.get(item["id"]) or {}).get("quota")
-        answer = _models.provider_models(
-            item, catalog, limits, plan.get(basket), health, deployments, now, kinds=kinds, free_account=_free_account(item),
-            flat=_view.flat_billing(item, quota), measured=measured, generic=generic)
+        answer = _models.provider_models(item, catalog, limits, plan.get(basket), health, deployments, now, measured=measured, generic=generic)
         providers.append({"item": item, "prow": cards[item["id"]], "answer": answer, "catalog": catalog})
     usage = _dash_tables.usage_snapshot()
     gateway = str(_legacy_panel.rigconf.get("LITELLM_URL", "") or "").strip().rstrip("/")

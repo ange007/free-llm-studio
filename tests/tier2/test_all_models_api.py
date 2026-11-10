@@ -1,12 +1,13 @@
 """Tier 2: the data path of the `/providers` models table, against the real review-server and a fixture mirror.
 
 `GET /api/dash/models` (rigcore.panel.allmodels, built on `models.provider_models`) lists every MODEL once - the rows of every provider merged
-by what the planner rates as one model (`modelident`) - with its published rating, context, tool-call verdict, the lanes it holds and a chip per
+by the family the core stamped on each catalogue row (`identity.family`) - with its published rating, context, tool-call verdict, the lanes it holds and a chip per
 provider that lists it (state now, used from there, when it returns); `?model=<k>` answers what a chip's popover shows (price class, today's use,
 learned limits, latency, tool verdict, lanes and the name to send, AT that provider). It replaced the per-card fold and its
 `/api/dash/provider-models`, and the per-provider groups. The fixture providers are invented: `acme` (enabled, models of every kind, plus with
 `extra` a long tail), `beta` (enabled, its allowance spent until a reset), `gone` (has models but is not enabled) and `idle` (no models at all);
-`shared-model` is listed by all three under three ids (one of them with no key) and `quant-model` by two as one model in two precisions.
+`shared-model` is listed by all three under three ids (one of them with no key) and `quant-model` by two as one model in two precisions. The fixture
+catalogue carries the stamps the core's `catalogue_stamp` writes (`stamped`): an identity per row, and a price class from its `free` and `included` flags.
 `serve_models` is shared with the tier-3 page test.
 """
 import json
@@ -99,6 +100,20 @@ router_settings:
 """ % CANARY
 
 
+def stamped(rows, free_account=False):
+    """The rows with the two stamps the core writes beside each: `identity` (family: no vendor directory, `:tag`, `-free` or precision tail; name: the same
+    with the precision kept) and `price_class` (a stated free flag is free, a stated not-free is priced, nothing stated is unknown - or free through the account
+    when the owner lists it as a free one, which is what the core's `price_class` says of an unpriced row there)."""
+    out = []
+    for one in rows:
+        name = re.sub(r"-free$", "", one["id"].lower().rsplit("/", 1)[-1].split(":", 1)[0])
+        klass = "included" if one.get("included") and one.get("free") is not True else {True: "free", False: "priced", None: "unknown"}[one.get("free")]
+        klass, source = (("free", "account") if klass == "unknown" and free_account else (klass, "flag"))
+        out.append(dict(one, identity={"product": one["id"].lower(), "line": one["id"].lower(), "family": re.sub(r"-fp8$", "", name), "name": name},
+                        price_class={"class": klass, "source": source}))
+    return out
+
+
 def generated(count):
     """`count` more models, each a little worse than the last, all free, none in a lane."""
     return [dict({"id": "bulk-%03d" % i, "quality": round(19.0 - i * 0.05, 2), "context": 8192}, **FREE) for i in range(count)]
@@ -124,8 +139,9 @@ def serve_models(rs, tmp_path, extra=0, policy="enabled: [acme, beta]\n", plan=T
         rs.rigconf = _Conf(rs.rigconf)
     rs.REGISTRY_FILE = carried.write(tmp_path / "registry.json", REGISTRY)
     acme = ACME + generated(extra)
+    free_account = "free_providers: [acme]" in policy
     (mirror / "model-catalog.json").write_text(json.dumps({"policy": {"require_tool_calls": ["code"]},
-                                                           "models": {"acme": acme, "beta": BETA, "gone": GONE}}))
+                                                           "models": {"acme": stamped(acme, free_account), "beta": stamped(BETA), "gone": stamped(GONE)}}))
     (mirror / "quality-index.json").write_text(json.dumps(INDEX))
     (mirror / "providers.yaml").write_text(policy)
     (mirror / "providers-state.json").write_text(json.dumps({"written": NOW, "providers": {
@@ -173,8 +189,8 @@ def serve_models(rs, tmp_path, extra=0, policy="enabled: [acme, beta]\n", plan=T
 
 
 def key(name):
-    """The identity of an unkeyed fixture model: its flat name (what `modelident` makes of its id)."""
-    return re.sub(r"[^a-z0-9]", "", name.lower())
+    """The identity of a fixture model with no variant: its lower-case name (the family the catalogue stamp carries)."""
+    return name.lower()
 
 
 def ask(base_url, token, query=""):
@@ -246,7 +262,7 @@ def test_one_model_at_several_providers_merges_with_its_published_rating_and_eve
                            {"p": 2, "s": "r", "c": "f", "t": "u"}], "one chip per provider: available at acme, spent at beta, refused at gone"
     rows = detail(base_url, token, "shared-model")
     assert [r["id"] for r in rows[0]] == ["vendor/shared-model"] and [r["id"] for r in rows[1]] == ["shared-model:free"]
-    assert [r["id"] for r in rows[2]] == ["vendor/Shared-Model-free"], "the row with no key met the others through its normalized id"
+    assert [r["id"] for r in rows[2]] == ["vendor/Shared-Model-free"], "the row with no key meets the others through the family the catalogue stamped"
     quant = models_of(body)["quant-model"]
     assert (quant["o"], quant["c"]) == (59.0, 55.0), "the unquantized key is the rating"
     assert [(c["p"], c["s"]) for c in quant["p"]] == [(0, "a"), (1, "s")]
@@ -254,14 +270,14 @@ def test_one_model_at_several_providers_merges_with_its_published_rating_and_eve
     assert [m["n"] for m in body["models"] if len(m["p"]) > 1] == ["shared-model", "quant-model"]
 
 
-def test_without_the_index_the_precisions_are_two_models_and_the_rating_is_the_catalogues(review_server_live):
+def test_without_the_index_the_precisions_are_still_one_model_and_the_rating_is_the_catalogues(review_server_live):
     base_url, token, rs, tmp_path = review_server_live
     serve_models(rs, tmp_path)
     os.unlink(os.path.join(rs.MIRROR, "quality-index.json"))
     rs._CACHE.clear()
     body = ask(base_url, token)
     by = models_of(body)
-    assert "quant-model" in by and "quant-model-fp8" in by and body["counts"]["merged"] == 1, "nothing says they are one model: not guessed"
+    assert "quant-model" in by and body["counts"]["merged"] == 2, "who is one model is the catalogue's stamp, not the index"
     assert by["shared-model"]["o"] == 64.0, "no index: the best-evidenced catalogue row (exact, curated; the higher of two)"
 
 
@@ -469,16 +485,23 @@ def test_no_key_and_no_key_name_and_no_address_is_in_the_answer_or_a_popover(rev
         assert secret not in text, secret
 
 
-def test_a_model_with_no_price_is_free_through_the_account_unless_the_account_itself_said_otherwise(review_server_live):
+def test_the_cost_of_a_row_is_the_class_the_core_stamped_with_where_it_came_from(review_server_live):
     base_url, token, rs, tmp_path = review_server_live
-    serve_models(rs, tmp_path, policy="enabled: [acme, beta]\nfree_providers: [acme]\npaid: {acme: false}\n")
-    (tmp_path / "mirror" / "quota-state.json").write_text(json.dumps({"version": 1, "written": NOW, "baskets": {}, "kinds": {
-        "ACME_KEY|m-unknown": {"kind": "paid", "at": NOW, "source": "refusal text"}}}))
+    serve_models(rs, tmp_path, policy="enabled: [acme, beta]\npaid: {acme: false}\n")
+    path = tmp_path / "mirror" / "model-catalog.json"
+    catalogue = json.loads(path.read_text())
+    stamps = {"m-priced": ("priced", "price"), "m-zero": ("free", "account"), "m-inherited": ("free", "account"), "m-unknown": ("priced", "kind"),
+              "m-held": ("included", "account")}
+    for row in catalogue["models"]["acme"]:
+        if row["id"] in stamps:
+            row["price_class"] = dict(zip(("class", "source"), stamps[row["id"]]))
+    path.write_text(json.dumps(catalogue))
     rs._CACHE.clear()
     cost = lambda name: detail(base_url, token, name)[0][0]["cost"]                                              # noqa: E731
-    assert (cost("m-priced")["free"], cost("m-priced")["from"]) == (False, "price"), "a priced model is never made free by the account"
-    assert (cost("m-zero")["class"], cost("m-zero")["from"]) == ("free", "account"), "no price stated, and the policy calls the account free"
-    assert (cost("m-unknown")["class"], cost("m-unknown")["from"]) == ("priced", "learned"), "the account's own refusal says it is paying"
+    assert (cost("m-priced")["free"], cost("m-priced")["from"]) == (False, "price"), "a priced row"
+    assert (cost("m-zero")["class"], cost("m-zero")["from"]) == ("free", "account"), "the core settled it free through the account"
+    assert (cost("m-unknown")["class"], cost("m-unknown")["from"]) == ("priced", "learned"), "the account's own refusal (a learned kind) says it is paying"
+    assert (cost("m-held")["class"], cost("m-held")["from"]) == ("prepaid", "prepaid"), "included in a subscription: prepaid, of the priced class"
     assert chips(ask(base_url, token), "m-unknown")[0]["c"] == "p" and chips(ask(base_url, token), "m-zero")[0]["c"] == "f"
     status, cards = get_json(base_url, "/api/dash/providers", token)
     assert status == 200
@@ -502,7 +525,7 @@ def test_a_client_that_accepts_gzip_gets_the_big_table_packed_and_a_small_answer
     assert plain_headers.get("Content-Encoding") is None and packed_headers.get("Content-Encoding") == "gzip"
     assert json.loads(gzip.decompress(packed)) == json.loads(plain) and len(packed) * 3 < len(plain), "the repeating small keys pack to a fraction"
     assert packed_headers.get("Content-Length") == str(len(packed)) and "Accept-Encoding" in packed_headers.get("Vary", "")
-    small_headers, small = fetch("/api/dash/models?model=mbench", {"Accept-Encoding": "gzip"})
+    small_headers, small = fetch("/api/dash/models?model=m-bench", {"Accept-Encoding": "gzip"})
     assert small_headers.get("Content-Encoding") is None and json.loads(small)["ok"] is True, "a small answer is not worth packing"
 
 
@@ -623,8 +646,8 @@ def serve_dual(rs, tmp_path, scope="paid", billing="flat"):
     both = {"quality": 77.0, "categories": {"coding": 70.0}, "context": 64000, "included": True}
 
     def catalogue(data):
-        data["models"]["beta"] += [dict(both, id="dual-model", price_in=1.0, price_out=2.0, free=False),
-                                   dict(both, id="dual-model-free", free=True, price_source="the vendor's free marker")]
+        data["models"]["beta"] += stamped([dict(both, id="dual-model", price_in=1.0, price_out=2.0, free=False),
+                                           dict(both, id="dual-model-free", free=True, price_source="the vendor's free marker")])
 
     def state(data):
         quota = {"billing": billing, "spent": True, "spent_until": NOW + 2 * HOUR, "spent_why": "today's pace: 3 of 2.48 percent used", "spent_kind": "paced"}

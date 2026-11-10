@@ -181,7 +181,7 @@ def test_the_table_is_collapsed_lazy_one_row_per_model_and_fits_every_screen(bro
 
     # looking at a chip: the model AT that provider, fetched once per model
     pop = _pop(page, used, size)
-    assert len(fetched) == 2 and fetched[1].endswith("/api/dash/models?model=mbench")
+    assert len(fetched) == 2 and fetched[1].endswith("/api/dash/models?model=m-bench")
     said = _text(pop)
     assert "m-bench" in said and "Acme" in said and "доступна" in said and "використовується звідси" in said
     assert "ціна: безкоштовна" in said and "сьогодні 40 із 100 (40 %) (ліміт з її 429)" in said and "доба провайдера 00:00 UTC, скидання" in said

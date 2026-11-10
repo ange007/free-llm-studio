@@ -612,7 +612,8 @@ def test_dash_providers_reads_billing_plan_and_results_into_the_card(review_serv
                  "paid_reason": {"code": "prepaid_strong", "vars": {"n": 2, "best": 90.0, "free_best": None}}}
     states = {"opencode": {"state": "working", "key_present": True, "in_catalogue": 2, "recommended": published},
               "sambanova": {"state": "waiting", "key_present": True, "in_catalogue": 0}}
-    files = {"model-catalog.json": {"models": {"opencode-go": [{"id": "a", "free": True}, {"id": "b", "free": True, "quality": 90.0}]}},
+    files = {"model-catalog.json": {"models": {"opencode-go": [{"id": "a", "free": True, "price_class": {"class": "included", "source": "account"}},
+                                                                    {"id": "b", "free": True, "quality": 90.0, "price_class": {"class": "included", "source": "account"}}]}},
              "plan-membership.json": {"written": now, "providers": {"opencode-go": {"lanes": {"plan": ["plan"]}, "why_none": None}}}}
     results = {"sambanova-1.result.json": {"action": "apply", "provider": "sambanova", "ok": True,
                                            "did": ["route check: HTTP 200", "discovery: the endpoint lists no models"]}}
