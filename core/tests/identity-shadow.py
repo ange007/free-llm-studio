@@ -101,9 +101,11 @@ catalogue = {"models": {"beta": [{"provider": "beta", "id": "m:gratis"}, {"provi
 free_zero = deployment("code", "openai/x", "https://alpha.example/v1")
 free_zero["litellm_params"].update(input_cost_per_token=0, output_cost_per_token=0)
 lines, data = shadow.price_report(REG, none, catalogue, [free_zero, at_beta], {"free_providers": []}, 1.0e9)
-check("a row with the provider's own marker is free to the new class and not to `row_is_free`",
-      any(kind.startswith("last_chance.row_is_free (settled row): old no, new free (marker)") for kind in data["kinds"]), data["kinds"])
+check("`row_is_free` reads the class since the switch: the provider's own marker is free to both, no rule differs",
+      data["tally"]["last_chance.row_is_free (settled row)"] == [2, 0] and not data["kinds"], (data["tally"], data["kinds"]))
 check("a written zero price is free to both, so the two rules agree on it", data["tally"]["last_chance.entry_is_free"] == [2, 0], data["tally"])
+check("the quota gate's spent-hold inputs are compared too, and agree", data["tally"]["quota_gate.holds_row free row"] == [2, 0]
+      and data["tally"]["quota_gate.holds_row marker"] == [2, 0], data["tally"])
 check("a rule whose module is missing is not faked", "last_chance.row_is_free (settled row)" in data["tally"] and "quota.settled_free" not in data["tally"])
 
 print("-- last-chance membership")

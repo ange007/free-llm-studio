@@ -527,7 +527,7 @@ def hold_members(name, tier, picked, models, pol, now=None, lead=None):
     rules = plan_gate.policy(pol)
     return plan_gate.hold_members(
         picked, live, _ordering.member_rows(name, _eligibility.lane_pool(name, list(models) + list(_state.SPENT_ROWS), pol)),
-        _ordering._route_of,
+        _ordering.key_of(name),
         lambda m: member_dead(m, name, tier, pol),
         lambda challenger, member: clearly_better(challenger, member, name, tier, pol, rules["margin"]),
         rules, time.time() if now is None else now, lambda line: print("   %s: %s" % (name, line)),
@@ -550,7 +550,7 @@ def urgent_order(name, picked):
     """The chain of an urgent lane: the route its caller measured dead goes from the head to the tail (kept as a last
     resort: a dead head is often one busy provider, not a gone model)."""
     dead = _state.URGENT.get(name)
-    if dead and len(picked) > 1 and _ordering._route_of(picked[0]) == dead:
+    if dead and len(picked) > 1 and _ordering._route(picked[0]) == dead:
         print("   %s: %s was measured dead at the head by the caller - it goes to the tail" % (name, dead[:60]))
         return picked[1:] + picked[:1]
     return picked

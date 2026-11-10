@@ -187,7 +187,7 @@ try:
         if known and ((box["p95"] if box else float(row.get("p95") or 0)) > bound
                       or (bound > evidence.head_p95_limit(p) and float(row.get("p50") or 0) > min(bound / 2, settings.LINK_TIMEOUT_SECONDS))):
             return True
-        return bool(evidence.late_routes().get(ordering._route_of(item)) and bound <= settings.LINK_TIMEOUT_SECONDS)
+        return bool(evidence.late_routes().get(ordering._route(item)) and bound <= settings.LINK_TIMEOUT_SECONDS)
 
     def old_tail(item, name, p):
         """`slow_tail` as it stood: the p95 class only, the box read with the bound and without the lane, on every lane."""

@@ -39,10 +39,11 @@ ALLOWED = {
     "litellm/model-refusals": {"today": (1, "a 'written on' stamp in the comment of a policy entry")},
     "litellm/model-widen": {"today": (1, "the age in whole days of stored widen verdicts against RETRY_AFTER_DAYS: a cadence")},
     "litellm/modelplan/candidates.py": {"today": (1, "the same age in whole days of a stored verdict, for the planner's candidate filter: a cadence")},
-    "litellm/modelplan/evidence.py": {"today": (3, "ages in whole days of the daily buckets of the reliability history (naive UTC `startTime` dates), weighted by a half-life: a statistic over past days, "
+    "litellm/modelplan/evidence.py": {"today": (2, "ages in whole days of the daily buckets of the reliability history (naive UTC `startTime` dates), weighted by a half-life: a statistic over past days, "
                                                   "not the boundary of any allowance")},
     "litellm/modelplan/writer.py": {"today": (1, "the 'since' stamp of a stepped-off subscription's stash: a label")},
     "litellm/openrouter-tools-declared": {"today": (1, "a 'written on' stamp in a generated file's header")},
+    "litellm/plan_replay.py": {"today": (1, "the UTC date a replayed head change happened on, a key of the per-day count of a report: a label, no allowance renews on it")},
     "litellm/provider-apply": {"today": (7, "'written on' stamps in the comments of the policy lines the panel's changes write: a note for a person, never read as a boundary")},
     "litellm/quality-index-build": {"today": (1, "the date of an HTTP Last-Modified header of a downloaded catalogue, rewritten as a label")},
     "litellm/quota_state.py": {"today": (1, "the 'date' stamp of a learned allowance record (when it was learned, UTC): informational, the reset beside it is the epoch")},

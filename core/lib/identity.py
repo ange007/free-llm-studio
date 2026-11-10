@@ -154,6 +154,7 @@ class Registry(object):
                     self._note_host(parsed[1], entry)
         words = [w for role in ("weights_tail", "rating_variant") for w in self.model_words.get(role, ())]
         self.tail = re.compile(r"(?:-(?:%s))+$" % "|".join(re.escape(w) for w in sorted(set(words), key=len, reverse=True))) if words else None
+        self.free_tags = _band_tags(self.entries)
 
     # -- the tables ----------------------------------------------------------------------------
     def _add(self, url, entry):
@@ -255,6 +256,32 @@ class Registry(object):
             return Who(rows[0], "host", rows)
         owner = [row for row in rows if row is self.owner]
         return Who(owner[0] if owner else None, "host_owner" if owner else None, rows)
+
+
+def band_meters(entry):
+    """The quota meters of a registry entry that count its FREE band alone (`free_only`: the free models draw on a daily band, the priced ones on a
+    credit), or []."""
+    quota = ((entry.get("adapter") or {}).get("quota") if isinstance(entry, dict) else None) or {}
+    return [m for m in quota.get("meters") or () if isinstance(m, dict) and m.get("free_only")] if isinstance(quota, dict) else []
+
+
+def _band_tags(entries):
+    """The id suffixes that name a free band: the `*<suffix>` patterns of the `free_tier` of every account with a `free_only` meter (`*:free` gives
+    `:free`), longest first - registry data, never typed in code."""
+    tags = set()
+    for entry in entries:
+        spec = entry.get("free_tier") if isinstance(entry.get("free_tier"), dict) else {}
+        for pattern in (spec.get("models") or ()) if band_meters(entry) else ():
+            text = str(pattern)
+            if text.startswith("*") and len(text) > 1 and not any(mark in text[1:] for mark in "*?["):
+                tags.add(text[1:].lower())
+    return sorted(tags, key=len, reverse=True)
+
+
+def band_tag(reg, model):
+    """The free-band tag `model` ends with (`Registry.free_tags`), else ''."""
+    text = str(model or "").lower()
+    return next((tag for tag in (reg.free_tags if reg is not None else ()) if text.endswith(tag)), "")
 
 
 # ---------------------------------------------------------------------------------------------- which provider
@@ -437,6 +464,17 @@ def is_public_name(name):
     return PUBLIC_SEP in str(name or "")
 
 
+def store_key(who, route):
+    """`<store name>|<deployment key>`: the key a store files a deployment's record under - the account a sure answer names and the id the
+    endpoint is asked for (`deployment_key` of the route with the account's prefix taken off once). Two providers serving one route string are
+    two keys; two spellings of one deployment are one. None for an answer that is not sure or a route with no model: such a record is not keyed
+    by guess (a reader falls back to the route as written)."""
+    if who is None or not who.sure:
+        return None
+    model = deployment_key(route, who)
+    return "%s|%s" % (who.entry.store, model) if model else None
+
+
 def same(first, second):
     """True when two answers are one account."""
     return first.entry is not None and second.entry is not None and first.entry["id"] == second.entry["id"]
@@ -539,22 +577,53 @@ def _kind(kinds, entry, ids):
     return None
 
 
+ZERO_RATED = "zero_rated"          # the source of an included row its account rates at nothing (a subscription's 0x model): it moves no window
+CLASSES = (FREE, INCLUDED, PRICED, UNKNOWN)
+
+
+def _info_of(row):
+    info = row.get("model_info") if isinstance(row, dict) else None
+    return info if isinstance(info, dict) else {}
+
+
+def _zero_rated(row, info):
+    """True for a subscription's row the account rates at nothing: a listed price of zero (the catalogue's pair or a listing's `pricing`), or the
+    catalogue's free flag (`free`, on a written deployment `model_info.free`) with no listed price. A written cost field is not read: an included
+    row is written at zero too. A free flag beside a listed price is not (free credits are charged at list)."""
+    listed = _pair(row.get("price_in"), row.get("price_out"))
+    pricing = row.get("pricing")
+    if listed is None and isinstance(pricing, (list, tuple)) and len(pricing) == 2:
+        listed = _pair(pricing[0], pricing[1])
+    if listed is not None:
+        return not any(listed)
+    return row.get("free") is True or info.get("free") is True
+
+
 def price_class(subject, who, row=None, kinds=None, free_accounts=(), tier_open=None):
-    """`(class, source)` of a model at a provider: `free`, `included`, `priced` or `unknown` (which policy treats as priced).
+    """`(class, source)` of a model at a provider: `free`, `included`, `priced` or `unknown` (which policy treats as priced). The one answer to
+    "is this row free": the planner's pool and lanes (`last_chance.row_is_free`), the last-chance guard (`entry_is_free`), the quota gate's spent
+    holds and the client keys read it, nothing else decides.
 
     `subject` is the model id (or a row carrying it), `who` where it is served, `row` the catalogue row or written deployment with the
-    facts (`free`, `included`, `_prepaid`, `price_in`/`price_out`, `pricing`, cost fields), `kinds` the learned kinds `{"KEY|id": "free"|"paid"}`
-    already judged fresh, `free_accounts` the owner's free providers, `tier_open` whether the account has answered. First match wins:
+    facts (`free`, `included`, `_prepaid`, `price_in`/`price_out`, `pricing`, cost fields, a deployment's `model_info`), `kinds` the learned kinds
+    `{"KEY|id": "free"|"paid"}` already judged fresh, `free_accounts` the owner's free providers, `tier_open` whether the account has answered.
+    First match wins:
 
       0. the answer is not sure                                              unknown
       1. the id ends with the entry's tier marker (`adapter.catalog.free_marker`)   free (marker)
-      2. the row is included or prepaid, or the account bills flat / by subscription   included
+      2. the row is included or prepaid                                          included (row)
+         the account bills flat / by subscription                               included (zero_rated where the row is flagged free: a 0x model; else account)
       3. the registry's free tier covers the id and the account has answered       free (free_tier), above a stated price too
-      4. a stated zero, or a dollar-budget account                              free (price / budget)
-      5. a stated price above zero                                                priced
-      6. the learned kind for this key and this exact id                         free / priced (kind)
-      7. a free, non-metered account, or a local one                             free (account / local)
-      8. otherwise                                                               unknown
+         (`tier_open`, or a planned row the planner settled so: `_free_tier`)
+      4. the id carries a free band's tag (`Registry.free_tags`) at any account     free (tag)
+      5. the class the planner stamped on a written deployment (`model_info.price_class`, worked out by this function with the facts a gateway lacks)
+      6. a stated zero                                                          free (price)
+      7. a dollar-budget account                                                 free (budget)
+      8. a stated price above zero (it outranks a free flag: free credits are charged at list)   priced (price)
+      9. the row's flag: free / settled not free                                 free / unknown (flag)
+     10. the learned kind for this key and this exact id                         free / priced (kind)
+     11. a free, non-metered account, or a local one                             free (account / local)
+     12. otherwise                                                               unknown
     """
     if isinstance(subject, dict):
         row, subject = row or subject, subject.get("id") or subject.get("model")
@@ -567,21 +636,28 @@ def price_class(subject, who, row=None, kinds=None, free_accounts=(), tier_open=
     adapter = entry.get("adapter") if isinstance(entry.get("adapter"), dict) else {}
     quota = adapter.get("quota") if isinstance(adapter.get("quota"), dict) else {}
     marker = str((adapter.get("catalog") or {}).get("free_marker") or "").lower()
+    info = _info_of(row)
     if marker and product.endswith(marker):
         return FREE, "marker"
     if row.get("included") is True or row.get("_included") or row.get("_prepaid"):
         return INCLUDED, "row"
     if entry.get("class") == "subscription" or quota.get("billing") == "flat":
-        return INCLUDED, "account"
-    if tier_open and tier_covers(entry.get("free_tier"), product):
+        return INCLUDED, (ZERO_RATED if _zero_rated(row, info) else "account")
+    if (tier_open or row.get("_free_tier")) and tier_covers(entry.get("free_tier"), product):      # `_free_tier`: the planner found the tier open
         return FREE, "free_tier"
+    if band_tag(entry.registry, product):
+        return FREE, "tag"
+    if info.get("price_class") in CLASSES:
+        return info["price_class"], "stamped"
     stated = _stated(row)
-    if (stated is not None and not any(stated)) or row.get("free") is True:
+    if stated is not None and not any(stated):
         return FREE, "price"
     if quota.get("billing") == "free" and any(isinstance(m, dict) and m.get("unit") == "usd" for m in quota.get("meters") or []):
         return FREE, "budget"
     if stated is not None:
         return PRICED, "price"
+    if row.get("free") in (True, False):                   # a flag with no price: free, or settled not free (no price is no statement)
+        return (FREE, "flag") if row["free"] else (UNKNOWN, "flag")
     kind = _kind(kinds, entry, (raw, product))
     if kind:
         return (FREE if kind == "free" else PRICED), "kind"
@@ -591,6 +667,14 @@ def price_class(subject, who, row=None, kinds=None, free_accounts=(), tier_open=
     if entry.get("access") == "local":
         return FREE, "local"
     return UNKNOWN, "none"
+
+
+def costs_nothing(klass, source=""):
+    """True when a call on a row of this `price_class` answer moves no money and no metered window: a free row, or an included one its account
+    rates at nothing (`ZERO_RATED`, a subscription's 0x model). Owner, 2026-11-10: such a model is `included` (no client's free row, paid on a paid
+    account, behind the free rows), and keeps the place the account's free setting gives it - the lanes' `free`/`paid` key and a spent window's scope
+    read this, not the class alone."""
+    return klass == FREE or (klass == INCLUDED and source == ZERO_RATED)
 
 
 # ---------------------------------------------------------------------------------------------- the registry itself

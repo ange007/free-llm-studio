@@ -649,7 +649,7 @@ def commit(run):
         print("Wrote %s (%d subscription(s) set aside)" % (_settings.STEPPED_OFF, len(_state.STEPPED_OFF_WRITE["stash"])))
     # When each route entered its lane, for the dwell (`plan_gate`): carried from the live rows, now for a newcomer. Not
     # part of a deployment's id, so it restarts nothing (gateway_store.PLANNER_INFO).
-    entered = plan_gate.stamp_since(before, cfg, time.time())
+    entered = plan_gate.stamp_since(before, cfg, time.time(), provider_map.store_key)
     if entered:
         print("   %d row(s) entered their lane now (model_info.since)" % entered)
     # The planner decides lane order, so it is the one writer the order check does not apply to; the

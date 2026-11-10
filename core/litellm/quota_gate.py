@@ -1343,9 +1343,9 @@ def provider_spent(basket, model="", spent=None, now=None):
         hit = spent.get(provider)
         if not hit:
             return None
-        free = provider_map.free_route_of(basket, model)           # a free route: its account's free band, or a band's tag on the id
-        marker = provider_map.free_marked(basket, model)          # no price is known to a caller that holds the model id only
-        if not holds(hit, free, marker, marker, provider.startswith(HOLD_TAG)):
+        klass, source = provider_map.row_price_class({"provider": basket, "id": model})     # the id alone: no price is known to such a caller
+        if not holds(hit, provider_map.free_route_of(basket, model), provider_map.costs_nothing(klass, source), source == "marker",
+                     provider.startswith(HOLD_TAG)):
             return None
         return hit[0], hit[1]
     except Exception:                                       # noqa: BLE001
@@ -1369,14 +1369,6 @@ def provider_of(deployment, now=None):
     return provider, provider_map.free_route(params)      # a free route: registry data, no suffix in code
 
 
-def marker_free(deployment):
-    """True when the deployment's model carries its provider's own free marker: the vendor states it costs nothing, so a spent
-    subscription window - a meter these calls do not move - does not hold it."""
-    params = (deployment or {}).get("litellm_params") or {}
-    basket = provider_map.basket_of_params(params)
-    return bool(basket) and provider_map.free_marked(basket, params.get("model"))
-
-
 def holds(hit, free_route, free_row, marker, hold):
     """`quota_state.holds`, with the rule it had before it existed when that module cannot be imported (a free band holds the free routes, any other record
     the account but its vendor-marked rows)."""
@@ -1398,20 +1390,13 @@ def free_row_event(params, now=None):
     return bool(basket) and bool(provider_map.names_of(basket) & paid)
 
 
-def price_free(deployment):
-    """True when the planner wrote this deployment as the vendor's own free row (`model_info.free`, set by `modelplan.writer.as_entry` for a row of price zero
-    that is not a subscription's included one). A price of zero in `litellm_params` is not read: an included row of a flat-rate account is written at zero
-    too, and it moves the subscription's window; an absent flag is unknown, never free."""
-    info = (deployment or {}).get("model_info")
-    return isinstance(info, dict) and info.get("free") is True
-
-
 def holds_row(hit, provider, free_route, deployment):
     """True when the spent record `hit` of `provider` keeps this deployment out: by the record's scope (`quota_state.holds`; a free band holds the free rows,
     a window of money or of a paid budget the priced and included ones, any other window the account but the rows its vendor marks free) and never by
-    a hold (a key at its limit, a model after a 429), which holds a free row as it holds any other."""
-    marker = marker_free(deployment)
-    return holds(hit, free_route, marker or price_free(deployment), marker, provider.startswith(HOLD_TAG))
+    a hold (a key at its limit, a model after a 429), which holds a free row as it holds any other. Which row is free is its price class alone
+    (`provider_map.entry_price_class`: the class the planner stamped, `identity.costs_nothing`), the planner's own answer for the same row."""
+    klass, source = provider_map.entry_price_class(deployment)
+    return holds(hit, free_route, provider_map.costs_nothing(klass, source), source == "marker", provider.startswith(HOLD_TAG))
 
 
 def keep(deployment, spent, now=None):

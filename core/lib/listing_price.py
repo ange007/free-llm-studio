@@ -1,4 +1,6 @@
-"""What a provider's model listing says a model costs: one reading for every tool that reads a listing (`model-catalog`, `provider-discover`).
+"""What a provider's model listing holds and says a model costs: one reading for every tool that reads a listing (`model-catalog`,
+`provider-discover`, the rig's `oh-model-audit`). Which models a payload lists is `listed_items`, by the registry's listing description
+(`provider_map.listing`): no tool writes a parser of one provider's listing.
 
 Two shapes are in use. A flat `pricing: {prompt, completion}` of per-token figures (OpenRouter prints them as strings), and a
 `pricings: {prompt: [tier, ...], completion: [...]}` of tiers, each `{value, unit, currency, conditions?}` - a long-prompt tier carries
@@ -7,6 +9,39 @@ Two shapes are in use. A flat `pricing: {prompt, completion}` of per-token figur
 import re
 
 UNIT_TO_MILLION = {"permtokens": 1.0, "permillion": 1.0, "pertokens": 1e6, "pertoken": 1e6, "perktokens": 1e3}
+
+
+def listed_items(payload, spec=None):
+    """`[(id, item)]` a model listing holds, read as the registry's description says (`provider_map.listing`): the list under `root` (else `data`,
+    `models` or `items`, or the payload itself), the id under `id` (else `id`, `name` or `model`) without the `strip` prefix, and only the items
+    whose `methods.field` names one of `methods.any` (an item that names none is kept). A plain string is an id. None for a payload that is no listing."""
+    spec = spec or {}
+    if isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, dict):
+        items = payload.get(spec["root"]) if spec.get("root") else (payload.get("data") or payload.get("models") or payload.get("items"))
+    else:
+        items = None
+    if not isinstance(items, list):
+        return None
+    methods = spec.get("methods") if isinstance(spec.get("methods"), dict) else {}
+    strip, out = str(spec.get("strip") or ""), []
+    for item in items:
+        item = {"id": item} if isinstance(item, str) else item
+        if not isinstance(item, dict):
+            continue
+        mid = str((item.get(spec["id"]) if spec.get("id") else (item.get("id") or item.get("name") or item.get("model"))) or "").strip()
+        mid = mid[len(strip):] if strip and mid.startswith(strip) else mid
+        named = item.get(methods.get("field")) if methods.get("field") else None
+        if mid and not (named and not set(named) & set(methods.get("any") or ())):
+            out.append((mid, item))
+    return out
+
+
+def listed_context(item, spec=None):
+    """The context window an item states under the description's `context` field (else `context_length`), or 0."""
+    value = (item or {}).get((spec or {}).get("context") or "context_length")
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
 def per_million(value):

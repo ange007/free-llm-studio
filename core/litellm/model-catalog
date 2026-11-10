@@ -44,7 +44,8 @@ _install_user_agent()
 # The one name matcher, shared with quality-index-build and provider-discover
 sys.path.insert(0, "/usr/local/lib/free-llm")
 import rating_match                                               # noqa: E402
-from listing_price import per_million, listing_prices             # noqa: E402  (what a listing says a model costs; shared with provider-discover)
+import listing_price                                               # noqa: E402  (what a listing holds and costs; shared with provider-discover)
+from listing_price import per_million                              # noqa: E402
 for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
     if os.path.isfile(os.path.join(_base, "lane_policy.py")):
         sys.path.insert(0, _base)
@@ -64,7 +65,7 @@ OUT = gateway_store.store_path("model-catalog")
 # model-plan, model-catalog and model-bootstrap - three standalone tools with no module in common - and
 # the three copies must stay identical.
 OLLAMA_ENV_FILE = "/etc/litellm/.env"
-OLLAMA_REGISTRY = "/etc/litellm/providers-registry.json"
+OLLAMA_REGISTRY = provider_map.registry_path()          # the registry file every tool reads (`PROVIDER_REGISTRY`, else /etc/litellm on a gateway)
 OLLAMA_DEFAULT = "http://127.0.0.1:11434"
 
 
@@ -110,7 +111,7 @@ def ollama_base():
 
 DEFAULT_POLICY = {
     "enabled": ["google", "mistral", "nim", "ollama", "openrouter"],
-    "paid": {"openrouter": False},
+    "paid": {},                          # no account is paid: a priced model is left out
     "min_context": 25000,
 }
 
@@ -186,77 +187,6 @@ def rec(provider, mid, context=0, price_in=None, price_out=None, free=None):
 
 # ---------------------------------------------------------------- providers
 
-def nim():
-    k = key("NVIDIA_NIM_API_KEY")
-    if not k:
-        return {"__error__": "no key"}
-    d = get("https://integrate.api.nvidia.com/v1/models", {"Authorization": "Bearer " + k})
-    if "__error__" in d:
-        return d
-    return [rec("nim", m.get("id", "")) for m in (d.get("data") or []) if m.get("id")]
-
-
-def openrouter():
-    """One account, one list: every model OpenRouter lists, each row carrying its own price class (`free` from the listing's price or the
-    `:free` suffix). It used to be two lists under two basket names (`openrouter-free`, `openrouter`) - a band named as if it were an account -
-    and the paid switch gates the priced rows only, so one basket serves both."""
-    d = get("https://openrouter.ai/api/v1/models")
-    if "__error__" in d:
-        return d
-    out = []
-    for m in (d.get("data") or []):
-        mid = m.get("id") or ""
-        if not mid:
-            continue
-        pricing = m.get("pricing") or {}
-        # OpenRouter prices per token as strings; per million reads better and compares to nothing else here
-        pin, pout = per_million(pricing.get("prompt")), per_million(pricing.get("completion"))
-        is_free = mid.endswith(":free") or (pin == 0 and pout == 0)       # a model with no stated price is not free
-        priced = (pin or 0) > 0 or (pout or 0) > 0
-        out.append(rec("openrouter", mid,
-                       m.get("context_length"), pin, pout, True if is_free else (False if priced else None)))
-    return out
-
-
-def google():
-    k = key("GEMINI_API_KEY")
-    if not k:
-        return {"__error__": "no key"}
-    d = get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=" + k)
-    if "__error__" in d:
-        return d
-    out = []
-    for m in (d.get("models") or []):
-        name = (m.get("name") or "").replace("models/", "")
-        methods = m.get("supportedGenerationMethods") or []
-        if not name or ("generateContent" not in methods and methods):
-            continue
-        out.append(rec("google", name, m.get("inputTokenLimit")))
-    return out
-
-
-def mistral():
-    k = key("MISTRAL_API_KEY")
-    if not k:
-        return {"__error__": "no key"}
-    d = get("https://api.mistral.ai/v1/models", {"Authorization": "Bearer " + k})
-    if "__error__" in d:
-        return d
-    return [rec("mistral", m.get("id", ""), m.get("max_context_length"))
-            for m in (d.get("data") or []) if m.get("id")]
-
-
-def groq():
-    k = key("GROQ_API_KEY")
-    if not k:
-        return {"__error__": "no key"}
-    d = get("https://api.groq.com/openai/v1/models", {"Authorization": "Bearer " + k})
-    if "__error__" in d:
-        return d
-    return [rec("groq", m.get("id", ""), m.get("context_window"))
-            for m in (d.get("data") or []) if m.get("id")]
-
-
 def ollama():
     base = ollama_base()
     sys.stderr.write("ollama: tags read from %s\n" % base)
@@ -306,52 +236,44 @@ def catalog_spec(basket):
 
 
 def registry_listing(basket):
-    """The models an account lists, from its registry entry's `adapter.catalog`. A model is priced later (`apply_external`, from the
-    provider's own published table); here it is free only where the vendor says so: a model named with the vendor's free marker is
-    free. Every other row has no price yet - unknown, treated as paid. A flat plan's rows are `included`: prepaid by the subscription,
-    which is not the same as free (2026-10-05, owner) - the planner routes them while the plan's switch is on and drops them when off."""
-    entry, spec = catalog_spec(basket)
-    if not spec.get("url"):
+    """The models an account lists, read as its registry entry describes the listing (`provider_map.listing`: where, with which key, how the
+    payload reads - `listing_price.listed_items`); no provider has a parser of its own here. A price the listing prints (`pricing.prompt` /
+    `.completion`, USD a token as text, or tiers) is the provider's own figure, and a model it prices above zero is priced whatever the account is;
+    a stated zero is free. Without one the row has no price yet (`apply_external` may find the provider's table; unknown is treated as paid). A
+    flat plan's rows are `included`: prepaid by the subscription, which is not the same as free (2026-10-05, owner). A model named with the
+    vendor's free marker is free."""
+    entry, _spec = catalog_spec(basket)
+    spec = provider_map.listing(entry) if entry else None
+    registry = provider_map.read_registry(OLLAMA_REGISTRY) if spec is not None else None      # the registry this tool reads (the same file on a gateway)
+    if spec is None:
         return {"__error__": "no catalog in the registry"}
-    headers = {}
-    if spec.get("auth") == "bearer":
-        k = key((entry.get("env") or [""])[0])
-        if not k:
-            return {"__error__": "no key"}
-        headers = dict(provider_map.serving_headers(spec["url"]), Authorization="Bearer " + k)
-    d = get(spec["url"], headers)
+    request = provider_map.listing_request(entry, key((entry.get("env") or [""])[0]))
+    if request is None:
+        return {"__error__": "no key"}
+    d = get(*request)
     if "__error__" in d:
         return d
+    items = listing_price.listed_items(d, spec)
+    if items is None:
+        return {"__error__": "the listing is no list of models"}
     flat = ((entry.get("adapter") or {}).get("quota") or {}).get("billing") == "flat"
-    marker = spec.get("free_marker") or ""
     out = []
-    for m in (d.get("data") or []):
-        mid = m.get("id") or ""
-        if not mid:
-            continue
-        # A listing that prints a price per token (`pricing.prompt` / `.completion`, USD a token as text) states it: that is the provider's
-        # own figure, and a model it prices above zero is priced whatever the account is. Without one the row has no price yet.
-        pin, pout = listing_prices(m)
+    for mid, m in items:
+        pin, pout = listing_price.listing_prices(m) if spec.get("prices", True) else (None, None)      # `prices: false`: a price not this account's
         stated = pin is not None and pout is not None
-        row = rec(basket, mid, m.get("context_length") or 0, pin if stated else None, pout if stated else None)
+        row = rec(basket, mid, listing_price.listed_context(m, spec), pin if stated else None, pout if stated else None)
         if stated:
             row["price_source"] = "the provider's own listing"
         if flat:
             row["included"] = True
-        if marker and mid.endswith(marker):
-            row["free"], row["price_source"] = True, "the vendor's free marker"
+        klass, source = provider_map.row_price_class(dict(row, provider=entry.get("allowance") or entry.get("id")), registry)
+        if klass == provider_map.FREE and source in ("marker", "tag"):         # the vendor's own word in the id: its free marker, a free band's tag
+            row["free"], row["price_source"] = True, "the vendor's free marker" if source == "marker" else "a free band's tag"
         out.append(row)
     return out
 
 
-PROVIDERS = {
-    "nim": nim,
-    "openrouter": openrouter,
-    "google": google,
-    "mistral": mistral,
-    "groq": groq,
-    "ollama": ollama,
-}
+PROVIDERS = {"ollama": ollama}       # a local runtime: its tags, then each model's own context (`/api/show`); every other account is the registry's
 
 
 def carry_discovered(catalog, previous):
@@ -381,13 +303,13 @@ def carry_discovered(catalog, previous):
 
 
 def registry_listings():
-    """`{basket: lister}` for every registry entry that carries `adapter.catalog`: a provider added with a listing needs no function here."""
+    """`{basket: lister}` for every account the registry describes a listing for (`provider_map.listed_accounts`): a provider added with a
+    listing description needs no function here."""
     try:
         entries = (provider_map.read_registry(OLLAMA_REGISTRY) or {}).get("providers") or []
     except (OSError, ValueError):
         return {}
-    named = [e.get("allowance") or e.get("id") for e in entries if isinstance((e.get("adapter") or {}).get("catalog"), dict)]
-    return {basket: (lambda b=basket: registry_listing(b)) for basket in named}
+    return {basket: (lambda b=basket: registry_listing(b)) for basket in provider_map.listed_accounts(entries)}
 
 
 # ---------------------------------------------------------------- scoring
@@ -531,9 +453,9 @@ def policy():
 
 def normalise(mid):
     """Model ids differ per provider for the same model; compare on the distinctive part."""
-    s = mid.lower()
+    s = provider_map.without_free_tag(mid).lower()                  # a free band's tag is registry data (`provider_map.free_tags`)
     s = s.split("/")[-1]
-    s = re.sub(r":free$|-latest$|-instruct$|-it$", "", s)
+    s = re.sub(r"-latest$|-instruct$|-it$", "", s)
     s = re.sub(r"[^a-z0-9.]+", "-", s)
     return s.strip("-")
 

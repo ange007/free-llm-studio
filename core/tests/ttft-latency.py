@@ -48,7 +48,7 @@ text = text.replace("/etc/litellm/.env", env_file)
 script = os.path.join(work, "model-reliability")
 open(script, "w", encoding="utf-8").write(text)
 
-CANNED_LATENCY = {"window_days": 3, "deployments": {"nvidia_nim/x/step": {
+CANNED_LATENCY = {"window_days": 3, "deployments": {"nvidia_nim/x/step\t" + "https://integrate.api.nvidia.com/v1": {
     "n": 4799, "p50": 7.9, "p90": 66.8, "p95": 98.1, "over60": 537, "over": {"40": 700, "80": 300},
     "ttft": {"p50": 1.6, "p95": 27.0, "max": 49.8}, "ttft_over": {"40": 20, "80": 0},
     "short": {"n": 2406, "p95": 49.7}, "long": {"n": 2390, "p95": 114.0}, "cuts": {"45": 1}}}}
@@ -103,7 +103,8 @@ check("nothing compares `completionStartTime` with a zoned value: only differenc
 print("2. the file")
 print((done.stdout + done.stderr)[-1200:]) if not os.path.exists(reliability) else None
 data = json.load(open(reliability, encoding="utf-8"))
-row = (data.get("_latency") or {}).get("deployments", {}).get("nvidia_nim/x/step") or {}
+row = (data.get("_latency") or {}).get("deployments", {}).get("nim|x/step") or {}      # the query names route and address; the file keys the deployment (provider_map.store_key)
+check("the latency row is filed under the deployment the address proves (`nim|x/step`), not the route string", set((data.get("_latency") or {}).get("deployments") or {}) == {"nim|x/step"}, (data.get("_latency") or {}).get("deployments"))
 check("the file keeps `ttft_over` and `ttft` beside `over`, as the query gave them",
       row.get("ttft_over") == {"40": 20, "80": 0} and row.get("ttft") == {"p50": 1.6, "p95": 27.0, "max": 49.8} and row.get("over") == {"40": 700, "80": 300}, str(row))
 check("the same read gives the providers their per-day buckets and the lane failures their own record, by error class",

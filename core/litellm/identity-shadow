@@ -4,7 +4,7 @@
 stdout (and `--json PATH`, under /tmp), changes no store, restarts and reloads nothing. It reads the config, the merged registry, the catalogue, the
 router's `/model/info` (skipped when unreachable), `--days` days of the spend log (aggregated in SQL, never raw rows) and the keys of the bench, probe,
 outcomes, latency and cache-share stores. Six sections: 1 provider (every old "which provider" next to `of_params` / `of_spend` / `of_key` / `of_route`),
-2 price class (`price_class` against each old free rule callable without side effects), 3 last-chance membership (the old `names_of_params` rule, kept here frozen, against
+2 price class (`price_class` against each reader of it callable without side effects), 3 last-chance membership (the old `names_of_params` rule, kept here frozen, against
 `names_of(of_params())` through the guard's own `violations`), 4 panel chips (the panel's `modelident` key against `model_key().product`), 5 spend by
 attribution (calls and dollars per `Who.by`; the biggest rows nothing proves), 6 registry hash (the gateway's against the carried copy).
 
@@ -294,39 +294,45 @@ def settle(ctx, row, free_accounts):
     return row
 
 
+# Each reader of "is it free" since the switch (2026-11-10) asks `identity.price_class`; a rule is held against the part of the answer it reads:
+# `free` the class is free, `costs` `identity.costs_nothing` (free, or included at nothing: the lanes' free key, a spent window's scope),
+# `included` included and not rated at nothing (the purse's own models), `marker` the vendor's marker.
 def old_row_rules(ctx, row, entry, free_accounts):
-    """`{rule: bool}` for a catalogue row; `*included_of` says "included", the others say "free"."""
+    """`{rule: (yes/no, against)}` for a catalogue row."""
     prov, mid = str(row.get("provider") or ""), str(row.get("id") or "")
     settled = settle(ctx, row, free_accounts)
-    rules = {"last_chance.row_is_free (settled row)": last_chance.row_is_free(settled)}
+    rules = {"last_chance.row_is_free (settled row)": (last_chance.row_is_free(settled), "free")}
     if ctx.quota:
-        rules.update({"quota.free_class (settled row)": ctx.quota.free_class(settled), "quota.settled_free": ctx.quota.settled_free(row, prov, free_accounts)})
+        rules.update({"quota.free_class (settled row)": (ctx.quota.free_class(settled), "costs"),
+                      "quota.settled_free": (ctx.quota.settled_free(row, prov, free_accounts), "costs")})
     pair = (row.get("price_in"), row.get("price_out")) if row.get("price_in") is not None and row.get("price_out") is not None else None
-    if ctx.measured and ctx.quota and pair is not None:                  # a listing with no price says only what the account says: the catalogue keeps just its result
-        marker = str((((entry or {}).get("adapter") or {}).get("catalog") or {}).get("free_marker") or "")
-        rules["measured_rating.listed_free"] = ctx.measured.listed_free({"id": mid, "pricing": pair}, ctx.quota.free_account(prov, free_accounts), marker,
-                                                                        ctx.quota.free_tier_of(prov, mid) is not None)
-    if ctx.measured:
-        rules["measured_rating.included_of"] = ctx.measured.included_of({"_included": bool(row.get("included")) and ctx.measured.purse_account(entry), "free": row.get("free")})
+    if ctx.measured and ctx.quota:
+        klass, source = ctx.measured.listing_class(prov, {"id": mid, "pricing": pair}, row, free_accounts, ctx.quota.free_tier_of(prov, mid) is not None)
+        rules["measured_rating.listing_class (costs)"] = (klass == identity.FREE or source == identity.ZERO_RATED, "costs")
+        rules["measured_rating.included_of"] = (ctx.measured.included_of({"_included": ctx.measured.draws_on_the_purse(klass, source),
+                                                                           "free": klass == identity.FREE or source == identity.ZERO_RATED}), "included")
     return rules
 
 
 def old_deployment_rules(entry):
-    """`{rule: bool}` for a written deployment. `quota_gate` is not imported (it publishes holds at import): its two rules are re-stated."""
-    params = entry.get("litellm_params") or {}
-    model, basket = str(params.get("model") or ""), provider_map.basket_of_params(params)
-    return {"last_chance.entry_is_free": last_chance.entry_is_free(entry), "quota_gate.marker_free (re-stated)": bool(basket) and provider_map.free_marked(basket, model),
-            "quota_gate.provider_of :885 (re-stated)": model.endswith(":free") or model.rsplit("/", 1)[-1] == "free",
-            "model_info.free (price_free)": (entry.get("model_info") or {}).get("free") is True}
+    """`{rule: (yes/no, against)}` for a written deployment. `quota_gate` is not imported (it publishes holds at import): its spent-hold inputs are
+    `provider_map.entry_price_class`, the function it calls."""
+    klass, source = provider_map.entry_price_class(entry)
+    return {"last_chance.entry_is_free": (last_chance.entry_is_free(entry), "free"),
+            "quota_gate.holds_row free row": (provider_map.costs_nothing(klass, source), "costs"),
+            "quota_gate.holds_row marker": (source == "marker", "marker")}
 
 
 def disagrees(rule, old, cls, source):
-    """Does an old rule's yes/no contradict the new class? `included_of` is held against `included`; a marker rule (the vendor's own word only) must
-    be free where it says yes and must not be free BY the marker where it says no; any other rule is held against `free`."""
-    free, old = cls == identity.FREE, bool(old)
-    if rule.endswith("included_of"):
-        return (cls == identity.INCLUDED) != old
-    return ((not free) if old else (free and source == "marker")) if "marker" in rule or ":885" in rule else free != old
+    """Does a reader's yes/no contradict the class? Each is held against the part of the answer it reads (see above)."""
+    old, against = bool(old[0]), old[1]
+    if against == "included":
+        return (cls == identity.INCLUDED and source != identity.ZERO_RATED) != old
+    if against == "costs":
+        return identity.costs_nothing(cls, source) != old
+    if against == "marker":
+        return (source == "marker") != old
+    return (cls == identity.FREE) != old
 
 
 def price_report(reg, ctx, catalogue, deployments, pol, now):
@@ -348,21 +354,17 @@ def price_report(reg, ctx, catalogue, deployments, pol, now):
             tally[rule][0] += 1
             if disagrees(rule, old, cls, source):
                 tally[rule][1] += 1
-                found.add("%s: old %s, new %s (%s)" % (rule, "yes" if old else "no", cls, source), label)
+                found.add("%s: old %s, new %s (%s)" % (rule, "yes" if old[0] else "no", cls, source), label)
     for basket, row in catalogue_rows(catalogue):
         who = identity.of_row(reg, row)
         judge("catalogue", "%s|%s" % (basket, row.get("id")), who, row, row.get("id"), old_row_rules(ctx, row, who.entry, free_accounts))
     for entry in deployments:
         params = entry.get("litellm_params") or {}
         judge("deployment", "%s @ %s" % (params.get("model"), mask_url(params.get("api_base")) or "-"), identity.of_params(reg, params),
-              {"litellm_params": params, "free": True if (entry.get("model_info") or {}).get("free") else None}, params.get("model"), old_deployment_rules(entry))
+              {"litellm_params": params, "model_info": entry.get("model_info") or {}}, params.get("model"), old_deployment_rules(entry))
     lines = ["new classes: " + ", ".join("%s %s=%d" % (s, c, n) for (s, c), n in sorted(classes.items()))]
     lines += ["%-42s compared %5d, differ %5d" % (rule, n, d) for rule, (n, d) in sorted(tally.items())] + found.lines() + SKIPS
-    if tally.get("measured_rating.listed_free"):
-        lines.append("measured_rating.listed_free: skipped for %d catalogue rows: needs the provider's /models listing (the catalogue keeps only its result)"
-                     % (tally["quota.settled_free"][0] - tally["measured_rating.listed_free"][0]))
-    lines += ["skipped: needs the planner's pool (preview.py :196-204, :267) and the rig panel's state (models.settled_free, is_metered, allmodels.cost_of)",
-              "skipped: quota_gate.learn_429 :859 is the same string rule as :885, called only on a live 429"]
+    lines += ["skipped: needs the rig panel's state (models.settled_free, is_metered, allmodels.cost_of)"]
     return lines, {"tally": {r: list(v) for r, v in tally.items()}, "kinds": found.data(), "classes": {"%s %s" % k: v for k, v in classes.items()}}
 
 

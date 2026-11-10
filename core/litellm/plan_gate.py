@@ -53,19 +53,22 @@ def _since_of(row):
     return info.get("since")
 
 
-def stamp_since(before, cfg, now):
-    """Give every lane row of `cfg` the `model_info.since` its route had in the same lane of `before`; a route new to its
-    lane gets `now`. A route that was there with no `since` keeps none (it predates the record). Returns the rows stamped now."""
+def stamp_since(before, cfg, now, key_of=None):
+    """Give every lane row of `cfg` the `model_info.since` its deployment had in the same lane of `before`; a deployment new to its
+    lane gets `now`. One that was there with no `since` keeps none (it predates the record). Returns the rows stamped now. `key_of(params)`
+    names a deployment (the planner passes `provider_map.store_key`: two providers serving one route string are two); the route as written
+    where it gives none."""
+    def key(row):
+        params = row.get("litellm_params") or {}
+        return lane_of(row.get("model_name")), (key_of(params) if key_of else None) or str(params.get("model") or "")
     held = {}
     for row in (before or {}).get("model_list") or []:
-        key = (lane_of(row.get("model_name")), str((row.get("litellm_params") or {}).get("model") or ""))
-        if key not in held or held[key] is None:
-            held[key] = _since_of(row)
+        if key(row) not in held or held[key(row)] is None:
+            held[key(row)] = _since_of(row)
     fresh = 0
     for row in cfg.get("model_list") or []:
-        key = (lane_of(row.get("model_name")), str((row.get("litellm_params") or {}).get("model") or ""))
-        if key in held:
-            since = held[key]
+        if key(row) in held:
+            since = held[key(row)]
             if since is None:
                 continue
         else:

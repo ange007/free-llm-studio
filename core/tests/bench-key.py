@@ -59,7 +59,7 @@ def load(name, filename):
     return module
 
 
-HETZNER = "https://inference.hetzner.com/api/v1"
+HETZNER = "https://inference.hetzner.com/v1"                  # the registry's endpoint (moved from /api/v1 on 2026-11-09)
 OPENCODE = "https://opencode.ai/inference/go/openai/v1"
 LLM7 = "https://api.llm7.io/v1"
 VERCEL = "https://ai-gateway.vercel.sh/v1"

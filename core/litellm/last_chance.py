@@ -134,31 +134,20 @@ def rank_of(provider, pol, registry=None):
 
 
 def row_is_free(row):
-    """True for a catalogue row of the provider's FREE band: flagged free, or a free route (`provider_map.free_route_of`: a model of the account's
-    free band, or an id with a band's tag - registry data, no id suffix in code). A prepaid row (`_prepaid`, a subscription's model
-    the planner treats as free to the lane) is of the priced band: it is paid for, in advance."""
-    return ((bool(row.get("free")) and not row.get("_prepaid"))
-            or provider_map.free_route_of(str(row.get("provider") or ""), str(row.get("id") or row.get("model") or "")))
-
-
-def _zero(value):
-    try:
-        return value is not None and float(value) == 0.0
-    except (TypeError, ValueError):
-        return False
+    """True for a catalogue row whose price class is free (`provider_map.row_price_class`, `identity.price_class`): the one rule. A prepaid row
+    (`_prepaid`) and a subscription's model are included, not free: they sit behind the free rows of the queue."""
+    return provider_map.row_price_class(row)[0] == provider_map.FREE
 
 
 def entry_is_free(entry):
-    """True for a written deployment of the provider's FREE band: a model of its account's free band, or a price of zero
-    in both directions (model-plan writes `input_cost_per_token: 0` for every free row), or a dollar-budget account's row, which is
-    free to us but carries list price (`lane_policy.is_usd_budget`)."""
-    params = (entry or {}).get("litellm_params") or {}
-    if provider_map.free_route(params):                    # a free route: the account's free band, or a band's tag on the id (registry data)
-        return True
-    owner = provider_map.entry_of_params(params)
-    if owner and lane_policy.is_usd_budget(owner["id"]):
-        return True
-    return _zero(params.get("input_cost_per_token")) and _zero(params.get("output_cost_per_token"))
+    """True for a written deployment whose price class is free: the class the planner stamped (`model_info.price_class`), else
+    `identity.price_class` of the deployment as written (`provider_map.entry_price_class`)."""
+    return provider_map.entry_price_class(entry)[0] == provider_map.FREE
+
+
+def _lane_free(answer):
+    """The `free` key of the `lanes:` setting for a price class answer (`identity.costs_nothing`: free, or an included model rated at nothing)."""
+    return provider_map.costs_nothing(*answer)
 
 
 def split_pool(models, pol, registry=None):
@@ -178,9 +167,10 @@ def split_pool(models, pol, registry=None):
     rest, marked = [], []
     for row in models:
         provider = str(row.get("provider") or "")
-        queued = lane_policy.queued(pol, provider, row_is_free(row))
+        free = _lane_free(provider_map.row_price_class(row))
+        queued = lane_policy.queued(pol, provider, free)
         if queued is None:
-            queued = not (row_is_free(row) and lane_policy.split_account(names_of({"last_chance": {provider: 1}}, registry)))
+            queued = not (free and lane_policy.split_account(names_of({"last_chance": {provider: 1}}, registry)))
         (marked if provider in marked_names and queued else rest).append(row)
     marked.sort(key=lambda row: rank_of(str(row.get("provider") or ""), pol, registry) or 0)
     return rest, marked
@@ -220,7 +210,7 @@ def _offenders(cfg, pol, entry_names, registry=None):
             continue
         if measured_pass_stands(entry):
             continue
-        free = entry_is_free(entry)
+        free = _lane_free(provider_map.entry_price_class(entry))
         queued = next((q for q in (lane_policy.queued(pol, name, free) for name in sorted(names & marked)) if q is not None), None)
         if queued is None:
             queued = not (free and lane_policy.split_account(names))

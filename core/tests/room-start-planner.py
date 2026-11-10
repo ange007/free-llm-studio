@@ -214,10 +214,11 @@ try:
     check("...with the second link admitted (its allowance enough) the same lane gets a set of two: the rule spreads whenever two links are in the band and fit",
           fit_of(strong_pol, rows=TODAY_STRONG, lane="strong", flags={"step5": {"_below_room_floor": True}}) == ["qwen", "glm"],
           str(fit_of(strong_pol, rows=TODAY_STRONG, lane="strong", flags={"step5": {"_below_room_floor": True}})))
+    room_start_mode = importlib.import_module("room_start").DEFAULT_MODE      # the policy names no mode: the default one (thompson since S6)
     said_err = io.StringIO()
     with contextlib.redirect_stderr(said_err):
         plan(module, "code", [model("nim", "solo", 80)], policy())
-    check("a lane that is not spread says so (stderr: the run's stdout is unchanged) and names where every room starts", "room start (equal): not spread" in said_err.getvalue()
+    check("a lane that is not spread says so (stderr: the run's stdout is unchanged) and names where every room starts", ("room start (%s): not spread" % room_start_mode) in said_err.getvalue()
           and "solo" in said_err.getvalue(), said_err.getvalue())
 
     # ---- 2. the weights --------------------------------------------------------------------------------------------------------------------

@@ -42,7 +42,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 # `identity.py` (merge, hash, endpoint matching) is a helper like the others: beside this module, else in the library directory ($FREE_LLM_LIB, the
 # checkout's lib/, the installed one) - the one beside the tool wins.
-# A checkout's own `lib/` goes to the FRONT even when it is on the path already: a host with the gateway installed (CT 109, where the tests run) has
+# A checkout's own `lib/` goes to the FRONT even when it is on the path already: a host with the gateway installed (where the tests run) has
 # `/usr/local/lib/free-llm` on the path too, and `model-plan` puts it in front, so a checkout's test read the installed, older `identity` (2026-11-09).
 _CHECKOUT_LIB = os.path.abspath(os.path.join(HERE, "..", "lib"))
 for _lib in (HERE, os.path.join(HERE, "lib"), os.path.join(HERE, "..", "lib"), os.environ.get("FREE_LLM_LIB") or "", "/usr/local/lib/free-llm"):
@@ -522,13 +522,6 @@ def adapter(name):
     return found if isinstance(found, dict) else {}
 
 
-def free_marked(name, model):
-    """True when `model` ends with the free marker the provider's catalogue states (registry `adapter.catalog.free_marker`): the vendor's own word
-    that the model costs nothing, whatever the account's meter says."""
-    marker = str((adapter(name).get("catalog") or {}).get("free_marker") or "")
-    return bool(marker) and str(model or "").endswith(marker)
-
-
 def written_route(model):
     """`model` under the prefix the planner writes for its provider (`ollama/x` -> `ollama_chat/x`), else unchanged."""
     text = str(model or "")
@@ -547,10 +540,8 @@ def free_band(name):
 
 
 def free_band_meters(entry):
-    """The quota meters of a registry entry that count its FREE band alone (`free_only`: the free models draw on a daily band, the priced ones on a
-    credit), or []."""
-    quota = ((entry.get("adapter") or {}).get("quota") if isinstance(entry, dict) else None) or {}
-    return [m for m in quota.get("meters") or () if isinstance(m, dict) and m.get("free_only")] if isinstance(quota, dict) else []
+    """The quota meters of a registry entry that count its FREE band alone (`identity.band_meters`), or []."""
+    return identity.band_meters(entry)
 
 
 def _in_band(who, model):
@@ -574,19 +565,9 @@ def in_free_band_of(name, model):
 
 
 def free_tags():
-    """The id suffixes that name a free band: the `*<suffix>` patterns of the `free_tier` of every account with a `free_only` meter (OpenRouter's
-    `*:free` gives `:free`), longest first. What a reader takes off an id to match it to its priced twin, read from the registry, never typed."""
-    view = load()
-    if ("free_tags",) not in view.memo:
-        tags = set()
-        for entry in view.entries:
-            if free_band_meters(entry):
-                for pattern in ((entry.get("free_tier") or {}).get("models") or ()) if isinstance(entry.get("free_tier"), dict) else ():
-                    text = str(pattern)
-                    if text.startswith("*") and len(text) > 1 and not any(mark in text[1:] for mark in "*?["):
-                        tags.add(text[1:].lower())
-        view.memo[("free_tags",)] = sorted(tags, key=len, reverse=True)
-    return view.memo[("free_tags",)]
+    """The id suffixes that name a free band (`identity.Registry.free_tags`: the `*<suffix>` patterns of the `free_tier` of every account with a
+    `free_only` meter), longest first. What a reader takes off an id to match it to its priced twin, read from the registry, never typed."""
+    return load().registry.free_tags
 
 
 def without_free_tag(model):
@@ -614,6 +595,39 @@ def free_route(params):
 def free_route_of(name, model):
     """`free_route` for a caller that holds an account name and a model id."""
     return in_free_band_of(name, model) or free_tagged(model)
+
+
+FREE, INCLUDED, PRICED, UNKNOWN = identity.FREE, identity.INCLUDED, identity.PRICED, identity.UNKNOWN
+costs_nothing = identity.costs_nothing
+
+
+def written_params(name, model_id):
+    """`{"model", "api_base"}` a row of account `name` is written with (`route_prefix` + id, the account's address): what its identity is read from."""
+    return {"model": route_prefix(name) + str(model_id or ""), "api_base": base_of(name) or ""}
+
+
+def store_key(params):
+    """The key a store files a deployment (`litellm_params`, or `{"model", "api_base"}`) under: `identity.store_key` of `identity.of_params`
+    (`<store name>|<deployment key>`), else None (no provider is proven: the record is not keyed by guess)."""
+    params = params if isinstance(params, dict) else {}
+    return identity.store_key(identity.of_params(load().registry, params), params.get("model"))
+
+
+def row_price_class(row, registry=None, **facts):
+    """`identity.price_class` of a catalogue or planned row (its `provider` names the account, `identity.of_row`; `registry` a registry a tool read
+    itself, else the loaded one). `facts`: `kinds`, `free_accounts`, `tier_open` where the caller has them; a planned row carries its settled `free`
+    flag, which answers for them."""
+    row = row if isinstance(row, dict) else {}
+    reg = identity.Registry(registry) if registry is not None else load().registry
+    return identity.price_class(row.get("id") or row.get("model"), identity.of_row(reg, row), row, **facts)
+
+
+def entry_price_class(entry):
+    """`identity.price_class` of a written deployment (`{"litellm_params", "model_info"}`, or a router deployment): the class the planner stamped
+    (`model_info.price_class`) once the facts any reader has are read, else the deployment as written (its cost fields, the account's billing)."""
+    entry = entry if isinstance(entry, dict) else {}
+    params = entry.get("litellm_params") if isinstance(entry.get("litellm_params"), dict) else entry
+    return identity.price_class(params.get("model"), identity.of_params(load().registry, params), entry)
 
 
 def spent_words(name=None):
@@ -672,6 +686,50 @@ def chat_endpoints(resolve=None):
         if base:
             out[basket] = (base + "/chat/completions", env_of(basket) or "")
     return out
+
+
+def _base_of_entry(entry):
+    """`chat_base` of a registry entry itself (a tool that read the registry file): `adapter.openai_base`, else an http `api_base`, else ''."""
+    base = str(((entry.get("adapter") or {}) if isinstance(entry.get("adapter"), dict) else {}).get("openai_base") or entry.get("api_base") or "").strip()
+    return base.rstrip("/") if base.startswith(("http://", "https://")) else ""
+
+
+def listing(name):
+    """How an account lists its models, read from its registry entry (`name` an account name, or the entry itself, as `signin` takes it):
+    `adapter.listing` (a provider whose listing the catalogue reads), else `adapter.catalog` (a plan of a vendor priced from its own listing), else
+    None - no catalogue tool lists it. The answer is `{url, auth, key_param, root, id, strip, context, methods, prices}`: `url` its own, else the
+    chat base + `/models`; `auth` `bearer` (the entry's first key), `query` (the key as the `key_param` query parameter) or `none`; `prices: false`
+    when the prices the listing prints are not this account's terms; the rest how the payload reads (`listing_price.listed_items`)."""
+    entry = name if isinstance(name, dict) else entry_of(name)
+    adapter = (entry or {}).get("adapter") if isinstance((entry or {}).get("adapter"), dict) else {}
+    own, catalog = adapter.get("listing"), adapter.get("catalog")
+    spec = dict(own) if isinstance(own, dict) else dict(catalog) if isinstance(catalog, dict) and catalog.get("url") else None
+    if spec is None:
+        return None
+    spec.setdefault("url", (_base_of_entry(entry) + "/models") if _base_of_entry(entry) else "")
+    spec.setdefault("auth", "bearer" if entry.get("env") else "none")
+    return spec if spec["url"] else None
+
+
+def listing_request(name, key):
+    """`(url, headers)` of the listing call of an account (`listing`; a name or the entry), `key` its first key's value: the auth its description
+    names, and the headers its endpoint requires (`serving_headers`). None when the account has no listing, or names a key and `key` is empty."""
+    spec = listing(name)
+    if spec is None or (spec["auth"] in ("bearer", "query") and not key):
+        return None
+    url, headers = spec["url"], dict(serving_headers(spec["url"]))
+    if spec["auth"] == "bearer":
+        headers["Authorization"] = "Bearer " + key
+    elif spec["auth"] == "query":
+        url += ("&" if "?" in url else "?") + "%s=%s" % (spec.get("key_param") or "key", key)
+    return url, headers
+
+
+def listed_accounts(entries=None):
+    """The accounts a catalogue tool lists (`listing` answers for them), in the registry's order (`entries`: a registry a tool read itself, else the
+    loaded one): a provider added with a listing description needs no function in any tool."""
+    return [_allowance(entry) for entry in (load().entries if entries is None else entries)
+            if isinstance(entry, dict) and entry.get("id") and listing(entry) is not None]
 
 
 # ------------------------------------------------------------------------------------------------ renamed accounts

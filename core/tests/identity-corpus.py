@@ -217,7 +217,8 @@ check("at Go, `minimax-m3.1-flash` is included", priced("minimax-m3.1-flash", GO
 check("... and its `-free` twin is free (the vendor's marker)", priced("minimax-m3.1-flash-free", GO, {"id": "minimax-m3.1-flash-free"}) == ("free", "marker"))
 check("... a prepaid row with `free=True` is included", priced("minimax-m3.1-flash", GO, {"free": True, "_prepaid": True}) == ("included", "row"))
 check("... the twin stays free as a prepaid row", priced("minimax-m3.1-flash-free", GO, {"free": True, "_prepaid": True}) == ("free", "marker"))
-check("... a stated zero does not make a flat account's model free", priced("minimax-m3.1-flash", GO, {"price_in": 0, "price_out": 0}) == ("included", "account"))
+check("... a stated zero does not make a flat account's model free: it is included, rated at nothing (a call moves no window)", priced("minimax-m3.1-flash", GO, {"price_in": 0, "price_out": 0}) == ("included", "zero_rated")
+      and identity.costs_nothing(*priced("minimax-m3.1-flash", GO, {"price_in": 0, "price_out": 0})) and not identity.costs_nothing("included", "account"))
 check("a Zen row with a stated price is priced", priced("m", ZEN, {"price_in": 0.4, "price_out": 1.6, "free": False}) == ("priced", "price"))
 check("... with no price it is unknown, which policy treats as priced", priced("m", ZEN, {}) == ("unknown", "none"))
 check("... its own `-free` marker is free", priced("m-free", ZEN, {}) == ("free", "marker"))
@@ -227,6 +228,22 @@ check("a planner-written zero cost pair is a statement unless the row is prepaid
       priced("m", ZEN, {"litellm_params": {"input_cost_per_token": 0, "output_cost_per_token": 0}}) == ("free", "price")
       and priced("m", ZEN, {"_prepaid": True, "litellm_params": {"input_cost_per_token": 0, "output_cost_per_token": 0}}) == ("included", "row"))
 check("a listing's `pricing` pair is read like the catalogue's", priced("m", ZEN, {"pricing": [0, 0]}) == ("free", "price") and priced("m", ZEN, {"pricing": [1, 2]}) == ("priced", "price"))
+# 2026-11-10 part two: every free rule reads this function (owner: Copilot's 0x models are `included`, a free flag beside a list price is priced)
+check("a free flag beside a stated price above zero is priced (free credits are charged at list); a flag alone decides where nothing is stated, "
+      "and a row settled not free stays so on a free account (unknown, never free)",
+      priced("m", ZEN, {"price_in": 0.4, "price_out": 1.6, "free": True}) == ("priced", "price") and priced("m", ZEN, {"free": True}) == ("free", "flag")
+      and priced("m", ZEN, {"free": False}) == ("unknown", "flag") and priced("m", "https://integrate.api.nvidia.com/v1", {"free": False},
+                                                                             free_accounts=("nim",)) == ("unknown", "flag"))
+check("a subscription's row flagged free (its 0x model) is included, rated at nothing; it costs nothing, it is never free",
+      priced("minimax-m3.1-flash", GO, {"free": True}) == ("included", "zero_rated") and priced("minimax-m3.1-flash", GO, {"free": True, "price_in": 1, "price_out": 1})
+      == ("included", "account") and priced("minimax-m3.1-flash", GO, {"model_info": {"free": True}}) == ("included", "zero_rated"))
+check("a free band's tag is free at any account (the registry's `free_tier` patterns of a `free_only` meter)",
+      REG.free_tags and priced("vendor/m" + REG.free_tags[0], ZEN, {}) == ("free", "tag"))
+check("a written deployment's stamped class answers for what a gateway cannot know (kinds, the free accounts), after the facts every reader has",
+      priced("m", ZEN, {"model_info": {"price_class": "free"}}) == ("free", "stamped") and priced("m-free", ZEN, {"model_info": {"price_class": "priced"}}) == ("free", "marker"))
+check("`store_key`: the account and the deployment's id, two providers of one route string are two, an unsure answer none",
+      identity.store_key(identity.of_params(REG, {"model": "opencode_zen/Acme/Acme3-7B", "api_base": ZEN}), "opencode_zen/Acme/Acme3-7B").endswith("|acme3-7b")
+      and identity.store_key(identity.NONE, "openai/x") is None)
 beyond = identity.of_params(REG, {"model": "openai/m", "api_base": "https://opencode.ai/zen/v1beta"})
 check("a row reached through a shared host or no provider is unknown, whatever it says",
       identity.price_class("m-free", beyond, {"free": True}) == ("unknown", "unsure") and identity.price_class("m", identity.NONE, {"price_in": 1, "price_out": 1}) == ("unknown", "unsure"))
@@ -363,7 +380,8 @@ check("no string is an alternation of words", not [s for s in literals if len(re
 imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
 check("stdlib, rating_match and key_slots only, no file, environment or process", imported <= {"collections", "fnmatch", "hashlib", "json", "re", "urllib.parse", "rating_match", "key_slots"}
       and not re.search(r"\bopen\(|\bos\.|subprocess|getenv", source.replace("os.environ/", "")), imported)       # `os.environ/X` is how a config writes a value, not a read
-check("the module stays small (625 since paid_row, tier_covers and upstream_id moved in, 2026-11-10)", len(source.splitlines()) <= 625, len(source.splitlines()))
+check("the module stays small (625 since paid_row, tier_covers and upstream_id moved in; 708 since the free band's tags, the zero-rated class, "
+      "`costs_nothing` and `store_key` moved in, 2026-11-10 part two)", len(source.splitlines()) <= 708, len(source.splitlines()))
 
 print()
 print("%d cases, %d failed" % (len(results), results.count(False)))

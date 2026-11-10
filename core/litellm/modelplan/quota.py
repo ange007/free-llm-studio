@@ -221,16 +221,10 @@ def _positive(value):
 def holds_model(hit, prov, model):
     """True when the spent record `hit` of the account `prov` keeps catalogue row `model` out of every lane: the scope of the window decides
     (`quota_state.holds`, the rule the gateway's quota gate applies at call time to the same row): a free band the free rows, a window of money or of a paid
-    budget the priced and included ones (a row that costs nothing - a price of zero in both directions, the catalogue's `free`, the vendor's own marker - stays),
-    any other window the account but the rows its vendor marks free."""
-    mid = str(model.get("id") or "")
-    marker = provider_map.free_marked(prov, mid)
-    priced = any(_positive(model.get(key)) for key in ("price_in", "price_out"))      # a list price is money, whatever `free` says (free credits are charged at list)
-    # `free` is also what the planner sets on an included row of a flat-rate account (`_prepaid`: it costs the lane nothing per call, yet it is the subscription's own
-    # allowance), so only the catalogue's own flag counts: a free row of the vendor, not one the subscription pays for
-    flagged = bool(model.get("free")) and not model.get("_prepaid") and not priced
-    free_row = marker or (_zero(model.get("price_in")) and _zero(model.get("price_out"))) or flagged
-    return quota_state.holds(hit, provider_map.free_route_of(prov, mid), free_row, marker)      # a free route: registry data
+    budget the priced and included ones (a row that costs nothing - `identity.costs_nothing` of its price class - stays), any other window the account but
+    the rows its vendor marks free. Which row is free is the price class's answer alone (`row_class`)."""
+    klass, source = row_class(dict(model, provider=prov))
+    return quota_state.holds(hit, provider_map.free_route_of(prov, str(model.get("id") or "")), identity.costs_nothing(klass, source), source == "marker")
 
 
 def spent_quotas(now=None):
@@ -264,26 +258,16 @@ def free_tier_of(prov, model_id):
 
 
 def settled_free(row, prov, free_accounts, now=None):
-    """Is this catalogue row free to use? A price the provider stated decides (`free` True / False). A row with no stated price
-    (`free` None) is free only while the ACCOUNT's allowance kind says so: the kind a refusal named for this key and model
-    (`quota_state` `kinds`: a quota metric of the free tier), else the owner's statement that the account is a free one
-    (`free_providers`), else a local runtime. Anything else is unknown, and unknown is paid - never free by default."""
-    if row.get("free") is not None:
-        return bool(row["free"])
-    if quota_state is not None:
-        if "rows" not in _state.QUOTA_KINDS:
-            _state.QUOTA_KINDS["rows"] = quota_state.load_kinds(gateway_store.store_path("quota-state", gateway_store.CONFIG))
-        kind = next((found for found in (quota_state.kind_of(_state.QUOTA_KINDS["rows"], key, row.get("id"), now)
-                                         for key in (_stores.keys_held(prov) or ("-",))) if found), None)     # the first key's reading first, then another key's
-        if kind:
-            return kind == "free"
-    return free_account(prov, free_accounts) or provider_map.is_local(prov)
+    """Does a call on this catalogue row cost the lane nothing? `identity.costs_nothing` of its price class (`row_class`): a price the provider stated,
+    the row's flag, the kind a refusal named for this key and model, the owner's statement that the account is a free one (`free_providers`), a local
+    runtime - in the class's order. Anything else is unknown, and unknown is paid - never free by default."""
+    return identity.costs_nothing(*row_class(dict(row, provider=prov), free_accounts, now))
 
 
 def free_class(row):
-    """The price class of a settled row, for the `lanes:` setting: free only on the provider's own zero (or the account's free
-    allowance); a prepaid row (`_prepaid`: a subscription's model, planned as free to the lane) is of the priced class."""
-    return bool(row.get("free")) and not row.get("_prepaid")
+    """The key of a settled row for the `lanes:` setting (`free` True, `paid` False): `identity.costs_nothing` of its price class, so a prepaid row
+    (`_prepaid`, an included model of a subscription) is of the paid key and a zero-rated one of the free key."""
+    return identity.costs_nothing(*row_class(row))
 
 
 def free_account(prov, free_accounts):
@@ -293,25 +277,39 @@ def free_account(prov, free_accounts):
     return prov in free_accounts and not lane_policy.is_metered(prov)
 
 
-def price_class_of(item, params, pol, now=None):
-    """`free` | `included` | `priced` | `unknown`: `identity.price_class` of a planned row `item` as it is written (`params`, its `litellm_params`) - the mark a gateway
-    reads to tell what a call may cost (a client key is never sent an `included` or `unknown` row). The account is the one the written route names (a generic route
-    head with no known endpoint names none, and the answer is `unknown`); the learned kinds are the ones `settled_free` reads, believed for `KIND_BELIEVED`; whether the
-    account has answered is its `providers-state` row. Never raises: a row this cannot judge is `unknown`."""
+def class_of(item, params, free_accounts, now=None):
+    """`(class, source)`: `identity.price_class` of a planned row `item` as it is written (`params`, its `litellm_params`). The account is the one the written route
+    names (a generic route head with no known endpoint names none, and the answer is `unknown`); the learned kinds are the quota state's, believed for
+    `KIND_BELIEVED`; whether the account has answered is its `providers-state` row. Never raises: a row this cannot judge is `unknown`."""
     now = time.time() if now is None else now
     try:
         who = identity.of_params(provider_map.load().registry, params)
         if not who.sure:
-            return identity.UNKNOWN
+            return identity.UNKNOWN, "unsure"
         kinds = {}
         if quota_state is not None:
             if "rows" not in _state.QUOTA_KINDS:
                 _state.QUOTA_KINDS["rows"] = quota_state.load_kinds(gateway_store.store_path("quota-state", gateway_store.CONFIG))
             kinds = {slot: row for slot, row in _state.QUOTA_KINDS["rows"].items() if now - float(row.get("at") or 0) < quota_state.KIND_BELIEVED}
         opened = free_tier is not None and free_tier.account_open(provider_state_row(item.get("provider")))
-        return identity.price_class(params.get("model"), who, dict(item, litellm_params=params), kinds, set((pol or {}).get("free_providers") or ()), opened)[0]
+        free = {name for name in (free_accounts or ()) if not lane_policy.is_metered(name)}      # a per-use account bills a model nobody priced (`free_account`)
+        return identity.price_class(params.get("model"), who, dict(item, litellm_params=params), kinds, free, opened)
     except Exception:                                         # noqa: BLE001 - a mark that could not be worked out is no mark: unknown, never free
-        return identity.UNKNOWN
+        return identity.UNKNOWN, "error"
+
+
+def price_class_of(item, params, pol, now=None):
+    """`free` | `included` | `priced` | `unknown` of a planned row as it is written (`class_of`) - the mark a gateway reads to tell what a call may cost (a client
+    key is never sent an `included` or `unknown` row)."""
+    return class_of(item, params, set((pol or {}).get("free_providers") or ()), now)[0]
+
+
+def row_class(item, free_accounts=None, now=None):
+    """`(class, source)` of a catalogue or candidate row as the planner would write it (`class_of` over `written_params`). `free_accounts` defaults to the
+    policy's `free_providers` (`POLICY_CACHE`)."""
+    if free_accounts is None:
+        free_accounts = set((_state.POLICY_CACHE or {}).get("free_providers") or ())
+    return class_of(item, provider_map.written_params(item.get("provider"), item.get("id")), free_accounts, now)
 
 
 def paid_accounts(pol):
@@ -325,9 +323,7 @@ def row_price_class(item, pol):
     stamped = item.get("_price_class")
     if stamped:
         return stamped
-    provider = item.get("provider")
-    params = {"model": provider_map.route_prefix(provider) + str(item.get("id") or ""), "api_base": provider_map.base_of(provider) or ""}
-    return price_class_of(item, params, pol)
+    return price_class_of(item, provider_map.written_params(item.get("provider"), item.get("id")), pol)
 
 
 def row_paid(item, pol, accounts=None):
@@ -457,4 +453,4 @@ def tail_verified(rows, lane):
         dropped |= {(prov, mid) for mid in ids if mid not in usable}
     return [row for row in rows if (str(row.get("provider") or ""), str(row.get("id"))) not in dropped]
 
-__all__ = ['_counts_requests_now', 'credit_capacity', 'failing_providers', 'flat_rate_baskets', 'free_account', 'free_class', 'free_tier_of', 'key_invalid_providers', 'meter_units', 'paced_names', 'price_class_of', 'paid_accounts', 'paused_now', 'provider_state_row', 'purse_capacity', 'quota_pauses', 'quota_row', 'quota_rows', 'quota_spec', 'registry_quota', 'row_paid', 'row_price_class', 'scarce_baskets', 'scarce_capacity', 'scarce_names', 'settled_free', 'spent_quotas', 'tail_verified', 'verify_answer']
+__all__ = ['_counts_requests_now', 'class_of', 'credit_capacity', 'failing_providers', 'flat_rate_baskets', 'free_account', 'free_class', 'free_tier_of', 'key_invalid_providers', 'meter_units', 'paced_names', 'price_class_of', 'paid_accounts', 'paused_now', 'provider_state_row', 'purse_capacity', 'quota_pauses', 'quota_row', 'quota_rows', 'quota_spec', 'row_class', 'registry_quota', 'row_paid', 'row_price_class', 'scarce_baskets', 'scarce_capacity', 'scarce_names', 'settled_free', 'spent_quotas', 'tail_verified', 'verify_answer']

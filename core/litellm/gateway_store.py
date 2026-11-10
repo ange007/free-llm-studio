@@ -50,7 +50,7 @@ import time
 # The one store helper, the single file `filestore.py`: the one beside this file (/etc/litellm), else a checkout's `lib/` beside the tools'
 # directory, else the one in $FREE_LLM_LIB (default /usr/local/lib/free-llm). A checkout's own library comes before the installed one: this
 # directory goes to the FRONT of the path and `identity` is imported from it just below, so a test of a checkout on a host that also has the
-# gateway installed (CT 109) read the installed, older `identity` and missed a function the checkout had (2026-11-09).
+# gateway installed (a test host) read the installed, older `identity` and missed a function the checkout had (2026-11-09).
 _LIB = os.environ.get("FREE_LLM_LIB") or "/usr/local/lib/free-llm"
 sys.path.append(_LIB)                                             # the gateway's shared libraries, as this module has always put them on the path
 for _dir in (os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"), _LIB):

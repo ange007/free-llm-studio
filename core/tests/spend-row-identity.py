@@ -152,10 +152,9 @@ HEAD_ALLOWED = {
 }
 FREE_LITERALS = re.compile(r"""["']:free["']|free-models-per-day|openrouter_free_tier_daily""")
 FREE_ALLOWED = {"litellm/providers-registry.json": "the registry: the data itself",
-                "litellm/identity-shadow": "the comparison tool: it restates the OLD rules on purpose",
-                "litellm/openrouter-tools-declared": "a tool about that one aggregator: its own variant tags",
-                "litellm/model-audit": "a hand-written parser of that aggregator's listing (the registry listing replaces it later)",
-                "litellm/model-catalog": "a hand-written parser of that aggregator's listing (the registry listing replaces it later)"}
+                "litellm/openrouter-tools-declared": "a tool about that one aggregator: its own variant tags"}
+# A file that no longer holds the literal leaves the list (model-catalog, model-audit: their listings are the registry's since 2026-11-10; identity-shadow:
+# the old free rules it restated are gone): the allowance only shrinks.
 
 
 def code_files():
@@ -188,6 +187,47 @@ stale = {rel: (heads.get(rel, 0), allowed) for rel, (allowed, _why) in HEAD_ALLO
 check("... and the allowance shrinks with the code: lower HEAD_ALLOWED when a count falls", not stale, stale)
 check("no generic-prefix constant: the generic words are the registry's `endpoint.generic_prefixes`", not generic, generic)
 check("no free band's id suffix or 429 wording in code: `free_tier` and `spent_words` are registry data", not frees, frees)
+check("... and the allowance shrinks with the code: a listed file that holds no literal any more leaves FREE_ALLOWED",
+      not [rel for rel in FREE_ALLOWED if rel != "litellm/providers-registry.json" and not FREE_LITERALS.search(dict(code_files()).get(rel, ""))])
+
+print("-- ratchet: \"is this row free\" is the price class's answer (owner, 2026-11-10)")
+# The old rules are gone: a deployment's `model_info.free` read by the gate, the vendor marker asked apart, the free-route-or-zero-cost guess of the
+# last-chance guard. Every reader asks `identity.price_class` (`provider_map.row_price_class` / `entry_price_class`, `modelplan.quota.row_class`).
+GONE = re.compile(r"def (marker_free|price_free|free_marked)\b|\b(marker_free|price_free|free_marked)\(")
+# A reader of a row's free flag (`.get("free")`, `["free"]`) decides something by it. file -> (reads allowed, why); only ever shrinks.
+FLAG = re.compile(r"""\.get\(["']free["']\)|\[["']free["']\]""")
+FLAG_ALLOWED = {
+    "lib/identity.py": (5, "the price class: the flag is one of its facts (a subscription's row rated at nothing, a stated free)"),
+    "litellm/identity-shadow": (6, "the comparison tool: it settles rows as the planner does"),
+    "litellm/modelplan/preview.py": (7, "the pool's settle step writes the flag the planner's lanes read (cost to the lane), from the price class"),
+    "litellm/modelplan/marked.py": (5, "the planner's working flag (cost to the lane) of a settled row"),
+    "litellm/modelplan/candidates.py": (3, "the planner's working flag of a settled row"),
+    "litellm/modelplan/eligibility.py": (2, "the planner's working flag of a settled row"),
+    "litellm/modelplan/scoring.py": (2, "the planner's working flag of a settled row"),
+    "litellm/modelplan/writer.py": (2, "writes the flag the price class reads back (`model_info.free`: a subscription's row rated at nothing)"),
+    "litellm/modelplan/lane_rules.py": (1, "the planner's working flag of a settled row"),
+    "litellm/modelplan/report.py": (1, "the planner's working flag, printed"),
+    "litellm/modelplan/favour.py": (1, "the planner's working flag of a settled row"),
+    "litellm/lane_policy.py": (6, "the panel's per-provider facts (`facts_of`) and the sweeps' `priced_blocked` (catalogue rows, no account facts)"),
+    "litellm/measured_rating.py": (2, "the purse's own models (`included_of`) and a listing's price"),
+    "litellm/model-catalog": (4, "the catalogue writes the flag (the provider's stated price)"),
+    "litellm/provider-state": (3, "the registry's account-level `free` field (is the account free), not a row's"),
+    "litellm/provider-apply": (3, "the registry's account-level `free` field"),
+    "litellm/provider-audit": (2, "the registry's account-level `free` field"),
+    "litellm/model-bootstrap": (1, "the registry's account-level `free` field"),
+}
+gone, flags = [], {}
+for rel, text in code_files():
+    if rel != "litellm/identity-shadow" and GONE.search(text):
+        gone.append(rel)
+    count = len(FLAG.findall(text))
+    if count:
+        flags[rel] = count
+check("the deleted free rules stay deleted (`marker_free`, `price_free`, `free_marked`)", not gone, gone)
+over = {rel: n for rel, n in flags.items() if n > FLAG_ALLOWED.get(rel, (0, ""))[0]}
+check("no new reader decides by a row's free flag (it asks the price class)", not over, over)
+stale = {rel: (flags.get(rel, 0), allowed) for rel, (allowed, _why) in FLAG_ALLOWED.items() if flags.get(rel, 0) < allowed}
+check("... and the allowance shrinks with the code: lower FLAG_ALLOWED when a count falls", not stale, stale)
 
 print()
 print("%d cases, %d failed" % (len(results), results.count(False)))

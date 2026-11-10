@@ -176,7 +176,7 @@ def outcomes_evidence(lane, pol, now=None):
     for route, row in ((((data.get("since") or {}).get("lane_routes") or {}).get(lane)) or {}).items():
         merged = int((row or {}).get("merged_rooms") or 0)
         if merged >= 1:
-            key = _limits.canonical_route(route)
+            key = _limits.stored_key(route)
             found[key] = found.get(key, 0) + merged
     return found
 def room_window(pol):

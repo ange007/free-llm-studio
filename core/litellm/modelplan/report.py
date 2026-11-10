@@ -44,7 +44,7 @@ def catalogue_notes(missing, enabled, paid_providers, free_providers, models, po
 
 def evidence_note(item, name):
     """`  [merged rooms: 2]` for a route that served merged rooms on this lane in the window, else ''."""
-    merged = (_state.EVIDENCE.get(name) or {}).get(_limits.route_key(item))
+    merged = sum(int(n or 0) for n in ((_state.EVIDENCE.get(name) or {}).get(k) for k in _limits.store_keys(item)))
     return "  [merged rooms on %s: %d]" % (name, merged) if merged else ""
 
 

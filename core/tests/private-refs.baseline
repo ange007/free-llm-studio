@@ -2,14 +2,8 @@
 # Regenerate with: bash tests/private-refs.sh --update    (name file count)
 rig-notify lib/notify.py 3
 rig-notify-path lib/notify.py 1
-rig-import litellm/last_chance_gate.py 1
-rig-import litellm/last_chance.py 1
-rig-import litellm/model-usage-json 3
 task-id litellm/litellm-local-fixes 1
-task-id litellm/litellm-snapshot 1
-task-id litellm/model-daily-cap 1
 task-id litellm/modelplan/write.py 1
-task-id litellm/provider-apply 1
 private-doc lib/pkginstall.py 3
 private-doc litellm/lane_policy.py 1
 private-doc litellm/lane_roles.py 1

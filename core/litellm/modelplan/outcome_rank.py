@@ -105,7 +105,7 @@ def outcome_build(pol, now=None):
         for lane, routes in (((data.get("since") or {}).get("lane_routes")) or {}).items():
             cells = {}
             for route, row in (routes or {}).items():
-                cell = cells.setdefault(_limits.canonical_route(route), {"rooms": 0, "merged": 0, "left": 0})
+                cell = cells.setdefault(_limits.stored_key(route), {"rooms": 0, "merged": 0, "left": 0})
                 cell["rooms"] += int((row or {}).get("rooms") or 0)
                 cell["merged"] += int((row or {}).get("merged_rooms") or 0)
                 cell["left"] += int((row or {}).get("left_rooms") or 0)
@@ -116,7 +116,7 @@ def outcome_build(pol, now=None):
         for lane, routes in (((data.get("since") or {}).get("lane_starts")) or {}).items():
             cells = {}
             for route, row in (routes or {}).items():
-                cell = cells.setdefault(_limits.canonical_route(route), {"rooms": 0, "merged": 0})
+                cell = cells.setdefault(_limits.stored_key(route), {"rooms": 0, "merged": 0})
                 cell["rooms"] += int((row or {}).get("rooms") or 0)
                 cell["merged"] += int((row or {}).get("merged_rooms") or 0)
             out["starts"][str(lane)] = {"rooms": sum(c["rooms"] for c in cells.values()), "merged": sum(c["merged"] for c in cells.values()),
@@ -142,13 +142,24 @@ def outcome_build(pol, now=None):
     return out
 
 
+def _lane_cell(rank, lane, item, section="lanes"):
+    """`(cell, lane totals)`: the route's cell on `lane` - its cells under each of `limits.store_keys(item)` summed (a store moving to the store
+    key keeps the legacy cell's rooms), with its sign worked out on the sum - and the lane's own record; `({}, {})` when the store says nothing."""
+    found = ((rank.get(section) or {}).get(lane)) or {}
+    cell = _limits.stored_sum(found.get("routes") or {}, item, ("rooms", "merged", "left")) or {}
+    if cell:
+        rooms, merged = int(found.get("rooms") or 0), int(found.get("merged") or 0)
+        cell["sign"] = outcome_sign(cell["merged"], cell["rooms"], merged - cell["merged"], rooms - cell["rooms"],
+                                    int(rank.get("min_rooms") or _settings.OUTCOME_MIN_ROOMS))
+    return cell, found
+
+
 def outcome_signs(item, lane):
     """`(merged sign, verdict sign)` of a route on `lane` from this run's `OUTCOME_RANK`; each None when the store says nothing about it."""
     rank = _state.OUTCOME_RANK
-    key = _limits.route_key(item)
-    merged = (((rank.get("lanes") or {}).get(lane) or {}).get("routes") or {}).get(key, {}).get("sign")
+    merged = _lane_cell(rank, lane, item)[0].get("sign")
     verdicts = rank.get("verdicts") or {}
-    verdict = ((verdicts.get("models") or {}).get(verdicts.get("names", {}).get(key)) or {}).get("sign")
+    verdict = ((verdicts.get("models") or {}).get(_limits.stored(verdicts.get("names") or {}, item)) or {}).get("sign")
     return merged, verdict
 
 
@@ -185,7 +196,7 @@ def outcome_share(item, lane):
     """The share of the route's rooms on `lane` that merged, from this run's `OUTCOME_RANK`, when it has at least `min_rooms` of them (the bar its
     class is judged by); None with fewer, with no store, or with the policy at `off`. The weight a room-start mode `outcome` reads (`chain._book`)."""
     rank = _state.OUTCOME_RANK or {}
-    cell = (((rank.get("lanes") or {}).get(lane) or {}).get("routes") or {}).get(_limits.route_key(item))
+    cell = _lane_cell(rank, lane, item)[0]
     if not cell or int(cell.get("rooms") or 0) < int(rank.get("min_rooms") or _settings.OUTCOME_MIN_ROOMS):
         return None
     return float(cell.get("merged") or 0) / float(cell["rooms"])
@@ -197,22 +208,20 @@ def outcome_counts(item, lane):
     the route served most of (`lanes`; measured 2026-11-05, 14 days: that reading leaves out the deleted rooms - 44 % of code's rooms and 47 % of
     strong's, 14 of those 209 merged - and credits a room that fell back to the link it fell to). Zeros with no store or the policy at `off`."""
     rank = _state.OUTCOME_RANK or {}
-    found = ((rank.get("starts") or {}).get(lane)) or ((rank.get("lanes") or {}).get(lane)) or {}
-    cell = (found.get("routes") or {}).get(_limits.route_key(item)) or {}
+    cell, found = _lane_cell(rank, lane, item, "starts" if (rank.get("starts") or {}).get(lane) else "lanes")
     return (int(cell.get("rooms") or 0), int(cell.get("merged") or 0), int(found.get("rooms") or 0), int(found.get("merged") or 0))
 
 
 def outcome_words(item, lane):
     """What the route's rooms say, in words, for the report: `7/9 merged`, `collecting (3/8)`, the first-round verdicts, or `no rooms on record`."""
     rank = _state.OUTCOME_RANK
-    key = _limits.route_key(item)
     parts = []
-    cell = (((rank.get("lanes") or {}).get(lane) or {}).get("routes") or {}).get(key)
+    cell = _lane_cell(rank, lane, item)[0]
     if cell:
         parts.append("%d/%d rooms merged%s" % (cell["merged"], cell["rooms"], "" if cell["sign"] is not None else
                                                " (collecting %d/%d)" % (cell["rooms"], rank.get("min_rooms") or _settings.OUTCOME_MIN_ROOMS)))
     verdicts = rank.get("verdicts") or {}
-    model = (verdicts.get("names") or {}).get(key)
+    model = _limits.stored(verdicts.get("names") or {}, item)
     if model:
         m = verdicts["models"][model]
         parts.append("%d/%d first rounds ok%s" % (m["ok"], m["n"], "" if m["sign"] is not None else " (collecting)"))

@@ -189,7 +189,7 @@ def bound_leg(item, name, pol, now=None):
     if p95 is not None and bound > _evidence.head_p95_limit(pol) and float(_evidence.timed(item).get("p50") or 0) > min(bound / 2, _settings.LINK_TIMEOUT_SECONDS):
         return "p50"
     late = _evidence.late_routes(now)
-    return "late" if (late.get(_route_of(item)) or late.get(str(item.get("id") or ""))) and bound <= _settings.LINK_TIMEOUT_SECONDS else ""
+    return "late" if (late.get(_route(item)) or late.get(str(item.get("id") or ""))) and bound <= _settings.LINK_TIMEOUT_SECONDS else ""
 
 
 def head_blocked(item, name, pol, evidence=True):
@@ -435,13 +435,13 @@ def previous_position(name, item):
     of a set.
     """
     _read_live_lanes()
-    route = provider_map.route_prefix(item.get("provider")) + str(item.get("id") or "")
-    return _state._PREVIOUS["map"].get(name, {}).get(route, 99)
+    table = _state._PREVIOUS["map"].get(name, {})
+    return next((table[key] for key in _limits.store_keys(item) + [_route(item)] if key in table), 99)
 
 
 def _read_live_lanes():
-    """Fill `_PREVIOUS` once per run from the live config: "map" {lane: {route: position}} and "live" {lane: [(route,
-    since)]}, the chain head first, `since` the row's `model_info.since` (plan_gate), and "head_since" {lane: when its head took the head}
+    """Fill `_PREVIOUS` once per run from the live config: "map" {lane: {key: position}} and "live" {lane: [(key,
+    since)]}, the key `provider_map.store_key` (one deployment; the route only where no provider is proven), the chain head first, `since` the row's `model_info.since` (plan_gate), and "head_since" {lane: when its head took the head}
     (`gateway_store.stamp_heads`). A test may set "map" alone."""
     if "map" in _state._PREVIOUS:
         return
@@ -457,7 +457,7 @@ def _read_live_lanes():
         # so a head tenure or a dwell never keeps it in front after the favour has ended, and the head behind it is read as it stood.
         chain = [entry for entry in chain if not (entry.get("model_info") or {}).get("favour")]
         for index, entry in enumerate(chain):
-            route = str((entry.get("litellm_params") or {}).get("model") or "")
+            route = provider_map.store_key(entry.get("litellm_params") or {}) or str((entry.get("litellm_params") or {}).get("model") or "")
             if index == 0:
                 took[lane] = (entry.get("model_info") or {}).get("head_since")
             if route not in table.setdefault(lane, {}):
@@ -498,18 +498,25 @@ def member_rows(name, rows):
     other. Measured 2026-10-26 on one gateway: a live `review` link of a free provider was matched to a last-chance provider's row with the same
     route, held in its place, and the writer's last-chance guard refused every write after it. The first row wins (an unspent row is listed before
     a spent one)."""
-    owners = live_owners(name)
+    owners, key = live_owners(name), key_of(name)
     out = {}
     for row in rows or ():
-        route = _route_of(row)
+        route = key(row)
         if route not in out and same_provider(row, owners.get(route)):
             out[route] = row
     return out
 
 
+def key_of(name):
+    """`row -> key` as lane `name`'s live chain files it: the row's store key (`limits.row_key`), or its route where the live record holds the
+    route alone (a record set by route). What `plan_gate.hold_members` compares a proposal with the live chain by."""
+    live = {member for member, _since in live_members(name)}
+    return lambda row: next((key for key in _limits.store_keys(row) + [_route(row)] if key in live), _limits.row_key(row))
+
+
 def live_since(name, item):
     """When this route entered lane `name` (`model_info.since`), or None (not in the lane, or before the record)."""
-    route = _route_of(item)
+    route = key_of(name)(item)
     return next((since for member, since in live_members(name) if member == route), None)
 
 
@@ -776,6 +783,12 @@ def spread_providers(name, picked, pol=None):
 
 
 def _route_of(row):
+    """The key a row is held and exempted by inside one run (`limits.row_key`): one deployment, never a route string two providers share."""
+    return _limits.row_key(row)
+
+
+def _route(row):
+    """The route a row is written as: what a route-keyed record of another tool (`model-refusals`' late routes, an `--urgent` route) names."""
     return provider_map.route_prefix(row.get("provider")) + str(row.get("id") or "")
 
-__all__ = ['LATENCY_TIE_SECONDS', 'LATENCY_TIE_SHARE', '_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'bound_leg', 'boxed_in', 'busy_fallback', 'chain_penalty', 'expected_wait', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'head_since', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'latency_ranked', 'lead_penalty', 'lead_reasons', 'live_members', 'live_owners', 'live_since', 'member_rows', 'measured_head_first', 'over_lane_bound', 'p95_rank', 'previous_position', 'read_p95', 'relax_first', 'same_provider', 'same_speed', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'states_vision', 'tail_of', 'volume_reserve', 'wait_order']
+__all__ = ['LATENCY_TIE_SECONDS', 'LATENCY_TIE_SHARE', '_read_live_lanes', '_route', '_route_of', 'banded', 'below_floor_head', 'bound_leg', 'boxed_in', 'busy_fallback', 'chain_penalty', 'expected_wait', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'head_since', 'key_of', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'latency_ranked', 'lead_penalty', 'lead_reasons', 'live_members', 'live_owners', 'live_since', 'member_rows', 'measured_head_first', 'over_lane_bound', 'p95_rank', 'previous_position', 'read_p95', 'relax_first', 'same_provider', 'same_speed', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'states_vision', 'tail_of', 'volume_reserve', 'wait_order']

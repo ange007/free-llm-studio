@@ -46,6 +46,36 @@ def route_key(item):
     return canonical_route(provider_map.route_prefix(item.get("provider")) + str(item.get("id") or ""))
 
 
+def row_key(item):
+    """The key the live chain and a route-keyed store file a candidate row under: `provider_map.store_key` of the deployment it is written as
+    (`<store name>|<deployment key>`: two providers serving one route string are two), else its route as written (no provider proven)."""
+    params = provider_map.written_params(item.get("provider"), item.get("id"))
+    return provider_map.store_key(params) or params["model"]
+
+
+def store_keys(item):
+    """The keys a route-keyed store is read by for a row, the new one first: `row_key` (written since 2026-11-10), then the legacy `route_key`
+    while rows written under it remain. A reader sums or takes the first; nothing is re-keyed by guess."""
+    return list(dict.fromkeys((row_key(item), route_key(item))))
+
+
+def stored(table, item):
+    """The first value of `table` (a dict keyed by route or store key) under one of `store_keys(item)`, else None."""
+    return next((table[key] for key in store_keys(item) if isinstance(table, dict) and key in table), None)
+
+
+def stored_key(key):
+    """A key as a route-keyed store's reader files it: a store key (`<store>|<id>`) as written, a legacy route made `canonical_route`."""
+    return str(key) if "|" in str(key) else canonical_route(key)
+
+
+def stored_sum(table, item, fields):
+    """`{field: sum}` over the cells of `table` filed under one of `store_keys(item)`: a store moving from the route to the store key keeps
+    what the legacy cell holds while it exists. None when no key has a cell."""
+    cells = [table[key] for key in store_keys(item) if isinstance(table, dict) and isinstance(table.get(key), dict)]
+    return {field: sum(int(cell.get(field) or 0) for cell in cells) for field in fields} if cells else None
+
+
 def deployment_id(item):
     """`(route prefix, key variable, address, deployment_key)` of a row: what one endpoint, under one key, accepts as one model."""
     provider = item.get("provider")
@@ -542,4 +572,4 @@ def token_bound(item, pol, learned=None, tier_limits=None, units=()):
     return any(UNIT_COUNTS_TOKENS.get(str(unit), False) for unit in units)
 
 
-__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'candidate_key', 'canonical_route', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_id', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'free_share', 'limit_of', 'model_limit', 'one_per_deployment', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']
+__all__ = ['UNIT_COUNTS_TOKENS', 'row_key', 'store_keys', 'stored', 'stored_key', 'stored_sum', 'account_counter_lines', 'candidate_key', 'canonical_route', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_id', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'free_share', 'limit_of', 'model_limit', 'one_per_deployment', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']

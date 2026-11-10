@@ -3,6 +3,43 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-10 — one source, part two: the price class decides "free", stores key a deployment, listings are registry data
+
+Owner decision 2026-11-10: a connected subscription's 0x models (the catalogue's free flag on a subscription account) are `included`, at the tail
+of the lanes, and a model flagged free whose listed price is above zero is priced.
+
+* "Is this row free" is `identity.price_class` and nothing else. `last_chance.row_is_free` / `entry_is_free` read it (a deployment: the class the
+  planner stamped, `model_info.price_class`, after the facts any reader has); the old free-route-or-zero-cost guess is gone. The quota gate's
+  spent hold (`holds_row`, `provider_spent`) reads the same class through `provider_map.entry_price_class` / `row_price_class`; `marker_free`,
+  `price_free` and `provider_map.free_marked` are deleted. The planner's `settled_free`, `free_class` and `holds_model` read it too
+  (`modelplan.quota.class_of` / `row_class`), and so does `measured_rating` (`listing_class`: a listed model is free, or draws on its
+  subscription's purse, by its class; `listed_free` and `included_ids` are gone). Measured before on the reference gateway (`identity-shadow
+  --section 2`, 3 days): row_is_free differed on 55 of 2669 catalogue rows, entry_is_free on 18 of 188 deployments, the gate's `:free` rule on 31,
+  measured_rating's purse rule on 29; after (the new code run read-only on the same gateway): 0 on every reader (the shadow now holds each reader
+  against the part of the answer it reads).
+* `price_class` gained: a free band's tag at any account (`Registry.free_tags`, `tag`), the planner's stamp on a written deployment (`stamped`),
+  a stated price above zero outranking a free flag, the flag deciding where nothing is stated (`flag`), and the source `zero_rated` - an included
+  row its subscription rates at nothing (the 0x model; a stated zero; `model_info.free` on a deployment). `identity.costs_nothing(class, source)`
+  (free, or included at nothing) is what the lanes' free/paid key and a spent window's scope read, so a 0x model keeps the place its account's
+  free setting gives it; `row_is_free` says no for it, so the last-chance lane puts it behind the free tail.
+* Stores and the planner's live chain key a deployment, not a route string two providers share (design C7/C10): `identity.store_key`
+  (`<store name>|<deployment key>`, `provider_map.store_key`, `limits.row_key`). `ordering._read_live_lanes`, `previous_position`, `member_rows`,
+  `live_since`, the hold of `stability.hold_members` / `marked.hold_marked` (`ordering.key_of`: a record set by route still matches) and
+  `plan_gate.stamp_since` read it. The latency rows `model-reliability` writes, the cache-share rows `model-usage-json` writes and the rig's outcome
+  rows are filed under it; the planner reads the store key first and the legacy route while a store still holds it (`limits.store_keys`,
+  `stored`, `stored_sum`: outcome cells are summed, their sign worked out on the sum). An address no entry proves keeps the route (no guess).
+* A provider's model listing is registry data (`adapter.listing`; `adapter.catalog` for a plan priced from its own listing): where, with which
+  key (`bearer`, `query`, `none`), how the payload reads (`root`, `id`, `strip`, `context`, `methods`, `prices: false` where the printed prices
+  are not the account's - groq's listing prints its paid tier). `listing_price.listed_items` is the one reader; `model-catalog` lost its five
+  hand parsers (nim, openrouter, google, mistral, groq), `model-audit` its parsers and prefix ladder, `provider-discover` reads the same items.
+  `tests/registry-listing.py` holds the recorded payloads (`tests/fixtures/listings`, 2026-11-10) to what the deleted parsers made of them: row
+  for row equal.
+* Ratchets: `tests/spend-row-identity.py` fails on a deleted free rule coming back and on a new reader of a row's free flag (a per-file count that
+  only falls), and the free-literal allowance shrinks with the code; `tests/store-keys-identity.py` fails on a planner reader that looks a store up
+  by the legacy route alone.
+* Fixed while there: `lane_wait`'s `LANE_RETRY_AFTER_MAX` lets an empty value fall to the default; `day-boundary-scan` lists `plan_replay`'s day
+  label; `bench-key` and `room-start-planner` read Hetzner's moved endpoint and the default room-start mode (`thompson` since S6).
+
 ## 2026-11-10 — which provider, which band: decided in one place
 
 Owner order 2026-11-10: every "decided in more than one place" spot of provider and model identity goes. What tools decided by themselves is now the

@@ -98,30 +98,21 @@ def ask(base, path, key):
         return json.load(response)
 
 
-def normalise(payload, provider):
+def normalise(payload, provider, spec=None):
     """Whatever the endpoint answered, into the shape the catalogue uses.
 
-    Two dialects cover everything seen so far: OpenAI's `{"data": [{"id": …}]}` and Ollama's
-    `{"models": [{"name": …}]}`. Anything else is reported rather than guessed at.
+    Which models the payload lists is `listing_price.listed_items` - the one reading of a listing, by the registry's description of the
+    provider's listing where it has one (`provider_map.listing`: OpenAI's `{"data": [{"id": …}]}` and Ollama's `{"models": [{"name": …}]}`
+    without one). Anything else is reported rather than guessed at.
     """
     rows = []
-    items = None
-    if isinstance(payload, dict):
-        items = payload.get("data") or payload.get("models") or payload.get("items")
-    elif isinstance(payload, list):
-        items = payload
-    if not isinstance(items, list):
+    items = listing_price.listed_items(payload, spec)
+    if items is None:
         return None
-    for item in items:
-        if isinstance(item, str):
-            rows.append({"id": item, "claimed": True})
-            continue
-        if not isinstance(item, dict):
-            continue
-        model_id = str(item.get("id") or item.get("name") or item.get("model") or "").strip()
-        if not model_id:
-            continue
+    for model_id, item in items:
         row = {"id": model_id, "claimed": True, "provider": provider}
+        if isinstance((spec or {}).get("context"), str) and isinstance(item.get(spec["context"]), (int, float)):
+            row["context"] = int(item[spec["context"]])
         # The window, under any of the names providers use for it. LLM7 nests it as
         # `context_window: {tokens: 400000}`, which the flat lookup missed entirely.
         for source in ("context_length", "max_context_length", "max_model_len", "context"):
@@ -591,7 +582,7 @@ def discover(item, classes, write, write_all=False, merge=False):
     if copilot:
         rows = copilot_rows(payload, item.get("allowance") or item["id"])
     else:
-        rows = normalise(payload, item["id"])
+        rows = normalise(payload, item["id"], provider_map.listing(item["id"]))
     rows = inherit_quality(rows)
 
     if keyless:

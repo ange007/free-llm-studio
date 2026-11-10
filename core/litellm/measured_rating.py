@@ -157,10 +157,16 @@ def included_of(row):
     return row.get("_included") is True and row.get("free") is not True
 
 
-def included_ids(catalogue, names):
-    """The ids of the models the catalogue marks `included` under any of the account's `names` (its basket, registry id, prefix)."""
+def purse_rows(catalogue, names):
+    """`{id: catalogue row}` of the account's models (any of its `names`: basket, registry id, prefix): the facts its price class reads."""
     models = (catalogue or {}).get("models") if isinstance((catalogue or {}).get("models"), dict) else {}
-    return {str(m.get("id")) for name in names for m in (models.get(name) or ()) if isinstance(m, dict) and m.get("included") is True and m.get("id")}
+    return {str(m.get("id")): m for name in names for m in (models.get(name) or ()) if isinstance(m, dict) and m.get("id")}
+
+
+def draws_on_the_purse(klass, source):
+    """True for a model its subscription account includes and that draws on the purse: its class is `included` and not rated at nothing (a 0x
+    model costs the purse no call)."""
+    return klass == "included" and source != "zero_rated"
 
 
 def spend_key(row):
@@ -193,21 +199,13 @@ def qualifies(row, store, now, ambiguous=False, denied=False, local=False, purse
     return True, ""
 
 
-def listed_free(item, free_account, marker="", tier_covers=False):
-    """Is a model of a /models listing free? A stated price of zero says so, and a stated price above zero says not (unless the
-    provider's own free marker ends the id, or its free tier covers the model); a listing with no price is free only on a free account."""
-    mid = str(item.get("id") or "")
-    if marker and mid.endswith(marker):
-        return True
-    if tier_covers:
-        return True
-    price = item.get("pricing")
-    if isinstance(price, (list, tuple)) and len(price) == 2:
-        try:
-            return float(price[0]) == 0.0 and float(price[1]) == 0.0
-        except (TypeError, ValueError):
-            return False
-    return bool(free_account)
+def listing_class(provider, item, catalogued=None, free_accounts=(), tier_open=None):
+    """`(class, source)` of a model a /models listing names: `identity.price_class` of its catalogue row (`catalogued`, the facts the catalogue
+    holds - a subscription's 0x flag) with the listing's price, the owner's free accounts and whether the account's free tier has answered. The one
+    answer the planner and the gate read; a measurement costs nothing when `identity.costs_nothing` says so."""
+    import provider_map
+    row = dict(catalogued or {}, provider=provider, id=item["id"], pricing=item.get("pricing"))
+    return provider_map.row_price_class(row, free_accounts=set(free_accounts or ()), tier_open=tier_open)
 
 
 def models_url(chat_url):
@@ -653,7 +651,7 @@ def discover(score, widen, pol, say=print):
     rows, dropped = [], 0
     for provider in names:
         entry = by_name.get(provider) or {}
-        included = included_ids(catalogue, provider_map.names_of(provider) | {provider}) if purse_account(entry) else set()
+        catalogued = purse_rows(catalogue, provider_map.names_of(provider) | {provider})
         pair = score.endpoint_for(provider)
         url = listing_url(entry, pair[0]) if pair else ""
         key = score.key(pair[1]) if pair else ""
@@ -676,11 +674,11 @@ def discover(score, widen, pol, say=print):
                 dropped += 1                                       # data says it is not a chat model: it never takes a place in the run
                 continue
             hit = matcher.match(item["id"])
-            free = listed_free(item, provider in set(pol.get("free_providers") or ()) and not lane_policy.is_metered(provider), marker,
-                               bool(spec) and account_open and free_tier.covers(spec, item["id"]))
+            klass, source = listing_class(provider, item, catalogued.get(item["id"]), pol.get("free_providers") or (), bool(spec) and account_open)
+            free = klass == "free" or source == "zero_rated"          # `identity.costs_nothing`: a measurement here spends no money and no window
             rows.append({"provider": provider, "id": item["id"], "free": free, "quality": overall_of(hit), "categories": {},
                          "_ambiguous": item["id"] in unclear, "_chat": chat, "_marked_free": bool(marker) and item["id"].endswith(marker),
-                         "_included": item["id"] in included})
+                         "_included": draws_on_the_purse(klass, source)})
     say("  listings read: %d models kept, %d dropped (data says not chat), %d with modality unknown"
         % (len(rows), dropped, sum(1 for r in rows if r["_chat"] is None)))
     return rows

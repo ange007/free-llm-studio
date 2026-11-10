@@ -116,13 +116,17 @@ try:
     print("1. the live member's provider")
     state._PREVIOUS.clear()
     owners = ordering.live_owners("review")
+    key = ordering._route_of(free_row)
+    check("the live chain is keyed per deployment (`limits.row_key`): one route string of two providers is two keys, the live link's is the free provider's",
+          key != ordering._route_of(marked_row) and key.startswith(FREE + "|") and [member for member, _since in ordering.live_members("review")][1] == key,
+          (key, ordering._route_of(marked_row), ordering.live_members("review")))
     check("the live link is read as the free provider's (its endpoint), not as every provider of its route string",
-          FREE in (owners.get(route) or ()) and MARKED not in (owners.get(route) or ()), owners)
+          FREE in (owners.get(key) or ()) and MARKED not in (owners.get(key) or ()), owners)
     rows = ordering.member_rows("review", [head, marked_row, free_row])
     check("`member_rows` gives the live route the free provider's row, whatever order the rows come in",
-          rows.get(route) is free_row and ordering.member_rows("review", [head, free_row, marked_row]).get(route) is free_row, rows.get(route))
+          rows.get(key) is free_row and ordering.member_rows("review", [head, free_row, marked_row]).get(key) is free_row, rows.get(key))
     check("with only the marked provider's row in sight, the live route has no row (the member leaves; it is not swapped for another provider)",
-          route not in ordering.member_rows("review", [head, marked_row]))
+          key not in ordering.member_rows("review", [head, marked_row]))
 
     # ---- 2. the hold -------------------------------------------------------------------------------------------------------------------
     print("2. plan_gate.hold_members over those rows")
@@ -135,10 +139,10 @@ try:
                                       said.append, spent=lambda row: bool(row.get("_spent")))
 
     kept = hold(ordering.member_rows("review", [head, free_row, marked_row]))
-    old = hold({ordering._route_of(row): row for row in [head, free_row, marked_row]})       # the keying before the fix: the route string, last row wins
+    old = hold({ordering._route(row): row for row in [head, free_row, marked_row]})          # the keying before the fix: the route string, last row wins
     check("the spent live link stays listed as the FREE provider's row", [r["provider"] for r in kept] == ["nim", FREE], [r["provider"] for r in kept])
-    check("the route-only keying put the marked provider's row there (the measured fault)", [r["provider"] for r in old] == ["nim", MARKED],
-          [r["provider"] for r in old])
+    check("a pool keyed by the route string (the measured fault: the marked provider's row took the place) matches no live member any more",
+          [r["provider"] for r in old] == ["nim"], [r["provider"] for r in old])
 
     # ---- 3. the guard agrees ------------------------------------------------------------------------------------------------------------
     print("3. the writer's guard")
@@ -153,8 +157,8 @@ try:
 
     check("the config the fixed hold proposes passes the last-chance guard", marked.last_chance_violations(proposed(kept), POLICY) == [],
           marked.last_chance_violations(proposed(kept), POLICY))
-    check("the one the old hold proposed is exactly the refusal measured (review-fb1: openai/Qwen/Qwen3.8-27B)",
-          marked.last_chance_violations(proposed(old), POLICY) == [("review-fb1", route)], marked.last_chance_violations(proposed(old), POLICY))
+    check("the chain the old hold proposed (the marked provider's row in the live link's place) is exactly the refusal measured (review-fb1: openai/Qwen/Qwen3.8-27B)",
+          marked.last_chance_violations(proposed([head, marked_row]), POLICY) == [("review-fb1", route)], marked.last_chance_violations(proposed([head, marked_row]), POLICY))
 
     # ---- 4. the spent rows pass the pool's doors -----------------------------------------------------------------------------------------
     print("4. build_pool")

@@ -267,7 +267,8 @@ try:
     state.reset()
     ordering._read_live_lanes()
     positions = state._PREVIOUS["map"].get("code", {})
-    check("the favoured live head is not a previous member; the link behind it is read as the head", "openrouter/newcomer-free" not in positions and positions.get("nim/alpha") == 0
+    keyed = lambda route: importlib.import_module("provider_map").store_key({"model": route}) or route      # noqa: E731  (the live chain keys a deployment)
+    check("the favoured live head is not a previous member; the link behind it is read as the head", keyed("openrouter/newcomer-free") not in positions and positions.get(keyed("nim/alpha")) == 0
           and ordering.head_since("code") is None, str(positions))
 
     # 9. the CLI, through the same writer

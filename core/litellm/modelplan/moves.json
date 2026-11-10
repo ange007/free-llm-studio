@@ -408,5 +408,15 @@
   "write_answer_seen": "report",
   "write_plan_membership": "write",
   "write_stepped_off": "writer",
-  "wrong_modality": "eligibility"
+  "wrong_modality": "eligibility",
+  "class_of": "quota",
+  "row_class": "quota",
+  "row_key": "limits",
+  "store_keys": "limits",
+  "stored": "limits",
+  "stored_key": "limits",
+  "stored_sum": "limits",
+  "key_of": "ordering",
+  "_route": "ordering",
+  "_store_names": "evidence"
 }

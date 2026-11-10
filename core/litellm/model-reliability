@@ -157,12 +157,12 @@ for T in $BOX_GRID; do
 done
 psql "$URL" -Atc "
 with b as (
-  select model m, ($LINK_SEC) d, ($TTFT_SEC) tt, completion_tokens ct
+  select model m, coalesce(api_base, '') ab, ($LINK_SEC) d, ($TTFT_SEC) tt, completion_tokens ct
   from \"LiteLLM_SpendLogs\"
   where \"startTime\" > (now() at time zone 'UTC') - interval '$LAT_DAYS days'
     and coalesce(model_id,'') <> '' and position('/' in model) > 0 and status = 'success'
 ), med as (
-  select m, percentile_disc(0.5) within group (order by ct) mct from b where ct > 0 group by m
+  select m, ab, percentile_disc(0.5) within group (order by ct) mct from b where ct > 0 group by m, ab
 ), cuts as (
   select m, json_object_agg(sec, n) c from (
     select e->>'model' m, round((e->>'seconds')::numeric)::int sec, count(*) n
@@ -173,7 +173,7 @@ with b as (
   group by m
 )
 select json_build_object('window_days', $LAT_DAYS, 'deployments', coalesce((select json_object_agg(m, d) from (
-  select b.m, json_build_object(
+  select b.m || chr(9) || b.ab m, json_build_object(
       'n', count(*),
       'p50', round(percentile_cont(0.5) within group (order by d)::numeric, 1),
       'p90', round(percentile_cont(0.9) within group (order by d)::numeric, 1),
@@ -188,7 +188,7 @@ select json_build_object('window_days', $LAT_DAYS, 'deployments', coalesce((sele
       'long', json_build_object('n', count(*) filter (where ct > mct),
               'p95', round((percentile_cont(0.95) within group (order by d) filter (where ct > mct))::numeric, 1)),
       'cuts', coalesce(max(cuts.c::text)::json, '{}'::json)) d
-  from b left join med on med.m = b.m left join cuts on cuts.m = b.m group by b.m) a), '{}'::json));" > "$OUT_REL.latency" 2>/dev/null
+  from b left join med on med.m = b.m and med.ab = b.ab left join cuts on cuts.m = b.m group by b.m, b.ab) a), '{}'::json));" > "$OUT_REL.latency" 2>/dev/null
 
 if [ -s "$OUT_REL.daily" ] && grep -q '"deployments"' "$OUT_REL.daily" && [ "$REL_OK" = 1 ]; then
   python3 - "$OUT_REL.tmp" "$OUT_REL.daily" "$OUT_REL.latency" <<'PY'
@@ -201,6 +201,26 @@ sys.path[:0] = ["/etc/litellm", "/usr/local/lib/free-llm"]
 import gateway_store
 
 rel_path, daily_path = sys.argv[1], sys.argv[2]
+
+
+def latency_keys(rows):
+    """The latency rows (`<route>\t<api_base>` from the query) filed under each deployment's store key (`provider_map.store_key`: the account the
+    address proves and the id it is asked for; two providers serving one route string are two rows), else under the route as written (nothing is
+    keyed by guess). Two rows that land on one key keep the one with more calls."""
+    try:
+        import provider_map
+        key_of = provider_map.store_key
+    except Exception:                                           # noqa: BLE001 - no identity: the route as written, as before
+        key_of = lambda params: None                            # noqa: E731
+    out = {}
+    for name, row in rows.items():
+        route, _tab, base = str(name).partition("\t")
+        key = key_of({"model": route, "api_base": base}) or route
+        if key not in out or int((row or {}).get("n") or 0) > int((out[key] or {}).get("n") or 0):
+            out[key] = row
+    return out
+
+
 with open(rel_path, encoding="utf-8") as handle:
     rel = json.load(handle)
 with open(daily_path, encoding="utf-8") as handle:
@@ -244,6 +264,7 @@ try:
     with open(sys.argv[3], encoding="utf-8") as handle:
         latency = json.load(handle)
     if isinstance(latency, dict) and isinstance(latency.get("deployments"), dict):
+        latency["deployments"] = latency_keys(latency["deployments"])
         latency["as_of"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         latency["counts"] = ("successful deployment rows only (model_id present); seconds, endTime - startTime (`over`, p50-p95); "
                              "ttft: seconds to the first token, completionStartTime - startTime (`ttft_over`, `ttft`)")

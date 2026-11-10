@@ -172,8 +172,7 @@ def latency_record(item):
     table = ((_stores.load_json_cached(_settings.RELIABILITY) or {}).get("_latency") or {}).get("deployments") or {}
     if not isinstance(table, dict):
         return None
-    provider = item.get("provider")
-    for name in [n for model in _stores.same_ids(item) for n in (provider_map.route_prefix(provider) + model, "%s/%s" % (_stores.prefix_word(provider), model))]:
+    for name in _store_names(item):
         row = table.get(name)
         if isinstance(row, dict) and row.get("p95") is not None:
             return row
@@ -194,10 +193,15 @@ def cache_held_class(item):
     if not item.get("_token_bound"):
         return cache_share.HELD_UNKNOWN
     snapshot = (_stores.load_json_cached(_settings.USAGE) or {}).get("cache_share")
-    model = str(item.get("id") or "")
-    provider = item.get("provider")
-    names = (provider_map.route_prefix(provider) + model, "%s/%s" % (_stores.prefix_word(provider), model))
-    return cache_share.held_class(cache_share.row_of(snapshot, names))
+    return cache_share.held_class(cache_share.row_of(snapshot, _store_names(item)))
+
+
+def _store_names(item):
+    """The keys a store the gateway derives from its log files this route under, the new first: `provider_map.store_key` of each id of the deployment
+    (since 2026-11-10), then the route as written and the prefix word's spelling (the legacy keys, read while a store still holds them)."""
+    provider, ids = item.get("provider"), _stores.same_ids(item)
+    keys = [provider_map.store_key(provider_map.written_params(provider, model)) for model in ids]
+    return [k for k in keys if k] + [n for model in ids for n in (provider_map.route_prefix(provider) + model, "%s/%s" % (_stores.prefix_word(provider), model))]
 
 
 def head_p95_limit(pol):
@@ -791,4 +795,4 @@ def audition_refused(item):
     return bool(isinstance(row, dict) and row.get("ok") is False and not row.get("slow") and not row.get("unprobed") and _probe_fresh(row)
                 and probe_failure_kind(row.get("error") or "") != "busy")
 
-__all__ = ['StoredProbes', '_big_bench', '_find_row', '_policy_number', '_probe_fresh', '_reliability_daily', '_reliability_days', '_reliability_rate', '_served_days', '_spend_log_successes', '_tail_count', 'answer_evidence', 'answer_share', 'answered_now', 'audition_refused', 'big_for', 'big_latency', 'big_unusable', 'bound_tolerance', 'box_text', 'cache_held_class', 'confirmed_by_probe', 'head_evidence_hours', 'head_p95_limit', 'health_factor', 'health_record', 'late_routes', 'latency_record', 'latency_text', 'learned_refused', 'learned_row', 'link_evidence', 'observed_capacity', 'probe_failure_kind', 'probe_verdict', 'raise_capacity_by_observation', 'reliability_legend', 'reliability_of', 'reliability_record', 'resting', 'route_measured', 'stall_ratio', 'stored_probe', 'timebox', 'timed', 'tools_evidence']
+__all__ = ['StoredProbes', '_big_bench', '_find_row', '_policy_number', '_probe_fresh', '_reliability_daily', '_reliability_days', '_reliability_rate', '_served_days', '_spend_log_successes', '_store_names', '_tail_count', 'answer_evidence', 'answer_share', 'answered_now', 'audition_refused', 'big_for', 'big_latency', 'big_unusable', 'bound_tolerance', 'box_text', 'cache_held_class', 'confirmed_by_probe', 'head_evidence_hours', 'head_p95_limit', 'health_factor', 'health_record', 'late_routes', 'latency_record', 'latency_text', 'learned_refused', 'learned_row', 'link_evidence', 'observed_capacity', 'probe_failure_kind', 'probe_verdict', 'raise_capacity_by_observation', 'reliability_legend', 'reliability_of', 'reliability_record', 'resting', 'route_measured', 'stall_ratio', 'stored_probe', 'timebox', 'timed', 'tools_evidence']

@@ -71,7 +71,7 @@ def sql(lanes, hours=WINDOW_HOURS, min_prompt=MIN_PROMPT_TOKENS, gap_minutes=GAP
     """One row per (served model, call kind). The window functions see the room's previous call inside the window."""
     quoted = ",".join("'%s'" % str(lane).replace("'", "") for lane in lanes) or "''"
     return (
-        "WITH c AS (SELECT model, "
+        "WITH c AS (SELECT model, coalesce(api_base, '') AS b, "
         "coalesce(nullif(metadata->>'user_api_key_alias',''), 'call-' || request_id) AS room, "
         "\"startTime\" AS t, prompt_tokens AS p, "
         "coalesce((metadata->'usage_object'->'prompt_tokens_details'->>'cached_tokens')::numeric, 0) AS cached "
@@ -84,20 +84,20 @@ def sql(lanes, hours=WINDOW_HOURS, min_prompt=MIN_PROMPT_TOKENS, gap_minutes=GAP
         "k AS (SELECT *, CASE WHEN cached > 0 THEN '%(hit)s' "
         "WHEN pm IS NULL OR t - pt > interval '%(gap)d minutes' THEN '%(zgap)s' "
         "WHEN pm <> model THEN '%(zswitch)s' WHEN pc > 0 THEN '%(zmiss)s' ELSE '%(zstreak)s' END AS kind FROM l) "
-        "SELECT model, kind, count(*), sum(p), sum(cached) FROM k GROUP BY 1, 2 ORDER BY 1, 2;"
+        "SELECT model, kind, count(*), sum(p), sum(cached), b FROM k GROUP BY 1, 2, 6 ORDER BY 1, 2;"
         % {"hours": int(hours), "min": int(min_prompt), "lanes": quoted, "gap": int(gap_minutes),
            "hit": HIT, "zgap": GAP, "zswitch": SWITCH, "zmiss": MISS, "zstreak": STREAK})
 
 
 def parse(text):
-    """psql `-A -F'|' -t` output as `(model, kind, calls, tok_in, cached)` rows; a malformed line is dropped."""
+    """psql `-A -F'|' -t` output as `(model, kind, calls, tok_in, cached[, api_base])` rows; a malformed line is dropped."""
     rows = []
     for line in str(text or "").splitlines():
         parts = [p.strip() for p in line.split("|")]
-        if len(parts) != 5 or parts[1] not in KINDS:
+        if len(parts) not in (5, 6) or parts[1] not in KINDS:
             continue
         try:
-            rows.append((parts[0], parts[1], int(parts[2]), int(float(parts[3] or 0)), int(float(parts[4] or 0))))
+            rows.append((parts[0], parts[1], int(parts[2]), int(float(parts[3] or 0)), int(float(parts[4] or 0))) + tuple(parts[5:]))
         except ValueError:
             continue
     return rows
@@ -107,7 +107,7 @@ def _share(part, whole, digits=3):
     return round(part / float(whole), digits) if whole else None
 
 
-def summarise(rows, min_token_share=CAUSE_MIN_TOKEN_SHARE, min_zero_share=CAUSE_MIN_ZERO_SHARE):
+def summarise(rows, min_token_share=CAUSE_MIN_TOKEN_SHARE, min_zero_share=CAUSE_MIN_ZERO_SHARE, key_of=None):
     """`{"models": [...], "calls": n, "tok_in": n}` from the query's rows, the model with the most tokens first.
 
     Per model: `calls`, `tok_in`, `cached_tokens`, `cached_share` (cached tokens over prompt tokens), `zero_calls`, `zero_share`
@@ -115,11 +115,14 @@ def summarise(rows, min_token_share=CAUSE_MIN_TOKEN_SHARE, min_zero_share=CAUSE_
     by what the room's previous call says), `held_share` (cached tokens over the prompt tokens of the calls the rig did not
     break - what the route delivers when it is given a warm prefix), and `cause`: set only for a model with at least
     `min_token_share` of the tokens and a `zero_share` over `min_zero_share`: `provider_no_cache`, `rig_prefix` or `replica_miss`,
-    whichever holds the most zero-cache tokens; `never_reports` is True when no call of the model had any cache."""
-    by_model = {}
-    for model, kind, calls, tok_in, cached in rows or []:
-        row = by_model.setdefault(model, {"calls": 0, "tok_in": 0, "cached_tokens": 0, "zero_calls": 0, "rig_calls": 0,
-                                          "rig_tokens": 0, "kinds": {k: [0, 0] for k in KINDS}})
+    whichever holds the most zero-cache tokens; `never_reports` is True when no call of the model had any cache. `key_of(model, api_base)` (the
+    gateway passes `provider_map.store_key`'s answer) files a row under its deployment, `key`, so two providers serving one string are two rows."""
+    by_model, served = {}, {}
+    for model, kind, calls, tok_in, cached, *base in rows or []:
+        key = (key_of(model, base[0]) if key_of and base else None) or model
+        served.setdefault(key, model)
+        row = by_model.setdefault(key, {"calls": 0, "tok_in": 0, "cached_tokens": 0, "zero_calls": 0, "rig_calls": 0,
+                                        "rig_tokens": 0, "kinds": {k: [0, 0] for k in KINDS}})
         row["calls"] += calls
         row["tok_in"] += tok_in
         row["cached_tokens"] += cached
@@ -140,7 +143,7 @@ def summarise(rows, min_token_share=CAUSE_MIN_TOKEN_SHARE, min_zero_share=CAUSE_
         grouped = {}
         for kind, tokens in by_cause.items():
             grouped[CAUSE_OF[kind]] = grouped.get(CAUSE_OF[kind], 0) + tokens
-        out = {"model": model, "calls": r["calls"], "tok_in": r["tok_in"], "cached_tokens": r["cached_tokens"],
+        out = {"model": served[model], "key": model, "calls": r["calls"], "tok_in": r["tok_in"], "cached_tokens": r["cached_tokens"],
                "cached_share": _share(r["cached_tokens"], r["tok_in"]),
                "zero_calls": r["zero_calls"], "zero_share": _share(r["zero_calls"], r["calls"]),
                "token_share": _share(r["tok_in"], total_tokens, 4),
@@ -169,7 +172,16 @@ def fetch(lanes, hours=WINDOW_HOURS, runner=None):
         return None
     if getattr(result, "returncode", 1):
         return None
-    return summarise(parse(getattr(result, "stdout", "")))
+    return summarise(parse(getattr(result, "stdout", "")), key_of=_store_key)
+
+
+def _store_key(model, api_base):
+    """`provider_map.store_key` of a served model at its address, None without the module (the row stays under its served string)."""
+    try:
+        import provider_map
+        return provider_map.store_key({"model": model, "api_base": api_base})
+    except Exception:                                             # noqa: BLE001 - no identity is the legacy key, never a guess
+        return None
 
 
 def section(lanes, hours=WINDOW_HOURS, runner=None):
@@ -192,10 +204,12 @@ def held_class(row, min_calls=MIN_CALLS, buckets=HELD_BUCKETS):
 
 
 def row_of(snapshot, names):
-    """The `models[]` row whose served-model string is one of `names` (the spellings of one route), or None."""
-    wanted = {n for n in names if n}
+    """The `models[]` row filed under the first of `names` (its deployment's store key, then the spellings of its route) that one is filed
+    under: a row's `key` (written since 2026-11-10), else its served-model string. None when none is."""
     models = snapshot.get("models") if isinstance(snapshot, dict) else None
-    for row in models if isinstance(models, list) else ():
-        if isinstance(row, dict) and row.get("model") in wanted:
-            return row
+    rows = [row for row in (models if isinstance(models, list) else ()) if isinstance(row, dict)]
+    for name in (n for n in names if n):
+        found = next((row for row in rows if row.get("key", row.get("model")) == name), None)
+        if found is not None:
+            return found
     return None

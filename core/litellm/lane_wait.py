@@ -249,7 +249,7 @@ def iso(epoch):
 HELD_RETRY_SECONDS = 60             # the answer's `Retry-After` when no return time is known: the router's own cooldown
 # The longest `Retry-After` the gateway itself says: a return hours away (a day's allowance) is a reason to go elsewhere, not to sleep until it,
 # and links with no known return may come back sooner. 300 s is a room's patience for one call.
-RETRY_AFTER_MAX = float(os.environ.get("LANE_RETRY_AFTER_MAX", "300"))
+RETRY_AFTER_MAX = float(os.environ.get("LANE_RETRY_AFTER_MAX") or 300)      # an empty setting is unset (tests/settings-empty-value.py)
 
 
 def retry_after(until):

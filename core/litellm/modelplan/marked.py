@@ -70,8 +70,10 @@ def hold_marked(name, rows, pool, pol, rating, dead_why=lambda row: "", exempt=(
     """`plan_gate.hold_members` for a lane the owner's marks build (`lead`, `last-chance`): a live member the selection dropped stays unless
     `dead_why` gives a reason or it is in no row of `pool`, or a newcomer `rating`s `margin` points over it after the dwell - the same hold every
     other lane has (`stability.hold_members`), so a cap's edge or a re-sort does not restart the proxy. The selection rules themselves are
-    untouched: only the swap of a live member is held. `exempt` routes (the scarce tail, placed by its own rule) are not held."""
-    live = [(route, since) for route, since in _ordering.live_members(name) if route not in exempt]
+    untouched: only the swap of a live member is held. `exempt` rows (the scarce tail, placed by its own rule) are not held."""
+    key = _ordering.key_of(name)
+    skip = {key(row) for row in exempt}
+    live = [(route, since) for route, since in _ordering.live_members(name) if route not in skip]
     if not live or not rows or name in _state.URGENT:
         return rows
     rules = plan_gate.policy(pol)
@@ -82,7 +84,7 @@ def hold_marked(name, rows, pool, pol, rating, dead_why=lambda row: "", exempt=(
             return ""
         return "rated %.1f against %s" % (gain, "none" if base is None else "%.1f" % base)
 
-    return plan_gate.hold_members(rows, live, _ordering.member_rows(name, pool), _ordering._route_of, dead_why, beats,
+    return plan_gate.hold_members(rows, live, _ordering.member_rows(name, pool), _ordering.key_of(name), dead_why, beats,
                                   rules, time.time(), lambda line: print("   %s: %s" % (name, line)))
 
 
@@ -135,7 +137,7 @@ def plan_last_chance(marked, pol, hope=()):
     hopeful = _quota.tail_verified(hopeful, _settings.LAST_CHANCE_LANE)
     hopeful = hopeful[:int(pol.get("tail_per_lane") or _settings.TAIL_PER_LANE)]
     picked = hold_marked(_settings.LAST_CHANCE_LANE, picked, good, pol, lambda row: _scoring.published_rating(row, _settings.LAST_CHANCE_LANE, tier),
-                         exempt={_ordering._route_of(row) for row in hopeful})
+                         exempt=hopeful)
     place = next((n for n, row in enumerate(picked) if not last_chance().row_is_free(row)), len(picked))
     return picked[:place] + hopeful + picked[place:]
 
@@ -301,7 +303,7 @@ def plan_lead(free_pool, marked_pool, pol, hope=()):
     slow = [r for r in free if _ordering.tail_of(r, _settings.LEAD_LANE, pol) and (str(r.get("provider") or ""), str(r.get("id") or "")) not in have]
     chain = chain + slow[:max(0, chain_max - len(chain))]
     chain = hold_marked(_settings.LEAD_LANE, chain, list(candidates.values()), pol, lambda row: row["_lead_rating"],
-                        exempt={_ordering._route_of(row) for row in hope})
+                        exempt=hope)
     # A measured pass (`measured_rating`: our own tests, for a free model with no public rating) clears this lane's `min_quality` as its SECOND link -
     # never the head, so the lane's rated leader still answers first; one model at most, and only while the policy has shadow off.
     # The rows it may draw on: the free pool (minus the lane's excluded providers, a rule about the free fill) and the marked providers' own rows

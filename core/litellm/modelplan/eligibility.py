@@ -247,7 +247,7 @@ def eligible(item, tier, pol, tier_name="", spent_ok=False, rest_ok=False):
         return True
     # The rig's own outcome: a route that served a merged room on this lane inside the window is a candidate below the floor (never the head -
     # `head_order` puts a route under the floor behind every route over it). The same place `admit` sits: after every hard check.
-    if (_state.EVIDENCE.get(tier_name) or {}).get(_limits.route_key(item)):
+    if sum(int(n or 0) for n in ((_state.EVIDENCE.get(tier_name) or {}).get(k) for k in _limits.store_keys(item))):
         return True
     floor = (tier or {}).get("min_quality") or 0
     # A free model slightly below the threshold but with a daily allowance that fits the tier beats a paid
