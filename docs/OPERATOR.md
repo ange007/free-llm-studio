@@ -2121,8 +2121,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `mergedgit`/`mergedvia`; `merge-crosscheck --apply` writes the same at night. The merge step's `merged` is never overwritten.
 - Readers on it: panel room rows (`merged`, `merged_via`), the dispatcher's room rows (`places.room_row`, `dash_tables`),
   `parked.ready_unmerged`/`awaiting_fix_round`/`auto_round_coming`, `admission.task_done_refusal`, goal-watch, `model-outcomes`
-  (in memory per run: it asks git itself, so a model is rated by what its rooms achieved). Still on the flag, to move one at a time:
-  `docs/TASKS/proposed/rig-records-2026-10-13-readers-of-merged-move-to-the-git-truth.md`.
+  (in memory per run: it asks git itself, so a model is rated by what its rooms achieved). Since 2026-11-10 EVERY reader asks it (the last:
+  previewgc, places.ended_reason, nofinish, the dispatcher's rows, the panel's states/taskpage/taskrows/now, the gate's re-measure, conv-retire,
+  room-failures, merge-crosscheck, revert). `tests/test_merged_readers_read_the_one_truth_2026_10_22.py` fails on a new raw `x.get("merged")`;
+  "this attempt was replaced" is the same for `places.superseded_why` (`tests/test_a_superseded_room_is_left_alone_2026_11_09.py`).
 - Measured 2026-10-18 (CT 109, 102 goal records of 21 days): flag and git agreed on 99; git alone said merged for 3; the flag alone for
   none. Of 86 panel rows 2 read unmerged for a merged room. Fast-forward hand merges are not seen (a branch tip on the base's
   first-parent chain is indistinguishable from a branch reset to the base); no such case in the sample.
@@ -2662,6 +2664,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   page; which room may speak for a task is `places.speaks_for_task` (an attempt, not a reviewer or resolver, not a room the rig stopped because its
   task moved on); the rooms of one branch are one attempt continued, the last of them speaks (`roles.branch_tips`, the panel's own fold); attempts are
   ranked by `attemptrank` alone; a task's cause is the record of the room its row speaks for (`rooms.task_cause_fields`).
+  Since 2026-11-10 the bridge side too: rigcore asks `canvas.conversations(None)` (every page) for all rooms; a reader that keeps one page (only
+  running or just-ended rooms) says why on that line, and `tests/test_one_state_shadow_causes_2026_10_27.py` names each with its reason.
 - Off switch: `systemctl disable --now rig-state` (nothing depends on it yet). A restart after an install is automatic: the unit exits when the rigcore release moves.
 - Install: `rig/rig-ship <sha> --restart-units` lays the scripts and the unit and daemon-reloads; a NEW unit is never enabled by rig-ship: `systemctl enable --now rig-state`.
 
@@ -3198,8 +3202,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: three vocabularies stood; a 502 or an "overloaded" end was infra for the breaker and not for the digest, "overloaded" was not infra for the resume, and a step-limit end whose
   text said `(504)` read as a gateway timeout.
 - Apply: a new provider wording goes into `scrub._KINDS` once (a test row in `tests/test_one_infra_vocabulary_2026_10_22.py` with the real text); never a marker list in a reader.
-  Kept apart on purpose: `stall.py`'s QUOTA/CONNECTION marks (which recovery to try, on arbitrary agent text), `audit.canvasapi.LANE_MISSING_MARKS` (the router short of a lane),
-  the panel's JS reading `fail_code === "MaxIterationsReached"` (rows already carry `fail_kind`).
+  Since 2026-11-10 the rest read it too: `stall.recovery_for` takes the kind (quota/rate_limit -> another model, provider_down/timeout -> resume) and keeps only what the
+  kinds cannot say (`SWITCH_MARKS`, `LONG_MARKS`, `SHAPE_MARKS`, the bare-status guard); the lane-missing texts and the spent-allowance rule are `scrub.says_lane_missing` /
+  `scrub.allowance_spent`; the panel's JS reads `fail_kind === "max_steps"`.
+- Rule (2026-11-10): the npm scripts a room may run are `packspec.NPM_SCRIPTS`, one list: sk-run's `npm` verb reads it on the app host, a check may name
+  `packspec.NPM_CHECKS` (the list minus `NPM_WRITES`, `lint:fix`); the canvas hook and the run_npm_script description are copies held equal by
+  `tests/test_npm_scripts_have_one_owner_2026_11_10.py`.
 
 ### One owner per knob: the step budget, the slot TTL, an empty setting (2026-10-22, audit F13 steps 1-3)
 - Rule: the step limit of a room made for a task is `config.TASK_ITERATIONS` and nothing else spells it: the panel's step ring (`panel.now.STEP_BUDGET`), the splitter's "spent its
