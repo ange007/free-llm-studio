@@ -142,6 +142,8 @@
  "common.settings.load.high_pct.label": "Load governor: high mark, %",
  "common.settings.load.low_pct.hint": "Pressure in percent under which the governor gives rooms and dispatch back (3 readings in a row).",
  "common.settings.load.low_pct.label": "Load governor: low mark, %",
+ "common.settings.tests.seats.hint": "How many narrow or --affected test runs (rig/slot-test) may run at once on CT 109. Under host pressure the load governor lowers it one seat a high reading, never under 1, and gives it back when the pressure stays low.",
+ "common.settings.tests.seats.label": "Test seats on CT 109",
  "common.settings.rounds.reset_once.hint": "On: a room is reset to its best round once per set of reasons; when the same reasons come back the head is kept, the room goes on to review and the reviewer's brief names the files. Off: every worse head is reset.",
  "common.settings.rounds.reset_once.label": "A fix round is reset once per reason",
  "common.settings.rounds.scope_own_over_base.hint": "On: a file is outside the task only when the branch itself changed it over the base and the best round did not; task files, plans and generated or junk files are never outside. Off: the diff since the best round and the room's own task file only.",

@@ -188,6 +188,11 @@ SETTINGS = (
             owner="rig-load-governor, every reading (rigcore.common.loadgov)", page={"section": "operator", "widget": "stepper"}),
     Setting("load.low_pct", "int", 8, "operator", min=0, max=99, reload="read",
             owner="rig-load-governor, every reading (rigcore.common.loadgov)", page={"section": "operator", "widget": "stepper"}),
+    # 2026-11-10: the governor could pause rooms but not the test runs beside them - CT 109's pytest seats were a constant in rig/pt.py.
+    Setting("tests.seats", "int", 2, "operator", min=1, max=2, reload="read",
+            owner="CT 109's /root/pt.py (rig/pt.py) before each narrow, --affected, tier 3 or smoke run, through rigcore.common.loadgov.seat_count "
+                  "(the load governor lowers it one seat a high reading, never under 1)",
+            page={"section": "operator", "widget": "stepper"}),
     # 2026-10-18: nothing told the rig that an operator or an agent had taken a task by hand; a hold lapses by itself after this many hours (the longest is 72).
     Setting("holds.default_hours", "int", 4, "work", min=1, max=72, reload="read",
             owner="rigcore.common.holds (the panel's task `hold`, the MCP tool task_hold), read by every gate through parked.owner_hold_detail",

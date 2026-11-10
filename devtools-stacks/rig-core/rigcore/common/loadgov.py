@@ -5,7 +5,8 @@ A reading is PSI `some avg60` (percent) of CPU and IO on the hypervisor, CT 109 
 the pressure is the highest of them, a host that could not be read is no reading, never pressure. High for `HIGH_READINGS` readings in a row:
 the dispatcher is held (its own hold, never `dispatch.mode`, so an owner's switch is never undone), then one running room is paused per further
 high reading - the least severe task first, the latest started among equals, never the last one running. Low for `LOW_READINGS` in a row: one
-room it paused is resumed per reading (oldest first), then the hold is lifted. It resumes only rooms it paused itself and never one somebody
+room it paused is resumed per reading (oldest first), then the hold is lifted. Beside that, CT 109's test seats (`tests.seats`, read by `rig/pt.py`
+through `seat_count`) are lowered one a high reading, never under 1, and given back at once when the pressure stays low. It resumes only rooms it paused itself and never one somebody
 else moved since; a state older than `waits.LOAD_READING_STALE_S` holds nothing, so a governor that stopped keeps nothing stopped.
 """
 import os
@@ -23,6 +24,7 @@ WHO = "load-governor"                          # `paused_by.by` of the rooms it 
 AGENT = "free-llm/" + WHO                      # the User-Agent of its panel calls (an automatic caller: `panel.roomstops._is_automatic`)
 HIGH_READINGS, LOW_READINGS = 2, 3
 HOLD, PAUSE, RESUME, RELEASE = "hold_dispatch", "pause", "resume", "release_dispatch"
+SEATS = "test_seats"                          # the action that sets CT 109's test seats; its second item is the new count
 
 
 def governor_marks():
@@ -54,10 +56,11 @@ def governor_pause_order(rooms):
     return sorted(rooms, key=lambda r: (-int(r.get("rank") or 0), -float(r.get("created") or 0)))
 
 
-def governor_step(state, readings, rooms, mode, high, low, now):
+def governor_step(state, readings, rooms, mode, high, low, now, seats=None):
     """One reading: `(state, actions)`. `rooms` are the canvas's rooms as `{cid, status, task, project, created, rank}` (None when the canvas
     could not be read: no room is paused or resumed then). `actions` are `(HOLD|PAUSE|RESUME|RELEASE, cid)` for the caller to carry out and
-    record with `governor_applied`; at most one per reading. Pure."""
+    record with `governor_applied`; at most one per reading. `seats` (the `tests.seats` setting, None: not governed) adds `(SEATS, "<n>")`: one
+    seat fewer per high reading past `HIGH_READINGS`, never under 1, and every seat back once the low readings would give rooms back. Pure."""
     st = dict(state or {})
     paused = [dict(p) for p in st.get("paused") or []]
     spared = list(st.get("spared") or [])
@@ -97,6 +100,13 @@ def governor_step(state, readings, rooms, mode, high, low, now):
             order = [r for r in governor_pause_order(running) if str(r.get("cid")) not in spared]
             if len(running) > 1 and order:
                 actions.append((PAUSE, str(order[0]["cid"])))
+    if seats:
+        seats = max(1, int(seats))
+        cut = min(seats, int(st.get(SEATS) or seats))
+        if mode != "off" and level == "high" and st["high_run"] >= HIGH_READINGS and cut > 1:
+            actions.append((SEATS, str(cut - 1)))
+        elif st.get(SEATS) and (mode != "on" or st["low_run"] >= LOW_READINGS):
+            actions.append((SEATS, str(seats)))
     return st, actions
 
 
@@ -109,6 +119,10 @@ def governor_applied(state, action, cid, ok, now, room=None, why=""):
         st["dispatch_held_since"] = now
     elif action == RELEASE and ok:
         st.update(dispatch_held_since=0, spared=[])
+    elif action == SEATS and ok:
+        st[SEATS] = int(cid)
+        if int(cid) >= int(governor_seats()):
+            st.pop(SEATS, None)                            # all given back: nothing of the governor's is left on the setting
     elif action == PAUSE and ok:
         paused.append({"cid": cid, "at": now, "task": (room or {}).get("task") or "", "project": (room or {}).get("project") or "", "tries": 0})
     elif action == RESUME:
@@ -133,6 +147,20 @@ def read_governor(now=None, path=None):
 
 def write_governor(state, path=None):
     _fs.write_json(path or os.environ.get("RIG_LOAD_GOVERNOR") or STORE, state, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def governor_seats():
+    """The `tests.seats` setting: how many test runs CT 109 takes at once when nothing presses."""
+    return max(1, int(_settings.get("tests.seats")))
+
+
+def seat_count(now=None, state=None):
+    """How many test seats a new run on CT 109 may use now: the setting, lowered by the governor while its fresh state (mode `on`) says so; never
+    under 1. A stale or missing state lowers nothing, so a governor that stopped keeps no seat away. The one reader `rig/pt.py` asks."""
+    seats = governor_seats()
+    st = read_governor(now) if state is None else state
+    cut = st.get(SEATS) if st.get("mode") == "on" else None
+    return max(1, min(seats, int(cut))) if cut else seats
 
 
 def governor_dispatch_hold(now=None, state=None):
@@ -165,6 +193,6 @@ def governor_now(now=None):
             "high": st.get("high"), "low": st.get("low"), "at": int(float(st.get("at") or 0))}
 
 
-__all__ = ["AGENT", "HIGH_READINGS", "HOLD", "LOW_READINGS", "PAUSE", "RELEASE", "RESUME", "STORE", "STORE_RO", "WHO", "governor_applied",
-           "governor_dispatch_hold", "governor_holds_room", "governor_marks", "governor_now", "governor_pause_order", "governor_step",
+__all__ = ["AGENT", "HIGH_READINGS", "HOLD", "LOW_READINGS", "PAUSE", "RELEASE", "RESUME", "SEATS", "STORE", "STORE_RO", "WHO", "governor_applied",
+           "governor_dispatch_hold", "governor_holds_room", "governor_marks", "governor_seats", "seat_count", "governor_now", "governor_pause_order", "governor_step",
            "load_level", "load_pressure", "read_governor", "write_governor"]

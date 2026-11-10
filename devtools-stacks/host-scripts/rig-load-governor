@@ -12,7 +12,8 @@ read is no reading for that host, never pressure.
 
 What it changes: the governor's own hold in `/var/lib/rig/load-governor.json` (rig-autodispatch refuses while it stands; `dispatch.mode` is
 never written), and rooms paused through the panel's `pause` (between steps, recorded `paused_by: load-governor`) and resumed through the
-panel's `run` (lanes and places apply). Thresholds: the settings `load.governor`, `load.high_pct`, `load.low_pct`.
+panel's `run` (lanes and places apply), and CT 109's test seats (`tests.seats`; `rig/pt.py` reads the governor's cut through
+`loadgov.seat_count`). Thresholds: the settings `load.governor`, `load.high_pct`, `load.low_pct`.
 """
 import io
 import json
@@ -164,6 +165,9 @@ def carry_out(loadgov, records, config, st, action, cid, rooms, now):
     room = next((r for r in rooms or [] if r["cid"] == cid), None)
     if action in (loadgov.HOLD, loadgov.RELEASE):
         return loadgov.governor_applied(st, action, cid, True, now), "held new rooms" if action == loadgov.HOLD else "released new rooms"
+    if action == loadgov.SEATS:
+        before = loadgov.seat_count(now, st)
+        return loadgov.governor_applied(st, action, cid, True, now), "test seats %d -> %s" % (before, cid)
     if action == loadgov.PAUSE:
         why = "host pressure %.0f%% over the high mark %.0f%%" % (st.get("pressure") or 0, st.get("high") or 0)
         refused = panel_room(loadgov, "pause", cid, why)
@@ -202,11 +206,11 @@ def tick():
     except Exception as error:                                     # noqa: BLE001 - no room list: no room is paused or resumed this reading
         say("[!!] the canvas did not list the rooms: %s" % str(error)[:120])
         rooms = None
-    st, actions = loadgov.governor_step(state, got, rooms, mode, high, low, now)
+    st, actions = loadgov.governor_step(state, got, rooms, mode, high, low, now, seats=loadgov.governor_seats())
     words = []
     for action, cid in actions:
-        if mode != "on" and action in (loadgov.HOLD, loadgov.PAUSE):      # shadow only says it; off and shadow still give back what it holds
-            words.append("would %s%s" % (action, " " + cid[:8] if cid else ""))
+        if mode != "on" and action in (loadgov.HOLD, loadgov.PAUSE, loadgov.SEATS) and not (action == loadgov.SEATS and st.get(loadgov.SEATS)):
+            words.append("would %s%s" % (action, " " + cid[:8] if cid else ""))      # shadow only says it; off and shadow still give back what it holds
             continue
         try:
             st, said = carry_out(loadgov, records, config, st, action, cid, rooms, now)

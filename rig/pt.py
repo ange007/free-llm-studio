@@ -377,11 +377,31 @@ def await_cap(path=None, wait=CAP_WAIT, sleep=time.sleep):
         waited += 5
 
 
+def allowed_seats(most):
+    """How many of the `most` seats a run may take now: the `tests.seats` setting as the load governor leaves it (`rigcore.common.loadgov.seat_count`,
+    never under 1). A host whose rigcore cannot be read keeps every seat and says so."""
+    try:
+        if "/usr/local/lib/free-llm" not in sys.path:
+            sys.path.append("/usr/local/lib/free-llm")
+        import rigcore.common.loadgov as loadgov
+        return max(1, min(most, int(loadgov.seat_count())))
+    except Exception as error:                                     # noqa: BLE001
+        say("the seat count could not be read (%s): all %d seats" % (str(error)[:80], most))
+        return most
+
+
+def seat_names(mode, allowed=None):
+    """The seat locks a run of `mode` may take: a whole-suite seat as it is, the narrow seats cut to `allowed` (None: `allowed_seats`)."""
+    names = seat_for(mode)[0]
+    if mode in ("full", "baseline"):
+        return names
+    return names[:allowed if allowed is not None else allowed_seats(len(names))]
+
+
 def take_seat(mode):
-    names, _, _, _ = seat_for(mode)
-    locks = [Lock(os.path.join(RUN, n + ".lock")) for n in names]
     waited = 0
     while True:
+        locks = [Lock(os.path.join(RUN, n + ".lock")) for n in seat_names(mode)]      # asked again each round: the governor may give a seat back
         for lk in locks:
             if lk.try_():
                 for other in locks:
@@ -398,6 +418,8 @@ def take_seat(mode):
                 if waited:
                     say("waited %ds for a %s seat" % (waited, mode))
                 return held
+        for lk in locks:
+            os.close(lk.fd)
         time.sleep(5)
         waited += 5
 
