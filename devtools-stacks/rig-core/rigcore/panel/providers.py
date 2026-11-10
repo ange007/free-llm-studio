@@ -349,6 +349,9 @@ def dash_providers():
                 "rpm": max([int(row.get("rpm") or 0) for row in rows] or [0]),
                 "description": item.get("description") if isinstance(item.get("description"), dict) else None,   # {uk, en}: one line the owner reads
                 "why": item.get("why") or "", "limits_doc": item.get("limits_doc") or "",
+                # The registry's adapter keys (headers, body, quota, reset, signin, listing, ...) with each one's reason: what is special about how
+                # the gateway talks to it, shown, never edited here (`provider_state.adapter_chips`).
+                "adapter": _view.adapter_chips(item),
                 # Where a person gets a key, what to do instead when there is no key to paste, and the
                 # host upstream actually answers on. None of these reached the page, so adding a
                 # provider meant looking its console up by hand.

@@ -68,6 +68,29 @@ def flat_billing(item, quota=None):
     return registry in FLAT_BILLING or (quota or {}).get("billing") in FLAT_BILLING
 
 
+REASON_FIELDS = ("why", "source", "note")      # where an adapter key states its reason, inside its own object
+
+
+def adapter_chips(item):
+    """The keys of the registry entry's `adapter` (the carried registry, core `provider_map`'s table of a provider's quirks) as the /providers chips:
+    `[{"key", "why"}]` in registry order. `why` is the key's reason: its sibling `<key>_source`, else its own object's `why`/`source`/`note`, else
+    a short form of its value. A `<key>_source` entry is that reason, not a chip; an entry with no adapter has none. Display only: editing the
+    adapter is the settings registry's job."""
+    adapter = (item or {}).get("adapter") if isinstance((item or {}).get("adapter"), dict) else {}
+    chips = []
+    for key, value in adapter.items():
+        if key.endswith("_source") and key[:-len("_source")] in adapter:
+            continue
+        why = adapter.get(key + "_source")
+        if not why and isinstance(value, dict):
+            why = next((value[f] for f in REASON_FIELDS if isinstance(value.get(f), str) and value.get(f)), "")
+        if not why:
+            why = ", ".join(sorted(value)) if isinstance(value, dict) else (
+                ", ".join(str(v) for v in value) if isinstance(value, list) else str(value))
+        chips.append({"key": str(key), "why": str(why)[:400]})
+    return chips
+
+
 def fail_share(row):
     """The share of today's calls that failed, or None when there are no calls to take a share of."""
     calls = int(row.get("calls") or 0)
