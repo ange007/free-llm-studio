@@ -87,7 +87,7 @@ def file_improvement_task(project, task, items, date="", patch_log=()):
     shape = lambda items: sorted((i["hash"], i["where"], i["kind"], i["what"]) for i in items)     # noqa: E731 - the same items in another order are no change
     if own and shape(combined) == shape(own):
         return "unchanged", ""
-    made = _improvecheck.plan(root, project, tid, _improve.without_applied(combined, patch_log))      # a test the rig can run: the files' own, or a new one - never the whole suite
+    made = _improvecheck.improvement_check_plan(root, project, tid, _improve.without_applied(combined, patch_log))      # a test the rig can run: the files' own, or a new one - never the whole suite
     text = _improve.render_improvement_task(project, task, combined, date or time.strftime("%Y-%m-%d", time.gmtime()),
                                             made.get("check", ""), patch_log, made.get("new_files", ()))
     message = "task: %s %s by the review of %s" % (tid, "updated" if own else "proposed", task)

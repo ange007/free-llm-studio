@@ -53,7 +53,7 @@ def tests_of(listing, sources):
     return found[:MAX_TESTS]
 
 
-def plan(root, project, task, items):
+def improvement_check_plan(root, project, task, items):
     """`{"check", "new_files", "tests"}` for the improvement task `task` of `project` (tree `root`) whose list is `items`; `{}` when no test command can be
     written (no runner in the tree: stage 0 would have to set one up, or the project's only command is the whole suite). `tests` are the existing test files
     the check runs, `new_files` the one new test file when there is none."""
@@ -72,4 +72,4 @@ def plan(root, project, task, items):
     return {"check": command, "new_files": [spec], "tests": []}
 
 
-__all__ = ["MAX_TESTS", "plan", "tests_of"]
+__all__ = ["MAX_TESTS", "improvement_check_plan", "tests_of"]

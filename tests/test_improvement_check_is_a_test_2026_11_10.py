@@ -40,14 +40,14 @@ def test_the_tests_of_a_source_are_the_ones_with_its_name_nearest_first():
 
 def test_an_existing_test_of_the_named_file_is_the_check_in_the_runner_form(tmp_path):
     root = _tree(tmp_path)
-    made = improvecheck.plan(root, "components/demo", "demo-1-x-improvements", ITEMS)
+    made = improvecheck.improvement_check_plan(root, "components/demo", "demo-1-x-improvements", ITEMS)
     assert made == {"check": "npx vitest run src/__tests__/Foo.spec.ts", "new_files": [], "tests": ["src/__tests__/Foo.spec.ts"]}
     assert [(s["tool"], s["args"]) for s in checkplan.plan_check(made["check"])[0]] == [("run_unit_spec", {"spec": "src/__tests__/Foo.spec.ts"})]
 
 
 def test_a_file_with_no_test_gets_a_new_test_path_the_runner_collects_and_the_check_is_red_before(tmp_path):
     root = _tree(tmp_path)
-    made = improvecheck.plan(root, "components/demo", "demo-1-x-improvements", NEW)
+    made = improvecheck.improvement_check_plan(root, "components/demo", "demo-1-x-improvements", NEW)
     assert made["tests"] == [] and len(made["new_files"]) == 1
     spec = made["new_files"][0]
     assert made["check"] == "npx vitest run " + spec and spec.endswith(".spec.ts")
@@ -56,13 +56,13 @@ def test_a_file_with_no_test_gets_a_new_test_path_the_runner_collects_and_the_ch
 
 def test_a_project_with_no_runner_gets_no_check_and_never_the_whole_suite(tmp_path):
     (tmp_path / "package.json").write_text("{}", encoding="utf-8")
-    assert improvecheck.plan(str(tmp_path), "demo", "demo-1-x-improvements", ITEMS) == {}
+    assert improvecheck.improvement_check_plan(str(tmp_path), "demo", "demo-1-x-improvements", ITEMS) == {}
 
 
 def test_the_rendered_task_names_its_check_and_passes_the_readiness_check_in_both_forms(tmp_path):
     root = _tree(tmp_path)
     for items, new in ((ITEMS, False), (NEW, True)):
-        made = improvecheck.plan(root, "components/demo", "demo-1-x-improvements", items)
+        made = improvecheck.improvement_check_plan(root, "components/demo", "demo-1-x-improvements", items)
         text = improve.render_improvement_task("components/demo", "demo-1-x", items, "2026-11-10", made["check"], (), made["new_files"])
         flat = taskfile.flat(taskfile.parse(text)[0])
         assert flat["check"] == made["check"] and "proj-test" not in text
