@@ -86,10 +86,7 @@ def where(root, task):
     return found
 
 
-def _fence(text):
-    """`(front matter with its fences, the body after it)`; the first part is "" when the text has no front matter."""
-    end = text.find("\n---", 3) if text.startswith("---") else -1
-    return (text[:end + 4], text[end + 4:]) if end >= 0 else ("", text)
+_fence = _taskfile.fence          # `(front matter with its fences, the body after it)`: the one fence rule
 
 
 def title_goal(body):

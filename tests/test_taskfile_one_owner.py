@@ -103,3 +103,39 @@ def test_write_is_whole_or_nothing(tmp_path):
     tf.write_task(str(target), "---\nid: x\n---\n")
     assert target.read_text(encoding="utf-8") == "---\nid: x\n---\n"
     assert [p.name for p in target.parent.iterdir()] == ["x.md"]
+
+
+# Files that split a front matter of something that is not a task file and cannot import rigcore: a sub-agent definition (`oh-hooks-apply`,
+# the canvas host's own stdlib script) and the sandbox hook (`skill-on-tool.py`, no rigcore in the sandbox).
+FENCE_OWNERS = {"devtools-stacks/rig-core/rigcore/common/taskfile.py", "devtools-stacks/host-scripts/oh-hooks-apply",
+                "devtools-stacks/canvas-workspace/skill-on-tool.py"}
+
+
+def test_no_module_finds_a_front_matter_fence_by_hand():
+    """Step 7 of rig-core-2026-10-07-every-store-gets-one-entry-and-exit-point: `taskfile.split`/`fence` are the one rule for where a
+    front matter ends; the panel's task editor, the brief's skill reader and the gate's title had their own copies."""
+    import re
+    hand = re.compile(r"""(find|split|index|partition)\((\"\n---\"|'\n---'|[\w.]*NEWLINE \+ \"---\")""")
+    found = []
+    for top in ("devtools-stacks", os.path.join("rig", "mcp")):
+        for dirpath, _dirs, files in os.walk(os.path.join(conftest.REPO_ROOT, top)):
+            for name in files:
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, conftest.REPO_ROOT).replace(os.sep, "/")
+                if rel in FENCE_OWNERS or ".bak" in name or "__pycache__" in rel or not (name.endswith(".py") or "host-scripts/" in rel):
+                    continue
+                try:
+                    source = _read(path)
+                except (UnicodeDecodeError, OSError):
+                    continue
+                found += ["%s:%d" % (rel, n) for n, line in enumerate(source.splitlines(), 1) if hand.search(line)]
+    assert found == [], "split the front matter with rigcore.common.taskfile.split/fence: %s" % found
+
+
+def test_fence_and_split_agree():
+    text = "---\nid: x\n---\n\n# T\nbody\n---\nnot a fence\n"
+    head, body = tf.fence(text)
+    assert head == "---\nid: x\n---" and body == "\n\n# T\nbody\n---\nnot a fence\n"
+    assert tf.split(text) == ("\nid: x", body.lstrip("\n"))
+    assert tf.fence("# no front matter\n---\n") == ("", "# no front matter\n---\n")
+    assert tf.fence("---\nnever closes\n") == ("", "---\nnever closes\n")

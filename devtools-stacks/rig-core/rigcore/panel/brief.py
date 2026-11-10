@@ -73,10 +73,7 @@ def brief_skills(names, project, workdir):
             text = _fs.read_text(host_path, None, None)
             if text is None:
                 continue
-            if text.startswith("---"):
-                end = text.find(_legacy_panel.NEWLINE + "---", 3)
-                text = text[end + 4:] if end > 0 else text
-            text = text.strip()
+            text = _taskfile.split(text)[1].strip()          # a skill file has the same front matter as a task file
             if used + len(text) <= BRIEF_SKILLS_CHARS:
                 out.append("SKILL %s" % name + _legacy_panel.NEWLINE + text)
                 used += len(text)

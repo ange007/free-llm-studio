@@ -112,7 +112,7 @@ def _slug_candidates(row, project):
 
 
 def _task_title(body, slug):
-    found = re.search(r"^#\s+(.+)$", str(body or "").split("\n---", 2)[-1], re.M)
+    found = re.search(r"^#\s+(.+)$", _taskfile.split(body)[1], re.M)
     return found.group(1).strip() if found else slug
 
 

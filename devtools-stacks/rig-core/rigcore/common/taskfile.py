@@ -69,15 +69,25 @@ _DOUBLE = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
 _SINGLE = re.compile(r"^'((?:[^']|'')*)'\s*(?:#.*)?$")
 
 
+def _close(text):
+    """Where the front matter's closing `---` line starts (its newline), or -1 when the text has none: THE fence rule."""
+    return text.find("\n---", 3) if text.startswith("---") else -1
+
+
 def split(text):
     """`(front matter text, body)`; the front matter is None when the text has none."""
     text = str(text or "")
-    if not text.startswith("---"):
-        return None, text
-    end = text.find("\n---", 3)
+    end = _close(text)
     if end < 0:
         return None, text
     return text[3:end], text[end + 4:].lstrip("\n")
+
+
+def fence(text):
+    """`(front matter with both fences, the body after it as written)`; the first part is "" when the text has none."""
+    text = str(text or "")
+    end = _close(text)
+    return (text[:end + 4], text[end + 4:]) if end >= 0 else ("", text)
 
 
 def _key_of(line):
@@ -315,7 +325,7 @@ def set_fields(text, fields, overwrite=True):
             while stop > start + 1 and not rows[stop - 1].strip():
                 stop -= 1
             rows[start:stop] = new
-    return text[:3] + "\n".join(rows) + text[text.find("\n---", 3):]
+    return text[:3] + "\n".join(rows) + text[_close(text):]
 
 
 def write_task(path, text):
@@ -580,8 +590,7 @@ _PLAN_SECTION = re.compile(r"^## Plan[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 
 
 def _body_at(text):
-    end = text.find("\n---", 3) if text.startswith("---") else -1
-    return end + 4 if end >= 0 else 0
+    return len(fence(text)[0])
 
 
 def plan_section(text):
