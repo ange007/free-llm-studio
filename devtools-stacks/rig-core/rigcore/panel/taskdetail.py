@@ -61,7 +61,7 @@ def task_detail(project, task):
         # rig-panel-2026-09-27-each-task-says-who-acts-next: `room_gate_of()` carries only the gate's
         # own five fields (GATE_EMPTY) - the modal is a "card" too, and `taskStatus()` needs the fix
         # loop's own bookkeeping the row beside it already has.
-        out["room"] = dict(_taskwrite.room_gate_of(room), fail_code=room.get("fail_code") or "",
+        out["room"] = dict(_taskwrite.room_gate_of(room), fail_code=room.get("fail_code") or "", fail_kind=room.get("fail_kind") or "",
                            auto_fix_rounds=int(room.get("auto_fix_rounds") or 0),
                            review_rounds=int(room.get("review_rounds") or 0),
                            review_cid=room.get("review_cid") or "",

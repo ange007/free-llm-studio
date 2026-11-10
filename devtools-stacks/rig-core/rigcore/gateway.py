@@ -9,6 +9,7 @@ import requests
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.ladder as _ladder
+import rigcore.common.scrub as _scrub
 
 
 def spend_metadata(caller, room="", task="", project="", rung="", parent="", reader=None):  # a-room-speaks-with-its-own-voice
@@ -132,9 +133,8 @@ def gateway_chat_completion(lane, system_prompt, user_prompt, room=None, task=No
         raise RuntimeError("%s: empty answer" % lane)
     return content
 def lane_missing(detail):
-    """Whether this error says the room's lane is absent from the running router right now."""
-    low = str(detail or "").lower()
-    return any(mark in low for mark in LANE_MISSING_MARKS)
+    """Whether this error says the room's lane is absent from the running router right now (`scrub.says_lane_missing`, the one reading)."""
+    return _scrub.says_lane_missing(detail)
 def lane_gone(detail):
     """Whether this error says the MODEL behind the lane no longer exists upstream: a gateway 404 that names its model group
     (`litellm.NotFoundError ... Received Model Group=reasoning ... Nvidia_nimException 404`, room c951260b, 2026-10-11). Not a
@@ -201,6 +201,5 @@ def room_served_family(counts, path=None, now=None):
 
 
 # -- table this module reads, moved here from bridge.py
-LANE_MISSING_MARKS = ("proxymodelnotfounderror", "invalid model name passed in model",
-                      "there are no healthy deployments for this model")
+LANE_MISSING_MARKS = _scrub.LANE_MISSING_MARKS      # the one table is scrub's; the name stays for bridge.py's readers
 __all__ = ['gateway_chat_completion', 'lane_gone', 'lane_in_router', 'lane_missing', 'lane_served', 'lane_timeout', 'litellm_tiers', 'room_served_family', 'spend_metadata', 'LANE_MISSING_MARKS']

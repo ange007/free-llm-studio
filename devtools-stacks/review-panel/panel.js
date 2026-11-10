@@ -273,8 +273,8 @@ function summaryText(counts, order){
 // all yet, or one that answered nothing) reads as ordinary waiting rather than a demand.
 function taskStatus(item){
   const room = item.room || {};
-  const failCode = item.fail_code || room.fail_code || "";
-  if(failCode === "MaxIterationsReached") return {key: "maxIter", needsOwner: true, rounds: 0};
+  // `fail_kind` is `scrub.fail_kind` of the room's end, the one code table (`max_steps`: its own step limit, whatever the canvas named it)
+  if((item.fail_kind || room.fail_kind || "") === "max_steps") return {key: "maxIter", needsOwner: true, rounds: 0};
   const verdict = item.verdict_enum || room.verdict || item.verdict || "";
   if(verdict === "failed" || verdict === "stranded") return {key: "red", needsOwner: true, rounds: 0};
   const status = String(item.execution_status || room.status || "").toLowerCase();

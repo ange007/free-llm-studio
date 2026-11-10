@@ -63,8 +63,7 @@ GONE_RE = _scrub.MODEL_GONE                                    # the shape is `s
 GROUP_RE = re.compile(r"model group=([\w.\-]+)", re.I)
 # The wording providers use for an allowance that is spent (no window named): the per-minute form of the same sentence names
 # a window ("per minute", "retry in 12s"), which is a wait and not a spent allowance. Same rule as quota_gate.learn_balance.
-SPENT_RE = re.compile(r"exceeded your current quota|insufficient[ _]quota|insufficient[ _](balance|credit|funds)|out of credits", re.I)
-WAIT_RE = re.compile(r"per[ _-]?min(ute)?\b|retry[ _-]?(in|after|delay)|try again in|PerMinute", re.I)
+SPENT_RE, WAIT_RE = _scrub.SPENT, _scrub.WAIT                 # scrub's one rule of a spent allowance (`scrub.allowance_spent`)
 
 
 def restart_times(path=None):
@@ -140,7 +139,7 @@ def lane_fault(event):
     text = "%s %s" % (event.get("code") or "", event.get("detail") or "")
     if GONE_RE.search(text):
         return "gone"
-    if SPENT_RE.search(text) and not WAIT_RE.search(text):
+    if _scrub.allowance_spent(text):
         return "spent"
     return ""
 

@@ -722,7 +722,7 @@ REFUSAL_STREAK_NEED = int(_setting("REFUSAL_STREAK_NEED", "4"))
 REFUSAL_SWITCH_LIMIT = int(_setting("REFUSAL_SWITCH_LIMIT", str(_budgets.REFUSAL_SWITCH_LIMIT)))
 # NOT here: "no deployments available for selected model" - that one is LLMRateLimitError, a
 # provider-set cooldown that can run into days, not an absent-from-router condition. It goes to
-# QUOTA_MARKS below, where the answer is to switch models, not to wait one out. Traced on
+# , where the answer is to switch models, not to wait one out. Traced on
 # 964ba9db/decbf9ea/1e162f29, 2026-09-22: this exact text matched neither list, so
 # recover_conversation() fell through with nothing attempted at all - not "waited and gave up",
 # nothing.

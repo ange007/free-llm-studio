@@ -12,6 +12,7 @@ import rigcore.common.budgets as _budgets
 import rigcore.common.backoff as _backoff
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.scrub as _scrub
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import dispatch as _dispatch
@@ -601,25 +602,43 @@ def report_finished(key, chat_id, thread, cid, title, evs=None, status=None):
 # How many times per assignment we are willing to change the model ourselves. The chain has six links, so a
 # fifth refusal in a row is no longer a provider's coincidence but something of ours, and a person should see it.
 RECOVERY_LIMIT = _budgets.RECOVERY_LIMIT
-# Errors whose answer is another model: somebody else's quota is not cured by our hands.
-QUOTA_MARKS = ("429", "rate limit", "ratelimit", "rate-limited", "quota", "resource exhausted",
-               "resource_exhausted", "too many requests", "insufficient", "402", "payment required",
-               "exceeded your current", "out of credits",
-               "no deployments available for selected model")
+# What to do about a room's error is read off `scrub.fail_kind`, the one code table (`recovery_for`); the marks below are only what the
+# kinds cannot say. Another model answers a spent or rate-limited allowance (somebody else's quota is not cured by our hands), and also
+# these two texts: a provider's "resource exhausted" and the router's "no deployments available" cooldown (an LLMRateLimitError that can
+# run for days).
+SWITCH_KINDS = ("quota", "rate_limit")
+SWITCH_MARKS = ("resource exhausted", "resource_exhausted", "no deployments available for selected model")
 # Errors whose answer is to condense the history: another model would carry the same oversized context.
 LONG_MARKS = ("context window", "context length", "maximum context", "too long", "token count",
               "prompt is too long", "reduce the length")
 # Errors in the shape of the request: perhaps our own rewrite of the history has already fixed it, so it is worth another try.
 SHAPE_MARKS = ("thought_signature", "extra_forbidden", "validation error", "invalid_argument",
                "tool_use", "function call", "bad request")
-# The gateway was not there for a moment (it restarts: 149 times in 72 h, ~30 s down each time) or answered 5xx. The
-# model did nothing wrong and nothing about the room is broken: resume it, do not change its model or spend a redrive.
-CONNECTION_MARKS = ("connection error", "connectionerror", "apiconnectionerror", "connection refused",
-                    "connection reset", "remote end closed", "service unavailable", "bad gateway",
-                    "gateway timeout", "internal server error")
-# A bare "503" also matches "line 503" or a test count; a status code counts only next to what says it is one.
+# The gateway was not there for a moment (it restarts: 149 times in 72 h, ~30 s down each time), answered 5xx or timed out (the kinds
+# `provider_down`, `timeout`). The model did nothing wrong and nothing about the room is broken: resume it, do not change its model or
+# spend a redrive.
+RESUME_KINDS = ("provider_down", "timeout")
+# A bare "503" also matches "line 503" or a test count: the kinds read a bare 50x as a status, so here it counts only next to what says
+# it is one.
+_BARE_STATUS = re.compile(r"\b50[0-4]\b")
 CONNECTION_STATUS_RE = re.compile(r"(?i)\b(?:http|status(?: code)?|error code|code)[\s:=\"']*50[0234]\b|\b50[0234]\s+"
                                   r"(?:server error|service unavailable|bad gateway|gateway time-?out|internal server error)")
+
+
+def recovery_for(detail, gone=False):
+    """What a room's error asks for: `switch` (another model), `condense`, `shape` (one more try of a request the proxy may have
+    mended), `resume`, or "" (nothing the rig can cure). `gone`: the lane's model was removed upstream (`gateway.lane_gone`)."""
+    low = str(detail or "").lower()
+    kind = _scrub.fail_kind(low)
+    if gone or kind in SWITCH_KINDS or any(mark in low for mark in SWITCH_MARKS):
+        return "switch"
+    if any(mark in low for mark in LONG_MARKS):
+        return "condense"
+    if any(mark in low for mark in SHAPE_MARKS):
+        return "shape"
+    if kind in RESUME_KINDS and (_scrub.fail_kind(_BARE_STATUS.sub(" ", low)) in RESUME_KINDS or CONNECTION_STATUS_RE.search(low)):
+        return "resume"
+    return ""
 
 
 _REDRIVE_WAIT = _backoff.Backoff(base=60.0, cap=600.0)    # room -> when a goal that could not be returned is looked at again (a refusal that stands is not asked every poll)
@@ -724,13 +743,13 @@ def recover_conversation(key, cid, chat_id, thread, evs, status):
     gone = _gateway.lane_gone(detail)
     if not gone and _room.fatal_stop(evs):
         return False
-    low = detail.lower()
+    cure = recovery_for(detail, gone)
     stamp, used = _lanes.recovery_budget(key, cid)
     if used >= RECOVERY_LIMIT:
         _common.log("recovery:", "ліміт замін вичерпано (%d)" % used)
         return False
 
-    if gone or any(mark in low for mark in QUOTA_MARKS):
+    if cure == "switch":
         nxt = _lanes.next_tier_link(cid)
         if not nxt:
             _common.log("recovery:", "ланцюг скінчився, далі нікуди")
@@ -750,14 +769,14 @@ def recover_conversation(key, cid, chat_id, thread, evs, status):
              "Квота на %s: перемкнув на %s і продовжую з того ж місця." % (was, nxt))
         return True
 
-    if any(mark in low for mark in LONG_MARKS):
+    if cure == "condense":
         _room.condense_now(cid)
         _room.resume_or_push(cid)
         _records._set_stage(key, recovery="%s|%d" % (stamp, used + 1))
         _notify.say2(chat_id, thread, "Контекст не вміщався: стиснув історію і продовжую.")
         return True
 
-    if any(mark in low for mark in SHAPE_MARKS):
+    if cure == "shape":
         if not _nudges.hint_due(key, cid, "shape_retry"):
             return False
         _room.resume_or_push(cid)
@@ -766,7 +785,7 @@ def recover_conversation(key, cid, chat_id, thread, evs, status):
         _notify.say2(chat_id, thread, "Запит був неправильної форми: виправлено на проксі, пробую ще раз.")
         return True
 
-    if any(mark in low for mark in CONNECTION_MARKS) or CONNECTION_STATUS_RE.search(low):
+    if cure == "resume":
         _room.resume_or_push(cid)
         _records._set_stage(key, recovery="%s|%d" % (stamp, used + 1))
         _notify.say2(chat_id, thread, "Шлюз на мить не відповідав: кімната не винна, продовжую з того ж місця.")
@@ -855,4 +874,4 @@ def host_watch():
     _common.log("памʼять:", "%s (було %s), доступно %s МБ" % (verdict, was, state.get("available_mb")))
 
 
-__all__ = ['CONNECTION_MARKS', 'CONNECTION_STATUS_RE', 'LONG_MARKS', 'QUOTA_MARKS', 'RECOVERY_LIMIT', 'SHAPE_MARKS', 'STALL_ERROR_KINDS', 'STALL_PROGRESS_KINDS', '_HOST_DUE', '_REVIEWER_WATCH_DUE', '_clear_commit_guard', '_clear_stall_state', '_commit_guard_state', '_mark_stall_gave_up', '_save_commit_guard', '_save_stall_state', '_stall_state', 'commit_progress_recover', 'host_line', 'host_watch', 'loop_advice', 'loop_evidence', 'maybe_redrive_goal', 'recover_conversation', 'report_finished', 'reviewer_watch', 'revive_room', 'room_silence', 'stall_say', 'stall_watch', 'stuck_recover']
+__all__ = ['CONNECTION_STATUS_RE', 'LONG_MARKS', 'RECOVERY_LIMIT', 'RESUME_KINDS', 'SHAPE_MARKS', 'SWITCH_KINDS', 'SWITCH_MARKS', 'recovery_for', 'STALL_ERROR_KINDS', 'STALL_PROGRESS_KINDS', '_HOST_DUE', '_REVIEWER_WATCH_DUE', '_clear_commit_guard', '_clear_stall_state', '_commit_guard_state', '_mark_stall_gave_up', '_save_commit_guard', '_save_stall_state', '_stall_state', 'commit_progress_recover', 'host_line', 'host_watch', 'loop_advice', 'loop_evidence', 'maybe_redrive_goal', 'recover_conversation', 'report_finished', 'reviewer_watch', 'revive_room', 'room_silence', 'stall_say', 'stall_watch', 'stuck_recover']

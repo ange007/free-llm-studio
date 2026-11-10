@@ -116,3 +116,60 @@ def test_a_gone_model_is_the_lane_fault_and_the_same_shape_in_both_readers():
     assert infra_fault.lane_fault(gone) == "gone" and infra_fault.classify(gone)[0] is True
     assert infra_fault.lane_of_fault(gone) == "reasoning"
     assert infra_fault.GONE_RE is infra_fault._scrub.MODEL_GONE and infra_fault.GONE_RE.pattern == scrub.MODEL_GONE.pattern
+
+
+# ------------------------------------------------------------------------------------------------ the readers the table did not reach (2026-11-10)
+# rig-state-2026-10-22-the-error-readers-the-one-table-did-not-reach: the stall recovery asks `scrub.fail_kind` for what the kinds say and keeps
+# only what they cannot (`SWITCH_MARKS`, `LONG_MARKS`, `SHAPE_MARKS`, the bare-status guard); the lane-missing texts and the spent-allowance
+# rule are scrub's; the panel reads `fail_kind`, not the canvas's own code.
+RECOVERY = [
+    ("429 Too Many Requests", "switch"),
+    ('litellm.RateLimitError: 429 {"error": {"message": "You exceeded your current quota, please check your plan and billing details."}}', "switch"),
+    ("RESOURCE_EXHAUSTED: resource exhausted", "switch"),
+    ("No deployments available for selected model, Try again in 60 seconds", "switch"),
+    ("402 Payment Required", "switch"),
+    ("prompt is too long: 250000 tokens > 200000 maximum", "condense"),
+    ("litellm.BadRequestError: 400 context length exceeded", "condense"),
+    ("Unable to submit request because function call is missing a thought_signature", "shape"),
+    ("litellm.InternalServerError: Litellm_proxyException - Connection error.", "resume"),
+    ("HTTP 502: Bad Gateway", "resume"),
+    ("Remote end closed connection without response", "resume"),
+    ("504 Gateway Time-out", "resume"),
+    ("status code 503", "resume"),
+    ("Request timed out", "resume"),
+    ("the test output failed at line 503", ""),
+    ("Agent reached maximum iterations limit (500).", ""),
+    ("litellm.AuthenticationError: Invalid proxy server token passed", ""),
+]
+
+
+def test_the_stall_recovery_reads_the_kinds():
+    import rigcore.supervise.stall as stall
+    for text, cure in RECOVERY:
+        assert stall.recovery_for(text) == cure, (text, stall.recovery_for(text), cure)
+    assert stall.recovery_for("anything at all", gone=True) == "switch", "a removed model is cured by another lane"
+
+
+def test_the_lane_missing_texts_and_the_spent_rule_are_scrubs():
+    import rigcore.audit.canvasapi as canvasapi
+    import rigcore.gateway as gateway
+    assert gateway.LANE_MISSING_MARKS == scrub.LANE_MISSING_MARKS and not hasattr(canvasapi, "LANE_MISSING_MARKS")
+    assert gateway.lane_missing("litellm.BadRequestError: Invalid model name passed in model=review")
+    assert not scrub.says_lane_missing("No deployments available for selected model"), "a provider cooldown, answered by another model"
+    module = _infra_fault_module()
+    assert module.SPENT_RE.pattern == scrub.SPENT.pattern and module.WAIT_RE.pattern == scrub.WAIT.pattern
+    assert scrub.allowance_spent("You exceeded your current quota") and not scrub.allowance_spent("quota exceeded per minute, retry in 20s")
+
+
+def test_no_reader_keeps_a_vocabulary_the_table_already_has():
+    import ast
+    stall = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "supervise", "stall.py")
+    with open(stall, encoding="utf-8") as fh:
+        names = {t.id for n in ast.parse(fh.read()).body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+    assert not names & {"QUOTA_MARKS", "CONNECTION_MARKS"}, "stall reads the kinds (`recovery_for`)"
+    for folder in ("review-panel", os.path.join("review-panel", "pages")):
+        base = os.path.join(conftest.REPO_ROOT, "devtools-stacks", folder)
+        for name in os.listdir(base):
+            if name.endswith((".js", ".html")):
+                with open(os.path.join(base, name), encoding="utf-8") as fh:
+                    assert '"MaxIterationsReached"' not in fh.read(), "%s: read `fail_kind === \"max_steps\"`" % name

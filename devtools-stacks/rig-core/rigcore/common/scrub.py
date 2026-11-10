@@ -115,8 +115,17 @@ _KINDS = (
     # `interrupted-by-host`: `common.lastevent`'s error event for a room the host stopped (`common.hoststop.HOST_STOP`)
     ("restart", re.compile(r"(?i)restart occurred|interrupted by (?:a )?restart|interrupted-by-host")),
     # `high demand` is a provider's 503 text; a failed summarization call (the condenser's own LLM call) is the lane's or gateway's, not the project's.
-    ("provider_down", re.compile(r"(?i)service ?unavailable|internal ?server|overloaded|high demand|connection|mid-?stream|bad gateway|\b50[0-3]\b|summari[sz]ation[^.\n]{0,20}fail")),
+    ("provider_down", re.compile(r"(?i)service ?unavailable|internal ?server|overloaded|high demand|connection|remote end closed|mid-?stream|bad gateway|\b50[0-3]\b|summari[sz]ation[^.\n]{0,20}fail")),
 )
+
+# The router is short of a lane (a model group it does not hold right now): the `model` code says "a model is missing", these say the
+# missing one is a LANE of the running router, which a wait or a reload cures. "No deployments available for selected model" is not
+# here: it is an LLMRateLimitError, a provider cooldown that can run for days, answered by another model (`supervise.stall`).
+LANE_MISSING_MARKS = ("proxymodelnotfounderror", "invalid model name passed in model", "there are no healthy deployments for this model")
+# A provider's allowance is spent (not a passing per-minute limit): the one rule the rig reads, `infra_fault.lane_fault`. The core's gateway
+# keeps its own reading of a spent balance (`quota_gate.learn_balance`, separate repository); this is the rig's side of the same text.
+SPENT = re.compile(r"exceeded your current quota|insufficient[ _]quota|insufficient[ _](balance|credit|funds)|out of credits", re.I)
+WAIT = re.compile(r"per[ _-]?min(ute)?\b|retry[ _-]?(in|after|delay)|try again in|PerMinute", re.I)
 
 
 def fail_kind(text):
@@ -126,6 +135,18 @@ def fail_kind(text):
         if shape.search(text):
             return kind
     return "other"
+
+
+def says_lane_missing(text):
+    """True when an error says the room's lane is absent from the running router right now (`LANE_MISSING_MARKS`)."""
+    low = str(text or "").lower()
+    return any(mark in low for mark in LANE_MISSING_MARKS)
+
+
+def allowance_spent(text):
+    """True when an error says a provider's allowance is spent, and not that it asks for a wait (`SPENT` without `WAIT`)."""
+    text = str(text or "")
+    return bool(SPENT.search(text)) and not WAIT.search(text)
 
 
 def hit_step_limit(code, detail=""):

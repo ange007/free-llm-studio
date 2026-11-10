@@ -13,6 +13,7 @@ import rigcore.common.lastevent as _last
 import rigcore.common.roomerrors as _errors
 import rigcore.audit.config as _config
 import rigcore.audit.notices as _notices
+import rigcore.common.scrub as _scrub
 
 
 def panel_headers():
@@ -194,13 +195,6 @@ def final_words(cid):
         return ""
 
 
-# The gateway's "this lane is not in the router" texts, copied from `studio-bridge/bridge.py`'s
-# `LANE_MISSING_MARKS` rather than invented - they were calibrated there against real failures. Note
-# what is deliberately absent: "no deployments available for selected model" is an `LLMRateLimitError`,
-# a provider-set cooldown that can run for days, and bridge.py sends it to `QUOTA_MARKS` because the
-# answer there is to change model, not to wait. A room that fell on that keeps today's behaviour.
-LANE_MISSING_MARKS = ("proxymodelnotfounderror", "invalid model name passed in model",
-                      "there are no healthy deployments for this model")
 
 
 def lane_outage_error(cid):
@@ -211,8 +205,7 @@ def lane_outage_error(cid):
     retries.
     """
     event = room_error_event(cid)
-    detail = str((event or {}).get("detail") or "").lower()
-    return any(mark in detail for mark in LANE_MISSING_MARKS)
+    return _scrub.says_lane_missing((event or {}).get("detail"))
 
 
-__all__ = ['ERROR_PAGES', 'LANE_MISSING_MARKS', 'call', 'delete_room', 'error_classification', 'fetch_room', 'final_words', 'lane_outage_error', 'room_error_event', 'room_errors', 'panel_admits', 'panel_headers', 'panel_reason', 'settled']
+__all__ = ['ERROR_PAGES', 'call', 'delete_room', 'error_classification', 'fetch_room', 'final_words', 'lane_outage_error', 'room_error_event', 'room_errors', 'panel_admits', 'panel_headers', 'panel_reason', 'settled']

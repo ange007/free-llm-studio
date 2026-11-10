@@ -1111,7 +1111,7 @@ async function drawRooms(){
         // a-room-that-runs-out-of-steps-can-be-given-more: its own ending, its own way forward -
         // continuing cannot raise the step ceiling (measured; there is no API for it), so it is a fresh
         // run instead, offered honestly as that.
-        (r.fail_code === "MaxIterationsReached"
+        (r.fail_kind === "max_steps"
           ? " · <button class='pill btn' data-continue='" + r.cid + "'" + offWorking(r.working) + ">" + t("roomContinueSteps") + "</button>" +
             " · <button class='pill btn' data-requeue='" + r.cid + "'" + offWorking(r.working) + ">" + t("roomRequeue") + "</button>" +
             " · <button class='pill btn' data-abandon='" + r.cid + "'>" + t("roomAbandon") + "</button>"

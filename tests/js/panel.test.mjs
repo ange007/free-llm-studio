@@ -34,8 +34,8 @@ test("reasonBucket: an unstarted task (no room at all) reads queued", () => {
   assert.equal(reasonBucket({ task: "some-task", project: "demo" }), "queued");
 });
 
-test("taskStatus: MaxIterationsReached outranks everything, needs the owner", () => {
-  const status = taskStatus({ fail_code: "MaxIterationsReached", execution_status: "running" });
+test("taskStatus: the step limit (fail_kind max_steps) outranks everything, needs the owner", () => {
+  const status = taskStatus({ fail_code: "MaxIterationsReached", fail_kind: "max_steps", execution_status: "running" });
   assert.equal(status.key, "maxIter");
   assert.equal(status.needsOwner, true);
 });
@@ -172,7 +172,7 @@ test("no dead ends: NEEDS_OWNER_ACTIONS covers every status this file marks need
     noRun: { execution_status: "finished", merge_ok: false, merge_code: "no_run", reason: "зеленого прогону не зафіксовано" },
     noVerdict: { execution_status: "finished", review_verdict: "no_verdict" },
     waitConfirm: { execution_status: "waiting_for_confirmation" },
-    maxIter: { fail_code: "MaxIterationsReached" },
+    maxIter: { fail_code: "MaxIterationsReached", fail_kind: "max_steps" },
   };
   for (const [key, item] of Object.entries(fixtures)) {
     const status = taskStatus(item);

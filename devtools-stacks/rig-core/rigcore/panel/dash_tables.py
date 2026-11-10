@@ -14,6 +14,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
+import rigcore.common.scrub as _scrub
 import rigcore.common.taskfile as _taskfile
 import rigcore.panel.models as _rigcore_models
 import rigcore.panel.stores as _stores
@@ -207,8 +208,8 @@ def dash_tasks():
                     # list's card carries (`overlay_fix_loop_fields`), read off this room's own tags
                     # the same way - `taskStatus()` (panel.js) is the one classifier both pages use.
                     exec_status = room.get("execution_status") or ""
-                    fail_code = (_rooms.room_fail(str(room.get("id") or "")) or {}).get("code") or "" \
-                        if exec_status in ("error", "stuck") else ""
+                    fail = (_rooms.room_fail(str(room.get("id") or "")) or {}) if exec_status in ("error", "stuck") else {}
+                    fail_code = fail.get("code") or ""
                     cid = str(room.get("id") or "")
                     row = dict(_legacy_panel.room_gate(seen, cid),
                               cid=room["id"][:8],
@@ -218,6 +219,7 @@ def dash_tasks():
                               outcome_note=seen.get("outcomenote") or "",
                               outcome_quote=seen.get("outcomequote") or "",
                               fail_code=fail_code,
+                              fail_kind=_scrub.fail_kind("%s %s" % (fail_code, fail.get("detail") or "")) if fail_code else "",
                               auto_fix_rounds=int(seen.get("autofixrounds") or 0)
                                               if str(seen.get("autofixrounds") or "").isdigit() else 0,
                               review_rounds=int(seen.get("reviewrounds") or 0)
