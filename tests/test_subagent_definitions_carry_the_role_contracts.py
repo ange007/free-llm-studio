@@ -11,7 +11,7 @@ import rigcore.common.prompts as prompts
 import rigcore.review.brief as brief
 
 DS = os.path.join(conftest.REPO_ROOT, "devtools-stacks")
-DIRS = (os.path.join(DS, "oh-subagents"), os.path.join(DS, "openhands", "oh-subagents"))
+DIRS = (os.path.join(DS, "oh-subagents"),)
 NEEDS = {
     "reviewer": ("FINDING_RULE", "STAGE0_RULE", "MEASURE_RULE", "CONSUMERS_RULE_PENDING", "CONSUMERS_REVIEW_PENDING"),
     "implementer_writes_tests": ("STAGE0_RULE", "MEASURE_RULE", "CARRIED_TEST_RULE"),

@@ -254,8 +254,8 @@ else
   echo "  [note] no canvas skills in the mirror — copying the legacy set"
   act "canvas skills (from legacy)" copy_dir "$MIRROR/openhands/skills" /root/.openhands-canvas/skills
 fi
-[ -d "$MIRROR/openhands/oh-subagents" ] && act "subagents" copy_dir \
-  "$MIRROR/openhands/oh-subagents" /root/oh-subagents
+[ -d "$MIRROR/oh-subagents" ] && act "subagents" copy_dir \
+  "$MIRROR/oh-subagents" /root/oh-subagents
 for f in "$MIRROR"/canvas-workspace/*; do
   [ -f "$f" ] || continue
   base=$(basename "$f")

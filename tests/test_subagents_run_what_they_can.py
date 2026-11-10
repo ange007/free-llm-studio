@@ -12,7 +12,7 @@ import types
 import conftest
 
 STACKS = os.path.join(conftest.REPO_ROOT, "devtools-stacks")
-DEFS = [os.path.join(STACKS, "oh-subagents", "bash_runner.md"), os.path.join(STACKS, "openhands", "oh-subagents", "bash_runner.md")]
+DEFS = [os.path.join(STACKS, "oh-subagents", "bash_runner.md")]
 SKILLS = [os.path.join(STACKS, "openhands-canvas", "skills", "side-calls", "SKILL.md"),
           os.path.join(STACKS, "openhands", "skills", "side-calls", "SKILL.md")]
 TOOL = os.path.join(STACKS, "canvas-workspace", "rig-tools", "canvas_ui_tool.py")

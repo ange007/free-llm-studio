@@ -157,7 +157,8 @@ mkdir -p "$DEST/oh-skills"
 mkdir -p "$DEST/openhands-canvas"
 [ -d /root/.openhands-canvas/skills ] && cp -a /root/.openhands-canvas/skills \
   "$DEST/openhands-canvas/" 2>/dev/null
-[ -d /root/oh-subagents ] && cp -a /root/oh-subagents "$DEST/openhands/" 2>/dev/null
+# The sub-agent definitions are NOT copied back: the repo's oh-subagents/ is their source and a ship installs it to /root/oh-subagents
+# (rig-ship; "everything on a host is installed from the repo", rig-core-2026-10-07-every-flow-has-one-builder step 7).
 
 # The app host writes straight into this directory now, so its scripts need no copying. Its unit files are
 # already tracked where they are (host-scripts/), so this keeps a COPY of them outside the repo tree, never in
@@ -194,7 +195,7 @@ reconstructed from memory. Refreshed by `stacks-backup` on LXC 109 (devtools).
 | `host-scripts/` | shadow-git, env-backup, oh-apply-config, oh-verify-infra, sk-run |
 | `systemd/` | the units and timers that drive all of it |
 | `openhands/skills/` | always-on defaults and the topic skills |
-| `openhands/oh-subagents/` | planner, reviewer, test-runner and the rest |
+| `oh-subagents/` | planner, reviewer, test-runner and the rest (the source: installed from here, never copied back) |
 
 Excluded because it is rebuildable and large: image layers, searxng cache, ntfy's
 message database, node_modules.
