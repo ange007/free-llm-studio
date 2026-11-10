@@ -50,3 +50,33 @@ Every setting of the canvas grew its own script as it was discovered. The result
 ## Out of scope
 
 - The in-room hooks themselves (`canvas-workspace/`); only how they are registered.
+
+## Progress (2026-11-10)
+
+**s0, the inventory (live, CT 109, read-only runs on 2026-11-10).** What each script sets and where its data lives now:
+
+| script | sets on the canvas | its data | live check |
+|---|---|---|---|
+| canvas-llm-profiles | one LLM profile per gateway lane | derived from the gateway's lanes (not data to keep) | - |
+| canvas-mcp-servers | the 4 MCP servers (serverkit, websearch, context7, conversation) | **canvas.json `mcp_servers`** (moved today) + rig.conf URLs | `--check`: 4 ok, 10 servers configured (6 by somebody else) |
+| canvas-agent-profiles | the GUI agent profiles default/backend/frontend/lite (tools, MCP refs, condenser +25k) | **canvas.json `agent_profiles`, `full_prefix_extra_tokens`, `system_suffix_file`** (moved today) | no check mode (writes) |
+| canvas-worker-profiles | the 6 worker/role profiles and their narrowed serverkit-* MCP entries | worker-tool-profiles.json (already a data file; canvas.json names it) | `--check`: 6 serverkit-* ok; **all 6 profiles would change `disabled_skills`** (drift: skills left on 01-workspace, agents, claude) |
+| oh-suffix-patch.py / oh-skills-snapshot-patch.py | the settings' system-message suffix / skills snapshot | system-suffix.md, worker-suffix.md (canvas.json names them) | - |
+| oh-hooks-apply | the pre_tool_use guard in each project's .openhands/hooks.json, sub-agent hooks | canvas-workspace/hooks.json | - |
+| oh-topology-skill, oh-workspace-skill, oh-workspace-scan.py, oh-skills-lint | rendered skills | templates in oh-skills/ | - |
+| oh-apply-config | runs the above in order | - | - |
+| rig_origin.py | upstream worktree start-point workaround (stays, upstream bug) | - | - |
+| rig-stack-env, oh-provision | stack .env files, a fresh host | rig.conf | - |
+| canvas-verify | nothing (compare only) | a legacy backend that is gone | **26 of 27 "discrepancies", every legacy value null: a dead check, to delete at s2** |
+| oh-conversation-monitor, oh-pending-flush, oh-sandbox-reap | - | - | no timer on 109 (only canvas-* and oh-context-meter timers are live) |
+
+**Done today:** `devtools-stacks/etc-openhands/canvas.json` owns the canvas settings that were constants in code (agent profiles, the
+condenser allowance, the MCP server table, the suffix and worker-profile file names); rig-ship installs it at /etc/openhands/canvas.json
+(`ETC_OPENHANDS`, deploy_parity row), oh-provision copies it with every etc-openhands file. `canvas-agent-profiles` and
+`canvas-mcp-servers` read it and their constants are deleted; `tests/test_room_floor_condenser_window.py` holds its
+`full_prefix_extra_tokens` equal to `rigcore.dispatch.FULL_PREFIX_EXTRA_TOKENS`. JSON, not YAML: the readers are stdlib-only on 109.
+
+**Left:** s1 `canvas-apply --check` (one diff of live against canvas.json + worker-tool-profiles.json, replacing canvas-verify); the
+worker profiles' `disabled_skills` drift above (decide: apply, or keep the live sets in the file); s2 delete canvas-verify, the three
+timer-less units and `rigcore/common/backend.py`; s3 upstream labels; the bridge's `rigcore.dispatch.TOOL_PROFILES` still keeps its own
+room sets (the trims are already in worker-tool-profiles.json `rooms`).

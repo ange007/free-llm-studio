@@ -30,7 +30,6 @@ def _install_user_agent():
 _install_user_agent()
 
 BASE = "http://localhost:8000/api"
-SUFFIX_FILE = "/etc/openhands/system-suffix.md"
 SUFFIX_PATCH = "/usr/local/lib/oh-suffix-patch.py"
 
 # The disk file is a template, not the text a room reads: `{{DEFAULT_LANG_CLAUSE}}` is filled in from
@@ -58,32 +57,20 @@ def render(text):
     except Exception:                                              # noqa: BLE001
         return text.replace(SUFFIX_MARK, "")
 
-# same sets as TOOL_PROFILES in the Telegram bridge; kept in step deliberately
-# What a profile with the whole tool set carries before its first step over a worker profile's (40-43k against
-# 15-18k provider tokens): the same constant as `rigcore.dispatch.FULL_PREFIX_EXTRA_TOKENS`.
-FULL_PREFIX_EXTRA_TOKENS = 25000
-PROFILES = {
-    # No context7 and no websearch here. Their schemas are resent on every step — 2029 and 856 tokens —
-    # and across the last 40 conversations neither was called once (measured 2026-09-06, together with
-    # a fixed cost of 18.9k tokens per step: 4.2k of system prompt and 14.7k of tool schemas). Looking a
-    # library up stays possible in `frontend`, where it is the point of the conversation.
-    "default": {
-        "tools": ["terminal", "file_editor", "task_tracker", "browser_tool_set", "task_tool_set"],
-        "mcp": ["serverkit"],
-    },
-    "backend": {
-        "tools": ["terminal", "file_editor", "task_tracker", "task_tool_set"],
-        "mcp": ["serverkit", "websearch"],
-    },
-    "frontend": {
-        "tools": ["terminal", "file_editor", "task_tracker", "browser_tool_set", "task_tool_set"],
-        "mcp": ["context7", "websearch"],
-    },
-    "lite": {
-        "tools": ["terminal", "file_editor"],
-        "mcp": [],
-    },
-}
+# The profiles and the condenser allowance come from the canvas's one settings file (etc-openhands/canvas.json), not from this script.
+CANVAS_CONF = os.environ.get("CANVAS_CONF", "/etc/openhands/canvas.json")
+
+
+def canvas_conf():
+    """The canvas settings file as a dict. A missing or unreadable file stops the run: writing profiles from nothing would undo them."""
+    try:
+        with open(CANVAS_CONF, encoding="utf-8") as handle:
+            conf = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise SystemExit("canvas-agent-profiles: cannot read %s (%s) - ship etc-openhands/canvas.json first" % (CANVAS_CONF, error))
+    if not isinstance(conf, dict) or not isinstance(conf.get("agent_profiles"), dict):
+        raise SystemExit("canvas-agent-profiles: %s has no agent_profiles" % CANVAS_CONF)
+    return conf
 
 
 ROOM_WINDOW_OUT = os.environ.get("ROOM_WINDOW_OUT", "/var/lib/review-server/room-window.json")
@@ -123,6 +110,9 @@ def req(url, method="GET", body=None, tolerate=()):
 
 
 def main():
+    conf = canvas_conf()
+    profiles, extra = conf["agent_profiles"], int(conf.get("full_prefix_extra_tokens") or 0)
+    suffix_file = conf.get("system_suffix_file") or "/etc/openhands/system-suffix.md"
     settings = (req(BASE + "/settings").get("agent_settings") or {})
     ctx = settings.get("agent_context") or {}
     # Settings first, disk second, and that is the opposite of what this read used to do. Every other
@@ -132,7 +122,7 @@ def main():
     suffix = (ctx.get("system_message_suffix") or "").strip() or None
     if not suffix:
         try:
-            suffix = render(open(SUFFIX_FILE, encoding="utf-8").read()).strip() or None
+            suffix = render(open(suffix_file, encoding="utf-8").read()).strip() or None
         except OSError:
             suffix = None
 
@@ -154,7 +144,7 @@ def main():
         print("  [->] no `default` to copy: profiles will reference the active LLM profile %r" % active)
     rc = 0
     ceiling = 0
-    for name, want in PROFILES.items():
+    for name, want in profiles.items():
         body = dict(template)
         for drop in ("id", "revision"):
             body.pop(drop, None)
@@ -166,7 +156,7 @@ def main():
         # These profiles carry the whole tool set and keyword skills - 40-43k before step one, measured
         # 2026-10-06 - so 45k left 2-5k of working history and they condensed every 8-15 actions.
         if body["condenser"] and body["condenser"].get("max_tokens") and name != "lite":
-            body["condenser"]["max_tokens"] = int(body["condenser"]["max_tokens"]) + FULL_PREFIX_EXTRA_TOKENS
+            body["condenser"]["max_tokens"] = int(body["condenser"]["max_tokens"]) + extra
         body["verification"] = settings.get("verification") or body.get("verification")
         body["enable_sub_agents"] = bool(settings.get("enable_sub_agents"))
         body["enable_switch_llm_tool"] = bool(settings.get("enable_switch_llm_tool"))

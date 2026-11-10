@@ -95,6 +95,7 @@ def test_panel_pages_assets_hooks_and_prompts_land_on_109():
     assert targets("review-panel/panel.js") == [("109", "/usr/local/share/review-panel/panel.js", "write")]
     assert targets("canvas-workspace/deny-git-writes.py") == [("109", "/root/.openhands-canvas/hooks/deny-git-writes.py", "write")]
     assert targets("etc-openhands/worker-suffix.md") == [("109", "/etc/openhands/worker-suffix.md", "write")]
+    assert targets("etc-openhands/canvas.json") == [("109", "/etc/openhands/canvas.json", "write")]      # the canvas's one settings file
     assert targets("oh-skills/01-workspace.md.tmpl") == [("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")]
     assert targets("studio-bridge/conv-retire.py") == [("109", "/opt/stacks/studio-bridge/data/tools/conv-retire.py", "write")]
 

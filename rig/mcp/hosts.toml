@@ -166,6 +166,11 @@ host = "devtools"
 live_path = "/etc/openhands/worker-tool-profiles.json"
 
 [[deploy_parity]]
+repo_path = "devtools-stacks/etc-openhands/canvas.json"
+host = "devtools"
+live_path = "/etc/openhands/canvas.json"
+
+[[deploy_parity]]
 repo_path = "devtools-stacks/etc-openhands/worker-suffix.md"
 host = "devtools"
 live_path = "/etc/openhands/worker-suffix.md"

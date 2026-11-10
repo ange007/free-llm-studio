@@ -372,7 +372,7 @@ LIVE_DIR_OVERRIDE = {
 # Whole-directory and by-name rules that are not "a name in a host's list":
 REVIEW_PANEL_ASSETS = ("panel.js", "panel.css", "review.js", "review.css", "cards.js", "taskctl.js", "dash.css",
                        "uplot.min.js", "uplot.min.css")
-ETC_OPENHANDS = ("system-suffix.md", "worker-suffix.md", "worker-tool-profiles.json")
+ETC_OPENHANDS = ("system-suffix.md", "worker-suffix.md", "worker-tool-profiles.json", "canvas.json")
 OH_TELEGRAM_TOOLS = ("conv-retire.py", "mcp-health.py")
 
 # Live-owned state: written by the gateway's own tools, so the repo copy is a record, never an input.

@@ -47,10 +47,13 @@ def test_settings_with_no_token_trigger_are_left_as_they_are(tmp_path, monkeypat
 
 
 def test_the_host_script_and_rigcore_use_the_same_extra(tmp_path):
+    """The extra is canvas.json's `full_prefix_extra_tokens` (the canvas's one settings file), equal to rigcore's own."""
     conftest.load_bridge(tmp_path)                                   # puts rigcore on the path
+    import json
     import rigcore.dispatch as D
+    conf = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "etc-openhands", "canvas.json")
+    with io.open(conf, encoding="utf-8") as handle:
+        assert json.load(handle)["full_prefix_extra_tokens"] == D.FULL_PREFIX_EXTRA_TOKENS
     script = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "canvas-agent-profiles")
-    ns = conftest.load_symbols_from_script(script, ["FULL_PREFIX_EXTRA_TOKENS"])
-    assert ns["FULL_PREFIX_EXTRA_TOKENS"] == D.FULL_PREFIX_EXTRA_TOKENS
     text = io.open(script, encoding="utf-8").read()
-    assert 'name != "lite"' in text and "max_tokens\"]) + FULL_PREFIX_EXTRA_TOKENS" in text
+    assert 'name != "lite"' in text and 'max_tokens"]) + extra' in text and "FULL_PREFIX_EXTRA_TOKENS =" not in text

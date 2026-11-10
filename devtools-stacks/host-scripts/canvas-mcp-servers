@@ -102,9 +102,9 @@ CONTRACT_VERSION = 1
 
 CANVAS = rigconf.get("CANVAS_URL", "http://localhost:8000")
 
-# Ports are this repository's own compose files, not per-rig facts: serverkit-mcp `8933:8933`,
-# websearch-mcp `8937:8937`, conversation-mcp `8938:8938`.
-SK_PORT, WEBSEARCH_PORT = 8933, 8937
+# The servers come from the canvas's one settings file (etc-openhands/canvas.json): name, the rig.conf setting of its URL, the port that
+# derives it, or a fixed URL.
+CANVAS_CONF = os.environ.get("CANVAS_CONF", "/etc/openhands/canvas.json")
 
 
 def _install_user_agent():
@@ -141,22 +141,23 @@ def _derived(port):
     return "http://%s:%d/mcp" % (address, port) if address else ""
 
 
-def servers():
-    """The four, with the address each one's URL comes from. Order matters only for the printout."""
-    return [
-        ("serverkit",
-         rigconf.get("SK_MCP_URL", "") or _derived(SK_PORT),
-         "rig.conf SK_MCP_URL"),
-        ("websearch",
-         rigconf.get("WEBSEARCH_MCP_URL", "") or _derived(WEBSEARCH_PORT),
-         "rig.conf WEBSEARCH_MCP_URL"),
-        ("context7",
-         os.environ.get("CONTEXT7_MCP_URL") or "https://mcp.context7.com/mcp",
-         "public endpoint, the same for every rig"),
-        ("conversation",
-         os.environ.get("CONVERSATION_MCP_URL") or "http://conversation-mcp:8938/mcp",
-         "docker service name; conversation-mcp shares proxy_default with the canvas"),
-    ]
+def servers(conf=None):
+    """[(name, url, where the url comes from)] for every server of canvas.json's `mcp_servers`, in its order. A missing or unreadable file
+    stops the run: registering nothing would read as "all registered"."""
+    if conf is None:
+        try:
+            with open(CANVAS_CONF, encoding="utf-8") as handle:
+                conf = json.load(handle)
+        except (OSError, ValueError) as error:
+            raise SystemExit("canvas-mcp-servers: cannot read %s (%s) - ship etc-openhands/canvas.json first" % (CANVAS_CONF, error))
+    out = []
+    for row in conf.get("mcp_servers") or []:
+        if row.get("setting"):
+            out.append((row["name"], rigconf.get(row["setting"], "") or (_derived(int(row["port"])) if row.get("port") else ""),
+                        "rig.conf " + row["setting"]))
+        else:
+            out.append((row["name"], (os.environ.get(row["env"]) if row.get("env") else "") or row.get("url", ""), row.get("why", "canvas.json")))
+    return out
 
 
 def session_key():

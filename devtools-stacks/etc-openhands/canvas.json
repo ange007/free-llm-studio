@@ -1,0 +1,23 @@
+{
+  "_about": "The canvas's settings as data, one file (rig-canvas-2026-10-05-canvas-configuration-is-one-file). Installed at /etc/openhands/canvas.json on CT 109 by rig-ship (and by oh-provision with every etc-openhands file). Read by canvas-agent-profiles (agent_profiles, full_prefix_extra_tokens, system_suffix_file) and canvas-mcp-servers (mcp_servers). No secrets: a URL that differs between rigs is named by its rig.conf setting, never written here. The worker profiles stay in worker_profiles_file (the bridge mounts that file); the LLM profiles are derived from the gateway's lanes by canvas-llm-profiles.",
+  "contract": 1,
+  "_agent_profiles": "The GUI's agent profiles: tools and MCP servers each one may reach for; everything else is copied from the canvas settings. No context7 or websearch in `default`: their schemas are resent on every step (2029 and 856 tokens) and across 40 conversations neither was called (2026-09-06).",
+  "agent_profiles": {
+    "default": {"tools": ["terminal", "file_editor", "task_tracker", "browser_tool_set", "task_tool_set"], "mcp": ["serverkit"]},
+    "backend": {"tools": ["terminal", "file_editor", "task_tracker", "task_tool_set"], "mcp": ["serverkit", "websearch"]},
+    "frontend": {"tools": ["terminal", "file_editor", "task_tracker", "browser_tool_set", "task_tool_set"], "mcp": ["context7", "websearch"]},
+    "lite": {"tools": ["terminal", "file_editor"], "mcp": []}
+  },
+  "_full_prefix_extra_tokens": "What a profile with the whole tool set carries before its first step over a worker profile's (40-43k against 15-18k provider tokens, 2026-10-06): added to the condenser trigger of every agent profile but `lite`. Equal to rigcore.dispatch.FULL_PREFIX_EXTRA_TOKENS (tests/test_room_floor_condenser_window.py).",
+  "full_prefix_extra_tokens": 25000,
+  "_mcp_servers": "Each server: `setting` is the rig.conf name that gives its URL on this rig; `port` derives the URL from this host's routable address when the setting is empty; `url` is a fixed URL (overridable by the environment variable `env`). Ports are this repository's compose files (serverkit-mcp 8933, websearch-mcp 8937, conversation-mcp 8938).",
+  "mcp_servers": [
+    {"name": "serverkit", "setting": "SK_MCP_URL", "port": 8933},
+    {"name": "websearch", "setting": "WEBSEARCH_MCP_URL", "port": 8937},
+    {"name": "context7", "env": "CONTEXT7_MCP_URL", "url": "https://mcp.context7.com/mcp", "why": "public endpoint, the same for every rig"},
+    {"name": "conversation", "env": "CONVERSATION_MCP_URL", "url": "http://conversation-mcp:8938/mcp", "why": "docker service name; conversation-mcp shares proxy_default with the canvas"}
+  ],
+  "system_suffix_file": "/etc/openhands/system-suffix.md",
+  "worker_suffix_file": "/etc/openhands/worker-suffix.md",
+  "worker_profiles_file": "/etc/openhands/worker-tool-profiles.json"
+}
