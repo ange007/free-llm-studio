@@ -217,7 +217,7 @@ def test_state_baked_and_manual_files_are_refused_with_the_owning_procedure():
 
 def test_documents_records_and_retired_files_are_skipped_with_a_reason():
     for path in ("host-scripts/README.md", "AGENTS.md", "litellm/providers.example.yaml", "inventory-docker.json",
-                 "host-scripts/oh-pending-flush", "systemd/oh-pending-flush.timer", "litellm/.rig-model-63-concurrency-flash3.py"):
+                 "host-scripts/code-index", "host-scripts/dash-page.html", "litellm/.rig-model-63-concurrency-flash3.py"):
         res = rs.resolve(DS + path)
         assert res.kind == "skip" and res.reason, (path, res)
 

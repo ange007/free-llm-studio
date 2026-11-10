@@ -1390,6 +1390,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `devtools-stacks/etc-openhands/worker-tool-profiles.json` to 109 (md5 equal), no restart. The code reading it
   (`room_profile`) ships with `rig-core/install --ref`; without an entry nothing changes. The worker keys (`profiles`,
   `roles`) still need `canvas-worker-profiles` after an edit.
+- The canvas's settings are one file, `devtools-stacks/etc-openhands/canvas.json` (rig-canvas-2026-10-05): `canvas-apply --check` on CT 109 is the
+  read-only diff of the live canvas (MCP servers, agent profiles, worker profiles) against it, exit 1 when any differ; `canvas-apply` applies
+  through the three writers, restarts nothing, and a running room keeps the profile it started with. `canvas-verify` and the timer-less
+  `oh-pending-flush`, `oh-sandbox-reap`, `oh-conversation-monitor` are deleted.
 - Why: 86 retained canvas conversations (58,050 events, 2026-09-24 .. 2026-10-18) called `workflow`, websearch_*,
   context7_* and conversation_* 0 times and browser_* 4 times; a `full` room carried 68-69 schemas (~79k characters,
   ~19k tokens) on every call and used 7 of 36 ServerKit tools.

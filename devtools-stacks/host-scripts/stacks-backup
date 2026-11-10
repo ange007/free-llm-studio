@@ -70,9 +70,7 @@ for f in /usr/local/bin/oh-apply-config /usr/local/bin/oh-verify-infra \
          /usr/local/bin/shadow-snap /usr/local/bin/shadow-mirror /usr/local/bin/shadow-log \
          /usr/local/bin/shadow-diff /usr/local/bin/shadow-restore /usr/local/bin/shadow-status \
          /usr/local/bin/shadow-resolve /usr/local/bin/env-backup \
-         /usr/local/bin/oh-conversation-monitor /usr/local/bin/oh-pending-flush \
-         /usr/local/bin/oh-sandbox-reap \
-         /usr/local/bin/shared-map-gen /usr/local/bin/canvas-verify \
+         /usr/local/bin/shared-map-gen /usr/local/bin/canvas-apply \
          /usr/local/lib/oh-suffix-patch.py \
          /usr/local/bin/oh-hooks-apply /usr/local/bin/oh-skills-lint \
          /usr/local/bin/canvas-agent-profiles \
@@ -129,9 +127,6 @@ for f in \
          /etc/systemd/system/env-backup.{service,timer} \
          /etc/systemd/system/shared-map.{service,timer} \
          /etc/systemd/system/site-watch.{service,timer} \
-         /etc/systemd/system/oh-conversation-monitor.{service,timer} \
-         /etc/systemd/system/oh-pending-flush.{service,timer} \
-         /etc/systemd/system/oh-sandbox-reap.{service,timer} \
          /etc/systemd/system/stacks-backup.{service,timer} \
          /etc/systemd/system/stack-update.{service,timer} \
          /etc/systemd/system/canvas-watch.{service,timer} /etc/systemd/system/canvas-workspace-guard.{service,timer} \

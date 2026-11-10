@@ -80,3 +80,21 @@ condenser allowance, the MCP server table, the suffix and worker-profile file na
 worker profiles' `disabled_skills` drift above (decide: apply, or keep the live sets in the file); s2 delete canvas-verify, the three
 timer-less units and `rigcore/common/backend.py`; s3 upstream labels; the bridge's `rigcore.dispatch.TOOL_PROFILES` still keeps its own
 room sets (the trims are already in worker-tool-profiles.json `rooms`).
+
+## Progress (2026-11-10, second pass)
+
+**Done:** `canvas-apply` (`devtools-stacks/host-scripts/canvas-apply`, shipped to CT 109 /usr/local/bin): `--check` is the read-only diff of the live
+canvas against canvas.json (MCP servers, agent profiles incl. the condenser allowance, worker profiles, and the files canvas.json names), exit 1
+when any differ; without the flag it runs the same three writers in the order their references need. `canvas-agent-profiles` gained its own
+`--check` (nulls the canvas drops from a stored profile, such as `critic_api_key`, are not a difference). Live check on CT 109: 0 differences, 0
+failures; the worker profiles' `disabled_skills` drift of the morning is gone (all 6 unchanged, 116/119 skills disabled). `canvas-worker-profiles`
+reads its profile file and suffix file names from canvas.json (`worker_profiles_file`, `worker_suffix_file`), the shipped paths as fallback.
+Deleted: `canvas-verify`, `oh-pending-flush`, `oh-sandbox-reap`, `oh-conversation-monitor` with their six units, their rig-ship rows, manifest rows
+and ratchet entries (tests/test_canvas_apply.py proves nothing live names them). Not done on purpose: `rig-notify` and
+`rig/state-backup-apphost.py` still carry `"oh-conversation-monitor": "rooms"` in a caller-category table, because four state-backup installers pin
+rig-notify's md5 (a rebuild of them, `rig/state-backup/build.sh`, drops it), and one description string in `rigcore/panel/settings.py` (`notify_rooms`) names it (a text-only rigcore install would restart the bridge; drop it with the next real rigcore change); `canvas-verify` is still on CT 109 as /usr/local/bin/canvas-verify until removed by hand.
+
+**Left:** s2 `oh-provision` and `oh-apply-config` call `canvas-apply` in place of steps 3b / 4e / 4e1 (and the rebuild drill uses it); the LLM
+profiles, hooks, suffix patches and rendered skills are not in `canvas-apply` yet (they have no `--check`); `common/backend.py` and its 9 callers;
+s3 upstream labels; `rigcore.dispatch.TOOL_PROFILES` (the bridge's room tool sets) is a code constant read by many tests and is the one that is not
+moved: it needs its own change with `rigcore/install`; acceptance (4) 3,500 lines leaving the tree and (5) the rebuild drill are open.

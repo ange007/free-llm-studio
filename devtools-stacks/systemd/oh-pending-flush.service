@@ -1,8 +1,0 @@
-[Unit]
-Description=Deliver stranded OpenHands pending messages, prune orphans
-After=docker.service
-Requires=docker.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/oh-pending-flush

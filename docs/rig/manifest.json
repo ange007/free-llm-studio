@@ -243,6 +243,10 @@
  ],
  "host_scripts": [
   {
+   "name": "canvas-apply",
+   "why": "make the live canvas match canvas.json: one diff (--check) or one apply"
+  },
+  {
    "name": "canvas-agent-profiles",
    "why": "per-topic tool sets for the canvas GUI"
   },
@@ -259,10 +263,6 @@
    "why": "register the MCP servers an agent profile refers to"
   },
   {
-   "name": "canvas-verify",
-   "why": "compare what was tuned with what the canvas actually has"
-  },
-  {
    "name": "canvas-watch",
    "why": "restart the canvas only when idleness is proven from disk"
   },
@@ -271,24 +271,12 @@
    "why": "bring the whole OpenHands configuration to its intended state, idempotently"
   },
   {
-   "name": "oh-conversation-monitor",
-   "why": "report conversations that error or stall - notify only, never resume"
-  },
-  {
    "name": "oh-hooks-apply",
    "why": "put the pre-tool guard where the canvas looks for it"
   },
   {
-   "name": "oh-pending-flush",
-   "why": "deliver pending messages nobody else will"
-  },
-  {
    "name": "oh-provision",
    "why": "deploy every stack from the mirror onto a fresh devtools host - dry run by default"
-  },
-  {
-   "name": "oh-sandbox-reap",
-   "why": "keep sandbox memory in check without creating message-loss windows"
   },
   {
    "name": "oh-skills-lint",
@@ -454,30 +442,6 @@
   },
   {
    "name": "canvas-watch.timer",
-   "why": "on a schedule"
-  },
-  {
-   "name": "oh-conversation-monitor.service",
-   "why": "stalled and errored conversations"
-  },
-  {
-   "name": "oh-conversation-monitor.timer",
-   "why": "on a schedule"
-  },
-  {
-   "name": "oh-pending-flush.service",
-   "why": "undelivered messages"
-  },
-  {
-   "name": "oh-pending-flush.timer",
-   "why": "on a schedule"
-  },
-  {
-   "name": "oh-sandbox-reap.service",
-   "why": "sandbox memory, under pressure"
-  },
-  {
-   "name": "oh-sandbox-reap.timer",
    "why": "on a schedule"
   },
   {

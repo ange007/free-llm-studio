@@ -291,8 +291,8 @@ def test_the_bridge_stack_is_one_setting_with_one_default_held_equal_in_every_re
 def test_the_readers_ask_the_helper_and_spell_no_stack_path():
     readers = (
         "devtools-stacks/host-scripts/ai", "devtools-stacks/host-scripts/baked-files", "devtools-stacks/host-scripts/bridge-apply",
-        "devtools-stacks/host-scripts/canvas-llm-profiles", "devtools-stacks/host-scripts/canvas-verify", "devtools-stacks/host-scripts/goal-watch-run",
-        "devtools-stacks/host-scripts/oh-conversation-monitor", "devtools-stacks/host-scripts/oh-provision", "devtools-stacks/host-scripts/oh-verify-infra",
+        "devtools-stacks/host-scripts/canvas-llm-profiles", "devtools-stacks/host-scripts/goal-watch-run",
+        "devtools-stacks/host-scripts/oh-provision", "devtools-stacks/host-scripts/oh-verify-infra",
         "devtools-stacks/host-scripts/project-notes-publish", "devtools-stacks/host-scripts/project-shapes", "devtools-stacks/host-scripts/review-server",
         "devtools-stacks/host-scripts/rig-health-daily", "devtools-stacks/host-scripts/rig-mirror-drift", "devtools-stacks/host-scripts/rig-overseer",
         "devtools-stacks/host-scripts/rig-stack-env", "devtools-stacks/host-scripts/rig-stale-holds", "devtools-stacks/host-scripts/rig-update",

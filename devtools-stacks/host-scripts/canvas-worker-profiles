@@ -37,7 +37,19 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 
 BASE = rigconf.get("CANVAS_URL", "http://localhost:8000") + "/api"
-CONF = os.environ.get("WORKER_TOOL_PROFILES", "/etc/openhands/worker-tool-profiles.json")
+CANVAS_CONF = os.environ.get("CANVAS_CONF", "/etc/openhands/canvas.json")
+
+
+def canvas_file(key, default):
+    """A file name from the canvas's one settings file (etc-openhands/canvas.json); the shipped name when the file or the key is not there."""
+    try:
+        with open(CANVAS_CONF, encoding="utf-8") as handle:
+            return str(json.load(handle).get(key) or default)
+    except (OSError, ValueError, AttributeError):
+        return default
+
+
+CONF = os.environ.get("WORKER_TOOL_PROFILES") or canvas_file("worker_profiles_file", "/etc/openhands/worker-tool-profiles.json")
 SUFFIX_PATCH = "/usr/local/lib/oh-suffix-patch.py"
 SUFFIX_MARK = "{{DEFAULT_LANG_CLAUSE}}"
 PROJECTS_ROOT = rigconf.projects_root()
@@ -164,7 +176,7 @@ def main(argv):
         return 1
     all_skills = set(template.get("disabled_skills") or []) | skill_names(ctx)
     worker_keep = set(conf.get("keep_skills") or [])
-    worker_suffix = suffix_text(conf.get("suffix_file") or "/etc/openhands/worker-suffix.md")
+    worker_suffix = suffix_text(conf.get("suffix_file") or canvas_file("worker_suffix_file", "/etc/openhands/worker-suffix.md"))
 
     kept_on = set()
     for key in sorted(table):

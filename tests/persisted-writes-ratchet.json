@@ -23,8 +23,6 @@
 "devtools-stacks/host-scripts/code-index": 3,
 "devtools-stacks/host-scripts/kit-export": 1,
 "devtools-stacks/host-scripts/oh-context-meter": 1,
-"devtools-stacks/host-scripts/oh-conversation-monitor": 1,
-"devtools-stacks/host-scripts/oh-pending-flush": 1,
 "devtools-stacks/host-scripts/review-server": 2,
 "devtools-stacks/host-scripts/rig-apphost-guard": 2,
 "devtools-stacks/host-scripts/rig-backup": 12,
@@ -46,7 +44,7 @@
 "devtools-stacks/rig-core/pkginstall.py": 3,
 "rig/mcp/rig_ops.py": 2
 },
-"total": 153,
+"total": 151,
 "why": {
 "core/lib/pkginstall.py": "the same installer, the core's copy of it (read-only here)",
 "core/litellm/copilot-signin": "a core file (the pinned copy, read-only here), after free-llm-core-2026-11-10-the-core-tools-write-through-filestore: its two token files are LiteLLM's own format and its poll.log is an append-only line log with no secret in it; the state file and both whole-run locks go through filestore now",
@@ -71,8 +69,6 @@
 "devtools-stacks/host-scripts/code-index": "runs inside rooms too (copied into the project tree as .tools/code-index, `codewhere.binary_for`), where no filestore is; it writes its cache tmp + replace",
 "devtools-stacks/host-scripts/kit-export": "writes the exported copy of each file into the destination tree the operator names: an export, not a store",
 "devtools-stacks/host-scripts/oh-context-meter": "an append-only TSV measurement journal: a log or journal stream (append-only text, line-buffered or appended per line): not a store, a tmp + rename per line is worse",
-"devtools-stacks/host-scripts/oh-conversation-monitor": "a log or journal stream (append-only text, line-buffered or appended per line): not a store, a tmp + rename per line is worse (retired: NOT_LIVE in rig-ship)",
-"devtools-stacks/host-scripts/oh-pending-flush": "a log or journal stream (append-only text, line-buffered or appended per line): not a store, a tmp + rename per line is worse (retired: NOT_LIVE in rig-ship)",
 "devtools-stacks/host-scripts/review-server": "actions.log is the panel's append-only action journal; the other hit is envfile.write_text, the env-file owner's own writer (counted by its name)",
 "devtools-stacks/host-scripts/rig-apphost-guard": "an LOCK_SH | LOCK_NB probe of who holds a lock, released at once: a probe, not a write",
 "devtools-stacks/host-scripts/rig-backup": "a hypervisor tool kept self-contained on purpose (backup, self-update): it must run when /usr/local/lib is missing or broken, since it is what restores it (it runs on all four hosts)",

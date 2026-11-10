@@ -226,8 +226,6 @@ ALLOWED = (
     ("host-scripts/merge-crosscheck", "plumbing", "keep", "BUDGET_S KNOWN_NO_S MEMO_TTL_S"),   # how long the nightly probe may run, and how long a no is trusted (2026-11-10); decide no work
     ("host-scripts/model-outcomes", "P15", "keep", "SETTLE_HOURS"),
     ("host-scripts/model-watch-notify", "U03", "keep", "STALE_MINUTES"),
-    ("host-scripts/oh-conversation-monitor", "plumbing", "keep", "HEARTBEAT_MINUTES STALL_MINUTES"),
-    ("host-scripts/oh-sandbox-reap", "plumbing", "keep", "MIN_IDLE_MIN"),
     ("host-scripts/rig-backup", "plumbing", "keep", "OFFSITE_STATUS_HOURS UPLOAD_GRACE_HOURS"),
     ("host-scripts/rig-idle-alarm", "U16", "keep", "QUIET_HOURS REMIND_HOURS"),
     ("host-scripts/rig-mega-mount-guard", "plumbing", "keep", "RENOTIFY_SECONDS"),     # serv1's mount guard, captured into the repo as it ran (design 2026-10-25 s2)

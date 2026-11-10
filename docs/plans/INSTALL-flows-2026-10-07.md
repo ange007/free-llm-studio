@@ -131,7 +131,6 @@ Stop first, wait until the SERVICES (not only the timers) are inactive, start ag
 | `host-scripts/canvas-lane-follow` | `/usr/local/bin/canvas-lane-follow` | 0755 | b7d29a270712e7d8877153471972a6b0 | acbc5cef1a5d3d39215865151ac7ef76 |
 | `host-scripts/canvas-llm-profiles` | `/usr/local/bin/canvas-llm-profiles` | 0755 | 3472fabaaa58993bb49819d715538618 | d5b4eab934bfb4a4eb22f6991cd98e8f |
 | `host-scripts/canvas-mcp-servers` | `/usr/local/bin/canvas-mcp-servers` | 0755 | 5d18bd75f20650cdaa00a8b15ed8fcf9 | 6063c01aafe459c5e2323538ebe288b6 |
-| `host-scripts/canvas-verify` | `/usr/local/bin/canvas-verify` | 0755 | dc2e646b46acd1d41304bd9a089f5781 | 1038c1b3e3f324c3228815b4ebd7aa79 |
 | `host-scripts/canvas-watch` | `/usr/local/bin/canvas-watch` | 0755 | 7655d938e1f43ab6d82a024a110b5074 | 6271ea493d4753a5b692c8b491c083e6 |
 | `host-scripts/canvas-worker-profiles` | `/usr/local/bin/canvas-worker-profiles` | 0755 | e637bc06b1de2950e29f0914e0a0ca50 | 5935cb3c3e1a82619589fcf02db0d187 |
 | `host-scripts/project-shapes` | `/usr/local/bin/project-shapes` | 0755 | b72f86ccd37f9b8cb0621983402e58e0 | cb593c0c825576553c785b8251f811d6 |

@@ -227,7 +227,7 @@ TARGET_LISTS = {
             litellm-config-backup.service litellm-config-backup.timer server-outage-levers server-quiet-mode server-quiet-mode-ssh server-quiet-mode.service server-quiet-mode.timer
             rig-load-governor rig-load-governor.service rig-load-governor.timer""",
         "109": """ai baked-files bridge-apply canvas-agent-profiles canvas-lane-follow canvas-llm-profiles
-            canvas-mcp-servers canvas-verify canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
+            canvas-apply canvas-mcp-servers canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
             envfile.py rig-failed-units goal-watch-quiesce goal-watch-run infra_fault.py kit-export last-chance-key merge-crosscheck
             merge-crosscheck.service merge-crosscheck.timer model-outcomes model-outcomes.service model-outcomes.timer route-verdicts
             model-watch-notify oh-apply-config oh-context-meter oh-hooks-apply oh-provision oh-skills-lint
@@ -381,11 +381,14 @@ STATE_FILES = ("config.yaml", "providers.yaml", "model-catalog.json", "guard.jso
                "reliability.json", "providers-state.json")
 
 # Known and deliberately not shipped. A changed file here is a note in the plan, not a refusal.
-NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/oh-pending-flush host-scripts/oh-sandbox-reap host-scripts/oh-conversation-monitor
+# host-scripts/canvas-verify, oh-pending-flush, oh-sandbox-reap, oh-conversation-monitor and their units are deleted from the repo (2026-11-10, canvas-apply):
+# the rows stay for the ship that carries the deletion (a deleted file the table does not know is refused) and go with the next one after it.
+NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/canvas-verify host-scripts/oh-pending-flush host-scripts/oh-sandbox-reap host-scripts/oh-conversation-monitor
+    systemd/oh-sandbox-reap.service systemd/oh-sandbox-reap.timer systemd/oh-conversation-monitor.service
+    systemd/oh-conversation-monitor.timer systemd/oh-pending-flush.service systemd/oh-pending-flush.timer
     host-scripts/code-index host-scripts/oh-topology-skill host-scripts/dash-page.html
     litellm/provider-upstream litellm/model-bootstrap litellm/llm-agent litellm/litellm-local-fixes
-    systemd/oh-sandbox-reap.service systemd/oh-sandbox-reap.timer systemd/oh-conversation-monitor.service
-    systemd/oh-conversation-monitor.timer systemd/oh-pending-flush.service systemd/oh-pending-flush.timer"""
+"""
 NOT_LIVE_REASON = "no live copy on serv1/109/104/105 (retired or never installed, scan 2026-10-18)"
 
 # Not copied to a host, but live: it runs from the CT 109 kit checkout, which every ship moves to the shipped commit (stack_env_step below).

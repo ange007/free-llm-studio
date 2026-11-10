@@ -188,12 +188,8 @@ documented contract between the two repositories, or is cut in two.
 * `devtools-stacks/canvas-workspace/hooks.json`
 * `devtools-stacks/conversation-mcp/compose.yaml`
 * `devtools-stacks/host-scripts/canvas-agent-profiles`
-* `devtools-stacks/host-scripts/canvas-verify`
 * `devtools-stacks/host-scripts/oh-context-patch.py`
-* `devtools-stacks/host-scripts/oh-conversation-monitor`
 * `devtools-stacks/host-scripts/oh-hooks-apply`
-* `devtools-stacks/host-scripts/oh-pending-flush`
-* `devtools-stacks/host-scripts/oh-sandbox-reap`
 * `devtools-stacks/host-scripts/oh-skills-lint`
 * `devtools-stacks/host-scripts/oh-skills-snapshot-patch.py`
 * `devtools-stacks/host-scripts/oh-suffix-patch.py`
@@ -240,12 +236,6 @@ documented contract between the two repositories, or is cut in two.
 * `devtools-stacks/serverkit-mcp/compose.yaml`
 * `devtools-stacks/serverkit-mcp/server.py`
 * `devtools-stacks/serverkit-mcp/sk_tools.py`
-* `devtools-stacks/systemd/oh-conversation-monitor.service`
-* `devtools-stacks/systemd/oh-conversation-monitor.timer`
-* `devtools-stacks/systemd/oh-pending-flush.service`
-* `devtools-stacks/systemd/oh-pending-flush.timer`
-* `devtools-stacks/systemd/oh-sandbox-reap.service`
-* `devtools-stacks/systemd/oh-sandbox-reap.timer`
 * `devtools-stacks/systemd/openhands-serve.service`
 * `devtools-stacks/websearch-mcp/server.py`
 * `docs/TASKS/rig-review-02-panel-ux.md`
