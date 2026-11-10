@@ -339,6 +339,7 @@ def test_every_record_runs_the_route_step_after_the_stack_env(monkeypatch):
     monkeypatch.setattr(rs, "stack_env_step", lambda *a, **k: order.append("stack_env") or "ok")
     monkeypatch.setattr(rs, "spend_window_step", lambda tr, apply: order.append("spend_window") or "ok")
     monkeypatch.setattr(rs, "opencode_step", lambda tr, apply: "ok")
+    monkeypatch.setattr(rs, "baseline_follow_step", lambda tr: "ok")
 
     class Git:
         def blob(self, sha, rel):

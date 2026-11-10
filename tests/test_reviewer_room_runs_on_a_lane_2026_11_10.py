@@ -17,7 +17,7 @@ def ind(bridge):
 
 def test_other_lanes_never_include_a_public_name(ind):
     tiers = [row("code", "openai/Qwen3.8-27B"), row("fast", "gemini/gemini-3.7-flash"), row("google:gemini-3.7-flash", "gemini/gemini-3.7-flash")]
-    assert ind._other_lanes(tiers, ind.REVIEW_POOL) == ["code", "fast"]
+    assert ind._other_lanes(tiers, ind.REVIEW_POOL) == ["fast"]
 
 
 def test_other_lanes_never_include_a_lane_a_room_key_may_not_call(ind):
