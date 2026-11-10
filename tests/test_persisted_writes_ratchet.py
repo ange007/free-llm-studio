@@ -155,8 +155,11 @@ def scan():
 def test_persisted_writes_only_go_down():
     found = scan()
     if os.environ.get("PERSISTED_WRITES_RATCHET_WRITE"):
+        with open(BASELINE, encoding="utf-8") as handle:
+            why = json.load(handle).get("why") or {}                       # the reasons are kept: a regenerated file still says why
         with open(BASELINE, "w", encoding="utf-8") as handle:
-            json.dump({"total": sum(found.values()), "files": found}, handle, indent=0, sort_keys=True)
+            json.dump({"total": sum(found.values()), "files": found, "why": {k: v for k, v in why.items() if k in found}}, handle,
+                      indent=0, sort_keys=True)
             handle.write("\n")
     with open(BASELINE, encoding="utf-8") as handle:
         baseline = json.load(handle)["files"]
@@ -166,6 +169,21 @@ def test_persisted_writes_only_go_down():
                       "write_json / update_json / append_jsonl):\n  " + "\n  ".join(rose))
     assert not fell, ("fewer direct writes than the baseline - lower tests/persisted-writes-ratchet.json "
                       "(PERSISTED_WRITES_RATCHET_WRITE=1):\n  " + "\n  ".join(fell))
+
+
+def test_strict_every_counted_site_is_an_exception_with_its_reason():
+    """Step 11: the guard is strict - a direct write is allowed only in `filestore` (OWNERS) or in a file the baseline names WITH a reason.
+    A rig file's reason says why it may not use filestore (a stream, a create-only open, a tool that must run without the shared libraries,
+    code in a sandbox with no filestore); a core file's names the core task that moves it. No reason, no exception."""
+    with open(BASELINE, encoding="utf-8") as handle:
+        data = json.load(handle)
+    files, why = data["files"], data.get("why") or {}
+    assert data["total"] == sum(files.values())
+    assert sorted(k for k in files if not str(why.get(k, "")).strip()) == [], "a counted file without a reason in `why`"
+    assert sorted(k for k in why if k not in files) == [], "a reason for a file that is no longer counted"
+    core = [k for k in files if k.startswith("core/") and "free-llm-core-2026-11-10-the-core-tools-write-through-filestore" not in why[k]
+            and "the core's copy" not in why[k]]
+    assert core == [], "a core site waits for the core task (or is the core's copy of a rig exception), and says so"
 
 
 def _count(source):
