@@ -169,12 +169,17 @@ def test_a_measured_model_waits_seven_days_and_an_inconclusive_run_three_hours()
     assert MR.qualifies(_row_of(), {"models": {"p|m-1": {"when": NOW - 4 * 3600, "stage": "inconclusive"}}}, NOW)[0] is True
 
 
-def test_a_listed_model_is_free_by_its_stated_price_the_providers_marker_or_a_free_account():
-    assert MR.listed_free({"id": "a", "pricing": ("0", "0")}, False)
-    assert not MR.listed_free({"id": "a", "pricing": ("0.0000006", "0")}, True)             # a stated price beats the account
-    assert MR.listed_free({"id": "a:free", "pricing": ("0.5", "1")}, False, marker=":free")
-    assert MR.listed_free({"id": "a", "pricing": None}, True) and not MR.listed_free({"id": "a", "pricing": None}, False)
-    assert MR.listed_free({"id": "a", "pricing": ("1", "1")}, False, tier_covers=True)
+def test_a_listed_model_is_free_by_its_price_class():
+    """Since 2026-11-10 `identity.price_class` of the listed model (its catalogue row and the listing's price): a stated zero, the vendor's marker,
+    an open free tier, a free account where nothing is stated; a stated price beats the account; a subscription's model is included."""
+    assert MR.listing_class("nim", {"id": "a", "pricing": ("0", "0")}) == ("free", "price")
+    assert MR.listing_class("nim", {"id": "a", "pricing": ("0.0000006", "0")}, free_accounts={"nim"}) == ("priced", "price")
+    assert MR.listing_class("orcarouter", {"id": "a-free", "pricing": ("0.5", "1")})[0] == "free"
+    assert MR.listing_class("nim", {"id": "a", "pricing": None}, free_accounts={"nim"})[0] == "free"
+    assert MR.listing_class("nim", {"id": "a", "pricing": None})[0] == "unknown"
+    assert MR.listing_class("github_copilot", {"id": "a", "pricing": None}, {"free": True}) == ("included", "zero_rated")
+    assert MR.draws_on_the_purse(*MR.listing_class("github_copilot", {"id": "b", "pricing": None})) is True
+    assert MR.draws_on_the_purse(*MR.listing_class("github_copilot", {"id": "a", "pricing": None}, {"free": True})) is False
 
 
 def test_the_listing_url_and_the_listing_are_read_in_every_shape_the_providers_use():
@@ -406,7 +411,8 @@ def test_an_included_unrated_model_qualifies_unless_its_account_is_spent_or_pace
 
 def test_the_catalogue_and_the_registry_say_what_a_subscription_includes():
     catalogue = {"models": {"s": [{"id": "stealth", "included": True}, {"id": "plain"}, {"id": "off", "included": False}], "o": [{"id": "x", "included": True}]}}
-    assert MR.included_ids(catalogue, {"s", "s-alias"}) == {"stealth"} and MR.included_ids({}, {"s"}) == set() and MR.included_ids(None, {"s"}) == set()
+    assert set(MR.purse_rows(catalogue, {"s", "s-alias"})) == {"stealth", "plain", "off"} and MR.purse_rows({}, {"s"}) == {} and MR.purse_rows(None, {"s"}) == {}
+    assert MR.draws_on_the_purse("included", "row") and not MR.draws_on_the_purse("included", "zero_rated") and not MR.draws_on_the_purse("free", "price")
     assert MR.purse_account({"id": "s", "class": "subscription"}) is True and MR.purse_account({"id": "n", "class": "native"}) is False
     entries = [{"id": "s", "class": "subscription"}, {"id": "n", "class": "native"}]
     assert MR.free_providers(entries, {"s", "n"}, set(), set(), lambda name: False) == ["s"]       # a subscription is read for its included models
