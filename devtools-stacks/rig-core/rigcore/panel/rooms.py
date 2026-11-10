@@ -208,7 +208,7 @@ def topic_links():
 # rig-panel-confirm: `waiting_for_confirmation` added - a room paused on a decision and holding no
 # work tag (measured: a scratch probe with no project) used to fall to `debris` below, the lane a
 # folded-away, stopped room gets. It is neither stopped nor debris - it is spending money on hold.
-ROOM_ALIVE = ("running", "idle", "paused", "waiting_for_confirmation")
+ROOM_ALIVE = _places.ALIVE_ON_PANEL
 ROOM_WORK_TAGS = ("task", "project", "projects", "branch")
 
 

@@ -30,7 +30,7 @@ import rigcore.panel.states as _states
 
 ORPHAN_BUILDS = 3                  # builds in a row a rig-started room's task must be absent before the room is an orphan
 CANVAS_FRESH_S = 120               # a canvas list older than this says nothing about any room's `live`
-ENDED = ("finished", "deleted", "deleting")
+ENDED = _places.ENDED_STATES
 NEEDS_PLACE = ("working", "waiting")
 HELPERS = ("reviewer", "resolver")
 OVER_FLAGS = ("retired", "closed", "abandoned", "superseded_by", "handed_over", "task_parked")   # a goal-record mark that says the room's work is over

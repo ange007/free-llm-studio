@@ -41,10 +41,10 @@ NEXT_ACTOR = {"needs": "owner", "gaveup": "owner", "mergeable": "owner", "merged
 
 QUIET_MIN = 2              # no event for this long: "quiet"
 STUCK_MIN = 15             # no event for this long: "stuck"
-LIVE_STATUSES = ("running", "idle")
-ACTIVE_STATUSES = LIVE_STATUSES + ("waiting_for_confirmation",)   # a room that speaks for its task over any older attempt
-FAILED_STATUSES = ("error", "stuck")                              # ... and so does a newer one that failed
-BUSY_STATUSES = ("running", "waiting_for_confirmation")      # a room that is working now: what "busy" means, everywhere
+LIVE_STATUSES = _places.LIVE_ON_PANEL
+ACTIVE_STATUSES = _places.AWAKE_STATES   # a room that speaks for its task over any older attempt
+FAILED_STATUSES = _places.FAILED_STATES                        # ... and so does a newer one that failed
+BUSY_STATUSES = _places.BUSY_NOW      # a room that is working now: what "busy" means, everywhere
 ERROR_WINDOW_H = _stale.ERROR_HOLD_H     # an errored room nobody retries stays on the Now page this long - and holds its project
 
 # `blocked_on:` words that name the owner as the one who has to act (a decision the rig cannot take).

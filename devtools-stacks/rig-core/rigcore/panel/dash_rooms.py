@@ -21,7 +21,7 @@ import rigcore.panel.roomadmission as _roomadmission
 import rigcore.panel.taskclose as _taskclose
 
 
-LIVE_STATES = ("running", "idle")
+LIVE_STATES = _places.LIVE_ON_PANEL
 LIVE_TTL_S = 60
 _ASKED_MAX = 1000
 _ASKED = {}      # cid -> (what the answer was read at, when, steps, did): the panel process's one memory of what each room did

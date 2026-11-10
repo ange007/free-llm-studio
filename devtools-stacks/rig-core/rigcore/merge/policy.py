@@ -10,6 +10,7 @@ from rigcore import common as _common
 import rigcore.common.waits as _waits
 import rigcore.common.config as _config
 import rigcore.common.cause as _cause
+import rigcore.common.places as _places
 import rigcore.common.text as _text
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergecode as _code
@@ -962,7 +963,7 @@ OVERLAP_UNMEASURED = "не перевірив перетин"
 # person may commit or clean it). Any other refusal is asked again when the record's gate inputs move (`mergecode.published_stale`, `gate.on_read`).
 REMEASURABLE_CODES = (_code.NO_RUN, _code.UNMEASURED, _code.OUTSIDE, _code.OWNER_TREE)
 MEASURE_RETRY_S = _waits.MEASURE_UNKNOWN_AGAIN_S        # a measurement that said "unknown" is not repeated more often than this per head
-_BUSY_STATES = ("running", "waiting_for_confirmation")
+_BUSY_STATES = _places.BUSY_NOW
 
 
 def self_heal_refusal(cid, why, force=False, code=None):

@@ -19,7 +19,7 @@ import rigcore.common.roomgc as _roomgc
 import rigcore.common.treekeep as _treekeep
 import rigcore.records as _records
 
-CLOSABLE = ("error", "paused")
+CLOSABLE = _places.CLOSABLE_STATES
 DEFAULT_HOURS = 24.0
 # rig-room-2026-10-19-a-room-loses-its-worktree-while-it-runs: what these sweeps never end. A room that is running, or paused while its heir is
 # still being put on its branch, keeps its tree; the status is the canvas's, read again (`live`) right before each room is ended. A sweep ends
@@ -137,7 +137,7 @@ def run(rooms, goals, now, hours, dirty, revoke, apply=False, live=None, kept=No
 
 
 DONE_HOURS = 1.0
-FINAL = ("finished", "deleted", "deleting")
+FINAL = _places.ENDED_STATES
 
 
 def done_candidates(rooms, goals, now, hours, done):
@@ -198,7 +198,7 @@ def run_done(rooms, goals, now, hours, done, dirty, abandon, apply=False, live=N
 
 
 STALE_HOURS = 24.0
-STALE_ENDABLE = ("paused", "idle", "finished", "error")
+STALE_ENDABLE = _places.STALE_ENDABLE
 
 
 def _short(cid):

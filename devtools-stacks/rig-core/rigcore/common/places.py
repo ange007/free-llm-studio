@@ -29,6 +29,10 @@ import rigcore.common.hoststop as _hoststop
 import rigcore.common.ladder as _ladder
 import rigcore.common.mergetruth as _mergetruth
 
+# THE table of room statuses (the canvas's `execution_status`): every reader under rigcore/ imports its set from here and keeps its own name
+# only as an alias (`tests/test_one_room_status_table_2026_11_10.py`). Each set keeps the members its readers had when they were written by
+# hand; where two answer one question differently, both are kept and named for what they answer (the list is in the test's docstring).
+#
 # A room in one of these states holds its place; a paused one only while it is neither handed over nor stale.
 HOLD_STATES = ("running", "idle", "waiting_for_confirmation", "stuck")
 # A room in one of these is not working, and it stops holding once it is stale (handed over, parked, or silent past
@@ -38,6 +42,20 @@ SILENT_STATES = ("paused", "idle", "stuck")
 # A room in one of these is spending a lane (a model call is in flight or about to be). One waiting for a person's
 # yes/no is not.
 LANE_STATES = ("running",)
+WORKING_STATES = ("running", "starting", "waiting_for_confirmation")      # a room in one of these is doing (or is about to do) its task's work
+# The dispatcher's project lock and the panel's "this agent has not stopped" (`dispatcher.knobs.BUSY_STATES`, `panel.roomadmission.ACTIVE_ROOM`).
+BUSY_FOR_DISPATCH = ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
+TROUBLED_FOR_DISPATCH = ("error",)              # ... and these hold a project for the machine only (`dispatcher.knobs.TROUBLED_STATES`)
+ALIVE_ON_PANEL = ("running", "idle", "paused", "waiting_for_confirmation")    # the rooms page's "alive" verdict (`panel.rooms.ROOM_ALIVE`)
+LIVE_ON_PANEL = ("running", "idle")             # polled as live, shown as live (`panel.states.LIVE_STATUSES`, `panel.dash_rooms.LIVE_STATES`)
+AWAKE_STATES = ("running", "idle", "waiting_for_confirmation")    # has not stopped: speaks for its task, takes an answer unresumed (`states.ACTIVE_STATUSES`, `inbox.ROOM_ON`)
+FAILED_STATES = ("error", "stuck")              # a newer attempt that failed still speaks for its task (`panel.states.FAILED_STATUSES`)
+BUSY_NOW = ("running", "waiting_for_confirmation")    # working this minute: the panel's "busy", the regate and the merge pass wait for it
+SETTLED_STATES = ("finished", "error", "stuck", "deleting", "paused")    # nothing moves the room: the bridge polls it less (`loop.SETTLED_STATES`)
+LEFT_RUNNING = ("finished", "error", "stuck", "paused")     # a room seen running and now in one of these freed its lane (`loop.LEFT_RUNNING`)
+ENDED_STATES = ("finished", "deleted", "deleting")     # over: not a pending heir, not a place holder, not a room a sweep closes again
+CLOSABLE_STATES = ("error", "paused")           # an older attempt a newer one replaced may be closed from these (`superseded.CLOSABLE`)
+STALE_ENDABLE = ("paused", "idle", "finished", "error")     # a stale room may be ended from these (`superseded.STALE_ENDABLE`)
 PARALLEL_MIN, PARALLEL_MAX, PARALLEL_DEFAULT = 1, 3, 1
 ROOM_PAGE = 100                   # conversations per page of the canvas list (`every_room`)
 ROOM_PAGES = 10                   # ... and the most pages read: past this a room is invisible to every reader alike
@@ -360,8 +378,6 @@ def stale(held, step_at, now=None):
     limit = min(HOLD_SILENT_MIN, HEIR_HOLD_H * 60) if held.get("inherit_of") else HOLD_SILENT_MIN
     return _hoststop.quiet_age(step_at, now) > limit * 60          # down time is not silence (`common.hoststop`)
 
-
-WORKING_STATES = ("running", "starting", "waiting_for_confirmation")      # a room in one of these is doing (or is about to do) its task's work
 
 
 def released(status, held, step_at, now=None):

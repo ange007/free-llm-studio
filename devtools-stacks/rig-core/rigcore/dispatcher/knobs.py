@@ -13,6 +13,7 @@ import re
 
 import rigcore.common.config as _config
 import rigcore.common.holds as _holds
+import rigcore.common.places as _places
 import rigcore.common.waits as _waits
 import rigcore.dispatcher.optional  # noqa: F401  - sets AUTODISPATCH_SPLIT=off when the splitter cannot be imported, before SPLIT_MODE reads it
 
@@ -177,7 +178,7 @@ DENY_PROJECTS = _holds.never_dispatched()
 # project lock could miss it and let a second machine-dispatched room straight into the same project
 # while the first was still waiting on a person's yes/no. It is not in LANE_STATES (below), so it never
 # counted as a running lane either before or after this - only the project lock changes.
-BUSY_STATES = ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
+BUSY_STATES = _places.BUSY_FOR_DISPATCH
 
 # And these hold it for a machine, though not for a person. An `error` room is a project whose last
 # attempt failed and which nothing has looked at yet: `room-outcome-audit` may still be about to retry it,
@@ -189,7 +190,7 @@ BUSY_STATES = ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
 # the audit or a person resolved that room - and for a room canvas calls not retryable the audit only reports once, so on
 # 2026-10-04 one such room shut libs/@foundation (5 tasks) for good. It now ends by rigcore.common.stale: while the rig can
 # still recover the room, and at most ERROR_HOLD_H hours after its last event.
-TROUBLED_STATES = ("error",)
+TROUBLED_STATES = _places.TROUBLED_FOR_DISPATCH
 
 GOAL_DIR = _config.goal_dir()                          # RIG_GOAL_DIR (the old AUTODISPATCH_GOAL_DIR still read)
 

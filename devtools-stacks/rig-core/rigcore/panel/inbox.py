@@ -102,7 +102,7 @@ WAY_OUT = (("scratch", "pri", "task"), ("open", "", "task"), ("close", "warn", "
 MISSING_KINDS = ("merge", "changes")
 AUTOMERGE = "auto-merge"
 WHY_LIMIT = 200
-ROOM_ON = ("running", "idle", "waiting_for_confirmation")      # a room that can take an answer without being resumed
+ROOM_ON = _places.AWAKE_STATES      # a room that can take an answer without being resumed
 TRIED_SHOWN = 4                                                # the rooms a given-up card lists, newest first
 
 

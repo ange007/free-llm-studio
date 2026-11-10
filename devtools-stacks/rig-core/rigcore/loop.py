@@ -195,7 +195,7 @@ _IN_FLIGHT = set()
 
 _LAST_EVENT = {}   # binding key -> when this binding last produced a new event
 _QUIET_SINCE = {}  # binding key -> when it was first seen quiet in a state nothing moves (`SETTLED_STATES`); a new event or a working state clears it
-SETTLED_STATES = ("finished", "error", "stuck", "deleting", "paused")
+SETTLED_STATES = _places.SETTLED_STATES
 
 
 def settled_gap(quiet, base, cap):
@@ -700,7 +700,7 @@ def _relay_to_topic(p):
 # Rooms this process has seen `running`. A room that is `finished` the first time it is looked at (the bridge just started, or a room long
 # over was adopted) frees nothing; only a room seen running and then not has just given up its lane.
 _SEEN_RUNNING = set()
-LEFT_RUNNING = ("finished", "error", "stuck", "paused")        # `idle` and `waiting_for_confirmation` come and go within a turn: no nudge for those
+LEFT_RUNNING = _places.LEFT_RUNNING        # `idle` and `waiting_for_confirmation` come and go within a turn: no nudge for those
 
 
 def note_room_left_running(key, status, nudge=_dispatchnudge.nudge):

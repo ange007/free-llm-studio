@@ -22,7 +22,9 @@ cards and the Review section draw to the (endpoint, action) they send, so the pa
 Pure rules, no I/O: the host hands over the room rows (`/api/dash/rooms`).
 """
 
-WORKING_STATUSES = ("running", "starting", "waiting_for_confirmation")
+import rigcore.common.places as _places
+
+WORKING_STATUSES = _places.WORKING_STATES
 WORKING_WHY = "a room is working on this task"
 WORKING_OFF = "working"                 # the code an action carries when this is why it is off
 

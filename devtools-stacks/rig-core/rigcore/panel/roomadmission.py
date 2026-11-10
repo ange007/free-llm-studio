@@ -34,7 +34,7 @@ import rigcore.panel.taskrows as _taskrows
 # rig-panel-confirm: `waiting_for_confirmation` added - a room paused on a decision has not stopped
 # either, and reading it as anything else here let `dispatch_task` start a second room on the same
 # project while the first only waited on an operator's yes or no.
-ACTIVE_ROOM = ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
+ACTIVE_ROOM = _places.BUSY_FOR_DISPATCH
 ROOM_STEP_TTL = 60
 ROOM_STEP_TIMEOUT = 5          # the readers below go room after room: a slow canvas must not stall them
 ROOM_STEP_DOWN = 30            # after one failed read the others are not tried for this long
