@@ -19,6 +19,7 @@ from collections import Counter
 
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.loadgov as _loadgov
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.panel.allowance as _allowance
 import rigcore.panel.carried_registry as _carried
@@ -458,4 +459,5 @@ def now_answer(sources, mirror, autodispatch_dir, now=None):
         "fallbacks": fallbacks(queues, data.get("guard")), "units": units,
         "inbox": inbox["count"], "inbox_gaveup": inbox["gaveup"],
         "day": last_day(),
+        "load": _loadgov.governor_now(now),      # the load governor's one line (rigcore.common.loadgov)
     }

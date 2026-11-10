@@ -85,6 +85,7 @@ addDict({
     n_weatherOff: "Автозапуск вимкнено: нові кімнати не відкриваються.",
     n_weatherDown: "Автозапуск не відповідає.", n_weatherWorking: "Працюють: {n}", n_weatherReviews: " (з них рев'ю: {n})", n_weatherReviewWait: "чекають рев'ю: {n}", n_weatherAsks: "{n} чекають на тебе",
     n_weatherQuiet: "{n} мовчать", n_weatherStuck: "{n} застрягли",
+    n_loadWatch: "Навантаження: {p}% (верхня межа {h}%).", n_loadHold: "Навантаження: {p}% - на паузі кімнат: {r}, нові кімнати не відкриваються з {t}.", n_loadShadow: "Навантаження: {p}% (верхня межа {h}%, регулятор у тіні).",
     w_lanes_full: "Нові кімнати не відкриваються", d_lanes_full: "Усі місця для кімнат зайняті: {active} з {max_active}.",
     w_lane_held: "Нові кімнати не відкриваються: lane без вільної ланки", d_lane_held: "{line}",
     w_breaker: "Автозапуск зупинив запобіжник", d_breaker: "Три останні кімнати завершилися погано. Потрібно скинути вручну.",
@@ -92,6 +93,7 @@ addDict({
     w_gap: "Автозапуск чекає паузи між кімнатами", d_gap: "",
     w_cooloff: "Після невдалої спроби автозапуск перечікує", d_cooloff: "",
     w_switch_off: "Автозапуск вимкнено", d_switch_off: "Вмикається в налаштуваннях.", n_switchLink: "відкрити «Автозапуск задач»",
+    w_load_held: "Нові кімнати не відкриваються: хости перевантажені", d_load_held: "Регулятор навантаження тримає автозапуск, доки тиск не спаде.",
     w_lane_paused: "Lane на паузі", d_lane_paused: "Відновляться о {at} UTC.",
     w_panel_error: "Автозапуск не бачить панель", d_panel_error: "",
     w_audit_unreadable: "Автозапуск не читає журнал audit", d_audit_unreadable: "",
@@ -143,6 +145,7 @@ addDict({
     n_weatherOff: "Autodispatch is switched off: no new rooms are being opened.",
     n_weatherDown: "The dispatcher is not answering.", n_weatherWorking: "Working: {n}", n_weatherReviews: " (of them reviews: {n})", n_weatherReviewWait: "waiting for review: {n}", n_weatherAsks: "{n} wait for you",
     n_weatherQuiet: "{n} are quiet", n_weatherStuck: "{n} are stuck",
+    n_loadWatch: "Load: {p}% (high mark {h}%).", n_loadHold: "Load: {p}% - rooms paused: {r}, no new rooms since {t}.", n_loadShadow: "Load: {p}% (high mark {h}%, governor in shadow).",
     w_lanes_full: "New rooms are not being opened", d_lanes_full: "Every room slot is taken: {active} of {max_active}.",
     w_lane_held: "New rooms are not being opened: the lane has no free link", d_lane_held: "{line}",
     w_breaker: "The breaker stopped autodispatch", d_breaker: "The last three rooms ended badly. Someone has to reset it.",
@@ -150,6 +153,7 @@ addDict({
     w_gap: "Autodispatch waits between rooms", d_gap: "",
     w_cooloff: "Autodispatch is cooling off after a failed try", d_cooloff: "",
     w_switch_off: "Autodispatch is switched off", d_switch_off: "It is switched on in the settings.", n_switchLink: "open Starting tasks by itself",
+    w_load_held: "No new rooms: the hosts are under pressure", d_load_held: "The load governor holds dispatch until the pressure falls.",
     w_lane_paused: "The lane is paused", d_lane_paused: "It resumes at {at} UTC.",
     w_panel_error: "Autodispatch cannot reach the panel", d_panel_error: "",
     w_audit_unreadable: "Autodispatch cannot read the audit record", d_audit_unreadable: "",
@@ -273,7 +277,12 @@ function drawWeather(d){
     encodeURIComponent(h.task) + "' title='" + tip(h) + "'>" + esc(h.task) + " <span class=who>· " + esc(whoWord(h.who || "")) + "</span></a>");
   const taken = (paused.length ? "<span class='whl holds'><b>" + esc(t("n_pausedProjects")) + "</b> " + paused.join(" ") + "</span>" : "") +
     (took.length ? "<span class='whl holds'><b>" + esc(t("n_takenTasks")) + "</b> " + took.join(" ") + "</span>" : "");
-  $("weather").innerHTML = esc(sentence) + (stuck ? " " + stuck : "") + taken +
+  // the load governor in one line (rigcore.common.loadgov): what it holds, or the pressure against its high mark; nothing when it is off or silent
+  const ld = d.load || {}, pct = v => v == null ? "?" : Math.round(v);
+  const loadKey = {holding: "n_loadHold", watching: "n_loadWatch", shadow: "n_loadShadow"}[ld.state];
+  const load = loadKey ? "<span class='whl" + (ld.state === "holding" ? " hl warn" : "") + "'>" + esc(t(loadKey, {p: pct(ld.pressure), h: pct(ld.high), r: ld.rooms || 0,
+    t: ld.dispatch_off_since ? new Date(ld.dispatch_off_since * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "-"})) + "</span>" : "";
+  $("weather").innerHTML = esc(sentence) + (stuck ? " " + stuck : "") + taken + load +
     (bad.length ? "<span class=whl>" + bad.map(h => "<span class='hl " + h.level + "'>" + esc(healthWord(h)) + "</span>").join(" ") + "</span>" : "");
 }
 

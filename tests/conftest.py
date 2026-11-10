@@ -66,6 +66,8 @@ os.environ.setdefault("RIG_GUARD", os.path.join(tempfile.gettempdir(), "no-such-
 # Nor does the devtools host's record of its boots and canvas starts (`rigcore.common.hoststop`): no start known and no down time, unless a test names
 # its own record.
 os.environ.setdefault("RIG_HOST_STOPS", os.path.join(tempfile.gettempdir(), "no-such-host-stops.json"))
+# Nor the load governor's state on CT 109 (`rigcore.common.loadgov`): no hold on new rooms, no room it paused, unless a test names its own file.
+os.environ.setdefault("RIG_LOAD_GOVERNOR", os.path.join(tempfile.gettempdir(), "no-such-load-governor.json"))
 # No test writes a rig's LIVE goal-records folder (parks, brief hashes, `cleared_on` dates, the rooms ledger): every module that resolves it reads
 # `RIG_GOAL_DIR` first (`rigcore.common.config.goal_dir`; its old names are aliases, read after it), and `rigcore.common.editsig` refuses a store outside
 # the temporary directory while pytest runs. One folder per session, emptied before each test (see `_empty_snapshots`). A test that names its own folder

@@ -220,7 +220,8 @@ TARGET_LISTS = {
             rig-storage-guard.service rig-storage-guard.timer rig-test-cap rig-update rig-update-status.service
             rig-update-status.timer rig-vhost-nfs-guard rig-watchdog-module.service rigguests.py
             rig-mega-mount-guard rig-mega-mount-guard.service rig-mega-mount-guard.timer rigconf.py envfile.py
-            litellm-config-backup.service litellm-config-backup.timer server-outage-levers server-quiet-mode server-quiet-mode-ssh server-quiet-mode.service server-quiet-mode.timer""",
+            litellm-config-backup.service litellm-config-backup.timer server-outage-levers server-quiet-mode server-quiet-mode-ssh server-quiet-mode.service server-quiet-mode.timer
+            rig-load-governor rig-load-governor.service rig-load-governor.timer""",
         "109": """ai baked-files bridge-apply canvas-agent-profiles canvas-lane-follow canvas-llm-profiles
             canvas-mcp-servers canvas-verify canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
             envfile.py rig-failed-units goal-watch-quiesce goal-watch-run infra_fault.py kit-export last-chance-key merge-crosscheck
@@ -237,7 +238,8 @@ TARGET_LISTS = {
             room-superseded-close.timer room-tool-block room_keys.py shadow-diff shadow-log shadow-mirror shadow-resolve
             shadow-restore shadow-snap shadow-status shared-checkout-write-watch shared-map-gen site-watch
             sk-worktree-rooms sk-worktree-rooms.service sk-worktree-rooms.timer stack-update.sh stacks-backup
-            state-backup rig-state rig-state-check task-forge rig-taskstore canvas-bash-events-prune canvas-bash-events-prune.service canvas-bash-events-prune.timer""",
+            state-backup rig-state rig-state-check task-forge rig-taskstore canvas-bash-events-prune canvas-bash-events-prune.service canvas-bash-events-prune.timer
+            rig-load-governor""",
         "104": """envfile.py rig-failed-units rig-backup rig-backup-verify.service rig-backup-verify.timer rig-backup.service
             rig-backup.timer rig-inventory-local rig-stale-holds rigconf.py""",
         "105": """envfile.py mega-revert-watch rig-failed-units rig-backup rig-backup-offsite-watch.service rig-backup-offsite-watch.timer

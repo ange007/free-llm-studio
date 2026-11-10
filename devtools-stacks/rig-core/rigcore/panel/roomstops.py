@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.common.filestore as _fs
+import rigcore.common.loadgov as _loadgov
 import rigcore.common.places as _places
 import rigcore.common.scrub as _scrub
 import rigcore.common.treekeep as _treekeep
@@ -52,6 +53,25 @@ def _stopped_refusal(cid, caller):
     except Exception:                                              # noqa: BLE001
         return ""
     return "the operator stopped this room - nothing automatic runs it" if _places.operator_stopped(held) else ""
+
+
+def governor_refusal(cid, caller):
+    """The error to answer a rig timer other than the load governor that asks to run a room the governor paused, else "": the governor brings
+    its rooms back one at a time when the pressure falls, and a timer that resumed one meanwhile would undo it (`common.loadgov`)."""
+    if not _is_automatic(caller) or str((caller or {}).get("ua") or "").startswith(_loadgov.AGENT) or not _loadgov.governor_holds_room(cid):
+        return ""
+    return "the load governor paused this room under host pressure - it resumes it when the pressure falls"
+
+
+def pause_between_steps(cid, by, why, timeout=60):
+    """`POST /pause` on a room, its record written first (`records.mark_pause`: who and why). The room stops when its current step ends, not
+    in the middle of one (the panel's `stop` interrupts and is a person's). Returns the HTTP status."""
+    if _legacy_panel._rigcore_records is not None:
+        _legacy_panel._rigcore_records.mark_pause(cid, by, why, snap_dir=_legacy_panel.SNAP_DIR)
+    request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/%s/pause" % cid,
+                                     data=b"{}", method="POST", headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.status
 
 
 def interrupt_room(cid, timeout=120):
@@ -325,4 +345,4 @@ def outofsteps_watch_loop():
         time.sleep(OUTOFSTEPS_SWEEP_EVERY)
 
 
-__all__ = ['AUTOMATIC_AGENTS', 'OUTOFSTEPS_SWEEP_EVERY', 'RIG_NOTIFY_BIN', 'VERDICT_ORDER', '_is_automatic', '_operator_mark', '_outofsteps_card_path', '_outofsteps_card_write', '_outofsteps_mark', '_outofsteps_told', '_outofsteps_told_save', '_outofsteps_write_card', '_release_stuck_room', '_room_of_tree', '_stopped_refusal', 'interrupt_room', 'outofsteps_watch_loop', 'outofsteps_watch_once', 'rig_notify_rooms', 'stop_room_before_removal']
+__all__ = ['AUTOMATIC_AGENTS', 'governor_refusal', 'pause_between_steps', 'OUTOFSTEPS_SWEEP_EVERY', 'RIG_NOTIFY_BIN', 'VERDICT_ORDER', '_is_automatic', '_operator_mark', '_outofsteps_card_path', '_outofsteps_card_write', '_outofsteps_mark', '_outofsteps_told', '_outofsteps_told_save', '_outofsteps_write_card', '_release_stuck_room', '_room_of_tree', '_stopped_refusal', 'interrupt_room', 'outofsteps_watch_loop', 'outofsteps_watch_once', 'rig_notify_rooms', 'stop_room_before_removal']

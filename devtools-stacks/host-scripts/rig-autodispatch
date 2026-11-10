@@ -90,6 +90,7 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")
 import rigcore.common.filestore as _fs  # noqa: E402  - the one writer of a store
 import rigcore.common.dispatchnudge as _dispatchnudge  # noqa: E402  - `take_nudge_note`: why this pass runs now (a room ended, a merge landed)
+import rigcore.common.loadgov as _loadgov  # noqa: E402  - the load governor's hold on new rooms
 import rigcore.common.parked as _parked  # noqa: E402
 import rigcore.common.places as _places  # noqa: E402
 import rigcore.common.settings as _settings  # noqa: E402
@@ -251,6 +252,13 @@ def run(force_dry):
     if chosen == "off":
         say_line("refusing: the switch is off. Nothing else was read.")
         write_state(state)                          # remember last_mode="off" for the next off->on check
+        return 0
+    # The load governor's own hold (rigcore.common.loadgov): host pressure stops new rooms here, owner starts included, and lifts by itself;
+    # the switch above stays the owner's and is never written by it.
+    governed = _loadgov.governor_dispatch_hold()
+    if governed:
+        say_line("refusing: %s." % governed)
+        write_state(state)
         return 0
     # The owner's starts that met a full rig come first, in press order, in `on` and `dry` alike (they are the owner's acts, not this scheduler's
     # picks) and before the breaker, the caps and the fix rounds: each goes back to its own panel door (`serve_owner_starts`). While one still

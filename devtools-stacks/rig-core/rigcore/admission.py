@@ -19,6 +19,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.holds as _holds
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
+import rigcore.common.loadgov as _loadgov
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.ownerstarts as _ownerstarts
 import rigcore.common.parked as _parked
@@ -530,6 +531,8 @@ def may_resume(cid, owner=False, grant=True, operator=False):
         return True, ""
     if not operator and stopped_by_operator(cid):
         return False, OPERATOR_STOPPED
+    if not operator and _loadgov.governor_holds_room(cid):
+        return False, _i18n.t("admission.load_held")
     tags = conv.get("tags") or {}
     row = _records.recall_goal(cid) or {}
     may, why = _hooks.room_gate(cid, row, tags, operator=operator)    # the card is open, the tree is there (rigcore.gate.tree)

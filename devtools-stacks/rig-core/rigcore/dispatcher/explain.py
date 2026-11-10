@@ -13,7 +13,7 @@ import rigcore.dispatcher.knobs as _knobs
 _LAST = {}
 
 # What a refusal is, as a code the panel words in both languages; the rig's sentence travels beside it.
-REFUSAL_CODES = (("the switch is off", "switch_off"), ("the failure breaker", "breaker"),
+REFUSAL_CODES = (("the switch is off", "switch_off"), ("the load governor holds new rooms", "load_held"), ("the failure breaker", "breaker"),
                  ("already opened", "day_cap"), ("something was dispatched", "gap"),
                  ("this scheduler's last attempt failed", "cooloff"),
                  ("every lane this may use is taken", "lanes_full"),

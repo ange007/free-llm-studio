@@ -1543,6 +1543,28 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: `dispatch.mode = off` (who `hass`) during an outage above 40 % is not this rule - read the memory text first. To resume
   mid-outage, drop `dispatch=` from that text (keep `llm=on`) and set dispatch on through the panel.
 
+### Under host pressure the load governor stops new rooms and pauses rooms, then brings them back (owner, 2026-11-10)
+- Rule: `rig-load-governor` (serv1, `rig-load-governor.timer`, every minute) reads PSI `some avg60` of CPU and IO on serv1 (`/proc/pressure`),
+  CT 109 and VM 105 (their cgroups on serv1: the source of the Proxmox pressure graphs) and hands the reading to `rig-load-governor tick` in
+  CT 109 (`pct exec`), which decides with `rigcore.common.loadgov` and writes `/var/lib/rig/load-governor.json`. Pressure = the highest of
+  them; a file that cannot be read is no reading, never pressure. At or over `load.high_pct` for 2 readings: new rooms stop (its own hold:
+  rig-autodispatch refuses with `load_held`; `dispatch.mode` is never written, the outage lever and the owner's switch stay theirs); then
+  each further high reading pauses ONE running task room through the panel's `pause` (between steps, `paused_by: load-governor`): the least
+  severe task first, the latest started among equals, never the last one running. Under `load.low_pct` for 3 readings in a row: one of ITS
+  rooms is resumed per reading through the panel's `run` (oldest pause first; lanes and places apply), then new rooms are released. A room
+  somebody else resumed or re-paused is theirs (not paused again that episode, never resumed by it); a resume refused
+  `GOVERNOR_RESUME_TRIES` (3) times is left paused with its record. Other timers cannot resume its rooms (`roomstops.governor_refusal`,
+  `admission.may_resume` -> `LOAD_HELD`); a person can. A state older than `LOAD_READING_STALE_S` (5 min) holds nothing.
+- Marks (measured 2026-11-10 from the Proxmox RRD, one-minute points over 24 h): CPU some p50/p90/p99 serv1 7.6/18.4/34.5, CT 109
+  5.2/14.4/33.4, VM 105 3.0/8.3/17.9; IO some p99 serv1 17, CT 109 9.8, VM 105 6.6; the evening of panel timeouts (22:10-00:40 UTC) 15-38.
+  `load.high_pct` 20, `load.low_pct` 8: replayed over that day, 8 episodes, 4.4 h held, the longest 107 min (22:09); 60/25 never fires.
+- Apply: `load.governor` off | shadow | on (shadow only writes "would ..." and still gives back what it holds). Journal: `journalctl -u
+  rig-load-governor` on serv1, one line a minute (`load 23.4% [ct109 cpu .. io .. | serv1 .. | vm105 ..] marks 20/8 (on) high 2 low 0;
+  dispatch held, paused 1 -> paused 1a2b3c4d (p/task)`); state: `pct exec 109 -- rig-load-governor status`; the Now page has one line.
+  Enable once after the ship: on serv1 `systemctl daemon-reload && systemctl enable --now rig-load-governor.timer`. Test seats are not
+  capped: CT 109's pytest seats are pt.py's fixed count and the one registry knob (`tests.e2e_seats`) is read on VM 105 from rig.conf.
+  Tests: `tests/test_load_governor_2026_11_10.py`.
+
 ### After an unclean host stop the rig resumes where it stood (owner, 2026-11-02)
 - Rule (rooms): ONE reading of "interrupted by the host" - `rigcore.common.hoststop.interrupted`: the room's newest
   `execution_status` is `error`, written within `START_WINDOW` (15 min) after a canvas start, its newest activity is older than

@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Under host pressure, stop new rooms and pause running rooms one a minute; bring them back when the pressure stays low.
+
+    rig-load-governor            serv1 (the timer, every minute): read the pressure, then hand it to CT 109's `tick`
+    rig-load-governor read       serv1: print the readings as JSON, change nothing
+    rig-load-governor tick       CT 109: readings on stdin -> decide (`rigcore.common.loadgov`), act through the panel, write the state
+    rig-load-governor status     CT 109: print the state the dispatcher and the panel read
+
+Why on the hypervisor: it is the one host that reads all three without a route of its own (CT 109 has no ssh to serv1 or VM 105, measured
+2026-11-10), and the host-side PSI of the guests' cgroups is what the Proxmox graphs the marks were set from record. A file that cannot be
+read is no reading for that host, never pressure.
+
+What it changes: the governor's own hold in `/var/lib/rig/load-governor.json` (rig-autodispatch refuses while it stands; `dispatch.mode` is
+never written), and rooms paused through the panel's `pause` (between steps, recorded `paused_by: load-governor`) and resumed through the
+panel's `run` (lanes and places apply). Thresholds: the settings `load.governor`, `load.high_pct`, `load.low_pct`.
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+PRESSURE_FILES = {"serv1": "/proc/pressure/%s", "ct109": "/sys/fs/cgroup/lxc/%(ct)s/%%s.pressure",
+                  "vm105": "/sys/fs/cgroup/qemu.slice/%(vm)s.scope/%%s.pressure"}
+CANVAS = os.environ.get("CANVAS", "http://localhost:8000")
+PANEL = os.environ.get("PANEL", "http://localhost:8099")
+PANEL_TOKEN_FILE = os.environ.get("PANEL_TOKEN_FILE", "/var/lib/review-server/panel-token")
+
+
+def say(text):
+    print(text, flush=True)
+
+
+# ---------------------------------------------------------------------------------------------------- serv1: the readings
+
+
+def guest_ids():
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    try:
+        import rigguests
+        return rigguests.guest("devtools"), rigguests.guest("apphost")
+    except Exception:                                              # noqa: BLE001 - the ids this rig was written with
+        return "109", "105"
+
+
+def some_avg60(path):
+    """`avg60` of the `some` line of a PSI file, None when it cannot be read."""
+    try:
+        with io.open(path, encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("some "):
+                    return float(dict(part.split("=", 1) for part in line.split()[1:])["avg60"])
+    except (OSError, ValueError, KeyError):
+        return None
+    return None
+
+
+def readings():
+    ct, vm = guest_ids()
+    hosts = {}
+    for name, pattern in PRESSURE_FILES.items():
+        path = pattern % {"ct": ct, "vm": vm} if "%(" in pattern else pattern
+        one = {kind: some_avg60(path % kind) for kind in ("cpu", "io")}
+        hosts[name] = one if any(v is not None for v in one.values()) else None
+    return {"at": time.time(), "hosts": hosts, "guests": {"ct109": ct, "vm105": vm}}
+
+
+def forward():
+    """serv1's timer: the readings into CT 109's `tick`, its line into this journal. Exit 0 unless the tick itself crashed."""
+    got = readings()
+    ct = got["guests"]["ct109"]
+    try:
+        done = subprocess.run(["pct", "exec", ct, "--", "/usr/local/bin/rig-load-governor", "tick"], input=json.dumps(got),
+                              capture_output=True, text=True, timeout=170)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        say("CT %s did not take the reading: %s" % (ct, str(error)[:160]))
+        return 0
+    for line in (done.stdout or "").splitlines():
+        say(line)
+    if done.returncode:
+        say("tick exit %d: %s" % (done.returncode, " ".join((done.stderr or "").split())[-300:]))
+    return 1 if done.returncode == 70 else 0
+
+
+# ---------------------------------------------------------------------------------------------------- CT 109: the decision and the acts
+
+
+def rigcore_modules():
+    if "/usr/local/lib/free-llm" not in sys.path:
+        sys.path.append("/usr/local/lib/free-llm")                  # appended: a checkout's own rigcore still wins
+    import rigcore.common.config as config
+    import rigcore.common.loadgov as loadgov
+    import rigcore.common.places as places
+    import rigcore.common.taskfile as taskfile
+    import rigcore.records as records
+    return config, loadgov, places, taskfile, records
+
+
+def canvas_rooms(places):
+    def page(params):
+        url = CANVAS + "/api/conversations/search?" + "&".join("%s=%s" % kv for kv in params.items())
+        with urllib.request.urlopen(url, timeout=30) as response:
+            return json.loads(response.read().decode() or "{}")
+    return places.every_room(page)
+
+
+def severity_rank(config, taskfile, project, task):
+    try:
+        with io.open(os.path.join(config.projects_root(), project, "docs", "TASKS", task + ".md"), encoding="utf-8") as fh:
+            return taskfile.severity_rank(taskfile.field(fh.read(4000), "severity"))
+    except OSError:
+        return taskfile.severity_rank("")
+
+
+def room_rows(config, places, taskfile, items):
+    rows = []
+    for item in items:
+        tags = item.get("tags") or {}
+        status = str(item.get("execution_status") or "").lower()
+        row = {"cid": str(item.get("id") or ""), "status": status, "task": str(tags.get("task") or ""),
+               "project": str(tags.get("project") or "").split(",")[0], "created": places.epoch(item.get("created_at")) or 0}
+        if status in places.LANE_STATES and row["task"]:
+            row["rank"] = severity_rank(config, taskfile, row["project"], row["task"])
+        rows.append(row)
+    return rows
+
+
+def panel_room(loadgov, action, cid, why=""):
+    """"" when the panel did it, else its refusal."""
+    try:
+        token = io.open(PANEL_TOKEN_FILE, encoding="utf-8").read().strip()
+    except OSError:
+        token = ""
+    headers = {"Content-Type": "application/json", "User-Agent": loadgov.AGENT}
+    if token:
+        headers["X-Panel-Token"] = token
+    body = json.dumps({"action": action, "cid": cid, "why": why}).encode()
+    request = urllib.request.Request(PANEL + "/api/dash/room", data=body, method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=200 if action == "run" else 60) as response:
+            answer = json.loads(response.read().decode() or "{}")
+    except urllib.error.HTTPError as error:
+        try:
+            answer = json.loads(error.read().decode() or "{}")
+        except ValueError:
+            answer = {"error": "HTTP %d" % error.code}
+    except Exception as error:                                     # noqa: BLE001
+        return str(error)[:200] or error.__class__.__name__
+    return "" if answer.get("ok") else str(answer.get("error") or answer)[:200]
+
+
+def hosts_text(hosts):
+    def one(name, v):
+        return "%s -" % name if not v else "%s cpu %s io %s" % (name, *("%.1f" % v[k] if v.get(k) is not None else "-" for k in ("cpu", "io")))
+    return " | ".join(one(name, (hosts or {}).get(name)) for name in sorted(PRESSURE_FILES))
+
+
+def carry_out(loadgov, records, config, st, action, cid, rooms, now):
+    """Do one action; `(state, words)`."""
+    room = next((r for r in rooms or [] if r["cid"] == cid), None)
+    if action in (loadgov.HOLD, loadgov.RELEASE):
+        return loadgov.governor_applied(st, action, cid, True, now), "held new rooms" if action == loadgov.HOLD else "released new rooms"
+    if action == loadgov.PAUSE:
+        why = "host pressure %.0f%% over the high mark %.0f%%" % (st.get("pressure") or 0, st.get("high") or 0)
+        refused = panel_room(loadgov, "pause", cid, why)
+        return (loadgov.governor_applied(st, action, cid, not refused, now, room),
+                "paused %s (%s/%s)" % (cid[:8], (room or {}).get("project"), (room or {}).get("task")) + (" REFUSED: " + refused if refused else ""))
+    held = records.peek_goal(cid, config.goal_dir()) or {}
+    if str((held.get("paused_by") or {}).get("by") or "") != loadgov.WHO:
+        st = dict(st, paused=[p for p in st.get("paused") or [] if p["cid"] != cid])
+        return st, "let go of %s: paused since by %s" % (cid[:8], (held.get("paused_by") or {}).get("by") or "somebody else")
+    refused = panel_room(loadgov, "run", cid)
+    return loadgov.governor_applied(st, action, cid, not refused, now, room, refused), "resumed %s" % cid[:8] + (" REFUSED: " + refused if refused else "")
+
+
+def tick():
+    config, loadgov, places, taskfile, records = rigcore_modules()
+    now = time.time()
+    try:
+        got = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        got = {}
+    mode, high, low = loadgov.governor_marks()
+    path = os.environ.get("RIG_LOAD_GOVERNOR") or loadgov.STORE
+    import rigcore.common.filestore as filestore
+    state = filestore.read_json(path, {}, want=dict)
+    try:
+        rooms = room_rows(config, places, taskfile, canvas_rooms(places))
+    except Exception as error:                                     # noqa: BLE001 - no room list: no room is paused or resumed this reading
+        say("[!!] the canvas did not list the rooms: %s" % str(error)[:120])
+        rooms = None
+    st, actions = loadgov.governor_step(state, got, rooms, mode, high, low, now)
+    words = []
+    for action, cid in actions:
+        if mode != "on" and action in (loadgov.HOLD, loadgov.PAUSE):      # shadow only says it; off and shadow still give back what it holds
+            words.append("would %s%s" % (action, " " + cid[:8] if cid else ""))
+            continue
+        try:
+            st, said = carry_out(loadgov, records, config, st, action, cid, rooms, now)
+        except Exception as error:                                 # noqa: BLE001 - one act that failed is said, the state still written
+            said = "[!!] %s %s failed: %s" % (action, cid[:8], str(error)[:120])
+        words.append(said)
+    pressure = "-" if st.get("pressure") is None else "%.1f%%" % st["pressure"]
+    line = "load %s [%s] marks %.0f/%.0f (%s) high %d low %d; dispatch %s, paused %d -> %s" % (
+        pressure, hosts_text(st.get("hosts")), high, low, mode, st["high_run"], st["low_run"],
+        "held" if st.get("dispatch_held_since") else "free", len(st.get("paused") or []), "; ".join(words) or "nothing")
+    st["line"] = line
+    loadgov.write_governor(st, path)
+    say(line)
+    return 0
+
+
+def status():
+    _config, loadgov, _places, _taskfile, _records = rigcore_modules()
+    say(json.dumps(loadgov.read_governor() or {"state": "no fresh reading"}, indent=1, sort_keys=True))
+    return 0
+
+
+def main(argv):
+    verb = argv[1] if len(argv) > 1 else ""
+    if verb == "read":
+        say(json.dumps(readings(), sort_keys=True))
+        return 0
+    if verb == "tick":
+        try:
+            return tick()
+        except Exception as error:                                 # noqa: BLE001 - the governor's own crash: the unit's failure hook says so
+            say("[!!] the governor failed: %s: %s" % (error.__class__.__name__, str(error)[:200]))
+            return 70
+    if verb == "status":
+        return status()
+    if verb:
+        say(__doc__)
+        return 2
+    return forward()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

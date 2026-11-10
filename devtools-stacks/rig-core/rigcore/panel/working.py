@@ -34,7 +34,7 @@ ACTION_INVENTORY = {
     "/api/decide": dict({k: KIND_MUTATE for k in ("park", "overrule", "fix", "skip", "task", "minors", "reviewer", "preview",
                                                   "automerge_stop", "revert", "buildfix", "mark_merged")}, merge=KIND_LAND),
     "/api/dash/room": {"run": KIND_MUTATE, "continue": KIND_MUTATE, "requeue": KIND_MUTATE, "delete": KIND_MUTATE, "review": KIND_MUTATE,
-                       "stop": KIND_BRAKE, "abandon": KIND_BRAKE, "admit": KIND_READ},
+                       "stop": KIND_BRAKE, "pause": KIND_BRAKE, "abandon": KIND_BRAKE, "admit": KIND_READ},
     "/api/dash/task": dict({k: KIND_MUTATE for k in ("dispatch", "split", "whole", "note", "assume")},
                            hold=KIND_BRAKE, release=KIND_BRAKE),   # taking a task by hand is the brake on the rig's rooms: it must work while one runs
     "/api/dash/project": {"hold": KIND_BRAKE, "release": KIND_BRAKE,   # stopping a project is the same brake, over every task of it

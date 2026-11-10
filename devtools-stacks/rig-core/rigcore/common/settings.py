@@ -180,6 +180,14 @@ SETTINGS = (
     Setting("tasks.queue_check", "choice", "off", "operator", options=("off", "shadow", "on"), reload="tick",
             owner="rigcore.dispatcher.eligibility.judge_task (asks rigcore.common.taskready of a task already in the queue)",
             page={"section": "operator", "widget": "segmented"}),
+    # 2026-11-09/10: CT 109 at load 18-28 for hours, the panel timed out; nothing lowered the work. The marks are PSI some avg60 in percent,
+    # the highest of CPU and IO over CT 109, VM 105 and the hypervisor (measured that day: normal 3-10, the bad evening 15-38).
+    Setting("load.governor", "choice", "on", "operator", options=("off", "shadow", "on"), reload="read",
+            owner="rig-load-governor, every reading (rigcore.common.loadgov)", page={"section": "operator", "widget": "segmented"}),
+    Setting("load.high_pct", "int", 20, "operator", min=1, max=100, reload="read",
+            owner="rig-load-governor, every reading (rigcore.common.loadgov)", page={"section": "operator", "widget": "stepper"}),
+    Setting("load.low_pct", "int", 8, "operator", min=0, max=99, reload="read",
+            owner="rig-load-governor, every reading (rigcore.common.loadgov)", page={"section": "operator", "widget": "stepper"}),
     # 2026-10-18: nothing told the rig that an operator or an agent had taken a task by hand; a hold lapses by itself after this many hours (the longest is 72).
     Setting("holds.default_hours", "int", 4, "work", min=1, max=72, reload="read",
             owner="rigcore.common.holds (the panel's task `hold`, the MCP tool task_hold), read by every gate through parked.owner_hold_detail",

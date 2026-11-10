@@ -2854,6 +2854,9 @@ class Handler(BaseHTTPRequestHandler):
                 stopped = _stopped_refusal(cid, caller)
                 if stopped:
                     return self._json({"ok": False, "error": stopped, "code": "operator_stopped"}, 409)
+                governed = governor_refusal(cid, caller)       # a room the load governor paused is brought back by the governor (or a person)
+                if governed:
+                    return self._json({"ok": False, "error": governed, "code": "load_governor"}, 409)
             if action in ("run", "continue", "admit") and status not in ROOM_BUSY and not (
                     action == "run" and status not in ("error", "stuck", "idle", "paused", "")):
                 # A resume is a start: lanes and places, the same gate as a dispatch. `admit` only asks.
@@ -2906,6 +2909,23 @@ class Handler(BaseHTTPRequestHandler):
                                            "cleared": cleared})
                 except Exception as error:                             # noqa: BLE001
                     note_action("room run", cid, error, caller=caller)
+                    return self._json({"ok": False, "error": str(error)[:200]})
+            if action == "pause":
+                # Between steps, with its record (`pause_between_steps`): the load governor's lever (rigcore.common.loadgov). Not a person's
+                # stop: no operator mark, so the rig's own paths may bring it back.
+                if status != "running":
+                    return self._json({"ok": False, "error": "a room in state '%s' is not running" % status}, 409)
+                agent = str((caller or {}).get("ua") or "")
+                by = agent.split("/", 1)[1].split()[0] if _is_automatic(caller) and "/" in agent else "panel pause"
+                why = " ".join(str(data.get("why") or "").split())[:200] or "paused between steps"
+                try:
+                    status_code = pause_between_steps(cid, by, why)
+                    note_action("room pause", cid, "%s by %s: %s" % (status_code, by, why), caller=caller)
+                    _CACHE.pop("dash_rooms", None)
+                    _CACHE.pop("tasks", None)
+                    return self._json({"ok": True, "status": status_code})
+                except Exception as error:                             # noqa: BLE001
+                    note_action("room pause", cid, error, caller=caller)
                     return self._json({"ok": False, "error": str(error)[:200]})
             if action == "stop":
                 # Not `/pause`: that one waits for the current model call to return, so the room reads

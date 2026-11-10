@@ -1,0 +1,8 @@
+[Unit]
+Description=Load governor: under host pressure stop new rooms and pause rooms one a minute, bring them back when it is low (reads PSI here, decides in CT 109)
+After=pve-guests.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-load-governor
+TimeoutStartSec=200
