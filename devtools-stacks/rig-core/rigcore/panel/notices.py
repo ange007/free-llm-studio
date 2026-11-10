@@ -11,7 +11,6 @@ raise `AttributeError` on a name review-server had not defined yet. Left as revi
 globals; every function here reads them lazily through `_legacy_panel.NOTICE_FILES` etc. instead,
 which is safe because that read only happens at *call* time, by which point review-server has
 finished its own top-to-bottom execution and the name exists."""
-import io
 import json
 import os
 import re
@@ -258,11 +257,8 @@ def notices_mark_read(data=None, caller=None):
             keys[key] = now
     keys = dict(sorted(((k, v) for k, v in keys.items() if v > read_until), key=lambda kv: -kv[1])[:5000])
     try:
-        os.makedirs(_legacy_panel.STATE_DIR, exist_ok=True)
-        with io.open(_legacy_panel.NOTICE_READ + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump({"read_until": read_until, "keys": keys,
-                       "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}, handle)
-        os.replace(_legacy_panel.NOTICE_READ + ".tmp", _legacy_panel.NOTICE_READ)
+        _fs.write_json(_legacy_panel.NOTICE_READ, {"read_until": read_until, "keys": keys,
+                                                   "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))})
     except OSError as error:
         return {"ok": False, "error": str(error)[:120]}, 500
     _legacy_panel.note_action("notices read", _legacy_panel.NOTICE_READ, {"ok": True, "all": bool(data.get("all")),

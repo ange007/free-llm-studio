@@ -7,7 +7,6 @@ Only the six functions moved (`mcp_answer`, `mcp_sweep`, `mcp_call`, `demos_know
 none of them is eagerly read at this module's own top level (only inside a function body, which is
 always safe - see `rigcore.panel.notices`'s own docstring for the timing reason this matters), so
 there was no correctness need to move them, and leaving them keeps this first pass smaller."""
-import io
 import json
 import os
 import re
@@ -123,8 +122,7 @@ def mcp_call(tool, arguments, timeout=900):
 def demos_known():
     return _fs.read_json(_legacy_panel.DEMO_STATE, {})
 def demos_save(data):
-    os.makedirs(_legacy_panel.STATE_DIR, exist_ok=True)
-    io.open(_legacy_panel.DEMO_STATE, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=1))
+    _fs.write_json(_legacy_panel.DEMO_STATE, data, ensure_ascii=False, indent=1)
 def dash_demos():
     """What can be served, and what is being served.
 

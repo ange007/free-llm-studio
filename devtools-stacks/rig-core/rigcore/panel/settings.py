@@ -14,7 +14,6 @@ independent same-named duplicate (unlike `rig/rigcore-move-check --source review
 - see its own docstring). Left as review-server's own function; every reference here reads it lazily
 through `_legacy_panel.known_projects()`."""
 import hashlib
-import io
 import json
 import os
 import re
@@ -329,15 +328,8 @@ def users_write(ids):
     """
     body = json.dumps({"users": ids, "written": int(time.time()),
                        "by": "review-server, the settings page"}, ensure_ascii=False, indent=1)
-    temporary = _legacy_panel.BRIDGE_USERS_FILE + ".panel-tmp"
     try:
-        os.makedirs(os.path.dirname(_legacy_panel.BRIDGE_USERS_FILE), exist_ok=True)
-        with io.open(temporary, "w", encoding="utf-8", newline=_legacy_panel.NEWLINE) as handle:
-            handle.write(body + _legacy_panel.NEWLINE)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, 0o644)
-        os.replace(temporary, _legacy_panel.BRIDGE_USERS_FILE)
+        _fs.atomic_write(_legacy_panel.BRIDGE_USERS_FILE, body + _legacy_panel.NEWLINE, mode=0o644, keep=False)
     except OSError as error:
         return str(error)[:120]
     return ""

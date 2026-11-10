@@ -88,6 +88,7 @@ import time
 # (and imported before the insert below), so a checkout's own rigcore - the tests' - still wins over the install.
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")
+import rigcore.common.filestore as _fs  # noqa: E402  - the one writer of a store
 import rigcore.common.dispatchnudge as _dispatchnudge  # noqa: E402  - `take_nudge_note`: why this pass runs now (a room ended, a merge landed)
 import rigcore.common.parked as _parked  # noqa: E402
 import rigcore.common.places as _places  # noqa: E402
@@ -169,10 +170,7 @@ def write_last(rc):
                 _LAST.update({k: old[k] for k in ("pool", "eligible", "held", "verdicts") if k in old}, pool_from=old.get("pool_from") or old.get("at"))
             except (OSError, ValueError):
                 pass
-        tmp = LAST + ".tmp"
-        with io.open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(dict(_LAST, at=time.time(), rc=rc), fh, ensure_ascii=False, sort_keys=True)
-        os.replace(tmp, LAST)
+        _fs.write_json(LAST, dict(_LAST, at=time.time(), rc=rc), ensure_ascii=False, sort_keys=True)
     except OSError:
         pass
 
@@ -185,20 +183,11 @@ def mode():
 
 
 def read_state():
-    try:
-        with io.open(STATE, encoding="utf-8") as fh:
-            got = json.load(fh)
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return _fs.read_json(STATE, {}, want=dict)
 
 
 def write_state(state):
-    os.makedirs(STATE_DIR, exist_ok=True)
-    tmp = STATE + ".tmp"
-    with io.open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(state, fh, ensure_ascii=False, indent=1, sort_keys=True)
-    os.replace(tmp, STATE)
+    _fs.write_json(STATE, state, ensure_ascii=False, indent=1, sort_keys=True)
 
 
 def panel_token():

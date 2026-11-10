@@ -261,3 +261,9 @@ No owner may branch on a provider, model or project name.
 
 ## Depends on
 - `gateway_store` (config.yaml and providers.yaml), for step 6 only.
+
+## Progress (2026-11-10)
+
+Moved onto filestore: the panel's notices-read state (`panel.notices`), the bridge users file (`panel.settings`), the demo state
+(`panel.mcp_demos`), rig-autodispatch's last decision and state (write and read). `tests/persisted-writes-ratchet.json` lowered by 12
+(those four files leave it). Still open: steps 6-11 as listed (258 sites, most in core, the app host and the hypervisor scripts).
