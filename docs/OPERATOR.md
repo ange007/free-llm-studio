@@ -1358,6 +1358,31 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   sees the file as it is now. Open: a script that reads a store with `read_json` and later writes it with `write_json` is safe only while it
   is the store's one owner and runs one at a time (own lock); a second writer of such a store must move to `update_json` first.
 
+### One policy loop: the policy writers are stages of `model-policy`, one write and one plan a pass (core, 2026-11-10)
+- Rule: on 104 the tools that write `providers.yaml` or ask the planner on a clock run only as stages of `model-policy.timer` (every 5 min),
+  in this order: the deciders quota-watch (5 min), quota-replan (5 min), model-daily-cap (30 min; `--recheck --recheck-max 3` at 03:50
+  instead), model-refusals (10 min), litellm-unpin (04:20), last-chance-scrub (10 min); then the measurers model-guard (`--rotate` 45 min; the
+  full sweep at 04:55 instead) and model-repair (2 h). The cadences, arguments, environment files and budgets are the old units', in one table:
+  core `model-policy` `STAGES`. What the deciders decide is ONE write of the policy and ONE `model-plan --apply --write` a pass, and every
+  stage that asked gets that run's real exit code; a measurer's repair is a planner run of its own (it measures after it). Their ten timers are
+  gone (`rig/policy-loop-cutover` disabled them and moved the files to `/var/backups/rig-retired/<date>/`); their services stay for a run by
+  hand. A tool run by hand, from the panel, by `systemd-run` (model-guard's paused re-check) or by `rig-stale-holds --lift` (which runs
+  model-daily-cap and model-repair) writes and plans by itself, as before: the door is open only inside a `model-policy` process.
+- The other rules that decide "when the policy or the config is rewritten" (found 2026-11-10, left as they are): the panel's owner actions
+  (`provider-apply`, `model-favour`, `model-setup`, `allowance-rename`: at once); `model-prune` (10:20) and `model-watch` (09:20), config rows
+  only, through `update_config`, no plan (a 45-60 min prune run inside the loop would hold the 5-minute quota path); `model-autoroute` (weekly,
+  its own verified plan and rollback); `measured_rating` (hourly, a narrow plan at most every `PLAN_REQUEST_HOURS`); quota-replan's
+  `model-plan --adapt` (each pass, timeouts and marks in place); and `litellm-reload`'s debounce, the one place a write becomes a restart.
+- Why: until 2026-11-10 ten timers ran these eight tools on their own clocks, each write its own planner run and proxy restart. Measured
+  2026-11-07..10: the deciders take 1-4 s at the median (192 s at most, their plan included), guard 3 s (79 s), repair 19 s (208 s), so one
+  process in series fits the 5-minute tick. model-repair stays a stage, not retired: it re-planned four lanes whose head answered prose to a
+  tool call on 11-05..09, while model-guard skipped most passes on its budget gate and rated that same head fit.
+- Apply: `model-policy --status` (each stage's last run, exit, next due; `policy-loop.json`); the journal is one unit, a stage's lines carry its
+  name (`journalctl -u model-policy | grep 'guard:'`); `model-policy --only guard` runs one stage now. A new policy writer on a clock is a row of
+  `STAGES` in the core, never a timer. Ship the core change with `rig/rig-ship`, then `rig/policy-loop-cutover` (the host step rig-ship does
+  not do: enable the loop's timer, retire the old ones); the way back is `rig/policy-loop-cutover --rollback`. Tests: core
+  `tests/policy-loop.py`, `tests/test_one_policy_loop_2026_11_10.py`.
+
 ### LiteLLM and the canvas move only to their pin; the updater is the one migrator (design 2026-10-26 third-party updates, t1-t3)
 - Rule: `rig-update litellm` and `rig-update canvas` with no version install the pin, the `[third_party]` tables of the release manifests
   that rig-ship installs on serv1 in `/usr/local/lib/rig-update/pins/` (with the LiteLLM lock). A pin moves only by a commit to the

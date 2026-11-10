@@ -268,15 +268,16 @@ TARGET_LISTS = {
             shared-checkout-write-watch.timer shared-map.service shared-map.timer site-watch.service site-watch.timer
             rig-state.service stack-update.service stack-update.timer stacks-backup.service stacks-backup.timer state-backup.service
             state-backup.timer rig-failed-units.service rig-failed-units.timer""",
-        "104": """rig-failed-units.service rig-failed-units.timer litellm-engine-watch.service litellm-unpin.service litellm-unpin.timer litellm.service
+        "104": """rig-failed-units.service rig-failed-units.timer litellm-engine-watch.service litellm-unpin.service litellm.service
             model-autoroute-apply.service model-autoroute-apply.timer model-autoroute-check.service
             model-autoroute-check.timer model-autoroute-refresh.service model-autoroute-refresh.timer
             model-bench-refresh.service model-bench-refresh.timer
-            model-daily-cap.service model-daily-cap.timer model-deny-recheck.service
-            model-deny-recheck.timer model-guard-sweep.service model-guard-sweep.timer model-guard.service
-            model-guard.timer model-health.service model-health.timer model-prune.service model-prune.timer
-            model-refusals.service model-refusals.timer model-repair.service model-repair.timer model-watch.service
-            model-watch.timer model-widen.service model-widen.timer quota-watch.service quota-watch.timer
+            model-daily-cap.service model-deny-recheck.service
+            model-guard-sweep.service model-guard.service
+            model-health.service model-health.timer model-policy.service model-policy.timer
+            model-prune.service model-prune.timer
+            model-refusals.service model-repair.service model-watch.service
+            model-watch.timer model-widen.service model-widen.timer quota-watch.service
             rig-api.service rig-health.service rig-health.timer rig-stale-holds.service rig-stale-holds.timer
             measured-rating.service measured-rating.timer""",
         "105": """mega-revert-watch.service mega-revert-watch.timer shared-perms-guard.service
@@ -287,17 +288,17 @@ TARGET_LISTS = {
         "109": "identity.py key_slots.py provider_map.py spend_window.py rig-inventory-local rig-notify",
         "104": """bench-key-migrate budget_gate.py call_meter.py callers.py caller_classes.py capability_carry.py chain-audit identity-shadow chain_deadline.py cooldown_bound.py copilot-signin
             copilot_quota.py free_tier.py gateway_store.py key_health.py lane_demand.py lane_policy.py lane_roles.py lane_served.py
-            day_window.py lane_wait.py lane_chain.py room_gate.py room_sticky.py room_start.py reader_bar.py room_switches.py session_header.py last-chance-scrub last-chance-scrub.service last-chance-scrub.timer last_chance.py
+            day_window.py lane_wait.py lane_chain.py room_gate.py room_sticky.py room_start.py reader_bar.py room_switches.py session_header.py last-chance-scrub last-chance-scrub.service last_chance.py
             favours.py last_chance_gate.py latency_plan.py lead_gate.py lead_lane.py litellm-engine-watch litellm-memory-watch
             litellm-memory-watch.service litellm-reload litellm-snapshot litellm-unpin live_timeout.py llm-stats
             llm-verify local_window.py model-advise measured_rating.py allowance-rename providers-registry.json litellm-reload-recheck.service litellm-reload-recheck.timer
             model-autoroute model-budget model-catalog model-context-bench
             model-cooldowns model-daily-cap model-favour model-guard model-health model-probe model-prune model-refresh
             model-refusals model-reliability model-repair model-score model-setup model-usage model-usage-json
-            model-value model-watch model-widen model_throttle.py model-plan-replay plan_replay.py modelplan-install nim-triage oh-model-audit oh-model-bench
+            model-value model-watch model-widen model_throttle.py model-plan-replay model-policy plan_replay.py modelplan-install nim-triage oh-model-audit oh-model-bench
             openrouter-tools-declared plan_gate.py plan_limits.py policy-drift pool_limits.py provider-apply provider-audit
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
-            quota-replan.service quota-replan.timer quota-watch quota_gate.py quota_rows.py quota_state.py
+            quota-replan.service quota-watch quota_gate.py quota_rows.py quota_state.py
             cache_share.py identity.py key_slots.py listing_price.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
             rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py strip_thinking.py tool_probe.py workstation-key""",
         "105": "rig-inventory-local",
@@ -390,6 +391,13 @@ NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/canvas-v
     litellm/provider-upstream litellm/model-bootstrap litellm/llm-agent litellm/litellm-local-fixes
 """
 NOT_LIVE_REASON = "no live copy on serv1/109/104/105 (retired or never installed, scan 2026-10-18)"
+# The timers the core's policy loop replaced (`model-policy`, 2026-11-10): model-policy.timer runs their services as stages. rig-ship never
+# removes a live file, so the core's deletion of each is a skip, and rig/policy-loop-cutover (on 104: enable the loop's timer, disable
+# these, move their unit files to /var/backups/rig-retired/<date>/) is what takes them off the host. Their services stay (a run by hand).
+POLICY_LOOP_RETIRED = """systemd/litellm-unpin.timer systemd/model-daily-cap.timer systemd/model-deny-recheck.timer systemd/model-guard-sweep.timer
+    systemd/model-guard.timer systemd/model-refusals.timer systemd/model-repair.timer systemd/quota-watch.timer litellm/last-chance-scrub.timer litellm/quota-replan.timer"""
+POLICY_LOOP_RETIRED_REASON = ("a stage of model-policy since 2026-11-10: rig/policy-loop-cutover disables the live timer on 104 and moves it "
+                              "to /var/backups/rig-retired")
 
 # Not copied to a host, but live: it runs from the CT 109 kit checkout, which every ship moves to the shipped commit (stack_env_step below).
 RUNS_FROM_CHECKOUT = {"host-scripts/rig-stack-env": "runs from the CT 109 kit checkout, not from /usr/local/bin: every ship runs it after the checkout moves",
@@ -890,6 +898,8 @@ def resolve(path):
         return Res("refuse", [], (), "live-owned gateway state (its own tools write it); change it through provider-apply / model-* on 104")
     if rel in _not_live():
         return Res("skip", [], (), NOT_LIVE_REASON)
+    if rel in _names(POLICY_LOOP_RETIRED):
+        return Res("skip", [], (), POLICY_LOOP_RETIRED_REASON)
     if rel in RUNS_FROM_CHECKOUT:
         return Res("skip", [], (), RUNS_FROM_CHECKOUT[rel])
     if name in SKIP_NAMES:

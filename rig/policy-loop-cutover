@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# rig/policy-loop-cutover [--check | --rollback] - switch LXC 104 from the policy writers' own timers to the core's one policy loop.
+#
+# The core's `model-policy` (2026-11-10) runs quota-watch, quota-replan, model-daily-cap, model-refusals, litellm-unpin, last-chance-scrub,
+# model-guard and model-repair as stages of one process on one timer. rig-ship lays the loop's tool and units and never enables a unit nor
+# removes a live file, so this is the host step after that ship (docs/OPERATOR.md "One policy loop"):
+#
+#   (default)   refuse unless the loop is shipped (tool + units on 104); enable --now model-policy.timer; then for each retired timer
+#               (rig-ship's POLICY_LOOP_RETIRED, the one list) disable --now it and move its unit file to /var/backups/rig-retired/<date>/;
+#               daemon-reload. Idempotent: a timer already moved says "already gone".
+#   --rollback  the way back: the retired timers' files from the newest backup that has each, enable --now each, disable --now
+#               model-policy.timer. The loop's files stay (a later cutover needs no ship).
+#   --check     read-only: what is enabled and active now.
+#
+# Runs inside WSL, from a committed checkout (rig/guard-committed). Never prints a key. Exit 0 done, 2 refused, 3 not shipped yet.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+bash "$here/guard-committed" "$0" || exit 2
+mode=apply
+case "${1:-}" in
+    "") ;;
+    --check) mode=check ;;
+    --rollback) mode=rollback ;;
+    *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+timers=$(python3 -I - "$here/rig-ship" <<'EOF'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("rig_ship_cutover", sys.argv[1])
+module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(module)
+print(" ".join(sorted(path.rsplit("/", 1)[-1] for path in module._names(module.POLICY_LOOP_RETIRED))))
+EOF
+)
+[ -n "$timers" ] || { echo "policy-loop-cutover: rig-ship names no retired timer"; exit 2; }
+echo "policy-loop-cutover: $mode on 104; the retired timers: $timers"
+ssh -o BatchMode=yes -o ConnectTimeout=15 "${RIG_HOST:-root@192.168.1.152}" \
+    "pct exec 104 -- env MODE=$mode TIMERS='$timers' bash -s" <<'REMOTE'
+set -eu
+SD=/etc/systemd/system
+state() {
+    for unit in model-policy.timer $TIMERS; do
+        printf '  %-28s enabled=%-9s active=%s\n' "$unit" "$(systemctl is-enabled "$unit" 2>/dev/null || true)" "$(systemctl is-active "$unit" 2>/dev/null || true)"
+    done
+}
+case "$MODE" in
+check)
+    state
+    ;;
+apply)
+    for file in /usr/local/bin/model-policy "$SD/model-policy.service" "$SD/model-policy.timer"; do
+        [ -e "$file" ] || { echo "  not shipped yet: $file (rig/rig-ship the commit first)"; exit 3; }
+    done
+    systemctl daemon-reload
+    systemctl enable --now model-policy.timer
+    echo "  model-policy.timer enabled and started"
+    dest=/var/backups/rig-retired/$(date +%Y%m%d)$SD
+    mkdir -p "$dest"
+    for unit in $TIMERS; do
+        if [ -e "$SD/$unit" ]; then
+            systemctl disable --now "$unit" >/dev/null 2>&1 || true
+            mv "$SD/$unit" "$dest/$unit"
+            echo "  retired $unit -> $dest/$unit"
+        else
+            echo "  already gone: $unit"
+        fi
+    done
+    systemctl daemon-reload
+    state
+    ;;
+rollback)
+    for unit in $TIMERS; do
+        if [ -e "$SD/$unit" ]; then
+            echo "  in place: $unit"
+            continue
+        fi
+        found=$(ls -1d /var/backups/rig-retired/*"$SD/$unit" 2>/dev/null | sort | tail -1)
+        [ -n "$found" ] || { echo "  [!!] no backup of $unit - put it back from git (core/systemd or core/litellm at the old installed)"; continue; }
+        cp -p "$found" "$SD/$unit"
+        echo "  restored $unit from $found"
+    done
+    systemctl daemon-reload
+    systemctl disable --now model-policy.timer >/dev/null 2>&1 || true
+    for unit in $TIMERS; do
+        [ -e "$SD/$unit" ] && systemctl enable --now "$unit" >/dev/null 2>&1 && echo "  enabled $unit"
+    done
+    state
+    ;;
+esac
+REMOTE

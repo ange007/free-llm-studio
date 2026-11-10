@@ -49,7 +49,6 @@ core/litellm/lane_served.py
 core/litellm/lane_wait.py
 core/litellm/last-chance-scrub
 core/litellm/last-chance-scrub.service
-core/litellm/last-chance-scrub.timer
 core/litellm/last_chance.py
 core/litellm/last_chance_gate.py
 core/litellm/latency_plan.py
@@ -147,10 +146,10 @@ core/policy/providers.example.yaml
 core/lib/prune_guard.py
 core/litellm/quality-index-build
 core/litellm/model-plan-replay
+core/litellm/model-policy
 core/litellm/plan_replay.py
 core/litellm/quota-replan
 core/litellm/quota-replan.service
-core/litellm/quota-replan.timer
 core/litellm/quota-watch
 core/litellm/quota_gate.py
 core/litellm/quota_rows.py
@@ -170,7 +169,6 @@ core/litellm/workstation-key
 # --- units for the above: devtools-stacks/systemd/
 core/systemd/litellm-engine-watch.service
 core/systemd/litellm-unpin.service
-core/systemd/litellm-unpin.timer
 core/systemd/litellm.service
 core/systemd/measured-rating.service
 core/systemd/measured-rating.timer
@@ -180,27 +178,22 @@ core/systemd/model-autoroute-apply.timer
 core/systemd/model-autoroute-check.service
 core/systemd/model-autoroute-check.timer
 core/systemd/model-daily-cap.service
-core/systemd/model-daily-cap.timer
 core/systemd/model-deny-recheck.service
-core/systemd/model-deny-recheck.timer
 core/systemd/model-guard-sweep.service
-core/systemd/model-guard-sweep.timer
 core/systemd/model-guard.service
-core/systemd/model-guard.timer
 core/systemd/model-health.service
 core/systemd/model-health.timer
+core/systemd/model-policy.service
+core/systemd/model-policy.timer
 core/systemd/model-prune.service
 core/systemd/model-prune.timer
 core/systemd/model-refusals.service
-core/systemd/model-refusals.timer
 core/systemd/model-repair.service
-core/systemd/model-repair.timer
 core/systemd/model-watch.service
 core/systemd/model-watch.timer
 core/systemd/model-widen.service
 core/systemd/model-widen.timer
 core/systemd/quota-watch.service
-core/systemd/quota-watch.timer
 core/systemd/model-autoroute-refresh.service
 core/systemd/model-autoroute-refresh.timer
 core/litellm/lane_chain.py
