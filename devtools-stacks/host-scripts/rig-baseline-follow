@@ -21,6 +21,11 @@ import os
 import subprocess
 import sys
 import time
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 BASES = os.environ.get("RIG_TEST_BASES", "/var/lib/rig-test-base")
 REPO = os.environ.get("RIG_TEST_REPO", "/srv/rig-test.git")
@@ -83,22 +88,16 @@ def counted(base):
 
 
 def save_count(base, ships):
-    os.makedirs(BASES, exist_ok=True)
-    with open(COUNT + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump({"base": base, "ships": ships}, fh)
-    os.replace(COUNT + ".tmp", COUNT)
+    fs.write_json(COUNT, {"base": base, "ships": ships})
 
 
 def is_running():
-    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o644)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        return False
-    except OSError:
+    """True when the rebuild holds its lock (`flock -n LOCK` in `start`): `fs.try_lock` cannot take it."""
+    held = fs.try_lock(LOCK)
+    if held is None:
         return True
-    finally:
-        os.close(fd)
+    held.close()
+    return False
 
 
 def start(sha):

@@ -18,6 +18,11 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 GATEWAY = "104"
 BRIDGE = "109"                      # keeps running independently: its .env holds the chat and the token
@@ -72,10 +77,7 @@ def state():
 
 
 def remember(data):
-    os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with io.open(STATE + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(STATE + ".tmp", STATE)
+    fs.write_json(STATE, data)
 
 
 def down_since(was, now):

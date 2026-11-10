@@ -23,6 +23,11 @@ import urllib.request
 
 sys.path.insert(0, "/usr/local/lib")
 import envfile                     # noqa: E402 - the one reader and writer of KEY=value files
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 STACKS = os.environ.get("STACKS_DIR", "/opt/stacks")
 FOLDER = os.path.join(STACKS, "opencode")
@@ -132,11 +137,7 @@ def write_models():
     if before == text:
         print("models: %d, unchanged" % len((conf["provider"]["free-llm"]["models"])))
         return 0, False
-    tmp = GENERATED + ".new"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, GENERATED)
+    fs.atomic_write(GENERATED, text, mode=0o644, keep=False)
     print("models: %d written" % len(conf["provider"]["free-llm"]["models"]))
     return 0, True
 

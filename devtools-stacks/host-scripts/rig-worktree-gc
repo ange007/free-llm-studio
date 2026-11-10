@@ -82,6 +82,11 @@ import rigconf                     # /etc/rig.conf: what differs between rigs
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")     # appended: a checkout's own rigcore (the tests') stays ahead of the install
 import rigcore.common.places as _places  # noqa: E402 - the one table of room statuses
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 PROJECTS_ROOT = rigconf.projects_root()          # this host's own path to the projects; not `rigcore.common.config.CANON_ROOT` (the application host's path)
 WORKTREES_ROOT = os.environ.get("RIG_WORKTREE_GC_ROOT", os.path.join(PROJECTS_ROOT, ".worktrees"))
@@ -791,9 +796,7 @@ def bash_events_pass(apply_, force=False, manifest=None):
         result["removed"], result["bytes"] / 1e6, ", %d FAILED" % result["failed"] if result["failed"] else ""))
     if apply_ and not result["failed"]:
         try:
-            os.makedirs(os.path.dirname(BASH_EVENTS_STAMP), exist_ok=True)
-            with open(BASH_EVENTS_STAMP, "w") as handle:
-                handle.write("%d\n" % time.time())
+            fs.atomic_write(BASH_EVENTS_STAMP, "%d\n" % time.time())
         except OSError as error:
             say("[!!] bash_events: could not write %s (%s)" % (BASH_EVENTS_STAMP, error))
     return result

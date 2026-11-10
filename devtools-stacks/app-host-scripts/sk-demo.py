@@ -52,6 +52,11 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import rigpacks  # noqa: E402 - the host's toolchain packs, beside this file
 
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are (beside this file)
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 PROJECTS = rigconf.app_host_projects_root()
 STACKS = "/opt/stacks"
 DEMO_FILE = "compose.demo.yaml"
@@ -321,11 +326,7 @@ def override_text(data, project, stack, port, web, inner, dev_domain):
 
 
 def write(path, text, mode=0o600):
-    tmp = path + ".tmp-skdemo"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    fs.atomic_write(path, text, mode=mode, keep=False)
 
 
 def compose_file(project, compose_dir):

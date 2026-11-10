@@ -30,6 +30,11 @@ import os
 import re
 import subprocess
 import sys
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 NL = chr(10)
 BRIEF = "PROJECT-BRIEF.md"
@@ -329,7 +334,7 @@ def main():
 
     if args.refresh and os.path.exists(target):
         text = io.open(target, encoding="utf-8").read()
-        io.open(target, "w", encoding="utf-8").write(refresh(root, text))
+        fs.atomic_write(target, refresh(root, text))
         print("%s: the evidence part is refreshed (%s)" % (BRIEF, map_sha(root) or "no map"))
         return 0
 
@@ -338,7 +343,7 @@ def main():
         print("%s already exists (%s). To refresh the evidence: --refresh" % (BRIEF, state(root)))
         return 0
 
-    io.open(target, "w", encoding="utf-8").write(skeleton(root, name))
+    fs.atomic_write(target, skeleton(root, name))
     print("%s: the skeleton is ready, questions to answer: %d"
           % (BRIEF, io.open(target, encoding="utf-8").read().count(TODO)))
     return 0

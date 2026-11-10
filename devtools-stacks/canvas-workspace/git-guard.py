@@ -45,6 +45,9 @@ import sys
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import canvasroots  # noqa: E402 - the one list of the tree's spellings, beside the hooks
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written, shipped beside the hooks
 ROOTS = canvasroots.shared_roots("GIT_GUARD_ROOTS")
 ALLOWED_REF_PREFIXES = ("refs/remotes/",)
 GUARDED = {"reference-transaction", "pre-push"}
@@ -193,11 +196,7 @@ def install(directory):
         except OSError:
             same = False
         if not same:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(body)
-            os.chmod(tmp, 0o755)
-            os.replace(tmp, path)
+            fs.atomic_write(path, body, mode=0o755, keep=False)
             changed += 1
         elif os.stat(path).st_mode & 0o777 != 0o755:
             os.chmod(path, 0o755)

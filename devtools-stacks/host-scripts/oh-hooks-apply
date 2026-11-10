@@ -21,6 +21,11 @@ import rigconf                      # /etc/rig.conf: where this rig keeps its pr
 import json
 import os
 import sys
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
@@ -46,9 +51,7 @@ def ensure_hooks(project, want):
                 return "ok"
     except (OSError, ValueError):
         pass
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target, "w", encoding="utf-8") as f:
-        json.dump(want, f, indent=2)
+    fs.write_json(target, want, indent=2)
     return "written"
 
 
@@ -65,10 +68,8 @@ def ensure_git_exclude(project):
             body = f.read()
     if ".openhands/" in body:
         return "ok"
-    with open(path, "a", encoding="utf-8") as f:
-        if body and not body.endswith("\n"):
-            f.write("\n")
-        f.write("# agent hook config, written by oh-hooks-apply; local to this machine\n.openhands/\n")
+    fs.atomic_write(path, body + ("\n" if body and not body.endswith("\n") else "")
+                    + "# agent hook config, written by oh-hooks-apply; local to this machine\n.openhands/\n")
     return "excluded"
 
 
@@ -81,10 +82,7 @@ def ensure_megaignore(sync_root):
         body = f.read()
     if IGNORE_RULE in body:
         return "ok"
-    with open(path, "a", encoding="utf-8") as f:
-        if body and not body.endswith("\n"):
-            f.write("\n")
-        f.write(IGNORE_RULE + "\n")
+    fs.atomic_write(path, body + ("\n" if body and not body.endswith("\n") else "") + IGNORE_RULE + "\n")
     return "added"
 
 
@@ -102,17 +100,8 @@ def without_generated(text):
 
 
 def replace_keeping_mode(path, text):
-    """Write `text` over `path` atomically, keeping its mode and owner."""
-    info = os.stat(path)
-    tmp = path + ".tmp-oh-hooks-apply"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.chmod(tmp, info.st_mode & 0o7777)
-    try:
-        os.chown(tmp, info.st_uid, info.st_gid)
-    except OSError:
-        pass
-    os.replace(tmp, path)
+    """Write `text` over `path` atomically, keeping its mode and owner (`filestore.atomic_write` keeps both)."""
+    fs.atomic_write(path, text)
 
 
 def refresh_from_source(path):

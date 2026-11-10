@@ -61,6 +61,11 @@ import urllib.error
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm"]
 import rigguests                      # noqa: E402 - the guest ids: the environment, /etc/rig.conf, then this rig's id
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 RIG_NOTIFY = "/usr/local/bin/rig-notify"
 SOURCE = "rig-apphost-guard"
@@ -286,11 +291,7 @@ def load_state(path):
 
 
 def save_state(path, state):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(state, fh, indent=1)
-    os.replace(tmp, path)
+    fs.write_json(path, state, indent=1)
 
 
 def log(line):

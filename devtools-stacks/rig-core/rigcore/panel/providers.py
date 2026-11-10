@@ -657,10 +657,8 @@ def provider_request(data):
         request["plain"] = clean
 
     try:
-        os.makedirs(_legacy_panel.REQUEST_DIR, exist_ok=True)
         name = "%s-%d.json" % (provider, int(time.time()))
-        io.open(os.path.join(_legacy_panel.REQUEST_DIR, name), "w", encoding="utf-8").write(
-            json.dumps(request, ensure_ascii=False, indent=1))
+        _fs.write_json(os.path.join(_legacy_panel.REQUEST_DIR, name), request, ensure_ascii=False, indent=1)
     except OSError as error:
         return {"ok": False, "error": "the request was not written: %s" % error}, 500
     _legacy_panel._CACHE.pop("dash_providers", None)

@@ -39,6 +39,9 @@ import json
 import os
 import shlex
 import sys
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written, shipped beside the hooks
 
 STATE_DIR = "/home/openhands/.openhands/hooks-state"
 MAX_LINES = int(os.environ.get("BIG_READ_MAX_LINES", "400"))
@@ -59,9 +62,7 @@ def load(path):
 
 def save(path, data):
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
+        fs.write_json(path, data)
     except OSError:
         pass
 

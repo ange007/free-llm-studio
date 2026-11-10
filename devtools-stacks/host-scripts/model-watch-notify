@@ -19,6 +19,11 @@ import subprocess
 import sys
 import time
 import urllib.request
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 # One identity for every outbound request in this process. `urllib` otherwise announces
 # `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
@@ -189,8 +194,7 @@ def main():
         for problem in problems:
             seen[problem] = today
         seen["__written__"] = report.get("written")
-        os.makedirs(os.path.dirname(SEEN), exist_ok=True)
-        io.open(SEEN, "w", encoding="utf-8").write(json.dumps(seen, ensure_ascii=False, indent=1))
+        fs.write_json(SEEN, seen, ensure_ascii=False, indent=1)
     return 0
 
 

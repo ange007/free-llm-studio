@@ -61,6 +61,11 @@ if os.path.isdir(_CHECKOUT_LIBS) and _CHECKOUT_LIBS not in sys.path:
 if _HERE not in sys.path:
     sys.path.append(_HERE)          # on a host rigconf (and the envfile it reads with) sit beside this file, in /usr/local/lib
 import rigconf  # noqa: E402 - /etc/rig.conf's one reader, and `first_set`, the rig's one rule for an empty setting
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 # --------------------------------------------------------------------------------------------------
 # Configuration. Same shape as /etc/rig.conf: a plain shell-assignment file, read by both bash and
@@ -284,10 +289,7 @@ def write_meta(project, key, **fields):
     meta["key"] = key
     meta["last_used"] = _now()
     meta.setdefault("created", meta["last_used"])
-    tmp = path + ".tmp-%d" % os.getpid()
-    with open(tmp, "w") as fh:
-        json.dump(meta, fh, indent=2, sort_keys=True)
-    os.replace(tmp, path)
+    fs.write_json(path, meta, indent=2, sort_keys=True)
     return meta
 
 

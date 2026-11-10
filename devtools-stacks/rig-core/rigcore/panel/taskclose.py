@@ -330,8 +330,7 @@ def _move_task_file_committed_locked(project, task, message, name="owner", email
                 after_text = append_outcome_section(before_text, outcome)
                 if after_text != before_text:
                     try:
-                        with io.open(done_path, "w", encoding="utf-8") as fh:
-                            fh.write(after_text)
+                        _fs.atomic_write(done_path, after_text)
                     except OSError:
                         pass                              # best-effort: the move itself still lands
         after = _files_under(tree)

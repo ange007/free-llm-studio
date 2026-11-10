@@ -54,6 +54,11 @@ import sys
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 
 BEGIN = "<!-- rig-topology:begin -->"
@@ -152,21 +157,12 @@ BACKUPS = os.environ.get("TOPOLOGY_BACKUPS", "/var/backups/oh-topology-skill")
 def write(path, text):
     old = io.open(path, encoding="utf-8").read()
     try:
-        os.makedirs(BACKUPS, exist_ok=True)
-        io.open(os.path.join(BACKUPS, os.path.basename(path) + ".bak-" + SLUG),
-                "w", encoding="utf-8", newline="").write(old)
+        fs.atomic_write(os.path.join(BACKUPS, os.path.basename(path) + ".bak-" + SLUG), old)
     except OSError as error:
         # A backup that cannot be written is not a reason to refuse the render: the text being
         # replaced is the mirror's, and the mirror still has it.
         print("  [note] no backup kept (%s)" % str(error)[:80])
-    tmp = path + ".tmp-" + SLUG
-    mode = os.stat(path).st_mode & 0o777
-    with io.open(tmp, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    fs.atomic_write(path, text)                     # keeps the file's mode
 
 
 def sweep_stale_backup(path):

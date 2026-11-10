@@ -17,6 +17,11 @@ import sys
 sys.path.append("/usr/local/lib")                  # appended: a checkout's own rigconf still wins
 import rigconf  # noqa: E402 - the bridge's stack name is one setting
 from datetime import datetime, timedelta, timezone
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 LOG = "/var/log/oh-conversation-monitor.log"
 STATE = "/var/lib/oh-monitor-seen.json"
@@ -226,8 +231,7 @@ def main():
     # keep the state file from growing without bound
     if len(seen) > 400:
         seen = dict(list(seen.items())[-200:])
-    os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    json.dump(seen, open(STATE, "w"))
+    fs.write_json(STATE, seen)
     return 0
 
 

@@ -274,8 +274,7 @@ def worktree_fix_pointer(host_dir, project):
     if not name:
         return
     try:
-        with open(git_file, "w", encoding="utf-8") as fh:
-            fh.write("gitdir: ../../../%s/.git/worktrees/%s\n" % (project, name))
+        _fs.atomic_write(git_file, "gitdir: ../../../%s/.git/worktrees/%s\n" % (project, name))
     except OSError as error:                                          # noqa: BLE001
         _legacy_panel.note_action("worktree pointer NOT fixed", name, str(error)[:160])
 

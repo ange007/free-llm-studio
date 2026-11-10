@@ -49,6 +49,11 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")          # appended: a checkout's own rigcore (the tests') wins over the install
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                                        # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 ROOT = rigconf.projects_root()
 PANEL = rigconf.get("PANEL_URL", "http://127.0.0.1:8099")
 PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
@@ -178,10 +183,7 @@ def read_state():
 
 def write_state(state):
     try:
-        os.makedirs(os.path.dirname(STATE), exist_ok=True)
-        with io.open(STATE + ".tmp", "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(state))
-        os.replace(STATE + ".tmp", STATE)
+        fs.write_json(STATE, state)
     except OSError as error:
         say("  [!!] could not keep state (%s) - the next run may repeat itself" % str(error)[:120])
 

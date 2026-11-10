@@ -25,6 +25,11 @@ import time
 sys.path.insert(0, "/usr/local/lib")
 sys.path.insert(0, "/etc/litellm")      # this host is provisioned on its own: its libs (filestore, envfile, rigconf) sit beside the proxy config
 import rigconf                     # /etc/rig.conf: what differs between rigs - the one reader of the file
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 def _gateway_key():
     """The gateway key from the file this host already keeps it in - not from a note on the mirror.
@@ -217,9 +222,7 @@ try:
     stamp = _dt.datetime.now().strftime("%Y-%m-%d")
     for score, ms, model, marks, _notes in rows:
         old[model] = {"score": score, "latency": ms, "when": stamp}
-    _os.makedirs(_os.path.dirname(BENCH_PATH), exist_ok=True)
-    with open(BENCH_PATH, "w", encoding="utf-8") as fh:
-        _json.dump(old, fh, ensure_ascii=False, indent=1, sort_keys=True)
+    fs.write_json(BENCH_PATH, old, ensure_ascii=False, indent=1, sort_keys=True)
     print("\nWritten to %s: %d models in total" % (BENCH_PATH, len(old)))
 except Exception as _e:
     print("\n  [!!] could not write %s: %s" % (BENCH_PATH, str(_e)[:120]))

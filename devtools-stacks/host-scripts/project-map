@@ -25,6 +25,11 @@ import sys
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 MANUAL_MARK = "<!-- below is hand-written; the generator changes nothing here -->"
 SKIP = {"vendor", "node_modules", ".git", ".idea", "storage", "coverage", "dist", "build",
@@ -474,7 +479,7 @@ def write_map(path, name, dry=False):
             manual = ""
     body = describe(path, name) + "\n" + MANUAL_MARK + (manual or "\n\n(nothing has been added here)\n")
     if not dry:
-        io.open(target, "w", encoding="utf-8").write(body)
+        fs.atomic_write(target, body)
     return len(body), body
 
 

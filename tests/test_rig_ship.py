@@ -129,7 +129,8 @@ def test_the_gateway_helpers_are_beside_the_proxy_modules_and_in_free_llm_lib():
                                                                ("104", "/usr/local/lib/free-llm/filestore.py", "write"),
                                                                ("105", "/usr/local/lib/filestore.py", "write"),
                                                                ("109", "/usr/local/lib/filestore.py", "write"),
-                                                               ("serv1", "/usr/local/lib/filestore.py", "write")]
+                                                               ("serv1", "/usr/local/lib/filestore.py", "write"),
+                                                               ("109", "/root/.openhands-canvas/hooks/filestore.py", "write")]
     assert [t[:2] for t in targets("rig-core/pkginstall.py")] == [("104", "/usr/local/lib/free-llm/pkginstall.py")]
 
 

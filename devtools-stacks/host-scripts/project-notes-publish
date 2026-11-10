@@ -16,6 +16,11 @@ import sys
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
 
 MANUAL_MARK = "<!-- нижче — вручну; генератор нічого тут не змінює -->"
 OUT = rigconf.bridge_dir("data", "project-notes.json")
@@ -83,8 +88,7 @@ def main():
                 if build:
                     info.update(build)
                 found[name] = info
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    io.open(OUT, "w", encoding="utf-8").write(json.dumps(found, ensure_ascii=False, indent=1))
+    fs.write_json(OUT, found, ensure_ascii=False, indent=1)
     written = sum(1 for v in found.values() if v["chars"] > 40)
     print("опубліковано %d карт (з нотатками: %d) -> %s" % (len(found), written, OUT))
 
