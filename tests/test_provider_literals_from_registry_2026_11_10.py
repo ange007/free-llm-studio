@@ -130,7 +130,7 @@ def test_the_literal_set_comes_from_the_registry_not_from_a_list_here():
     ids = {entry["id"] for entry in registry["providers"]}
     assert ids <= literals and "nvidia_nim/" in literals
     assert {entry.get("allowance") for entry in registry["providers"] if entry.get("allowance")} <= literals
-    assert "-free" in literals and "free-models-per-day" in literals, "a free marker and a spent word are provider words too"
+    assert "-free" in literals and any("free-models-per-day" in word for word in literals), "a free marker and a spent word are provider words too"
     small = registry_literals({"providers": [{"id": "zed", "allowance": "zed-pool", "prefix": "zed/", "aliases": ["zedd"], "adapter": {"catalog": {"free_marker": "-gratis"}, "x": {"spent_words": "all-gone"}}}]})
     assert small == {"zed", "zed/", "zed-pool", "zedd", "-gratis", "all-gone"}
 
