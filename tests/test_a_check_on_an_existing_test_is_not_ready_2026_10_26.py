@@ -45,7 +45,7 @@ def _efi(tmp_path):
 
 
 def _codes(ready, root, check, **meta):
-    meta = dict({"project": "components/vue-edit-form-inputs", "acceptance": "the spec passes", "check": check}, **meta)
+    meta = dict({"project": "components/vue-edit-form-inputs", "severity": "minor", "acceptance": "the spec passes", "check": check}, **meta)
     return [(f["code"], f["detail"].get("path")) for f in ready.check_ready(root, meta, "", split_above_h=6)]
 
 
@@ -86,7 +86,7 @@ def test_a_check_on_a_test_the_runner_never_collects_is_not_ready(tmp_path):
 def test_a_task_without_a_check_field_is_not_asked(tmp_path):
     ready, _collected, _split = _mods()
     root = _efi(tmp_path)
-    meta = {"project": "components/vue-edit-form-inputs", "acceptance": "tests/vitest/unit/composables/useEditFormInputs.spec.ts passes"}
+    meta = {"project": "components/vue-edit-form-inputs", "severity": "minor", "acceptance": "tests/vitest/unit/composables/useEditFormInputs.spec.ts passes"}
     assert ready.check_ready(root, meta, "", split_above_h=6) == []
 
 

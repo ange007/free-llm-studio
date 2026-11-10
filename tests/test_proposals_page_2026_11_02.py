@@ -110,7 +110,7 @@ def test_the_stale_limit_is_a_registered_setting_and_the_page_marks_and_filters_
 
 
 def _codes(root, evidence=(), acceptance="", body="# T\n\nDo it.\n", project="demo"):
-    text = taskfile.render_task([("id", "demo-1-t"), ("project", project), ("evidence", list(evidence)), ("acceptance", acceptance)], body)
+    text = taskfile.render_task([("id", "demo-1-t"), ("project", project), ("severity", "minor"), ("evidence", list(evidence)), ("acceptance", acceptance)], body)
     return [(item["code"], item["detail"].get("path", "")) for item in ready.check_ready(str(root), taskfile.parse(text)[0], taskfile.split(text)[1], split_above_h=6)]
 
 

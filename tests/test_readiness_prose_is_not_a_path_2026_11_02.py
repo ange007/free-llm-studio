@@ -21,7 +21,7 @@ def _put(root, *rels):
 
 
 def _codes(root, evidence, acceptance=CHECK):
-    fields = [("id", "demo-1-t"), ("project", "demo"), ("evidence", list(evidence)), ("acceptance", acceptance)]
+    fields = [("id", "demo-1-t"), ("project", "demo"), ("severity", "minor"), ("evidence", list(evidence)), ("acceptance", acceptance)]
     text = taskfile.render_task(fields, "# T\n\nDo it.\n")
     found = ready.check_ready(str(root), taskfile.parse(text)[0], taskfile.split(text)[1], split_above_h=6)
     return [(item["code"], item["detail"].get("path", "")) for item in found]

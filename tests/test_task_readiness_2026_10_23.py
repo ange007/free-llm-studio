@@ -30,7 +30,7 @@ def _put(root, *rels):
 
 
 def _task(evidence=(), acceptance=CHECK, body="# T\n\nDo it.\n", **more):
-    fields = [("id", "demo-1-t"), ("project", more.pop("project", "demo")), ("evidence", list(evidence)), ("acceptance", acceptance)] + list(more.items())
+    fields = [("id", "demo-1-t"), ("project", more.pop("project", "demo")), ("severity", "minor"), ("evidence", list(evidence)), ("acceptance", acceptance)] + list(more.items())
     text = taskfile.render_task(fields, body)
     return taskfile.parse(text)[0], taskfile.split(text)[1]
 
@@ -146,7 +146,7 @@ def test_every_finding_has_its_words_in_both_languages_with_the_names_it_carries
             catalogue = json.load(handle)
         for code in ready.RULES:
             text = catalogue["panel.taskready." + code]
-            assert text and "{" not in text.replace("{path}", "").replace("{hours}", "").replace("{above}", "").replace("{project}", "").replace("{why}", ""), (language, code)
+            assert text and "{" not in text.replace("{path}", "").replace("{hours}", "").replace("{above}", "").replace("{project}", "").replace("{why}", "").replace("{values}", "").replace("{words}", ""), (language, code)
         said = ready.describe_findings([{"code": "evidence_missing", "detail": {"path": "a/b.py"}}, {"code": "needs_split", "detail": {"hours": "24", "above": "6"}}], catalogue)
         assert "a/b.py" in said[0] and "24" in said[1] and "6" in said[1]
         assert ready.describe_findings([{"code": "no_such_code", "detail": {}}], catalogue) == ["no_such_code"]

@@ -26,7 +26,7 @@ def _world(tmp_path):
 
 def _codes(tmp_path, project, acceptance, **more):
     root = _world(tmp_path) / project
-    text = taskfile.render_task([("id", "t-1"), ("project", project), ("acceptance", acceptance + CHECK)] + list(more.items()), "# T\n\nDo it.\n")
+    text = taskfile.render_task([("id", "t-1"), ("project", project), ("severity", "minor"), ("acceptance", acceptance + CHECK)] + list(more.items()), "# T\n\nDo it.\n")
     return [(item["code"], item["detail"].get("project", "")) for item in ready.check_ready(str(root), taskfile.parse(text)[0], taskfile.split(text)[1], split_above_h=6)]
 
 
@@ -57,7 +57,7 @@ def test_an_application_and_a_task_that_asks_for_the_app_profile_are_not_judged(
 
 def test_a_tree_that_is_not_the_project_s_own_depth_asks_no_directory(tmp_path):
     root = _world(tmp_path)
-    meta, body = {"project": "libs/foundation", "acceptance": "vicus e2e" + CHECK}, "# T\n"
+    meta, body = {"project": "libs/foundation", "severity": "minor", "acceptance": "vicus e2e" + CHECK}, "# T\n"
     assert [i["code"] for i in ready.check_ready(str(root), meta, body)] == [], "a root that is not .../libs/foundation is not read as one"
 
 

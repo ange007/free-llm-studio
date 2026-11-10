@@ -30,7 +30,7 @@ def _mods():
 
 
 def _codes(ready, root, **meta):
-    found = ready.check_ready(root, dict({"project": PROJECT, "acceptance": "the spec passes", "check": "npx vitest run packages/pie/src/x.test.ts"}, **meta), "", split_above_h=6)
+    found = ready.check_ready(root, dict({"project": PROJECT, "severity": "minor", "acceptance": "the spec passes", "check": "npx vitest run packages/pie/src/x.test.ts"}, **meta), "", split_above_h=6)
     return [(f["code"], f["detail"].get("path")) for f in found]
 
 
