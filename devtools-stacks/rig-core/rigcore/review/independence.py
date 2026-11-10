@@ -269,11 +269,12 @@ def _paid(tiers, lane):
 
 
 def _other_lanes(tiers, pool):
-    """Gateway lanes outside `pool`, in gateway order: a lane's own name, never a `-fbN` link of another."""
+    """Gateway lanes outside `pool`, in gateway order: a lane's own name, never a `-fbN` link of another and never a public name
+    (`<account>:<model>`, a deployment: a room on it has no chain behind it, 42 of 49 lane failures in an hour, room 955edbbf)."""
     seen = []
     for row in (tiers or []):
         alias = str(row.get("alias") or "")
-        if alias and alias not in pool and alias not in seen and _ladder.base_lane(alias) == alias:
+        if alias and alias not in pool and alias not in seen and _ladder.base_lane(alias) == alias and ":" not in alias:
             seen.append(alias)
     return seen
 
