@@ -155,9 +155,11 @@ def test_the_benchs_direct_ask_adds_nothing_for_an_endpoint_that_requires_nothin
 def test_the_provider_probes_ask_the_one_table_for_their_headers():
     """`model-probe`, `model-score` and `provider-state` build a request for a host picked at run time: the header goes in through
     `provider_map.serving_headers(<that url>)`, and the file is read nowhere else (no tool tests a host or opens the session file)."""
-    for name in ("model-probe", "model-score", "provider-state", "model-catalog"):
+    for name in ("model-probe", "model-score", "provider-state"):
         with open(conftest.gateway_file(name), encoding="utf-8") as handle:
             assert "provider_map.serving_headers(" in handle.read(), name
+    with open(conftest.gateway_file("model-catalog"), encoding="utf-8") as handle:      # its listing call is `provider_map.listing_request` (s07), which adds them
+        assert "provider_map.listing_request(" in handle.read()
 
 
 def test_only_the_one_table_names_the_session_header_or_file():
@@ -228,12 +230,14 @@ def test_every_deployment_on_the_listed_host_carries_the_header_after_the_write_
     that already has a value is left alone, a deployment of another host gets nothing."""
     monkeypatch.syspath_prepend(LITELLM)
     from modelplan import rows
+    import provider_map
     base = "https://opencode.ai/inference/go/openai/v1"
+    wanted = provider_map.serving_headers(base)              # the session header and the rig's user agent (registry `adapter.user_agent`)
     cfg = {"model_list": [
-        {"model_name": "code", "litellm_params": {"model": "openai/generated", "api_base": base, "extra_headers": {HEADER: "sess-42"}}},
+        {"model_name": "code", "litellm_params": {"model": "openai/generated", "api_base": base, "extra_headers": dict(wanted)}},     # as_entry wrote them
         {"model_name": "code-fb1", "litellm_params": {"model": "openai/ox-alpha", "api_base": base}},                       # written by hand
         {"model_name": "plan", "litellm_params": {"model": "openai/pinned", "api_base": base, "extra_headers": {HEADER: " "}}},   # a pin's empty copy
-        {"model_name": "plan-fb1", "litellm_params": {"model": "openai/kept", "api_base": base, "extra_headers": {HEADER: "the-owners"}}},
+        {"model_name": "plan-fb1", "litellm_params": {"model": "openai/kept", "api_base": base, "extra_headers": dict(wanted, **{HEADER: "the-owners"})}},
         {"model_name": "fast", "litellm_params": {"model": "openai/elsewhere", "api_base": "https://api.example.test/v1"}}]}
     said = []
     fixed = rows.deployments_missing_serving_headers(cfg, speak=said.append)

@@ -62,6 +62,7 @@ def test_when_no_finished_preview_can_make_room_the_new_one_is_refused():
     assert gc.cap_plan(running, 2, own="a-pv-aaaaaaaa") == ([], False)       # a rebuild replaces itself
 
 
-def test_the_module_is_host_safe_and_sits_on_the_lowest_level():
+def test_the_module_is_host_safe_and_sits_just_above_common():
     import rigcore
-    assert "previewgc" in rigcore.HOST_SAFE and rigcore.LAYERS["previewgc"] == 0
+    # level 1 since dc95f6ba4: it reads common's one "merged" and "superseded" (mergetruth, places) instead of its own copies
+    assert "previewgc" in rigcore.HOST_SAFE and rigcore.LAYERS["previewgc"] == rigcore.LAYERS["common"] + 1
