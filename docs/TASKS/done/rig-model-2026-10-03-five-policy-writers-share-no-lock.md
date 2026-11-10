@@ -21,3 +21,10 @@
   `model-refusals`, `model-repair`, `litellm-reload`, `quota-replan`, `provider-upstream`) are each the one owner of their file and
   run under a systemd timer (one instance); `model-refusals`, `model-repair`, `litellm-reload`, `quota-replan` also hold a run lock. Not ported to
   free-llm-core here.
+
+## 2026-11-10: acceptance 2 decided, and the writers share one loop
+
+- **model-repair is kept, not retired.** 11-05..09 it re-planned four lanes whose head answered prose to a tool call, while model-guard
+  skipped most passes on its budget gate and rated the same head fit: its probe is the one that catches that.
+- The writers this task counted (and the five more found since) now run as stages of the core's `model-policy`: one policy write and one
+  planner run a pass; see rig-model-2026-10-05-one-policy-loop-on-the-routers-own-features, "Progress 2026-11-10".
