@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 import conftest
+import envfile  # noqa: E402 - the one KEY=value reader (core/lib, put on the path by conftest)
 
 WATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "projects-root-watch")
 INSTALL = os.path.join(conftest.REPO_ROOT, "rig", "projects-root-watch-install.py")
@@ -243,7 +244,7 @@ def _example_values():
         for line in handle:
             match = re.match(r"#(SYNC_[A-Z_]+)=(.*)$", line.rstrip("\n"))
             if match:
-                values.setdefault(match.group(1), []).append(_mod().parse_conf_value(match.group(2)))
+                values.setdefault(match.group(1), []).append(envfile.parse_value(match.group(2)))
     return values
 
 

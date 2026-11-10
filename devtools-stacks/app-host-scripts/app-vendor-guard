@@ -74,14 +74,6 @@ DEFAULT_RESTARTS, DEFAULT_MINUTES = 5, 10
 def projects_root():
     """The projects root on this machine: the first configured path that is a directory (projects-root-watch's rule)."""
     candidates = [rigconf.get("APP_HOST_PROJECTS_ROOT"), rigconf.get("PROJECTS_ROOT")]
-    try:    # an app host that has no rig.conf names its root in sk-run, the forced command it already runs
-        with open(SK_RUN, encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("PROJECTS="):
-                    candidates.append(line.split("=", 1)[1].strip().strip('"').strip("'"))
-                    break
-    except OSError:
-        pass
     candidates = [c.rstrip("/") for c in candidates if c]
     return next((c for c in candidates if os.path.isdir(c)), candidates[0] if candidates else "")
 

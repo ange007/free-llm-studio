@@ -64,6 +64,7 @@ for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr
     if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
         sys.path.append(_lib)
 import filestore as fs  # noqa: E402 - the one way a file of the rig is written
+import envfile  # noqa: E402 - every KEY=value file: one reader (beside filestore)
 
 CONF = os.environ.get("PWATCH_CONF", "/etc/rig.conf")
 STATE = os.environ.get("PWATCH_STATE", "/var/lib/projects-root-watch/state.json")
@@ -77,25 +78,9 @@ SIBLING_SUFFIX = re.compile(r"^[._-]")
 
 # --- configuration ---------------------------------------------------------------------------------------
 
-def parse_conf_value(raw):
-    raw = raw.strip()
-    if raw[:1] in ("'", '"'):
-        end = raw.find(raw[0], 1)
-        return raw[1:end] if end > 0 else raw[1:]
-    return re.split(r"\s+#", raw, maxsplit=1)[0].strip()
-
-
 def load_conf(path=None):
-    """The KEYS this watch reads: rig.conf, then the environment over it."""
-    values = {}
-    try:
-        with open(path or CONF, encoding="utf-8") as handle:
-            for line in handle:
-                match = re.match(r"\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=(.*)$", line)
-                if match and match.group(1) in KEYS:
-                    values[match.group(1)] = parse_conf_value(match.group(2))
-    except OSError:
-        pass
+    """The KEYS this watch reads: rig.conf (`envfile`, the one reader), then the environment over it."""
+    values = {k: v for k, v in envfile.read(path or CONF).items() if k in KEYS}
     for key in KEYS:
         if os.environ.get(key):
             values[key] = os.environ[key]
@@ -105,14 +90,6 @@ def load_conf(path=None):
 def projects_root(conf):
     """The projects root on this machine: the first configured path that is a directory."""
     candidates = [conf.get(k, "") for k in ("PROJECTS_WATCH_ROOT", "APP_HOST_PROJECTS_ROOT", "PROJECTS_ROOT")]
-    try:    # an app host that has no rig.conf names its root in sk-run, the forced command it already runs
-        with open("/usr/local/bin/sk-run", encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("PROJECTS="):
-                    candidates.append(line.split("=", 1)[1].strip().strip('"').strip("'"))
-                    break
-    except OSError:
-        pass
     candidates = [c.rstrip("/") for c in candidates if c]
     for candidate in candidates:
         if os.path.isdir(candidate):

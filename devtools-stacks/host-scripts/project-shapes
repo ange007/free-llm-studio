@@ -23,6 +23,7 @@ import time
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+import envfile                     # every KEY=value file: one reader, one writer
 # filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
 for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
     if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
@@ -67,15 +68,7 @@ def app_host():
     """SK_SSH_HOST, from the environment or the serverkit stack's `.env`. Never printed."""
     if os.environ.get("SK_SSH_HOST"):
         return os.environ["SK_SSH_HOST"].strip()
-    try:
-        with open(SK_ENV, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.strip()
-                if line.startswith("SK_SSH_HOST="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return ""
+    return envfile.get(SK_ENV, "SK_SSH_HOST").strip()
 
 
 def ask_app_host():

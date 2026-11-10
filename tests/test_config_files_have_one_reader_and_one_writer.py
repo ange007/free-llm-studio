@@ -5,13 +5,14 @@ that broke every script sourcing the file; about 40 parsers disagreed on quotes;
 and only then chmod-ed. These pin the replacement: what the writer writes, bash reads back as the same string.
 """
 import os
+import re
 import shutil
 import stat
 import subprocess
 
 import pytest
 
-import conftest  # noqa: F401  (puts host-scripts on sys.path)
+import conftest  # (puts host-scripts on sys.path)
 import envfile
 import rigconf
 
@@ -132,3 +133,39 @@ def test_a_backup_is_kept_once_or_every_time_as_asked(tmp_path):
     envfile.set_values(target, {"A": "4"}, backup=".bak-y", backup_once=False)
     envfile.set_values(target, {"A": "5"}, backup=".bak-y", backup_once=False)
     assert (tmp_path / ".env.bak-y").read_text() == "A=4\n"
+
+
+# The value parsers of a KEY=value line that are left outside envfile/rigconf, each with why it may not import them. The core's own (core/**)
+# are the core's (free-llm-core-2026-11-10-the-core-tools-write-through-filestore) and not counted here. Step 8 of
+# rig-core-2026-10-07-every-store-gets-one-entry-and-exit-point moved room-preview-gc, project-shapes, canvas-llm-profiles, oh-model-bench and
+# projects-root-watch onto envfile and deleted the dead sk-run `PROJECTS=` fallback of projects-root-watch and app-vendor-guard.
+PRIVATE_ENV_PARSERS = {
+    "devtools-stacks/litellm/rig-notify": (2, "a notifier: it must speak when the shared libraries are missing or broken, it reports that"),
+    "devtools-stacks/litellm/rig-api": (1, "the gateway API daemon imports no shared library; its one read is the master key, to refuse it as a token"),
+    "devtools-stacks/host-scripts/rig-update": (1, "the hypervisor's self-update: it must run when the libraries it replaces are broken"),
+    "devtools-stacks/host-scripts/rig-backup": (1, "the backup and restore tool: it must run when /usr/local/lib is missing or broken"),
+    "devtools-stacks/host-scripts/rig-hv-pull": (1, "the hypervisor's pull of the libraries themselves: it must run before they are there"),
+    "devtools-stacks/host-scripts/rigguests.py": (1, "imported by rig-update and rig-backup, so it carries their self-contained rule"),
+    "devtools-stacks/rig-core/rigcore/split.py": (1, "runs in the bridge container, where only rigcore is importable (envfile is a core/lib file)"),
+}
+_ENV_VALUE = re.compile(r"""split\("=", ?1\)\[(1|-1)\]\.strip\(\)\.strip\(""")
+
+
+def test_env_values_are_parsed_by_envfile_outside_the_named_exceptions():
+    found = {}
+    for top in ("devtools-stacks", os.path.join("rig", "mcp")):
+        for folder, dirs, names in os.walk(os.path.join(conftest.REPO_ROOT, top)):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "node_modules", ".git")]
+            for name in names:
+                if name.startswith(".") or ".bak" in name:
+                    continue
+                path = os.path.join(folder, name)
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        n = len(_ENV_VALUE.findall(fh.read()))
+                except (UnicodeDecodeError, OSError):
+                    continue
+                if n:
+                    found[os.path.relpath(path, conftest.REPO_ROOT).replace(os.sep, "/")] = n
+    want = {rel: n for rel, (n, _why) in PRIVATE_ENV_PARSERS.items()}
+    assert found == want, "read a KEY=value file with envfile.get/read (or rigconf.get); a kept exception needs its why here"

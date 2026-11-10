@@ -13,7 +13,6 @@ the four things the roles need:
 Each model gets one attempt per task with a generous output budget, because reasoning models spend it on
 thinking. Score is 0-4; latency is the total for the four calls.
 """
-import io
 import json
 import os
 import re
@@ -25,6 +24,7 @@ import time
 sys.path.insert(0, "/usr/local/lib")
 sys.path.insert(0, "/etc/litellm")      # this host is provisioned on its own: its libs (filestore, envfile, rigconf) sit beside the proxy config
 import rigconf                     # /etc/rig.conf: what differs between rigs - the one reader of the file
+import envfile                     # every KEY=value file: one reader (beside rigconf, which imports it)
 # filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
 for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
     if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
@@ -39,12 +39,9 @@ def _gateway_key():
     from, it is 0600, and it is not mirrored.
     """
     for path in (rigconf.bridge_dir(".env"), "/root/keys.md"):
-        try:
-            for line in io.open(path, encoding="utf-8"):
-                if line.startswith("LITELLM_KEY=") or line.startswith("LITELLM_MASTER_KEY="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except OSError:
-            continue
+        value = envfile.get(path, "LITELLM_KEY") or envfile.get(path, "LITELLM_MASTER_KEY")
+        if value:
+            return value
     raise SystemExit("no LITELLM_KEY in %s - the bench has nothing to send" % rigconf.bridge_dir(".env"))
 
 

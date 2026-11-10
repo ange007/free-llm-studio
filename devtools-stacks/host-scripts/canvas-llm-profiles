@@ -89,7 +89,6 @@ as `OH_SESSION_API_KEYS_0`, and then every unauthenticated host-side caller gets
 `/root/.openhands-canvas/agent-canvas/api-key.txt`. So the key is looked for in all four places it can
 be, in the order of who owns it, and a host that configures none of them still works.
 """
-import io
 import json
 import os
 import socket
@@ -99,6 +98,7 @@ import urllib.request
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+import envfile                     # every KEY=value file: one reader, one writer
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")     # appended: a checkout's own rigcore (the tests') stays ahead of the install
 import rigcore.common.ladder as _ladder  # noqa: E402 - the one lane-to-model mapper
@@ -163,15 +163,8 @@ _install_user_agent()
 
 
 def env_value(path, name):
-    """One `NAME=value` out of a docker `.env`, without importing a parser for it."""
-    try:
-        for line in io.open(path, encoding="utf-8", errors="replace"):
-            line = line.strip()
-            if line.startswith(name + "="):
-                return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return ""
+    """One `NAME=value` out of a docker `.env`: `envfile` is the one reader."""
+    return envfile.get(path, name)
 
 
 def session_key():
