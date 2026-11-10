@@ -333,7 +333,7 @@ def dash_providers():
                 "plan": plan_doc.get("providers", {}).get(alias, {}) if plan_doc else None,
                 "plan_written": plan_doc.get("written") if plan_doc else None,
                 "listable": bool(((out.get("classes") or {}).get(item.get("class") or "") or {}).get("discoverable")
-                                 or item.get("models") or item.get("discover")),
+                                 or item.get("models") or ((item.get("adapter") or {}).get("signin") or {}).get("listing")),
                 "quota": (state.get(item["id"]) or {}).get("quota") or None,
                 # How its models stand on tool calling: measured, inherited from the same model elsewhere (not yet shown), refused.
                 "tools": (state.get(item["id"]) or {}).get("tools") or None,

@@ -123,14 +123,15 @@ def test_the_listing_keeps_chat_models_with_tools_the_account_may_use_and_their_
 
 def _registry_item():
     return {"id": "github_copilot", "allowance": "github_copilot", "class": "subscription",
-            "discover": "copilot", "api_base": "https://api.githubcopilot.com", "secret": False}
+            "adapter": {"signin": {"auth_provider": "github_copilot", "listing": "copilot_quota"}},
+            "api_base": "https://api.githubcopilot.com", "secret": False}
 
 
 @pytest.fixture
 def listed(pd, cq, monkeypatch, tmp_path):
     """provider-discover with the account faked at the two doors: the token file and the /models answer."""
     _write(cq, chat=200)
-    monkeypatch.setattr(pd, "copilot_module", lambda: cq)
+    monkeypatch.setattr(pd, "copilot_module", lambda name="copilot_quota": cq)
     monkeypatch.setattr(pd, "copilot_fetch", lambda quota: (PAYLOAD, "https://api.individual.githubcopilot.com"))
     monkeypatch.setattr(time, "time", lambda: NOW)
     (tmp_path / "model-catalog.json").write_text(json.dumps({"models": {"nim": [{"id": "x"}]}}))
@@ -169,12 +170,12 @@ def test_merge_fills_blanks_without_replacing_a_measurement(listed, tmp_path):
     assert kimi["premium_multiplier"] == 1.5 and kimi["tool_call"] is True
 
 
-def test_a_provider_the_registry_marks_discover_copilot_is_asked_with_all(pd):
+def test_a_provider_whose_registry_sign_in_names_a_listing_is_asked_through_its_account(pd):
     registry = json.load(open(os.path.join(conftest.REPO_ROOT, "docs", "providers-registry.json"), encoding="utf-8"))
     copilot = [item for item in registry["providers"] if item["id"] == "github_copilot"][0]
-    assert copilot["discover"] == "copilot" and copilot["secret"] is False
+    assert "discover" not in copilot and copilot["adapter"]["signin"]["listing"] == "copilot_quota" and copilot["secret"] is False
     live = json.load(open(os.path.join(LITELLM, "providers-registry.json"), encoding="utf-8"))
-    assert [i for i in live["providers"] if i["id"] == "github_copilot"][0]["discover"] == "copilot"
+    assert [i for i in live["providers"] if i["id"] == "github_copilot"][0]["adapter"]["signin"]["listing"] == "copilot_quota"
 
 
 # ---------------------------------------------------------------------------- nothing written down in policy

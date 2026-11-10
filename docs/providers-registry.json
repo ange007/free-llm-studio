@@ -1994,6 +1994,7 @@
     },
     "signin": {
      "auth_provider": "github_copilot",
+     "listing": "copilot_quota",
      "verbs": {
       "start": "copilot-login",
       "forget": "copilot-forget",
@@ -2007,7 +2008,6 @@
    "limits_doc": "https://docs.github.com/en/copilot",
    "why": "a connected account, not a key: the device flow signs in and the plan decides what answers. Our own editor subscription is already paid for, which makes this the cheapest paid capacity we could add",
    "allowance": "github_copilot",
-   "discover": "copilot",
    "class": "subscription",
    "limits": {
     "source": "a seat, not a rate: the plan's own premium-request counter is the limit"

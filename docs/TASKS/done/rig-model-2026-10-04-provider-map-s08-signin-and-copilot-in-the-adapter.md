@@ -1,9 +1,10 @@
 ---
 id: rig-model-2026-10-04-provider-map-s08-signin-and-copilot-in-the-adapter
+status: done
+resolved_on: 2026-11-10
 project: free-llm-studio
 source: measurement
 severity: normal
-status: proposed
 depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates]
 evidence:
   - "docs/research/2026-10-04-provider-specific-code-audit.md rows 6, 26, 54, 55: SIGNIN_AUTH_PROVIDER and the sign-in verbs are written out in provider-apply:55, provider-state:389, review-server:1723, rig-api:111 and rig-run:82 (71179be (archive: «rig-panel-75: sign-in contract for github_copilot and chatgpt») rig-panel-75)."
@@ -37,3 +38,8 @@ the lock is `signin-start-<provider>.lock`), and `rig-api` builds its exact-matc
 is registry data alone (tests/test_signin_table_is_the_registrys.py runs rig-run against a stub helper). `grep -i copilot` over
 devtools-stacks/litellm and host-scripts leaves the helper's own name (`copilot-signin`) and comments. The `discover: copilot` keyword is read
 only by the core's `provider-discover`; it moves with `free-llm-core-2026-11-10-the-core-tools-write-through-filestore`.
+
+## Outcome, the rest (2026-11-10)
+
+The core's `provider-discover` no longer reads `discover: copilot`: the account path is taken when the registry entry's `adapter.signin` names a `listing` module
+(see free-llm-core-2026-11-10-the-core-tools-write-through-filestore). The panel's `listable` reads the same field. Slice done.

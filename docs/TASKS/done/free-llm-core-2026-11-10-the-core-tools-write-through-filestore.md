@@ -1,5 +1,7 @@
 ---
 id: free-llm-core-2026-11-10-the-core-tools-write-through-filestore
+status: done
+resolved_on: 2026-11-10
 project: free-llm-core
 source: operator
 severity: moderate
@@ -34,3 +36,12 @@ one test run, which does not run the core's own suite.
 - `model-plan-replay` (a scratch replay tree), `model-score`'s `/tmp` case file, `identity-shadow --json` (an output file the operator names),
   `litellm-local-fixes` (it patches the installed LiteLLM package) and `pkginstall.py` (the installer's release swap): they are no stores and
   keep their writes, with their reason in the studio's ratchet.
+
+## Outcome (2026-11-10)
+
+Done in the core (branch `feat/core-filestore`, three commits): the five whole-run locks and the two in `copilot-signin` are `filestore.try_lock`; `caller_classes`,
+`litellm-engine-watch` (mode 0640), `copilot-signin`'s state file, `model-catalog`'s cache and the planner's `config.yaml.proposed` (the live file's mode) are
+`atomic_write` / `write_json`; provider-apply's relay results are `write_json` and the poison corner `filestore.move`. `copilot-signin` keeps three direct
+writes (LiteLLM's two token files and its append-only poll.log). The grep of the acceptance prints nothing. `provider-discover` lists through the account when the
+registry's `adapter.signin` names a `listing` module (github_copilot: `copilot_quota`; openai_codex has a sign-in and no listing, so it is listed as its class says);
+the `discover: copilot` keyword is gone from the registry. Core test: `tests/core-writes-through-filestore.py`. Ratchet: core 57 -> 33, total 177 -> 153.
