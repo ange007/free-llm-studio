@@ -138,3 +138,16 @@ def test_the_stack_reads_the_generated_config_and_the_devtools_key_is_a_client()
     env = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "litellm", "hooks.env"), encoding="utf-8").read()
     line = next(l for l in env.splitlines() if l.startswith("CLIENT_CALLERS="))
     assert "devtools-opencode" in line.split("=", 1)[1].strip('"').split(",")
+
+
+def test_a_directory_docker_made_of_the_missing_config_is_replaced_by_the_file(monkeypatch, tmp_path):
+    mod = _ctl()
+    base = json.load(open(os.path.join(STACK, "opencode.json"), encoding="utf-8"))
+    (tmp_path / "opencode.json").write_text(json.dumps(base))
+    (tmp_path / "opencode.generated.json").mkdir()
+    monkeypatch.setattr(mod, "BASE", str(tmp_path / "opencode.json"))
+    monkeypatch.setattr(mod, "GENERATED", str(tmp_path / "opencode.generated.json"))
+    monkeypatch.setattr(mod, "held", lambda: {"FREE_LLM_URL": "http://gw", "FREE_LLM_KEY": "sk-x"})
+    monkeypatch.setattr(mod, "model_ids", lambda url, key, opener=None: None)      # the gateway silent, as in the ship that met it
+    assert mod.write_models() == (0, True)
+    assert os.path.isfile(mod.GENERATED) and "lane" in json.load(open(mod.GENERATED))["provider"]["free-llm"]["models"]

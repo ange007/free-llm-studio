@@ -108,6 +108,12 @@ def write_models():
     """Write GENERATED from BASE and the gateway's list. Returns (code, changed): 0 with the file in place (a gateway that did not answer keeps the
     file it has, or the base's own short list on a first run)."""
     have = held()
+    if os.path.isdir(GENERATED):             # docker makes a directory of a bind-mount source that was missing when it started: a directory is no config
+        try:
+            os.rmdir(GENERATED)
+        except OSError as error:
+            print("models: %s is a directory and not empty: %s" % (GENERATED, str(error)[:80]))
+            return 8, False
     try:
         with open(BASE, encoding="utf-8") as fh:
             base = json.load(fh)
@@ -116,13 +122,13 @@ def write_models():
         return 7, False
     ids = model_ids(have.get("FREE_LLM_URL", ""), have.get("FREE_LLM_KEY", "")) if have.get("FREE_LLM_KEY") else None
     if ids is None:
-        if os.path.exists(GENERATED):
+        if os.path.isfile(GENERATED):
             print("models: kept the generated config as it is")
             return 0, False
         print("models: none from the gateway; the shipped list stands")
     conf = build_config(base, ids) if ids else base
     text = json.dumps(conf, indent=2) + chr(10)
-    before = open(GENERATED, encoding="utf-8").read() if os.path.exists(GENERATED) else None
+    before = open(GENERATED, encoding="utf-8").read() if os.path.isfile(GENERATED) else None
     if before == text:
         print("models: %d, unchanged" % len((conf["provider"]["free-llm"]["models"])))
         return 0, False
