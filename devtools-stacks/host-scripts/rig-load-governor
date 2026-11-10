@@ -122,7 +122,7 @@ def room_rows(config, places, taskfile, items):
         tags = item.get("tags") or {}
         status = str(item.get("execution_status") or "").lower()
         row = {"cid": str(item.get("id") or ""), "status": status, "task": str(tags.get("task") or ""),
-               "project": str(tags.get("project") or "").split(",")[0], "created": places.epoch(item.get("created_at")) or 0}
+               "project": str(tags.get("project") or tags.get("projects") or "").split(",")[0], "created": places.epoch(item.get("created_at")) or 0}
         if status in places.LANE_STATES and row["task"]:
             row["rank"] = severity_rank(config, taskfile, row["project"], row["task"])
         rows.append(row)
