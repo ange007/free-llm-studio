@@ -271,11 +271,14 @@ def _paid(tiers, lane):
 def _other_lanes(tiers, pool):
     """Gateway lanes outside `pool`, in gateway order, that a ROOM may be put on: `ladder.routable` (a plain lane name that is not the paid, last-chance or
     presiding lane - `lead` is refused to a room key by the gateway, LEAD_CALLERS), never a `-fbN` link of another, never a public name (`<account>:<model>`,
-    a deployment with no chain behind it). Measured 2026-11-10: rooms 955edbbf (`google:...`), ede67fab and c75d0f96 (`lead`) were started on such names."""
+    a deployment with no chain behind it), and only a lane with a chain (an `<alias>-fbN` link the gateway lists): a reviewer room asks the gateway to walk
+    its chain over readers (`reader_ask`), and a one-deployment group has nothing to walk to. Measured 2026-11-10: rooms 955edbbf (`google:...`), ede67fab and
+    c75d0f96 (`lead`) were started on such names, and 2afc9ece / 76261ab7 on `gemini36` (one rate-limited deployment, refused every minute)."""
+    aliases = [str(row.get("alias") or "") for row in (tiers or [])]
+    chained = {_ladder.base_lane(alias) for alias in aliases if _ladder.base_lane(alias) != alias}
     seen = []
-    for row in (tiers or []):
-        alias = str(row.get("alias") or "")
-        if alias and alias not in pool and alias not in seen and _ladder.base_lane(alias) == alias and _ladder.routable(alias) == alias:
+    for alias in aliases:
+        if alias and alias not in pool and alias not in seen and alias in chained and _ladder.routable(alias) == alias:
             seen.append(alias)
     return seen
 
