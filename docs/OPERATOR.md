@@ -2489,6 +2489,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   first room» step has a lane of its own - or `strong` carries a few calls - give it the planner's bars: `roles: {strong: {head_p95_max: 300, needs_calls_per_day: demand, short_quota: head}}`.
   The top-band models that can lead a room lane are still limited by volume (a room needs hundreds of calls a day).
 
+### Lane pools, the written lane order and a money ceiling's reset are the core's, published (2026-11-11)
+- Rule (owner, 2026-11-11: close every "decided in more than one place" spot): the rig names no lane list, no lane order and no reset clock of its own; it
+  reads what the core publishes. Task `docs/TASKS/proposed/free-llm-2026-11-11-the-core-publishes-lane-pools-written-order-and-ceiling-resets.md` holds the field list.
+- Lane pools: `guard.json` `lane_roles` (core `modelplan.lane_rules.publish_roles`, every planner run): `lane_roles.lanes.<lane>` carries `paid`, `paid_by_design`,
+  `steps`, `few_calls` and `pools` beside `client`/`shape`/`tools`; `lane_roles.pools` is `{pool: [lane, ...]}` in each pool's order - `work`, `start`,
+  `escalation`, `resolver`, `presiding`, `review`, `agent_review`, `static_review`, `paid_rung`, `last_resort`, and from the role fields `loop`, `client`,
+  `paid`, `paid_by_design`. The owner is core `lane_roles.POOLS` / `pools()`; `lead` is `paid: any` there.
+- Written lane order: `guard.json` `lane_order` = `{version, written, lanes: {lane: [{alias, provider, model}]}}`, head first, written by `model-plan`
+  after the config; `usage.json` `lead.queue` / `last_chance.queue` are the providers in that order (`place` 1 = the head's, `order` the policy's number).
+- A money ceiling's end: `providers-state.json` `providers.<id>.money_ceiling` = `{usd, resets_at, reset_label, day_zone}` (the provider's own day, core
+  `day_window`); the panel shows `reset_label`, never a "00:00 UTC" of its own.
+- The paid switch has one reading: core `lane_policy.paid_accounts(pol)` / `paid_switches(pol)`, right for a policy holding only `lanes:` (the live one).
+
 ### The author of a review round is who served the turns since the last round
 - Rule: `review_rounds_history[].author_model` is the served model with most successful calls of the room's key since the previous
   round landed (`independence.author_served`; all calls for a first round), and the round row carries `author_shares`. The reviewer
