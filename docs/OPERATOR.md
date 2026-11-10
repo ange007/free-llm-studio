@@ -976,6 +976,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
     armed again - cancelled and armed with a full window - before every host after the first and before litellm-reload; a re-arm that
     fails is said so (a crash from there could leave dispatch stopped) and the ship goes on. If the dead-man cannot be armed at the start
     the timer is not stopped and the ship stops (exit 6). To cancel by hand: `systemctl stop rig-ship-deadman-<sha8>.timer` on CT 109.
+  - **The library hold (2026-11-10).** A host step that runs a library installer (rigcore on CT 109, modelplan on LXC 104) holds, from
+    before its first write until the installer is done, every active timer on that host whose service runs a file naming the library -
+    read from the host's own unit list (`systemctl show -p ExecStart`, then `grep -I <library>`), never a hand list - behind its own
+    dead-man (`rig-ship-hold-<lib>-<sha8>`, 30 min), and starts them again after, failed or not. Why: at 06:41 UTC canvas-lane-follow
+    fired between the write of its new script and the rigcore install and failed on a name the new release adds. A hold that cannot arm
+    its dead-man stops nothing and the ship goes on unheld (journal `timers_hold` with `timers: null`). Tests:
+    `tests/test_rig_ship_holds_library_timers.py`. To release by hand: `systemctl start <timers>` then
+    `systemctl stop rig-ship-hold-<lib>-<sha8>.timer`.
   - **A dead ship's timer.** The next ship starts `rig-autodispatch.timer` only while the dead ship's dead-man is still `waiting`
     (nothing has started dispatch since; the dead-man is cancelled after); if it has fired (it started dispatch) or is gone, the timer is
     left alone - someone may have stopped it on purpose - and the dead-man is removed. A stop script of the dead ship still running on
