@@ -79,6 +79,10 @@ class ScriptedTr:
             self.clock += timeout
         if script == "date +%s":
             return 0, "1700000000\n"
+        if "echo HELD" in script:                                          # the library hold of a host's step (its own dead-man)
+            return f.get("hold", 0), f.get("held", "HELD lib-user.timer\n")
+        if "echo RELEASED" in script:
+            return f.get("release", 0), "RELEASED\n" if not f.get("release") else "FAILED start lib-user.timer\n"
         if "SubState" in script:                                           # a later ship's look at the timer a dead ship left
             return (0 if "FAILED" not in f.get("recover", "") else 1), f.get("recover", "RESTARTED\n")
         if "REARMED" in script:

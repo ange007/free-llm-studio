@@ -37,6 +37,10 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
               restarted unless `--restart-units` is given; then each changed .service that is active with
               Type=simple (a daemon, not a timer's oneshot) is restarted once and named. litellm.service is never
               restarted that way - it goes through litellm-reload.
+              A host step that runs a library installer (rigcore on CT 109, modelplan on LXC 104) HOLDS, from before its first write
+              until the installer is done, every active timer on that host whose service runs a file naming the library - read from the
+              host's unit list, never a hand list (rigship_journal.script_timers_hold) - behind its own dead-man (rig-ship-hold-<lib>-<sha8>,
+              30 min), and starts them again after, failed or not: no timer runs new scripts on the old release or the other way round.
   4 verify    a table (target, old md5 -> new md5 == source md5), Tracebacks in the studio-bridge and review-server
               logs since the ship started, the panel's /api/now HTTP code, the gateway's liveliness.
   5 record    `git branch -f installed <sha>`, push it to origin, `git reset --mixed installed` in the main
@@ -2686,10 +2690,34 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
     written = []
     touched_109 = "109" in hosts
     deadman = j.deadman_unit(sha)
+    held = {}                                                     # host -> (hold dead-man, [timers]) while a library step runs
 
     def jlog(event, **info):
         if journal:
             journal.add(event, **info)
+
+    def hold(host, library):
+        """Before a host's writes when its step installs a library release: hold every timer whose script names the library (one rule,
+        read from the host's units), so none runs new scripts on the old release or the other way round (2026-11-10 06:41 canvas-lane-follow)."""
+        unit = j.hold_unit(sha, library)
+        rc, out = tr.run(host, j.script_timers_hold(library, unit, skip=(AUTODISPATCH_TIMER,)), timeout=120)
+        timers = j.parse_held(out) if rc == 0 else None
+        jlog("timers_hold", host=host, library=library, deadman=unit, timers=timers)
+        if timers is None:
+            say("  %s: could not hold the %s timers (%s) - the step goes on unheld" % (host, library, out.strip()[-120:]))
+        elif timers:
+            held[host] = (unit, timers)
+            say("  %s: held %d timer(s) naming %s until its release is in (dead-man %s): %s" % (host, len(timers), library, unit, " ".join(timers)))
+
+    def release(host):
+        unit, timers = held.pop(host, (None, None))
+        if not timers:
+            return
+        rc, out = tr.run(host, j.script_timers_release(timers, unit), timeout=120)
+        ok = rc == 0 and "RELEASED" in out
+        jlog("timers_release", host=host, deadman=unit, timers=timers, ok=ok)
+        say("  %s: %d held timer(s) %s" % (host, len(timers), "started again" if ok else "NOT all started (%s) - the dead-man %s starts them"
+                                           % (out.strip()[-120:], unit)))
 
     def rearm(why):
         """A full window again from now (the steps of one ship add up to more than one: writes 300 s a host, modelplan 600, rigcore 900,
@@ -2725,6 +2753,8 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
             installer = "modelplan" if host == "104" and "modelplan" in plan.installers else ("rigcore" if host == "109" and "rigcore" in plan.installers else None)
             jlog("host_begin", host=host, installer=installer, stage=stage_dir(sha),
                  targets=[{"path": p, "live": l, "created": state[(host, l)] == "new", "md5": md5_of(new_blob.get(p))} for p, l, _m in wl])
+            if installer:
+                hold(host, installer)
             stamp, wrote = None, []
             if wl:
                 scr = script_write(sha, [(p, l, m) for p, l, m in wl])
@@ -2760,6 +2790,7 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                     jlog("host_end", host=host, outcome="installer-failed", wrote=wrote, stamp=stamp)
                     failed = True
                     break
+            release(host)
             jlog("host_end", host=host, outcome="ok", wrote=wrote, stamp=stamp)
         for stack in sorted({b.stack for b in baked if b.sync}) if not failed else []:
             # G1: the build context holds the new file now; the rebuild of the service that COPYs it is the install (baked-files quiesces
@@ -2804,6 +2835,8 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                 say("  key pair: %s" % text)
                 failed = failed or not ok
     finally:
+        for host in list(held):                                    # a failed step: its timers run again on what is there (as before the hold)
+            release(host)
         if stopped:
             rc, out = tr.run("109", j.script_timer_start(AUTODISPATCH_TIMER, deadman), timeout=60)
             jlog("timer_start", timer=AUTODISPATCH_TIMER, deadman=deadman, started=rc == 0 and "RESTARTED" in out)

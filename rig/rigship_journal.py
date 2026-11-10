@@ -5,7 +5,8 @@ against HEAD too (a helper the tool imports is as trusted as the tool), so it is
 
 State directory: $RIG_SHIP_STATE_DIR, else ~/.local/state/rig-ship (the operator's WSL, never a MEGA-synced tree):
   ship.lock       flock(2) held for the whole of a ship; the OS drops it when the process dies, so a held lock is a LIVE ship
-  journal.jsonl   append-only, one JSON object per line, fsynced: begin / phase / host_begin / host_end / timer_stop / timer_start / end
+  journal.jsonl   append-only, one JSON object per line, fsynced: begin / phase / host_begin / host_end / timer_stop / timer_start /
+                  timers_hold / timers_release / end
 
 A ship that has a `begin` and no `end` while nobody holds the lock is DEAD (killed, WSL crashed): the next ship names it, closes it
 and carries its files into the drift check (pending_ships).
@@ -304,6 +305,45 @@ def script_timer_recover(timer, unit):
             "  systemctl stop \"$U.timer\" 2>/dev/null; systemctl reset-failed \"$U.timer\" \"$U.service\" 2>/dev/null\n"
             "  echo \"LEFT-ALONE dead-man was ${st:-gone}\"\n"
             "fi\n" % (shlex.quote(timer), shlex.quote(unit)))
+
+
+# ---- the library hold: no timer runs a half-shipped host -------------------------------------------------------
+
+def hold_unit(sha, library):
+    return "rig-ship-hold-%s-%s" % (re.sub(r"[^a-z0-9]", "", library.lower()), re.sub(r"[^0-9a-f]", "", sha[:8]))
+
+
+def script_timers_hold(library, unit, skip=(), minutes=DEADMAN_MINUTES):
+    """Hold, for a host's step that installs `library` (its writes and its installer), every active timer whose service runs a file naming
+    `library` - read from the host's unit list, never a hand list. A dead-man (transient timer `unit`) starts them all again after `minutes`
+    if this ship dies. Prints `HELD <timer>...` (possibly none) or FAILED (dead-man not armed: nothing was stopped, the ship goes on unheld)."""
+    return ("L=%s\nU=%s\nSKIP=%s\nheld=\n"
+            "for t in $(systemctl list-units --type=timer --state=active --no-legend --plain 2>/dev/null | awk '{print $1}'); do\n"
+            "  case \" $SKIP \" in *\" $t \"*) continue;; esac\n"
+            "  case \"$t\" in rig-ship-*) continue;; esac\n"
+            "  s=$(systemctl show -p Unit --value \"$t\" 2>/dev/null); [ -n \"$s\" ] || continue\n"
+            "  for f in $(systemctl show -p ExecStart --value \"$s\" 2>/dev/null | grep -o '/[^ ;]*' | sort -u); do\n"
+            "    if [ -f \"$f\" ] && grep -Iqs -e \"$L\" \"$f\"; then held=\"$held $t\"; break; fi\n"
+            "  done\n"
+            "done\n"
+            "[ -n \"$held\" ] || { echo HELD; exit 0; }\n"
+            "systemd-run --quiet --on-active=%dmin --unit=\"$U\" systemctl start $held || { echo 'FAILED hold dead-man not armed'; exit 1; }\n"
+            "systemctl stop $held; echo \"HELD$held\"\n") % (shlex.quote(library), shlex.quote(unit), shlex.quote(" ".join(skip)), int(minutes))
+
+
+def script_timers_release(timers, unit):
+    """Start the held timers again; only when every one is active cancel the hold's dead-man. Prints RELEASED or `FAILED start <timer>...`."""
+    return ("U=%s\nT=%s\n"
+            "systemctl start $T 2>/dev/null; bad=\n"
+            "for t in $T; do [ \"$(systemctl is-active \"$t\")\" = active ] || bad=\"$bad $t\"; done\n"
+            "if [ -z \"$bad\" ]; then systemctl stop \"$U.timer\" 2>/dev/null; systemctl reset-failed \"$U.service\" 2>/dev/null; echo RELEASED\n"
+            "else echo \"FAILED start$bad\"; exit 1; fi\n") % (shlex.quote(unit), shlex.quote(" ".join(timers)))
+
+
+def parse_held(out):
+    """The timers a hold script stopped -> list, or None when it held nothing because it failed."""
+    line = next((ln for ln in out.splitlines() if ln.startswith(("HELD", "FAILED"))), "")
+    return line.split()[1:] if line.startswith("HELD") else None
 
 
 # ---- the rollback commit ------------------------------------------------------------------------------------
