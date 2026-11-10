@@ -222,13 +222,14 @@ def test_a_row_is_free_on_a_stated_price_else_only_while_the_account_says_so(tmp
     monkeypatch.setattr(module.provider_map, "env_of", lambda name: "ACME_KEY")
     monkeypatch.setattr(module.provider_map, "is_local", lambda name, api_base=None: name == "ollama")
     free_accounts = {"nim"}
-    assert module.settled_free({"id": "m", "free": True}, "x", set()) is True
+    assert module.settled_free({"id": "m", "free": True}, "nim", set()) is True
+    assert module.settled_free({"id": "m", "free": True}, "x", set()) is False, "an account the registry does not know: unknown, never free"
     assert module.settled_free({"id": "m", "free": False}, "nim", free_accounts) is False, "a priced model stays priced on a free account"
     assert module.settled_free({"id": "m", "free": None}, "nim", free_accounts) is True, "no price + a free account"
     assert module.settled_free({"id": "m", "free": None}, "other", free_accounts) is False, "no price + nobody called it free: paid"
     assert module.settled_free({"id": "m", "free": None}, "ollama", set()) is True, "a local runtime costs no money"
     kinds = tmp_path / "not-etc-litellm" / "quota-state.json"
-    kinds.write_text(json.dumps({"kinds": {"ACME_KEY|m": {"kind": "paid", "at": 1_800_000_000.0}}}))
+    kinds.write_text(json.dumps({"kinds": {"NVIDIA_NIM_API_KEY|m": {"kind": "paid", "at": 1_800_000_000.0}}}))      # the account's own key (`key_slots`)
     module.QUOTA_KINDS.clear()
     monkeypatch.setenv("QUOTA_STATE_FILE", str(kinds))
     assert module.settled_free({"id": "m", "free": None}, "nim", free_accounts, now=1_800_000_100.0) is False, \

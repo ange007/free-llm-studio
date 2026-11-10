@@ -87,7 +87,10 @@ def test_a_subscriptions_models_are_routed_while_its_switch_is_on_and_dropped_wh
 
 def test_a_prepaid_row_is_of_the_priced_class_and_a_stated_zero_is_free(tmp_path):
     module = conftest.load_model_plan(tmp_path)
-    prepaid = {"free": True, "_prepaid": True}
-    assert module.free_class(prepaid) is False and module.free_class({"free": True}) is True and module.free_class({"free": False}) is False
+    # Since 2026-11-10 both read `identity.price_class` of the row, so a row names its account (a row of nobody is `unknown`, never free).
+    prepaid = {"provider": "nim", "id": "m", "free": True, "_prepaid": True}
+    assert module.free_class(prepaid) is False and module.free_class({"provider": "nim", "id": "m", "free": True}) is True
+    assert module.free_class({"provider": "nim", "id": "m", "free": False}) is False and module.free_class({"free": True}) is False
     lc = conftest._load_module_from_path(os.path.join(conftest.REPO_ROOT, "core", "litellm", "last_chance.py"), "lc_prepaid", {})
-    assert lc.row_is_free(prepaid) is False and lc.row_is_free({"free": True}) is True and lc.row_is_free({"id": "x:free"}) is True
+    assert lc.row_is_free(prepaid) is False and lc.row_is_free({"provider": "nim", "id": "m", "free": True}) is True
+    assert lc.row_is_free({"provider": "nim", "id": "x:free"}) is True, "a free band's tag is free at any account (registry data)"

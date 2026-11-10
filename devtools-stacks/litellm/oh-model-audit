@@ -10,7 +10,6 @@ Run on the proxy host, where the provider keys live. Output is a report on stdou
 """
 import json
 import os
-import re
 import subprocess
 import sys
 import urllib.error
@@ -21,6 +20,8 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import gateway_store                                               # noqa: E402  (the one door to the snapshot)
+import provider_map                                                # noqa: E402  (which accounts list, where and with which key; which account a route is)
+import listing_price                                               # noqa: E402  (how a listing reads: one reader; provider_map put the library on the path)
 
 ENV = "/etc/litellm/.env"
 CONFIG = "/etc/litellm/config.yaml"
@@ -45,90 +46,41 @@ def get(url, headers=()):
         return {"__error": str(e)[:80]}
 
 
-def nim():
-    k = key("NVIDIA_NIM_API_KEY")
-    d = get("https://integrate.api.nvidia.com/v1/models",
-            {"Authorization": "Bearer " + k}) if k else {"__error": "no key"}
-    if d.get("__error"):
-        return None, d["__error"]
-    return sorted(m.get("id", "") for m in d.get("data", [])), None
-
-
-def openrouter_all():
-    """Every OpenRouter model. Config validation needs the paid ones too — we use them on purpose."""
-    d = get("https://openrouter.ai/api/v1/models")
-    if d.get("__error"):
-        return None, d["__error"]
-    return sorted(m.get("id", "") for m in d.get("data", [])), None
-
-
-def google():
-    k = key("GEMINI_API_KEY")
-    if not k:
+def listed(basket):
+    """`(sorted ids, error)` of what account `basket` lists today, read as its registry entry describes the listing (`provider_map.listing`,
+    `listing_price.listed_items`): the same reading the catalogue makes, no parser of one provider here."""
+    entry = provider_map.entry_of(basket) or {}
+    request = provider_map.listing_request(basket, key((entry.get("env") or [""])[0]))
+    if request is None:
         return None, "no key"
-    d = get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=" + k)
+    d = get(*request)
     if d.get("__error"):
         return None, d["__error"]
-    out = []
-    for m in d.get("models", []):
-        methods = m.get("supportedGenerationMethods") or []
-        if "generateContent" in methods or "predict" in methods:
-            out.append(m.get("name", "").replace("models/", ""))
-    return sorted(out), None
+    items = listing_price.listed_items(d, provider_map.listing(basket))
+    if items is None:
+        return None, "the listing is no list of models"
+    return sorted(mid for mid, _item in items), None
 
 
-def mistral():
-    k = key("MISTRAL_API_KEY")
-    if not k:
-        return None, "no key"
-    d = get("https://api.mistral.ai/v1/models", {"Authorization": "Bearer " + k})
-    if d.get("__error"):
-        return None, d["__error"]
-    return sorted(m.get("id", "") for m in d.get("data", [])), None
-
-
-def groq():
-    k = key("GROQ_API_KEY")
-    if not k:
-        return None, "no key"
-    d = get("https://api.groq.com/openai/v1/models", {"Authorization": "Bearer " + k})
-    if d.get("__error"):
-        return None, d["__error"]
-    return sorted(m.get("id", "") for m in d.get("data", [])), None
-
-
-PROVIDERS = {"nim": nim, "openrouter": openrouter_all,
-             "google": google, "mistral": mistral, "groq": groq}
+def providers():
+    """`{basket: lister}` for every account whose listing the registry describes (`adapter.listing`); a plan read from its own catalogue
+    (`adapter.catalog` alone) is the catalogue's business, not this audit's."""
+    return {basket: (lambda b=basket: listed(b)) for basket in provider_map.listed_accounts()
+            if isinstance(((provider_map.entry_of(basket) or {}).get("adapter") or {}).get("listing"), dict)}
 
 
 def configured_models():
-    """(alias, provider-side model id) pairs from our config."""
+    """`(alias, account, provider-side model id)` of every deployment of our config: the account its endpoint and route prove
+    (`provider_map.basket_of_params`), the id it is asked for (`provider_map.upstream_id`)."""
+    import yaml
+    with open(CONFIG, encoding="utf-8") as handle:
+        cfg = yaml.safe_load(handle) or {}
     out = []
-    alias = None
-    for line in open(CONFIG, encoding="utf-8"):
-        m = re.match(r"^- model_name: (\S+)", line)
-        if m:
-            alias = m.group(1)
-            continue
-        m = re.match(r"^\s+model: (\S+)", line)
-        if m and alias:
-            out.append((alias, m.group(1)))
-            alias = None
+    for entry in cfg.get("model_list") or []:
+        params = (entry or {}).get("litellm_params") or {}
+        if params.get("model"):
+            out.append((str(entry.get("model_name")), provider_map.basket_of_params(params), provider_map.upstream_id(params)))
     return out
-
-
-def provider_of(model_ref):
-    if model_ref.startswith("openrouter/"):
-        return "openrouter", model_ref.split("/", 1)[1]
-    if model_ref.startswith("nvidia_nim/"):
-        return "nim", model_ref.split("/", 1)[1]
-    if model_ref.startswith("gemini/"):
-        return "google", model_ref.split("/", 1)[1]
-    if model_ref.startswith("mistral/"):
-        return "mistral", model_ref.split("/", 1)[1]
-    if model_ref.startswith("groq/"):
-        return "groq", model_ref.split("/", 1)[1]
-    return None, model_ref
 
 
 def main():
@@ -137,7 +89,7 @@ def main():
     current, problems = {}, []
     print("# Model audit")
     print()
-    for name, fn in PROVIDERS.items():
+    for name, fn in providers().items():
         models, err = fn()
         if err:
             problems.append("%s: %s" % (name, err))
@@ -158,14 +110,13 @@ def main():
 
     print("## Our config against reality")
     missing = []
-    for alias, ref in configured_models():
-        prov, mid = provider_of(ref)
+    for alias, prov, mid in configured_models():
         if not prov or prov not in current:
             continue
         pool = current[prov]
         # OpenRouter and Google list ids differently from how litellm addresses them
         if mid not in pool and not any(p.endswith(mid) or mid.endswith(p) for p in pool):
-            missing.append("%s -> %s (%s)" % (alias, ref, prov))
+            missing.append("%s -> %s (%s)" % (alias, mid, prov))
     if missing:
         print("  ⚠️ the provider no longer has:")
         for m in missing:

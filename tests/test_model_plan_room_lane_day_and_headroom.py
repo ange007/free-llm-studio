@@ -181,15 +181,15 @@ def test_a_quiet_half_hour_does_not_take_evidence_away_for_the_horizon(tmp_path,
     now = _time.time()
     old, ancient = _row("groq", "old", 70.0, 5000), _row("groq", "ancient", 70.0, 5000)
     with open(module.answer_seen_path(), "w", encoding="utf-8") as fh:
-        json.dump({"routes": {module._route_of(quiet): now - 3600, module._route_of(old): now - 30 * 3600,
-                              module._route_of(ancient): now - 50 * 3600}}, fh)
+        json.dump({"routes": {module._route(quiet): now - 3600, module._route(old): now - 30 * 3600,
+                              module._route(ancient): now - 50 * 3600}}, fh)      # the answer-seen store is keyed by the route as written
     assert module.answer_evidence(quiet, pol, now), "seen answering an hour ago stands for the 24 h horizon"
     assert module.answer_evidence(old, pol, now) == "", "thirty hours ago does not"
     module.write_answer_seen([busy], pol, now)
     seen = json.load(open(module.answer_seen_path()))["routes"]
-    assert module._route_of(busy) in seen, seen
-    assert module._route_of(quiet) in seen, "an earlier sighting is kept"
-    assert module._route_of(old) in seen and module._route_of(ancient) not in seen, "dropped only past twice the horizon"
+    assert module._route(busy) in seen, seen
+    assert module._route(quiet) in seen, "an earlier sighting is kept"
+    assert module._route(old) in seen and module._route(ancient) not in seen, "dropped only past twice the horizon"
     capsys.readouterr()
 
 

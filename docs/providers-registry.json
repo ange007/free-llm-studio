@@ -166,7 +166,10 @@
     "openai-compatible"
    ],
    "route": "from_litellm",
-   "route_source": "derived 2026-09-14 from LiteLLM's model map; `provider-audit` re-checks it against the installed package on the gateway"
+   "route_source": "derived 2026-09-14 from LiteLLM's model map; `provider-audit` re-checks it against the installed package on the gateway",
+   "adapter": {
+    "listing": {}
+   }
   },
   {
    "id": "openrouter",
@@ -222,7 +225,10 @@
       }
      ]
     },
-    "key_check": "https://openrouter.ai/api/v1/auth/key"
+    "key_check": "https://openrouter.ai/api/v1/auth/key",
+    "listing": {
+     "auth": "none"
+    }
    },
    "api_base": "https://openrouter.ai/api/v1",
    "free": true,
@@ -284,7 +290,22 @@
      "free": "free[_-]?tier",
      "paid": "paid[_-]?tier"
     },
-    "openai_base": "https://generativelanguage.googleapis.com/v1beta/openai"
+    "openai_base": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "listing": {
+     "url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+     "auth": "query",
+     "key_param": "key",
+     "root": "models",
+     "id": "name",
+     "strip": "models/",
+     "context": "inputTokenLimit",
+     "methods": {
+      "field": "supportedGenerationMethods",
+      "any": [
+       "generateContent"
+      ]
+     }
+    }
    },
    "free": true,
    "installed": true,
@@ -355,6 +376,9 @@
      "prompt_cache_key": "room",
      "empty_assistant_turn": "fix",
      "source": "measured on the gateway against api.mistral.ai, 2026-10-03: a stable prefix hit 0-20% of the cache without prompt_cache_key and 99% with the room id as the key; an assistant turn with neither text nor a tool call answers 400 (content \"\", null, or \"\" with tool_calls []), a single space answers 200"
+    },
+    "listing": {
+     "context": "max_context_length"
     }
    },
    "api_base": "https://api.mistral.ai/v1",
@@ -407,7 +431,14 @@
     "openai-compatible"
    ],
    "route": "from_litellm",
-   "route_source": "derived 2026-09-14 from LiteLLM's model map; `provider-audit` re-checks it against the installed package on the gateway"
+   "route_source": "derived 2026-09-14 from LiteLLM's model map; `provider-audit` re-checks it against the installed package on the gateway",
+   "adapter": {
+    "listing": {
+     "context": "context_window",
+     "prices": false,
+     "prices_why": "its listing prints the paid tier's price on every model (measured 2026-11-10); the free account's terms are the registry's"
+    }
+   }
   },
   {
    "id": "ollama",

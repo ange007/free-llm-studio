@@ -222,7 +222,7 @@ def dash_providers():
         # pending device code, whose whole life is fifteen minutes, was reported through a two-minute
         # pipe. One cheap call each, short timeout, and the file underneath as the fallback.
         signin_live, signin_via, signin_why = {}, {}, {}
-        for signin_id in _legacy_panel.SIGNIN_AUTH_PROVIDER:
+        for signin_id in _carried.signin_providers(registry):
             code, body, why = _legacy_panel.rig_api("status", signin_id, timeout=8)
             if code == 200 and body.get("ok"):
                 signin_live[signin_id] = {
@@ -401,7 +401,7 @@ def dash_providers():
             # And the live answer over the top of it, where there is one. The state, the key and the note
             # are recomputed from it with the same mapping `provider-state` uses when it writes the file,
             # so the pill on the card cannot disagree with itself depending on which source answered.
-            if item["id"] in _legacy_panel.SIGNIN_AUTH_PROVIDER:
+            if item["id"] in _carried.signin_providers(registry):
                 row["signin_via"] = signin_via.get(item["id"], "")
                 row["signin_why"] = signin_why.get(item["id"], "")
             fresh = signin_live.get(item["id"])

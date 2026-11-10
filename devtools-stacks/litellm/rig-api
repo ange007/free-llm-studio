@@ -48,7 +48,7 @@ Request and response, in full:
 
     POST /signin
     X-Rig-Api-Token: <the token>
-    {"action": "start" | "status" | "forget", "provider": "github_copilot" | "chatgpt"}
+    {"action": "start" | "status" | "forget", "provider": <an auth provider the registry signs in: adapter.signin>}
 
     200 {"ok": true, "served_by": "rig-api", "provider": ..., "state": ..., "user_code": ...}
     401 {"ok": false, "error": "unauthorized"}          no token, or the wrong one
@@ -90,19 +90,28 @@ HEADER = "X-Rig-Api-Token"
 # API path and the relay fallback behave identically rather than nearly identically.
 DISPATCH = os.environ.get("RIG_API_DISPATCH", "/usr/local/bin/rig-run")
 
-# Every command line this process can produce, written out. Not a template, not a join, not a mapping
-# applied to caller input - six constants, selected by exact-match lookup. `copilot-login` is `rig-run`'s
-# own name for `copilot-signin start`; naming it here rather than deriving it is deliberate, because
-# deriving it is precisely the bug rig-panel-75 shipped (`copilot-login` was sent to a tool that only
-# knows `start`).
-COMMANDS = {
-    ("start", "github_copilot"):  [DISPATCH, "copilot-login", "github_copilot"],
-    ("start", "chatgpt"):         [DISPATCH, "copilot-login", "chatgpt"],
-    ("status", "github_copilot"): [DISPATCH, "copilot-status", "github_copilot"],
-    ("status", "chatgpt"):        [DISPATCH, "copilot-status", "chatgpt"],
-    ("forget", "github_copilot"): [DISPATCH, "copilot-forget", "github_copilot"],
-    ("forget", "chatgpt"):        [DISPATCH, "copilot-forget", "chatgpt"],
-}
+# `rig-run`'s own verb for each action, written out: `copilot-login` is its name for `copilot-signin start`; naming it here rather than deriving it
+# from the action is deliberate, because deriving it is precisely the bug rig-panel-75 shipped (`copilot-login` was sent to a tool that only knows
+# `start`).
+RUN_VERBS = {"start": "copilot-login", "status": "copilot-status", "forget": "copilot-forget"}
+
+
+def signin_accounts():
+    """The auth providers of every account the registry connects by a sign-in (`provider_map.signin`: `adapter.signin.auth_provider`), sorted;
+    () when the registry cannot be read (then nothing is allowed). The provider names are registry data, never written here."""
+    for base in ("/usr/local/lib/free-llm", "/etc/litellm", os.path.join(os.path.dirname(os.path.abspath(__file__)))):
+        if os.path.isfile(os.path.join(base, "provider_map.py")) and base not in sys.path:
+            sys.path.insert(0, base)
+    try:
+        import provider_map
+        return tuple(sorted({provider_map.signin(entry).get("auth_provider") for entry in provider_map.load().entries} - {None, ""}))
+    except Exception:                                              # noqa: BLE001 - no registry is no sign-in, never a guessed one
+        return ()
+
+
+# Every command line this process can produce: an exact-match lookup of (action, auth provider), the provider one the registry names. Not a
+# template and not a join applied to caller input - the table is built once at start, from data the caller does not touch.
+COMMANDS = {(action, account): [DISPATCH, verb, account] for account in signin_accounts() for action, verb in RUN_VERBS.items()}
 
 # `start` requests a device code over the network before it answers; the other two read and delete local
 # files. Both are well under systemd's own patience and under the panel's.

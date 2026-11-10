@@ -822,11 +822,6 @@ RIG_API = (rigconf.get("RIG_API_URL", "")
 # panel that held only the master key would have nothing to offer it.
 RIG_API_TOKEN_FILE = os.environ.get("RIG_API_TOKEN_FILE", "/var/lib/review-server/rig-api-token")
 
-# The registry id on the left, the name `copilot-signin` and `rig-api` know it by on the right. The same
-# pair `provider-audit`, `provider-apply` and `provider-state` each carry; repeated rather than imported
-# for the same reason they repeat it, and `vertex` is deliberately absent - it carries
-# `auth: connected_account` in the registry too but is a service-account file to place, not a flow.
-SIGNIN_AUTH_PROVIDER = {"github_copilot": "github_copilot", "openai_codex": "chatgpt"}
 
 
 def rig_api_token():
@@ -841,7 +836,9 @@ def rig_api(action, provider, timeout=50):
     because the whole point of keeping the relay as a fallback is that a failure stays visible instead of
     turning into a silent two-minute wait.
     """
-    auth_provider = SIGNIN_AUTH_PROVIDER.get(str(provider))
+    # The name `copilot-signin` and `rig-api` know the account by: the registry's `adapter.signin.auth_provider` (the carried copy, one table).
+    import rigcore.panel.carried_registry as _carried
+    auth_provider = _carried.signin_providers(_carried.read_carried(REGISTRY_FILE)[0]).get(str(provider))
     if not auth_provider:
         return 0, {}, "`%s` has no device-code sign-in" % str(provider)[:40]
     token = rig_api_token()

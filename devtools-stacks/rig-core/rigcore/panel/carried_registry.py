@@ -42,6 +42,17 @@ def read_carried(path):
     return value, ""
 
 
+def signin_providers(registry):
+    """`{registry id: auth provider}` of every account that is connected by a sign-in, not keyed (`adapter.signin.auth_provider`, the core's
+    `provider_map.signin`): the one sign-in table, read from the registry - a second sign-in provider is registry data alone."""
+    out = {}
+    for entry in (registry or {}).get("providers") or []:
+        flow = ((entry.get("adapter") or {}).get("signin") if isinstance(entry, dict) and isinstance(entry.get("adapter"), dict) else None) or {}
+        if isinstance(flow, dict) and flow.get("auth_provider") and entry.get("id"):
+            out[str(entry["id"])] = str(flow["auth_provider"])
+    return out
+
+
 def registry_warning(registry, now):
     """A sentence when the carried copy is older than a day by its own `_written` stamp (the gateway's publisher, or the carrier, has stopped: what is shown
     is the registry of that day), or "" - also when the copy carries no stamp (published before the stamp existed)."""

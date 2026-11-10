@@ -90,3 +90,19 @@ def test_a_room_that_may_still_be_working_is_no_failure_of_its_routes_yet(tmp_pa
     cell = out["lane_routes"]["code"]["p/m"]
     assert (cell["rooms"], cell["merged_rooms"]) == (3, 1)           # the merged one, the old unmerged one, and the one with no call time on record
     assert out["settling_rooms"] == 1
+
+
+def test_a_call_is_filed_under_the_deployment_its_address_proves_not_the_route_string(tmp_path):
+    """C10 (core tests/store-keys-identity.py reads it): two providers serving one route string are two keys (`provider_map.store_key`), so the
+    planner never credits one provider with the other one's rooms; a call no address proves keeps the route as written (never a guess)."""
+    import provider_map
+    module = conftest.load_model_outcomes(tmp_path)
+    module.spend_deployment = lambda r: r["served"]
+    module.spend_time = lambda r: 1.0
+    route = provider_map.route_prefix("hetzner") + "Qwen/Qwen3.8-27B"
+    rows = [{"served": route, "base": provider_map.base_of("hetzner"), "group": "code", "in": 1, "out": 1, "ok": True},
+            {"served": route, "base": provider_map.base_of("modelscope"), "group": "code-fb1", "in": 1, "out": 1, "ok": True},
+            {"served": "p/x", "base": "", "group": "code", "in": 1, "out": 1, "ok": True}]
+    keys = [provider_map.store_key({"model": route, "api_base": provider_map.base_of(name)}) for name in ("hetzner", "modelscope")]
+    assert None not in keys and keys[0] != keys[1], keys
+    assert module.usage_entry_from_spend(rows)["routes"] == {"code": {keys[0]: 1, keys[1]: 1, "p/x": 1}}

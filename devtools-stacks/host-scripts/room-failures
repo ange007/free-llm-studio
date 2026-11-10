@@ -274,7 +274,7 @@ def spend_row(row):
     return {
         "t": when, "group": row.get("model_group") or row.get("model") or "",
         "served": row.get("model") or "", "in": int(row.get("prompt_tokens") or 0),
-        "mid": str(row.get("model_id") or ""), "host": host_of(row.get("api_base")),
+        "mid": str(row.get("model_id") or ""), "host": host_of(row.get("api_base")), "base": str(row.get("api_base") or ""),
         "out": int(row.get("completion_tokens") or 0),
         "ok": str(row.get("status") or "").lower() != "failure",
         "err": str(info.get("error_class") or "")[:60],

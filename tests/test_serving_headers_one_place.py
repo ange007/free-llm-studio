@@ -171,3 +171,77 @@ def test_only_the_one_table_names_the_session_header_or_file():
         if re.search(r"opencode-session|\"x-opencode-session\"|'x-opencode-session'", text):
             found.append(rel)
     assert found == ["provider_map.py", "session_header.py"], "the session header and file are named in provider_map.py (the fixed value) and session_header.py (the per-room one) only: %s" % found
+
+
+# ------------------------------------------------------------------------------ s05: the probes, with a recording opener
+
+def _tool(name, monkeypatch):
+    monkeypatch.syspath_prepend(LITELLM)
+    return conftest._load_module_from_path(conftest.gateway_file(name), name.replace("-", "_") + "_headers_under_test", {})
+
+
+def test_model_probe_sends_the_header_the_endpoint_requires_and_nothing_elsewhere(tool_probe, session, monkeypatch):
+    module = _tool("model-probe", monkeypatch)
+    monkeypatch.setattr(module, "ENDPOINTS", {"listed": (HOST_URL, "SOME_KEY"), "other": (OTHER_URL, "SOME_KEY")})
+    monkeypatch.setattr(module, "key", lambda name: "k-" + name)
+    monkeypatch.setattr(module, "_spent_note", lambda provider, model: "")
+    monkeypatch.setattr(module.tool_probe, "record_probe_spend", lambda *args, **kwargs: None)
+    seen = []
+    _recording_opener(monkeypatch, module, seen)
+    module.probe("listed", "m")
+    module.probe("other", "m")
+    assert [request.full_url for request in seen] == [HOST_URL, OTHER_URL]
+    assert _sent(seen[0])[HEADER] == "sess-42" and _sent(seen[0])["authorization"] == "Bearer k-SOME_KEY"
+    assert HEADER not in _sent(seen[1])
+
+
+def test_model_score_sends_the_header_the_endpoint_requires_and_nothing_elsewhere(session, monkeypatch):
+    module = _tool("model-score", monkeypatch)
+    monkeypatch.setattr(module, "endpoint_for", lambda provider: {"listed": (HOST_URL, "SOME_KEY"), "other": (OTHER_URL, "SOME_KEY")}.get(provider))
+    monkeypatch.setattr(module, "key", lambda name: "k-" + name)
+    monkeypatch.setattr(module, "_spent_note", lambda provider, model: "")
+    seen = []
+    _recording_opener(monkeypatch, module, seen)
+    assert module.ask("listed", "m", "how many?", 30)[2] is None
+    module.ask("other", "m", "how many?", 30)
+    assert _sent(seen[0])[HEADER] == "sess-42" and _sent(seen[0])["authorization"] == "Bearer k-SOME_KEY"
+    assert HEADER not in _sent(seen[1])
+
+
+def test_provider_state_sends_the_header_the_endpoint_requires_and_nothing_elsewhere(session, monkeypatch):
+    module = _tool("provider-state", monkeypatch)
+    monkeypatch.setattr(module.tool_probe, "record_probe_spend", lambda *args, **kwargs: None)
+    seen = []
+    _recording_opener(monkeypatch, module, seen)
+    ok, _note, refusal = module.ask_once("https://opencode.ai/zen/go/v1", "k", "m", "listed")
+    module.ask_once("https://api.example.test/v1", "k", "m", "other")
+    assert ok and refusal is None
+    assert _sent(seen[0])[HEADER] == "sess-42" and _sent(seen[0])["authorization"] == "Bearer k"
+    assert HEADER not in _sent(seen[1])
+
+
+# ------------------------------------------------------------------------------ s05: however a deployment entered the config
+
+def test_every_deployment_on_the_listed_host_carries_the_header_after_the_write_pass(session, monkeypatch):
+    """The `ox-alpha` case: a deployment written by hand into the config (and a head pinned in `providers.yaml`) never passes `as_entry`; the write's
+    last pass over the finished `model_list` (`rows.deployments_missing_serving_headers`, called by `write.assemble`) gives it the header. A header
+    that already has a value is left alone, a deployment of another host gets nothing."""
+    monkeypatch.syspath_prepend(LITELLM)
+    from modelplan import rows
+    base = "https://opencode.ai/inference/go/openai/v1"
+    cfg = {"model_list": [
+        {"model_name": "code", "litellm_params": {"model": "openai/generated", "api_base": base, "extra_headers": {HEADER: "sess-42"}}},
+        {"model_name": "code-fb1", "litellm_params": {"model": "openai/ox-alpha", "api_base": base}},                       # written by hand
+        {"model_name": "plan", "litellm_params": {"model": "openai/pinned", "api_base": base, "extra_headers": {HEADER: " "}}},   # a pin's empty copy
+        {"model_name": "plan-fb1", "litellm_params": {"model": "openai/kept", "api_base": base, "extra_headers": {HEADER: "the-owners"}}},
+        {"model_name": "fast", "litellm_params": {"model": "openai/elsewhere", "api_base": "https://api.example.test/v1"}}]}
+    said = []
+    fixed = rows.deployments_missing_serving_headers(cfg, speak=said.append)
+    by_name = {entry["model_name"]: entry["litellm_params"].get("extra_headers") or {} for entry in cfg["model_list"]}
+    assert sorted(name.split(" ")[0] for name in fixed) == ["code-fb1", "plan"], fixed
+    assert by_name["code-fb1"][HEADER] == "sess-42" and by_name["plan"][HEADER] == "sess-42" and by_name["code"][HEADER] == "sess-42"
+    assert by_name["plan-fb1"][HEADER] == "the-owners", "a header with a value is not overruled"
+    assert HEADER not in by_name["fast"]
+    assert said and "code-fb1" in said[0]
+    with open(conftest.gateway_file(os.path.join("modelplan", "write.py")), encoding="utf-8") as handle:
+        assert "_rows.deployments_missing_serving_headers(cfg)" in handle.read(), "the write runs the pass over every row it writes"

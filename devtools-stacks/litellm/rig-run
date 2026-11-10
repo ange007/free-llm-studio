@@ -32,9 +32,9 @@
 #      answer, so an on-demand press does not burn a fresh 13 provider calls for a fact already known.
 #
 # usage (as SSH_ORIGINAL_COMMAND):  rig-run check-now [--to CHAT[:THREAD]]
-#                                    rig-run copilot-login <github_copilot|chatgpt>
-#                                    rig-run copilot-status <github_copilot|chatgpt>
-#                                    rig-run copilot-forget <github_copilot|chatgpt>
+#                                    rig-run copilot-login <auth provider>   (one the registry signs in: adapter.signin)
+#                                    rig-run copilot-status <auth provider>   (one the registry signs in: adapter.signin)
+#                                    rig-run copilot-forget <auth provider>   (one the registry signs in: adapter.signin)
 #
 # The three copilot-* verbs (rig-panel-75) are the sign-in half of the two connected-account providers -
 # a GitHub/ChatGPT account has no key to paste, only a device-code flow LiteLLM's own installed package
@@ -78,10 +78,12 @@ case "$verb" in
   copilot-login|copilot-status|copilot-forget)
     provider="${1:-}"; shift || true
     [ $# -eq 0 ] || deny "unexpected argument after '$provider'"
-    case "$provider" in
-      github_copilot|chatgpt) ;;
-      *) deny "provider must be github_copilot or chatgpt, not '${provider:-}'" ;;
-    esac
+    # The accounts connected by a sign-in are the registry's (`adapter.signin.auth_provider`, read by `provider_map.signin`): no provider name
+    # here. The answer is a list of words compared one by one, never evaluated.
+    allowed="$(python3 -I -c 'import sys; sys.path[:0] = ["/usr/local/lib/free-llm", "/etc/litellm"]; import provider_map; print(" ".join(sorted({provider_map.signin(e).get("auth_provider") for e in provider_map.load().entries} - {None, ""})))' 2>/dev/null)"
+    known=0
+    for name in $allowed; do [ "$name" = "$provider" ] && known=1; done
+    [ "$known" = 1 ] || deny "provider must be one the registry signs in (${allowed:-none readable}), not '${provider:-}'"
     # `${verb#copilot-}` maps copilot-status -> status and copilot-forget -> forget correctly,
     # but copilot-login -> login, and copilot-signin only knows `start`. Named explicitly instead
     # of trusting the strip to happen to match on all three.

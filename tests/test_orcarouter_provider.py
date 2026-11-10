@@ -50,8 +50,8 @@ def test_the_entry_is_off_until_a_key_exists_and_is_metered_with_a_free_marker(e
 
 def test_the_free_ids_are_free_and_nothing_else_is(pm):
     for model in ("deepseek/deepseek-v4-flash-free", "deepseek/deepseek-v4-pro-free", "z-ai/glm-5.3-flash-free"):
-        assert pm.free_marked("orcarouter", model), model
-    assert not pm.free_marked("orcarouter", "deepseek/deepseek-v4-flash"), "dropping the suffix bills"
+        assert pm.row_price_class({"provider": "orcarouter", "id": model}) == ("free", "marker"), model
+    assert pm.row_price_class({"provider": "orcarouter", "id": "deepseek/deepseek-v4-flash"})[0] != "free", "dropping the suffix bills"
 
 
 def test_it_is_known_by_its_endpoint_prefix_and_key_everywhere(pm):

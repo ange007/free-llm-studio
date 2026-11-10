@@ -20,9 +20,8 @@ REGISTRY = os.path.join(CORE_LITELLM, "providers-registry.json")
 # and provider-map batch takes them out: `identity.names_of`, `provider_map`, the registry's `adapter` data).
 _BASKET_TABLES = "a hand table of the first baskets (a name -> basket map) that predates the registry reader: to be read from `provider_map` (core identity batch)"
 _BY_FILE = {
-    "model-audit": (("gemini/", "google", "groq", "groq/", "mistral", "mistral/", "nim", "nvidia_nim/", "openrouter", "openrouter-free", "openrouter/"),
-                    "provider_of(): the prefix -> basket ladder (lines 128-136), " + _BASKET_TABLES),
-    "model-catalog": (("google", "groq", "mistral", "nim", "ollama", "openrouter"), "the catalogue's listed-basket tables (lines 104, 705): " + _BASKET_TABLES),
+    "model-catalog": (("ollama",), "the local runtime's own lister (its tags, then each model's `/api/show`): every other account is listed by the registry's "
+                                    "listing description (provider-map s07, 2026-11-10)"),
     "model-bootstrap": (("ollama",), "a local-basket test (lines 179, 306): to be asked of `provider_map.is_local`"),
     "model-setup": (("google", "groq", "mistral", "nim", "ollama", "openrouter"), "the setup wizard's basket tables (lines 120, 326, 340): " + _BASKET_TABLES),
     "llm-verify": (("gemini", "mistral"), _BASKET_TABLES),

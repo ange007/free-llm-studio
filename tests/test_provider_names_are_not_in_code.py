@@ -23,7 +23,9 @@ FILES = [conftest.gateway_file(name) for name in (
     # 2026-11-10 (one source of provider identity): the files whose provider tables became registry data - the body quirks, the sign-in, a direct
     # call's endpoint and key, the free band
     "strip_thinking.py", "model-probe", "model-score", "nim-triage", "provider-apply", "capability_carry.py", "model-context-bench",
-    "free_tier.py", "gateway_store.py")] + [
+    "free_tier.py", "gateway_store.py",
+    # 2026-11-10 part two: the listing parsers became the registry's listing description (s07), the sign-in allow-list the registry's (s08)
+    "model-catalog", "model-audit", "oh-model-audit", "rig-api", "provider-discover")] + [
     os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-autodispatch")] + [
     os.path.join(conftest.GATEWAY_LIB, name) for name in ("budget_gate.py", "prune_guard.py", "tool_probe.py", "identity.py", "spend_window.py")]
 
@@ -63,6 +65,7 @@ NAMED = PROVIDER_LITERALS | {name + "/" for name in PROVIDER_LITERALS}
 REMAINING = {
     ("modelplan/settings.py", "google"): "INDEX_VENDORS: vendor namespaces of a model id, rating data, not providers",
     ("modelplan/settings.py", "openai"): "INDEX_VENDORS: vendor namespaces of a model id, rating data, not providers",
+    ("model-catalog", "ollama"): "the local runtime's own lister (its tags, then each model's /api/show); every other account is the registry's listing",
 }
 
 
