@@ -157,7 +157,7 @@ LAST = os.path.join(STATE_DIR, "last.json")
 # in use), and two reviewer rooms the bridge had created `idle` and never started (0 calls, ~49 h). An
 # `idle` room has made its request and is waiting on a person or another room; a `paused` one was told to
 # stop. Neither is on a model right now, and `LANE_STATES` says so.
-LANE_STATES = ("running",)
+LANE_STATES = _places.LANE_STATES       # rigcore.common.places: the one table of room statuses
 
 
 def write_last(rc):

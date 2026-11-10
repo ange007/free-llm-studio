@@ -56,6 +56,7 @@ LEFT_RUNNING = ("finished", "error", "stuck", "paused")     # a room seen runnin
 ENDED_STATES = ("finished", "deleted", "deleting")     # over: not a pending heir, not a place holder, not a room a sweep closes again
 CLOSABLE_STATES = ("error", "paused")           # an older attempt a newer one replaced may be closed from these (`superseded.CLOSABLE`)
 STALE_ENDABLE = ("paused", "idle", "finished", "error")     # a stale room may be ended from these (`superseded.STALE_ENDABLE`)
+RESUMABLE_STATES = ("error", "stuck", "paused", "idle")     # a stopped room a resume may start again: canvas-lane-follow's resume after a lane hold
 PARALLEL_MIN, PARALLEL_MAX, PARALLEL_DEFAULT = 1, 3, 1
 ROOM_PAGE = 100                   # conversations per page of the canvas list (`every_room`)
 ROOM_PAGES = 10                   # ... and the most pages read: past this a room is invisible to every reader alike

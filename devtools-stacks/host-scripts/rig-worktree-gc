@@ -79,6 +79,9 @@ import urllib.request
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")     # appended: a checkout's own rigcore (the tests') stays ahead of the install
+import rigcore.common.places as _places  # noqa: E402 - the one table of room statuses
 
 PROJECTS_ROOT = rigconf.projects_root()          # this host's own path to the projects; not `rigcore.common.config.CANON_ROOT` (the application host's path)
 WORKTREES_ROOT = os.environ.get("RIG_WORKTREE_GC_ROOT", os.path.join(PROJECTS_ROOT, ".worktrees"))
@@ -102,9 +105,9 @@ RESTORED_GRACE_S = int(os.environ.get("RIG_WORKTREE_GC_RESTORED_GRACE_S", str(6 
 # identity, for the same reason (rig-host-2026-09-14, rig-canvas-2026-09-23).
 VIEW_ROOTS = [root for root in (os.environ.get("RIG_WORKTREE_GC_VIEW_ROOTS") or " ".join(rigconf.view_roots())).split() if root]   # every spelling (rigconf)
 
-# rig-autodispatch's own BUSY_STATES, plus "error": a project lock this rig already treats as "not
+# The dispatcher's busy statuses, plus its troubled ones ("error"): a project lock this rig already treats as "not
 # free to redispatch" is not free to garbage-collect either - see the module docstring above.
-SKIP_STATES = {"running", "idle", "paused", "stuck", "waiting_for_confirmation", "error"}
+SKIP_STATES = set(_places.BUSY_FOR_DISPATCH) | set(_places.TROUBLED_FOR_DISPATCH)
 
 EXCLUDE_DIRS = ("node_modules", "vendor")
 

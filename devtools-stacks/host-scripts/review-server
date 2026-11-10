@@ -1175,10 +1175,7 @@ except Exception as _rigcore_packforms_error:                      # noqa: BLE00
     _rigcore_packforms = None
     RIGCORE_PACKFORMS_WHY = str(_rigcore_packforms_error)[:200]
 # A room that is working now: the panel's "busy" (rigcore.panel.states) is the only place that says which statuses those are.
-try:
-    from rigcore.panel.states import BUSY_STATUSES as ROOM_BUSY
-except Exception:                                                  # noqa: BLE001 - a release without it keeps the old words
-    ROOM_BUSY = ("running", "waiting_for_confirmation")
+ROOM_BUSY = _places.BUSY_NOW
 # The task page (`/task`) and the owner's edits to a task file; a release without them leaves the rest as it was.
 try:
     import rigcore.panel.taskpage as _rigcore_taskpage

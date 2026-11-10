@@ -67,6 +67,7 @@ try:
 except ImportError:
     import filestore as fs
 from rigcore.common import hoststop as _hoststop      # the canvas starts and the host's down time: this tool is the record's one writer (`main`)
+from rigcore.common import places as _places          # the one table of room statuses (`RESUMABLE`)
 sys.path.insert(0, "/usr/local/lib/free-llm")
 try:
     import infra_fault
@@ -240,9 +241,9 @@ def rooms_on_dead_lanes(dead):
     return out
 
 
-# What the panel's own button allows to be resumed. A room that stopped on a rate limit is in `error`; one
-# stopped by hand is `paused`; `stuck` is the detector's word for the same standstill.
-RESUMABLE = ("error", "stuck", "paused", "idle")
+# What may be resumed after the hold: a room that stopped on a rate limit is in `error`, one stopped by hand `paused`, `stuck` is the detector's
+# word for the same standstill (`rigcore.common.places`, the one table of room statuses).
+RESUMABLE = _places.RESUMABLE_STATES
 
 
 def resume_held_rooms():

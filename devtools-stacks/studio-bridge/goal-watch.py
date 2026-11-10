@@ -153,9 +153,8 @@ def start_next_queued(freed=None):
             print("   з черги не запустилось:", str(e)[:100])
             return
 
-# rig-canvas-66 (2): the busy set review-server's dispatch_task uses to decide a project is "held" -
-# kept in sync with that function's own list, not re-derived.
-OVERLAP_ACTIVE_STATES = ("running", "idle", "paused", "stuck")
+# rig-canvas-66 (2): the busy set the dispatch uses to decide a project is "held" (`rigcore.common.places`, the one table of room statuses).
+OVERLAP_ACTIVE_STATES = _places.BUSY_FOR_DISPATCH
 
 
 def branches_files(project, branches):
