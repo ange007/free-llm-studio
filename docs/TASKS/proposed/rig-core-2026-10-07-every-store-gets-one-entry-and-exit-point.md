@@ -282,3 +282,28 @@ pointer. Every file still counted has its reason in the ratchet's `why` (120 rig
 engine's own locks, the notifiers that must work without the shared libs, the hypervisor's self-contained backup/self-update, sandbox and
 container code with no filestore, installers; 57 core sites point at `free-llm-core-2026-11-10-the-core-tools-write-through-filestore`).
 Not done: step 7 (task files: one parser/writer), step 8 (env/rig.conf writers), step 10 (panel reads), step 11 (strict, baseline 0).
+
+## Progress (2026-11-10, batch 3: steps 7, 8, 10, 11)
+
+- **Step 7 (task files): done.** `rigcore.common.taskfile` was already the one parser and writer with one severity enum (rig-autodispatch
+  reads through `dispatcher.taskstate.front_matter = taskfile.read_flat`, rig_ops through `taskfile.parse`/`set_fields`). The last hand
+  copies of "where a front matter ends" went: `panel.taskedit._fence` is `taskfile.fence`, the brief's skill reader and the gate's title use
+  `taskfile.split`. `tests/test_taskfile_one_owner.py::test_no_module_finds_a_front_matter_fence_by_hand` fails on a new one; the two kept
+  are not task files and cannot import rigcore (oh-hooks-apply: sub-agent definitions; skill-on-tool.py: the sandbox hook).
+  `taskdone`'s shell `sed` stays: it reads `status:` of a file on the base branch through git, the shell form of `taskfile.place_of`.
+- **Step 8 (env and rig.conf): done for the rig.** Writers were already `envfile.set_values` / `rigconf.set_values` (rig_conf_write,
+  review-server env_set, rig-stack-env). Readers moved onto `envfile`: room-preview-gc and project-shapes (SK_SSH_HOST), canvas-llm-profiles,
+  oh-model-bench, projects-root-watch (its private rig.conf parser deleted); the dead sk-run `PROJECTS=` fallback (it read the literal
+  `${SK_CANON:-$(...)}`) deleted from projects-root-watch and app-vendor-guard. `tests/test_config_files_have_one_reader_and_one_writer.py::
+  test_env_values_are_parsed_by_envfile_outside_the_named_exceptions` names the 7 kept parsers with their reason (notifiers and the
+  hypervisor's self-update/backup/pull must run without the shared libraries; split.py runs in the bridge container). The core's ~17
+  `key()`/`env_value()` copies belong to `free-llm-core-2026-11-10-the-core-tools-write-through-filestore`.
+- **Step 10 (panel reads): done.** `tests/persisted-reads-ratchet.json` is at 1 (review-server's `json.load(response)`, an HTTP body, not a
+  store); lane pause, lane heads and merge-ready have one function each (`tests/test_panel_reads_through_owners.py`); provider state has one
+  rule (`panel.provider_state.provider_view`); room statuses one table (`common.places`, the five disagreements wait for the owner:
+  `rig-core-2026-11-10-the-owner-decides-what-each-room-status-means`).
+- **Step 11 (strict guard): partial.** `tests/test_persisted_writes_ratchet.py::test_strict_every_counted_site_is_an_exception_with_its_reason`:
+  a direct write is allowed only in filestore or in a file the baseline names with a reason; a regenerated baseline keeps the reasons; a
+  core site names the core task. Ratchet 177 (120 rig sites, every one a named exception: streams, create-only opens, the slot engine's
+  locks, tools that must run without the shared libs, sandbox code; 57 core sites waiting for the core task). The baseline reaches 0 only
+  if those exceptions are given up, which this task does not ask; what is left to do is the core's 57.
