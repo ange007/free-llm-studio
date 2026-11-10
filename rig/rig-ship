@@ -865,6 +865,8 @@ def resolve(path):
         # A sub-agent definition goes where oh-hooks-apply renders the canvas's agents from (it adds the guard's `hooks:` line); the ship
         # runs oh-hooks-apply after it (RUN_ON_WRITE, G3 of the toolchain packs design 2026-10-25).
         return Res("files", [Target("109", SUBAGENTS_SOURCE + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
+    if rel.startswith("openhands/oh-subagents/") and rel.endswith(".md") and rel.count("/") == 2:
+        return Res("skip", [], (), "the old twin of oh-subagents/, deleted 2026-11-10 (one repo source, installed from oh-subagents/): nothing to lay")
     if rel.startswith("openhands/skills/"):
         # The legacy skills tree is what oh-provision copies FIRST into /root/.openhands-canvas/skills; openhands-canvas/skills/ is copied over it
         # and wins, so every file here has a live twin that rig-ship installs from there (CT 109 has no /root/.openhands/skills at all).

@@ -1539,6 +1539,7 @@ def test_the_legacy_openhands_skills_are_skips_with_a_live_twin_and_the_unit_has
     res = rs.resolve(DS + "openhands/skills/00-defaults.md")
     assert res.kind == "skip" and "openhands-canvas/skills" in res.reason
     assert rs.resolve(DS + "openhands/skills/project-selection/SKILL.md").kind == "skip"
+    assert rs.resolve(DS + "openhands/oh-subagents/x.md").kind == "skip"          # the deleted twin: its removal ships as nothing
     assert targets("systemd/openhands-serve.service") == [("109", "/etc/systemd/system/openhands-serve.service", "write")]
     assert targets("host-scripts/rig-inventory") == [("109", "/usr/local/bin/rig-inventory", "write"), ("serv1", "/usr/local/bin/rig-inventory", "write")]
     assert targets("host-scripts/model-audit-report") == [("serv1", "/usr/local/bin/model-audit-report", "write")]
