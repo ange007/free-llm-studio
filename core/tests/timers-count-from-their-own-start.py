@@ -71,7 +71,8 @@ all_timers = timers()
 relative = [p for p in all_timers if any(k in section(p) for k in RELATIVE)]
 
 print("1. the repo has timers that count from their own service")
-check("at least ten timers count from their own service", len(relative) >= 10, "%d of %d" % (len(relative), len(all_timers)))
+# Four since 2026-11-10: model-policy.timer replaced the seven interval timers of the policy writers (each is a stage of its loop now).
+check("at least four timers count from their own service", len(relative) >= 4, "%d of %d" % (len(relative), len(all_timers)))
 
 print("2. each of them also counts from its own start")
 bare = [p for p in relative if not section(p).get("OnActiveSec")]

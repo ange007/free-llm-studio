@@ -831,8 +831,14 @@ def update_policy(change, why, path=None, keep_comments=False, drop_comments=0, 
     `keep_comments` refuses a text holding fewer comments than the file does (less `drop_comments`): a comment
     is the durable record of why a number is what it is, and a dump erased all 65 of them once.
     `require` names top-level sections that must still be there. The caller edits lines, not the whole file.
+
+    Inside a run of `model-policy` (a door is open, see "the policy loop's door" below) a stage's write of the policy is
+    checked the same way against the policy as the run's earlier stages leave it, and kept for the run's one write.
     """
     path = path or POLICY
+    door = _door(path)
+    if door is not None:
+        return door.policy(change, why, keep_comments=keep_comments, drop_comments=drop_comments, require=require)
     try:
         with plan_lock(lock_wait):
             try:
@@ -840,24 +846,34 @@ def update_policy(change, why, path=None, keep_comments=False, drop_comments=0, 
             except OSError:
                 old = None
             text = change(old or "")
-            if text is None:
-                return "nothing to change in %s - nothing written" % path
-            try:
-                parsed = yaml.safe_load(text)
-            except Exception as error:                            # noqa: BLE001
-                return "the policy would not parse (%s) - nothing written" % str(error)[:70]
-            missing = [name for name in require if not isinstance(parsed, dict) or name not in parsed]
-            if missing:
-                return "the policy would lack %s - nothing written" % ", ".join(missing)
-            if keep_comments and old is not None:
-                lost = comments_in(old) - comments_in(text) - int(drop_comments or 0)
-                if lost > 0:
-                    return ("this write would erase %d comment(s) from %s - refused. Edit the lines you mean to change "
-                            "rather than dumping the whole file back over it." % (lost, path))
+            refusal = policy_refusal(old, text, path, keep_comments, drop_comments, require)
+            if refusal:
+                return refusal
             _backup(path, why, None)
             _fs.atomic_write(path, text)
     except PlanBusy as busy:
         return str(busy)
+    return ""
+
+
+def policy_refusal(old, text, path=None, keep_comments=False, drop_comments=0, require=()):
+    """Why `text` may not replace the policy `old` ("" when it may): the checks of every policy write. `old` is None when
+    there was no file; `text` None when the change had nothing to change."""
+    path = path or POLICY
+    if text is None:
+        return "nothing to change in %s - nothing written" % path
+    try:
+        parsed = yaml.safe_load(text)
+    except Exception as error:                                    # noqa: BLE001
+        return "the policy would not parse (%s) - nothing written" % str(error)[:70]
+    missing = [name for name in require if not isinstance(parsed, dict) or name not in parsed]
+    if missing:
+        return "the policy would lack %s - nothing written" % ", ".join(missing)
+    if keep_comments and old is not None:
+        lost = comments_in(old) - comments_in(text) - int(drop_comments or 0)
+        if lost > 0:
+            return ("this write would erase %d comment(s) from %s - refused. Edit the lines you mean to change "
+                    "rather than dumping the whole file back over it." % (lost, path))
     return ""
 
 
@@ -949,6 +965,7 @@ STORES = {
     "providers-registry-merged": ("providers-registry.merged.json", "PROVIDER_REGISTRY_MERGED", {}),   # provider_map.publish: shipped + overlay + `_hash`, the one registry the panel reads
     "model-snapshot": ("model-snapshot.json", "MODEL_SNAPSHOT_FILE", {"sort": False}),
     "continuation-signatures": ("continuation-signatures.json", "STRIP_THINKING_SIGNATURE_FILE", {}),
+    "policy-loop": ("policy-loop.json", "POLICY_LOOP_FILE", {"sort": False}),     # model-policy: when each stage last ran, what it answered
 }
 
 
@@ -1149,7 +1166,8 @@ def request_plan(lanes=(), urgent=None, verify=None, reprobe=False, probe_timeou
                  reload_urgent=False):
     """Run `model-plan --apply --write`: how a decision about lane membership or order takes effect. Every caller asks
     here (`model-repair`, `quota-replan`, `quota-watch`, `model-daily-cap`, `model-guard`, `model-refusals`,
-    `model-autoroute`, `litellm-unpin`, `last-chance-scrub`), so a plan request has one shape.
+    `model-autoroute`, `litellm-unpin`, `last-chance-scrub`, `measured_rating`, `model-favour`), so a plan request has one shape;
+    on a timer only `model-policy` asks (its stages are the first eight), `model-autoroute` weekly and `measured_rating` hourly.
 
     `lanes` narrows the run to the lanes the caller's fact is about. Measured on 104, 2026-10-10: quota-replan re-ran
     the whole planner with live probes 7 times for one row's slow mark each, and a transient probe moved members of
@@ -1163,8 +1181,75 @@ def request_plan(lanes=(), urgent=None, verify=None, reprobe=False, probe_timeou
     `reload_urgent`: the reason is a route that is broken, spent, refusing or capped (the caller has no dead head to name
     in `urgent`), so the restart that applies the write may not wait for one that happens anyway (`litellm-reload
     --urgent`). It reaches the planner as RIG_RELOAD_URGENT=1 (`modelplan.write`).
+
+    Inside a run of `model-policy` the request waits for the run's one planner run (merged with the other stages' requests,
+    `merge_plan_asks`) and returns that run's process: the same object, its real exit code and output.
     """
+    ask = {"lanes": tuple(lanes or ()), "urgent": dict(urgent or {}), "verify": verify, "reprobe": bool(reprobe),
+           "probe_timeout": probe_timeout, "timeout": timeout, "plan": plan, "reload_urgent": bool(reload_urgent)}
+    door = _door()
+    if door is not None:
+        return door.plan(ask)
     command = " ".join(shlex.quote(part) for part in plan_command(lanes, urgent, verify, reprobe, probe_timeout, plan))
     flag = "export RIG_RELOAD_URGENT=1; " if reload_urgent else ""          # not `exec VAR=1 cmd`: exec takes no assignment
     return subprocess.run(["bash", "-lc", "set -a; . /etc/litellm/.env 2>/dev/null; set +a; %sexec %s" % (flag, command)],
                           capture_output=True, text=True, timeout=timeout)
+
+
+def merge_plan_asks(asks):
+    """The one `request_plan` that answers several: the lanes of all (no lanes in any ask = the whole plan), every urgent head (a
+    whole dead lane, "", wins over one dead route), verification and a re-probe when any asked, the longest timeouts, and an urgent
+    restart when any reason was urgent. `asks` are the argument dicts `request_plan` builds. Pure."""
+    asks = [dict(a) for a in asks]
+    if not asks:
+        return {}
+    lanes = () if any(not a.get("lanes") for a in asks) else tuple(sorted({str(l) for a in asks for l in a["lanes"]}))
+    urgent = {}
+    for ask in asks:
+        for lane, route in (ask.get("urgent") or {}).items():
+            if lane not in urgent or not route:
+                urgent[lane] = route or ""                        # the first dead head named stays, unless the lane is wholly dead
+    verifies = [a.get("verify") for a in asks]
+    verify = True if True in verifies else (False if verifies and all(v is False for v in verifies) else None)
+    timeouts = [a["probe_timeout"] for a in asks if a.get("probe_timeout")]
+    return {"lanes": lanes, "urgent": urgent, "verify": verify, "reprobe": any(a.get("reprobe") for a in asks),
+            "probe_timeout": max(timeouts) if timeouts else None, "timeout": max(int(a.get("timeout") or 1800) for a in asks),
+            "plan": next((a["plan"] for a in asks if a.get("plan")), None),
+            "reload_urgent": any(a.get("reload_urgent") for a in asks)}
+
+
+# ------------------------------------------------------------------------------------------------ the policy loop's door
+# `model-policy` runs the policy writers (quota-watch, quota-replan, model-daily-cap, model-refusals, litellm-unpin,
+# last-chance-scrub, model-guard, model-repair) as stages of ONE process, on one timer. While it runs it holds a door open here:
+# a stage's `update_policy` / `write_policy` is checked against the policy as the run's earlier stages leave it and kept, and its
+# `request_plan` waits. When every stage has finished or waits, the loop writes the policy ONCE (each kept change applied again,
+# in stage order, to the file as it is under the plan lock) and runs the planner ONCE for all the waiting requests; each waiting
+# stage then goes on with that run's real result. Nine timers each re-planning and restarting the proxy on their own clock is what
+# this replaces. Outside that process - a tool run by hand, the panel, the weekly autoroute - no door is open and nothing changes.
+# The door takes only calls made by a stage's own thread (`door.takes`); any other thread of the process writes as before.
+_DOORS = []
+
+
+def open_door(door):
+    """Install the loop's door (one at a time). `door.takes(path)` says whether the calling thread is a stage of the loop and
+    `path` (None for a plan request) is the policy it keeps; `door.policy(change, why, **checks)` and `door.plan(ask)` answer for
+    `update_policy` and `request_plan`."""
+    if _DOORS:
+        raise RuntimeError("a policy loop door is already open in this process")
+    _DOORS.append(door)
+
+
+def close_door(door):
+    if door in _DOORS:
+        _DOORS.remove(door)
+
+
+def _door(path=None):
+    """The open door, when it takes this call: a policy write of the policy it keeps (`path`), or a plan request (no path)."""
+    if not _DOORS:
+        return None
+    door = _DOORS[0]
+    try:
+        return door if door.takes(path) else None
+    except Exception:                                             # noqa: BLE001 - a door that cannot say is not open
+        return None

@@ -22,6 +22,9 @@
 #                           proxy  the proxy itself: enabled and started first
 #                           timer  a service its timer starts: installed, never enabled by itself
 #                           no     installed, left off (opt-in)
+#   The policy stages' services (quota-watch, quota-replan, model-daily-cap, model-deny-recheck, model-refusals, litellm-unpin,
+#   last-chance-scrub, model-guard, model-guard-sweep, model-repair) are `no`: model-policy.timer runs them as stages of one
+#   loop; the service stays for a run by hand.
 #
 # install.sh refuses a row whose src is missing, and tests/smoke-install.sh refuses a file of litellm/, lib/,
 # systemd/ or policy/ that has no row.
@@ -120,6 +123,7 @@ litellm/model-favour	{prefix}/bin/model-favour	755	tool	-
 litellm/model-guard	{prefix}/bin/model-guard	755	tool	-
 litellm/model-health	{prefix}/bin/model-health	755	tool	-
 litellm/model-plan-replay	{prefix}/bin/model-plan-replay	755	tool	-
+litellm/model-policy	{prefix}/bin/model-policy	755	tool	-
 litellm/modelplan-install	{prefix}/bin/modelplan-install	755	tool	-
 litellm/model-probe	{prefix}/bin/model-probe	755	tool	-
 litellm/model-prune	{prefix}/bin/model-prune	755	tool	-
@@ -194,47 +198,39 @@ policy/providers.example.yaml	{etc}/providers.yaml	644	seed	-
 install/hooks.env.example	{etc}/hooks.env	644	seed	-
 
 # units
-litellm/last-chance-scrub.service	{systemd}/last-chance-scrub.service	644	unit	timer
+litellm/last-chance-scrub.service	{systemd}/last-chance-scrub.service	644	unit	no
 litellm/litellm-memory-watch.service	{systemd}/litellm-memory-watch.service	644	unit	yes
 litellm/litellm-reload-recheck.service	{systemd}/litellm-reload-recheck.service	644	unit	timer
-litellm/quota-replan.service	{systemd}/quota-replan.service	644	unit	timer
-litellm/last-chance-scrub.timer	{systemd}/last-chance-scrub.timer	644	unit	yes
+litellm/quota-replan.service	{systemd}/quota-replan.service	644	unit	no
 litellm/litellm-reload-recheck.timer	{systemd}/litellm-reload-recheck.timer	644	unit	yes
-litellm/quota-replan.timer	{systemd}/quota-replan.timer	644	unit	yes
 systemd/litellm-engine-watch.service	{systemd}/litellm-engine-watch.service	644	unit	yes
 systemd/litellm.service	{systemd}/litellm.service	644	unit	proxy
 systemd/litellm.service.d/10-memory-max.conf	{systemd}/litellm.service.d/10-memory-max.conf	644	unit	no
-systemd/litellm-unpin.service	{systemd}/litellm-unpin.service	644	unit	timer
+systemd/litellm-unpin.service	{systemd}/litellm-unpin.service	644	unit	no
 systemd/measured-rating.service	{systemd}/measured-rating.service	644	unit	no
 systemd/model-autoroute-apply.service	{systemd}/model-autoroute-apply.service	644	unit	timer
 systemd/model-autoroute-check.service	{systemd}/model-autoroute-check.service	644	unit	timer
 systemd/model-autoroute-refresh.service	{systemd}/model-autoroute-refresh.service	644	unit	timer
-systemd/model-daily-cap.service	{systemd}/model-daily-cap.service	644	unit	timer
-systemd/model-deny-recheck.service	{systemd}/model-deny-recheck.service	644	unit	timer
-systemd/model-guard.service	{systemd}/model-guard.service	644	unit	timer
-systemd/model-guard-sweep.service	{systemd}/model-guard-sweep.service	644	unit	timer
+systemd/model-daily-cap.service	{systemd}/model-daily-cap.service	644	unit	no
+systemd/model-deny-recheck.service	{systemd}/model-deny-recheck.service	644	unit	no
+systemd/model-guard.service	{systemd}/model-guard.service	644	unit	no
+systemd/model-guard-sweep.service	{systemd}/model-guard-sweep.service	644	unit	no
 systemd/model-health.service	{systemd}/model-health.service	644	unit	timer
+systemd/model-policy.service	{systemd}/model-policy.service	644	unit	timer
 systemd/model-prune.service	{systemd}/model-prune.service	644	unit	timer
-systemd/model-refusals.service	{systemd}/model-refusals.service	644	unit	timer
-systemd/model-repair.service	{systemd}/model-repair.service	644	unit	timer
+systemd/model-refusals.service	{systemd}/model-refusals.service	644	unit	no
+systemd/model-repair.service	{systemd}/model-repair.service	644	unit	no
 systemd/model-watch.service	{systemd}/model-watch.service	644	unit	timer
 systemd/model-widen.service	{systemd}/model-widen.service	644	unit	timer
 systemd/ollama-watchdog.service	{systemd}/ollama-watchdog.service	644	unit	no
-systemd/quota-watch.service	{systemd}/quota-watch.service	644	unit	timer
-systemd/litellm-unpin.timer	{systemd}/litellm-unpin.timer	644	unit	yes
+systemd/quota-watch.service	{systemd}/quota-watch.service	644	unit	no
 systemd/measured-rating.timer	{systemd}/measured-rating.timer	644	unit	no
 systemd/model-autoroute-apply.timer	{systemd}/model-autoroute-apply.timer	644	unit	no
 systemd/model-autoroute-check.timer	{systemd}/model-autoroute-check.timer	644	unit	yes
 systemd/model-autoroute-refresh.timer	{systemd}/model-autoroute-refresh.timer	644	unit	yes
-systemd/model-daily-cap.timer	{systemd}/model-daily-cap.timer	644	unit	yes
-systemd/model-deny-recheck.timer	{systemd}/model-deny-recheck.timer	644	unit	yes
-systemd/model-guard-sweep.timer	{systemd}/model-guard-sweep.timer	644	unit	yes
-systemd/model-guard.timer	{systemd}/model-guard.timer	644	unit	yes
 systemd/model-health.timer	{systemd}/model-health.timer	644	unit	yes
+systemd/model-policy.timer	{systemd}/model-policy.timer	644	unit	yes
 systemd/model-prune.timer	{systemd}/model-prune.timer	644	unit	yes
-systemd/model-refusals.timer	{systemd}/model-refusals.timer	644	unit	yes
-systemd/model-repair.timer	{systemd}/model-repair.timer	644	unit	yes
 systemd/model-watch.timer	{systemd}/model-watch.timer	644	unit	yes
 systemd/model-widen.timer	{systemd}/model-widen.timer	644	unit	yes
 systemd/ollama-watchdog.timer	{systemd}/ollama-watchdog.timer	644	unit	no
-systemd/quota-watch.timer	{systemd}/quota-watch.timer	644	unit	yes

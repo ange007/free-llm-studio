@@ -107,7 +107,7 @@ so the two blocks that changed are replaced by what the current installer prints
    launcher installed: /usr/local/bin/model-plan
 
 == the schedule
-   17 timers and 2 services will be enabled once the gateway answers
+   8 timers and 2 services will be enabled once the gateway answers
 
 == a provider key
    a master key was generated; it stays in /etc/litellm/.env and never leaves this host
@@ -191,16 +191,20 @@ memory, not the routing.
 
 ## What runs on a schedule
 
-The manifest turns on 17 timers and 2 services; the table with what each may change is
+The manifest turns on 8 timers and 2 services; the table with what each may change is
 [docs/watchdogs.md](docs/watchdogs.md). In short:
 
 ```
-model-guard, model-guard-sweep                  measure the lanes with a real request; model-repair re-plans a dead head
-model-refusals, model-health, model-daily-cap  deny what refuses, rest what breaks, park what is spent
+model-policy                                   one loop, every 5 min, for the policy writers below: one write, one plan
+  model-guard, model-guard-sweep               measure the lanes with a real request; model-repair re-plans a dead head
+  model-refusals, model-daily-cap              deny what refuses, park what is spent
+  litellm-unpin, model-deny-recheck            lift expired pins, re-test denies
+  quota-watch, quota-replan                    read every allowance (5 min); re-plan when a reset has passed
+  last-chance-scrub                            keep the last-chance rung clean
+model-health                                   rest what breaks
 model-widen, model-prune, model-autoroute-*    widen the chains, drop what was removed, refresh the evidence the planner ranks on
-model-watch, litellm-unpin, model-deny-recheck report, lift expired pins, re-test denies
-quota-watch, quota-replan                      read every allowance (5 min); re-plan when a reset has passed
-last-chance-scrub, litellm-reload-recheck      keep the last-chance rung clean; release a held restart
+model-watch                                    report
+litellm-reload-recheck                         release a held restart
 litellm-memory-watch, litellm-engine-watch     services: reload before the kernel does; photograph a growing engine
 ```
 

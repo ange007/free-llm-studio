@@ -3,6 +3,28 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-10 — one policy loop: the policy writers are stages of `model-policy`, one write and one plan per pass
+
+Measured 2026-11-07..10 on the reference gateway: ten timers ran the eight tools that write `providers.yaml` or ask the planner (quota-watch and
+quota-replan every 5 min, model-refusals and last-chance-scrub every 10, model-daily-cap every 30, model-guard every 45 with a nightly sweep,
+model-repair every 2 h, litellm-unpin and model-deny-recheck nightly), each with its own write, its own `model-plan --apply --write` and its own
+proxy restart, in whatever order the clocks fell. The deciders ran 1-4 s at the median (192 s at most, their planner run included).
+
+* `model-policy` (one timer, every 5 min) runs them as stages of one process, in a fixed order, each with the cadence, arguments, environment file
+  and a time budget of its old unit: first the deciders (quota-watch, quota-replan, model-daily-cap - with `--recheck` at 03:50 -, model-refusals,
+  litellm-unpin, last-chance-scrub), then the measurers (model-guard - the full sweep at 04:55 -, model-repair). Each stage is the tool's own `main()`,
+  in a thread, one at a time; a stage that raises or outruns its budget fails alone and the pass exits 1.
+* While it runs, `gateway_store` holds its door open (`open_door`): a stage's `update_policy` / `write_policy` is checked against the policy as the
+  earlier stages leave it (a change another stage already kept answers "nothing to change") and kept; its `request_plan` waits. When every decider
+  has ended or waits: ONE write of the policy (each kept change applied again, in stage order, to the file as it is under the plan lock) and ONE
+  planner run for all the requests (`merge_plan_asks`: the lanes of all, every urgent head, an urgent restart when any reason was urgent). Every
+  waiting stage gets that run's real result - quota-replan still keeps a provider waiting when the planner fails. A measurer's repair is a planner
+  run of its own, because it measures the lanes after it.
+* The ten timers are deleted; the tools' services stay (`enable no`) for a run by hand, and a tool run by hand, from the panel or `systemd-run`
+  writes and plans by itself as before. `model-policy --status` says when each stage last ran; the record is `policy-loop.json`.
+* model-repair stays a stage, not retired: in the same five days it re-planned four lanes whose head answered prose to a tool call, while
+  model-guard skipped most of its passes on its budget gate and rated that same head fit.
+
 ## 2026-11-10 — one source, part two: the price class decides "free", stores key a deployment, listings are registry data
 
 Owner decision 2026-11-10: a connected subscription's 0x models (the catalogue's free flag on a subscription account) are `included`, at the tail

@@ -1,6 +1,7 @@
 # The watchdogs: what runs, what it reads, what it is allowed to change
 
-Nobody watches a free model list for you. These are the timers that do, in the order they matter. Each timer's
+Nobody watches a free model list for you. These are the timers that do. The policy writers are stages of one of them,
+`model-policy.timer`, so they decide in a fixed order and the planner runs once for what they decided. Each timer's
 service is `Type=oneshot` (the two `.service` watchers in it are loops), each writes to the journal, and
 each of the ones that changes something takes `--dry-run`.
 
@@ -12,23 +13,24 @@ nothing.
 
 | unit | when | what it is allowed to change |
 |---|---|---|
-| `model-guard.timer` | every 45 min, one lane | `deny` a model; lower a quality floor one step; re-point the `lane` alias; declare a pause |
-| `model-guard-sweep.timer` | daily, 04:55, all lanes | the same, over all four agent lanes at full size |
-| `model-refusals.timer` | every 30 min | `deny` a route that refuses our request size; lift that deny when a padded probe answers |
-| `model-repair.timer` | every 2 h | re-plan a lane whose head stopped answering with tool calls; pin a substitute with an expiry |
-| `model-daily-cap.timer` | every 30 min | turn a spent daily allowance into a `deny`, and clear it the next day |
+| `model-policy.timer` | every 5 min | nothing itself: it runs the stages below that are due, in this order, as one process; their changes to the policy are ONE write and their plan requests ONE `model-plan --apply --write`, whose real result each of them gets (`model-guard` and `model-repair` measure after their repair, so each repair they make is a planner run of its own); `model-policy --status` says when each stage last ran |
+| stage `quota-watch` (`quota-watch`) | every 5 min | read every provider's allowance into one state; pause a spent free band, switch a paid purse off before it runs out |
+| stage `quota-replan` (`quota-replan`) | every 5 min | nothing in the policy: when a spent or paused provider is due back it runs `model-plan --apply --write` once; the same tick runs `model-plan --adapt` (each row's timeout and slow mark follow its last 30 minutes in the spend log (a slow mark changes no order and asks for no replan), and a deployment that fails most of its calls on a lane in the last hour is marked failing there and held out of that lane's candidate lists by the gateway at call time, with no replan: `docs/policy.md`) |
+| stage `daily-cap` (`model-daily-cap`) | every 30 min | turn a spent daily allowance into a `deny`, and clear it the next day |
+| stage `deny-recheck` (`model-daily-cap --recheck --recheck-max 3`) | daily, 03:50 (instead of that night's daily-cap pass) | re-measure a `structural` deny whose `recheck_after` has arrived (up to three probes a night) and lift it if it has earned that; put a `capability` deny to a tool-call bench at the lanes' request size (up to two a night) and lift it as a fallback only if it calls a tool |
+| stage `refusals` (`model-refusals`) | every 10 min | `deny` a route that refuses our request size; lift that deny when a padded probe answers |
+| stage `unpin` (`litellm-unpin`) | daily, 04:20 | lift a pin whose free window has closed |
+| stage `last-chance-scrub` (`last-chance-scrub`) | every 10 min | nothing itself: if a last-chance provider stands in another lane it asks the planner to take it out |
+| stage `guard` (`model-guard --rotate`) | every 45 min, one lane | `deny` a model; lower a quality floor one step; re-point the `lane` alias; declare a pause |
+| stage `guard-sweep` (`model-guard`) | daily, 04:55, all lanes (instead of that pass's guard) | the same, over all four agent lanes at full size |
+| stage `repair` (`model-repair`) | every 2 h | re-plan a lane whose head stopped answering with tool calls; pin a substitute with an expiry |
 | `model-health.timer` | every 10 min | nothing in the policy — it writes `health.json` and rests a broken route |
 | `model-widen.timer` | nightly, 03:20 | add measured models to the chains |
 | `model-prune.timer` | daily, 10:20 | remove models the provider has removed |
-| `model-deny-recheck.timer` | daily, 03:50 | re-measure a `structural` deny whose `recheck_after` has arrived (up to three probes a night) and lift it if it has earned that; put a `capability` deny to a tool-call bench at the lanes' request size (up to two a night) and lift it as a fallback only if it calls a tool |
 | `model-autoroute-check.timer` | daily, 04:40 | nothing in the policy: `model-autoroute --refresh` collects the evidence the planner ranks on (usage, reliability, quality index, catalogue, registry merge) |
 | `model-autoroute-refresh.timer` | weekly, Sun 06:00 | nothing in the policy: the same refresh plus the 30k-prompt context bench (`bench-big.json`) |
 | `model-autoroute-apply.timer` | not enabled by the install | a manual install of a proposal, verified lane by lane and rolled back on failure; the planner already writes the routing, so enable it only for a deliberate run |
 | `model-watch.timer` | daily, 09:20 | nothing: it measures and writes a report |
-| `litellm-unpin.timer` | daily, 04:20 | lift a pin whose free window has closed |
-| `quota-watch.timer` | every 5 min | read every provider's allowance into one state; pause a spent free band, switch a paid purse off before it runs out |
-| `quota-replan.timer` | every 5 min | nothing in the policy: when a spent or paused provider is due back it runs `model-plan --apply --write` once; the same tick runs `model-plan --adapt` (each row's timeout and slow mark follow its last 30 minutes in the spend log (a slow mark changes no order and asks for no replan), and a deployment that fails most of its calls on a lane in the last hour is marked failing there and held out of that lane's candidate lists by the gateway at call time, with no replan: `docs/policy.md`) |
-| `last-chance-scrub.timer` | every 10 min | nothing itself: if a last-chance provider stands in another lane it asks the planner to take it out |
 | `litellm-reload-recheck.timer` | every 5 min | nothing while no restart is held and no live row waits for removal; otherwise lets a held restart go once its limit (lazy hold, daily budget) has passed, and takes live rows the config dropped out of the proxy |
 | `litellm-memory-watch.service` | a loop, every 30 s | reloads the proxy, drained, at 70% of the unit's `MemoryMax`; with no `MemoryMax` it does nothing |
 | `litellm-engine-watch.service` | a loop, every 5 s | writes a snapshot under `/var/log/litellm-engine-watch/` when the Prisma engine passes 1 GB; changes nothing |

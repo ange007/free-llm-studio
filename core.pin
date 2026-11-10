@@ -1,3 +1,3 @@
-commit ebe49c006d723f8d9d1fddc8c7515321661e1151
-tree 00378023db30a4a18ea0d13f405e0bc242488e4e
-subject provider_map.signin says what a listing key is for
+commit b0f61d07af5f951ef282dbbb512dce50c82e3d4a
+tree 59f8e909b6f70737c561abf266559e2eadd8c8fd
+subject model-policy: the policy writers run as stages of one loop, one policy write and one planner run per pass; their ten timers go
