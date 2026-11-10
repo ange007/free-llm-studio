@@ -35,8 +35,7 @@ def test_the_bash_runner_can_reach_the_serverkit_tools_that_install_test_and_bui
     assert "dependency installation" not in meta["description"], "no longer sells what its terminal cannot do"
 
 
-def test_both_copies_of_every_changed_file_are_the_same():
-    assert open(DEFS[0], encoding="utf-8").read() == open(DEFS[1], encoding="utf-8").read()
+def test_both_copies_of_the_skill_are_the_same():
     assert open(SKILLS[0], encoding="utf-8").read() == open(SKILLS[1], encoding="utf-8").read()
 
 

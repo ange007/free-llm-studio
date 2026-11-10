@@ -128,9 +128,9 @@ def test_the_gateway_helpers_are_beside_the_proxy_modules_and_in_free_llm_lib():
     assert targets("rig-core/rigcore/common/filestore.py") == [("104", "/etc/litellm/filestore.py", "write"),
                                                                ("104", "/usr/local/lib/free-llm/filestore.py", "write"),
                                                                ("105", "/usr/local/lib/filestore.py", "write"),
+                                                               ("109", "/root/.openhands-canvas/hooks/filestore.py", "write"),
                                                                ("109", "/usr/local/lib/filestore.py", "write"),
-                                                               ("serv1", "/usr/local/lib/filestore.py", "write"),
-                                                               ("109", "/root/.openhands-canvas/hooks/filestore.py", "write")]
+                                                               ("serv1", "/usr/local/lib/filestore.py", "write")]
     assert [t[:2] for t in targets("rig-core/pkginstall.py")] == [("104", "/usr/local/lib/free-llm/pkginstall.py")]
 
 
@@ -1032,8 +1032,9 @@ def test_an_unchanged_file_whose_row_gained_a_host_is_planned_for_that_host_only
     assert rc == 0 and "DRIFT" not in out
     assert rows[("serv1", "/usr/local/lib/filestore.py")].startswith("create - new target of an unchanged file")
     assert ("109", "/usr/local/lib/filestore.py") not in rows                  # the base table had it: not planned
-    assert {h for h, _l in rows} == {"104", "105", "serv1"} and "installer:" not in out   # no installer for an unchanged file
-    assert "4 new target(s) of unchanged files" in out
+    assert rows[("109", "/root/.openhands-canvas/hooks/filestore.py")].startswith("create - new target of an unchanged file")   # 109's new path
+    assert {h for h, _l in rows} == {"104", "105", "109", "serv1"} and "installer:" not in out   # no installer for an unchanged file
+    assert "5 new target(s) of unchanged files" in out
 
 
 def test_an_unchanged_file_whose_new_target_is_already_live_is_reported_already(monkeypatch, capsys):

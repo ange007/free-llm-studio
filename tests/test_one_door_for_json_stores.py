@@ -40,7 +40,6 @@ ALLOWED = {
     "model-score": "the throw-away JavaScript case it runs under /tmp",
     "oh-model-bench": "the throw-away JavaScript case it runs under /tmp",
     "provider-apply": "/etc/litellm/.env, and the request/result files of the provider inbox under /var/lib/provider-requests",
-    "rig-inventory-local": "a diagnostic report (inventory-<host>.json) dropped in the shared folder for a human to read; nothing reads it back as a store",
     "rig-notify": "multi-host (109, 104, serv1): waits for rigcore's file store; its notices.jsonl has its own lock and trim",
     "rig-unit-failed": "multi-host: waits for rigcore's file store",
 }

@@ -392,7 +392,8 @@ def test_model_outcomes_reports_approval_per_round_and_same_model_reviews(tmp_pa
 # nvidia_nim/z-ai/glm-5.3-flash on lane `strong`. Fixture: every pool lane headed by that model, `fast` by another.
 FLASH = "nvidia_nim/z-ai/glm-5.3-flash"
 FLASH_TIERS = [row(lane, FLASH, 20) for lane in ("strong", "reasoning", "review", "plan", "code")] + [
-    row("strong-fb1", "nvidia_nim/moonshotai/kimi-k3", 1), row("fast", "gemini/gemini-3.5-flash-lite", 20)]
+    row("strong-fb1", "nvidia_nim/moonshotai/kimi-k3", 1), row("fast", "gemini/gemini-3.5-flash-lite", 20),
+    row("fast-fb1", "gemini/gemini-3.5-flash-lite", 1)]       # a lane has its chain (`_other_lanes` takes no one-deployment group)
 
 
 @pytest.mark.parametrize("cid", ["b2316f73", "a3e0ad89", "a1f3492c"])

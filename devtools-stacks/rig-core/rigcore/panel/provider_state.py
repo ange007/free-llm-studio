@@ -73,15 +73,17 @@ REASON_FIELDS = ("why", "source", "note")      # where an adapter key states its
 
 def adapter_chips(item):
     """The keys of the registry entry's `adapter` (the carried registry, core `provider_map`'s table of a provider's quirks) as the /providers chips:
-    `[{"key", "why"}]` in registry order. `why` is the key's reason: its sibling `<key>_source`, else its own object's `why`/`source`/`note`, else
-    a short form of its value. A `<key>_source` entry is that reason, not a chip; an entry with no adapter has none. Display only: editing the
+    `[{"key", "why"}]` in registry order. `why` is the key's reason: its sibling `<key>_source` (or `<prefix>_source` of a `<prefix>_...` key:
+    `session_source` for `session_header`), else its own object's `why`/`source`/`note`, else a short form of its value. A `*_source` entry is a
+    reason, never a chip; an entry with no adapter has none. Display only: editing the
     adapter is the settings registry's job."""
     adapter = (item or {}).get("adapter") if isinstance((item or {}).get("adapter"), dict) else {}
+    sources = {key[:-len("_source")]: value for key, value in adapter.items() if key.endswith("_source") and isinstance(value, str)}
     chips = []
     for key, value in adapter.items():
-        if key.endswith("_source") and key[:-len("_source")] in adapter:
+        if key.endswith("_source"):
             continue
-        why = adapter.get(key + "_source")
+        why = sources.get(key) or next((text for base, text in sources.items() if key.startswith(base + "_")), "")
         if not why and isinstance(value, dict):
             why = next((value[f] for f in REASON_FIELDS if isinstance(value.get(f), str) and value.get(f)), "")
         if not why:

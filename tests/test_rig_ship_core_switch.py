@@ -94,7 +94,8 @@ def test_the_helpers_of_core_lib_have_the_targets_of_the_rig_copies_and_never_ru
     assert [(t.host, t.live) for t in rs.resolve("core/lib/pkginstall.py").targets] == [("104", "/usr/local/lib/free-llm/pkginstall.py")]
     assert [(t.host, t.live) for t in rs.resolve("core/lib/filestore.py").targets] == [
         ("104", "/etc/litellm/filestore.py"), ("104", "/usr/local/lib/free-llm/filestore.py"),
-        ("105", "/usr/local/lib/filestore.py"), ("109", "/usr/local/lib/filestore.py"), ("serv1", "/usr/local/lib/filestore.py")]
+        ("105", "/usr/local/lib/filestore.py"), ("109", "/root/.openhands-canvas/hooks/filestore.py"), ("109", "/usr/local/lib/filestore.py"),
+        ("serv1", "/usr/local/lib/filestore.py")]
     assert len(rs.resolve("core/lib/envfile.py").targets) == 5          # serv1 has it beside rigconf since s2 (design 2026-10-25)
 
 
@@ -215,7 +216,7 @@ def test_a_core_file_that_really_changed_is_a_write_and_the_planner_installer_ru
     blobs[(NEW_SHA, "core/lib/filestore.py")] += b"# changed\n"
     run_main(monkeypatch, FakeGit(changes, blobs, trees=trees), ["NEW", "--dry-run"], live=live_of_base(blobs))
     out = capsys.readouterr().out
-    assert "rig-core/install" not in out and "CT 109: quiesce" not in out and list(_plan_of(out).values()).count("write") == 6
+    assert "rig-core/install" not in out and "CT 109: quiesce" not in out and list(_plan_of(out).values()).count("write") == 7   # + the hooks' copy
 
 
 def test_step_2_deleting_the_old_copies_beside_a_pinned_core_is_all_skips_and_writes_nothing(monkeypatch, capsys):

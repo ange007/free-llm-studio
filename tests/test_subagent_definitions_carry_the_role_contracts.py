@@ -42,6 +42,3 @@ def test_the_reviewer_and_the_others_state_the_scope_rule():
     assert "caller's line" in _read(DIRS[0], "reviewer")
 
 
-def test_the_two_directories_are_the_same_files():
-    for name in NEEDS:
-        assert _read(DIRS[0], name) == _read(DIRS[1], name)

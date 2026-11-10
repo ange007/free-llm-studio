@@ -72,7 +72,8 @@ import time
 import urllib.error
 import urllib.request
 
-sys.path.insert(0, "/usr/local/lib/free-llm")
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")     # appended: a checkout's own rigcore (the tests') stays ahead of the install
 import rigcore.common.taskfile as _taskfile  # noqa: E402
 import rigcore.common.spendmeta as _spendmeta  # noqa: E402 - the one spend-header builder
 import overseer_drafts  # noqa: E402 - the task index in git, and where a draft lands

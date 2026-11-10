@@ -123,8 +123,7 @@ def task_facts(cid, row=None):
     rig-prompts-2026-10-04-a-fix-round-forgets-the-task-and-restates-old-fixes."""
     row = row if row is not None else (_records.recall_goal(cid) or {})
     have = row.get("task_facts")
-    # a record kept before the facts carried the steps and the assumptions is read again once (`prompts.task_block` prints both)
-    if isinstance(have, dict) and have.get("task") and "steps" in have and have.get("task") == str(row.get("task") or have["task"]):
+    if isinstance(have, dict) and have.get("task") and have.get("task") == str(row.get("task") or have["task"]):
         return dict(have)
     project = _project_of(row)
     if not project:
