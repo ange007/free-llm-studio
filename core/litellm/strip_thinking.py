@@ -51,13 +51,30 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
             sys.path.insert(0, _base)
         break
 import gateway_store as gs                                     # noqa: E402  (the one door to the signature store: read, lock, atomic write)
+try:
+    import provider_map                                        # noqa: E402  (the registry: what a provider asks of a body, what a model family needs)
+except Exception:                                              # noqa: BLE001 - no registry, no quirk applied: the request goes as it came
+    provider_map = None
 
 MIN_OUT = 16384
 
 
 # The tiers an agent runs on: a truncated answer there stops the loop, so the output ceiling must be
-# generous. The service aliases (`fast`, `bulk`, `cheap`, `transcribe`) are deliberately not in it.
-AGENT_TIERS = ("code", "review", "plan", "reasoning", "smart", "deep-review", "devstral", "mistral")
+# generous. The service aliases (`fast`, `bulk`, `cheap`, `transcribe`) are deliberately not in it. Lane names, not providers: two
+# aliases named after a vendor and a model were here and served no lane any more (removed 2026-11-10).
+AGENT_TIERS = ("code", "review", "plan", "reasoning", "smart", "deep-review")
+
+
+def _body_rules(kwargs, model):
+    """What the provider serving this deployment asks of a request body (registry `adapter.body`, `provider_map.body_rules`), or {}."""
+    if provider_map is None:
+        return {}
+    return provider_map.body_rules({"model": str(model or ""), "api_base": str((kwargs or {}).get("api_base") or "")})
+
+
+def _model_rules(model):
+    """The registry's `model_quirks` rows for this deployment's model (`provider_map.model_rules`), or []."""
+    return provider_map.model_rules(model) if provider_map is not None else []
 MIN_OUT = 16384
 
 
@@ -297,18 +314,16 @@ class StripThinking(CustomLogger):
     # and does not define `map_extra_body_params` at all, so `extra_body` passes it by unchanged), and the
     # `nvidia_nim` chat path is itself the OpenAI SDK, which mixes `extra_body` into the request body without a
     # schema check.
-    REASONING_PREAMBLE_FAMILIES = ("nemotron",)
-
+    # Which families do it is registry data (`model_quirks`: `{"pattern", "strip": "preamble"}`), not a family name here.
     @staticmethod
     def _needs_thinking_off(model):
-        name = str(model or "").lower()
-        return any(mark in name for mark in StripThinking.REASONING_PREAMBLE_FAMILIES)
+        return any(rule.get("strip") == "preamble" for rule in _model_rules(model))
 
     # Mistral routes a request to the cache replica by
     # `prompt_cache_key`; without it a stable prefix hit 0-20% (10 000-token A/B on `fast-fb4`, 2026-10-03),
     # with the room id as the key 99%. LiteLLM drops the key as a top-level param for Mistral
-    # (`get_supported_openai_params`), so it travels in `extra_body`, which the http handler merges.
-    CACHE_KEY_PROVIDERS = ("mistral/",)
+    # (`get_supported_openai_params`), so it travels in `extra_body`, which the http handler merges. Which providers want it is their registry
+    # entry's `adapter.body.prompt_cache_key: room`.
     CACHE_KEY_OK = re.compile(r"^[A-Za-z0-9_.-]{8,64}$")
 
     @staticmethod
@@ -327,8 +342,9 @@ class StripThinking(CustomLogger):
         return ""
 
     def _with_cache_key(self, kwargs, model):
-        """Add `prompt_cache_key` (the room id) to a Mistral deployment; never overrides a caller's own."""
-        if not str(model or "").startswith(self.CACHE_KEY_PROVIDERS):
+        """Add `prompt_cache_key` (the room id) to a deployment whose provider asks for it (`adapter.body.prompt_cache_key: room`); never
+        overrides a caller's own."""
+        if _body_rules(kwargs, model).get("prompt_cache_key") != "room":
             return kwargs
         extra = dict(kwargs.get("extra_body") or {})
         if extra.get("prompt_cache_key"):
@@ -345,8 +361,8 @@ class StripThinking(CustomLogger):
     # A model's empty turn (no text, no tool call) is stored in the room's history and sent back on every
     # later request; the other providers accept it, Mistral does not. Measured on LXC 104 against
     # api.mistral.ai, 2026-10-03: content "" -> 400, content null -> 400, content "" with tool_calls [] -> 400,
-    # content " " -> 200, content "." -> 200, dropping the message -> 200.
-    EMPTY_TURN_PROVIDERS = ("mistral/",)
+    # content " " -> 200, content "." -> 200, dropping the message -> 200. Which providers refuse it is their registry entry's
+    # `adapter.body.empty_assistant_turn: fix`.
     EMPTY_TURN_TEXT = " "
 
     @staticmethod
@@ -361,8 +377,8 @@ class StripThinking(CustomLogger):
 
     def _repair_empty_turns(self, kwargs, model):
         """Give an assistant message with neither text nor tool calls a single space, and drop an empty
-        `tool_calls` list. Mistral deployments only; returns the same kwargs."""
-        if not str(model or "").startswith(self.EMPTY_TURN_PROVIDERS):
+        `tool_calls` list. Only for a provider whose registry entry asks (`adapter.body.empty_assistant_turn: fix`); returns the same kwargs."""
+        if _body_rules(kwargs, model).get("empty_assistant_turn") != "fix":
             return kwargs
         messages = (kwargs or {}).get("messages")
         if not isinstance(messages, list):

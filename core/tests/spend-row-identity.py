@@ -6,8 +6,13 @@ exhausted a lane, logged under the lane's name with no deployment (RouterRateLim
 calls of three other providers' models under one provider, because a failed call's row carries the LAST link's `api_base`, provider field and `model_id`
 beside the `model` of the link that failed (12% of the week's failed routes had an `api_base` other than the one their `model_id` answered at).
 
-Plain assertions: `python3 tests/spend-row-identity.py`. Fixture rows are the shapes the log holds. It also holds the ratchet: no file but
-`lib/identity.py` names the provider column, so a new reader cannot decide a provider by itself.
+Plain assertions: `python3 tests/spend-row-identity.py`. Fixture rows are the shapes the log holds. It also holds the ratchets that keep "which
+provider, which band" decided in ONE place (owner, 2026-11-10: every reader goes through `identity`, a provider's quirk is registry data):
+  * no file but `lib/identity.py` names the provider column, so a new reader cannot decide a provider by itself;
+  * no file takes the head of a route as its provider outside the identity layer and the few places listed with their reason (a URL's host is
+    not a route); no generic-prefix constant anywhere: which words are generic is the registry's `endpoint.generic_prefixes`;
+  * no id suffix or refusal wording of one provider's free band in code: the band is the registry's `free_tier` of a `free_only` meter
+    (`provider_map.in_free_band`), its words that meter's `spent_words` (`provider_map.spent_words`).
 """
 import json
 import os
@@ -129,6 +134,60 @@ for base in ("litellm", "lib", "install", "systemd", "policy", "quickstart"):
             except (UnicodeDecodeError, OSError):
                 continue
 check("no other file reads the provider column or LiteLLM's field (a reader goes through `identity`)", found == ["lib/identity.py"], found)
+
+print("-- ratchet: a route's head is no provider, a free band is data")
+import re                                                    # noqa: E402
+
+HEAD = re.compile(r'\.split\("/"\)\[0\]|\.split\("/", ?1\)\[0\]|\.partition\("/"\)\[0\]')
+# file -> (matches allowed, why). Only ever shrinks: a count that falls fails until it is lowered here.
+HEAD_ALLOWED = {
+    "lib/identity.py": (4, "the identity layer itself"),
+    "litellm/provider_map.py": (4, "its wrappers of identity: a URL's host (`host_of`), a name's word (`entry_of`), `deployment_basket`, `is_generic`"),
+    "litellm/identity-shadow": (2, "the comparison tool: it restates the OLD rules on purpose"),
+    "litellm/local_window.py": (1, "LiteLLM's own cost-map key (`<its provider label>/<model>`), not a provider of ours"),
+    "litellm/cooldown_bound.py": (1, "a URL's host, for a log line"),
+    "litellm/provider-apply": (1, "a URL's host"),
+    "litellm/chain-audit": (1, "a docstring that says it does NOT do this"),
+    "litellm/model-plan": (1, "a comment that says why it does not"),
+}
+FREE_LITERALS = re.compile(r"""["']:free["']|free-models-per-day|openrouter_free_tier_daily""")
+FREE_ALLOWED = {"litellm/providers-registry.json": "the registry: the data itself",
+                "litellm/identity-shadow": "the comparison tool: it restates the OLD rules on purpose",
+                "litellm/openrouter-tools-declared": "a tool about that one aggregator: its own variant tags",
+                "litellm/model-audit": "a hand-written parser of that aggregator's listing (the registry listing replaces it later)",
+                "litellm/model-catalog": "a hand-written parser of that aggregator's listing (the registry listing replaces it later)"}
+
+
+def code_files():
+    for base in ("litellm", "lib", "install", "systemd", "policy", "quickstart"):
+        for directory, dirs, files in os.walk(os.path.join(ROOT, base)):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in files:
+                if ".bak" in name:
+                    continue
+                path = os.path.join(directory, name)
+                try:
+                    with open(path, encoding="utf-8") as handle:
+                        yield os.path.relpath(path, ROOT).replace(os.sep, "/"), handle.read()
+                except (UnicodeDecodeError, OSError):
+                    continue
+
+
+heads, frees, generic = {}, [], []
+for rel, text in code_files():
+    count = len(HEAD.findall(text))
+    if count:
+        heads[rel] = count
+    if FREE_LITERALS.search(text) and rel not in FREE_ALLOWED:
+        frees.append(rel)
+    if "GENERIC_" + "PREFIX" in text:
+        generic.append(rel)
+over = {rel: n for rel, n in heads.items() if n > HEAD_ALLOWED.get(rel, (0, ""))[0]}
+check("no new reader takes a route's head as its provider (identity.of_route / of_params / upstream_id do)", not over, over)
+stale = {rel: (heads.get(rel, 0), allowed) for rel, (allowed, _why) in HEAD_ALLOWED.items() if heads.get(rel, 0) < allowed}
+check("... and the allowance shrinks with the code: lower HEAD_ALLOWED when a count falls", not stale, stale)
+check("no generic-prefix constant: the generic words are the registry's `endpoint.generic_prefixes`", not generic, generic)
+check("no free band's id suffix or 429 wording in code: `free_tier` and `spent_words` are registry data", not frees, frees)
 
 print()
 print("%d cases, %d failed" % (len(results), results.count(False)))

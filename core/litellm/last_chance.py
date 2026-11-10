@@ -12,7 +12,7 @@ holds it). A pay-as-you-go account the owner marks *last chance* (OpenRouter cre
 it forms ONE ordered queue, the lane `last-chance`, and appears in no other lane - its PRICED band, that
 is: a provider with a free band as well (OpenRouter's `:free` models) keeps that band in the normal lanes.
 The only way onto that
-lane is the worker ladder's last rung (`rigcore.common.ladder`), for a room whose free rungs have failed.
+lane is the worker ladder's last rung (the caller's own ladder, outside this repository), for a room whose free rungs have failed.
 
 This module is the pure half, shared by the three programs that must agree on the words:
 
@@ -134,9 +134,11 @@ def rank_of(provider, pol, registry=None):
 
 
 def row_is_free(row):
-    """True for a catalogue row of the provider's FREE band: flagged free, or an id ending in `:free`. A prepaid row (`_prepaid`, a
-    subscription's model the planner treats as free to the lane) is of the priced band: it is paid for, in advance."""
-    return (bool(row.get("free")) and not row.get("_prepaid")) or str(row.get("id") or row.get("model") or "").endswith(":free")
+    """True for a catalogue row of the provider's FREE band: flagged free, or a free route (`provider_map.free_route_of`: a model of the account's
+    free band, or an id with a band's tag - registry data, no id suffix in code). A prepaid row (`_prepaid`, a subscription's model
+    the planner treats as free to the lane) is of the priced band: it is paid for, in advance."""
+    return ((bool(row.get("free")) and not row.get("_prepaid"))
+            or provider_map.free_route_of(str(row.get("provider") or ""), str(row.get("id") or row.get("model") or "")))
 
 
 def _zero(value):
@@ -147,11 +149,11 @@ def _zero(value):
 
 
 def entry_is_free(entry):
-    """True for a written deployment of the provider's FREE band: a `:free` model id, or a price of zero
+    """True for a written deployment of the provider's FREE band: a model of its account's free band, or a price of zero
     in both directions (model-plan writes `input_cost_per_token: 0` for every free row), or a dollar-budget account's row, which is
     free to us but carries list price (`lane_policy.is_usd_budget`)."""
     params = (entry or {}).get("litellm_params") or {}
-    if str(params.get("model") or "").endswith(":free"):
+    if provider_map.free_route(params):                    # a free route: the account's free band, or a band's tag on the id (registry data)
         return True
     owner = provider_map.entry_of_params(params)
     if owner and lane_policy.is_usd_budget(owner["id"]):

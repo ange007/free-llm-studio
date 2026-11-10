@@ -79,6 +79,7 @@ COLUMNS = {
     "spend_logs_metadata": ("metadata->'spend_logs_metadata'", lambda row: _meta(row).get("spend_logs_metadata")),
     "error_information": ("metadata->'error_information'", lambda row: _meta(row).get("error_information")),
     "error_class": ("metadata->'error_information'->>'error_class'", lambda row: (_meta(row).get("error_information") or {}).get("error_class")),
+    "error_code": ("metadata->'error_information'->>'error_code'", lambda row: (_meta(row).get("error_information") or {}).get("error_code")),
     "cached_tokens": ("metadata->'usage_object'->'prompt_tokens_details'->>'cached_tokens'",
                       lambda row: (((_meta(row).get("usage_object") or {}).get("prompt_tokens_details") or {}).get("cached_tokens"))),
 }

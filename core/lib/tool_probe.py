@@ -378,8 +378,7 @@ def store_key_served(litellm_model, lane=None, path=CONFIG):
         own = [row for row in rows if re.fullmatch(re.escape(lane) + r"(-fb\d+)?", row[0])]
         rows = own or rows
     if not rows:
-        prefix = str(litellm_model or "").partition("/")[0]
-        return None if provider_map.is_generic(prefix) else store_key_of(litellm_model)
+        return None if provider_map.is_generic(litellm_model) else store_key_of(litellm_model)      # `is_generic` reads the route's head
     keys = {store_key_of_params(params) for _alias, params in rows}
     return keys.pop() if len(keys) == 1 else None
 
@@ -388,10 +387,10 @@ def deployment_for(provider, model, path=CONFIG):
     """The `{"model", "api_base"}` of the deployment a `provider:model` route is, or None. `:free` is matched loosely because `model-plan` strips it
     when it writes a route while OpenRouter's free and paid catalogues are one endpoint."""
     want = "%s|%s" % (provider, model)
-    bare = want.replace(":free", "")
+    bare = provider_map.without_free_tag(want)
     for _alias, params in deployment_params(path):
         key = store_key_of_params(params)
-        if key and (key == want or key.replace(":free", "") == bare):
+        if key and (key == want or provider_map.without_free_tag(key) == bare):
             return params
     return None
 

@@ -36,7 +36,7 @@ def _check(favour, name, tier, pool, models, pol, reg):
             why.append("it is not of a free price class")
         elif _scoring.paid_tail(name, pol) and _quota.row_paid(row, pol):
             # The lane lets a paid row stand only behind the free ones (`writer.paid_to_the_tail` would move a favoured head back after the plan was said). A row is
-            # paid when its account is and its price class is above free (`lane_policy.paid_row`: the one rule); a paid account's free row is not, and is placed.
+            # paid when its account is and its price class is above free (`identity.paid_row`: the one rule); a paid account's free row is not, and is placed.
             why.append("the lane lets a paid row stand only behind the free ones (its role says `paid: tail`) and this deployment is one: its account is paid and it is not of price class free")
         elif _eligibility.eligible(row, tier, pol, name):
             return row, ""

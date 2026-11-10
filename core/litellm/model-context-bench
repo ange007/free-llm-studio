@@ -328,7 +328,7 @@ def same_deployment(answered, litellm_model, model):
     `:free` and a local runtime's chat vs generate prefix are the two spellings LiteLLM itself varies.
     """
     def norm(text):
-        text = str(text or "").strip().lower().replace(":free", "")
+        text = provider_map.without_free_tag(str(text or "").strip().lower())
         return provider_map.written_route(text)
     got = norm(answered)
     if "/" not in got:
@@ -347,7 +347,7 @@ def priced_refusal(provider, model):
         basket = provider_map.basket_of(provider) or provider
         models = (tool_probe.gateway_store.read_json("model-catalog", {}) or {}).get("models") or {}
         rows = [r for name, items in models.items() if provider_map.same_account(name, basket) for r in items if r.get("id") == model]
-        row = rows[0] if rows else {"id": model, "free": True if model.endswith(":free") else None}
+        row = rows[0] if rows else {"id": model, "free": True if provider_map.free_route_of(basket, model) else None}
         if lane_policy.priced_blocked(pol, basket, row):
             return "a priced model of %s, whose paid switch is off" % basket
     except Exception:                                          # noqa: BLE001 - no verdict, no refusal

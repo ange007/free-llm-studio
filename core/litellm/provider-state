@@ -197,56 +197,32 @@ def catalogue_counts():
             if isinstance(items, list)}
 
 
-def routes_to_basket():
-    """{route name: basket} built from the live config and the registry.
-
-    Both names a spend row can carry are keyed: the group (`fast`, `code-fb5`) and the bare model
-    (`codestral-latest`), because LiteLLM records whichever the caller asked for.
-    """
-    out = {}
+def live_deployments():
+    """The live config's `model_list` (what `identity.of_spend` joins a row's `model_id` to and `identity.of_route` reads a route by), or []."""
     try:
         import yaml
-        config = yaml.safe_load(io.open("/etc/litellm/config.yaml", encoding="utf-8").read()) or {}
-    except Exception:                                             # noqa: BLE001 - the fallback still works
-        return out
-
-    for deployment in config.get("model_list") or []:
-        params = deployment.get("litellm_params") or {}
-        model = str(params.get("model") or "")
-        basket = provider_map.basket_of_params(params)            # the endpoint first, then the route's prefix
-        if not basket:
-            prefix = model.split("/", 1)[0] if "/" in model else ""
-            # A generic prefix (`openai/`) is not a provider of ours: it is the shape twenty-three of them speak, so
-            # it can only be resolved by the api_base above. Guessing here is what produced the `openai` bucket.
-            if prefix and not provider_map.is_generic(prefix):
-                basket = prefix                                   # a prefix the registry does not know stays as written
-        if not basket:
-            continue
-        name = deployment.get("model_name")
-        if name:
-            out[str(name)] = basket
-        bare = model.split("/")[-1]
-        if bare:
-            out.setdefault(bare, basket)
-    return out
+        return (yaml.safe_load(io.open("/etc/litellm/config.yaml", encoding="utf-8").read()) or {}).get("model_list") or []
+    except Exception:                                             # noqa: BLE001 - the rows' own endpoints still say most of it
+        return []
 
 
 RECENT_SECONDS = 3600              # the window a provider's state is judged in when it had answers earlier in its day
 RECENT_MIN_FAILED = 3              # failures in that window, none answered, that make it failing (one 402 "budget exhausted" is enough)
-# The columns of one spend-log group: what the row names (`spend_route`, `spend_upstream`) and who it was spent at (`basket_of_spend`). The
+# The columns of one spend-log group: `identity.SPEND_SELECT` (who it was spent at: `bucket_by`), the count and the error text. The
 # 402 window (`|` replaced) is the seventh; the last (the whole text) is rejoined on read.
-SPEND_FIELDS = ("model", "status", "model_group", "api_base", identity.PROVIDER_FIELD, "model_id", "count", "sample")
+SPEND_FIELDS = ("api_base", "provider", "model", "model_id", "model_group", "status", "count", "sample")
 
 
 def spend_query():
+    """The spend groups of a window: `identity.SPEND_SELECT` (the columns every reader of who a row was spent at takes, `status` as `success` or
+    `failure`), the count, the 402 window and the whole metadata text."""
     sample = "replace(cast(metadata as text), '|', ' ')"
-    return ("select model, status, coalesce(model_group, ''), coalesce(api_base, ''), coalesce(" + identity.PROVIDER_FIELD + ", ''), "
-            "case when coalesce(model_id, '') <> '' then 'id' else '' end, count(*), "
+    return ("select " + identity.SPEND_SELECT + ", count(*), "
             "max(case when cast(metadata as text) ~ '(^|[^0-9])402([^0-9]|$)' "
             "then substr(%s, greatest(1, position('402' in %s) - 300), 900) end), "
             "max(coalesce(cast(metadata as text), '')) "
             "from \"LiteLLM_SpendLogs\" where \"startTime\" >= @SINCE@ "
-            "group by 1, 2, 3, 4, 5, 6;" % (sample, sample))
+            "group by " + identity.SPEND_GROUP + ";") % (sample, sample)
 
 
 def spend_fields(parts):
@@ -256,15 +232,6 @@ def spend_fields(parts):
     row = {name: parts[index].strip() for index, name in enumerate(SPEND_FIELDS)}
     row["detail"] = "|".join(parts[len(SPEND_FIELDS):]).strip()
     return row
-
-
-def lane_names():
-    """Every name the proxy answers to (`gateway_store.served_names` of the live config): a spend row whose `model` is one names a lane."""
-    try:
-        import yaml
-        return gateway_store.served_names(yaml.safe_load(io.open("/etc/litellm/config.yaml", encoding="utf-8").read()) or {})
-    except Exception:                                             # noqa: BLE001 - the row's own `model_group` still tells most of them
-        return set()
 
 
 def tally(found, bucket_of):
@@ -309,25 +276,18 @@ def tally(found, bucket_of):
     return out
 
 
-def bucket_by(by_route, lanes):
-    """The bucket of one spend group (`spend_fields`): a row that names its route by the config's reading of that route (the config is the only
-    place that says which endpoint a route points at; the head of the name is the fallback, wrong for every OpenAI-compatible provider); a row
-    logged under a lane's name (`provider_map.spend_route`: a call the router failed) by where it was spent (`basket_of_spend`: its address) -
-    by the lane's name it read as whichever provider the config listed last for that lane, and one account's 402s were another's."""
+def bucket_by(deployments, known):
+    """The bucket of one spend group (`spend_fields`): the account `identity.of_spend` names (its endpoint, else its non-generic route, else where its
+    deployment answered - `known`, the endpoints the answered rows prove, since a failed row's own address is the last link's - else the deployment its
+    `model_id` joins to), else the one provider the live config carries its route at (`identity.of_route`), else `unknown`. Never the head of a route
+    by itself: that was wrong for every OpenAI-compatible provider, and by a lane's name a row read as whichever provider the config listed last."""
+    registry = provider_map.load().registry
+
     def bucket_of(fields):
-        route = fields["model"]
-        if not provider_map.spend_route(fields, lanes):
-            found = provider_map.basket_of_spend(fields)
-            if found:
-                return found
-        bucket = by_route.get(route)
-        if not bucket:
-            bare = route.split("/")[-1]
-            bucket = by_route.get(bare)
-        if not bucket:
-            head = route.split("/")[0] if "/" in route else route
-            bucket = provider_map.basket_of(head) or head
-        return bucket
+        who = identity.of_spend(registry, fields, deployments, known)
+        if not identity.spend_account(who) and not who.lane:
+            who = identity.of_route(registry, fields["model"], deployments)
+        return identity.spend_account(who) or "unknown"
     return bucket_of
 
 
@@ -358,13 +318,19 @@ def spend_today(now=None):
         return [fields for fields in (spend_fields(line.split("|")) for line in result.stdout.splitlines()) if fields is not None]
 
     now = time.time() if now is None else now
-    bucket_of = bucket_by(routes_to_basket(), lane_names())
+    known = {}
+
+    def fetch_known(since):
+        rows = fetch(since)
+        known.update(identity.known_endpoints(rows or []))
+        return rows
+    bucket_of = bucket_by(live_deployments(), known)
     # each row counts in ITS provider's day: the query runs once per distinct day start (two with one non-UTC provider)
-    found, readable = day_window.by_day(fetch, bucket_of, now)
+    found, readable = day_window.by_day(fetch_known, bucket_of, now)
     if not readable and not found:
         return {}, errors[0] if errors else ""
     out = tally(found, bucket_of)
-    for bucket, row in tally(fetch(now - RECENT_SECONDS) or [], bucket_of).items():
+    for bucket, row in tally(fetch_known(now - RECENT_SECONDS) or [], bucket_of).items():
         out.setdefault(bucket, {"calls": 0, "failed": 0, "last_error": ""})["recent"] = row
     return out, ""
 
@@ -592,12 +558,6 @@ def local_endpoint_state(item):
     return "not_added", "nothing usable at %s (%s) - the server is not running" % (base, detail)
 
 
-# The registry id for LiteLLM's native `chatgpt` provider is `openai_codex` - the same pair
-# provider-audit's own NATIVE_ALIAS carries, and provider-apply's SIGNIN_AUTH_PROVIDER repeats a third
-# time rather than importing across three independently-run tools.
-SIGNIN_AUTH_PROVIDER = {"github_copilot": "github_copilot", "openai_codex": "chatgpt"}
-
-
 def connected_account_state(item):
     """(state, note, signin) for the two device-code sign-in providers. `None` state when this is not one
     of them - `vertex` also carries `auth: connected_account` in the registry but is a service-account
@@ -609,11 +569,12 @@ def connected_account_state(item):
     read False for ever regardless of a real sign-in - which is the registry-wiring gap that still
     had to be closed.
     """
-    auth_provider = SIGNIN_AUTH_PROVIDER.get(item.get("id"))
+    flow = provider_map.signin(item)                       # registry `adapter.signin` (the one table of sign-in providers)
+    auth_provider = flow.get("auth_provider")
     if not auth_provider:
         return None, "", None
     try:
-        result = subprocess.run(["/usr/local/bin/copilot-signin", "status", auth_provider],
+        result = subprocess.run(["/usr/local/bin/copilot-signin", str((flow.get("verbs") or {}).get("status") or "status"), auth_provider],
                                 capture_output=True, text=True, timeout=20)
         signin = json.loads((result.stdout or "").strip() or "{}")
     except Exception as error:                                       # noqa: BLE001 - status must not crash us

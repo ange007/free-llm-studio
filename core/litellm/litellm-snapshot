@@ -34,7 +34,7 @@ now=$(count_comments < providers.yaml)
 if [ -n "$was" ] && [ -n "$now" ] && [ "$was" -gt 8 ] && [ $((now * 4)) -lt "$was" ]; then
     notify "providers.yaml lost $((was - now)) of its $was comments on $(hostname) (now \
 $now). A policy comment is the durable record of why a number is what it is, and whatever just wrote the \
-file erased them - see rig-model-37. The copy from before: cd /etc/litellm && git show HEAD:providers.yaml"
+file erased them. The copy from before: cd /etc/litellm && git show HEAD:providers.yaml"
 fi
 
 # Two measured ways `git add -A` failed here, 9 failed runs in the journal 10-03..10-11, both fixed by waiting

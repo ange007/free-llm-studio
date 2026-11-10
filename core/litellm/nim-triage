@@ -16,6 +16,7 @@ rate limit is not a verdict.
 import argparse
 import io
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -24,14 +25,13 @@ import urllib.request
 sys.path.insert(0, "/usr/local/lib/free-llm")
 import tool_probe                                        # noqa: E402  (the one entry and exit of bench-big.json)
 import gateway_store                                     # noqa: E402  (tool_probe has put it on sys.path; the one reader of the catalogue)
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
+import provider_map                                      # noqa: E402  (where a provider is called and with which key: the registry's)
 
 ENV = "/etc/litellm/.env"
-ENDPOINTS = {
-    "nim": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_NIM_API_KEY"),
-    "google": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY"),
-    "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY"),
-    "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY"),
-}
 SKIP = ("embed", "retriev", "rerank", "-vl", "vlm", "vision", "clip", "neva", "kosmos", "fuyu",
         "parse", "translate", "riva", "reward", "ocr", "video", "detector", "whisper", "speech",
         "safety", "guard", "topic-control", "moderation", "calibration", "sdxl", "-image", "-tts",
@@ -76,7 +76,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    url, key_name = ENDPOINTS.get(args.provider, (None, None))
+    url, key_name = provider_map.chat_endpoints(env_value).get(args.provider, (None, None))
     if not url:
         print("I do not know where to knock for %s" % args.provider)
         return 1

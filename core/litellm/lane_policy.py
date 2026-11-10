@@ -150,16 +150,6 @@ def is_metered(name):
     return entry.get("free") is False or (isinstance(quota, dict) and quota.get("billing") == "metered")
 
 
-def paid_row(account_paid, price_class):
-    """True when a row is PAID: its account is one the owner's paid switch names AND its price class (`identity.price_class`) is not free. The one rule of "is
-    this row paid": the planner's candidate rows (`modelplan.quota.row_paid`) and its written deployments (`modelplan.limits.chain_rank`) both ask it, and the
-    `paid:` role of a lane (`any`, `tail`, `no`) is about the rows it answers True for. A row the account serves at a stated price of zero spends nothing the
-    paid switch protects (measured 2026-11-09: 30 calls and 760 thousand prompt tokens to three such models on a subscription left every window of it
-    unchanged); an included, priced or unknown row stays paid."""
-    import identity                                    # provider_map has put its directory on the path
-    return bool(account_paid) and price_class != identity.FREE
-
-
 def is_usd_budget(name):
     """True when the registry says the account's free access is a dollar budget: its quota adapter's `billing` is `free` and a meter
     counts `unit: usd` (free credits charged against a budget at list price). Such a model is free to us, but a call still costs list

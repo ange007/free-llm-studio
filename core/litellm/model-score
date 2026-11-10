@@ -94,16 +94,7 @@ _install_user_agent()
 ENV = "/etc/litellm/.env"
 OUT = gateway_store.store_path("bench")
 
-ENDPOINTS = {
-    "nim": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_NIM_API_KEY"),
-    "google": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-               "GEMINI_API_KEY"),
-    "mistral": ("https://api.mistral.ai/v1/chat/completions", "MISTRAL_API_KEY"),
-    "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY"),
-    # opencode-go is not listed: its URL and key name (OPENCODE_GO_API_KEY) come from the registry.
-    "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY"),
-    "ollama": ("http://localhost:11434/v1/chat/completions", ""),
-}
+ENDPOINTS = None                      # `endpoint_for`: the registry's table (`provider_map.chat_endpoints`), read once
 
 PHP = """1 <?php
 2 function total(array $a): int {
@@ -168,29 +159,13 @@ def key(var):
         return ""
 
 
-_PROBE_ENDPOINTS = {}
-
-
 def endpoint_for(provider):
-    """(url, key variable) for a service, or None: this table first, then the prober's registry.
-
-    The table above lists 8 services and the registry 45. On 2026-09-20 the weekly apply's scoring died
-    here with `KeyError: 'llm7'`, and bench.json has not been written since 2026-09-04.
-    """
-    if provider in ENDPOINTS:
-        return ENDPOINTS[provider]
-    if "table" not in _PROBE_ENDPOINTS:
-        table = {}
-        try:
-            printed = subprocess.check_output([sys.executable, "/usr/local/bin/model-probe", "--endpoints"],
-                                              stderr=subprocess.DEVNULL, timeout=60)
-            for name, pair in (json.loads(printed.decode("utf-8")) or {}).items():
-                if isinstance(pair, (list, tuple)) and len(pair) == 2:
-                    table[name] = (pair[0], pair[1])
-        except Exception:                                         # noqa: BLE001 - then only the table above
-            table = {}
-        _PROBE_ENDPOINTS["table"] = table
-    return _PROBE_ENDPOINTS["table"].get(provider)
+    """(chat-completions URL, key variable) of a service, or None: `provider_map.chat_endpoints`, the registry's table (an `os.environ/` base read
+    from the gateway's `.env`). On 2026-09-20 the weekly apply's scoring died on a provider a hand-written table here did not list; there is none now."""
+    global ENDPOINTS
+    if ENDPOINTS is None:
+        ENDPOINTS = provider_map.chat_endpoints(lambda name: key(name))
+    return ENDPOINTS.get(provider)
 
 
 def _spent_note(provider, model):

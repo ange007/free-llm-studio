@@ -286,6 +286,19 @@ def room_start_bars(name, tier, picked, pol, kept_apart=None):
     band = _head_band(name, tier, picked, pol)
     out = []
     for row in picked[1:]:
+        if row.get("_favour"):
+            # The owner's favour is the one exception to "the rating decides": it is in no band, only held to the hard bars (no floor, no measured
+            # rating or tool gap - the owner's word covers those, as `writer` leads it - but a head that is blocked, a window used up, a lane kept apart).
+            if _ordering.head_blocked(row, name, pol):
+                bar = "a favour that may not lead now (%s)" % (_ordering.floor_reason(name, tier, [row], pol) or "blocked")
+            elif row.get("_spent"):
+                bar = "its account's window is used up"
+            elif kept_apart is not None and kept_apart(row):
+                bar = "kept apart: the model of a lane this one is apart from"
+            else:
+                bar = ""
+            out.append((row, bar))
+            continue
         if id(row) not in band:
             bar = "outside the band of the head (rating %s, the head's %s, window %g)" % (
                 _scoring.published_rating(row, name, tier), _scoring.published_rating(picked[0], name, tier), _settings.TIE_WINDOW)

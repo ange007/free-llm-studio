@@ -353,7 +353,7 @@ def big_for(item):
     # 2026-09-23, when OpenRouter's basket was still `openrouter-free`: `openrouter-free|openrouter/free` (tools never measured)
     # hid `openrouter|openrouter/free` (tools 1.0 via proxy:code-fb1, 30k 2/2), and the verdict could flip
     # between two runs of this planner.
-    names = [name for each in _stores.same_ids(item) for name in [each] + ([each.replace(":free", "")] if ":free" in each else [])]
+    names = [name for each in _stores.same_ids(item) for name in dict.fromkeys((each, provider_map.without_free_tag(each)))]
     keys = []
     for prov in [provider] + sorted(siblings - {provider}):
         for name in names:

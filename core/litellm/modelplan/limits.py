@@ -3,7 +3,6 @@
 Level 2: it may import `settings`, `state` and `stores`, and no module of its own level.
 """
 
-import re
 
 import lane_policy
 import plan_gate
@@ -38,7 +37,7 @@ def deny_names(item):
 def canonical_route(route):
     """A written route as the one key every spelling of its deployment shares (`identity.deployment_key`), without `:free`: `model-outcomes`
     files a room's calls under the route as written, and two ids one endpoint accepts for one model are one row of it."""
-    head, slash, rest = re.sub(r":free$", "", str(route or "")).partition("/")
+    head, slash, rest = provider_map.without_free_tag(str(route or "")).partition("/")
     return head + slash + identity.deployment_key(rest) if slash else identity.deployment_key(head)    # the route's own prefix is never a repeated directory
 
 
@@ -419,7 +418,7 @@ def chain_rank(entry, pol, paid):
     chain never ends on a provider that can run out - the local model is the floor, always last"* - and a
     rule that pushed the subscription behind an 8B would contradict the thing this file opens with.
 
-    Paid is a property of the ROW (`lane_policy.paid_row`): the account is one of `paid` AND the row's stamped price class (`model_info.price_class`, the identity
+    Paid is a property of the ROW (`identity.paid_row`): the account is one of `paid` AND the row's stamped price class (`model_info.price_class`, the identity
     layer's answer) is not free. A deployment the account serves at a stated price of zero is free whatever account serves it, favoured or not (measured
     2026-11-09: 30 calls and 760 thousand prompt tokens to three such models on a subscription left every window of it unchanged); a row with no stamped
     class (a hand-written alias, a file an older planner wrote) is paid, as an unknown price always was.
@@ -428,7 +427,7 @@ def chain_rank(entry, pol, paid):
     if provider_map.is_local(service):
         return 2
     info = entry.get("model_info") if isinstance(entry.get("model_info"), dict) else {}
-    return 1 if lane_policy.paid_row(service in paid, info.get("price_class")) else 0
+    return 1 if identity.paid_row(service in paid, info.get("price_class")) else 0
 
 
 def deployment_key(entry):

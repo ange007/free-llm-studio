@@ -3,6 +3,37 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-10 — which provider, which band: decided in one place
+
+Owner order 2026-11-10: every "decided in more than one place" spot of provider and model identity goes. What tools decided by themselves is now the
+identity layer's (`lib/identity.py`, read through `provider_map`) or registry data with one reader:
+
+* Spend readers name the provider with `identity.of_spend` and the endpoints the answered rows prove (`known_endpoints`; a failed row's own address is
+  the last link's): `model-usage-json` (allowances, last-chance and lead sections; an endpoint nobody maps is `unknown`, never the SDK's name),
+  `provider-state` (its spend groups select `identity.SPEND_SELECT` with the real deployment id; the config-route table and its head fallback are
+  gone: `identity.of_route`), `model-daily-cap` (the day's rows, tokens and requests per provider, the owner's cap and a deny's scope; the
+  exact-base reading kept "until C6" is gone, so is `deployment_basket(exact=)`), `policy-drift`, `budget_gate`, `llm-stats` (the 429 share is per
+  account and model, no longer per route prefix).
+* No tool guesses a provider from a model prefix: the quota gate's events name theirs from the deployment's address and route (`_event_provider`),
+  its pools strip the provider's prefix once (`identity.upstream_id`), `model-watch` files a verdict under the provider the endpoint proves (the
+  name the planner's `stored_probe` reads; a verdict nobody is sure of is not filed). The generic-prefix constant is gone: `provider_map` takes
+  its tables from `identity.Registry` (`endpoint.generic_prefixes`).
+* A free band is registry data: the `free_tier` of an account with a `free_only` meter (`provider_map.in_free_band`; OpenRouter's `*:free`, plus
+  `free` for its router id), its tag (`provider_map.free_tags`, `without_free_tag`) and the words of its spent 429 (`spent_words`, now also
+  `openrouter_free_tier_daily`; `model-repair` reads them). `last_chance.row_is_free` / `entry_is_free`, `quota_gate.provider_of` /
+  `provider_spent`, `modelplan.quota` and `local_window` ask it; nothing in code tests a `:free` suffix. Behaviour is unchanged: the switch of
+  `row_is_free` / `entry_is_free` to `identity.price_class` waits for the owner's decision on two classes the shadow showed differ (a connected
+  subscription's catalogue rows - free by their flag, included by price class; and a model flagged free whose listed price is not zero).
+* Paid is one rule beside the price class: `identity.paid_row` (was `lane_policy.paid_row`). It was put in `lane_policy` because a test of a
+  checkout on a host with the gateway installed imported the installed, older `identity`: `model-plan` puts the installed library in front, and
+  `gateway_store` put it first while looking for `filestore`. A checkout's own `lib/` now comes first (`provider_map`, `gateway_store`).
+* Provider quirks are adapter data: Mistral's `prompt_cache_key` and empty-turn repair are `adapter.body`, the nemotron preamble switch is the
+  registry's `model_quirks` (`strip_thinking` names no provider or family; two dead lane names left `AGENT_TIERS`); the sign-in of a connected
+  account is `adapter.signin` (`provider-apply`, `provider-state`); a direct call's endpoint and key are `provider_map.chat_endpoints`
+  (`adapter.openai_base` for a native or local provider; `model-probe`, `model-score`, `nim-triage`, `model-setup` lose their hand tables).
+* Ratchet: `tests/spend-row-identity.py` fails on a new route-head split, a generic-prefix constant or a free-band literal outside the identity
+  layer. Tests: `tests/registry-data-one-reader.py`, `tests/strip-thinking-reasoning-family.py` (a body rule moves with its adapter object).
+
 ## 2026-11-10 — a free model on a paid account is a free row
 
 Measured 2026-11-09 on the reference gateway: 30 calls and 759,920 prompt tokens to three free models of a subscription account moved none of the

@@ -389,9 +389,7 @@ def quota_402(now=None, pstate=None, state=None, quota=None):
 def spent_words(basket):
     """The words a 429 of the account `basket` says when its free band is spent for the day: the `spent_words` of its registry quota meters that are `free_only`
     (a pattern, case-insensitive), else none. A provider's own wording is its registry entry's data, never a name in this file."""
-    quota = provider_map.adapter(basket).get("quota")
-    meters = quota.get("meters") if isinstance(quota, dict) else None
-    return [str(meter["spent_words"]) for meter in meters or () if isinstance(meter, dict) and meter.get("free_only") and meter.get("spent_words")]
+    return provider_map.spent_words(basket)
 
 
 def learn_429(model, api_base, text, now):
@@ -561,10 +559,7 @@ def _key_name(value):
 
 def pool_of(provider, model, api_key):
     """`(key env name, upstream model)` of a call, the provider's own prefix taken off the model; None without a model."""
-    model = str(model or "")
-    head = model.split("/", 1)[0]
-    if "/" in model and (provider_map.is_generic(head) or _name(head) == provider):   # a generic prefix names no provider
-        model = model.split("/", 1)[1]
+    model = provider_map.upstream_of(provider, model) if model else ""      # `identity.upstream_id`: its provider's prefix, or a generic one, once
     return (_key_name(api_key), model) if model else None
 
 
@@ -859,8 +854,8 @@ def deployment_pool(deployment):
     params = (deployment or {}).get("litellm_params") or {}
     model = str(params.get("model") or "")
     basket = provider_map.basket_of_params(params)
-    provider = _name(basket) if basket else model.split("/", 1)[0]
-    pool = pool_of(provider, model, params.get("api_key"))
+    upstream = provider_map.upstream_id(params) if model else ""         # `identity.upstream_id`: the prefix its provider writes, taken off once
+    pool = (_key_name(params.get("api_key")), upstream) if upstream else None
     ident = ((deployment or {}).get("model_info") or {}).get("id")
     if pool is not None and ident and pool[0] != "-":
         _POOL_BY_ID[str(ident)] = pool
@@ -886,8 +881,22 @@ def event_pool(kwargs, params=None):
         if pool is not None:
             return pool
     model = str(kwargs.get("model") or params.get("model") or "")
-    provider = identity.carried_provider(params, kwargs) or _name(model.split("/", 1)[0])
-    return pool_of(provider, model, kwargs.get("api_key") or params.get("api_key"))
+    return pool_of(_event_provider(kwargs, params), model, kwargs.get("api_key") or params.get("api_key"))
+
+
+def _event_provider(kwargs, params):
+    """This file's name (`_name`) of the provider a success or failure event came from: the deployment's (`basket_of_params` of the address and the
+    route the event names, else `_route_basket`), else the label LiteLLM carried when the registry knows it as one provider; '' when nothing proves
+    one. Never the head of a model string by itself: twenty providers share `openai/`, and that head named none of them."""
+    kwargs, params = kwargs or {}, params or {}
+    basket = provider_map.basket_of_params({"model": str(kwargs.get("model") or params.get("model") or ""),
+                                            "api_base": params.get("api_base") or kwargs.get("api_base") or ""}) or _route_basket(params)
+    if not basket:
+        label = identity.carried_provider(params, kwargs)
+        basket = provider_map.basket_of(label) if label and not provider_map.is_generic(label) else None
+    if not basket:                                      # identity's rule for a route alone: an unknown prefix as written, a generic one nobody
+        basket = provider_map.deployment_basket({"model": str((params.get("metadata") or {}).get("deployment") or kwargs.get("model") or "")}) or None
+    return _name(basket) if basket else ""
 
 
 def _meter_state(deployment, now):
@@ -1334,7 +1343,7 @@ def provider_spent(basket, model="", spent=None, now=None):
         hit = spent.get(provider)
         if not hit:
             return None
-        free = model.endswith(":free") or model.rsplit("/", 1)[-1] == "free"
+        free = provider_map.free_route_of(basket, model)           # a free route: its account's free band, or a band's tag on the id
         marker = provider_map.free_marked(basket, model)          # no price is known to a caller that holds the model id only
         if not holds(hit, free, marker, marker, provider.startswith(HOLD_TAG)):
             return None
@@ -1348,10 +1357,8 @@ def provider_of(deployment, now=None):
     answers with the hold's key from `spent_now`, so `keep` drops it and `lane_wait` reads when it returns."""
     now = time.time() if now is None else now
     params = (deployment or {}).get("litellm_params") or {}
-    model = str(params.get("model") or "")
-    head = model.split("/", 1)[0]
-    basket = provider_map.basket_of_params(params)        # the endpoint first: twenty providers share `openai/`
-    provider = _name(basket) if basket else head
+    basket = provider_map.basket_of_params(params)        # the endpoint first: twenty providers share `openai/`, and their head names none of them
+    provider = _name(basket) if basket else provider_map.deployment_basket(params)     # else identity's rule: an unknown prefix as written, a generic one nobody
     if HOLDS:
         pool = deployment_pool(deployment)[0]
         if pool in HOLDS and now < HOLDS[pool][0]:
@@ -1359,8 +1366,7 @@ def provider_of(deployment, now=None):
     block = meter_block(deployment, now)                          # a key at its account limit is held like a model after a 429
     if block is not None:
         return meter_label(block), False
-    free = model.endswith(":free") or model.rsplit("/", 1)[-1] == "free"
-    return provider, free
+    return provider, provider_map.free_route(params)      # a free route: registry data, no suffix in code
 
 
 def marker_free(deployment):
@@ -1512,10 +1518,7 @@ class QuotaGate(CustomLogger):
         """A 429 from a model holds it (as long as the 429 says, else growing); any success from it ends the hold. Every end of a call, answered or
         failed, is counted as the call leaving flight, and a 429 that names no limit of its own is recorded with what the model was carrying."""
         now = time.time() if now is None else now
-        model = str(kwargs.get("model") or params.get("model") or "")
-        provider = identity.carried_provider(params, kwargs)
-        if not provider:
-            provider = _name(model.split("/", 1)[0])
+        provider = _event_provider(kwargs, params)
         pool = event_pool(kwargs, params)
         if pool is None:
             return

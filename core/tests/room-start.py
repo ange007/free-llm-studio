@@ -124,7 +124,7 @@ check("no block: the default, `thompson` in shadow (it picks as the owner's `equ
       and room_start.lanes({}) == tuple(room_start.lane_roles.loop_lanes({})))
 check("`room_start: off`, an unquoted off (YAML False), `mode: off` and a word it does not know are all off (never a guess)",
       [room_start.settings(p)["mode"] for p in ({"room_start": "off"}, {"room_start": False}, {"room_start": {"mode": False}}, {"room_start": {"mode": "sometimes"}})] == ["off"] * 4)
-check("a mode is read in any case; `lanes` is the policy's list", room_start.settings({"room_start": {"mode": "RATING", "lanes": ["code"]}}) == {"mode": "rating", "lanes": ("code",), "ab": (), "outcome": "shadow", "thompson": "shadow"})
+check("a mode is read in any case; `lanes` is the policy's list", room_start.settings({"room_start": {"mode": "RATING", "lanes": ["code"]}}) == {"mode": "rating", "lanes": ("code",), "ab": (), "favour_share": 0.1, "outcome": "shadow", "thompson": "shadow"})
 check("an A/B needs two modes; one is none", room_start.settings({"room_start": {"ab": ["equal", "off"]}})["ab"] == ("equal", "off") and room_start.settings({"room_start": {"ab": ["equal"]}})["ab"] == ())
 check("`covers`: a lane of the set while some mode spreads; with every mode off, none",
       room_start.covers("code", {"room_start": {"lanes": ["code"]}}) and not room_start.covers("plan", {"room_start": {"lanes": ["code"]}})

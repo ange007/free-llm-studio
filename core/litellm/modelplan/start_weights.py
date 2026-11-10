@@ -10,7 +10,7 @@ from modelplan import outcome_rank as _outcome_rank
 from modelplan import scoring as _scoring
 
 
-def weights(name, tier, fit):
+def weights(name, tier, fit, favour_share=0.0):
     """`[(row, {mode: weight})]` for `fit`, the fit set of a lane whose rooms are spread (`chain._room_start_fit`), [] when fewer than two links are fit: then
     every room starts on the head, as before. Per mode: `equal` 1, `rating` the row's published rating on the lane, `outcome` the share of its rooms that
     merged x 100 where it has `OUTCOME_MIN_ROOMS` of them (`outcome_rank.outcome_share`), else its rating, `thompson` 1 (the room's draw from the
@@ -27,7 +27,32 @@ def weights(name, tier, fit):
         if found:
             found[room_start.BETA] = [round(value, 3) for value in room_start.posterior(*_outcome_rank.outcome_counts(row, name))]
             out.append((row, found))
-    return out if len(out) >= 2 else []
+    return _lift_favours(out, favour_share) if len(out) >= 2 else []
+
+
+def _lift_favours(starts, floor):
+    """`starts` with every live favour's weight in every mode raised until its share of the lane's new rooms is at least `floor` (at most an even share of the
+    set): the owner's favour is tried whatever its rating (unrated: no rating weight) or its room outcomes say; its outcomes still count (its posterior is
+    untouched, so a bad one stays under a good one's share). Under `thompson` the weight is a factor of the draw, raised until the share the draws win reaches it."""
+    held = [i for i, (row, _found) in enumerate(starts) if row.get("_favour")]
+    if not held or not floor or floor <= 0:
+        return starts
+    floor = min(floor, 1.0 / len(starts))
+    for mode in ("equal", "rating", "outcome"):
+        for _ in range(len(held) + 2):
+            for i in held:
+                total = sum(found.get(mode, 0.0) for _row, found in starts)
+                own = starts[i][1].get(mode, 0.0)
+                if total > own and own < floor * total:
+                    starts[i][1][mode] = round(floor / (1.0 - floor) * (total - own), 4)
+    for _ in range(40):
+        won = shares(starts, "thompson")
+        low = [i for i in held if won[i] < floor]
+        if not low:
+            break
+        for i in low:
+            starts[i][1]["thompson"] = round(starts[i][1]["thompson"] * 1.3, 4)
+    return starts
 
 
 def shares(starts, by):

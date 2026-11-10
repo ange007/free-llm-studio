@@ -224,7 +224,7 @@ try:
             head["model_info"]["favour"] = {"name": "opencode-go:stamped-new", "until": 1}
         return {"model_list": [head, dict(writer.as_entry("code-fb1", model("nim", "alpha", 80), link=True), model_name="code-fb1")],
                 "router_settings": {"fallbacks": [{"code": ["code-fb1"]}]}}
-    check("the writer leaves a paid account's head of price class free in front of a free link, favoured or not (`lane_policy.paid_row`)",
+    check("the writer leaves a paid account's head of price class free in front of a free link, favoured or not (`identity.paid_row`)",
           writer.paid_to_the_tail(entries(False), paid_pol, {"code": None}) == [] and writer.paid_to_the_tail(entries(True), paid_pol, {"code": None}) == []
           and not writer.paid_fallback_violations(entries(True), paid_pol, {"code": None}))
     included = entries(True)

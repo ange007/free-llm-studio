@@ -15,7 +15,7 @@ The planner treats a covered model as free, within those limits, once a call sho
 the models are as priced as the registry's `free: false` says. Nothing here names a provider: the entry carries everything.
 Stdlib only.
 """
-import fnmatch
+
 
 ACCESS = ("free_tier_card", "free_tier_topup")
 LIMIT_KEYS = ("rpm", "rpd", "tpd")
@@ -30,14 +30,10 @@ def spec_of(entry):
 
 
 def covers(spec, model_id):
-    """True when the tier covers `model_id`: an id match (case-insensitive, with or without a vendor path) or an fnmatch pattern."""
-    text = str(model_id or "").lower()
-    bare = text.rsplit("/", 1)[-1]
-    for pattern in (spec or {}).get("models") or ():
-        want = str(pattern).lower()
-        if want in (text, bare) or fnmatch.fnmatchcase(text, want):
-            return True
-    return False
+    """True when the tier covers `model_id`: `identity.tier_covers`, the one reading of a `free_tier` list (an id, with or without a vendor path, or an
+    fnmatch pattern; case-insensitive)."""
+    import identity                                     # provider_map has put the library directory on the path
+    return identity.tier_covers(spec, model_id)
 
 
 def limits(spec):

@@ -39,14 +39,18 @@ import os
 import sys
 import time
 
-# The OpenAI-compatible SDK name: the prefix of every provider with no SDK of its own. It names no provider.
-GENERIC_PREFIX = "openai"
 HERE = os.path.dirname(os.path.abspath(__file__))
 # `identity.py` (merge, hash, endpoint matching) is a helper like the others: beside this module, else in the library directory ($FREE_LLM_LIB, the
 # checkout's lib/, the installed one) - the one beside the tool wins.
+# A checkout's own `lib/` goes to the FRONT even when it is on the path already: a host with the gateway installed (CT 109, where the tests run) has
+# `/usr/local/lib/free-llm` on the path too, and `model-plan` puts it in front, so a checkout's test read the installed, older `identity` (2026-11-09).
+_CHECKOUT_LIB = os.path.abspath(os.path.join(HERE, "..", "lib"))
 for _lib in (HERE, os.path.join(HERE, "lib"), os.path.join(HERE, "..", "lib"), os.environ.get("FREE_LLM_LIB") or "", "/usr/local/lib/free-llm"):
     if _lib and os.path.isfile(os.path.join(_lib, "identity.py")):
-        if os.path.abspath(_lib) not in map(os.path.abspath, sys.path):
+        if os.path.abspath(_lib) == _CHECKOUT_LIB:
+            sys.path[:] = [_dir for _dir in sys.path if os.path.abspath(_dir or ".") != _CHECKOUT_LIB]
+            sys.path.insert(0, _lib)
+        elif os.path.abspath(_lib) not in map(os.path.abspath, sys.path):
             sys.path.insert(0, _lib)
         break
 import identity                                                    # noqa: E402  (one merge, one hash, one endpoint rule)
@@ -245,26 +249,9 @@ class View(object):
         except ValueError:
             raise RegistryError("the provider registry lists no providers")
         self.entries = self.registry.entries           # the registry's own entry objects, so an entry found by name and by endpoint is one object
-        self.by_name = {}
-        for entry in self.entries:                     # an allowance wins over another entry's id
-            self.by_name.setdefault(_allowance(entry), entry)
-        for entry in self.entries:
-            self.by_name.setdefault(str(entry["id"]), entry)
-        for entry in self.entries:                     # a former name never shadows a live one
-            for alias in aliases_of(entry):
-                self.by_name.setdefault(alias, entry)
-        words, bases = {}, {}
-        for entry in self.entries:
-            base = str(entry.get("api_base") or "").rstrip("/")
-            if base:
-                bases.setdefault(base, []).append(entry)
-            for key in ("prefix", "route_prefix"):
-                word = _word(entry.get(key))
-                if word and entry not in words.setdefault(word, []):
-                    words[word].append(entry)
-        self.generic = {GENERIC_PREFIX} | {word for word, rows in words.items() if len(rows) > 1}
-        self.by_word = {word: rows[0] for word, rows in words.items() if word not in self.generic}
-        self.by_base = {base: rows[0] for base, rows in bases.items() if len(rows) == 1}   # exact, `os.environ/X` included
+        # The tables are the registry's own (`identity.Registry`): which words are generic is its `endpoint.generic_prefixes` and any word two entries
+        # share, never a word written here.
+        self.by_name, self.generic, self.by_word = self.registry.by_name, self.registry.generic, self.registry.by_word
         self.memo = {}                                 # (lookup, name) -> answer: a planner run asks the same names 10^5 times; a new view starts empty
 
     def at(self, base):
@@ -387,25 +374,13 @@ def spend_route(row, lanes=()):
     return model
 
 
-def deployment_basket(params, exact=False):
+def deployment_basket(params):
     """The allowance a written deployment spends, `''` when it names none: the provider `identity.of_params` is sure of (its endpoint, an `env_derived`
-    template, or its non-generic prefix). A generic prefix nobody proved gives ''; a prefix the registry does not know stays as written.
-
-    `exact` is the reading the spend-log readers keep until C6 moves them (`model-daily-cap`, `policy-drift`): the `api_base` as the registry writes it
-    (only a trailing `/` is ignored) and nothing normalised - a request URL, a default port or the resolved form of an `os.environ/` base names no provider -
-    so a deny scoped to one provider is lifted by the rows that exact reading attributed to it, as before, and by no others."""
-    if exact:
-        view = load()
-        base = str((params or {}).get("api_base") or "").strip().rstrip("/")
-        found = view.by_base.get(base) if base else None
-        found = found if found is not None else entry_of(str((params or {}).get("model") or ""))
-        if found is not None:
-            return _allowance(found)
-    else:
-        who = identity.of_params(load().registry, params)
-        if who.sure:
-            return identity.account_of(who)
-    head = str((params or {}).get("model") or "").split("/", 1)[0]
+    template, or its non-generic prefix). A generic prefix nobody proved gives ''; a prefix the registry does not know stays as written."""
+    who = identity.of_params(load().registry, params)
+    if who.sure:
+        return identity.account_of(who)
+    head = str((params or {}).get("model") or "").partition("/")[0]
     return "" if is_generic(head) else head
 
 
@@ -422,7 +397,20 @@ def store_basket_of_params(params):
 
 def is_generic(word):
     """True for a prefix that names no provider (`openai`, or any shared by several registry entries)."""
-    return str(word or "").split("/", 1)[0] in load().generic
+    return str(word or "").partition("/")[0] in load().generic
+
+
+def upstream_id(params):
+    """The id the provider of a deployment (`litellm_params`, or `{"model", "api_base"}`) is asked for: `identity.upstream_id` of its route."""
+    params = params if isinstance(params, dict) else {}
+    registry = load().registry
+    return identity.upstream_id(identity.of_params(registry, params), params.get("model"), registry)
+
+
+def upstream_of(name, model):
+    """`identity.upstream_id` of `model` for a caller that holds a provider's name (a basket, an id, its prefix word) rather than a deployment."""
+    registry, entry = load().registry, entry_of(name)
+    return identity.upstream_id(identity.Who(entry, "named", (entry,)) if entry else identity.NONE, model, registry)
 
 
 def prefix_of(name):
@@ -555,9 +543,135 @@ def free_band(name):
     """True when the account has a free daily band beside its paid balance: a quota meter of its registry entry says `free_only`
     (OpenRouter's `:free` models count against their own requests a day, the priced ones against the credit). Data, never a name:
     the account used to be told apart by a `-free` suffix on its basket (`openrouter-free`), which named a band as if it were an account."""
-    quota = ((adapter(name) or {}).get("quota") or {})
-    meters = quota.get("meters") if isinstance(quota, dict) else None
-    return any(isinstance(m, dict) and m.get("free_only") for m in meters or [])
+    return bool(free_band_meters(entry_of(name)))
+
+
+def free_band_meters(entry):
+    """The quota meters of a registry entry that count its FREE band alone (`free_only`: the free models draw on a daily band, the priced ones on a
+    credit), or []."""
+    quota = ((entry.get("adapter") or {}).get("quota") if isinstance(entry, dict) else None) or {}
+    return [m for m in quota.get("meters") or () if isinstance(m, dict) and m.get("free_only")] if isinstance(quota, dict) else []
+
+
+def _in_band(who, model):
+    """True when `model` is one of the ids the free band of `who`'s account covers: a sure answer, a `free_only` meter, and the id (its route prefix
+    taken off: `identity.upstream_id`) listed by the entry's `free_tier` (`identity.tier_covers`)."""
+    return bool(who.sure and free_band_meters(who.entry)
+                and identity.tier_covers(who.entry.get("free_tier"), identity.upstream_id(who, model).lower()))
+
+
+def in_free_band(params):
+    """True when a deployment (`litellm_params`, or `{"model", "api_base"}`) is a model of its account's free band: the registry's `free_tier` ids of
+    an account with a `free_only` meter. The one reading of "this id is the free band": no `:free` suffix in code."""
+    params = params if isinstance(params, dict) else {}
+    return _in_band(identity.of_params(load().registry, params), params.get("model"))
+
+
+def in_free_band_of(name, model):
+    """`in_free_band` for a caller that holds an account name and a model id (a probe, a scorer): the account's entry, asked of the id."""
+    entry = entry_of(name)
+    return bool(entry) and _in_band(identity.Who(entry, "named", (entry,)), model)
+
+
+def free_tags():
+    """The id suffixes that name a free band: the `*<suffix>` patterns of the `free_tier` of every account with a `free_only` meter (OpenRouter's
+    `*:free` gives `:free`), longest first. What a reader takes off an id to match it to its priced twin, read from the registry, never typed."""
+    view = load()
+    if ("free_tags",) not in view.memo:
+        tags = set()
+        for entry in view.entries:
+            if free_band_meters(entry):
+                for pattern in ((entry.get("free_tier") or {}).get("models") or ()) if isinstance(entry.get("free_tier"), dict) else ():
+                    text = str(pattern)
+                    if text.startswith("*") and len(text) > 1 and not any(mark in text[1:] for mark in "*?["):
+                        tags.add(text[1:].lower())
+        view.memo[("free_tags",)] = sorted(tags, key=len, reverse=True)
+    return view.memo[("free_tags",)]
+
+
+def without_free_tag(model):
+    """`model` without a trailing free-band tag (`free_tags`), else unchanged: one model's free and priced spellings meet here."""
+    text = str(model or "")
+    for tag in free_tags():
+        if text.lower().endswith(tag):
+            return text[:-len(tag)]
+    return text
+
+
+def free_tagged(model):
+    """True when `model` carries a free-band tag (`free_tags`) whatever account serves it: the vendor's own word for a free id, which every reader of a
+    free route has read at any account."""
+    return without_free_tag(model) != str(model or "")
+
+
+def free_route(params):
+    """True for a FREE ROUTE (`quota_state.holds`' `free_route`): a model of its account's free band (`in_free_band`), or an id that carries a band's
+    tag (`free_tagged`). The one rule the quota gate, the planner and the last-chance guard read; both halves are registry data."""
+    params = params if isinstance(params, dict) else {}
+    return in_free_band(params) or free_tagged(params.get("model"))
+
+
+def free_route_of(name, model):
+    """`free_route` for a caller that holds an account name and a model id."""
+    return in_free_band_of(name, model) or free_tagged(model)
+
+
+def spent_words(name=None):
+    """The words a 429 says when an account's free band is spent for the day: the `spent_words` (patterns, case-insensitive) of the `free_only` quota
+    meters of `name`'s registry entry, or of every entry when `name` is None. A provider's own wording is data, never a string in a tool."""
+    entries = [entry_of(name)] if name is not None else load().entries
+    return [str(m["spent_words"]) for entry in entries if entry for m in free_band_meters(entry) if m.get("spent_words")]
+
+
+def body_rules(params):
+    """What a provider's endpoint asks of a request body (registry `adapter.body`, e.g. `prompt_cache_key: room`, `empty_assistant_turn: fix`) for the
+    deployment `params` (`{"model", "api_base"}`), only for a provider `identity` is sure of; {} otherwise."""
+    who = identity.of_params(load().registry, params if isinstance(params, dict) else {})
+    body = (who.entry.get("adapter") or {}).get("body") if who.sure else None
+    return body if isinstance(body, dict) else {}
+
+
+def model_rules(model):
+    """The registry's `model_quirks` rows whose `pattern` (a substring, case-insensitive) is in `model`: what a model family needs whatever serves it
+    (e.g. `strip: preamble`). A family's quirk is data, never a family name in a tool."""
+    rows = load().registry.data.get("model_quirks") or []
+    name = str(model or "").lower()
+    return [row for row in rows if isinstance(row, dict) and str(row.get("pattern") or "").lower() and str(row["pattern"]).lower() in name]
+
+
+def signin(name):
+    """The sign-in of an account that is connected, not keyed (registry `adapter.signin`: `{"auth_provider", "verbs": {"start", "forget", "status"}}`),
+    or {}. `name` is a name `entry_of` reads, or a registry entry itself (a tool that read the registry file). The one reader of the sign-in table:
+    a second sign-in provider is added by registry data alone."""
+    found = ((name.get("adapter") or {}) if isinstance(name, dict) else adapter(name)).get("signin")
+    return found if isinstance(found, dict) and found.get("auth_provider") else {}
+
+
+def chat_base(name, resolve=None):
+    """The OpenAI-compatible base a DIRECT call to the provider uses (no `/chat/completions`): the entry's `adapter.openai_base` (a native provider's
+    OpenAI-compatible path, a local runtime's `/v1`), else its `api_base` (`os.environ/X` read through `resolve(name)`), else ''."""
+    entry = entry_of(name)
+    if not entry:
+        return ""
+    base = str((entry.get("adapter") or {}).get("openai_base") or entry.get("api_base") or "").strip()
+    if base.startswith("os.environ/"):
+        base = str(resolve(base.split("/", 1)[1]) or "") if resolve else ""
+    return base.rstrip("/") if base.startswith(("http://", "https://")) else ""
+
+
+def chat_endpoints(resolve=None):
+    """`{basket: (chat-completions URL, key env or '')}` of every provider a direct call reaches with one key: `chat_base` and `env_of`, cloud
+    accounts left out (no base, no OpenAI-compatible path). What the probes, the scorer and the triage call: a provider added to the registry is
+    reachable by all of them at once."""
+    out = {}
+    for entry in load().entries:
+        if entry.get("class") == "cloud_account":
+            continue
+        basket = _allowance(entry)
+        base = chat_base(basket, resolve)
+        if base:
+            out[basket] = (base + "/chat/completions", env_of(basket) or "")
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ renamed accounts

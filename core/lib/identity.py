@@ -114,6 +114,7 @@ class Registry(object):
 
     def __init__(self, merged):
         data = merged if isinstance(merged, dict) else {}
+        self.data = data                                # the merged registry itself, for its top-level tables (model_quirks)
         rows = [row for row in data.get("providers") or [] if isinstance(row, dict) and row.get("id")]
         if not rows:
             raise ValueError("the provider registry lists no providers")
@@ -442,11 +443,17 @@ def same(first, second):
 
 
 # ---------------------------------------------------------------------------------------------- which model
-def _route_stripped(who, upstream_id):
-    text = str(upstream_id or "").strip()
+def upstream_id(who, route, reg=None):
+    """The id the provider is asked for: `route` without the prefix `who`'s entry writes (case kept), taken off once; with no entry, without a head
+    `reg` calls generic. The one reading of "strip the provider prefix" (a pool, a probe row, a store key, `model_key`)."""
+    text = str(route or "").strip()
     head, slash, rest = text.partition("/")
     entry = who.entry if who is not None else None
-    return rest if slash and entry is not None and head.lower() in [w.lower() for w in entry.words] else text
+    words = [w.lower() for w in entry.words] if entry is not None else (list(reg.generic) if reg is not None else [])
+    return rest if slash and head.lower() in words else text
+
+
+_strip = upstream_id                                   # the same rule, for the functions whose argument is named upstream_id
 
 
 def model_key(upstream_id, who=None, reg=None):
@@ -454,7 +461,7 @@ def model_key(upstream_id, who=None, reg=None):
     the vendor dir, every `:tag` and the tier stay, so a model and its free twin are two. `line` takes a trailing snapshot off the name
     (the tier tag stays). `family` is `rating_match.canon` with the weights-tail words of the registry's `model_words` taken off: the
     same weights at any provider, in any precision. `reg` defaults to the registry of `who`'s entry; with neither, only `canon` applies."""
-    product = _route_stripped(who, upstream_id).lower()
+    product = _strip(who, upstream_id).lower()
     name, colon, tag = product.rpartition(":")
     name, tag = (name, colon + tag) if colon else (product, "")      # the tier tag stays on the line, the snapshot before it goes
     rating_match = _rating_match()
@@ -481,7 +488,7 @@ def deployment_key(upstream_id, who=None):
     spellings a provider accepts for one deployment; two ids of one endpoint and key with the same answer are one route. The tier tag, a snapshot
     and the precision (`-fp8`) stay: `model_key` says the same weights, this says the same deployment. `who` takes off the route prefix its entry
     writes; without it a prefix (`openai/`) is a directory of its own and is left."""
-    parts = _route_stripped(who, upstream_id).lower().split("/")
+    parts = _strip(who, upstream_id).lower().split("/")
     if len(parts) > 1 and _repeats(parts[-2], parts[-1]):
         del parts[-2]
     return "/".join(parts)
@@ -508,13 +515,19 @@ def _stated(row):
     return pair
 
 
-def _tier_covers(entry, product):
-    spec = entry.get("free_tier")
+def tier_covers(spec, model_id):
+    """True when a registry `free_tier` mapping lists `model_id` (an id with or without its vendor path, or an fnmatch pattern; any case)."""
+    text = str(model_id or "").lower()
     for pattern in (spec.get("models") or ()) if isinstance(spec, dict) else ():
         want = str(pattern).lower()
-        if want in (product, product.rsplit("/", 1)[-1]) or fnmatch.fnmatchcase(product, want):
+        if want in (text, text.rsplit("/", 1)[-1]) or fnmatch.fnmatchcase(text, want):
             return True
     return False
+
+
+def paid_row(account_paid, klass):
+    """True for a PAID row: its account is one the owner's paid switch names AND its price class is not free (an included, priced or unknown row is)."""
+    return bool(account_paid) and klass != FREE
 
 
 def _kind(kinds, entry, ids):
@@ -549,7 +562,7 @@ def price_class(subject, who, row=None, kinds=None, free_accounts=(), tier_open=
     if not who.sure:
         return UNKNOWN, "unsure"
     entry = who.entry
-    raw = _route_stripped(who, subject)
+    raw = upstream_id(who, subject)
     product = raw.lower()
     adapter = entry.get("adapter") if isinstance(entry.get("adapter"), dict) else {}
     quota = adapter.get("quota") if isinstance(adapter.get("quota"), dict) else {}
@@ -560,7 +573,7 @@ def price_class(subject, who, row=None, kinds=None, free_accounts=(), tier_open=
         return INCLUDED, "row"
     if entry.get("class") == "subscription" or quota.get("billing") == "flat":
         return INCLUDED, "account"
-    if tier_open and _tier_covers(entry, product):
+    if tier_open and tier_covers(entry.get("free_tier"), product):
         return FREE, "free_tier"
     stated = _stated(row)
     if (stated is not None and not any(stated)) or row.get("free") is True:

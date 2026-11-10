@@ -712,7 +712,7 @@ def _book(lane, picked, usage_now):
     _state.ROOM_START.pop(name, None)
     if not picked:
         return
-    starts = _start_weights.weights(name, tier, _room_start_fit(lane, picked))
+    starts = _start_weights.weights(name, tier, _room_start_fit(lane, picked), room_start.settings(pol)["favour_share"])
     mode = room_start.settings(pol)["mode"]
     by = room_start.picks_by(mode, pol)
     shares = _start_weights.shares(starts, by)

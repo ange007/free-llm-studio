@@ -48,6 +48,7 @@ for _base in reversed((os.path.dirname(os.path.abspath(__file__)), "/usr/local/l
         sys.path.insert(0, _base)
 import tool_probe                                                  # noqa: E402  (probe.json: the verdicts the planner reads)
 import gateway_store                                              # noqa: E402  (the only writer of config.yaml and providers.yaml)
+import provider_map                                               # noqa: E402  (a free band's spent words: the registry's, never a string here)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
              "/usr/local/lib/free-llm"):
@@ -233,7 +234,8 @@ def settle(why, seconds=SETTLE_WAIT):
 def why_refused(raw):
     """A refusal in words that say what to wait for.
 
-    A 429 is not one thing. `openrouter_free_tier_daily` means the account's whole free band is spent and
+    A 429 is not one thing. The words of a spent free band (the registry's `spent_words` of a `free_only` quota meter,
+    `provider_map.spent_words`, as `quota_gate.learn_429` reads them) mean the account's whole free band is spent and
     nothing free will answer until the counter resets — waiting for one particular model is then the wrong
     thing to wait for. `upstream_provider_shared_pool` is one model behind one busy provider, and the rest of
     the lane is fine. The provider says which, and the reset time comes with it.
@@ -252,7 +254,7 @@ def why_refused(raw):
         if stamp > 10 ** 11:
             stamp //= 1000
         when = ", resets " + time.strftime("%H:%M", time.localtime(stamp))
-    if "free-models-per-day" in text or source == "openrouter_free_tier_daily":
+    if any(re.search(words, text, re.I) for words in provider_map.spent_words()):
         return "429 the account's free band for today is spent%s" % when, "lane"
     if "upstream_provider_shared_pool" in text or "rate-limited upstream" in text:
         name = re.search(r'"provider_name":"([^"]+)"', text)

@@ -363,7 +363,7 @@ check("no string is an alternation of words", not [s for s in literals if len(re
 imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
 check("stdlib, rating_match and key_slots only, no file, environment or process", imported <= {"collections", "fnmatch", "hashlib", "json", "re", "urllib.parse", "rating_match", "key_slots"}
       and not re.search(r"\bopen\(|\bos\.|subprocess|getenv", source.replace("os.environ/", "")), imported)       # `os.environ/X` is how a config writes a value, not a read
-check("the module stays small", len(source.splitlines()) <= 620, len(source.splitlines()))
+check("the module stays small (625 since paid_row, tier_covers and upstream_id moved in, 2026-11-10)", len(source.splitlines()) <= 625, len(source.splitlines()))
 
 print()
 print("%d cases, %d failed" % (len(results), results.count(False)))

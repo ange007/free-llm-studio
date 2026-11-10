@@ -81,7 +81,7 @@ def bench_verdict(bench):
     def measured(provider, model_id):
         direct = None
         for name in [provider] + sorted(provider_map.account_names(provider) - {provider}):
-            for model in (model_id, str(model_id).replace(":free", "")):
+            for model in (model_id, provider_map.without_free_tag(model_id)):
                 row = bench.get("%s|%s" % (name, model)) or {}
                 if row.get("tools_ok") is not None:
                     return bool(row["tools_ok"])

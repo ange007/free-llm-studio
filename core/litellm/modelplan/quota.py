@@ -230,7 +230,7 @@ def holds_model(hit, prov, model):
     # allowance), so only the catalogue's own flag counts: a free row of the vendor, not one the subscription pays for
     flagged = bool(model.get("free")) and not model.get("_prepaid") and not priced
     free_row = marker or (_zero(model.get("price_in")) and _zero(model.get("price_out"))) or flagged
-    return quota_state.holds(hit, mid.endswith(":free"), free_row, marker)
+    return quota_state.holds(hit, provider_map.free_route_of(prov, mid), free_row, marker)      # a free route: registry data
 
 
 def spent_quotas(now=None):
@@ -331,10 +331,10 @@ def row_price_class(item, pol):
 
 
 def row_paid(item, pol, accounts=None):
-    """True when the planned candidate row `item` is a PAID row (`lane_policy.paid_row`: its account is paid AND its price class is above free). `accounts` replaces the
+    """True when the planned candidate row `item` is a PAID row (`identity.paid_row`: its account is paid AND its price class is above free). `accounts` replaces the
     policy's paid accounts for a caller that reads a narrower set. The class is only worked out for a row of a paid account."""
     paid = paid_accounts(pol) if accounts is None else accounts
-    return item.get("provider") in paid and lane_policy.paid_row(True, row_price_class(item, pol))
+    return item.get("provider") in paid and identity.paid_row(True, row_price_class(item, pol))
 
 
 def _counts_requests_now(row, now):

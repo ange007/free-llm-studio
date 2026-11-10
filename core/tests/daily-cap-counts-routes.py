@@ -42,14 +42,14 @@ def check(claim, ok, detail=""):
 
 LANES = {"strong", "strong-fb1", "strong-fb5", "lead"}
 STORMED = "nvidia_nim/vendor/refused-model"
-# model | status | model_group | api_base | model_id present | count - as psql prints `outcomes_today`'s query
-RECORDED = ["strong|failure|strong|https://api.mistral.ai/v1/chat/completions|id|560",
-            "strong|failure|strong|||52",
-            "lead|failure||||71",
-            "strong-fb1|failure|strong-fb1|||2",
-            "mistral/vendor-code-model|success|strong-fb5|https://api.mistral.ai/v1|id|390",
-            STORMED + "|failure|strong|https://integrate.api.nvidia.com/v1|id|250",
-            STORMED + "|success|strong|https://integrate.api.nvidia.com/v1|id|10"]
+# api_base | provider | model | model_id | model_group | status | count - as psql prints `outcomes_today`'s query (`identity.SPEND_SELECT`, the count)
+RECORDED = ["https://api.mistral.ai/v1/chat/completions|mistral|strong|dep-m|strong|failure|560",
+            "||strong||strong|failure|52",
+            "||lead|||failure|71",
+            "||strong-fb1||strong-fb1|failure|2",
+            "https://api.mistral.ai/v1|mistral|mistral/vendor-code-model|dep-m|strong-fb5|success|390",
+            "https://integrate.api.nvidia.com/v1|nvidia_nim|" + STORMED + "|dep-n|strong|failure|250",
+            "https://integrate.api.nvidia.com/v1|nvidia_nim|" + STORMED + "|dep-n|strong|success|10"]
 env = os.path.join(WORK, ".env")
 with open(env, "w", encoding="utf-8") as handle:
     handle.write("DATABASE_URL=postgresql://fixture:fixture@localhost:5432/fixture\n")

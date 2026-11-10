@@ -31,7 +31,7 @@ import urllib.request
 
 PROXY = "http://127.0.0.1:4000"
 
-MODELS = ["lane", "agent", "reasoning", "code", "review", "plan", "fast", "bulk",
+MODELS = ["lane", "agent", "strong", "reasoning", "code", "review", "plan", "fast", "bulk",
           "claude-opus-5", "claude-sonnet-5", "claude-fable-5",
           "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5",
           "claude-haiku-4-5-20251001", "claude-3-5-haiku-20241022", "claude-3-5-sonnet-20241022"]

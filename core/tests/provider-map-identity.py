@@ -115,15 +115,15 @@ for broken in (["not", "a", "registry"], {"providers": 5}, {"providers": [{"id":
 os.remove(overlay)
 check("... and the view is built again once the file is whole", pm.basket_of_params(params("openai/x", ALPHA)) == "alpha")
 
-# ---------------------------------------------------------------------------------------------- the spend-log readers keep the exact reading until C6
-print("-- deployment_basket(exact=True)")
-exact = lambda model, base=None: pm.deployment_basket(params(model, base), exact=True)             # noqa: E731
-check("the base as the registry writes it (a trailing slash apart) names its provider", exact("openai/x", ALPHA) == "alpha" and exact("openai/x", ALPHA + "/") == "alpha")
-check("a request URL, the resolved form of an `os.environ/` base and a default port name nobody (the answer of the old reading)",
-      exact("openai/x", ALPHA + "/chat/completions") == "" and exact("openai/x", DELTA) == "" and exact("openai/x", "https://alpha.example:443/v1") == ""
-      and [pm.deployment_basket(params("openai/x", base)) for base in (ALPHA + "/chat/completions", DELTA, "https://alpha.example:443/v1")] == ["alpha", "delta", "alpha"])
-check("the written form of an `os.environ/` base, a prefix that names one provider and an unknown prefix answer as before",
-      exact("openai/x", "os.environ/DELTA_API_BASE") == "delta" and exact("named_sdk/x") == "named-free" and exact("somevendor/x") == "somevendor" and exact("openai/x") == "")
+# ---------------------------------------------------------------------------------------------- one reading for every reader (C6: the exact one is gone)
+print("-- deployment_basket: one reading")
+check("the exact reading is gone: `deployment_basket` takes no `exact`", "exact" not in pm.deployment_basket.__code__.co_varnames)
+check("a request URL, the resolved form of an `os.environ/` base and a default port name the provider, as the base written does",
+      [pm.deployment_basket(params("openai/x", base)) for base in (ALPHA, ALPHA + "/", ALPHA + "/chat/completions", DELTA, "https://alpha.example:443/v1",
+                                                                  "os.environ/DELTA_API_BASE")] == ["alpha", "alpha", "alpha", "delta", "alpha", "delta"])
+check("a prefix that names one provider names it, an unknown prefix stays as written, a generic one with no endpoint names nobody",
+      pm.deployment_basket(params("named_sdk/x")) == "named-free" and pm.deployment_basket(params("somevendor/x")) == "somevendor"
+      and pm.deployment_basket(params("openai/x")) == "")
 
 print("\n%d of %d passed" % (sum(results), len(results)))
 sys.exit(0 if all(results) else 1)

@@ -38,7 +38,7 @@ under the looked-up key is the one thing that makes it succeed.
 So, second pass, for every other deployment: compute the key `get_router_model_info` will ask for, and when
 that lookup fails, register it with the row's declared `max_input_tokens` (the smallest over its rows) and
 the non-price fields of the built-in entry for the full model string when there is one (mode, tool
-support). A price is copied only for a route that is free by its name (`.../free`, `...:free`) and whose
+support). A price is copied only for a route that is free by its name (its account's free band, registry data) and whose
 built-in entry says zero; any other alias gets no price at all, because an unpriced model must not read as
 free (`openrouter/openrouter/auto` is listed at 0 in the built-in map and routes to paid models).
 """
@@ -92,8 +92,8 @@ PRICE_WORDS = ("cost", "price")
 
 
 def _free_by_name(model):
-    """A route whose own id says it is OpenRouter's zero-cost tier: `.../free` or `...:free`."""
-    return model.endswith("/free") or model.endswith(":free")
+    """A route whose own id says it is free (`provider_map.free_route`: its account's free band, or a band's tag on the id - registry data)."""
+    return provider_map.free_route({"model": str(model or "")})
 
 
 def lookup_key(item):

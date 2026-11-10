@@ -65,9 +65,10 @@ NOW = time.time()
 
 
 def line(model, status, group, base, provider, sent, count, meta):
-    """One `spend_query` group as psql prints it (`-tA`): the 402 window, then the whole text."""
+    """One `spend_query` group as psql prints it (`-tA`): `identity.SPEND_SELECT`, the count, the 402 window, then the whole text."""
     sample = meta.replace("|", " ") if re.search(r"(^|[^0-9])402([^0-9]|$)", meta) else ""
-    return "|".join([model, status, group, base, provider, "id" if sent else "", str(count), sample, meta])
+    ident = ("dep-" + base.split("/")[2]) if sent and base else ""         # the deployment id: one per endpoint here
+    return "|".join([base, provider, model, ident, group, status, str(count), sample, meta])
 
 
 DAY = [line("mistral/vendor-code-model", "success", "strong-fb5", REFUSING_BASE, "mistral", True, 390, OK),
@@ -92,8 +93,7 @@ env = os.path.join(SCRATCH, ".env")
 with open(env, "w", encoding="utf-8") as handle:
     handle.write("DATABASE_URL=postgresql://fixture:fixture@localhost:5432/fixture\n")
 pstate.ENV_FILE = env
-pstate.routes_to_basket = lambda: {"strong": OTHER, "strong-fb5": REFUSING, "vendor-code-model": REFUSING, "vendor-dense-model": OTHER}
-pstate.lane_names = lambda: {"strong", "strong-fb5"}
+pstate.live_deployments = lambda: []          # the rows' own endpoints and the answered rows' ids say it all here
 pstate.subprocess = types.SimpleNamespace(run=psql(lambda since: HOUR if since == int(NOW - pstate.RECENT_SECONDS) else DAY))
 
 # ---- 1. the spend groups -------------------------------------------------------------------------------------------------------------------------------

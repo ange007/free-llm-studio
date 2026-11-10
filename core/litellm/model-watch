@@ -89,14 +89,19 @@ def api(path, params=None):
         return json.loads(response.read().decode())
 
 
+_PARAMS = {}                           # alias -> the `litellm_params` of its primary (what `save_verdicts` files a verdict under)
+
+
 def configured():
     """alias -> the model configured as its primary, straight from the proxy."""
     out = {}
     for item in (api("/model/info") or {}).get("data") or []:
         alias = item.get("model_name")
-        model = (item.get("litellm_params") or {}).get("model") or ""
+        params = item.get("litellm_params") or {}
+        model = params.get("model") or ""
         if alias and alias not in out:
             out[alias] = model
+            _PARAMS[alias] = params
     return out
 
 
@@ -206,13 +211,13 @@ def save_verdicts(verdicts, conf):
     stamp = time.strftime("%Y-%m-%d %H:%M")
     for alias, verdict in verdicts.items():
         model = conf.get(alias) or ""
-        provider = model.split("/", 1)[0] if "/" in model else ""
-        bare = model.split("/", 1)[-1] if "/" in model else model
-        # Filed by the route's prefix word, as it always was: `openai` stays `openai`. Filing by the provider the deployment's endpoint proves (`store_basket_of_params`) is C10's
-        # change - the planner's `stored_probe` would start reading these rows for every generic route - and goes with its reader, not before.
-        entry = provider_map.entry_of(provider)
-        basket = (str(entry.get("store_basket") or entry.get("allowance") or entry["id"]) if entry else None) or provider      # the probe store's name for it
-        if not bare:
+        params = dict(_PARAMS.get(alias) or {}, model=model)
+        # Filed under the provider the deployment's endpoint proves (`store_basket_of_params`: `identity.of_params`, a sure answer only), the name the
+        # planner's `stored_probe` reads (`names_of` of the row's provider). The route's prefix word filed every OpenAI-compatible provider's verdict
+        # under `openai`, which no reader asks for; a deployment nobody is sure of is not filed - a guess is never written down.
+        basket = provider_map.store_basket_of_params(params)
+        bare = provider_map.upstream_id(params)
+        if not basket or not bare:
             continue
         changes["%s|%s" % (basket, bare)] = dict(verdict, ts=now, when=stamp, via="model-watch")
     try:

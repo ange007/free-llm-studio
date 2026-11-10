@@ -90,6 +90,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map                                                # noqa: E402
+import identity                                                    # noqa: E402  (provider_map has put the library on the path: who a row was spent at)
 import day_window                                                  # noqa: E402  (a provider's day: its registry `adapter.day_zone`, UTC by default)
 import lane_policy                                                 # noqa: E402
 import gateway_store                                               # noqa: E402  (the only writer of config.yaml and providers.yaml, and the one door to the JSON stores)
@@ -155,22 +156,58 @@ def _psql_lines(query):
 NOT_HEALTH_CHECK = "coalesce(metadata->>'user_api_key_alias','') <> 'litellm-internal-health-check'"
 
 
-def day_rows(template, now=None):
-    """`(rows, ok)` of a spend-log query counted in each ROUTE's own provider's day, not in the UTC day.
+SPEND_COLUMNS = ("api_base", "provider", "model", "model_id", "model_group", "status")      # what `identity.SPEND_SELECT` selects, in its order
+_LIVE = {}
 
-    `template` has one `%s`, the lower bound of `startTime` (`day_window.since_sql`); its first selected column is the route (`model`) and
-    the fields are `|`-separated. A provider's allowance counts from ITS midnight (a registry `adapter.day_zone`: Pacific for one
-    provider), so the query runs once per distinct day start and a row is kept from the run its provider's day starts at. Measured
-    2026-10-20: counted from 00:00 UTC, 34 calls to one model read 170% of a 20-a-day limit while the provider's day held 21.
-    `ok` is False when there is no spend log or a run failed (the rows of the runs that worked are still returned)."""
+
+def _deployments():
+    """The live config's `model_list`, read once a run (what `identity` joins a row's `model_id` to and reads a route by), or []."""
+    if "list" not in _LIVE:
+        try:
+            import yaml
+            _LIVE["list"] = (yaml.safe_load(io.open("/etc/litellm/config.yaml", encoding="utf-8").read()) or {}).get("model_list") or []
+        except Exception:                                    # noqa: BLE001 - the rows' own endpoints still say most of it
+            _LIVE["list"] = []
+    return _LIVE["list"]
+
+
+def spend_row(parts):
+    """The `identity.SPEND_SELECT` columns of one `day_rows` line as a dict (the line's later fields are the caller's own)."""
+    return {name: (parts[place].strip() if place < len(parts) else "") for place, name in enumerate(SPEND_COLUMNS)}
+
+
+def day_rows(template, now=None):
+    """`(rows, ok)` of a spend-log query counted in each row's own provider's day, not in the UTC day; a row is `(account, fields)`.
+
+    `template` has one `%s`, the lower bound of `startTime` (`day_window.since_sql`); it selects `identity.SPEND_SELECT` first (`SPEND_COLUMNS`), then
+    its own columns, and the fields are `|`-separated. `account` is who the row was spent at (`identity.of_spend`: its endpoint, else its route, else
+    where its deployment answered - a failed row's own address is the last link's - else `_provider_of` its route), None for a request that exhausted
+    its lane and reached nobody. A provider's allowance counts from ITS midnight (a registry `adapter.day_zone`: Pacific for one provider), so the query
+    runs once per distinct day start and a row is kept from the run its provider's day starts at. Measured 2026-10-20: counted from 00:00 UTC, 34 calls
+    to one model read 170% of a 20-a-day limit while the provider's day held 21. `ok` is False when there is no spend log or a run failed (the rows of
+    the runs that worked are still returned)."""
     if _database() is None:
         return [], False
+    known, registry = {}, provider_map.load().registry
 
     def fetch(since):
         lines = _psql_lines(template % day_window.since_sql(since))
-        return None if lines is None else [line.split("|") for line in lines if "|" in line]
+        if lines is None:
+            return None
+        rows = [line.split("|") for line in lines if "|" in line]
+        rows = [row for row in rows if len(row) > len(SPEND_COLUMNS)]
+        known.update(identity.known_endpoints([spend_row(row) for row in rows]))
+        return rows
+
+    def account(parts):
+        fields = spend_row(parts)
+        who = identity.of_spend(registry, fields, _deployments(), known)
+        if who.lane:
+            return None
+        return identity.spend_account(who) or _provider_of(fields["model"]) or None
     now = datetime.datetime.now(datetime.timezone.utc).timestamp() if now is None else now
-    return day_window.by_day(fetch, lambda parts: _provider_of(parts[0].strip()), now)
+    rows, ok = day_window.by_day(fetch, account, now)
+    return [(account(parts), parts) for parts in rows], ok
 
 
 def day_of_route(route, now=None):
@@ -757,15 +794,12 @@ def outcomes_today(lanes=None):
     available" itself: measured 2026-11-05, 612 failures of one day logged as `strong` (560 one account's 402, 52 sent to nobody) parked the
     lane's NAME as a model - `deny: strong: "daily limit (2026-11-05), spent 202 of 202"`."""
     lanes = lane_names() if lanes is None else lanes
-    rows, _ok = day_rows("select model, status, coalesce(model_group, ''), coalesce(api_base, ''), "
-                         "case when coalesce(model_id, '') <> '' then 'id' else '' end, count(*) "
-                         "from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and " + NOT_HEALTH_CHECK + " group by 1, 2, 3, 4, 5;")
+    rows, _ok = day_rows("select " + identity.SPEND_SELECT + ", count(*) "
+                         "from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and " + NOT_HEALTH_CHECK + " group by " + identity.SPEND_GROUP + ";")
     out = {}
-    for parts in rows:
-        if len(parts) < 6:
-            continue
-        name, status, number = parts[0].strip(), parts[1].strip(), parts[5].strip()
-        row = {"model": name, "model_group": parts[2].strip(), "api_base": parts[3].strip(), "model_id": parts[4].strip()}
+    for _account, parts in rows:
+        row = spend_row(parts)
+        name, status, number = row["model"], row["status"], parts[len(SPEND_COLUMNS)].strip()
         if not provider_map.spend_route(row, lanes) or not provider_map.spend_upstream(row):
             continue
         try:
@@ -837,21 +871,9 @@ def owner_cap_pauses(policy_text, now, dry_run=False):
     if not parsed.get("paid_daily_cap"):
         return changed, notes
 
-    prefixes = {}
-    for item in (yaml.safe_load(io.open("/etc/litellm/config.yaml", encoding="utf-8").read())
-                 or {}).get("model_list") or []:
-        params = item.get("litellm_params") or {}
-        model = str(params.get("model") or "")
-        head = model.split("/", 1)[0] if "/" in model else ""
-        basket = provider_map.basket_of(head) or head
-        if basket:
-            prefixes[str(item.get("model_name"))] = basket
-            prefixes.setdefault(model.split("/")[-1], basket)
-
     attempts = {}
     for route, (ok, bad) in outcomes_today().items():
-        head = route.split("/", 1)[0] if "/" in route else ""
-        basket = provider_map.basket_of(head) or prefixes.get(route) or head
+        basket = _provider_of(route)                 # `identity.of_route` over the live config, else the route's own non-generic prefix
         if not basket:
             continue
         used, done = attempts.get(basket, (0, 0))
@@ -1053,7 +1075,7 @@ def row_basket(model, api_base):
     different vendor that happens to serve a model of the same name. Measured 2026-09-21: `glm-5.2` is denied on
     `nim`, and on that day `opencode-go` served `glm-5.2` successfully; counting those rows would have lifted a ban
     on a route nobody had measured. `provider_map` is the one reading of endpoint and prefix."""
-    return provider_map.deployment_basket({"model": model, "api_base": api_base}, exact=True)      # as the registry writes the base, until C6
+    return provider_map.deployment_basket({"model": model, "api_base": api_base})      # `identity.of_params`: the endpoint, normalised
 
 
 SAFE_PATTERN = re.compile(r"^[A-Za-z0-9._:/+-]+$")
@@ -1880,30 +1902,31 @@ def rebuild():
     return "\n".join(tail) or (result.stderr or "")[-200:]
 
 
-# `nvidia_nim/nvidia/x` -> nim is not the prefix: the registry's basket for it, else the first part.
-# Shared between `tokens_today()` and `requests_today_by_provider()` (the budget
-# gate) so a route is never bucketed two different ways depending on which of the two asked.
 def _provider_of(route):
-    head = route.split("/")[0] if "/" in route else route
-    return provider_map.basket_of(head) or head
+    """The account a written route is spent at: the one provider the live config carries it at (`identity.of_route`: its non-generic prefix, else the
+    deployments that carry exactly that route), else `provider_map.deployment_basket` of the route alone (a prefix the registry does not know stays as
+    written; a generic one names nobody: ''). Never a head guessed for an OpenAI-compatible route: twenty providers share `openai/`."""
+    who = identity.of_route(provider_map.load().registry, route, _deployments())
+    return identity.account_of(who) if who.sure else provider_map.deployment_basket({"model": str(route or "")})
 
 
 def tokens_today():
     """Tokens (prompt + completion) per provider since local midnight.
 
-    Per provider, not per model: a token allowance is metered on the account. The `model` column carries the
-    route (`openrouter/x/y:free`, `nvidia_nim/...`), so the prefix is the provider - and for the ones with
-    no prefix the served name is used as its own bucket.
+    Per provider, not per model: a token allowance is metered on the account. Who a row was spent at is `identity`'s answer (`day_rows`), never the
+    head of its route.
     """
-    rows, _ok = day_rows("select model, coalesce(sum(prompt_tokens),0) + coalesce(sum(completion_tokens),0) "
-                         "from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and status = 'success' and " + NOT_HEALTH_CHECK + " group by 1;")
+    rows, _ok = day_rows("select " + identity.SPEND_SELECT + ", coalesce(sum(prompt_tokens),0) + coalesce(sum(completion_tokens),0) "
+                         "from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and status = 'success' and " + NOT_HEALTH_CHECK
+                         + " group by " + identity.SPEND_GROUP + ";")
     per_provider = {}
-    for parts in rows:
+    for account, parts in rows:
         try:
             used = int(parts[-1])
         except ValueError:
             continue
-        per_provider[_provider_of(parts[0].strip())] = per_provider.get(_provider_of(parts[0].strip()), 0) + used
+        if account:
+            per_provider[account] = per_provider.get(account, 0) + used
     return per_provider
 
 
@@ -1920,17 +1943,18 @@ def requests_today_by_provider():
     `None`, not `{}`, when the count could not be taken at all (no `DATABASE_URL`, `psql` failed) - a
     caller that cannot tell how much is spent must not read a `None` as "nothing spent yet".
     """
-    rows, ok = day_rows("select model, count(*) from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and " + NOT_HEALTH_CHECK + " group by 1;")
+    rows, ok = day_rows("select " + identity.SPEND_SELECT + ", count(*) from \"LiteLLM_SpendLogs\" where \"startTime\" >= %s and " + NOT_HEALTH_CHECK
+                        + " group by " + identity.SPEND_GROUP + ";")
     if not ok:
         return None
     per_provider = {}
-    for parts in rows:
+    for account, parts in rows:
         try:
             count = int(parts[-1])
         except ValueError:
             continue
-        bucket = _provider_of(parts[0].strip())
-        per_provider[bucket] = per_provider.get(bucket, 0) + count
+        if account:                                   # a request that exhausted its lane reached nobody: no provider's request
+            per_provider[account] = per_provider.get(account, 0) + count
     return per_provider
 
 
@@ -2016,7 +2040,7 @@ def main():
     parser.add_argument("--remaining-json", action="store_true",
                         help="print today's spend and the policy's caps, per provider, as JSON - changes "
                              "nothing, takes no lock. The read-only source budget_gate.py uses instead of "
-                             "re-deriving these numbers a second way (rig-model-2026-09-21)")
+                             "re-deriving these numbers a second way")
     args = parser.parse_args()
 
     if args.remaining_json:

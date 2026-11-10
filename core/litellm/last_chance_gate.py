@@ -13,7 +13,7 @@ This callback is the gateway's half of that contract:
   * that key may call nothing but `last-chance`.
 
 Why a key and not a header or a flag in the request: the ladder runs in the bridge container, which holds
-no management token and cannot edit a room's key (`rigcore.handover` says so at length), and the clean
+no management token and cannot edit a room's key (the caller's hand-over code says so at length), and the clean
 round that follows a lane switch runs on the shared key. A key kept in the canvas profile store is the one
 thing both processes can already hand to a room, and it carries a money cap of its own
 (`max_budget`/`budget_duration`, set by `last-chance-key`).

@@ -168,8 +168,12 @@ def old_names_of_params(params):
     """`provider_map.names_of_params` as it was before C5d, frozen: the exact `api_base`'s account names, plus the spellings of a non-generic route head. It is
     what the new `names_of(of_params(...))` is compared with, so the comparison stays one between two rules after `provider_map` itself moved to the new one."""
     params = params or {}
-    view = provider_map.load()
-    entry = view.by_base.get(str(params.get("api_base") or "").strip().rstrip("/"))
+    bases = {}
+    for row in provider_map.load().entries:                 # the old exact table: a base as written, dropped when two entries share it
+        if str(row.get("api_base") or "").strip():
+            bases.setdefault(str(row["api_base"]).rstrip("/"), []).append(row)
+    rows = bases.get(str(params.get("api_base") or "").strip().rstrip("/")) or []
+    entry = rows[0] if len(rows) == 1 else None
     found = provider_map.account_names(entry.get("allowance") or entry["id"]) if entry else set()
     head = str(params.get("model") or "").split("/", 1)[0]
     if head and not provider_map.is_generic(head):
@@ -182,7 +186,7 @@ def usage_service_of(row):
     owner of the bare prefix, else the provider field as written."""
     found = provider_map.basket_of(row["api_base"]) or provider_map.basket_of(row["provider"])
     owner = provider_map.load().registry.owner
-    if not found and row["provider"].split("/", 1)[0] == provider_map.GENERIC_PREFIX and owner is not None:
+    if not found and provider_map.is_generic(row["provider"]) and owner is not None:
         found = owner.allowance
     return found or row["provider"]
 

@@ -270,10 +270,12 @@ PROVIDER_COLUMNS = ("api_base", "provider", "model", "model_id", "model_group", 
 
 def provider_rows(raw, keys, sums=("calls", "tok_in", "spend")):
     """The rows of a statement that selects `identity.SPEND_SELECT` beside `keys` and sums, regrouped by the provider `identity` names for each
-    (`of_spend`): its account, else `unknown` - a request that exhausted its lane, or a call nothing proves, is no provider's. The sums add up."""
-    registry, out = provider_map.load().registry, collections.OrderedDict()
+    (`of_spend`, with the endpoints the answered rows prove: `known_endpoints` - a failed row's own address is the last link's): its account, else
+    `unknown` - a request that exhausted its lane, or a call nothing proves, is no provider's. The sums add up."""
+    raw = list(raw)
+    registry, known, out = provider_map.load().registry, identity.known_endpoints(raw), collections.OrderedDict()
     for row in raw:
-        who = identity.of_spend(registry, row)
+        who = identity.of_spend(registry, row, None, known)
         row["provider"] = identity.account_of(who) if who.entry is not None else "unknown"
         cell = out.setdefault(tuple(row[key] for key in keys), dict([(key, row[key]) for key in keys] + [(name, 0) for name in sums]))
         for name in sums:
@@ -341,20 +343,26 @@ def allowances(rules):
                 return pattern, value
         return None, None
 
+    known = {}
+
     def service_of(row):
         # `identity.of_spend` names the service: the endpoint (the protocol is not the service), else the route, else the deployment its id answers
-        # at. An endpoint nobody has mapped keeps its SDK name rather than being folded into another service's account - an unknown row is honest, a
-        # misattributed one is not. A request that exhausted its lane reached no service: None, not counted.
-        who = identity.of_spend(provider_map.load().registry, row)
-        return None if who.lane else identity.account_of(who) or row["provider"]
+        # at - for a failed row, where its deployment answered (`known`: a failed call's own address is the last link's). An endpoint nobody has
+        # mapped is `unknown`, never folded into another service's account and never the SDK's name (twenty providers speak `openai`). A request
+        # that exhausted its lane reached no service: None, not counted.
+        who = identity.of_spend(provider_map.load().registry, row, None, known)
+        return None if who.lane else identity.account_of(who) or "unknown"
+
+    def fetch(since):
+        rows = rows_of(PROVIDER_SQL % day_window.since_sql(since), PROVIDER_COLUMNS)
+        known.update(identity.known_endpoints(rows or []))
+        return rows
 
     # "Today" is each service's own day (`day_window`: its registry `adapter.day_zone`, UTC by default), not the UTC day: a provider
     # that renews its allowance at Pacific midnight read 34 calls against a limit of 20 (170%) when its day held 21 of them.
     now = time.time()
     totals = {}
-    day_calls, _readable = day_window.by_day(
-        lambda since: rows_of(PROVIDER_SQL % day_window.since_sql(since), PROVIDER_COLUMNS),
-        service_of, now)
+    day_calls, _readable = day_window.by_day(fetch, service_of, now)
     for row in day_calls:
         key = service_of(row)
         if key is None:
@@ -481,7 +489,7 @@ room_share_day = rows_of(ROOM_SHARE_SQL % 24, room_share_columns)
 # What the last-chance queue
 # has spent, per room and per provider, and the rung that put the room there. Additive (docs/contract.md
 # section 2, no version bump). A room's rows are found by the `room` and `rung` fields of the
-# `x-litellm-spend-logs-metadata` header the ladder's switch sends (`rigcore.gateway.spend_metadata`);
+# `x-litellm-spend-logs-metadata` header the ladder's switch sends (the caller's spend-metadata header);
 # `model_group LIKE 'last-chance%%'` is the lane and its `-fbN` links. The provider is `identity`'s answer, as the account (the registry id and
 # allowance the panel matches against each card), `unknown` for a call nothing proves.
 LAST_CHANCE_SQL = ("SELECT coalesce(nullif(metadata->'spend_logs_metadata'->>'room',''), nullif(metadata->>'room',''), '?') AS room, " + identity.SPEND_SELECT
@@ -512,7 +520,7 @@ def last_chance_section(rules):
 # What the presiding lane `lead` has
 # spent, per provider and per caller kind (split, review, scout). Additive (no version bump). The caller is the
 # `caller` field of the `x-litellm-spend-logs-metadata` header the rig's single-shot callers send
-# (`rigcore.gateway.spend_metadata`, `rigcore.split.gateway_complete`); `model_group` is the lane and its links.
+# (the caller's spend-metadata header, on its split and review calls); `model_group` is the lane and its links.
 LEAD_SQL = ("SELECT coalesce(nullif(metadata->'spend_logs_metadata'->>'caller',''), nullif(metadata->>'caller',''), '?') AS caller, " + identity.SPEND_SELECT
             + ", count(*) AS calls, coalesce(sum(prompt_tokens), 0) AS tok_in, coalesce(round(sum(spend)::numeric, 5), 0) AS spend FROM \"LiteLLM_SpendLogs\" "
             "WHERE (model_group = 'lead' OR model_group LIKE 'lead-fb%%') AND \"startTime\" > (now() AT TIME ZONE 'UTC') - interval '%d hours' "

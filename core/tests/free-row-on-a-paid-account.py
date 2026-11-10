@@ -7,7 +7,7 @@ windows (rolling 2.0 / weekly 3.0 / monthly 96.0 before and after). The planner 
 vercel copy of the head (a free row of a paid account, so "paid") became the first paid row, and the free rows that may lead were pulled in front of the
 favoured one. Plain assertions, offline, every store in a scratch directory: `python3 tests/free-row-on-a-paid-account.py`.
 
-  1. `lane_policy.paid_row`: paid is the account AND a price class above free - the one rule
+  1. `identity.paid_row`: paid is the account AND a price class above free - the one rule
   2. the planner: a free row of a paid account may lead a `paid: tail` lane and stands in a `paid: no` lane; a priced row of the same account is placed as before
   3. the writer: the written free row of a paid account is not moved behind a free link, a priced one is; no offence is reported for the free one
   4. a favoured row stays in front of the rows that may lead, behind no paid row of the lane
@@ -57,10 +57,10 @@ def check(claim, ok, detail=""):
 import identity                                                          # noqa: E402
 import lane_policy                                                       # noqa: E402
 
-print("1. lane_policy.paid_row")
-check("a paid account's row of price class free is not paid", lane_policy.paid_row(True, identity.FREE) is False)
-check("...an included, a priced and an unknown row of it are", all(lane_policy.paid_row(True, c) for c in (identity.INCLUDED, identity.PRICED, identity.UNKNOWN)))
-check("...and a row of an account that is not paid is not, whatever its class", not any(lane_policy.paid_row(False, c) for c in (identity.FREE, identity.PRICED, None)))
+print("1. identity.paid_row")
+check("a paid account's row of price class free is not paid", identity.paid_row(True, identity.FREE) is False)
+check("...an included, a priced and an unknown row of it are", all(identity.paid_row(True, c) for c in (identity.INCLUDED, identity.PRICED, identity.UNKNOWN)))
+check("...and a row of an account that is not paid is not, whatever its class", not any(identity.paid_row(False, c) for c in (identity.FREE, identity.PRICED, None)))
 
 
 # ------------------------------------------------------------------------------------------------------------------------ 2-4. the planner
@@ -267,7 +267,7 @@ code_lines = [line for line in open(os.path.join(ROOT, "litellm", "quota_gate.py
 check("no line of `quota_gate.py` holds the provider's name as a string", not code_lines, code_lines[:3])
 words = [m.get("spent_words") for p in json.load(open(os.path.join(ROOT, "litellm", "providers-registry.json"), encoding="utf-8"))["providers"]
          for m in (((p.get("adapter") or {}).get("quota") or {}).get("meters") or []) if m.get("spent_words")]
-check("the words are in the registry, on a free-only meter", words == ["free-models-per-day"], words)
+check("the words are in the registry, on a free-only meter", len(words) == 1 and "free-models-per-day" in words[0], words)
 
 shutil.rmtree(GATE, ignore_errors=True)
 print("")

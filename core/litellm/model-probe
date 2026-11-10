@@ -73,48 +73,20 @@ def _resolve_env_ref(base, env_file="/etc/litellm/.env"):
     return value if value.startswith(("http://", "https://")) else ""
 
 
-def _endpoints_from_registry():
-    """{basket: (chat-completions URL, env var)} for every provider the registry can reach with one key.
-
-    Keyed by the allowance basket, because that is the name the catalogue, the policy and the chains use.
-    Providers with no base URL (a cloud account) and no OpenAI-compatible path are skipped: a probe against
-    them would record a failure against something that was never misconfigured.
-    """
-    out = {}
+def _endpoints():
+    """{basket: (chat-completions URL, key env)}: `provider_map.chat_endpoints`, the registry's own table (the OpenAI-compatible base of every
+    entry - its `adapter.openai_base` where its `api_base` is no such path - and its key variable), an `os.environ/` base read from the gateway's
+    `.env`. Keyed by the allowance basket, the name the catalogue, the policy and the chains use. A provider added to the registry is probe-able
+    at once; there is no hand-written table to keep beside it."""
     try:
-        data = provider_map.read_registry(REGISTRY)
+        return provider_map.chat_endpoints(lambda name: _resolve_env_ref("os.environ/" + name))
     except Exception as error:                                    # noqa: BLE001
-        # Say it. The first version of this returned an empty table because `io` was not imported,
-        # and nothing in the output hinted that forty-four providers had gone missing.
-        sys.stderr.write("  [!] the provider registry could not be read: %s\n"
-                         % str(error)[:100])
-        return out
-    for item in data.get("providers") or []:
-        base = _resolve_env_ref(item.get("api_base"))
-        if not base or (item.get("class") == "cloud_account"):
-            continue
-        basket = item.get("allowance") or item.get("id")
-        variables = item.get("env") or []
-        out[basket] = (base.rstrip("/") + "/chat/completions", variables[0] if variables else "")
-    return out
+        # Say it. A table that silently came back empty once hid forty-four providers.
+        sys.stderr.write("  [!] the provider registry could not be read: %s\n" % str(error)[:100])
+        return {}
 
 
-# Typed by hand and still authoritative: three of these are not what the registry says (a basket name, a
-# second endpoint of one provider, and a native provider's OpenAI-compatible path), so an override wins.
-ENDPOINTS = {
-    "nim": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_NIM_API_KEY"),
-    "google": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-               "GEMINI_API_KEY"),
-    "mistral": ("https://api.mistral.ai/v1/chat/completions", "MISTRAL_API_KEY"),
-    "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY"),
-    # opencode-go is not listed: its URL and key name (OPENCODE_GO_API_KEY) come from the registry.
-    "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY"),
-    "ollama": ("http://localhost:11434/v1/chat/completions", ""),
-}
-
-# The registry first, the hand-written table on top: every provider becomes probe-able the moment it has a
-# base URL and a key, which is what a fresh provider needs before the planner can consider it at all.
-ENDPOINTS = dict(_endpoints_from_registry(), **ENDPOINTS)
+ENDPOINTS = _endpoints()
 
 
 def key(name):

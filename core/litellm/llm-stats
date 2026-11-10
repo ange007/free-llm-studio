@@ -8,8 +8,8 @@ if [ "${1:-}" = "--stall" ]; then
   #  1. caller-visible 429s per hour (the access log - request level) with the `lane_wait:` waited / gave up
   #     counts; the router's own "No deployments available" line (router.py:6538) is printed only as a
   #     secondary figure, labelled "per fallback level": litellm writes one per hop, ~3.5 per failed request.
-  #  2. the 429 share per model (prefix and model, NOT the row's provider column, which tags gemini/openrouter rows
-  #     as nvidia_nim); any pool over 20% for the window is flagged.
+  #  2. the 429 share per account and model (the account is `identity`'s answer, never the row's provider column or the route's head);
+  #     any pool over 20% for the window is flagged.
   #  3. the share of room completions that failed - the same access-log 429 share, per hour, over all
   #     /chat/completions (a day above 5% outside an all-providers-out event is the trigger of the proposed
   #     quota_gate hold-off task).
@@ -47,17 +47,42 @@ total, bad = sum(c["all"] for c in hours.values()), sum(c["429"] for c in hours.
 print("window: %d completions, %d answered 429 (%s)" % (total, bad, ("%.1f%%" % (100.0 * bad / total)) if total else "no lines"))
 '
   echo
-  echo "-- 2. 429 share per model, last $H h (prefix and model; > 20% flagged) --"
-  su - postgres -c "psql -d litellm -P pager=off -c \"
-SELECT split_part(model,'/',1) AS prefix, model, count(*) AS attempts,
-       count(*) FILTER (WHERE metadata->'error_information'->>'error_code' = '429') AS n429,
-       round(100.0 * count(*) FILTER (WHERE metadata->'error_information'->>'error_code' = '429') / count(*), 1) AS pct_429,
-       CASE WHEN count(*) >= 20 AND 100.0 * count(*) FILTER (WHERE metadata->'error_information'->>'error_code' = '429') / count(*) > 20
-            THEN '<-- over 20%' ELSE '' END AS flag
-FROM \\\"LiteLLM_SpendLogs\\\"
-WHERE \\\"startTime\\\" > (now() AT TIME ZONE 'UTC') - interval '$H hours' AND position('/' in model) > 0
-GROUP BY 1, 2 HAVING count(*) >= 5 ORDER BY attempts DESC LIMIT 25;
-\""
+  echo "-- 2. 429 share per account and model, last $H h (> 20% flagged) --"
+  # Who a call went to is `identity`'s answer (`of_spend`: the endpoint, the route, where its deployment answered), never the head of the route:
+  # twenty providers share `openai/`, and the head filed all of them as one. A request that exhausted its lane is its own row, `(lane)`.
+  python3 - "$H" <<'STALL_EOF'
+import collections
+import os
+import sys
+import time
+
+for _base in ("/etc/litellm", "/usr/local/lib/free-llm", os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "..", "lib")):
+    if os.path.isdir(_base):
+        sys.path.insert(0, _base)
+import identity
+import provider_map
+import spend_window
+
+columns = ("model", "model_id", "model_group", "api_base", "status", "error_code", identity.PROVIDER_FIELD)
+try:
+    rows = spend_window.spend_window(columns, time.time() - float(sys.argv[1]) * 3600)
+except Exception as error:                                        # noqa: BLE001 - only the kind of failure is said
+    raise SystemExit("   (the spend log could not be read: %s)" % type(error).__name__)
+known, registry, table = identity.known_endpoints(rows), provider_map.load().registry, collections.Counter()
+hits = collections.Counter()
+for row in rows:
+    lane = identity.spend_lane(row)
+    who = None if lane else identity.of_spend(registry, row, None, known)
+    key = ("(lane %s)" % lane if lane else (identity.spend_account(who) or "(unattributed)"), "" if lane else str(row.get("model") or ""))
+    table[key] += 1
+    hits[key] += 1 if str(row.get("error_code") or "") == "429" else 0
+print("%-22s %-48s %8s %6s %7s" % ("account", "model", "attempts", "n429", "pct_429"))
+for (name, model), attempts in table.most_common(25):
+    if attempts < 5:
+        continue
+    share = 100.0 * hits[(name, model)] / attempts
+    print("%-22s %-48s %8d %6d %6.1f%% %s" % (name, model[:48], attempts, hits[(name, model)], share, "<-- over 20%" if attempts >= 20 and share > 20 else ""))
+STALL_EOF
   exit 0
 fi
 H="${1:-24}"

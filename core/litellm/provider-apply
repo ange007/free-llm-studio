@@ -67,11 +67,6 @@ KEY_PUBLIC = "/etc/litellm/provider-request.pub"
 MARK = "# via the panel"
 MAX_AGE_HOURS = 24
 
-# The registry id for LiteLLM's native `chatgpt` provider is `openai_codex` - the same pair
-# `provider-audit`'s own NATIVE_ALIAS carries, repeated here rather than imported so this file does not
-# gain a new coupling to a tool it otherwise has nothing to do with. `github_copilot` needs no translation.
-SIGNIN_AUTH_PROVIDER = {"github_copilot": "github_copilot", "openai_codex": "chatgpt"}
-
 
 def say(text):
     print(text)
@@ -1060,16 +1055,18 @@ def handle(path, known, caps_spec, dry_run):
     # the same guarded path an SSH caller would (the metacharacter check, the per-login flock) without an
     # SSH hop to itself.
     if action in ("signin_start", "signin_forget"):
-        auth_provider = SIGNIN_AUTH_PROVIDER.get(provider)
+        flow = provider_map.signin(item)                   # registry `adapter.signin`: the auth provider and the verbs of the sign-in helper
+        auth_provider = flow.get("auth_provider")
         if not auth_provider:
             return {"ok": False,
-                    "error": "`%s` has no device-code sign-in (rig-panel-75 covers github_copilot and "
-                             "openai_codex only)" % provider}
+                    "error": "`%s` has no device-code sign-in (its registry entry has no adapter.signin)" % provider}
         if dry_run:
             out["did"].append("would %s %s" % ("start sign-in for" if action == "signin_start"
                                                 else "forget the sign-in for", auth_provider))
             return out
-        verb = "copilot-login" if action == "signin_start" else "copilot-forget"
+        verb = str((flow.get("verbs") or {}).get("start" if action == "signin_start" else "forget") or "")
+        if not verb:
+            return {"ok": False, "error": "`%s`: its registry adapter.signin names no %s verb" % (provider, action)}
         result = subprocess.run(["/usr/local/bin/rig-run", verb, auth_provider],
                                 capture_output=True, text=True, timeout=60)
         try:

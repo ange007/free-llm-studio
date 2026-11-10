@@ -478,7 +478,7 @@ def apply_external(catalog):
         entry, spec = catalog_spec(prov)
         flat = ((entry.get("adapter") or {}).get("quota") or {}).get("billing") == "flat"
         for it in items:
-            bare = it["id"].replace(":free", "")
+            bare = provider_map.without_free_tag(it["id"])
             # The provider's own published price table, where its registry entry names one (`adapter.catalog.models_dev`): a price
             # there - zero included - is the provider's, and prices the row. Any other source below can only say "priced".
             own = by_exact.get("%s/%s" % (spec["models_dev"], it["id"])) if spec.get("models_dev") else None

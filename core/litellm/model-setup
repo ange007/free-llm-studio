@@ -35,30 +35,38 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), os.environ.get("FREE_L
         sys.path.insert(0, _base)
         break
 import envfile  # noqa: E402  (the one reader and writer of `.env`)
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
+import provider_map  # noqa: E402  (a provider's key variable and where a key is checked: the registry's)
 
 # Overridable so the wizard can be run against a copy, and so a different layout is not a fork.
 POLICY = os.environ.get("LITELLM_POLICY", "/etc/litellm/providers.yaml")
 ENVFILE = os.environ.get("LITELLM_ENV", "/etc/litellm/.env")
 
-# name -> (label, env var, what the free tier gives, requests per day we assume)
-SERVICES = {
-    "google": ("Google AI Studio", "GEMINI_API_KEY",
-               "Gemma 4: 14,400 requests/day; Gemini Flash ~500/day", 14400),
-    "mistral": ("Mistral La Plateforme", "MISTRAL_API_KEY",
-                "free tier, Codestral 30/min and 2,000/day", 2000),
-    "nim": ("NVIDIA NIM", "NVIDIA_NIM_API_KEY",
-            "40 requests/min, the richest catalogue among the free ones", 57600),
-    "groq": ("Groq", "GROQ_API_KEY",
-             "very fast, but the models are weak (llama-3.3-70b, index 9)", 1000),
-    "openrouter": ("OpenRouter (free models)", "OPENROUTER_API_KEY",
-                        "50 requests/day across ALL free models together; 1,000 past $10", 50),
-    "ollama": ("Local Ollama", "",
-               "no limits, slow; the floor of every chain", 1000000),
+# name -> (label, what the free tier gives, requests per day we assume): the wizard's own words. The key variable is the registry's
+# (`provider_map.env_of`), never a second copy of it here.
+_WIZARD = {
+    "google": ("Google AI Studio", "Gemma 4: 14,400 requests/day; Gemini Flash ~500/day", 14400),
+    "mistral": ("Mistral La Plateforme", "free tier, Codestral 30/min and 2,000/day", 2000),
+    "nim": ("NVIDIA NIM", "40 requests/min, the richest catalogue among the free ones", 57600),
+    "groq": ("Groq", "very fast, but the models are weak (llama-3.3-70b, index 9)", 1000),
+    "openrouter": ("OpenRouter (free models)", "50 requests/day across ALL free models together; 1,000 past $10", 50),
+    "ollama": ("Local Ollama", "no limits, slow; the floor of every chain", 1000000),
 }
-PAID = {
-    "openrouter": ("OpenRouter (priced models)", "OPENROUTER_API_KEY",
-                   "Claude Opus 5, GPT-5.6, DeepSeek — paid, from your own money", 1000),
+_WIZARD_PAID = {
+    "openrouter": ("OpenRouter (priced models)", "Claude Opus 5, GPT-5.6, DeepSeek — paid, from your own money", 1000),
 }
+
+
+def _with_key_variable(table):
+    """name -> (label, env var, note, requests a day): the wizard's words with the key variable the registry names."""
+    return {name: (label, provider_map.env_of(name) or "", note, cap) for name, (label, note, cap) in table.items()}
+
+
+SERVICES = _with_key_variable(_WIZARD)
+PAID = _with_key_variable(_WIZARD_PAID)
 
 DEFAULT_TIERS = {
     "plan": {"want": "quality", "min_quality": 40},
@@ -109,19 +117,16 @@ def whiptail(*args):
 
 
 def check_key(name, key):
-    """One cheap call: does this key actually list models? A wrong key looks exactly like an outage later."""
-    urls = {
-        "google": ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=" + key, {}),
-        "mistral": ("https://api.mistral.ai/v1/models", {"Authorization": "Bearer " + key}),
-        "nim": ("https://integrate.api.nvidia.com/v1/models", {"Authorization": "Bearer " + key}),
-        "groq": ("https://api.groq.com/openai/v1/models", {"Authorization": "Bearer " + key}),
-        "openrouter": ("https://openrouter.ai/api/v1/auth/key", {"Authorization": "Bearer " + key}),
-    }
-    if name == "ollama":
+    """One cheap call: does this key actually list models? A wrong key looks exactly like an outage later. Where it is asked is the registry's:
+    the entry's `adapter.key_check` (a listing that answers without a key proves nothing), else its OpenAI-compatible model listing
+    (`provider_map.chat_base` + `/models`), with the key as a bearer token."""
+    if provider_map.is_local(name):
         return bool(ollama_models()), "local models: %d" % len(ollama_models())
-    if name not in urls:
+    base = provider_map.chat_base(name)
+    url = str(provider_map.adapter(name).get("key_check") or (base + "/models" if base else ""))
+    if not url:
         return True, "no check needed"
-    url, headers = urls[name]
+    headers = {"Authorization": "Bearer " + key}
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=25) as resp:

@@ -66,8 +66,15 @@ def _word(value, allowed, default):
     return "off" if "off" in allowed else default            # a boolean or an unknown word: nothing is spread
 
 
+FAVOUR_SHARE = 0.1                                          # the least share of a lane's new rooms each live favour gets (`room_start.favour_min_share`)
+
+
+def _share(value):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 1 else FAVOUR_SHARE
+
+
 def settings(pol):
-    """`{"mode", "lanes", "ab", "outcome", "thompson"}` of the policy's `room_start:` block (absent: the defaults). `lanes` None = the room loop lanes;
+    """`{"mode", "lanes", "ab", "favour_share", "outcome", "thompson"}` of the policy's `room_start:` block (absent: the defaults). `lanes` None = the room loop lanes;
     `ab` a tuple of at least two modes, else (); `room_start: off` (or False) alone is mode off; `outcome`/`thompson` shadow unless said `apply`."""
     block = (pol or {}).get(INFO) if isinstance(pol, dict) else None
     if not isinstance(block, dict):
@@ -76,7 +83,7 @@ def settings(pol):
     own = block.get("lanes")
     own = tuple(str(lane) for lane in own) if isinstance(own, (list, tuple)) else None
     ab = tuple(word for word in (_word(w, MODES, None) for w in (block.get("ab") or ()) if isinstance(w, str)) if word)
-    out = {"mode": mode, "lanes": own, "ab": ab if len(ab) >= 2 else ()}
+    out = {"mode": mode, "lanes": own, "ab": ab if len(ab) >= 2 else (), "favour_share": _share(block.get("favour_min_share"))}
     for name in SHADOWED:
         out[name] = "apply" if _word(block.get(name), STATES, "shadow") == "apply" else "shadow"
     return out

@@ -76,10 +76,13 @@ def is_local(route_or_model):
 
 
 def provider_of(route_or_served):
-    """The policy's provider name for a route like `nvidia_nim/foo`, `gemini/bar`, or a bare `mistral`."""
+    """The policy's provider name for a route (`nvidia_nim/foo`, `gemini/bar`) or a bare name (`mistral`): `provider_map.deployment_basket` of a route
+    (`identity`'s answer; a prefix the registry does not know stays as written), `basket_of` of a name. A generic route (`openai/x`) names no provider
+    without its endpoint: it is its own bucket, never the SDK's name that twenty providers share."""
     text = str(route_or_served or "")
-    head = text.split("/")[0] if "/" in text else text
-    return provider_map.basket_of(head) or head
+    if "/" in text:
+        return provider_map.deployment_basket({"model": text}) or text
+    return provider_map.basket_of(text) or text
 
 
 def _read_remaining(timeout=30):
