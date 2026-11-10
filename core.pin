@@ -1,3 +1,3 @@
-commit b0f61d07af5f951ef282dbbb512dce50c82e3d4a
-tree 59f8e909b6f70737c561abf266559e2eadd8c8fd
-subject model-policy: the policy writers run as stages of one loop, one policy write and one planner run per pass; their ten timers go
+commit 02e60b8b09a52a645eeb0b0f4f98bd958d477d82
+tree d5744b046f717668ce4f5bbbe7e07b9d9b4cc905
+subject owns_bare_prefix goes: host_owner is the one flag of the entry a shared host or a generic route with no endpoint is filed under

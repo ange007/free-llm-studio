@@ -60,8 +60,8 @@ GO, ZEN = base_of("opencode-go"), base_of("opencode-zen")
 
 # ---------------------------------------------------------------------------------------------- the shipped data
 print("-- the registry data")
-check("`host_owner` is on the entry that owns the bare prefix, and `owns_bare_prefix` stays",
-      [e["id"] for e in REGISTRY["providers"] if e.get("host_owner")] == [e["id"] for e in REGISTRY["providers"] if e.get("owns_bare_prefix")] != [])
+check("`host_owner` is on one entry, and no entry carries the retired `owns_bare_prefix`",
+      len([e for e in REGISTRY["providers"] if e.get("host_owner")]) == 1 and not [e for e in REGISTRY["providers"] if "owns_bare_prefix" in e])
 check("`endpoint`: default ports, request suffixes, generic prefixes",
       REGISTRY["endpoint"]["default_ports"] == {"https": 443, "http": 80} and "/chat/completions" in REGISTRY["endpoint"]["request_suffixes"]
       and REGISTRY["endpoint"]["generic_prefixes"] == ["openai"])

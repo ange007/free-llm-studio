@@ -19,7 +19,7 @@ with open(os.path.join(ROOT, "litellm", "providers-registry.json"), encoding="ut
     SHIPPED = json.load(handle)
 REGISTRY = {"endpoint": SHIPPED["endpoint"], "providers": [
     {"id": "alpha", "prefix": "openai", "api_base": "https://alpha.example/v1", "hosts": ["api.alpha.example"]},
-    {"id": "beta", "prefix": "openai", "api_base": "https://shared.example/one/v1", "host_owner": True, "owns_bare_prefix": True},
+    {"id": "beta", "prefix": "openai", "api_base": "https://shared.example/one/v1", "host_owner": True},
     {"id": "gamma", "prefix": "openai", "api_base": "https://shared.example/two/v1"},
     {"id": "local_a", "prefix": "ollama_chat/", "api_base": "http://127.0.0.1:11434", "access": "local"},
     {"id": "local_b", "prefix": "lmstudio/", "api_base": "http://127.0.0.1:1234/v1", "access": "local"},

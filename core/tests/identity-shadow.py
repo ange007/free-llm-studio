@@ -23,7 +23,7 @@ with open(os.path.join(ROOT, "litellm", "providers-registry.json"), encoding="ut
 REGISTRY = {"endpoint": SHIPPED["endpoint"], "model_words": SHIPPED["model_words"], "providers": [
     {"id": "alpha", "prefix": "openai", "api_base": "https://alpha.example/v1"},
     {"id": "beta", "prefix": "openai", "api_base": "https://beta.example/v1", "adapter": {"catalog": {"free_marker": ":gratis"}}},
-    {"id": "gamma", "prefix": "openai", "api_base": "https://shared.example/one/v1", "host_owner": True, "owns_bare_prefix": True},
+    {"id": "gamma", "prefix": "openai", "api_base": "https://shared.example/one/v1", "host_owner": True},
     {"id": "delta", "prefix": "openai", "api_base": "https://shared.example/two/v1"}]}
 TMP = tempfile.mkdtemp()
 with open(os.path.join(TMP, "providers-registry.json"), "w", encoding="utf-8") as handle:

@@ -3,7 +3,7 @@
 
 Measured on one gateway (2026-10-20): `bench-big.json` held Hetzner's tool-call results (the edit_file fixture 3/3, the 46k guard passed) under
 `opencode-go|Qwen3.8-27B` and `opencode-go|Qwen/Qwen3.8-27B`. Those routes are served by Hetzner deployments (api_base inference.hetzner.com): the
-model string `openai/Qwen3.8-27B` carries the prefix twenty providers share, and the registry gives that prefix to one (`owns_bare_prefix`). So the
+model string `openai/Qwen3.8-27B` carries the prefix twenty providers share, and the registry gives that prefix to one (`host_owner`). So the
 Hetzner route had no tool evidence under its own key and `opencode-go` had evidence it never earned. Offline: the config is a fixture, no model is
 called, no store of a host is read.
 

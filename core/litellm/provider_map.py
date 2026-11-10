@@ -24,7 +24,7 @@ Registry fields read (all optional but `id`):
   api_base       its endpoint; the host is a key. `env_derived` values (a base built from an account id) count too
   hosts          more hosts that serve it, where `api_base` does not say (a native SDK has no base)
   access         `local` marks the local floor (see `is_local`)
-  host_owner     (also read as `owns_bare_prefix`) the entry a host that several entries share resolves to when the address names none of their plans
+  host_owner     the entry a host that several entries share resolves to when the address names none of their plans
   store_basket   the name the bench and probe stores file a route under, where it is not the basket
   adapter        what a local runtime needs: `num_ctx`, `output_reserve`, `params`, `env_alias`; what an endpoint asks of every call: `session_header`
                  (the header that carries a conversation's session id) and `user_agent` (true: the rig's own; or the text)

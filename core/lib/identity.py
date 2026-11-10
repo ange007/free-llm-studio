@@ -138,7 +138,7 @@ class Registry(object):
                 for name in spellings(entry):
                     self.by_name.setdefault(name, entry)
         self.by_word = {w: next(e for e in self.entries if w in e.words) for w in carriers if w not in self.generic}
-        self.owner = next((e for e in self.entries if e.get("host_owner") or e.get("owns_bare_prefix")), None)
+        self.owner = next((e for e in self.entries if e.get("host_owner")), None)
         self._bases, self._hosts, self._templates, self._seen = {}, {}, [], {}
         for entry in self.entries:
             base = str(entry.get("api_base") or "").strip()
