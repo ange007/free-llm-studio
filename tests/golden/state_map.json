@@ -135,7 +135,8 @@
    "callback_rows",
    "measures",
    "pinned_head",
-   "role"
+   "role",
+   "row_class"
   ],
   "writers": [
    "dry_run",
@@ -154,8 +155,7 @@
   "readers": [],
   "writers": [
    "build_pool",
-   "price_class_of",
-   "settled_free"
+   "class_of"
   ]
  },
  "QUOTA_ROWS": {
