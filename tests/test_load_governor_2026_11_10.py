@@ -81,6 +81,26 @@ def test_three_low_readings_bring_rooms_back_one_a_reading_then_new_rooms():
     assert loadgov.governor_dispatch_hold(state=rig.state) == ""
 
 
+def test_pressure_that_stays_between_the_marks_gives_rooms_back_slowly():
+    # 2026-11-10 23:28 -> 11-11 05:37: 9 rooms paused, 15-19.7 % for 6 h, the low mark 8 % never reached: pausing did not lower it
+    rig = Rig()
+    for value in (25, 25, 25, 25):
+        rig.step(reading(value))
+    assert rig.status == {"minor2": "paused", "minor1": "paused"}
+    for _ in range(loadgov.STEADY_READINGS - 2):
+        assert rig.step(reading(17.0)) == []
+    assert rig.step(reading(25.0)) == []                                 # one high reading: the count starts again
+    for _ in range(loadgov.STEADY_READINGS - 1):
+        assert rig.step(reading(19.7)) == []
+    assert rig.step(reading(15.3)) == [(loadgov.RESUME, "minor2")]
+    for _ in range(loadgov.STEADY_STEP - 1):
+        assert rig.step(reading(15.3)) == []
+    assert rig.step(reading(15.3)) == [(loadgov.RESUME, "minor1")]
+    for _ in range(loadgov.STEADY_STEP - 1):
+        assert rig.step(reading(15.3)) == []
+    assert rig.step(reading(15.3)) == [(loadgov.RELEASE, "")]
+
+
 def test_an_unreadable_host_is_no_reading_never_pressure():
     rig = Rig()
     rig.step(reading(None, None, None))

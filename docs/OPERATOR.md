@@ -1633,7 +1633,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   rig-autodispatch refuses with `load_held`; `dispatch.mode` is never written, the outage lever and the owner's switch stay theirs); then
   each further high reading pauses ONE running task room through the panel's `pause` (between steps, `paused_by: load-governor`): the least
   severe task first, the latest started among equals, never the last one running. Under `load.low_pct` for 3 readings in a row: one of ITS
-  rooms is resumed per reading through the panel's `run` (oldest pause first; lanes and places apply), then new rooms are released. A room
+  rooms is resumed per reading through the panel's `run` (oldest pause first; lanes and places apply), then new rooms are released. Under
+  `load.high_pct` for 15 readings in a row (`STEADY_READINGS`) it gives back too, one item per 3 readings: the pauses did not lower the
+  pressure, so the rooms are not its cause (2026-11-11: 9 rooms paused 6 h at 15-19.7 %, the low mark never reached). A room
   somebody else resumed or re-paused is theirs (not paused again that episode, never resumed by it); a resume refused
   `GOVERNOR_RESUME_TRIES` (3) times is left paused with its record. Other timers cannot resume its rooms (`roomstops.governor_refusal`,
   `admission.may_resume` -> `LOAD_HELD`); a person can. A state older than `LOAD_READING_STALE_S` (5 min) holds nothing.

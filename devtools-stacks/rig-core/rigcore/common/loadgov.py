@@ -5,7 +5,8 @@ A reading is PSI `some avg60` (percent) of CPU and IO on the hypervisor, CT 109 
 the pressure is the highest of them, a host that could not be read is no reading, never pressure. High for `HIGH_READINGS` readings in a row:
 the dispatcher is held (its own hold, never `dispatch.mode`, so an owner's switch is never undone), then one running room is paused per further
 high reading - the least severe task first, the latest started among equals, never the last one running. Low for `LOW_READINGS` in a row: one
-room it paused is resumed per reading (oldest first), then the hold is lifted. Beside that, CT 109's test seats (`tests.seats`, read by `rig/pt.py`
+room it paused is resumed per reading (oldest first), then the hold is lifted. Under the high mark for `STEADY_READINGS` in a row it gives
+back as well, one item per `STEADY_STEP` readings: the pauses did not lower the pressure, so the rooms are not what raises it. Beside that, CT 109's test seats (`tests.seats`, read by `rig/pt.py`
 through `seat_count`) are lowered one a high reading, never under 1, and given back at once when the pressure stays low. It resumes only rooms it paused itself and never one somebody
 else moved since; a state older than `waits.LOAD_READING_STALE_S` holds nothing, so a governor that stopped keeps nothing stopped.
 """
@@ -23,6 +24,9 @@ STORE_RO = "/rig/load-governor.json"           # the same directory, read-only i
 WHO = "load-governor"                          # `paused_by.by` of the rooms it pauses
 AGENT = "free-llm/" + WHO                      # the User-Agent of its panel calls (an automatic caller: `panel.roomstops._is_automatic`)
 HIGH_READINGS, LOW_READINGS = 2, 3
+# Under the high mark this many readings in a row while it holds: pausing did not lower the pressure, the rooms are not its cause (2026-11-11:
+# 9 rooms paused 6 h at 15-19 % while the low mark 8 % was never reached). It gives back then too, one item per STEADY_STEP readings.
+STEADY_READINGS, STEADY_STEP = 15, 3
 HOLD, PAUSE, RESUME, RELEASE = "hold_dispatch", "pause", "resume", "release_dispatch"
 SEATS = "test_seats"                          # the action that sets CT 109's test seats; its second item is the new count
 
@@ -82,10 +86,13 @@ def governor_step(state, readings, rooms, mode, high, low, now, seats=None):
     st.update(at=now, mode=mode, high=high, low=low, pressure=value, level=level, hosts=(readings or {}).get("hosts") or {},
               high_run=int(st.get("high_run") or 0) + 1 if level == "high" else 0,
               low_run=int(st.get("low_run") or 0) + 1 if level == "low" else 0,
+              steady_run=int(st.get("steady_run") or 0) + 1 if level in ("low", "mid") else 0,
               paused=paused, spared=spared)
     held = bool(st.get("dispatch_held_since"))
     actions = []
-    if (paused or held) and (mode != "on" or st["low_run"] >= LOW_READINGS):
+    steady = st["steady_run"] >= STEADY_READINGS and (st["steady_run"] - STEADY_READINGS) % STEADY_STEP == 0
+    give_back = mode != "on" or st["low_run"] >= LOW_READINGS or steady
+    if (paused or held) and give_back:
         # give back, one a reading: the rooms first (oldest pause first), new rooms last; switched off or to shadow, at once
         if paused and rooms is not None:
             actions.append((RESUME, paused[0]["cid"]))
@@ -105,7 +112,7 @@ def governor_step(state, readings, rooms, mode, high, low, now, seats=None):
         cut = min(seats, int(st.get(SEATS) or seats))
         if mode != "off" and level == "high" and st["high_run"] >= HIGH_READINGS and cut > 1:
             actions.append((SEATS, str(cut - 1)))
-        elif st.get(SEATS) and (mode != "on" or st["low_run"] >= LOW_READINGS):
+        elif st.get(SEATS) and give_back:
             actions.append((SEATS, str(seats)))
     return st, actions
 
