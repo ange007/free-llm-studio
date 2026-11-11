@@ -76,11 +76,11 @@ def final_lane(text, rows, tiers, index=None, guard=None, failed_families=()):
         if rating is None or (floor is not None and rating < floor):
             continue
         family = str(_ind.canonical(head, index) or head)
-        scored.append((family in set(failed_families or ()), -rating, lane, head))
+        scored.append((family in set(failed_families or ()), -rating, _ind.AGENT_POOL.index(lane), lane, head))   # a tie goes to the earlier pool lane (strong before plan)
     if not scored:
         return "", "no free agent lane's head clears the %s floor of the task's size (lane %s, %s)" % (
             category or "rating", size_lane, "%.1f" % floor if floor is not None else "no floor published")
-    failed, rating, lane, head = sorted(scored)[0]
+    failed, rating, _order, lane, head = sorted(scored)[0]
     return lane, "%s: the strongest free lane over the %s floor %s of lane %s - %s, head %s rated %.1f%s" % (
         FINAL_WHY, category or "rating", "%.1f" % floor if floor is not None else "(none published)", size_lane, lane, head, -rating,
         " (its model failed the task before: no other lane clears the floor)" if failed else "")

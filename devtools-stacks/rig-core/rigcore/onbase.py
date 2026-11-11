@@ -37,6 +37,7 @@ import rigcore.actions.result as _result
 from rigcore import serverkit as _serverkit
 
 RED, GREEN, UNMEASURED, UNREACHABLE = _result.RED, _result.GREEN, _result.UNMEASURED, _result.UNREACHABLE
+TREE_GIT_S = 600                   # a scratch tree is a checkout over NFS: 34 s idle, over 60 s under load (2026-11-11, pie-js 1282 files)
 RED_JOB = "red"                    # a measure job's `kind`: the readiness run of a check that needs a tree (`run_job`)
 STALE = "stale"                    # a job ran on a checkout whose head was no longer the base it was asked about: its answer is about another head
 STEP_TIMEOUT_S = 1500
@@ -93,20 +94,20 @@ def run_in_scratch_tree(project, root, steps, timeout=STEP_TIMEOUT_S):
     key = "onbase-%s-%s" % (app[:24], base[:10])
     tree = os.path.join(top, ".worktrees", key, str(project).rstrip("/").split("/")[-1])
     try:
-        _git_out(root, "worktree", "remove", "--force", tree)
+        _git_out(root, "worktree", "remove", "--force", "--force", tree, timeout=TREE_GIT_S)     # twice: a tree a killed add left locked goes too
         shutil.rmtree(os.path.dirname(tree), ignore_errors=True)
         os.makedirs(os.path.dirname(tree), exist_ok=True)
-        if _git_out(root, "worktree", "add", "--detach", tree, base) is None:
+        if _git_out(root, "worktree", "add", "--detach", tree, base, timeout=TREE_GIT_S) is None:
             return UNREACHABLE, "no scratch tree: git worktree add %s failed" % tree, ""
         installed = _serverkit.sk_call("install_deps", {"app": app, "worktree": key, "timeout": STEP_TIMEOUT_S}, timeout=STEP_TIMEOUT_S + 100)
         if not isinstance(installed, dict) or installed.get("exit_code") != 0:
             return UNREACHABLE, "the scratch tree's dependencies were not installed", ""
         return run_steps(steps, app, key, timeout=timeout)
     finally:
-        _git_out(root, "worktree", "remove", "--force", tree)
+        _git_out(root, "worktree", "remove", "--force", "--force", tree, timeout=TREE_GIT_S)     # twice: a tree a killed add left locked goes too
         _serverkit.sk_call("remove_room_tree", {"app": app, "worktree": key}, timeout=300)
         shutil.rmtree(os.path.dirname(tree), ignore_errors=True)
-        _git_out(root, "worktree", "prune")
+        _git_out(root, "worktree", "prune", timeout=TREE_GIT_S)
 
 
 def red_on_base(project, cmd, root=""):
@@ -258,10 +259,10 @@ def red_only_where_base_is_red(said, base):
     return sorted(mine)
 
 
-def _git_out(root, *args):
+def _git_out(root, *args, timeout=60):
     try:
         done = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root] + list(args), capture_output=True,
-                              text=True, timeout=60)
+                              text=True, timeout=timeout)
         return done.stdout if done.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None

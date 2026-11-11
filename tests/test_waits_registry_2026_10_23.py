@@ -307,7 +307,7 @@ ALLOWED = (
     ("rigcore/merge/policy.py", "M03", "fold", "AUTOMERGE_BLOCK_AFTER_S"),
     ("rigcore/merge/policy.py", "plumbing", "keep", "CARRY_NAMES_TTL_S"),
     ("rigcore/merge/seen.py", "M08", "fold", "CHECK_EVERY_S"),
-    ("rigcore/onbase.py", "plumbing", "keep", "STEP_TIMEOUT_S SUITE_TIMEOUT_S WHOLE_E2E_TIMEOUT_S"),
+    ("rigcore/onbase.py", "plumbing", "keep", "STEP_TIMEOUT_S SUITE_TIMEOUT_S TREE_GIT_S WHOLE_E2E_TIMEOUT_S"),   # TREE_GIT_S: the scratch tree checkout over NFS; decides no work
     ("rigcore/panel/decisions.py", "plumbing", "keep", "FRESH_S SLOW_S"),
     ("rigcore/panel/dispatching.py", "plumbing", "keep", "ROOM_KEY_MINT_SECONDS"),
     ("rigcore/panel/improvefile.py", "plumbing", "keep", "RETRY_S"),

@@ -301,6 +301,8 @@ def test_the_final_lane_is_the_strongest_free_head_over_the_floor_of_the_tasks_s
     assert lane == "strong", "a medium task (routed to strong) is ranked by the strong floor's category (agentic)"
     lane, why = attemptlane.final_lane("---\nid: x\n---\n", [], tiers, index, guard, failed_families={"m/step"})
     assert lane == "review", "a head whose model already failed the task is taken last"
+    tie = [row("plan", "m/qwen"), row("strong", "m/qwen")]
+    assert attemptlane.final_lane("---\nid: x\nlane: strong\n---\n", [], tie, index, guard)[0] == "strong", "a tie goes to the earlier pool lane"
     high = {"lane_floors": {"lanes": {"code": {"floor": 99.5, "category": "coding"}}}}
     lane, why = attemptlane.final_lane("---\nid: x\n---\n", [], tiers, index, high)
     assert lane == "" and "clears" in why
@@ -356,6 +358,7 @@ def test_the_readiness_e2e_check_of_a_component_runs_in_a_scratch_tree(tmp_path)
     onbase._serverkit.sk_call = sk
     state, _line = onbase.red_on_base(PROJECT, "npx playwright test " + SPEC, root)
     assert state == onbase.RED
+    assert onbase.TREE_GIT_S >= 300, "a checkout over NFS took over 60 s under load (2026-11-11): the tree's git calls get their own timeout"
     runs = [c for c in sk.calls if c[0] not in ("install_deps", "remove_room_tree")]
     assert len(runs) == 1 and runs[0][1].get("worktree", "").startswith("onbase-pie-js-"), sk.calls
     assert [c[0] for c in sk.calls] == ["install_deps", runs[0][0], "remove_room_tree"]
