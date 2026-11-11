@@ -31,7 +31,7 @@ RIGCORE_ROOT = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core")
 TOOLS = {
     "gateway_store.py": ((), ("filestore",)),
     "provider-apply": (("lane_policy.py", "provider_map.py", "gateway_store.py"), ("envfile", "filestore", "identity")),
-    "model-setup": (("gateway_store.py",), ("envfile", "filestore")),
+    "model-setup": (("lane_policy.py", "provider_map.py", "gateway_store.py"), ("envfile", "filestore", "identity")),
     "modelplan-install": ((), ("pkginstall", "filestore")),
 }
 

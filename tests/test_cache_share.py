@@ -205,8 +205,7 @@ def test_the_planner_reads_the_figure_from_usage_json_by_route(tmp_path, monkeyp
         {"model": "acme/m1", "held_share": 0.9, "held_calls": 400}, {"model": "acme/m2", "held_share": 0.05, "held_calls": 400}]}}))
     evidence = sys.modules["modelplan.evidence"]
     monkeypatch.setattr(evidence._settings, "USAGE", str(usage))
-    monkeypatch.setattr(evidence._stores, "prefix_word", lambda provider: "acme")
-    monkeypatch.setattr(evidence.provider_map, "route_prefix", lambda provider: "")
+    monkeypatch.setattr(evidence.provider_map, "route_prefix", lambda provider: "acme/")      # no registry entry proves `acme`: the route as written is its key
     evidence._state._JSON_CACHE.clear()
     assert evidence.cache_held_class({"provider": "acme", "id": "m1", "_token_bound": True}) == 4
     assert evidence.cache_held_class({"provider": "acme", "id": "m2", "_token_bound": True}) == 0
@@ -302,8 +301,7 @@ def _real_cache_ordering(tmp_path, monkeypatch, held):
     usage.write_text(json.dumps({"cache_share": {"models": [
         {"model": "acme/%s" % mid, "held_share": share, "held_calls": 400} for mid, share in held.items()]}}))
     monkeypatch.setattr(evidence._settings, "USAGE", str(usage))
-    monkeypatch.setattr(evidence._stores, "prefix_word", lambda provider: "acme")
-    monkeypatch.setattr(evidence.provider_map, "route_prefix", lambda provider: "")
+    monkeypatch.setattr(evidence.provider_map, "route_prefix", lambda provider: "acme/")      # no registry entry proves `acme`: the route as written is its key
     monkeypatch.setattr(mod, "head_blocked", lambda *a, **k: False)
     monkeypatch.setattr(mod, "lead_penalty", lambda *a, **k: 0)
     monkeypatch.setattr(mod, "tail_of", lambda *a, **k: 0)

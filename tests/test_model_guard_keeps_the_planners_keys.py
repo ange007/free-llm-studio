@@ -38,7 +38,7 @@ def test_the_planners_keys_written_mid_pass_survive_the_guards_final_write(tmp_p
                                 "degraded": {"code": "before the pass"}, "lane_floors": {"version": 1, "written": 1, "lanes": {"review": {"floor": 50.0}}},
                                 "lane_roles": {"version": 1, "written": 1, "lanes": {"review": {"client": "no"}}}}), encoding="utf-8")
     write_state, keys = _write_state(path)
-    assert keys == ("served", "degraded", "lane_floors", "lane_roles")
+    assert keys == ("served", "degraded", "lane_floors", "lane_roles", "lane_order")
     state = json.loads(path.read_text(encoding="utf-8"))                 # the pass starts: load_state()
     _planner_writes(path, served={"written": 2, "day": {"code": {"ok": 99}}}, degraded={"strong": "after the replan"},
                     lane_floors={"version": 1, "written": 2, "lanes": {"review": {"floor": 57.0}}},

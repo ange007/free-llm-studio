@@ -134,9 +134,9 @@ def test_below_floor_head_names_a_head_under_the_floor_and_no_other(tmp_path):
 
 def _latency(module, tmp_path, rows):
     table = {}
-    for provider, model, p95 in rows:
-        for key in (module.provider_map.route_prefix(provider) + model, "%s/%s" % (module.prefix_word(provider), model)):
-            table[key] = {"n": 120, "p50": p95 / 2.0, "p95": p95}
+    for provider, model, p95 in rows:                                # filed as `model-reliability` files it: the store key its address proves
+        params = module.provider_map.written_params(provider, model)
+        table[module.provider_map.store_key(params) or params["model"]] = {"n": 120, "p50": p95 / 2.0, "p95": p95}
     with open(module.RELIABILITY, "w", encoding="utf-8") as handle:
         json.dump({"_latency": {"deployments": table}}, handle)
 
