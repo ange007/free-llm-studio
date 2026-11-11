@@ -26,6 +26,23 @@ def test_the_rule_starts_on_ships_or_age_and_never_twice_or_for_a_current_baseli
     assert d("b", "a", 13 * 3600, 9, True) == (False, "a rebuild is already running")
     assert d("b", "b", 99 * 3600, 9, False)[0] is False               # already the installed commit
     assert d("b", "", 0, 0, False) == (True, "no baseline")
+    held = d("b", "a", 13 * 3600, 9, False, load_held="the load governor holds new rooms")
+    assert held[0] is False and "deferred" in held[1]                 # 2026-11-11: its CPU kept the pressure that held 9 rooms
+
+
+def test_a_deferred_rebuild_keeps_its_ship_count(monkeypatch, tmp_path):
+    mod = load()
+    for name, value in (("BASES", str(tmp_path)), ("COUNT", str(tmp_path / "ships.json")), ("LOCK", str(tmp_path / "lock"))):
+        monkeypatch.setattr(mod, name, value)
+    (tmp_path / "aaa.testmondata").write_text("x")
+    monkeypatch.setattr(mod, "installed_sha", lambda: "bbb")
+    started, hold = [], ["the load governor holds new rooms"]
+    monkeypatch.setattr(mod, "start", lambda sha: started.append(sha) or str(tmp_path / "log"))
+    monkeypatch.setattr(mod, "load_hold", lambda: hold[0])
+    mod.MAX_SHIPS = 1
+    assert mod.main(["--ship"]) == 0 and started == [] and mod.counted("aaa") == 1
+    hold[0] = ""
+    assert mod.main(["--ship"]) == 0 and started == ["bbb"]
 
 
 def test_a_ship_is_counted_per_baseline_and_a_rebuild_starts_the_count_over(monkeypatch, tmp_path, capsys):
@@ -36,6 +53,7 @@ def test_a_ship_is_counted_per_baseline_and_a_rebuild_starts_the_count_over(monk
     monkeypatch.setattr(mod, "installed_sha", lambda: "bbb")
     started = []
     monkeypatch.setattr(mod, "start", lambda sha: started.append(sha) or str(tmp_path / "log"))
+    monkeypatch.setattr(mod, "load_hold", lambda: "")
     mod.MAX_SHIPS = 3
     for _ in range(2):
         assert mod.main(["--ship"]) == 0

@@ -39,10 +39,13 @@ MAX_AGE = 12 * 3600
 SLOT = "baseline-follow"
 
 
-def decide(installed, base, age, ships, running, max_ships=MAX_SHIPS, max_age=MAX_AGE):
-    """(start?, why). `base` the newest baseline's sha ("" none), `age` its seconds, `ships` counted since it. Pure."""
+def decide(installed, base, age, ships, running, max_ships=MAX_SHIPS, max_age=MAX_AGE, load_held=""):
+    """(start?, why). `base` the newest baseline's sha ("" none), `age` its seconds, `ships` counted since it, `load_held` the load
+    governor's hold sentence ("" none: its CPU, niced or not, counts in the pressure that keeps rooms paused). Pure."""
     if running:
         return False, "a rebuild is already running"
+    if load_held:
+        return False, load_held + ": deferred to a later ship (the count is kept)"
     if not base:
         return True, "no baseline"
     if base == installed:
@@ -92,6 +95,17 @@ def save_count(base, ships):
     fs.write_json(COUNT, {"base": base, "ships": ships})
 
 
+def load_hold():
+    """The load governor's hold sentence ("" when it holds nothing or cannot be read: never a reason to skip forever)."""
+    if "/usr/local/lib/free-llm" not in sys.path:
+        sys.path.append("/usr/local/lib/free-llm")
+    try:
+        import rigcore.common.loadgov as loadgov
+        return loadgov.governor_dispatch_hold()
+    except Exception:                                    # noqa: BLE001 - no governor here: nothing holds
+        return ""
+
+
 def is_running():
     """True when the rebuild holds its lock (`flock -n LOCK` in `start`): `fs.try_lock` cannot take it."""
     held = fs.try_lock(LOCK)
@@ -124,7 +138,7 @@ def main(argv):
     if ship:
         save_count(base, ships)
     age = time.time() - stamp if stamp else 0
-    go, why = decide(installed, base, age, ships, is_running(), max_ships=limit)
+    go, why = decide(installed, base, age, ships, is_running(), max_ships=limit, load_held=load_hold())
     print("baseline follow: installed %s, baseline %s, %d ship(s) counted: %s -> %s" % (
         installed[:8] or "?", base[:8] or "none", ships, why, "start" if go and ship else "start (not asked)" if go else "no"))
     if not (go and ship):
