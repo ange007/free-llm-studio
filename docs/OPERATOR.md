@@ -105,9 +105,12 @@ Where things are:
 - Rule: each of these is answered in ONE place, and a ratchet in `tests/test_one_place_rules_2026_11_11.py` fails a copy:
   - **Which lanes play which role** (the sideways peers of a room, the review pool and rotation, the panel's main lanes, the client lanes, the strong plan's
     lanes, the Telegram menu, and the single lanes `strong`, `plan-paid`, `last-chance`, `lead`, `review-static`, `code`, `reasoning` by role):
-    `rigcore.common.laneroles` - `lanes(role)` reads the core's published `guard.json` `lane_roles` where the core publishes the role (`client`, and
-    `panel_main` = loop lanes plus client lanes), else its `FALLBACK` list. When the core publishes another role, its row in `PUBLISHED` is the one-line
-    switch. No other rigcore module writes a list of lane names (old names such as `PEER_LANES`, `REVIEW_POOL`, `MAIN_TIERS`, `CLIENT_LANES` are aliases).
+    `rigcore.common.laneroles` - `lanes(role)` reads the core's published `guard.json` `lane_roles.pools` (`POOL_OF`: peer -> `work`, review_pool ->
+    `review`, review_rotation -> `static_review`, client -> `client`, panel_main -> `loop` + `client`), else its `FALLBACK` list; `pool_head(name)` the
+    head of a one-lane pool (escalation, start, resolver, presiding, paid_rung, last_resort), whose fallbacks are the constants the ladder imports.
+    `room_plan` and the Telegram `menu` have no core pool and stay rig choices there. Every fallback is held equal to the pinned core's
+    `lane_roles.POOLS`. No other rigcore module writes a list of lane names (old names such as `PEER_LANES`, `REVIEW_POOL`, `MAIN_TIERS`,
+    `CLIENT_LANES` are aliases of the fallbacks).
   - **Which deployments a lane reaches**: the running gateway (`gateway.lane_deployments` / `gateway.model_info`, a 30-60 s cache), the same reading as
     `ladder.lane_is_free`; the dispatcher (`laneread.lane_entries`) and the panel (`stores.gateway_deployments`: lane heads, deployments, client names)
     read the MEGA-mirrored `config.yaml` only when the gateway does not answer, and say so. The fallback ORDER (`router_settings.fallbacks`) is still read
@@ -122,7 +125,9 @@ Where things are:
     (the built-in runners its packs name), `packspec.test_runner`; the scout and `common.measure` ask these, never the marker files themselves.
   - **A clock the panel shares with the core** (`provider_state.LIMIT_AGE_D` = core `lane_policy.LEARNED_DAYS`) is held equal by the same test until the
     core publishes it.
-- Panel wording: the money-ceiling hint names the provider's own day (`allowances[].day_label` / `resets_at`), not 00:00 UTC; the dashboard's
+- Panel wording: the money-ceiling hint shows the core's `providers-state.json` `providers.<id>.money_ceiling.reset_label` (`allowances[].day_label`
+  while that is not carried), not 00:00 UTC; the `lead` place is the written one (usage.json `lead.queue[].place`), the policy's number only while
+  nothing is written; the dashboard's
   services table labels `free` / `paid` as the ACCOUNT's (`free_providers`), never a model's price class.
 - Why: owner, 2026-11-11: close every "decided in more than one place" item of the audit, one batch.
 
