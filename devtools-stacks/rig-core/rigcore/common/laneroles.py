@@ -8,7 +8,10 @@ asks `lanes(role)` here; no other module holds a tuple of lane names (tests/test
 A role the core publishes is read from the published document: its pool (`POOL_OF`: role -> the core's `lane_roles.pools` name, core
 `lane_roles.POOLS`), else the test of one lane's entry (`PUBLISHED`); a role it does not publish answers `FALLBACK`, the rig's last hand-written
 list (equal to the core's pools today). When the core publishes another role, its row in `POOL_OF` is the one-line switch.
-The single lanes the ladder names by role (`STRONG`, `LAST_CHANCE`, ...) are here too, so a rename is one line.
+The single lanes the ladder names by role (`STRONG`, `LAST_CHANCE`, ...) are the heads of the core's one-lane pools (`SINGLE_POOL`); they are
+module constants because the ladder reads them at import, `pool_head(name)` reads the published head at call time, and a test holds every fallback
+here equal to the pinned core's `lane_roles.POOLS` (tests/test_one_place_rules_2026_11_11.py), so a core rename fails the suite before it ships.
+`room_plan` and `menu` have no core pool: they are the rig's own choices, kept here and nowhere else.
 """
 import json
 import os
@@ -32,15 +35,18 @@ FALLBACK = {
     # the lanes a review round rotates through (`review.static.next_review_lane`): the static reviewer first
     "review_rotation": (REVIEW_STATIC, "review", "reasoning"),
     # the lanes the panel's queue table shows first: the rooms' own loop lanes and the lanes a person's tool calls
-    "panel_main": ("plan", "code", "review", "reasoning", "strong", "interactive", "fast"),
+    "panel_main": ("code", "plan", "review", "reasoning", "strong", "fast", "interactive"),
     # the lanes a client (an IDE agent) is told to call
-    "client": ("interactive", "code", "strong", "reasoning", "fast"),
+    "client": ("code", "reasoning", "strong", "fast", "interactive"),
     # the lanes the strong plan before a room's first step is asked of, in order (the scout policy's default `plan_lanes`, `rigcore.roomplan`)
     "room_plan": (STRONG, "reasoning"),
     # the lanes a person picks a canvas profile from in Telegram (`/tier`; `/tier all` lists every one)
     "menu": ("plan", "code", "review", "reasoning", "fast", "bulk"),
 }
-POOL_OF = {"peer": "work", "review_pool": "review", "review_rotation": "static_review", "client": "client"}
+# role -> the core's pool(s) (guard.json `lane_roles.pools`); several pools are joined in order, each lane once
+POOL_OF = {"peer": ("work",), "review_pool": ("review",), "review_rotation": ("static_review",), "client": ("client",), "panel_main": ("loop", "client")}
+# the single lanes and the one-lane pool each one heads
+SINGLE_POOL = {"STRONG": "escalation", "DEFAULT_WORK": "start", "RESOLVER": "resolver", "LEAD": "presiding", "PAID": "paid_rung", "LAST_CHANCE": "last_resort"}
 _OPEN = lambda entry: entry.get("client") not in (None, "", "no")              # noqa: E731
 PUBLISHED = {
     "client": _OPEN,
@@ -99,6 +105,13 @@ def published_pools(doc=None):
     return {str(k): [str(x) for x in v] for k, v in pools.items() if isinstance(v, list)} if isinstance(pools, dict) else {}
 
 
+def pool_head(name, doc=None):
+    """The first lane of the core's one-lane pool `name` (`SINGLE_POOL`: escalation, start, resolver, presiding, paid_rung, last_resort) as
+    published, else this module's constant for it."""
+    pool = published_pools(read_doc() if doc is None else doc).get(name)
+    return pool[0] if pool else globals()[next(const for const, pool_name in SINGLE_POOL.items() if pool_name == name)]
+
+
 def lanes(role, doc=None):
     """The lanes of `role` as a tuple: the core's published pool of it (`POOL_OF`) when the document holds a non-empty one, else the test of the
     published lanes (`PUBLISHED`) when the document says something of it, else `FALLBACK[role]`. `doc` as `published`. An unknown role is a
@@ -106,9 +119,10 @@ def lanes(role, doc=None):
     fallback = FALLBACK[role]
     if role in POOL_OF:
         doc = read_doc() if doc is None else doc
-        pool = published_pools(doc).get(POOL_OF[role])
-        if pool:
-            return tuple(pool)
+        pools = published_pools(doc)
+        joined = tuple(dict.fromkeys(lane for name in POOL_OF[role] for lane in pools.get(name) or ()))
+        if joined:
+            return joined
     test = PUBLISHED.get(role)
     if test is None:
         return fallback
@@ -120,4 +134,4 @@ def lanes(role, doc=None):
 
 
 __all__ = ["DEFAULT_WORK", "FALLBACK", "KEY", "LAST_CHANCE", "LEAD", "LEGACY_STRONG", "PAID", "PUBLISHED", "RESOLVER", "REVIEW_STATIC",
-           "STRONG", "POOL_OF", "default_paths", "doc_paths", "lanes", "read_doc", "published", "published_pools"]
+           "STRONG", "POOL_OF", "SINGLE_POOL", "default_paths", "pool_head", "doc_paths", "lanes", "read_doc", "published", "published_pools"]

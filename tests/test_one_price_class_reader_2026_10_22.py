@@ -53,26 +53,26 @@ def rows(tmp_path, monkeypatch):
 
 
 def test_a_priced_row_of_a_provider_no_code_names_reads_paid(rows):
-    assert rows["dear"]["price_class"] == "priced" and rows["dear"]["paid"] is True and rows["dear"]["free"] is False
-    assert rows["dear-fb1"]["paid"] is True
+    assert rows["dear"]["price_class"] == "priced" and rows["dear"]["costs"] is True and rows["dear"]["free"] is False
+    assert rows["dear-fb1"]["costs"] is True
 
 
 def test_a_free_stamp_reads_free_whatever_the_provider_or_the_model_id_says(rows):
     for alias in ("ofree", "oalias", "mistral-free", "old"):
-        assert rows[alias]["free"] is True and rows[alias]["paid"] is False, alias
+        assert rows[alias]["free"] is True and rows[alias]["costs"] is False, alias
     assert rows["oalias"]["price_class"] == "free" and rows["old"]["price_class"] == "free"
 
 
 def test_an_included_row_is_not_free_for_a_money_rule(rows):
     ladder = _mod("rigcore.common.ladder")
-    assert rows["sub"]["price_class"] == "included" and rows["sub"]["free"] is False and rows["sub"]["paid"] is True
+    assert rows["sub"]["price_class"] == "included" and rows["sub"]["free"] is False and rows["sub"]["costs"] is True
     assert not ladder.deployment_is_free({"price_class": "included", "input_cost_per_token": 0, "output_cost_per_token": 0})
     assert not ladder.deployment_is_free({"price_class": "included", "free": True}), "the stamp is the word"
 
 
 def test_unknown_reads_paid_and_zero_costs_alone_do_not_make_a_row_free(rows):
-    assert rows["mystery"]["price_class"] == "unknown" and rows["mystery"]["paid"] is True and rows["mystery"]["free"] is False
-    assert rows["zero"]["price_class"] == "unknown" and rows["zero"]["paid"] is True and rows["zero"]["free"] is False
+    assert rows["mystery"]["price_class"] == "unknown" and rows["mystery"]["costs"] is True and rows["mystery"]["free"] is False
+    assert rows["zero"]["price_class"] == "unknown" and rows["zero"]["costs"] is True and rows["zero"]["free"] is False
 
 
 def test_a_lane_is_free_only_when_every_deployment_it_reaches_is(rows):
@@ -134,7 +134,7 @@ def test_the_router_config_reads_the_same_class(tmp_path, monkeypatch):
 def test_the_money_guards_read_the_row_the_class_made(rows):
     ladder = _mod("rigcore.common.ladder")
     listed = [r for r in rows.values()]
-    paid = {str(r["alias"]) for r in listed if r.get("paid")}
+    paid = {str(r["alias"]) for r in listed if r.get("costs")}
     served = {str(r["alias"]) for r in listed}
     # the heir: a lane of a priced, included or unknown row is not inherited; a free-stamped one is
     assert ladder.heir_lane("litellm_proxy/dear", served, paid, "") != "dear"

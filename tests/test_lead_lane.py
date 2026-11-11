@@ -421,7 +421,7 @@ def test_review_prefers_the_lead_lane_when_its_head_is_independent_and_at_least_
     unrated = dict(LEAD_ROW, model="opencode/mystery-9")
     assert ind.choose_reviewer_lane(AUTHOR, TIERS + [unrated], INDEX)["lane"] == "strong"
     # the lead lane may be paid (the owner chose it); every other paid lane is still never a reviewer
-    assert ind.choose_reviewer_lane(AUTHOR, [dict(TIERS[1], paid=True)], INDEX)["reason"] == "no lane answered"
+    assert ind.choose_reviewer_lane(AUTHOR, [dict(TIERS[1], costs=True)], INDEX)["reason"] == "no lane answered"
     # an agent reviewer room is never given the lane: its key would be refused
     assert "lead" not in ind.AGENT_POOL and "review-static" not in ind.AGENT_POOL
     assert ind.choose_reviewer_lane(AUTHOR, TIERS + [LEAD_ROW], INDEX, pool=ind.AGENT_POOL)["lane"] == "strong"

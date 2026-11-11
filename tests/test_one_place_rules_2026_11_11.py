@@ -17,6 +17,24 @@ import subprocess
 
 import conftest
 
+import rigcore.common.basebranch as basebranch
+import rigcore.common.checkplan as checkplan
+import rigcore.common.laneroles as laneroles
+import rigcore.common.measure as measure
+import rigcore.common.packspec as packspec
+import rigcore.common.projectkind as projectkind
+import rigcore.dispatcher.knobs as knobs
+import rigcore.dispatcher.laneread as laneread
+import rigcore.gateway as gateway
+import rigcore.panel.allmodels as allmodels
+import rigcore.panel.models as models
+import rigcore.panel.providers as providers
+import rigcore.panel.provider_state as provider_state
+import rigcore.records as records
+import rigcore.review.independence as independence
+import rigcore.review.static as static
+import rigcore.scout as scout
+
 ROOT = conftest.REPO_ROOT
 RIGCORE = os.path.join(ROOT, "devtools-stacks", "rig-core", "rigcore")
 HOST = os.path.join(ROOT, "devtools-stacks", "host-scripts")
@@ -61,7 +79,6 @@ def test_no_module_but_laneroles_writes_a_list_of_lane_names():
 
 
 def test_a_role_the_core_publishes_is_read_from_the_document_and_the_rest_keep_their_fallback():
-    import rigcore.common.laneroles as laneroles
     doc = {"lane_roles": {"version": 1, "lanes": {
         "code": {"client": "agent", "shape": "loop", "rooms": True}, "plan": {"client": "no", "shape": "loop", "rooms": True},
         "reasoning": {"client": "think", "shape": "loop"}, "lead": {"client": "no", "shape": "decisive"}, "fast": {"client": "quick", "shape": "single_shot"},
@@ -78,23 +95,33 @@ def test_a_role_the_core_publishes_is_read_from_the_document_and_the_rest_keep_t
     assert laneroles.lanes("review_rotation", pooled) == laneroles.FALLBACK["review_rotation"], "a pool the document lacks keeps the fallback"
 
 
+def test_every_fallback_is_the_pinned_cores_pool():
+    """The fallback lists and the single lanes equal the core's `lane_roles.POOLS` at the pinned copy: a core rename fails here, not on the live rig."""
+    tree = ast.parse(open(os.path.join(ROOT, "core", "litellm", "lane_roles.py"), encoding="utf-8").read())
+    pools = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "POOLS")
+    for role, names in laneroles.POOL_OF.items():
+        if all(name in pools for name in names):
+            assert laneroles.FALLBACK[role] == tuple(dict.fromkeys(l for name in names for l in pools[name])), role
+    for const, name in laneroles.SINGLE_POOL.items():
+        assert getattr(laneroles, const) == pools[name][0], const
+        assert laneroles.pool_head(name, {}) == pools[name][0]
+    assert laneroles.pool_head("escalation", {"lane_roles": {"pools": {"escalation": ["stronger"]}}}) == "stronger"
+    doc = {"lane_roles": {"pools": {"loop": ["code", "plan"], "client": ["interactive", "code"]}}}
+    assert laneroles.lanes("panel_main", doc) == ("code", "plan", "interactive"), "the panel's main lanes are the core's loop and client pools"
+
+
 def test_the_panel_shows_the_lead_place_as_written():
-    import rigcore.panel.providers as providers
     snapshot = {"lead": {"queue": [{"provider": "opencode-go", "order": 3, "place": 1}, {"provider": "groq", "order": 1, "place": None}]}}
     assert providers.lead_place(snapshot, {"id": "opencode", "aliases": ["opencode-go"]}) == 1, "the written place, not the policy's 3"
     assert providers.lead_place(snapshot, {"id": "groq"}) is None and providers.lead_place({}, {"id": "groq"}) is None
 
 
 def test_the_readers_ask_laneroles(monkeypatch):
-    import rigcore.common.laneroles as laneroles
-    import rigcore.panel.allmodels as allmodels
-    import rigcore.review.independence as independence
-    import rigcore.review.static as static
-    assert allmodels.client_lanes(None) == set(laneroles.FALLBACK["client"]), "no data is no file read: the fallback"
-    monkeypatch.setitem(laneroles.FALLBACK, "review_pool", ("reasoning", "lead", "review-static"))
+    assert allmodels.client_lanes(None) == set(allmodels._laneroles.FALLBACK["client"]), "no data is no file read: the fallback"
+    monkeypatch.setitem(independence._laneroles.FALLBACK, "review_pool", ("reasoning", "lead", "review-static"))
     assert independence.review_pool() == ("reasoning", "lead", "review-static")
     assert independence.agent_pool() == ("reasoning",), "lead and the one-shot static reviewer are not agent rooms"
-    monkeypatch.setitem(laneroles.FALLBACK, "review_rotation", ("review",))
+    monkeypatch.setitem(static._laneroles.FALLBACK, "review_rotation", ("review",))
     monkeypatch.setattr(static._gateway, "litellm_tiers", lambda *a, **k: [])
     assert static.next_review_lane({"review_models": []}) == "review"
 
@@ -119,7 +146,6 @@ DATA = [
 
 
 def test_the_gateway_is_the_one_reader_of_what_a_lane_reaches(monkeypatch):
-    import rigcore.gateway as gateway
     calls = []
     monkeypatch.setattr(gateway.requests, "get", lambda url, headers=None, timeout=None: calls.append(url) or _Answer(DATA))
     monkeypatch.setattr(gateway, "_MODEL_INFO", {})
@@ -134,9 +160,6 @@ def test_the_gateway_is_the_one_reader_of_what_a_lane_reaches(monkeypatch):
 
 
 def test_the_dispatcher_reads_the_gateway_and_the_mirror_only_when_it_does_not_answer(monkeypatch, tmp_path):
-    import rigcore.dispatcher.knobs as knobs
-    import rigcore.dispatcher.laneread as laneread
-    import rigcore.gateway as gateway
     monkeypatch.setattr(gateway, "lane_deployments", lambda lane, url=None, key=None, max_age=0: ([("code", DATA[0])], "from the gateway"))
     assert laneread.lane_entries("code") == ([("code", DATA[0])], "from the gateway")
     mirror = tmp_path / "config.yaml"
@@ -153,7 +176,6 @@ def test_a_service_is_never_a_routes_first_word():
 
 
 def test_the_panel_reads_lane_membership_from_the_gateway_rows_too():
-    import rigcore.panel.models as models
     assert models.heads_of(DATA) == {"code": "openai/glm-5.3", "code-fb2": "groq/llama", "codex": "x/y", "review": "z/w"}
     assert [d["lane"] for d in models.deployments_of(DATA)] == ["code", "code", "codex", "review"]
 
@@ -195,7 +217,6 @@ def test_a_declared_base_is_the_base_for_every_reader(tmp_path):
     rig_origin = _rig_origin()
     rs = conftest.load_review_server(tmp_path)
     repo = _future_on_master(tmp_path / "projects" / "proj")
-    import rigcore.common.basebranch as basebranch
     import rigcore.panel.changelog as changelog
     import rigcore.panel.worktrees as worktrees
     import rigcore.split as split
@@ -227,10 +248,6 @@ def test_only_packspec_writes_the_library_trees():
 
 
 def test_one_answer_to_is_this_a_library():
-    import rigcore.common.checkplan as checkplan
-    import rigcore.common.packspec as packspec
-    import rigcore.common.projectkind as projectkind
-    import rigcore.records as records
     for name, want in (("components/pie-js", True), ("libs/@foundation", True), (" /libs/x/", True), ("kontrl", False), ("componentsx/y", False), ("", False)):
         assert projectkind.in_library_tree(name) is want
         assert records.is_library_project(name) is want and checkplan.is_library(name) is want, name
@@ -241,7 +258,6 @@ def test_one_answer_to_is_this_a_library():
 
 
 def test_the_learned_limit_age_is_the_cores():
-    import rigcore.panel.provider_state as provider_state
     text = open(os.path.join(ROOT, "core", "litellm", "lane_policy.py"), encoding="utf-8").read()
     core = int(re.search(r"^LEARNED_DAYS = (\d+)", text, re.M).group(1))
     assert provider_state.LIMIT_AGE_D == core, "the panel believes a learned limit as long as the gateway does (core lane_policy.LEARNED_DAYS)"
@@ -251,7 +267,6 @@ def test_the_learned_limit_age_is_the_cores():
 
 
 def test_the_scout_and_the_measurement_plan_ask_the_packs(tmp_path):
-    import rigcore.common.packspec as packspec
     for rel in ("scout.py", os.path.join("common", "measure.py")):
         tree = ast.parse(open(os.path.join(RIGCORE, rel), encoding="utf-8").read())
         own = []
@@ -273,8 +288,6 @@ def test_the_scout_and_the_measurement_plan_ask_the_packs(tmp_path):
     assert packspec.php_runners(str(laravel)) == {"artisan", "phpunit"} and packspec.php_runners(str(lib)) == {"phpunit"}
     assert packspec.php_runners(str(node)) == set() and packspec.package(str(lib)) is None
     assert packspec.runners_of(str(node)) == {"builtin:node"} and packspec.runners_of(str(laravel)) == {"builtin:php"}
-    import rigcore.common.measure as measure
-    import rigcore.scout as scout
     facts = measure.runner_facts(str(laravel))
     assert (facts["artisan"], facts["phpunit"], facts["package"]) == (True, True, False)
     assert measure.runner_facts(str(node))["scripts"] == {"test"} and measure.runner_facts(str(node))["vitest"] is True

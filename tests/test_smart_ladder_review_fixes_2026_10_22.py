@@ -84,8 +84,8 @@ def test_the_gateway_rows_carry_the_positive_word_and_keep_the_old_flag(tmp_path
     monkeypatch.setattr(gw.requests, "get", lambda *a, **k: Answer())
     by = {r["alias"]: r for r in gw.litellm_tiers("http://gateway", "k")}
     assert by["strong"]["free"] is True and by["strong-fb1"]["free"] is False and by["code"]["free"] is False and by["code"]["price_class"] == "unknown"
-    assert by["bulk"]["paid"] is False and by["strong"]["paid"] is False, "a provider name is no evidence: `mistral/` with the free word is free"
-    assert by["strong-fb1"]["paid"] is True and by["code"]["paid"] is True, "priced, or no word at all: money"
+    assert by["bulk"]["costs"] is False and by["strong"]["costs"] is False, "a provider name is no evidence: `mistral/` with the free word is free"
+    assert by["strong-fb1"]["costs"] is True and by["code"]["costs"] is True, "priced, or no word at all: money"
 
 
 def test_the_second_free_attempt_needs_a_lane_whose_every_deployment_is_free(rig, monkeypatch):                    # noqa: F811
