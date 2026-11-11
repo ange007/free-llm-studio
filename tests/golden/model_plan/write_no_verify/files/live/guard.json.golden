@@ -231,13 +231,14 @@
     "why": "closed: a decisive lane, a few calls that decide something",
     "patience": null,
     "rooms": true,
-    "paid": "no",
+    "paid": "any",
     "paid_by_design": false,
     "steps": false,
     "few_calls": false,
     "pools": [
      "presiding",
-     "review"
+     "review",
+     "paid"
     ]
    },
    "review-static": {
@@ -402,6 +403,7 @@
     "reasoning",
     "plan-paid",
     "last-chance",
+    "lead",
     "review-static",
     "arbiter"
    ],
