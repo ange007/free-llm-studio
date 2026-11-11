@@ -11,6 +11,7 @@ import re
 import shlex
 
 import rigcore.common.packspec as _packspec
+import rigcore.common.projectkind as _projectkind
 import rigcore.common.taskfile as _taskfile
 
 # The npm scripts a check may name (`packspec.NPM_CHECKS`: what sk-run's `npm` verb accepts, minus the ones that write). A script
@@ -275,7 +276,7 @@ def plan_check(cmd):
 
 
 def is_library(project):
-    return str(project or "").startswith(("components/", "libs/"))
+    return _projectkind.in_library_tree(project)
 
 
 def is_library_room(project, tools=""):

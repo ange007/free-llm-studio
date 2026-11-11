@@ -24,6 +24,7 @@ import time
 import urllib.error
 import urllib.request
 
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.checkplan as _plan
 import rigcore.common.config as _config
 import rigcore.common.collected as _collected
@@ -32,6 +33,7 @@ import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.measure as _measure
 import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
@@ -44,8 +46,8 @@ import rigcore.common.treelease as _treelease
 # rig-model-2026-10-04-a-presiding-service-for-planning-and-review: the split asks the presiding lane `lead`
 # (the owner's lead provider first, then the strongest free models, 300 s per call). `strong` stays the
 # fallback for a gateway that does not have the lane yet, or whose gate refuses this key.
-LANE = "lead"
-FALLBACK_LANE = "strong"
+LANE = _laneroles.LEAD
+FALLBACK_LANE = _laneroles.STRONG
 # The caller names the spend log carries for the lane's three single-shot users (the panel groups by them).
 SPLIT_CALLER = "rig-autodispatch-split"
 SCOUT_CALLER = "lead-scout"       # a scout passes caller=SCOUT_CALLER to gateway_complete
@@ -1100,18 +1102,13 @@ def _git(root, *args, timeout=60, ident=False):
 
 
 def working_branch(root):
-    """The branch the project's own checkout stands on, when it is a working branch (not a room's, not detached)."""
-    base = ""
-    try:
-        with io.open(os.path.join(root, ".freellm", "branch"), encoding="utf-8") as fh:
-            base = "".join((fh.readline() or "").split())
-    except OSError:
-        base = ""
+    """The branch the project's own checkout stands on when it is the project's base (`basebranch.working_base`, the one rule); "" on a room's
+    branch, a detached head or any other branch."""
     code, head = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
     head = head.strip() if code == 0 else ""
-    if not head or head.startswith(("task/", "openhands/", "review/")):
+    if not head or head.startswith(_basebranch.ROOM_BRANCH_PREFIXES):
         return ""
-    return head if not base or base == head else ""
+    return head if _basebranch.working_base(_basebranch.subprocess_runner(root)) == head else ""
 
 
 def _note_rig_writes(root, files):

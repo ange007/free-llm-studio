@@ -391,12 +391,12 @@ def test_a_gateway_without_the_lane_or_refusing_the_key_still_splits_on_strong(m
 
 
 TIERS = [
-    {"alias": "code", "model": "openrouter/openrouter/free", "paid": False, "weight": 20},
-    {"alias": "strong", "model": "nvidia_nim/moonshotai/kimi-k3", "paid": False, "weight": 20},
-    {"alias": "plan", "model": "gemini/gemini-3.5-flash-lite", "paid": False, "weight": 20},
-    {"alias": "review-static", "model": "nvidia_nim/poolside/laguna-xs-2.1", "paid": False, "weight": 1},
+    {"alias": "code", "model": "openrouter/openrouter/free", "costs": False, "weight": 20},
+    {"alias": "strong", "model": "nvidia_nim/moonshotai/kimi-k3", "costs": False, "weight": 20},
+    {"alias": "plan", "model": "gemini/gemini-3.5-flash-lite", "costs": False, "weight": 20},
+    {"alias": "review-static", "model": "nvidia_nim/poolside/laguna-xs-2.1", "costs": False, "weight": 1},
 ]
-LEAD_ROW = {"alias": "lead", "model": "opencode/glm-5.3", "paid": True, "weight": 20}
+LEAD_ROW = {"alias": "lead", "model": "opencode/glm-5.3", "costs": True, "weight": 20}
 INDEX = {"kimik3": {"agentic": 80.0, "overall": 75.0}, "glm5.3": {"agentic": 90.0, "overall": 82.0},
          "gemini3.5flashlite": {"agentic": 59.7, "overall": 59.6},
          "nemotron3super120ba12b": {"agentic": 11.2, "overall": 53.3}}

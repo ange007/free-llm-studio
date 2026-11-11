@@ -198,14 +198,12 @@ def room_preflight(project):
         blocking.append(why)
         return blocking, warnings              # nothing below means anything without a repository
 
-    # A base to cut the worktree from. The canvas tries origin/<default>, then main, then master, then
-    # HEAD; HEAD always resolves once there is a commit, so this can only ever be a warning about which
-    # branch a room will actually start on.
-    bases = [name for name in ("refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master")
-             if _has_ref(folder, name)]
-    if not bases:
-        warnings.append("%s has neither origin/HEAD nor main nor master - a room will branch from "
-                        "whatever HEAD points at" % project)
+    # A base to cut the worktree from: the project's base (`basebranch.working_base`, the one rule). A tree whose base is not a
+    # local branch (no commit yet, a detached head with no branch) only warns: a room then branches from whatever HEAD points at.
+    base = _basebranch.working_base(_basebranch.subprocess_runner(folder))
+    if not base or not _has_ref(folder, "refs/heads/" + base):
+        warnings.append("%s has no base branch (basebranch: .freellm/branch, the checked-out branch, master, main) - a room "
+                        "will branch from whatever HEAD points at" % project)
 
     # The guard that runs before every tool call, per project, as oh-hooks-apply writes it.
     hooks = os.path.join(folder, ".openhands", "hooks.json")

@@ -32,8 +32,13 @@ def _unquoted(value):
 
 
 def _entries(text):
-    """Every `model_list` entry of the written `config.yaml` text as `{alias, route, api_base}` (the first `model` and `api_base` of
-    each): the one line scan of that large file (it runs on a panel host), which the lane heads and the deployments both read."""
+    """Every deployment as `{alias, route, api_base}`: from the running gateway's `/model/info` rows when `text` is that list
+    (`stores.gateway_deployments`, the one reader of lane membership), else from the written `config.yaml` text (the offline copy: the
+    first `model` and `api_base` of each `model_list` entry, one line scan of that large file). The lane heads and the deployments both read it."""
+    if isinstance(text, list):
+        rows = [m for m in text if isinstance(m, dict)]
+        return [{"alias": str(m.get("model_name") or ""), "route": str((m.get("litellm_params") or {}).get("model") or ""),
+                 "api_base": str((m.get("litellm_params") or {}).get("api_base") or "")} for m in rows]
     out, current = [], None
     for line in str(text or "").splitlines():
         hit = _ENTRY.match(line)

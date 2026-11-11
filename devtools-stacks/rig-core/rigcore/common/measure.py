@@ -49,15 +49,6 @@ def kind_of(project):
     return _projectkind.kind_of_project(project) or "application"
 
 
-def _json(path):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            got = json.load(fh)
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def _has_pw_config(root):
     """True when the checkout holds a `playwright.config.*` at most `_PW_DEPTH` directories down (no `node_modules`, no dot directory)."""
     base = str(root).rstrip(os.sep).count(os.sep)
@@ -73,19 +64,18 @@ def runner_facts(root):
     not a directory here (nothing to read: the caller then asks nothing of the runner)."""
     if not root or not os.path.isdir(root):
         return None
-    pkg = _json(os.path.join(root, "package.json"))
-    have = lambda name: os.path.isfile(os.path.join(root, name))                   # noqa: E731
-    text = json.dumps(pkg)
-    composer = json.dumps(_json(os.path.join(root, "composer.json")))             # the scout reads both the same way
+    pkg = _packspec.package(root)                     # the toolchain packs read the manifests (`packspec`): the scout asks the same functions
+    php = _packspec.php_runners(root)
     try:
         packs = [name for name, _dir in _packspec.resolve_project(root)[0]]
     except ValueError:
         packs = []
-    return {"package": have("package.json"), "pw_config": _has_pw_config(root), "scripts": set((pkg.get("scripts") or {}).keys()),
+    return {"package": os.path.isfile(os.path.join(root, "package.json")), "pw_config": _has_pw_config(root),
+            "scripts": set(((pkg or {}).get("scripts") or {}).keys()),
             "vitest": _packspec.test_runner(root) == "vitest",
-            "playwright": "playwright" in text,
-            "artisan": have("artisan"),
-            "phpunit": "phpunit" in composer or have("phpunit.xml") or have("phpunit.xml.dist"),
+            "playwright": "playwright" in json.dumps(pkg or {}),
+            "artisan": "artisan" in php,
+            "phpunit": "phpunit" in php,
             "packs": packs}
 
 

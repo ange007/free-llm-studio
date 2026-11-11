@@ -17,7 +17,7 @@ FINDING = {"severity": "blocker", "where": "src/annotate.ts:225", "what": "the d
 
 
 def route(alias, model, paid=False):
-    return {"alias": alias, "model": model, "paid": paid, "weight": 20}
+    return {"alias": alias, "model": model, "costs": paid, "weight": 20}
 
 
 # the gateway: five rated models on several lanes, one of them twice

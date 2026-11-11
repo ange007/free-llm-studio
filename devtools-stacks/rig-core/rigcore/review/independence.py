@@ -26,6 +26,7 @@ from rigcore import common as _common
 from rigcore import findings as _findings
 import rigcore.common.config as _config
 import rigcore.common.ladder as _ladder
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.reviewstrength as _strength
 from rigcore import gateway as _gateway
 from rigcore import records as _records
@@ -33,14 +34,26 @@ from rigcore import room as _room
 
 # Free lanes a review may run on; a paid lane is never chosen for a review. `review-static` is last: it is a
 # one-shot completion, not an agent, and its head is unrated on the live gateway.
-REVIEW_POOL = ("lead", "strong", "reasoning", "review", "plan", "code", "review-static")
+REVIEW_POOL = _laneroles.FALLBACK["review_pool"]          # the name tests and old readers keep; the live pool is `review_pool()`
 # rig-model-2026-10-04-a-presiding-service-for-planning-and-review: the presiding lane. A candidate like the
 # others (its head model is the head of the lane, rated and compared the same way), with two differences: it is
 # a single-shot lane, so only the one-completion review may run on it (an agent room's key is refused by the
 # gateway, see `AGENT_POOL`); and it is allowed to be paid - the owner chose it - while every other lane here
 # is free. Among lanes that are independent and at least as capable, `lead` is preferred.
-LEAD_LANE = "lead"
-AGENT_POOL = tuple(lane for lane in REVIEW_POOL if lane not in (LEAD_LANE, "review-static"))
+LEAD_LANE = _laneroles.LEAD
+
+
+def review_pool():
+    """The lanes a review may run on, in preference order (`laneroles.lanes("review_pool")`, the one reader of lane roles)."""
+    return _laneroles.lanes("review_pool")
+
+
+def agent_pool():
+    """`review_pool()` without the lanes an agent room cannot run on (`lead`, the one-shot static reviewer)."""
+    return tuple(lane for lane in review_pool() if lane not in (LEAD_LANE, _laneroles.REVIEW_STATIC))
+
+
+AGENT_POOL = agent_pool()
 QUALITY_INDEX_PATHS = tuple(p for p in (os.environ.get("RIG_QUALITY_INDEX", ""),
                                         "/quality-index.json",    # the bridge container's mount
                                         os.path.join(_config.litellm_mirror(), "quality-index.json"),
@@ -149,10 +162,7 @@ FLOOR_POOL_MIN = 3       # fewer rated models than this are not a distribution: 
 # the stand-in for a gateway whose file is missing, unreadable or older than a day (the planner writes it on every run).
 LANE_FLOORS_KEY = "lane_floors"
 LANE_FLOORS_FRESH_S = 86400
-GUARD_PATHS = ("/guard.json",                                                   # the bridge container's mount
-               os.path.join(_config.litellm_mirror(), "guard.json"),
-               "/var/lib/review-server/guard.json",
-               "/etc/litellm/guard.json")
+GUARD_PATHS = _laneroles.default_paths()
 
 
 def guard_paths():
@@ -265,7 +275,7 @@ def _paid(tiers, lane):
     """Whether the lane's HEAD is paid. 'Any deployment paid' dropped a whole free-headed lane because one rung of it
     could cost money (rig-review-2026-10-10-the-reviewer-is-still-the-authors-model): the head is what answers."""
     row = _head_row(tiers, lane)
-    return bool(row and row.get("paid"))
+    return bool(row and row.get("costs"))
 
 
 def _other_lanes(tiers, pool):
@@ -283,7 +293,7 @@ def _other_lanes(tiers, pool):
     return seen
 
 
-def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, last="", rotate=False, exclude=(), also_authors=(), min_rating=None,
+def choose_reviewer_lane(author_model, tiers, index, used=(), pool=None, last="", rotate=False, exclude=(), also_authors=(), min_rating=None,
                          floor=None, bar_models=None, tolerance=None, allow_same=False):
     """The review lane for a task whose author was served `author_model`: a dict with `lane`, `model`, `rating`,
     `author_model`, `author_rating`, `same_model` and `reason` (INDEPENDENT, SAME_MODEL, "lower-rated reviewer", "unrated reviewer",
@@ -297,7 +307,9 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
     default the author and `also_authors`) less `tolerance` (points, None: `reviewstrength.AUTHOR_TOLERANCE`) and `min_rating`, and that is not the author's own
     model; when any lane does, only those are picked from (stickiness included), the best by the ranking below, else the ranking stands unchanged. `allow_same` (a
     second review's last resort, `start.second_review`, when no other model reaches the bar): a head that is the author's own model counts as reaching the bar
-    too, but a different model that reaches it is still picked first. The answer carries `author_overall`, `author_tolerance` and `bar`. Pure: no I/O."""
+    too, but a different model that reaches it is still picked first. The answer carries `author_overall`, `author_tolerance` and `bar`. `pool` None:
+    `review_pool()`. Pure given `pool`: no I/O."""
+    pool = review_pool() if pool is None else pool
     author_key = canonical(author_model, index) if author_model else ""
     author_keys = {author_key} | {canonical(m, index) for m in (also_authors or ()) if m} if author_key else set()
     rates = [r for r in (rating_of(m, index) for m in ([author_model] + list(also_authors or ())) if m) if r is not None]
@@ -651,7 +663,7 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     return out
 
 
-def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL, guard=None, allow_same=None, min_rating=None):
+def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=None, guard=None, allow_same=None, min_rating=None):
     """The reviewer choice for task `cid`, with the author's model and where it was read from (`author_source`),
     and every model that served a real share of the reviewed turns (`author_shares`). The review lane's floor is the one the planner published (`guard`: the loaded
     guard.json, None: read it), the stand-in quantile only where none is (`review_floor`). `allow_same` / `min_rating` (None: the record decides, as for a second
@@ -695,7 +707,7 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     return pick
 
 
-def first_review_pick(cid, row, pool=REVIEW_POOL, **kw):
+def first_review_pick(cid, row, pool=None, **kw):
     """The reviewer choice for a task's FIRST review (a weaker reader that decides nothing is not started): `pick_for_task` as it stands when a non-author model
     reaches the bar (`reviewstrength.needed_rating`); when none does, the author's own model as the reader of a fresh reviewer room - the second review's own last
     resort, `second_review` - marked `fresh_same` on the pick, which `reviewstrength.note_strength` reads as the deliberate choice (strong, `SAME_FRESH`); a lane
@@ -739,9 +751,10 @@ def readers_at_bar(tiers, index, need, exclude=(), only=""):
     to it; a model no route of the gateway carries is not coming back."""
     barred = {canonical(m, index) for m in (exclude or ()) if m}
     found = {}
+    pool = review_pool()
     for row in (tiers or []):
         model, lane = str(row.get("model") or ""), _ladder.base_lane(str(row.get("alias") or ""))
-        if not model or lane not in REVIEW_POOL or (row.get("paid") and lane != LEAD_LANE) or (only and lane != only):
+        if not model or lane not in pool or (row.get("costs") and lane != LEAD_LANE) or (only and lane != only):
             continue
         overall = rating_of(model, index, ("overall",))
         key = canonical(model, index)

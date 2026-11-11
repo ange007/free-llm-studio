@@ -211,9 +211,9 @@ def test_a_caller_outside_the_diff_reaches_the_author_only_when_the_task_lists_i
     assert verdict == bridge.module.VERDICT_CHANGES
 
 
-TIERS = [{"alias": "strong", "model": "nvidia_nim/moonshotai/kimi-k3", "paid": False, "weight": 20},
-         {"alias": "plan", "model": "gemini/gemini-3.5-flash-lite", "paid": False, "weight": 20},
-         {"alias": "code", "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b", "paid": False, "weight": 20}]
+TIERS = [{"alias": "strong", "model": "nvidia_nim/moonshotai/kimi-k3", "costs": False, "weight": 20},
+         {"alias": "plan", "model": "gemini/gemini-3.5-flash-lite", "costs": False, "weight": 20},
+         {"alias": "code", "model": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b", "costs": False, "weight": 20}]
 INDEX = {"kimik3": {"agentic": 80.0}, "gemini3.5flashlite": {"agentic": 59.7},
          "nemotron3super120ba12b": {"agentic": 11.2}}
 
@@ -241,7 +241,7 @@ def test_the_lane_that_judged_the_last_round_judges_the_next_one(bridge):
 
 def test_an_unrated_lane_does_not_hold_the_seat_against_an_eligible_one(bridge):
     import rigcore.review.independence as ind
-    tiers = TIERS + [{"alias": "review", "model": "openrouter/openrouter/free", "paid": False, "weight": 20}]
+    tiers = TIERS + [{"alias": "review", "model": "openrouter/openrouter/free", "costs": False, "weight": 20}]
     assert ind.choose_reviewer_lane("nvidia/nemotron-3-super-120b-a12b", tiers, INDEX, last="review")["lane"] \
         == "strong"
     only = [t for t in tiers if t["alias"] in ("review", "code")]

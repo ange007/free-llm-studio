@@ -11,7 +11,7 @@ INDEX = {"glm5.3flash": {"agentic": 60.0}, "glm53flash": {"agentic": 60.0}, "kim
 
 
 def row(alias, model, weight=20):
-    return {"alias": alias, "model": model, "paid": False, "weight": weight}
+    return {"alias": alias, "model": model, "costs": False, "weight": weight}
 
 
 @pytest.fixture

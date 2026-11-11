@@ -39,8 +39,10 @@ import rigcore.common.config as _config
 import rigcore.common.collected as _collected
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.measure as _measure
 import rigcore.common.measurement as _measurement
+import rigcore.common.packspec as _packspec
 import rigcore.common.taskfile as _taskfile
 from rigcore import split as _split
 
@@ -78,7 +80,7 @@ DEFAULT_POLICY = {
     # client timeout - a reasoning lane may be slow
     "plan_enabled": True,
     "plan_complexities": ["medium", "high"],
-    "plan_lanes": ["strong", "reasoning"],
+    "plan_lanes": list(_laneroles.lanes("room_plan")),
     "plan_timeout_s": 600,         # one call's client timeout...
     "plan_deadline_s": 900,        # ...and the whole plan step's wall time over every lane, retry and truncation re-ask (a slow lane must not hold the tick for 40 minutes)
     "plan_max_tokens": 4000,
@@ -166,22 +168,19 @@ def grep_hits(root, tokens, per_token=4):
 def project_test_command(root):
     """The project's own test command, in the forms `checkplan` accepts, or "" when none is known. This reads what
     `sk-run` runs for the project: `tests`/`phpunit` for a Laravel app, `npm run <script>` for a node one."""
-    if os.path.isfile(os.path.join(root, "artisan")):
+    php = _packspec.php_runners(root)                    # the toolchain packs' reading of the project's files, never one of the scout's own
+    if "artisan" in php:
         return "php artisan test <TestFile.php>   (sk-run: tests <app> [filter]); also vendor/bin/phpunit <TestFile.php>"
-    composer = _split._read(os.path.join(root, "composer.json"), 60000) or ""
-    if "phpunit" in composer or os.path.isfile(os.path.join(root, "phpunit.xml")) \
-            or os.path.isfile(os.path.join(root, "phpunit.xml.dist")):
+    if "phpunit" in php:
         return "vendor/bin/phpunit <TestFile.php>"
-    try:
-        with io.open(os.path.join(root, "package.json"), encoding="utf-8") as fh:
-            package = json.load(fh)
-    except (OSError, ValueError):
+    package = _packspec.package(root)
+    if package is None:
         return ""
     scripts = package.get("scripts") or {}
     out = []
     if "test" in scripts:
         out.append("npm test (the project's `test` script: %s)" % str(scripts["test"])[:80])
-    if "vitest" in json.dumps(package):
+    if _packspec.test_runner(root) == "vitest":
         out.append("npx vitest run <spec file>")
     for name in ("type-check", "typecheck", "lint", "build"):
         if name in scripts:
@@ -678,9 +677,10 @@ def _read_json(path):
 
 
 def project_kind(root):
-    """`php` or `js`: what stage 0 sets up. One manifest decides; both (or neither) count the tracked sources."""
-    isfile = lambda name: os.path.isfile(os.path.join(root, name))                # noqa: E731
-    has_js, has_php = isfile("package.json"), isfile("composer.json") or isfile("artisan")
+    """`php` or `js`: what stage 0 sets up. The runners the project's packs name decide (`packspec.runners_of`); both (or neither) count the
+    tracked sources."""
+    runners = _packspec.runners_of(root)
+    has_js, has_php = "builtin:node" in runners, "builtin:php" in runners or "artisan" in _packspec.php_runners(root)
     if has_js and not has_php:
         return "js"
     if has_php and not has_js:
@@ -750,8 +750,8 @@ def _stage0_js(root, task, acceptance, first, project=""):
 def _stage0_php(root, task, acceptance, first, project=""):
     composer = _read_json(os.path.join(root, "composer.json"))
     isfile = lambda name: os.path.isfile(os.path.join(root, name))                # noqa: E731
-    laravel = isfile("artisan")
-    has_phpunit = "phpunit" in json.dumps(composer) or isfile("phpunit.xml") or isfile("phpunit.xml.dist")
+    php = _packspec.php_runners(root)
+    laravel, has_phpunit = "artisan" in php, "phpunit" in php
     spec = _collected.collected_spec_path(project, first, _studly(task), root, kind="php")
     check = ("php artisan test %s" if laravel else "vendor/bin/phpunit %s") % spec
     psr4 = ((composer.get("autoload") or {}).get("psr-4") or {})

@@ -41,7 +41,7 @@ def empty_retry_lane(project, task):
         return "", ""
     rows = _gateway.litellm_tiers(_legacy_panel.LITELLM, _legacy_panel.litellm_key())
     lane = _legacy_panel._ladder.retry_lane(empties[-1].get("lane"), _lanes.strong_rung(rows), len(empties))
-    usable = {str(r.get("alias") or "") for r in rows if not r.get("paid") and str(r.get("state") or "ok").lower() in ("ok", "slow", "")}
+    usable = {str(r.get("alias") or "") for r in rows if not r.get("costs") and str(r.get("state") or "ok").lower() in ("ok", "slow", "")}
     if not lane or lane not in usable:
         return "", ""
     return lane, "room %s of this task left nothing: one retry on the next rung (%s), never the paid one" % (empties[-1]["cid"], lane)
@@ -130,7 +130,7 @@ def attempt_lane(project, task, task_path):
         # what the rejected rooms have in common (`rigcore.common.attempts`), over the rooms made since the brief last changed (`parked.brief_since`)
         found = _parked.attempt_decision(records, project, task, since=_parked.brief_since(_legacy_panel.SNAP_DIR, project, task), root=_legacy_panel.PROJECTS_ROOT)
         rows = _gateway.litellm_tiers(_legacy_panel.LITELLM, _legacy_panel.litellm_key()) if prior else []
-        usable = {str(r.get("alias") or "") for r in rows if not r.get("paid") and str(r.get("alias") or "") != _legacy_panel._ladder.LAST_CHANCE_LANE
+        usable = {str(r.get("alias") or "") for r in rows if not r.get("costs") and str(r.get("alias") or "") != _legacy_panel._ladder.LAST_CHANCE_LANE
                   and str(r.get("state") or "ok").lower() in ("ok", "slow", "")}
         raised, raised_why = _legacy_panel._ladder.start_lane(lane, _legacy_panel._ladder.reached_lane(prior, usable), prior) if usable else ("", "")
         if found.get("lane") and found["lane"] in usable and not raised:

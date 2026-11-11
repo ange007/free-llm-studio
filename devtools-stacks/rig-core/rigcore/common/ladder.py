@@ -47,12 +47,13 @@ lives in `rigcore.split.estimate`, not here.
 import math
 import re
 
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.taskfile as _taskfile
 
-STRONG_LANE = "strong"
-PAID_LANE = "plan-paid"
-LAST_CHANCE_LANE = "last-chance"      # the pay-as-you-go queue: reached only by an explicit switch, never by the automatic ladder
-LEGACY_STRONG = "reasoning"            # what stands in for `strong` on a gateway that does not have it yet
+STRONG_LANE = _laneroles.STRONG
+PAID_LANE = _laneroles.PAID
+LAST_CHANCE_LANE = _laneroles.LAST_CHANCE      # the pay-as-you-go queue: reached only by an explicit switch, never by the automatic ladder
+LEGACY_STRONG = _laneroles.LEGACY_STRONG        # what stands in for `strong` on a gateway that does not have it yet
 FAILED_ROUNDS_PER_SWITCH = 1          # one counted rejection moves the next attempt up a rung
 MODEL_FAIL_LIMIT = 1                  # a lane that failed the task once never gets it again
 RUNG_CODE, RUNG_STRONG, RUNG_SPLIT, RUNG_PARK = "code", "strong", "split", "park"
@@ -180,12 +181,12 @@ def deployment_is_free(info):
 
 def row_class(row):
     """`deployment_class` of a `gateway.litellm_tiers` row: its `price_class`; a row made before that key existed (or by hand) is `free` only when its `free` flag is
-    true and it is not flagged `paid`, else `unknown`."""
+    true and it is not flagged `costs`, else `unknown`."""
     row = row if isinstance(row, dict) else {}
     stamped = row.get("price_class")
     if isinstance(stamped, str) and stamped in PRICE_CLASSES:
         return stamped
-    return FREE if row.get("free") is True and not row.get("paid") else UNKNOWN
+    return FREE if row.get("free") is True and not row.get("costs") else UNKNOWN
 
 
 def lane_is_free(rows, lane):
@@ -455,8 +456,8 @@ def links_collapsed(own_links, strong_links):
 # continues (`heir_lane`), where it goes next (`next_lane`, the one escalation ladder: own lane, `strong`), and how a
 # lane name becomes a model string (`lane_model`). The stateful half (the goal record, `switch_and_verify`) is `rigcore.lanes`.
 GATEWAY_PREFIX = "litellm_proxy"         # the provider prefix every gateway lane carries in a model string
-DEFAULT_WORK_LANE = "code"                # where a conversation starts when nothing routed it elsewhere
-RESOLVER_LANE = "reasoning"               # where a conflict resolver proposes its patch: a real reasoning lane, not the cheapest
+DEFAULT_WORK_LANE = _laneroles.DEFAULT_WORK      # where a conversation starts when nothing routed it elsewhere
+RESOLVER_LANE = _laneroles.RESOLVER             # where a conflict resolver proposes its patch: a real reasoning lane, not the cheapest
 
 
 def lane_model(model, lane):

@@ -296,7 +296,7 @@ def rot(tmp_path, monkeypatch):
     monkeypatch.setattr(L._records, "recall_goal", lambda cid: json.loads(json.dumps(store["row"])))
     monkeypatch.setattr(L._records, "save_goal", lambda cid, row: store.__setitem__("row", row))
     monkeypatch.setattr(L._room, "conversation_model", lambda cid: store["model"])
-    monkeypatch.setattr(L._gateway, "litellm_tiers", lambda: [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "paid": True}])
+    monkeypatch.setattr(L._gateway, "litellm_tiers", lambda: [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "costs": True}])
     monkeypatch.setattr(L, "switch_and_verify", lambda cid, name, tries=2: store["switches"].append(name) or True)
     return L, store
 
@@ -598,8 +598,8 @@ def test_the_review_unsettle_script_dry_runs_applies_and_a_second_run_changes_no
 
 # ------------------------------------------------------------------------------------------ a stage's one last-chance attempt (owner, 2026-10-12)
 
-MONEY_ROWS = [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "paid": True, "budget": 1.0},
-              {"alias": "last-chance-fb1", "paid": True, "budget": 1.0}]
+MONEY_ROWS = [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "costs": True, "budget": 1.0},
+              {"alias": "last-chance-fb1", "costs": True, "budget": 1.0}]
 STAGE_ROW = {"task": "pf-03-s2-the-step-s1-a-part", "branch": "task/x", "projects": ["demo"]}
 
 
@@ -721,7 +721,7 @@ def test_the_money_gate_reads_the_lane_its_state_and_the_days_ceiling(stage_rot)
     store["spent"] = {"last-chance": 1.0, "last-chance-fb1": 1.0}
     ok, why = L.last_chance_money(MONEY_ROWS)
     assert not ok and "spent" in why
-    assert L.last_chance_money([{"alias": "last-chance", "paid": True}]) == (True, ""), "no ceiling on the rows: the gateway's gate decides at call time"
+    assert L.last_chance_money([{"alias": "last-chance", "costs": True}]) == (True, ""), "no ceiling on the rows: the gateway's gate decides at call time"
 
 
 def test_the_panel_names_the_money_rung_and_why():

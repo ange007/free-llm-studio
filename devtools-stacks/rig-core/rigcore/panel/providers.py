@@ -105,6 +105,17 @@ def lead_spend(snapshot, item):
             "week_usd": round(sum(float(r.get("spend") or 0) for r in week), 4), "kinds": kinds}
 
 
+def lead_place(snapshot, item):
+    """The provider's place in the `lead` lane as the planner wrote it (usage.json `lead.queue`, `place` 1 = the head's provider), matched on any of
+    its names; None when the snapshot lists it with nothing written, or not at all (the page then shows the policy's order)."""
+    names = {str(item.get("id") or ""), str(item.get("allowance") or ""), *(str(a) for a in item.get("aliases") or ())} - {""}
+    for row in (((snapshot or {}).get("lead") or {}).get("queue") or []):
+        if isinstance(row, dict) and str(row.get("provider") or "") in names:
+            place = row.get("place")
+            return place if isinstance(place, int) and not isinstance(place, bool) else None
+    return None
+
+
 def last_chance_spend(snapshot, item):
     """What the queue spent through this provider: `{"day": {...}, "week": {...}, "rooms": [...]}` or None.
 
@@ -141,7 +152,8 @@ def _names(policy, key):
 
 def _money_ceiling(policy, names):
     """The owner's daily money ceiling for an account (`paid_daily_usd` of the policy), in dollars, else None: the figure the gateway holds the
-    account at (`quota-watch` measures it against the spend log, the quota gate holds a spent one until 00:00 UTC)."""
+    account at (`quota-watch` measures it against the spend log, the quota gate holds a spent one until the provider's own day resets: the
+    gateway's `day_window`, published as `allowances[].resets_at` / `day_label`, which the page shows)."""
     raw = (policy or {}).get("paid_daily_usd") if isinstance(policy, dict) else None
     for name in names:
         value = raw.get(name) if isinstance(raw, dict) else None
@@ -343,6 +355,7 @@ def dash_providers():
                 # When the provider's own day ends (the gateway's `day_window`, published as `allowances[].resets_at`): the card's reset estimate
                 # for a daily refusal is this, not a UTC midnight the provider does not use.
                 "day_resets_at": next((int(r["resets_at"]) for r in rows if isinstance(r.get("resets_at"), (int, float)) and r["resets_at"] > 0), None),
+                "day_label": next((str(r["day_label"]) for r in rows if r.get("day_label")), ""),      # the same day in words (`allowances[].day_label`)
                 "request_cap": max([int(row.get("request_cap") or 0) for row in rows] or [0]),
                 "rpm": max([int(row.get("rpm") or 0) for row in rows] or [0]),
                 "description": item.get("description") if isinstance(item.get("description"), dict) else None,   # {uk, en}: one line the owner reads
@@ -384,6 +397,10 @@ def dash_providers():
                 "last_chance": lane_view["last_chance"], "last_chance_order": lane_view["order"],
                 "last_chance_spend": last_chance_spend(snapshot, item),
                 "lead": lane_view["lead"], "lead_order": lane_view["order"],
+                # where the provider stands in the lane as the planner WROTE it (usage.json `lead.queue[].place`, 1 = the head's provider; None: marked, nothing written)
+                "lead_place": lead_place(snapshot, item),
+                # the owner's money ceiling and the end of the provider's own day, as the core publishes it (providers-state `money_ceiling`)
+                "money_ceiling": (state.get(item["id"]) or {}).get("money_ceiling") or None,
                 "lead_spend": lead_spend(snapshot, item),
                 # Spent until a reset, or some of its models held now (`rigcore.panel.allowance`, also the Now page's quota block).
                 "allowance_state": _allowance.reading((state.get(item["id"]) or {}).get("quota"), holds.get(alias),
@@ -819,16 +836,16 @@ def _mirror_json(name):
 
 
 def _deployments():
-    """The written config's deployments (`models.deployments_of`), cached for five minutes: the file is large."""
+    """The gateway's deployments (`models.deployments_of` of `stores.gateway_deployments`), cached for five minutes."""
     def produce():
-        return _models.deployments_of(_fs.read_text(os.path.join(_legacy_panel.MIRROR, "config.yaml")))
+        return _models.deployments_of(_stores.gateway_deployments())
     return _legacy_panel.cached("provider_models:deployments", 300, produce)
 
 
 def _aliases():
-    """The names the written config exposes (`models.config_aliases`), cached for five minutes: the file is large."""
+    """The names the gateway exposes (`models.config_aliases` of `stores.gateway_deployments`), cached for five minutes."""
     def produce():
-        return _models.config_aliases(_fs.read_text(os.path.join(_legacy_panel.MIRROR, "config.yaml")))
+        return _models.config_aliases(_stores.gateway_deployments())
     return _legacy_panel.cached("all_models:aliases", 300, produce)
 
 

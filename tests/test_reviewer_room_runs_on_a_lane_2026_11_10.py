@@ -6,7 +6,7 @@ INDEX = {"qwen3.827b": {"agentic": 78.0, "overall": 76.0}, "gemini3.7flash": {"a
 
 
 def row(alias, model):
-    return {"alias": alias, "model": model, "paid": False, "weight": 1}
+    return {"alias": alias, "model": model, "costs": False, "weight": 1}
 
 
 @pytest.fixture

@@ -75,7 +75,7 @@ def test_a_role_decides_its_profile_its_step_limit_and_the_name_its_spend_rows_c
 def test_an_heir_keeps_its_predecessors_lane_and_profile_and_task_name(D, monkeypatch):
     monkeypatch.setattr(D._room, "conversation_model", lambda cid: "litellm_proxy/strong-fb1")
     monkeypatch.setattr(D._canvas, "oh_get", lambda path, **kw: {"tags": {"agentprofile": "worker-app", "task": "t", "project": "kontrl"}})
-    rows = [{"alias": a} for a in ("code", "strong", "last-chance")] + [{"alias": "plan-paid", "paid": True}, {"alias": "mistral-big", "paid": True}]
+    rows = [{"alias": a} for a in ("code", "strong", "last-chance")] + [{"alias": "plan-paid", "costs": True}, {"alias": "mistral-big", "costs": True}]
     monkeypatch.setattr(D._gateway, "litellm_tiers", lambda *a, **kw: rows)
     heir = D.room_spec("heir", "b", ["kontrl"], inherit_from="pred", task="t-slug", room_cid=CID)
     assert (heir.lane, heir.agent_profile, heir.task) == ("strong", "worker-app", "t-slug")
@@ -131,17 +131,17 @@ def test_the_lane_owner_has_one_ladder_one_model_string_and_one_heir_rule():
 def test_every_escalation_asks_the_same_ladder(tmp_path):
     b, _router = conftest.load_bridge(tmp_path)
     import rigcore.lanes as lanes
-    rows = [{"alias": "code"}, {"alias": "strong"}, {"alias": "plan-paid", "paid": True, "budget": 5.0}]
+    rows = [{"alias": "code"}, {"alias": "strong"}, {"alias": "plan-paid", "costs": True, "budget": 5.0}]
     assert lanes.next_rung("litellm_proxy/code", rows) == "strong"
     assert lanes.next_rung("strong", rows) is None                                          # the paid reserve opens only through rotate_worker
     assert lanes.next_rung("plan-paid", rows) is None
-    both = rows + [{"alias": "last-chance", "paid": True, "budget": 5.0}]
+    both = rows + [{"alias": "last-chance", "costs": True, "budget": 5.0}]
     assert lanes.next_rung("strong", both) is None and lanes.next_rung("litellm_proxy/code", both) == "strong"
-    assert lanes.next_rung("strong", [{"alias": "last-chance", "paid": True}]) is None
+    assert lanes.next_rung("strong", [{"alias": "last-chance", "costs": True}]) is None
     assert lanes.next_rung("code", [{"alias": "code"}]) is None                            # a rung the gateway does not list
     import rigcore.review.escalate as escalate
     assert escalate.escalation_lane(rows) == "strong"
-    assert escalate.escalation_lane([{"alias": "code"}, {"alias": "last-chance", "paid": True, "budget": 5.0}]) == "reasoning"   # no `strong`: never the last rung
+    assert escalate.escalation_lane([{"alias": "code"}, {"alias": "last-chance", "costs": True, "budget": 5.0}]) == "reasoning"   # no `strong`: never the last rung
     assert not hasattr(lanes, "stronger_tier") and not hasattr(escalate, "ESCALATION_LANES")
     import rigcore.dispatch as D
     assert not hasattr(D, "LAST_CHANCE_LANE")                                              # defined once, in the ladder

@@ -585,7 +585,7 @@ def agent_lanes(rows):
     switch (`dispatch.provision_room(lane="last-chance")`, which takes the rung key)."""
     last = _legacy_panel._ladder.LAST_CHANCE_LANE
     listed = {str(row.get("alias") or "") for row in rows}
-    paid = sorted(a for a in listed if a != last and any(r.get("paid") and str(r.get("alias") or "") == a for r in rows))
+    paid = sorted(a for a in listed if a != last and any(r.get("costs") and str(r.get("alias") or "") == a for r in rows))
     lanes = [lane for lane in (_legacy_panel.rigconf.get("CANVAS_LANES", "") or "").split()
              if lane != last and lane not in paid and (not rows or lane in listed)]
     return lanes, paid

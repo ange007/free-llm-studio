@@ -202,11 +202,12 @@ def test_an_owner_step_without_a_park_is_the_owners_merge_decision(autodispatch,
 
 # ------------------------------------------------------------------------------------------------ (b) the table of time constants
 
-SUFFIX = r"(?:H|S|MIN|SECONDS|HOURS|MINUTES)"
+# every unit a clock is written in: hours, seconds, minutes, days, milliseconds, and the names that are a duration by what they hold (`_TTL`, `_AGE`)
+SUFFIX = r"(?:H|S|MIN|SECONDS|HOURS|MINUTES|D|DAYS|MS|TTL|AGE)"
 DEFINITION = re.compile(r"^[ \t]{0,4}([A-Z][A-Z0-9_]*_%s)[ \t]*(?::[^=\n]+)?=(?!=)([^\n]*)" % SUFFIX, re.M)
 # a name whose value (or whose default, under an environment override) is read from waits.py or budgets.py is a reader, not a new clock
 FROM_THE_TABLE = re.compile(r"\b_(?:waits|budgets)\.")
-SCANNED = (("devtools-stacks/rig-core/rigcore", "rigcore"), ("devtools-stacks/host-scripts", "host-scripts"))
+SCANNED = (("devtools-stacks/rig-core/rigcore", "rigcore"), ("devtools-stacks/host-scripts", "host-scripts"), ("devtools-stacks/app-host-scripts", "app-host-scripts"))
 SKIPPED_SUFFIXES = (".md", ".json", ".pyc", ".example", ".png", ".jpg", ".gz", ".timer", ".service")
 TABLES = ("rigcore/common/waits.py", "rigcore/common/budgets.py")      # the one home of the clocks and the counts that stay: each entry is named in the file's own TABLE
 INVENTORY = os.path.join(REPO_ROOT, "docs", "research", "2026-10-22-every-rule-that-decides-when-work-happens.md")
@@ -299,7 +300,7 @@ ALLOWED = (
     ("rigcore/dispatcher/rooms.py", "H10", "fold", "RUNAWAY_HOURS STALE_IDLE_MIN"),
     ("rigcore/gate/check.py", "plumbing", "keep", "STEP_TIMEOUT_S"),
     ("rigcore/gate/tree.py", "G02", "keep", "FAILED_CLOSED_AGAIN_S WORKING_DIR_BACKOFF_S WORKING_DIR_CONFIRM_MAX_S WORKING_DIR_EVERY_S"),
-    ("rigcore/gateway.py", "plumbing", "keep", "TIMEOUT_CACHE_S"),
+    ("rigcore/gateway.py", "plumbing", "keep", "TIMEOUT_CACHE_S MODEL_INFO_TTL_S"),     # how young a /model/info answer a lane-membership reader may reuse; decides no work
     ("rigcore/git.py", "P21", "keep", "HOME_GONE_TTL_S"),
     ("rigcore/merge/breaker.py", "G07", "keep", "BREAKER_SETTLE_MAX_S"),
     ("rigcore/merge/dirt.py", "M11", "keep", "SLACK_S"),
@@ -312,6 +313,7 @@ ALLOWED = (
     ("rigcore/panel/dispatching.py", "plumbing", "keep", "ROOM_KEY_MINT_SECONDS"),
     ("rigcore/panel/improvefile.py", "plumbing", "keep", "RETRY_S"),
     ("rigcore/panel/now.py", "plumbing", "keep", "LAST_STALE_MIN RECENT_H"),
+    ("rigcore/panel/pageactions.py", "plumbing", "keep", "NOW_MAX_AGE_S"),     # the last good /api/now answer kept over a restart is not served older than this; decides no work
     ("rigcore/panel/provider_state.py", "plumbing", "keep", "PLAN_STALE_H"),
     ("rigcore/panel/roomadmission.py", "H08", "keep", "ADMIT_GRANT_S"),
     ("rigcore/panel/states.py", "H03", "fold", "ERROR_WINDOW_H"),
@@ -343,6 +345,54 @@ ALLOWED = (
     ("rigcore/superseded.py", "H13", "fold", "STALE_HOURS"),
     ("rigcore/unexplained.py", "F26", "fold", "CLOSE_H"),
     ("rigcore/unexplained.py", "F26", "keep", "REPEAT_H UNEXPLAINED_MIN"),
+    # caught when the suffixes widened to _D/_DAYS/_MS/_TTL/_AGE and the app host's scripts were scanned too (2026-11-11): caches, timeouts,
+    # retention and host-job cadences unless a row says otherwise
+    ("app-host-scripts/app-vendor-guard", "plumbing", "keep", "RETRY_MINUTES TOLERANCE_S"),
+    ("app-host-scripts/nodedeps.py", "plumbing", "keep", "COPY_TIMEOUT_S INSTALL_TIMEOUT_S RETRY_S"),
+    ("app-host-scripts/packnode.py", "plumbing", "keep", "TIMEOUT_S"),
+    ("app-host-scripts/packsandbox.py", "plumbing", "keep", "RUN_LIMIT_S"),
+    ("app-host-scripts/projbackup.py", "plumbing", "keep", "KEEP_DAYS"),
+    ("app-host-scripts/projjobs.py", "plumbing", "keep", "BACKUP_DAYS DEFAULT_TIMEOUT_MIN"),
+    ("app-host-scripts/rig-apphost-gc", "plumbing", "keep", "DEFAULT_DEBRIS_DAYS DEFAULT_DEEP_DAYS DEFAULT_IMAGE_AGE_DAYS DISK_GC_DEEP_DAYS DISK_GC_IMAGE_MIN_AGE_DAYS"),
+    ("app-host-scripts/rig-projects", "plumbing", "keep", "ROLLOUT_WAIT_S"),
+    ("app-host-scripts/sk-run", "plumbing", "keep", "MAX_SECONDS SERVE_MAX_MINUTES SERVE_MINUTES"),
+    ("app-host-scripts/sk-run-stacks.sh", "plumbing", "keep", "DEMO_FOLLOW_MIN"),
+    ("app-host-scripts/sk-run-verbs.sh", "plumbing", "keep", "MAX_SECONDS"),
+    ("app-host-scripts/sk-worktree", "plumbing", "keep", "GATE_SCRATCH_STALE_MIN ROSTER_MAX_AGE SK_NM_IDLE_DAYS"),
+    ("app-host-scripts/slotenv.py", "plumbing", "keep", "DEP_BUSY_S SLOT_TTL_HOURS"),
+    ("host-scripts/overseer_drafts.py", "plumbing", "keep", "AGED_DAYS CLOSED_DAYS"),
+    ("host-scripts/review-server", "plumbing", "keep", "CACHE_TTL DASH_TTL"),
+    ("host-scripts/rig-baseline-follow", "plumbing", "keep", "MAX_AGE"),
+    ("host-scripts/rig-health-daily", "plumbing", "keep", "KEEP_DAYS"),
+    ("host-scripts/rig-stale-holds", "H17", "keep", "PIN_DAYS"),
+    ("host-scripts/rig-update", "plumbing", "keep", "RENOTIFY_DAYS SETTLE_DAYS STALE_DAYS"),
+    ("host-scripts/rig-worktree-gc", "plumbing", "keep", "BASH_EVENTS_KEEP_DAYS"),
+    ("host-scripts/room-failures", "plumbing", "keep", "SPEND_MAX_DAYS"),
+    ("host-scripts/room_keys.py", "plumbing", "keep", "REAP_MIN_AGE"),
+    ("rigcore/audit/hold.py", "F20", "keep", "HOLD_MAX_AGE"),
+    ("rigcore/common/branchfacts.py", "plumbing", "keep", "TIPS_TTL"),
+    ("rigcore/common/config.py", "plumbing", "keep", "TOMBSTONE_TTL"),
+    ("rigcore/common/dirtledger.py", "plumbing", "keep", "LEDGER_DAYS"),
+    ("rigcore/common/endfacts.py", "plumbing", "keep", "UNDER_TAG_TTL"),
+    ("rigcore/common/hoststop.py", "plumbing", "keep", "KEEP_DAYS"),
+    ("rigcore/common/parked.py", "plumbing", "keep", "WAIT_DIGEST_DAYS"),
+    ("rigcore/dispatch.py", "plumbing", "keep", "AGENT_PROFILES_TTL PROXY_PROBE_TTL"),
+    ("rigcore/merge/dirt.py", "M11", "keep", "UNKNOWN_DAYS"),
+    ("rigcore/panel/allmodels.py", "plumbing", "keep", "REFUSAL_DAYS"),
+    ("rigcore/panel/auth.py", "plumbing", "keep", "DEVICE_DAYS"),
+    ("rigcore/panel/changelog.py", "plumbing", "keep", "CACHE_TTL"),
+    ("rigcore/panel/projsync.py", "plumbing", "keep", "STATUS_TTL"),
+    ("rigcore/panel/proposed.py", "plumbing", "keep", "CACHE_TTL"),
+    ("rigcore/panel/provider_state.py", "plumbing", "keep", "LIMIT_AGE_D"),    # a learned row unconfirmed this long is not believed: core lane_policy.LEARNED_DAYS, held equal by tests/test_one_place_rules_2026_11_11.py
+    ("rigcore/panel/roomadmission.py", "plumbing", "keep", "ROOM_STEP_TTL"),
+    ("rigcore/panel/rooms.py", "plumbing", "keep", "FIX_INPUTS_TTL ROOM_FAIL_TTL ROOM_PENDING_TTL"),
+    ("rigcore/panel/roomsweeps.py", "plumbing", "keep", "WORKTREE_LEAK_AGE"),
+    ("rigcore/panel/storages.py", "plumbing", "keep", "STORE_TTL"),
+    ("rigcore/panel/throughput.py", "plumbing", "keep", "THROUGHPUT_WINDOWS_DAYS"),
+    ("rigcore/review/routerating.py", "plumbing", "keep", "KEEP_DAYS WINDOW_DAYS"),
+    ("rigcore/state/capture.py", "plumbing", "keep", "KEEP_DAYS"),
+    ("rigcore/state/inputs.py", "plumbing", "keep", "BASE_NAME_TTL"),
+    ("rigcore/telegram/topics.py", "plumbing", "keep", "TOPIC_ALIVE_TTL"),
 )
 
 
@@ -356,7 +406,7 @@ def _allowed():
 
 
 def _defined():
-    """Every `(file, NAME)` of a time constant defined in `rigcore/` and in the host scripts (from the source text: this test imports none of them)."""
+    """Every `(file, NAME)` of a time constant defined in `rigcore/`, the host scripts and the app host's scripts (from the source text: this test imports none of them)."""
     found = {}
     for base, label in SCANNED:
         top = os.path.join(REPO_ROOT, *base.split("/"))

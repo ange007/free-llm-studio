@@ -56,7 +56,7 @@ def project_slug(project, pdir):
     and must share one slot, so the components/ and libs/ prefix is dropped (which also keeps the slot names already on disk); any other
     "/" becomes "__". The real path stays in `pdir` for git."""
     rel = os.path.relpath(pdir, PROJECTS).replace(os.sep, "/")
-    for prefix in ("components/", "libs/"):
+    for prefix in packspec.LIBRARY_ROOTS:
         if rel.startswith(prefix):
             rel = rel[len(prefix):]
             break

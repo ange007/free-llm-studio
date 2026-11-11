@@ -14,8 +14,9 @@ picked it, giving a freshly dispatched room a worktree 3 years out of date with 
 The fix is not "always trust local" - that just inverts the same blind assumption (and this rig has already
 been bitten by the opposite shape: `components/pie-js`'s `main` sitting stale behind `future`, fixed by
 merging content between the lines, not by hardcoding a winner). It is a real comparison, run fresh every
-time: whichever of `origin/<default>` and local `main`/`master` has the newer commit is the one dispatch
-should actually start from, and git's own state - not a downstream patch - is what is made to agree with it.
+time: whichever of `origin/<default>` and the project's local base has the newer commit is the one dispatch
+should actually start from. The local base is the rig's one rule (`rigcore.common.basebranch.working_base`:
+`.freellm/branch`, the checked-out working branch, `master`, `main`), never an order of its own, and git's own state - not a downstream patch - is what is made to agree with it.
 
 Two actions, never both, never a third one invented:
 
@@ -39,6 +40,8 @@ import json
 import os
 import subprocess
 import sys
+
+import rigcore.common.basebranch as _basebranch
 
 GIT_TIMEOUT = 30
 FETCH_TIMEOUT = 15
@@ -68,10 +71,10 @@ def _origin_default_ref(path):
 
 
 def _local_default_branch(path):
-    """`main` if it exists, else `master` if it exists, else None - the vendored resolver's own order."""
-    for name in ("main", "master"):
-        if _git(["rev-parse", "--verify", "--quiet", "refs/heads/" + name], path).returncode == 0:
-            return name
+    """The project's base (`basebranch.working_base`, the one rule) when it is a local branch, else None."""
+    base = _basebranch.working_base(_basebranch.subprocess_runner(path))
+    if base and _git(["rev-parse", "--verify", "--quiet", "refs/heads/" + base], path).returncode == 0:
+        return base
     return None
 
 
@@ -86,7 +89,7 @@ def _commit_time(path, ref):
 
 
 def check_and_fix(path, apply=True, fetch_timeout=FETCH_TIMEOUT):
-    """Compare `origin/<default>` against local `main`/`master` for the repo at `path` and, if `apply`,
+    """Compare `origin/<default>` against the project's local base for the repo at `path` and, if `apply`,
     make git's own state agree with whichever is actually current. Returns a plain dict, never raises for
     an ordinary "nothing to do here" project - those are reported as `action: "skip"`, not as errors.
     """
@@ -112,7 +115,7 @@ def check_and_fix(path, apply=True, fetch_timeout=FETCH_TIMEOUT):
         return result
     local_branch = _local_default_branch(path)
     if not local_branch:
-        result["reason"] = "no local main or master to compare against"
+        result["reason"] = "no local base branch to compare against"
         return result
     t_origin = _commit_time(path, origin_full)
     t_local = _commit_time(path, "refs/heads/" + local_branch)

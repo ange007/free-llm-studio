@@ -24,6 +24,7 @@ import rigcore.common.waits as _waits
 import rigcore.common.mailbox as _mailbox
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
+import rigcore.common.projectkind as _projectkind
 import rigcore.common.settings as _settings
 import rigcore.common.state as _state
 import rigcore.common.text as _text
@@ -1359,8 +1360,8 @@ def project_leaf(project):
 
 
 def is_library_project(project):
-    """components/* and libs/*: packages with no compose stack of their own (sk-run's is_component)."""
-    return str(project or "").startswith(("components/", "libs/"))
+    """components/* and libs/*: packages with no compose stack of their own (`projectkind.in_library_tree`, the one rule)."""
+    return _projectkind.in_library_tree(project)
 
 
 def room_tree_id(row):

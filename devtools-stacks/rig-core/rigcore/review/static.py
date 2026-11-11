@@ -8,6 +8,7 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.taskfile as _taskfile
 from rigcore import findings as _findings
 import rigcore.gate.hygiene as _hygiene
@@ -168,8 +169,8 @@ def lane_available(name, tiers=None):
 # ordering here is what `next_review_lane` actually walks, and the explicit priority rule wins over an
 # incidental listing order. Extended later (rig-model-2026-09-27-...-compressors-have-no-lane) with a
 # `helper` lane for small-context models - not in this task.
-STATIC_REVIEW_LANE = "review-static"
-REVIEW_CAPABLE_LANES = (STATIC_REVIEW_LANE, "review", "reasoning")
+STATIC_REVIEW_LANE = _laneroles.REVIEW_STATIC
+REVIEW_CAPABLE_LANES = _laneroles.FALLBACK["review_rotation"]       # the name old readers keep; the live rotation is `laneroles.lanes("review_rotation")`
 
 
 def next_review_lane(prow, implementer_family=None, pool=None):
@@ -185,7 +186,7 @@ def next_review_lane(prow, implementer_family=None, pool=None):
     only if that still finds nothing does this return the pool's first lane again - reviewing on a
     lane already used this task beats not reviewing at all.
     """
-    pool = tuple(pool or REVIEW_CAPABLE_LANES)
+    pool = tuple(pool or _laneroles.lanes("review_rotation"))
     if not pool:
         return "review"
     used = set(prow.get("review_models") or [])

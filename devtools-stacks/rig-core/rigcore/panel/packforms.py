@@ -31,6 +31,7 @@ import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.packspec as _packspec
+import rigcore.common.projectkind as _projectkind
 import rigcore.common.packtemplate as _packtemplate
 import rigcore.panel.inbox as _inbox
 from rigcore import _legacy_panel
@@ -136,7 +137,7 @@ def _pack_spec(desc):
 # ---- what the page shows ---------------------------------------------------------------------------------------------------------
 def _pack_project_dirs(root):
     out = []
-    for parent, prefix in ((root, ""), (os.path.join(root, "components"), "components/"), (os.path.join(root, "libs"), "libs/")):
+    for parent, prefix in [(root, "")] + [(os.path.join(root, tree.rstrip("/")), tree) for tree in _projectkind.LIBRARY_ROOTS]:
         for name in _fs.names(parent, ""):
             path = os.path.join(parent, name)
             if os.path.isdir(os.path.join(path, ".git")) and name != _config.kit_dir() and not name.startswith("."):

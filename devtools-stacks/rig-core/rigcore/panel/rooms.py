@@ -17,6 +17,7 @@ import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.endfacts as _endfacts
 import rigcore.common.holds as _holds
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.lastevent as _lastevent
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
@@ -29,9 +30,9 @@ from rigcore import _legacy_panel
 # The canvas UI's own route for a conversation, from its manifest (`conversations/:conversationId`). The API
 # is on :8000 behind the proxy; a person needs the host name, not the container port.
 CANVAS_UI = os.environ.get("CANVAS_UI", "http://canvas.local/canvas/conversations/%s")
-# The tiers the agents live on. Everything else the planner knows about (image, vision, cheap, critic, …) is
-# real but rarely looked at, and a table of twenty-two rows hides the five that matter.
-MAIN_TIERS = ("plan", "code", "review", "reasoning", "fast", "bulk", "plan-paid")
+# The tiers the agents live on (`laneroles.lanes("panel_main")`: the rooms' loop lanes and the lanes a person's tool calls, as the core publishes
+# them). Everything else the planner knows about is real but rarely looked at, and a table of twenty-two rows hides the few that matter.
+MAIN_TIERS = _laneroles.FALLBACK["panel_main"]
 # ────────────────────────── is the integration present ──────────────────────────
 #
 # rig-panel-70. One notion, one gate, one subsystem. The panel is a gateway half - providers,

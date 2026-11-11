@@ -158,7 +158,7 @@ addDict({
     roomAskAbandon: "Видалити кімнату {cid} і облишити задачу? Проект звільняється; гілка лишається як є.",
     colService: "сервіс", colCap: "межа на добу", colUsedShare: "використано", colServedAs: "як зветься",
     countedByUs: "рахуємо самі — сервіс не публікує квоту", noCap: "без добової межі",
-    paidLane: "платний", freeLane: "безкоштовний",
+    paidLane: "платний акаунт", freeLane: "безкоштовний акаунт",
     usage: "Витрати й активність", policy: "Політика",
     review: "рев'ю змін", dash: "стенд", canvas: "канва", code: "код",
     updated: "оновлено", none: "—", noRooms: "кімнат немає", noData: "даних немає",
@@ -349,7 +349,7 @@ addDict({
     roomAskAbandon: "Delete room {cid} and give up on the task? The project is freed; the branch stays as it is.",
     colService: "service", colCap: "a day", colUsedShare: "used", colServedAs: "named as",
     countedByUs: "counted by us - the service publishes no quota", noCap: "no daily ceiling",
-    paidLane: "paid", freeLane: "free",
+    paidLane: "paid account", freeLane: "free account",
     usage: "Spend and activity", policy: "Policy",
     review: "review changes", dash: "dashboard", canvas: "canvas", code: "code",
     updated: "updated", none: "—", noRooms: "no rooms", noData: "no data",
@@ -1760,7 +1760,9 @@ function drawServices(usageData, providerData, stale){
     const extra = [];
     if(r.rpm) extra.push("rpm " + r.rpm);
     if(r.request_cap) extra.push("cap " + num(r.request_cap));
-    if(r.free === false) extra.push(lang === "uk" ? "платний" : "paid");
+    // `free` here is the ACCOUNT's (the policy's `free_providers`, as model-usage-json writes it), not a model's price class: a paid account
+    // can still serve free models, and the models table says which.
+    if(r.free === false) extra.push(t("paidLane"));
     return ["<td><code>" + esc(r.provider) + "</code>" +
               (extra.length ? " <span class=sub>" + esc(extra.join(" · ")) + "</span>" : "") + "</td>",
             // Free, paid-and-off, paid-and-on: three states, and the snapshot's own `free` flag is

@@ -15,6 +15,7 @@ import rigcore.common.editsig as _editsig
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.parked as _parked
 import rigcore.common.state as _state
 from rigcore import dispatch as _dispatch
@@ -123,9 +124,9 @@ def tier_chain(alias):
     return [base] + [name for _n, name in sorted(tails)]
 
 
-# The lanes an agent can work in. Each is a *group* with its own chain of deployments across different
-# providers, which is why a room belongs on one of these and never on a link inside one.
-PEER_LANES = ("reasoning", "code", "plan", "review")
+# The lanes an agent can work in (`laneroles.lanes("peer")`, the one reader of lane roles). Each is a *group* with its own chain of deployments
+# across different providers, which is why a room belongs on one of these and never on a link inside one.
+PEER_LANES = _laneroles.FALLBACK["peer"]
 
 
 def next_tier_link(cid):
@@ -149,7 +150,7 @@ def next_tier_link(cid):
     # A ladder lane (`strong`, `last-chance`, ...) is no peer, but its quota ends a room like any other: measured 2026-10-11,
     # room daa18ab8 on `strong` ended `error` on a spent-quota 429 while the bridge logged "chain ended, nowhere to go" 75 times
     # in 14 h, because this returned None for it. Such a room moves to the first usable peer instead of stopping.
-    order = [lane for lane in PEER_LANES if lane != base]
+    order = [lane for lane in _laneroles.lanes("peer") if lane != base]
     usable = {str(row.get("alias") or "") for row in _gateway.litellm_tiers()
               if str(row.get("state") or "ok").lower() in ("ok", "slow", "")}
     for lane in order:
@@ -408,7 +409,7 @@ def usable_worker_lanes(rows, ladder):
             continue
         if str(row.get("state") or "ok").lower() not in ("ok", "slow", ""):
             continue
-        if row.get("paid") and row.get("budget") is not None and float(row.get("budget") or 0) <= 0:
+        if row.get("costs") and row.get("budget") is not None and float(row.get("budget") or 0) <= 0:
             continue
         out.add(lane)
     return out

@@ -14,7 +14,7 @@ import pytest
 import rigcore.common.ladder as ladder
 
 TIERS = [{"alias": "code", "model": "x"}, {"alias": "strong", "model": "y"},
-         {"alias": "plan-paid", "model": "z", "paid": True, "budget": 5.0}]
+         {"alias": "plan-paid", "model": "z", "costs": True, "budget": 5.0}]
 
 
 # --------------------------------------------------------------------------------------------- pure rules

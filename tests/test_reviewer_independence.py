@@ -29,7 +29,7 @@ INDEX = {
 
 
 def row(alias, model, weight=None, paid=False):
-    return {"alias": alias, "model": model, "paid": paid, "weight": weight}
+    return {"alias": alias, "model": model, "costs": paid, "weight": weight}
 
 
 TIERS = [

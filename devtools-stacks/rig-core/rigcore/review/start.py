@@ -304,7 +304,7 @@ def start_reviewer(cid, projects, branch, title=None):
         # The static path did not land one (lane missing, JSON never validated, bundle over the cap) -
         # fall back to an agent room, on whichever lane rotation has not already spent this task.
         row = _records.recall_goal(cid) or row
-        pick = _independence.first_review_pick(cid, row, pool=_independence.AGENT_POOL)
+        pick = _independence.first_review_pick(cid, row, pool=_independence.agent_pool())
         lane = pick["lane"]
         if second_reader_short(cid, row, pick):
             # 1e09d3a4, 5f91db9d, aa54c740: the static read on the author's own model did not land, the agent pool held no head at the bar, its ranking

@@ -10,6 +10,7 @@ import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import dispatch as _dispatch
@@ -24,7 +25,7 @@ import rigcore.telegram.commands as _commands
 # useful to the router, noise in a menu. `/tier all` still lists the lot.
 # The tiers a person actually picks. Everything else is a link inside a fallback chain: real, reachable by
 # name, and noise in a list you read on a phone.
-TIER_ROLES = ("plan", "code", "review", "reasoning", "fast", "bulk")
+TIER_ROLES = _laneroles.lanes("menu")             # the one reader of lane roles (`common.laneroles`)
 
 
 def paid_profiles(profiles, rows=None):
@@ -228,8 +229,8 @@ def cmd_models(chat_id, text, thread, cmd, rest):
     if not rows:
         _notify.say2(chat_id, thread, "LiteLLM не відповів або ключ не заданий.")
         return
-    paid = [r for r in rows if r["paid"]]
-    free = [r for r in rows if not r["paid"]]
+    paid = [r for r in rows if r["costs"]]
+    free = [r for r in rows if not r["costs"]]
     out = ["**Платні** (зі стелею на добу):", "%s" % _text.FENCE]
     for r in paid[:12]:
         cap = ("$%s/%s" % (r["budget"], r["period"])) if r.get("budget") else "без стелі"

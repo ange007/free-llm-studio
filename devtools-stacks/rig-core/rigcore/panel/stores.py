@@ -14,6 +14,7 @@ import os
 import rigcore.common.filestore as _fs
 import rigcore.common.config as _config
 import rigcore.common.projectlist as _projectlist
+from rigcore import gateway as _gateway
 from rigcore import _legacy_panel
 import rigcore.panel.rooms as _rooms
 
@@ -62,6 +63,15 @@ def room_audit():
 def mirror_json(name, default=None, want=dict):
     """A gateway file carried to this host by `litellm-usage-push` (the one channel the gateway's data reaches the panel)."""
     return _fs.read_json(os.path.join(_legacy_panel.MIRROR, name), default, want)
+
+
+def gateway_deployments():
+    """What every lane reaches: the running gateway's `/model/info` rows (`gateway.model_info`, 60 s), the one reader of lane membership the
+    dispatcher and the ladder ask too; the mirrored `config.yaml` text only when the gateway does not answer. `models._entries` reads either."""
+    rows = _gateway.model_info(_legacy_panel.LITELLM, _legacy_panel.litellm_key(), max_age=60)
+    if rows is not None:
+        return rows
+    return _fs.read_text(os.path.join(_legacy_panel.MIRROR, "config.yaml"))
 
 
 def mirror_yaml(name, default=None):

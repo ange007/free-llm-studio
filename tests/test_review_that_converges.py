@@ -78,12 +78,12 @@ def test_model_family_strips_provider_and_version(bridge):
 
 
 _FAKE_TIERS = [
-    {"alias": "review-static", "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b", "paid": False},
-    {"alias": "review", "model": "openrouter/z-ai/glm-4.6:free", "paid": False},
-    {"alias": "reasoning", "model": "openrouter/deepseek/deepseek-r1:free", "paid": False},
-    {"alias": "arbiter", "model": "nvidia_nim/deepseek-ai/deepseek-v4.1-flash", "paid": False},
-    {"alias": "plan-paid", "model": "mistral/mistral-large-latest", "paid": True, "budget": 5.0},
-    {"alias": "code", "model": "openrouter/z-ai/glm-4.6:free", "paid": False},
+    {"alias": "review-static", "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b", "costs": False},
+    {"alias": "review", "model": "openrouter/z-ai/glm-4.6:free", "costs": False},
+    {"alias": "reasoning", "model": "openrouter/deepseek/deepseek-r1:free", "costs": False},
+    {"alias": "arbiter", "model": "nvidia_nim/deepseek-ai/deepseek-v4.1-flash", "costs": False},
+    {"alias": "plan-paid", "model": "mistral/mistral-large-latest", "costs": True, "budget": 5.0},
+    {"alias": "code", "model": "openrouter/z-ai/glm-4.6:free", "costs": False},
 ]
 
 
@@ -307,21 +307,21 @@ def test_maybe_run_arbiter_returns_rulings_and_bumps_the_counter(bridge, tmp_pat
 # --------------------------------------------------------------------------------------------------
 
 def test_escalation_lane_prefers_reasoning(bridge):
-    tiers = [{"alias": "reasoning", "model": "openrouter/x", "paid": False},
-             {"alias": "plan-paid", "model": "mistral/y", "paid": True, "budget": 5.0}]
+    tiers = [{"alias": "reasoning", "model": "openrouter/x", "costs": False},
+             {"alias": "plan-paid", "model": "mistral/y", "costs": True, "budget": 5.0}]
     assert bridge.module.escalation_lane(tiers) == "reasoning"
 
 
 def test_escalation_lane_never_reaches_the_paid_last_rung_even_with_a_budget(bridge):
     # `plan-paid` / `last-chance` open only through `rotate_worker` once every free rung failed - a one-off escalation does not spend money.
-    tiers = [{"alias": "plan-paid", "model": "mistral/y", "paid": True, "budget": 5.0}]
+    tiers = [{"alias": "plan-paid", "model": "mistral/y", "costs": True, "budget": 5.0}]
     assert bridge.module.escalation_lane(tiers) == "reasoning"
-    tiers = [{"alias": "last-chance", "model": "openrouter/z", "paid": True, "budget": 5.0}]
+    tiers = [{"alias": "last-chance", "model": "openrouter/z", "costs": True, "budget": 5.0}]
     assert bridge.module.escalation_lane(tiers) == "reasoning"
 
 
 def test_escalation_lane_with_a_zero_budget_plan_paid_is_still_the_free_rung(bridge):
-    tiers = [{"alias": "plan-paid", "model": "mistral/y", "paid": True, "budget": 0}]
+    tiers = [{"alias": "plan-paid", "model": "mistral/y", "costs": True, "budget": 0}]
     assert bridge.module.escalation_lane(tiers) == "reasoning"
 
 

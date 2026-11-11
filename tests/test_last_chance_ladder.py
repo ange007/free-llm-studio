@@ -26,9 +26,9 @@ HOST_SCRIPTS = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts
 REGISTRY = os.path.join(conftest.REPO_ROOT, "docs", "providers-registry.json")
 
 FREE = [{"alias": "code", "model": "x"}, {"alias": "strong", "model": "y"}]
-QUEUE = [{"alias": "last-chance", "model": "openrouter/z", "paid": True},
-         {"alias": "last-chance-fb1", "model": "openrouter/w", "paid": True}]
-PAID_RESERVE = [{"alias": "plan-paid", "model": "z", "paid": True, "budget": 5.0}]
+QUEUE = [{"alias": "last-chance", "model": "openrouter/z", "costs": True},
+         {"alias": "last-chance-fb1", "model": "openrouter/w", "costs": True}]
+PAID_RESERVE = [{"alias": "plan-paid", "model": "z", "costs": True, "budget": 5.0}]
 
 
 # ------------------------------------------------------------------------------------------ pure rules

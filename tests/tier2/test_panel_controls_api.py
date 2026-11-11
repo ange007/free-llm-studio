@@ -228,7 +228,7 @@ def dispatch_world(review_server_live, monkeypatch):
     real_get = rs.rigconf.get
     monkeypatch.setattr(rs.rigconf, "get", lambda name, fallback="": "code strong fast plan-paid" if name == "CANVAS_LANES" else real_get(name, fallback))
     monkeypatch.setattr(rs, "litellm_key", lambda: "shared")
-    monkeypatch.setattr(rs._gateway, "litellm_tiers", lambda url=None, key=None: [{"alias": a, "paid": a == "plan-paid"} for a in ("code", "strong", "fast", "plan-paid")])
+    monkeypatch.setattr(rs._gateway, "litellm_tiers", lambda url=None, key=None: [{"alias": a, "costs": a == "plan-paid"} for a in ("code", "strong", "fast", "plan-paid")])
     monkeypatch.setattr(rs, "_onbase", None)
     monkeypatch.setattr(rs, "rig_origin", None)
     monkeypatch.setattr(rs, "refresh_shapes", lambda why: (True, ""))

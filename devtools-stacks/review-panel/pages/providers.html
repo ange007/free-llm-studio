@@ -222,7 +222,7 @@ addDict({
     laneOrder: "місце в черзі (1 — першим)",
     offWord: "вимкнено", filters: "фільтри", unsaved: "не збережено",
     blkKey: "Ключ", blkMoney: "Гроші", blkLimits: "Ліміти", blkDetails: "Деталі",
-    limitTheirs: "дає провайдер", limitNone: "провайдер меж не оголошує", limitOwn: "твоя межа", limitMoneyNone: "стелі немає, тож шлюз нічого не обмежує; звична межа провайдера: {n} — не діє, поки не вкажеш свою", limitMoneyOwn: "твоя стеля: шлюз вимкне провайдера з усіх lane до 00:00 UTC, щойно його виклики за сьогодні (за прайсом) дійдуть до цієї суми",
+    limitTheirs: "дає провайдер", limitNone: "провайдер меж не оголошує", limitOwn: "твоя межа", limitMoneyNone: "стелі немає, тож шлюз нічого не обмежує; звична межа провайдера: {n} — не діє, поки не вкажеш свою", limitMoneyOwn: "твоя стеля: щойно виклики провайдера за його добу (за прайсом) дійдуть до цієї суми, шлюз вимкне його з усіх lane до скидання доби: {label}{when}",
     quota: "{n} % добової квоти",
     secNeeds: "Потребує тебе", secNeedsNote: "зламано, або чекає на твій крок",
     why_not_added: "ключа ще немає",
@@ -430,7 +430,7 @@ addDict({
     laneOrder: "place in the line (1 = first)",
     offWord: "off", filters: "filters", unsaved: "not saved",
     blkKey: "Key", blkMoney: "Money", blkLimits: "Limits", blkDetails: "Details",
-    limitTheirs: "the provider's figure", limitNone: "the provider publishes no limit", limitOwn: "your cap", limitMoneyNone: "no ceiling, so the gateway limits nothing; the provider's usual figure: {n} - not enforced until you set your own", limitMoneyOwn: "your ceiling: the gateway holds the provider out of every lane until 00:00 UTC once its calls today (at list price) reach this much",
+    limitTheirs: "the provider's figure", limitNone: "the provider publishes no limit", limitOwn: "your cap", limitMoneyNone: "no ceiling, so the gateway limits nothing; the provider's usual figure: {n} - not enforced until you set your own", limitMoneyOwn: "your ceiling: once the provider's calls in its own day (at list price) reach this much, the gateway holds it out of every lane until its day resets: {label}{when}",
     quota: "{n} % of the day's quota",
     secNeeds: "Needs you", secNeedsNote: "broken, or waiting on a step of yours",
     why_not_added: "no key yet",
@@ -1539,7 +1539,9 @@ const capField = (key, row) => {
       esc(String(shown)) + "'" + (money ? " step=any" : "") + " min='" + esc(String(spec.min ?? 0)) +
       "' max='" + esc(String(spec.max ?? 99999999)) + "'>" +
     "<div class=hint><span class='src theirs'>" + esc(money ? t("limitMoneyNone", {n: has ? "$" + theirs : "-"}) : t(has ? "limitTheirs" : "limitNone")) + "</span>" +
-      "<span class='src own'>" + esc(t(money ? "limitMoneyOwn" : "limitOwn")) + "</span></div>" +
+      "<span class='src own'>" + esc(money ? t("limitMoneyOwn", {label: (row.money_ceiling || {}).reset_label || row.day_label || "00:00 UTC",
+                                                   when: ((row.money_ceiling || {}).resets_at || row.day_resets_at) ? " (" + utcWhen((row.money_ceiling || {}).resets_at || row.day_resets_at) + ")" : ""})
+                                           : t("limitOwn")) + "</span></div>" +
     (spec.why ? "<div class='hint why-en' title='" + esc(spec.why) + "'>" + foreign(spec.why) + "</div>" : "") +
     "</div>";
 };
@@ -1597,7 +1599,8 @@ const lcLine = row => {
 const leadLine = row => {
   const spent = row.lead_spend;
   if(!row.lead && !spent) return "";
-  let text = mark(row.lead, row.lead_order && t("leadPlace", {n: row.lead_order}), t("leadNoPlace"));
+  // the place as the planner WROTE the lane (`lead_place`, usage.json `lead.queue`); the policy's number only while nothing is written
+  let text = mark(row.lead, (row.lead_place || row.lead_order) && t("leadPlace", {n: row.lead_place || row.lead_order}), t("leadNoPlace"));
   if(spent){
     text += " · " + t("leadSpend", {day: money(spent.day_usd), week: money(spent.week_usd)});
     ["split", "review", "scout"].forEach(kind => {

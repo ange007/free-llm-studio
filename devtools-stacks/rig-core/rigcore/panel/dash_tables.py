@@ -11,6 +11,7 @@ import time
 import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.clock as _clock
 import rigcore.common.filestore as _fs
+import rigcore.common.laneroles as _laneroles
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
@@ -336,7 +337,8 @@ def dash_queues():
             return out
         out["age_hours"] = round((time.time() - os.path.getmtime(path)) / 3600.0, 1)
 
-        out["deployments"] = _rigcore_models.heads_of(text)          # the head of each lane: the one reading of config.yaml
+        out["deployments"] = _rigcore_models.heads_of(_stores.gateway_deployments())     # the head of each lane: the gateway's own list
+        # the fallback ORDER is router_settings, which the gateway does not list: read from the written config
 
         # `router_settings.fallbacks` is a list of one-key mappings: alias -> [next, next, …]
         inside, current = False, None
@@ -361,7 +363,7 @@ def dash_queues():
                 if re.match(r"^  [a-z_]+:", line):
                     break
         out["chains"] = current or []
-        out["main"] = list(_rooms.MAIN_TIERS)
+        out["main"] = list(_laneroles.lanes("panel_main"))
         return out
     return _legacy_panel.cached("dash_queues", 300, produce)
 

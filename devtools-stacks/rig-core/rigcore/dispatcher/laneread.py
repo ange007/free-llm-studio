@@ -13,7 +13,10 @@ import time
 import urllib.parse
 
 from rigcore import _legacy_dispatcher
+from rigcore import gateway as _gateway
+import rigcore.common.config as _config
 import rigcore.common.ladder as _ladder
+import rigcore.dispatcher.optional as _optional
 import rigcore.dispatcher.explain as _explain
 import rigcore.dispatcher.knobs as _knobs
 import rigcore.dispatcher.panelio as _panelio
@@ -68,9 +71,8 @@ def lane_chain(lane):
     links = []
     for alias, entry in entries:
         params = entry.get("litellm_params") or {}
-        model = str(params.get("model") or "")
-        sdk = model.split("/", 1)[0].lower() if "/" in model else ""
-        links.append((alias, _legacy_dispatcher.provider_map.basket_of_params(params) or sdk or "?"))
+        # the service is `provider_map`'s answer, never the route's first word (`openai/glm-5.3` at opencode.ai is opencode.ai): unknown is "?"
+        links.append((alias, _legacy_dispatcher.provider_map.basket_of_params(params) or "?"))
     return links, why
 
 
@@ -89,7 +91,18 @@ def router_lane_is_free(lane):
 
 
 def lane_entries(lane):
-    """([(alias, config entry)] in router order, why) - every deployment `lane` may reach as the router config's own `model_list` entry, or ([], why)."""
+    """([(alias, entry)], why) - every deployment `lane` may reach, or ([], why): what the running gateway lists (`gateway.lane_deployments`, the
+    one reader, also behind `ladder.lane_is_free`); the mirrored router config only when the gateway does not answer, and the why says so."""
+    key = _optional.rig_split.read_key(_knobs.SPLIT_KEY_FILE) if _optional.rig_split else ""
+    links, why = _gateway.lane_deployments(lane, _config.rig_setting("LITELLM_URL", "").rstrip("/"), key)
+    if links is not None:
+        return links, why
+    links, offline = mirror_entries(lane)
+    return links, "%s; read from the mirrored router config instead: %s" % (why, offline)
+
+
+def mirror_entries(lane):
+    """([(alias, config entry)] in router order, why) from the mirrored router config: the offline stand-in of `lane_entries`."""
     try:
         import yaml
     except ImportError:
@@ -290,4 +303,4 @@ def budget_ok(lane, links):
     return False, " - ".join(why)
 
 
-__all__ = ['budget_ok', 'cooled_out', 'dispatch_lane', 'lane_chain', 'lane_entries', 'router_lane_is_free', 'lane_links_free', 'paid_lane_on', 'room_lanes_collapse', 'when']
+__all__ = ['budget_ok', 'cooled_out', 'dispatch_lane', 'lane_chain', 'lane_entries', 'mirror_entries', 'router_lane_is_free', 'lane_links_free', 'paid_lane_on', 'room_lanes_collapse', 'when']

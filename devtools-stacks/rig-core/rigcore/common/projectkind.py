@@ -8,9 +8,17 @@ app host has never said (an application then keeps today's path). Host-safe, std
 """
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.packspec as _packspec
 
 COMPONENT, APPLICATION, STANDALONE = "component", "application", "standalone"
-LIBRARY_ROOTS = ("components/", "libs/")
+# The trees libraries live in. The value is `packspec.LIBRARY_ROOTS` because packspec is the one file the app host loads too (proj-test,
+# sk-run); every rig reader asks here (`in_library_tree`), never a literal of its own (tests/test_one_place_rules_2026_11_11.py).
+LIBRARY_ROOTS = _packspec.LIBRARY_ROOTS
+
+
+def in_library_tree(project):
+    """True for a project under a library tree (`components/x`, `libs/x`): a package with no compose stack of its own."""
+    return str(project or "").strip().strip("/").startswith(LIBRARY_ROOTS)
 
 
 def published_kinds(path=None):
@@ -23,7 +31,7 @@ def published_kinds(path=None):
 def kind_of_project(project, kinds=None):
     """`component` | `application` | `standalone` | "" (not known) for a project path (`components/pie-js`, `kontrl-mobile`)."""
     name = str(project or "").strip().strip("/")
-    if name.startswith(LIBRARY_ROOTS):
+    if in_library_tree(name):
         return COMPONENT
     kinds = published_kinds() if kinds is None else kinds
     return kinds.get(name.rsplit("/", 1)[-1], "")
@@ -33,4 +41,4 @@ def is_standalone(project, kinds=None):
     return kind_of_project(project, kinds) == STANDALONE
 
 
-__all__ = ["APPLICATION", "COMPONENT", "LIBRARY_ROOTS", "STANDALONE", "is_standalone", "kind_of_project", "published_kinds"]
+__all__ = ["APPLICATION", "COMPONENT", "LIBRARY_ROOTS", "STANDALONE", "in_library_tree", "is_standalone", "kind_of_project", "published_kinds"]

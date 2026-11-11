@@ -18,7 +18,7 @@ from test_a_room_out_of_steps_fails_its_lane_2026_10_21 import rig, room        
 CHECK = "check: npx vitest run src/__tests__/t.test.ts\n"
 STAGE = "parent-1-s1-the-first-part-s1-a"      # past the last cut: the money attempt is its (owner 2026-10-24)
 STAGE_ROW = "pf-03-s2-the-step-s1-a"
-TIERS_RS = [{"alias": "code", "free": True}, {"alias": "strong", "free": True}, {"alias": "reasoning", "free": True}, {"alias": "last-chance", "paid": True}]
+TIERS_RS = [{"alias": "code", "free": True}, {"alias": "strong", "free": True}, {"alias": "reasoning", "free": True}, {"alias": "last-chance", "costs": True}]
 
 
 def _stage(extra=CHECK, files="src/b.ts"):
@@ -271,7 +271,7 @@ def test_a_stage_that_starts_on_code_and_a_whole_task_on_strong_are_as_before(ri
 
 
 def test_the_second_attempt_needs_a_lane_the_gateway_lists_and_a_model_that_is_not_the_one_that_failed(rig, monkeypatch):  # noqa: F811
-    L, store = _stage_on(rig, monkeypatch, "strong", tiers=[{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "paid": True}])
+    L, store = _stage_on(rig, monkeypatch, "strong", tiers=[{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "costs": True}])
     assert L.rotate_worker("s", store["rows"]["s"], 0) == ("switched", "last-chance"), "no strong-class peer on this gateway: as before"
     L, store = _stage_on(rig, monkeypatch, "strong", served={"strong": "famA", "reasoning": "famA", "last-chance": "famB"})
     assert L.rotate_worker("s", store["rows"]["s"], 0) == ("switched", "last-chance"), "a peer served by the model that failed is no second chance"

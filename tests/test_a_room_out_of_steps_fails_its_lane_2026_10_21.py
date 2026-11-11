@@ -17,7 +17,7 @@ import rigcore.common.parked as parked
 
 WHOLE = "pf-03-the-whole-task"
 STAGE = "pf-03-s2-the-step-s1-a"      # past the last cut: the stage that has the one money attempt (owner 2026-10-24)
-TIERS = [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "paid": True}]
+TIERS = [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "costs": True}]
 
 
 @pytest.fixture

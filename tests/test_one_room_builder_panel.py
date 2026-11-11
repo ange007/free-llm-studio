@@ -6,7 +6,7 @@ import conftest
 
 CID = "11111111-2222-3333-4444-555555555555"
 ROWS = [{"alias": a} for a in ("reasoning", "code", "review", "plan", "fast", "bulk", "strong", "last-chance")] + \
-       [{"alias": "plan-paid", "paid": True, "budget": 5.0}]
+       [{"alias": "plan-paid", "costs": True, "budget": 5.0}]
 
 
 def _lanes_from(monkeypatch, rs, rows=ROWS, lanes="reasoning code review plan fast bulk strong last-chance plan-paid"):

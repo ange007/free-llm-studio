@@ -91,7 +91,7 @@ def test_the_reader_takes_a_stamp_before_a_flag_and_a_price_before_a_flag():
     assert cls({"price_class": "metered", "free": True}) == "free", "a stamp that is not one of the four is no stamp"
     assert cls({"free": True, "output_cost_per_token": 0.000002}) == "priced" and cls({"input_cost_per_token": 1e-7}) == "priced"
     assert cls(None) == "unknown" and cls({}) == "unknown" and cls({"free": "yes"}) == "unknown" and cls({"price_class": ["free"]}) == "unknown"
-    assert ladder.row_class({"alias": "x", "free": True}) == "free" and ladder.row_class({"alias": "x", "free": True, "paid": True}) == "unknown"
+    assert ladder.row_class({"alias": "x", "free": True}) == "free" and ladder.row_class({"alias": "x", "free": True, "costs": True}) == "unknown"
     assert ladder.row_class({"alias": "x", "price_class": "included", "free": True}) == "included" and ladder.row_class(None) == "unknown"
 
 

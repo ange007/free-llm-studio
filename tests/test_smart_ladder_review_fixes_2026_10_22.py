@@ -64,7 +64,7 @@ def test_a_deployment_is_free_only_when_the_gateway_says_so():
     assert not free({"input_cost_per_token": 0}), "one zero is not both"
     assert not free({"free": True, "output_cost_per_token": 0.000002}) and not free({"input_cost_per_token": 1e-7, "output_cost_per_token": 0}), "a price is a price"
     rows = [{"alias": "strong", "free": True}, {"alias": "strong-fb1", "free": True}, {"alias": "reasoning", "free": True}, {"alias": "reasoning-fb1"},
-            {"alias": "code", "free": True, "paid": True}]
+            {"alias": "code", "free": True, "costs": True}]
     assert ladder.lane_is_free(rows, "strong") and ladder.lane_is_free(rows, "strong-fb1")
     assert not ladder.lane_is_free(rows, "reasoning"), "one unmarked fallback is a place to fall through to money"
     assert not ladder.lane_is_free(rows, "code") and not ladder.lane_is_free(rows, "nope") and not ladder.lane_is_free([], "strong") and not ladder.lane_is_free(None, "strong")
@@ -89,10 +89,10 @@ def test_the_gateway_rows_carry_the_positive_word_and_keep_the_old_flag(tmp_path
 
 
 def test_the_second_free_attempt_needs_a_lane_whose_every_deployment_is_free(rig, monkeypatch):                    # noqa: F811
-    own = [{"alias": "code", "free": True}, {"alias": "strong", "free": True}, {"alias": "last-chance", "paid": True}]
+    own = [{"alias": "code", "free": True}, {"alias": "strong", "free": True}, {"alias": "last-chance", "costs": True}]
     for tiers in (own + [{"alias": "reasoning", "free": True}, {"alias": "reasoning-fb1"}],                    # a fallback that says nothing
                   own + [{"alias": "reasoning"}],                                                              # no word at all
-                  own + [{"alias": "reasoning", "free": True, "paid": True}]):                                  # flagged paid
+                  own + [{"alias": "reasoning", "free": True, "costs": True}]):                                  # flagged paid
         L, store = _stage_on(rig, monkeypatch, "strong", tiers=tiers)
         assert L.rotate_worker("s", store["rows"]["s"], 0) == ("switched", "last-chance"), tiers
         assert store["rows"]["s"]["model_ladder"]["lanes"] == ["strong", "last-chance"]

@@ -25,16 +25,16 @@ import calendar
 import re
 import time
 
+import rigcore.common.laneroles as _laneroles
 import rigcore.panel.allowance as _allowance
 import rigcore.panel.models as _models
 
 LANE_RANK = {"own": 0, "link": 1, "lane": 2}        # which name to hand a client first: a name of its own, then one link, then a lane
 TAKE_THEN = 3                                       # how many of a lane's next available models the "take now" box names after the one leading it
 LAST_RESORT = ("last", "strong_last")               # a paid lane setting that lets the gateway use a priced model only after the free ones
-# The lanes a CLIENT (an IDE agent) is told to call: docs/research/2026-10-22-client-access-belongs-to-the-core-design.md section 3.1 (clients get
-# these four; never `plan`, `review`, the judges, `bulk`, `condense`, `lead`, `last-chance`, `plan-paid`). This is the ONE place the panel names them,
-# until the core publishes the role (`guard.json` `lane_roles.lanes{lane: {client}}`, section 3.2): `client_lanes` then reads that and this list goes.
-CLIENT_LANES = ("interactive", "code", "strong", "reasoning", "fast")
+# The lanes a CLIENT (an IDE agent) is told to call: the core publishes the role (`guard.json` `lane_roles.lanes{lane: {client}}`), read by
+# `laneroles.lanes("client")`; this name is its fallback list, for readers that keep it.
+CLIENT_LANES = _laneroles.FALLBACK["client"]
 ALIASES_SHOWN = 6
 _num = _allowance._number          # a number, or None (a bool is no number)
 _tail = _models._tail              # the last part of a model id: a model is named with or without its vendor path
@@ -253,7 +253,7 @@ def spent_holds(spent, cost_class):
 def status_of(joined, catalog_row, prow, spent, held, now, refusal=None):
     """`{code, until, reason}`: what the GATEWAY can do with this model now. `available`; `held` (this model, after a 429, until `until`);
     `spent` (the provider's allowance, until `until`, for the rows its window holds - `spent_holds`: a window of money leaves a free id available; `reason.code` `paced` when only today's pace stops it, `quota` also when the owner's daily
-    money ceiling is reached: the gateway holds the account until 00:00 UTC); `paid_off` (a priced model, or one of unknown price, at a provider whose
+    money ceiling is reached: the gateway holds the account until the provider's own day resets, `until` as the gateway publishes it); `paid_off` (a priced model, or one of unknown price, at a provider whose
     paid lane setting is `off`: no lane takes it, nothing returns by itself); or `refused` - by the plan (`plan_unavailable`), the catalogue
     (`deprecated`), or the provider's own state (`provider`: its chip's reason, worded as the card words it; `excluded`: the plan's reason for
     leaving it out), or the route's own refusal (`route_refused`: a recent 4xx the gateway recorded, `refusal_of`). A priced model where the
@@ -426,12 +426,9 @@ def grade_of(row):
 
 
 def client_lanes(roles):
-    """The set of lanes a client may be told to call: from the role data the core publishes (`guard.json` `lane_roles`: `lanes{lane: {client}}`,
-    `client` `agent`, `think`, `quick` or `no`) once it carries any, else CLIENT_LANES."""
-    lanes = (roles or {}).get("lanes") if isinstance(roles, dict) else None
-    if isinstance(lanes, dict) and any(isinstance(v, dict) and "client" in v for v in lanes.values()):
-        return {name for name, v in lanes.items() if isinstance(v, dict) and v.get("client") not in (None, "", "no")}
-    return set(CLIENT_LANES)
+    """The set of lanes a client may be told to call: `laneroles.lanes("client")` of the role data the core publishes (`guard.json` `lane_roles`:
+    `lanes{lane: {client}}`), the fallback list when it carries none. Pure: `roles` None is no data, never a file read."""
+    return set(_laneroles.lanes("client", roles if isinstance(roles, dict) else {}))
 
 
 def _fits(row, lane):

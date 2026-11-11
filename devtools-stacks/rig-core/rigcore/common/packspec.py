@@ -11,6 +11,7 @@ a DECLARATIVE pack (no runner) says its suites as commands run inside its image 
 in the studio-bridge container, 3.13 on the hosts); host-safe.
 """
 import hashlib
+import json
 import os
 import re
 import tomllib
@@ -26,6 +27,8 @@ RUNNERS = ("", "builtin:node", "builtin:php")
 SUITE_NAMES = ("deps", "prepare", "analyze", "typecheck", "lint", "unit", "build")     # a declarative pack's generic names (`typecheck` = analyze)
 NETWORKS = ("none", "bridge")
 HEAVY = ("s", "x")
+LIBRARY_ROOTS = ("components/", "libs/")                                          # the trees libraries live in: read as `projectkind.LIBRARY_ROOTS` on the rig side
+PHPUNIT_FILES = ("phpunit.xml", "phpunit.xml.dist")
 MAX_MEMORY_MB, MAX_CPUS, MAX_TIMEOUT_S = 4096, 3, 1800
 CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID")                      # what a package manager may be given back, nothing else
 DECL_DIRS = (".freellm", ".rig")
@@ -512,6 +515,43 @@ def _package_json(root):
         return ""
 
 
+def package(root):
+    """The project's package.json as a dict; None when it has none or it does not parse. The one reader of a node project's manifest for the rig's
+    test plans (the scout, the measurement plan, stage 0)."""
+    try:
+        got = json.loads(_package_json(root) or "null")
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def php_runners(root):
+    """Which PHP test runners the project's own files name, as a set: `artisan` (a Laravel app: `php artisan test`) and `phpunit` (phpunit in
+    composer.json, or a phpunit.xml[.dist])."""
+    out = set()
+    if os.path.isfile(os.path.join(root, "artisan")):
+        out.add("artisan")
+    try:
+        with open(os.path.join(root, "composer.json"), encoding="utf-8", errors="replace") as handle:
+            composer = handle.read(60000)
+    except OSError:
+        composer = ""
+    if "phpunit" in composer or any(os.path.isfile(os.path.join(root, name)) for name in PHPUNIT_FILES):
+        out.add("phpunit")
+    return out
+
+
+def runners_of(tree, packs=None):
+    """The built-in runners (`builtin:node`, `builtin:php`) of the packs the project resolves to (`resolve_project`, its declaration first): which
+    of the rig's own runners its tests run on, as a set. A bad declaration names none."""
+    packs = installed() if packs is None else packs
+    try:
+        resolved = resolve_project(tree, packs=packs)[0]
+    except ValueError:
+        return set()
+    return {(packs.get(name) or {}).get("runner", "") for name, _folder in resolved} - {""}
+
+
 def test_runner(root):
     """The unit runner a node project's own files name: `vitest` (the word in its package.json, or a vitest.config.*), `jest`, else ""."""
     text = _package_json(root)
@@ -592,4 +632,5 @@ def header_line(pack, suite, parser, tree_sha):
 
 __all__ = ["BUILTIN_SUITES", "CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "VITEST_CONFIGS", "WHOLE_SUITES", "allowlist", "allows",
            "builtin_parser", "builtin_suite", "builtin_suite_of", "context_files", "declaration", "default_of", "detect", "dockerfile", "header_line", "installed", "keep_refs",
-           "lint", "pack_named", "pack_of", "packs_dir", "parse_suites", "parse_toolchain", "read_pack", "resolve_project", "runner_pack", "tag", "test_runner", "whole_suite"]
+           "LIBRARY_ROOTS", "PHPUNIT_FILES", "lint", "pack_named", "pack_of", "package", "packs_dir", "parse_suites", "parse_toolchain", "php_runners", "read_pack",
+           "resolve_project", "runner_pack", "runners_of", "tag", "test_runner", "whole_suite"]

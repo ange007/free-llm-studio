@@ -22,6 +22,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.settings as _settings
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.projectkind as _projectkind
 import rigcore.common.prompts as _prompts
 import rigcore.common.quiescehold as _quiesce
 import rigcore.common.state as _state
@@ -134,7 +135,7 @@ def agent_profile_id(name, fresh=False):
 # 15-18k provider tokens (rig/prefix-measure.py, spend log 2026-10-06).
 FULL_PREFIX_EXTRA_TOKENS = 25000
 # The two trees this rig keeps libraries in: a task room there has no ServerKit application behind it. One definition for every room.
-LIBRARY_TREES = ("components/", "libs/")
+LIBRARY_TREES = _projectkind.LIBRARY_ROOTS
 LIBRARY_WORKER_PROFILE = "worker-lib"     # the library worker profile, where the worker-tool-profiles table is not mounted
 # Where an unmatched task goes: the profile every room has been given since the panel could dispatch at all.
 PROFILE_FALLBACK = "default"
@@ -704,7 +705,7 @@ def room_spec(role, text, projects=None, title=None, task="", parent=None, inher
         if role == "heir" and inherit_from:
             rows = _gateway.litellm_tiers()
             lane = _ladder.heir_lane(_room.conversation_model(inherit_from), {str(r.get("alias") or "") for r in rows} if rows else None,
-                                     {str(r.get("alias") or "") for r in rows if r.get("paid")}, text)
+                                     {str(r.get("alias") or "") for r in rows if r.get("costs")}, text)
     if native_tree is None:
         native_tree = bool(_config.NATIVE_WORKTREE and projects and not parent and not work_dir)
     return RoomSpec(

@@ -13,10 +13,10 @@ import os
 import re
 import subprocess
 
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.clock as _clock
 import rigcore.common.taskfile as _taskfile
 from rigcore import _legacy_panel
-from rigcore import split as _split
 import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.taskedit as _taskedit
 
@@ -38,16 +38,12 @@ def _changelog_git(root, *args):
 
 
 def changelog_branch(root):
-    """The ref whose history is the project's: HEAD of the rig's own held tree, else the working branch, else main, else master, else HEAD."""
-    if _taskedit.tree_held(root):
+    """The ref whose history is the project's: the project's base (`basebranch.working_base`, the one rule: a tree standing on another branch
+    still shows its base), else HEAD - a tree on no branch (the rig's own, which rig-ship holds at the installed commit) or no answer."""
+    run = _basebranch.subprocess_runner(root)
+    if run(["symbolic-ref", "--quiet", "HEAD"])[0] != 0:
         return "HEAD"
-    working = _split.working_branch(root)
-    if working:
-        return working
-    for name in ("main", "master"):
-        if _changelog_git(root, "rev-parse", "--verify", "-q", name)[0] == 0:
-            return name
-    return "HEAD"
+    return _basebranch.working_base(run) or "HEAD"
 
 
 def _kind(parents, subject, body):

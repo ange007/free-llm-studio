@@ -149,7 +149,7 @@ def test_the_dispatcher_starts_the_retry_of_an_empty_room_on_the_strong_rung(rev
     snaps.mkdir()
     monkeypatch.setattr(rs, "SNAP_DIR", str(snaps))
     monkeypatch.setattr(rs, "litellm_key", lambda: "k")
-    monkeypatch.setattr(rs._gateway, "litellm_tiers", lambda url=None, key=None: [{"alias": "code"}, {"alias": "strong"}, {"alias": "plan", "paid": True}])
+    monkeypatch.setattr(rs._gateway, "litellm_tiers", lambda url=None, key=None: [{"alias": "code"}, {"alias": "strong"}, {"alias": "plan", "costs": True}])
     rows = [{"_cid": "aaaaaaaa-1111", "task": "t1", "projects": ["demo"], "created": "2026-10-14T10:00:00Z"}]
     monkeypatch.setattr(rs._parked, "load_rows", lambda folder: rows)
     editsig.observe(str(snaps), "demo", "t1", "h1", now=1)

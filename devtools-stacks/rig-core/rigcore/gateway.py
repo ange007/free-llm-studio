@@ -2,6 +2,7 @@
 `gateway_chat_completion`, `lane_missing`, `lane_in_router` (design section 3.1,
 docs/research/2026-09-29-rig-core-module-design.md, step 07)."""
 import json
+import re
 import time
 
 import requests
@@ -16,19 +17,51 @@ import rigcore.common.scrub as _scrub
 # The one builder of the spend header lives in `rigcore.common.spendmeta` (level 0, so `split` and the host scripts reach it too); this name
 # stays for every caller that reads it here.
 spend_metadata = _spendmeta.spend_metadata
-def litellm_tiers(url=None, key=None):
-    """Alias -> model, whether it is paid, and its daily cap, straight from the proxy. A host script that keeps the gateway key
-    in a file of its own (the panel) names the address and the key; the bridge uses its own configuration."""
+_MODEL_INFO = {}                     # (address, key) -> (read at, data): a reader that allows it reuses an answer this young
+MODEL_INFO_TTL_S = 30.0
+
+
+def model_info(url=None, key=None, max_age=0.0):
+    """The proxy's own `/model/info` `data` (one entry per deployment: `model_name`, `litellm_params`, `model_info`), or None when it does not
+    answer (no key, an error, no list). An answer younger than `max_age` seconds is reused. A host script that keeps the gateway key in a file of
+    its own (the panel, the dispatcher) names the address and the key; the bridge uses its own configuration."""
     key = key if key is not None else _config.LITELLM_KEY
     if not key:
-        return []
+        return None
+    url = url if url is not None else _config.LITELLM_URL
+    kept = _MODEL_INFO.get((url, key))
+    if max_age and kept and time.time() - kept[0] < max_age:
+        return kept[1]
     try:
-        r = requests.get((url if url is not None else _config.LITELLM_URL) + "/model/info",
-                         headers={"Authorization": "Bearer " + key}, timeout=25)
-        data = (r.json() or {}).get("data") or []
+        r = requests.get(url + "/model/info", headers={"Authorization": "Bearer " + key}, timeout=25)
+        data = (r.json() or {}).get("data")
     except Exception as e:
         _common.log("model/info:", str(e)[:140])
-        return []
+        return None
+    if not isinstance(data, list):
+        return None
+    _MODEL_INFO[(url, key)] = (time.time(), data)
+    return data
+
+
+def lane_deployments(lane, url=None, key=None, max_age=MODEL_INFO_TTL_S):
+    """`([(alias, entry)], why)`: every deployment `lane` reaches as the running gateway lists it - its own rows and its `-fbN` links
+    (`ladder.base_lane`, the reading `ladder.lane_is_free` makes), in the gateway's listing order; `entry` has the shape of a router config
+    `model_list` entry. `(None, why)` when the gateway does not answer: the caller decides whether an offline copy may stand in."""
+    data = model_info(url, key, max_age)
+    if data is None:
+        return None, "the gateway did not answer /model/info"
+    name = str(lane or "")
+    links = [(str(m.get("model_name") or ""), m) for m in data if isinstance(m, dict)
+             and (str(m.get("model_name") or "") == name or re.fullmatch(re.escape(name) + r"-fb\d+", str(m.get("model_name") or "")))]
+    if not links:
+        return [], ("the gateway knows no lane %r - a room on it would be refused with \"Invalid model name\" before it did any work" % name)
+    return links, "%d deployment(s) over %d alias(es), as the gateway lists them" % (len(links), len({alias for alias, _m in links}))
+
+
+def litellm_tiers(url=None, key=None, max_age=0.0):
+    """Alias -> model, its price class, whether a call on it costs (`costs`), and its daily cap, straight from the proxy (`model_info`)."""
+    data = model_info(url, key, max_age) or []
     rows = []
     for m in data:
         lp = m.get("litellm_params") or {}
@@ -39,14 +72,15 @@ def litellm_tiers(url=None, key=None):
         # what the planner measured for this deployment (`model_info.adapt`, written by `model-plan --adapt`: p90 of the recent
         # successful calls) and the per-call timeout it derived - the strong rung's client timeout is built from them (`lane_timeout`)
         adapt = (m.get("model_info") or {}).get("adapt") or {}
-        # `price_class`: free | included | priced | unknown. `free`: the class is `free`. `paid`: it is anything else - an included row is a subscription's purse
-        # (not free for a money rule) and an unknown one counts as money. Every money guard (the ladder, the heir, the reviewer, an agent's switch, Telegram) reads these.
-        rows.append({"alias": m.get("model_name"), "model": model, "price_class": cls, "paid": cls != _ladder.FREE, "free": cls == _ladder.FREE,
+        # `price_class`: free | included | priced | unknown. `free`: the class is `free`. `costs`: it is anything else - an included row is a subscription's purse
+        # (not free for a money rule) and an unknown one counts as money. Not the core's `paid_row` (a paid ACCOUNT and not free): a free model on a paid
+        # account is `free` here. Every money guard (the ladder, the heir, the reviewer, an agent's switch, Telegram) reads these.
+        rows.append({"alias": m.get("model_name"), "model": model, "price_class": cls, "costs": cls != _ladder.FREE, "free": cls == _ladder.FREE,
                      "budget": lp.get("max_budget"), "period": lp.get("budget_duration"),
                      "weight": lp.get("weight"), "timeout": lp.get("timeout"),
                      "p90": adapt.get("p90") if isinstance(adapt, dict) else None,
                      "p95": adapt.get("p95") if isinstance(adapt, dict) else None})
-    rows.sort(key=lambda r: (not r["paid"], r["alias"] or ""))
+    rows.sort(key=lambda r: (not r["costs"], r["alias"] or ""))
     return rows
 _TIMEOUTS = {}                       # lane -> (read at, seconds): the gateway is asked once a minute, not once per switch
 TIMEOUT_CACHE_S = 60.0

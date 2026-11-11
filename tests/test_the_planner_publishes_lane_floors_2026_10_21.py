@@ -17,7 +17,7 @@ INDEX = {"alphalarge": {"overall": 78.0}, "betamedium": {"overall": 66.0}, "gamm
 
 
 def route(alias, model):
-    return {"alias": alias, "model": model, "paid": False, "weight": 20}
+    return {"alias": alias, "model": model, "costs": False, "weight": 20}
 
 
 TIERS = [route("code", "x/alpha-large"), route("review", "x/beta-medium"), route("plan", "x/gamma-small"), route("strong", "x/delta-tiny"),

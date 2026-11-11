@@ -12,7 +12,7 @@ INDEX = {"author": {"agentic": 70.0, "overall": 77.0}, "heads": {"agentic": 85.0
 
 
 def row(alias, model, weight=20, paid=False):
-    return {"alias": alias, "model": model, "paid": paid, "weight": weight}
+    return {"alias": alias, "model": model, "costs": paid, "weight": weight}
 
 
 @pytest.fixture
