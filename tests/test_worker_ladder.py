@@ -228,6 +228,7 @@ def test_a_stage_of_a_stage_that_is_spent_is_parked_with_the_owner_and_the_park_
     b.card_note = lambda cid, text: None
     import rigcore.lanes as L
     import rigcore.common.parked as parked
+    monkeypatch.setattr(parked, "final_on", lambda: False)        # the card path (2026-11-11: it comes after the one final room)
     monkeypatch.setattr(L._config, "SNAP_DIR", str(tmp_path))
     monkeypatch.setattr(L._gateway, "litellm_tiers", lambda: TIERS[:2])
     monkeypatch.setattr(L._room, "conversation_model", lambda cid: "strong")

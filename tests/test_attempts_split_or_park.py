@@ -379,6 +379,7 @@ def test_a_stage_whose_ladder_ends_is_cut_again_and_a_stage_of_a_stage_is_parked
     conftest.load_bridge(tmp_path)
     import rigcore.lanes as L
     carried = WHOLE.replace("acceptance: x", "acceptance: x\ncarried_from: t-1-s0-make-the-check")
+    monkeypatch.setattr(L._parked, "final_on", lambda: False)     # the card path (2026-11-11: it comes after the one final room)
     cases = (("t-1-s2-the-step", "split", WHOLE, ""), ("t-1-s2-the-step-s1-a-part", "park", WHOLE, "src/doc.ts"),
              ("t-1-s3-the-last", "split", carried, L._i18n.t("lanes.stage_not_cut")))
     for task, status, text, said in cases:

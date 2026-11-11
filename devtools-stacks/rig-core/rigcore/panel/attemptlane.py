@@ -11,6 +11,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.parked as _parked
 import rigcore.gateway as _gateway
 import rigcore.lanes as _lanes
+import rigcore.review.independence as _ind
 from rigcore import _legacy_panel
 
 
@@ -46,6 +47,64 @@ def empty_retry_lane(project, task):
     return lane, "room %s of this task left nothing: one retry on the next rung (%s), never the paid one" % (empties[-1]["cid"], lane)
 
 
+FINAL_WHY = "final attempt"            # how `attempt_lane`'s answer starts for the one final room (`dispatching.dispatch_task` records it)
+
+
+def _floor_of(lane, guard):
+    """`(floor, category)` the planner published for `lane` (guard.json `lane_floors`), `(None, "")` when none."""
+    entry = (((guard or {}).get(_ind.LANE_FLOORS_KEY) or {}).get("lanes") or {}).get(lane) or {}
+    try:
+        return (float(entry["floor"]), str(entry.get("category") or "overall")) if entry.get("floor") is not None else (None, "")
+    except (TypeError, ValueError):
+        return None, ""
+
+
+def final_lane(text, rows, tiers, index=None, guard=None, failed_families=()):
+    """`(lane, why)`: the lane of a burned task's ONE final room (`parked.final_state`) - the free agent lane (`independence.AGENT_POOL`, never money or
+    the presiding lane: `ladder.routable`, `ladder.lane_is_free`) whose head model is rated highest in the category of the floor of the task's size (the
+    lane its file routes it to, else the code lane), and at least that floor. A lane whose head served a model that already failed the task
+    (`failed_families`) is taken only when no other clears the floor. ("", why) when none does: the owner's card says so."""
+    size_lane = _legacy_panel._ladder.routed_lane(text or "") or _legacy_panel._ladder.DEFAULT_WORK_LANE
+    floor, category = _floor_of(size_lane, guard if guard is not None else _ind.load_guard())
+    index = index if index is not None else _ind.load_ratings()
+    scored = []
+    for lane in _ind.AGENT_POOL:
+        head = _ind.lane_head(tiers, lane)
+        if not head or not _legacy_panel._ladder.routable(lane) or not _legacy_panel._ladder.lane_is_free(tiers, lane):
+            continue
+        rating = _ind.rating_of(head, index, fields=tuple(dict.fromkeys((category or "overall", "agentic", "overall"))))
+        if rating is None or (floor is not None and rating < floor):
+            continue
+        family = str(_ind.canonical(head, index) or head)
+        scored.append((family in set(failed_families or ()), -rating, lane, head))
+    if not scored:
+        return "", "no free agent lane's head clears the %s floor of the task's size (lane %s, %s)" % (
+            category or "rating", size_lane, "%.1f" % floor if floor is not None else "no floor published")
+    failed, rating, lane, head = sorted(scored)[0]
+    return lane, "%s: the strongest free lane over the %s floor %s of lane %s - %s, head %s rated %.1f%s" % (
+        FINAL_WHY, category or "rating", "%.1f" % floor if floor is not None else "(none published)", size_lane, lane, head, -rating,
+        " (its model failed the task before: no other lane clears the floor)" if failed else "")
+
+
+def final_attempt_lane(project, task, text):
+    """`(lane, why)` when the task's one final attempt is due (`parked.final_due`), else ("", ""). No lane over the floor is recorded at once
+    (`parked.note_final` with no lane), so the next reading of the task is the owner's card that says so, and the room is not opened."""
+    folder, root = _legacy_panel.SNAP_DIR, _legacy_panel.PROJECTS_ROOT
+    rows = _parked.load_rows(folder)
+    if not _parked.final_due(rows, folder, root, project, task):
+        return "", ""
+    tiers = _gateway.litellm_tiers(_legacy_panel.LITELLM, _legacy_panel.litellm_key())
+    if not tiers:
+        return "", ""                                              # the gateway cannot be read: nothing is decided now
+    failed = set()
+    for row in _parked.task_rooms(rows, project, task):
+        failed.update(_legacy_panel._ladder.fold_history(row).get("model_failed_families") or [])
+    lane, why = final_lane(text, rows, tiers, failed_families=failed)
+    if not lane:
+        _parked.note_final(folder, project, task, _parked.task_version(folder, project, task), "", why)
+    return lane, why
+
+
 def attempt_lane(project, task, task_path):
     """(lane, why) a new room for `task` starts on: `first_rung_lane` (the task file alone), raised to the rung the task's newest
     review-rejected room had reached on its ladder (`ladder.reached_lane`: `model_ladder`/`model_failures` through `pick_lane`) -
@@ -56,6 +115,13 @@ def attempt_lane(project, task, task_path):
     if _legacy_panel._ladder is None or os.environ.get("FIRST_RUNG_OFF"):
         return lane, why
     try:
+        try:
+            final, final_why = final_attempt_lane(project, task, _fs.read_text(task_path, None, None) or "")
+        except Exception as error:                                 # noqa: BLE001 - the final attempt unread: the ladder's own answer below stands
+            _legacy_panel.note_action("final attempt not read", "%s/%s" % (project, task), str(error)[:120])
+            final, final_why = "", ""
+        if final or final_why:
+            return final, final_why
         retry, retry_why = empty_retry_lane(project, task)
         if retry:
             return retry, retry_why
@@ -75,4 +141,4 @@ def attempt_lane(project, task, task_path):
     return (raised, raised_why) if raised else (lane, why)
 
 
-__all__ = ['attempt_lane', 'empty_retry_lane', 'first_rung_lane']
+__all__ = ['FINAL_WHY', 'final_attempt_lane', 'final_lane', 'attempt_lane', 'empty_retry_lane', 'first_rung_lane']

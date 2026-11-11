@@ -18,6 +18,7 @@ never a finished task.
 """
 import copy
 import os
+import subprocess
 import time
 
 import rigcore.common.editsig as _editsig
@@ -73,8 +74,56 @@ def closed_why(root, project, task):
     return {DONE: WHY_DONE, GONE: WHY_GONE, REJECTED: WHY_REJECTED}.get(file_state(root, project, task), "")
 
 
-def _sweep(store, root, now):
-    """Apply the rule to `store` in place; returns `[{key, project, task, action, why}]` (`closed`, `confirming`, `pruned`)."""
+class BaseFacts:
+    """What the base of one project's checkout (`<root>/<project>`, the dispatch base: its HEAD) says, for `parked.park_over`: a file exists, a commit
+    after an epoch names the task, files were added or changed since. Read with git at most once per question; anything unreadable says nothing."""
+
+    def __init__(self, root, project):
+        self.repo = os.path.join(root, project)
+        self.tasks = os.path.join(self.repo, "docs", "TASKS")
+        self._logs = {}
+
+    def _git(self, *args):
+        try:
+            done = subprocess.run(["git", "-c", "safe.directory=*", "-C", self.repo] + list(args), capture_output=True, text=True, timeout=60)
+            return done.stdout if done.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def exists(self, path):
+        return bool(path) and os.path.exists(os.path.join(self.repo, path))
+
+    def text(self, task):
+        for where in (self.tasks, os.path.join(self.tasks, "proposed")):
+            try:
+                with open(os.path.join(where, task + ".md"), encoding="utf-8", errors="replace") as fh:
+                    return fh.read(200000)
+            except OSError:
+                continue
+        return ""
+
+    def named(self, task, since):
+        """`(sha, subject)` of the oldest base commit after `since` (no merge, not only task files) whose subject names `task`, else None."""
+        key = int(since)
+        if key not in self._logs:
+            out = self._git("log", "--no-merges", "--since=@%d" % key, "--format=%H%x1f%s", "HEAD", "--", ".", ":(exclude)docs/TASKS")
+            self._logs[key] = [ln.split("\x1f", 1) for ln in (out or "").splitlines() if "\x1f" in ln]
+        hits = [c for c in self._logs[key] if _parked.names_task(c[1], task)]
+        return tuple(hits[-1]) if hits else None
+
+    def added_since(self, paths, since):
+        out = self._git("log", "--diff-filter=A", "--since=@%d" % int(since), "--format=%H", "HEAD", "--", *paths)
+        return (out or "").split()[0] if (out or "").split() else ""
+
+    def changed_since(self, path, since):
+        out = self._git("log", "--since=@%d" % int(since), "--format=%H", "-n", "1", "HEAD", "--", path)
+        return bool((out or "").strip())
+
+
+def _sweep(store, root, now, rows=None, sigs=None, facts=None):
+    """Apply the rule to `store` in place; returns `[{key, project, task, action, why}]` (`closed`, `confirming`, `pruned`). With `rows` (the goal
+    records) a park of an OPEN task whose cause is gone (`parked.park_over`, the base's git through `facts(project)`) is closed too, `code` and `landed`
+    (`parked.LANDED`: the work is on the base, the task file itself is the caller's to close as done) in its line."""
     report = []
     for key in sorted(store):
         entry = store[key]
@@ -97,19 +146,30 @@ def _sweep(store, root, now):
         elif state == OPEN and SEEN in entry:
             del entry[SEEN]                                     # the file is back: the first look was a blip
             report.append({"key": key, "project": project, "task": task, "action": "seen-again", "why": ""})
+        elif state == OPEN and rows is not None:
+            code, why = _parked.park_over(entry, rows, project, task, (sigs or {}).get(key), facts(project) if facts else None)
+            if code:
+                entry[_parked.CLOSED], entry["closed_why"], entry["closed_code"] = now, why[:300], code
+                report.append({"key": key, "project": project, "task": task, "action": "closed", "why": why, "code": code,
+                               "landed": code in _parked.LANDED})
     return report
 
 
-def close_dead_parks(folder, root, now=None, write=True):
-    """Close the parks whose task is done or gone (see the module text). `folder` is the goal-records folder, `root` the projects root. Returns
-    what was done (`_sweep`'s report); with `write=False` it only says what would be, and nothing is written."""
+def close_dead_parks(folder, root, now=None, write=True, causes=True):
+    """Close the parks whose task is done or gone, and (`causes`) those of an open task whose cause is gone (`parked.park_over`, read with the goal
+    records, the file versions and the base's git). `folder` is the goal-records folder, `root` the projects root. Returns what was done (`_sweep`'s
+    report); with `write=False` it only says what would be, and nothing is written."""
     now = time.time() if now is None else now
+    rows = sigs = facts = None
+    if causes:
+        rows, sigs, seen = _parked.load_rows(folder), _editsig.read_sig_store(folder), {}
+        facts = lambda project: seen.setdefault(project, BaseFacts(root, project))    # noqa: E731 - one reader per project a sweep
     if not write:
-        return _sweep(copy.deepcopy(_parked.read_parks(folder, include_closed=True)), root, now)
+        return _sweep(copy.deepcopy(_parked.read_parks(folder, include_closed=True)), root, now, rows, sigs, facts)
     report = []
 
     def change(store):
-        report.extend(_sweep(store, root, now))
+        report.extend(_sweep(store, root, now, rows, sigs, facts))
         return bool(report)
     _editsig.update_store(folder, _parked.FILE, change)
     return report
@@ -148,4 +208,4 @@ def list_parks(folder, root, include_closed=False, rows=None):
     return out
 
 
-__all__ = ["OPEN", "DONE", "GONE", "UNKNOWN", "WHY_DONE", "WHY_GONE", "GONE_CONFIRM_S", "KEEP_CLOSED_S", "file_state", "closed_why", "close_dead_parks", "list_parks"]
+__all__ = ["BaseFacts", "OPEN", "DONE", "GONE", "UNKNOWN", "WHY_DONE", "WHY_GONE", "GONE_CONFIRM_S", "KEEP_CLOSED_S", "file_state", "closed_why", "close_dead_parks", "list_parks"]

@@ -116,7 +116,7 @@ def test_a_plain_park_is_still_lifted_only_by_a_cleared_on(tmp_path):
     editsig.observe(folder, "p", "t", taskfile.brief_sig(TEXT), now=1)
     parks = park_of("same_red", "")
     assert hold(tmp_path, parks)[0] == "same_red"
-    assert hold(tmp_path, parks, sig=taskfile.brief_sig(TEXT + "Edited.\n"))[0] == "same_red", "an edit does not lift a park the ladder wrote"
+    assert hold(tmp_path, parks, sig=taskfile.brief_sig(TEXT + "Edited.\n"), now=NOW + 10)[0] == "", "2026-11-11: an owner edit after a park of any kind lifts it"
     assert hold(tmp_path, parks, cleared=NOW)[0] == ""
 
 

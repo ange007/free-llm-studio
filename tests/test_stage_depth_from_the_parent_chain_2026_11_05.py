@@ -100,6 +100,7 @@ PARKS = {"%s/%s" % (EFI_P, EFI_S5): _park("b3e9cba1", 1793849706.74), "%s/%s" % 
 def _recut_on(monkeypatch, *modules):
     for module in modules:
         monkeypatch.setattr(module, "recut_on", lambda: True)
+        monkeypatch.setattr(module, "final_on", lambda: False)   # the re-cut and its card (the final room after it: test_a_park_ends_with_its_cause_2026_11_11)
 
 
 # ------------------------------------------------------------------------------------------------ the depth: the parent chain, not the id

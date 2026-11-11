@@ -182,8 +182,10 @@ def test_the_burned_stage_is_no_owner_card_until_its_parents_re_cut_is_used(tmp_
     assert hold() == ("", ""), "the dispatcher re-cuts its parent: nobody's card"
     assert hold(parks) == ("", ""), "a ladder park written before the parent could be re-cut does not hold it either"
     parked.note_recut(folder, "p", PARENT, taskfile.brief_sig(SPLIT_PARENT), "t-s2-a-s1-w", "split")
+    assert hold() == ("", ""), "2026-11-11: after the re-cut the rig's last move is one final room (`parked.final_state`), still nobody's card"
+    parked.note_final(folder, "p", STAGE, "v0", "", "no free agent lane's head clears the floor")
     kind, why = hold()
-    assert kind == "ladder" and "re-cut once already" in why, "a second burn of a re-cut parent is the owner's one card"
+    assert kind == "ladder" and "re-cut once already" in why and "no final attempt" in why, "a second burn of a re-cut parent is the owner's one card"
     import json
     import os
     os.remove(os.path.join(folder, parked.RECUT_FILE))

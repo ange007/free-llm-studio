@@ -13,6 +13,7 @@ import urllib.request
 
 import rigcore.common.filestore as _fs
 import rigcore.common.loadgov as _loadgov
+import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.scrub as _scrub
 import rigcore.common.treekeep as _treekeep
@@ -270,6 +271,27 @@ def _outofsteps_write_card(cid, row):
     })
 
 
+def requeue_lifts_park(cid, caller=None):
+    """A requeue sends the room's task back to the queue: the park on that task is closed (`parked.close_park`, why `requeued`), else the task it
+    asked to be tried again stays held and its card stays on the owner's page (2026-11-11: vbb-ux-locked s5-s3, requeued 11-10, still a "gave up" card).
+    Read before the room goes (its record names the task). The sentence of what was done, "" when nothing was parked."""
+    if _legacy_panel._rigcore_records is None:
+        return ""
+    try:
+        row = _legacy_panel._rigcore_records.peek_goal(cid, _legacy_panel.SNAP_DIR) or {}
+        project = str((_legacy_panel._rigcore_records.row_projects(row) or [row.get("project") or ""])[0])
+        task = str(row.get("task") or "")
+        if not (project and task):
+            return ""
+        if not _parked.close_park(_legacy_panel.SNAP_DIR, project, task, "%s: room %s requeued by %s" % (_parked.OVER_REQUEUED, str(cid)[:8],
+                                                                                                         caller or "the panel")):
+            return ""
+    except Exception as error:                                     # noqa: BLE001 - the requeue itself goes on
+        return "park not lifted: %s" % str(error)[:120]
+    _legacy_panel.note_action("requeue lifts the park", "%s/%s" % (project, task), str(cid)[:8], caller=caller)
+    return "the task's park was lifted"
+
+
 def _outofsteps_mark(cid, what, steps=None):
     """Append one note to this room's card recording what the owner just did about it."""
     notes = _stores.card(cid).get("notes") or []
@@ -345,4 +367,4 @@ def outofsteps_watch_loop():
         time.sleep(OUTOFSTEPS_SWEEP_EVERY)
 
 
-__all__ = ['AUTOMATIC_AGENTS', 'governor_refusal', 'pause_between_steps', 'OUTOFSTEPS_SWEEP_EVERY', 'RIG_NOTIFY_BIN', 'VERDICT_ORDER', '_is_automatic', '_operator_mark', '_outofsteps_card_path', '_outofsteps_card_write', '_outofsteps_mark', '_outofsteps_told', '_outofsteps_told_save', '_outofsteps_write_card', '_release_stuck_room', '_room_of_tree', '_stopped_refusal', 'interrupt_room', 'outofsteps_watch_loop', 'outofsteps_watch_once', 'rig_notify_rooms', 'stop_room_before_removal']
+__all__ = ['requeue_lifts_park', 'AUTOMATIC_AGENTS', 'governor_refusal', 'pause_between_steps', 'OUTOFSTEPS_SWEEP_EVERY', 'RIG_NOTIFY_BIN', 'VERDICT_ORDER', '_is_automatic', '_operator_mark', '_outofsteps_card_path', '_outofsteps_card_write', '_outofsteps_mark', '_outofsteps_told', '_outofsteps_told_save', '_outofsteps_write_card', '_release_stuck_room', '_room_of_tree', '_stopped_refusal', 'interrupt_room', 'outofsteps_watch_loop', 'outofsteps_watch_once', 'rig_notify_rooms', 'stop_room_before_removal']

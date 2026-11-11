@@ -11,6 +11,7 @@ from rigcore import common as _common
 import rigcore.common.attempts as _attempts
 import rigcore.common.clock as _clock
 import rigcore.common.config as _config
+import rigcore.common.editsig as _editsig
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
@@ -618,7 +619,14 @@ def end_ladder(cid, row, status):
         # done (`parked.recut_state`, `dispatcher.picking`); the ladder still ends here (no room goes on), but nothing is parked
         state["recut_parent"] = _parked.stage_parent(root, project, task)
         fresh["ladder_state"] = state
-    elif status == _ladder.RUNG_PARK:
+    version = _editsig.version_tag(_editsig.read_sig_store(_config.SNAP_DIR).get(_editsig.sig_key(project, task)))
+    final = _parked.final_state(_config.SNAP_DIR, project, task, version) if status == _ladder.RUNG_PARK and not recut else ""
+    if final == _parked.FINAL_DUE:
+        # owner, 2026-11-11: the re-cut is spent (or none is possible), but the rig still has one move - ONE final room on the strongest lane over the
+        # floor (`panel.attemptlane.final_lane`), once per version of the file (`parked.final_state`); nothing is parked, the dispatcher opens it
+        state["final_due"] = True
+        fresh["ladder_state"] = state
+    elif status == _ladder.RUNG_PARK and not recut:
         fresh["task_parked"] = "ladder"
     _records.save_goal(cid, fresh)
     why = str(state.get("why") or "")
@@ -626,7 +634,10 @@ def end_ladder(cid, row, status):
     by = str(state.get("by") or "")
     if recut:
         text = _i18n.t("lanes.recut_parent", why=why, parent=state["recut_parent"] or "?")
+    elif final == _parked.FINAL_DUE:
+        text = _i18n.t("lanes.final_attempt", why=why)
     elif status == _ladder.RUNG_PARK:
+        why += _parked.final_sentence(_parked.final_entry(_config.SNAP_DIR, project, task, version))
         _parked.park(_config.SNAP_DIR, project, task, "ladder", why, cid, branch)
         text = _i18n.t("lanes.action_budget_park" if by == "actions" else "lanes.ladder_exhausted", why=why, branch=branch or "?")
     else:

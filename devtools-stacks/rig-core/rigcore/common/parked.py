@@ -25,6 +25,7 @@ import time
 
 import rigcore.common.budgets as _budgets
 import rigcore.common.attempts as _attempts
+import rigcore.common.checkplan as _plan
 import rigcore.common.cause as _cause
 import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
@@ -33,6 +34,7 @@ import rigcore.common.holds as _holds
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.measure as _measure
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
@@ -983,6 +985,189 @@ def _cap_hold(entry, project, task, cleared, folder, now, continuing="", rows=No
     return "", ""
 
 
+# ------------------------------------------------------------------------------------ a park ends when the owner is no longer needed (2026-11-11)
+#
+# Owner, 2026-11-11 ("again 10 tasks the rig gave up - can this be fixed for good?"): 7 of the 10 cards held a task whose cause was gone - merged by
+# hand, requeued, a red test the base deleted, a refusal of the rig's own measuring. `park_over` is THE reading of "this stored park no longer holds":
+# `owner_hold_detail` asks its record rules on every read, `parkclose.close_dead_parks` asks all of them with the base's git facts and closes the park.
+OVER_NEWER, OVER_MERGED, OVER_EDITED, OVER_REQUEUED = "newer_attempt", "merged", "owner_edit", "requeued"
+OVER_NAMED, OVER_ADDED = "named_on_base", "files_on_base"
+OVER_REFUSAL, OVER_RED_GONE, OVER_RED_MOVED = "rig_refusal", "red_test_gone", "red_test_changed"
+LANDED = (OVER_MERGED, OVER_NAMED, OVER_ADDED)       # the work is on the base: the sweep's caller closes the task file as done too
+_RED_ENDS = (OVER_RED_GONE, OVER_RED_MOVED)
+# Every kind a park is written with, and the rules of its own cause beyond the common ones (a merged room, a newer attempt, an owner edit, a base
+# commit that names the task). `tests/test_a_park_ends_with_its_cause_2026_11_11.py` fails when a `park(...)` call writes a kind that is not here.
+PARK_ENDS = {
+    "ladder": (), "rejected": (), "carry_conflict": (), "same_blocker": (), "heir_cap": (), "same_red": _RED_ENDS,
+    _cause.PARK_BASE_MOVES: (), _cause.PARK_REVIEW_ROUNDS: (), _cause.PARK_UNREAD: (), _cause.PARK_ATTEMPTS: (), _cause.PARK_ATTEMPTS_DAY: (),
+    SPLIT_PERSON: (), CHECK_GREEN: (), _cause.PARK_EMPTY: (OVER_ADDED,), _cause.PARK_CHECK_UNMEASURABLE: (OVER_REFUSAL,),
+    _cause.PARK_RED_GATE_SAME: _RED_ENDS, _cause.PARK_BASE_RED: _RED_ENDS,
+}
+_TEST_PATH = re.compile(r"(?<![\w./-])((?:[\w@.-]+/)*[\w@.-]+(?:\.(?:spec|test)\.[cm]?[jt]sx?|Test\.php|_test\.(?:py|go)|\.test\.dart))(?![\w.-])")
+_NUMBERED = re.compile(r"^([a-z][a-z0-9]*(?:-[a-z]+)*-\d+)(?:-|$)")
+
+
+def red_test_paths(why):
+    """The test files a red line names (`FAIL src/a.spec.ts > ...`), in order, each once: what a red park's cause is about."""
+    return list(dict.fromkeys(m.group(1) for m in _TEST_PATH.finditer(str(why or ""))))
+
+
+def names_task(subject, task):
+    """True when a commit subject names `task`: it carries the task's slug (the rig's own `file: <slug> merged`, a hand commit that spells it), or, for
+    a numbered task that is not a stage, it starts with the task's number id and a colon (`pie-js-67: the project gets a linter`)."""
+    said, task = str(subject or "").strip().lower(), str(task or "").lower()
+    if not said or not task:
+        return False
+    # the slug as a whole word: a stage's commit (`<task>-s1-...`) names the stage, never its parent (2026-11-11: pie-js-multi-page-documents)
+    if re.search(r"(?<![a-z0-9-])%s(?![a-z0-9-])" % re.escape(task), said) or re.sub(r"[^a-z0-9]+", "-", said).strip("-") == task:
+        return True
+    short = _NUMBERED.match(task)
+    return bool(short) and not _ladder.is_stage(task) and re.match(r"^%s\s*:" % re.escape(short.group(1)), said) is not None
+
+
+def park_over(park, rows, project, task, sig_entry=None, facts=None):
+    """`(code, sentence)` when the stored `park` of `task` no longer holds it, else ("", ""): a room of the task merged (`OVER_MERGED`); a newer attempt,
+    a room opened fresh after the park (`OVER_NEWER`: no heir of the parked chain, none the park paused); the owner edited the file since (`OVER_EDITED`,
+    `sig_entry` the `editsig` entry); a refusal of the rig's own measuring, not of the check (`OVER_REFUSAL`, `PARK_ENDS`). With `facts` (the base's
+    git, `parkclose.BaseFacts`): a base commit after the park names the task (`OVER_NAMED`), the files an `empty` task was to create were added on the
+    base since (`OVER_ADDED`), the red test of a red park is gone from the base (`OVER_RED_GONE`) or the base changed it since (`OVER_RED_MOVED`: the
+    next room measures it). `LANDED` codes mean the work is on the base."""
+    park = park if isinstance(park, dict) else {}
+    at, own = float(park.get("at") or 0), str(park.get("cid") or "")[:8]
+    rooms = task_rooms(rows, project, task)
+    for row in rooms:
+        cid, made = str(row.get("_cid") or "")[:8], _parks_epoch(row.get("created")) or 0.0
+        if _mergetruth.is_merged(row) and (cid == own or made > at):
+            return OVER_MERGED, "room %s of the task merged" % cid
+    for row in rooms:
+        cid, made = str(row.get("_cid") or "")[:8], _parks_epoch(row.get("created")) or 0.0
+        if cid and cid != own and made > at and not row.get("inherit_of") and not row.get("park_paused"):
+            return OVER_NEWER, "a newer attempt took its place: room %s, opened after the park" % cid
+    if float((sig_entry or {}).get("owner_edit_at") or 0) > at:
+        return OVER_EDITED, "the owner edited the task file after the park"
+    ends, why = PARK_ENDS.get(str(park.get("kind") or ""), ()), str(park.get("why") or "")
+    if OVER_REFUSAL in ends and _measure.tree_refusal(why):
+        return OVER_REFUSAL, "its check was refused a tree by the rig's own measuring, it proved nothing about the check: measured again in a tree"
+    if facts is None:
+        return "", ""
+    named = facts.named(task, at)
+    if named:
+        return OVER_NAMED, "the base carries %s %r, made after the park, naming the task" % (named[0][:8], named[1][:90])
+    if OVER_ADDED in ends:
+        new = _plan.file_list(_taskfile.field(facts.text(task) or "", "new_files"))
+        added = facts.added_since(new, at) if new and all(facts.exists(p) for p in new) else ""
+        if added:
+            return OVER_ADDED, "the files the task was to create (%s) were added on the base after the park (%s)" % (", ".join(new)[:120], added[:8])
+    paths = red_test_paths(why) if ends == _RED_ENDS else []
+    if paths and all(not facts.exists(p) for p in paths):
+        return OVER_RED_GONE, "the red test %s is gone from the base" % ", ".join(paths)[:160]
+    moved = [p for p in paths if facts.changed_since(p, at)]
+    if moved:
+        return OVER_RED_MOVED, "the base changed the red test %s after the park: the next room measures it again" % ", ".join(moved)[:160]
+    return "", ""
+
+
+def close_park(folder, project, task, why, now=None):
+    """Close the stored park of `task` (`CLOSED`, `closed_why`): it holds nobody from now on and stays as a record. True when one was open."""
+    key = "%s/%s" % (project, task)
+
+    def put(store):
+        entry = store.get(key)
+        if not isinstance(entry, dict) or entry.get(CLOSED):
+            return False
+        entry[CLOSED], entry["closed_why"] = now or time.time(), str(why)[:300]
+        return True
+    return _parks_update(folder, FILE, put)
+
+
+# ------------------------------------------------------------------------------------ the final attempt before the owner card (2026-11-11)
+#
+# Owner, 2026-11-11: a burned task is the owner's card only when the rig has no move left. After the re-cut (`recut_state`) or where no cut is possible, ONE
+# room on the strongest free lane whose head clears the rating floor of the task's size (`panel.attemptlane.final_lane`), per version of the task file
+# (`editsig.version_tag`): the hard cap. Its rooms are the ones the burn decisions read from then on; when it burns too the card says what was tried.
+FINAL_FILE = "final-attempts.json"
+FINAL_SETTING = "lifecycle.final_attempt"
+FINAL_DUE, FINAL_MADE, FINAL_NONE = "due", "made", "none"
+
+
+def final_on():
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(FINAL_SETTING))
+    except Exception:                                             # noqa: BLE001 - the default is the new behaviour
+        return True
+
+
+def read_finals(folder):
+    return _parks_json(os.path.join(folder, FINAL_FILE)) if folder else {}
+
+
+def final_entry(folder, project, task, version):
+    """The final attempt recorded for this `version` of the task file, {} when none."""
+    entry = read_finals(folder).get("%s/%s" % (project, task)) or {}
+    return entry if entry.get("version") == str(version) else {}
+
+
+def final_state(folder, project, task, version):
+    """`FINAL_DUE` (none made for this version: the rig's next move), `FINAL_MADE` (a room was opened on its lane) or `FINAL_NONE` (no lane cleared the
+    floor: the owner's card); "" when the setting is off or there is no folder."""
+    if not folder or not final_on():
+        return ""
+    entry = final_entry(folder, project, task, version)
+    if not entry:
+        return FINAL_DUE
+    return FINAL_MADE if entry.get("lane") else FINAL_NONE
+
+
+def note_final(folder, project, task, version, lane, why, room="", tried="", now=None):
+    """Record the one final attempt of `task` for `version`: its `lane` ("" = none cleared the floor), `why`, the room opened on it, what was tried before."""
+    key = "%s/%s" % (project, task)
+    entry = {"version": str(version), "lane": str(lane or ""), "why": str(why)[:300], "room": str(room or "")[:8], "tried": str(tried)[:300],
+             "at": now or time.time()}
+
+    def put(store):
+        old = store.get(key) or {}
+        if old.get("version") == entry["version"] and (old.get("room") or not entry["room"]) and old.get("lane") == entry["lane"]:
+            return False
+        store[key] = entry
+        return True
+    return _parks_update(folder, FINAL_FILE, put)
+
+
+def task_version(folder, project, task):
+    """The version tag of the task file as the rig counts it (`editsig.version_tag`: owner edits only): what a final attempt is counted per."""
+    return _editsig.version_tag(_editsig.read_sig_store(folder).get(_editsig.sig_key(project, task)) if folder else None)
+
+
+def final_due(rows, folder, root, project, task):
+    """True when the task's rooms burned it for the owner (`burn_hold`, read since the brief last changed), its parent re-cut is not due, and its one
+    final attempt is still due for this version: the reading `owner_hold_detail` answers "" for and `panel.attemptlane` opens the room on."""
+    version = task_version(folder, project, task)
+    if final_state(folder, project, task, version) != FINAL_DUE:
+        return False
+    kind, _why = burn_hold(rows, project, task, since=brief_since(folder, project, task), root=root)
+    return bool(kind) and recut_state(folder, root, project, task) != RECUT_DUE
+
+
+def tried_before(folder, root, project, task):
+    """What the rig tried on a burned task before its final attempt, as a phrase for the owner card: the one re-cut of its parent, or a cut of it."""
+    if recut_state(folder, root, project, task) == RECUT_USED:
+        parent = stage_parent(root, project, task)
+        entry = read_recuts(folder).get("%s/%s" % (project, parent)) or {}
+        return "its parent %s was re-cut once (%s)" % (parent, ", ".join(entry.get("stages") or []) or entry.get("status") or "?")
+    return "the ladder's rungs (%s)" % (cut_state(root, project, task) == "no" and "the stage cannot be cut" or "the cut")
+
+
+def final_sentence(entry):
+    """What the owner card says was tried, from the final attempt's record."""
+    if not entry:
+        return ""
+    if not entry.get("lane"):
+        return "; no final attempt: %s" % (entry.get("why") or "no lane cleared the floor")
+    return "; tried: %sa final attempt on %s (room %s) - it burned too" % ((entry.get("tried") + ", ") if entry.get("tried") else "", entry["lane"],
+                                                                       entry.get("room") or "?")
+
+
 def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", sig="", now=None, write=True, continuing=""):
     """`(kind, sentence)` that holds `task` for the owner, `("", "")` when nothing does. THE one reading of "no further room on this task" that the
     dispatcher (`rig-autodispatch.judge_task`) and the bridge (`admission.task_hold_refusal`: every heir, findings room and fix round) share, and the
@@ -1016,6 +1201,12 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         return READY, ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
                                   "not another attempt" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
     park = (parks or {}).get(key)
+    if park and park_over(park, rows, project, task, entry)[0]:
+        park = None                       # its cause is gone (`park_over`): a merged room, a newer attempt, an owner edit, the rig's own refusal
+    version = _editsig.version_tag(entry)
+    final = final_state(folder, project, task, version)
+    if park and park.get("kind") == "ladder" and final == FINAL_DUE:
+        park = None                       # a ladder park made before the final attempt: the burn decisions below give the task that attempt first
     if park and park.get("kind") in CAP_WAITS and caps_wait():
         park = None                       # a cap is a counter (`_cap_hold` below reads it now), never an owner park a dead room once filled
     if entry.get("_new") and park and park.get("kind") in SIG_KINDS and str(park.get("sig") or "").startswith("v") and write:
@@ -1063,13 +1254,18 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     # the burn decisions read the rooms made since the brief last changed (`brief_since`), never since a `cleared_on`: clearing a park does not
     # reopen the brief its rooms burned (owner, 2026-10-24)
     burned = edited or None              # `brief_since`, from the entry this reading already has
+    made = final_entry(folder, project, task, version) if final in (FINAL_MADE, FINAL_NONE) else {}
+    if final == FINAL_MADE:              # the final attempt's rooms are the ones a burn decision reads from then on
+        burned = max(float(burned or 0), float(made.get("at") or 0)) or None
     kind, why = burn_hold(rows, project, task, since=burned, root=root)
     if not kind:                         # (a task whose ladder ended in `split` is cut into stages by pick_after_split, not held)
         return "", ""
     recut = recut_state(folder, root, project, task)
     if recut == RECUT_DUE:               # a stage of a stage its rooms burned (its ladder, or its rejected rooms): its PARENT is re-cut once by the
         return "", ""                    # dispatcher (`dispatcher.picking`) - the rig's step, nobody's card
-    return kind, why + ("; its parent was re-cut once already and its stage burned again" if recut == RECUT_USED else "")
+    if final == FINAL_DUE:               # the rig's last move before the card: one room on the strongest lane over the floor (`attemptlane.final_lane`)
+        return "", ""
+    return kind, why + ("; its parent was re-cut once already and its stage burned again" if recut == RECUT_USED else "") + final_sentence(made)
 
 
 def owner_hold(rows, parks, project, task, cleared, root="", folder="", sig="", now=None, write=True, continuing=""):
@@ -1112,7 +1308,9 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["GATE_PROOF_FILE", "gate_proof_kept", "take_gate_proofs", "RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent",
+__all__ = ["OVER_NEWER", "OVER_MERGED", "OVER_EDITED", "OVER_REQUEUED", "OVER_NAMED", "OVER_ADDED", "OVER_REFUSAL", "OVER_RED_GONE", "OVER_RED_MOVED", "LANDED", "PARK_ENDS", "red_test_paths", "names_task", "park_over", "close_park",
+           "FINAL_FILE", "FINAL_SETTING", "FINAL_DUE", "FINAL_MADE", "FINAL_NONE", "final_on", "read_finals", "final_entry", "final_state", "note_final", "task_version", "final_due", "tried_before", "final_sentence",
+           "GATE_PROOF_FILE", "gate_proof_kept", "take_gate_proofs", "RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent",
            "stage_depth", "burn_hold", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "lifted", "load_rows", "newest_rejected", "park", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]

@@ -61,12 +61,11 @@ def test_the_refusal_is_remembered_per_task_and_told_once_until_the_file_or_the_
     for _ in range(3):
         assert gate["A"].task_hold_refusal([PROJECT], TASK, replaces=PRED)
     assert len(gate["marked"]) == 1 and len(gate["told"]) == 1 and len(gate["log"]) == 1
-    gate["file"] = (OPEN_FILE + "an edit\n", False)                                  # the file changed: told again
+    gate["file"] = (OPEN_FILE + "an edit\n", False)                                  # the owner edited the file after the park
+    assert not gate["A"].task_hold_refusal([PROJECT], TASK, replaces=PRED), "2026-11-11: an owner edit after a park of any kind lifts it (parked.park_over)"
+    gate["P"].park(gate["A"]._config.SNAP_DIR, PROJECT, TASK, "rejected", "again", "07de3cc8", "task/y", now=time.time() + 60)   # another room parked it
     assert gate["A"].task_hold_refusal([PROJECT], TASK, replaces=PRED)
     assert len(gate["told"]) == 2
-    gate["P"].park(gate["A"]._config.SNAP_DIR, PROJECT, TASK, "rejected", "again", "07de3cc8", "task/y", now=3000.0)   # another room parked it
-    assert gate["A"].task_hold_refusal([PROJECT], TASK, replaces=PRED)
-    assert len(gate["told"]) == 3
 
 
 def test_a_findings_room_on_a_blocked_on_task_is_refused_until_a_cleared_on_dated_today_or_later(gate):

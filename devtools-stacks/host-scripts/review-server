@@ -3016,6 +3016,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "error": str(error)[:200]})
             if action == "requeue":
                 try:
+                    requeue_lifts_park(cid, caller=caller)                       # before the room goes: its record names the task
                     gone, why = _release_stuck_room(cid, caller=caller)
                     _outofsteps_mark(cid, "requeued - room removed, branch kept")
                     _CACHE.pop("dash_rooms", None)

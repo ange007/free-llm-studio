@@ -552,6 +552,24 @@ def check_paused_rooms(now, grace_hours=DEFAULT_GRACE_H, base_url=PANEL_URL,
     return holds
 
 
+LANDED_SAID = ("its park closed because its work is on the base", "landed on the base, its park closed")
+
+
+def close_landed_task(root, project, task, why):
+    """A park closed because the task's work is on the base (`parked.LANDED`: a merged room, a base commit naming it, its new files added): the task
+    file goes to `docs/TASKS/done/` with that evidence as its outcome (`split.close_measured`, one commit) - else the next tick would open a room on
+    work that is done. The sentence of what was done."""
+    try:
+        import rigcore.split as _split
+        path = os.path.join(root, project, "docs", "TASKS", task + ".md")
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        sha, bad = _split.close_measured(os.path.join(root, project), root, task, text, why, time.strftime("%Y-%m-%d", time.gmtime()), said=LANDED_SAID)
+    except Exception as error:                                    # noqa: BLE001 - the park is closed either way; the file waits for the next pass
+        return "task not closed: %s" % str(error)[:120]
+    return "task closed as done (commit %s)" % sha[:8] if sha else "task not closed: %s" % bad
+
+
 def sweep_task_parks(now, lift, goal_dir=None, root=None):
     """Parks (`task-parks.json`, the goal-records folder) whose task is done or gone: `rigcore.common.parkclose` closes them (`closed_at`, why
     "task done" / "task gone") when `lift`, else only says what it would. One row per park it acts on: `stale-lifted` when closed, `stale-reported`
@@ -570,6 +588,8 @@ def sweep_task_parks(now, lift, goal_dir=None, root=None):
             continue
         closed = item["action"] == "closed"
         detail = "%s%s" % (item["why"], "" if closed else " (file missing, confirmed on a later pass)")
+        if closed and lift and item.get("landed"):
+            detail += " - " + close_landed_task(root, item["project"], item["task"], item["why"])
         hold = Hold("109", "task_park", item["key"], True, detail)
         hold["status"] = "stale-lifted" if closed and lift else "stale-reported"
         rows.append(hold)

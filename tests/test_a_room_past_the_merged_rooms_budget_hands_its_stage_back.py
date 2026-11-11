@@ -4,6 +4,7 @@ A task room that has taken more actions than the 90th percentile of the actions 
 limit), and has no green run of its head, is ended with a reason the panel shows, and its stage goes to the re-split; a room with a green run is left to finish. The number is read from
 the goal records (`actions`, stamped by `nudge_budget`), never written into a reader. Everything past the data is the real code; only the canvas, the gateway and the goal store are stubbed."""
 import json
+import sys
 import time
 
 import pytest
@@ -144,6 +145,7 @@ def test_a_stage_is_cut_once_more_and_a_stage_of_a_stage_goes_to_the_owner(world
     for task in (stage, deeper):
         (tasks / (task + ".md")).write_text("---\nid: %s\ncheck: npx vitest run a.test.ts\n---\n# x\n" % task, encoding="utf-8")
     monkeypatch.setattr(H._config, "CANVAS_PROJECT_ROOT", str(tmp_path / "canvas"))
+    monkeypatch.setattr(sys.modules["rigcore.common.parked"], "final_on", lambda: False)   # the card path (2026-11-11: after the final room)
     _room(store, "r1", task=stage)
     assert H.end_over_action_budget("r1", store["r1"], 120) is True
     assert store["r1"]["ladder_state"]["rung"] == "split" and not store["r1"].get("task_parked"), "the dispatcher cuts the stage smaller"

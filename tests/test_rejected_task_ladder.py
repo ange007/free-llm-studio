@@ -3,6 +3,7 @@ test_worker_ladder.py (code -> strong -> split, a stage parks, a strong lane tha
 decision of 2026-10-12 - the strong rung's timeout from the lane's measured latency, the split the dispatcher performs once the ladder
 ended, the park of a stage, sizing before the first dispatch, a record that is already mid-ladder, and the panel's rung."""
 import json
+import sys
 
 import pytest
 
@@ -200,11 +201,13 @@ def test_the_newest_room_whose_ladder_ended_says_split_or_park_and_the_owners_da
     assert parked.ladder_end(approved, T.PROJECT, "t1") == ("", "")                              # a later approval supersedes
 
 
-def test_a_task_whose_ladder_ended_in_split_is_not_held_for_the_owner_nor_a_stage_and_a_stage_of_a_stage_is(tmp_path):
+def test_a_task_whose_ladder_ended_in_split_is_not_held_for_the_owner_nor_a_stage_and_a_stage_of_a_stage_is(tmp_path, monkeypatch):
     deep = "small-1-s2-the-step-s1-a-part"
     T._repo(tmp_path, {"small-1": T.SMALL, "small-1-s2-the-step": T.SMALL.replace("small-1", "small-1-s2-the-step"), deep: T.SMALL.replace("small-1", deep)})
     (tmp_path / "goals").mkdir()
     ad = T._ad(tmp_path, env={"RIG_GOAL_DIR": str(tmp_path / "goals")})
+    for owner in {ad._parked, getattr(getattr(ad, "_taskstate", None), "_parked", ad._parked)}:
+        monkeypatch.setattr(owner, "final_on", lambda: False)                       # the card path (2026-11-11: after the one final room)
     three = [_room("small-1", SPLIT, _cid=c) for c in ("a1", "b2", "c3")]       # MAX_REJECTED rooms: the old rule parked it
     ad.run_read = lambda what: {} if what == "parks" else three
     assert ad.task_owner_hold(T.PROJECT, "small-1", {}) == ""
@@ -317,6 +320,7 @@ def test_the_end_of_the_ladder_is_told_once_and_a_park_reaches_the_park_store(tm
     row = {"task": "t-s1-x-s1-y", "branch": "task/b", "projects": ["demo"], "ladder_state": dict(SPLIT, rung="park")}
     store = {"row": row}
     notes = []
+    monkeypatch.setattr(parked, "final_on", lambda: False)        # the card path (2026-11-11: it comes after the one final room)
     monkeypatch.setattr(L._config, "SNAP_DIR", str(tmp_path))
     monkeypatch.setattr(L._records, "recall_goal", lambda cid: json.loads(json.dumps(store["row"])))
     monkeypatch.setattr(L._records, "save_goal", lambda cid, r: store.__setitem__("row", r))

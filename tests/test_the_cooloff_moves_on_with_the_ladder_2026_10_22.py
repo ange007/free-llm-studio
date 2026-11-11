@@ -11,6 +11,7 @@ the runaway guard is its own end plus the failure breaker and the per-task caps,
   5. a runaway is still stopped: by the ladder's end (a stage parked), the per-day cap and the failure breaker.
 Tier 1, no network.
 """
+import sys
 import time
 
 import conftest  # noqa: F401
@@ -165,6 +166,7 @@ def test_the_end_of_a_stages_ladder_still_stops_it_whatever_the_clock_says(autod
     ended = {"rung": "park", "lane": "", "why": "every rung rejected this stage (code=1, strong=1, last-chance=1): a stage is not split again", "at": 5.0}
     rooms = [room(task=stage, steps_out={"lane": "last-chance", "at": 5.0}, ladder_state=ended)]
     ad, _path = world(autodispatch, tmp_path, monkeypatch, rooms, task=stage)
+    monkeypatch.setattr(sys.modules["rigcore.common.parked"], "final_on", lambda: False)   # the card path (2026-11-11: after the one final room)
     ok, why, category = ad.judge_task(PROJECT, {"id": stage, "severity": "minor", "boxes": 0, "todo": 0, "words": 10}, {"marks": {}, "judged": {}}, {stage: 0.1}, {})
     assert (ok, category) == (False, "other") and "parked for the owner (ladder)" in why, "no clock lets a fourth rung through"
 

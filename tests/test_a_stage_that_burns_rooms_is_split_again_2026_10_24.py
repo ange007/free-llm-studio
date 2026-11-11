@@ -71,7 +71,8 @@ def test_the_same_finding_after_the_strong_lane_cuts_a_stage_that_can_be_cut_and
 
 # ---------------------------------------------------------------------------------------------------- clearing a park
 
-def test_a_cleared_on_does_not_reopen_the_brief_its_rooms_burned_and_an_edit_of_the_brief_does(tmp_path):
+def test_a_cleared_on_does_not_reopen_the_brief_its_rooms_burned_and_an_edit_of_the_brief_does(tmp_path, monkeypatch):
+    monkeypatch.setattr(parked, "final_on", lambda: False)        # the card path (2026-11-11: it comes after the one final room)
     root = repo(tmp_path / "p", DEEPER)
     folder = tmp_path / "goals"
     folder.mkdir()

@@ -288,5 +288,16 @@ def existing_on_base(cmd, files, exists, expect="", generated_by=""):
     return specs_of(cmd, files) if base_class(cmd, files, exists, generated_by) == CLASS_EXISTING else []
 
 
-__all__ = ['RED_BY_DESIGN', 'existing_on_base', 'RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'npm_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
+# sk-run's refusals that say only that the run had no tree to run in (`sk-run-e2e.sh` component_e2e, `sk-run` a retired room's key): the rig's own
+# measuring asked wrongly, nothing was learned about the check (rig-dispatch-2026-11-09-the-readiness-e2e-check-runs-in-a-tree-and-a-refusal-is-retried)
+TREE_REFUSALS = ("pass --in=", "room retired")
+
+
+def tree_refusal(line):
+    """True when a run's line is sk-run refusing it for want of a tree (`TREE_REFUSALS`): could not measure - asked again, never "proved nothing"."""
+    said = str(line or "")
+    return any(words in said for words in TREE_REFUSALS)
+
+
+__all__ = ['TREE_REFUSALS', 'tree_refusal', 'RED_BY_DESIGN', 'existing_on_base', 'RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'npm_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
            'base_class', 'kind_of', 'runner_facts', 'specs_of', 'unmeasurable', 'unmeasurable_text']

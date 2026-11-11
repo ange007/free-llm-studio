@@ -1825,7 +1825,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the room's own tree is measured as before and the log says why.
 - Cost: the scratch tree gets no node_modules - sk-run mounts the package's shared volume read-only, as for a room tree that links to it. Only when sk-run
   refuses because the tree's lock is not the one that volume was installed from ("Run install_deps") is `install_deps` run in the scratch tree, once
-  (`landing.run_in_tree`; sk-run seeds it from its lock-keyed cache when it can). One merge-tree and one checkout per gate pass of a stale branch.
+  (`landing.run_in_scratch_tree`; sk-run seeds it from its lock-keyed cache when it can). One merge-tree and one checkout per gate pass of a stale branch.
 - A red verdict carries the target head it was measured against (`test_target`) and is measured again once the target moves (`landing.target_moved`); a
   green one stands for its head as every run does.
 - A tree whose key starts with `_` is the rig's own scratch tree (`_<cid7>`; `_merge-`, `_cfapply-` and `_taskclose-` are left by builds before 2026-11-02): `rig-worktree-gc`, `rig-tree-skeletons` and
@@ -1870,6 +1870,32 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: 2026-11-03 on CT 109 the inbox had 14 "gave up" cards, 3 of them `attempts` caps; 34 of 47 listed parks no longer held their task.
 - Off: `lifecycle.caps_are_waits` false restores the caps as owner parks counting every opened room and lists every park. Check: `rig/slot-test <slot>
   tests/test_caps_are_waits_2026_11_03.py tests/test_owner_hold_caps_by_cause.py`.
+
+### A gave-up card means a real owner decision (`parked.park_over`, `lifecycle.final_attempt`, 2026-11-11)
+- Rule (owner, "again 10 tasks the rig gave up - can this be fixed for good?"): a stored park holds its task only while its cause does. THE reading is
+  `parked.park_over`, every kind a park is written with is in `parked.PARK_ENDS` (ratchet `tests/test_a_park_ends_with_its_cause_2026_11_11.py`):
+  a room of the task merged; a newer attempt (a room opened fresh after the park, no heir, none the park paused); the owner edited the file since (every
+  kind now, not only the ladder and the version kinds); a `check_unmeasurable` park whose line is sk-run refusing for want of a tree (`measure.tree_refusal`).
+  `owner_hold_detail` asks these on every read (dispatcher, bridge, panel agree at once). The hourly `rig-stale-holds --lift` (`parkclose.close_dead_parks`)
+  asks them with the base's git too (`parkclose.BaseFacts`): a base commit after the park whose subject names the task (its slug, or `<number id>:` of a
+  numbered task that is not a stage), the `new_files` of an `empty` task added on the base since, the red test of a `red_gate_same`/`base_red`/`same_red`
+  park gone from the base or changed by it since (the next room measures it). It closes the park (`closed_why`, `closed_code`); a `LANDED` close (merged,
+  named, files added) also moves the task file to `done/` (`split.close_measured`, one commit), else the next tick opens a room on done work.
+- Rule: the panel's requeue closes the task's park (`roomstops.requeue_lifts_park`, before the room goes): "try again" is not "still parked".
+- Rule: the readiness run of a component's e2e check runs in a scratch tree of the base (`onbase.run_in_scratch_tree`: `<projects root>/.worktrees/onbase-<app>-<base>`,
+  deps installed, always removed), as a measure job (`onbase.RED_JOB`) - the task waits as `check_measuring_on_base`. sk-run's "pass --in=" / "room retired" is
+  `unreachable` (asked again after `RETRY_S`), never `unmeasured`, so never a `check_unmeasurable` owner park; a refusal an older rig kept is measured again.
+- Rule: a burned task is the owner's card only when the rig has no move left. After the re-cut (`recut_state` used) or where no cut is possible, the burn
+  decision (`burn_hold`, `ladder`/`rejected`) answers nothing while `parked.final_state` is `due`, `lanes.end_ladder` parks nothing (`ladder_state.final_due`),
+  and `panel.attemptlane.final_attempt_lane` opens ONE room on the strongest free agent lane (`independence.AGENT_POOL`, never money or `lead`) whose head
+  is rated, in the category of the published floor of the task's size lane (its `lane:`, else `code`), at least that floor - a lane whose model already
+  failed the task only when no other clears it. `dispatching.dispatch_task` records it (`final-attempts.json`, per `editsig.version_tag`: the hard cap, an
+  owner edit is a new count); from then on the burn decisions read the final room's rooms only. When it burns too, the card ends with what was tried
+  (`parked.final_sentence`: the parent's re-cut, the final lane and room); no lane over the floor is recorded at once and the card says so.
+- Why: 2026-11-11 on CT 109, 10 "gave up" cards: pie-js-67 and text-on-phone s4 merged by the operator (empty parks), vbb-ux-locked s5-s3 requeued, vbb-api-emits
+  s3-s1 red on a spec the base deleted (948ca8e), pie-js-70/72/73 refused "pass --in=" on the base, pie-js-30 s4-s3, multi-page s8-s4 and touch s1-s4 depth-2
+  stages ended by the action budget with `strong`/`last-chance` never tried after the re-cut.
+- Off: `lifecycle.final_attempt` false gives the card at the ladder's end as before. Check: `rig/slot-test <slot> tests/test_a_park_ends_with_its_cause_2026_11_11.py`.
 
 ### A green room is not cut; a burned stage of a stage re-cuts its parent once (`lifecycle.measure_at_budget_edge`, `lifecycle.parent_recut`, 2026-11-03)
 - Rule (task lifecycle plan step C1): at the action-budget edge (`handover.end_over_action_budget`) a head the record has not measured gets ONE run of

@@ -129,7 +129,8 @@ def test_only_the_abandon_click_of_a_person_asks_for_the_cascade():
     source = conftest.read_source(conftest.REVIEW_SERVER_PATH)
     requeue = source[source.index('if action == "requeue":'):source.index('if action == "abandon":')]
     abandon = source[source.index('if action == "abandon":'):source.index('if action == "review":')]
-    assert "_release_stuck_room(cid, caller=caller)" in requeue and "park" not in requeue
+    # (2026-11-11: the requeue lifts the TASK's park first - `requeue_lifts_park` - and still asks no cascade of sibling parks: no `park=`)
+    assert "_release_stuck_room(cid, caller=caller)" in requeue and "park=" not in requeue.replace("requeue_lifts_park(", "")
     assert "_release_stuck_room(cid, caller=caller, park=not _is_automatic(caller))" in abandon
     from rigcore.panel import roomstops
     assert roomstops._is_automatic(SWEEP) and not roomstops._is_automatic(PERSON) and not roomstops._is_automatic(None)

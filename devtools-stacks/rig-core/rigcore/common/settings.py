@@ -300,6 +300,11 @@ SETTINGS = (
     Setting("lifecycle.parent_recut", "bool", True, "operator", reload="tick",
             owner="rigcore.common.parked.recut_state (owner_hold_detail, lanes.end_ladder), rig-autodispatch's picking (split.run_split recut)",
             page={"section": "operator"}),
+    # 2026-11-11 (owner): a burned task is the owner's card only when the rig has no move left - after the re-cut, ONE room on the strongest free lane over
+    # the floor of its size, once per version of the file. Off: the card comes at the ladder's end as before.
+    Setting("lifecycle.final_attempt", "bool", True, "operator", reload="tick",
+            owner="rigcore.common.parked.final_state (owner_hold_detail, lanes.end_ladder), panel.attemptlane.final_attempt_lane, panel.dispatching",
+            page={"section": "operator"}),
     # Step D2: 13 check_green_on_base cards were all files the rig wrote, 2,336 "proved nothing" base runs a week went to ~30 dead stages, 18 splits sat on
     # the owner for the plan's form. On: a rig-written file green on the base is closed as done; a check that proved nothing is measured once per base head
     # and its stage re-cut (an owner's file: one card); a split the rules refuse for form waits for the next rig version, never a person. Off: as before.

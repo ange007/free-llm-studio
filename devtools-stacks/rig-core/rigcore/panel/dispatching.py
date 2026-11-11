@@ -276,6 +276,12 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     if not cid:
         return {"ok": False, "error": "the canvas created a room and did not say which"}, 502
     keyed, key_why = created.get("keyed") or "", created.get("key_why") or ""
+    if not lane_choice and lane and str(lane_why).startswith(_attemptlane.FINAL_WHY):
+        try:                                                       # the one final room of a burned task: counted once per version of the file
+            _parked.note_final(_legacy_panel.SNAP_DIR, project, task, _parked.task_version(_legacy_panel.SNAP_DIR, project, task), lane, lane_why,
+                               room=cid, tried=_parked.tried_before(_legacy_panel.SNAP_DIR, _legacy_panel.PROJECTS_ROOT, project, task))
+        except Exception as error:                                 # noqa: BLE001 - the room stands; the cap is read from the next record
+            _legacy_panel.note_action("final attempt NOT recorded", cid[:8], str(error)[:120])
     if created.get("rig_lane"):
         _legacy_panel.note_action("room lane", cid[:8], "%s - %s" % (created["rig_lane"], lane_why))
     if keyed:

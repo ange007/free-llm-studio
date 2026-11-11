@@ -19,6 +19,8 @@ After the work, the gate asks the base too: `failures_on_base` (the tests failin
 `red_only_where_base_is_red`, the one decision whether a red branch run has any failure the base does not.
 """
 import hashlib
+import os
+import shutil
 import subprocess
 import time
 
@@ -35,6 +37,7 @@ import rigcore.actions.result as _result
 from rigcore import serverkit as _serverkit
 
 RED, GREEN, UNMEASURED, UNREACHABLE = _result.RED, _result.GREEN, _result.UNMEASURED, _result.UNREACHABLE
+RED_JOB = "red"                    # a measure job's `kind`: the readiness run of a check that needs a tree (`run_job`)
 STALE = "stale"                    # a job ran on a checkout whose head was no longer the base it was asked about: its answer is about another head
 STEP_TIMEOUT_S = 1500
 RETRY_S = _waits.MEASURE_AGAIN_S                      # a base run that did not give a verdict is asked again after this long
@@ -59,6 +62,8 @@ def run_steps(steps, app, worktree="", timeout=STEP_TIMEOUT_S):
         if worktree:
             args["worktree"] = worktree
         got = _result.interpret(_serverkit.sk_call(step["tool"], args, timeout=timeout + 100), step["text"], step["tool"])
+        if got["state"] == UNMEASURED and _measure.tree_refusal(got["line"]):
+            got["state"] = UNREACHABLE                        # refused for want of a tree: the rig asked wrongly, nothing was measured - asked again
         if got["state"] == UNREACHABLE:
             return UNREACHABLE, got["line"], said
         said = got["said"]
@@ -67,14 +72,57 @@ def run_steps(steps, app, worktree="", timeout=STEP_TIMEOUT_S):
     return GREEN, "", said
 
 
-def red_on_base(project, cmd):
+def needs_tree(project, steps):
+    """True when a plan cannot run in the canonical checkout: a component's e2e step builds and writes bundles into the tree it runs in, and sk-run
+    refuses it there (`sk-run-e2e.sh` component_e2e). Such a plan runs in a scratch tree of the base (`run_in_scratch_tree`)."""
+    return _measure.kind_of(project) == "component" and any(_plan.is_e2e_step(s) for s in steps or [])
+
+
+def _projects_root(project, root):
+    root, project = str(root or "").rstrip("/"), str(project or "").strip("/")
+    return root[:-len(project)].rstrip("/") if project and root.endswith("/" + project) else ""
+
+
+def run_in_scratch_tree(project, root, steps, timeout=STEP_TIMEOUT_S):
+    """(state, line, said) of `steps` run in a scratch tree of the checkout `root` at its head - made under the trees root sk-run reads
+    (`<projects root>/.worktrees/<key>/<leaf>`), its dependencies installed, and always removed afterwards (git's registration, then sk-run's
+    `tree-rm`): the readiness run of a component's e2e check, the pattern of `gate.base.fail_to_pass`. A tree that cannot be made is `unreachable`."""
+    base, top, app = checkout_head(root), _projects_root(project, root), app_of(project)
+    if not base or not top:
+        return UNREACHABLE, "no scratch tree: the checkout %s has no head or is not under a projects root" % root, ""
+    key = "onbase-%s-%s" % (app[:24], base[:10])
+    tree = os.path.join(top, ".worktrees", key, str(project).rstrip("/").split("/")[-1])
+    try:
+        _git_out(root, "worktree", "remove", "--force", tree)
+        shutil.rmtree(os.path.dirname(tree), ignore_errors=True)
+        os.makedirs(os.path.dirname(tree), exist_ok=True)
+        if _git_out(root, "worktree", "add", "--detach", tree, base) is None:
+            return UNREACHABLE, "no scratch tree: git worktree add %s failed" % tree, ""
+        installed = _serverkit.sk_call("install_deps", {"app": app, "worktree": key, "timeout": STEP_TIMEOUT_S}, timeout=STEP_TIMEOUT_S + 100)
+        if not isinstance(installed, dict) or installed.get("exit_code") != 0:
+            return UNREACHABLE, "the scratch tree's dependencies were not installed", ""
+        return run_steps(steps, app, key, timeout=timeout)
+    finally:
+        _git_out(root, "worktree", "remove", "--force", tree)
+        _serverkit.sk_call("remove_room_tree", {"app": app, "worktree": key}, timeout=300)
+        shutil.rmtree(os.path.dirname(tree), ignore_errors=True)
+        _git_out(root, "worktree", "prune")
+
+
+def red_on_base(project, cmd, root=""):
     """(state, line) of `cmd` on the dispatch base: `red` (failed AND reported a test: what a check of an existing
-    test must do), `green` (it proves nothing), `unmeasured` (ran but proved nothing, or was refused) or
-    `unreachable`."""
+    test must do), `green` (it proves nothing), `unmeasured` (ran but proved nothing) or `unreachable` (no answer, or refused
+    for want of a tree). A plan that needs a tree (`needs_tree`) runs in a scratch tree of `root` (`run_in_scratch_tree`); with no `root` it is
+    `unreachable`, never a run sk-run refuses."""
     steps, why = _plan.plan_check(cmd)
     if not steps:
         return UNMEASURED, why
-    state, line, said = run_steps(steps, app_of(project))
+    if needs_tree(project, steps):
+        if not root:
+            return UNREACHABLE, "a component's e2e check runs in a tree and no checkout was named"
+        state, line, said = run_in_scratch_tree(project, root, steps)
+    else:
+        state, line, said = run_steps(steps, app_of(project))
     if state == GREEN:
         return GREEN, _i18n.t("onbase.green_on_base")
     if state == RED and not _result.shape(said)["counts"]["reported"]:
@@ -298,7 +346,12 @@ def run_job(key, jobs=None):
     spec = _job.job_read(jobs, key).get("spec") or {}
     steps, why = _plan.plan_check(spec.get("cmd") or "")
     head = checkout_head(spec["root"]) if spec.get("root") else ""
-    if steps and head and spec.get("base") and head != spec["base"]:
+    if spec.get("kind") == RED_JOB:
+        # the readiness run of a check that needs a tree (`needs_tree`): `red_on_base` in a scratch tree, kept like an inline answer
+        state, line = red_on_base(spec.get("project") or "", spec.get("cmd") or "", spec.get("root") or "")
+        seen = {"state": state, "line": str(line)[:200], "holds": False, "at": time.time(), "base": (head or str(spec.get("base") or ""))[:12],
+                "cmd": str(spec.get("cmd") or "")[:160]}
+    elif steps and head and spec.get("base") and head != spec["base"]:
         # The run measures the checkout, not a commit: the base moved since the tick asked. Its answer would be about another head,
         # so it is stored as `stale` and keyed to the head the checkout is on; the next tick asks about that head under its own key.
         seen = {"state": STALE, "line": "the checkout moved from %s to %s before the measurement ran" % (str(spec["base"])[:8], head[:8]),
@@ -384,13 +437,30 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     # `once` (`lifecycle.who_fixes`): a check that ran and proved nothing (`unmeasured`) is not run again on the same base head and command - 2,336 base runs
     # a week went to ~30 dead stages re-measured every RETRY_S; only an unreachable ServerKit is asked again
     retry = (UNREACHABLE,) if once and not suite else (UNMEASURED, UNREACHABLE)
+    if seen.get("state") == UNMEASURED and _measure.tree_refusal(seen.get("line")):
+        seen = {}                                          # a refusal for want of a tree kept by an older rig: nothing was measured, ask again
     if not seen.get("state") or (seen["state"] in retry and time.time() - seen.get("at", 0) > RETRY_S):
         if not run or not base or (suite and _SUITE_LEFT[0] is not None and _SUITE_LEFT[0] <= 0):
             return "", "", kind
-        if suite and _SUITE_LEFT[0] is not None:
-            _SUITE_LEFT[0] -= 1
-        state, line = suite_on_base(project, cmd) if suite else red_on_base(project, cmd)
-        seen = {"state": state, "line": line, "at": time.time(), "base": base[:12], "cmd": cmd[:160]}
+        if not suite and jobs and needs_tree(project, _plan.plan_check(cmd)[0]):
+            # a component's e2e check runs in a scratch tree: build, bundles and a browser do not fit the dispatcher's tick - it runs as a job
+            # (`measurejob`), the task waits as "measuring", and a later tick reads the answer into the cache under the same key
+            jstate, record = _job.job_ensure(jobs, _job.job_key(project, base, cmd, RED_JOB), {"kind": RED_JOB, "project": project, "cmd": cmd,
+                                             "base": base, "root": root}, launch=launch or _job.job_start_unit, usable=lambda result: not _needs_run(result))
+            if jstate in ("running", "started"):
+                age = int(time.time() - float(record.get("started") or time.time()))
+                return "check_measuring_on_base", ("its check is being run on the base in a scratch tree (started %d min ago, `%s`): the task waits "
+                                                   "for the result, no room is opened" % (max(0, age // 60), " ".join(cmd.split())[:100])), ""
+            if jstate != "done":
+                return "", "", kind                        # the job could not run or left nothing twice: the rig's fault, holds nothing
+            got = record.get("result") or {}
+            seen = {"state": got.get("state") or UNREACHABLE, "line": str(got.get("line") or ""), "at": float(got.get("at") or time.time()),
+                    "base": base[:12], "cmd": cmd[:160]}
+        else:
+            if suite and _SUITE_LEFT[0] is not None:
+                _SUITE_LEFT[0] -= 1
+            state, line = suite_on_base(project, cmd) if suite else red_on_base(project, cmd, root)
+            seen = {"state": state, "line": line, "at": time.time(), "base": base[:12], "cmd": cmd[:160]}
         if cache is not None:
             cache[key] = seen
     if suite:
@@ -408,5 +478,5 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     return "", "", _measure.CLASS_EXISTING
 
 
-__all__ = ['GREEN', 'PHP', 'RED', 'UNMEASURED', 'UNREACHABLE', 'app_of', 'checkout_head', 'base_broken', 'recheck_broken', 'dispatch_verdict', 'failures_on_base', 'red_on_base',
+__all__ = ['RED_JOB', 'needs_tree', 'run_in_scratch_tree', 'GREEN', 'PHP', 'RED', 'UNMEASURED', 'UNREACHABLE', 'app_of', 'checkout_head', 'base_broken', 'recheck_broken', 'dispatch_verdict', 'failures_on_base', 'red_on_base',
            'red_only_where_base_is_red', 'limit_suite_runs', 'measure_on_base', 'measured_line_on_base', 'run_job', 'run_steps', 'suite_on_base']
