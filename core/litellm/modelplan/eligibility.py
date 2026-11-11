@@ -389,8 +389,9 @@ def capability_barred(item, name, pol):
 def lane_pool(name, models, pol):
     """The rows lane `name` may draw on at all. Paid ROWS (`quota.row_paid`: a paid account's row above price class free) only on a lane whose role lets paid stand (`paid: any | tail`): a
     subscription's shared budget must not be spent on streaming work (see the comment in main)."""
-    if _scoring.role(name, pol)["paid"] == "no" and _quota.paid_accounts(pol):
-        return [m for m in models if not _quota.row_paid(m, pol)]
+    paid = _quota.paid_accounts(pol) if _scoring.role(name, pol)["paid"] == "no" else None
+    if paid:
+        return [m for m in models if not _quota.row_paid(m, pol, paid)]
     return list(models)
 
 __all__ = ['absent_providers', 'capability_barred', 'denied', 'eligible', 'is_fim_only', 'lane_pool', 'over_request_cap', 'size_evidence_applies', 'tools_direct_shown', 'tools_shown', 'unfit_reason', 'why_not_in_lane', 'wrong_modality']

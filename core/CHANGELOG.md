@@ -3,6 +3,26 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-11 — lane pools, the written lane order, the paid switch and a ceiling's reset have one owner each
+
+Measured 2026-11-10/11 on the reference gateway: the live policy holds `lanes:` and no `paid:` block, so the tools that read the raw block
+(`model-catalog`, `model-advise`, `policy-drift`, `provider-audit`, `model-daily-cap`, `provider-discover`, `provider-apply`'s lead order, `model-setup`)
+saw no paid account at all, while the planner (which normalises the policy) saw four; usage.json `lead.queue` listed the policy's first lead provider while
+the written `lead` head was another model; the rig kept seven lists of lane names of its own.
+
+* `lane_policy.paid_accounts(pol)` / `paid_switches(pol)`: the one reading of the owner's paid switch, `lanes:` included; every core reader calls it (the
+  block's two writers excepted). A reading is kept per policy text (1.2 ms a reading of the live `lanes:`, about 90 us kept).
+* `lane_roles.POOLS` / `pools()`: what a lane is for (`work`, `start`, `escalation`, `resolver`, `presiding`, `review`, `static_review`, `paid_rung`,
+  `last_resort`, and from the role fields `agent_review`, `loop`, `client`, `paid`, `paid_by_design`), published in guard.json `lane_roles.pools` with each
+  lane's `paid`, `paid_by_design`, `steps`, `few_calls` and `pools`. `lead` is `paid: any` (its marked providers' priced rows lead it, as they did).
+* guard.json `lane_order` (`model-plan`, after each config write): each lane's links as written, head first; usage.json `lead.queue` and
+  `last_chance.queue` list the providers in that order (`place`), then a marked provider with nothing written.
+* providers-state.json `providers.<id>.money_ceiling`: `{usd, resets_at, reset_label, day_zone}`, the end of the provider's own day (`day_window`).
+* Latency and cache share read the store key alone (one run of each writer keyed every proven row: latency 39 of 39); outcomes keep the route cell, whose
+  30-day window still holds 83 `code` rooms of one route against 2 under its store key.
+* Tests: `tests/lane-pools-published.py` (with the ratchets: 12 literal lane pools left in core modules, may only fall; no raw `paid:` reader),
+  `tests/store-keys-identity.py`.
+
 ## 2026-11-10 — the catalogue says who each row is and what it costs
 
 A reader with no gateway module (the rig's panel host: `identity` needs the rating matcher, which reads the gateway's stores) kept its own copy of the

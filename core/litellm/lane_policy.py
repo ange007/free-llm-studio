@@ -210,12 +210,27 @@ def paid_switches(pol):
     lanes = lanes_of(pol)
     if not lanes:
         return out
+    # The answer of one policy text under one registry view is kept: the planner asks it for every row it weighs (measured 2026-11-11 on one gateway, 1.2 ms
+    # a reading of the live `lanes:`, some ten thousand readings a run). The key is the two blocks' content, so a policy changed in place is read again.
+    try:
+        key = (id(provider_map.load()), repr(pol.get("paid")), repr(pol.get("lanes")))
+    except Exception:                                             # noqa: BLE001 - no registry view: read it every time
+        key = None
+    if key is not None and key in _SWITCHES:
+        return dict(_SWITCHES[key])
     named = set()
     for basket in lanes:
         named |= {basket} | provider_map.account_names(basket)       # either spelling of an account `lanes:` names
     out = {b: v for b, v in out.items() if b not in named}
     out.update({basket: setting(pol, basket, "paid") != "off" for basket in sorted(lanes)})
+    if key is not None:
+        if len(_SWITCHES) >= 32:
+            _SWITCHES.clear()
+        _SWITCHES[key] = dict(out)
     return out
+
+
+_SWITCHES = {}
 
 
 def paid_accounts(pol):
