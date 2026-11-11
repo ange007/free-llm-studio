@@ -144,3 +144,13 @@ cloudflare put in quota-replan's waiting list with its return time past, through
 `due back: cloudflare` at 18:05:16, `one planner run for quota-replan (lanes: all): exit 0 in 82 s`, `Proxy restart: ok` and done at 18:06:38,
 91 s from the pass's start; quota-replan dropped the row and recorded `last_replan` itself. `model-plan --check` clean, litellm ready, `lane`
 and `code` answer after it.
+
+## Progress 2026-11-11 (s3 measurement running; decide 2026-11-18)
+Installed (7ff5c618, 22015fba): `litellm-health-test.service` on 104 (127.0.0.1:4001, no database, no callbacks, ~0.85 GB, 55 of 162 rows health-checked, interval
+3600 s), `litellm-health-test-record.timer` (every 3720 s) and the tool `litellm-health-test` (`config`, `record`, `drill`, `report`); the register row is in
+`docs/OPERATOR.md` section 8. Records: `/var/lib/litellm-health-test/records.jsonl`, `daily.json` (`switch` = the rule). First cycle (55 checks): 19 down
+(Gemini and Orcarouter allowances spent, Ollama off, NIM 410s, Vercel 402), 26 rows with live evidence in the window, 0 wrong drops, 0 misses; model-health 3 misses.
+Already visible: Groq's 72 health calls a day are 7.2% of its 1000/day allowance and llm7's 48 are 4.0%, so the 5% rule would fail on Groq at this list size.
+Drill (the one forced dead head, test gateway only): arbiter's head (hetzner Qwen3.8-27B) given a bad key was called down 107 s after the unit started (inside one
+interval) and 6 of 6 lane calls went to the next row (NIM step-5-preview), none to the dead head. It tested a check at start-up, not a deployment that dies
+mid-interval; the test gateway cannot reload its config without a restart.
