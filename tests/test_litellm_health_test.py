@@ -84,3 +84,25 @@ def test_rig_ship_puts_the_tool_and_its_units_on_the_gateway():
     assert targets("litellm/litellm-health-test") == [("104", "/usr/local/bin/litellm-health-test")]
     for unit in ("litellm-health-test.service", "litellm-health-test-record.service", "litellm-health-test-record.timer"):
         assert targets("systemd/" + unit) == [("104", "/etc/systemd/system/" + unit)]
+
+
+def test_a_drill_under_way_survives_the_units_restart_and_ends_with_it(monkeypatch, tmp_path):
+    """The unit's ExecStartPre writes the config on every start and a drill restarts the unit: the spoiled head must still be there after it."""
+    written = []
+    monkeypatch.setattr(lht, "STATE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(lht, "TEST_CONFIG", str(tmp_path / "config.healthtest.yaml"))
+    monkeypatch.setattr(lht.gateway_store, "load_config", lambda path=None: live())
+    monkeypatch.setattr(lht.gateway_store, "write_config", lambda cfg, why, **kw: written.append(cfg))
+    monkeypatch.setattr(lht.os, "chmod", lambda *a: None)
+
+    def spoiled():
+        return [r["model_name"] for r in written[-1]["model_list"] if r["litellm_params"]["api_key"] == lht.DEAD_KEY]
+
+    lht.write_test_config()
+    assert spoiled() == []
+    lht.fs.write_json(lht.STATE, {"drill": {"active": True, "lane": "review"}})
+    lht.write_test_config()
+    assert spoiled() == ["review"]
+    lht.fs.write_json(lht.STATE, {"drill": {"active": False, "lane": "review"}})
+    lht.write_test_config()
+    assert spoiled() == []

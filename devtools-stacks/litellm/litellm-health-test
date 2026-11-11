@@ -120,6 +120,11 @@ def build(cfg, interval=INTERVAL, dead=None):
 
 
 def write_test_config(dead=None):
+    """The test config, from what the live proxy serves. `dead` names a lane whose head gets a bad key; left out, a drill that is under way (state.json)
+    still holds: the unit's ExecStartPre writes this on every start, and a drill restarts the unit."""
+    if dead is None:
+        drill_now = (fs.read_json(STATE, default={}) or {}).get("drill") or {}
+        dead = drill_now.get("lane") if drill_now.get("active") else None
     source = gateway_store.load_config(gateway_store.serving_path())
     cfg, dead_model = build(source, dead=dead)
     gateway_store.write_config(cfg, "health test config", path=TEST_CONFIG, before={}, backup=".prev")
@@ -260,8 +265,8 @@ def record(now=None):
     os.makedirs(STATE_DIR, exist_ok=True)
     seen = endpoints()
     if seen is None:
-        print("the test gateway has no finished health cycle to read (down, or still on its first)")
-        return 1
+        print("the test gateway has no finished health cycle to read (down, restarting, or still on its first): nothing recorded")
+        return 0                                                    # a measurement that misses a cycle is not a failure anybody is told about
     state = fs.read_json(STATE, default={}) or {}
     since = float(state.get("last") or now - INTERVAL)
     # One snapshot per cycle: the gateway re-checks every INTERVAL; a signature that has not changed and was taken less than an interval ago is the
@@ -398,10 +403,22 @@ def systemctl(*args):
     return subprocess.run(["systemctl"] + list(args), capture_output=True, text=True, timeout=120)
 
 
+def pick_lane():
+    """The first lane (by name) whose head is healthy now and has a key to spoil: a head that is down already proves nothing."""
+    cfg = gateway_store.load_config(TEST_CONFIG)
+    up = {e["id"] for e in (endpoints() or []) if e["up"]}
+    for lane in sorted(gateway_store.lane_names(cfg)):
+        chain, _ = gateway_store.lane_chain(cfg, lane)
+        if chain and (chain[0].get("model_info") or {}).get("id") in up and (chain[0].get("litellm_params") or {}).get("api_key"):
+            return lane
+    raise SystemExit("no lane has a healthy head with a key: nothing to spoil")
+
+
 def drill(lane):
     """A lane head with a bad key, on the test gateway only: write that config, restart the test unit, time how long the gateway takes to call the head
     down, then send the lane a few tiny requests and see which deployment answers. The live gateway is not touched; the normal config is put back."""
     os.makedirs(STATE_DIR, exist_ok=True)
+    lane = lane or pick_lane()
     started = time.time()
     dead_model = write_test_config(dead=lane)
     dead_id = (gateway_store.lane_chain(gateway_store.load_config(TEST_CONFIG), lane)[0][0].get("model_info") or {}).get("id")
@@ -413,7 +430,7 @@ def drill(lane):
         systemctl("restart", "litellm-health-test.service")
         up = wait_for(lambda: call("/health/liveliness", timeout=5)[0] == 200, 240, 5)
         result["gateway_up_s"] = round(time.time() - started, 1) if up else None
-        down = wait_for(lambda: next((e for e in (endpoints() or []) if e["id"] == dead_id and not e["up"]), None), INTERVAL, 15)
+        down = wait_for(lambda: next((e for e in (endpoints() or []) if e["id"] == dead_id and not e["up"]), None), min(INTERVAL, 900), 15)
         result["called_down_s"] = round(time.time() - started, 1) if down else None
         result["error"] = down["error"] if down else None
         ids = {dead_id}
@@ -425,15 +442,15 @@ def drill(lane):
         result["lane_calls"] = served
         result["calls_to_dead_head"] = sum(1 for s in served if s["id"] in ids)
         result["calls_ok"] = sum(1 for s in served if s["status"] == 200)
-        result["left_the_lane"] = bool(down) and result["calls_to_dead_head"] == 0
+        result["left_the_lane"] = bool(down) and result["calls_to_dead_head"] == 0 and result["calls_ok"] > 0
     finally:
-        write_test_config()
-        systemctl("restart", "litellm-health-test.service")
         state = fs.read_json(STATE, default={}) or {}
         result["finished"] = int(time.time())
         state["drill"] = dict(result, active=False)
         state.pop("signature", None)                                # the restored gateway's first cycle is a new snapshot
         fs.write_json(STATE, state)
+        write_test_config()                                         # the drill is over: the normal config
+        systemctl("restart", "litellm-health-test.service")
     print(json.dumps(result, indent=1))
     return 0 if result["left_the_lane"] else 1
 
@@ -445,7 +462,7 @@ def main(argv=None):
     cfg.add_argument("--dead", default=None, help="a lane whose head gets a bad key")
     sub.add_parser("record")
     one = sub.add_parser("drill")
-    one.add_argument("lane", nargs="?", default="code")
+    one.add_argument("lane", nargs="?", default=None, help="default: the first lane whose head is healthy now")
     sub.add_parser("report")
     args = parser.parse_args(argv)
     if args.cmd == "config":
