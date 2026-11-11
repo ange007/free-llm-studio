@@ -174,12 +174,11 @@ def _legacy(pol):
                 return "tail"
             if open_all or lane in tiers:
                 return "any"
-            return "any" if have == "any" and lane in _BY_DESIGN else "no"
+            # A lane paid by design, and a lane whose priced rows the owner's own marks place (`lead`: the `lanes:` setting `strong_last`,
+            # `modelplan.marked.plan_lead`), were never the lists' to restrict: neither names them, and their role stands.
+            return "any" if have == "any" else "no"
         rules["paid"] = paid
     return rules
-
-
-_BY_DESIGN = {lane for lane, spec in ROLES.items() if spec.get("paid_by_design")}
 
 
 def _count(value):
