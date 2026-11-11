@@ -101,6 +101,31 @@ Where things are:
 - Apply: every agent brief that touches a decision has that first step; human-language words are never logic (codes in
   one place, words only in i18n).
 
+### The last questions with two answers have one owner each (audit 2026-11-11)
+- Rule: each of these is answered in ONE place, and a ratchet in `tests/test_one_place_rules_2026_11_11.py` fails a copy:
+  - **Which lanes play which role** (the sideways peers of a room, the review pool and rotation, the panel's main lanes, the client lanes, the strong plan's
+    lanes, the Telegram menu, and the single lanes `strong`, `plan-paid`, `last-chance`, `lead`, `review-static`, `code`, `reasoning` by role):
+    `rigcore.common.laneroles` - `lanes(role)` reads the core's published `guard.json` `lane_roles` where the core publishes the role (`client`, and
+    `panel_main` = loop lanes plus client lanes), else its `FALLBACK` list. When the core publishes another role, its row in `PUBLISHED` is the one-line
+    switch. No other rigcore module writes a list of lane names (old names such as `PEER_LANES`, `REVIEW_POOL`, `MAIN_TIERS`, `CLIENT_LANES` are aliases).
+  - **Which deployments a lane reaches**: the running gateway (`gateway.lane_deployments` / `gateway.model_info`, a 30-60 s cache), the same reading as
+    `ladder.lane_is_free`; the dispatcher (`laneread.lane_entries`) and the panel (`stores.gateway_deployments`: lane heads, deployments, client names)
+    read the MEGA-mirrored `config.yaml` only when the gateway does not answer, and say so. The fallback ORDER (`router_settings.fallbacks`) is still read
+    from the mirror (the gateway does not list it). A link's service is `provider_map`'s answer or `?`, never the first word of its route.
+  - **Does a call on this row cost**: a `gateway.litellm_tiers` row's flag is `costs` (price class not `free`); the core's `paid_row` (a paid account and
+    not free) is another question, and the rig no longer calls its flag `paid`.
+  - **Which branch is the base**: `rigcore.common.basebranch` for the changelog (`changelog_branch`: the base, HEAD only for a tree on no branch), the
+    splitter's `working_branch`, the room preflight and `rig_origin.py`'s local side.
+  - **Is a project a library**: `projectkind.in_library_tree` / `LIBRARY_ROOTS` (the tuple lives in `packspec`, the one file the app host loads too; proj-test reads
+    `packspec.LIBRARY_ROOTS`).
+  - **Which tests a project runs**: the toolchain packs - `packspec.php_runners` (artisan, phpunit), `packspec.package` (package.json), `packspec.runners_of`
+    (the built-in runners its packs name), `packspec.test_runner`; the scout and `common.measure` ask these, never the marker files themselves.
+  - **A clock the panel shares with the core** (`provider_state.LIMIT_AGE_D` = core `lane_policy.LEARNED_DAYS`) is held equal by the same test until the
+    core publishes it.
+- Panel wording: the money-ceiling hint names the provider's own day (`allowances[].day_label` / `resets_at`), not 00:00 UTC; the dashboard's
+  services table labels `free` / `paid` as the ACCOUNT's (`free_providers`), never a model's price class.
+- Why: owner, 2026-11-11: close every "decided in more than one place" item of the audit, one batch.
+
 ### A library merge is proven on its consumers; unknown holds (`consumer_checks`, 2026-10-26)
 - Rule: a branch that changes a library (`libs/*`, `components/*`) merges only when the consumers named by the generated shared map
   (`shared-map.json`, never a list in code) pass their unit and type suites (a composer edge: the app's `tests`) WITH THE LIBRARY AT THE
@@ -144,7 +169,8 @@ Where things are:
   a place), never a clock. A module that needs the value keeps its own name only as an alias (`cause.LOOK_GRACE_S = _waits.LOOK_GRACE_S`) or reads the entry as the default of an
   environment override; it never writes the number again. A change that adds or moves a cause of "what next" names, in its task file, the clocks it retires or says "none".
 - Check: `tests/test_waits_registry_2026_10_23.py` (a) answers, for every end a room can have and every action `decide_end` can produce, what the dispatcher's hold logic says: "" or one
-  named hold code, and a week later no clocked hold is left; (b) lists every time constant (`*_H`, `*_S`, `*_MIN`, `*_SECONDS`, `*_HOURS`, `*_MINUTES`) of `rigcore/` and `host-scripts/` with the
+  named hold code, and a week later no clocked hold is left; (b) lists every time constant (`*_H`, `*_S`, `*_MIN`, `*_SECONDS`, `*_HOURS`, `*_MINUTES`, and since 2026-11-11 `*_D`, `*_DAYS`, `*_MS`,
+  `*_TTL`, `*_AGE`) of `rigcore/`, `host-scripts/` and `app-host-scripts/` with the
   inventory row it belongs to (`docs/research/2026-10-22-every-rule-that-decides-when-work-happens.md`) and a verdict keep / fold / delete: a new constant that is not there fails, and so does an
   entry whose constant is gone; (c) pins the number each moved reader had before the move. Adding a clock: put it in `waits.py` with its kind and reason (the test checks `TABLE`).
 - Why: owner, 2026-10-22, on the 24 h cool-off that outlived the ladder: a "when" rule was a constant plus a branch in whichever module used it, so every new owner of "what next" added its own

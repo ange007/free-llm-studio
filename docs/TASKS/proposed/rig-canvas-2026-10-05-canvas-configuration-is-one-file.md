@@ -112,3 +112,15 @@ runs the three config writers only: the LLM profiles (`oh-apply-config` step 3) 
 (they patch live settings in place; a check is a second copy of each patch's anchor logic, not a mechanical addition); `rigcore/common/backend.py` and its 9 callers
 (not a mechanical move: the callers read the backend switch's answer, so each needs its own look); s3 upstream labels; `rigcore.dispatch.TOOL_PROFILES`;
 acceptance (4) and (5).
+
+## Progress (2026-11-11)
+
+**Done:** `oh-suffix-patch.py --check` (the comparison it already made, without the PATCH) and `oh-workspace-skill --check` (renders the template and the
+on-demand section files, compares, writes nothing, skips the snapshot refresh) exist, and `canvas-apply --check` runs both after the hooks (`CHECKED`; a step
+is found beside canvas-apply or in /usr/local/lib, a shell script runs under bash). No canvas restart is needed: both only read the settings and the files.
+
+**Still left, with the reason:** `oh-skills-snapshot-patch.py` has no faithful check - the stored snapshot is the server's own rendering (front matter
+dropped, on-demand sections as pointers): measured 2026-11-11 on CT 109, 28 of 31 stored skills equal their file body, `00-defaults` (5110 B against a
+6174 B body), `01-workspace` (4247 / 5405) and `self-infrastructure` (6972 / 6976) do not, so a check would repeat the server's logic. `oh-topology-skill`
+is in rig-ship's NOT_LIVE list and absent on CT 109 (`/usr/local/bin/oh-topology-skill`: no such file), so `oh-apply-config` step 4b1b is a silent no-op
+there (`|| true`); shipping it is its own change. `rigcore/common/backend.py` and its callers: 19 modules, not mechanical (as before).
