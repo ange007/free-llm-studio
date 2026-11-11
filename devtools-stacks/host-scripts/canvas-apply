@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Make the live canvas match /etc/openhands/canvas.json, or say what differs.
 
-    canvas-apply --check   read-only: compare the canvas's LLM profiles, MCP servers, agent profiles, worker profiles and the project/sub-agent hooks
-                           with what the repo declares; exit 1 when any differ
+    canvas-apply --check   read-only: compare the canvas's LLM profiles, MCP servers, agent profiles, worker profiles, the project/sub-agent hooks,
+                           the stored system-message suffix and the rendered workspace skill with what the repo declares; exit 1 when any differ
     canvas-apply           write: apply the MCP servers, then the agent profiles, then the worker profiles (the order their references need)
 
 It is the one front door over the three writers that read canvas.json (rig-canvas-2026-10-05-canvas-configuration-is-one-file) and is the
@@ -19,7 +19,10 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 CANVAS_CONF = os.environ.get("CANVAS_CONF", "/etc/openhands/canvas.json")
 STEPS = ("canvas-mcp-servers", "canvas-agent-profiles", "canvas-worker-profiles")
-CHECKED = ("canvas-llm-profiles", "canvas-mcp-servers", "canvas-agent-profiles", "canvas-worker-profiles", "oh-hooks-apply")   # what `--check` compares, in order
+CHECKED = ("canvas-llm-profiles", "canvas-mcp-servers", "canvas-agent-profiles", "canvas-worker-profiles", "oh-hooks-apply",
+           "oh-suffix-patch.py", "oh-workspace-skill")      # what `--check` compares, in order
+# Where a step is: beside this script (a checkout, /usr/local/bin), else the shared library directory (the suffix patch's install place).
+STEP_DIRS = (HERE, "/usr/local/lib")
 DIFF, FAIL = "[ ? ]", "[!!]"
 
 
@@ -29,10 +32,16 @@ def files_named(conf):
 
 
 def run_step(name, check):
-    """One writer -> (output lines, exit code). Found next to this script, so a checkout and /usr/local/bin both work."""
-    path = os.path.join(HERE, name)
-    done = subprocess.run([sys.executable, path] + (["--check"] if check else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          universal_newlines=True, timeout=900)
+    """One writer -> (output lines, exit code). Found next to this script, so a checkout and /usr/local/bin both work, else in /usr/local/lib;
+    a shell script runs under bash, everything else under this Python."""
+    path = next((os.path.join(d, name) for d in STEP_DIRS if os.path.isfile(os.path.join(d, name))), os.path.join(HERE, name))
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            shell = "bash" in handle.readline()
+    except OSError:
+        return ["  %s %s is not installed here" % (FAIL, name)], 1
+    done = subprocess.run((["bash", path] if shell else [sys.executable, path]) + (["--check"] if check else []), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, universal_newlines=True, timeout=900)
     return done.stdout.splitlines(), done.returncode
 
 

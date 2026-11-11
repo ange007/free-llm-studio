@@ -8,7 +8,10 @@
 #
 # Without this, handing the setup to someone else means handing them a rules file about kontrl and vicus.
 # Idempotent; refreshes the stored skills snapshot, which is what GUI conversations actually read.
+# `--check`: render and compare only - `[ ? ]` per file that differs, exit 1, nothing written (`canvas-apply --check` runs it).
 set -u
+CHECK=0
+[ "${1:-}" = "--check" ] && CHECK=1
 
 SCAN=/usr/local/lib/oh-workspace-scan.py
 TMPL=/usr/local/share/oh-skills/01-workspace.md.tmpl
@@ -26,8 +29,9 @@ docker cp "$SCAN" "$CONTAINER:/tmp/oh-workspace-scan.py" >/dev/null 2>&1 || {
 BLOCK=$(docker exec "$CONTAINER" python3 /tmp/oh-workspace-scan.py 2>/dev/null)
 [ -n "$BLOCK" ] || { echo "  [!!] the scanner returned nothing"; exit 1; }
 
-BLOCK="$BLOCK" TMPL="$TMPL" FILES="$FILES" PROMPTS="$PROMPTS" RIG_TOOLS="$RIG_TOOLS" python3 - <<'PY'
+BLOCK="$BLOCK" TMPL="$TMPL" FILES="$FILES" PROMPTS="$PROMPTS" RIG_TOOLS="$RIG_TOOLS" CHECK="$CHECK" python3 - <<'PY'
 import io, os, re
+check, differ = os.environ.get("CHECK") == "1", 0
 
 block = os.environ["BLOCK"]
 tmpl = io.open(os.environ["TMPL"], encoding="utf-8").read()
@@ -82,6 +86,10 @@ for path in os.environ["FILES"].split():
     if old == out:
         print("  [ok] no changes: %s" % path)
         continue
+    if check:
+        print("  [ ? ] %s is not what the template renders (%d -> %d B)" % (path, len(old), len(out)))
+        differ += 1
+        continue
     if old:
         io.open(path + ".bak-wsgen", "w", encoding="utf-8").write(old)
     io.open(path, "w", encoding="utf-8").write(out)
@@ -102,6 +110,10 @@ for name, text in (on_demand_sections.extract(out).items() if on_demand_sections
     if old == text:
         print("  [ok] no changes: %s" % target)
         continue
+    if check:
+        print("  [ ? ] %s is not the section the template renders (%d -> %d B)" % (target, len(old), len(text)))
+        differ += 1
+        continue
     os.makedirs(os.environ["PROMPTS"], exist_ok=True)
     owner = os.stat(os.path.dirname(os.environ["PROMPTS"]) or "/")
     io.open(target + ".tmp", "w", encoding="utf-8").write(text)
@@ -112,6 +124,9 @@ for name, text in (on_demand_sections.extract(out).items() if on_demand_sections
     print("  [->] %s (%d -> %d B)" % (target, len(old), len(text)))
 print("  examples: %s, %s | e2e: %s" % (p1, p2, e2e))
 print("  stack: %s" % stack_line)
+raise SystemExit(1 if differ else 0)
 PY
+RC=$?
+[ "$CHECK" = 1 ] && exit $RC
 
 [ -x /usr/local/lib/oh-skills-snapshot-patch.py ] && python3 /usr/local/lib/oh-skills-snapshot-patch.py

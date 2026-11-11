@@ -38,7 +38,7 @@ def test_check_passes_the_flag_to_every_writer_in_order_and_is_clean_when_none_d
     monkeypatch.setattr(apply, "run_step", lambda name, check: (calls.append((name, check)) or ["  [ok] fine"], 0))
     assert apply.main(["--check"]) == 0
     assert calls == [("canvas-llm-profiles", True), ("canvas-mcp-servers", True), ("canvas-agent-profiles", True),
-                     ("canvas-worker-profiles", True), ("oh-hooks-apply", True)]
+                     ("canvas-worker-profiles", True), ("oh-hooks-apply", True), ("oh-suffix-patch.py", True), ("oh-workspace-skill", True)]
     assert "0 difference(s), 0 failure(s)" in capsys.readouterr().out
 
 
@@ -185,4 +185,4 @@ def test_a_check_that_exits_one_for_a_difference_is_one_difference_and_no_failur
     assert "1 difference(s), 0 failure(s)" in capsys.readouterr().out
     monkeypatch.setattr(apply, "run_step", lambda name, check: (["  boom"], 1))
     assert apply.main(["--check"]) == 1
-    assert "5 failure(s)" in capsys.readouterr().out
+    assert "7 failure(s)" in capsys.readouterr().out

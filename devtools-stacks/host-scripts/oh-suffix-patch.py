@@ -14,6 +14,8 @@ The file on disk carries a placeholder, `{{DEFAULT_LANG_CLAUSE}}`, instead of a 
 `render()`, which fills it in from `/etc/rig.conf`'s `DEFAULT_LANG` on every push, empty by default
 (`rig-i18n-28`). The disk file itself is never rewritten, so this stays correct across a value the
 panel changes later without anyone re-running `oh-provision`.
+
+`--check`: the same comparison, read-only - `[ ? ]` and exit 1 when the stored suffix is not the rendered file (`canvas-apply --check` runs it).
 """
 import io
 import json
@@ -74,7 +76,7 @@ def detail(exc):
     return ""
 
 
-def main():
+def main(check=False):
     want = render(open(SRC, encoding="utf-8").read()).strip()
     rc = 0
     for name, url, method in BACKENDS:
@@ -89,6 +91,10 @@ def main():
         have = (ctx.get("system_message_suffix") or "").strip()
         if have == want:
             print("  [ok] %-6s the suffix is already current (%d B)" % (name, len(want)))
+            continue
+        if check:
+            print("  [ ? ] %-6s the stored suffix (%d B) is not %s rendered (%d B)" % (name, len(have), SRC, len(want)))
+            rc = 1
             continue
         ctx["system_message_suffix"] = want
         try:
@@ -107,4 +113,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(check="--check" in sys.argv[1:]))
