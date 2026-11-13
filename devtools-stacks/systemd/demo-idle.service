@@ -1,0 +1,7 @@
+[Unit]
+Description=demo-idle: sleep project apps when there is no active work
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/demo-idle

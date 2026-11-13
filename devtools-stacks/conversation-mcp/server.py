@@ -33,6 +33,9 @@ if os.environ.get("CANVAS_SESSION_KEY"):
 
 mcp = MCPServer("conversation")
 
+ACTIVE_CONVERSATION_STATUSES = {"running", "starting", "waiting_for_confirmation"}
+IDLE_CONVERSATION_STATUSES = {"idle"}
+
 
 def _running_conversation():
     """(id, error) of the conversation calling this tool, identified by being the one that is running."""
@@ -50,6 +53,63 @@ def _running_conversation():
     if not running:
         return None, "no conversation is running — I cannot tell which one to clean"
     return None, "%d conversations are running — I will not guess which one to clean" % len(running)
+
+
+def _all_conversations():
+    """Read every page from the Canvas search endpoint; a missing page is not an empty result."""
+    conversations = []
+    page_id = None
+    seen_pages = set()
+    for _ in range(200):
+        params = {"limit": 100}
+        if page_id:
+            params["page_id"] = page_id
+        response = CANVAS.get(CANVAS_URL + "/api/conversations/search", params=params, timeout=15)
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            raise ValueError("Canvas conversation search returned an invalid page")
+        conversations.extend(payload["items"])
+        next_page = payload.get("next_page_id")
+        if not next_page:
+            return conversations
+        next_page = str(next_page)
+        if next_page in seen_pages:
+            raise ValueError("Canvas conversation search repeated a page cursor")
+        seen_pages.add(next_page)
+        page_id = next_page
+    raise ValueError("Canvas conversation search exceeded the page limit")
+
+
+@mcp.tool()
+def active_conversations() -> dict:
+    """Return active and idle Canvas conversation identifiers and statuses, without titles or contents.
+
+    A failed or incomplete read is reported as unknown (`known: false`), never as an empty active list. Rig tasks
+    and their linked rooms remain available from rig-ops; this tool covers the Canvas conversations themselves.
+    """
+    try:
+        rows = _all_conversations()
+    except Exception as exc:                                      # noqa: BLE001 - unknown must remain visible
+        return {"ok": False, "known": False,
+                "error": "could not read Canvas activity: %s %s" % (type(exc).__name__, str(exc)[:100])}
+
+    conversations = []
+    for row in rows:
+        status = str((row or {}).get("execution_status") or "").lower()
+        if status not in ACTIVE_CONVERSATION_STATUSES | IDLE_CONVERSATION_STATUSES:
+            continue
+        cid = str((row or {}).get("id") or "")
+        if not cid:
+            return {"ok": False, "known": False,
+                    "error": "Canvas returned a conversation without an identifier"}
+        conversations.append({
+            "id": cid[:8],
+            "status": status,
+            "active": status in ACTIVE_CONVERSATION_STATUSES,
+            "updated_at": str((row or {}).get("updated_at") or ""),
+        })
+    return {"ok": True, "known": True, "count": len(conversations), "conversations": conversations}
 
 
 @mcp.tool()

@@ -608,7 +608,7 @@ act "daemon-reload" systemctl daemon-reload
 #
 # `model-guard`, the measurement the first two follow, is the core's and is already enabled by
 # install.sh - so only the rig half was missing.
-for t in shadow-snap shadow-mirror env-backup shared-map canvas-watch canvas-workspace-guard canvas-lane-follow \
+for t in shadow-snap shadow-mirror env-backup shared-map canvas-watch canvas-workspace-guard canvas-lane-follow demo-idle \
          room-outcome-audit model-watch-notify merge-crosscheck rig-failed-units; do
   [ -f "/etc/systemd/system/$t.timer" ] && act "timer $t" systemctl enable --now "$t.timer"
 done

@@ -484,8 +484,8 @@ POLL_PER_ACTIVE = float(_setting("POLL_PER_ACTIVE", "3"))
 POLL_IDLE = float(_setting("POLL_IDLE", "4"))
 POLL_DONE = float(_setting("POLL_DONE", "15"))
 # A room nothing moves (finished, errored, stuck, paused, deleting) is asked again after half the time it has been quiet, never sooner than POLL_DONE and never later than this:
-# 2026-10-21 the bridge read the events of ~15 such rooms every 15 s for days (9,877 "stopped at 4 pages" lines, one canvas request per page). A webhook still wakes a room at once.
-POLL_SETTLED_CAP = float(_setting("POLL_SETTLED_CAP", "180"))
+# 2026-10-21 the bridge read the events of ~15 such rooms every 15 s for days (9,877 "stopped at 4 pages" lines, one canvas request per page). On 2026-11-13, 44 of 44 bound conversations were settled and none active; the bridge made 23,862 Canvas HTTP requests in 30 minutes, mostly from its polling client. Increase the fallback poll cap to 15 minutes; the Canvas webhook still wakes a room immediately when it changes.
+POLL_SETTLED_CAP = float(_setting("POLL_SETTLED_CAP", "900"))
 QUIET_SECONDS = float(_setting("POLL_QUIET_SECONDS", "300"))
 ASK_BUTTONS = _setting("ASK_BUTTONS", "on").lower() != "off"
 # How long to wait for a person when the agent gave a recommendation but named no deadline.

@@ -76,11 +76,11 @@ for f in /usr/local/bin/oh-apply-config /usr/local/bin/oh-verify-infra \
          /usr/local/bin/canvas-agent-profiles \
          /usr/local/lib/oh-skills-snapshot-patch.py /usr/local/bin/oh-provision \
          /usr/local/bin/oh-workspace-skill /usr/local/lib/oh-workspace-scan.py \
-         /usr/local/bin/site-watch /usr/local/bin/stacks-backup \
+         /usr/local/bin/site-watch /usr/local/bin/project-shapes /usr/local/bin/stacks-backup \
          /usr/local/bin/review-server \
          /usr/local/bin/model-watch-notify /usr/local/bin/canvas-lane-follow \
          /usr/local/bin/room-outcome-audit \
-         /usr/local/bin/canvas-watch /usr/local/bin/canvas-workspace-guard \
+         /usr/local/bin/canvas-watch /usr/local/bin/canvas-workspace-guard /usr/local/bin/demo-idle \
          /usr/local/lib/free-llm/room_keys.py \
          /etc/rig.conf /etc/site-watch.conf.example \
          /usr/local/bin/stack-update.sh \
@@ -130,6 +130,7 @@ for f in \
          /etc/systemd/system/stacks-backup.{service,timer} \
          /etc/systemd/system/stack-update.{service,timer} \
          /etc/systemd/system/canvas-watch.{service,timer} /etc/systemd/system/canvas-workspace-guard.{service,timer} \
+         /etc/systemd/system/demo-idle.{service,timer} \
          /etc/systemd/system/canvas-lane-follow.{service,timer} \
          /etc/systemd/system/room-outcome-audit.{service,timer} \
          /etc/systemd/system/model-watch-notify.{service,timer} \

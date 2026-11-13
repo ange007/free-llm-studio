@@ -53,6 +53,8 @@ DEPLOY_KINDS = ("php", "static")
 # The short names `sk-run:82-90` maps to container images, and what each implies about the project.
 # Adding a version there is one line; this table follows it by prefix rather than by enumeration.
 TOOLCHAIN_IMPLIES = (("php", "php"), ("node", "js"))
+IDLE_MANAGED_FILE = "idle-managed"
+IDLE_MANAGED_KIND = "idle-managed"
 
 # What ServerKit serves is not a fact about the source, and this host cannot see it: the rule is `sk-run`'s
 # gate on the app host, over `/opt/stacks`, which is not mounted here. So the host that knows is asked -
@@ -191,6 +193,11 @@ def toolchain_kinds(path):
     return [kind for prefix, kind in TOOLCHAIN_IMPLIES if name.startswith(prefix)]
 
 
+def idle_managed(path):
+    """True only when the project opts its own tree into automatic app sleep/wake."""
+    return any(os.path.isfile(os.path.join(path, rig_dir, IDLE_MANAGED_FILE)) for rig_dir in RIG_DIRS)
+
+
 def shape_of(path):
     """php / js / e2e, from the files that decide it."""
     kinds = []
@@ -209,6 +216,8 @@ def shape_of(path):
     # package.json at all - a static site is exactly that - and it still has to be published.
     if declaration(path) is not None:
         kinds.append("deploy")
+    if idle_managed(path):
+        kinds.append(IDLE_MANAGED_KIND)
     return kinds
 
 

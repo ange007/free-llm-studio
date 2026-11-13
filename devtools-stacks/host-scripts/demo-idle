@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Sleep and wake explicitly opted-in Docker apps based on ServerKit and rig activity.
+
+An app is eligible only when its source project has an idle-managed marker and ServerKit reports that
+exact app as served by that project. Unknown input is never evidence of idleness. A conversation
+without a project keeps every eligible app awake.
+"""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, "/usr/local/lib/free-llm")
+import rigconf
+from rigcore import canvas as _canvas
+import rigcore.common.config as _config
+import rigcore.common.filestore as _fs
+import rigcore.common.holds as _holds
+import rigcore.common.places as _places
+import rigcore.common.settings as _settings
+import rigcore.serverkit as _serverkit
+
+STATE_FILE = "/var/lib/rig-demo-idle.json"
+PIN_FILE = "/var/lib/rig-demo-pin.json"
+RIG_STATE = "/var/lib/rig-state/state.json"
+ACTIVE_PREFIXES = ("working/", "queued/", "reviewing/")
+ACTIVE_STATUSES = set(_places.AWAKE_STATES)
+IDLE_MANAGED_KIND = "idle-managed"
+SHAPES_FILE = rigconf.bridge_dir("data", "project-shapes.json")
+
+
+def read_json(path, default=None):
+    """(value, known): only a missing optional file has a safe default."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle), True
+    except FileNotFoundError:
+        return ({} if default is None else default), True
+    except (OSError, ValueError):
+        return default, False
+
+
+def active_projects(snapshot):
+    """Projects with an open task; a malformed snapshot is unknown, not idle."""
+    tasks = snapshot.get("tasks") if isinstance(snapshot, dict) else None
+    if not isinstance(tasks, dict):
+        return set(), set(), False
+    known, active = set(), set()
+    for task in tasks.values():
+        if not isinstance(task, dict):
+            return known, active, False
+        project = str(task.get("project") or "").strip()
+        if project:
+            known.add(project)
+            state = str(task.get("state") or "")
+            if any(state.startswith(prefix) for prefix in ACTIVE_PREFIXES):
+                active.add(project)
+    return known, active, bool(known)
+
+
+def conversation_projects(rows):
+    """(projects, global_activity, known); unknown project on an active room keeps all apps awake."""
+    projects, global_activity = set(), False
+    if not isinstance(rows, list):
+        return projects, global_activity, False
+    for row in rows:
+        if not isinstance(row, dict):
+            return projects, global_activity, False
+        if str(row.get("execution_status") or "").lower() not in ACTIVE_STATUSES:
+            continue
+        tags = row.get("tags") if isinstance(row.get("tags"), dict) else {}
+        found = tags.get("projects") or tags.get("project")
+        if isinstance(found, str):
+            projects.update(p.strip() for p in found.split(",") if p.strip())
+        elif isinstance(found, list):
+            projects.update(str(p).strip() for p in found if str(p).strip())
+        if not found:
+            global_activity = True
+    return projects, global_activity, True
+
+
+def managed_projects(shapes):
+    """Projects with an explicit source marker and a fresh ServerKit served mapping."""
+    if not isinstance(shapes, dict):
+        return set(), {}, False
+    serverkit = shapes.get(".serverkit")
+    if not isinstance(serverkit, dict) or not serverkit.get("fresh"):
+        return set(), {}, False
+    served = serverkit.get("served")
+    if not isinstance(served, dict):
+        return set(), {}, False
+    selected = {name for name, kinds in shapes.items()
+                if isinstance(kinds, list) and IDLE_MANAGED_KIND in kinds}
+    return selected, served, True
+
+
+def project_apps(apps, allowed_projects, served):
+    """Manage only explicitly opted-in Docker apps that ServerKit says are served for that project."""
+    if not isinstance(apps, list) or not isinstance(served, dict):
+        return [], False
+    mapped = []
+    for app in apps:
+        if not isinstance(app, dict) or not app.get("id"):
+            return [], False
+        if str(app.get("app_type") or "").lower() != "docker":
+            continue
+        project = str(app.get("project_name") or "").strip()
+        names = served.get(project)
+        if (project in allowed_projects and isinstance(names, list)
+                and str(app.get("name") or "") in names):
+            mapped.append({"id": app["id"], "project": project,
+                           "status": str(app.get("status") or "unknown")})
+    return mapped, True
+
+
+def project_is_held(hold_store, project, now):
+    entry = hold_store.get("%s/*" % project) if isinstance(hold_store, dict) else None
+    try:
+        return isinstance(entry, dict) and float(entry.get("until") or 0) > now
+    except (TypeError, ValueError):
+        return True
+
+
+def decide(status, active, last_active, now, threshold, held=False, pinned=False, known=True):
+    """Return (action, next_last_active); unknown/held/pinned never sleeps an app."""
+    if not known or held or pinned:
+        return "wait", now
+    if active:
+        return ("wake" if status != "running" else "wait"), now
+    if last_active is None:
+        return "wait", now
+    try:
+        idle_for = now - float(last_active)
+    except (TypeError, ValueError):
+        return "wait", now
+    if status == "running" and idle_for >= threshold:
+        return "sleep", last_active
+    return "wait", last_active
+
+
+def _all_conversations():
+    rows, page, seen = [], None, set()
+    for _ in range(200):
+        params = {"limit": 100}
+        if page:
+            params["page_id"] = page
+        result = _canvas.oh_get("/conversations/search", **params)
+        if not isinstance(result, dict) or not isinstance(result.get("items"), list):
+            raise ValueError("invalid Canvas conversation page")
+        rows.extend(result["items"])
+        page = result.get("next_page_id")
+        if not page:
+            return rows
+        page = str(page)
+        if page in seen:
+            raise ValueError("Canvas repeated a page cursor")
+        seen.add(page)
+    raise ValueError("Canvas conversation search exceeded the page limit")
+
+
+def _apps():
+    found = _serverkit.sk_call("list_apps", {}, timeout=60)
+    if not isinstance(found, list):
+        raise ValueError("ServerKit app list is incomplete")
+    result = []
+    for row in found:
+        details = _serverkit.sk_call("app_status", {"app_id": row.get("id")}, timeout=30)
+        app = (details or {}).get("app") if isinstance(details, dict) else None
+        if not isinstance(app, dict):
+            raise ValueError("ServerKit app details are incomplete")
+        result.append(app)
+    return result
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    check = "--check" in argv
+    try:
+        idle_minutes = int(_settings.get("demos.idle_minutes") or 30)
+    except (TypeError, ValueError):
+        idle_minutes = 30
+    if idle_minutes <= 0:
+        print("demo-idle: disabled by demos.idle_minutes")
+        return 0
+
+    state, state_known = read_json(STATE_FILE, {})
+    pins, pins_known = read_json(PIN_FILE, {})
+    snapshot, snapshot_known = read_json(RIG_STATE)
+    if (not state_known or not pins_known or not snapshot_known
+            or not isinstance(state, dict) or not isinstance(pins, dict)):
+        print("demo-idle: state, pins, or task snapshot unavailable; no action")
+        return 0
+    if any(not isinstance(value, dict) for value in state.values()) or any(
+            not isinstance(value, bool) for value in pins.values()):
+        print("demo-idle: state or pins malformed; no action")
+        return 0
+    folder = _config.goal_dir()
+    hold_store, hold_status = _fs.read_status(os.path.join(folder, _holds.FILE), {}, dict)
+    if hold_status not in ("ok", "missing"):
+        print("demo-idle: project holds unavailable; no action")
+        return 0
+    known_projects, active, tasks_known = active_projects(snapshot)
+    if not tasks_known:
+        print("demo-idle: task activity unknown; no action")
+        return 0
+    try:
+        room_projects, global_activity, rooms_known = conversation_projects(_all_conversations())
+        shapes, shapes_known = read_json(SHAPES_FILE)
+        allowed_projects, served, mapping_known = managed_projects(shapes) if shapes_known else (set(), {}, False)
+        apps, apps_known = project_apps(_apps(), allowed_projects, served) if mapping_known else ([], False)
+    except Exception as exc:                                      # noqa: BLE001 - unknown is never idle
+        print("demo-idle: activity or app inventory unknown (%s); no action" % type(exc).__name__)
+        return 0
+    if not rooms_known or not apps_known or not mapping_known:
+        print("demo-idle: activity, opt-in mapping, or app inventory incomplete; no action")
+        return 0
+
+    if room_projects - known_projects:
+        global_activity = True
+    active.update(room_projects)
+    now = time.time()
+    threshold = idle_minutes * 60.0
+    next_state = dict(state)
+    for app in apps:
+        project, app_id = app["project"], app["id"]
+        status = app["status"]
+        last = (state.get(project) or {}).get("last_active")
+        held = project_is_held(hold_store, project, now)
+        pinned = bool(pins.get(project))
+        action, next_last = decide(status, global_activity or project in active, last, now, threshold,
+                                   held=held, pinned=pinned, known=status != "unknown")
+        next_state.setdefault(project, {})["last_active"] = next_last
+        print("demo-idle: %s %s (status=%s)" % (project, action, status))
+        if check:
+            continue
+        if action == "sleep":
+            _serverkit.sk_call("sleep_app", {"app_id": app_id}, timeout=120)
+        elif action == "wake":
+            _serverkit.sk_call("wake_app", {"app_id": app_id}, timeout=120)
+    if not check:
+        _fs.write_json(STATE_FILE, next_state, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

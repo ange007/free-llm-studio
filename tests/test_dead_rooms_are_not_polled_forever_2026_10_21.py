@@ -31,9 +31,13 @@ def clock(monkeypatch):
 
 
 def test_a_settled_room_is_asked_after_half_the_time_it_has_been_quiet_between_the_base_and_the_cap():
-    assert loop.settled_gap(0, 15, 180) == 15
-    assert loop.settled_gap(100, 15, 180) == 50
-    assert loop.settled_gap(10_000, 15, 180) == 180
+    assert loop.settled_gap(0, 15, 900) == 15
+    assert loop.settled_gap(100, 15, 900) == 50
+    assert loop.settled_gap(10_000, 15, 900) == 900
+
+
+def test_default_settled_poll_cap_is_fifteen_minutes():
+    assert loop._config.POLL_SETTLED_CAP == 900
 
 
 @pytest.mark.parametrize("status", ["finished", "error", "stuck", "paused"])

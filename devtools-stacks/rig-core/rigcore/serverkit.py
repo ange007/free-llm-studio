@@ -36,6 +36,32 @@ def sk_parse(resp):
         return {}
 
 
+def _tool_result(result):
+    """Decode the MCP result without dropping later content blocks from list-valued tools."""
+    result = result if isinstance(result, dict) else {}
+    inner = result.get("structuredContent")
+    if isinstance(inner, dict):
+        deeper = inner.get("result")
+        return deeper if isinstance(deeper, (dict, list)) else inner
+    if isinstance(inner, list):
+        return inner
+
+    texts = [part.get("text") for part in (result.get("content") or [])
+             if isinstance(part, dict) and part.get("text")]
+    if not texts:
+        return None
+    decoded = []
+    for text in texts:
+        try:
+            decoded.append(json.loads(text))
+        except Exception:                                         # noqa: BLE001 - preserve the first-block behavior
+            try:
+                return json.loads(texts[0])
+            except Exception:                                     # noqa: BLE001
+                return {"output": texts[0], "exit_code": None}
+    return decoded[0] if len(decoded) == 1 else decoded
+
+
 def sk_post(path, form, timeout=1000):
     """POST `form` to one of serverkit-mcp's plain HTTP routes (beside the MCP endpoint, not a tool a room can be offered) and return
     its JSON dictionary, or None. For what only the rig itself asks (`/refresh-deps`)."""
@@ -117,19 +143,7 @@ def sk_call(tool, args, timeout=1000):
         _common.log("run:", "the serverkit answer has no result: %s"
             % str(sorted(got.keys()))[:120])
         return None
-    inner = result.get("structuredContent")
-    if isinstance(inner, dict):
-        deeper = inner.get("result")
-        return deeper if isinstance(deeper, dict) else inner
-    for part in (result.get("content") or []):
-        text = part.get("text")
-        if not text:
-            continue
-        try:
-            return json.loads(text)
-        except Exception:                                         # noqa: BLE001
-            return {"output": text, "exit_code": None}
-    return None
+    return _tool_result(result)
 
 
 __all__ = ['sk_call', 'sk_post', 'sk_parse']
