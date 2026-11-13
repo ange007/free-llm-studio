@@ -223,18 +223,31 @@ function drawAll(){
   applyTitle(d.count);
 }
 
+let loading = false, proposalsLoading = false;
 async function load(){
+  if(loading) return;
+  loading = true;
   try{
-    const [d, drafts] = await Promise.all([get("/api/projects"), get("/api/dash/proposed").catch(() => ({}))]);      // the proposed counts are a link; the page does without them
-    PJ.proposed = {};
-    (drafts.projects || []).forEach(entry => { PJ.proposed[entry.project] = entry.count; });
+    const d = await get("/api/projects");
     if(d.error){ $("err").hidden = false; $("err").innerHTML = esc(t("pj_loadFail")) + " " + foreign(d.error); return; }
     $("err").hidden = true;
     PJ.data = d;
     draw();
     restorePlace();
+    // Proposal badges enrich the rendered projects; a slow catalogue must not hold their first paint.
+    if(!proposalsLoading){
+      proposalsLoading = true;
+      get("/api/dash/proposed").then(drafts => {
+        if(drafts.error) return;
+        PJ.proposed = {};
+        (drafts.projects || []).forEach(entry => { PJ.proposed[entry.project] = entry.count; });
+        draw();
+      }).catch(() => {}).finally(() => { proposalsLoading = false; });
+    }
   } catch(error){
     $("err").hidden = false; $("err").textContent = t("pj_loadFail");
+  } finally{
+    loading = false;
   }
 }
 function onLang(){ if(PJ.data) draw(); }

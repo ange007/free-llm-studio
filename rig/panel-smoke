@@ -29,11 +29,41 @@ import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://192.168.1.232:8099"
 PAGES = ("/", "/inbox", "/projects", "/dash", "/dash?tab=routing", "/dash?tab=history", "/proposed", "/providers", "/settings", "/sync")
 RAW_I18N_KEY = re.compile(r"\b(?:p|bkt|a|k|o|c)_[A-Za-z][A-Za-z0-9_]*\b")
 VIEWPORTS = [(1440, 900), (390, 844)]
+READY_TIMEOUT_MS = 90000
+# Polls and optional badges may stay in flight after usable content has rendered. Every selected
+# dashboard block must finish; an empty loading shell is never enough to pass the layout checks.
+READY_JS = """path => {
+    const visible = el => el && !el.closest('[hidden]') && el.getClientRects().length;
+    const error = document.querySelector('#err');
+    if(visible(error) && error.textContent.trim()) return {error: error.textContent.trim()};
+    let ready = false, roots = [document.querySelector('main')];
+    if(path === '/dash'){
+        if(typeof tabSpec !== 'function') return false;
+        roots = tabSpec().blocks.map(id => document.getElementById(id));
+        if(roots.some(root => !root)) return false;
+        const failed = roots.flatMap(root => Array.from(root.children))
+            .find(el => el.matches('.err') && el.textContent.trim());
+        if(failed) return {error: failed.textContent.trim()};
+        ready = roots.every(root => root.textContent.trim());
+    } else if(path === '/') ready = typeof NOW !== 'undefined' && NOW.data !== null;
+    else if(path === '/inbox') ready = typeof INBOX !== 'undefined' && INBOX.data !== null;
+    else if(path === '/projects') ready = typeof PJ !== 'undefined' && PJ.data !== null;
+    else if(path === '/proposed') ready = typeof PP !== 'undefined' && PP.data !== null;
+    else if(path === '/sync') ready = typeof SY !== 'undefined' && SY.data !== null;
+    else if(path === '/settings') ready = !!document.querySelector('#cards [data-card][data-ready]');
+    else if(path === '/providers'){
+        const failed = document.querySelector('#providers > .err');
+        if(failed) return {error: failed.textContent.trim()};
+        ready = typeof DATA !== 'undefined' && Object.keys(DATA).length !== 0;
+    }
+    return ready && roots.every(root => root && !root.querySelector('.sk')) ? {ready: true} : false;
+}"""
 # The layout lint (rig/panel-layout-lint.js: one function evaluated in the page; tier 3 runs the same file on fixtures): three rules, both themes.
 LINT_JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel-layout-lint.js"), encoding="utf-8").read()
 LINT_RULES = {1: "a box past its holder (viewport, overflow:hidden parent, or a scroll box with no cue)",
@@ -131,11 +161,36 @@ def check_page(playwright_page, path, findings):
     errors = []
     playwright_page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     playwright_page.on("pageerror", lambda exc: errors.append(str(exc)))
+    pending = {}
+
+    def started(request):
+        endpoint = urlsplit(request.url).path
+        if endpoint.startswith("/api/"):
+            pending[id(request)] = endpoint
+
+    def ended(request):
+        pending.pop(id(request), None)
+
+    playwright_page.on("request", started)
+    playwright_page.on("requestfinished", ended)
+    playwright_page.on("requestfailed", ended)
     try:
-        playwright_page.goto(url, wait_until="networkidle", timeout=20000)
+        playwright_page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        route = urlsplit(path).path
+        playwright_page.wait_for_function(READY_JS, arg=route, timeout=READY_TIMEOUT_MS)
+        state = playwright_page.evaluate(READY_JS, route)
+        if state.get("error"):
+            findings.append("%s: content failed to load (%s)" % (path, _mask(state["error"][:300])))
+            return
     except Exception as error:                                        # noqa: BLE001
-        findings.append("%s: failed to load (%s)" % (path, str(error)[:200]))
+        waiting = ", ".join(sorted(set(pending.values()))) or "none"
+        findings.append("%s: content not ready (%s); pending API: %s; console: %s" % (
+            path, str(error)[:200], waiting, [_mask(text) for text in errors[:5]]))
         return
+    finally:
+        playwright_page.remove_listener("request", started)
+        playwright_page.remove_listener("requestfinished", ended)
+        playwright_page.remove_listener("requestfailed", ended)
     _clear_group_state(playwright_page)
     playwright_page.wait_for_timeout(400)
     lint_layout(playwright_page, path, playwright_page.viewport_size["width"], findings)
