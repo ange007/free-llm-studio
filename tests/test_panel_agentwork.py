@@ -10,10 +10,48 @@ import pytest
 
 from rigcore.common import agentwork as work
 from rigcore.panel import agentwork as panelwork
+import rigcore.panel.dash_rooms as dashboard
 
 
 CID = "12345678-1234-1234-1234-123456789abc"
 NAME = "agent-panel-fixture"
+
+
+def test_lifecycle_census_is_fresh_raw_canvas_only_and_keeps_review_metadata(monkeypatch):
+    subject = CID
+    reviewer = "22345678-1234-1234-1234-123456789abc"
+    calls = []
+    rooms = [
+        dict(id=subject, execution_status="finished", tags={"projects": NAME, "branch": "main", "task": "fixture-task"},
+             workspace={"working_dir": "/workspace/" + NAME}, created_at="created", updated_at="updated"),
+        dict(id=reviewer, execution_status=" RUNNING ", tags={"projects": NAME + ",other-fixture", "reviewof": CID[:8],
+                                                           "workdir": "/workspace/.worktrees/" + CID, "inheritof": subject}),
+    ]
+
+    def census(timeout):
+        calls.append(timeout)
+        return rooms
+
+    monkeypatch.setattr(panelwork, "panel", types.SimpleNamespace(canvas_rooms=census))
+    monkeypatch.setattr(dashboard, "dash_rooms", lambda: pytest.fail("lifecycle must never enrich dashboard rows"))
+    rows = panelwork.agentwork_rows()
+    assert rows[0] == dict(cid=subject, status="finished", project=NAME, projects=NAME, workdir="/workspace/" + NAME,
+                           branch="main", task="fixture-task", updated="updated", live=False, review_of="", parent="")
+    assert rows[1]["project"] == "" and work.projects_of(rows[1]) == sorted([NAME, "other-fixture"])
+    assert rows[1]["status"] == "running" and rows[1]["live"] is True
+    assert rows[1]["review_of"] == CID[:8] and rows[1]["parent"] == subject
+    assert rows[1]["workdir"] == "/workspace/.worktrees/" + CID
+    rooms[0]["execution_status"] = "paused"
+    assert panelwork.agentwork_rows()[0]["status"] == "paused"
+    assert calls == [10, 10]
+
+
+@pytest.mark.parametrize("rooms", [None, {}, [None], [{"id": CID}], [{"id": CID, "execution_status": {}}],
+                                    [{"id": CID, "execution_status": "finished", "tags": {"projects": []}}]])
+def test_unreadable_lifecycle_census_fails_closed(monkeypatch, rooms):
+    monkeypatch.setattr(panelwork, "panel", types.SimpleNamespace(canvas_rooms=lambda timeout: rooms))
+    with pytest.raises(OSError, match="unreadable|invalid"):
+        panelwork.agentwork_rows()
 
 
 def git(tree, *args):

@@ -286,7 +286,11 @@ def main():
                 _refuse_writes(context, findings)
                 pg = context.new_page()
                 for path in PAGES:
+                    print("checking %s@%d" % (path, width), flush=True)
+                    before = len(findings)
                     check_page(pg, path, findings)
+                    for finding in findings[before:]:
+                        print("  - %s" % _mask(finding), flush=True)
                 context.close()
         finally:
             browser.close()

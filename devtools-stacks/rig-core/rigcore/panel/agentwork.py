@@ -13,8 +13,8 @@ import rigcore.common.agentwork as work
 import rigcore.common.config as config
 import rigcore.common.filestore as fs
 import rigcore.common.holds as holds
+import rigcore.common.places as places
 import rigcore.common.settings as settings
-import rigcore.panel.dash_rooms as dash_rooms
 import rigcore.panel.stores as stores
 
 
@@ -23,15 +23,34 @@ def store():
 
 
 def agentwork_rows():
-    panel._CACHE.pop("dash_rooms", None)
-    answer = dash_rooms.dash_rooms()
-    if answer.get("error"):
-        raise OSError(answer["error"])
-    found = answer["rows"]
-    for row in found:
+    """Fresh lifecycle facts only: the dashboard also queries usage, keys and per-room events."""
+    conversations = panel.canvas_rooms(timeout=10)
+    if not isinstance(conversations, list):
+        raise OSError("Canvas room census is unreadable")
+    found = []
+    for room in conversations:
+        if not isinstance(room, dict):
+            raise OSError("Canvas room census contains an invalid room")
+        cid, status = room.get("id"), room.get("execution_status")
+        tags, workspace = room.get("tags") or {}, room.get("workspace") or {}
+        if (not isinstance(cid, str) or not work.ID.fullmatch(cid) or
+                not isinstance(status, str) or not status.strip() or
+                not isinstance(tags, dict) or not isinstance(workspace, dict)):
+            raise OSError("Canvas room identity/status is unreadable")
+        if any(value is not None and not isinstance(value, str) for value in
+               [tags.get(key) for key in ("project", "projects", "workdir", "branch", "task", "reviewof", "inheritof")] +
+               [workspace.get("working_dir")]):
+            raise OSError("Canvas lifecycle tags are unreadable")
+        status = status.strip().lower()
+        row = dict(cid=cid, status=status, project=tags.get("project") or "", projects=tags.get("projects") or "",
+                   workdir=workspace.get("working_dir") or tags.get("workdir") or "", branch=tags.get("branch") or "",
+                   task=tags.get("task") or "", updated=room.get("updated_at") or room.get("created_at") or "",
+                   live=status in places.LIVE_ON_PANEL, review_of=tags.get("reviewof") or "",
+                   parent=room.get("parent_conversation_id") or tags.get("inheritof") or "")
         projects = work.projects_of(row)
         if not row.get("project") and len(projects) == 1:
             row["project"] = projects[0]
+        found.append(row)
     return found
 
 
