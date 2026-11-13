@@ -35,8 +35,8 @@ def track(cid, project, workdir=""):
     path = os.path.join(store(), "rooms.json")
     tree = config.canvas_to_host(records.worktree_here(workdir), panel.PROJECTS_ROOT)
     canonical = os.path.join(panel.PROJECTS_ROOT, project)
-    base = work._git(canonical, "rev-parse", "HEAD").decode().strip()
-    if tree and os.path.isdir(tree):
+    base = work.git_head(canonical)
+    if base and tree and os.path.isdir(tree):
         base = work._git(tree, "merge-base", "HEAD", base).decode().strip()
     with fs.path_lock(path):
         saved = fs.read_json(path, {}, dict)
@@ -92,7 +92,7 @@ def snapshot(cid, force=False):
     if project in owned and os.path.isdir(canonical):
         trees.append(canonical)
     tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict).get(cid, {})
-    base = tracked.get("base") or (work._git(canonical, "rev-parse", "HEAD").decode().strip() if os.path.isdir(canonical) else None)
+    base = tracked.get("base") or (work.git_head(canonical) if os.path.isdir(canonical) else None)
     return work.capture(store(), cid, row, goal, messages, trees, base=base,
                         max_bytes=settings.get("rooms.agent_result_max_mb") * 1024 * 1024)
 
@@ -133,6 +133,10 @@ def _dispose(target, cids):
 
 def _sweep():
     owned = fs.read_json(os.path.join(store(), "projects.json"), {}, dict)
+    tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
+    if (not any(not entry.get("removed_at") for entry in owned.values()) and not tracked and
+            not fs.names(os.path.join(store(), "results"))):
+        return []  # No work or retained artifacts need a dashboard census.
     held = []
     current = rows()
     work.prune(store(), {r["cid"] for r in current}, settings.get("rooms.backup_keep_days"))
@@ -221,12 +225,18 @@ def answer(data):
     try:
         cid = str(data.get("cid") or "")
         action = data.get("action")
+        if action == "upload":
+            if data.get("overwrite"):
+                raise ValueError("upload never overwrites existing files")
+            uploaded = work.upload(store(), panel.PROJECTS_ROOT, data.get("project"), data.get("files"), rows,
+                                   max_bytes=settings.get("rooms.agent_upload_max_mb") * 1024 * 1024)
+            return dict(ok=True, **uploaded), 200
         if action == "result":
             with fs.path_lock(os.path.join(store(), "execution.lock")):
                 return dict(ok=True, result=snapshot(cid)), 200
         if action == "download":
             return dict(ok=True, **work.chunk(store(), cid, data.get("offset", 0), data.get("sha256"))), 200
-        return dict(ok=False, error="action must be result or download"), 400
+        return dict(ok=False, error="action must be upload, result or download"), 400
     except (ValueError, OSError, KeyError) as error:
         return dict(ok=False, error=str(error)[:300]), 409
 

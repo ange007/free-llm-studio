@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import tarfile
@@ -69,11 +70,151 @@ def observe_active(store, names):
         fs.write_json(path, projects)
 
 
-def _git(tree, *args):
-    got = subprocess.run(["git", "-c", "safe.directory=" + tree, "-C", tree, *args], capture_output=True, timeout=120)
+def _git(tree, *args, input=None, index=None):
+    env = dict(os.environ, GIT_INDEX_FILE=index) if index else None
+    got = subprocess.run(["git", "-c", "safe.directory=" + tree, "-C", tree, *args], input=input, env=env,
+                         capture_output=True, timeout=120)
     if got.returncode:
         raise OSError(got.stderr.decode("utf-8", "replace")[:300])
     return got.stdout
+
+
+def git_head(tree):
+    """An unborn git repository has no head; unreadable/corrupt repositories still fail."""
+    try:
+        return _git(tree, "rev-parse", "--verify", "HEAD").decode().strip()
+    except OSError:
+        if _git(tree, "rev-list", "--all").strip():
+            raise
+        _git(tree, "symbolic-ref", "HEAD")
+        return None
+
+
+def upload(store, projects_root, project, files, rooms, max_bytes=16 * 1024 * 1024):
+    """Install a validated input batch in an unused owned project and commit exactly its bytes.
+
+    A private index avoids filters/hooks and keeps the real index unchanged until the final
+    install. A failed install restores the prior files/index; unreachable git objects are harmless.
+    """
+    if not isinstance(project, str) or not PROJECT.fullmatch(project):
+        raise ValueError("upload requires an explicitly temporary project")
+    if not isinstance(files, list) or not 1 <= len(files) <= 100:
+        raise ValueError("upload requires 1-100 files")
+    with fs.path_lock(os.path.join(store, "execution.lock")):
+        entries = fs.read_json(os.path.join(store, "projects.json"), {}, dict)
+        entry = entries.get(project)
+        target = os.path.join(projects_root, project)
+        if not entry or entry.get("removed_at") or entry.get("deleting_at"):
+            raise ValueError("temporary project is absent or being cleaned up")
+        if (os.path.islink(target) or os.path.realpath(target) != entry.get("path") or
+                os.path.dirname(os.path.realpath(target)) != os.path.realpath(projects_root)):
+            raise ValueError("temporary project ownership/path changed")
+        stat = os.stat(target)
+        if (stat.st_dev, stat.st_ino) != (entry.get("device"), entry.get("inode")):
+            raise ValueError("temporary project directory was replaced")
+        current = rooms()
+        if not isinstance(current, list) or any(not isinstance(row, dict) for row in current):
+            raise OSError("room state is unreadable")
+        tracked = fs.read_json(os.path.join(store, "rooms.json"), {}, dict)
+        if (entry.get("room_ids") or entry.get("ended_at") or
+                any(project in projects_of(row) for row in current) or
+                any(row.get("project") == project for row in tracked.values())):
+            raise ValueError("upload must precede every associated room launch")
+        if os.path.islink(os.path.join(target, ".git")) or not os.path.isdir(os.path.join(target, ".git")):
+            raise ValueError("temporary project must be its canonical git checkout")
+        if _git(target, "rev-parse", "--show-toplevel").decode().strip() != os.path.realpath(target):
+            raise ValueError("temporary project is not the repository root")
+        if _git(target, "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all").strip():
+            raise ValueError("temporary project must have a clean git working tree and index")
+        validated, names, total = [], set(), 0
+        for item in files:
+            if not isinstance(item, dict):
+                raise ValueError("invalid upload file")
+            name, encoded, digest = item.get("path"), item.get("data"), item.get("sha256")
+            if (not isinstance(name, str) or not name or name.startswith("/") or "\\" in name or ":" in name or
+                    any(ord(c) < 32 or ord(c) == 127 for c in name)):
+                raise ValueError("file path must be a relative POSIX path")
+            parts = name.split("/")
+            if any(part in {"", ".", ".."} or part.casefold() in {".git", ".agent", ".freellm"} for part in parts):
+                raise ValueError("file path contains a reserved or unsafe component")
+            if name in names:
+                raise ValueError("duplicate upload path")
+            names.add(name)
+            if (not isinstance(encoded, str) or len(encoded) > ((max_bytes + 2) // 3) * 4 or
+                    not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                raise ValueError("invalid upload encoding, checksum or size")
+            try:
+                payload = base64.b64decode(encoded, validate=True)
+            except ValueError as error:
+                raise ValueError("invalid base64 upload") from error
+            total += len(payload)
+            if total > max_bytes:
+                raise ValueError("upload exceeds configured size limit")
+            if hashlib.sha256(payload).hexdigest() != digest:
+                raise ValueError("upload checksum mismatch")
+            here = target
+            for part in parts:
+                here = os.path.join(here, part)
+                if os.path.islink(here):
+                    raise ValueError("upload path traverses a symlink")
+                if os.path.lexists(here) and (here == os.path.join(target, name) or not os.path.isdir(here)):
+                    raise ValueError("upload never overwrites an existing path")
+            validated.append((name, payload, digest))
+        if any("/".join(name.split("/")[:n]) in names for name in names for n in range(1, len(name.split("/")))):
+            raise ValueError("upload paths conflict")
+        head = _git(target, "rev-parse", "HEAD").decode().strip()
+        index_path = os.path.join(target, ".git", "index")
+        if os.path.islink(index_path):
+            raise ValueError("git index must not be a symlink")
+        old_index = fs.read_bytes(index_path)
+        if old_index is None:
+            raise OSError("git index could not be read")
+        private_index = os.path.join(store, "upload-index-" + secrets.token_hex(12))
+        created, directories, index_installed, ref_attempted = [], [], False, False
+        try:
+            fs.atomic_write(private_index, old_index, mode=0o600)
+            for name, payload, digest in validated:
+                blob = _git(target, "hash-object", "-w", "--stdin", input=payload).decode().strip()
+                _git(target, "update-index", "--add", "--cacheinfo", "100644", blob, name, index=private_index)
+            tree = _git(target, "write-tree", index=private_index).decode().strip()
+            commit = _git(target, "-c", "user.name=free-llm upload", "-c", "user.email=upload@localhost",
+                          "-c", "commit.gpgsign=false", "commit-tree", tree, "-p", head,
+                          "-m", "Add task input files").decode().strip()
+            answer = dict(project=project, commit=commit, files=[dict(path=n, size=len(p), sha256=d) for n, p, d in validated])
+            for name, payload, digest in validated:
+                destination = os.path.join(target, name)
+                parent = os.path.dirname(destination)
+                missing = []
+                while not os.path.exists(parent):
+                    missing.append(parent)
+                    parent = os.path.dirname(parent)
+                for folder in reversed(missing):
+                    os.mkdir(folder)
+                    directories.append(folder)
+                created.append(destination)
+                fs.atomic_write(destination, payload, mode=0o644)
+            index_installed = True
+            fs.atomic_write(index_path, fs.read_bytes(private_index), mode=0o644)
+            ref_attempted = True
+            _git(target, "-c", "core.hooksPath=/dev/null", "update-ref", "HEAD", commit, head)
+            return answer
+        except Exception as error:
+            # A command can time out after the atomic ref update succeeded.
+            if ref_attempted and _git(target, "rev-parse", "HEAD").decode().strip() == commit:
+                return answer
+            if index_installed:
+                fs.atomic_write(index_path, old_index, mode=0o644)
+            for path in reversed(created):
+                if os.path.lexists(path):
+                    os.unlink(path)
+            for folder in reversed(directories):
+                os.rmdir(folder)
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise OSError("upload git operation timed out") from error
+            raise
+        finally:
+            if os.path.exists(private_index):
+                os.unlink(private_index)
 
 
 def capture(store, cid, row, goal, messages, trees, base=None, max_bytes=256 * 1024 * 1024):
@@ -99,21 +240,35 @@ def capture(store, cid, row, goal, messages, trees, base=None, max_bytes=256 * 1
         for index, tree in enumerate(dict.fromkeys(trees)):
             if not os.path.isdir(tree):
                 raise OSError("result tree disappeared: " + tree)
-            commits.append(_git(tree, "rev-parse", "HEAD").decode().strip())
-            ref = _git(tree, "merge-base", "HEAD", base).decode().strip() if base else "HEAD"
+            head = git_head(tree)
+            commits.append(head)
+            ref = (_git(tree, "merge-base", "HEAD", base).decode().strip() if base else "HEAD") if head else None
+            diff_args = (ref,) if ref else ()
+            staged = _git(tree, "diff", "--cached", "--binary").decode("utf-8", "replace") if not head else ""
+            changed = _git(tree, "diff", *diff_args, "--name-status").decode("utf-8", "replace")
+            if not head:
+                changed += _git(tree, "diff", "--cached", "--name-status").decode("utf-8", "replace")
             changes.append(dict(tree=index, status=_git(tree, "status", "--porcelain=v1").decode("utf-8", "replace"),
                                 head=commits[-1], base=ref,
-                                changed_files=_git(tree, "diff", ref, "--name-status").decode("utf-8", "replace").splitlines(),
-                                diff=_git(tree, "diff", ref, "--binary").decode("utf-8", "replace")))
+                                changed_files=changed.splitlines(),
+                                diff=staged + _git(tree, "diff", *diff_args, "--binary").decode("utf-8", "replace")))
             # Bundle is built in the result folder, never in the project that will be removed.
             bundle = os.path.join(dest, "repo-%d.bundle" % index)
             if os.path.exists(bundle):
                 os.unlink(bundle)
-            _git(tree, "bundle", "create", bundle, "--all")
-            total += os.path.getsize(bundle)
-            if total > max_bytes:
-                raise OSError("git history exceeds configured result size limit; project retained")
-            tar.add(bundle, arcname="git/repo-%d.bundle" % index)
+            if head:
+                _git(tree, "bundle", "create", bundle, "--all")
+                total += os.path.getsize(bundle)
+                if total > max_bytes:
+                    raise OSError("git history exceeds configured result size limit; project retained")
+                tar.add(bundle, arcname="git/repo-%d.bundle" % index)
+            else:
+                metadata = json.dumps(dict(head=_git(tree, "symbolic-ref", "HEAD").decode().strip(),
+                                           staged_diff=staged, status=changes[-1]["status"])).encode()
+                member = tarfile.TarInfo("git/repo-%d-unborn.json" % index)
+                member.size = len(metadata)
+                member.mode = 0o600
+                tar.addfile(member, io.BytesIO(metadata))
             def keep(info):
                 parts = info.name.split("/")
                 return None if any(p in excluded for p in parts) else info

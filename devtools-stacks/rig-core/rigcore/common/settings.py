@@ -160,6 +160,8 @@ SETTINGS = (
             owner="rigcore.panel.agentwork: check temporary project lifecycle"),
     Setting("rooms.agent_result_max_mb", "int", 256, "operator", min=1, max=4096,
             owner="rigcore.common.agentwork: refuse oversized exports and keep the project for direct retrieval"),
+    Setting("rooms.agent_upload_max_mb", "int", 16, "operator", min=1, max=256,
+            owner="rigcore.panel.agentwork: maximum decoded input bytes per temporary project upload"),
     Setting("rooms.count_reviewers", "bool", True, "work", reload="tick",
             owner="rigcore.common.places.admit (every start and resume), rig-autodispatch's lane count",
             page={"section": "dispatch"}),

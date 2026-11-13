@@ -46,6 +46,56 @@ def archive():
     return buffer.getvalue()
 
 
+def test_upload_sends_exact_selected_bytes_with_checksums(ops, monkeypatch, tmp_path):
+    source = tmp_path / "input.bin"
+    data = b"\x00binary input\xff\n"
+    source.write_bytes(data)
+    calls = []
+
+    def post(path, body, timeout):
+        calls.append(body)
+        assert path == "/api/dash/agent-work" and timeout == 180
+        assert body["action"] == "upload" and body["project"] == "agent-test"
+        entry, = body["files"]
+        assert entry["path"] == "inputs/input.bin"
+        assert base64.b64decode(entry["data"]) == data
+        assert entry["sha256"] == hashlib.sha256(data).hexdigest()
+        return {"ok": True, "commit": "baseline"}
+
+    monkeypatch.setattr(ops, "_panel_post", post)
+    answer = ops.task_upload("agent-test", [{"source": str(source), "path": "inputs/input.bin"}])
+    assert answer == {"ok": True, "commit": "baseline"}
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("target", ["../escape", "/absolute", "a/../b", ".git/config", "a\\b", "a//b"])
+def test_upload_refuses_invalid_paths_before_network(ops, monkeypatch, tmp_path, target):
+    source = tmp_path / "input"
+    source.write_text("input")
+    monkeypatch.setattr(ops, "_panel_post", lambda *a, **k: pytest.fail("invalid upload must stay local"))
+    assert ops.task_upload("agent-test", [{"source": str(source), "path": target}])["ok"] is False
+
+
+def test_upload_refuses_oversized_input_before_network(ops, monkeypatch, tmp_path):
+    source = tmp_path / "large"
+    with source.open("wb") as stream:
+        stream.truncate(16 * 1024 * 1024 + 1)
+    monkeypatch.setattr(ops, "_panel_post", lambda *a, **k: pytest.fail("oversized upload must stay local"))
+    assert ops.task_upload("agent-test", [{"source": str(source), "path": "large"}])["ok"] is False
+
+
+def test_panel_post_keeps_complete_artifact_chunk_json(ops, monkeypatch):
+    import json
+    payload = {"ok": True, "data": "a" * 20000}
+
+    def remote(host, script, **kwargs):
+        assert kwargs["truncate_output"] is False
+        return {"exit_code": 0, "stdout": json.dumps(payload), "stderr": ""}
+
+    monkeypatch.setattr(ops, "run_remote", remote)
+    assert ops._panel_post("/api/dash/agent-work", {"action": "download"}) == payload
+
+
 def wire_panel(monkeypatch, ops, data, corrupt=False):
     digest = hashlib.sha256(data).hexdigest()
     result = dict(room={"status": "finished"}, outcome="done", outcome_note="verified",

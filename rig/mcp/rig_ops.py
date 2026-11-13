@@ -295,7 +295,8 @@ def _panel_post(path: str, body: dict[str, Any], timeout: int = 30) -> Any:
         f'curl -s --max-time {timeout - 2} -H "X-Panel-Token: $T" -H "Content-Type: application/json" '
         f'--data-binary @- "http://127.0.0.1:{port}{path}" <<\'{marker}\'\n{payload}\n{marker}\n'
     )
-    r = run_remote(PANEL_CFG.get("host", "devtools"), script, interpreter="bash", timeout=timeout)
+    r = run_remote(PANEL_CFG.get("host", "devtools"), script, interpreter="bash", timeout=timeout,
+                   truncate_output=False)
     if r["exit_code"] != 0 or not r["stdout"].strip():
         return {"_error": "panel request failed", **r}
     try:
@@ -1741,6 +1742,38 @@ def room_download(cid: str, directory: Optional[str] = None) -> dict[str, Any]:
         return {"ok": False, "error": "destination already exists", "path": str(target)}
     _artifact_fs.atomic_write(str(target), bytes(data), mode=0o600)
     return {"ok": True, "cid": cid, "path": str(target), "bytes": len(data), "sha256": digest}
+
+
+@mcp.tool()
+def task_upload(project: str, files: list[dict[str, str]]) -> dict[str, Any]:
+    """Copy selected local files from this MCP host into an explicitly temporary project before any room starts. Each item is {source: absolute local file, path: new relative project path}. At most 100 files/16 MiB per call; server policy can impose a smaller limit. Existing paths are never overwritten. SHA-256 is verified and files committed as an input baseline. Never include credentials or sensitive data; uploaded input may reach model providers."""
+    if not _PROJECT_NAME.fullmatch(project or ""):
+        return {"ok": False, "error": "a project name is required"}
+    if not isinstance(files, list) or not 1 <= len(files) <= 100:
+        return {"ok": False, "error": "files must contain 1 to 100 source/path objects"}
+    batch, total, destinations = [], 0, set()
+    try:
+        for item in files:
+            if not isinstance(item, dict) or not isinstance(item.get("source"), str) or not isinstance(item.get("path"), str):
+                raise ValueError("each file needs source and path strings")
+            source, target = Path(item["source"]).expanduser(), item["path"]
+            if not source.is_absolute() or source.is_symlink() or not source.is_file():
+                raise ValueError("source must be an absolute regular file, not a symlink")
+            parts = target.split("/")
+            if not target or "\\" in target or any(p in {"", ".", "..", ".git"} for p in parts) or target in destinations:
+                raise ValueError("destination must be a unique relative path without .git or traversal")
+            remaining = 16 * 1024 * 1024 - total
+            with source.open("rb") as stream:
+                data = stream.read(remaining + 1)
+            total += len(data)
+            if total > 16 * 1024 * 1024:
+                raise ValueError("upload exceeds 16 MiB per call")
+            destinations.add(target)
+            batch.append({"path": target, "data": base64.b64encode(data).decode("ascii"), "sha256": hashlib.sha256(data).hexdigest()})
+    except (OSError, ValueError) as error:
+        return {"ok": False, "error": str(error)}
+    answer = _panel_post("/api/dash/agent-work", {"action": "upload", "project": project, "files": batch}, timeout=180)
+    return redact(answer if isinstance(answer, dict) else {"ok": False, "error": "panel returned an invalid upload response"})
 
 
 @mcp.tool()
