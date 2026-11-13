@@ -56,7 +56,7 @@ def _running_room(bridge, cid):
     m.checkpoint_commit = lambda c: []
 
 
-def test_list_names_the_pass_and_every_room_not_merged(bridge, capsys, monkeypatch):
+def test_list_names_the_pass_and_every_unsettled_room_not_merged(bridge, capsys, monkeypatch):
     m = bridge.module
     _running_room(bridge, "aaaaaaa1-room")
     _running_room(bridge, "bbbbbbb2-room")
@@ -65,6 +65,50 @@ def test_list_names_the_pass_and_every_room_not_merged(bridge, capsys, monkeypat
     _run_script(m)
     out = capsys.readouterr().out.split()
     assert out[0] == "pass" and sorted(out[1:]) == ["aaaaaaa1-room", "bbbbbbb2-room"]
+
+
+def test_list_defers_recently_settled_rooms_until_a_wake_or_safety_recheck(bridge, capsys, monkeypatch):
+    import rigcore.common.due as due
+    m = bridge.module
+    _running_room(bridge, "settled-1")
+    monkeypatch.setattr(sys, "argv", ["goal-watch.py", "--list"])
+    ns = _run_script(m)
+    capsys.readouterr()
+    row = m.recall_goal("settled-1")
+    row.update({"test_green": False, "test_head": "head1", "check_green": False, "check_head": "head1"})
+    m.save_goal("settled-1", row)
+    ns["settle"]("settled-1", row, "head1")
+
+    _run_script(m)
+    assert "settled-1" not in capsys.readouterr().out.split()
+
+    due.mark_due("settled-1")
+    _run_script(m)
+    assert "settled-1 due" in capsys.readouterr().out.splitlines()
+    due.clear_due("settled-1")
+
+    row = m.recall_goal("settled-1")
+    row["settled_at"] -= ns["SETTLE_SECONDS"]
+    m.save_goal("settled-1", row)
+    _run_script(m)
+    assert "settled-1" in capsys.readouterr().out.split()
+
+
+def test_a_changed_measured_gate_result_invalidates_a_settled_head(bridge, capsys, monkeypatch):
+    m = bridge.module
+    _running_room(bridge, "settled-red")
+    monkeypatch.setattr(sys, "argv", ["goal-watch.py", "--list"])
+    ns = _run_script(m)
+    row = m.recall_goal("settled-red")
+    row.update({"test_green": False, "test_head": "head1", "check_green": False, "check_head": "head1"})
+    ns["settle"]("settled-red", row, "head1")
+
+    row = m.recall_goal("settled-red")
+    row["check_green"] = True
+    m.save_goal("settled-red", row)
+    assert not ns["is_recently_settled"](row)
+    _run_script(m)
+    assert "settled-red" in capsys.readouterr().out.split()
 
 
 def test_a_job_serves_only_its_own_room(bridge, capsys, monkeypatch):
@@ -226,6 +270,44 @@ def test_wake_watcher_starts_no_process_and_marks_the_room_due(bridge, monkeypat
     m._WATCH_WOKE.clear()
     assert m.wake_watcher("aaaaaaa1 finished") is True
     assert due.due_names() == ["aaaaaaa1"]
+
+
+def test_new_activity_wakes_a_previously_settled_room(bridge, monkeypatch):
+    import threading
+    import rigcore.loop as loop
+    calls = []
+    class _ImmediateThread:
+        def __init__(self, target, **_kw):
+            self.target = target
+        def start(self):
+            self.target()
+    monkeypatch.setattr(threading, "Thread", _ImmediateThread)
+    monkeypatch.setattr(loop._notify, "conv_target", lambda cid: (None, None))
+    monkeypatch.setattr(loop._common, "wake_poller", lambda: None)
+    monkeypatch.setattr(loop._canvas, "oh_get", lambda path: {"execution_status": "running"})
+    monkeypatch.setattr(loop._records, "recall_goal", lambda cid: {"settled_head": "old-head"})
+    monkeypatch.setattr(loop, "wake_watcher", lambda why: calls.append(why) or True)
+    loop.hook_touch("settled-1", "new event")
+    assert calls == ["settled- running"]                    # wake_watcher names a room by the first eight characters
+
+
+def test_new_activity_does_not_wake_an_unsettled_room_twice(bridge, monkeypatch):
+    import threading
+    import rigcore.loop as loop
+    calls = []
+    class _ImmediateThread:
+        def __init__(self, target, **_kw):
+            self.target = target
+        def start(self):
+            self.target()
+    monkeypatch.setattr(threading, "Thread", _ImmediateThread)
+    monkeypatch.setattr(loop._notify, "conv_target", lambda cid: (None, None))
+    monkeypatch.setattr(loop._common, "wake_poller", lambda: None)
+    monkeypatch.setattr(loop._canvas, "oh_get", lambda path: {"execution_status": "running"})
+    monkeypatch.setattr(loop._records, "recall_goal", lambda cid: {})
+    monkeypatch.setattr(loop, "wake_watcher", lambda why: calls.append(why) or True)
+    loop.hook_touch("unsettled-1", "new event")
+    assert calls == []
 
 
 def test_kick_watchdog_starts_no_process_and_marks_the_room_due(bridge, monkeypatch):

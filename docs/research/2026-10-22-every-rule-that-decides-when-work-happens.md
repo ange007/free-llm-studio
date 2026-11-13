@@ -149,7 +149,7 @@ Verdict codes: **N** still needed; **L** superseded by the ladder (`common/ladde
 | ID | Rule | Constant = value (override) | file:line | Gates | Why (commit) | Verdict |
 |---|---|---|---|---|---|---|
 | M01 | Auto-merge happens after a delay; "stop" cancels | `AUTOMERGE_DELAY_MINUTES` = 30 | `config.py:434`; `R/decide.py:325,334` | merge | the owner's veto window (`1f39c9318` 2026-09-27) | N |
-| M02 | Auto-merge pass cadence and budget | `AUTOMERGE_EVERY` = 60, `AUTOMERGE_PASS_BUDGET` = 120 | `R/loop.py:370,386`; `decide.py:81,279` | merge | `2bbf9ebff` 2026-10-05; `3a2a25346` 2026-10-15 | N |
+| M02 | Auto-merge pass cadence and budget | `AUTOMERGE_EVERY` = 300, `AUTOMERGE_PASS_BUDGET` = 120 | `R/loop.py:370,386`; `decide.py:81,279` | merge | cadence raised 2026-11-13 after live passes probed 15 projects every ~68 s without acting; earlier origins `2bbf9ebff` 2026-10-05; `3a2a25346` 2026-10-15 | N |
 | M03 | A failing automerge condition for 30 min is a standing block, the owner is asked | `AUTOMERGE_BLOCK_AFTER_S` = 1800 | `R/merge/policy.py:237`, `:255` | merge, owner card | a preview that could never build held a green room two days (`ad301f59e` 2026-10-18) | U: a state change done by clock; "waiting for preview" needs some bound, not necessarily this one |
 | M04 | `stopped` and `refused` holds last until head or gate moves | `AUTOMERGE_STICKY_HOLDS` | `policy.py:269`, `:284` | merge | repeating cards every 34 min (`1ca290d8f` 2026-10-18) | N: keyed by state |
 | M05 | Automerge daily cap | `AUTOMERGE_DAILY_CAP` = 0 (off) | `config.py:437`; `policy.py:175-180` | merge | owner 2026-10-18: a count slows good merges as much as bad; the breaker replaced it | U: dead at 0; delete |

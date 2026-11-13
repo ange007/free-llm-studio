@@ -31,6 +31,7 @@ def test_the_events_loop_does_not_run_the_merge_pass_and_its_own_thread_does(mon
 
 def test_the_merge_loop_survives_a_failing_pass_and_waits_between_passes(monkeypatch, tmp_path):
     bridge, _router = conftest.load_bridge(tmp_path)
+    assert bridge.AUTOMERGE_EVERY == 300
     calls, sleeps = [], []
 
     def _pass():

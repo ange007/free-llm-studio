@@ -286,7 +286,9 @@ def hook_touch(cid, why):
     def _late_watch():
         try:
             status = str((_canvas.oh_get("/conversations/" + str(cid)) or {}).get("execution_status") or "")
-            if status in ("finished", "error", "idle"):
+            settled = status in ("running", "waiting_for_confirmation") and bool(
+                (_records.recall_goal(str(cid)) or {}).get("settled_head"))
+            if status in ("finished", "error", "idle") or settled:
                 wake_watcher("%s %s" % (str(cid)[:8], status))
         except Exception:                                        # noqa: BLE001
             pass
@@ -372,7 +374,7 @@ def hook_server():
     server.serve_forever()
 
 
-AUTOMERGE_EVERY = 60                                              # seconds between two automatic-merge passes
+AUTOMERGE_EVERY = 300                                             # five-minute sleep between passes cuts empty branch probes
 
 
 def auto_merge_loop():

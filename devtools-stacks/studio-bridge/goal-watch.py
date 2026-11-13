@@ -69,7 +69,8 @@ def put(cid, row, *keys, drop=()):
 QUEUE_TTL_SECONDS = int(os.environ.get("GOAL_WATCH_QUEUE_TTL_SECONDS", "86400"))
 SETTLE_SECONDS = int(os.environ.get("GOAL_WATCH_SETTLE_SECONDS", "21600"))
 _SETTLE_FIELDS = ("review_ok", "review_overruled", "merge_asked", "merge_asked_key", "review_rounds",
-                  "review_cid", "merge_ok", "hygiene_overruled", "test_green", "review_stop")
+                  "review_cid", "merge_ok", "hygiene_overruled", "test_green", "test_head",
+                  "check_green", "check_head", "validate_ok", "validate_head", "review_stop")
 
 
 def _signature(row):
@@ -82,6 +83,22 @@ def is_settled(row, head):
     return (str(row.get("settled_head") or "") == (head or "-")
             and row.get("settled_sig") == _signature(row)
             and time.time() - float(row.get("settled_at") or 0) < SETTLE_SECONDS)
+
+
+def is_recently_settled(row, now=None):
+    """Whether the last settled answer still describes this record inside its safety recheck window.
+
+    `--list` runs in a fresh process every few seconds. Do not start a room job merely to read its branch head
+    when its record still matches the settled signature; a wake mark or the six-hour safety expiry brings it
+    back. A branch changed by an active room emits a webhook, while an out-of-band change is found by expiry.
+    """
+    if not row.get("settled_head") or row.get("settled_sig") != _signature(row):
+        return False
+    try:
+        age = (time.time() if now is None else now) - float(row.get("settled_at") or 0)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= age < SETTLE_SECONDS
 
 
 def settle(cid, row, head):
@@ -446,13 +463,15 @@ def _left_work_record(cid, row, state, heads=()):
 
 
 if sys.argv[1:] == ["--list"]:
-    # What goal-watch-run starts a job for: the work no room owns, then every room not yet merged. A room the bridge
-    # marked due (a wake-up: `common.due`) has " due" after its id; goal-watch-run serves those first.
+    # What goal-watch-run starts a job for: the work no room owns, then every unsettled room not yet merged. A settled
+    # room waits for a wake or its safety recheck window; a room the bridge marked due has " due" after its id.
     print("pass")
     marks = _due.due_names()
     for cid, row in b.iter_goals():
         if not _mergetruth.is_merged(row):
-            print(cid + (" due" if any(_due.due_covers(n, cid) for n in marks) else ""))
+            due = any(_due.due_covers(n, cid) for n in marks)
+            if due or not is_recently_settled(row):
+                print(cid + (" due" if due else ""))
     raise SystemExit(0)
 
 def _release_if_stale():
@@ -992,6 +1011,11 @@ for cid, row in b.iter_goals():                                        # a recor
                     red = b.red_at_head(b.recall_goal(cid) or row, head)
                     if red:
                         print("   %s" % red)
+                        # A measured red gate cannot change until its input changes. We have already told the room;
+                        # keep it out of the five-second scheduler until a webhook wakes it or the six-hour safety
+                        # recheck finds an out-of-band head change. Otherwise the same test/validate/lint pipeline runs again
+                        # after COOLDOWN on every unchanged red head.
+                        settle(cid, row, head)
                         continue
                     over = _revstart.drop_review_if_subject_over(cid)      # abandoned / over: no reader, no merge question
                     if over:
