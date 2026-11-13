@@ -27,10 +27,12 @@ parity). A second rig reusing rig-ops swaps those two files, not this one.
 from __future__ import annotations
 
 import hashlib
+import base64
 import importlib.util
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -74,6 +76,7 @@ _spec = importlib.util.spec_from_file_location(
     "rigcore_taskfile", _RIGCORE_ROOT / "rigcore" / "common" / "taskfile.py")
 _taskfile = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_taskfile)
+from rigcore.common import filestore as _artifact_fs
 
 
 def _load_rigconf(path: Path) -> dict[str, str]:
@@ -979,6 +982,28 @@ def deploy_parity(name: Optional[str] = None) -> dict[str, Any]:
 
 
 @mcp.tool()
+def room_message(cid_or_prefix: str, message: str) -> dict[str, Any]:
+    """Send a correction or follow-up to the existing room (full cid or an unambiguous prefix).
+    `message` must contain 1-16000 characters after trimming. Uses the panel's ordinary resume
+    gates and Canvas helper, which requests execution/resumption with the message; creates no room and
+    performs no separate force-run or review override. `accepted` only confirms the API accepted
+    the message, not that the agent has executed it. Inspect `room`/`room_wait` for progress.
+    A transport failure leaves acceptance unknown: inspect the room before retrying to avoid duplicates."""
+    if not isinstance(message, str) or not message.strip() or len(message.strip()) > 16000:
+        return {"ok": False, "_error": "message must contain 1-16000 characters after trimming"}
+    row, refused = _room_row(cid_or_prefix)
+    if refused:
+        return redact({"ok": False, **refused})
+    cid = row["cid"]
+    if not _FULL_CID.fullmatch(cid):
+        return {"ok": False, "_error": "room returned an invalid cid"}
+    result = _panel_post("/api/dash/room", {"action": "message", "cid": cid, "message": message.strip()}, timeout=90)
+    if not isinstance(result, dict):
+        return {"ok": False, "error": "invalid message response", "acceptance": "unknown"}
+    return redact({"cid": cid, **result})
+
+
+@mcp.tool()
 def room_action(cid: str, action: str, steps: Optional[str] = None, confirm: bool = False) -> dict[str, Any]:
     """Act on a room. `action` is one of: continue, requeue, abandon, delete, run, stop, review
     (posted to `/api/dash/room`), or merge, park, fix, overrule (posted to `/api/decide`, then
@@ -1663,6 +1688,123 @@ def task_check(project: str, task: str) -> dict[str, Any]:
     if isinstance(data, dict) and data.get("ok"):
         answer["state"], answer["path"] = data.get("state"), data.get("path")
     return answer
+
+
+@mcp.tool()
+def room_result(cid: str) -> dict[str, Any]:
+    """Persist and return a room's outcome, last agent message and changed files. A full room id also works after its conversation/project was cleaned up. Download full messages, git history and actual files with room_download."""
+    if not _FULL_CID.fullmatch(cid or ""):
+        row, refused = _room_row(cid)
+        if refused:
+            return redact(refused)
+        cid = row["cid"]
+    answer = _panel_post("/api/dash/agent-work", {"action": "result", "cid": cid}, timeout=180)
+    if not isinstance(answer, dict) or not answer.get("ok"):
+        return redact(answer)
+    result = answer["result"]
+    return redact(dict(ok=True, cid=cid, room=result.get("room"), outcome=result.get("outcome"),
+                       outcome_note=result.get("outcome_note"), last_message=result.get("last_message"), branch=result.get("branch"),
+                       changes=[{k: v for k, v in c.items() if k != "diff"} for c in result.get("changes", [])],
+                       artifact_bytes=result["artifact_bytes"], artifact_sha256=result["artifact_sha256"]))
+
+
+@mcp.tool()
+def room_download(cid: str, directory: Optional[str] = None) -> dict[str, Any]:
+    """Download the actual result tar.gz to this MCP host (default: a fresh temp directory). Verifies SHA-256 and returns a local path; does not extract or execute files. Archive includes room.json, git bundles and trees/<index>/ source files."""
+    info = room_result(cid)
+    if not isinstance(info, dict) or not info.get("ok"):
+        return info
+    cid, digest = info["cid"], info["artifact_sha256"]
+    # Bounded transfer: report oversized artifacts for an explicit git/file transfer instead.
+    if info["artifact_bytes"] > 512 * 1024 * 1024:
+        return {"ok": False, "error": "artifact exceeds 512 MiB; retrieve its git branch/files directly", "cid": cid}
+    data, offset = bytearray(), 0
+    while offset < info["artifact_bytes"]:
+        got = _panel_post("/api/dash/agent-work", {"action": "download", "cid": cid, "offset": offset, "sha256": digest}, timeout=60)
+        if not isinstance(got, dict) or not got.get("ok"):
+            return redact(got)
+        try:
+            part = base64.b64decode(got["data"], validate=True)
+            if not part or got["next_offset"] != offset + len(part) or got.get("sha256") != digest:
+                raise ValueError("invalid artifact chunk")
+        except (ValueError, KeyError) as error:
+            return {"ok": False, "error": str(error)}
+        data.extend(part)
+        offset += len(part)
+        if offset > info["artifact_bytes"]:
+            return {"ok": False, "error": "artifact size changed"}
+    if hashlib.sha256(data).hexdigest() != digest:
+        return {"ok": False, "error": "artifact checksum mismatch"}
+    folder = Path(directory).expanduser().resolve() if directory else Path(tempfile.mkdtemp(prefix="agent-result-"))
+    target = folder / (cid + "-" + digest[:12] + ".tar.gz")
+    if target.exists():
+        return {"ok": False, "error": "destination already exists", "path": str(target)}
+    _artifact_fs.atomic_write(str(target), bytes(data), mode=0o600)
+    return {"ok": True, "cid": cid, "path": str(target), "bytes": len(data), "sha256": digest}
+
+
+@mcp.tool()
+def task_queue(project: str, task: str) -> dict[str, Any]:
+    """Move an existing proposed task into the project queue through the panel's readiness gate. Refusals include all readiness findings; this never uses the owner's `anyway` override."""
+    if not _PROJECT_NAME.match(project or "") or not _TASK_ID.match(task or ""):
+        return {"ok": False, "error": "project is a name such as components/pie-js; task is a task id"}
+    answer = _panel_post("/api/dash/task-edit", {"action": "apply", "project": project, "task": task, "to": "queue"}, timeout=60)
+    return redact(answer if isinstance(answer, dict) else {"ok": False, "error": "panel returned an invalid queue response"})
+
+
+@mcp.tool()
+def task_dispatch(project: str, task: str) -> dict[str, Any]:
+    """Ask the panel to start a room for an existing open task. Uses the ordinary dispatch gates and default lane; it never applies an owner override, skips readiness, or changes project priority. Refusals include the panel's gate and explanation. The returned room id can be passed to `room` and `room_action` for follow-up."""
+    if not _PROJECT_NAME.match(project or "") or not _TASK_ID.match(task or ""):
+        return {"ok": False, "error": "project is a name such as components/pie-js; task is a task id"}
+    answer = _panel_post("/api/dash/task", {"action": "dispatch", "project": project, "task": task, "agent_result": True}, timeout=60)
+    return redact(answer if isinstance(answer, dict) else {"ok": False, "error": "panel returned an invalid dispatch response"})
+
+
+@mcp.tool()
+def room_wait(cid_or_prefix: str, timeout_seconds: int = 240, poll_seconds: int = 20) -> dict[str, Any]:
+    """Wait in a bounded MCP call for a room to finish or need owner attention. Polls the panel every 5–60 seconds (default 20); maximum wait is 240 seconds. A timeout is not a failure: inspect `room()` or call again later. This is bounded polling, not a push notification."""
+    if not cid_or_prefix:
+        return {"ok": False, "error": "a room id or prefix is required"}
+    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 1 <= timeout_seconds <= 240:
+        return {"ok": False, "error": "timeout_seconds must be from 1 to 240"}
+    if isinstance(poll_seconds, bool) or not isinstance(poll_seconds, int) or not 5 <= poll_seconds <= 60:
+        return {"ok": False, "error": "poll_seconds must be from 5 to 60"}
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        row, refused = _room_row(cid_or_prefix)
+        if refused:
+            return redact({"ok": False, **refused})
+        status = str(row.get("status") or "").lower()
+        next_actor = str(row.get("next_actor") or "").lower()
+        if status in {"finished", "error", "stopped", "abandoned"}:
+            return redact({"ok": True, "done": True, "room": row})
+        if next_actor in {"owner", "person", "user"} or status in {"paused", "stuck"}:
+            return redact({"ok": True, "done": False, "needs_attention": True, "room": row})
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return redact({"ok": True, "done": False, "timed_out": True, "room": row})
+        time.sleep(min(poll_seconds, remaining))
+
+
+@mcp.tool()
+def temporary_project_create(name_hint: str) -> dict[str, Any]:
+    """Create an explicitly temporary agent-* git project. After all its rooms finish, Rig saves messages/files/git results outside the project, then removes it after the configured 30-60 minute grace (default 45). Saved results remain downloadable by full room id."""
+    hint = re.sub(r"[^a-z0-9]+", "-", str(name_hint or "").lower()).strip("-")[:20].strip("-") or "work"
+    name = "agent-%s-%s" % (hint, secrets.token_hex(4))
+    preview = _panel_post("/api/dash/new-project", {"action": "preview", "name": name}, timeout=60)
+    if not isinstance(preview, dict) or not preview.get("ok"):
+        return redact(preview if isinstance(preview, dict) else {"ok": False, "error": "panel returned an invalid project preview"})
+    plan = preview.get("plan") if isinstance(preview.get("plan"), dict) else {}
+    digest = plan.get("digest")
+    if not digest:
+        return redact({"ok": False, "error": "project preview did not return a create digest", "preview": preview})
+    created = _panel_post("/api/dash/new-project", {"action": "create", "name": name, "confirm": digest, "temporary": True}, timeout=90)
+    if isinstance(created, dict) and created.get("ok"):
+        created["temporary"] = True
+        created.setdefault("cleanup_minutes", 45)
+        created["artifacts_retained"] = True
+    return redact(created if isinstance(created, dict) else {"ok": False, "error": "panel returned an invalid project creation response"})
 
 
 @mcp.tool()

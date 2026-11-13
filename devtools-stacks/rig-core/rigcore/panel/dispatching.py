@@ -123,8 +123,11 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
             full = held_by
         if len(full) > 12 and _worktrees.room_left_nothing(full, task_path):
             try:
-                request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/" + full, method="DELETE")
-                urllib.request.urlopen(request, timeout=60).read()
+                from rigcore.panel import agentwork
+                with agentwork.deletion_guard(full):
+                    agentwork.before_delete(full)
+                    request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/" + full, method="DELETE")
+                    urllib.request.urlopen(request, timeout=60).read()
                 freed = ("room %s was finished and had left nothing - deleted, and the task dispatched "
                          "again" % held_by)
                 # Its key goes with it. A key that outlives its room is a second problem, not a solved

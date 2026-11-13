@@ -22,6 +22,9 @@ import re
 
 import rigcore.common.i18n as _i18n
 import rigcore.common.newproject as _newproject
+import rigcore.common.agentwork as _agentwork
+import rigcore.common.config as _config
+import rigcore.common.settings as _settings
 import rigcore.common.projectsource as _ps
 from rigcore import _legacy_panel
 
@@ -147,6 +150,8 @@ def new_project(data, secure=False, host=None):
         import rigcore.panel.projsync as host                      # noqa: PLC0415 - the panel's door to the app host
     root, known = _legacy_panel.PROJECTS_ROOT, _legacy_panel.known_projects()
     name = _newproject.normalize((data or {}).get("name"))
+    if data.get("temporary") is True and not _agentwork.PROJECT.fullmatch(name):
+        return {"ok": False, "error": "temporary projects must use agent-* names"}, 400
     if action.startswith("adopt"):
         return _adopt(action, root, known, name, data)
     if action.startswith("clone"):
@@ -162,7 +167,12 @@ def new_project(data, secure=False, host=None):
     if not made:
         return _refused(why, name)
     _legacy_panel._CACHE.pop("dash_tasks", None)
-    host.record_project(made["name"], {"kind": "upload"})        # the SFTP path appears when files access is on; a host that is away changes nothing made
+    if data.get("temporary") is True:
+        import os
+        _agentwork.register(_config.rig_setting("AGENT_WORK_DIR", os.path.join(_legacy_panel.SNAP_DIR, "agent-work")), name, made["path"])
+        made.update(temporary=True, cleanup_minutes=_settings.get("rooms.agent_project_cleanup_minutes"))
+    else:
+        host.record_project(made["name"], {"kind": "upload"})        # temporary work has no external sync registration to remove
     return dict(made, ok=True, not_done=list(NOT_DONE), sentence=_i18n.t("panel.newproject.created", name=made["name"], path=made["path"], commit=made["commit"])), 200
 
 

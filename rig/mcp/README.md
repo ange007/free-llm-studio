@@ -143,6 +143,13 @@ Measured access routes (from WSL, unless noted):
   `run`/`stop`/`review` via `/api/dash/room`, or `merge`/`park`/`fix`/`overrule` via `/api/decide`
   (polls `/api/decide/result` until its `id` changes, returns the `result` text). `delete` and
   `abandon` need `confirm=True`.
+- `room_wait(cid_or_prefix, timeout_seconds=240, poll_seconds=20)` — wait in a bounded MCP call for `finished`, `error`, `stopped`, an owner-attention state, or timeout. Polls the panel every 5–60 seconds; this is not a push notification. On completion, use `room()` to inspect the outcome and branch.
+- `temporary_project_create(name_hint)` — create a unique `agent-<slug>-<random>` git project through preview/create, explicitly registered for cleanup. The panel saves its room results outside the project, then deletes the project after all rooms end and the configured grace elapses (`rooms.agent_project_cleanup_minutes`, default 45, range 30–60). An active/resumed room resets the countdown; snapshot/deletion failures keep the project. Ordinary projects, including existing `agent-*` names without this registration, are untouched.
+- `room_message(cid_or_prefix, message)` — send a correction through the panel's normal resume/admission/rekey checks and canonical Canvas helper. This requests execution/resumption and reports API acceptance, not confirmed execution. A held project refuses the message; inspect the room before retrying an ambiguous transport error.
+- `room_result(cid)` — persist and return the outcome, last agent message, git head/branch and committed/uncommitted changed files. Full room IDs work against saved results after conversation or project cleanup.
+- `room_download(cid, directory=None)` — download a SHA-256 verified result archive to this MCP host, returning its local path. The tar contains `room.json` (messages/metadata/diffs), source trees including untracked files, and git bundles. It is never extracted or executed automatically. Saved results survive temporary project deletion.
+
+Saved results expire after `rooms.backup_keep_days` (default 30 days), only once their conversation is gone. `rooms.agent_result_max_mb` (default 256) bounds exports; exceeding it keeps the temporary project for direct retrieval instead of deleting unsaved data.
 - `task_hold(project, task, who, hours=4, why="")`, `task_release(project, task)`, `task_holds()` — take a task by
   hand (no room is opened on it and the rig's running rooms there are paused; lapses by itself, at most 72 h), give it
   back, list the holds. `/api/dash/task` `hold`/`release`, `/api/dash/task-holds`.
@@ -165,6 +172,8 @@ Measured access routes (from WSL, unless noted):
 - `task_check(project, task)` — what the queue's readiness check says of an existing task (`GET /api/dash/task-edit`, its `ready` field):
   `ready` and a list of findings, each a `code`, its named `detail`, `note` (a warning that never refuses) and the English sentence
   `message`. The check is `rigcore.common.taskready`, run by the panel on the project's own tree; this tool has no rule of its own.
+- `task_queue(project, task)` — move a proposed task into `docs/TASKS/` through the panel's readiness gate (`POST /api/dash/task-edit`, `to: queue`). It never uses the `anyway` override; not-ready findings come back for repair.
+- `task_dispatch(project, task)` — ask the panel to start a room for an existing open task (`POST /api/dash/task`, action `dispatch`). It uses the ordinary dispatch gates and default lane; it never applies an owner override or skips readiness. A refusal includes the gate and reason. The returned room id can be followed with `room()` / `room_action()`.
 - `task_propose(project, fields, dry_run=False)` — file a task in a project's `docs/TASKS/proposed/` through the panel's one door
   (`POST /api/dash/add-task` with `strict: true`): the panel checks the file as it would be written and refuses it with every finding
   (HTTP 422, `ok: false`), or commits it in the project's canonical tree as the owner's commit path does (`generated_by: agent`).

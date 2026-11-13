@@ -1,5 +1,11 @@
 # Operator handbook
 
+Agent temporary tasks use the panel's existing project creation door with `temporary: true` and an `agent-*` name. The explicit registration in `AGENT_WORK_DIR` (default: `agent-work` under the goal-record directory) owns cleanup; a matching name alone never authorizes deletion. The panel background worker checks once per `rooms.agent_project_poll_seconds` (default 60). After all project rooms end, it saves each result outside the project and waits `rooms.agent_project_cleanup_minutes` (default 45, adjustable 30–60); new/active rooms reset that countdown. A project hold serializes cleanup with starts/resumes; the panel owns conversation deletion and key revocation. Any failed snapshot, unknown worktree or failed delete keeps the project and records the reason.
+
+`room_result` reads the outcome and last agent message; `room_download` saves the actual files, all messages and git bundles locally with checksum verification. These saved results remain available by full room ID after cleanup. `room_message` sends corrections through the existing Canvas message API, reporting acceptance separately from execution. Capture must precede normal room GC: no cleanup succeeds without a saved result.
+
+Saved results are pruned only after their room is gone and `rooms.backup_keep_days` (default 30 days) has elapsed. `rooms.agent_result_max_mb` bounds export size (default 256); a result that cannot be exported keeps its temporary project. The panel's message action applies the same stopped/governor, admission and rekey gates as resume, and reserves an admission grant on acceptance. Creation, resume and deletion share a lock across host/container views of the same goal store; a persisted deletion mark refuses late starts.
+
 Standing rules for whoever operates the free-llm rig (a person, Claude, or any other agent). They were
 collected on 2026-10-14 from the operator's private notes, so that they live in the repo and not on one
 machine. Each rule has: the rule, why, how to apply.

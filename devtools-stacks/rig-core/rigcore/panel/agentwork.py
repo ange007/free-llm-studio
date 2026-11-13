@@ -1,0 +1,244 @@
+"""Authenticated room result delivery and automatic cleanup of explicitly temporary projects."""
+import os
+import shutil
+import threading
+import time
+import urllib.parse
+import urllib.request
+import json
+from contextlib import contextmanager
+
+from rigcore import _legacy_panel as panel, canvas, records
+from rigcore.common import agentwork as work, config, filestore as fs, holds, settings
+from rigcore.panel import dash_rooms, stores
+
+
+def store():
+    return config.rig_setting("AGENT_WORK_DIR", os.path.join(panel.SNAP_DIR, "agent-work"))
+
+
+def rows():
+    panel._CACHE.pop("dash_rooms", None)
+    answer = dash_rooms.dash_rooms()
+    if answer.get("error"):
+        raise OSError(answer["error"])
+    found = answer["rows"]
+    for row in found:
+        projects = work.projects_of(row)
+        if not row.get("project") and len(projects) == 1:
+            row["project"] = projects[0]
+    return found
+
+
+def track(cid, project, workdir=""):
+    """Retain results for MCP-dispatched rooms in existing projects as well as temporary ones."""
+    path = os.path.join(store(), "rooms.json")
+    tree = config.canvas_to_host(records.worktree_here(workdir), panel.PROJECTS_ROOT)
+    canonical = os.path.join(panel.PROJECTS_ROOT, project)
+    base = work._git(canonical, "rev-parse", "HEAD").decode().strip()
+    if tree and os.path.isdir(tree):
+        base = work._git(tree, "merge-base", "HEAD", base).decode().strip()
+    with fs.path_lock(path):
+        saved = fs.read_json(path, {}, dict)
+        saved.setdefault(cid, dict(project=project, base=base))
+        fs.write_json(path, saved)
+
+
+def snapshot(cid, force=False):
+    if not work.ID.fullmatch(cid):
+        raise ValueError("invalid room id")
+    current = rows()
+    row = next((r for r in current if r["cid"] == cid), None)
+    saved = work.result(store(), cid)
+    if not row:
+        if saved:
+            return saved
+        raise ValueError("room and saved result are absent")
+    if not force and saved and row.get("updated") and saved["room"].get("updated") == row.get("updated") and row.get("status") in {"finished", "stopped", "error"}:
+        return saved
+    events, page, seen = [], "", set()
+    while True:
+        query = "limit=100&sort_order=TIMESTAMP_DESC" + ("&page_id=" + urllib.parse.quote(page, safe="") if page else "")
+        got = panel.canvas("/api/conversations/%s/events/search?%s" % (cid, query), timeout=30)
+        events.extend(got.get("items") or [])
+        page = got.get("next_page_id") or ""
+        if not page:
+            break
+        if page in seen:
+            raise OSError("Canvas repeated an events cursor")
+        seen.add(page)
+    messages = [dict(timestamp=e.get("timestamp"), source=e.get("source"), text=canvas.message_text(e))
+                for e in sorted(events, key=lambda e: e.get("timestamp") or "")
+                if e.get("kind") == "MessageEvent" and canvas.message_text(e)]
+    goal = stores.goal(cid)
+    project = row.get("project") or ""
+    if not project or os.path.isabs(project) or ".." in project.split("/"):
+        raise ValueError("room has no unambiguous project")
+    canonical = os.path.join(panel.PROJECTS_ROOT, project)
+    top = os.path.realpath(panel.PROJECTS_ROOT)
+    if os.path.commonpath([top, os.path.realpath(canonical)]) != top or os.path.realpath(canonical) == top:
+        raise ValueError("project is outside the projects root")
+    root = config.canvas_to_host(records.worktree_here(row.get("workdir") or goal.get("worktree") or ""), panel.PROJECTS_ROOT)
+    if root and os.path.isdir(os.path.join(root, project)):
+        root = os.path.join(root, project)
+    owners = [cid]
+    subject = str(row.get("review_of") or goal.get("review_of") or "")
+    owners.extend(r["cid"] for r in current if subject and r["cid"].startswith(subject) and project in work.projects_of(r))
+    natives = [os.path.realpath(os.path.join(panel.PROJECTS_ROOT, ".worktrees", owner)) + os.sep for owner in owners]
+    if root and os.path.realpath(root) != os.path.realpath(canonical) and not any(os.path.realpath(root).startswith(native) for native in natives):
+        raise ValueError("room workdir is outside its project/worktree")
+    trees = [root] if root and os.path.isdir(root) else []
+    owned = fs.read_json(os.path.join(store(), "projects.json"), {}, dict)
+    if project in owned and os.path.isdir(canonical):
+        trees.append(canonical)
+    tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict).get(cid, {})
+    base = tracked.get("base") or (work._git(canonical, "rev-parse", "HEAD").decode().strip() if os.path.isdir(canonical) else None)
+    return work.capture(store(), cid, row, goal, messages, trees, base=base,
+                        max_bytes=settings.get("rooms.agent_result_max_mb") * 1024 * 1024)
+
+
+def _dispose(target, cids):
+    # The panel owns room deletion, key revocation and native worktree teardown.
+    for cid in cids:
+        current = next((r for r in rows() if r["cid"] == cid), None)
+        if current is None:
+            continue
+        if current.get("status") not in {"finished", "stopped", "error"}:
+            raise OSError("room resumed before cleanup")
+        token = fs.read_text(panel.PANEL_TOKEN_FILE).strip()
+        req = urllib.request.Request("http://127.0.0.1:%s/api/dash/room" % panel.PORT,
+                                     data=json.dumps(dict(action="delete", cid=cid, why="agent-work archived result", agent_result_sha256=work.result(store(), cid)["artifact_sha256"])).encode(),
+                                     headers={"Content-Type": "application/json", "X-Panel-Token": token}, method="POST")
+        with urllib.request.urlopen(req, timeout=180) as response:
+            if not json.load(response).get("ok"):
+                raise OSError("panel refused room cleanup")
+    # Refuse foreign git worktrees; remove only the captured room trees, never arbitrary paths.
+    listing = work._git(target, "worktree", "list", "--porcelain").decode()
+    for line in listing.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        recorded = line[len("worktree "):]
+        here = config.canvas_to_host(records.worktree_here(recorded), panel.PROJECTS_ROOT)
+        if os.path.realpath(here) == os.path.realpath(target):
+            continue
+        allowed = [os.path.realpath(os.path.join(panel.PROJECTS_ROOT, ".worktrees", cid)) + os.sep for cid in cids]
+        if not any(os.path.realpath(here).startswith(prefix) for prefix in allowed):
+            raise OSError("project has a worktree outside its archived rooms")
+        work._git(target, "worktree", "remove", "--force", recorded)
+        if os.path.isdir(here):
+            # Git may only deregister a foreign-host spelling; remove its validated local view too.
+            shutil.rmtree(here)
+    shutil.rmtree(target)
+
+
+def _sweep():
+    owned = fs.read_json(os.path.join(store(), "projects.json"), {}, dict)
+    held = []
+    current = rows()
+    work.prune(store(), {r["cid"] for r in current}, settings.get("rooms.backup_keep_days"))
+    tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
+    for row in current:
+        if row["cid"] in tracked and row.get("status") in {"finished", "stopped", "error"}:
+            try:
+                snapshot(row["cid"])
+            except Exception as error:
+                panel.note_action("room result capture failed", row["cid"], str(error)[:200])
+    work.observe_active(store(), {p for r in current if r.get("status") not in {"finished", "stopped", "error"} or r.get("live") for p in work.projects_of(r)})
+    try:
+        for name, entry in owned.items():
+            if entry.get("removed_at"):
+                continue
+            mine = [r for r in current if name in work.projects_of(r)]
+            if not mine and not entry.get("ended_at"):
+                continue
+            if any(r.get("status") not in {"finished", "stopped", "error"} for r in mine):
+                continue
+            got, why = holds.hold(panel.SNAP_DIR, name, holds.PROJECT, "agent-work-gc", "temporary result capture and cleanup", hours=1)
+            if got:
+                held.append(name)
+        if not held:
+            return []
+        return work.sweep(store(), panel.PROJECTS_ROOT, rows(), lambda cid: snapshot(cid, force=True),
+                          cleanup_minutes=settings.get("rooms.agent_project_cleanup_minutes"), allowed=held, dispose=_dispose)
+    finally:
+        for name in held:
+            holds.give_back(panel.SNAP_DIR, name, holds.PROJECT)
+
+
+def sweep():
+    with fs.path_lock(os.path.join(store(), "execution.lock")):
+        return _sweep()
+
+
+@contextmanager
+def deletion_guard(cid, archived_sha=None):
+    saved = work.result(store(), cid)
+    owned = fs.read_json(os.path.join(store(), "projects.json"), {}, dict)
+    entry = owned.get((saved.get("room") or {}).get("project"), {})
+    # Own GC has already persisted deleting_at under this same lock. Starts/resumes
+    # now refuse the project, allowing its recursive HTTP delete without deadlock.
+    if archived_sha and entry.get("deleting_at") and saved.get("artifact_sha256") == archived_sha:
+        yield
+    else:
+        with fs.path_lock(os.path.join(store(), "execution.lock")):
+            yield
+
+
+def before_delete(cid, archived_sha=None):
+    """Normal room GC must also capture temporary results; a failed capture refuses deletion."""
+    path = os.path.join(store(), "projects.json")
+    owned = fs.read_json(path, {}, dict)
+    tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
+    if not owned and cid not in tracked:
+        return
+    current = next((r for r in rows() if r["cid"] == cid), None)
+    if not current:
+        return
+    project = current.get("project")
+    if project not in owned and cid not in tracked:
+        return
+    # Our own cleanup holds execution.lock across its HTTP delete; avoid re-entering from
+    # the server thread only when it supplies the immutable artifact already captured.
+    saved = work.result(store(), cid)
+    if archived_sha and owned.get(project, {}).get("deleting_at") and saved.get("artifact_sha256") == archived_sha:
+        work.chunk(store(), cid, 0, archived_sha)
+        return
+    with fs.path_lock(os.path.join(store(), "execution.lock")):
+        snapshot(cid, force=True)
+        if project not in owned:
+            return
+        with fs.path_lock(path):
+            owned = fs.read_json(path, {}, dict)
+            entry = owned[project]
+            entry["room_ids"] = sorted(set(entry.get("room_ids", [])) | {cid})
+            peers = [r for r in rows() if project in work.projects_of(r) and r["cid"] != cid]
+            if all(r.get("status") in {"finished", "stopped", "error"} for r in peers):
+                entry.setdefault("ended_at", time.time())
+            fs.write_json(path, owned)
+
+
+def answer(data):
+    try:
+        cid = str(data.get("cid") or "")
+        action = data.get("action")
+        if action == "result":
+            with fs.path_lock(os.path.join(store(), "execution.lock")):
+                return dict(ok=True, result=snapshot(cid)), 200
+        if action == "download":
+            return dict(ok=True, **work.chunk(store(), cid, data.get("offset", 0), data.get("sha256"))), 200
+        return dict(ok=False, error="action must be result or download"), 400
+    except (ValueError, OSError, KeyError) as error:
+        return dict(ok=False, error=str(error)[:300]), 409
+
+
+def start():
+    def loop():
+        while True:
+            try:
+                removed = sweep()
+                if removed:
+                    panel.note_action("temporary projects cleaned", ", ".join(removed), "results retained in agent-work store")
+            except Exception as error:
+                print("agent-work cleanup failed: %s" % str(error)[:300], flush=True)
+            time.sleep(settings.get("rooms.agent_project_poll_seconds"))
+    threading.Thread(target=loop, daemon=True, name="agent-work-cleanup").start()

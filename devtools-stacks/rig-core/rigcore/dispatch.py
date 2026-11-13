@@ -927,6 +927,13 @@ def request_room_key(cid, lane="", task="", project=""):
 
 
 def create_room(spec, post=None, get=None, keys=None, settings=None, on_retry=None, verify=None, verify_landed=False, attempts=None):
+    from rigcore.common import agentwork
+    with agentwork.project_execution(spec.projects):
+        return _create_room(spec, post=post, get=get, keys=keys, settings=settings, on_retry=on_retry,
+                            verify=verify, verify_landed=verify_landed, attempts=attempts)
+
+
+def _create_room(spec, post=None, get=None, keys=None, settings=None, on_retry=None, verify=None, verify_landed=False, attempts=None):
     """Create one room from its spec: the hook guard, the create (retried on a 5xx), the title, then - for a room built from an agent
     profile, which is created idle - its lane, key and spend header. Returns the canvas's answer with `rig_lane`, `keyed` and `key_why`.
 
