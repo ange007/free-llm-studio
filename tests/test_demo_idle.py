@@ -10,7 +10,7 @@ SCRIPT = os.path.join(ROOT, "devtools-stacks", "host-scripts", "demo-idle")
 def _load():
     return load_symbols_from_script(SCRIPT, [
         "ACTIVE_PREFIXES", "IDLE_MANAGED_KIND", "active_projects", "conversation_projects", "managed_projects",
-        "project_apps", "project_is_held", "decide",
+        "has_served_managed_project", "project_apps", "project_is_held", "decide",
     ], {"ACTIVE_PREFIXES": ("working/", "queued/", "reviewing/"),
         "ACTIVE_STATUSES": {"running", "starting", "idle", "waiting_for_confirmation"}})
 
@@ -51,6 +51,14 @@ def test_management_requires_a_fresh_serverkit_mapping_and_source_opt_in():
                   {"org/app"}, {"org/app": ["org/app-demo"]}, True)
     assert f({"org/app": ["js", "idle-managed"],
               ".serverkit": {"fresh": False, "served": {}}}) == (set(), {}, False)
+
+
+def test_no_opted_in_served_app_means_no_activity_polling_needed():
+    f = _load()["has_served_managed_project"]
+    assert not f(set(), {"org/app": ["demo"]})
+    assert not f({"org/app"}, {"org/app": []})
+    assert not f({"org/app"}, {"other/app": ["demo"]})
+    assert f({"org/app"}, {"org/app": ["demo"]})
 
 
 def test_idle_grace_then_sleep_and_activity_wakes():

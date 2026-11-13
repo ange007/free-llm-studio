@@ -94,6 +94,14 @@ def managed_projects(shapes):
     return selected, served, True
 
 
+def has_served_managed_project(projects, served):
+    """Whether any opted-in project currently has a ServerKit-served app."""
+    if not isinstance(projects, set) or not isinstance(served, dict):
+        return False
+    return any(project in projects and isinstance(names, list) and names
+               for project, names in served.items())
+
+
 def project_apps(apps, allowed_projects, served):
     """Manage only explicitly opted-in Docker apps that ServerKit says are served for that project."""
     if not isinstance(apps, list) or not isinstance(served, dict):
@@ -183,6 +191,15 @@ def main(argv=None):
         print("demo-idle: disabled by demos.idle_minutes")
         return 0
 
+    shapes, shapes_known = read_json(SHAPES_FILE)
+    allowed_projects, served, mapping_known = managed_projects(shapes) if shapes_known else (set(), {}, False)
+    if not mapping_known:
+        print("demo-idle: source opt-in or ServerKit mapping unavailable; no action")
+        return 0
+    if not has_served_managed_project(allowed_projects, served):
+        print("demo-idle: no opted-in project currently has a served app; no activity polling")
+        return 0
+
     state, state_known = read_json(STATE_FILE, {})
     pins, pins_known = read_json(PIN_FILE, {})
     snapshot, snapshot_known = read_json(RIG_STATE)
@@ -205,9 +222,7 @@ def main(argv=None):
         return 0
     try:
         room_projects, global_activity, rooms_known = conversation_projects(_all_conversations())
-        shapes, shapes_known = read_json(SHAPES_FILE)
-        allowed_projects, served, mapping_known = managed_projects(shapes) if shapes_known else (set(), {}, False)
-        apps, apps_known = project_apps(_apps(), allowed_projects, served) if mapping_known else ([], False)
+        apps, apps_known = project_apps(_apps(), allowed_projects, served)
     except Exception as exc:                                      # noqa: BLE001 - unknown is never idle
         print("demo-idle: activity or app inventory unknown (%s); no action" % type(exc).__name__)
         return 0
