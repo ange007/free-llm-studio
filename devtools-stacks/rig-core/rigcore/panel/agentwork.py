@@ -9,15 +9,20 @@ import json
 from contextlib import contextmanager
 
 from rigcore import _legacy_panel as panel, canvas, records
-from rigcore.common import agentwork as work, config, filestore as fs, holds, settings
-from rigcore.panel import dash_rooms, stores
+import rigcore.common.agentwork as work
+import rigcore.common.config as config
+import rigcore.common.filestore as fs
+import rigcore.common.holds as holds
+import rigcore.common.settings as settings
+import rigcore.panel.dash_rooms as dash_rooms
+import rigcore.panel.stores as stores
 
 
 def store():
     return config.rig_setting("AGENT_WORK_DIR", os.path.join(panel.SNAP_DIR, "agent-work"))
 
 
-def rows():
+def agentwork_rows():
     panel._CACHE.pop("dash_rooms", None)
     answer = dash_rooms.dash_rooms()
     if answer.get("error"):
@@ -37,7 +42,7 @@ def track(cid, project, workdir=""):
     canonical = os.path.join(panel.PROJECTS_ROOT, project)
     base = work.git_head(canonical)
     if base and tree and os.path.isdir(tree):
-        base = work._git(tree, "merge-base", "HEAD", base).decode().strip()
+        base = work._agentwork_git(tree, "merge-base", "HEAD", base).decode().strip()
     with fs.path_lock(path):
         saved = fs.read_json(path, {}, dict)
         saved.setdefault(cid, dict(project=project, base=base))
@@ -47,7 +52,7 @@ def track(cid, project, workdir=""):
 def snapshot(cid, force=False):
     if not work.ID.fullmatch(cid):
         raise ValueError("invalid room id")
-    current = rows()
+    current = agentwork_rows()
     row = next((r for r in current if r["cid"] == cid), None)
     saved = work.result(store(), cid)
     if not row:
@@ -100,7 +105,7 @@ def snapshot(cid, force=False):
 def _dispose(target, cids):
     # The panel owns room deletion, key revocation and native worktree teardown.
     for cid in cids:
-        current = next((r for r in rows() if r["cid"] == cid), None)
+        current = next((r for r in agentwork_rows() if r["cid"] == cid), None)
         if current is None:
             continue
         if current.get("status") not in {"finished", "stopped", "error"}:
@@ -110,10 +115,10 @@ def _dispose(target, cids):
                                      data=json.dumps(dict(action="delete", cid=cid, why="agent-work archived result", agent_result_sha256=work.result(store(), cid)["artifact_sha256"])).encode(),
                                      headers={"Content-Type": "application/json", "X-Panel-Token": token}, method="POST")
         with urllib.request.urlopen(req, timeout=180) as response:
-            if not json.load(response).get("ok"):
+            if not json.loads(response.read()).get("ok"):
                 raise OSError("panel refused room cleanup")
     # Refuse foreign git worktrees; remove only the captured room trees, never arbitrary paths.
-    listing = work._git(target, "worktree", "list", "--porcelain").decode()
+    listing = work._agentwork_git(target, "worktree", "list", "--porcelain").decode()
     for line in listing.splitlines():
         if not line.startswith("worktree "):
             continue
@@ -124,22 +129,22 @@ def _dispose(target, cids):
         allowed = [os.path.realpath(os.path.join(panel.PROJECTS_ROOT, ".worktrees", cid)) + os.sep for cid in cids]
         if not any(os.path.realpath(here).startswith(prefix) for prefix in allowed):
             raise OSError("project has a worktree outside its archived rooms")
-        work._git(target, "worktree", "remove", "--force", recorded)
+        work._agentwork_git(target, "worktree", "remove", "--force", recorded)
         if os.path.isdir(here):
             # Git may only deregister a foreign-host spelling; remove its validated local view too.
             shutil.rmtree(here)
     shutil.rmtree(target)
 
 
-def _sweep():
+def _sweep_agentwork():
     owned = fs.read_json(os.path.join(store(), "projects.json"), {}, dict)
     tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
     if (not any(not entry.get("removed_at") for entry in owned.values()) and not tracked and
             not fs.names(os.path.join(store(), "results"))):
         return []  # No work or retained artifacts need a dashboard census.
     held = []
-    current = rows()
-    work.prune(store(), {r["cid"] for r in current}, settings.get("rooms.backup_keep_days"))
+    current = agentwork_rows()
+    work.prune_results(store(), {r["cid"] for r in current}, settings.get("rooms.backup_keep_days"))
     tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
     for row in current:
         if row["cid"] in tracked and row.get("status") in {"finished", "stopped", "error"}:
@@ -162,7 +167,7 @@ def _sweep():
                 held.append(name)
         if not held:
             return []
-        return work.sweep(store(), panel.PROJECTS_ROOT, rows(), lambda cid: snapshot(cid, force=True),
+        return work.sweep_projects(store(), panel.PROJECTS_ROOT, agentwork_rows(), lambda cid: snapshot(cid, force=True),
                           cleanup_minutes=settings.get("rooms.agent_project_cleanup_minutes"), allowed=held, dispose=_dispose)
     finally:
         for name in held:
@@ -171,7 +176,7 @@ def _sweep():
 
 def sweep():
     with fs.path_lock(os.path.join(store(), "execution.lock")):
-        return _sweep()
+        return _sweep_agentwork()
 
 
 @contextmanager
@@ -195,7 +200,7 @@ def before_delete(cid, archived_sha=None):
     tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
     if not owned and cid not in tracked:
         return
-    current = next((r for r in rows() if r["cid"] == cid), None)
+    current = next((r for r in agentwork_rows() if r["cid"] == cid), None)
     if not current:
         return
     project = current.get("project")
@@ -215,20 +220,20 @@ def before_delete(cid, archived_sha=None):
             owned = fs.read_json(path, {}, dict)
             entry = owned[project]
             entry["room_ids"] = sorted(set(entry.get("room_ids", [])) | {cid})
-            peers = [r for r in rows() if project in work.projects_of(r) and r["cid"] != cid]
+            peers = [r for r in agentwork_rows() if project in work.projects_of(r) and r["cid"] != cid]
             if all(r.get("status") in {"finished", "stopped", "error"} for r in peers):
                 entry.setdefault("ended_at", time.time())
             fs.write_json(path, owned)
 
 
-def answer(data):
+def agentwork_answer(data):
     try:
         cid = str(data.get("cid") or "")
         action = data.get("action")
         if action == "upload":
             if data.get("overwrite"):
                 raise ValueError("upload never overwrites existing files")
-            uploaded = work.upload(store(), panel.PROJECTS_ROOT, data.get("project"), data.get("files"), rows,
+            uploaded = work.upload(store(), panel.PROJECTS_ROOT, data.get("project"), data.get("files"), agentwork_rows,
                                    max_bytes=settings.get("rooms.agent_upload_max_mb") * 1024 * 1024)
             return dict(ok=True, **uploaded), 200
         if action == "result":

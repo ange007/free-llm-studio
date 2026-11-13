@@ -43,7 +43,7 @@ def test_a_stopped_room_that_did_not_change_costs_no_request_on_the_next_build(m
     assert calls == {"count": 1, "activity": 1}
     dr._room_counts(dict(conv, updated_at="2026-11-02T10:05:00Z"), mine)           # it moved: asked again
     assert calls == {"count": 2, "activity": 2}
-    dr._room_counts(dict(conv, execution_status="paused"), mine)                    # its status moved too
+    dr._room_counts(dict(conv, execution_status="stopped"), mine)                   # another ended state; paused is live on the panel
     assert calls["count"] == 3
 
 

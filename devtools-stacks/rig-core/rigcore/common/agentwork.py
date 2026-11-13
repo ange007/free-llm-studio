@@ -16,19 +16,19 @@ import tarfile
 import time
 from contextlib import contextmanager
 
-from rigcore.common import filestore as fs
+import rigcore.common.filestore as fs
 
 ID = re.compile(r"^[a-zA-Z0-9-]{8,64}$")
 PROJECT = re.compile(r"^agent-[a-z0-9-]{1,40}$")
 
 
 def projects_of(row):
-    from rigcore.common.places import room_projects
-    return room_projects(row.get("project"), row.get("projects"))
+    import rigcore.common.places as _places
+    return _places.room_projects(row.get("project"), row.get("projects"))
 
 
 def store_dir():
-    from rigcore.common import config
+    import rigcore.common.config as config
     return config.rig_setting("AGENT_WORK_DIR", os.path.join(config.SNAP_DIR, "agent-work"))
 
 
@@ -70,7 +70,7 @@ def observe_active(store, names):
         fs.write_json(path, projects)
 
 
-def _git(tree, *args, input=None, index=None):
+def _agentwork_git(tree, *args, input=None, index=None):
     env = dict(os.environ, GIT_INDEX_FILE=index) if index else None
     got = subprocess.run(["git", "-c", "safe.directory=" + tree, "-C", tree, *args], input=input, env=env,
                          capture_output=True, timeout=120)
@@ -82,11 +82,11 @@ def _git(tree, *args, input=None, index=None):
 def git_head(tree):
     """An unborn git repository has no head; unreadable/corrupt repositories still fail."""
     try:
-        return _git(tree, "rev-parse", "--verify", "HEAD").decode().strip()
+        return _agentwork_git(tree, "rev-parse", "--verify", "HEAD").decode().strip()
     except OSError:
-        if _git(tree, "rev-list", "--all").strip():
+        if _agentwork_git(tree, "rev-list", "--all").strip():
             raise
-        _git(tree, "symbolic-ref", "HEAD")
+        _agentwork_git(tree, "symbolic-ref", "HEAD")
         return None
 
 
@@ -122,9 +122,9 @@ def upload(store, projects_root, project, files, rooms, max_bytes=16 * 1024 * 10
             raise ValueError("upload must precede every associated room launch")
         if os.path.islink(os.path.join(target, ".git")) or not os.path.isdir(os.path.join(target, ".git")):
             raise ValueError("temporary project must be its canonical git checkout")
-        if _git(target, "rev-parse", "--show-toplevel").decode().strip() != os.path.realpath(target):
+        if _agentwork_git(target, "rev-parse", "--show-toplevel").decode().strip() != os.path.realpath(target):
             raise ValueError("temporary project is not the repository root")
-        if _git(target, "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all").strip():
+        if _agentwork_git(target, "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all").strip():
             raise ValueError("temporary project must have a clean git working tree and index")
         validated, names, total = [], set(), 0
         for item in files:
@@ -135,7 +135,9 @@ def upload(store, projects_root, project, files, rooms, max_bytes=16 * 1024 * 10
                     any(ord(c) < 32 or ord(c) == 127 for c in name)):
                 raise ValueError("file path must be a relative POSIX path")
             parts = name.split("/")
-            if any(part in {"", ".", ".."} or part.casefold() in {".git", ".agent", ".freellm"} for part in parts):
+            lowered = [part.casefold() for part in parts]
+            if (any(part in {"", ".", ".."} or part.casefold() in {".git", ".agent", ".freellm", ".rig"} for part in parts) or
+                    lowered[:2] == ["docs", "tasks"]):
                 raise ValueError("file path contains a reserved or unsafe component")
             if name in names:
                 raise ValueError("duplicate upload path")
@@ -162,7 +164,7 @@ def upload(store, projects_root, project, files, rooms, max_bytes=16 * 1024 * 10
             validated.append((name, payload, digest))
         if any("/".join(name.split("/")[:n]) in names for name in names for n in range(1, len(name.split("/")))):
             raise ValueError("upload paths conflict")
-        head = _git(target, "rev-parse", "HEAD").decode().strip()
+        head = _agentwork_git(target, "rev-parse", "HEAD").decode().strip()
         index_path = os.path.join(target, ".git", "index")
         if os.path.islink(index_path):
             raise ValueError("git index must not be a symlink")
@@ -174,10 +176,10 @@ def upload(store, projects_root, project, files, rooms, max_bytes=16 * 1024 * 10
         try:
             fs.atomic_write(private_index, old_index, mode=0o600)
             for name, payload, digest in validated:
-                blob = _git(target, "hash-object", "-w", "--stdin", input=payload).decode().strip()
-                _git(target, "update-index", "--add", "--cacheinfo", "100644", blob, name, index=private_index)
-            tree = _git(target, "write-tree", index=private_index).decode().strip()
-            commit = _git(target, "-c", "user.name=free-llm upload", "-c", "user.email=upload@localhost",
+                blob = _agentwork_git(target, "hash-object", "-w", "--stdin", input=payload).decode().strip()
+                _agentwork_git(target, "update-index", "--add", "--cacheinfo", "100644", blob, name, index=private_index)
+            tree = _agentwork_git(target, "write-tree", index=private_index).decode().strip()
+            commit = _agentwork_git(target, "-c", "user.name=free-llm upload", "-c", "user.email=upload@localhost",
                           "-c", "commit.gpgsign=false", "commit-tree", tree, "-p", head,
                           "-m", "Add task input files").decode().strip()
             answer = dict(project=project, commit=commit, files=[dict(path=n, size=len(p), sha256=d) for n, p, d in validated])
@@ -196,11 +198,11 @@ def upload(store, projects_root, project, files, rooms, max_bytes=16 * 1024 * 10
             index_installed = True
             fs.atomic_write(index_path, fs.read_bytes(private_index), mode=0o644)
             ref_attempted = True
-            _git(target, "-c", "core.hooksPath=/dev/null", "update-ref", "HEAD", commit, head)
+            _agentwork_git(target, "-c", "core.hooksPath=/dev/null", "update-ref", "HEAD", commit, head)
             return answer
         except Exception as error:
             # A command can time out after the atomic ref update succeeded.
-            if ref_attempted and _git(target, "rev-parse", "HEAD").decode().strip() == commit:
+            if ref_attempted and _agentwork_git(target, "rev-parse", "HEAD").decode().strip() == commit:
                 return answer
             if index_installed:
                 fs.atomic_write(index_path, old_index, mode=0o644)
@@ -242,28 +244,28 @@ def capture(store, cid, row, goal, messages, trees, base=None, max_bytes=256 * 1
                 raise OSError("result tree disappeared: " + tree)
             head = git_head(tree)
             commits.append(head)
-            ref = (_git(tree, "merge-base", "HEAD", base).decode().strip() if base else "HEAD") if head else None
+            ref = (_agentwork_git(tree, "merge-base", "HEAD", base).decode().strip() if base else "HEAD") if head else None
             diff_args = (ref,) if ref else ()
-            staged = _git(tree, "diff", "--cached", "--binary").decode("utf-8", "replace") if not head else ""
-            changed = _git(tree, "diff", *diff_args, "--name-status").decode("utf-8", "replace")
+            staged = _agentwork_git(tree, "diff", "--cached", "--binary").decode("utf-8", "replace") if not head else ""
+            changed = _agentwork_git(tree, "diff", *diff_args, "--name-status").decode("utf-8", "replace")
             if not head:
-                changed += _git(tree, "diff", "--cached", "--name-status").decode("utf-8", "replace")
-            changes.append(dict(tree=index, status=_git(tree, "status", "--porcelain=v1").decode("utf-8", "replace"),
+                changed += _agentwork_git(tree, "diff", "--cached", "--name-status").decode("utf-8", "replace")
+            changes.append(dict(tree=index, status=_agentwork_git(tree, "status", "--porcelain=v1").decode("utf-8", "replace"),
                                 head=commits[-1], base=ref,
                                 changed_files=changed.splitlines(),
-                                diff=staged + _git(tree, "diff", *diff_args, "--binary").decode("utf-8", "replace")))
+                                diff=staged + _agentwork_git(tree, "diff", *diff_args, "--binary").decode("utf-8", "replace")))
             # Bundle is built in the result folder, never in the project that will be removed.
             bundle = os.path.join(dest, "repo-%d.bundle" % index)
             if os.path.exists(bundle):
                 os.unlink(bundle)
             if head:
-                _git(tree, "bundle", "create", bundle, "--all")
+                _agentwork_git(tree, "bundle", "create", bundle, "--all")
                 total += os.path.getsize(bundle)
                 if total > max_bytes:
                     raise OSError("git history exceeds configured result size limit; project retained")
                 tar.add(bundle, arcname="git/repo-%d.bundle" % index)
             else:
-                metadata = json.dumps(dict(head=_git(tree, "symbolic-ref", "HEAD").decode().strip(),
+                metadata = json.dumps(dict(head=_agentwork_git(tree, "symbolic-ref", "HEAD").decode().strip(),
                                            staged_diff=staged, status=changes[-1]["status"])).encode()
                 member = tarfile.TarInfo("git/repo-%d-unborn.json" % index)
                 member.size = len(metadata)
@@ -316,7 +318,7 @@ def chunk(store, cid, offset=0, sha256=None):
                 eof=offset + len(data) >= size, sha256=digest)
 
 
-def prune(store, present, keep_days, now=None):
+def prune_results(store, present, keep_days, now=None):
     """Expire saved results only after their room is gone and the backup retention has passed."""
     now = time.time() if now is None else now
     folder = os.path.join(store, "results")
@@ -337,7 +339,7 @@ def prune(store, present, keep_days, now=None):
     return removed
 
 
-def sweep(store, projects_root, rows, snapshot, cleanup_minutes=60, now=None, allowed=None, dispose=None):
+def sweep_projects(store, projects_root, rows, snapshot, cleanup_minutes=60, now=None, allowed=None, dispose=None):
     """Observe an end once, snapshot all rooms, then remove only an owned direct-child project.
 
 Any nonterminal room, unreadable state or failed snapshot prevents deletion. The caller must

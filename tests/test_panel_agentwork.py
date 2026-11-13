@@ -40,7 +40,7 @@ def panel(monkeypatch, tmp_path):
     fake = types.SimpleNamespace(PROJECTS_ROOT=str(root), SNAP_DIR=str(tmp_path / "snap"), _CACHE={})
     monkeypatch.setattr(panelwork, "panel", fake)
     monkeypatch.setattr(panelwork, "store", lambda: str(store))
-    monkeypatch.setattr(panelwork, "rows", lambda: state["rows"])
+    monkeypatch.setattr(panelwork, "agentwork_rows", lambda: state["rows"])
     monkeypatch.setattr(panelwork.records, "worktree_here", lambda value: value)
     monkeypatch.setattr(panelwork.stores, "goal", lambda cid: {"outcome": "done", "outcome_note": "verified", "branch": "main"})
 
@@ -59,8 +59,8 @@ def panel(monkeypatch, tmp_path):
         return pages[1 if "page_id=" in path else 0]
 
     fake.canvas = canvas
-    original_sweep = work.sweep
-    monkeypatch.setattr(work, "sweep", lambda *a, **kw: original_sweep(*a, now=state["now"], **kw))
+    original_sweep = work.sweep_projects
+    monkeypatch.setattr(work, "sweep_projects", lambda *a, **kw: original_sweep(*a, now=state["now"], **kw))
     monkeypatch.setattr(panelwork.settings, "get", lambda key: 45 if key == "rooms.agent_project_cleanup_minutes" else 60)
     monkeypatch.setattr(panelwork.holds, "hold", lambda *a, **kw: state["holds"].append(a) or (True, ""))
     monkeypatch.setattr(panelwork.holds, "give_back", lambda *a: state["releases"].append(a))
@@ -101,13 +101,13 @@ def test_saved_result_is_returned_after_room_disappears(panel):
     captured = panelwork.snapshot(CID)
     panel["state"]["rows"] = []
     panel["fake"].canvas = lambda *a, **kw: pytest.fail("saved result should not read missing room events")
-    result, status = panelwork.answer({"action": "result", "cid": CID})
+    result, status = panelwork.agentwork_answer({"action": "result", "cid": CID})
     assert status == 200 and result == {"ok": True, "result": captured}
 
 
 def test_repeated_event_cursor_refuses_incomplete_snapshot(panel):
     panel["fake"].canvas = lambda *a, **kw: {"items": [], "next_page_id": "same-page"}
-    result, status = panelwork.answer({"action": "result", "cid": CID})
+    result, status = panelwork.agentwork_answer({"action": "result", "cid": CID})
     assert status == 409 and "repeated" in result["error"]
     assert work.result(str(panel["store"]), CID) == {}
 
@@ -305,7 +305,7 @@ def test_dispose_removes_validated_host_view_of_foreign_recorded_worktree(panel,
         assert args == ("worktree", "remove", "--force", foreign)
         return b""  # Git deregisters the foreign spelling; local files remain for cleanup.
 
-    monkeypatch.setattr(work, "_git", recorded_git)
+    monkeypatch.setattr(work, "_agentwork_git", recorded_git)
     p["real_dispose"](str(p["tree"]), [CID])
     assert not p["tree"].exists() and not local_room.exists()
     assert calls[-1][1] == ("worktree", "remove", "--force", foreign)

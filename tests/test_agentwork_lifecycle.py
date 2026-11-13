@@ -18,9 +18,9 @@ def test_saved_result_expires_after_backup_retention_when_room_is_gone(tmp_path)
     folder.mkdir(parents=True)
     (folder / "result.json").write_text(json.dumps(dict(captured_at=100)))
     (folder / "files.tar.gz").write_bytes(b"saved")
-    assert work.prune(str(tmp_path), {cid}, 30, now=100 + 31 * 86400) == []
-    assert work.prune(str(tmp_path), set(), 30, now=100 + 29 * 86400) == []
-    assert work.prune(str(tmp_path), set(), 30, now=100 + 31 * 86400) == [cid]
+    assert work.prune_results(str(tmp_path), {cid}, 30, now=100 + 31 * 86400) == []
+    assert work.prune_results(str(tmp_path), set(), 30, now=100 + 29 * 86400) == []
+    assert work.prune_results(str(tmp_path), set(), 30, now=100 + 31 * 86400) == [cid]
     assert not folder.exists()
 
 
@@ -74,7 +74,7 @@ def project(tmp_path):
 
 
 def sweep(p, now, rows=None, snapshot=None, **kwargs):
-    return work.sweep(str(p["store"]), str(p["root"]), [p["row"]] if rows is None else rows,
+    return work.sweep_projects(str(p["store"]), str(p["root"]), [p["row"]] if rows is None else rows,
                       snapshot or p["snapshot"], cleanup_minutes=45, now=now, **kwargs)
 
 

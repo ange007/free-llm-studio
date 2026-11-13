@@ -21,3 +21,4 @@ triggers:
 8. `serve_for("<project>-demo")` serves the project's own checkout.
 9. The host adds its own port, route, network and read-only mounts. It refuses a file that reaches outside the project (a host path, `privileged`, a host namespace, a secret-looking literal) and says why. Fix the file, not the host.
 10. `.freellm/deploy` (and the older `.rig/deploy`) still works for projects that have not moved, and serves the tree unbuilt.
+11. Persistent ServerKit Docker apps stay under their project's control by default. To opt a demo or test app into automatic idle sleep/wake, commit an empty `.freellm/idle-managed` file (the older `.rig/idle-managed` marker is read during migration). Only apps ServerKit reports as served for that marked project are eligible; PHP development apps and unrelated ServerKit apps are left alone.

@@ -4,6 +4,7 @@
 the dispatcher opened rooms on `...-s4-history-apply-remote-core` and `...-s8-...-improvements` overnight, ids made after the holds.
 """
 import importlib
+import subprocess
 
 import conftest  # noqa: F401  - puts this checkout's rigcore first on sys.path
 
@@ -39,6 +40,12 @@ def test_a_partial_hold_does_not_shut_the_project_for_the_dispatcher(autodispatc
     ad.GOAL_DIR = str(tmp_path)
     knobs = importlib.import_module("rigcore.dispatcher.knobs")
     knobs.GOAL_DIR = str(tmp_path)
+    knobs.PROJECTS_ROOT = str(tmp_path / "projects")  # This hold check must never read a host project's live index.
+    folder = tmp_path / "projects" / P
+    folder.mkdir(parents=True)
+    subprocess.run(["git", "init", "-b", "main", str(folder)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "commit", "--allow-empty", "-m", "fixture"], check=True, capture_output=True)
     _hold(tmp_path)
     usable, why, _category = ad.project_usable(P, {}, {}, {}, {P: {"level": "auto-merge"}})
     assert usable is True, why

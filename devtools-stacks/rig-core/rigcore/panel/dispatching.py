@@ -123,7 +123,7 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
             full = held_by
         if len(full) > 12 and _worktrees.room_left_nothing(full, task_path):
             try:
-                from rigcore.panel import agentwork
+                import rigcore.panel.agentwork as agentwork
                 with agentwork.deletion_guard(full):
                     agentwork.before_delete(full)
                     request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/" + full, method="DELETE")

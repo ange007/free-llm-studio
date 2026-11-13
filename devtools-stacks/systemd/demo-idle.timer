@@ -3,6 +3,7 @@ Description=Check project app activity every five minutes
 
 [Timer]
 OnBootSec=5min
+OnActiveSec=5min
 OnUnitActiveSec=5min
 Persistent=true
 Unit=demo-idle.service

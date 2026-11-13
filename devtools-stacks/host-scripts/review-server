@@ -2696,7 +2696,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not body.get("ok") and _rigcore_rungates is not None:
                     body["override"] = _rigcore_rungates.override_of(body)      # the owner's "start anyway", where the dispatcher has one
             if data.get("agent_result") is True and body.get("cid"):
-                from rigcore.panel import agentwork as _agent_results
+                import rigcore.panel.agentwork as _agent_results
                 try:
                     _agent_results.track(body["cid"], project, body.get("workdir") or "")
                 except Exception as error:
@@ -2769,8 +2769,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(body, status)
 
         if parts.path == "/api/dash/agent-work":
-            from rigcore.panel import agentwork
-            return self._json(*agentwork.answer(data))
+            import rigcore.panel.agentwork as agentwork
+            return self._json(*agentwork.agentwork_answer(data))
 
         if parts.path == "/api/dash/task-fix-suggest":
             # "Suggest a fix" for a not-ready draft (rigcore.panel.taskfix): the lead lane drafts an edit the readiness check passes, checked again here.
@@ -2855,7 +2855,7 @@ class Handler(BaseHTTPRequestHandler):
                                        "attempt is %s; act there instead" % latest[:8]}, 409)
                 return self._json({"ok": False, "error": "this room's own conversation is gone"}, 409)
             if action in ("run", "continue", "message"):
-                from rigcore.common import agentwork as _agentwork_guard
+                import rigcore.common.agentwork as _agentwork_guard
                 stopped = _stopped_refusal(cid, caller)
                 if stopped:
                     return self._json({"ok": False, "error": stopped, "code": "operator_stopped"}, 409)
@@ -2950,7 +2950,7 @@ class Handler(BaseHTTPRequestHandler):
                     note_action("room stop", cid, error, caller=caller)
                     return self._json({"ok": False, "error": str(error)[:200]})
             if action == "delete":
-                from rigcore.panel import agentwork as _agentwork_results
+                import rigcore.panel.agentwork as _agentwork_results
                 _deletion_lease = _agentwork_results.deletion_guard(cid, data.get("agent_result_sha256"))
                 try:
                     _deletion_lease.__enter__()
@@ -3004,7 +3004,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "error": "message must contain 1-16000 characters"}, 400)
                 try:
                     from rigcore import canvas as _message_canvas
-                    from rigcore.common import holds as _message_holds
+                    import rigcore.common.holds as _message_holds
                     with _agentwork_guard.project_execution([tags.get("project")]):
                         if _message_holds.active(SNAP_DIR, tags.get("project"), tags.get("task") or "*"):
                             return self._json({"ok": False, "error": "project/task is held"}, 409)
@@ -3304,7 +3304,7 @@ if __name__ == "__main__":
               "button will behave as if those were unset (see rig-panel-82)" % ", ".join(gate_gap),
               flush=True)
     serve_tls()
-    from rigcore.panel import agentwork as _agentwork_lifecycle
+    import rigcore.panel.agentwork as _agentwork_lifecycle
     _agentwork_lifecycle.start()
     threading.Thread(target=profile_sweep_loop, daemon=True, name="profile-sweep").start()
     # a-room-that-runs-out-of-steps-can-be-given-more

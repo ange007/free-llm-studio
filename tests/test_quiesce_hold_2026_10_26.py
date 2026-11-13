@@ -126,7 +126,7 @@ def test_the_one_room_creation_refuses_while_the_hold_stands(tmp_path, monkeypat
     monkeypatch.setattr(dispatch._quiesce, "QUIESCE_HOLD_FILE_RO", str(tmp_path / "nowhere" / "quiesce-hold.json"))
     hold.write_text("{}")
     posted = []
-    spec = types.SimpleNamespace(hook_config={"x": 1})
+    spec = types.SimpleNamespace(hook_config={"x": 1}, projects=[])
     with pytest.raises(dispatch.RoomNotBuilt):
         dispatch.create_room(spec, post=lambda path, body: posted.append(path))
     assert posted == [], "no create request reached the canvas"

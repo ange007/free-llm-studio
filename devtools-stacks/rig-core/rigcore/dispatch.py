@@ -927,7 +927,7 @@ def request_room_key(cid, lane="", task="", project=""):
 
 
 def create_room(spec, post=None, get=None, keys=None, settings=None, on_retry=None, verify=None, verify_landed=False, attempts=None):
-    from rigcore.common import agentwork
+    import rigcore.common.agentwork as agentwork
     with agentwork.project_execution(spec.projects):
         return _create_room(spec, post=post, get=get, keys=keys, settings=settings, on_retry=on_retry,
                             verify=verify, verify_landed=verify_landed, attempts=attempts)

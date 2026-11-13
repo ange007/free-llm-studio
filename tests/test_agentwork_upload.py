@@ -75,7 +75,9 @@ def test_upload_commits_exact_binary_bytes_and_new_native_worktrees_inherit_them
 
 
 @pytest.mark.parametrize("path", ["/tmp/source", "../source", "a/../../source", "C:/source", "C:\\source", "\\\\host\\source",
-                                 ".git/config", "a/.Git/config", ".agent/state", ".freellm/branch", "a//b", "a/./b", "bad\nname"])
+                                 ".git/config", "a/.Git/config", ".agent/state", ".freellm/branch", ".rig/state",
+                                 "docs/TASKS/task.md", "DOCS/tasks/task.md",
+                                 "a//b", "a/./b", "bad\nname"])
 def test_unsafe_or_reserved_paths_never_write(project, path):
     p = project
     head, index = git(p.tree, "rev-parse", "HEAD"), (p.tree / ".git/index").read_bytes()
@@ -103,6 +105,11 @@ def test_total_decoded_size_is_bounded(project):
     with pytest.raises(ValueError, match="size limit"):
         upload(project, [file("a", b"abc"), file("b", b"def")], max_bytes=5)
     assert not (project.tree / "a").exists()
+
+
+def test_analysis_input_can_keep_rule_document_names_below_inputs(project):
+    result = upload(project, [file("inputs/AGENTS.md"), file("inputs/CLAUDE.md")])
+    assert [row["path"] for row in result["files"]] == ["inputs/AGENTS.md", "inputs/CLAUDE.md"]
 
 
 @pytest.mark.parametrize("staged", [False, True])
@@ -173,7 +180,7 @@ def test_unregistered_and_replaced_projects_are_never_mutated(project):
 def test_write_or_commit_failure_rolls_back_all_files_directories_index_and_head(project, monkeypatch, fault):
     p = project
     head, index = git(p.tree, "rev-parse", "HEAD"), (p.tree / ".git/index").read_bytes()
-    real_write, real_git = work.fs.atomic_write, work._git
+    real_write, real_git = work.fs.atomic_write, work._agentwork_git
     injected = []
 
     def fail_write(path, *a, **kw):
@@ -189,7 +196,7 @@ def test_write_or_commit_failure_rolls_back_all_files_directories_index_and_head
         return real_git(tree, *a, **kw)
 
     monkeypatch.setattr(work.fs, "atomic_write", fail_write)
-    monkeypatch.setattr(work, "_git", fail_git)
+    monkeypatch.setattr(work, "_agentwork_git", fail_git)
     with pytest.raises(OSError, match="fixture"):
         upload(p, [file("nested/first"), file("nested/second")])
     unchanged(p, head, index)
@@ -199,15 +206,15 @@ def test_panel_upload_returns_metadata_and_uses_configured_raw_byte_limit(projec
     p = project
     monkeypatch.setattr(panelwork, "store", lambda: str(p.store))
     monkeypatch.setattr(panelwork, "panel", types.SimpleNamespace(PROJECTS_ROOT=str(p.root)))
-    monkeypatch.setattr(panelwork, "rows", lambda: [])
+    monkeypatch.setattr(panelwork, "agentwork_rows", lambda: [])
     monkeypatch.setattr(panelwork.settings, "get", lambda key: 1)
-    body, status = panelwork.answer(dict(action="upload", project=NAME, files=[file()]))
+    body, status = panelwork.agentwork_answer(dict(action="upload", project=NAME, files=[file()]))
     assert status == 200 and body["ok"] is True and body["commit"]
     assert "data" not in body["files"][0]
 
 
 def test_timeout_after_successful_ref_update_reports_committed_batch(project, monkeypatch):
-    real_git = work._git
+    real_git = work._agentwork_git
 
     def timeout_after_commit(tree, *args, **kwargs):
         result = real_git(tree, *args, **kwargs)
@@ -215,7 +222,7 @@ def test_timeout_after_successful_ref_update_reports_committed_batch(project, mo
             raise subprocess.TimeoutExpired("git update-ref", 120)
         return result
 
-    monkeypatch.setattr(work, "_git", timeout_after_commit)
+    monkeypatch.setattr(work, "_agentwork_git", timeout_after_commit)
     result = upload(project)
     assert git(project.tree, "rev-parse", "HEAD").decode().strip() == result["commit"]
     assert (project.tree / "inputs/source.bin").read_bytes() == b"input\x00\xff\r\n"
@@ -226,7 +233,7 @@ def test_idle_panel_sweep_without_results_never_reads_full_room_census(project, 
     p = project
     work.fs.write_json(str(p.store / "projects.json"), {})
     monkeypatch.setattr(panelwork, "store", lambda: str(p.store))
-    monkeypatch.setattr(panelwork, "rows", lambda: pytest.fail("idle sweep must not read dashboard rooms"))
+    monkeypatch.setattr(panelwork, "agentwork_rows", lambda: pytest.fail("idle sweep must not read dashboard rooms"))
     assert panelwork.sweep() == []
 
 
@@ -237,7 +244,7 @@ def test_manual_only_results_still_reach_backup_retention_pruning(project, monke
     work.fs.write_json(str(manual / "result.json"), {"captured_at": time.time() - 31 * 24 * 3600})
     monkeypatch.setattr(panelwork, "store", lambda: str(p.store))
     reads = []
-    monkeypatch.setattr(panelwork, "rows", lambda: reads.append(True) or [])
+    monkeypatch.setattr(panelwork, "agentwork_rows", lambda: reads.append(True) or [])
     monkeypatch.setattr(panelwork.settings, "get", lambda key: 30)
     assert panelwork.sweep() == []
     assert reads and not manual.exists()
@@ -256,7 +263,7 @@ def test_unborn_repository_result_preserves_files_staged_patch_and_branch(tmp_pa
     store = tmp_path / "saved"
     monkeypatch.setattr(panelwork, "store", lambda: str(store))
     monkeypatch.setattr(panelwork, "panel", types.SimpleNamespace(PROJECTS_ROOT=str(root), canvas=lambda *a, **kw: {"items": []}))
-    monkeypatch.setattr(panelwork, "rows", lambda: [{"cid": cid, "project": "unborn-fixture", "status": "finished", "workdir": str(tree)}])
+    monkeypatch.setattr(panelwork, "agentwork_rows", lambda: [{"cid": cid, "project": "unborn-fixture", "status": "finished", "workdir": str(tree)}])
     monkeypatch.setattr(panelwork.records, "worktree_here", lambda path: path)
     monkeypatch.setattr(panelwork.stores, "goal", lambda *a: {"outcome": "done"})
     monkeypatch.setattr(panelwork.settings, "get", lambda *a: 1)

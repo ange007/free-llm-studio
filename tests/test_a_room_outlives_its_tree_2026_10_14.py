@@ -170,7 +170,7 @@ def test_the_panel_run_continue_and_admit_endpoint_refuses_a_merged_room_and_a_g
     assert rs.room_run_refusal("c" * 32, {"tags": {"workdir": gone}}, {"ua": "curl"})["code"] == "tree"
     handler = _src("devtools-stacks", "host-scripts", "review-server")
     assert "refusal = admit_existing_room(cid, info, caller)" in handler
-    block = handler[handler.index('if action in ("run", "continue", "admit")'):]
+    block = handler[handler.index('if action in ("run", "continue", "message", "admit")'):]
     assert block.index("admit_existing_room(cid, info, caller)") < block.index('if action == "run":')
 
 
