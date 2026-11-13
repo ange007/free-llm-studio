@@ -26,6 +26,16 @@ def test_a_new_unit_needs_to_be_enabled_on_every_host_it_goes_to():
     assert len(got["needs"]) == 4
 
 
+def test_demo_idle_files_have_a_live_destination_and_timer_enable_step():
+    got = _plan([
+        ("A", DS + "host-scripts/demo-idle"),
+        ("A", DS + "systemd/demo-idle.service"),
+        ("A", DS + "systemd/demo-idle.timer"),
+    ])
+    assert got["refusals"] == []
+    assert ["enable", "devtools", "demo-idle.timer"] in got["needs"]
+
+
 def test_a_changed_service_needs_a_restart_and_a_new_template_unit_needs_nothing():
     got = _plan([("M", DS + "systemd/litellm.service")])
     assert got["needs"] == [["restart", "gateway", "litellm.service"]]

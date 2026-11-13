@@ -233,7 +233,7 @@ TARGET_LISTS = {
             model-watch-notify oh-apply-config oh-context-meter oh-hooks-apply oh-provision oh-skills-lint
             oh-skills-snapshot-patch.py oh-suffix-patch.py oh-verify-infra oh-workspace-scan.py oh-workspace-skill
             pilot-room-flag plan-coverage project-brief project-map project-notes-publish project-shapes
-            review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service
+            review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service demo-idle
             rig-backup-verify.timer rig-backup.service rig-backup.timer rig-dirt rig-idle-alarm
             rig-inventory rig-inventory-local rig-mirror-drift rig-opencode rig-baseline-follow rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
             rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py room-failures
@@ -267,7 +267,7 @@ TARGET_LISTS = {
             shadow-snap.service shadow-snap.timer shared-checkout-write-watch.service
             shared-checkout-write-watch.timer shared-map.service shared-map.timer site-watch.service site-watch.timer
             rig-state.service stack-update.service stack-update.timer stacks-backup.service stacks-backup.timer state-backup.service
-            state-backup.timer rig-failed-units.service rig-failed-units.timer""",
+            state-backup.timer rig-failed-units.service rig-failed-units.timer demo-idle.service demo-idle.timer""",
         "104": """rig-failed-units.service rig-failed-units.timer litellm-engine-watch.service litellm-unpin.service litellm.service
             model-autoroute-apply.service model-autoroute-apply.timer model-autoroute-check.service
             model-autoroute-check.timer model-autoroute-refresh.service model-autoroute-refresh.timer
