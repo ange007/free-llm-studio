@@ -27,6 +27,10 @@ from rigcore import records as _records
 
 PARKED_SWEEP_SECONDS = 300
 _SWEPT_AT = [0.0]
+_RESUME_AT = [0.0]
+RESUME_SWEEP_SECONDS = 60
+_RESUME_AT = [0.0]
+RESUME_SWEEP_SECONDS = 60
 
 
 def _own_work(row):
@@ -91,10 +95,49 @@ def pause_room(cid, row, kind, why):
     return True
 
 
+def resume_expired_pauses(dry_run=False):
+    """Resume rooms that were paused due to a hold that has since expired. Returns count resumed."""
+    _holds.clean(_config.SNAP_DIR)
+    resumed = 0
+    for cid, row in _records.iter_goals():
+        paused = row.get("park_paused")
+        if not isinstance(paused, dict) or paused.get("kind") != _holds.HELD:
+            continue
+        projects = _records.row_projects(row)
+        task = str(row.get("task") or "")
+        if not projects or not task:
+            continue
+        project = projects[0]
+        hold = _holds.active(_config.SNAP_DIR, project, task)
+        if hold is not None:
+            continue  # hold still active, keep paused
+        status = str((_canvas.oh_get("/conversations/%s" % cid) or {}).get("execution_status") or "").lower()
+        if status != "paused":
+            if not dry_run:
+                _records.update_goal(cid, lambda fresh: fresh.pop("park_paused", None), light=True)
+            continue
+        if dry_run:
+            resumed += 1
+            continue
+        try:
+            _canvas.agent_control(cid, "resume")
+            new_status = str((_canvas.oh_get("/conversations/%s" % cid) or {}).get("execution_status") or "").lower()
+            if new_status != "paused":
+                _records.update_goal(cid, lambda fresh: fresh.pop("park_paused", None), light=True)
+                _common.log("park:", "%s: resumed after expired hold" % cid[:8])
+                resumed += 1
+            else:
+                _common.log("park:", "%s: resume did not take, asked again next pass" % cid[:8])
+        except Exception as e:
+            _common.log("park:", "%s: not resumed - %s" % (cid[:8], str(e)[:100]))
+    return resumed
+
+
 def sweep_parked_rooms(dry_run=False):
     """Pause every running room of a parked task (`parked_candidates`). Returns how many were paused (or listed, `dry_run`)."""
     if not dry_run:
         _holds.clean(_config.SNAP_DIR)                            # a hold past its time leaves the file here too
+        resume_expired_pauses()                                    # auto-resume rooms whose hold has expired
     # one page on purpose: only RUNNING rooms are paused here, and the canvas lists the newest first
     running = {str(c.get("id") or "") for c in _canvas.conversations(limit=100) if str(c.get("execution_status") or "").lower() in _places.LANE_STATES}
     if not running:
@@ -114,4 +157,22 @@ def maybe_sweep_parked_rooms():
     return sweep_parked_rooms()
 
 
-__all__ = ["PARKED_SWEEP_SECONDS", "parked_candidates", "maybe_sweep_parked_rooms", "pause_room", "sweep_parked_rooms"]
+def maybe_resume_expired_pauses():
+    """Gate `resume_expired_pauses()` to once in `RESUME_SWEEP_SECONDS` (faster than the park sweep)."""
+    now = time.time()
+    if now - _RESUME_AT[0] < RESUME_SWEEP_SECONDS:
+        return 0
+    _RESUME_AT[0] = now
+    return resume_expired_pauses()
+
+
+def maybe_resume_expired_pauses():
+    """Gate `resume_expired_pauses()` to once in `RESUME_SWEEP_SECONDS` (faster than the park sweep)."""
+    now = time.time()
+    if now - _RESUME_AT[0] < RESUME_SWEEP_SECONDS:
+        return 0
+    _RESUME_AT[0] = now
+    return resume_expired_pauses()
+
+
+__all__ = ["PARKED_SWEEP_SECONDS", "RESUME_SWEEP_SECONDS", "parked_candidates", "maybe_resume_expired_pauses", "maybe_sweep_parked_rooms", "pause_room", "resume_expired_pauses", "sweep_parked_rooms"]

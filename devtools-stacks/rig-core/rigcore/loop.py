@@ -480,6 +480,7 @@ def _fast_passes():
     _guard("прогін:", 120, _sweeps.maybe_sweep_stale_runs, say="перегейт-розгортка не пройшла: %s")
     # A task parked for the owner stops spending: a room still running on it is paused (not abandoned), the card says why.
     _guard("park:", 120, _parkhold.maybe_sweep_parked_rooms, say="the parked-rooms sweep failed: %s")
+    _guard("resume:", 60, _parkhold.maybe_resume_expired_pauses, say="the resume sweep failed: %s")
     # a-reviewer-is-created-idle-and-never-runs: an `idle`/`error`'d reviewer that
     # collect_reviewer_verdicts() cannot see as terminal (it only knows `finished`) is retried once,
     # then dropped, freeing the parent's `review_cid` for another attempt.
