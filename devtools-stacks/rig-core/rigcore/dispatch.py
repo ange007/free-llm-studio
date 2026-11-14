@@ -241,6 +241,20 @@ def profile_for(role, project="", meta=None, predecessor="", shape=(), served=()
     asked = str((meta or {}).get("tools") or "").strip()
     if asked and asked in workers and _canvas_profile(table, "profiles", asked):
         return _canvas_profile(table, "profiles", asked), "the task file asks for `tools: %s`" % asked
+    # Auto-select lighter profile for mechanical tasks (language-agnostic: based on metadata, not title text)
+    if not asked:
+        severity = str((meta or {}).get("severity") or "").strip().lower()
+        estimate = (meta or {}).get("estimate_h")
+        try:
+            estimate = float(estimate) if estimate is not None else 2.0
+        except (ValueError, TypeError):
+            estimate = 2.0
+        files = (meta or {}).get("files") or (meta or {}).get("new_files") or ""
+        file_count = len([f for f in str(files).split() if f.strip()]) if files else 0
+        if severity == "minor" and estimate <= 1.0 and file_count <= 3 and _canvas_profile(table, "profiles", "dev"):
+            return _canvas_profile(table, "profiles", "dev"), "mechanical task (minor, <=1h, <=3 files): dev profile"
+        if (severity in ("critical", "major") or estimate > 4.0 or file_count > 10) and _canvas_profile(table, "profiles", "full"):
+            return _canvas_profile(table, "profiles", "full"), "complex task (major/critical, >4h, or >10 files): full profile"
     # A task file that asks for a name that is no worker profile (`tools: default`) keeps the old full profile on purpose: no worker-profile rule
     # below it may move the room off what it asked for.
     if not asked:
