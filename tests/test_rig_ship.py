@@ -480,7 +480,11 @@ class FakeGit:
             return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
         if args[0] == "rev-list":                       # `--merges base..sha`: the merge commits the line adds (none unless a test says so)
             return types.SimpleNamespace(returncode=0, stdout="\n".join(getattr(self, "merges", ())).encode(), stderr=b"")
+        if args[0] == "fetch":                          # the branch-model check fetches origin/future first (fetch_rc: a test of an offline origin)
+            return types.SimpleNamespace(returncode=getattr(self, "fetch_rc", 0), stdout=b"", stderr=b"ssh: connect to host: timed out")
         assert args[0] == "merge-base", args
+        if args[-1] == rs.DEV_REF:                      # `--is-ancestor <sha> origin/future`: on the development line unless a test says not
+            return types.SimpleNamespace(returncode=0 if getattr(self, "on_future", True) else 1, stdout=b"", stderr=b"")
         return types.SimpleNamespace(returncode=0 if self._ancestor else 1, stdout=b"", stderr=b"")
 
 

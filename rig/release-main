@@ -1,0 +1,86 @@
+#!/usr/bin/env -S python3 -I
+# -*- coding: utf-8 -*-
+"""release-main - move `main`, the studio's release/public line, to a commit that is already deployed (README.md "Branches").
+
+    rig/release-main <sha> [--yes] [--remote origin]      run inside a checkout or worktree of this repository
+
+Branch model: future (development, every change lands here) ⊇ installed (exactly what is deployed, moved only by rig/rig-ship) ⊇ main
+(release/public, moved only by this command). Refused, nothing pushed (exit 2):
+  - <sha> is not contained in <remote>/installed (fetched first): main only ever names a commit that was deployed;
+  - <remote>/main is not an ancestor of <sha>: main only fast-forwards.
+Dry by default: without --yes it prints what it would push and exits 0. With --yes it runs `git push <remote> <sha>:refs/heads/main`; the
+server hook (rig/branch-guard) checks the same two rules again. Nothing local moves: no branch, no checkout.
+Exit: 0 pushed, would push, or main is already there; 2 refused; 4 usage or a git failure (fetch, unknown sha, push).
+"""
+import argparse
+import subprocess
+import sys
+
+REFUSED, USAGE = 2, 4
+
+
+def git(*args):
+    return subprocess.run(["git"] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def text(done):
+    return (done.stdout or b"").decode("utf-8", "replace").strip()
+
+
+def rev(ref):
+    done = git("rev-parse", "-q", "--verify", ref + "^{commit}")
+    return text(done) if done.returncode == 0 else ""
+
+
+def contains(container, sha):
+    return git("merge-base", "--is-ancestor", sha, container).returncode == 0
+
+
+def refusal(sha, installed, main, remote):
+    """Why `sha` must not become main, or ''. Pure but for git ancestry."""
+    if not contains(installed, sha):
+        return ("%s is not in %s/installed (%s): main only moves to a commit already deployed. Ship it first (merge into future, then "
+                "`rig/rig-ship <sha>`), then release it" % (sha[:12], remote, installed[:12]))
+    if main and not contains(sha, main):
+        return ("%s/main (%s) is not an ancestor of %s: main only fast-forwards. Pick a deployed commit that contains main "
+                "(see README.md \"Branches\")" % (remote, main[:12], sha[:12]))
+    return ""
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="release-main", description="Move main (the release line) to a deployed commit.")
+    ap.add_argument("sha", help="the commit to release: one already in installed")
+    ap.add_argument("--yes", action="store_true", help="push it (default: say what would be pushed)")
+    ap.add_argument("--remote", default="origin", help="the remote that holds installed and main (default origin)")
+    args = ap.parse_args(argv)
+    fetched = git("fetch", "-q", args.remote, "+refs/heads/installed:refs/remotes/%s/installed" % args.remote,
+                  "+refs/heads/main:refs/remotes/%s/main" % args.remote)
+    if fetched.returncode != 0:
+        print("release-main: could not fetch installed and main from %s: %s" % (args.remote, fetched.stderr.decode("utf-8", "replace").strip()[:300]))
+        return USAGE
+    sha, installed, main_tip = rev(args.sha), rev("refs/remotes/%s/installed" % args.remote), rev("refs/remotes/%s/main" % args.remote)
+    if not sha or not installed:
+        print("release-main: %s" % ("no commit %r here" % args.sha if not sha else "%s has no installed branch" % args.remote))
+        return USAGE
+    if sha == main_tip:
+        print("release-main: %s/main already is %s - nothing to do" % (args.remote, sha[:12]))
+        return 0
+    why = refusal(sha, installed, main_tip, args.remote)
+    if why:
+        print("release-main: REFUSED, nothing pushed - " + why)
+        return REFUSED
+    count = text(git("rev-list", "--count", "%s..%s" % (main_tip, sha))) if main_tip else "all"
+    line = "%s/main %s -> %s (%s commit(s); installed is %s)" % (args.remote, (main_tip or "(none)")[:12], sha[:12], count, installed[:12])
+    if not args.yes:
+        print("release-main: would move %s\n  dry run: nothing pushed; again with --yes to push" % line)
+        return 0
+    pushed = git("push", "-q", args.remote, "%s:refs/heads/main" % sha)
+    if pushed.returncode != 0:
+        print("release-main: push FAILED (%s): %s" % (line, pushed.stderr.decode("utf-8", "replace").strip()[:500]))
+        return USAGE
+    print("release-main: moved " + line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

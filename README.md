@@ -69,6 +69,48 @@ down once.
 | [rig/](rig/) | The rig's own tools: dispatching tasks to agents, mirror sync |
 | [attic/](attic/) | Backups of edits and one-off scripts — history, not reading material |
 
+## Branches
+
+Three long-lived branches, each inside the next: `main` ⊆ `installed` ⊆ `future`.
+
+| Branch | What it is | Who moves it |
+|---|---|---|
+| `future` | The development line. Every change lands here. | You: a fast-forward or `git merge --squash` of your branch, then `git push origin future` |
+| `installed` | A pointer to exactly what is deployed on the hosts. | Only `rig/rig-ship <sha>`, after it has written and verified the hosts |
+| `main` | The release / public line. | Only `rig/release-main <sha> --yes`, and only to a commit already in `installed` |
+
+* **Work on `future`**, or on a branch cut from it and merged back into it:
+  `git worktree add .claude/worktrees/<name> -b <name> origin/future`. Merge without merge commits
+  (fast-forward, or `git merge --squash`): `rig/rig-ship` refuses a shipped range that holds one.
+* **Never commit to or check out `installed`.** It is not a working branch; it only records the deployed commit.
+* **Ship** a commit of `future`: `rig/rig-ship <sha> --dry-run`, then `--yes`. It refuses a commit that is not on `origin/future`.
+* **Release**: `rig/release-main <sha>` (dry by default, `--yes` pushes) for a deployed commit.
+
+The server enforces it (`rig/branch-guard`, the `pre-receive` hook of the bare repository). Each refusal is one line
+starting `branch-guard: REFUSED`; the fixes:
+
+| Refusal | Fix |
+|---|---|
+| `future only fast-forwards` (or `installed`/`main`) | `git fetch origin`, rebase or merge your work onto `origin/<branch>`, push again. History is never rewritten. |
+| `<branch> is never deleted` | Nothing to fix: the three branches are permanent. |
+| `installed must point at a commit already in future` | Merge the change into `future` first, then ship it with `rig/rig-ship <sha>`. Never push `installed` by hand. |
+| `main must point at a commit already in installed` | Ship it first, then `rig/release-main <sha> --yes`. |
+
+A rollback is the one exception: `rig/rig-ship --rollback` builds a commit that is on no development line, and the ship
+pushes it with `-o rig-rollback`, which the hook accepts and logs (`branch-guard.log` in the bare repository).
+
+**`installed` committed to by accident.** On the server nothing happens: the hook refuses the push. Locally, put the pointer
+back and keep your work: `git branch -f installed origin/installed`, then `git cherry-pick <your commit>` on a branch of
+`future`. If the server pointer itself is ever wrong, `rig/rig-ship --parity` reports every file whose live copy differs
+from `installed`; the commit actually deployed is the HEAD of the devtools host's kit checkout (`git -C <kit checkout> rev-parse HEAD`
+there: the ship's record step moves it, and only after VERIFY). Reset the pointer in the bare repository on the git
+host, an operator step no hook runs for: `git -C <bare repo> update-ref refs/heads/installed <deployed sha> <wrong sha>`;
+then locally `git fetch origin && git branch -f installed origin/installed`.
+
+**Why the main checkout stays detached at the deployed commit.** `~/Domains/free-llm-studio` is synced (MEGA) to the devtools host and
+read there by the panel and the agents: its files must be what is deployed. `rig/rig-ship`'s record step moves it
+(`git reset --mixed installed`) and refuses to run when a branch is checked out there. Develop in a worktree from `future`.
+
 ## Rules that keep this from sprawling
 
 * **Language: English.** Documentation, code, commits and error messages. The two entry points —

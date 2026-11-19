@@ -46,7 +46,7 @@ Half of all problems show up here.
 | the local model refuses to load | `ollama-floor` log on 110 | the memory floor estimate. It learns real sizes in `/var/lib/ollama-floor/observed.json` |
 | the hypervisor is unresponsive, `qm` hangs | serv1, over Windows ssh | VM 105 dead with dirty NFS pages. Follow the `nfs-hard-deadlock` memory **exactly**; do not reboot first |
 | the panel shows stale state | compare the panel with the record files | the task file was not moved to done/ after a merge; the card was not refreshed |
-| something is "live" in the repo but not on the host | `deploy_parity` | a patch installed without copying back, or the reverse. Always compare against `origin/main` |
+| something is "live" in the repo but not on the host | `deploy_parity` | a patch installed without copying back, or the reverse. Always compare against `installed` (what is deployed) |
 
 ## Before you report
 - State the cause with its evidence. State what you did NOT measure.

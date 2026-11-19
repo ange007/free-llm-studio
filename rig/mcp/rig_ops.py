@@ -1341,16 +1341,21 @@ def sh(host: str, script: str, timeout: int = 120, confirm: bool = False) -> dic
 # --------------------------------------------------------------------------------------------
 # Proposals: task drafts in this same repo's docs/TASKS/ (proposed/ = draft, docs/TASKS/<id>.md =
 # queued for rig-autodispatch, done/ = closed). See .claude/skills/rig-proposals/SKILL.md (on
-# origin/main) for the full policy this only mechanises. Everything here runs local `git` against
-# REPO_ROOT (this repo checkout, e.g. ~/Domains/free-llm-studio) — no ssh, no host. Reads go straight to
-# origin/main (the local checkout "lags and is dirty" per that skill); writes go through a detached
-# temp worktree on the LIVE LINE (the branch `installed`, which the panel's canonical tree and CT 109's checkout follow), committed
-# there and recorded by rig-ship's own record step (`rig/rig-ship <sha> --yes`: a docs-only commit moves `installed`, pushes it and
-# main, and refreshes both checkouts), never in the local checkout. A write to main alone was invisible to task_check until the next ship.
+# origin/future) for the full policy this only mechanises. Everything here runs local `git` against
+# REPO_ROOT (this repo checkout, e.g. ~/Domains/free-llm-studio) — no ssh, no host.
+# Branch model (README.md "Branches"): every change lands on `future`; `installed` (what the panel's canonical tree and CT 109's checkout
+# follow) moves only through rig-ship; `main` only through rig/release-main. So reads go to origin/future, where the writes land (the local
+# checkout "lags and is dirty" per that skill), and a write is a commit on top of origin/future in a detached temp worktree, pushed to
+# future. When future held nothing unshipped (origin/installed was its tip, and the local `installed` agrees), the commit is recorded at
+# once through rig-ship's own record step (`rig/rig-ship <sha> --yes`: a docs-only commit moves `installed` and refreshes both checkouts, so
+# task_check reads it at once); otherwise it goes live with the next ship and the answer says so - a task edit never ships someone else's
+# unshipped work.
 # --------------------------------------------------------------------------------------------
 
 _PROPOSAL_DIRS = {"proposed": "docs/TASKS/proposed", "queued": "docs/TASKS", "done": "docs/TASKS/done"}
 _REQUIRED_FRONTMATTER_KEYS = {"id", "evidence", "acceptance"}
+_DEV_LINE = "future"                   # where every change lands, and where the proposals are read
+_LIVE_LINE = "installed"               # what is deployed; moved by rig-ship only
 
 
 def _git_local(args: list[str], cwd: Optional[str] = None, timeout: int = 30) -> subprocess.CompletedProcess:
@@ -1359,20 +1364,26 @@ def _git_local(args: list[str], cwd: Optional[str] = None, timeout: int = 30) ->
     )
 
 
-def _fetch_origin_main() -> None:
-    _git_local(["fetch", "-q", "origin", "main"])
+def _fetch_lines() -> None:
+    _git_local(["fetch", "-q", "origin", f"+refs/heads/{_DEV_LINE}:refs/remotes/origin/{_DEV_LINE}",
+                f"+refs/heads/{_LIVE_LINE}:refs/remotes/origin/{_LIVE_LINE}"])
+
+
+def _rev(ref: str) -> str:
+    r = _git_local(["rev-parse", "--verify", "-q", f"{ref}^{{commit}}"])
+    return r.stdout.strip() if r.returncode == 0 else ""
 
 
 def _show_origin(path: str) -> Optional[str]:
-    r = _git_local(["show", f"origin/main:{path}"])
+    r = _git_local(["show", f"origin/{_DEV_LINE}:{path}"])
     return r.stdout if r.returncode == 0 else None
 
 
 def _ls_tree_origin(dirpath: str) -> list[str]:
-    """Immediate .md children of dirpath on origin/main (non-recursive, so docs/TASKS itself does
+    """Immediate .md children of dirpath on origin/future (non-recursive, so docs/TASKS itself does
     not also pick up proposed/'s or done/'s contents — those are subdirectory tree entries, which
     don't end in .md)."""
-    r = _git_local(["ls-tree", "--name-only", "origin/main", "--", dirpath.rstrip("/") + "/"])
+    r = _git_local(["ls-tree", "--name-only", f"origin/{_DEV_LINE}", "--", dirpath.rstrip("/") + "/"])
     if r.returncode != 0:
         return []
     return [line for line in r.stdout.splitlines() if line.endswith(".md")]
@@ -1393,9 +1404,9 @@ def _first_h1(body: str) -> str:
 
 
 def _load_proposal(pid: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """Finds `pid` in whichever of proposed/queued/done currently has it, on origin/main. Returns
+    """Finds `pid` in whichever of proposed/queued/done currently has it, on origin/future. Returns
     (state, repo-relative path, full file text); all None if it isn't in any of the three."""
-    _fetch_origin_main()
+    _fetch_lines()
     for state, d in _PROPOSAL_DIRS.items():
         path = f"{d}/{pid}.md"
         text = _show_origin(path)
@@ -1413,46 +1424,51 @@ def _validate_frontmatter(fm: dict[str, Any], expected_id: str) -> Optional[str]
     return None
 
 
-_LIVE_LINE = "installed"
 _RIG_SHIP = os.path.join("rig", "rig-ship")
 
 
-def _commit_and_record(wt: str, message: str) -> dict[str, Any]:
-    """Commit what `fn` staged in the live-line worktree `wt`, then record it the way a docs-only ship does: `rig/rig-ship <sha> --yes` (from the
-    worktree, so it is the live line's own rig-ship) moves `installed`, pushes it and main, and refreshes the main checkout and CT 109's checkout.
-    Nothing is copied from rig-ship: a refusal or a failed step comes back named, with the commit it made."""
+def _commit_and_record(wt: str, message: str, base: str) -> dict[str, Any]:
+    """Commit what `fn` staged in the worktree `wt` (detached on origin/future at `base`), push it to future, then - when future held nothing
+    unshipped (origin/installed was `base` and the local `installed` agrees) - record it the way a docs-only ship does: `rig/rig-ship <sha>
+    --yes` (from the worktree, so it is that commit's own rig-ship) moves `installed` and refreshes the main checkout and CT 109's checkout.
+    Otherwise the commit waits on future for the next ship, and the answer says so (`recorded` False). Nothing is copied from rig-ship: a
+    refusal or a failed step comes back named, with the commit it made."""
     commit = _git_local(["commit", "-q", "-m", message], cwd=wt)
     if commit.returncode != 0:
         return {"_error": "git commit failed", "stderr": truncate(commit.stderr)}
     sha = _git_local(["rev-parse", "HEAD"], cwd=wt).stdout.strip()
+    push = _git_local(["push", "-q", "origin", f"HEAD:refs/heads/{_DEV_LINE}"], cwd=wt)
+    if push.returncode != 0:
+        return {"_error": f"push of {sha[:8]} to origin/{_DEV_LINE} failed (moved since the fetch? retry): nothing changed",
+                "commit": sha, "stderr": truncate(push.stderr)}
+    live, local = _rev(f"origin/{_LIVE_LINE}"), _rev(_LIVE_LINE)
+    if live != base or local != live:
+        return {"commit": sha, "recorded": False,
+                "note": f"pushed to {_DEV_LINE}; not live yet: {_DEV_LINE} holds commits not shipped yet (origin/{_LIVE_LINE} {live[:8]}, local "
+                        f"`{_LIVE_LINE}` {local[:8]}, {_DEV_LINE} was {base[:8]}), so it goes live with the next rig-ship"}
     ship = subprocess.run([os.path.join(wt, _RIG_SHIP), sha, "--yes"], cwd=wt, capture_output=True, text=True, timeout=600,
                           stdin=subprocess.DEVNULL)
     if ship.returncode != 0:
-        return {"_error": f"rig-ship did not record {sha[:8]} (exit {ship.returncode}): `installed` and the checkouts may not have moved; "
-                          f"run `rig/rig-ship {sha} --yes` from a worktree of the repo to finish",
+        return {"_error": f"rig-ship did not record {sha[:8]} (exit {ship.returncode}): it is on {_DEV_LINE}, but `installed` and the checkouts "
+                          f"may not have moved; run `rig/rig-ship {sha} --yes` from a worktree of the repo to finish",
                 "commit": sha, "output": truncate((ship.stdout or "")[-1500:] + (ship.stderr or "")[-500:])}
     return {"commit": sha, "recorded": True}
 
 
-def _with_temp_worktree(fn, base: str = "origin/main"):
-    """Fetch origin, add a detached temp worktree on `base`, hand its filesystem path to `fn`, and
-    always remove the worktree afterward — whether `fn` succeeds, returns an error dict, or
-    raises. The local checkout (REPO_ROOT itself) is never touched. `base` `installed` (the live
-    line; writes) must not be behind origin's: a local line that origin has moved past is refused."""
-    _fetch_origin_main()
-    if base == _LIVE_LINE:
-        _git_local(["fetch", "-q", "origin", _LIVE_LINE])
-        remote = _git_local(["rev-parse", "--verify", "-q", f"origin/{_LIVE_LINE}^{{commit}}"]).stdout.strip()
-        if remote and _git_local(["merge-base", "--is-ancestor", remote, _LIVE_LINE]).returncode != 0:
-            return {"_error": f"origin/{_LIVE_LINE} has commits the local `{_LIVE_LINE}` branch lacks; a ship from elsewhere has not been "
-                              f"recorded here. Move the local branch first, then retry"}
+def _with_temp_worktree(fn):
+    """Fetch origin, add a detached temp worktree on origin/future, hand its filesystem path and that commit to `fn`, and always remove the
+    worktree afterward — whether `fn` succeeds, returns an error dict, or raises. The local checkout (REPO_ROOT itself) is never touched."""
+    _fetch_lines()
+    base = _rev(f"origin/{_DEV_LINE}")
+    if not base:
+        return {"_error": f"origin has no `{_DEV_LINE}` branch (README.md \"Branches\"): nothing was written"}
     tmp = tempfile.mkdtemp(prefix="rig-ops-proposal-")
     add = _git_local(["worktree", "add", "--detach", "-q", tmp, base])
     if add.returncode != 0:
         shutil.rmtree(tmp, ignore_errors=True)
         return {"_error": "git worktree add failed", "stderr": truncate(add.stderr)}
     try:
-        return fn(tmp)
+        return fn(tmp, base)
     finally:
         _git_local(["worktree", "remove", "--force", tmp])
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1461,7 +1477,7 @@ def _with_temp_worktree(fn, base: str = "origin/main"):
 @mcp.tool()
 def proposals(state: str = "proposed", area: Optional[str] = None, author: Optional[str] = None,
               severity: Optional[str] = None) -> dict[str, Any]:
-    """List proposal-state task files from origin/main. `state` is "proposed" (drafts awaiting
+    """List proposal-state task files from origin/future. `state` is "proposed" (drafts awaiting
     triage), "queued" (docs/TASKS' own top level — what rig-autodispatch picks up) or "done"
     (closed, with a verdict). Returns a compact table sorted by severity then age: id, severity,
     generated_by, proposed_on, and "problem" (the file's own H1 heading, which is the one-line
@@ -1471,7 +1487,7 @@ def proposals(state: str = "proposed", area: Optional[str] = None, author: Optio
     owner-report); `severity` matches exactly."""
     if state not in _PROPOSAL_DIRS:
         return {"_error": f"state must be one of {sorted(_PROPOSAL_DIRS)}"}
-    _fetch_origin_main()
+    _fetch_lines()
     rows = []
     for path in _ls_tree_origin(_PROPOSAL_DIRS[state]):
         pid = Path(path).stem
@@ -1499,11 +1515,11 @@ def proposals(state: str = "proposed", area: Optional[str] = None, author: Optio
 
 @mcp.tool()
 def proposal(id: str) -> dict[str, Any]:
-    """One proposal's full text (from origin/main, wherever it currently lives — proposed/, queued
+    """One proposal's full text (from origin/future, wherever it currently lives — proposed/, queued
     or done) plus its frontmatter parsed as a dict."""
     state, path, text = _load_proposal(id)
     if text is None:
-        return {"_error": f"no proposal {id!r} in proposed/, docs/TASKS/ or done/ on origin/main"}
+        return {"_error": f"no proposal {id!r} in proposed/, docs/TASKS/ or done/ on origin/future"}
     fm, _body = _parse_frontmatter(text)
     return redact({"id": id, "state": state, "path": path, "frontmatter": fm, "text": text})
 
@@ -1511,7 +1527,9 @@ def proposal(id: str) -> dict[str, Any]:
 @mcp.tool()
 def proposal_edit(id: str, new_text: str, message: str) -> dict[str, Any]:
     """Replace one proposal's file content in place (wherever it currently lives), through a temp
-    worktree on the live line (`installed`): write, commit `message`, record it with rig-ship (moves `installed`, pushes it and main, refreshes the checkouts, so task_check reads it at once). Refuses if `new_text`'s
+    worktree on origin/future: write, commit `message`, push it to future and, when future held nothing unshipped, record it with rig-ship
+    (moves `installed`, refreshes the checkouts, so task_check reads it at once; otherwise `recorded` is False and it goes live with the next
+    ship). Refuses if `new_text`'s
     frontmatter doesn't parse, drops `id`/`evidence`/`acceptance`, or changes `id` — the id must
     stay stable; rename by superseding instead. Returns the pushed commit hash."""
     fm, _ = _parse_frontmatter(new_text)
@@ -1524,25 +1542,26 @@ def proposal_edit(id: str, new_text: str, message: str) -> dict[str, Any]:
     if path is None:
         return {"_error": f"no existing proposal {id!r} to edit"}
     if old_text == new_text:
-        return {"_error": "new_text is identical to what's already on origin/main; nothing to commit"}
+        return {"_error": "new_text is identical to what's already on origin/future; nothing to commit"}
 
-    def _do(wt: str) -> dict[str, Any]:
+    def _do(wt: str, base: str) -> dict[str, Any]:
         full = os.path.join(wt, path)
         with open(full, "w", encoding="utf-8", newline="\n") as f:
             f.write(new_text)
         add = _git_local(["add", path], cwd=wt)
         if add.returncode != 0:
             return {"_error": "git add failed", "stderr": truncate(add.stderr)}
-        done = _commit_and_record(wt, message)
+        done = _commit_and_record(wt, message, base)
         return done if "_error" in done else dict(done, path=path)
 
-    return redact(_with_temp_worktree(_do, _LIVE_LINE))
+    return redact(_with_temp_worktree(_do))
 
 
 @mcp.tool()
 def proposal_decide(id: str, decision: str, outcome: str, superseded_by: Optional[str] = None,
                      confirm: bool = False) -> dict[str, Any]:
-    """Act on one proposal through a temp worktree on the live line `installed` (commit + rig-ship record):
+    """Act on one proposal through a temp worktree on origin/future (commit, push to future, and the rig-ship record when nothing else
+    waits to ship):
     "promote" `git mv`s proposed/<id>.md to docs/TASKS/<id>.md unchanged, so rig-autodispatch picks
     it up. "done"/"rejected"/"superseded" `git mv` it to docs/TASKS/done/<id>.md and set its
     frontmatter `status` to the decision and `outcome` to the given text (`superseded` also needs
@@ -1574,7 +1593,7 @@ def proposal_decide(id: str, decision: str, outcome: str, superseded_by: Optiona
                                                "superseded_by": superseded_by if decision == "superseded" else None})
         dest = f"docs/TASKS/done/{id}.md"
 
-    def _do(wt: str) -> dict[str, Any]:
+    def _do(wt: str, base: str) -> dict[str, Any]:
         mv = _git_local(["mv", path, dest], cwd=wt)
         if mv.returncode != 0:
             return {"_error": "git mv failed", "stderr": truncate(mv.stderr)}
@@ -1584,17 +1603,17 @@ def proposal_decide(id: str, decision: str, outcome: str, superseded_by: Optiona
             add = _git_local(["add", dest], cwd=wt)
             if add.returncode != 0:
                 return {"_error": "git add failed", "stderr": truncate(add.stderr)}
-        done = _commit_and_record(wt, f"triage: {decision} {id}")
+        done = _commit_and_record(wt, f"triage: {decision} {id}", base)
         return done if "_error" in done else dict(done, **{"from": path, "to": dest})
 
-    return redact(_with_temp_worktree(_do, _LIVE_LINE))
+    return redact(_with_temp_worktree(_do))
 
 
 @mcp.tool()
 def proposals_search(text: str) -> dict[str, Any]:
     """Grep `text` (case-insensitive) across every proposal in proposed/, queued and done on
-    origin/main, to spot duplicates before triaging one. Returns matching ids grouped by state."""
-    _fetch_origin_main()
+    origin/future, to spot duplicates before triaging one. Returns matching ids grouped by state."""
+    _fetch_lines()
     out: dict[str, list[str]] = {}
     needle = text.lower()
     for state, d in _PROPOSAL_DIRS.items():

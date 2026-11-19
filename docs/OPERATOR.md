@@ -658,21 +658,35 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ## 3. Lines and branches
 
-### `installed` is the live line
-- Rule: what runs on 109, 104 and 105 is the local branch `installed` of this repo, not `main`. Base every rig
-  agent on it, and move it after each install.
-- Why: an agent based on `main` that is then installed silently rolls back live fixes (nearly happened 2026-10-12
-  with the lane-head fix). `main` is stale and the main checkout carries about 200 MEGA-synced dirty files.
-- Apply: brief agents with `git checkout -B <name> installed`. Before an install, check live md5 equals the md5 at
-  `installed`. After an install, cherry-pick the installed commits onto the line and run
-  `git branch -f installed HEAD`. rig-ops `deploy_parity` compares against the stale `main` checkout, so its "differ"
-  results say nothing about what is installed: compare against `installed`. The branch exists (checked 2026-10-14).
+### Branches: future, installed, main (owner, 2026-11-19)
+- Rule: studio `main` ⊆ `installed` ⊆ `future`; core (`free-llm`) `main` ⊆ `future`. `future` is the development line:
+  every change lands there (a branch from `origin/future`, merged back by fast-forward or `git merge --squash`). `installed`
+  is exactly what runs on 109, 104 and 105, moved only by `rig/rig-ship`, and only to a commit of `future` (or rig-ship's own
+  rollback commit). `main` is the release/public line, moved only by `rig/release-main <sha> [--yes]` to a commit already in
+  `installed`. The core has no `installed`: the deployed core is recorded by studio `core.pin` and `/etc/litellm/CORE_PIN`, and
+  rig-ship refuses a pin not on the core's `origin/main`, so a core change is merged into core `future` and released to core
+  `main` before it is pinned. Never push `installed` or `main` by hand.
+- Why: `installed` used to be both the rig's base branch and the deployed line, and `main` followed it through rig-ship's
+  record step; an unshipped change and a shipped one lived on one branch, and `main` (648acb8a) ended up 22 commits off the
+  line with nothing to say so. One line per job, and an enforcement that cannot be skipped: the bare repositories'
+  `pre-receive` hook (`rig/branch-guard`, no watchdog) refuses, in one line naming the rule and the fix, a rewind or a
+  deletion of any of the three, an `installed` not in `future`, and a `main` not in `installed` (core: not in `future`).
+- Apply: develop in a worktree from `origin/future`; ship with `rig/rig-ship <sha of future>` (it fetches `origin/future`
+  first and refuses anything else, dry runs included); release with `rig/release-main`. The main checkout stays detached at
+  the deployed commit (synced to CT 109). The user-facing version, with each refusal and its fix and what to do when
+  `installed` is committed to by accident, is README.md "Branches". The hook: `/srv/git/{free-llm-studio,free-llm}.git/hooks/pre-receive`
+  is `rig/branch-guard` (`git -C <repo>.git show origin/future:rig/branch-guard > hooks/pre-receive`, mode 755), with
+  `git config branchguard.model studio|core` and, in the studio, `receive.advertisePushOptions true` (the rollback push's
+  `-o rig-rollback`; accepted rollbacks are logged to `branch-guard.log` in the repository). Tests:
+  `tests/test_branch_guard_2026_11_19.py`, `tests/test_rig_ship_branch_model_2026_11_19.py`, `tests/test_release_main_2026_11_19.py`.
+  rig-ops `deploy_parity` compares against the stale `main` checkout, so its "differ" results say nothing about what is
+  installed: compare against `installed`.
 
 ### One commit per change; the history before 2026-10-20 is archived
 - Rule: the installed line takes one commit per change, never a merge commit. An agent's branch (its steps, review fixes,
-  retries) is squashed before a ship: from `installed`, `git merge --squash <branch>`, then one `git commit` per change,
+  retries) is squashed onto `future` before a ship: on `future`, `git merge --squash <branch>`, then one `git commit` per change,
   each "area: what changed and why". A task file goes in the commit of its change, or one commit per batch. rig-ship
-  refuses a shipped range that holds a merge commit (`merge_refusal`); a stale branch is rebased on `installed`, not merged.
+  refuses a shipped range that holds a merge commit (`merge_refusal`); a stale branch is rebased on `future`, not merged.
 - Why: owner, 2026-10-20: «хотілось би зробити повний сквош + надалі чисто, щоб в нас на кожну маленьку зміну не робився
   коміт». 1838 commits in 30 days (135 "Merge … into ship/X", 183 task-filing commits, 505 one-file agent steps) made
   the history unreadable.
@@ -680,8 +694,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   before is kept: tag `archive/pre-squash` (the old installed tip), `archive/*` tags for branches with work outside it, and
   `refs/archive/agents/*` for 193 agent branches, all on the 105 mirror and in CT 109's test repo (tier tests read old
   commits as fixtures). Task evidence that cites an old sha carries the commit's subject next to it.
-- `main` follows `installed`: the record step fast-forwards it to the shipped commit and pushes it; a `main` with commits the live
-  line lacks is left where it is and said ("not moved").
+- `main` no longer follows `installed` (2026-11-19): the record step never moves it; `rig/release-main` does (section "Branches").
 
 ### Commit messages: the essence in one line, no trailers (owner, 2026-10-23)
 - Rule: in every repo under ~/Domains (this one and the projects it runs) and ~/Develop a commit subject is one short line with
@@ -908,9 +921,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `tests/test_core_copy_parity.py` refuses a second copy under `devtools-stacks/` (the only two that exist are the checked copies rigcore
   keeps of `filestore.py` and `pkginstall.py`, which the rigcore package and its installer import by name; after a re-pin that changes
   one, copy the bytes into `devtools-stacks/rig-core/` in the same commit). The steps: (1) a worktree of `~/Domains/free-llm`
-  branched from its `main`, the change and its test there; (2) a rig branch from `installed`, `rig/core-pin <core-branch>
+  branched from its `future`, the change and its test there; (2) a rig branch from `future`, `rig/core-pin <core-branch>
   --allow-unmerged`, plus any rig-side change, then a CT 109 slot with `pytest core/tests` where the core has them and the rig's gateway tests;
-  (3) merge the core branch to the core's `main`, push it to the mirror (`free-llm.git`), `rig/core-pin origin/main` again; (4)
+  (3) merge the core branch into the core's `future` and push it (`free-llm.git`), release it (the core's `main` fast-forwarded to that
+  tested commit, `git push origin <sha>:main`: the server refuses a `main` not in `future`), `rig/core-pin origin/main` again; (4)
   `rig/rig-ship <sha>` (it maps `core/<p>` onto the live targets of the old path through `CORE_TO_OLD` and writes `/etc/litellm/CORE_PIN`).
   Briefs for gateway work say so and carry `project: free-llm-core` (the project name of the existing task files). The rig's own gateway-side files stay in `devtools-stacks/litellm/`:
   the live records (`config.yaml`, `providers.yaml`, `*.json`), the `rig-*` tools (`rig-notify`, `rig-api`, `rig-health`, `rig-run`,
@@ -1008,11 +1022,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   core commit is written to `/etc/litellm/CORE_PIN` on 104 and read back in VERIFY.
   Refused before any host is read or written (dry runs too): a commit that does not contain `installed` (nor its `--from`
   base) - a branch cut before a newer ship would put the older files back, so `git rebase installed` into it first; a commit
+  that is not on `origin/future` (fetched first; branch model, section 3 "Branches") unless it is a rollback commit; a commit
   with `core/` and no `core.pin` (a rollback removes both and passes); a `core.pin` whose commit is not in the core
   checkout (`$CORE_PIN_REPO`, else `~/Domains/free-llm`; until the next release the old directory name `free-llm-core` when the new directory is missing), whose tree there is not the tree it names, or which is not
   on that checkout's `origin/main`. `--allow-unmerged-core` waives the last test, and the whole core check when there is no
-  core checkout on the machine. Tests: `tests/test_core_pin_guards.py`. The rig's own base branch is `installed`
-  (`.freellm/branch`), so the merge gate judges a rig branch against the live line, not against the stale `main`; the gate
+  core checkout on the machine. Tests: `tests/test_core_pin_guards.py`. The rig's own base branch is `future`
+  (`.freellm/branch`, since 2026-11-19), so the merge gate judges a rig branch against the development line; the gate
   also refuses a branch whose `core.pin` names a tree other than the branch's `core/`.
 - Lock, journal, exit codes, parity and rollback (2026-10-19; `rig/rigship_journal.py` is the helper module beside rig-ship, tests
   `tests/test_rig_ship_hardening.py`):
@@ -1029,7 +1044,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
     `installed` not moved; 2 refused, nothing touched; 3 live drift, nothing touched; 4 usage, an unreadable host before any write, a declined
     prompt; 5 another ship holds the lock; 6 failed while staging (no live file written; the dead-man timer could not be armed counts here);
     7 a write, installer, daemon-reload or restart failed, hosts may be partly changed (a failed write's per-host rollback prints its result); 8 shipped and verified but a record step (branch, push, main
-    checkout, CT 109 checkout) failed or was refused. `--json` (with `--yes`) prints one JSON line per phase change (`plan`, `check`, `stage`,
+    checkout, CT 109 checkout; `main` the branch is never a record step) failed or was refused. `--json` (with `--yes`) prints one JSON line per phase change (`plan`, `check`, `stage`,
     `write`, `verify`, `record`: running / ok / failed / refused / drift) and a last `{"event": "result", "exit", "reached", "phases", "log"}`;
     the human text is in `log`. After exit 8 the files are on the hosts: when `installed` did not move (a refused main checkout), put the
     checkout right and run the same `rig/rig-ship <sha> --yes` again (every file reads `already`, the record step runs); when it moved and a
@@ -3839,7 +3854,7 @@ Evidence read on 2026-11-10 (the owner: "time has come for some of them"): `task
 
 - Rule: the nightly vzdump job `rig-nightly` carries `--repeat-missed 1`, set by its own step of `rig/state-backup-hypervisor.py` (`pvesh set`, undo sets 0; the job predates the installer). A run missed while serv1 was down starts after boot. `rig-weekly` stays at `--repeat-missed 0` (not asked; a weekly gap is inside its stale limit). The live job changes only when the owner runs the installer.
 - Rule: a due parent re-cut (`parked.recut_state`, once per brief, one per tick) is made by `picking.recut_pass` in the dispatcher pass BEFORE the pool is judged full and before any pick, for the eligible tasks and for those of a project whose seats are full (held `project_busy`/`project_busy_unsafe`, its tree not staged). A re-cut is one model call and takes no room seat or lane. The pick loop only skips a stage whose re-cut is due; the tick's one model call spent by the re-cut is handed on (`pick_with_lane_gate(called=)`), so a split or scout waits. Why: 2026-11-04, eight burned depth-2 stages waited behind components/pie-js 2/2.
-- Rule: rig-ops `proposal_edit` and `proposal_decide` write the live line: a temp worktree on `installed`, one commit, recorded by `rig/rig-ship <sha> --yes` (the docs-only record step: `installed` and main move, origin is pushed, the main checkout and CT 109's checkout are refreshed), so `task_check` reads the edit at once. A local `installed` that `origin/installed` has moved past is refused; a failed record returns the commit and the command that finishes it. Reads stay on origin/main (main follows `installed`).
+- Rule: rig-ops `proposal_edit` and `proposal_decide` write the development line (branch model, 2026-11-19): a temp worktree on `origin/future`, one commit, pushed to `future`; when `future` held nothing unshipped (`origin/installed` was its tip and the local `installed` agrees) it is also recorded by `rig/rig-ship <sha> --yes` (the docs-only record step: `installed` moves, the main checkout and CT 109's checkout are refreshed), so `task_check` reads the edit at once; otherwise the answer says `recorded: false` and it goes live with the next ship (a task edit never ships someone else's work). A failed record returns the commit and the command that finishes it. Reads come from `origin/future`.
 - Rule: rig-ops `room_action` takes the full cid or the 8-character prefix the views print: one resolver (`_room_row`, also `room`'s) turns a prefix into the one full cid before the post; an unknown prefix, or one that more than one room has, is refused with that reason (and `room` now refuses an ambiguous prefix too, where it took the first). A full cid goes unchanged. The panel's own answer, a refusal's body included, is returned as it gave it.
 
 ### A room's checkpoint commits are kept by a ref (`rigcore.common.checkpointref`, 2026-11-04)

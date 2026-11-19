@@ -190,19 +190,21 @@ Saved results expire after `rooms.backup_keep_days` (default 30 days), only once
 Task drafts live in this same repo, in `docs/TASKS/`: `proposed/<id>.md` (draft), `docs/TASKS/<id>.md`
 (queued — `rig-autodispatch` picks these up), `docs/TASKS/done/<id>.md` (closed, with
 `status: done|rejected|superseded` and `outcome:`). Full policy in
-`.claude/skills/rig-proposals/SKILL.md` (on `origin/main`) — these tools mechanise it, not replace
+`.claude/skills/rig-proposals/SKILL.md` (on `origin/future`) — these tools mechanise it, not replace
 reading it before a triage pass.
 
 All five proposal tools run **local `git`** against the rig repo checkout (`~/Domains/free-llm-studio` —
 wherever `rig_ops.py` itself lives), not ssh to any host. Reads (`proposals`, `proposal`,
-`proposals_search`) go straight to `origin/main`, because the local checkout "lags and is dirty"
+`proposals_search`) go straight to `origin/future`, because the local checkout "lags and is dirty"
 (it's mid-edit from whatever the operator is doing in Claude Code). Writes (`proposal_edit`,
-`proposal_decide`) fetch origin, create a detached temp worktree on the live line (the branch `installed`,
-which the panel's canonical tree and CT 109's checkout follow), make the change there, commit, record the
-commit with `rig/rig-ship <sha> --yes` (its docs-only record step moves `installed`, pushes it and main and
-refreshes the main checkout and CT 109's), and remove the temp worktree — the local checkout is never
-touched and never committed in. So `task_check` right after an edit reads the edited text. A local
-`installed` that origin has moved past is refused; a failed record names the commit and the command to finish it.
+`proposal_decide`) fetch origin, create a detached temp worktree on `origin/future` (the development line:
+every change lands there, README.md "Branches"), make the change there, commit, push it to `future`, and
+remove the temp worktree — the local checkout is never touched and never committed in. When `future` held
+nothing unshipped (`origin/installed` was its tip and the local `installed` agrees), the commit is also
+recorded with `rig/rig-ship <sha> --yes` (its docs-only record step moves `installed` and refreshes the main
+checkout and CT 109's), so `task_check` right after an edit reads the edited text; otherwise the answer has
+`recorded: false` and the change goes live with the next ship (a task edit never ships someone else's work).
+A failed record names the commit and the command to finish it.
 
 `proposal_decide`'s `promote` does a `git mv` from `proposed/` to `docs/TASKS/`, unchanged.
 `done`/`rejected`/`superseded` `git mv` to `docs/TASKS/done/` and set the frontmatter's `status` and

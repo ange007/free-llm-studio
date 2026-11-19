@@ -13,7 +13,7 @@ description: Review, verify and act on proposed changes in the free-llm rig - th
 | queued | `docs/TASKS/<id>.md` | `rig-autodispatch` picks ready tasks from here (and the panel lists them) |
 | closed | `docs/TASKS/done/<id>.md` | history. Frontmatter `status: done` or `status: rejected` or `status: superseded`, plus `outcome:` |
 
-These are in the rig repo `~/Domains/free-llm-studio` (read `origin/main`; the local checkout lags).
+These are in the rig repo `~/Domains/free-llm-studio` (read `origin/future`; the local checkout lags).
 Application projects keep their own `docs/TASKS/` too.
 
 **Authors, from `generated_by:`:**
@@ -26,8 +26,8 @@ Use `rig-ops proposals` when the MCP has it. By hand:
 
 ```bash
 cd ~/Domains/free-llm-studio && git fetch -q
-for f in $(git ls-tree --name-only origin/main docs/TASKS/proposed/); do
-  git show origin/main:$f | awk -v f="${f##*/}" '/^(severity|generated_by|proposed_on):/{printf "%s ", $2} END{print f}'
+for f in $(git ls-tree --name-only origin/future docs/TASKS/proposed/); do
+  git show origin/future:$f | awk -v f="${f##*/}" '/^(severity|generated_by|proposed_on):/{printf "%s ", $2} END{print f}'
 done | sort
 ```
 
@@ -38,7 +38,7 @@ the one-line problem sentence, which is the id, not the whole file.
 A proposal is a claim from the day it was written. Many are already fixed, or were wrong.
 1. **Read its `evidence`.** Re-measure the one or two facts the proposal rests on, today, on the live
    host (`rig-triage` has the routes).
-2. **Search for a fix already made.** Run `git log origin/main --oneline -i --grep "<key words>"`, look
+2. **Search for a fix already made.** Run `git log origin/future --oneline -i --grep "<key words>"`, look
    in `docs/TASKS/done/` for the same problem under another id, and check the live code at the named
    file:line.
 3. **Search for duplicates in `proposed/`.** One problem often has two or three drafts from different
@@ -68,7 +68,7 @@ A proposal is a claim from the day it was written. Many are already fixed, or we
   Check `git diff --cached` before committing.
 - Editing a proposal is fine: sharpen the evidence, fix the acceptance, split one into two. Keep the id
   stable. Rename only if the problem sentence was wrong, and then leave `superseded_by` behind.
-- Commit through a temp worktree on `origin/main`, with a message like
+- Commit through a temp worktree on `origin/future`, with a message like
   `triage: promote 3, close 5 (already fixed), reject 1 - <one line why>`.
 
 ## A triage pass (when asked to "go through the proposals")

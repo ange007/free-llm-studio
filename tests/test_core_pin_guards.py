@@ -119,7 +119,11 @@ def test_end_to_end_a_branch_cut_before_a_newer_ship_is_refused_until_it_is_reba
     assert "installed (%s) is not an ancestor of %s" % (fix[:8], feature[:8]) in out and "git rebase installed" in out
     git("rebase", "-q", "installed")                            # the hint: put the branch on top of installed, no merge commit
     rebased = git("rev-parse", "HEAD")
-    assert rs.main([rebased, "--dry-run"]) == 0                    # a docs-only batch: nothing to put on a host, and no ancestry complaint
+    origin = str(tmp_path / "origin.git")                       # branch model: a commit ships once it is on origin/future
+    git("init", "-q", "--bare", origin)
+    git("remote", "add", "origin", origin)
+    git("push", "-q", "origin", "%s:refs/heads/future" % rebased)
+    assert rs.main([rebased, "--dry-run"]) == 0                   # a docs-only batch: nothing to put on a host, and no ancestry complaint
     assert "not an ancestor" not in capsys.readouterr().out
     assert git("rev-parse", "installed") == fix                   # a dry run moves nothing
 

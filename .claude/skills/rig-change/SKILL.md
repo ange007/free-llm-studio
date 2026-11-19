@@ -6,7 +6,7 @@ description: How to change the live free-llm rig safely - idempotent patch scrip
 # Changing the rig
 
 ## Patch discipline (every live change)
-1. **Check parity first.** The live md5 must equal the repo copy on `origin/main`: `git show origin/main:<path> | md5sum` on one side, `md5sum` on the host on the other. If they differ, stop. Someone else, or an unfinished install, owns the difference.
+1. **Check parity first.** The live md5 must equal the repo copy on `installed` (what is deployed): `git show origin/installed:<path> | md5sum` on one side, `md5sum` on the host on the other. If they differ, stop. Someone else, or an unfinished install, owns the difference.
 1.5. **Run `rig/run-tests` before installing** any change to `bridge.py`, `review-server`, `panel.js`,
    `rig-autodispatch` or the gateway tools - from WSL, at the repo root. Add a regression test
    (`tests/`) for any bug you fix, named after it, and show it fails against the pre-fix code before
@@ -30,7 +30,7 @@ description: How to change the live free-llm rig safely - idempotent patch scrip
      the-files-they-patch`). `tests/test_patch_scripts_stay_small.py` fails any *new* `rig/.*.py` over
      100 KB - there is no allow-list; if a change genuinely cannot be expressed as anchored hunks, say
      so in the task file instead of writing a bigger script.
-   - **Once installed and confirmed on `origin/main`, move the script** to `rig/applied/<yyyy-mm>/`
+   - **Once installed and confirmed on `origin/installed`, move the script** to `rig/applied/<yyyy-mm>/`
      (the month it was added, `git log --format=%ad -1 --date=format:%Y-%m -- <path>`) - unless a
      test, another script, a skill or a doc still opens it by its `rig/` path, in which case it stays
      put and the reference is what should change first. The content ships either way; `rig/applied/`
@@ -135,15 +135,15 @@ unchanged while a name lives in `rigcore` but is still reached the old way:**
 
 ## Commits
 - The local rig checkout is behind origin and noisy. Commit through a temp worktree:
-  `git worktree add /tmp/wt origin/main`, copy your files, `git add <files by name>`, commit, then
-  `git push origin HEAD:main`. Never force, never `git add -A`.
+  `git worktree add /tmp/wt origin/future`, copy your files, `git add <files by name>`, commit, then
+  `git push origin HEAD:future` (every change lands on `future`; never push `installed` or `main` by hand - README.md "Branches"). Never force, never `git add -A`.
 - Message: `fix:` / `feat:` / `file:` / `docs:` / `sync:` plus a plain sentence that says what changed
   for the rig. The body carries the measurement. End it with the attribution line the session gives.
 - A gateway change is made in `free-llm`, not here. The gateway files (the `model-*`, `provider-*`, `quota-*`, `litellm-*` and
   `llm-*` tools, every proxy callback module, the planner, their units and shared libraries) are the pinned, read-only copy at `core/`
   (`rig/core-bound.txt` lists them; `tests/test_core_pin.py` and the merge gate refuse a hand edit). The flow
-  (`docs/OPERATOR.md`, "Changing a gateway file"): fix it in a worktree of `~/Domains/free-llm`, merge to the core's `main`, push to the
-  mirror, then on a rig branch from `installed` run `rig/core-pin origin/main`, test in a CT 109 slot and `rig/rig-ship`. A rig-only
+  (`docs/OPERATOR.md`, "Changing a gateway file"): fix it in a worktree of `~/Domains/free-llm`, merge into the core's `future`; a core release moves its `main` to
+  that tested commit; then on a rig branch from `future` run `rig/core-pin origin/main`, test in a CT 109 slot and `rig/rig-ship`. A rig-only
   coupling does not go into a core file: the core never notifies, never names a host, and takes its settings from `hooks.env`
   (`rig/core-greps` and `tests/test_core_greps.py` hold that line). `tests/test_core_copy_parity.py` fails when a copy of a core file
   appears again under `devtools-stacks/`.

@@ -17,6 +17,13 @@ your change came out of a failure, the failure is the valuable half.
 That is a separate issue, not a drive-by edit — a fix bundled with unrelated changes gets reverted whole,
 useful part included. That has already happened here.
 
+## Branches
+
+Work on `future`, or on a branch cut from `origin/future` and merged back into it (fast-forward or squash). Never
+commit to or check out `installed` (the pointer to what is deployed, moved only by `rig/rig-ship`) and never push
+`main` (the release line, moved only by `rig/release-main`). The server refuses anything else; README.md "Branches"
+has each refusal and its fix.
+
 ## Language
 
 Documentation, code, commits and error messages are English. The two entry points (`README`,

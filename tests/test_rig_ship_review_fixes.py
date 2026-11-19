@@ -370,7 +370,13 @@ def _ship_world(tmp_path):
     _g(main, "commit", "-qam", "the change")
     sha = _g(main, "rev-parse", "HEAD").decode().strip()
     _g(tmp_path, "init", "-q", "--bare", str(origin))
+    # the studio's bare repository: the branch-model hook (rig/branch-guard) and the push options a rollback's record push carries
+    shutil.copy(os.path.join(os.path.dirname(rs.__file__), "branch-guard"), str(origin / "hooks" / "pre-receive"))
+    os.chmod(str(origin / "hooks" / "pre-receive"), 0o755)
+    _g(origin, "config", "branchguard.model", "studio")
+    _g(origin, "config", "receive.advertisePushOptions", "true")
     _g(main, "remote", "add", "origin", str(origin))
+    _g(main, "push", "-q", "origin", "%s:refs/heads/future" % sha, "%s:refs/heads/installed" % inst)   # the change is on future, as rig-ship asks
     _g(main, "checkout", "-q", "--detach", inst)                                                  # where the main checkout normally is
     _g(main, "worktree", "add", "-q", "--detach", str(ship_dir), sha)
     return main, ship_dir, inst, sha
@@ -428,6 +434,7 @@ def test_a_rollback_end_to_end_with_no_journal_removes_the_added_file_by_hand_an
     _g(main, "add", "-A")
     _g(main, "commit", "-qm", "the failed ship adds a file")
     failed = _g(main, "rev-parse", "HEAD").decode().strip()
+    _g(main, "push", "-q", "origin", "%s:refs/heads/future" % failed)                            # the failed ship was a commit of future
     _g(main, "checkout", "-q", "--detach", inst)
     git = rs.Git(str(ship_dir))
     state = tmp_path / "state"
@@ -455,5 +462,7 @@ def test_a_rollback_end_to_end_with_no_journal_removes_the_added_file_by_hand_an
     out = capsys.readouterr().out
     assert rc == 0, out
     assert _g(main, "rev-parse", "installed").decode().strip() == rb and _g(main, "rev-parse", "HEAD").decode().strip() == rb
+    assert _g(tmp_path / "origin.git", "rev-parse", "installed").decode().strip() == rb            # the hook took it: `-o rig-rollback`
+    assert "-o rig-rollback" in out
     assert (main / "devtools-stacks" / "host-scripts" / "review-server").read_bytes() == OLD
     assert not (main / "devtools-stacks" / "host-scripts" / "rig-idle-alarm").exists()

@@ -44,7 +44,9 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
   4 verify    a table (target, old md5 -> new md5 == source md5), Tracebacks in the studio-bridge and review-server
               logs since the ship started, the panel's /api/now HTTP code, the gateway's liveliness.
   5 record    `git branch -f installed <sha>`, push it to origin, `git reset --mixed installed` in the main
-              checkout, and the same move for CT 109's /mnt/mega/free-llm-studio checkout through a git bundle.
+              checkout, and the same move for CT 109's /mnt/mega/free-llm-studio checkout through a git bundle. `main` is never
+              moved here: it is the release line, moved only by rig/release-main (README.md "Branches"). A rollback commit's push
+              carries `-o rig-rollback`, the one way the server hook (rig/branch-guard) lets `installed` off `future`.
               It is REFUSED (before anything moves, and already before the ship writes a host) unless the main checkout's HEAD is
               the old `installed` (detached, as it normally is) and the checkout has no index.lock: `reset --mixed` would
               otherwise move whatever branch is checked out there. A failing step (branch, push, reset, bundle) is named and
@@ -71,6 +73,8 @@ files of rig-core/ that no release holds (_movelib.py, shared-copies.json) are s
 Refused (exit 2) before any host is read or written, dry runs included:
   - `installed` (and the `--from` base) is not an ancestor of <sha>: the commit was cut before a newer ship and would put the older
     files back on the hosts. Merge `installed` into the branch, then ship the new head.
+  - <sha> is not on `origin/future` (fetched first): every change lands on the development line `future` before it ships, and the
+    server refuses an `installed` that is not in `future`. A rollback commit (its tree is installed's, `--rollback` builds it) passes.
   - `<sha>:core` exists and `core.pin` does not (a rollback removes both, and passes).
   - core.pin's `commit` is not in the core checkout ($CORE_PIN_REPO, else ~/Domains/free-llm, found as rig/core-pin finds it), or its
     tree is not the tree core.pin names, or it is not on that checkout's origin/main. `--allow-unmerged-core` waives the last test, and
@@ -844,9 +848,37 @@ def merge_refusal(merges, base, sha):
     each "area: what changed and why". Pure: `merges` is `git rev-list --merges base..sha`."""
     if not merges:
         return ""
-    return ("%s..%s holds %d merge commit(s) (%s): the installed line takes one commit per change, never a merge. Squash it: from `installed`, "
+    return ("%s..%s holds %d merge commit(s) (%s): the installed line takes one commit per change, never a merge. Squash it: on `future`, "
             "`git merge --squash <branch>` and one `git commit` per change (\"area: what changed and why\"), then ship that head"
             % (base[:8], sha[:8], len(merges), ", ".join(m[:8] for m in merges[:3])))
+
+
+DEV_LINE = "future"                                   # the development line (README.md "Branches"): every change lands here before it ships
+DEV_REF = "refs/remotes/origin/" + DEV_LINE
+ROLLBACK_PUSH_OPTION = "rig-rollback"                 # rig/branch-guard lets `installed` off `future` only for a push that carries it
+
+
+def is_rollback(g, sha, installed):
+    """Is `sha` a rollback commit (`--rollback` builds it: the tree of `installed`, the failed ship as parent)? It is on no development line by
+    design, and puts back exactly what `installed` holds. Impure (git)."""
+    return sha != installed and g.same_tree(sha, installed)
+
+
+def future_refusal(g, sha, installed):
+    """Why a commit must not be shipped because it is not on the development line, or ''. Branch model (README.md "Branches"): every change
+    lands on `future` first, `installed` only ever points at a commit of it, and the server hook (rig/branch-guard) refuses the record step's
+    push otherwise - so the ship is refused here, before any host is read, dry runs included. `future` is fetched fresh from origin: a commit
+    that only a local branch holds is refused. A rollback commit and `installed` itself pass. Impure (git fetch, merge-base)."""
+    if sha == installed or is_rollback(g, sha, installed):
+        return ""
+    fetched = g.run("fetch", "-q", "origin", "+refs/heads/%s:%s" % (DEV_LINE, DEV_REF), check=False)
+    if fetched.returncode != 0:
+        return ("could not fetch `%s` from origin (%s): a commit is shipped only once it is on origin/%s, and that cannot be checked"
+                % (DEV_LINE, fetched.stderr.decode("utf-8", "replace").strip()[:200], DEV_LINE))
+    if g.run("merge-base", "--is-ancestor", sha, DEV_REF, check=False).returncode == 0:
+        return ""
+    return ("%s is not on origin/%s: every change lands on `%s` first (merge or squash the branch into it, `git push origin %s`), then the "
+            "ship takes a commit of it - `installed` is never ahead of `%s` (README.md \"Branches\")" % (sha[:8], DEV_LINE, DEV_LINE, DEV_LINE, DEV_LINE))
 
 
 def resolve(path):
@@ -2254,6 +2286,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     why = ancestry_refusal(g.run("merge-base", "--is-ancestor", base, sha, check=False).returncode == 0,
                            g.run("merge-base", "--is-ancestor", installed, sha, check=False).returncode == 0, base, installed, sha)
     why = why or merge_refusal(g.run("rev-list", "--merges", "%s..%s" % (base, sha)).stdout.decode().split(), base, sha)
+    why = why or future_refusal(g, sha, installed)          # branch model: only a commit of origin/future (or a rollback commit) ships
     if why:
         say("rig-ship %s..%s\n\nREFUSED - nothing was touched.\n  %s" % (base[:8], sha[:8], why))
         run.phase("plan", "refused", why=why)
@@ -3043,18 +3076,12 @@ def record(g, sha, base, tr):
         return {"installed": "FAILED %s" % exc}
     steps["installed"] = "ok"
     say("  branch installed -> %s" % sha[:8])
-    p = g.run("push", "-q", "origin", "installed", check=False)
+    # A rollback commit is on no development line: the server hook (rig/branch-guard) takes it only with the push option. `main` is not
+    # touched: it is the release line, moved by rig/release-main alone (README.md "Branches").
+    options = ["-o", ROLLBACK_PUSH_OPTION] if is_rollback(g, sha, old) else []
+    p = g.run("push", "-q", *options, "origin", "installed", check=False)
     steps["push"] = "ok" if p.returncode == 0 else "FAILED " + p.stderr.decode("utf-8", "replace").strip()
-    say("  push origin installed: %s" % steps["push"])
-    # `main` follows the live line (since the 2026-10-20 squash both name one commit); fast-forward only, a diverged main is left and said.
-    if g.run("rev-parse", "-q", "--verify", "refs/heads/main", check=False).returncode == 0:
-        if g.run("merge-base", "--is-ancestor", "main", sha, check=False).returncode == 0:
-            g.run("branch", "-f", "main", sha)
-            p = g.run("push", "-q", "origin", "main", check=False)
-            steps["main"] = "ok" if p.returncode == 0 else "FAILED push: " + p.stderr.decode("utf-8", "replace").strip()
-        else:
-            steps["main"] = "not moved: main has commits the live line has not"
-        say("  branch main -> %s: %s" % (sha[:8], steps["main"]))
+    say("  push origin installed%s: %s" % (" (-o %s)" % ROLLBACK_PUSH_OPTION if options else "", steps["push"]))
     if main_checkout:
         p = subprocess.run(["git", "-C", main_checkout, "reset", "-q", "--mixed", "installed"], stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
