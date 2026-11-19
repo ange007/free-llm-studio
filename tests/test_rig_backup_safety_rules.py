@@ -508,6 +508,15 @@ def test_an_upload_record_that_is_stale_or_unreadable_means_the_free_space_is_un
     assert rb.main(["offsite"]) == 1 and any("could not read the cloud free space" in n for n in notices(tmp_path))
 
 
+def test_a_missing_upload_record_names_the_path_so_a_stale_config_is_not_mistaken_for_a_stopped_watch(rb, tmp_path):
+    cfg = offsite_config(tmp_path)
+    make_repo(tmp_path / "store" / "demo")
+    cfg["offsite_status_file"] = str(tmp_path / "cloud" / "renamed-mount" / ".sync-status.json")
+    write_config(tmp_path, **cfg)
+    assert rb.main(["offsite"]) == 1
+    assert any("no upload record at" in n and "renamed-mount" in n for n in notices(tmp_path))
+
+
 def test_the_offsite_findings_say_what_keeps_the_copy_from_being_proven_in_the_cloud(rb, tmp_path):
     cfg = offsite_config(tmp_path)
     make_repo(tmp_path / "store" / "demo")
@@ -895,3 +904,24 @@ def test_the_backup_tags_its_snapshot_with_the_definition_it_was_taken_under(rb,
     args = got[0]
     tags = [args[i + 1] for i, x in enumerate(args) if x == "--tag"]
     assert tags == ["c", rb.definition_tag(entry["manifest"])]
+
+
+def test_an_offsite_copy_skipped_for_more_than_two_days_is_a_critical_notice_and_fails_the_check_until_it_runs_again(rb, tmp_path):
+    cfg = offsite_config(tmp_path)
+    make_repo(tmp_path / "store" / "demo")
+    cfg["offsite_status_file"] = status_file(tmp_path, at=time.time() - 5 * 3600)
+    write_config(tmp_path, **cfg)
+    loaded = rb.load_config()
+    assert rb.main(["offsite"]) == 1
+    assert not any("skipped for" in n for n in notices(tmp_path)), "the first day is the ordinary notice"
+    assert rb.offsite_skip_problem(loaded) == ""
+    path = rb._skip_file(loaded)
+    rec = json.load(open(path))
+    rec["since"] = time.time() - 3 * 86400
+    json.dump(rec, open(path, "w"))
+    assert rb.main(["offsite"]) == 1
+    assert any("skipped for 3 days" in n for n in notices(tmp_path))
+    assert "skipped for 3 days" in rb.offsite_skip_problem(loaded)
+    cfg["offsite_status_file"] = status_file(tmp_path, free_bytes=10 ** 12)
+    write_config(tmp_path, **cfg)
+    assert rb.main(["offsite"]) == 0 and not os.path.exists(path) and rb.offsite_skip_problem(loaded) == ""

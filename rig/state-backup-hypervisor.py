@@ -9,7 +9,7 @@ the repositories to MEGA (ciphertext); a weekly vzdump of 104, 105 and 109 (keep
 On this host (serv1) it does, each only when it is not already done:
   - apt: restic
   - /usr/local/bin/rest-server 0.14.0, from the upstream release, SHA-256 of the tarball pinned in this file
-  - /usr/local/bin/rig-backup, its units and timers, the hypervisor manifest, /etc/rig-backup/config.toml (written once, then left alone)
+  - /usr/local/bin/rig-backup, its units and timers, the hypervisor manifest, /etc/rig-backup/config.toml (written once; its path keys follow /etc/rig.conf PROJECTS_MOUNT on every install, the rest is left alone)
   - this host's own repository (a random key in /etc/rig-backup/repos/hypervisor.key, mode 0600) and the empty login file for the guests
   - vzdump: the weekly job `rig-weekly` (104,109,105; Sunday 06:30; keep-last=1; no containerd, no bash_events) and the same bash_events exclude on the
     existing `rig-nightly`. `rig-nightly` is NOT touched otherwise (nor is the stale check, which keeps watching the nightly archives): it goes in the final step,
@@ -38,7 +38,10 @@ REST_VERSION = "0.14.0"
 REST_URL = "https://github.com/restic/rest-server/releases/download/v%s/rest-server_%s_linux_amd64.tar.gz" % (REST_VERSION, REST_VERSION)
 REST_SHA256 = "4c9c95bc079a0334e81fad379b19dc5c3353c71c2c88d652cafce2081c2b1c66"      # the release tarball, from GitHub's asset digest, re-checked 2026-10-05
 REST_URL_BASE = "http://192.168.1.152:8765"                                          # where the guests reach rest-server (serv1 on the LAN)
-OFFSITE = "/mnt/pve/mega-domains/.rig-backup-offsite"                               # the app host's folder over NFS: ciphertext only, its OWN cloud sync (rig/state-backup-apphost.py)
+PROJECTS_MOUNT_DEFAULT = "/mnt/pve/projects"                                          # the same default as rigconf.PROJECTS_MOUNT_DEFAULT; /etc/rig.conf PROJECTS_MOUNT wins
+OFFSITE_DIR = ".rig-backup-offsite"                                                  # the app host's folder over NFS: ciphertext only, its OWN cloud sync (rig/state-backup-apphost.py)
+OFFSITE = PROJECTS_MOUNT_DEFAULT + "/" + OFFSITE_DIR
+PATH_KEYS = ("offsite_path", "offsite_status_file", "synced_roots")                  # the config keys that follow rig.conf's PROJECTS_MOUNT on every install
 BASH_EVENTS = "/root/.openhands-canvas/agent-canvas/bash_events"
 WEEKLY = "rig-weekly"
 NIGHTLY = "rig-nightly"
@@ -65,7 +68,7 @@ FILES = [
 ]
 
 GENERATED = {
-    "generated/config.toml": '''# rig-backup on the repository host. Written once by rig/state-backup-hypervisor.py; edit freely, the install never rewrites it.
+    "generated/config.toml": '''# rig-backup on the repository host. Written once by rig/state-backup-hypervisor.py; edit freely: an install re-renders only offsite_path, offsite_status_file and synced_roots from /etc/rig.conf PROJECTS_MOUNT.
 host = "%(host)s"
 repository = "%(store)s/%(host)s"
 password_file = "/etc/rig-backup/repos/%(host)s.key"
@@ -80,10 +83,10 @@ offsite_status_file = "%(offsite)s/.sync-status.json"
 offsite_budget_bytes = 4294967296
 # every command on this host refuses to run, and the server to start, when this volume is not mounted
 store_mount = "/mnt/backup"
-synced_roots = ["/mnt/pve/mega-domains"]
+synced_roots = ["%(mount)s"]
 # this host's own rig-notify has no Telegram leg: the gateway's does (the pattern rig-backup-notify uses)
 notify_via = ["pct", "exec", "104", "--"]
-''' % {"host": HOST, "store": STORE, "rest": REST_URL_BASE, "offsite": OFFSITE},
+''' % {"host": HOST, "store": STORE, "rest": REST_URL_BASE, "offsite": OFFSITE, "mount": PROJECTS_MOUNT_DEFAULT},
     "generated/htpasswd": "",
 }
 
@@ -119,7 +122,7 @@ Installed. Now, in this order (each with its check):
   5. the owner's passphrase (printed above, once)
   6. first restore check, by hand, per host:   rig-backup verify
   7. the off-site copy: first `rig-backup offsite` (after rig/state-backup-apphost.py --apply has set up the MEGA sync and its watch on 105), then after an hour
-       cat /mnt/pve/mega-domains/.rig-backup-offsite/.sync-status.json     ("ok": true, free_bytes, every repository listed)
+       cat <PROJECTS_MOUNT>/.rig-backup-offsite/.sync-status.json     ("ok": true, free_bytes, every repository listed)
      then `rig-backup check`: it writes /var/lib/rig-backup/last-check.json (owner_slots_ok, offsite_ok), which the final vzdump step requires
 Rollback:  python3 this.py --rollback --apply
 """
@@ -178,6 +181,48 @@ def repo_do(ctx):
     done = ctx.run(["restic", "init", "-r", os.path.join(STORE, HOST), "--password-file", key_path(ctx)])
     if done.returncode != 0:
         sys.exit("restic init failed: %s" % done.stdout.strip()[-300:])
+
+
+def projects_mount(ctx):
+    """PROJECTS_MOUNT from this host's /etc/rig.conf (KEY=value lines, optional quotes), else the default: the one source of the mount."""
+    try:
+        with io.open(ctx.path("/etc/rig.conf"), encoding="utf-8") as fh:
+            for line in fh:
+                key, sep, val = line.strip().partition("=")
+                val = val.strip().strip("\"'").rstrip("/")
+                if sep and key.strip() == "PROJECTS_MOUNT" and val:
+                    return val
+    except OSError:
+        pass
+    return PROJECTS_MOUNT_DEFAULT
+
+
+def rendered_paths(ctx):
+    mount = projects_mount(ctx)
+    off = mount + "/" + OFFSITE_DIR
+    return {"offsite_path": '"%s"' % off, "offsite_status_file": '"%s/.sync-status.json"' % off, "synced_roots": '["%s"]' % mount}
+
+
+def render_paths(text, want):
+    """`text` with the value of each path key replaced; every other line (hand-set keys, comments) is kept byte for byte. A key that is not there is not added."""
+    out = []
+    for line in text.split("\n"):
+        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else ""
+        out.append("%s = %s" % (key, want[key]) if key in want else line)
+    return "\n".join(out)
+
+
+def paths_done(ctx):
+    real = ctx.path("/etc/rig-backup/config.toml")
+    if not os.path.exists(real):
+        return False                                      # the file is written first, then this step follows it
+    text = read_text(real)
+    return render_paths(text, rendered_paths(ctx)) == text
+
+
+def paths_do(ctx):
+    real = ctx.path("/etc/rig-backup/config.toml")
+    write_file(real, render_paths(read_text(real), rendered_paths(ctx)), 0o600)
 
 
 def timers_done(ctx):
@@ -285,6 +330,7 @@ STEPS = [
      "undo": repeat_undo, "real_only": True},
     {"label": "enable rig-backup.timer, rig-backup-verify.timer, rig-backup-store.timer", "done": timers_done, "do": timers_do,
      "undo": timers_undo, "real_only": True, "needs_units": True},
+    {"label": "the path keys of /etc/rig-backup/config.toml follow /etc/rig.conf PROJECTS_MOUNT (%s)" % ", ".join(PATH_KEYS), "done": paths_done, "do": paths_do},
     {"label": "print the owner's passphrase instruction (once)", "done": owner_done, "do": owner_do},
 ]
 
@@ -407,6 +453,7 @@ VOLATILE_TAG = "volatile"                         # a manifest's `volatile = tru
 OFFSITE_BUDGET = 4 << 30                             # bytes the off-site copy may hold: an over-quota cloud account stops EVERY sync on its host
 OFFSITE_STATUS_HOURS = 3                             # how old the upload-status record may be before it proves nothing
 STATUS_NAME = ".sync-status.json"                    # the upload record `offsite-watch` writes beside the copy
+OFFSITE_SKIP_DAYS = 2                                # an off-site copy skipped for longer than this is a critical notice and fails `check`
 UPLOAD_GRACE_HOURS = 4                              # a mirrored file may take this long to reach the cloud before it is a failure
 # Folders a sync client leaves behind. A destination under any of them is on a synced path.
 SYNC_MARKERS = (".megaignore", ".debris", ".stfolder", ".stignore", ".dropbox", ".dropbox.cache",
@@ -1481,6 +1528,10 @@ def cmd_check(args):
     off_problems = offsite_findings(cfg, names)
     if cfg.get("offsite_path"):                 # a rig that configured no off-site copy is told so in the record, not failed for it
         bad += ["off-site: " + p for p in off_problems]
+        skipped = offsite_skip_problem(cfg)
+        if skipped:
+            bad.append("off-site: " + skipped)
+            off_problems.append(skipped)
     _write_json(os.path.join(cfg["state_dir"], "last-check.json"),
                 {"host": cfg["host"], "date": datetime.date.today().isoformat(), "at": int(time.time()), "ok": not bad,
                  "owner_slots_ok": owner_ok, "offsite_ok": not off_problems, "problems": bad + (off_problems if not cfg.get("offsite_path") else [])})
@@ -1499,6 +1550,11 @@ def offsite_room(cfg, total, now=None):
     now = now or time.time()
     st = _read_json(cfg["offsite_status_file"])
     age = (now - float(st.get("at") or 0)) / 3600
+    if not st and not os.path.isfile(cfg["offsite_status_file"]):
+        # no record at all, not an old one. The usual cause is a config pointing at a folder that is no longer the sync host's share
+        # (a renamed mount), so the notice names the path instead of blaming the watch (2026-11: skipped silently for 24 days)
+        return ("the cloud free space is unknown: there is no upload record at %s (the path is wrong, or `offsite-watch` never wrote it)"
+                % cfg["offsite_status_file"])
     if not st or age > float(cfg.get("offsite_status_hours", OFFSITE_STATUS_HOURS)):
         return "the cloud free space is unknown (no upload record younger than %d h)" % cfg.get("offsite_status_hours", OFFSITE_STATUS_HOURS)
     free = st.get("free_bytes")
@@ -1509,6 +1565,33 @@ def offsite_room(cfg, total, now=None):
     return ""
 
 
+def _skip_file(cfg):
+    return os.path.join(cfg["state_dir"], "offsite-skipped.json")
+
+
+def note_offsite_skip(cfg, why, now=None):
+    """Remember since when the off-site copy has not run (kept across runs); after OFFSITE_SKIP_DAYS the notice says how long, with its own kind."""
+    now = now or time.time()
+    rec = _read_json(_skip_file(cfg))
+    since = float(rec.get("since") or now)
+    _write_json(_skip_file(cfg), {"since": since, "last": now, "why": why})
+    days = (now - since) / 86400
+    if days > float(cfg.get("offsite_skip_days", OFFSITE_SKIP_DAYS)):
+        notify(cfg, "off-site copy has been skipped for %d days (since %s): %s" % (days, time.strftime("%Y-%m-%d", time.gmtime(since)), why),
+               "backup-offsite-stale")
+
+
+def offsite_skip_problem(cfg, now=None):
+    """The sentence `check` fails on when the off-site copy has been skipped for more than OFFSITE_SKIP_DAYS, else ""."""
+    rec = _read_json(_skip_file(cfg)) if cfg.get("state_dir") else {}
+    if not rec.get("since"):
+        return ""
+    days = ((now or time.time()) - float(rec["since"])) / 86400
+    if days <= float(cfg.get("offsite_skip_days", OFFSITE_SKIP_DAYS)):
+        return ""
+    return "the off-site copy has been skipped for %d days (%s)" % (days, rec.get("why") or "no reason recorded")
+
+
 def cmd_offsite(args):
     cfg = load_config()
     store_ready(cfg)
@@ -1517,7 +1600,9 @@ def cmd_offsite(args):
         print("rig-backup: no offsite_path in %s: nothing mirrored" % CONFIG, file=sys.stderr)
         return 2
     if not os.path.isdir(os.path.dirname(dest.rstrip("/"))):
-        notify(cfg, "off-site copy: %s is not reachable (is the synced folder mounted?)" % os.path.dirname(dest.rstrip("/")), "backup-offsite")
+        why = "%s is not reachable (is the synced folder mounted?)" % os.path.dirname(dest.rstrip("/"))
+        notify(cfg, "off-site copy: " + why, "backup-offsite")
+        note_offsite_skip(cfg, why)
         return 1
     repos = repo_dirs(cfg)
     total = sum(tree_bytes(p) for _n, p, _k in repos if os.path.isdir(p))
@@ -1527,9 +1612,14 @@ def cmd_offsite(args):
     if why:
         notify(cfg, "off-site copy SKIPPED: %s" % why, "backup-offsite")
         print("rig-backup: off-site copy skipped: " + why, file=sys.stderr)
+        note_offsite_skip(cfg, why)
         return 1
     os.makedirs(dest, exist_ok=True)
     bad = 0
+    try:
+        os.unlink(_skip_file(cfg))                    # the copy runs again: the skip streak ends
+    except OSError:
+        pass
     for name, path, _key in repos:
         try:
             copied, removed = mirror_repo(path, os.path.join(dest, name))
@@ -2365,7 +2455,7 @@ check = [["pct", "list"]]
 CONTENT = {k: v[1:] for k, v in CONTENT.items()}
 CONTENT.update(GENERATED)
 TO_MD5 = {
-    "devtools-stacks/host-scripts/rig-backup": "4097e3ed7bf75868b0a78ca826547bf9",
+    "devtools-stacks/host-scripts/rig-backup": "c41f5332423920190d2610e4a3d57d96",
     "devtools-stacks/host-scripts/rig-backup.service": "3119383962d72922ba2656f3484fcb91",
     "devtools-stacks/host-scripts/rig-backup.timer": "49aa0867927ad4ad0b7c953af3240d59",
     "devtools-stacks/host-scripts/rig-backup-verify.service": "081dc2426f042bae18763a7a7cf38972",

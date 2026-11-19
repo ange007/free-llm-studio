@@ -58,7 +58,7 @@ PROJECTS_ROOT_DEFAULT = "/mnt/mega"                          # this host's view 
 APP_HOST_PROJECTS_ROOT_DEFAULT = "/opt/data/cloud/mega/Domains"   # the app host's path, the one `git worktree add` records there
 CANVAS_ROOT_DEFAULT = "/workspace"                           # the tree inside the canvas container (its own mount target)
 CANVAS_VIEWS = ("/projects",)                                # the canvas's second mount of the same tree (the UI's workspace picker)
-PROJECTS_MOUNT_DEFAULT = "/mnt/pve/mega-domains"             # the hypervisor's NFS mount of the app host's export (rig.conf PROJECTS_MOUNT)
+PROJECTS_MOUNT_DEFAULT = "/mnt/pve/projects"                 # the hypervisor's NFS mount of the app host's export (rig.conf PROJECTS_MOUNT; renamed from mega-domains 2026-10-25)
 
 
 def _root(value):

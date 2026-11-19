@@ -561,3 +561,26 @@ def test_the_tool_already_on_the_host_is_replaced_with_a_backup_and_rollback_put
     assert rc == 0 and "already installed" in out
     run(mod, monkeypatch, capsys, "--root", str(tmp_path), "--rollback", "--apply")
     assert old.read_text() == old_text
+
+
+def test_the_hypervisor_config_paths_follow_rig_conf_on_every_install_and_hand_set_keys_stay(tmp_path, monkeypatch, capsys):
+    import tomllib
+    mod = load("hypervisor")
+    assert mod.projects_mount(mod.Ctx(str(tmp_path), False)) == "/mnt/pve/projects", "no rig.conf: the current real mount"
+    rc, _out = run(mod, monkeypatch, capsys, "--root", str(tmp_path), "--apply")
+    cfg_path = tmp_path / "etc" / "rig-backup" / "config.toml"
+    assert rc == 0 and tomllib.loads(cfg_path.read_text())["offsite_path"] == "/mnt/pve/projects/.rig-backup-offsite"
+    cfg_path.write_text(cfg_path.read_text().replace("offsite_budget_bytes = 4294967296", "offsite_budget_bytes = 123456"))
+    (tmp_path / "etc" / "rig.conf").write_text('# comment\nPROJECTS_MOUNT="/mnt/pve/renamed/"\n')
+    rc, out = run(mod, monkeypatch, capsys, "--root", str(tmp_path), "--apply")
+    got = tomllib.loads(cfg_path.read_text())
+    assert rc == 0 and got["offsite_path"] == "/mnt/pve/renamed/.rig-backup-offsite"
+    assert got["offsite_status_file"] == "/mnt/pve/renamed/.rig-backup-offsite/.sync-status.json" and got["synced_roots"] == ["/mnt/pve/renamed"]
+    assert got["offsite_budget_bytes"] == 123456 and got["store_mount"] == "/mnt/backup", "keys that are not paths are left as they are"
+    rc, out = run(mod, monkeypatch, capsys, "--root", str(tmp_path), "--apply")
+    assert rc == 0 and "already installed" in out
+
+
+def test_one_source_for_the_projects_mount_rigconf_and_the_installer_default_agree():
+    import rigconf
+    assert load("hypervisor").PROJECTS_MOUNT_DEFAULT == rigconf.PROJECTS_MOUNT_DEFAULT == "/mnt/pve/projects"

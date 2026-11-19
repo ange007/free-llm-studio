@@ -9,7 +9,7 @@ the repositories to MEGA (ciphertext); a weekly vzdump of 104, 105 and 109 (keep
 On this host (serv1) it does, each only when it is not already done:
   - apt: restic
   - /usr/local/bin/rest-server 0.14.0, from the upstream release, SHA-256 of the tarball pinned in this file
-  - /usr/local/bin/rig-backup, its units and timers, the hypervisor manifest, /etc/rig-backup/config.toml (written once, then left alone)
+  - /usr/local/bin/rig-backup, its units and timers, the hypervisor manifest, /etc/rig-backup/config.toml (written once; its path keys follow /etc/rig.conf PROJECTS_MOUNT on every install, the rest is left alone)
   - this host's own repository (a random key in /etc/rig-backup/repos/hypervisor.key, mode 0600) and the empty login file for the guests
   - vzdump: the weekly job `rig-weekly` (104,109,105; Sunday 06:30; keep-last=1; no containerd, no bash_events) and the same bash_events exclude on the
     existing `rig-nightly`. `rig-nightly` is NOT touched otherwise (nor is the stale check, which keeps watching the nightly archives): it goes in the final step,
@@ -38,7 +38,10 @@ REST_VERSION = "0.14.0"
 REST_URL = "https://github.com/restic/rest-server/releases/download/v%s/rest-server_%s_linux_amd64.tar.gz" % (REST_VERSION, REST_VERSION)
 REST_SHA256 = "4c9c95bc079a0334e81fad379b19dc5c3353c71c2c88d652cafce2081c2b1c66"      # the release tarball, from GitHub's asset digest, re-checked 2026-10-05
 REST_URL_BASE = "http://192.168.1.152:8765"                                          # where the guests reach rest-server (serv1 on the LAN)
-OFFSITE = "/mnt/pve/mega-domains/.rig-backup-offsite"                               # the app host's folder over NFS: ciphertext only, its OWN cloud sync (rig/state-backup-apphost.py)
+PROJECTS_MOUNT_DEFAULT = "/mnt/pve/projects"                                          # the same default as rigconf.PROJECTS_MOUNT_DEFAULT; /etc/rig.conf PROJECTS_MOUNT wins
+OFFSITE_DIR = ".rig-backup-offsite"                                                  # the app host's folder over NFS: ciphertext only, its OWN cloud sync (rig/state-backup-apphost.py)
+OFFSITE = PROJECTS_MOUNT_DEFAULT + "/" + OFFSITE_DIR
+PATH_KEYS = ("offsite_path", "offsite_status_file", "synced_roots")                  # the config keys that follow rig.conf's PROJECTS_MOUNT on every install
 BASH_EVENTS = "/root/.openhands-canvas/agent-canvas/bash_events"
 WEEKLY = "rig-weekly"
 NIGHTLY = "rig-nightly"
@@ -65,7 +68,7 @@ FILES = [
 ]
 
 GENERATED = {
-    "generated/config.toml": '''# rig-backup on the repository host. Written once by rig/state-backup-hypervisor.py; edit freely, the install never rewrites it.
+    "generated/config.toml": '''# rig-backup on the repository host. Written once by rig/state-backup-hypervisor.py; edit freely: an install re-renders only offsite_path, offsite_status_file and synced_roots from /etc/rig.conf PROJECTS_MOUNT.
 host = "%(host)s"
 repository = "%(store)s/%(host)s"
 password_file = "/etc/rig-backup/repos/%(host)s.key"
@@ -80,10 +83,10 @@ offsite_status_file = "%(offsite)s/.sync-status.json"
 offsite_budget_bytes = 4294967296
 # every command on this host refuses to run, and the server to start, when this volume is not mounted
 store_mount = "/mnt/backup"
-synced_roots = ["/mnt/pve/mega-domains"]
+synced_roots = ["%(mount)s"]
 # this host's own rig-notify has no Telegram leg: the gateway's does (the pattern rig-backup-notify uses)
 notify_via = ["pct", "exec", "104", "--"]
-''' % {"host": HOST, "store": STORE, "rest": REST_URL_BASE, "offsite": OFFSITE},
+''' % {"host": HOST, "store": STORE, "rest": REST_URL_BASE, "offsite": OFFSITE, "mount": PROJECTS_MOUNT_DEFAULT},
     "generated/htpasswd": "",
 }
 
@@ -119,7 +122,7 @@ Installed. Now, in this order (each with its check):
   5. the owner's passphrase (printed above, once)
   6. first restore check, by hand, per host:   rig-backup verify
   7. the off-site copy: first `rig-backup offsite` (after rig/state-backup-apphost.py --apply has set up the MEGA sync and its watch on 105), then after an hour
-       cat /mnt/pve/mega-domains/.rig-backup-offsite/.sync-status.json     ("ok": true, free_bytes, every repository listed)
+       cat <PROJECTS_MOUNT>/.rig-backup-offsite/.sync-status.json     ("ok": true, free_bytes, every repository listed)
      then `rig-backup check`: it writes /var/lib/rig-backup/last-check.json (owner_slots_ok, offsite_ok), which the final vzdump step requires
 Rollback:  python3 this.py --rollback --apply
 """
@@ -178,6 +181,48 @@ def repo_do(ctx):
     done = ctx.run(["restic", "init", "-r", os.path.join(STORE, HOST), "--password-file", key_path(ctx)])
     if done.returncode != 0:
         sys.exit("restic init failed: %s" % done.stdout.strip()[-300:])
+
+
+def projects_mount(ctx):
+    """PROJECTS_MOUNT from this host's /etc/rig.conf (KEY=value lines, optional quotes), else the default: the one source of the mount."""
+    try:
+        with io.open(ctx.path("/etc/rig.conf"), encoding="utf-8") as fh:
+            for line in fh:
+                key, sep, val = line.strip().partition("=")
+                val = val.strip().strip("\"'").rstrip("/")
+                if sep and key.strip() == "PROJECTS_MOUNT" and val:
+                    return val
+    except OSError:
+        pass
+    return PROJECTS_MOUNT_DEFAULT
+
+
+def rendered_paths(ctx):
+    mount = projects_mount(ctx)
+    off = mount + "/" + OFFSITE_DIR
+    return {"offsite_path": '"%s"' % off, "offsite_status_file": '"%s/.sync-status.json"' % off, "synced_roots": '["%s"]' % mount}
+
+
+def render_paths(text, want):
+    """`text` with the value of each path key replaced; every other line (hand-set keys, comments) is kept byte for byte. A key that is not there is not added."""
+    out = []
+    for line in text.split("\n"):
+        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else ""
+        out.append("%s = %s" % (key, want[key]) if key in want else line)
+    return "\n".join(out)
+
+
+def paths_done(ctx):
+    real = ctx.path("/etc/rig-backup/config.toml")
+    if not os.path.exists(real):
+        return False                                      # the file is written first, then this step follows it
+    text = read_text(real)
+    return render_paths(text, rendered_paths(ctx)) == text
+
+
+def paths_do(ctx):
+    real = ctx.path("/etc/rig-backup/config.toml")
+    write_file(real, render_paths(read_text(real), rendered_paths(ctx)), 0o600)
 
 
 def timers_done(ctx):
@@ -285,5 +330,6 @@ STEPS = [
      "undo": repeat_undo, "real_only": True},
     {"label": "enable rig-backup.timer, rig-backup-verify.timer, rig-backup-store.timer", "done": timers_done, "do": timers_do,
      "undo": timers_undo, "real_only": True, "needs_units": True},
+    {"label": "the path keys of /etc/rig-backup/config.toml follow /etc/rig.conf PROJECTS_MOUNT (%s)" % ", ".join(PATH_KEYS), "done": paths_done, "do": paths_do},
     {"label": "print the owner's passphrase instruction (once)", "done": owner_done, "do": owner_do},
 ]
