@@ -660,7 +660,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### Branches: future, installed, main (owner, 2026-11-19)
 - Rule: studio `main` ⊆ `installed` ⊆ `future`; core (`free-llm`) `main` ⊆ `future`. `future` is the development line:
-  every change lands there (a branch from `origin/future`, merged back by fast-forward or `git merge --squash`). `installed`
+  every change lands there (a branch from `origin/future`, landed with `git merge --squash <branch>` and one commit per change;
+  `future` is linear, the hook refuses a push that brings a merge commit, owner 2026-11-20). `installed`
   is exactly what runs on 109, 104 and 105, moved only by `rig/rig-ship`, and only to a commit of `future` (or rig-ship's own
   rollback commit). `main` is the release/public line, moved only by `rig/release-main <sha> [--yes]` to a commit already in
   `installed`. The core has no `installed`: the deployed core is recorded by studio `core.pin` and `/etc/litellm/CORE_PIN`, and
@@ -670,7 +671,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   record step; an unshipped change and a shipped one lived on one branch, and `main` (648acb8a) ended up 22 commits off the
   line with nothing to say so. One line per job, and an enforcement that cannot be skipped: the bare repositories'
   `pre-receive` hook (`rig/branch-guard`, no watchdog) refuses, in one line naming the rule and the fix, a rewind or a
-  deletion of any of the three, an `installed` not in `future`, and a `main` not in `installed` (core: not in `future`).
+  deletion of any of the three, a push to the studio's `future` that brings a merge commit (`rev-list --merges old..new`; a new
+  `future` is judged against `installed`; the core's `future` is not), an `installed` not in `future`, and a `main` not in `installed` (core: not in `future`).
 - Apply: develop in a worktree from `origin/future`; ship with `rig/rig-ship <sha of future>` (it fetches `origin/future`
   first and refuses anything else, dry runs included); release with `rig/release-main`. The main checkout stays detached at
   the deployed commit (synced to CT 109). So does the kit tree, the app host's canonical tree of this repository

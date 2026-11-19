@@ -75,13 +75,14 @@ Three long-lived branches, each inside the next: `main` ⊆ `installed` ⊆ `fut
 
 | Branch | What it is | Who moves it |
 |---|---|---|
-| `future` | The development line. Every change lands here. | You: a fast-forward or `git merge --squash` of your branch, then `git push origin future` |
+| `future` | The development line. Every change lands here. | You: `git merge --squash <branch>` and one commit per change (or a fast-forward of a single commit), then `git push origin future` |
 | `installed` | A pointer to exactly what is deployed on the hosts. | Only `rig/rig-ship <sha>`, after it has written and verified the hosts |
 | `main` | The release / public line. | Only `rig/release-main <sha> --yes`, and only to a commit already in `installed` |
 
 * **Work on `future`**, or on a branch cut from it and merged back into it:
-  `git worktree add .claude/worktrees/<name> -b <name> origin/future`. Merge without merge commits
-  (fast-forward, or `git merge --squash`): `rig/rig-ship` refuses a shipped range that holds one.
+  `git worktree add .claude/worktrees/<name> -b <name> origin/future`. `future` is linear:
+  land a branch with `git merge --squash <branch>` and one commit per change, never a merge commit. The server refuses a push
+  that brings one, and `rig/rig-ship` refuses a shipped range that holds one.
 * **Never commit to or check out `installed`.** It is not a working branch; it only records the deployed commit.
 * **Ship** a commit of `future`: `rig/rig-ship <sha> --dry-run`, then `--yes`. It refuses a commit that is not on `origin/future`.
 * **Release**: `rig/release-main <sha>` (dry by default, `--yes` pushes) for a deployed commit.
@@ -92,6 +93,7 @@ starting `branch-guard: REFUSED`; the fixes:
 | Refusal | Fix |
 |---|---|
 | `future only fast-forwards` (or `installed`/`main`) | `git fetch origin`, rebase or merge your work onto `origin/<branch>`, push again. History is never rewritten. |
+| `future is linear` (the push brings merge commits) | `git merge --squash <branch>` and one commit, push that; a merge commit is never accepted on `future`. |
 | `<branch> is never deleted` | Nothing to fix: the three branches are permanent. |
 | `installed must point at a commit already in future` | Merge the change into `future` first, then ship it with `rig/rig-ship <sha>`. Never push `installed` by hand. |
 | `main must point at a commit already in installed` | Ship it first, then `rig/release-main <sha> --yes`. |

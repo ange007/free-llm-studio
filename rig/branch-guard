@@ -9,7 +9,8 @@ Model (README.md "Branches", docs/OPERATOR.md "Branches: future, installed, main
   core     main ⊆ future                future: development; main: release/public (the studio pins only commits on main)
 
 Rules, per pushed ref; every other ref (feature branches, refs/rig/*, tags) passes untouched:
-  refs/heads/future      fast-forward only: no deletion, no rewind
+  refs/heads/future      fast-forward only: no deletion, no rewind; (studio) linear: a push that brings in a merge commit is refused
+                         (`git rev-list --merges old..new`; a new branch is judged against installed) - land a branch with `git merge --squash`
   refs/heads/installed   (studio) fast-forward only, and the new tip is contained in future - future as it stands after this push,
                          so a push that moves both is judged with future's new value. One exception: rig-ship's rollback commit (its
                          parent is the failed ship, it is on no development line) is accepted with the push option `rig-rollback`
@@ -38,6 +39,7 @@ MODELS = {
 }
 FIX = {
     "rewind": "fetch, rebase or merge your work onto origin/{ref} and push again (a rewritten {ref} is never accepted)",
+    "merge": "land a branch with `git merge --squash <branch>` and one commit",
     "delete": "nothing to fix: {ref} is a protected branch and is never deleted",
     ("studio", "installed"): "merge the change into future first, then ship it with `rig/rig-ship <sha>` - installed is moved only by rig-ship",
     ("studio", "main"): "release a deployed commit with `rig/release-main <sha>` - main only moves to a commit already in installed",
@@ -58,6 +60,14 @@ def head(branch):
 def contains(container, sha):
     """Is commit `sha` an ancestor of (or equal to) commit `container`?"""
     return bool(container) and git("merge-base", "--is-ancestor", sha, container).returncode == 0
+
+
+def merges_added(old, new, base):
+    """The merge commits a push to future brings: `old..new`, or on a new branch `base..new` (base: installed; none: nothing to compare, nothing is judged)."""
+    since = old if old != ZERO else base
+    if not since:
+        return []
+    return git("rev-list", "--merges", "%s..%s" % (since, new)).stdout.decode().split()
 
 
 def push_options():
@@ -84,6 +94,11 @@ def judge(model, updates, options, after):
         if old != ZERO and not contains(new, old):
             say("%s only fast-forwards and %s is not in %s (a rewind or a rewrite)" % (name, old[:8], new[:8]), FIX["rewind"].format(ref=name))
             continue
+        if model == "studio" and name == "future":
+            merged = merges_added(old, new, head("installed"))
+            if merged:
+                say("future is linear: the push brings %d merge commit(s) (%s)" % (len(merged), ", ".join(m[:8] for m in merged[:3])), FIX["merge"])
+                continue
         container = rules[name]
         if container is None:
             continue

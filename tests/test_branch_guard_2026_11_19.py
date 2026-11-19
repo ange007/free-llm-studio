@@ -72,6 +72,44 @@ def test_future_fast_forwards_and_refuses_a_rewind_and_a_deletion(make):
     assert tip(w.origin, "future") == two
 
 
+def _side_branch_with_merge(w):
+    """`one` <- two on main-line, `one` <- side on a branch, then a merge commit of both: (two, merge commit)."""
+    two = commit(w.work, "two")
+    git(w.work, "checkout", "-q", "-b", "side", w.one)
+    (w.work / "g.txt").write_text("side\n", encoding="utf-8")
+    git(w.work, "add", "g.txt")
+    git(w.work, "commit", "-q", "-m", "side")
+    git(w.work, "merge", "-q", "--no-ff", "-m", "merge", two)
+    return two, git(w.work, "rev-parse", "HEAD").stdout.strip()
+
+
+def test_future_is_linear_a_push_that_brings_a_merge_commit_is_refused(make):
+    w = make("studio")
+    _two, merged = _side_branch_with_merge(w)
+    done = push(w, "HEAD:future")
+    refused(done, "refs/heads/future", "future is linear", "git merge --squash <branch>")
+    assert tip(w.origin, "future") == w.one
+    git(w.work, "reset", "-q", "--soft", "HEAD~1")                                          # the same content as ONE commit: a squash
+    git(w.work, "commit", "-q", "-m", "squashed")
+    assert push(w, "HEAD:future").returncode == 0
+
+
+def test_a_merge_commit_already_in_future_does_not_block_a_later_linear_push_and_a_new_future_is_judged_against_installed(make):
+    w = make("", branches=("installed", "main"))                                            # no future yet (no model while it is built: installed is not in a future)
+    git(w.origin, "config", "branchguard.model", "studio")
+    _two, merged = _side_branch_with_merge(w)
+    refused(push(w, "HEAD:refs/heads/future"), "refs/heads/future", "future is linear")
+    assert git(w.origin, "rev-parse", "-q", "--verify", "refs/heads/future", check=False).returncode != 0
+    assert push(w, "%s:refs/heads/future" % w.one).returncode == 0                          # created at installed: nothing new
+    assert push(w, "%s:refs/heads/feat/m" % merged).returncode == 0                        # a feature branch may hold merges
+
+
+def test_the_core_model_does_not_judge_merge_commits(make):
+    w = make("core", branches=("future", "main"))
+    _two, merged = _side_branch_with_merge(w)
+    assert push(w, "HEAD:future").returncode == 0 and tip(w.origin, "future") == merged
+
+
 def test_installed_moves_only_to_a_commit_already_in_future_or_in_the_same_push(make):
     w = make("studio")
     two = commit(w.work, "two")

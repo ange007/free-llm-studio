@@ -10,8 +10,10 @@ this file is the inventory plus the verbatim prompt text.
 
 ## Two working rules for every agent (owner, 2026-11-19)
 
-- **All changes go through `future`.** Cut a branch from `origin/future` and bring it back by fast-forward or
-  `git merge --squash`. Never push `installed` or `main` by hand: `installed` moves only by `rig/rig-ship`, `main`
+- **All changes go through `future`.** Cut a branch from `origin/future` and bring it back with
+  `git merge --squash <branch>` and ONE commit per change ("area: what changed and why"; a fast-forward of a single
+  commit is the same). `future` is linear: never a merge commit, and the server refuses a push that brings one.
+  Never push `installed` or `main` by hand: `installed` moves only by `rig/rig-ship`, `main`
   only by `rig/release-main`, and the server refuses anything else (README.md "Branches").
 - **No stray directories.** Tests and notes go in the task's own worktree or a `mktemp -d`, never a new folder in a
   project or home directory. Whatever a task creates (worktrees, clones, temp directories, helper scripts, scratch
