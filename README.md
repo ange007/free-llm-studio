@@ -109,7 +109,9 @@ then locally `git fetch origin && git branch -f installed origin/installed`.
 
 **Why the main checkout stays detached at the deployed commit.** `~/Domains/free-llm-studio` is synced (MEGA) to the devtools host and
 read there by the panel and the agents: its files must be what is deployed. `rig/rig-ship`'s record step moves it
-(`git reset --mixed installed`) and refuses to run when a branch is checked out there. Develop in a worktree from `future`.
+(`git reset --mixed installed`) and refuses to run when a branch is checked out there. The same holds for the canonical
+tree the devtools host reads: the record step keeps it detached at the deployed commit, with a local `future` that follows
+`origin/future` (the base the rig's dispatcher reads from `.freellm/branch`). Develop in a worktree from `future`.
 
 ## Rules that keep this from sprawling
 

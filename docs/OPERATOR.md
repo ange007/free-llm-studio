@@ -673,7 +673,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   deletion of any of the three, an `installed` not in `future`, and a `main` not in `installed` (core: not in `future`).
 - Apply: develop in a worktree from `origin/future`; ship with `rig/rig-ship <sha of future>` (it fetches `origin/future`
   first and refuses anything else, dry runs included); release with `rig/release-main`. The main checkout stays detached at
-  the deployed commit (synced to CT 109). The user-facing version, with each refusal and its fix and what to do when
+  the deployed commit (synced to CT 109). So does the kit tree, the app host's canonical tree of this repository
+  (`/opt/data/projects/free-llm-studio`, CT 109's `/mnt/mega/free-llm-studio`): the record step detaches it at the shipped commit and
+  keeps its local `future` on origin/future (the bundle carries it; fast-forward only), so the base rule reads `future` from
+  `.freellm/branch`, a detached tree is never "off its base", and the files stay what is installed. Rooms there: the dispatcher opens
+  none in the rig's own repository (`own_repo`); a room a person starts is squash-merged onto that local `future`, which CT 109 cannot
+  push. The next ship says so (`FUTURE-AHEAD: ... N commit(s) origin/future lacks`) and leaves it; publish it from the app host with
+  `git -C /opt/data/projects/free-llm-studio push origin future` (the hook takes it as a fast-forward only), then fetch it here. The user-facing version, with each refusal and its fix and what to do when
   `installed` is committed to by accident, is README.md "Branches". The hook: `/srv/git/{free-llm-studio,free-llm}.git/hooks/pre-receive`
   is `rig/branch-guard` (`git -C <repo>.git show origin/future:rig/branch-guard > hooks/pre-receive`, mode 755), with
   `git config branchguard.model studio|core` and, in the studio, `receive.advertisePushOptions true` (the rollback push's
