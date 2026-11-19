@@ -188,12 +188,30 @@ def _strings(node, out):
             _strings(value, out)
 
 
-def tool_output_text(events):
-    """All the text the room's tool observations carried, whitespace collapsed (the haystack for `quote_problem`)."""
+_RAW_NOTE = re.compile(r"full output saved to (\S+)")
+
+
+def raw_log_paths(events):
+    """The files the room's tool observations say hold the untouched log of an output the cap cut (`obs_trim.trim`: "full output saved to <path>"),
+    in the order they appear, without repeats. The observation keeps a head, a tail and the failure lines; the rest is in these files."""
+    found = []
+    for ev in events or []:
+        if isinstance(ev, dict) and ev.get("kind") == "ObservationEvent":
+            texts = []
+            _strings(ev.get("observation"), texts)
+            for text in texts:
+                found += [m.rstrip(".,;)") for m in _RAW_NOTE.findall(text)]
+    return list(dict.fromkeys(found))
+
+
+def tool_output_text(events, raw_texts=()):
+    """All the text the room's tool observations carried, whitespace collapsed (the haystack for `quote_problem`). `raw_texts`: the full logs the
+    observations point to (`raw_log_paths`, read by the caller): a quote cut out of an observation by the cap is still in them."""
     found = []
     for ev in events or []:
         if isinstance(ev, dict) and ev.get("kind") == "ObservationEvent":
             _strings(ev.get("observation"), found)
+    found += [str(text) for text in raw_texts or () if text]
     return squash(" ".join(found))
 
 
@@ -225,12 +243,45 @@ def quote_problem(quote, haystack):
     return _i18n.t("outcome.quote_unrun" if _UNRUN.search(flat) else "outcome.quote_not_in_output", quote=flat[:120])
 
 
-def done_claim_problem(row, head=None):
+def done_claim_problem(row, head=None, read_only=False):
     """The reason an outcome of `done` is not accepted ("" when it is, or the outcome is not `done`). `head`: the branch's current head
-    (see `gate_green`)."""
-    if str((row or {}).get("outcome") or "").strip().lower() != "done":
+    (see `gate_green`). `read_only`: a report-only room (`writes: false`) has no run and no test result to quote: its report is the proof
+    (`gate.readonly` judges it), so its `done` is never refused for a run."""
+    if str((row or {}).get("outcome") or "").strip().lower() != "done" or read_only:
         return ""
     return run_problem(row) or ("" if gate_green(row, head) else str((row or {}).get("outcome_quote_problem") or ""))
+
+
+def quote_only(row, head=None):
+    """True when the ONLY thing against a `done` is its acceptance quote: the run is not red and not unreached (`run_problem`), the quote is not
+    in the room's outputs, and the rig has no green run of `head` to outweigh that (`gate_green`)."""
+    row = row or {}
+    return bool(row.get("outcome_quote_problem")) and not run_problem(row) and not gate_green(row, head)
+
+
+def rig_check_verdict(row, head=None):
+    """What the rig's OWN measurement of the task's check says of `head`: `green`, `red`, or "" (no check, no run of this head, or unmeasured).
+    The measurement, not a quote, is the proof of a `done` (`common.runverdict`: a run counts for the head it measured and no other)."""
+    row = row or {}
+    if not row.get("check_cmd"):
+        return ""
+    return {_runverdict.GREEN: "green", _runverdict.RED: "red"}.get(_runverdict.task_check_verdict(row, head)[0], "")
+
+
+def review_vouches(row, head=None):
+    """True when the room's review approved exactly `head` (`review_ok` on `review_ok_head`)."""
+    row = row or {}
+    return bool(row.get("review_ok")) and _runverdict.same_head(row.get("review_ok_head"), head)
+
+
+def soft_quote_note(row, head=None):
+    """The note kept beside a `done` whose acceptance quote was not found but whose head the rig's own run proved green: "" when there is nothing to
+    note. The quote is no gate then (`done_claim_problem`); it is said so the record shows why the claim stood."""
+    row = row or {}
+    problem = str(row.get("outcome_quote_problem") or "")
+    if problem and gate_green(row, head) and str(row.get("outcome") or "").strip().lower() == "done":
+        return _i18n.t("outcome.quote_soft", problem=problem)
+    return ""
 
 
 def done_claim_code(row, head=None):
@@ -253,16 +304,40 @@ def gate_green(row, head=None):
     return verdict(row, head)[0] == _runverdict.GREEN
 
 
-def attempt_ended_badly(row, failure=None, head=None):
+def report_only(row):
+    """True when the goal record's kept task facts say the room does not write (`writes: false`): a report-only room, whose `done` is backed by its report."""
+    facts = (row or {}).get("task_facts")
+    return isinstance(facts, dict) and facts.get("writes") is False
+
+
+def attempt_ended_badly(row, failure=None, head=None, measure=None):
     """Why an earlier room's attempt must not be continued ("" = it may be): it said partial / blocked /
     wrong-task, it said `done` over a red or unmeasured run, or room-failures holds an unresolved record
     for it (`failure`). Positive evidence only - a record with none of these is a good attempt. `head`: the attempt
-    branch's current head (`gate_green`)."""
+    branch's current head (`gate_green`).
+
+    A `done` is proven by the rig's own evidence, not by a quote: the task's check measured green on `head` makes the acceptance quote a soft note
+    (`done_claim_problem`); measured RED it is a bad attempt. A `done` whose review approved `head`, whose only problem is the quote and which the
+    rig has not measured yet is asked of `measure(row, head)`: "green" or "pending" (the measurement is running) leave the attempt good, "red" or
+    "unrunnable" make it bad. With no `measure` and no check the quote rule stands as it was."""
     row = row or {}
     state = str(row.get("outcome") or "").strip().lower()
     if state in BAD_OUTCOMES:
-        return _i18n.t("outcome.room_said", state=state)
-    problem = done_claim_problem(row, head)
+        # the rig's green run of this head outweighs ONE thing: a `done` the rig itself refused over its quote and ended `partial` (`review.claim.end_done_refused`);
+        # a room that said blocked / wrong-task, or partial of its own accord, said it did not solve the task
+        refused = state == "partial" and row.get("outcome_claimed") == "done" and bool(row.get("outcome_quote_problem")) and not run_problem(row)
+        return "" if refused and rig_check_verdict(row, head) == "green" else _i18n.t("outcome.room_said", state=state)
+    if rig_check_verdict(row, head) == "green" and not run_problem(row):
+        return ""                                                # proven by the rig's own measurement: never a bad attempt over a quote
+    problem = done_claim_problem(row, head, read_only=report_only(row))
+    if state == "done" and not problem and not report_only(row) and rig_check_verdict(row, head) == "red":
+        return _i18n.t("outcome.done_over_bad_run", problem=_i18n.t("outcome.check_red", line=" ".join(str(row.get("check_line") or "").split())[:160]))
+    if problem and measure is not None and row.get("check_cmd") and review_vouches(row, head) and quote_only(row, head):
+        got = str(measure(row, head) or "")
+        if got in ("red", "unrunnable"):
+            return _i18n.t("outcome.done_over_bad_run", problem=_i18n.t("outcome.check_red" if got == "red" else "outcome.check_unrunnable",
+                                                                         line=" ".join(str(row.get("check_line") or "").split())[:160]))
+        problem = ""
     if problem:
         return _i18n.t("outcome.done_over_bad_run", problem=problem)
     if failure:
@@ -293,4 +368,4 @@ def choose_base(target, tip, best, why):
                                                              tip=_fails(tip_failed)))}
 
 
-__all__ = ['BAD_OUTCOMES', 'NOT_REACHED', 'attempt_ended_badly', 'choose_base', 'done_claim_code', 'measured_run_text', 'done_claim_problem', 'run_failed_count', 'run_problem', 'OUTCOME_MARKER', 'OUTCOME_STATES', 'OUTCOME_TOOL', 'OUTCOME_TOOL_NAMES', 'OUTCOME_TOOL_SPEC', 'outcome_tool_call', 'render_outcome_section']
+__all__ = ['BAD_OUTCOMES', 'NOT_REACHED', 'attempt_ended_badly', 'rig_check_verdict', 'quote_only', 'raw_log_paths', 'review_vouches', 'soft_quote_note', 'tool_output_text', 'report_only', 'choose_base', 'done_claim_code', 'measured_run_text', 'done_claim_problem', 'run_failed_count', 'run_problem', 'OUTCOME_MARKER', 'OUTCOME_STATES', 'OUTCOME_TOOL', 'OUTCOME_TOOL_NAMES', 'OUTCOME_TOOL_SPEC', 'outcome_tool_call', 'render_outcome_section']

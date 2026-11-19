@@ -20,6 +20,7 @@ from rigcore import records as _records
 from rigcore import notify as _notify
 from rigcore import git as _git
 from rigcore import room as _room
+import rigcore.gate.check as _check
 
 
 # The generated-file notion of canvas-workspace/deny-generated-reads.py (`why_generated`), restated
@@ -424,9 +425,12 @@ def hygiene_scan_project(cid, project, branch):
     # screenshot.png, PLAN-phase1.md, CREDITS.md at pie-js-12's root matched none of the junk set nor
     # any project .gitignore, and nothing before this named them either.
     task_named = {name for name in _git.HYGIENE_TASK_AWARE if _git.hygiene_task_names_file(cid, name)}
+    own_files = task_own_files(cid)
     for path, status in status_map.items():
         if status != "A" or "/" in path or path in ignored_paths or path in task_named:
             continue
+        if path in root_declared(own_files):
+            continue                        # the task's own `files:`/`new_files:` - its deliverable, not an unknown file
         if any(fnmatch.fnmatch(path, pat) for pat in HYGIENE_ROOT_CONFIG_ALLOW):
             continue
         findings.append({"project": project, "path": path, "kind": "root_file",
@@ -439,6 +443,30 @@ def hygiene_scan_project(cid, project, branch):
         if trouble:
             _common.log("hygiene:", "%s: %s" % (project, trouble))
     return findings, None
+
+
+def task_own_files(cid):
+    """The paths the room's task file declares (`files:` and `new_files:`): a file the task itself creates is never an
+    "unknown file in the root" (vbb-10 s2, eslint-suppressions.json). The one place of that allow-list; [] for a chat task."""
+    if not cid:
+        return []
+    try:
+        facts = _check.task_facts(cid) or {}
+    except Exception:                                             # noqa: BLE001
+        return []
+    return list(facts.get("files") or []) + list(facts.get("new_files") or [])
+
+
+def root_declared(declared):
+    """The root-level file names among a task's declared paths: an entry with no `/` after a leading `./` is dropped, taken exactly. A path in a directory
+    (`src/config/settings.json`), a glob (`*`, `*.md`), a parent (`../.env`) and an absolute path (`/abs/.env`) never exempt a stray file at the root."""
+    out = set()
+    for entry in declared or []:
+        name = str(entry or "").strip().replace("\\", "/")
+        name = name[2:] if name.startswith("./") else name
+        if name and "/" not in name and name not in (".", "..") and not any(ch in name for ch in "*?["):
+            out.add(name)
+    return out
 
 
 def hygiene_summary_line(findings):
@@ -758,4 +786,4 @@ HYGIENE_ROOT_CONFIG_ALLOW = (
     "Cargo.toml", "Cargo.lock", "go.mod", "go.sum",
 )
 
-__all__ = ['ADVISORY_KINDS', 'BIG_FILE_LINES', 'BIG_FILE_SKIP_EXTS', 'HYGIENE_BINARY_CAP', 'HYGIENE_MASS_DELETE_FILES', 'HYGIENE_MASS_DELETE_LINES', 'HYGIENE_ROOT_CONFIG_ALLOW', 'autoclean_on', 'big_file_findings', 'big_file_note', 'big_file_limit', 'big_file_pattern', 'clean_candidates', 'drop_junk_findings', 'gate_config_findings', 'hygiene_auto_fix', 'hygiene_card_publish', 'hygiene_check', 'hygiene_clean_branch', 'hygiene_findings_text', 'hygiene_fix_note', 'hygiene_gate', 'hygiene_scan_project', 'hygiene_summary_line', 'is_plan_path', 'path_is_generated', 'path_is_junk', 'split_findings', 'unquote_path', 'where_path']
+__all__ = ['ADVISORY_KINDS', 'BIG_FILE_LINES', 'BIG_FILE_SKIP_EXTS', 'HYGIENE_BINARY_CAP', 'HYGIENE_MASS_DELETE_FILES', 'HYGIENE_MASS_DELETE_LINES', 'HYGIENE_ROOT_CONFIG_ALLOW', 'autoclean_on', 'big_file_findings', 'big_file_note', 'big_file_limit', 'big_file_pattern', 'clean_candidates', 'drop_junk_findings', 'gate_config_findings', 'hygiene_auto_fix', 'hygiene_card_publish', 'hygiene_check', 'hygiene_clean_branch', 'hygiene_findings_text', 'hygiene_fix_note', 'hygiene_gate', 'hygiene_scan_project', 'hygiene_summary_line', 'is_plan_path', 'path_is_generated', 'path_is_junk', 'root_declared', 'split_findings', 'task_own_files', 'unquote_path', 'where_path']

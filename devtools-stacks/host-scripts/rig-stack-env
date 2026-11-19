@@ -65,6 +65,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import time
 
 CONTRACT_VERSION = 1
 
@@ -82,6 +83,16 @@ LEGACY_OH_PORT = 3000          # openhands-serve.service, the legacy server the 
 BRIDGE_HOOK_PORT = 8099        # studio-bridge's webhook listener (docker-internal; nothing publishes it)
 PANEL_PORT = 8099              # review-server, on the devtools host: the panel the bridge and conversation-mcp ask for a key and a lane switch
 PLAYWRIGHT_PORT = 8931         # playwright-mcp's published port, and the one its allow list is keyed on
+
+
+def budget_flag():
+    """"on" when `AUTODISPATCH_RUNS_BUDGET_USD` is a positive number in rig.conf, else "off" (never empty: an empty derived value is left alone, and a removed ceiling
+    must turn the bridge's flag off). The bridge container has no rig.conf and asks the panel (`rigcore.budget.configured`); this flag (`bridge_knows_budget_on`)
+    decides only what a failed ask, or no panel, means."""
+    try:
+        return "on" if float(rigconf.get("AUTODISPATCH_RUNS_BUDGET_USD", "").strip()) > 0 else "off"
+    except ValueError:
+        return "off"
 
 
 def owner_tz():
@@ -272,6 +283,8 @@ def plan():
          "a docker service name: the bridge shares proxy_default with the canvas"),
         (BRIDGE, "PANEL_BASE_URL", "fill", panel_url,
          "the panel: create_room asks it for a room's own gateway key (rig.conf PANEL_URL, else this host's address and the panel port)"),
+        (BRIDGE, "RUN_BUDGET_CONFIGURED", "fill", budget_flag(),
+         "rig.conf AUTODISPATCH_RUNS_BUDGET_USD set -> on: the bridge has no rig.conf and asks the panel; this decides only what a failed ask (or no panel) means"),
         (BRIDGE, "APP_HOST_PROJECTS_ROOT", "fill", app_root,
          "rig.conf APP_HOST_PROJECTS_ROOT - the spelling of every room tree (rigcore.common.config.CANON_ROOT)"),
         (BRIDGE, "KIT_MIRROR", "fill", os.path.join(root, rigconf.get("KIT_DIR", "free-llm-studio"), "devtools-stacks"),
@@ -424,6 +437,11 @@ def main():
             rc = 1
             continue
         print("  [->] %-16s %-20s %s   (%s)" % (stack, name, act(name, stale, value, "written"), why))
+        if name == "RUN_BUDGET_CONFIGURED":                         # when the flag was written: the bridge judges it newer than the panel's last "on" (rigcore.budget)
+            try:
+                env_set(path, "RUN_BUDGET_CONFIGURED_AT", str(int(time.time())))
+            except OSError:
+                pass
         touched(changed, stack)
 
     for stack in sorted({row[0] for row in plan()}):

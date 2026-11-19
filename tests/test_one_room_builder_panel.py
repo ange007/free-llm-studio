@@ -31,6 +31,8 @@ def test_a_lane_switch_is_the_one_switch_with_the_keys_of_the_panel_and_is_recor
     monkeypatch.setattr(rs._rigcore_room, "conversation_model", lambda cid: "code")
     monkeypatch.setattr(rs._lanes, "switch_and_verify", lambda cid, lane, key=None, **kw: seen.update(switch=(cid, lane, key)) or True)
     monkeypatch.setattr(rs._lanes, "record_switch", lambda *a, **kw: seen.update(record=a))
+    held = []
+    monkeypatch.setattr(rs._lanes, "paid_switch_hold", lambda cid, lane, rows=None: held[0] if held else "")    # the run budget (see test_run_budget_ledger_fails_closed)
     body, status = rs.room_switch_action({"cid": CID, "lane": "strong", "reason": "hard design"})
     assert (status, body["lane"], body["was"]) == (200, "strong", "code")
     assert seen["switch"] == (CID, "strong", "shared")                        # the panel's own gateway key, the room's key first
@@ -42,6 +44,10 @@ def test_a_lane_switch_is_the_one_switch_with_the_keys_of_the_panel_and_is_recor
     assert rs.room_switch_action({"cid": "x", "lane": "code"})[1] == 400
     monkeypatch.setattr(rs._lanes, "switch_and_verify", lambda *a, **kw: False)
     assert rs.room_switch_action({"cid": CID, "lane": "strong"})[1] == 502     # a switch that did not take is said, not hidden
+    held.append("the run budget is spent")
+    monkeypatch.setattr(rs._lanes, "switch_and_verify", lambda *a, **kw: seen.update(switched=True) or True)
+    seen.pop("switched", None)
+    assert rs.room_switch_action({"cid": CID, "lane": "plan-paid", "allow_paid": True})[1] == 409 and "switched" not in seen   # a paid lane the budget holds is not entered
 
 
 def test_the_bridge_asks_the_panel_for_a_rooms_key_and_the_panel_provisions_it(review_server, monkeypatch):

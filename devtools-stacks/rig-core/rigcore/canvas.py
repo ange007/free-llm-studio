@@ -99,8 +99,9 @@ def oh_get(endpoint, **params):
     return r.json() if r.text.strip() else {}
 
 
-def oh_post(path, body):
-    r = _send("post", _backend.api_base() + path, "POST " + path, json=body, timeout=60, headers=oh_headers())
+def oh_post(path, body, timeout=60):
+    """`timeout` (seconds, a fraction too) bounds the HTTP call: a caller with a deadline of its own passes what is left of it."""
+    r = _send("post", _backend.api_base() + path, "POST " + path, json=body, timeout=timeout, headers=oh_headers())
     if not r.ok:
         _fail(r, "POST " + path, 300)
     return r.json() if r.text.strip() else {}

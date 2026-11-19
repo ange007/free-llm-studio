@@ -29,8 +29,7 @@ PARKED_SWEEP_SECONDS = 300
 _SWEPT_AT = [0.0]
 _RESUME_AT = [0.0]
 RESUME_SWEEP_SECONDS = 60
-_RESUME_AT = [0.0]
-RESUME_SWEEP_SECONDS = 60
+_REFUSED = {}      # cid -> the refusal last logged for its expired-hold resume
 
 
 def _own_work(row):
@@ -116,6 +115,16 @@ def resume_expired_pauses(dry_run=False):
             if not dry_run:
                 _records.update_goal(cid, lambda fresh: fresh.pop("park_paused", None), light=True)
             continue
+        try:                                                      # an expired hold is not a licence: the budget (a paid lane of a budget-parked run), a park and the rig's lanes still decide
+            ok, why = _admission.may_start(projects, task, replaces=cid, reviewer=bool(row.get("review_of")), grant=not dry_run)
+        except Exception as e:                                    # noqa: BLE001 - a gate that cannot answer is not a yes
+            ok, why = False, "the admission gate raised: %s" % e.__class__.__name__
+        if not ok:
+            if _REFUSED.get(cid) != why:                          # said once per reason, not once per sweep
+                _REFUSED[cid] = why
+                _common.log("park:", "%s: not resumed after the expired hold - %s" % (cid[:8], str(why)[:160]))
+            continue
+        _REFUSED.pop(cid, None)
         if dry_run:
             resumed += 1
             continue
@@ -155,15 +164,6 @@ def maybe_sweep_parked_rooms():
         return 0
     _SWEPT_AT[0] = now
     return sweep_parked_rooms()
-
-
-def maybe_resume_expired_pauses():
-    """Gate `resume_expired_pauses()` to once in `RESUME_SWEEP_SECONDS` (faster than the park sweep)."""
-    now = time.time()
-    if now - _RESUME_AT[0] < RESUME_SWEEP_SECONDS:
-        return 0
-    _RESUME_AT[0] = now
-    return resume_expired_pauses()
 
 
 def maybe_resume_expired_pauses():

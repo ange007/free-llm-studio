@@ -109,7 +109,8 @@ def _next_queued(tmp_path, monkeypatch, entries, may_start, started):
     b = types.SimpleNamespace(
         SNAP_DIR=str(tmp_path), claim_of=lambda p: ("", 0), claim_stale=lambda h: False, may_start=may_start,
         start_conversation=lambda text, **kw: started.append(kw) or {"id": "abcd1234"}, allowed_chats=lambda: [], say=lambda *a: None)
-    ns = {"b": b, "os": os, "json": json, "time": time, "QUEUE_TTL_SECONDS": 86400}
+    ns = {"b": b, "os": os, "json": json, "time": time, "QUEUE_TTL_SECONDS": 86400, "QUEUE_RETRY_SECONDS": 300,
+          "_dispatch": types.SimpleNamespace(NO_PLACE=[""], KEY_REFUSED=[""])}
     exec(compile(body, GOAL_WATCH, "exec"), ns)
     ns["start_next_queued"]()
     return sorted(os.listdir(folder))
@@ -146,3 +147,16 @@ def test_branch_task_id_matches_the_whole_task_name_only(tmp_path, monkeypatch):
     assert handover.branch_task_id("pie-js", "task/pie-js-pie-js-40-parent-s2-stage-aaaa1111") == "pie-js-40-parent-s2-stage"
     assert handover.branch_task_id("pie-js", "task/pie-js-pie-js-40-parent-aaaa1111") == "pie-js-40-parent"
     assert handover.branch_task_id("pie-js", "task/pie-js-pie-js-40-parent-s2-aaaa1111") == "", "a prefix must not name the parent task"
+
+
+def test_the_queue_gate_is_asked_with_the_lane_the_room_starts_on(tmp_path, monkeypatch):
+    """A queued start on a paid tier is a paid move for the run budget: the gate must be told the lane (the start itself is forced past the gate)."""
+    entry = {"text": "x", "title": "t", "projects": ["p"], "task": "p-1", "tier": "strong", "queued": time.time()}
+    asked = []
+
+    def gate(projects, task, **kw):
+        asked.append(kw.get("lane"))
+        return False, "the run budget holds this task"
+    started = []
+    assert _next_queued(tmp_path, monkeypatch, {"1.json": entry}, gate, started) == ["1.json"] and started == []
+    assert asked == ["strong"]

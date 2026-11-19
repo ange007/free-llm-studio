@@ -3,7 +3,7 @@ id: rig-model-2026-10-04-provider-map-s05-serving-headers-in-one-place
 project: free-llm-studio
 source: measurement
 severity: important
-status: proposed
+status: done
 depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates]
 evidence:
   - "docs/research/2026-10-04-provider-specific-code-audit.md row 19 and the copies table: x-opencode-session is built at model-plan:71, model-probe:213, model-score:235, provider-state:298, model-catalog:387; one missed copy caused 51 `missing x-opencode-session` failures over three days (model-plan comment)."
@@ -33,3 +33,9 @@ Move the header to the registry `adapter.headers` (value read from a file, with 
 ## Audit 2026-10-26 (PARTLY)
 
 Mostly done by a174f480 (serving_headers in provider_map.py, five copies removed, tests/test_serving_headers_one_place.py, test_provider_map.py). Remains: the ox-alpha hand-written-deployment apply test and recording-opener tests for the probes. Small.
+
+## Done 2026-11-10 (installed 71cd4932c)
+
+`tests/test_serving_headers_one_place.py` gained the two missing tests: `model-probe`, `model-score` and `provider-state` send the header to the
+listed host and nothing elsewhere (a recording opener), and the write pass gives every deployment on the host the header however it entered the
+config (generated, the hand-written `ox-alpha` shape, a pin's empty copy), leaving a set value alone.

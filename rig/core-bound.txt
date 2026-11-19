@@ -165,6 +165,13 @@ core/lib/rating_match.py
 core/litellm/stream_deadline.py
 core/litellm/strip_thinking.py
 core/lib/tool_probe.py
+core/litellm/task-analysis
+core/litellm/task_analysis.py
+core/litellm/task-assessment-http
+core/litellm/task-assessment-http.service
+core/litellm/task_assessment_http.py
+core/litellm/task_capabilities.py
+core/litellm/paid_variant_gate.py
 core/litellm/workstation-key
 
 # --- units for the above: devtools-stacks/systemd/

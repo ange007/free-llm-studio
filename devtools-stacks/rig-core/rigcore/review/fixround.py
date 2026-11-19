@@ -295,6 +295,9 @@ def auto_fix_round(parent, prow=None, spoken=None, conflict=""):
     if status == "wait":
         # the strong lane is not usable now and the room's own lane already failed this task: nothing is sent, no round is spent;
         # `sweeps.stale_changes_candidates` asks again hourly
+        if target:                                                # the run budget holds the paid rung (`lanes.paid_switch_hold`): not an outage of the tier
+            _common.log("fixes:", "%s: the run budget holds the next rung - the round waits (%s)" % (str(parent)[:8], str(target)[:160]))
+            return False
         _common.log("fixes:", "%s: the strong tier is unavailable now - the round waits, not sending to the failed tier" % str(parent)[:8])
         return False
     # A switch that did not take must not cancel the round (0877cd56, a8d917b9: no fix was ever sent): the

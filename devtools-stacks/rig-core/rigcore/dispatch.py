@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import threading
 import time
 import urllib.parse
 from datetime import datetime
@@ -15,7 +16,9 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
+import rigcore.common.diskcache as _diskcache
 import rigcore.common.spendmeta as _spendmeta
+import rigcore.common.waits as _waits
 import rigcore.common.editsig as _editsig
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.filestore as _fs
@@ -653,8 +656,64 @@ def projects_taken(projects):
 # built and sent). The panel keeps its own shell around it - admission, preflight, its worktree sweep, its guard read-back, its brief -
 # and hands those in; it does not build a body.
 CALLER_ROOM = "room"                      # the `caller` of every spend row of a room, whoever created it
-NO_PLACE = [""]      # why the last room start was refused for lack of a place (lanes busy, project limit); "" when it was not: a caller that
+
+
+class _PerThread:
+    """A one-slot cell (`cell[0]`, read and written like the one-item list it replaces) that each thread has for itself: the bridge starts rooms from several
+    threads, and a refusal one thread set must not be read as another's answer."""
+
+    def __init__(self, empty=""):
+        self._empty = empty
+        self._local = threading.local()
+
+    def __getitem__(self, index):
+        if index != 0:
+            raise IndexError(index)
+        return getattr(self._local, "value", self._empty)
+
+    def __setitem__(self, index, value):
+        if index != 0:
+            raise IndexError(index)
+        self._local.value = value
+
+
+NO_PLACE = _PerThread()      # why the last room start (of THIS thread) was refused for lack of a place (lanes busy, project limit); "" when it was not: a caller that
                      # wants to retry later reads it - a refusal by rule is final, "no place now" is not (`review.start.start_reviewer`)
+KEY_REFUSED = _PerThread()   # why the last `start_conversation` of THIS thread started nothing for want of a room key (the panel did not mint one, now or a moment ago); "" when it
+                     # did not: a caller tells that passing state from a failure (`handover._hand_over`). Reset at every `start_conversation`.
+MINT_REFUSED_CACHE = "room-key-mint-refused"      # the `common.diskcache` name of the panel's last refused mint (`mint_refused_recently`)
+
+
+def note_mint_refused(why):
+    """The panel did not mint a room key (`RoomRefused`, kind `key`): kept `waits.KEY_MINT_RETRY_S` for every process of the host (goal-watch is a process
+    per room per pass), so a start that must have a key is refused before its canvas create until then (`mint_refused_recently`). Never raises."""
+    try:
+        _diskcache.keep(MINT_REFUSED_CACHE, {"at": time.time(), "why": str(why or "the panel did not mint one")[:200]})
+    except Exception:                                             # noqa: BLE001 - the next start asks the panel again
+        pass
+
+
+def note_mint_answered():
+    """The panel minted a room key: whatever refusal is kept is over. Never raises."""
+    try:
+        if mint_refused_recently():
+            _diskcache.keep(MINT_REFUSED_CACHE, {})
+    except Exception:                                             # noqa: BLE001
+        pass
+
+
+def mint_refused_recently():
+    """Why the panel refused the last room key, while that is younger than `waits.KEY_MINT_RETRY_S`; "" otherwise. Never raises."""
+    try:
+        got = _diskcache.disk_cached(MINT_REFUSED_CACHE, _waits.KEY_MINT_RETRY_S, lambda: None)
+    except Exception:                                             # noqa: BLE001 - nothing kept: ask
+        return ""
+    return str(got.get("why") or "") if isinstance(got, dict) else ""
+
+
+def key_from_rung(lane):
+    """Whether a room on `lane` spends on the ladder's own last-chance key (by room) rather than a key the panel mints for it."""
+    return bool(lane) and _ladder.base_lane(lane) == _ladder.LAST_CHANCE_LANE
 
 
 class RoomNotBuilt(RuntimeError):
@@ -663,8 +722,9 @@ class RoomNotBuilt(RuntimeError):
 
 class RoomRefused(RuntimeError):
     """A room was created and must not run (its guard did not land, its key could not be minted): `cid` is the room to drop."""
-    def __init__(self, cid, why, kind=""):
+    def __init__(self, cid, why, kind="", transient=False):
         RuntimeError.__init__(self, why)
+        self.transient = bool(transient)         # a mint that only TIMED OUT: a transient, not a refusal - it is not remembered host-wide (`note_mint_refused`)
         self.cid, self.why, self.kind = cid, why, kind       # kind: "guard" (no pre_tool_use guard landed) or "key" (no key could be minted)
 
 
@@ -680,14 +740,72 @@ class RoomSpec:
 def task_of_room(cid, row=None):
     """The task file's slug a room works - stable across its heirs, fix rounds and reviewers, so one task's spend rows carry one name: the
     goal record's `task`, else that of the room it continues (`roomtask.of_room`: an heir's own record can lack it), else the room's own
-    `task` tag, else "" (a room with no task file is named by its title)."""
-    return _roomtask.room_task_or_tag(cid, row)
+    `task` tag, else "" (a room with no task file is named by its title; a tag that could not be read names none here either - the run budget asks
+    `admission.room_task_subject`, which tells the two apart)."""
+    return _roomtask.room_task_or_tag(cid, row) or ""
 
 
 def key_state(created):
     """What a created room's `keyed` tag and record field say: the alias of its own gateway key, else why it has none."""
     created = created if isinstance(created, dict) else {}
     return str(created.get("keyed") or ("no: " + str(created.get("key_why") or "no key was minted for this room")))[:256]
+
+
+def room_keyed_fields(room_task, created):
+    """The record fields `start_conversation` writes on a room it created: a TASK room (its own task or the one it serves) gets its task and `keyed`
+    (`key_state`: its key's alias, or `no: why`) - the run budget's ledger tells a real mint failure from a room nobody wrote the key for; a room of no task
+    (an owner's chat, never a run's money) gets `keyed` only when it really got a key of its own - never a `no: ...` it was never meant to avoid (the
+    dashboard shows the tag). A room of no task whose mint failed gets the refusal in a field that is no tag (`ladder.KEY_REFUSED`): given a task later (its
+    branch name, `handover.backfill_task_from_branch`), it is keyless to the ledger, never read by an alias its key was never minted under. Every room gets
+    `ladder.KEY_STAMP`: it was made by a rig that writes one of the two, so no alias is ever derived for it (`budget._with_keys`)."""
+    stamp = {_ladder.KEY_STAMP: _ladder.KEY_STAMP_VERSION}
+    if room_task:
+        return dict(stamp, task=room_task, keyed=key_state(created))
+    if isinstance(created, dict) and created.get("keyed"):
+        return dict(stamp, keyed=key_state(created))
+    return dict(stamp, **{_ladder.KEY_REFUSED: key_state(created)})
+
+
+def key_required_for(room_task, by_person=False):
+    """Whether a room the bridge makes must get a gateway key of its own or not start (`RoomSpec.key_required`): a TASK room of the rig's own while a run
+    budget is configured (`admission.budget_configured`). A room of no task and a person's own start are no run's money (owner rule); with no budget
+    nothing is required (I10). Never raises."""
+    try:
+        return bool(room_task) and not by_person and _admission.budget_configured()
+    except Exception:                                             # noqa: BLE001 - not known to be configured: today's behaviour
+        return False
+
+
+def delete_created_room(cid):
+    """Stop, pause and delete a room this process just created and must not keep (a lost claim race, a refused key). True when the canvas confirmed the
+    DELETE (a 2xx, or a 404: no such room), False when it did not answer so. Never raises."""
+    for path in ("/conversations/%s/goal/stop", "/conversations/%s/pause"):
+        try:
+            _canvas.oh_post(path % cid, {})
+        except Exception:                                         # noqa: BLE001
+            pass
+    try:
+        answer = requests.delete(_backend.api_base() + "/conversations/" + str(cid), timeout=30, headers=_canvas.oh_headers())
+        status = int(getattr(answer, "status_code", 0) or 0)
+        return 200 <= status < 300 or status == 404
+    except Exception:                                             # noqa: BLE001
+        return False
+
+
+def drop_unstarted_room(cid, why=""):
+    """Remove a room `create_room` made and refused before its first model call (no key could be minted): delete it on the canvas (`delete_created_room`)
+    and - only once the canvas confirmed the delete - discard the record written for it before the create: a room that never ran is no room of any run.
+    A room the canvas may still have keeps its record, marked closed (`closed`, `closed_at`, `unstarted`: why), so nothing resumes it and the ledger
+    still sees it. Both under the record's lock (`records.goal_lock`). Never raises."""
+    gone = delete_created_room(cid)
+    try:
+        if gone:
+            _records.discard_unstarted_goal(cid)
+        else:
+            _records.close_unstarted_goal(cid, why or "no key could be minted for this room, so it was not started")
+            _common.log("room:", "%s: the canvas did not confirm the delete of a room that never ran - its record is kept, closed" % str(cid)[:8])
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("room:", "%s: the record of a room that never ran was not %s: %s" % (str(cid)[:8], "discarded" if gone else "closed", str(e)[:100]))
 
 
 def room_iterations(role):
@@ -850,7 +968,7 @@ def provision_room(cid, lane="", task="", project="", keys=None, key_required=Fa
     lane = _ladder.base_lane(lane) if lane else ""
     if lane == _ladder.LAST_CHANCE_LANE:
         switch_profile(cid, lane)
-        return {"lane": lane, "keyed": "", "key_why": "the pay-as-you-go lane runs on the ladder's own key"}
+        return {"lane": lane, "keyed": "", "key_why": _ladder.RUNG_KEY_WHY}
     info = get("/conversations/" + str(cid)) or {}
     llm = {k: v for k, v in (((info.get("agent") or {}).get("llm")) or {}).items() if v is not None and k != "is_subscription"}
     if not llm.get("model"):
@@ -915,11 +1033,15 @@ def provision_room(cid, lane="", task="", project="", keys=None, key_required=Fa
 ROOM_KEY_WAIT = 20      # seconds the caller waits for the panel; the panel's own mint is bounded below this (review-server ROOM_KEY_DEADLINE)
 
 
+MINT_TIMED_OUT = _PerThread(False)    # whether THIS thread's last `request_room_key` ended in a timeout (a transient) and not in an answer or a refusal
+
+
 def request_room_key(cid, lane="", task="", project=""):
     """Ask the panel to put an existing idle room on its own gateway key (and lane): the panel holds the management token, this
     container does not. The panel runs `provision_room` itself, so the plaintext key never passes through here. None when there is no
     panel to ask, no token to ask with, or it refused or did not answer within `ROOM_KEY_WAIT` - the caller then runs the shared-key path
     (a short wait: a room is idle until this returns, and the panel gives up on a late mint rather than switching a room that has started)."""
+    MINT_TIMED_OUT[0] = False
     url = _config.PANEL_BASE_URL
     try:
         token = open(_config.PANEL_TOKEN_FILE, encoding="utf-8").read().strip() if url else ""
@@ -932,6 +1054,7 @@ def request_room_key(cid, lane="", task="", project=""):
                           json={"cid": str(cid), "lane": lane, "task": task, "project": project})
         answer = r.json() if r.status_code < 300 else {}
     except Exception as e:                                        # noqa: BLE001
+        MINT_TIMED_OUT[0] = isinstance(e, requests.exceptions.Timeout)
         _common.log("room key:", "%s: the panel did not answer: %s" % (str(cid)[:8], str(e)[:120]))
         return None
     if not (isinstance(answer, dict) and answer.get("ok")):
@@ -975,6 +1098,9 @@ def _create_room(spec, post=None, get=None, keys=None, settings=None, on_retry=N
         # the canvas default has no test runner at all (rooms ba8ed6fb and 391e548c, 2026-10-13). No profile, no room.
         _common.log("profile:", "no room for role %s: its agent profile %r cannot be determined" % (spec.role, spec.agent_profile))
         raise RoomNotBuilt("the agent profile of a %s room cannot be determined" % spec.role)
+    if not profile_id and spec.key_required and not spec.native_tree:
+        # a room built from the settings with no native tree starts on its create, before a key could be put on it: one that must have a key is not made
+        raise RoomNotBuilt("a %s room that must have a gateway key of its own cannot start from the settings before its key is put on it" % spec.role)
     if not profile_id and settings is None:
         settings = canvas_agent_settings(spec.tools_profile, spec.projects, room=spec.room_cid, task=spec.task, project=spec.project)
     body = create_body(spec, profile_id, hooks, settings)
@@ -1010,12 +1136,19 @@ def _create_room(spec, post=None, get=None, keys=None, settings=None, on_retry=N
             raise RoomRefused(cid, problem, "guard")
     created["rig_lane"], created["keyed"], created["key_why"] = "", "", ""
     created["rig_profile_id"] = profile_id
-    if cid and profile_id:
+    on_rung = key_from_rung(spec.lane)                              # the last-chance lane spends on the ladder's own key, by room
+    # A room built from the settings is idle too when it has a native tree (its assignment goes last): one that must have a key gets it the same way.
+    if cid and (profile_id or (spec.key_required and spec.native_tree)):
         # Before anything can start the room (the goal, the brief): its lane, its key and its spend header, in one switch.
         try:
             done = None
-            if keys is None and spec.key:
+            if keys is None and spec.key and not (spec.key_required and on_rung):
                 done = request_room_key(cid, spec.lane, spec.task, spec.project)
+                if isinstance(done, dict) and done.get("keyed"):
+                    note_mint_answered()                          # the panel mints again: a refusal kept from before is over
+            if not done and keys is None and spec.key_required and not on_rung:
+                raise RoomRefused(cid, "no key could be minted for this room, so it was not started: the panel did not mint one", "key",
+                                  transient=bool(MINT_TIMED_OUT[0]))
             if not done:
                 done = provision_room(cid, spec.lane, spec.task, spec.project, keys=keys if spec.key else None,
                                       key_required=spec.key_required, get=get, post=post, verify_landed=verify_landed)
@@ -1025,6 +1158,10 @@ def _create_room(spec, post=None, get=None, keys=None, settings=None, on_retry=N
         except Exception as e:                                    # noqa: BLE001
             created["key_why"] = str(e)[:200]
             _common.log("profile:", "%s: the LLM did not switch: %s" % (str(cid)[:8], str(e)[:120]))
+        if keys is None and spec.key_required and not created["keyed"] and not on_rung:
+            # this process cannot mint (no management token) and the panel did not: the room is idle, made no call, and does not start keyless
+            raise RoomRefused(cid, "no key could be minted for this room, so it was not started: %s"
+                              % (created["key_why"] or "the panel did not mint one")[:200], "key")
     return created
 
 
@@ -1107,6 +1244,7 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
     # makes every request of the room's life attributable, the first one included.
     import uuid
     room_cid = str(uuid.uuid4())
+    KEY_REFUSED[0] = ""
     # rig-canvas-25: the homegrown tree (worktree_make, gated by WORKTREE_TASKS) is gone - the
     # native one below has been the only reachable path in production since WORKTREE_TASKS became
     # "1" in compose.yaml, well before this patch (that already made this guard identical to the
@@ -1162,7 +1300,8 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
         # room is a lane unless `rooms.count_reviewers` is off. Neither is a task, so a refusal is never queued as one.
         ok, why = _admission.may_start(
             projects, _roomtask.of_room(inherit_from) if inherit_from else "",
-            replaces=str(inherit_from or ""), reviewer=reviewer, owner=owner, cid=room_cid)
+            replaces=str(inherit_from or ""), reviewer=reviewer, owner=owner, cid=room_cid, lane=str(tier or ""),
+            budget_task=room_task, serves=str(served_room or ""))                    # the places see no task for a reviewer or resolver; the run's money does: the task it serves
         if not ok:
             NO_PLACE[0] = str(why or "no place")
             if not continuing:
@@ -1193,17 +1332,54 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
         room_tree = ""
         outbox_hint = ""
         serves = str(of or inherit_from or "")
+        # With a run budget configured, a TASK room of the rig's own (an heir, a fix round, a reviewer or resolver serving a task, a queued start) gets a key
+        # of its own or does not start: a keyless room's spend cannot be told, and every later paid move of its run would be held for it. A person's own
+        # start and a room of no task are no run's money (owner rule); with no budget nothing changes (I10).
+        spec.key_required = key_required_for(room_task, bool(owner or topic_by_caller))
+        # The panel refused a key a moment ago (`mint_refused_recently`, kept for every process of the host): such a room is refused here, before its
+        # canvas create and before its record - not created, waited for up to `ROOM_KEY_WAIT` and deleted again on every pass of every caller.
+        mint_held = mint_refused_recently() if spec.key_required and not key_from_rung(spec.lane) else ""
+        if mint_held:
+            why = "no key could be minted for this room a moment ago (%s); not asked again for %d s" % (mint_held[:160], _waits.KEY_MINT_RETRY_S)
+            NO_PLACE[0] = KEY_REFUSED[0] = why
+            if not continuing:
+                queue_task(text, title, projects, tier, why, task=str(task or ""))
+            _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
+            return None
+        lineage_cid = spec.room_cid
         if serves or room_task or owner or topic_by_caller:
             # BEFORE the create, with the lineage: the first notice and the start gate read the room's task from this record. `owner_started`: a person's
             # own start (`owner`, a /new they typed) - the only room `review.parkhold` leaves running on a parked task.
             try:
-                _records.update_goal(spec.room_cid, lambda row: row.update(room_lineage_fields(serves, room_task, bool(owner or topic_by_caller), reader)),
+                _records.update_goal(lineage_cid, lambda row: row.update(room_lineage_fields(serves, room_task, bool(owner or topic_by_caller), reader),
+                                                                         **{_ladder.KEY_STAMP: _ladder.KEY_STAMP_VERSION}),
                                      light=True)
             except Exception as e:                                # noqa: BLE001
                 _common.log("topic:", "the lineage was not recorded: %s" % str(e)[:100])
         # The one create: the guard, the body (the standing instruction beside the profile), the title, then the lane, the key and the
         # spend header of a profile-built room - all `create_room`'s, the same for the panel's rooms.
-        created = create_room(spec)
+        try:
+            created = create_room(spec)
+        except RoomRefused as refused:
+            if refused.kind != "key":
+                raise
+            _records.move_unstarted_goal(lineage_cid, refused.cid)      # a retried native-tree create made the room under an id of its own
+            if not refused.transient:                             # a mint that only timed out is not a refusal: the next start asks again
+                note_mint_refused(refused.why)
+            drop_unstarted_room(refused.cid, refused.why)
+            NO_PLACE[0] = KEY_REFUSED[0] = str(refused.why)
+            if not continuing:
+                queue_task(text, title, projects, tier, refused.why, task=str(task or ""))
+            _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", refused.why))
+            return None
+        except RoomNotBuilt:
+            try:
+                _records.discard_unstarted_goal(lineage_cid)          # nothing exists on the canvas: the record written for it is no room of any run
+            except Exception:                                     # noqa: BLE001
+                pass
+            raise
+        if created.get("id") and str(created["id"]) != str(lineage_cid):
+            _records.move_unstarted_goal(lineage_cid, created["id"])    # the lineage under the id the room really has (a retried native-tree create)
         profile_id = created.get("rig_profile_id") or ""
         tier = spec.lane
         if created.get("id"):
@@ -1267,16 +1443,7 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
                     # A race between the check above and the claim here is possible, so we back off: a conversation
                     # without a branch in somebody else's tree means two agents on the same files.
                     _common.log("claim:", "not taken: %s - folding the conversation into the queue" % busy)
-                    for path in ("/conversations/%s/goal/stop", "/conversations/%s/pause"):
-                        try:
-                            _canvas.oh_post(path % created["id"], {})
-                        except Exception:                            # noqa: BLE001
-                            pass
-                    try:
-                        requests.delete(_backend.api_base() + "/conversations/" + created["id"],
-                                        timeout=30, headers=_canvas.oh_headers())
-                    except Exception:                                # noqa: BLE001
-                        pass
+                    delete_created_room(created["id"])
                     if not continuing:
                         queue_task(text, title, projects, tier, "the claim was taken over: %s" % busy, task=str(task or ""))
                     return None
@@ -1285,9 +1452,13 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
             # And we remember it together with the branch: a successor created through `/next` inherits both,
             # otherwise it opens a second line of work in the same project.
             _records.remember_goal(created["id"], text, projects)
-            if room_task:
-                # not light: the canvas tag follows the record (`TAG_FIELDS`), so the places read the task off the room itself too
-                _records.update_goal(created["id"], lambda row: row.update(task=room_task))
+            # The alias of the room's own gateway key (or why it has none) goes on every TASK room this creates - fix-round heirs, resolvers, queued starts
+            # included - so the run budget's ledger tells a genuine mint failure (`no: ...`) from a room nobody wrote the key for. A room of no task (an
+            # owner's chat) is no run's money: it carries a key it really got, never a refusal it was never meant to avoid (the dashboard shows the tag).
+            # not light: the canvas tag follows the record (`TAG_FIELDS`), so the places read the task off the room itself too
+            room_fields = room_keyed_fields(room_task, created)
+            if room_fields:
+                _records.update_goal(created["id"], lambda row: row.update(room_fields))
             if named_task and projects and not reviewer and (role or "") not in ("reviewer", "resolver"):
                 record_new_room(created["id"], projects, named_task, str(inherit_from or ""), room_tree or given_dir or "")
             # rig-canvas-25: the wt_made-only "you are in your own tree" message is gone - the native

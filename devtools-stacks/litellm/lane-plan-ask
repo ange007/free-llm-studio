@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""The gateway's watcher for the panel's plan ask (F5, the lane auto-react, docs/plans/PLAN-fl-orchestrate-integration.md).
+
+The autodispatch tick on the panel host records a sustained gateway hold (the same deployment held across N plan
+intervals, rigcore.dispatcher.lanereact) as `plan-ask.json`; the reverse leg of `litellm-usage-push` carries that
+file to /etc/litellm/ here every 15 minutes. This tool, on its 10-minute timer, turns a fresh, unseen ask into the
+plan run the panel asked for: `gateway_store.request_plan()` - the one door for a plan run. The studio never touches
+a lane or the policy: it only asks, and the planner's reaction is its own fresh evidence (the spend-log replay of
+the run), not anything this writes.
+
+Safe to fire blindly: an ask's `id` is recorded in the seen state (via `gateway_store.update_json`) BEFORE the plan
+run starts, so the carry repeating the same file, or the timer firing again, never starts a second run; an ask whose
+`written` is past its validity never runs at all. If a scheduled plan is already writing, the planner's own lock
+(/run/model-plan.lock, taken non-blocking) makes this run a recorded no-op, exit 0.
+
+Usage:  lane-plan-ask            (the timer)
+        lane-plan-ask --check    (read-only: say what a run would do, do nothing)
+"""
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+ASK_FILE = os.environ.get("LANE_PLAN_ASK_FILE", "/etc/litellm/plan-ask.json")
+SEEN_FILE = os.environ.get("LANE_PLAN_ASK_SEEN", "/var/lib/litellm/plan-ask-seen.json")
+VALID_S = float(os.environ.get("LANE_PLAN_ASK_VALID_S", "14400"))           # an ask older than this is a stale re-plan
+PLAN_TIMEOUT_S = float(os.environ.get("LANE_PLAN_ASK_PLAN_TIMEOUT_S", "1800"))
+SEEN_CAP = 50                                                               # the ids kept in the seen state
+
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_base, "gateway_store.py")):
+        sys.path.insert(0, _base)
+        break
+try:
+    import gateway_store
+except ImportError:
+    sys.exit("lane-plan-ask: gateway_store.py is not beside this tool, in /usr/local/lib/free-llm or in /etc/litellm")
+
+DEFAULT = {"version": 1, "seen": {}, "last": None}
+
+
+def seen():
+    """The seen state as a dict; a corrupt or absent file starts from the default (gateway_store keeps the corrupt one aside)."""
+    data = gateway_store.read_json(SEEN_FILE, default=DEFAULT)
+    if not isinstance(data, dict) or not isinstance(data.get("seen"), dict):
+        data = {"version": 1, "seen": {}}
+    return data
+
+
+def record(ask_id, row):
+    """Mark `ask_id` answered, capping the ids to the newest SEEN_CAP; the last answered ask goes to `last`."""
+    def mutate(data):
+        if not isinstance(data, dict) or not isinstance(data.get("seen"), dict):
+            data = {"version": 1, "seen": {}}
+        data["seen"][ask_id] = row
+        while len(data["seen"]) > SEEN_CAP:
+            oldest = min(data["seen"].items(), key=lambda kv: float((kv[1] or {}).get("at") or 0))
+            del data["seen"][oldest[0]]
+        data["last"] = dict(row, id=ask_id)
+        return data
+    gateway_store.update_json(SEEN_FILE, mutate, default=DEFAULT)
+
+
+def main(argv=None, now=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="say what this run would do, and do nothing")
+    args = parser.parse_args(argv)
+    now = float(time.time() if now is None else now)
+
+    try:
+        ask = gateway_store.read_json(ASK_FILE)
+    except OSError as error:
+        print("lane-plan-ask: %s cannot be read (%s)" % (ASK_FILE, str(error)[:120]))
+        return 1
+    if not isinstance(ask, dict):
+        print("lane-plan-ask: no ask at %s - nothing to do" % ASK_FILE)
+        return 0
+    ask_id = str(ask.get("id") or "")
+    written = float(ask.get("written") or 0)
+    if ask.get("version") != 1 or not ask_id or not written:
+        print("lane-plan-ask: %s is not a plan ask (version %r, id %r) - not marked seen: the writer's to fix"
+              % (ASK_FILE, ask.get("version"), ask_id[:16]))
+        return 0
+    holds = ((ask.get("evidence") or {}).get("holds")) or []
+    age = now - written
+    if age > VALID_S:
+        print("lane-plan-ask: ask %s was written %.1f h ago (validity %.0f h) - a stale re-plan, no run"
+              % (ask_id, age / 3600.0, VALID_S / 3600.0))
+        return 0
+    if ask_id in seen()["seen"]:
+        row = seen()["seen"][ask_id] or {}
+        print("lane-plan-ask: ask %s was already answered (rc %r) - no second run" % (ask_id, row.get("rc")))
+        return 0
+    named = ", ".join("%s (%s)" % (row.get("alias"), row.get("model")) for row in holds) or "no holds named"
+    if args.check:
+        print("lane-plan-ask (check): ask %s is fresh (%.1f min old, %d hold(s): %s) - a run would ask the planner now"
+              % (ask_id, age / 60.0, len(holds), named))
+        return 0
+    print("lane-plan-ask: ask %s is fresh (%.1f min old, %d hold(s): %s) - asking the planner for a run"
+          % (ask_id, age / 60.0, len(holds), named))
+    record(ask_id, {"at": now, "rc": None, "out": "the plan run is in flight"})
+    try:
+        proc = gateway_store.request_plan(timeout=int(PLAN_TIMEOUT_S))
+        rc, out = proc.returncode, ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+    except subprocess.TimeoutExpired:
+        rc, out = "timeout", "the plan run ran past its %d s budget" % int(PLAN_TIMEOUT_S)
+    except OSError as error:
+        rc, out = "error", str(error)[:200]
+    record(ask_id, {"at": now, "rc": rc, "out": (out or "")[-300:]})
+    print("lane-plan-ask: the plan run answered rc=%s%s" % (rc, (": " + out[-300:]) if out else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

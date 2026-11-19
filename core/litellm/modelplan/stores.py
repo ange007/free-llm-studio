@@ -12,6 +12,7 @@ import time
 
 import gateway_store
 import lane_policy
+import lane_roles
 import plan_gate
 import provider_map
 try:
@@ -68,7 +69,10 @@ def load_yaml(path):
 
 def load_policy():
     """The policy, with the old `paid:` / `lead:` / `last_chance:` views `lanes:` implies laid over it (`lane_policy.normalise`)."""
-    return lane_policy.normalise(load_yaml(gateway_store.POLICY))
+    pol = lane_policy.normalise(load_yaml(gateway_store.POLICY))
+    if isinstance(pol.get("tiers"), dict):
+        lane_roles.variant_tiers(pol, pol["tiers"])               # a `<lane>-free` / `-paid` variant is planned from its base lane's tier
+    return pol
 
 
 def step_tokens(pol):

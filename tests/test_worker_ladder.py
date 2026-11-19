@@ -372,3 +372,22 @@ def test_a_repeated_finding_moves_the_author_up_a_rung_at_once(rot):
     store["row"]["repeat_escalations"] = 1
     assert step(L, store, 0) == ("switched", "strong")
     assert store["switches"] == ["strong"]
+
+
+@pytest.mark.parametrize("answer,said,not_said", [
+    (("wait", "run budget of $3.00 reached"), "the run budget holds the next rung", "the strong tier is unavailable"),
+    (("wait", ""), "the strong tier is unavailable", "the run budget holds"),
+])
+def test_a_fix_round_that_waits_says_why_the_budget_or_the_tier(bridge, monkeypatch, answer, said, not_said):
+    """LOW 9: a rung held by the run budget (`lanes.paid_switch_hold`) is not an outage of the strong tier - the journal line says which."""
+    b = bridge.module
+    b.project_policy = lambda projects: "auto-review"
+    import rigcore.review.fixround as fixround
+    lines = []
+    monkeypatch.setattr(fixround._common, "log", lambda tag, text, *a, **k: lines.append(text))
+    monkeypatch.setattr(fixround._lanes, "rotate_worker", lambda cid, row, rounds, record_only=False: answer)
+    cid = "room-waits"
+    b.save_goal(cid, {"branch": "task/x", "projects": ["demo"], "review_findings": [{"text": "x"}]})
+    assert b.auto_fix_round(cid) is False
+    text = " | ".join(lines)
+    assert said in text and not_said not in text

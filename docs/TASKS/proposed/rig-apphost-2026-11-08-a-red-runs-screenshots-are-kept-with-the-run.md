@@ -1,8 +1,9 @@
 ---
 id: rig-apphost-2026-11-08-a-red-runs-screenshots-are-kept-with-the-run
+severity: critical
+priority: P0
 project: free-llm-studio
 status: proposed
-severity: moderate
 source: owner-report
 estimate_h: 4
 files: devtools-stacks/app-host-scripts/sk-run, devtools-stacks/app-host-scripts/proj-test, devtools-stacks/app-host-scripts/rig-apphost-gc, tests/test_run_screenshots_are_kept_2026_11_08.py

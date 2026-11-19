@@ -34,6 +34,7 @@ _BY_FILE = {
                         "qwencloud", "qwencloud_coding", "sambanova/", "together_ai/", "vercel", "vertex_ai/", "xai/"),
                        "the audit compares the registry against LiteLLM's own provider names: the upstream's spellings are its subject, not a routing rule"),
     "provider-upstream": (("bedrock", "vertex_ai"), "the audit of the upstream's provider namespaces: the upstream's spellings are its subject"),
+    "lane_roles.py": (("-free",), "FREE_SUFFIX, the name of a lane variant for external agents (core fa781282), not openrouter's `free_marker` it happens to equal"),
 }
 REMAINING = {(name, literal): why for name, (literals, why) in _BY_FILE.items() for literal in literals}
 

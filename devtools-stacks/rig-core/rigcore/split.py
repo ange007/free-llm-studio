@@ -41,6 +41,7 @@ import rigcore.common.spendmeta as _spendmeta
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
 import rigcore.common.taskstore as _taskstore
+import rigcore.common.taxonomy as _taxonomy
 import rigcore.common.treelease as _treelease
 
 # rig-model-2026-10-04-a-presiding-service-for-planning-and-review: the split asks the presiding lane `lead`
@@ -621,7 +622,65 @@ def runnable_check(stage, project, exists, root="", isdir=None):
     return dict(stage, check=rewritten, new_files=new, steps=steps)
 
 
-def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=None):
+def _same_check(a, b):
+    return bool(str(a or "").strip()) and " ".join(str(a).split()) == " ".join(str(b or "").split())
+
+
+# the scripts a pure refactor stage is measured by when it has no test of its own: the project's syntax or build check, in this order
+STAGE_BUILD_SCRIPTS = ("typecheck", "type-check", "build")
+
+
+def derive_stage_check(stage, whole_text, project, exists, scripts):
+    """The stage with a check of its own, for a stage whose check the plan made the whole task's, by rule and in this order; None when no rule applies (the plan
+    is then refused, or the task runs whole: `whole_fallback`).
+      1. the stage's own test file (a new one in `new_files`, else one it lists in `files`) run alone - not the file the whole task's check runs;
+      2. a stage that CREATES the test the whole task is proved by: that same check with `check_expect: runs` (the command must run and report the test; the
+         later stages are measured by it, exactly as a stage 0);
+      3. a pure refactor stage (no test file in it): the project's own syntax or build script, `npm run typecheck|type-check|build` (never lint: a lint-only stage is a regression check that proves nothing), as its package.json has it.
+    Nothing is run; the validator judges the result as it judges any stage."""
+    files, new = list(stage.get("files") or []), list(stage.get("new_files") or [])
+    tests = [p for p in new + files if _is_test(p)]
+    for path in [p for p in tests if p in new or not exists(p)]:        # a test that already exists is not taken: whether it is red on the base is unmeasured here, and the dispatcher holds a stage whose test is green on the base
+        cmd = own_check({"new_files": [path]}, project)
+        if cmd and not _same_check(cmd, whole_text):
+            return dict(stage, check=cmd)
+    for path in [p for p in tests if p in new]:
+        if _same_check(own_check({"new_files": [path]}, project), whole_text):
+            return dict(stage, check=whole_text, check_expect="runs")
+    if not tests and any(_is_source(p) for p in files + new):          # a refactor of source; a docs-only stage has nothing a build would measure
+        for script in STAGE_BUILD_SCRIPTS:
+            cmd = "npm run %s" % script
+            if scripts.get(script) and not _same_check(cmd, whole_text) and _plan.plan_check(cmd)[0] and not _measure.unmeasurable(cmd, project):
+                return dict(stage, check=cmd)
+    return None
+
+
+def whole_fallback(problems, text, setting=None):
+    """True when the plan's ONLY refusals are "this stage carries the whole task's check" and the task is small enough for one room: its `estimate_h` (the task file's
+    own number) is at most `tasks.whole_fallback_max_h`. The task is then dispatched as it is (`run_whole`) instead of waiting for a rig version. An estimate the task
+    does not state, or one above the limit, keeps the refusal (with its sentence)."""
+    stages = {str(p).split(":", 1)[0] for p in problems if "whole task" in str(p)}
+    # the same fault shows in a second sentence of the same stage: the whole task's spec is not one of its own files, or no step of it writes it
+    sides = ("not one of the stage's own files", "no step writes", "which does not exist; list it in new_files")
+    if not stages or any(str(p).split(":", 1)[0] not in stages or not ("whole task" in str(p) or any(s in str(p) for s in sides)) for p in problems):
+        return False
+    hours = _taskready.estimate_hours(_taskfile.parse(text)[0].get("estimate_h"))
+    if hours is None:
+        return False
+    return hours <= _whole_fallback_hours(setting)
+
+
+def _whole_fallback_hours(setting=None):
+    if setting is not None:
+        return float(setting)
+    import rigcore.common.settings as _settings          # at call time, as `taskready.split_above_hours` does
+    try:
+        return float(_settings.get("tasks.whole_fallback_max_h"))
+    except Exception:                                    # noqa: BLE001 - an unreadable store is the default
+        return float(_settings.BY_KEY["tasks.whole_fallback_max_h"].default)
+
+
+def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=None, whole_text=""):
     """`stage` with the mechanical faults mended, no model: a test file listed as an existing file that is not there is a new file, and so
     is any other absent file whose directory exists and that a step names (the model meant to create it); `npm run <script> -- <spec>` is
     written as the runner's direct form (`scripts`: the package.json's); a check in a form the runner cannot take is rewritten into one it
@@ -676,6 +735,8 @@ def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=No
             # an existing test of a whole task whose check is red on the base (else it would not be split): the stage fixes it. The dispatcher's
             # measurement on the base is the proof (`onbase.dispatch_verdict`: green there holds the stage)
             fixed["check_expect"] = "red"
+        if whole_text and _same_check(fixed.get("check"), whole_text):
+            fixed = derive_stage_check(fixed, whole_text, project, exists, scripts or {}) or fixed       # still the whole task's check: a rule gives it one of its own
     steps = list(stage["steps"])
     for path in reversed([p for p in new if _is_test(p) and not any(os.path.basename(p) in str(step) for step in steps)]):
         steps.insert(0, _writes(path))
@@ -713,7 +774,7 @@ def _fix_slugs(stages, flagged):
     return out
 
 
-def repair_plan(plan, problems, project, exists, root="", isdir=None):
+def repair_plan(plan, problems, project, exists, root="", isdir=None, whole=""):
     """`plan` with the stages `problems` name mended (the validator's own messages say what is wrong, and these are the ones a rule can fix:
     `_repair_stage`'s - a check that runs a spec no step writes, a spec or another file not yet there that a step writes, `npm run <script>
     -- <spec>`, the whole task's check on an early stage, a check in a form the runner cannot take (`runnable_check`), steps too many or too
@@ -733,7 +794,7 @@ def repair_plan(plan, problems, project, exists, root="", isdir=None):
                 stage["steps"] = stage["steps"].splitlines()
         if number in mine and isinstance(stage, dict) and all(isinstance(stage.get(k), list) for k in ("files", "new_files", "steps")) \
                 and all(isinstance(p, str) for k in ("files", "new_files") for p in stage[k]):
-            stage = _repair_stage(stage, mine[number], project, exists, root, isdir, scripts)
+            stage = _repair_stage(stage, mine[number], project, exists, root, isdir, scripts, " ".join(str(whole or "").split()))
         stages.append(stage)
     slugs = {int(n) for p in problems if "bad or repeated slug" in p for n in re.findall(r"^stage (\d+): ", p)}
     return dict(plan, stages=_fix_slugs(stages, slugs) if slugs else stages)
@@ -819,7 +880,9 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
                 problems.append("%s: the directory of new file %s does not exist" % (tag, path))
         covered.update(files)
         covered.update(new)
-        if whole and " ".join(check.split()) == whole and number < len(stages):
+        # a stage that creates the test the whole task is proved by, with `check_expect: runs`, is a stage 0 of its own: it carries the whole check
+        makes_it = str(stage.get("check_expect") or "") == "runs" and bool(set(_measure.specs_of(check, files + new)) & set(new))
+        if whole and " ".join(check.split()) == whole and number < len(stages) and not makes_it:
             problems.append("%s: its check is the whole task's check `%s`; only the LAST stage carries it - give this stage a check "
                             "that runs only its own spec file" % (tag, whole[:80]))
         bad = _measure.unmeasurable(check, project, facts)
@@ -845,7 +908,7 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
                 else:
                     problems.extend(_spec_file_problems(tag, spec, files, new, exists, stage.get("steps")))
             # the readiness rule of the queue's door (`taskready.check_on_base`), for the stages the splitter writes past that door
-            if str(stage.get("check_expect") or "") not in ("", "red"):
+            if str(stage.get("check_expect") or "") not in ("", "red") and not makes_it:
                 problems.append("%s: check_expect may only be \"red\" (the stage fixes an existing test that fails on the base)" % tag)
             on_base = [f["detail"]["path"] for f in door if f["code"] == "check_on_base"
                        and f["detail"]["path"] not in known_specs and os.path.basename(f["detail"]["path"]) not in known_stems]
@@ -974,7 +1037,21 @@ def recut_note(tasks_dir, task, burned, told="", why=""):
              "Still open and replaced by your new stages: %s." % (", ".join(open_) or "none"),
              "Cut what is LEFT of the task into new stages, smaller than the one that burned, each with its own check; the LAST stage's check is the "
              "task's own."]
-    return "\n".join(lines) + ("\n\n" + str(told).strip() if str(told or "").strip() else "")
+    # the burned rooms' findings (`told`, from `dispatcher.taskstate.ladder_split_extra`) are bounded by their own caps (F3); this is the note's
+    # own final bound so the re-cut brief cannot outgrow its budget no matter what a caller passes (the split's one completion is token-bounded).
+    # each LINE is collapsed (runs of spaces) but the lines stay lines: the findings are a list, and flattening them into one paragraph loses where one
+    # ends and the next begins. Runs of blank lines become one; the whole stays inside the same 2400-character cap.
+    kept, blank = [], False
+    for raw in str(told or "").splitlines():
+        line = " ".join(raw.split())
+        if line:
+            kept.append(line)
+            blank = False
+        elif kept and not blank:
+            kept.append("")
+            blank = True
+    told = "\n".join(kept).strip()[:2400].rstrip()
+    return "\n".join(lines) + ("\n\n" + told if told else "")
 
 
 def clean_assumptions(assumptions):
@@ -997,7 +1074,7 @@ def clean_why(value, width=240):
     return " ".join(str(value or "").split())[:width]
 
 
-def render_stage(task, project, severity, number, stage, previous, reasons, date, note="", assumptions=None, carried=None, earlier=None, lane=""):
+def render_stage(task, project, severity, number, stage, previous, reasons, date, note="", assumptions=None, carried=None, earlier=None, lane="", parent=None):
     """One stage file's text, in the shape the hand-made stages use. A stage with `check_expect` (stage 0, "make the
     check") carries it as a front-matter field the gate reads; `assumptions` ride on every stage of the task.
     `carried` = `{"id", "files"}` of the stage-0 stage, given to the LAST stage only: stage 0 is never merged alone
@@ -1016,11 +1093,13 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
     earlier = [f for f in earlier or [] if f not in files]
     files += earlier
     depends = ", ".join(dict.fromkeys(d for d in (previous, (carried or {}).get("id")) if d))
+    tax = _taxonomy.stage_fields(parent or {}, stage)                       # the shared vocabulary: a stage of a change task is a change that writes
     # `steps:` as a YAML list is what worker_brief() prints under STEPS: - the brief IS the plan, not "figure it out"
     fields = [("id", sid), ("project", project), ("source", "analysis"), ("severity", severity),
               ("depends_on", depends or None), ("carried_from", (carried or {}).get("id") or None), ("parent", task), ("files", ", ".join(files)), ("new_files", ", ".join(new) or None),
               ("lane", lane or None), ("complexity", clean_complexity(stage.get("complexity")) or None),
               ("complexity_why", (clean_why(stage.get("complexity_why")) if clean_complexity(stage.get("complexity")) else "") or None),
+              ("kind", tax["kind"]), ("writes", "true" if tax["writes"] else "false"), ("difficulty", tax["difficulty"]),
               ("check", stage["check"].strip()), ("check_expect", stage.get("check_expect") or None),
               ("check_result", stage.get("check_result") or None),
               ("acceptance", str(stage["acceptance"]).strip()), ("assumptions", clean_assumptions(assumptions)),
@@ -1651,7 +1730,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         res["plan"] = plan
         problems = check_plan(plan)
         for _pass in (1, 2):             # what a rule can mend is mended before the model is asked again; a mend can show the next fault
-            fixed = repair_plan(plan, problems, project, exists, root, isdir) if problems else plan
+            fixed = repair_plan(plan, problems, project, exists, root, isdir, whole) if problems else plan
             if fixed == plan:
                 break
             plan = res["plan"] = fixed
@@ -1663,6 +1742,10 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         # every refusal is the rig's own gap (sk-run will not run that verb for this kind): not a task to split by hand
         res["status"], res["gap"], res["why"] = "rig_gap", gaps[0], _measure.gap_sentence(gaps[0])
         return res
+    if problems and not unreadable and not recut and not first_stage and whole_fallback(problems, text):
+        # every refusal is "this stage carries the whole task's check" and no rule could give it one of its own: a task of at most `tasks.whole_fallback_max_h` hours
+        # runs as ONE room (what a one-stage plan does), never held for a rig version (15 tasks, 2026-11-19)
+        return _run_whole(res, root, scratch_base, task, text, date, write)
     if problems and unreadable and form_waits:
         res["status"], res["why"] = "unavailable", attempts_sentence(history)      # the planner's answer, not the task: asked again after the retry window
         return res
@@ -1706,7 +1789,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
                                                        carried=carried if number == last_number else None,
                                                        earlier=earlier_specs(stage, [s for n, s in enumerate(ordered[:number - first_number], first_number)
                                                                                       if not (first_stage and n == 0)]),
-                                                       lane=stage_lane(stage) if stage_lane else "")
+                                                       lane=stage_lane(stage) if stage_lane else "", parent=_taskfile.parse(text)[0])
         if first_stage and number == 0 and first_stage.get("check_expect") != _measurement.EXPECT_MEASURES:
             # a measurement stage 0 adds no red test: it is a plain stage that merges on its own, and the last stage carries nothing
             carried = {"id": sid, "files": list(first_stage.get("new_files") or []) + list(first_stage.get("files") or [])}

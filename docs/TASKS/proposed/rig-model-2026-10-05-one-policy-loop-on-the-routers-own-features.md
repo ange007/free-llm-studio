@@ -1,8 +1,9 @@
 ---
 id: rig-model-2026-10-05-one-policy-loop-on-the-routers-own-features
+severity: critical
+priority: P0
 project: free-llm-studio
 source: independent-review
-severity: high
 depends_on:
   - rig-model-2026-10-03-five-policy-writers-share-no-lock
 evidence:
@@ -32,7 +33,6 @@ acceptance: "(1) One `model-policy` timer on 104 runs guard, refusals, daily-cap
   rate per day not lower than the 7 days before (llm-stats)."
 generated_by: independent-review
 proposed_on: 2026-10-05
-priority: P2
 estimate_h: 40
 triage: "No model-policy script; config.yaml:889 `enable_health_check_routing:false`, :957 `background_health_checks:false`; big, split before taking (2026-10-13)"
 ---

@@ -39,6 +39,12 @@ def disk_cached(name, ttl, fn, fresh=False, keep_none=False):
     return value
 
 
+def held_fresh(name, ttl):
+    """True when `disk_cached(name, ttl, ...)` would answer from the file now (an entry younger than `ttl`): a reader that fetches many names in one call skips these."""
+    row = _fs.read_json(_cache_path(_backend.cur_backend() + ":" + name), None, dict)
+    return bool(row) and "v" in row and 0 <= time.time() - float(row.get("at") or 0) < ttl
+
+
 def keep(name, value):
     """Store `value` as if `disk_cached(name, ...)` had just read it: for a reader that already holds the answer from a call it made for something else."""
     name = _backend.cur_backend() + ":" + name

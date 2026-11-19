@@ -2,13 +2,13 @@
 id: rig-model-2026-10-04-provider-map-s08-signin-and-copilot-in-the-adapter
 status: done
 resolved_on: 2026-11-10
+severity: critical
+priority: P0
 project: free-llm-studio
 source: measurement
-severity: normal
 depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates]
 evidence:
   - "docs/research/2026-10-04-provider-specific-code-audit.md rows 6, 26, 54, 55: SIGNIN_AUTH_PROVIDER and the sign-in verbs are written out in provider-apply:55, provider-state:389, review-server:1723, rig-api:111 and rig-run:82 (71179be (archive: «rig-panel-75: sign-in contract for github_copilot and chatgpt») rig-panel-75)."
-priority: P2
 estimate_h: 4
 triage: "`SIGNIN_AUTH_PROVIDER` copied in provider-apply:68 and provider-state:423 (2026-10-13)"
 ---
@@ -30,6 +30,20 @@ literals through slice s04.
 
 ## Rules for every slice
 - Tests run only in the 109/105 slots, never locally. Each slice deploys alone; the replacement deletes what it replaces.
+
+## Batch 2026-11-10 (PARTLY)
+
+Done in core: the sign-in table is the registry's `adapter.signin` (`{"auth_provider", "verbs": {"start", "forget", "status"}}`) on `github_copilot`
+and `openai_codex`, read by `provider_map.signin`; `provider-apply` and `provider-state` lost `SIGNIN_AUTH_PROVIDER`; a second sign-in provider is
+registry data alone. The rig test's REMAINING entry for `provider-state` is gone. Not done (rig side): `review-server`'s own `SIGNIN_AUTH_PROVIDER`
+(read by `rigcore.panel.providers`), `rig-api`'s allow-list and `rig-run`'s verbs.
+
+## Batch 2026-11-10, part two (installed 71cd4932c)
+
+Rig side done: `review-server`'s `SIGNIN_AUTH_PROVIDER` is gone (the panel reads `rigcore.panel.carried_registry.signin_providers` of the carried
+registry), `rig-api` builds its exact-match allow-list from the registry's sign-in accounts (rig-run's verbs written out, the same six command lines),
+`rig-run` accepts a provider only when the registry signs it in. `tests/test_signin_table_is_the_registrys.py`. Still open (acceptance 1): the
+`copilot-*` verb names of `rig-run`, the `discover: copilot` keyword and `copilot_quota`'s import in the planner.
 
 ## Outcome (2026-11-10)
 

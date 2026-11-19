@@ -49,6 +49,53 @@ SCOUT_POLICY_FILE = os.environ.get("AUTODISPATCH_SCOUT_POLICY", os.path.join(PAN
 # `off` keeps the pool's own order instead of putting staged / checked tasks before those that still need the scout.
 PREFER_DIRECT = os.environ.get("AUTODISPATCH_PREFER_DIRECT", "on").strip().lower()
 
+# The Task Assessment door (the gateway's model-free reading of a task: complexity, risk, stages).
+# `off` is the default (I10): flipped to `on` only after acceptance. One `heuristic` call per task version
+# (cached by the task's brief signature), NO model call (the door's `heuristic` mode never calls one, I4),
+# the door's own 5 s deadline and a bounded client timeout. It is evidence laid on the scout's model step,
+# never a lane and never a route (I3). The rig-api route and the door's bearer live on the gateway; this
+# host sends the brief and reads the document (devtools-stacks/litellm/rig-api: POST /task-assessment,
+# rigcore.assessment).
+ASSESS_MODE = os.environ.get("AUTODISPATCH_ASSESS", "off").strip().lower()
+
+# The client's bound on the forward: shorter than the door's heuristic deadline is wrong (the door would
+# 504 first), so it sits just past it, and it is cut to the tick's remaining budget at the call site so it
+# never holds a tick (the door answers its own 504, and a silent door must never hold the caller).
+ASSESS_TIMEOUT_S = float(os.environ.get("AUTODISPATCH_ASSESS_TIMEOUT_S", "8"))
+
+# How long a refused or timed-out door keeps the task's next assessment from being asked - the SPLIT_RETRY_H
+# pattern: a door that does not answer is not retried every tick, and never twice inside one tick.
+ASSESS_RETRY_H = float(os.environ.get("AUTODISPATCH_ASSESS_RETRY_H", "1"))
+
+# The last assessed task versions kept in the state (I6, the `dispatched[-60:]` pattern): the cache is
+# rewritten whole each pass, so the rest of an unbounded per-task ledger is what 109 (78% disk, swap nearly
+# out) cannot carry.
+ASSESS_KEEP = int(os.environ.get("AUTODISPATCH_ASSESS_KEEP", "200"))
+
+# The durable run record (F2, rigcore.common.runstate): one file per (project, task) - the task's version,
+# its plan (stages, lane, the ladder's lanes), the rungs spent so far, the resume point, the status, a
+# `usage` slot F4 fills and per-stage status/result/errors. `off` is the default (I10); on, the record is
+# written at the two points the dispatcher already commits a task file (the route/plan commit, the split
+# commit - one commit per decision stays the rule) and the resume report is said before a room opens.
+# Retention is bounded by the runstate's own settings (AUTODISPATCH_RUNS_DIR/_KEEP/_HISTORY).
+RUNS_MODE = os.environ.get("AUTODISPATCH_RUNS", "off").strip().lower()
+
+# The lane auto-react (F5, rigcore.dispatcher.lanereact): a sustained gateway hold asks the planner
+# for a run between the scheduled ones. `off` is the default (I10); on, the step is one read of the
+# carried snapshot per tick and a write of `plan-ask.json` only when the rules fire (the reverse leg
+# of litellm-usage-push carries it to the gateway; the gateway's watcher turns it into the plan run).
+# A hold is sustained when its (alias, model) is seen in SEEN_N of the last SEEN_M distinct carried snapshots
+# (the carry is every 15 min: 4 of 8 = 4 sightings inside 2 h); the re-ask is the least between two asks of one signature.
+LANE_REACT_MODE = os.environ.get("AUTODISPATCH_LANE_REACT", "off").strip().lower()
+
+LANE_REACT_SEEN_M = int(os.environ.get("AUTODISPATCH_LANE_REACT_SEEN_M", "8"))
+
+LANE_REACT_SEEN_N = int(os.environ.get("AUTODISPATCH_LANE_REACT_SEEN_N", "4"))
+
+LANE_REACT_REASK_H = float(os.environ.get("AUTODISPATCH_LANE_REACT_REASK_H", "6"))
+
+LANE_REACT_ASK_FILE = os.environ.get("AUTODISPATCH_LANE_REACT_ASK", os.path.join(PANEL_STATE, "plan-ask.json"))
+
 PROJECTS_ROOT = _config.projects_root()
 
 USAGE_MIRROR = os.environ.get("LITELLM_USAGE_MIRROR", os.path.join(_config.litellm_mirror(), "usage.json"))
@@ -246,4 +293,4 @@ UNIT_TIMEOUT_S = unit_timeout_s() or UNIT_TIMEOUT_FALLBACK_S
 
 TICK_BUDGET_S = float(os.environ.get("AUTODISPATCH_TICK_BUDGET_S", "0") or 0) or max(60.0, UNIT_TIMEOUT_S - TICK_MARGIN_S)
 
-__all__ = ['PLAN_START_S', 'SCOUT_DEADLINE_S', 'SPLIT_ALT_RESERVE_S', 'SPLIT_DEADLINE_S', 'TICK_BUDGET_S', 'TICK_MARGIN_S', 'UNIT_FILES', 'UNIT_NAME', 'UNIT_TIMEOUT_FALLBACK_S', 'UNIT_TIMEOUT_S', 'unit_timeout_s', 'ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MEASURE_JOBS', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_SAME_RUNG_MIN', 'TASK_REVIEW_WAIT_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']
+__all__ = ['PLAN_START_S', 'SCOUT_DEADLINE_S', 'SPLIT_ALT_RESERVE_S', 'SPLIT_DEADLINE_S', 'TICK_BUDGET_S', 'TICK_MARGIN_S', 'UNIT_FILES', 'UNIT_NAME', 'UNIT_TIMEOUT_FALLBACK_S', 'UNIT_TIMEOUT_S', 'unit_timeout_s', 'ACTIONS_LOG', 'ASSESS_KEEP', 'ASSESS_MODE', 'ASSESS_RETRY_H', 'ASSESS_TIMEOUT_S', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'LANE_REACT_ASK_FILE', 'LANE_REACT_MODE', 'LANE_REACT_REASK_H', 'LANE_REACT_SEEN_M', 'LANE_REACT_SEEN_N', 'MAX_PER_DAY', 'MEASURE_JOBS', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'RUNS_MODE', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_SAME_RUNG_MIN', 'TASK_REVIEW_WAIT_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']

@@ -96,6 +96,14 @@ def published(doc=None):
     return {str(k): v for k, v in rows.items() if isinstance(v, dict)} if isinstance(rows, dict) else {}
 
 
+def not_routable(lane, doc=None):
+    """True when the planner's published entry for `lane` says no first attempt may be routed there: `rooms: false` (no room may call it) or
+    `paid_by_design: true` (money is never a first rung). False for a lane the document does not publish (or no document): the caller keeps its own
+    name denylist for that case (`ladder.routable`). The one reader of those two fields for routing."""
+    entry = published(doc).get(str(lane or "").strip().lower())
+    return bool(entry) and (entry.get("rooms") is False or entry.get("paid_by_design") is True)
+
+
 def published_pools(doc=None):
     """`{pool: [lane, ...]}` the planner published (guard.json `lane_roles.pools`), {} when nothing is. `doc` as `published`."""
     doc = read_doc() if doc is None else doc
@@ -134,4 +142,4 @@ def lanes(role, doc=None):
 
 
 __all__ = ["DEFAULT_WORK", "FALLBACK", "KEY", "LAST_CHANCE", "LEAD", "LEGACY_STRONG", "PAID", "PUBLISHED", "RESOLVER", "REVIEW_STATIC",
-           "STRONG", "POOL_OF", "SINGLE_POOL", "default_paths", "pool_head", "doc_paths", "lanes", "read_doc", "published", "published_pools"]
+           "STRONG", "POOL_OF", "SINGLE_POOL", "default_paths", "pool_head", "doc_paths", "lanes", "not_routable", "read_doc", "published", "published_pools"]

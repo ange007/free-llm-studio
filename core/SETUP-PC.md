@@ -35,6 +35,20 @@ workstation-key --name laptop    # one key per machine, so one can be revoked wi
 workstation-key --refresh        # bring an issued key's model list up to date, secret unchanged
 ```
 
+### A paid client key
+
+A `-paid` lane (policy `paid_variants: [code, review]`) is callable only by one dedicated key, and that key cannot be minted without a budget:
+
+```bash
+# on the gateway host
+workstation-key --paid --budget 20 --budget-duration 30d   # alias PAID_CLIENT_ALIAS (default client-paid); free lanes + the -paid variants
+workstation-key --paid --budget 20 --refresh               # bring its model list and budget up to date, secret unchanged
+workstation-key --paid --revoke                            # delete it
+```
+
+`PAID_CLIENT_BUDGET` / `PAID_CLIENT_BUDGET_DURATION` in `hooks.env` stand in for the flags. Every other key, the master key included, gets a 403 on a `-paid` lane
+(`paid_variant_gate`; refusals in `/var/lib/litellm/paid-variant-refusals.jsonl`).
+
 `--refresh` is not a formality. The key on this workstation was issued before the `lane` alias existed, so
 it could not reach the one model name every launcher asks for:
 
@@ -177,11 +191,6 @@ $env:ANTHROPIC_SMALL_FAST_MODEL = "fast"
 claude
 ```
 
-A client that insists on sending real Claude model ids works too: the gateway carries an alias table
-(`router_settings.model_group_alias`), so `claude-opus-5` -> `reasoning`, `claude-sonnet-5` -> `code`,
-`claude-haiku-4-5` and `claude-fable-5` -> `fast`, and the same for the 4.5 and 3.5 names. `model-plan`
-rewrites only `router_settings.fallbacks`, so the table survives every re-plan.
-
 ## 3. OpenAI-protocol clients
 
 ```bash
@@ -250,7 +259,7 @@ curl -s http://<gateway>:4000/v1/models -H "Authorization: Bearer sk-…" | head
 # does the Anthropic front door answer?
 curl -s -X POST http://<gateway>:4000/v1/messages \
   -H "x-api-key: sk-…" -H "anthropic-version: 2023-06-01" -H "Content-Type: application/json" \
-  -d '{"model":"claude-sonnet-5","max_tokens":25,"messages":[{"role":"user","content":"say ready"}]}'
+  -d '{"model":"lane","max_tokens":25,"messages":[{"role":"user","content":"say ready"}]}'
 ```
 
 `403 key not allowed to access model` means you named a paid lane. `429` means the allowance is spent -
@@ -282,9 +291,6 @@ $env:ANTHROPIC_MODEL = "lane"
 $env:ANTHROPIC_SMALL_FAST_MODEL = "fast"
 claude
 ```
-
-Клієнт, який надсилає справжні id моделей Anthropic, теж працює: у шлюзі є таблиця псевдонімів
-(`claude-opus-5` → `reasoning`, `claude-sonnet-5` → `code`, `claude-haiku-4-5` і `claude-fable-5` → `fast`).
 
 **Клієнти протоколу OpenAI** (opencode, Codex, Cline, Continue): `OPENAI_BASE_URL=http://<gateway>:4000/v1`
 і той самий ключ.

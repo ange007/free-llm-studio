@@ -293,6 +293,7 @@ TARGET_LISTS = {
             favours.py last_chance_gate.py latency_plan.py lead_gate.py lead_lane.py litellm-engine-watch litellm-memory-watch
             litellm-memory-watch.service litellm-reload litellm-snapshot litellm-unpin live_timeout.py llm-stats
             llm-verify local_window.py model-advise measured_rating.py allowance-rename providers-registry.json litellm-reload-recheck.service litellm-reload-recheck.timer
+            lane-plan-ask lane-plan-ask.service lane-plan-ask.timer
             model-autoroute model-budget model-catalog model-context-bench
             model-cooldowns model-daily-cap model-favour model-guard model-health model-probe model-prune model-refresh
             model-refusals model-reliability model-repair model-score model-setup model-usage model-usage-json
@@ -301,8 +302,8 @@ TARGET_LISTS = {
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
             quota-replan.service quota-watch quota_gate.py quota_rows.py quota_state.py
             cache_share.py identity.py key_slots.py listing_price.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
-            rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py strip_thinking.py tool_probe.py workstation-key
-            litellm-health-test""",
+            rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py strip_thinking.py task-analysis task_analysis.py tool_probe.py workstation-key
+            litellm-health-test task-assessment-http task-assessment-http.service task_assessment_http.py task_capabilities.py paid_variant_gate.py""",
         "105": "rig-inventory-local",
     },
     "app-host-scripts": {
@@ -487,6 +488,10 @@ CORE_NOT_SHIPPED = {
     "systemd/ollama-watchdog.timer": "lives on local-model CT 110, outside rig-ship",
     "litellm/model-audit": "the core's stand-in for oh-model-audit, which is what this rig runs (a fresh core install only)",
     "lib/pins.py": "read by the core's install.sh at install time only; on this rig rig-update reads the pins (pins/core.toml)",
+}
+# Whole core folders this rig never installs on a host, each with the reason (prefix -> why).
+CORE_NOT_SHIPPED_DIRS = {
+    "agent-tools/": "a client-side agent plugin (OpenCode fl-orchestrate), set up on the machine that runs the agent, never on a rig host",
 }
 CORE_PIN_FILE = "core.pin"                                # at the repo root; its `tree` line is the git tree hash of core/
 CORE_PIN_LIVE = "/etc/litellm/CORE_PIN"                   # on 104: the deployed core commit, one line
@@ -747,6 +752,9 @@ def resolve_core(path):
         return Res("skip", [], (), "a core document, test or record, not installed on a host")
     if rel in CORE_NOT_SHIPPED:
         return Res("skip", [], (), CORE_NOT_SHIPPED[rel])
+    for prefix, why in CORE_NOT_SHIPPED_DIRS.items():
+        if rel.startswith(prefix):
+            return Res("skip", [], (), why)
     old = core_to_old(path)
     if old is None:
         return Res("refuse", [], (), "core/%s is in no CORE_TO_OLD row (unknown destination; add the row once you know where it lives)" % rel)

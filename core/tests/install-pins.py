@@ -18,6 +18,12 @@ import subprocess
 import sys
 import tempfile
 
+if sys.version_info < (3, 11):
+    # lib/pins.py reads release.toml with tomllib (3.11+); release.toml pins 3.12.
+    print("skip: install-pins needs Python 3.11+ (release.toml pins 3.12); this is %d.%d"
+          % sys.version_info[:2])
+    sys.exit(0)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 PINS = os.path.join(ROOT, "lib", "pins.py")

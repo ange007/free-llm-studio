@@ -1,7 +1,8 @@
-/etc/litellm/config.yaml against the `paid: tail` lanes code, review, reasoning, review-static, arbiter (paid: modelscope, opencode-go)
+/etc/litellm/config.yaml against the `paid: tail` lanes code, review, reasoning, review-static, arbiter, vision (paid: modelscope, opencode-go)
    code       nvidia_nim/nvidia/nemotron-3-super-120b-a12b -> nvidia_nim/openai/gpt-oss-20b
    review     gemini/gemini-3.5-flash-lite -> nvidia_nim/nvidia/nemotron-3-super-120b-a12b -> nvidia_nim/openai/gpt-oss-20b
    reasoning  nvidia_nim/nvidia/nemotron-3-super-120b-a12b -> nvidia_nim/openai/gpt-oss-20b
    review-static nvidia_nim/poolside/laguna-xs-2.1 -> nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning -> nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
    arbiter    gemini/gemini-3.5-flash-lite -> nvidia_nim/meta/muse-glimmer-30b
+   vision     gemini/gemini-3.5-flash
 ok: every `paid: tail` lane keeps its paid deployments at the tail of its chain. This config would not be refused.

@@ -286,6 +286,14 @@ def publish_order(cfg, path="guard", now=None):
     """Put `lane_order` into guard.json: `{version, written, lanes}` with `written_order(cfg)`, the order the config just written holds every lane in (head first),
     so a reader that shows a lane's queue (usage.json `lead.queue`, the panel) shows the written order and not the policy's. Returns the view written."""
     return _publish("lane_order", written_order(cfg), path, now)
+def publish_cards(cfg, path="guard", now=None, document=None):
+    """Put `lane_cards` into guard.json beside `lane_order`: the lane-capability document `GET /v1/task-capabilities` serves (`task_capabilities.cards_document(cfg)`),
+    as `{version, written, lanes, gatewayOrigin, generatedAt, publicModels}`. It is computed here because the planner knows the chain's order. Same write as
+    `publish_order`. `document` is the card document when the caller has built it. Returns the view written."""
+    import task_capabilities
+    document = document if document is not None else task_capabilities.cards_document(cfg)
+    return _publish("lane_cards", document["lanes"], path, now, gatewayOrigin=document["gatewayOrigin"], generatedAt=document["generatedAt"],
+                    publicModels=document["publicModels"], configDigest=task_capabilities.config_digest(cfg))
 def written_order(cfg):
     """`{lane: [{"alias", "provider", "model"}, ...]}`: each lane's links as the config holds them, head first (the lane's own row, then `-fb1`, `-fb2`, ...).
     `provider` is the account the row is filed under (`provider_map.deployment_basket`, else the route's basket), None when nothing names one."""
@@ -311,4 +319,4 @@ def _publish(key, lanes, path, now, **extra):
     gateway_store.update_json(path, put, default=dict)
     return view
 
-__all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'publish_order', 'publish_roles', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share', 'written_order']
+__all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_cards', 'publish_floors', 'publish_order', 'publish_roles', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share', 'written_order']

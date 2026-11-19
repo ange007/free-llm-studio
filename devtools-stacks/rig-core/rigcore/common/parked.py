@@ -38,6 +38,7 @@ import rigcore.common.measure as _measure
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
+import rigcore.common.runverdict as _runverdict
 import rigcore.common.taskfile as _taskfile
 
 MAX_HEIRS = _budgets.MAX_HEIRS                          # handovers of one task in its lifetime; the 4th would be the 4th inheritor of one branch
@@ -815,17 +816,49 @@ def carried_branches(rows, project, root=None, names=None):
     return {str(row.get("branch")) for row in _carried_rows(rows, project, names)}
 
 
-def ready_unmerged(rows, project, task):
+def branch_tip(root, project, branch):
+    """The head of `branch` in `project`'s checkout under `root` ("" when it cannot be read)."""
+    if not root or not branch:
+        return ""
+    try:
+        out = subprocess.run(["git", "-c", "safe.directory=*", "-C", os.path.join(root, project), "rev-parse", "--verify", "--quiet", "refs/heads/" + str(branch)],
+                             capture_output=True, text=True, timeout=20)
+    except Exception:                                            # noqa: BLE001
+        return ""
+    return (out.stdout or "").strip() if out.returncode == 0 else ""
+
+
+def green_by_rig(row, tip=None):
+    """True when the rig's OWN run of the task's check is green on the room's head and nothing the record says outweighs it: not a stage 0's red-on-purpose
+    test, no `merge_ok: False` from the gate, no rejection by the room's own review, no outcome of the room saying it did not solve the task (`blocked`,
+    `wrong-task`, a `partial` of its own accord - a `done` the rig refused over its quote is not that). `tip`: the branch's current head when the caller
+    knows it ("" = could not be read: not green; None = not asked): a green measured at an older head vouches for nothing the room committed since.
+    The rig's measurement is what proves a task done - not the room's quote, not its last word (`outcome.attempt_ended_badly`)."""
+    row = row or {}
+    said = str(row.get("outcome") or "").strip().lower()
+    own_word = said in ("blocked", "wrong-task") or (said == "partial" and row.get("outcome_claimed") != "done")
+    if tip is not None and not _runverdict.same_head(row.get("check_head"), tip):
+        return False
+    return bool(row.get("check_cmd") and row.get("check_green") is True and str(row.get("check_head") or "").strip()
+                and str(row.get("check_expect") or "") != STAGE0_EXPECT and row.get("merge_ok") is not False
+                and not rejected_by_review(row) and not own_word)
+
+
+def ready_unmerged(rows, project, task, root=""):
     """The record of a branch of `task` that is green, review-approved and not merged - or None. A branch the owner declined
-    (`parked`), a superseded one, a reviewer's own room, and a branch any record of which says merged, are not waiting."""
+    (`parked`), a superseded one, a reviewer's own room, and a branch any record of which says merged, are not waiting.
+    The loop guard: the task's NEWEST room whose head the rig's own check measured green (`green_by_rig`; with `root`, the branch's current head
+    must still be the one measured) waits too, approved yet or not - it goes to review and merge, never to another room that would redo what is done."""
     merged = {r.get("branch") for r in rows if _mergetruth.is_merged(r) and r.get("branch")}
+    mine = task_rooms(rows, project, task)
+    newest = mine[-1] if mine else None
     for row in rows:
         branch = row.get("branch")
         if (str(row.get("task") or "") != task or project not in _projects_of(row) or not branch or branch in merged
                 or _mergetruth.is_merged(row) or row.get("parked") or _places.superseded_why(row) or row.get("review_of")
                 or row.get("handed_over") or row.get("task_parked")):
             continue
-        if waits_for_merge(row):
+        if waits_for_merge(row) or (row is newest and green_by_rig(row) and (not root or green_by_rig(row, branch_tip(root, project, branch)))):
             return row
     return None
 
@@ -999,6 +1032,7 @@ _RED_ENDS = (OVER_RED_GONE, OVER_RED_MOVED)
 # commit that names the task). `tests/test_a_park_ends_with_its_cause_2026_11_11.py` fails when a `park(...)` call writes a kind that is not here.
 PARK_ENDS = {
     "ladder": (), "rejected": (), "carry_conflict": (), "same_blocker": (), "heir_cap": (), "same_red": _RED_ENDS,
+    "budget": (),
     _cause.PARK_BASE_MOVES: (), _cause.PARK_REVIEW_ROUNDS: (), _cause.PARK_UNREAD: (), _cause.PARK_ATTEMPTS: (), _cause.PARK_ATTEMPTS_DAY: (),
     SPLIT_PERSON: (), CHECK_GREEN: (), _cause.PARK_EMPTY: (OVER_ADDED,), _cause.PARK_CHECK_UNMEASURABLE: (OVER_REFUSAL,),
     _cause.PARK_RED_GATE_SAME: _RED_ENDS, _cause.PARK_BASE_RED: _RED_ENDS,
@@ -1168,7 +1202,7 @@ def final_sentence(entry):
                                                                        entry.get("room") or "?")
 
 
-def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", sig="", now=None, write=True, continuing=""):
+def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", sig="", now=None, write=True, continuing="", tip_check=False):
     """`(kind, sentence)` that holds `task` for the owner, `("", "")` when nothing does. THE one reading of "no further room on this task" that the
     dispatcher (`rig-autodispatch.judge_task`) and the bridge (`admission.task_hold_refusal`: every heir, findings room and fix round) share, and the
     panel's card words (`kind`: a park kind, `ladder`, `rejected`, `carried`, `ready_unmerged`).
@@ -1196,8 +1230,11 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         # (a stage 0 whose approved head is gone is no carry: it is released here and gets a new room; the last stage waits on it)
         return "carried", ("room %s's stage-0 branch %s is approved and carried to the last stage: it is not merged on its own and gets no new room"
                            % (str(carried.get("_cid") or "?")[:8], carried.get("branch")))
-    ready = ready_unmerged(rows, project, task)
+    ready = ready_unmerged(rows, project, task, (root or "") if tip_check else "")   # `tip_check`: the dispatch decisions read the branch head; a listing of rows does not (one git call per row)
     if ready:
+        if not waits_for_merge(ready):
+            return READY, ("room %s's branch %s is green by the rig's own measurement of its head and not merged - it goes to review and merge, "
+                           "not to another room that would redo it" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
         return READY, ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
                                   "not another attempt" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
     park = (parks or {}).get(key)

@@ -229,3 +229,52 @@ def test_the_attempts_decision_counts_an_heirs_own_ladder_and_never_the_carried_
     assert attempts.lanes_run(heir) == [], "nothing of its own yet"
     own = dict(heir, model_ladder={"own": "strong", "lanes": ["strong"]}, model_failures={"strong": 1})
     assert attempts.lanes_run(own) == ["strong"], "its own ladder counts, the predecessor's code does not"
+
+
+def _heir_on_a_branch(rig, monkeypatch, lane, hold):
+    """The real `_hand_over` of a task WITH a branch (the heir's lane is switched only once its tree stands on the branch), the git side stubbed."""
+    import rigcore.handover as H
+    L, store = rig
+    store["rows"]["pred"] = task_row()
+    asked = []
+    monkeypatch.setattr(L, "paid_switch_hold", lambda cid, name, rows=None: asked.append((cid, name)) or hold)
+    monkeypatch.setattr(H._git, "task_home", lambda cid: "/home/heir")
+    monkeypatch.setattr(H._canvas, "oh_post", lambda *a, **k: {"stdout": "task/x"})
+    monkeypatch.setattr(H, "_resume_quietly", lambda *a, **k: None)
+    monkeypatch.setattr(H._dispatch, "start_conversation",
+                        lambda *a, **k: store["rows"].__setitem__("heir", {"created": "2026-10-17T23:43:42Z"}) or {"id": "heir"})
+    row = json.loads(json.dumps(store["rows"]["pred"]))
+    assert H._hand_over("", "pred", None, None, row, ["demo"], "task/x", "go", "%s", carry={}, heir_lane=lane) == "heir"
+    return asked, store
+
+
+def test_an_heir_is_not_moved_onto_a_paid_rung_the_run_budget_holds(rig, monkeypatch):
+    """4c: the heir's own `heir_lane` (not the record's next lane) is judged by `lanes.paid_switch_hold`; held, the heir stays on its starting lane."""
+    asked, store = _heir_on_a_branch(rig, monkeypatch, "last-chance", "run budget of $3.00 reached")
+    assert asked == [("heir", "last-chance")]
+    assert store["switches"] == []
+
+
+def test_an_heir_is_moved_onto_a_lane_nothing_holds(rig, monkeypatch):
+    asked, store = _heir_on_a_branch(rig, monkeypatch, "strong", "")
+    assert asked == [("heir", "strong")]
+    assert store["switches"] == [("heir", "strong")]
+
+
+@pytest.mark.parametrize("budget_on,switched", [(True, []), (False, [("heir", "last-chance")])])
+def test_a_failed_last_chance_note_holds_the_heirs_switch_only_with_a_budget(rig, monkeypatch, budget_on, switched):
+    """Round 5 (9): the heir's move onto the shared last-chance key is noted on its record before the switch - with a run budget. A note that cannot be
+    written (the record's write fails) holds the switch then (money not provably counted); with no budget nothing is noted and the switch goes as before (I10)."""
+    import rigcore.handover as H
+    L, store = rig
+    monkeypatch.setattr(H._admission, "budget_configured", lambda: budget_on)
+    kept = L._records.save_goal
+
+    def save(cid, row):
+        if cid == "heir" and row.get("model_switches"):
+            raise OSError("the record cannot be written")
+        return kept(cid, row)
+    monkeypatch.setattr(L._records, "save_goal", save)
+    _asked, store = _heir_on_a_branch(rig, monkeypatch, "last-chance", "")
+    assert store["switches"] == switched
+    assert not store["rows"]["heir"].get("model_switches")                       # I10: no entry written; with a budget the write failed

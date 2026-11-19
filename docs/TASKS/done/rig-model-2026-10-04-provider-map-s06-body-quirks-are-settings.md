@@ -1,13 +1,13 @@
 ---
 id: rig-model-2026-10-04-provider-map-s06-body-quirks-are-settings
+severity: critical
+priority: P0
 project: free-llm-studio
 source: measurement
-severity: normal
-status: proposed
+status: done
 depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates]
 evidence:
   - "docs/research/2026-10-04-provider-specific-code-audit.md rows 9-13: strip_thinking.py CACHE_KEY_PROVIDERS (f793579 (archive: «gateway: Mistral deployments get prompt_cache_key = room id (cache…»)), EMPTY_TURN_PROVIDERS (4d4508c (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»)), REASONING_PREAMBLE_FAMILIES (baaf2b2 (archive: «fix: nemotron's plain-text reasoning preamble leaked past…»))."
-priority: P2
 estimate_h: 4
 triage: "Name tuples still in strip_thinking.py:61,241,252,291 (provider/family names in code, violates policy) (2026-10-13)"
 ---
@@ -29,3 +29,11 @@ not name-keyed) and is listed in the adapter table for visibility.
 
 ## Rules for every slice
 - Tests run only in the 109/105 slots, never locally. Each slice deploys alone; the replacement deletes what it replaces.
+
+## Done 2026-11-10 (core 55a3e1e, live with core eafed4a)
+
+`strip_thinking.py` reads Mistral's two rules from the registry's `adapter.body` (`prompt_cache_key: room`, `empty_assistant_turn: fix`) and the
+preamble switch from the registry's `model_quirks` (`{"pattern": "nemotron", "strip": "preamble"}`), through `provider_map.body_rules` /
+`model_rules`; the two dead lane names left `AGENT_TIERS` (no live lane carries them). `grep -nE 'mistral|nemotron' strip_thinking.py` shows two
+docstring lines only. Core `tests/strip-thinking-reasoning-family.py` holds the three recorded cases and moves the adapter object to another
+provider (both rules follow it, no code change); the rig's registry-literal scan no longer lists the file.

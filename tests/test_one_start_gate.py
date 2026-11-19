@@ -206,7 +206,7 @@ def test_a_new_room_a_heir_and_a_reviewer_all_ask_and_only_a_task_is_queued(gate
     assert dispatch.start_conversation("x", "heir", projects=["p"], inherit_from="pred", needs_claim=False) is None
     assert dispatch.start_conversation("x", "review", projects=["p"], reviewer=True, needs_claim=False) is None
     assert queued == ["full"], "only a task is queued; a heir or a reviewer would be queued as a bogus task"
-    assert asked[1][0] == "t-pred" and {k: v for k, v in asked[1][1].items() if k != "cid"} == {"replaces": "pred", "reviewer": False, "owner": False} and asked[1][1]["cid"]
+    assert asked[1][0] == "t-pred" and {k: v for k, v in asked[1][1].items() if k != "cid"} == {"replaces": "pred", "reviewer": False, "owner": False, "lane": "", "budget_task": "t-pred", "serves": "pred"} and asked[1][1]["cid"]
     assert asked[2][1]["reviewer"] is True
 
 

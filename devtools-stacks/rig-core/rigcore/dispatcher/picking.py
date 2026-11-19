@@ -9,6 +9,16 @@ import time
 
 import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taxonomy as _taxonomy
+
+# The durable run record (F2, rigcore.common.runstate): written at the split commit points below, at the
+# same point the split's task files are committed - one commit per decision stays the rule. A release
+# installed without the module keeps splitting working (I10, its knob defaults to `off`).
+try:
+    import rigcore.common.runstate as _runstate
+except Exception:                                                    # noqa: BLE001 - a missing ledger is an absent feature, not a fault
+    _runstate = None
+
 import rigcore.dispatcher.eligibility as _eligibility
 import rigcore.dispatcher.explain as _explain
 import rigcore.dispatcher.knobs as _knobs
@@ -78,6 +88,11 @@ def pick_after_split(candidates, state, live, called=False):
         forced, extra, used, left = False, "", False, ""
         asked = _scouting._KIND.get((project, task), "")
         ladder = _taskstate.ladder_split_why(project, task, row)
+        if ladder and _taxonomy.is_read_only(_taskfile.parse(text)[0] if text.lstrip().startswith("---") else {}):
+            # a report-only task is one report and is never cut (the scout keeps it whole whatever `force_large` says): re-scouting it would dispatch the same
+            # room again and loop through the ladder for ever, so it is held for the owner with the reason
+            _explain.hold_task(project, task, "parked for the owner: a report-only task (writes: false) is not cut into stages, and %s" % ladder)
+            continue
         if _scouting.triage_ready() and _optional.rig_scout.is_bypass(text):
             asked = _optional.rig_scout.TRIAGE_BYPASS
         if ladder:
@@ -183,6 +198,10 @@ def pick_after_split(candidates, state, live, called=False):
         _explain.say_line("  split result: %s%s" % (status, (" - " + result["why"][:300]) if result.get("why") else ""))
         if status == "split":
             _explain.say_line("  stages: %s" % ", ".join(result["stages"]))
+            if _runstate is not None and _knobs.RUNS_MODE != "off" and result.get("commit"):
+                # the split's commit is the fact (F2): the parent's run record names its stages at this
+                # same point - a killed pass resumes at the first stage that is not yet a file in the tree
+                _runstate.note_split(project, task, result.get("stages") or [], text=text)
         sentence = _optional.rig_split.notice(result)
         if status == "refused":
             _explain.hold_task(project, task, refused_sentence(kept[task]), "split_refused")      # the rig's wait (`lifecycle.who_fixes`), never a person
@@ -296,6 +315,9 @@ def recut_parent(project, stage, parent, state, live, called, proof=None):
             _explain.tell("*rig-autodispatch: re-cut %s/%s.* Its stage %s %s; the parent is cut once more into %s (the open stages %s are retired)."
                           % (project, parent, stage, PROOF_WHY, ", ".join(result.get("stages") or []), ", ".join(result.get("retired") or []) or "-"),
                           kind="recut-%s" % parent, state=state, category="rooms", every_h=24 * 365, task=parent)
+            if _runstate is not None and _knobs.RUNS_MODE != "off" and result.get("commit"):
+                # the re-cut's commit is the fact (F2): the retired stages go to the run's history with it
+                _runstate.note_split(project, parent, result.get("stages") or [], text=parent_text, recut=True)
         return True
     if status in RECUT_FINAL:
         _parked.note_recut(_knobs.GOAL_DIR, project, parent, sig, stage, status, result.get("stages") or [], result.get("why") or "")
@@ -304,6 +326,8 @@ def recut_parent(project, stage, parent, state, live, called, proof=None):
         _explain.tell("*rig-autodispatch: re-cut %s/%s.* Its stage %s burned its rooms; the parent is cut once more into %s (the open stages %s are "
                       "retired)." % (project, parent, stage, ", ".join(result.get("stages") or []), ", ".join(result.get("retired") or []) or "-"),
                       kind="recut-%s" % parent, state=state, category="rooms", every_h=24 * 365, task=parent)
+        if _runstate is not None and _knobs.RUNS_MODE != "off" and result.get("commit"):
+            _runstate.note_split(project, parent, result.get("stages") or [], text=parent_text, recut=True)
     elif status in RECUT_FINAL:
         _explain.tell("*rig-autodispatch: %s/%s needs you.* Its stage %s burned its rooms and the re-cut of the parent did not work (%s): %s. The stage "
                       "is your card." % (project, parent, stage, status, str(result.get("why") or "")[:300]), urgent=True,
@@ -385,6 +409,14 @@ def pick_with_lane_gate(candidates, state, live, lane, called=False):
             return None, refused
         _key, project, row = picked
         task = row["id"]
+        # The run's budget (B2): `before_room` asks it for the tasks that go through it, but a `scout: skip` bypass, a task run whole, a task with stages
+        # and the splitter-off path never do - and every room this pick opens must have been asked. The answer is kept for the tick, so no read is made twice.
+        if _scouting.run_gate(project, task, os.path.join(_knobs.PROJECTS_ROOT, project)):
+            remaining = [c for c in remaining if c[2] is not row]
+            if not remaining:
+                break
+            _explain.say_line("trying the next eligible task (%d left)" % len(remaining))
+            continue
         task_lane, task_why = _laneread.dispatch_lane(project, task)
         why, kind = "", ""
         if not task_lane:

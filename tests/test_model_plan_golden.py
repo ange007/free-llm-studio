@@ -43,6 +43,7 @@ import coverage_report  # noqa: E402
 import modules  # noqa: E402
 FIXTURE = os.path.join(GOLDEN, "fixture")
 RUNNER = os.path.join(GOLDEN, "run_plan.py")
+WORLD_NOW = 1788791400.0    # run_plan.NOW, the closed world's frozen clock (run_plan is not imported: it patches time on import)
 EXPECTED = os.path.join(GOLDEN, "model_plan")
 UPDATE = bool(os.environ.get("MODEL_PLAN_GOLDEN_UPDATE"))
 _needs_symlinks = pytest.mark.skipif(sys.platform == "win32", reason="the release is a symlink swap: the gateway is Linux (see test_rigcore_install)")
@@ -97,6 +98,8 @@ def run_case(tmp_path, spend, args, extra=(), env_extra=None, installed_modules=
         shutil.copy(os.path.join(FIXTURE, name), os.path.join(root, "live", ".env" if name == "env.fixture" else name))
     for name in installed_modules:
         shutil.copy(os.path.join(conftest.GATEWAY_DIR, name), os.path.join(root, "live", name))
+    for name in os.listdir(os.path.join(root, "live")):   # a store's age is its mtime (the lane cards' checkedAt): the world's frozen clock, not the copy's
+        os.utime(os.path.join(root, "live", name), (WORLD_NOW, WORLD_NOW))
     before = _tree(root)
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "PYTHONIOENCODING": "utf-8", "HOME": root, "LC_ALL": "C.UTF-8"}
     env.update(env_extra or {})

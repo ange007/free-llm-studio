@@ -69,7 +69,7 @@ done < <(rows)
 # ---------------------------------------------------------------- 2. nothing is left out
 before=$failures
 declared="$(rows | cut -d"$TAB" -f1 | sort)"
-shipped="$(cd "$HERE" && find litellm lib systemd policy install -type f ! -name '*.pyc' ! -path '*/__pycache__/*' \
+shipped="$(cd "$HERE" && find litellm lib systemd policy install -type f ! -name '*.pyc' ! -name '*.bak-*' ! -path '*/__pycache__/*' \
            ! -name manifest.tsv | sort)"
 for file in $shipped; do
     grep -qxF "$file" <<<"$declared" || bad "$file ships in the tree and has no manifest row"

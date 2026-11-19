@@ -1,13 +1,13 @@
 ---
 id: rig-panel-2026-10-04-provider-map-s09-adapter-visible-in-the-panel
+severity: critical
+priority: P0
 project: free-llm-studio
 source: measurement
-severity: normal
 status: proposed
 depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates, rig-panel-2026-10-04-settings-s01-one-registry-and-one-store]
 evidence:
   - "docs/research/2026-10-04-provider-specific-code-audit.md row 41 and section 5: rigcore/gateway.py:53 guesses paid from the prefix (openrouter/ without :free, or mistral/), which is wrong for the free Mistral key; adapter keys must be visible in the panel."
-priority: P2
 estimate_h: 2.5
 triage: "rigcore/gateway.py:53 still guesses paid from `openrouter/`/`mistral/` prefix (policy violation); providers.html has no adapter chips (2026-10-13)"
 ---

@@ -235,6 +235,8 @@ def specs_of(cmd, files):
             out.append(args["spec"])
         elif step["tool"] == "run_suite" and _names_a_file(args.get("arg", "")):
             out.append(args["arg"])                       # a pack suite's file argument (flutter344 unit: test/x_test.dart)
+        elif step.get("spec_path"):
+            out.append(step["spec_path"])                 # a php check names its test file itself: found whether or not `files:` lists it
         elif args.get("filter"):
             out += [f for f in files if os.path.splitext(os.path.basename(f))[0] == args["filter"]]
     return list(dict.fromkeys(out))

@@ -8,6 +8,7 @@
 #                                                              the delta against the last record, the files that dropped; the record is /var/lib/rig-test-base/<sha>.coverage.json
 #   rig/slot-test mytask --baseline                           operator: rebuild the testmon baseline on the installed commit
 #   rig/slot-test mytask --tier3 [tests/tier3/test_x.py ...]   the panel's browser tests (headless Chromium, one worker); no files = all of tests/tier3
+#   rig/slot-test mytask <args> --local-if-busy                both CT 109 seats busy for 10 min (RIG_LOCAL_WAIT s) -> the capped rig/local-test on this laptop (WSL only; default off)
 #   rig/slot-test mytask --panel-smoke                         this tree's rig/panel-smoke against the LIVE panel (read-only): the operator's post-ship check
 # What is tested is your working tree: commit-less edits and new files included (a snapshot commit, never on your branch).
 # CT 109 holds one shared repository (/srv/rig-test.git); only the commits it does not have travel, as a small git bundle. The slot is
@@ -20,9 +21,34 @@ guard_flag=; [ "${1:-}" = --from-synced-tree ] && { guard_flag=--from-synced-tre
 bash "$(dirname "$0")/guard-committed" "$0" $guard_flag || exit 2
 slot=${1:?usage: rig/slot-test <slot> <test files | pytest args | --affected | --full | --tier3 | --panel-smoke>}; shift
 case $slot in *[!a-z0-9-]*) echo "slot: lowercase letters, digits and - only"; exit 2;; esac
+lib=0; rest=(); for a in "$@"; do [ "$a" = --local-if-busy ] && lib=1 || rest+=("$a"); done; set -- "${rest[@]}"
 [ $# -eq 0 ] && { echo "usage: rig/slot-test $slot <test files | pytest args | --affected | --full | --tier3 | --panel-smoke>   (the full suite is asked for by name)"; exit 2; }
 host=${RIG_HOST:-root@192.168.1.152}
 ssh=${RIG_SHIP_SSH:-ssh}
+
+# --local-if-busy (default off): both narrow seats of CT 109 taken for RIG_LOCAL_WAIT s (default 600) -> run rig/local-test (capped, on this
+# laptop, inside WSL) instead of queueing. Only for runs it supports (narrow files, --affected, --full); prints which one it chose.
+if [ $lib = 1 ]; then
+  case " $* " in
+    *" --tier3 "*|*" --panel-smoke "*|*" --baseline "*|*" --coverage "*|*tier3*|*e2e*|*playwright*) echo "slot-test: --local-if-busy: this run is server only; queueing on CT 109 as usual";;
+    *)
+      if ! { grep -qi microsoft /proc/version 2>/dev/null && [ -n "${WSL_DISTRO_NAME:-}" ]; }; then
+        echo "slot-test: --local-if-busy: not in WSL (local-test runs only there); queueing on CT 109 as usual"
+      else
+        waited=0; wait_max=${RIG_LOCAL_WAIT:-600}
+        while :; do
+          "$ssh" -o BatchMode=yes -o ConnectTimeout=10 "$host" "pct exec 109 -- bash -c 'for s in 1 2; do flock -n /run/pt-seat-\$s.lock true && exit 0; done; exit 1'" < /dev/null
+          st=$?
+          if [ $st -ne 1 ]; then echo "slot-test: chose CT 109 ($( [ $st -eq 0 ] && echo "a seat is free" || echo "seat state unknown, ssh $st"); waited ${waited}s)"; break; fi
+          if [ $waited -ge $wait_max ]; then
+            echo "slot-test: both CT 109 seats busy for ${waited}s: chose rig/local-test (this laptop, capped)"
+            exec bash "$(dirname "$0")/local-test" $guard_flag "$slot" "$@"
+          fi
+          sleep 30; waited=$((waited + 30))
+        done
+      fi;;
+  esac
+fi
 t() { [ -n "$RIG_TIMING" ] && echo "[t $(date +%S.%N | cut -c1-6)] $1"; return 0; }   # RIG_TIMING=1 shows where the seconds go
 t start
 pt="pct exec 109 -- python3 /root/pt.py"   # not pt.sh: other agents edit that file and the old tar protocol lives there

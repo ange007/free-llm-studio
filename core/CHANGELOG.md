@@ -3,6 +3,40 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-16 — the task-analysis door: what a task IS and how it should be executed
+
+A stateless decision engine behind the alias `task-analysis` (planner-written, pointing at `fast`, so a
+host without the callback degrades to a cheap completion, never a refusal). It scores five independent
+characteristics 1–5 (complexity, risk, scope, uncertainty, verifiability), decides decomposition, and
+returns a versioned document (`schema_version` 1.1): the strategy, the stages with the lane each wants,
+findings (each `observed` / `inferred` / `unknown` — absence of data is an `unknown`, never a claim about
+the project), `missing_information` questions, and the premium checkpoints. One implementation, three
+doors: the HTTP door (model name `task-analysis`), the `task-analysis` CLI, and the consumer's `analyze_task`
+MCP tool over the same document. `heuristic` (deterministic, zero model calls), `llm` (one bounded call of a
+configured small model, strict JSON, validated field by field), `auto` (the default: heuristic first, the
+classifier only when the reading needs interpretation — short-without-metadata counts).
+
+Measured 2026-11-16 on the reference gateway, `fast` lane, live proxy: the 9-task classifier benchmark
+(`tests/task-analysis-bench.py`) — `fast` 2.9 s mean, type agreement 0.89, score closeness 0.67, 0 fallbacks;
+`plan` 12.5 s, 1.00 / 0.67; `strong` 11.0 s, 1.00 / 0.75 but 5 of 9 calls fell back (unstable); `code`
+14.1 s, 1.00. The live door answers the architecture reference task in 1.2–1.7 s through the classifier
+(decomposition `required`, strategy `research_synthesis`, premium checkpoint on `synthesis` only); the
+Ukrainian-titled panel tasks read by the classifier carry the right signals (`localization`, `queue`,
+`hold reasons`). `tests/task-analysis-engine.py`: 24 scenarios, 131 assertions, offline, all green; the
+door, the CLI and the planner rows verified against a throwaway proxy on the gateway.
+
+* `litellm/task_analysis.py` (module → `/etc/litellm`): the engine — `analyze()`, the heuristic, the
+  classifier call (bounded input/output tokens, timeout, one retry for the codes a wait fixes), the merge
+  rules, the Policy Engine, `derive_findings`, the recursion tripwire, the alias door.
+* `litellm/task-analysis` (tool → `/usr/local/bin`): the CLI; exit 0 / 1 (refused) / 2 (usage).
+* `modelplan`: the planner writes the alias into `router_settings.model_group_alias` (before
+  `alias_fallbacks`, so the door gets `fast`'s chain like every client alias) and lists
+  `task_analysis.handler` in the callbacks; the alias is written only when `fast` is in the plan and never
+  shadows a real group named `task-analysis`. No lane's head, measurement or rating changes.
+* `install/manifest.tsv` rows (module, tool), `install/hooks.env.example` the `TASK_ANALYSIS_*` keys.
+* Docs: [docs/task-analysis.md](docs/task-analysis.md) (Ukrainian), contract section 1b.
+* Benchmark: `tests/local/task-analysis-bench.py` + `task-analysis-bench-lanes.py` (explicit, needs the network; not installed, run on the gateway host).
+
 ## 2026-11-11 — lane pools, the written lane order, the paid switch and a ceiling's reset have one owner each
 
 Measured 2026-11-10/11 on the reference gateway: the live policy holds `lanes:` and no `paid:` block, so the tools that read the raw block

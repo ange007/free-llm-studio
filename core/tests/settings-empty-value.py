@@ -111,7 +111,7 @@ def readers():
         base = os.path.join(ROOT, folder)
         for name in sorted(os.listdir(base)):
             path = os.path.join(base, name)
-            if not os.path.isfile(path) or name.endswith((".json", ".service", ".timer", ".tsv", ".md")):
+            if not os.path.isfile(path) or name.endswith((".json", ".service", ".timer", ".tsv", ".md")) or ".bak-" in name:   # `*.bak-*`: local, gitignored, never shipped
                 continue
             with open(path, encoding="utf-8", errors="replace") as handle:
                 source = handle.read()

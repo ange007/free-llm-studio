@@ -269,6 +269,33 @@ def task_sig_read(project, task):
         return ""
 
 
-__all__ = ["set_task_sig_reader", "task_sig_read", "set_on_conversation_gone", "on_conversation_gone", "set_transport", "get_transport",
+_assessment_knobs = None
+_assessment_say = None
+
+
+def set_assessment_host(knobs, say_line):
+    """The dispatcher registers what `rigcore.assessment` (a lower level) needs of it: its knobs module (`ASSESS_MODE`, `ASSESS_RETRY_H`,
+    `ASSESS_KEEP`, read at call time) and its `say_line` callable. Nothing registered -> the assessment is off and says nothing."""
+    global _assessment_knobs, _assessment_say
+    _assessment_knobs = knobs
+    _assessment_say = say_line
+
+
+def assessment_knob(name, default):
+    """One of the dispatcher's assessment knobs, or `default` when the dispatcher has registered none."""
+    return getattr(_assessment_knobs, name, default) if _assessment_knobs is not None else default
+
+
+def assessment_say(text):
+    """Say a line through the dispatcher's `say_line`; a no-op when none is registered or it fails (evidence only)."""
+    if _assessment_say is None:
+        return
+    try:
+        _assessment_say(text)
+    except Exception:                                            # noqa: BLE001
+        pass
+
+
+__all__ = ["set_assessment_host", "assessment_knob", "assessment_say", "set_task_sig_reader", "task_sig_read", "set_on_conversation_gone", "on_conversation_gone", "set_transport", "get_transport",
            "set_clean_round", "request_clean_round", "set_task_done", "task_done_why", "set_room_gate", "room_gate",
            "set_before_resume", "before_resume", "set_task_file_reader", "has_task_file_reader", "task_file_read"]

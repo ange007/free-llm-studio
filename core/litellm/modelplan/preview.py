@@ -7,6 +7,7 @@ import time
 import gateway_store
 import lane_policy
 import lane_roles
+import plan_gate
 import provider_map
 from gateway_store import lane_chain
 try:
@@ -64,6 +65,7 @@ def gather(run):
         return 1
     for lane in _lane_rules.default_lanes(pol, tiers):
         print("  lane %s: not in the policy - planned from the default (%s)" % (lane, json.dumps(_settings.DEFAULT_TIERS[lane], sort_keys=True)))
+    lane_roles.variant_tiers(pol, tiers)                          # the variants of a lane the defaults just added (`load_policy` did those of the policy's own)
     for lane, spec in tiers.items():
         _lane_rules.note_lane_modes(lane, spec)
     _state.TOOLS_OPTIONAL_TIERS.update(lane_roles.lanes_where(pol, "tools", False))     # a policy `roles:` entry may make one so too
@@ -436,13 +438,33 @@ def lead_block(item, name, tier, pol):
         return "rated %s, under the lane's floor %s" % ("none" if rating is None else "%.1f" % rating, (tier or {}).get("min_quality", "-"))
     why = _ordering.floor_reason(name, tier, [item], pol).split(": ", 1)[-1]
     return why if why != "free to lead" else "paid where paid only falls back, or local"     # the two `head_blocked` legs `floor_reason` does not word
+def foreign_group(lane, cfg):
+    """The sentence that says the planner will not write lane `lane`, or '' when it may: `cfg` already holds a group of that name some row of which the planner did not write.
+    The planner stamps `model_info.client` on every row `as_entry` makes (a hand-written alias gets only `price_class`, `stamp_price_class`), so a row without it is the owner's.
+    Said for a lane whose role needs image input (`vision`, an opt-in lane whose name a host may already use for a group of its own); the group is left untouched."""
+    own = [e for e in (cfg or {}).get("model_list") or [] if isinstance(e, dict) and plan_gate.lane_of(str(e.get("model_name") or "")) == lane]
+    if own and not all(isinstance(e.get("model_info"), dict) and "client" in e["model_info"] for e in own):
+        return ("lane %s was not written: the config already holds a group of that name that this tool did not write; it is left untouched. "
+                "Rename or remove your own group, then run again (docs/tiers.md, \"A lane named like a group of your own\")" % lane)
+    return ""
+
+
 def plan_lanes(run):
     """One chain per lane, busiest first, each said."""
     args, only = run.args, run.only
+    live = None
     HEADS_TAKEN, leads, models, ordered_tiers, plan, pol, prober, scorer, store, usage_now = run.inputs.heads_taken, run.plan.leads, run.pool.models, run.plan.ordered_tiers, run.plan.plan, run.inputs.pol, run.plan.prober, run.plan.scorer, run.plan.store, run.plan.usage_now
     for name, tier in ordered_tiers:
         if only and name not in only:
             continue
+        if _scoring.role(name, pol).get("needs_image"):
+            live = _stores.load_yaml(gateway_store.CONFIG) if live is None else live
+            sentence = foreign_group(name, live)
+            if sentence:
+                print("== %s\n   [!!] %s\n" % (name, sentence))
+                if args.write:
+                    _stores.notify_warn("model-plan: %s" % sentence, "lane-name-is-the-owners")
+                continue                                # not in `plan`: the write leaves the owner's rows exactly as they are
         want = (tier or {}).get("want", "quality")
         fit = len([m for m in models if _eligibility.eligible(m, tier, pol, name)])
         # the header goes first: chain_for explains its rejections as it goes, and those lines were
@@ -759,4 +781,4 @@ def check(run):
     print("  every tier has a head, and every deployment reads a key that exists; nothing was written")
     return 0
 
-__all__ = ['build_pool', 'check', 'dry_run', 'gather', 'lane_report', 'lead_block', 'plan_lanes', 'plan_marked', 'prepare_plan']
+__all__ = ['build_pool', 'check', 'dry_run', 'foreign_group', 'gather', 'lane_report', 'lead_block', 'plan_lanes', 'plan_marked', 'prepare_plan']

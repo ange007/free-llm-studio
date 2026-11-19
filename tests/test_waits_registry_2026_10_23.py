@@ -240,15 +240,18 @@ ALLOWED = (
     ("rigcore/admission.py", "H08", "keep", "GRANT_LOCK_WAIT_S PLACE_GRANT_S TASKLESS_GRANT_S"),
     ("rigcore/admission.py", "plumbing", "keep", "OWNER_QUEUE_TTL_S OWNER_FIRST_MAX_S"),     # a cache of the panel's owner-start queue, and the age after which a queued owner start stops holding the rig's own resumes
     ("rigcore/admission.py", "plumbing", "keep", "TASK_FILE_STATE_TTL_S"),    # polling budget: how old a task file read (hold and gate readers) may be
+    ("rigcore/admission.py", "plumbing", "keep", "PREFETCH_TIMEOUT_S"),    # the bound of the one shell call that reads a task family's files (a caller's deadline cuts it shorter); decides no work
     ("rigcore/admission.py", "plumbing", "keep", "TASK_VIEW_TTL_S"),    # a cache of a task file read through the canvas shell (the bridge has no tree)
     ("rigcore/audit/config.py", "F23", "keep", "WATCHER_STALE_S"),
     ("rigcore/audit/migrate.py", "plumbing", "keep", "EDIT_GRACE_S"),
     ("rigcore/canvas.py", "F31", "keep", "CONFIRM_WAIT_S"),
+    ("rigcore/budget.py", "plumbing", "keep", "HOST_ASK_CACHE_S HOST_ASK_FAIL_CACHE_S HOST_ASK_TIMEOUT_S HOST_LAST_ON_KEEP_S HOST_PROBE_FAIL_KEEP_S HOST_READ_DEADLINE_S READ_TIMEOUT_S ROUTE_MAX_DAYS SETTLE_GRACE_S SETTLE_REREAD_S SINCE_SKEW_S TOLD_EVERY_S"),   # the whole bounded spend read of a bridge-side question, the fail-closed log rate, the bridge's question to the panel (timeout, answer and failure cache, a failed ask kept across the host's processes, the panel's last definite "on" that a failed ask then means) and the spend-route read (timeout, clock skew, the log's retention); decide no work
     ("rigcore/canvas.py", "plumbing", "keep", "PAGE_TOLD_TTL_S ROOM_STEP_DOWN_S ROOM_STEP_TIMEOUT_S ROOM_STEP_TTL_S"),
     ("rigcore/panel/dash_rooms.py", "plumbing", "keep", "LIVE_TTL_S"),      # polling budget: how old a live room's steps and activity may be before they are asked again
     ("rigcore/panel/taskrows.py", "plumbing", "keep", "TASKS_TTL_S"),       # polling budget: the age `/api/tasks` may serve
     ("rigcore/records.py", "plumbing", "keep", "PLAN_COUNT_TTL_S PLAN_PATH_TTL_S"),   # polling budget: how often a plan's open items are counted, how long its path is kept (both shared by every process)
     ("rigcore/git.py", "plumbing", "keep", "BRANCH_HEAD_TTL_S BRANCH_LOAD_TTL_S HYGIENE_FILE_TTL_S"),    # polling budget: how old a branch head / a branch's commit count / a project's hygiene file read may be
+    ("rigcore/common/projectfacts.py", "plumbing", "keep", "FACTS_DEADLINE_S"),     # the time cap of one project-facts reading (a few git calls); a fact it cuts off is omitted, decides no work
     ("rigcore/common/diskcache.py", "plumbing", "keep", "PRUNE_AFTER_S"),             # polling budget: an entry of the shared cache folder nobody wrote in this long is deleted
     ("rigcore/review/independence.py", "plumbing", "keep", "SPEND_ROWS_TTL_S"),   # polling budget: a key alias's spend rows are read once per this
     ("rigcore/decide.py", "plumbing", "keep", "NOTE_GIVE_UP_S"),
@@ -294,7 +297,8 @@ ALLOWED = (
     ("rigcore/dispatcher/knobs.py", "D13", "keep", "FAILURE_RETRY_COOLOFF_MIN"),
     ("rigcore/dispatcher/knobs.py", "D14", "keep", "PROJECT_BACKOFF_CAP_H PROJECT_BACKOFF_STEPS_MIN"),
     ("rigcore/dispatcher/knobs.py", "D23", "keep", "SNAPSHOT_MAX_MIN"),
-    ("rigcore/dispatcher/knobs.py", "D19", "fold", "SPLIT_RETRY_H"),
+    ("rigcore/dispatcher/knobs.py", "D19", "fold", "SPLIT_RETRY_H ASSESS_RETRY_H"),   # ASSESS_RETRY_H: the same pattern, a door that did not answer is not asked again for this long
+    ("rigcore/dispatcher/knobs.py", "plumbing", "keep", "ASSESS_TIMEOUT_S LANE_REACT_REASK_H"),   # the client bound on the assessment forward (cut to the tick budget); how long a lane-react answer is kept before asking again; decide no work
     ("rigcore/dispatcher/knobs.py", "P13", "keep", "PLAN_START_S SCOUT_DEADLINE_S SPLIT_ALT_RESERVE_S SPLIT_DEADLINE_S TICK_BUDGET_S TICK_MARGIN_S UNIT_TIMEOUT_FALLBACK_S UNIT_TIMEOUT_S"),
     ("rigcore/dispatcher/knobs.py", "D01", "fold", "TASK_COOLOFF_SAME_RUNG_MIN TASK_REVIEW_WAIT_H"),
     ("rigcore/dispatcher/rooms.py", "H10", "fold", "RUNAWAY_HOURS STALE_IDLE_MIN"),
@@ -323,7 +327,7 @@ ALLOWED = (
     ("rigcore/preview.py", "M13", "keep", "PREVIEW_RETRY_BACKOFF_S"),
     ("rigcore/previewgc.py", "H20", "keep", "DEFAULT_HOURS"),
     ("rigcore/review/independence.py", "P14", "keep", "AUTHOR_SHARE_MIN FLOOR_POOL_MIN LANE_FLOORS_FRESH_S"),
-    ("rigcore/review/parkhold.py", "F33", "keep", "PARKED_SWEEP_SECONDS"),
+    ("rigcore/review/parkhold.py", "F33", "keep", "PARKED_SWEEP_SECONDS RESUME_SWEEP_SECONDS"),   # RESUME_SWEEP_SECONDS: how often the sweep that resumes rooms paused for an expired hold runs
     ("rigcore/review/routerating.py", "P14", "keep", "FRESH_HOURS"),
     ("rigcore/review/start.py", "V01", "fold", "REVIEW_RESTART_S"),
     ("rigcore/review/start.py", "V06", "keep", "SECOND_PENDING_MAX_S SECOND_RETRY_S"),

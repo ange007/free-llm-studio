@@ -6,17 +6,21 @@ goal-watch's redrive and queue. review-server asks the same rule for the panel's
 """
 import hashlib
 import os
+import re
+import secrets
 import shlex
 import threading
 import time
 
 from rigcore import canvas as _canvas
+from rigcore import gateway as _gateway
 import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.config as _config
 import rigcore.common.diskcache as _diskcache
 import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
 import rigcore.common.holds as _holds
+import rigcore.common.ladder as _ladder
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.loadgov as _loadgov
@@ -29,6 +33,11 @@ import rigcore.common.settings as _settings
 import rigcore.common.taskfile as _taskfile
 from rigcore import common as _common
 from rigcore import records as _records
+
+try:                                                         # the run budget (F4): an absent module is an absent gate (I10), as in the dispatcher
+    import rigcore.budget as _budget
+except Exception:                                            # noqa: BLE001
+    _budget = None
 
 PLACE_GRANT_S = 600          # a start just approved counts while the canvas still shows its room as not started
 TASKLESS_GRANT_S = 60        # ...but a start with no task name cannot be matched to its room, so it counts briefly
@@ -269,23 +278,95 @@ def task_file_state(project, task, fresh=False):
     return (got[0], got[1], got[2]) if got else (None, "", False)
 
 
+def task_text_any(project, task):
+    """The task file's text wherever it sits, docs/TASKS/ or done/ (`task_file_state` gives "" for a finished one): the run budget follows a finished stage's
+    `parent:` to its root, so a stage that is done still counts in its root's spend. "" when the file cannot be read."""
+    _fields, text, in_done = task_file_state(project, task)
+    if text or not in_done:
+        return text
+    got = _diskcache.disk_cached("taskfile:%s/%s" % (project, task), TASK_FILE_STATE_TTL_S, lambda: _read_task_file(project, task))
+    return str(got[3] if got and len(got) > 3 else "")
+
+
 def _read_task_file(project, task):
     """The canvas read behind `task_file_state`: `[fields, text, in_done]`, or None (not kept) when the shell could not be asked."""
     tasks = "%s/%s/docs/TASKS" % (_config.CANVAS_PROJECT_ROOT, project)
     one = shlex.quote(str(task) + ".md")
-    script = ('cd %s 2>/dev/null || exit 0; if [ -f done/%s ]; then echo @@IN-DONE@@; elif [ -f %s ]; then cat %s; fi'
-              % (shlex.quote(tasks), one, one, one))
+    script = ('cd %s 2>/dev/null || exit 0; if [ -f done/%s ]; then echo @@IN-DONE@@; head -c 200000 done/%s; elif [ -f %s ]; then cat %s; fi'
+              % (shlex.quote(tasks), one, one, one, one))
     try:
         out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 30})
     except Exception:                                            # noqa: BLE001
         return None                                              # the shell could not be asked: not kept
     if not out:
         return None
-    said = str(out.get("stdout") or "")
+    return _task_file_entry(str(out.get("stdout") or ""))
+
+
+def _task_file_entry(said):
+    """The `[fields, text, in_done(, finished text)]` entry one task file's shell output makes (`_read_task_file`, `prefetch_task_files`)."""
     if "@@IN-DONE@@" in said:
-        return [{}, "", True]
+        return [{}, "", True, said.split("@@IN-DONE@@", 1)[1].lstrip("\n")]      # the finished file's own text rides along: the run budget follows its `parent:`
     meta, _body = _taskfile.parse(said) if said.strip() else (None, "")
     return [(_taskfile.flat(meta) if meta is not None else None), said, False]      # a file that is not there is an answer too (kept)
+
+
+FAMILY_FILES_MAX = 41           # task files one prefetch reads: the root and `budget.FAMILY_MAX` stages
+PREFETCH_TIMEOUT_S = 30         # the shell call's own bound; a caller's deadline cuts it shorter
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def prefetch_task_files(project, names, deadline=None):
+    """Read the task files `names` of `project` in ONE canvas shell call and keep each in the cache `task_file_state` reads (`diskcache.keep`): the run budget's
+    family read (the root and its stages, one file each) otherwise costs one docker exec per file, and a large family never finished within the bridge's 2.5 s read
+    deadline. Names that are not plain file stems, and names the cache already holds fresh, are skipped; the call is bounded by `deadline` (an absolute time) and
+    nothing is asked past it. Each file's output is framed by markers carrying a fresh random nonce (a file's text cannot forge one) and closed by an end marker
+    with the read's exit code: a file whose end marker is missing (a cut answer) or whose read failed is not kept. A shell that cannot be asked keeps nothing
+    (the one-by-one reads then go on as before). Never raises."""
+    try:
+        names = [n for n in dict.fromkeys(str(x) for x in (names or ()) if x) if _SAFE_NAME.match(n)][:FAMILY_FILES_MAX]
+        names = [n for n in names if not _diskcache.held_fresh("taskfile:%s/%s" % (project, n), TASK_FILE_STATE_TTL_S)]
+        if len(names) < 2:
+            return
+        wait = float(PREFETCH_TIMEOUT_S)
+        if deadline is not None:
+            wait = min(wait, deadline - time.time())             # the fraction of a second left counts too: a floor to whole seconds skipped it
+            if wait <= 0:
+                return
+        timeout = max(1, int(wait))                              # the shell's own bound is whole seconds; the HTTP call below is cut at `wait` itself
+        nonce = "@@%s@@" % secrets.token_hex(12)
+        parts = ["cd %s 2>/dev/null || exit 0" % shlex.quote("%s/%s/docs/TASKS" % (_config.CANVAS_PROJECT_ROOT, project))]
+        for name in names:
+            one = shlex.quote(name + ".md")
+            parts.append("printf '%%s BEGIN %%s\\n' '%s' '%s'; if [ -f done/%s ]; then echo @@IN-DONE@@; head -c 200000 done/%s; elif [ -f %s ]; then cat %s; fi; "
+                         "printf '\\n%%s END %%s %%s\\n' '%s' '%s' \"$?\"" % (nonce, name, one, one, one, one, nonce, name))
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": "; ".join(parts), "timeout": timeout}, timeout=wait)
+        if not out:
+            return
+        for name, body in _framed_files(str(out.get("stdout") or ""), nonce, names):
+            _diskcache.keep("taskfile:%s/%s" % (project, name), _task_file_entry(body))
+    except Exception:                                            # noqa: BLE001 - the one-by-one reads stand
+        pass
+
+
+def _framed_files(said, nonce, names):
+    """`[(name, text)]` of the files `prefetch_task_files` framed in `said`: only a file whose BEGIN and END markers (with `nonce`) are both there, in order,
+    and whose END carries exit code 0. The newline the frame put before END is taken off."""
+    out = []
+    for name in names:
+        begin, end = "%s BEGIN %s\n" % (nonce, name), "\n%s END %s " % (nonce, name)
+        start = said.find(begin)
+        if start < 0:
+            continue
+        start += len(begin)
+        stop = said.find(end, start)
+        if stop < 0:
+            continue                                             # the answer was cut before this file ended: not kept
+        code = said[stop + len(end):].split("\n", 1)[0].strip()
+        if code != "0":
+            continue
+        out.append((name, said[start:stop]))
+    return out
 
 
 def task_sig_remote(project, task):
@@ -428,7 +509,7 @@ def parked_hold(projects, task, continuing=""):
     parks, rows = _parked.read_parks(_config.SNAP_DIR), _parked.load_rows(_config.SNAP_DIR)
 
     def held(cleared, sig=""):
-        got = _parked.owner_hold_detail(rows, parks, project, task, cleared, root=_config.CANVAS_PROJECT_ROOT, folder=_config.SNAP_DIR, sig=sig, write=False, continuing=continuing)
+        got = _parked.owner_hold_detail(rows, parks, project, task, cleared, root=_config.CANVAS_PROJECT_ROOT, folder=_config.SNAP_DIR, sig=sig, write=False, continuing=continuing, tip_check=True)
         return ("", "") if got[0] in NOT_A_PARK else got
     if not held(None)[0]:
         return "", ""
@@ -437,9 +518,206 @@ def parked_hold(projects, task, continuing=""):
     return held(cleared, _taskfile.brief_sig(text) if text else "")
 
 
-def may_start(projects, task, replaces="", reviewer=False, owner=False, grant=True, cid="", operator=False):
+def budget_configured():
+    """Whether a run budget is configured, as far as this process can know (`budget.configured`: the knob where rig.conf is readable, else the panel's word, else
+    the host's flag). False when the budget module is absent. Never raises."""
+    try:
+        return _budget is not None and bool(_budget.configured())
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
+def budget_surely_off():
+    """True only when this process KNOWS no run budget is set without asking anyone NOW: the module is absent, or `budget.known_off` - the configuration is
+    readable here and the knob is unset (the host), or, in the bridge, the panel's last kept word says off (or its last ask failed and the host's flag does
+    not say on). A bridge that has asked nothing yet does not know. A guard that skips the budget's reads in I10 asks this FIRST: no record, tag, lane or
+    panel is read when it is True."""
+    try:
+        return _budget is None or bool(_budget.known_off())
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
+def budget_hold(projects, task, lane_free=None, paid=False, readonly=False, next_lane="", task_known_none=False):
+    """The run budget's answer, wherever this process runs: where the budget's configuration is readable (the host, a test) `budget_hold_local`; in
+    the bridge container, which has no `/etc/rig.conf`, runs dir or spend token, the HOST's answer (`budget.ask_host`: the panel runs the same
+    `budget.admit_run`), and a host that does not answer holds a PAID move only. `lane_free` is local-only; a caller that passes it says `paid=True`.
+
+    With no budget configured: "" (I10) - the panel's own answer says so for a task it is asked about, `budget_configured` for the rest. With one, a PAID move is
+    held when it cannot be put against a run: no task named and the room's task not KNOWN to be none (`task_known_none`, `room_task_subject`: an owner's chat is
+    no run's money - an unreadable record is not known) - `NO_TASK`; a task with no project to read its run under - `NO_PROJECT`. Never raises."""
+    try:
+        if _budget is None:
+            return ""
+        project = next((p for p in (projects or []) if p), "")
+        if task and project and not _budget.reads_locally():
+            # the bridge: the panel is asked whatever the host's flag says, and its answer carries whether a budget is set at all (`budget_on`)
+            asked, hold, why = _budget.ask_host(project, task, next_lane=next_lane, paid=paid, readonly=readonly)
+            if asked:
+                return why if hold else ""
+            if paid and _budget.bridge_knows_budget_on():          # no panel to ask and no local read, and the host's flag says a budget is set: money that cannot be judged is not a yes
+                _budget._say_budget_once("nochannel", "the run budget cannot be asked (this process has no panel and does not read the budget): a paid move is held")
+                return NO_CHANNEL
+            return ""
+        if not budget_configured():
+            return ""                                            # I10: no budget, no hold, nothing read
+        if not task:
+            return NO_TASK if paid and not task_known_none else ""
+        if not project:
+            return NO_PROJECT if paid else ""
+        return budget_hold_local(projects, task, lane_free=lane_free, paid=paid, readonly=readonly, lane=next_lane)
+    except Exception as error:                                   # noqa: BLE001 - the budget is evidence, not the door; but a paid move is not made blind
+        return unjudged_hold(error, paid=paid or lane_free is not None)
+
+
+NO_CHANNEL = "the run budget cannot be judged here (no panel to ask, no budget configuration to read); a paid move is not made blind"
+NO_TASK = "the run budget is set and the task of this paid move is not known; it is not made blind"
+NO_PROJECT = "the run budget is set and the project of this paid move is not known, so its run cannot be read; it is not made blind"
+
+
+def _room_tags(cid):
+    """Room `cid`'s canvas tags, None when the canvas could not be asked or answered no room (a `null`: unknown, never "no tags")."""
+    try:
+        conv = _canvas.oh_get("/conversations/" + str(cid))
+    except Exception:                                            # noqa: BLE001
+        return None
+    return dict(conv.get("tags") or {}) if isinstance(conv, dict) else None
+
+
+def room_task_subject(cid, row=None, tags=None):
+    """`(task, projects)`: what the run budget puts a move of the EXISTING room `cid` against. `task` is the task the room's run pays from - its goal record's,
+    else the nearest room it continues (`records.room_lineage`), else its canvas `task` tag (`tags` when the caller has them, else read: a panel-dispatched room
+    has no record file by design, and `records.recall_goal` gives None inside its tag-retry window); "" when the rig KNOWS the room has none (its record and
+    every record of its lineage are read, and its tags are read and name none: an owner's chat); None when it cannot tell (a record or a lineage record that
+    cannot be read, tags that cannot be read). `projects` from the record, else the tags. Never raises (None, [] on a failure)."""
+    try:
+        cid = str(cid or "")
+        if not (isinstance(row, dict) and row):
+            row = _records.recall_goal(cid) if cid else None
+        readable = isinstance(row, dict) and bool(row)
+        task, gap, projects = "", False, []
+        if readable:
+            for _here, record in _records.room_lineage(cid, row):
+                if not record:
+                    gap = True                                   # a room it continues has no record to read: its task is not known to be none
+                    continue
+                task = str(record.get("task") or "").strip()
+                if task:
+                    break
+            projects = list(_records.row_projects(row)) + [str(row.get("project") or "")]
+        projects = [p for p in projects if p]
+        if not task or not projects:
+            if tags is None and cid:
+                tags = _room_tags(cid)
+            if isinstance(tags, dict):
+                task = task or str(tags.get("task") or "").strip()
+                projects = projects or [p.strip() for p in str(tags.get("projects") or tags.get("project") or "").split(",") if p.strip()]
+        projects = list(dict.fromkeys(projects))
+        if task:
+            return task, projects
+        return ("" if readable and not gap and isinstance(tags, dict) else None), projects
+    except Exception:                                            # noqa: BLE001 - not proven none is unknown
+        return None, []
+
+
+def room_budget_hold(cid, lane="", row=None, tags=None):
+    """The run budget's word on a PAID move of the existing room `cid` (a lane switch onto `lane`): `budget_hold` against the room's task and projects
+    (`room_task_subject`). No budget configured: "" (I10). A room whose task is KNOWN to be none is not held; one whose task cannot be told is (`NO_TASK`), and so
+    is one whose project cannot be told (`NO_PROJECT`). Never raises."""
+    try:
+        if budget_surely_off():
+            return ""
+        task, projects = room_task_subject(cid, row, tags)
+        if task == "":
+            return ""                                            # known to be none (an owner's chat): no run's money
+        return budget_hold(projects, task or "", lane_free=lambda _lane: False, paid=True, next_lane=str(lane or ""))
+    except Exception as error:                                   # noqa: BLE001
+        return unjudged_hold(error, paid=True)
+
+
+def room_task_known_none(cid, row=None, tags=None):
+    """True only when the rig KNOWS room `cid` has no task (`room_task_subject` says ""). A record, a lineage record or tags that cannot be read are "not known":
+    the budget holds a paid move for it. Never raises."""
+    return room_task_subject(cid, row, tags)[0] == ""
+
+
+def unjudged_hold(error, paid=True):
+    """The sentence that holds a PAID move whose budget check raised (a free move goes on: ""). With no budget configured as far as this process can know
+    (`budget_configured`), nothing is held either (I10). Said once per `budget.TOLD_EVERY_S`. Never raises."""
+    try:
+        if not paid:
+            return ""
+        if not budget_configured():
+            return ""                                            # the budget is off here, or off as far as the panel or the host's flag told this process (I10)
+        _budget._say_budget_once("failure", "the run budget check failed (%s): a paid move is held" % (error.__class__.__name__ if isinstance(error, BaseException) else str(error)[:80]))
+        return "the run budget could not be judged (%s); a paid move is not made blind" % (error.__class__.__name__ if isinstance(error, BaseException) else str(error)[:80])
+    except Exception:                                            # noqa: BLE001
+        return ""
+
+
+def lane_proven_free(lane):
+    """True only when the gateway lists `lane` and every deployment behind it is free (`ladder.lane_is_free`); an unnamed lane or a gateway that cannot be
+    read is not proven free."""
+    try:
+        return bool(lane) and bool(_ladder.lane_is_free(_gateway.litellm_tiers(max_age=60.0), lane))
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
+def lane_of_room(cid="", conv=None):
+    """The lane room `cid` is on now (the canvas's `agent.llm.model`, base name), "" when it cannot be read. `conv` is the conversation when the caller has it."""
+    try:
+        if conv is None:
+            conv = _canvas.oh_get("/conversations/" + str(cid)) or {}
+        return str((((conv.get("agent") or {}).get("llm") or {}).get("model")) or "").split("/")[-1]
+    except Exception:                                            # noqa: BLE001
+        return ""
+
+
+def budget_hold_local(projects, task, lane_free=None, paid=False, readonly=False, lane=""):
+    """The run budget's answer for a start on `task` (B2): a sentence when no room may open on it now, else "". The same `budget.admit_run` the dispatcher asks
+    before its own rooms, so a heir, a fix round, a resume or a queued start never opens a room the budget would have held: the run record is started
+    here when none exists, the ledger is read, a run at the ceiling is parked, and a read that did not stand holds a PAID next rung (`ladder.lane_is_free`
+    over the gateway's own rows; a lane it cannot tell is paid; `lane_free` overrides the question, e.g. `lambda lane: False` for a rung already known to be
+    paid - `lanes.paid_switch_hold`). Unset budget: "" and nothing read (I10). Never raises."""
+    try:
+        deadline = time.time() + _budget.HOST_READ_DEADLINE_S if _budget is not None else None     # the bridge gives up on the panel after 3 s: it starts BEFORE the task file, the rows and the scope are read
+        project = next((p for p in (projects or []) if p), "")
+        if _budget is None or not project or not _budget.is_on():
+            return ""
+        if not task:
+            return NO_TASK if paid else ""
+        _fields, text, in_done = task_file_state(project, task)
+        if in_done:
+            return ""
+        if not text:
+            # a task file that cannot be read says nothing about its run: a move onto a rung known to be PAID is held (money that cannot be
+            # read is not a yes, B3); any other start keeps today's behaviour
+            return "the run budget is set and the task file could not be read; a paid rung is not taken blind" if paid else ""
+        def read_task(proj, name):                                # the budget is per ROOT task: the parent chain's files, read through the canvas shell
+            return task_text_any(proj, name)                      # a finished stage's own file too: its `parent:` leads to the root
+        run_rows = _parked.load_rows(_config.SNAP_DIR)
+        stem = re.split(r"-s\d+(?=-|$)", str(task))[0]               # the family's root, as the splitter names its stages
+        prefetch_task_files(project, [task, stem] + sorted({str(r.get("task") or "") for r in run_rows
+                                                            if str(project) in _budget._ledger_projects_of(r) and _budget._stage_of(stem, str(r.get("task") or ""))}),
+                            deadline=deadline)
+        hold, why = _budget.admit_run(project, task, run_rows, text=text, readonly=readonly,
+                                      lane_free=lane_free or lane_proven_free, read_task=read_task, lane=str(lane or ""),
+                                      deadline=deadline, margin_s=0, records_dir=_config.SNAP_DIR)
+        return str(why or "the run budget holds this task") if hold else ""
+    except Exception as error:                                   # noqa: BLE001 - the budget is evidence, not the door; but a paid move is not made blind
+        return unjudged_hold(error, paid=paid or not lane_proven_free(lane))
+
+
+def may_start(projects, task, replaces="", reviewer=False, owner=False, grant=True, cid="", operator=False, lane="", budget_task="", serves="", task_known_none=False):
     """(ok, why): may a room on `task` start or resume in `projects` now? THE bridge-side gate: it asks
     `places.admit` against `rooms.max_running`, `rooms.count_reviewers` and the project's own limit.
+
+    `budget_task` is the task whose run pays for the room, when it is not `task` (a reviewer or resolver is no task of its own for the places, but its calls
+    are the reviewed room's task's money: `dispatch` passes it).
+
+    `serves` is the room a reviewer or resolver serves, `task_known_none` says the caller already KNOWS the room has no task (`room_task_known_none`): with no task
+    named, a paid move is held only when the task is merely not known (an unreadable record), never for a room whose task is known to be none (owner rule).
 
     `replaces` is the room this one continues (see `places`), `reviewer` marks a reviewer/helper room, `owner` the
     owner's explicit second room on a held task. `grant` keeps the approval for PLACE_GRANT_S, because the canvas shows
@@ -462,6 +740,26 @@ def may_start(projects, task, replaces="", reviewer=False, owner=False, grant=Tr
         held_kind, held_why = parked_hold(wanted, task, replaces)
         if held_kind:
             return False, held_why
+    if not (owner or operator):                                  # the run's budget, for every room of the rig's own; a read-only question asks it too, but writes nothing
+        # the lane the room starts or resumes on decides whether this is a PAID move: the one it is asked to start on, else the room it continues
+        # (a resume stays where it is). A reviewer is gated only on a paid lane (its calls are the run's money too); an unreadable lane of a
+        # continuation is not proven free.
+        lane = str(lane or "") or (lane_of_room(replaces) if replaces else "")
+        paid = (not lane_proven_free(lane)) if lane else bool(replaces)
+        if paid or not reviewer:
+            budget_for, budget_projects, none_known = str(budget_task or task or ""), wanted, bool(task_known_none)
+            if not budget_for and not none_known and paid and not budget_surely_off():     # known off (I10): no record, tag or panel is read for it
+                # no task named: the room it continues or serves says whose run pays (a fix round of an heir whose own record lacks `task`), or that it is none's
+                room = str(replaces or serves or "")
+                if room:
+                    found, room_projects = room_task_subject(room)
+                    budget_for, none_known = str(found or ""), found == ""
+                    budget_projects = wanted or room_projects
+                else:
+                    none_known = True                            # a new room with no task named anywhere (an owner's chat): no run's money
+            over_why = budget_hold(budget_projects, budget_for, readonly=not grant, paid=paid, next_lane=lane, task_known_none=none_known)
+            if over_why:
+                return False, over_why
     try:
         # the canvas and the waiting rounds (a probe each) are read before any lock is taken
         snapshot = (_canvas_rows(), _records.project_policy_all(), [] if (replaces or reviewer or owner) else rounds_waiting())
@@ -534,13 +832,22 @@ def may_resume(cid, owner=False, grant=True, operator=False):
     if not operator and _loadgov.governor_holds_room(cid):
         return False, _i18n.t("admission.load_held")
     tags = conv.get("tags") or {}
-    row = _records.recall_goal(cid) or {}
+    read = _records.recall_goal(cid)
+    row = read or {}
     may, why = _hooks.room_gate(cid, row, tags, operator=operator)    # the card is open, the tree is there (rigcore.gate.tree)
     if not may:
         return False, why
     projects = _records.row_projects(row) or [p for p in str(tags.get("projects") or tags.get("project") or "").split(",") if p]
-    ok, why = may_start(projects, str(row.get("task") or tags.get("task") or ""), replaces=cid,
-                        reviewer=bool(tags.get("reviewof")), owner=owner, grant=grant, operator=operator)
+    # the task of an heir, a fix round or a reviewer is read along the rooms it continues too (`room_task_subject`); a room whose record is read and names none
+    # anywhere, and whose tags name none, is a room of no run - one whose record cannot be read is not known to be one
+    task = str(row.get("task") or tags.get("task") or "")
+    budget_task, none_known = "", False
+    if not task and not budget_surely_off():
+        found, _projects = room_task_subject(cid, read, tags)
+        budget_task, none_known = str(found or ""), found == ""
+    ok, why = may_start(projects, task, replaces=cid, budget_task=budget_task,
+                        reviewer=bool(tags.get("reviewof")), owner=owner, grant=grant, operator=operator, lane=lane_of_room(conv=conv),
+                        task_known_none=none_known)
     if ok and operator and grant:
         _records.clear_operator_stop(cid)
     return ok, why

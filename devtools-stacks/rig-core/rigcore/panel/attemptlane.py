@@ -6,6 +6,7 @@ Moved out of `devtools-stacks/host-scripts/review-server` by `rig/rigcore-move` 
 
 import os
 
+import rigcore.common.attempts as _attempts
 import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
 import rigcore.common.parked as _parked
@@ -136,6 +137,8 @@ def attempt_lane(project, task, task_path):
         if found.get("lane") and found["lane"] in usable and not raised:
             # never the same lane as the room that failed: the evidence names the stronger one, and the brief carries the findings (`carried_findings`)
             raised, raised_why = found["lane"], found["why"]
+            if found.get("rule") == _attempts.SAME_END:
+                _legacy_panel.note_action("loop guard: identical red twice - one rung up", "%s/%s" % (project, task), "%s -> %s" % (found["why"][:160], raised))
     except Exception as error:                                     # noqa: BLE001 - the task file's rung stands
         return lane, "%s (earlier rooms' rung not read: %s)" % (why, str(error)[:80])
     return (raised, raised_why) if raised else (lane, why)

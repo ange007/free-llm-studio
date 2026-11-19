@@ -29,6 +29,17 @@ def wrong_modality(item, tier_name):
     return any(name.endswith(mark) or (mark + ":") in name or (mark + "-") in name for mark in marks)
 
 
+def states_image_input(item):
+    """True only when the row's carried `input_modalities` (a list, `capability_carry`) include `image`. A row that states none, or a malformed value, is False: fail-closed."""
+    found = item.get("input_modalities")
+    return isinstance(found, (list, tuple)) and "image" in {str(x).lower() for x in found}
+
+
+def lacks_image_input(item, tier_name, pol=None):
+    """True when lane `tier_name` needs image input (role `needs_image`) and the row does not state it."""
+    return bool(_scoring.role(tier_name, pol).get("needs_image")) and not states_image_input(item)
+
+
 def is_fim_only(item):
     """True for a completion-only fill-in-the-middle model, by the name it is catalogued under."""
     return bool(_settings.FIM_MARK_RE.search(str(item.get("id") or "")))
@@ -53,6 +64,8 @@ def denied(item, tier_name, pol):
         return "the last probe was refused: HTTP %s - %s" % (code, why)
     if wrong_modality(item, tier_name):
         return "another modality by the route's name — an agentic tier needs text and tool calls"
+    if lacks_image_input(item, tier_name, pol):
+        return "the lane needs image input and this model's catalogue row does not state it (unknown modalities are refused)"
     if is_fim_only(item):
         return ("a FIM-only completion model — no lane this file plans is a chat lane it can hold; "
                 "the snippet/FIM lane is hand-written in config.yaml, never generated here")
@@ -388,10 +401,21 @@ def capability_barred(item, name, pol):
 
 def lane_pool(name, models, pol):
     """The rows lane `name` may draw on at all. Paid ROWS (`quota.row_paid`: a paid account's row above price class free) only on a lane whose role lets paid stand (`paid: any | tail`): a
-    subscription's shared budget must not be spent on streaming work (see the comment in main)."""
-    paid = _quota.paid_accounts(pol) if _scoring.role(name, pol)["paid"] == "no" else None
+    subscription's shared budget must not be spent on streaming work (see the comment in main).
+
+    Two roles state the price of a row itself, not of its account: `strict_free` (a `<lane>-free` variant) keeps ONLY rows of price class `free`, so a row of an account that is
+    not paid but whose class is `unknown`, `priced` or `included` - which the `paid: no` filter above lets through - is out; `paid: only` (a `<lane>-paid` variant) keeps ONLY the
+    rows that are not free."""
+    spec = _scoring.role(name, pol)
+    if spec.get("needs_image"):
+        models = [m for m in models if states_image_input(m)]       # image input is a hard filter on the pool, before any price rule below
+    if spec.get("strict_free"):
+        return [m for m in models if _quota.row_price_class(m, pol) == "free"]
+    if spec["paid"] == "only":
+        return [m for m in models if _quota.row_price_class(m, pol) != "free"]
+    paid = _quota.paid_accounts(pol) if spec["paid"] == "no" else None
     if paid:
         return [m for m in models if not _quota.row_paid(m, pol, paid)]
     return list(models)
 
-__all__ = ['absent_providers', 'capability_barred', 'denied', 'eligible', 'is_fim_only', 'lane_pool', 'over_request_cap', 'size_evidence_applies', 'tools_direct_shown', 'tools_shown', 'unfit_reason', 'why_not_in_lane', 'wrong_modality']
+__all__ = ['absent_providers', 'capability_barred', 'denied', 'eligible', 'is_fim_only', 'lacks_image_input', 'lane_pool', 'over_request_cap', 'size_evidence_applies', 'states_image_input', 'tools_direct_shown', 'tools_shown', 'unfit_reason', 'why_not_in_lane', 'wrong_modality']

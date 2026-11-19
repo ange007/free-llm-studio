@@ -1,9 +1,9 @@
 ---
 id: free-llm-2026-11-08-a-checkout-left-behind-by-its-base-catches-up
+severity: critical
+priority: P0
 project: free-llm-studio
 status: proposed
-priority: P2
-severity: major
 source: measurement
 estimate_h: 3
 files: devtools-stacks/rig-core/rigcore/dispatcher/eligibility.py, devtools-stacks/rig-core/rigcore/common/basebranch.py, tests/test_a_stale_checkout_catches_up_2026_11_08.py

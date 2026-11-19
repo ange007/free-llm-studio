@@ -109,8 +109,13 @@ def resume_once(cid, row, kind, now=None):
         return "waits for a lane to be resumed once (%s)" % str(why)[:120]
     lane = _lanes.lane_now(cid)
     to = next_link(lane, _lanes.tier_chain(lane)) if lane else ""
-    if to and to != lane and not _lanes.switch_and_verify(cid, to):
-        to = lane                                                # the switch did not stick: resumed on the link it had
+    if to and to != lane:
+        held = _lanes.paid_switch_hold(cid, to)
+        if held:                                                 # the next link may be a paid rung: the run's budget decides first (4c); the room resumes where it is
+            _common.log("no finish:", "%s: not moved to %s - %s" % (str(cid)[:8], to, held))
+            to = lane
+        elif not _lanes.switch_and_verify(cid, to):
+            to = lane                                            # the switch did not stick: resumed on the link it had
     what = {MESSAGE: "your last message called no tool and did not finish", IDLE_BRIEF: "you stopped right after the brief"}.get(kind, kind)
     try:
         _canvas.send_message(cid, _i18n.tr("nofinish_resume", what))

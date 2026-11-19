@@ -63,6 +63,9 @@
      "condense-fb3",
      "condense-fb5"
     ],
+    "interactive": [
+     "interactive"
+    ],
     "lead": [
      "lead-fb7"
     ],
@@ -91,8 +94,14 @@
     "bulk": [
      "bulk-fb1"
     ],
+    "bulk-free": [
+     "bulk-free-fb3"
+    ],
     "fast": [
      "fast-fb1"
+    ],
+    "fast-free": [
+     "fast-free-fb3"
     ]
    },
    "why_none": null
@@ -125,11 +134,17 @@
     "bulk": [
      "bulk-fb3"
     ],
+    "bulk-free": [
+     "bulk-free-fb1"
+    ],
     "condense": [
      "condense-fb1"
     ],
     "fast": [
      "fast-fb3"
+    ],
+    "fast-free": [
+     "fast-free-fb1"
     ]
    },
    "why_none": null
@@ -161,9 +176,18 @@
      "bulk-fb4",
      "bulk-fb5"
     ],
+    "bulk-free": [
+     "bulk-free"
+    ],
     "code": [
      "code",
      "code-fb4"
+    ],
+    "code-free": [
+     "code-free",
+     "code-free-fb2",
+     "code-free-fb4",
+     "code-free-fb5"
     ],
     "condense": [
      "condense",
@@ -174,11 +198,15 @@
      "fast-fb2",
      "fast-fb4"
     ],
+    "fast-free": [
+     "fast-free"
+    ],
     "interactive": [
      "interactive",
-     "interactive-fb2",
-     "interactive-fb4",
-     "interactive-fb5"
+     "interactive-fb1",
+     "interactive-fb3",
+     "interactive-fb5",
+     "interactive-fb6"
     ],
     "lead": [
      "lead-fb6"
@@ -188,14 +216,34 @@
      "plan-fb1",
      "plan-fb3"
     ],
+    "plan-free": [
+     "plan-free",
+     "plan-free-fb2",
+     "plan-free-fb3",
+     "plan-free-fb4"
+    ],
     "reasoning": [
      "reasoning",
      "reasoning-fb1",
      "reasoning-fb3"
     ],
+    "reasoning-free": [
+     "reasoning-free",
+     "reasoning-free-fb2",
+     "reasoning-free-fb3",
+     "reasoning-free-fb4",
+     "reasoning-free-fb5"
+    ],
     "review": [
      "review-fb1",
      "review-fb4"
+    ],
+    "review-free": [
+     "review-free",
+     "review-free-fb2",
+     "review-free-fb3",
+     "review-free-fb4",
+     "review-free-fb5"
     ],
     "review-static": [
      "review-static",
@@ -205,6 +253,11 @@
      "strong",
      "strong-fb2",
      "strong-fb4"
+    ],
+    "strong-free": [
+     "strong-free",
+     "strong-free-fb2",
+     "strong-free-fb4"
     ]
    },
    "why_none": null
@@ -221,8 +274,14 @@
     "bulk": [
      "bulk-fb6"
     ],
+    "bulk-free": [
+     "bulk-free-fb4"
+    ],
     "fast": [
      "fast-fb5"
+    ],
+    "fast-free": [
+     "fast-free-fb4"
     ]
    },
    "why_none": null
@@ -254,26 +313,48 @@
     "bulk": [
      "bulk-fb2"
     ],
+    "bulk-free": [
+     "bulk-free-fb2"
+    ],
     "code": [
      "code",
      "code-fb1"
     ],
+    "code-free": [
+     "code-free",
+     "code-free-fb1",
+     "code-free-fb3"
+    ],
     "condense": [
      "condense-fb4"
     ],
+    "fast-free": [
+     "fast-free-fb2"
+    ],
     "interactive": [
-     "interactive",
-     "interactive-fb1",
-     "interactive-fb3"
+     "interactive-fb2",
+     "interactive-fb4"
     ],
     "plan": [
      "plan-fb2"
     ],
+    "plan-free": [
+     "plan-free",
+     "plan-free-fb1"
+    ],
     "reasoning": [
      "reasoning-fb2"
     ],
+    "reasoning-free": [
+     "reasoning-free",
+     "reasoning-free-fb1"
+    ],
     "review": [
      "review-fb3"
+    ],
+    "review-free": [
+     "review-free",
+     "review-free-fb1"
     ],
     "review-static": [
      "review-static-fb4",
@@ -284,6 +365,12 @@
      "strong-fb1",
      "strong-fb3",
      "strong-fb5"
+    ],
+    "strong-free": [
+     "strong-free",
+     "strong-free-fb1",
+     "strong-free-fb3",
+     "strong-free-fb5"
     ]
    },
    "why_none": null

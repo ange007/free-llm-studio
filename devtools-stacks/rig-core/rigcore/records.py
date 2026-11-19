@@ -567,6 +567,53 @@ def peek_goal(cid, snap_dir=None):
     return row if status == "ok" else None
 
 
+def discard_unstarted_goal(cid):
+    """Remove the record of a room that was dropped before its first model call (`dispatch.drop_unstarted_room`: no key could be minted for it). Its
+    lineage was written before the create; a room that never ran is no room of any run, and a record left behind would read as a keyless room. Called only
+    once the canvas confirmed the room's delete; under the record's lock (`goal_lock`), so no writer puts it back half-way."""
+    with goal_lock(cid):
+        _fs.discard(goal_path(cid))
+
+
+def close_unstarted_goal(cid, why):
+    """Mark closed the record of a room that was refused before its first model call and that the canvas did not confirm deleted
+    (`dispatch.drop_unstarted_room`): it may still exist there, idle - nothing resumes a closed room (`places.ended_reason`), and its record stays for the
+    ledger to see. Under `goal_lock` (`update_goal`). Never makes a canvas call (`light`)."""
+    now = time.time()
+    return update_goal(cid, lambda row: row.update({"closed": "true", "closed_at": now, "unstarted": str(why or "")[:200]}) or row, light=True)
+
+
+def move_unstarted_goal(old, new):
+    """The record written under `old` before a create (the lineage, `dispatch.start_conversation`) moved to `new`, the id the canvas created the room under (a
+    native-tree create retried under a fresh id, `dispatch._create_room`): merged into `new` (a field already written there wins), then `old` discarded - under
+    both records' locks. The row as written under `new`, None when there was nothing to move or the write failed. Never makes a canvas call."""
+    if not old or not new or str(old) == str(new):
+        return None
+    try:
+        return _move_unstarted_goal(old, new)
+    except TimeoutError as error:                                  # the old record's lock was not had: it is the lineage this same call just wrote, no other writer holds it
+        _common.log("goal:", "%s: the record lock was not had (%s), moving without it" % (str(old)[:8], str(error)[:80]))
+    except Exception as error:                                     # noqa: BLE001 - a move that failed never aborts the start that called it
+        _common.log("goal:", "%s: the record was not moved: %s" % (str(old)[:8], str(error)[:120]))
+        return None
+    try:
+        return _move_unstarted_goal(old, new, locked=False)
+    except Exception as error:                                     # noqa: BLE001
+        _common.log("goal:", "%s: the record was not moved: %s" % (str(old)[:8], str(error)[:120]))
+        return None
+
+
+def _move_unstarted_goal(old, new, locked=True):
+    with (goal_lock(old) if locked else contextlib.nullcontext()):
+        row, status = _goal_file(old, remember=False)
+        if status != "ok" or not row:
+            return None
+        moved = update_goal(new, lambda fresh: dict(row, **fresh), light=True)
+        if moved is not None:
+            _fs.discard(goal_path(old))
+    return moved
+
+
 def peek_retired(cid, snap_dir=None):
     """The record of a room the canvas no longer knows (`<cid>.goal.json.gone`, set aside by `retire_gone_record`), or None: a read-only
     look. A room that ended is retired while its heirs and its merge still ask what it was judged to be."""
@@ -1269,6 +1316,35 @@ def card_update(cid, change):
 # room is made) all resolve to the root conversation, and so to the root's task and its one topic.
 LINEAGE_KEYS = ("review_of", "inherit_of", "conflict_of", "task_of")
 
+LINEAGE_LIMIT = 24                 # rooms looked at in one walk: a lineage is a handful, a cycle or a runaway chain is not read on
+
+
+def room_lineage(cid, row=None):
+    """`(room id, record)` for `cid` and then every room it continues, nearest first (`LINEAGE_KEYS`): breadth-first, cycle-safe, at most `LINEAGE_LIMIT`
+    rooms. Reads records only. The room's own is read as `recall_goal` always did (a missing file is restored from the canvas tags); an ancestor's is only
+    looked at (`peek_goal`, else the record set aside once the canvas forgot the room, `peek_retired`: no canvas call, nothing written). A room with no
+    record on the way is walked past with an empty one. `row` is `cid`'s record when the caller already holds it. (`roomtask.lineage` is this walk.)"""
+    seen, queue = set(), [(str(cid or ""), row)]
+    while queue and len(seen) < LINEAGE_LIMIT:
+        here, held = queue.pop(0)
+        if not here or here in seen:
+            continue
+        seen.add(here)
+        own = here == str(cid or "")
+        record = held if isinstance(held, dict) and held else ((recall_goal(here) if own else (peek_goal(here) or peek_retired(here))) or {})
+        yield here, record
+        queue.extend((str(record[key]), None) for key in LINEAGE_KEYS if record.get(key))
+
+
+def lineage_task(cid, row=None):
+    """The task slug of `cid`: its own record's `task`, else the nearest room it continues (`room_lineage`) whose record has one. "" when no record on the way
+    names a task. (`roomtask.of_room` is this.)"""
+    for _here, record in room_lineage(cid, row):
+        got = str(record.get("task") or "").strip()
+        if got:
+            return got
+    return ""
+
 
 def task_key(cid):
     """(root cid, task key) for a conversation: a reviewer, heir or resolver resolves to the conversation it serves.
@@ -1783,4 +1859,4 @@ def migrate_chat(old_id, new_id):
     _common.log("chat", old_id, "-> supergroup", new_id, "| привʼязок перенесено:", moved)
 
 
-__all__ = ['PAUSE_SWEEP', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_is_open', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'conv_working_dir', 'decision_result', 'drop_binding', 'drop_room_entries', 'goal_ids', 'goal_lock', 'goal_path', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']
+__all__ = ['PAUSE_SWEEP', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'LINEAGE_LIMIT', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_is_open', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'close_unstarted_goal', 'conv_working_dir', 'decision_result', 'discard_unstarted_goal', 'drop_binding', 'drop_room_entries', 'goal_ids', 'goal_lock', 'goal_path', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'lineage_task', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'move_unstarted_goal', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_lineage', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']

@@ -46,8 +46,8 @@ def _unbound(name):
 
 
 def test_the_slim_1_modules_exist():
-    assert _modules() == ["branches", "eligibility", "explain", "knobs", "laneread", "optional", "panelio", "picking", "rooms", "scouting",
-                          "taskstate"]
+    assert _modules() == ["branches", "eligibility", "explain", "knobs", "lanereact", "laneread", "optional", "panelio", "picking", "rooms",
+                          "scouting", "taskstate"]
 
 
 def test_no_dispatcher_module_reads_a_global_it_never_binds():

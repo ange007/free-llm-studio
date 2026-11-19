@@ -33,7 +33,7 @@ CANVAS_FRESH_S = 120               # a canvas list older than this says nothing 
 ENDED = _places.ENDED_STATES
 NEEDS_PLACE = ("working", "waiting")
 HELPERS = ("reviewer", "resolver")
-OVER_FLAGS = ("retired", "closed", "abandoned", "superseded_by", "handed_over", "task_parked")   # a goal-record mark that says the room's work is over
+OVER_FLAGS = _places.OVER_FLAGS      # a goal-record mark that says the room's work is over (the one list lives in `common.places`)
 
 
 def short_id(cid):

@@ -125,6 +125,9 @@ def red_on_base(project, cmd, root=""):
     else:
         state, line, said = run_steps(steps, app_of(project))
     if state == GREEN:
+        counts = _result.shape(said)["counts"]
+        if counts.get("skipped") and not counts.get("passed"):
+            return UNMEASURED, _i18n.t("onbase.all_skipped", line=line)      # every test skipped (`markTestSkipped`): exit 0, nothing measured
         return GREEN, _i18n.t("onbase.green_on_base")
     if state == RED and not _result.shape(said)["counts"]["reported"]:
         return UNMEASURED, _i18n.t("onbase.no_test_report", line=line)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch the panel's plan ask (plan-ask.json, carried here by litellm-usage-push every 15 min)
+
+[Timer]
+OnBootSec=5min
+OnActiveSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

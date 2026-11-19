@@ -74,7 +74,9 @@ def load_model_plan(scratch, rows=()):
         key = route(m["provider"], m["id"])
         if m.get("_lat"):
             n, p50, p90, p95 = m["_lat"]
-            latency[key] = {"n": n, "p50": p50, "p90": p90, "p95": p95}
+            # the latency store files a deployment under its store key, not its route string (35432de, 8b9f6f0: "latency and cache share read the store key alone")
+            pm = importlib.import_module("provider_map")
+            latency[pm.store_key(pm.written_params(m["provider"], m["id"]))] = {"n": n, "p50": p50, "p90": p90, "p95": p95}
         if m.get("_calls"):
             daily[key] = {today: list(m["_calls"])}
         if m.get("_tools"):
@@ -178,7 +180,7 @@ try:
           (spec["patience"], spec["rooms"], spec["prefer_vision"], spec["client"]) == (60.0, False, True, "agent"), str(spec))
     check("no other shipped role carries the new fields: every other lane keeps the room's clock, rooms and its own rank",
           all(s["patience"] is None and s["rooms"] is True and s["prefer_vision"] is False and tuple(s["rank"]) != ("latency", "floor")
-              for lane, s in lane_roles.table().items() if lane != LANE))
+              for lane, s in lane_roles.table().items() if lane not in (LANE, "vision") and not lane.endswith("-free")))      # a derived `-free` variant (P3-2) has no rooms by design; `vision` (P4-3) is no room's lane and prefers image input
     legacy = policy()
     check("a legacy list written before the lane existed decides nothing for it: `require_tool_calls: [code, strong]` still leaves it needing tool calls",
           lane_roles.role_of(LANE, legacy)["tools"] is True and lane_roles.role_of(LANE, legacy)["smart_first"] is False
@@ -428,7 +430,11 @@ try:
     check("the planner lists the gate first in the proxy's callbacks while a lane says `rooms: false`", row is not None and row[2] == {"first": True}
           and row[0].endswith("room_gate.py"), str(row))
     state.POLICY_CACHE.update(roles={LANE: {"rooms": True}})
-    check("...and not when none does", all(r[1] != settings.ROOM_GATE_CALLBACK for r in write.callback_rows()))
+    # e8a15f9 (2026-11-18): every derived `<lane>-free` / `-paid` variant is `rooms: False`, so the gate is listed whenever the variants exist; what this
+    # lane's `rooms: true` must still do is keep the lane itself off the list the gate refuses rooms on.
+    closed = lane_roles.lanes_where(state.POLICY_CACHE, "rooms", False)
+    check("...and the lane is not among the lanes the gate refuses rooms on once the policy opens it (other lanes stay closed)",
+          LANE not in closed and closed, str(closed))
     manifest = open(os.path.join(HERE, "..", "install", "manifest.tsv"), encoding="utf-8").read()
     check("the gate is installed beside the other callbacks (a manifest row)", "litellm/room_gate.py\t{etc}/room_gate.py\t644\tmodule" in manifest)
 finally:

@@ -1,8 +1,9 @@
 ---
 id: rig-canvas-2026-10-05-canvas-configuration-is-one-file
+severity: critical
+priority: P0
 project: free-llm-studio
 source: independent-review
-severity: moderate
 depends_on: []
 evidence:
   - "docs/research/2026-10-05-structural-review.md §1.1 C: 16 scripts (5,467 lines with skills tooling)
@@ -29,7 +30,6 @@ acceptance: "(1) One declarative file (canvas.yaml, in the repo, with no secrets
   sequence, and one stage room on a 109 slot runs with the applied profiles."
 generated_by: independent-review
 proposed_on: 2026-10-05
-priority: P2
 estimate_h: 16
 triage: "no canvas.yaml or canvas-apply; the 16 config scripts still in host-scripts (2026-10-13)"
 ---

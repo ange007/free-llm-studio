@@ -78,8 +78,10 @@ def test_fetch_is_none_when_the_log_cannot_be_read_and_the_section_says_why(cs):
 
 def test_the_room_lanes_are_the_loop_roles_not_a_list_of_names(cs):
     assert cs.agent_lanes({}) == ["code", "plan", "review", "reasoning", "strong"]
-    pol = {"roles": {"vision": {"shape": "loop", "tools": True}, "plan": {"shape": "decisive"}}}
-    assert cs.agent_lanes(pol) == ["code", "review", "reasoning", "strong", "vision"]
+    pol = {"roles": {"triage": {"shape": "loop", "tools": True}, "plan": {"shape": "decisive"}}}
+    assert cs.agent_lanes(pol) == ["code", "review", "reasoning", "strong", "triage"]
+    # since core fa781282 the shipped `vision` row says `rooms: False` (an external agent's lane): a policy that only makes it a loop is still no room lane
+    assert "vision" not in cs.agent_lanes({"roles": {"vision": {"shape": "loop", "tools": True}}})
 
 
 # ------------------------------------------------------------------ the summary and the three causes

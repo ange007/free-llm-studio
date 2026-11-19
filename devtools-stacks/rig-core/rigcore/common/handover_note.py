@@ -186,16 +186,26 @@ def branch_state_line(branch, ahead=None):
     return "Branch state: `%s`%s." % (branch, said)
 
 
-def _work_lines(work):
-    """The commits (newest first) and the changed files of `work` (`basebranch.branch_work`), as the brief's lines; [] for none."""
+def _work_lines(work, subjects=12, files=40):
+    """The commits (newest first) and the changed files of `work` (`basebranch.branch_work`), as the brief's lines; [] for none. Bounded (F3):
+    a long-lived branch would otherwise dump every commit subject and file name into every cut stage's brief (`burned_sections`, `branch_holds`)
+    with no cap - the stage body is written straight to the task file and is not token-cut the way the heir note is. The first `subjects` commits
+    and `files` files stand; the rest are named by count, like `finding_lines` caps the findings."""
     out = []
-    subjects = [str(s) for s in (work or {}).get("subjects") or [] if str(s).strip()]
-    if subjects:
-        out.append("Its commits, newest first:\n" + "\n".join("- " + s for s in subjects))
+    got = [str(s) for s in (work or {}).get("subjects") or [] if str(s).strip()]
+    shown = [cut_words(s, 200) for s in got[:subjects]]
+    if shown:
+        line = "Its commits, newest first:\n" + "\n".join("- " + s for s in shown)
+        if len(got) > len(shown):
+            line += "\n(and %d more)" % (len(got) - len(shown))
+        out.append(line)
     names = [str(n) for n in (work or {}).get("files") or [] if str(n).strip()]
     if names:
         more = int((work or {}).get("more") or 0)
-        out.append("Files its commits change: " + ", ".join("`%s`" % n for n in names) + (" and %d more" % more if more > 0 else "") + ".")
+        shown_names = names[:files]
+        if len(names) > len(shown_names):
+            more += len(names) - len(shown_names)
+        out.append("Files its commits change: " + ", ".join("`%s`" % n for n in shown_names) + (" and %d more" % more if more > 0 else "") + ".")
     return out
 
 

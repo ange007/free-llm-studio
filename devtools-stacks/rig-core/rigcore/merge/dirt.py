@@ -28,6 +28,7 @@ This module is the one owner of that question:
     by a person, or by nobody we can name, that differs from the branch waits, with the file and the
     reason on the card.
 """
+import base64
 import hashlib
 import os
 import re
@@ -40,7 +41,9 @@ from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.dirtledger as _ledger
 import rigcore.common.filestore as _fs
+from rigcore import git as _git
 from rigcore import records as _records
+import rigcore.common.taskfile as _taskfile
 
 KIND_ROOM, KIND_TOOL, KIND_PERSON = _ledger.KIND_ROOM, _ledger.KIND_TOOL, _ledger.KIND_PERSON
 KIND_UNKNOWN = "unknown"
@@ -231,6 +234,89 @@ def resolvable(writer, code):
     return writer["kind"] in (KIND_ROOM, KIND_TOOL) or bool(writer.get("same_as_merge"))
 
 
+def own_task_file(cid):
+    """`docs/TASKS/<slug>.md` of the room's own task, or "" (a chat task, a slug that is not a plain word)."""
+    slug = str((_records.peek_goal(cid) or {}).get("task") or "") if cid else ""
+    return "docs/TASKS/%s.md" % slug if re.fullmatch(r"[A-Za-z0-9._-]+", slug) else ""
+
+
+def _front_matter_read(root, path, cid, code):
+    """`(digest, head)` for `path` when it is the room's OWN task file, modified in the tree (not untracked) and the modification touches only its
+    front matter: `digest` is the working copy's blob hash (what a later commit must still find), `head` the branch the checkout stands on. `("", "")`
+    otherwise. The text is compared EXACTLY: the front matter fence is cut off the committed and the working copy (`taskfile.fence`) and what follows it
+    must be byte for byte the same - a blank line at the end, or a CRLF switch of the whole file, is a body change."""
+    if code not in TRACKED_MODIFIED or not path or path != own_task_file(cid):
+        return "", ""
+    marks = ("@@@RIG-WORKING@@@", "@@@RIG-DIGEST@@@", "@@@RIG-HEAD@@@")
+    # both copies travel as base64: the shell's reply is text, and a plain `cat` would lose the difference between CRLF and LF on the way
+    script = _common.NL.join(["export LC_ALL=C", "cd %s" % _q(root), "git show %s 2>/dev/null | base64 -w0" % _q("HEAD:%s" % path), "echo",
+                              "echo %s" % marks[0], "base64 -w0 -- %s" % _q(path), "echo", "echo %s" % marks[1], "git hash-object -- %s" % _q(path),
+                              "echo %s" % marks[2], "git symbolic-ref -q --short HEAD"])
+    try:
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 60}) or {}
+    except Exception:                                                # noqa: BLE001 - not read is not "only front matter"
+        return "", ""
+    text = str(out.get("stdout") or "")
+    committed, found, rest = text.partition("\n%s\n" % marks[0])
+    working, found2, rest = rest.partition("\n%s\n" % marks[1])
+    digest, found3, head = rest.partition("%s\n" % marks[2])
+    if not (found and found2 and found3):
+        return "", ""
+    try:
+        committed = base64.b64decode(committed.strip()).decode("utf-8")
+        working = base64.b64decode(working.strip()).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return "", ""
+    head_fm, head_body = _taskfile.fence(committed)
+    work_fm, work_body = _taskfile.fence(working)
+    if not (head_fm and work_fm and head_body == work_body):
+        return "", ""
+    return digest.strip(), head.strip()
+
+
+def front_matter_only_edit(root, path, cid, code):
+    """True when `path` is the room's OWN task file, modified in the tree, and the modification touches only its front matter - a `cleared_on:` the owner
+    wrote, say (kontrl-e2e-61 s3). Every other uncommitted change keeps blocking the merge."""
+    return bool(_front_matter_read(root, path, cid, code)[0])
+
+
+def settles_by_commit(project, root, cid, path, code, writer=None):
+    """Whether the rig settles this uncommitted file by COMMITTING it (never by clearing it): `front_matter_only_edit`, written by the owner or by nobody we
+    can name (an edit the ledger attributes to a room or a tool is that machine's leftover: saved and cleared as always), in a checkout that stands on the
+    project's base branch (else the merge is not applied to it and the commit would land on somebody's other branch). The one answer the pre-merge check and
+    the merge itself both read."""
+    if (writer or {}).get("kind") in (KIND_ROOM, KIND_TOOL):
+        return False
+    digest, head = _front_matter_read(root, path, cid, code)
+    return bool(digest) and bool(head) and head == _git.base_branch_name(project)
+
+
+def commit_task_file_edit(project, root, cid, path):
+    """Commit the front-matter edit of the room's own task file on the project's base branch, only that path (`git commit -- <path>` leaves every other
+    staged or dirty file alone), so the merge's own move of the task file to `done/` no longer meets an uncommitted change. Nothing is discarded: the edit
+    becomes history. It is committed only if the file is still exactly what was checked (its blob hash), so a body edit made in between is never
+    committed under this message. Author `agent`, hooks not run: the same as every other rig commit (`merge.squash`, `commit-tree`). False when git refused."""
+    digest, head = _front_matter_read(root, path, cid, " M")
+    if not digest or head != _git.base_branch_name(project):
+        return False
+    script = _common.NL.join([
+        "export LC_ALL=C", "cd %s" % _q(root),
+        'test "$(git hash-object -- %s)" = %s || { echo CHANGED; exit 0; }' % (_q(path), _q(digest)),
+        "git -c user.name=agent -c user.email=agent@local commit -q --no-verify -m %s -- %s >/dev/null 2>&1"
+        % (_q("task file front matter: an uncommitted edit of %s, committed by the rig before its merge" % path), _q(path)),
+        "git status --porcelain -- %s" % _q(path), "echo COMMIT-DONE"])
+    try:
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 60}) or {}
+    except Exception as e:                                           # noqa: BLE001
+        _common.log("dirt:", "%s: could not commit the front matter edit of %s: %s" % (project, path, str(e)[:80]))
+        return False
+    text = str(out.get("stdout") or "")
+    ok = "COMMIT-DONE" in text and "CHANGED" not in text and not text.replace("COMMIT-DONE", "").strip()
+    if ok:
+        _common.log("dirt:", "%s: %s - the uncommitted front matter edit committed on %s before the merge" % (project, path, head))
+    return ok
+
+
 def dirt_codes(dirty_lines):
     """{path: two-letter status} out of `git status --porcelain` lines."""
     codes = {}
@@ -271,7 +357,8 @@ def clear_blocked(project, root, cid, branch, blocked):
     if not files:
         return False
     writers = attribute_dirt(project, root, files, cid, branch)
-    freed, _kept = free_agent_leftovers(project, root, cid, branch, files, writers, dirt_codes(status_lines(root, files)))
+    freed, _kept = free_agent_leftovers(project, root, cid, branch, files, writers, dirt_codes(status_lines(root, files)),
+                                        commit_front_matter=False)      # the squash is already built on this base head: a new commit would move it
     return bool(freed)
 
 
@@ -317,16 +404,23 @@ def _note_patch(cid, entry):
     _records.update_goal(cid, put, light=True)
 
 
-def free_agent_leftovers(project, root, cid, branch, paths, writers, codes):
+def free_agent_leftovers(project, root, cid, branch, paths, writers, codes, commit_front_matter=True):
     """Take the machine-made leftovers among `paths` out of the main tree, saving each first.
 
     Returns (freed, why): `freed` the paths now clean, `why` {path: reason it stayed}. Never discards without a
     verified patch. A tracked change is saved as a patch and checked out to HEAD; an untracked file is moved
-    into `.merge-salvage/<cid8>/` (the move is the save)."""
+    into `.merge-salvage/<cid8>/` (the move is the save). The one exception to "a person's change waits": a
+    front-matter-only edit of the room's own task file (`front_matter_only_edit`) is COMMITTED, not discarded."""
     freed, why = [], {}
     for path in paths:
         writer = writers.get(path) or _writer(KIND_UNKNOWN)
         code = codes.get(path, "")
+        if commit_front_matter and settles_by_commit(project, root, cid, path, code, writer):
+            if commit_task_file_edit(project, root, cid, path):
+                freed.append(path)
+            else:
+                why[path] = "the front matter edit of the task file could not be committed"
+            continue
         if not resolvable(writer, code):
             why[path] = ("зміна людини" if writer["kind"] == KIND_PERSON else
                          "автора не встановлено" if writer["kind"] == KIND_UNKNOWN else "стан %r не вирішую сам" % code)
@@ -405,5 +499,5 @@ def report_old_unknown(project, root, days=UNKNOWN_DAYS, now=None):
     return found
 
 
-__all__ = ["room_of_branch", "attribute_dirt", "say_dirt", "free_agent_leftovers", "record_write", "record_writes", "resolvable",
+__all__ = ["own_task_file", "front_matter_only_edit", "settles_by_commit", "commit_task_file_edit", "room_of_branch", "attribute_dirt", "say_dirt", "free_agent_leftovers", "record_write", "record_writes", "resolvable",
            "dirt_codes", "blocked_files", "status_lines", "clear_blocked", "report_old_unknown", "PERSON_PREFIX"]

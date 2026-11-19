@@ -1,9 +1,9 @@
 ---
 id: rig-apphost-2026-10-25-the-npm-script-allow-list-has-one-owner
+severity: critical
+priority: P0
 project: free-llm-studio
 source: operator
-severity: minor
-priority: P3
 estimate_h: 2
 depends_on: []
 evidence:

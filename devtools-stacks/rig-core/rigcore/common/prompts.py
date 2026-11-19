@@ -10,6 +10,7 @@ import re
 
 import rigcore.common.checkplan as _plan
 import rigcore.common.measurement as _measurement
+import rigcore.common.taxonomy as _taxonomy
 
 PLAN_DIR = "docs/plans"
 # The outcome tool a room is told to call. `rigcore.outcome` owns the schema and reads this name.
@@ -160,6 +161,27 @@ WORKER_STEPS_DEFAULT = (
     "Work one slice at a time; after each, write the command and its output into the task file.",
 )
 WORKER_STEPS_LAST = "Run `validate_code` on the files you changed, then the DONE WHEN calls."
+# A READ-ONLY room (`taxonomy.task_values`: `writes: false`) is told to write one report and no code: its steps are these, and its DONE WHEN is `taxonomy.read_only_rule`.
+READ_ONLY_STEPS_DEFAULT = ("Read the code and the files the task names; note each point with its path:line as you find it.",)
+READ_ONLY_STEPS_LAST = "Write the report in its sections, then read it again against the task's acceptance. Change nothing else."
+
+
+# The two lines of the worker brief that differ for a REPORT-ONLY room (`writes: false`): its RULES do not ask for a code change and its FINISH quotes the report, not a test run.
+WORKER_FIRST_RULE = "  - First code change within 30 steps, or write `## Need more information` in the task file (what, why, next) and take at most 40 more steps."
+REPORT_FIRST_RULE = ("  - First section of the report within 30 steps, or write `## Need more information` in the task file (what, why, next) and take at most 40 more steps. "
+                     "Change no code.")
+WORKER_FINISH = "FINISH: call `%s` once (done | partial | blocked | wrong-task); `acceptance_quote`: the last DONE WHEN result."
+REPORT_FINISH = "FINISH: call `%s` once (done | partial | blocked | wrong-task); `acceptance_quote`: the first heading of your report (there is no test run to quote)."
+
+
+def worker_first_rule(report_only=False):
+    """The RULES line about the first change of a worker brief: a code change, or - for a report-only room - the first section of its report."""
+    return REPORT_FIRST_RULE if report_only else WORKER_FIRST_RULE
+
+
+def worker_finish(outcome, report_only=False):
+    """The FINISH line of a worker brief: the outcome call and what `acceptance_quote` holds (the last DONE WHEN result, or a report's first heading)."""
+    return (REPORT_FINISH if report_only else WORKER_FINISH) % outcome
 
 
 def text_list(value):
@@ -169,8 +191,21 @@ def text_list(value):
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
 
-def worker_steps(steps):
-    """The numbered steps a worker follows: the first and last rig steps around the task's own `steps:` (the default slice rule when it has none)."""
+def read_only_kind(meta):
+    """The kind of a task whose room is READ-ONLY (its front matter `meta`: `writes: false`, or a kind that never writes), else "" (`taxonomy.task_values`)."""
+    kind, writes, _difficulty = _taxonomy.task_values(meta)
+    return "" if writes else kind
+
+
+report_path = _taxonomy.report_path              # where a read-only room's report lives: the one place is `taxonomy`
+read_only_rule = _taxonomy.read_only_rule
+
+
+def worker_steps(steps, read_only=False):
+    """The numbered steps a worker follows: the first and last rig steps around the task's own `steps:` (the default slice rule when it has none);
+    a read-only room (`read_only`) reads and writes its report instead."""
+    if read_only:
+        return [WORKER_STEPS_FIRST] + (text_list(steps) or list(READ_ONLY_STEPS_DEFAULT)) + [READ_ONLY_STEPS_LAST]
     return [WORKER_STEPS_FIRST] + (text_list(steps) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
 
 
@@ -185,7 +220,7 @@ def assumptions_line(assumed):
 def task_block(facts):
     """The task in four lines (R10): TASK, DONE WHEN, FILES, the plan file - and, when the task file has them, its ASSUMPTIONS and its STEPS
     (the same lines the first room's brief carries: an heir or a fix round must not lose them). `facts` keys: task, title, taskfile, check,
-    acceptance, files, app, worktree, library (a `lib` room), assumptions, steps; or `text` alone for a room with no task file (a chat task)."""
+    acceptance, files, app, worktree, library (a `lib` room), assumptions, steps; or `text` alone for a room with no task file (a chat task); `kind` and `writes` (`taxonomy.task_values`): a task that does not write is a read-only room (`taxonomy.read_only_rule`)."""
     facts = facts or {}
     task = str(facts.get("task") or "").strip()
     if not task:
@@ -195,16 +230,20 @@ def task_block(facts):
     head = "TASK %s: %s." % (task, title.rstrip("."))
     if facts.get("taskfile"):
         head += " Task file: %s." % facts["taskfile"]
-    lines = [head, done_when(facts.get("check"), facts.get("acceptance"), facts.get("app") or "",
-                             facts.get("worktree") or "", facts.get("check_expect") or "", facts.get("carried_from") or "")]
+    read_only = facts.get("writes") is False
+    lines = [head, _taxonomy.read_only_rule(facts.get("kind") or "research", task) if read_only else
+             done_when(facts.get("check"), facts.get("acceptance"), facts.get("app") or "",
+                       facts.get("worktree") or "", facts.get("check_expect") or "", facts.get("carried_from") or "")]
     if facts.get("library"):
         lines.append(consumers_rule())
     assumed = assumptions_line(facts.get("assumptions"))
     if assumed:
         lines.append(assumed)
     files = [str(f) for f in (facts.get("files") or []) if str(f).strip()]
+    if read_only:
+        files = [_taxonomy.report_path(task)]            # the one file a read-only room writes; the files the task names are to be read
     if files:
-        lines.append("FILES: %s" % ", ".join(files))
+        lines.append(("FILES you may write: %s (the files the task names are for reading)" if read_only else "FILES: %s") % ", ".join(files))
     if text_list(facts.get("steps")):
         lines.append("STEPS OF THE TASK (check each against the branch before you do it):")
         lines += ["  %d. %s" % (n, s) for n, s in enumerate(text_list(facts.get("steps")), 1)]
@@ -270,6 +309,6 @@ def dependency_item(what):
             % _flat(what, 200).rstrip("."))
 
 
-__all__ = ["ACCEPTANCE_CHARS", "CARRIED_TEST_RULE", "CONSUMERS_RULE_GATED", "CONSUMERS_RULE_PENDING", "CONSUMERS_REVIEW_GATED", "CONSUMERS_REVIEW_PENDING", "consumers_gated", "consumers_review_rule", "consumers_rule", "MEASURE_RULE", "STAGE0_RULE", "OUTCOME_TOOL_NAME", "PLAN_DIR", "TASK_TEXT_CHARS", "WORKTREE_SLOT", "call_text",
+__all__ = ["ACCEPTANCE_CHARS", "REPORT_FINISH", "REPORT_FIRST_RULE", "WORKER_FINISH", "WORKER_FIRST_RULE", "worker_finish", "worker_first_rule", "CARRIED_TEST_RULE", "CONSUMERS_RULE_GATED", "CONSUMERS_RULE_PENDING", "CONSUMERS_REVIEW_GATED", "CONSUMERS_REVIEW_PENDING", "consumers_gated", "consumers_review_rule", "consumers_rule", "MEASURE_RULE", "STAGE0_RULE", "OUTCOME_TOOL_NAME", "PLAN_DIR", "TASK_TEXT_CHARS", "WORKTREE_SLOT", "call_text",
            "check_calls", "check_tools", "deleted_test_item", "dependency_item", "done_when", "finding_item",
            "fix_round_goal", "hygiene_item", "numbered", "plan_path", "task_block"]

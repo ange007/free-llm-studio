@@ -109,6 +109,10 @@ def callback_rows():
         rows.append((_settings.LEAD_GATE_MODULE, "lead_gate.handler", {"first": True},
                      "   lead_gate.handler added FIRST in litellm_settings.callbacks: only the rig's own single-shot callers may "
                      "call the lead lane"))
+    if lane_roles.paid_variant_names(_state.POLICY_CACHE):
+        rows.append((_settings.PAID_VARIANT_GATE_MODULE, _settings.PAID_VARIANT_GATE_CALLBACK, {"first": True},
+                     "   %s added FIRST in litellm_settings.callbacks: only the paid client key may call a `-paid` variant (%s)"
+                     % (_settings.PAID_VARIANT_GATE_CALLBACK, ", ".join(lane_roles.paid_variant_names(_state.POLICY_CACHE)))))
     if lane_roles.lanes_where(_state.POLICY_CACHE, "rooms", False):
         rows.append((_settings.ROOM_GATE_MODULE, _settings.ROOM_GATE_CALLBACK, {"first": True},
                      "   %s added FIRST in litellm_settings.callbacks: no room's key may call a lane a person's client calls (%s)"
@@ -126,6 +130,10 @@ def callback_rows():
         (_settings.QUOTA_GATE_MODULE, _settings.QUOTA_GATE_CALLBACK, {},
          "   %s added to litellm_settings.callbacks: a provider whose daily allowance is spent leaves the candidate lists until "
          "its reset" % _settings.QUOTA_GATE_CALLBACK),
+        (_settings.TASK_ANALYSIS_MODULE, _settings.TASK_ANALYSIS_CALLBACK, {},
+         "   %s added to litellm_settings.callbacks: the Task Analysis Engine answers the "
+         "`%s` alias (a document, not a completion) before the router walks any chain"
+         % (_settings.TASK_ANALYSIS_CALLBACK, _settings.TASK_ANALYSIS_ALIAS)),
     ]
     return rows
 def hook_callbacks(cfg, say=print):
@@ -474,6 +482,10 @@ def assemble(run):
               % (len(restored), ", ".join(restored[:8]) + (" …" if len(restored) > 8 else "")))
 
     # A client alias of a lane (`lane`, `claude-*`) walks its target's chain: the router keys fallbacks by the name the client sent.
+    # The Task Analysis door is written first, so it gets the same fallback treatment as the other client aliases.
+    door = _writer.task_analysis_alias(cfg)
+    if door:
+        print(door)
     walks = _writer.alias_fallbacks(cfg)
     if walks:
         print("   %d client alias(es) given their lane's fallback chain: %s" % (len(walks), ", ".join(walks[:8]) + (" …" if len(walks) > 8 else "")))
@@ -684,6 +696,11 @@ def commit(run):
         print("Wrote `lane_order` (%d lane(s)) into guard.json" % len(order["lanes"]))
     except Exception as error:                        # noqa: BLE001 - the figure is not the config
         print("  [!!] guard.json lane_order could not be written: %s" % str(error)[:90])
+    try:                                              # each lane's card (band, limits, families, basis): the document the capability door serves
+        cards = _lane_rules.publish_cards(cfg, path=gateway_store.store_path("guard", beside=gateway_store.CONFIG))
+        print("Wrote `lane_cards` (%d lane(s), %d public model(s)) into guard.json" % (len(cards["lanes"]), len(cards["publicModels"])))
+    except Exception as error:                        # noqa: BLE001 - the figure is not the config
+        print("  [!!] guard.json lane_cards could not be written: %s" % str(error)[:90])
     _report.write_answer_seen(models, pol)
     write_plan_membership(plan_membership(
         cfg, lanes | {_settings.LEAD_LANE, _settings.LAST_CHANCE_LANE},

@@ -27,6 +27,7 @@ import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
 import rigcore.common.treelease as _treelease
 from rigcore import git as _git
+import rigcore.gate.readonly as _readonly
 import rigcore.gate.tree as _tree
 import rigcore.merge.breaker as _breaker
 import rigcore.merge.finish as _finish
@@ -87,7 +88,8 @@ CARD_ACTIONS = ("merge", "park", "overrule", "fix", "task", "minors", "reviewer"
 CARD_KEEP = {"merge": True, "overrule": True, "park": False, "fix": False, "task": False, "minors": False,
              "automerge_stop": True, "buildfix": False, "mark_merged": False}
 AUTOMERGE_PASS_BUDGET = 120      # seconds: past this a pass stops evaluating new rows and goes on from there next time
-_automerge_cursor = 0            # where the unscheduled rows resume after a pass stopped at its budget
+_closed_why = {}                 # cid -> why `merge_allowed` said no, written by `merge_ask_key` and read once by the pass
+_automerge_cursor = 0           # where the unscheduled rows resume after a pass stopped at its budget
 
 
 def _automerge_hand_to_owner(cid, row, projects, branch, title, key, kind, why, note):
@@ -178,9 +180,14 @@ def _automerge_rows():
         if not projects or _records.project_policy(projects) != "auto-merge":
             continue
         if _projectmode.merge_hold(_config.SNAP_DIR, projects, row.get("task") or None):
-            if row.get("automerge_at") or row.get("automerge_key"):
-                for field in ("automerge_at", "automerge_key"):
-                    row.pop(field, None)
+            changed = False
+            for field in ("automerge_at", "automerge_key"):
+                changed = row.pop(field, None) is not None or changed
+            # the skip is a standing reason too: without it the task reads "mergeable, the rig's" with neither a time nor a reason
+            # (vbb-8 s4, 870 builds of `automerge_untimed`). Not sticky: it is read again every pass and cleared when the hold ends.
+            why = automerge_why_not(projects, row.get("task") or None) or _i18n.t("automerge.hold.paused")
+            changed = _policy.automerge_hold(row, "", "paused", why) or changed
+            if changed:
                 _records.save_goal(cid, row)
             continue
         branch = row.get("branch")
@@ -295,11 +302,23 @@ def _auto_merge_pass():
                 and row.get("automerge_key") and not _breaker.breaker_tripped(projects)):
             continue                                              # scheduled, not due (a tripped breaker takes the schedule back at once)
         if row.get("merge_ok") is False:
+            if (row.get("automerge_blocked") or {}).get("kind") in ("paused", "gate_closed"):
+                row.pop("automerge_blocked", None)                # a reason of a mergeable row: the task is not mergeable now, and its state must not show it
+                _records.save_goal(cid, row)
             continue                                              # the recorded gate is closed: no call
         keys += 1
         key = merge_ask_key(cid, projects, branch)
         if not key.endswith(":ok"):                               # the gate is closed now: not worth the rest
-            changed = _policy.automerge_clear_failure(row)
+            if row.get("merge_ok") is True:                       # the record says mergeable, the live gate says no: the task must say why
+                changed = row.pop("automerge_failing", None) is not None
+                if (row.get("automerge_blocked") or {}).get("kind") != "gate_closed":
+                    changed = row.pop("automerge_blocked", None) is not None or changed       # another reason is over; ours is KEPT (its `at` is the time it began)
+                closed = _closed_why.pop(str(cid), None)
+                if closed is None:
+                    closed = _policy.merge_allowed(cid)[1]
+                changed = _policy.automerge_hold(row, "", "gate_closed", _i18n.t("automerge.hold.gate_closed", why=str(closed or "?")[:200])) or changed
+            else:
+                changed = _policy.automerge_clear_failure(row)
             if row.get("automerge_key"):
                 row.pop("automerge_at", None)
                 row.pop("automerge_key", None)
@@ -903,7 +922,8 @@ def merge_ask_key(cid, projects, branch):
             head += str(out.get("stdout") or "").strip()
         except Exception:                                        # noqa: BLE001
             pass
-    allowed, _why = _policy.merge_allowed(cid)
+    allowed, why = _policy.merge_allowed(cid)
+    _closed_why[str(cid)] = "" if allowed else str(why or "")        # the pass reads the reason of a closed gate from here: one `merge_allowed` per row, not two
     return "%s:%s" % (head or "?", "ok" if allowed else "no")
 
 
@@ -931,7 +951,8 @@ def ask_merge(cid, projects, branch, title):
     # A room whose own outcome is blocked/partial/wrong-task did not close the plan (merge gate, same rule).
     try:
         goal = _records.recall_goal(cid) or {}
-        not_closed = _policy.room_outcome_blocks(goal, _git.row_head(cid, goal))
+        head = _git.row_head(cid, goal)
+        not_closed = _policy.room_outcome_blocks(goal, head, read_only=True) if _readonly.read_only_task_kind(cid, goal) else _policy.room_outcome_blocks(goal, head)      # a report-only room is judged by its report
     except Exception:                                         # noqa: BLE001
         not_closed = ""
     parts = [

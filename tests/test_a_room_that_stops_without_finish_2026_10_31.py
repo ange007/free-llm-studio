@@ -226,3 +226,21 @@ def test_goal_watch_commits_a_stuck_rooms_tree(bridge):
     _run_pass(m)
     assert looked and looked[0] == "fb221094", "fb221094's work goes onto its branch"
     assert (m.recall_goal("fb221094") or {}).get("left_work_state") == "committed"
+
+
+def test_the_next_link_is_not_taken_when_the_run_budget_holds_a_paid_rung(monkeypatch):
+    """4c: the next link of the chain may be a paid rung - `lanes.paid_switch_hold` decides first; the room resumes where it is."""
+    nofinish, store, sent, switched = _resume_world(monkeypatch)
+    asked = []
+    monkeypatch.setattr(nofinish._lanes, "paid_switch_hold", lambda cid, name, rows=None: asked.append(name) or "run budget of $3.00 reached")
+    said = nofinish.resume_once("r1", store["r1"], nofinish.MESSAGE)
+    assert asked == ["strong-fb1"] and switched == []
+    assert "resumed once on strong" in said and "strong-fb1" not in said
+    assert len(sent) == 1 and store["r1"][nofinish.KEY]["lane_to"] == "strong"
+
+
+def test_a_free_next_link_is_still_taken(monkeypatch):
+    nofinish, store, sent, switched = _resume_world(monkeypatch)
+    monkeypatch.setattr(nofinish._lanes, "paid_switch_hold", lambda cid, name, rows=None: "")
+    assert "resumed once on strong-fb1" in nofinish.resume_once("r1", store["r1"], nofinish.MESSAGE)
+    assert switched == ["strong-fb1"]

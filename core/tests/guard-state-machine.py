@@ -26,6 +26,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # package beside the tools. install.sh puts them where a host looks; a checkout names them here.
 sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "providers-registry.json"))   # not whatever a host has at /etc/litellm
+# The plan lock is /run/model-plan.lock by default, which a user who is not root cannot open: every policy write (`set_floor`) then waited the
+# whole LITELLM_PLAN_LOCK_WAIT (300 s) and the run looked like a hang. A lock of its own, read when gateway_store loads (below).
+import tempfile                                                        # noqa: E402
+_SCRATCH = tempfile.mkdtemp(prefix="guard-state-lock-")
+os.environ["LITELLM_PLAN_LOCK"] = os.path.join(_SCRATCH, "plan.lock")
+os.environ["BENCH_BIG_FILE"] = os.path.join(_SCRATCH, "bench-big.json")      # the verdicts the guard files: not /etc/litellm (a root run created it)
 import provider_map                                                    # noqa: E402,F401  (this checkout's, before tool_probe puts a host's installed copy first on the path)
 GUARD_PATH = os.path.join(HERE, "..", "litellm", "model-guard")
 spec = importlib.util.spec_from_file_location(

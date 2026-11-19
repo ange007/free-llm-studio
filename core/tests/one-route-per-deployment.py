@@ -131,7 +131,7 @@ try:
     check("... and a row with no sibling does not borrow it", evidence.big_for(row("hetzner", "Qwen3.8-27B")).get("tools_ok") is None)
     yesterday = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)).isoformat()
     state._JSON_CACHE[settings.RELIABILITY] = {"_meta": {"as_of": "x"}, "_daily": {"providers": {}, "deployments": {"%s/Qwen/Qwen3.8-27B" % stores.prefix_word("hetzner"): {yesterday: [400, 380]}}},
-                                               "_latency": {"deployments": {"openai/Qwen/Qwen3.8-27B": {"n": 10, "p50": 4.0, "p95": 9.0, "over60": 0}}}}
+                                               "_latency": {"deployments": {(lambda pm: pm.store_key(pm.written_params("hetzner", "Qwen/Qwen3.8-27B")))(importlib.import_module("provider_map")): {"n": 10, "p50": 4.0, "p95": 9.0, "over60": 0}}}}
     check("its latency is read from the other spelling's row", (evidence.latency_record(kept_row) or {}).get("p95") == 9.0, str(evidence.latency_record(kept_row)))
     check("... and its reliability counts the other spelling's calls", evidence.reliability_record(kept_row)["evidence"] > 0, str(evidence.reliability_record(kept_row)))
     check("`same_ids` lists the row's id first", stores.same_ids(kept_row) == ["Qwen3.8-27B", "Qwen/Qwen3.8-27B"])

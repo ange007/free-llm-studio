@@ -466,6 +466,7 @@
 "rooms_present": "function",
 "rooms_refusal": "function",
 "rooms_state": "function",
+"run_budget_action": "function",
 "salvage_broken_worktree": "function",
 "save_draft": "function",
 "secret_names": "function",

@@ -338,6 +338,7 @@ def start_reviewer(cid, projects, branch, title=None):
                      "commands use its own." % ", ".join("%s -> %s" % (p, n or "?") for p, n in bases))
 
     _guard = _brief.guard_block(_records.recall_goal(cid) or row, started_head)
+    _read_only = _brief.read_only_note(task_text)           # a read-only task: the reviewer reads the report, not code (`gate.readonly`)
 
     def compose(packet=None):
         return _brief.build(base, branch, projects, acceptance,
@@ -348,7 +349,7 @@ def start_reviewer(cid, projects, branch, title=None):
                             files=task_files, diff_paths=touched,
                             tools=_plan.field(task_text, "tools") if task_text else "",
                             carried=_spent.carry_block(row, started_head), packet=packet,
-                            note=different + (("\n" + _guard) if _guard else ""))
+                            note=different + (("\n" + _guard) if _guard else "") + (("\n" + _read_only) if _read_only else ""))
     brief = compose()
     # A child is obliged to take the parent's directory — the API demands it. For a task with a tree that is bad:
     # conversations created before the trees were mounted into the sandbox hold a path that does not exist there,

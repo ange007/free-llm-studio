@@ -490,6 +490,18 @@ def brief_sig(text):
     """A hash of what a room is briefed with, from an ALLOW-list: the body (without the rig's Outcome section, up to the next `## `
     heading) and the front-matter keys `BRIEF_KEYS`. `lane`, `scouted`, `cleared_on`, `blocked_on` and anything else are not part of it.
     Whitespace does not count. "" for an empty text."""
+    return _sig_of(text, False)
+
+
+def run_sig(text):
+    """The key of a RUN (`rigcore.common.runstate`, the run budget's window): `brief_sig` without what the rig itself writes into the file between
+    rungs - the `## Plan` section a re-plan rewrites after every failed rung (the stamps `planned` and `plan_failed` are not in `BRIEF_KEYS` to begin
+    with) and the `run_whole:` the splitter writes when its plan came back as one stage. An owner's edit of the body or of a brief key still changes it; a re-plan never does, so one task keeps one run and one `since`.
+    `brief_sig` itself is unchanged for its other readers (the assessment cache, the re-cut and split waits, the owner-edit watch)."""
+    return _sig_of(text, True)
+
+
+def _sig_of(text, rig_written_out):
     text = str(text or "")
     if not text.strip():
         return ""
@@ -500,9 +512,12 @@ def brief_sig(text):
         if isinstance(value, (list, tuple)):
             value = " ".join(str(item) for item in value)
         parts.append("%s=%s" % (key, " ".join(str(value or "").split())))
-    if str(meta.get("run_whole") or "").strip():       # the owner's "run it whole": an owner edit; only added when set, so no existing hash moves
-        parts.append("run_whole=1")
-    parts.append(" ".join(strip_outcome_section(body).split()))
+    if str(meta.get("run_whole") or "").strip() and not rig_written_out:   # the owner's "run it whole": an owner edit for the brief's readers; only added when
+        parts.append("run_whole=1")                    # set, so no existing hash moves. NOT a run's key: the splitter writes it itself when a plan is one stage
+    body = strip_outcome_section(body)
+    if rig_written_out:
+        body = _PLAN_SECTION.sub("", body)             # the planner's `## Plan` is the rig's own text, not an owner edit
+    parts.append(" ".join(body.split()))
     return hashlib.sha1("\n".join(parts).encode("utf-8", "replace")).hexdigest()[:16]
 
 
@@ -719,7 +734,7 @@ def show_script(base_cmd, root, rel):
     return "%sR=%s; %s[ -n \"$TREV_OK\" ] && git -C \"$R\" show \"$TREV:docs/TASKS/%s\" 2>/dev/null" % (base_cmd, shlex.quote(str(root)), rev_sh(root), rel)
 
 
-__all__ = ["IMPROVEMENT_BY", "is_improvement_task", "RIG_WRITERS", "is_rig_written", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
+__all__ = ["IMPROVEMENT_BY", "is_improvement_task", "RIG_WRITERS", "is_rig_written", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "run_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split", "fence",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task",
            "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",

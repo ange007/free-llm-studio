@@ -13,6 +13,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 
 import carried_registry_fixture as carried
 import sys
@@ -246,8 +247,13 @@ def test_with_no_lead_marked_the_lane_is_the_strongest_free_models_by_rating_and
     assert {t for n, t in timeouts.items() if not n.startswith("lead")} == {120}
     assert {"lead": [n for n, _m in lead][1:]} in cfg["router_settings"]["fallbacks"]
     assert cfg["litellm_settings"]["callbacks"][0] == "lead_gate.handler"
-    # and the room lanes still deny the model the lead lane uses
-    assert "slow-genius" not in json.dumps([e for e in cfg["model_list"] if not e["model_name"].startswith("lead") and not (e.get("model_info") or {}).get("public")])
+    # and the room lanes still deny the model the lead lane uses (a `-free`/`-paid` variant, core fa781282, is an external agent's lane: no room calls it,
+    # so "too slow for a room" does not apply there)
+    def room_row(e):
+        name = e["model_name"]
+        return not name.startswith("lead") and not (e.get("model_info") or {}).get("public") and \
+            not module.lane_roles.is_variant(re.sub(r"-fb\d+$", "", name), pol)
+    assert "slow-genius" not in json.dumps([e for e in cfg["model_list"] if room_row(e)])
     # unchanged routing: the planner without the lane writes exactly the same code and plan lanes
     _module2, before = _run(tmp_path, monkeypatch, capsys, "off", _pol(), lead_off=True)
     for lane in ("code", "plan"):

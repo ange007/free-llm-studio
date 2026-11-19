@@ -49,10 +49,15 @@ import re
 
 import rigcore.common.laneroles as _laneroles
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taxonomy as _taxonomy
 
 STRONG_LANE = _laneroles.STRONG
 PAID_LANE = _laneroles.PAID
 LAST_CHANCE_LANE = _laneroles.LAST_CHANCE      # the pay-as-you-go queue: reached only by an explicit switch, never by the automatic ladder
+RUNG_KEY_WHY = "the pay-as-you-go lane runs on the ladder's own key"     # why a room provisioned onto the last-chance lane has no key of its own (`dispatch.provision_room`): its spend is on the rung key, by room
+KEY_REFUSED = "key_refused"           # a goal-record field, never a tag: why a room of NO task got no key of its own (`dispatch.room_keyed_fields`); given a task later, it is keyless, never read by a guessed alias
+KEY_STAMP = "key_stamp"               # a goal-record field: the room was made by a rig that writes `keyed` or `key_refused` on every room it makes; only a room WITHOUT it (older) is read by a derived alias (`budget._with_keys`)
+KEY_STAMP_VERSION = 1
 LEGACY_STRONG = _laneroles.LEGACY_STRONG        # what stands in for `strong` on a gateway that does not have it yet
 FAILED_ROUNDS_PER_SWITCH = 1          # one counted rejection moves the next attempt up a rung
 MODEL_FAIL_LIMIT = 1                  # a lane that failed the task once never gets it again
@@ -123,9 +128,13 @@ _NEVER_ROUTED = (PAID_LANE, LAST_CHANCE_LANE, "lead")      # money and the presi
 
 def routable(lane):
     """`lane` as a lane a first attempt may be routed to, or "": a plain lane name that is not the paid, last-chance or presiding lane
-    (money is never a first rung, whoever asks). The one test of it: `routed_lane` and the scout policy's lane names both ask it."""
+    (money is never a first rung, whoever asks) and that the planner's published roles do not refuse (`laneroles.not_routable`: `rooms: false`
+    or `paid_by_design: true`, so a lane such as `vision` is out by what it IS, not by its name). The name denylist stays as the answer when
+    guard.json is unreadable or does not publish the lane. The one test of it: `routed_lane` and the scout policy's lane names both ask it."""
     lane = str(lane or "").strip().lower()
-    return lane if _LANE_RE.match(lane) and lane not in _NEVER_ROUTED else ""
+    if not _LANE_RE.match(lane) or lane in _NEVER_ROUTED or _laneroles.not_routable(lane):
+        return ""
+    return lane
 
 
 def routed_lane(text):
@@ -141,6 +150,10 @@ def first_rung(text):
     routed = routed_lane(text)
     if routed:
         return routed, "the task file routes this task to lane %s" % routed
+    if _taxonomy.heavy_first(_taskfile.parse(text)[0] if str(text or "").lstrip().startswith("---") else {}) and routable(STRONG_LANE):
+        # the shared taxonomy's `difficulty: heavy` (`common.taxonomy.heavy_first`): an author's heavy or one measured from facts starts on the strong rung; a heavy only the scout model said (`difficulty_source: model`) changes no lane;
+        # light and normal keep today's rules above. The lane the file routes to wins (an author's `lane:` is explicit), and the reason is kept for the card.
+        return STRONG_LANE, "the task is heavy (difficulty: heavy): first attempt on the %s lane" % STRONG_LANE
     return DEFAULT_WORK_LANE, "first attempt on the %s lane (rung %s)" % (DEFAULT_WORK_LANE, RUNG_CODE)
 
 
@@ -593,7 +606,7 @@ def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILIN
     return int(min(max(float(base), float(want)), max(float(ceiling), float(base))))
 
 
-__all__ = ['CHAIN_MAX', 'CUT_DEPTH_MAX', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
+__all__ = ['CHAIN_MAX', 'CUT_DEPTH_MAX', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'RUNG_KEY_WHY', 'KEY_REFUSED', 'KEY_STAMP', 'KEY_STAMP_VERSION', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
            'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STEPS_OUT_KEY', 'STEPS_OUT_SKIPPED', 'STRONG_CLASS', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
            'base_lane', 'build_ladder', 'credit_failures', 'deployment_class', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
            'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'row_class', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit']

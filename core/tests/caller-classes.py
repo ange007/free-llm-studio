@@ -286,7 +286,7 @@ try:
           not differ and clients == {(k, r): ("client", True, 20.0) for k in CLIENT_KEYS + ("client-new",) for r in ("chat", "messages")}, (differ[:3], clients))
 
     # ---- 6. migrating around what the operator already has ----------------------------------------------------------------------------------------
-    def attempt(hooks_text, policy_text, link=False):
+    def attempt(hooks_text, policy_text, link=False, run=True):
         for leftover in ("real-hooks.env",):
             if os.path.lexists(os.path.join(SCRATCH, leftover)):
                 os.remove(os.path.join(SCRATCH, leftover))
@@ -302,7 +302,7 @@ try:
             target = os.path.join(SCRATCH, "real-hooks.env")
             os.replace(HOOKS, target)
             os.symlink(target, HOOKS)
-        return caller_classes.migrate(HOOKS, POLICY)
+        return caller_classes.migrate(HOOKS, POLICY) if run else None
 
     legacy = 'ROOM_STICKY_CALLERS="room-*,ide"\nLANE_WAIT_CALLERS="room-*"\n'
     mine = 'CLIENT_CALLERS="client-*,rig-ide,workstation,pc"\n'
@@ -315,7 +315,7 @@ try:
     check("with no policy file to put `callers:` in nothing is migrated at all: hooks.env stays as it was and the line says why, so a later install tries again",
           open(HOOKS, encoding="utf-8").read() == legacy and said and said[0].startswith("not migrated"), said)
     if os.geteuid() != 0:                                     # the policy cannot be written (not for root: the check is skipped there)
-        attempt(legacy, "enabled: []\n")
+        attempt(legacy, "enabled: []\n", run=False)           # set the files up WITHOUT migrating: a first migrate would already have rewritten hooks.env, and the second would have nothing to refuse
         os.chmod(SCRATCH, 0o500)
         said = caller_classes.migrate(HOOKS, POLICY)
         os.chmod(SCRATCH, 0o700)

@@ -48,11 +48,14 @@ LIVE_LISTS = {
 
 
 def test_the_shipped_table_says_what_the_deleted_constants_said(roles):
-    def where(field, value=True):
-        return set(roles.lanes_where({}, field, value))
-    assert roles.lanes_where({}, "shape", "loop") == list(LOOP) + ["interactive"], "AGENT_LANES, in its order (a config written per lane keeps its order), and since 2026-10-25 the interactive lane, which a room never runs on"
+    def where(field, value=True):           # the shipped lanes; the `-free` variants core fa781282 derives for external agents are checked apart
+        return {lane for lane in roles.lanes_where({}, field, value) if not roles.is_variant(lane, {})}
+    loop = roles.lanes_where({}, "shape", "loop")
+    assert [lane for lane in loop if not roles.is_variant(lane, {})] == list(LOOP) + ["interactive", "vision"], \
+        "AGENT_LANES, in its order (a config written per lane keeps its order), since 2026-10-25 the interactive lane and since core fa781282 the opt-in vision lane, which a room never runs on"
+    assert {lane for lane in loop if roles.is_variant(lane, {})} == {lane + "-free" for lane in LOOP + ("vision",)}, "every external loop lane has its -free variant"
     assert where("shape", "decisive") == {"lead", "plan-paid", "review-static", "arbiter", "last-chance"}, "DECISIVE_LANES"
-    assert where("steps") == {"code", "review", "reasoning", "plan", "plan-paid", "strong", "last-chance"}, "AGENT_TIERS"
+    assert where("steps") == {"code", "review", "reasoning", "plan", "plan-paid", "strong", "last-chance", "vision"}, "AGENT_TIERS (and the opt-in vision loop lane, core fa781282)"
     assert where("tools", False) == where("few_calls") == {"review-static", "arbiter"}, "STATIC_CHAT_TIERS / SINGLE_SHOT_LANES"
     assert where("strict_rating") == {"arbiter"} and where("paid_by_design") == {"plan-paid", "last-chance"}
     assert {lane: roles.role_of(lane)["floor_q"] for lane in roles.ROLES if roles.role_of(lane)["floor_q"] is not None} == \
@@ -78,7 +81,8 @@ def test_a_legacy_list_decides_its_field_for_every_lane_exactly_as_it_did(roles)
     assert roles.role_of("code", pol)["tools"] is True and roles.role_of("review", pol)["tools"] is None
     assert roles.role_of("arbiter", pol)["tools"] is False, "a lane where tools are optional stays so"
     assert roles.role_of("vision", pol)["tools"] is True and "vision" in roles.table(pol), "a lane the list names exists"
-    assert not any(spec["smart_first"] for spec in roles.table(pol).values())
+    assert not any(spec["smart_first"] for lane, spec in roles.table(pol).items() if not roles.is_variant(lane, pol) and lane not in roles.AFTER_LEGACY), \
+        "a legacy list decides for the lanes it was written about; a derived variant and a lane added after the lists (vision, core fa781282) take no legacy key"
     assert roles.role_of("plan", pol)["volume_reserve"] and not roles.role_of("code", pol)["volume_reserve"]
     assert [roles.role_of(lane, pol)["paid"] for lane in ("code", "plan", "review", "fast", "last-chance")] == \
         ["tail", "any", "no", "no", "any"], "a paid-by-design lane is never closed to paid"

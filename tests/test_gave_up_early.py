@@ -132,3 +132,21 @@ def test_sweep_gave_up_early_continues_real_candidates(bridge):
     assert count == 1
     assert bridge.module.recall_goal("room-a")["gave_up_early_continued"] is True
     assert not bridge.module.recall_goal("room-b").get("gave_up_early_continued")
+
+
+def test_continue_gave_up_early_does_not_move_onto_a_paid_rung_the_run_budget_holds(bridge):
+    """4c: the stronger lane may be a paid rung - `lanes.paid_switch_hold` decides first; nothing is switched or sent, and it is asked again."""
+    import rigcore.review.sweeps as sweeps
+    bridge.module.conversation_calls = lambda cid: 12
+    bridge.module.branch_load = lambda project, branch, **k: 0
+    bridge.module.escalation_lane = lambda tiers=None: "reasoning"
+    switched, asked = [], []
+    bridge.module.switch_and_verify = lambda cid, name, tries=2: switched.append((cid, name)) or True
+    sweeps._lanes.paid_switch_hold = lambda cid, name, rows=None: asked.append((cid, name)) or "run budget of $3.00 reached"
+    delivered = []
+    bridge.module.deliver_review = lambda cid, branch, note, projects=None: delivered.append(note) or True
+    cid = "room-gave-up-paid"
+    bridge.module.save_goal(cid, _row())
+    assert bridge.module.continue_gave_up_early(cid) is False
+    assert asked == [(cid, "reasoning")] and switched == [] and not delivered
+    assert not bridge.module.recall_goal(cid).get("gave_up_early_continued")

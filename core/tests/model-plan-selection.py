@@ -229,7 +229,8 @@ try:
     CODE = {"want": "quality", "request_tokens": 70000, "min_quality": 40, "rating_category": "coding"}
 
     def _code_pool(module, slow_p95):
-        route = module.provider_map.route_prefix("nim") + "strong-model"
+        # the latency store files a deployment under its store key, not its route string (35432de, 8b9f6f0: "latency and cache share read the store key alone")
+        route = module.provider_map.store_key(module.provider_map.written_params("nim", "strong-model"))
         with open(module.RELIABILITY, "w", encoding="utf-8") as fh:
             json.dump({"_latency": {"deployments": {route: {"n": 30, "p50": 8.0, "p95": slow_p95}}}}, fh)
         return [
@@ -432,7 +433,8 @@ try:
     def _boxed_pool(module, p95=88.0, p50=8.0, n=4000, over=None, cuts=None, short=None, long=None, ttft_over=None):
         """`_code_pool`, with the latency record `model-reliability` writes now: the calls over each cut, the cuts a chain made, the two halves."""
         pool = _code_pool(module, slow_p95=p95)
-        route = module.provider_map.route_prefix("nim") + "strong-model"
+        # the latency store files a deployment under its store key, not its route string (35432de, 8b9f6f0: "latency and cache share read the store key alone")
+        route = module.provider_map.store_key(module.provider_map.written_params("nim", "strong-model"))
         record = {"n": n, "p50": p50, "p95": p95, "over": {"45": 560, "50": 500, "55": 450, "60": 400} if over is None else over}
         if ttft_over is not None:
             record["ttft_over"] = ttft_over

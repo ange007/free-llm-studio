@@ -15,11 +15,23 @@
     "source": "pinned",
     "why": "pinned by the lane's tier: min_quality 35"
    },
+   "bulk-free": {
+    "floor": 35.0,
+    "category": "overall",
+    "source": "pinned",
+    "why": "pinned by the lane's tier: min_quality 35"
+   },
    "code": {
     "floor": 39.7,
     "category": "coding",
     "source": "derived",
     "why": "derived 39.7: the 0.25 quantile of coding on 17 routes that pass the hard checks (window 55000)"
+   },
+   "code-free": {
+    "floor": 37.8,
+    "category": "coding",
+    "source": "derived",
+    "why": "derived 37.8: the 0.25 quantile of coding on 25 routes that pass the hard checks (window 55000)"
    },
    "condense": {
     "floor": 45.0,
@@ -28,6 +40,12 @@
     "why": "pinned by the lane's tier: min_quality 45"
    },
    "fast": {
+    "floor": 30.0,
+    "category": "overall",
+    "source": "pinned",
+    "why": "pinned by the lane's tier: min_quality 30"
+   },
+   "fast-free": {
     "floor": 30.0,
     "category": "overall",
     "source": "pinned",
@@ -45,6 +63,12 @@
     "source": "pinned",
     "why": "pinned by the lane's tier: min_quality 60"
    },
+   "plan-free": {
+    "floor": 60.0,
+    "category": "reasoning",
+    "source": "pinned",
+    "why": "pinned by the lane's tier: min_quality 60"
+   },
    "plan-paid": {
     "floor": 80.0,
     "category": "agentic",
@@ -57,11 +81,23 @@
     "source": "derived",
     "why": "derived 55: the 0.5 quantile of overall on 17 routes that pass the hard checks (window 55000)"
    },
+   "reasoning-free": {
+    "floor": 55.0,
+    "category": "overall",
+    "source": "derived",
+    "why": "derived 55: the 0.5 quantile of overall on 25 routes that pass the hard checks (window 55000)"
+   },
    "review": {
     "floor": 55.0,
     "category": "overall",
     "source": "derived",
     "why": "derived 55: the 0.5 quantile of overall on 17 routes that pass the hard checks (window 55000)"
+   },
+   "review-free": {
+    "floor": 55.0,
+    "category": "overall",
+    "source": "derived",
+    "why": "derived 55: the 0.5 quantile of overall on 25 routes that pass the hard checks (window 55000)"
    },
    "review-static": {
     "floor": 55.0,
@@ -70,6 +106,12 @@
     "why": "pinned by the lane's tier: min_quality 55"
    },
    "strong": {
+    "floor": 70.0,
+    "category": "agentic",
+    "source": "pinned",
+    "why": "pinned by the lane's tier: min_quality 70"
+   },
+   "strong-free": {
     "floor": 70.0,
     "category": "agentic",
     "source": "pinned",
@@ -334,6 +376,134 @@
     "pools": [
      "client"
     ]
+   },
+   "vision": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "overall",
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": false,
+    "paid": "tail",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": [
+     "paid"
+    ]
+   },
+   "code-free": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "coding",
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": []
+   },
+   "plan-free": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "reasoning",
+    "why": "closed: its head is sized to the host's own measured demand, not to a person's",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": []
+   },
+   "review-free": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "overall",
+    "why": "closed: its head is sized to the host's own measured demand, not to a person's",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": []
+   },
+   "reasoning-free": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "overall",
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": []
+   },
+   "strong-free": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "agentic",
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": []
+   },
+   "fast-free": {
+    "client": "no",
+    "shape": "single_shot",
+    "tools": null,
+    "category": "overall",
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": false,
+    "pools": []
+   },
+   "bulk-free": {
+    "client": "no",
+    "shape": "single_shot",
+    "tools": null,
+    "category": "overall",
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": false,
+    "few_calls": false,
+    "pools": []
+   },
+   "vision-free": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "overall",
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": false,
+    "paid": "no",
+    "paid_by_design": false,
+    "steps": true,
+    "few_calls": false,
+    "pools": []
    }
   },
   "pools": {
@@ -405,7 +575,8 @@
     "last-chance",
     "lead",
     "review-static",
-    "arbiter"
+    "arbiter",
+    "vision"
    ],
    "paid_by_design": [
     "plan-paid",
@@ -500,6 +671,33 @@
      "model": "ollama_chat/qwen3:4b"
     }
    ],
+   "bulk-free": [
+    {
+     "alias": "bulk-free",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
+    },
+    {
+     "alias": "bulk-free-fb1",
+     "provider": "mistral",
+     "model": "mistral/codestral-2508"
+    },
+    {
+     "alias": "bulk-free-fb2",
+     "provider": "openrouter",
+     "model": "openrouter/google/gemma-4-31b-it:free"
+    },
+    {
+     "alias": "bulk-free-fb3",
+     "provider": "groq",
+     "model": "groq/qwen/qwen3.8-27b"
+    },
+    {
+     "alias": "bulk-free-fb4",
+     "provider": "ollama",
+     "model": "ollama_chat/qwen3:4b"
+    }
+   ],
    "cheap": [
     {
      "alias": "cheap",
@@ -544,6 +742,43 @@
      "alias": "code-fb4",
      "provider": "nim",
      "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "code-free": [
+    {
+     "alias": "code-free",
+     "provider": "nim",
+     "model": "nvidia_nim/moonshotai/kimi-k3"
+    },
+    {
+     "alias": "code-free",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "code-free-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "code-free-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+     "alias": "code-free-fb3",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    },
+    {
+     "alias": "code-free-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "code-free-fb5",
+     "provider": "nim",
+     "model": "nvidia_nim/google/gemma-4-31b-it"
     }
    ],
    "code-local": [
@@ -641,6 +876,33 @@
     },
     {
      "alias": "fast-fb5",
+     "provider": "ollama",
+     "model": "ollama_chat/qwen3:4b"
+    }
+   ],
+   "fast-free": [
+    {
+     "alias": "fast-free",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
+    },
+    {
+     "alias": "fast-free-fb1",
+     "provider": "mistral",
+     "model": "mistral/codestral-2508"
+    },
+    {
+     "alias": "fast-free-fb2",
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
+    },
+    {
+     "alias": "fast-free-fb3",
+     "provider": "groq",
+     "model": "groq/qwen/qwen3.8-27b"
+    },
+    {
+     "alias": "fast-free-fb4",
      "provider": "ollama",
      "model": "ollama_chat/qwen3:4b"
     }
@@ -830,36 +1092,41 @@
    "interactive": [
     {
      "alias": "interactive",
+     "provider": "google",
+     "model": "gemini/gemini-3.5-flash-lite"
+    },
+    {
+     "alias": "interactive",
      "provider": "nim",
      "model": "nvidia_nim/z-ai/glm-5.3-flash"
     },
     {
-     "alias": "interactive",
-     "provider": "openrouter",
-     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
-    },
-    {
      "alias": "interactive-fb1",
-     "provider": "openrouter",
-     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
     },
     {
      "alias": "interactive-fb2",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "interactive-fb3",
      "provider": "nim",
      "model": "nvidia_nim/moonshotai/kimi-k3"
     },
     {
-     "alias": "interactive-fb3",
+     "alias": "interactive-fb4",
      "provider": "openrouter",
      "model": "openrouter/poolside/laguna-s-2.1:free"
     },
     {
-     "alias": "interactive-fb4",
+     "alias": "interactive-fb5",
      "provider": "nim",
      "model": "nvidia_nim/meta/muse-glimmer-30b"
     },
     {
-     "alias": "interactive-fb5",
+     "alias": "interactive-fb6",
      "provider": "nim",
      "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
     }
@@ -1042,6 +1309,13 @@
      "model": "nvidia_nim/golden/inherits-tools-5"
     }
    ],
+   "nim:google/gemma-4-31b-it": [
+    {
+     "alias": "nim:google/gemma-4-31b-it",
+     "provider": "nim",
+     "model": "nvidia_nim/google/gemma-4-31b-it"
+    }
+   ],
    "nim:meta/muse-glimmer-30b": [
     {
      "alias": "nim:meta/muse-glimmer-30b",
@@ -1119,6 +1393,13 @@
      "model": "ollama_chat/qwen3:4b"
     }
    ],
+   "openrouter:google/gemma-4-31b-it:free": [
+    {
+     "alias": "openrouter:google/gemma-4-31b-it:free",
+     "provider": "openrouter",
+     "model": "openrouter/google/gemma-4-31b-it:free"
+    }
+   ],
    "openrouter:inclusionai/ling-3.0-flash-fin:free": [
     {
      "alias": "openrouter:inclusionai/ling-3.0-flash-fin:free",
@@ -1188,6 +1469,38 @@
      "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
     }
    ],
+   "plan-free": [
+    {
+     "alias": "plan-free",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
+    },
+    {
+     "alias": "plan-free",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "plan-free-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "plan-free-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/moonshotai/kimi-k3"
+    },
+    {
+     "alias": "plan-free-fb3",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "plan-free-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
    "plan-paid": [
     {
      "alias": "plan-paid",
@@ -1222,6 +1535,43 @@
      "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
     }
    ],
+   "reasoning-free": [
+    {
+     "alias": "reasoning-free",
+     "provider": "nim",
+     "model": "nvidia_nim/moonshotai/kimi-k3"
+    },
+    {
+     "alias": "reasoning-free",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "reasoning-free-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "reasoning-free-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "reasoning-free-fb3",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
+    },
+    {
+     "alias": "reasoning-free-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/google/gemma-4-31b-it"
+    },
+    {
+     "alias": "reasoning-free-fb5",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
    "review": [
     {
      "alias": "review",
@@ -1250,6 +1600,43 @@
     },
     {
      "alias": "review-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    }
+   ],
+   "review-free": [
+    {
+     "alias": "review-free",
+     "provider": "nim",
+     "model": "nvidia_nim/moonshotai/kimi-k3"
+    },
+    {
+     "alias": "review-free",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "review-free-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "review-free-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "review-free-fb3",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
+    },
+    {
+     "alias": "review-free-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/google/gemma-4-31b-it"
+    },
+    {
+     "alias": "review-free-fb5",
      "provider": "nim",
      "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
     }
@@ -1359,6 +1746,43 @@
      "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
     }
    ],
+   "strong-free": [
+    {
+     "alias": "strong-free",
+     "provider": "nim",
+     "model": "nvidia_nim/moonshotai/kimi-k3"
+    },
+    {
+     "alias": "strong-free",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "strong-free-fb1",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
+    },
+    {
+     "alias": "strong-free-fb2",
+     "provider": "nim",
+     "model": "nvidia_nim/z-ai/glm-5.3-flash"
+    },
+    {
+     "alias": "strong-free-fb3",
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
+    },
+    {
+     "alias": "strong-free-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/deepseek-ai/deepseek-v4-pro-0813"
+    },
+    {
+     "alias": "strong-free-fb5",
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    }
+   ],
    "transcribe": [
     {
      "alias": "transcribe",
@@ -1374,5 +1798,2311 @@
     }
    ]
   }
+ },
+ "lane_cards": {
+  "version": 1,
+  "written": 1788791400,
+  "lanes": {
+   "agent": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 0,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "granite4tinyh",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "nemotron3ultra550ba55b",
+     "qwen3827b",
+     "qwen34b",
+     "gemini35flash"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 10,
+    "fallbackGroupCount": 10
+   },
+   "arbiter": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 128000,
+    "headContextTokens": 131072,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "museglimmer30b",
+     "gemini35flashlite",
+     "inheritstools5",
+     "gemini37flash",
+     "inheritstools4",
+     "gemini38flash"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "auto": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 1048576,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "gemini35flash",
+     "nemotron3ultra550ba55b",
+     "granite4tinyh",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "qwen3827b",
+     "qwen34b"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 11,
+    "fallbackGroupCount": 11
+   },
+   "bulk": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 256000,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "nemotron3ultra550ba55b",
+     "qwen3827b",
+     "qwen34b",
+     "gemini35flash",
+     "granite4tinyh"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 10,
+    "fallbackGroupCount": 10
+   },
+   "bulk-free": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 131072,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "museglimmer30b",
+     "codestral2508",
+     "gemma431b",
+     "qwen3827b",
+     "qwen34b"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 5,
+    "variantOf": "bulk"
+   },
+   "cheap": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 6000,
+    "outputTokens": 4096,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemma431b",
+     "gemma426ba4b",
+     "gemini35flashlite",
+     "gemini31flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 4,
+    "fallbackGroupCount": 4
+   },
+   "claude-3-5-haiku-20241022": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 256000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b",
+     "kimik3"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 7
+   },
+   "claude-3-5-sonnet-20241022": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "gemini31flashlite",
+     "gemini35flashlite",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "claude-fable-5": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 256000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b",
+     "kimik3"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 7
+   },
+   "claude-haiku-4-5": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 256000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b",
+     "kimik3"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 7
+   },
+   "claude-haiku-4-5-20251001": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 256000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b",
+     "kimik3"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 7
+   },
+   "claude-opus-4-5": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "lagunas21",
+     "deepseekv4pro0813",
+     "gemini35flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 5
+   },
+   "claude-opus-5": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "lagunas21",
+     "deepseekv4pro0813",
+     "gemini35flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 5
+   },
+   "claude-sonnet-4-5": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "gemini31flashlite",
+     "gemini35flashlite",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "claude-sonnet-5": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "gemini31flashlite",
+     "gemini35flashlite",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "cloud-fast": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 7000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "gptoss120b",
+     "kimik3",
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 7,
+    "fallbackGroupCount": 7
+   },
+   "code": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "gemini31flashlite",
+     "gemini35flashlite",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 5
+   },
+   "code-free": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 131072,
+    "outputTokens": 32768,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "kimik3",
+     "lagunas21",
+     "nemotron3ultra550ba55b",
+     "glm53flash",
+     "gemma431b"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 7,
+    "fallbackGroupCount": 6,
+    "variantOf": "code"
+   },
+   "code-local": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 0,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "granite4tinyh"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "code-was": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 256000,
+    "headContextTokens": 256000,
+    "outputTokens": 20480,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3nanoomni30ba3breasoning"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "codestral": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 256000,
+    "headContextTokens": 256000,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "codestral2508"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "condense": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 128000,
+    "headContextTokens": 128000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "inheritstools5",
+     "codestral2508",
+     "inheritstools4",
+     "gemini35flashlite",
+     "ling30flashfin",
+     "gemini3flashpreview"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "critic": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 1048576,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "gemini35flashlite",
+     "kimik3",
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b",
+     "gemma426ba4b",
+     "gemini31flashlite",
+     "minimaxm3",
+     "granite4tinyh",
+     "museglimmer30b",
+     "gemini35flash"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 21,
+    "fallbackGroupCount": 21
+   },
+   "deep-review": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 0,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "deepseekv4pro",
+     "granite4tinyh",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "nemotron3ultra550ba55b",
+     "qwen3827b",
+     "qwen34b",
+     "gemini35flash"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 11,
+    "fallbackGroupCount": 11
+   },
+   "fast": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 131072,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "kimik3",
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "fast-free": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 131072,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "museglimmer30b",
+     "codestral2508",
+     "ling30flashfin",
+     "qwen3827b",
+     "qwen34b"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 5,
+    "variantOf": "fast"
+   },
+   "fast-local": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 0,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "granite4tinyh"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "flash-25": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 1048576,
+    "headContextTokens": 1048576,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini25flash"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "flash-3": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 1048576,
+    "headContextTokens": 1048576,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini3flashpreview"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "flash-lite": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 1048576,
+    "headContextTokens": 1048576,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini35flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "flash-lite-31": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 1048576,
+    "headContextTokens": 1048576,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini31flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "gemini": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 1048576,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "gemini35flash",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "nemotron3ultra550ba55b",
+     "qwen3827b",
+     "qwen34b",
+     "granite4tinyh"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 10,
+    "fallbackGroupCount": 10
+   },
+   "gemini36": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 1048576,
+    "headContextTokens": 1048576,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini36flash"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "gemma26": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 6000,
+    "outputTokens": 4096,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemma426ba4b",
+     "gemini35flashlite",
+     "gemini31flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 3,
+    "fallbackGroupCount": 3
+   },
+   "image": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 65536,
+    "headContextTokens": 65536,
+    "outputTokens": 65536,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini31flashliteimage"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "image-pro": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 131072,
+    "headContextTokens": 131072,
+    "outputTokens": 32768,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini3proimage"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "interactive": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 131072,
+    "headContextTokens": 1048576,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini35flashlite",
+     "glm53flash",
+     "nemotron3super120ba12b",
+     "kimik3",
+     "lagunas21",
+     "museglimmer30b",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 8,
+    "fallbackGroupCount": 7
+   },
+   "lane": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "gemini31flashlite",
+     "gemini35flashlite",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "last-chance": {
+    "priceClass": "mixed",
+    "band": "mixed",
+    "toolCall": true,
+    "contextTokens": 128000,
+    "headContextTokens": 128000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "qwen3coder480b",
+     "deepseekv32",
+     "glm5",
+     "kimik3",
+     "gpt5mini",
+     "qwen38max",
+     "grok45"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 8,
+    "fallbackGroupCount": 8
+   },
+   "lead": {
+    "priceClass": "mixed",
+    "band": "mixed",
+    "toolCall": true,
+    "contextTokens": 128000,
+    "headContextTokens": 128000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "qwen3coder480b",
+     "deepseekv32",
+     "glm5",
+     "kimik3",
+     "qwen38max",
+     "qwen37max",
+     "gemini38flash",
+     "gpt5mini"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 10,
+    "fallbackGroupCount": 10
+   },
+   "minimax": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 0,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "minimaxm3",
+     "nemotron3ultra550ba55b",
+     "granite4tinyh",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "qwen3827b",
+     "qwen34b",
+     "gemini35flash"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 11,
+    "fallbackGroupCount": 11
+   },
+   "ministral": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 131072,
+    "headContextTokens": 131072,
+    "outputTokens": 131072,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "ministral3b2512"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "ministral8": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "ministral8b2512"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "configured",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "nemo-mistral": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 128000,
+    "headContextTokens": 128000,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "mistralnemotron"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "inherited",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "nemotron-ultra-nim": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 1000000,
+    "headContextTokens": 1000000,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3ultra550ba55b"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "oss-groq": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 7000,
+    "headContextTokens": 7000,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gptoss120b"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "configured",
+     "outputTokens": "configured",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "plan": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 1048576,
+    "outputTokens": 65536,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini35flashlite",
+     "nemotron35lightning30ba3b",
+     "lagunas21",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 4
+   },
+   "plan-free": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 131072,
+    "headContextTokens": 131072,
+    "outputTokens": 117964,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "museglimmer30b",
+     "lagunas21",
+     "kimik3",
+     "glm53flash",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 5,
+    "variantOf": "plan"
+   },
+   "plan-paid": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 1048576,
+    "headContextTokens": 1048576,
+    "outputTokens": 65536,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini36flash"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1,
+    "variantOf": "plan"
+   },
+   "reasoning": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 1048576,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini35flashlite",
+     "nemotron3super120ba12b",
+     "lagunas21",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 4
+   },
+   "reasoning-free": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 131072,
+    "outputTokens": 32768,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "kimik3",
+     "lagunas21",
+     "glm53flash",
+     "museglimmer30b",
+     "gemma431b",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 7,
+    "fallbackGroupCount": 6,
+    "variantOf": "reasoning"
+   },
+   "reasoning-paid": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "lagunas21",
+     "deepseekv4pro0813",
+     "gemini35flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 5,
+    "variantOf": "reasoning"
+   },
+   "reasoning-paid-cheap": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 262144,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3super120ba12b",
+     "lagunas21",
+     "deepseekv4pro0813",
+     "gemini35flashlite"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 5,
+    "fallbackGroupCount": 5
+   },
+   "review": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 262144,
+    "headContextTokens": 1048576,
+    "outputTokens": 8192,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "gemini35flashlite",
+     "nemotron3super120ba12b",
+     "lagunas21",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 5
+   },
+   "review-free": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 131072,
+    "outputTokens": 32768,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "kimik3",
+     "lagunas21",
+     "glm53flash",
+     "museglimmer30b",
+     "gemma431b",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 7,
+    "fallbackGroupCount": 6,
+    "variantOf": "review"
+   },
+   "review-paid": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 0,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "deepseekv4pro",
+     "granite4tinyh",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "nemotron3ultra550ba55b",
+     "qwen3827b",
+     "qwen34b",
+     "gemini35flash",
+     "gemini35flashlite",
+     "nemotron3super120ba12b",
+     "lagunas21",
+     "deepseekv4pro0813"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 17,
+    "fallbackGroupCount": 17,
+    "variantOf": "review"
+   },
+   "review-static": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 128000,
+    "headContextTokens": 128000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "inheritstools5",
+     "gemini25flashlite",
+     "inheritstools4",
+     "gemini31flashlite",
+     "lagunas21",
+     "nemotron3ultra550ba55b"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 6
+   },
+   "review-was": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 256000,
+    "headContextTokens": 256000,
+    "outputTokens": 20480,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "nemotron3nanoomni30ba3breasoning"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "smart-reserve": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 1000000,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "nemotron3ultra550ba55b",
+     "granite4tinyh",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "qwen3827b",
+     "qwen34b",
+     "gemini35flash"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 10,
+    "fallbackGroupCount": 10
+   },
+   "snippet": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 20000,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "codestral2508",
+     "gptoss120b",
+     "qwen3827b",
+     "granite4tinyh"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 4,
+    "fallbackGroupCount": 4
+   },
+   "strong": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 131072,
+    "headContextTokens": 131072,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "kimik3",
+     "nemotron3super120ba12b",
+     "glm53flash",
+     "lagunas21",
+     "deepseekv4pro0813",
+     "nemotron3ultra550ba55b"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 7,
+    "fallbackGroupCount": 6
+   },
+   "strong-free": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 131072,
+    "headContextTokens": 131072,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [
+     "advanced_reasoning"
+    ],
+    "families": [
+     "kimik3",
+     "nemotron3super120ba12b",
+     "glm53flash",
+     "lagunas21",
+     "deepseekv4pro0813",
+     "nemotron3ultra550ba55b"
+    ],
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 7,
+    "fallbackGroupCount": 6,
+    "variantOf": "strong"
+   },
+   "task-analysis": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": true,
+    "contextTokens": 6000,
+    "headContextTokens": 256000,
+    "outputTokens": 16384,
+    "limitsComplete": true,
+    "capabilities": [],
+    "families": [
+     "codestral2508",
+     "nemotron3ultra550ba55b",
+     "nemotron3nanoomni30ba3breasoning",
+     "qwen3827b",
+     "qwen34b",
+     "kimik3"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 6,
+    "fallbackGroupCount": 7
+   },
+   "transcribe": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 448,
+    "headContextTokens": 448,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "whisperlargev3turbo"
+    ],
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared",
+     "advanced_reasoning": "declared",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 1,
+    "fallbackGroupCount": 1
+   },
+   "vision": {
+    "priceClass": "free",
+    "band": "free",
+    "toolCall": false,
+    "contextTokens": 0,
+    "headContextTokens": 1048576,
+    "outputTokens": 0,
+    "limitsComplete": false,
+    "capabilities": [],
+    "families": [
+     "gemini35flash",
+     "nemotron3nanoomni30ba3breasoning",
+     "codestral2508",
+     "museglimmer30b",
+     "nemotron3ultra550ba55b",
+     "qwen3827b",
+     "qwen34b",
+     "granite4tinyh"
+    ],
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown",
+     "advanced_reasoning": "unknown",
+     "vision": "unknown"
+    },
+    "checkedAt": "2026-09-07T14:30:00+00:00",
+    "deploymentCount": 11,
+    "fallbackGroupCount": 11
+   }
+  },
+  "gatewayOrigin": "free-llm-gateway",
+  "generatedAt": "2026-09-07T14:30:00+00:00",
+  "publicModels": [
+   {
+    "id": "google:gemini-2.5-flash",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "google:gemini-2.5-flash-lite",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 65536,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "google:gemini-3-flash-preview",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "google:gemini-3-pro-image",
+    "band": "free",
+    "contextTokens": 131072,
+    "outputTokens": 32768,
+    "toolCall": false,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "google:gemini-3.1-flash-lite",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "google:gemini-3.1-flash-lite-image",
+    "band": "free",
+    "contextTokens": 65536,
+    "outputTokens": 65536,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "google:gemini-3.5-flash",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 65536,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "google:gemini-3.5-flash-lite",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "google:gemini-3.6-flash",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "google:gemini-3.7-flash",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 65536,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "google:gemini-3.8-flash",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 65536,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured_direct",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "google:gemma-4-26b-a4b-it",
+    "band": "free",
+    "contextTokens": 6000,
+    "outputTokens": 4096,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "configured",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "google:gemma-4-31b-it",
+    "band": "free",
+    "contextTokens": 6000,
+    "outputTokens": 4096,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "configured",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "groq:openai/gpt-oss-120b",
+    "band": "free",
+    "contextTokens": 7000,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "configured",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "groq:qwen/qwen3.8-27b",
+    "band": "free",
+    "contextTokens": 6000,
+    "outputTokens": 16384,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "configured",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "groq:whisper-large-v3-turbo",
+    "band": "free",
+    "contextTokens": 448,
+    "outputTokens": 0,
+    "toolCall": false,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "mistral:codestral-2508",
+    "band": "free",
+    "contextTokens": 256000,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "mistral:ministral-3b-2512",
+    "band": "free",
+    "contextTokens": 131072,
+    "outputTokens": 131072,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "mistral:ministral-8b-2512",
+    "band": "free",
+    "contextTokens": 262144,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "declared",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "nim:deepseek-ai/deepseek-v4-pro",
+    "band": "free",
+    "contextTokens": 0,
+    "outputTokens": 0,
+    "toolCall": false,
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown"
+    }
+   },
+   {
+    "id": "nim:deepseek-ai/deepseek-v4-pro-0813",
+    "band": "free",
+    "contextTokens": 1000000,
+    "outputTokens": 384000,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:golden/inherits-tools-4",
+    "band": "free",
+    "contextTokens": 128000,
+    "outputTokens": 16384,
+    "toolCall": false,
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:golden/inherits-tools-5",
+    "band": "free",
+    "contextTokens": 128000,
+    "outputTokens": 16384,
+    "toolCall": false,
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:google/gemma-4-31b-it",
+    "band": "free",
+    "contextTokens": 6000,
+    "outputTokens": 32768,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "configured",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:meta/muse-glimmer-30b",
+    "band": "free",
+    "contextTokens": 131072,
+    "outputTokens": 117964,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:minimaxai/minimax-m3",
+    "band": "free",
+    "contextTokens": 0,
+    "outputTokens": 0,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown"
+    }
+   },
+   {
+    "id": "nim:mistralai/mistral-nemotron",
+    "band": "free",
+    "contextTokens": 128000,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:moonshotai/kimi-k3",
+    "band": "free",
+    "contextTokens": 131072,
+    "outputTokens": 131072,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "band": "free",
+    "contextTokens": 256000,
+    "outputTokens": 20480,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:nvidia/nemotron-3-super-120b-a12b",
+    "band": "free",
+    "contextTokens": 262144,
+    "outputTokens": 16384,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:nvidia/nemotron-3-ultra-550b-a55b",
+    "band": "free",
+    "contextTokens": 1000000,
+    "outputTokens": 8192,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "configured"
+    }
+   },
+   {
+    "id": "nim:nvidia/nemotron-3.5-lightning-30b-a3b",
+    "band": "free",
+    "contextTokens": 1048576,
+    "outputTokens": 65536,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "nim:z-ai/glm-5.3-flash",
+    "band": "free",
+    "contextTokens": 131072,
+    "outputTokens": 131072,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "inherited",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "ollama:granite4:tiny-h",
+    "band": "free",
+    "contextTokens": 0,
+    "outputTokens": 0,
+    "toolCall": false,
+    "basis": {
+     "toolCall": "unknown",
+     "contextTokens": "unknown",
+     "outputTokens": "unknown"
+    }
+   },
+   {
+    "id": "ollama:qwen3:4b",
+    "band": "free",
+    "contextTokens": 6144,
+    "outputTokens": 32768,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "configured",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "openrouter:google/gemma-4-31b-it:free",
+    "band": "free",
+    "contextTokens": 6000,
+    "outputTokens": 16384,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "declared",
+     "contextTokens": "configured",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "openrouter:inclusionai/ling-3.0-flash-fin:free",
+    "band": "free",
+    "contextTokens": 262144,
+    "outputTokens": 235929,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "openrouter:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "band": "free",
+    "contextTokens": 256000,
+    "outputTokens": 20480,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "openrouter:nvidia/nemotron-3-super-120b-a12b:free",
+    "band": "free",
+    "contextTokens": 262144,
+    "outputTokens": 16384,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free",
+    "band": "free",
+    "contextTokens": 1000000,
+    "outputTokens": 32768,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "openrouter:poolside/laguna-s-2.1:free",
+    "band": "free",
+    "contextTokens": 262144,
+    "outputTokens": 131072,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   }
+  ],
+  "configDigest": "94a18e046bc448c5d6d404ba139ea54b7800449477c959e1c287e2084dfd2e7f"
  }
 }

@@ -588,7 +588,9 @@ def agent_lanes(rows):
     switch (`dispatch.provision_room(lane="last-chance")`, which takes the rung key)."""
     last = _legacy_panel._ladder.LAST_CHANCE_LANE
     listed = {str(row.get("alias") or "") for row in rows}
-    paid = sorted(a for a in listed if a != last and any(r.get("costs") and str(r.get("alias") or "") == a for r in rows))
+    # a lane is paid when ANY deployment behind it costs - its `-fbN` fallback links included (`code-fb1` costing makes `code` paid): judged per base lane
+    base = _legacy_panel._ladder.base_lane
+    paid = sorted(b for b in {base(a) for a in listed} if b != last and any(r.get("costs") and base(r.get("alias")) == b for r in rows))
     lanes = [lane for lane in (_legacy_panel.rigconf.get("CANVAS_LANES", "") or "").split()
              if lane != last and lane not in paid and (not rows or lane in listed)]
     return lanes, paid
@@ -709,6 +711,28 @@ def rekey_before_resume(cid, info):
     return ""
 
 
+def run_budget_action(data):
+    """`POST /api/run-budget` (the bridge, whose container reads neither `/etc/rig.conf`, the runs dir nor the spend token): the run budget's
+    answer for a start or a move on `task`, from the one place that can read it. Body: project, task, next_lane, paid, readonly. Answer
+    `{ok, hold, reason, budget_on}`: `budget_on` false when the knob is unset on this host (nothing is read or written: the bridge then behaves as
+    before). It is `admission.budget_hold_local` - the same `budget.admit_run` every room-opening path asks - so the run record is started here when none
+    exists (never when `readonly`) and a run at the ceiling is parked; no other store is written. `paid` says the rung is known to be paid (an
+    unreadable spend or task file then holds it, B3); `next_lane` is only echoed by the bridge's cache key. A `probe` asks only whether a budget is set
+    (`budget.configured` on the bridge): `{hold: false, budget_on}`, nothing read or written."""
+    import rigcore.budget as _budget
+    if data.get("probe"):
+        return {"ok": True, "hold": False, "reason": "", "budget_on": bool(_budget.is_on())}, 200
+    project, task = str(data.get("project") or ""), str(data.get("task") or "")
+    if not (re.fullmatch(r"[A-Za-z0-9._-]{1,120}", project) and re.fullmatch(r"[A-Za-z0-9._-]{1,200}", task)):
+        return {"ok": False, "error": "a project and a task name are needed"}, 400
+    if not _budget.is_on():
+        return {"ok": True, "hold": False, "reason": "", "budget_on": False}, 200
+    paid, readonly = bool(data.get("paid")), bool(data.get("readonly"))
+    why = _legacy_panel._admission.budget_hold_local([project], task, lane_free=(lambda lane: False) if paid else None, paid=paid, readonly=readonly,
+                                                         lane=str(data.get("next_lane") or ""))      # an unreadable spend log is judged by the lane the caller asks for, not the run record's next rung
+    return {"ok": True, "hold": bool(why), "reason": str(why or "")[:400], "budget_on": True}, 200
+
+
 def room_switch_action(data):
     """`POST /api/dash/room-switch` (`conversation-mcp`'s `switch_model`): move a running room to a lane the rig offers an agent, with the
     one switch every lane change goes through - the room's own key, the same SDK retry settings, a read-back - and recorded in the
@@ -717,12 +741,18 @@ def room_switch_action(data):
     lane = _legacy_panel._ladder.base_lane(data.get("lane") or "")
     if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", cid):
         return {"ok": False, "error": "a room id is needed"}, 400
-    lanes, paid = agent_lanes(_gateway.litellm_tiers(_legacy_panel.LITELLM, _legacy_panel.litellm_key()))
-    if lane in paid and not data.get("allow_paid"):
+    rows = _gateway.litellm_tiers(_legacy_panel.LITELLM, _legacy_panel.litellm_key())
+    lanes, paid = agent_lanes(rows)
+    costs = lane in paid                                                  # a lane with any paid `-fbN` link is in `paid` (`agent_lanes`)
+    if costs and not data.get("allow_paid"):
         return {"ok": False, "error": "%s is a paid lane; pass allow_paid=True if it is really needed, and tell the user that this spends "
                                       "money" % lane}, 400
     if lane not in lanes and lane not in paid:
         return {"ok": False, "error": "unknown lane %r; available: %s" % (lane, ", ".join(lanes))}, 400
+    if costs or not _legacy_panel._ladder.lane_is_free(rows, lane):       # the agent moves its own room onto money: the run's budget decides first (it holds, never asks)
+        held = _lanes.paid_switch_hold(cid, lane, rows=rows)
+        if held:
+            return {"ok": False, "held": True, "error": "the run budget holds this switch: %s" % held}, 409
     was = _legacy_panel._ladder.base_lane(_rigcore_room.conversation_model(cid)) or "?"
     if not _lanes.switch_and_verify(cid, lane, key=_legacy_panel.litellm_key()):
         return {"ok": False, "error": "the switch to %s did not take" % lane}, 502
@@ -733,4 +763,4 @@ def room_switch_action(data):
     return {"ok": True, "lane": lane, "was": was}, 200
 
 
-__all__ = ['BoundedKeys', 'ROOM_KEY_DEADLINE', 'ROOM_KEY_MINT_SECONDS', 'agent_lanes', 'clear_task', 'dispatch_gate', 'dispatch_lane_for', 'dispatch_task', 'lanes_answer', 'profile_lane', 'rekey_before_resume', 'room_key_action', 'room_switch_action']
+__all__ = ['BoundedKeys', 'ROOM_KEY_DEADLINE', 'ROOM_KEY_MINT_SECONDS', 'agent_lanes', 'clear_task', 'dispatch_gate', 'dispatch_lane_for', 'dispatch_task', 'lanes_answer', 'profile_lane', 'rekey_before_resume', 'room_key_action', 'room_switch_action', 'run_budget_action']

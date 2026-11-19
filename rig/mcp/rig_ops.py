@@ -1650,7 +1650,7 @@ def automerge_reset(project: str, who: str = "owner") -> dict[str, Any]:
 
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@/-]{0,80}$")
 _TASK_ID = _taskfile.TASK_ID_RE
-_TASK_FIELDS = ("evidence", "estimate_h", "priority", "source", "files", "check", "check_expect", "steps", "assumptions")
+_TASK_FIELDS = ("evidence", "estimate_h", "priority", "source", "files", "new_files", "check", "check_expect", "steps", "assumptions")
 
 
 def _findings_view(rows: Any) -> list[dict[str, Any]]:
@@ -1852,6 +1852,7 @@ def task_propose(project: str, fields: dict[str, Any], dry_run: bool = False) ->
         return {"ok": False, "error": "project is a name such as components/pie-js"}
     if not isinstance(fields, dict) or not str(fields.get("title") or "").strip() or not str(fields.get("acceptance") or "").strip():
         return {"ok": False, "error": "fields needs a title and an acceptance"}
+    similar = [] if dry_run else _similar_recent(project, fields)
     depends = fields.get("depends_on")
     extra = {key: fields[key] for key in _TASK_FIELDS if key in fields}
     extra.setdefault("source", "agent")
@@ -1860,7 +1861,30 @@ def task_propose(project: str, fields: dict[str, Any], dry_run: bool = False) ->
             "severity": fields.get("severity") or "moderate", "parent": fields.get("parent") or "",
             "depends_on": ", ".join(str(item) for item in depends) if isinstance(depends, (list, tuple)) else (depends or ""),
             "strict": True, "dry_run": bool(dry_run), "fields": extra}
-    return _task_answer(_panel_post("/api/dash/add-task", body, timeout=60))
+    answer = _task_answer(_panel_post("/api/dash/add-task", body, timeout=60))
+    if similar and isinstance(answer, dict):
+        answer["similar_recent"] = similar[0] if len(similar) == 1 else similar
+    return answer
+
+
+def _title_slug(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
+
+
+def _similar_recent(project: str, fields: dict[str, Any]) -> list[str]:
+    """The recently closed tasks of `project` whose id IS this task's id or ends in its title's slug (exact, never a substring): told in the answer
+    so the caller can look at that task's result, never a reason not to file the task. Best effort: a panel that does not answer gives []."""
+    wanted = {_title_slug(fields.get("title")), _title_slug(fields.get("id"))} - {""}
+    try:
+        rows = ((_panel_get("/api/dash/tasks?project=%s" % project) or {}).get(project) or {}).get("done_recent") or []
+    except Exception:                                    # noqa: BLE001 - only a mention; the task is filed either way
+        return []
+    out = []
+    for row in rows:
+        done = str((row or {}).get("id") or "").strip() if isinstance(row, dict) else ""
+        if done and any(done == w or done.endswith("-" + w) for w in wanted):
+            out.append(done)
+    return out
 
 
 if __name__ == "__main__":

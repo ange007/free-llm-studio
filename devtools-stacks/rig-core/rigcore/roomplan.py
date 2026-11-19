@@ -18,6 +18,7 @@ import time
 
 import rigcore.common.checkplan as _plan
 import rigcore.common.ladder as _ladder
+import rigcore.common.taxonomy as _taxonomy
 import rigcore.common.taskfile as _taskfile
 from rigcore import scout as _scout
 from rigcore import split as _split
@@ -60,6 +61,8 @@ def wanted(root, text, policy, failed):
     policy = policy or _scout.DEFAULT_POLICY
     if not policy.get("plan_enabled"):
         return False, "plans are off in the scout policy"
+    if _taxonomy.is_read_only(_taskfile.parse(text)[0] if str(text or "").lstrip().startswith("---") else {}):
+        return False, "a read-only task is one report: no plan"
     complexity = _split.clean_complexity(_plan.field(text, "complexity"))
     route, why = _scout.work_route_of(root, text, policy)
     if route != "medium" and complexity not in policy["plan_complexities"]:

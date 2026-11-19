@@ -1,3 +1,3 @@
-commit 7a3e88c14ce018cd2f28c1530f856e90bf143a49
-tree 36985a556275fbe656323e4b0aeeeb117dc392ae
-subject lead keeps its priced rows under the old paid lists, which never named it; the store-name reader is back under the size limit
+commit fa7812827cf59978c6b195a23885e25ad9426168
+tree 9588587bc45677320cc54dabe47ba4fe9f2b7637
+subject fl-orchestrate: deny OpenCode 2.x code mode (execute) to stages that do not write - model-written code that calls tools is a second way to tools those stages are denied

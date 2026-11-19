@@ -18,6 +18,7 @@ import rigcore.common.ladder as _ladder
 import rigcore.common.laneroles as _laneroles
 import rigcore.common.parked as _parked
 import rigcore.common.state as _state
+from rigcore import admission as _admission
 from rigcore import dispatch as _dispatch
 from rigcore import gateway as _gateway
 from rigcore import notify as _notify
@@ -361,12 +362,69 @@ def switch_and_verify(cid, name, tries=2, rung="", key=None):
 
 
 def record_switch(cid, was, to, why, kind, row=None):
-    """Append a forced switch to the goal record's `model_switches` (last 10), the same list the ladder writes."""
+    """Append a forced switch to the goal record's `model_switches` (last 10 - and every last-chance entry, `cap_switches`), the same list the ladder writes."""
     row = row if row is not None else (_records.recall_goal(cid) or {})
     switches = list(row.get("model_switches") or [])
     switches.append({"at": time.time(), "kind": kind, "from": was, "to": to, "why": why,
                      "model_after": str(_room.conversation_model(cid) or "")})
-    _save_rotation(cid, row, model_switches=switches[-10:])
+    _save_rotation(cid, row, model_switches=cap_switches(switches))
+
+
+def note_last_chance_attempt(cid, was, why):
+    """Write the move of room `cid` onto the last-chance lane to its `model_switches` BEFORE the switch is made (as failed), exactly as `rotate_worker` does: the call
+    may land on the gateway and a switch that fails or dies half-way must stay in the record - the budget's ledger finds the rooms that spent on the shared rung
+    key by these entries (`budget._rung_rooms`). A heir the handover puts on the last-chance rung (`ceiling` heir) gets its entry here. `confirm_last_chance_attempt`
+    settles it once the switch stuck."""
+    row = _records.recall_goal(cid) or {}
+    switches = list(row.get("model_switches") or [])
+    switches.append({"at": time.time(), "from": was, "to": _ladder.LAST_CHANCE_LANE, "model_after": "", "why": why, "failed": True})
+    _save_rotation(cid, row, model_switches=cap_switches(switches))
+
+
+def confirm_last_chance_attempt(cid):
+    """The entry `note_last_chance_attempt` wrote is confirmed in place (no longer `failed`, `model_after` read back) once the switch stuck."""
+    row = _records.recall_goal(cid) or {}
+    switches = list(row.get("model_switches") or [])
+    for entry in reversed(switches):
+        if _to_last_chance(entry) and entry.get("failed") and not entry.get("model_after"):
+            entry.pop("failed", None)
+            entry["model_after"] = str(_room.conversation_model(cid) or "")
+            _save_rotation(cid, row, model_switches=cap_switches(switches))
+            return
+
+
+def _to_last_chance(switch):
+    return isinstance(switch, dict) and _ladder.base_lane(switch.get("to")) == _ladder.LAST_CHANCE_LANE
+
+
+def cap_switches(switches, keep=10, keep_rung=None):
+    """`switches` cut to the last `keep` entries, except that - with a run budget configured (`keep_rung`; None asks `admission.budget_configured`) - every move
+    onto the last-chance lane stays (failed ones too): the budget's ledger finds the rooms that spent on the shared last-chance key by them (`budget._rung_rooms`),
+    and a long ladder history must not push the entry out. With no budget the record is cut as it always was (I10: `attempts.lanes_run` reads the same list)."""
+    switches = list(switches or [])
+    first_kept = max(0, len(switches) - keep)
+    if keep_rung is None:
+        keep_rung = _admission.budget_configured()
+    return [s for i, s in enumerate(switches) if i >= first_kept or (keep_rung and _to_last_chance(s))]
+
+
+def paid_switch_hold(cid, name, rows=None):
+    """The run budget's word on moving room `cid` onto lane `name` (the same `budget.admit_run` every other room-opening path asks, via
+    `admission.room_budget_hold`): a sentence when the move must not be made now, else "". A lane the gateway lists as free in EVERY deployment
+    (`ladder.lane_is_free`) needs no check; any other - the last-chance rung, or a `code`/`strong` lane with a paid tail deployment, a sideways peer, a gateway
+    that cannot be read - is a PAID rung: over the ceiling the run is parked, and a spend that cannot be read holds the move (money that cannot be read is not a
+    yes). The room's task and project are read the one way (`admission.room_task_subject`: its record, the rooms it continues, its canvas tags - a
+    panel-dispatched room has no record file): a room KNOWN to have no task is no run's money; one whose task or project cannot be told is held. No budget
+    configured: "" (I10)."""
+    try:
+        if _admission.budget_surely_off():
+            return ""                                             # I10 where it is known here: nothing is read, nothing held
+        rows = rows if rows is not None else _gateway.litellm_tiers(max_age=60.0)
+        if _ladder.lane_is_free(rows, name):
+            return ""
+        return _admission.room_budget_hold(cid, lane=str(name or ""))
+    except Exception as error:                                    # noqa: BLE001 - the budget is evidence, not the door; but a paid move is not made blind
+        return _admission.unjudged_hold(error, paid=True)
 
 
 def switch_for_outage(cid, name, why):
@@ -376,6 +434,10 @@ def switch_for_outage(cid, name, why):
     `(took, heir)`: `took` False when the switch did not stick (nothing is recorded); `heir` the new room's id,
     or None when the room stays where it is - the caller then resumes it, as before."""
     was = _ladder.base_lane(_room.conversation_model(cid)) or "?"
+    held = paid_switch_hold(cid, name)
+    if held:                                                      # a sideways move onto a lane with a paid tail spends the run's money: the budget decides first
+        _common.log("switch:", "%s: not moved to %s - %s" % (str(cid)[:8], name, held))
+        return False, None
     if not switch_and_verify(cid, name):
         return False, None
     try:
@@ -555,33 +617,53 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     if not target or target == current:
         _save_rotation(cid, row, **state)
         return "stay", "" if current == "?" else current
+    held = paid_switch_hold(cid, target, rows)
+    if held:                                  # the run's budget (B2, 4c): a move onto a paid rung asks it, like every room that opens - nothing is sent, the sweep asks again
+        _save_rotation(cid, row, **state)
+        _common.log("fixes:", "%s: %s is not taken now - %s" % (str(cid)[:8], target, held))
+        return "wait", held                    # the second value of a "wait" is the budget hold's sentence (the caller says why); "" for a rung that is simply not usable
+    switches = list(row.get("model_switches") or [])
+    entry = None
+    keep_rung = _admission.budget_configured()
     if target == _ladder.LAST_CHANCE_LANE:
+        if keep_rung:
+            # the entry is written BEFORE the switch (as failed): the call may land on the gateway, and a switch that fails or dies half-way must stay in the record -
+            # the ledger counts every last-chance entry (`budget._rung_rooms`), so the shared rung key's rows of this room are read whatever came of the switch.
+            # With no budget the record is written after the switch, as it always was (I10)
+            entry = {"at": time.time(), "failed_rounds": failed, "from": current, "to": target, "model_after": "", "why": why, "failed": True}
+            switches.append(entry)
+            _save_rotation(cid, row, model_switches=cap_switches(switches, keep_rung=keep_rung))
         took = switch_and_verify(cid, target, rung=_ladder.rung_label(ladder, target))
     else:
         took = switch_and_verify(cid, target)
-    switches = list(row.get("model_switches") or [])
     if not took and target == _ladder.LAST_CHANCE_LANE:
         # the gateway's own gate (the key's daily cap, the purse's pacing) or a missing rung key refused the switch: the stage is NOT sent on
         # the lane that already failed it - its ladder ends (`ladder.end_rung`: cut once more, or the owner), and the card says why
         end = _ladder.end_rung(row.get("task"), depth)
         ended = {"rung": end, "lane": "", "why": "the last-chance lane refused the stage's one money attempt today (daily ceiling, purse pacing or no "
                                                  "rung key): %s" % ("it is cut into smaller stages" if end == _ladder.RUNG_SPLIT else "parked, not split again")}
-        switches.append({"at": time.time(), "failed_rounds": failed, "from": current, "to": target, "model_after": "", "why": why, "failed": True})
-        state.update(ladder_state=_ladder.state_record(ended, failed, time.time()), model_switches=switches[-10:])
+        if entry is None:
+            switches.append({"at": time.time(), "failed_rounds": failed, "from": current, "to": target, "model_after": "", "why": why, "failed": True})
+        state.update(ladder_state=_ladder.state_record(ended, failed, time.time()), model_switches=cap_switches(switches, keep_rung=keep_rung))
         _save_rotation(cid, row, **state)
         return end, ""
     if not took:
         # Recorded, so the card shows it; `failed` keeps it from counting as "the room moved onto `target`".
         switches.append({"at": time.time(), "failed_rounds": failed, "from": current, "to": target,
                          "model_after": "", "why": why, "failed": True})
-        state["model_switches"] = switches[-10:]
+        state["model_switches"] = cap_switches(switches, keep_rung=keep_rung)
         _save_rotation(cid, row, **state)
         return "switch_failed", target
     after = str(_room.conversation_model(cid) or "")
-    switches.append({"at": time.time(), "failed_rounds": failed, "from": current, "to": target,
-                     "model_after": after, "why": why,
-                     "served_from": served.get(current, ""), "served_to": served.get(target, "")})
-    state["model_switches"] = switches[-10:]
+    done = {"at": time.time(), "failed_rounds": failed, "from": current, "to": target,
+            "model_after": after, "why": why,
+            "served_from": served.get(current, ""), "served_to": served.get(target, "")}
+    if entry is not None:
+        entry.clear()
+        entry.update(done)                                        # the entry written before the switch is confirmed in place
+    else:
+        switches.append(done)
+    state["model_switches"] = cap_switches(switches, keep_rung=keep_rung)
     _save_rotation(cid, row, **state)
     _common.log("fixes:", "%s: %s -> %s (%s)" % (str(cid)[:8], current, target, why))
     return "switched", target
@@ -672,6 +754,10 @@ def auto_tier(key, cid, text):
         return None
     tier = DEFAULT_WORK_TIER
     if _room.conversation_model(cid) == tier:
+        return None
+    held = paid_switch_hold(cid, tier)
+    if held:                                                      # the working tier may be a paid lane: the run's budget decides first (an owner's chat is never held)
+        _common.log("auto-tier:", "%s: %s" % (str(cid)[:8], _i18n.t("lanes.escalation_held", lane=tier, held=held)))
         return None
     try:
         r = _dispatch.switch_profile(cid, tier)

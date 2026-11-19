@@ -43,7 +43,10 @@ import rigcore.common.laneroles as _laneroles
 import rigcore.common.measure as _measure
 import rigcore.common.measurement as _measurement
 import rigcore.common.packspec as _packspec
+import rigcore.common.projectfacts as _facts
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taxonomy as _taxonomy
+from rigcore import common as _common
 from rigcore import split as _split
 
 SCOUT_CALLER = _split.SCOUT_CALLER
@@ -53,6 +56,7 @@ CLARIFY_MARK = NEEDS_PERSON
 OLD_CLARIFY_MARK = "needs clarification"   # what the first scout wrote; the reminders still read it
 STAGE0_SLUG = "make-the-check"
 MAX_ASSUMPTIONS = 8
+TAXONOMY_PROBLEM = "taxonomy: "      # a problem with `kind`, `writes` or `difficulty`: asked again once, then defaulted (`settle_taxonomy`)
 MAX_FILES = 12
 MAX_STEPS = 8
 
@@ -229,7 +233,15 @@ def tree_listing(root, limit=60):
     return "\n".join(seen[:limit])
 
 
-def gather(root, project, task, text, policy=None, outline_py=""):
+def safe_facts(root, files_affected, budget_s=None):
+    """The project facts of `root` (`common.projectfacts`), or {} when reading them fails in any way: a facts failure never breaks scouting."""
+    try:
+        return _facts.project_facts(root, base_commit(root), files_affected=files_affected, budget_s=budget_s) or {}
+    except Exception:                                              # noqa: BLE001 - a fact that cannot be read is no fact
+        return {}
+
+
+def gather(root, project, task, text, policy=None, outline_py="", facts_budget_s=None):
     """The scout's whole input, by script. Returns a dict: `text`, `files` (named, existing), `grep`, `grep_files`,
     `outlines`, `check` (the task's own), `test_command`, `project_map`, `tree`."""
     exists = lambda p: os.path.isfile(os.path.join(root, *p.split("/")))          # noqa: E731
@@ -239,7 +251,7 @@ def gather(root, project, task, text, policy=None, outline_py=""):
     return {"text": str(text), "files": named, "grep": grep, "grep_files": grep_files,
             "outlines": outline_text(root, outlined, outline_py), "check": _plan.field(text, "check"),
             "test_command": project_test_command(root), "project_map": _split._read(os.path.join(root, "PROJECT-MAP.md"), 6000) or "",
-            "tree": tree_listing(root)}
+            "tree": tree_listing(root), "facts": safe_facts(root, len(named), facts_budget_s)}
 
 
 # ------------------------------------------------------------------------------------------- the prompt
@@ -251,7 +263,12 @@ SYSTEM = (
     '{"summary":"one sentence","files":["existing/path.ext"],"new_files":["path/of/a/new/file.ext"],'
     '"size":"s|m|l","est_lines":0,"risks":["short"],"check":"one command or empty","acceptance":"one checkable sentence",'
     '"steps":["short imperative step"],"assumptions":["the open point -> the default you chose"],'
-    '"contradiction":"empty, or one sentence","complexity":"low|medium|high","complexity_why":"one short sentence"}. '
+    '"contradiction":"empty, or one sentence","complexity":"low|medium|high","complexity_why":"one short sentence",'
+    '"kind":"research|review|plan|debug|change","writes":true,"difficulty":"light|normal|heavy"}. '
+    "`kind` is what the work IS: research = find out and report, review = judge existing code and report, plan = write a plan, debug = find a cause "
+    "(and fix it, unless the task asks only for the diagnosis), change = edit code or add a feature (the default); `writes` is false when the task wants "
+    "a report and no code (always for research, review and plan), else true; `difficulty` is light (a mechanical, local piece of work), normal or heavy "
+    "(many files, or risk to neighbouring code); a plan, a review and a debug are never light. "
     "`complexity` is how hard the change is for a weak model, whatever its size: high = geometry or algorithms, concurrency or caching, "
     "several modules changed at once, a public interface, risk to neighbouring code; low = a mechanical or local edit; medium = between; "
     "`complexity_why` says in one sentence what makes it so. "
@@ -285,6 +302,8 @@ def scout_user(task, project, ctx, max_chars=30000):
         parts.append("THE PROJECT'S TEST COMMAND: none known - leave `check` empty unless the task file gives one.")
     if ctx.get("check"):
         parts.append("THE TASK'S OWN check: " + ctx["check"])
+    if ctx.get("facts"):
+        parts.append(_facts.facts_block(ctx["facts"]))
     if ctx.get("project_map"):
         parts.append("PROJECT MAP:\n" + str(ctx["project_map"])[:3000])
     if ctx.get("tree"):
@@ -392,7 +411,10 @@ def validate(plan, project, exists, isdir, facts=None, root=""):
                     said = _collected.spec_problem(project, spec, root)
                     if said:
                         problems.append("the check runs a test that is never collected: %s" % said)
+    kind, writes, difficulty, tax_problems = _taxonomy.read_fields(plan)
+    problems += [TAXONOMY_PROBLEM + p for p in tax_problems]
     norm = {"summary": " ".join(str(plan.get("summary") or "").split())[:300], "files": files, "new_files": new,
+            "kind": kind, "writes": writes, "difficulty": difficulty,
             "size": size, "est_lines": lines, "risks": risks, "check": check,
             "acceptance": " ".join(str(plan.get("acceptance") or "").split())[:700], "steps": steps,
             "assumptions": assumptions, "contradiction": contradiction,
@@ -518,7 +540,71 @@ def stage_lane_for(root, policy=None):
     return lane_of
 
 
-def route(plan, task_check, policy=None, text="", task="", work=None):
+_told = set()      # the disagreements between a model's difficulty and the route's already logged: once each
+
+
+def settle_kind(plan, author, refused=False):
+    """`(kind, writes, [assumption lines])`: the author's own `kind:` / `writes:` when the task file has one (a person's value is never overwritten),
+    else the plan's; a missing or refused kind is `change` that writes (`taxonomy.DEFAULT_KIND`), and a refusal (`refused`: the rules turned the
+    answer down twice) is said as an assumption. The scout makes a task read-only ONLY for kind research, review or plan (owner decision) and ALWAYS says so
+    in an assumption line; its `debug` always writes (a diagnosis only is the author's `writes: false`). An author's `writes: false` with no `kind:` is
+    `research` (`taxonomy.task_values`); the scout adds no `kind: change` next to it."""
+    if str(author.get("kind") or "").strip() or _taxonomy.clean_writes(author.get("writes")) is not None:
+        kind, writes, _difficulty = _taxonomy.task_values(author)
+        said = []
+        if not _taxonomy.clean_kind(author.get("kind")) and not writes:
+            said.append("kind %s -> the task says `writes: false` and no kind: a read-only room, report only" % kind)
+        return kind, writes, said
+    kind, writes, said = plan.get("kind") or "", plan.get("writes"), []
+    if not kind:
+        kind, writes = _taxonomy.DEFAULT_KIND, True
+        if refused:
+            said.append("kind, writes -> the answer for them was refused by the rules twice; taken as `change` that writes")
+    elif kind == "debug":
+        writes = True                            # the scout's debug always writes
+    elif writes is None:
+        writes = _taxonomy.default_writes(kind)
+    if kind in _taxonomy.READ_ONLY_KINDS:
+        writes = False
+        said.append("kind %s -> read-only room, report only; set `writes: true` to change code" % kind)
+    return kind, bool(writes), said
+
+
+def plan_difficulty(plan, author, route_name, refused=False, task="", work=None, lane=""):
+    """`(difficulty, [assumption lines])`: the author's own `difficulty:`, else the plan's, else today's route read as one (small light, medium normal,
+    large heavy), with `taxonomy.settle_difficulty`'s rules (never light for a plan, a review or a debug; heavy past `HEAVY_FILES` files). The route is
+    NOT changed by it: a model's difficulty that disagrees with the route is recorded in the plan (`difficulty_route`) and logged once.
+
+    Where a heavy comes from is kept in `plan["difficulty_source"]` (owner decision): `author` (the task file's own), `measured` (the route is large, more
+    than `HEAVY_FILES` files, or heavy work: `work["heavy"]`) or `model` (only the scout model said it). Only an author's or a measured heavy moves the first
+    attempt to the strong lane (`ladder.first_rung`, `taxonomy.heavy_first`); a model-only heavy is recorded and logged as changing no lane. `lane` is the lane
+    the route already routes the task to (it stands over the heavy rule)."""
+    model = _taxonomy.clean_difficulty(plan.get("difficulty"))
+    route_says = _taxonomy.ROUTE_DIFFICULTY.get(route_name, "")
+    plan["difficulty_route"] = route_says
+    if model and route_says and model != route_says and (task, model, route_says) not in _told:
+        _told.add((task, model, route_says))
+        _common.log("scout:", "%s: the model says difficulty %s, the route %s says %s - the route stands" % (task, model, route_name, route_says))
+    files = len(plan["files"]) + len(plan["new_files"])
+    by_author = _taxonomy.clean_difficulty(author.get("difficulty"))
+    got = by_author or _taxonomy.settle_difficulty(plan.get("kind") or _taxonomy.DEFAULT_KIND, model, files, route_name)
+    measured = route_name == "large" or files > _taxonomy.HEAVY_FILES or bool(work and work.get("heavy"))
+    plan["difficulty_source"] = "author" if by_author else ("" if got != "heavy" else ("measured" if measured else _taxonomy.MODEL_BASIS))
+    if got == "heavy" and (task, got, plan["difficulty_source"]) not in _told:
+        _told.add((task, got, plan["difficulty_source"]))
+        if plan["difficulty_source"] == _taxonomy.MODEL_BASIS:
+            _common.log("scout:", "%s: difficulty heavy comes from the scout model alone - recorded, the first attempt's lane is NOT changed" % task)
+        elif lane:
+            _common.log("scout:", "%s: difficulty heavy (%s) - the route's lane %s stands as the first attempt's lane" % (task, plan["difficulty_source"], lane))
+        else:
+            _common.log("scout:", "%s: difficulty heavy (%s) - the first attempt moves to the %s lane" % (task, plan["difficulty_source"], _ladder.STRONG_LANE))
+    said = []
+    if refused and not model and not by_author:
+        said.append("difficulty -> the answer was refused by the rules twice; taken as %s from the %s route" % (got, route_name))
+    return got, said
+
+
+def route(plan, task_check, policy=None, text="", task="", work=None, read_only=False):
     """(route, why) from a validated plan - rules only, no model. There is no "unclear": a task is blocked only by a
     contradiction the scout could not resolve, and a person is told exactly what contradicts what.
 
@@ -535,9 +621,9 @@ def route(plan, task_check, policy=None, text="", task="", work=None):
     count = len(plan["files"]) + len(plan["new_files"])
     if plan.get("contradiction"):
         return "blocked", "a contradiction: %s" % plan["contradiction"][:200]
-    if needs_check(plan, task_check):
+    if not read_only and needs_check(plan, task_check):
         return "large", "no runnable check - stage 0 makes it"
-    if not count:
+    if not read_only and not count:
         return "large", "no file to touch - the splitter names the files"
     sized = _split.size_split_reason(text, list(plan["files"]) + list(plan["new_files"]), task) if text else ""
     if sized:        # the rules' own reading of the task file overrules a model that called it small (pf-04, 2026-10-12)
@@ -646,11 +732,15 @@ def merge_files(text, files):
 
 def task_fields(plan, lane, route_name, date):
     """The front-matter fields a small or medium plan adds: what `worker_brief()` reads (`files:`, `steps:`,
-    `check:`) plus the routed `lane:` and a `scouted:` stamp. An empty one is no field."""
-    return {"files": ", ".join(list(plan["files"]) + list(plan["new_files"])), "check": plan.get("check"),
-            "acceptance": plan.get("acceptance"), "assumptions": _split.clean_assumptions(plan.get("assumptions")),
-            "steps": list(plan["steps"]), "lane": lane, "scouted": "%s (%s)" % (date, route_name),
-            "complexity": plan.get("complexity") or None, "complexity_why": (plan.get("complexity_why") if plan.get("complexity") else "") or None}
+    `check:`) plus the routed `lane:`, a `scouted:` stamp and the shared taxonomy (`kind:`, `writes:`, `difficulty:`: written with
+    `overwrite=False`, so a value the author set by hand stands). An empty one is no field."""
+    fields = {"files": ", ".join(list(plan["files"]) + list(plan["new_files"])), "check": plan.get("check"),
+              "acceptance": plan.get("acceptance"), "assumptions": _split.clean_assumptions(plan.get("assumptions")),
+              "steps": list(plan["steps"]), "lane": lane, "scouted": "%s (%s)" % (date, route_name),
+              "complexity": plan.get("complexity") or None, "complexity_why": (plan.get("complexity_why") if plan.get("complexity") else "") or None}
+    if plan.get("kind") and plan.get("writes") is not None and plan.get("difficulty"):
+        fields.update(_taxonomy.front_fields(plan["kind"], plan["writes"], plan["difficulty"], plan.get("difficulty_source") or ""))
+    return fields
 
 
 def text_sha(text):
@@ -816,8 +906,15 @@ def make_stage0(root, project, task, plan, text):
 
 
 def run_scout(root, project, task, complete, scratch_base, write=False, policy=None, date="", now=None,
-              outline_py="", force_large=""):
+              outline_py="", force_large="", assessment_note="", facts_budget_s=None):
     """Scout one task. Never raises for a model or IO problem.
+
+    `facts_budget_s` bounds the project-facts reading by what is left of the caller's step (`projectfacts.project_facts`); a facts failure never breaks scouting (`safe_facts`).
+    `assessment_note` (F1) is a short, model-free reading of the task from the gateway's Task Assessment
+    door, laid on the prompt as EVIDENCE: it is the door's complexity/risk/stages, and it changes nothing
+    about how the route is decided - `route()` below still reads the plan this call makes and stays the
+    rule. "" (the default) keeps the prompt exactly what it was, so a rig without the assessment is
+    byte-for-byte the old behaviour.
 
     `status`: `not-found`, `has-stages` (nothing to scout), `unavailable` (the lane did not answer: transient),
     `invalid` (two answers in a row refused by the rules: transient, the old path is used), `scouted`.
@@ -840,9 +937,14 @@ def run_scout(root, project, task, complete, scratch_base, write=False, policy=N
     if _split.has_stages(tasks_dir, task) or _split.owner_runs_whole(text):      # nothing to scout: split already, or the owner said whole
         res["status"] = "has-stages"
         return res
-    ctx = gather(root, project, task, text, policy, outline_py)
+    ctx = gather(root, project, task, text, policy, outline_py, facts_budget_s)
     res["named"] = ctx["files"]
     system, user = scout_messages(task, project, ctx, policy["context_chars"])
+    if assessment_note:
+        # the door's reading as context for the model's own; it is appended, never a field the route reads,
+        # and it is not written to the task file (so the task's brief signature - the assessment's own cache
+        # key - does not move). The route is decided by `route()` from the plan, below, unchanged.
+        user = user + "\n\n" + assessment_note
     exists = lambda p: os.path.isfile(os.path.join(root, *p.split("/")))           # noqa: E731
     isdir = lambda p: os.path.isdir(os.path.join(root, *p.split("/")))             # noqa: E731
     problems, plan = [], None
@@ -865,28 +967,40 @@ def run_scout(root, project, task, complete, scratch_base, write=False, policy=N
         if not problems:
             break
     res["elapsed_s"] = round(time.time() - started, 1)
-    if problems:
+    refused = bool(problems) and all(p.startswith(TAXONOMY_PROBLEM) for p in problems)
+    if problems and not refused:
         res["status"], res["why"], res["plan"] = "invalid", "; ".join(problems[:4]), plan
         return res
+    # the shared taxonomy: kind and writes are settled before the route (a read-only task needs no check and is never split); the difficulty after it
+    author = _taskfile.parse(text)[0] or {}
+    plan["kind"], plan["writes"], taxonomy_said = settle_kind(plan, author, refused)
+    read_only = not plan["writes"]
+    if read_only:
+        plan["check"] = ""                       # the report's own check is built in (`rigcore.gate.readonly`), never a project test
     res["plan"] = plan
     res["status"] = "scouted"
     # log mode: the size and what sizing WOULD decide are kept beside the route, to set the threshold from measured diffs later
     res["size"] = dict(_split.size_signals(text, list(plan["files"]) + list(plan["new_files"])),
                        would_split=bool(_split.size_reason(text, list(plan["files"]) + list(plan["new_files"]), task)), mode=_split.size_mode())
     accept = _plan.field(text, "acceptance") or plan.get("acceptance") or plan.get("summary") or task
-    if needs_check(plan, ctx["check"]) and _measurement.is_measurement(accept, _plan.field(text, "kind")) and not _measurement.command_of(text) \
+    if not read_only and needs_check(plan, ctx["check"]) and _measurement.is_measurement(accept, _plan.field(text, "kind")) and not _measurement.command_of(text) \
             and not plan.get("contradiction"):
         # a measurement acceptance with no command to measure it by: an invented test would measure something else
         plan["contradiction"] = ("the acceptance is a measurement (%s) but the task names no command the rig can run; "
                                  "name it in `check:`" % " ".join(str(accept).split())[:120])
     # small or medium is decided by the WORK, from data (owner, 2026-10-21): the lines of the files the plan changes today, the kind of the check
     res["work"] = work_size(root, plan["files"], plan.get("check") or ctx["check"], policy, tests=list(plan["files"]) + list(plan["new_files"]))
-    res["route"], res["route_why"] = route(plan, ctx["check"], policy, text, task, res["work"])
-    if force_large and res["route"] in ("small", "medium"):
+    res["route"], res["route_why"] = route(plan, ctx["check"], policy, text, task, res["work"], read_only=read_only)
+    if read_only and res["route"] == "large":
+        # a read-only task is one report, never cut into stages (a stage would need a check that makes code)
+        res["route"], res["route_why"] = "medium", "read-only %s task: one report, not split (%s)" % (plan["kind"], res["route_why"][:100])
+    if force_large and res["route"] in ("small", "medium") and not read_only:
         # the rungs of the ladder rejected this task: whatever the plan called it, it is cut into stages (`rigcore.common.ladder`)
         res["route"], res["route_why"] = "large", force_large
     res["why"] = res["route_why"]
     res["lane"] = lane_for(res["route"], policy)
+    plan["difficulty"], difficulty_said = plan_difficulty(plan, author, res["route"], refused, task, res.get("work"), res["lane"])
+    plan["assumptions"] = (taxonomy_said + list(plan.get("assumptions") or []) + difficulty_said)[:MAX_ASSUMPTIONS]
     res["assumptions"] = list(plan.get("assumptions") or [])
     if res["route"] == "blocked":
         marked = _split.mark_parent(text, "%s: %s (rig-autodispatch scout %s)"
@@ -961,6 +1075,8 @@ def record(res):
                 "base": res.get("base") or "", "elapsed_s": res.get("elapsed_s", 0.0), "text_sha": res.get("text_sha") or "",
                 "committed": res.get("commit") or "", "plan": plan, "assumptions": list(res.get("assumptions") or []),
                 "contradiction": plan.get("contradiction") or "",
+                "taxonomy": {"kind": plan.get("kind") or "", "writes": plan.get("writes"), "difficulty": plan.get("difficulty") or "",
+                             "difficulty_route": plan.get("difficulty_route") or "", "difficulty_source": plan.get("difficulty_source") or ""},
                 "work": {k: (res.get("work") or {}).get(k) for k in ("lines", "heavy", "weight", "known")} if res.get("work") else None,
                 "stage0": {k: res["stage0"].get(k) for k in ("kind", "setup", "spec", "check")} if res.get("stage0") else None,
                 "estimate": {"files": len(plan.get("files") or []) + len(plan.get("new_files") or []),

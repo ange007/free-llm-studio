@@ -3,6 +3,8 @@
 `capture_outcome` reads the room's outcome tool call, writes it on the goal row and says it once in the topic (`say_outcome`) - as a
 claim, never as a decision. A `done` over a red or unmeasured run (`reject_done_over_bad_run`) or with an acceptance quote that is
 not a test result (`quote_problem_of`) is refused once and the room is told what to do."""
+import os
+
 from rigcore import canvas as _canvas
 from rigcore import git as _git
 from rigcore import common as _common
@@ -10,6 +12,8 @@ import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
 import rigcore.common.settings as _settings
+import rigcore.gate.check as _check
+import rigcore.gate.readonly as _readonly
 from rigcore import notify as _notify
 from rigcore import outcome as _outcome
 from rigcore import records as _records
@@ -83,9 +87,19 @@ def reject_done_over_bad_run(cid, key=""):
     of the review loop's). `merge_allowed` says why either way (`policy.room_outcome_blocks`). `key`: the claim as `claim_key` names it. Returns the problem text,
     "" when there is none or it was told before."""
     row = _records.recall_goal(cid) or {}
-    problem = _outcome.done_claim_problem(row, _git.row_head(cid, row))
+    read_only = bool(_readonly.read_only_task_kind(cid, row))            # a report-only room's `done` is backed by its report (`gate.readonly`), not by a run
+    head = _git.row_head(cid, row)
+    problem = _outcome.done_claim_problem(row, head, read_only=True) if read_only else _outcome.done_claim_problem(row, head)
     terminal = bool(_settings.get(TERMINAL_SETTING))
     if not problem or (not terminal and row.get("outcome_rejected") == problem):       # terminal: a new claim over the same red run is a new refusal
+        return ""
+    if _outcome.quote_only(row, head) and _check.declared_check(cid, row) and not read_only:
+        # no run of this head is red and the rig has not measured it yet: the task's check is the proof of a `done`, never a literal quote. The gate measures
+        # it on its own pass (`done_claim_code` NO_RUN) - a red or unrunnable check refuses the merge there; the room is not ended `partial` over words.
+        row["outcome_quote_deferred"] = _i18n.t("review.reviewer.quote_deferred", problem=problem)[:300]
+        _records.save_goal(cid, row)
+        _check.measure_in_background(cid, head)
+        _common.log("outcome:", "%s: done kept - its quote is not found (%s), the rig measures the check on the head instead" % (str(cid)[:8], problem[:100]))
         return ""
     row["outcome_rejected"] = problem
     if terminal:
@@ -109,14 +123,51 @@ def reject_done_over_bad_run(cid, key=""):
     return problem
 
 
+# The untouched log of an output the cap cut is a file (`obs_trim.trim`: "full output saved to <path>"): the room sees `/sk-raw/...`, the rig host holds the same
+# directory as `/var/lib/rig/sk-raw`. A quote the cap cut out of the observation is in that file.
+RAW_ROOTS = ("/sk-raw/", "/var/lib/rig/sk-raw/")
+RAW_READ_MAX = 8 * 1024 * 1024
+RAW_FILES_MAX = 12
+
+
+def raw_log_texts(paths):
+    """The text of the saved full logs among `paths` that can be read: only files whose REAL path (symlinks resolved) is under `RAW_ROOTS`, never a `..`
+    path; the same file name under the other root when the path is the room's view of it; the newest `RAW_FILES_MAX` of them; the LAST `RAW_READ_MAX`
+    bytes of each (a run's summary is at its end). An unreadable one is skipped: the observation alone is judged."""
+    roots = [os.path.realpath(r.rstrip("/")) + os.sep for r in RAW_ROOTS]
+    out = []
+    for path in list(paths or ())[-RAW_FILES_MAX:]:
+        path = str(path)
+        root = next((r for r in RAW_ROOTS if path.startswith(r)), "")
+        if not root or ".." in path:
+            continue
+        for candidate in [path] + [other + path[len(root):] for other in RAW_ROOTS if other != root]:
+            real = os.path.realpath(candidate)
+            if not any(real.startswith(r) for r in roots):
+                continue
+            try:
+                with open(real, "rb") as handle:
+                    size = os.fstat(handle.fileno()).st_size
+                    if size > RAW_READ_MAX:
+                        handle.seek(size - RAW_READ_MAX)
+                    out.append(handle.read(RAW_READ_MAX).decode("utf-8", "replace"))
+                break
+            except OSError:
+                continue
+    return out
+
+
 def quote_problem_of(cid, state, quote):
     """Why a `done`'s acceptance_quote is not a result ("" when it is, or the outcome is not `done`): checked against what the
     room's own tool calls printed, or the bridge's own green run line of the same head (`outcome.measured_run_text`). When the outputs cannot be
     read, only the "would pass" rule applies."""
     if state != "done":
         return ""
+    if _outcome.report_only(_records.recall_goal(cid) or {}):
+        return ""                                                # a report-only room quotes its report's heading, which no tool printed: `gate.readonly` reads the report itself
     try:
-        haystack = _outcome.tool_output_text(_canvas.fetch_events(cid, kinds=["ObservationEvent"], limit=400))
+        events = _canvas.fetch_events(cid, kinds=["ObservationEvent"], limit=400)
+        haystack = _outcome.tool_output_text(events, raw_log_texts(_outcome.raw_log_paths(events)))
     except Exception:                                            # noqa: BLE001
         haystack = None
     if haystack is not None:

@@ -84,6 +84,7 @@ PARALLEL_MIN, PARALLEL_MAX, PARALLEL_DEFAULT = 1, 3, 1
 ROOM_PAGE = 100                   # conversations per page of the canvas list (`every_room`)
 ROOM_PAGES = 10                   # ... and the most pages read: past this a room is invisible to every reader alike
 TRUE_TAGS = ("1", "true", "yes")
+OVER_FLAGS = ("retired", "closed", "abandoned", "superseded_by", "handed_over", "task_parked")   # a goal-record mark that says the room's work is over (`state.roles` and the run budget read it)
 
 
 def every_room(get_page, pages=ROOM_PAGES):

@@ -35,6 +35,8 @@ LAYERS = {
     "infra_fault": 1,
     "split": 1,
     "topics": 1,
+    "budget": 1,         # the per-run usage ledger and the run's spend ceiling (F4): reads common's settings, the run record, the task file and the park store
+    "assessment": 2,     # the Task Assessment door's client: imports split (1) and common; the dispatcher (12) hands it its knobs through common.hooks
     "scout": 2,
     "onbase": 2,
     "records": 2,

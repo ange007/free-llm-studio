@@ -15,6 +15,7 @@ import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taxonomy as _taxonomy
 from rigcore import findings as _findings
 
 ACCEPTANCE_CHARS = 700
@@ -129,6 +130,13 @@ def contract_block(acceptance="", check="", files=(), expect=""):
     if files:
         lines.append("files: %s" % ", ".join(files))
     return "TASK CONTRACT\n" + "\n".join(lines) if lines else ""
+
+
+def read_only_note(task_text):
+    """What a reviewer is told when the task is READ-ONLY (`writes: false`, `common.taxonomy`): it reads the report, not code. "" for a task that writes."""
+    meta = _taskfile.parse(task_text)[0] if str(task_text or "").lstrip().startswith("---") else {}
+    kind = _prompts.read_only_kind(meta)
+    return _taxonomy.review_rule(kind, str((meta or {}).get("id") or "")) if kind else ""
 
 
 def acceptance_of(task_text, objective=""):
@@ -278,6 +286,6 @@ def build(base, branch, projects, acceptance, test, check="", project_brief=Fals
             + ("\n" + carried if carried else "") + note + inline)
 
 
-__all__ = ["EDITS_RULE", "IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "PATCH_RULE", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
+__all__ = ["read_only_note", "EDITS_RULE", "IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "PATCH_RULE", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
            "packet_steps", "DIFF_FILES_SHOWN", "contract_block", "GENERATED_SPEC_MAX", "diff_command", "CHECK_STATES", "FINDING_EXAMPLE", "FINDING_RULE", "MAX_FINDINGS", "PROJECT_BRIEF_LINE", "REVIEW_BRIEF", "STAGE0", "STAGE0_DONE", "MEASURE_DONE",
            "REVIEW_TOOL_NAME", "acceptance_of", "build", "check_result", "guard_block"]

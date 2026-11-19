@@ -18,6 +18,7 @@ base code (`rigcore.gate.base.fail_to_pass`): green there turns the record red w
 """
 import calendar
 import re
+import threading
 import time
 from datetime import datetime
 
@@ -29,6 +30,7 @@ import rigcore.common.checkplan as _plan
 import rigcore.common.editsig as _editsig
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.parked as _parked
+import rigcore.common.places as _places
 import rigcore.common.measure as _measure
 import rigcore.common.measurement as _measurement
 import rigcore.gate.base as _base
@@ -40,6 +42,7 @@ import rigcore.common.prompts as _prompts
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.settings as _settings
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taxonomy as _taxonomy
 from rigcore import basebroken as _basebroken
 from rigcore import canvas as _canvas
 from rigcore import git as _git
@@ -124,7 +127,7 @@ def task_facts(cid, row=None):
     row = row if row is not None else (_records.recall_goal(cid) or {})
     have = row.get("task_facts")
     if isinstance(have, dict) and have.get("task") and have.get("task") == str(row.get("task") or have["task"]):
-        return dict(have)
+        return dict(have)                  # kept facts; the read-only gate re-reads `writes` itself (`task_taxonomy`)
     project = _project_of(row)
     if not project:
         return {}
@@ -137,10 +140,11 @@ def task_facts(cid, row=None):
         facts = {"task": slug, "title": _task_title(body, slug), "check": _plan.field(body, "check"),
                  "acceptance": _plan.field(body, "acceptance"), "check_expect": _plan.field(body, "check_expect"),
                  "carried_from": _plan.field(body, "carried_from"), "tools": _plan.field(body, "tools"),
-                 "files": _plan.file_list(_plan.field(body, "files"))}
+                 "files": _plan.file_list(_plan.field(body, "files")), "new_files": _plan.file_list(_plan.field(body, "new_files"))}
         meta = _taskfile.parse(body)[0] if body.lstrip().startswith("---") else {}
         facts["steps"] = _prompts.text_list((meta or {}).get("steps"))
         facts["assumptions"] = _prompts.text_list((meta or {}).get("assumptions"))
+        facts["kind"], facts["writes"], _difficulty = _taxonomy.task_values(meta)      # the shared taxonomy: a task that does not write is a read-only room (`gate.readonly`)
 
         def keep(fresh):
             fresh["task_facts"] = facts
@@ -150,6 +154,26 @@ def task_facts(cid, row=None):
         _records.update_goal(cid, keep)
         return dict(facts)
     return {}
+
+
+def task_taxonomy(cid, row=None):
+    """`(kind, writes)` read FRESH from the room's task file on the project's working branch (never the `task_facts` kept on the record, which is read once and
+    goes stale when the author changes `writes:` after the room began); None when the file cannot be read now. The read-only gate asks this first and falls back to
+    the kept facts only on None."""
+    row = row if row is not None else (_records.recall_goal(cid) or {})
+    project = _project_of(row)
+    if not project:
+        return None
+    for slug in _slug_candidates(row, project):
+        if not _SLUG_OK.match(slug):
+            continue
+        body = _task_file_body(cid, project, slug)
+        if not (body or "").strip():
+            continue
+        meta = _taskfile.parse(body)[0] if body.lstrip().startswith("---") else {}
+        kind, writes, _difficulty = _taxonomy.task_values(meta)
+        return kind, writes
+    return None
 
 
 def room_facts(cid, row=None, worktree=None):
@@ -338,6 +362,73 @@ def check_gate_run(cid):
             and time.time() - float(row.get("check_unmeasured_ts") or 0) < UNMEASURED_RETRY_S):
         return None, str(row.get("check_line") or "")
     return _run_check(cid, row, cmd, project, head)
+
+
+_BACKGROUND = {}                         # {cid: the thread measuring it}: one background run per room in this process
+_BACKGROUND_LOCK = threading.Lock()
+BG_KEY = "check_bg"                      # goal record: the background measurement of a head, `{head, at, tries, state}`; state `running`, `done` or `failed`
+BG_TRIES = 2                             # starts of a background measurement for one head: after that the head stays unmeasured, nothing waits for it
+
+
+def background_state(row, head, now=None):
+    """`running` (a measurement of `head` was started and is inside its deadline), `done`, `failed` (it raised, or ran past the deadline), or ""
+    (none was started for this head). Read from the record, so every process sees it."""
+    bg = (row or {}).get(BG_KEY)
+    if not isinstance(bg, dict) or not _runverdict.same_head(bg.get("head"), head):
+        return ""
+    now = time.time() if now is None else now
+    if bg.get("state") == "running" and now - float(bg.get("at") or 0) > _waits.EDGE_MEASURE_DEADLINE_S:
+        return "failed"
+    return str(bg.get("state") or "")
+
+
+def _stamp_background(cid, head, state, tries=None):
+    def put(rec):
+        prior = rec.get(BG_KEY) if isinstance(rec.get(BG_KEY), dict) and _runverdict.same_head(rec[BG_KEY].get("head"), head) else {}
+        rec[BG_KEY] = {"head": head, "at": time.time(), "tries": int(prior.get("tries") or 0) if tries is None else tries, "state": state}
+        return rec
+    _records.update_goal(cid, put)
+
+
+def _measure_thread(cid, head):
+    """The measuring thread: wait (up to the edge deadline) while another rig step works on the room - two runs of one room's check never overlap
+    (`places.step_in_flight`, as `handover._edge_measure` does) -, run the check once, stamp how it ended. A raise is `failed`, never left `running`."""
+    state, started = "done", time.time()
+    try:
+        while _places.step_in_flight(_records.recall_goal(cid) or {}) and time.time() - started < _waits.EDGE_MEASURE_DEADLINE_S:
+            time.sleep(_waits.EDGE_MEASURE_POLL_S)
+        check_gate_run(cid)
+    except Exception as e:                                       # noqa: BLE001 - not measured: the gate's own pass measures it
+        state = "failed"
+        _common.log("check:", "%s: the background measurement failed: %s" % (str(cid)[:8], str(e)[:120]))
+    finally:
+        try:
+            _stamp_background(cid, head, state)
+        except Exception:                                        # noqa: BLE001
+            pass
+        with _BACKGROUND_LOCK:
+            _BACKGROUND.pop(str(cid), None)
+
+
+def measure_in_background(cid, head):
+    """Start the room's task check on `head` once, off the caller's loop (a daemon thread; `check_gate_run` caches per head). Returns `pending` while one
+    runs (started now or earlier) and `unmeasured` when none will: it already ended on this head, or `BG_TRIES` of them failed or ran past the deadline -
+    the caller does not wait for a measurement that is not coming."""
+    row = _records.recall_goal(cid) or {}
+    state = background_state(row, head)
+    tries = int((row.get(BG_KEY) or {}).get("tries") or 0) if state else 0
+    if state == "running":
+        return "pending"
+    if state == "done" or (state == "failed" and tries >= BG_TRIES):
+        return "unmeasured"
+    with _BACKGROUND_LOCK:
+        if str(cid) in _BACKGROUND:
+            return "pending"
+        thread = threading.Thread(target=_measure_thread, args=(cid, head), name="check-%s" % str(cid)[:8], daemon=True)
+        _BACKGROUND[str(cid)] = thread
+    _stamp_background(cid, head, "running", tries + 1)
+    thread.start()
+    return "pending"
 
 
 @_records.rig_step("measurement", ttl_s=4 * (STEP_TIMEOUT_S + 100))   # a check plans a few steps, each bounded by STEP_TIMEOUT_S
@@ -594,5 +685,5 @@ def check_fix_note(row):
                                                     ("\n" + out[:900]) if out else ""))
 
 
-__all__ = ['EXPECT_RUNS', 'check_fix_note', 'missing_test_note', 'unmeasured_round', 'check_gate', 'check_gate_run', 'declared_check', 'red_at_head', 'red_heads_need_review', 'RED_HEADS_BEFORE_REVIEW', 'read_task_check',
-           'prove_new_test', 'read_task_check_expect', 'restore_retired_tree', 'room_facts', 'task_block_for', 'task_facts']
+__all__ = ['EXPECT_RUNS', 'BG_KEY', 'BG_TRIES', 'background_state', 'measure_in_background', 'check_fix_note', 'missing_test_note', 'unmeasured_round', 'check_gate', 'check_gate_run', 'declared_check', 'red_at_head', 'red_heads_need_review', 'RED_HEADS_BEFORE_REVIEW', 'read_task_check',
+           'prove_new_test', 'read_task_check_expect', 'restore_retired_tree', 'room_facts', 'task_block_for', 'task_facts', 'task_taxonomy']

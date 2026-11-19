@@ -838,6 +838,10 @@ def escalate_broken_tools(key, cid, chat_id, thread, evs):
     target = _lanes.next_rung(_room.conversation_model(cid))
     if not target:
         return False
+    held = _lanes.paid_switch_hold(cid, target)
+    if held:                                                     # the next rung may be a paid lane: the run's budget decides first; asked again on the next poll
+        _common.log("tool escalate:", "%s: %s" % (str(cid)[:8], _i18n.t("lanes.escalation_held", lane=target, held=held)))
+        return False
     try:
         r = _dispatch.switch_profile(cid, target)
         moved = str((r or {}).get("model") or target).split("/")[-1]
@@ -1169,6 +1173,10 @@ def nudge_lost_call(key, cid, chat_id, thread, text):
         if row.get("profile_pin"):
             _common.log("виклик текстом:", "%s: рівень закріплено (%s), не чіпаю"
                 % (cid[:8], row.get("profile_pin")))
+            return False
+        held = _lanes.paid_switch_hold(cid, "code-was")
+        if held:                                                 # the reserve lane may be a paid one: the run's budget decides first (not marked moved: asked again)
+            _common.log("call leak:", "%s: %s" % (cid[:8], _i18n.t("lanes.escalation_held", lane="code-was", held=held)))
             return False
         row["call_leak_moved"] = True
         _records.save_goal(cid, row)

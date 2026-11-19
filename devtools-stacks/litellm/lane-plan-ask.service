@@ -1,0 +1,12 @@
+[Unit]
+Description=Ask the planner a run when the panel's sustained hold says so (F5 lane auto-react)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lane-plan-ask
+UMask=0077
+Nice=10
+# one plan run takes up to its 30-minute budget: the unit waits it out rather than kill a half-written plan
+TimeoutStartSec=35min

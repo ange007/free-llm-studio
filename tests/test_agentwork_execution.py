@@ -1,4 +1,5 @@
 """Temporary project cleanup and the real room-creation entry share the execution guard."""
+import importlib
 import types
 
 import pytest
@@ -9,6 +10,16 @@ from rigcore import dispatch
 
 
 NAME = "agent-execution-fixture"
+
+
+@pytest.fixture(autouse=True)
+def _the_modules_in_force():
+    """The code under test imports `rigcore.*` at call time; another test of the same worker may have purged `sys.modules`, so the
+    module objects bound at collection would be stale ones that the code under test never reads. Bind the ones now in force."""
+    global work, config, dispatch
+    work = importlib.import_module("rigcore.common.agentwork")
+    config = importlib.import_module("rigcore.common.config")
+    dispatch = importlib.import_module("rigcore.dispatch")
 
 
 @pytest.mark.parametrize("surface", ["host", "container"])

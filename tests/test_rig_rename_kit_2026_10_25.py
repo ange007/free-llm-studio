@@ -336,7 +336,8 @@ def test_no_old_kit_literal_outside_history_once_the_window_has_run(monkeypatch,
         # rig-ship now settles such a file whose live copy already holds the change (task
         # rig-ship-2026-10-26-a-procedure-file-already-live-still-refuses-the-ship). The list only shrinks, and it is empty.
         pending = set(PROCEDURE_PENDING)
-        left = set(plan) - CORE_NAMED - _core_task_files(plan)
+        # core/ is the pinned copy of the core repo, whose name is the kit's old one: it names itself, and it is read-only here
+        left = set(plan) - CORE_NAMED - _core_task_files(plan) - {rel for rel in plan if rel.startswith("core/")}
         assert left - pending == set(), "old literals of the kit's name left: %s" % sorted(left - pending)
         assert pending <= set(plan), "a pending file has the new name now: drop it from PROCEDURE_PENDING"
         return

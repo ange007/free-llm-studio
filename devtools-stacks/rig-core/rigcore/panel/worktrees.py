@@ -13,11 +13,13 @@ import rigcore.common.basebranch as _basebranch
 import rigcore.common.attemptrank as _attemptrank
 import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
+import rigcore.gate.check as _gate_check
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
 import rigcore.git as _rigcore_git
+import rigcore.outcome as _outcome
 import rigcore.panel.stores as _stores
 from rigcore import _legacy_panel
 import rigcore.panel.dash_rooms as _dash_rooms
@@ -465,7 +467,7 @@ def continue_task_branch(project, task, host_dir, native_branch, cid):
     everything else that finds an existing branch it cannot continue must refuse the dispatch
     rather than mint a second one.
     """
-    branch, source_cid = existing_task_branch(project, task)
+    branch, source_cid = attempt_to_continue(project, task)
     if not branch:
         return "", "", ""
     root = os.path.join(_legacy_panel.PROJECTS_ROOT, project)
@@ -517,6 +519,41 @@ def room_failure_record(cid8):
     return None if not last or last.get("resolved") else last
 
 
+def newest_task_attempt(project, task, rows=None):
+    """`(branch, cid8, row)` of the task's NEWEST attempt that still has a branch (the one the rig judges when it decides where a new room starts):
+    not the one ranked "recommended" (`existing_task_branch`: mergeable, then reviewed, then newest), whose verdict would follow every later room.
+    ("", "", {}) when no room of the task holds a branch that exists."""
+    rows = _parked.load_rows(_legacy_panel.SNAP_DIR) if rows is None else rows
+    for row in reversed(_parked.task_rooms(rows, project, task)):
+        branch = str(row.get("branch") or "")
+        if branch and not _mergetruth.is_merged(row) and _legacy_panel.git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch):
+            return branch, str(row.get("_cid") or "")[:8], row
+    return "", "", {}
+
+
+def attempt_to_continue(project, task):
+    """`(branch, cid8)` of the ONE attempt a new room of `task` is judged on and, when it is good, continues: the task's NEWEST attempt that still has a
+    branch (`newest_task_attempt`), else the ranked one (`existing_task_branch`). `redispatch_base` and `continue_task_branch` both read it, so the
+    branch that was judged is the branch that is continued - never a newer attempt judged and an older one handed over."""
+    branch, cid, _row = newest_task_attempt(project, task)
+    return (branch, cid) if branch and cid else existing_task_branch(project, task)
+
+
+# `check_cause` values (`gate.check._record`) that are a defect of the check itself: the named test is missing from what the runner collects. Every other
+# cause of an unmeasured check (the rig's own - serverkit unreachable, a retired tree, no worktree -, or a red base) says nothing against the room's work.
+CHECK_DEFECT_CAUSES = ("named_test_missing",)
+
+
+def measure_head_for_redispatch(row, head):
+    """What the rig's own measurement of the attempt's head is, for `outcome.attempt_ended_badly`: `unrunnable` when the check was tried on that head and
+    the CHECK is what is wrong (`CHECK_DEFECT_CAUSES`); `unmeasured` when the rig could not measure it (its own fault, or the bounded background tries are
+    spent): not held against the room; else the measurement is started (`gate.check.measure_in_background`, no new room) and the answer is `pending`."""
+    if str(row.get("check_unmeasured_head") or "") and _runverdict.same_head(row.get("check_unmeasured_head"), head):
+        return "unrunnable" if str(row.get("check_cause") or "") in CHECK_DEFECT_CAUSES else "unmeasured"
+    cid = str(row.get("_cid") or "")
+    return _gate_check.measure_in_background(cid, head) if cid and head else "unmeasured"
+
+
 def redispatch_base(project, task):
     """None when the task's earlier attempt may be continued as it is (the one-branch-per-task rule).
     Otherwise a dict: {"ref": <ref the new room's tree goes onto, "" = refuse>, "kind", "line", "refusal"}.
@@ -529,7 +566,7 @@ def redispatch_base(project, task):
     """
     if _legacy_panel._attempt_ended_badly is None:
         return None
-    branch, source = existing_task_branch(project, task)
+    branch, source = attempt_to_continue(project, task)
     if not branch:
         return None
     full, row = source, {}
@@ -538,8 +575,21 @@ def redispatch_base(project, task):
         full = names[0][: -len(".goal.json")]
         row = _stores.goal(full)
     tip = _legacy_panel.git(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch).strip()
-    why = _legacy_panel._attempt_ended_badly(row, room_failure_record(str(source)[:8]), tip)
+    row = dict(row, _cid=full)
+    answers = []
+
+    def measure(record, head):
+        answers.append(measure_head_for_redispatch(record, head))
+        return answers[-1]
+    why = _legacy_panel._attempt_ended_badly(row, room_failure_record(str(source)[:8]), tip, measure)
+    if not why and "pending" in answers:
+        # its check is being measured: the tree is not handed over meanwhile (a room taking the branch would release the very worktree the measurement runs in).
+        # The dispatch is refused and asked again; the measurement is bounded (`gate.check.BG_TRIES`), after which the attempt is judged without it.
+        return {"ref": "", "kind": "", "line": "", "refusal": "attempt %s: its check is being measured on the head %s - no room takes the branch until it is" % (branch, tip[:12])}
     if not why:
+        note = _outcome.soft_quote_note(row, tip)
+        if note:
+            _legacy_panel.note_action("redispatch: done proven by the rig's own run", str(source)[:8], note[:200])
         return None
     target = _legacy_panel.base_branch(project)
     if not target:
@@ -867,4 +917,4 @@ def reset_task_branch(project, task):
                   % (branch, base, project, salvage_note, tag))
 
 
-__all__ = ['HOOKS_SOURCE', 'ROOM_FAILURES_FILE', '_has_ref', '_release_worktree', '_salvage_worktree', '_worktree_has_more_than_node_modules', '_worktree_holding_branch', '_worktree_is_dirty', 'base_with_stage0', 'branch_holds_work', 'carried_base', 'continue_task_branch', 'existing_task_branch', 'hold_stage0_carry', 'merge_stage0_head', 'own_checkout', 'redispatch_base', 'repo_can_branch', 'reset_task_branch', 'rig_branch_name', 'room_failure_record', 'room_left_nothing', 'room_preflight', 'salvage_broken_worktree', 'worktree_branch', 'worktree_fix_pointer', 'worktree_list', 'worktree_path_for_branch']
+__all__ = ['HOOKS_SOURCE', 'ROOM_FAILURES_FILE', '_has_ref', '_release_worktree', '_salvage_worktree', '_worktree_has_more_than_node_modules', '_worktree_holding_branch', '_worktree_is_dirty', 'base_with_stage0', 'attempt_to_continue', 'branch_holds_work', 'carried_base', 'continue_task_branch', 'existing_task_branch', 'hold_stage0_carry', 'merge_stage0_head', 'own_checkout', 'redispatch_base', 'repo_can_branch', 'reset_task_branch', 'rig_branch_name', 'room_failure_record', 'room_left_nothing', 'room_preflight', 'salvage_broken_worktree', 'worktree_branch', 'worktree_fix_pointer', 'worktree_list', 'worktree_path_for_branch']

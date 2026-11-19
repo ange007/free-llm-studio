@@ -8,7 +8,7 @@ gateway promises, in what shape, and what a consumer may rely on.
 Everything below is versioned by `version` in each file. A consumer must check it and refuse rather than
 guess: a missing field is a bug, a bumped version is a decision.
 
-Current: **version 1** for `usage.json` and `guard.json`, **version 2** for `health.json` (2026-09-08)
+Current: **version 2** for `usage.json`, **version 1** for `guard.json`, **version 2** for `health.json` (2026-09-08)
 and **version 2** for the `model-watch` report (2026-09-13). Section 5 gained the notice hook's command line, `hooks.env`
 and `lib/env.py` on 2026-10-18; that is additive, so no file changed version.
 
@@ -25,13 +25,11 @@ Measured on 2026-09-08 from a host with no core files on it: `200` on both, and 
 access model` when a restricted key names a paid lane.
 
 **Model names are lanes, not models.** `code`, `review`, `reasoning`, `plan`, `fast`, `bulk` - what serves a
-lane changes whenever the measurement changes, which is the point. Two aliases exist for consumers that
+lane changes whenever the measurement changes, which is the point. One alias exists for consumers that
 cannot follow that:
 
 * `lane` - re-pointed by `model-guard` at whatever it last measured as working, and never at a model in
   `agent_unfit`. This is the name a client should use unless it has a reason not to.
-* the Anthropic tier names (`claude-opus-5`, `claude-sonnet-5`, `claude-fable-5`, `claude-haiku-4-5`, and the 4.5/3.5 spellings)
-  map onto `reasoning`, `code` and `fast` so unmodified Anthropic clients work.
 
 A reply may open with a `thinking` block: the free heads reason out loud, and the answer is in the `text`
 block after it.
@@ -40,13 +38,206 @@ block after it.
 rate limit and budget (`workstation-key` issues one). A key naming a model outside its list gets `403`; over
 its budget it stops. This is what makes it safe to hand the endpoint to a laptop.
 
+**The paid client key.** `workstation-key --paid --budget <USD>` issues the one key that may call a `<lane>-paid` variant (policy `paid_variants`;
+role `paid: only`): alias from the host setting `PAID_CLIENT_ALIAS` (default `client-paid`), a model list of the `-paid` variants plus the free lanes and
+names, and a LiteLLM budget (`--budget`, `--budget-duration`, or the settings `PAID_CLIENT_BUDGET` / `PAID_CLIENT_BUDGET_DURATION`) that is required: the tool
+refuses to issue the key without one, because the budget is the only ceiling on the money. The callback `paid_variant_gate` (listed first in
+`litellm_settings.callbacks` once a policy opts a variant in) refuses every other caller of a `-paid` lane - a room's key, a free workstation key, the
+master key - with a `403` and a sentence, fail-closed, and journals each refusal (`PAID_VARIANT_LOG`, default `/var/lib/litellm/paid-variant-refusals.jsonl`).
+
+## 1b. The `task-analysis` door
+
+The same port answers the **Task Analysis Engine**: a stateless decision engine that reads a task
+(text plus optional structured metadata), scores five independent characteristics (1–5), decides
+decomposition, and returns a versioned JSON document — the strategy, the stages with the lane each
+wants, the findings, and where a premium model would earn its place. It does not run tasks, start
+agents, keep state, or touch the caller's files. Full behaviour: [task-analysis.md](task-analysis.md).
+
+| how | request | answer |
+|---|---|---|
+| HTTP | `POST /v1/chat/completions`, `model: "task-analysis"`, the user message is the request (a JSON object with `task`, a JSON string, `{"mode": "heuristic" | "llm" | "auto" | "model"}` (`model`: section 1d), optional `context`, optional `classifier`) | `200` the document, or `400` the engine's words (bad shape, over the limit, recursive) |
+| CLI | `task-analysis`, the request on stdin | the document on stdout; exit 0 / 1 (refused) / 2 (usage) |
+
+`task-analysis` is an **alias, not a lane** (the planner writes it into
+`router_settings.model_group_alias`, pointing at `fast`): it takes no head, no measurement, no
+rating, and no lane's behaviour changes. On a host where the callback is not installed the name
+degrades to a cheap `fast` completion — never a refusal. A task that names this endpoint is refused
+before any scoring (no recursive analysis). A request may override only the classifier's **name**
+(`classifier.lane` / `classifier.model`); the host's allowlist, quotas and limits are read from the
+host, not the request.
+
+Request `context.has_images` (bool, optional): the caller attached images. When `true`, the stages
+that read them (implementer, planner, architect) carry `"vision"` in `required_capabilities` and
+`signals` gains `images_attached`; absent or `false`, the document is unchanged.
+
+The document (`schema_version` 1.1, `policy_version` 1.1; adding a field is free, changing or
+removing one bumps a version):
+
+```
+schema_version, policy_version
+analysis       task_type, complexity, risk, scope, uncertainty, verifiability,
+               decomposition, confidence, [premium_tier_constraint]
+recommendation strategy, premium_checkpoint, stages[]
+  stages[]     id, purpose, role, depends_on, recommended_lane, model_tier,
+               required_capabilities, validation, escalation_conditions, difficulty
+findings[]     type, severity, basis (observed | inferred | unknown), message,
+               [evidence], [suggested_action]
+missing_information[] {question, blocking}
+reassessment_triggers[]
+metadata       analysis_mode, llm_used, fallback_used, classifier_selection,
+               classifier_lane, classifier_model, classifier_seconds
+signals[]      the heuristic facts about the text and metadata
+limitations[]  the limits of this reading itself
+explanations   decomposition, strategy, premium_checkpoint (the sentence per verdict)
+```
+
+`stages[].difficulty` (`light` | `normal` | `heavy`, additive, P8-6): the one classification of a
+stage's difficulty, owned by the core so the plugin and the studio read the same answer. Rule
+(module data `DIFFICULTY_*` in `task_analysis.py`, no model call, deterministic): `heavy` when the run's
+complexity >= 4, risk >= 4, or files > 10 (`context.affected_files`, else the files the brief names) -
+every stage of such a run, a reviewer or planner too; `light` when complexity <= 1, scope <= 1,
+risk <= 2, files <= 3 (an unknown count does not block) and the role is implementer, tester or
+reporter; otherwise `normal`.
+
+The metadata carries what was **actually used** (the lane/model the classifier ran on, its
+seconds), not only what was asked; an unknown stays `null`. The classifier is its own model
+choice, independent of the models it recommends (`TASK_ANALYSIS_CLASSIFIER_*` in hooks.env);
+a model failure degrades to the heuristic reading with the reason in `limitations`, never an
+error to the caller.
+
+## 1d. Assessment mode `model` (the model decides, code only extracts facts)
+
+`mode: "model"` (engine and `POST /v1/task-assessment`; the other modes are unchanged and ignore everything below).
+Code extracts **facts** only: the files the brief names and their count (`context.affected_files`, else
+`context.project.files_affected`, else the named files), URLs, images (`context.has_images`), the brief's size, a
+security-words flag, and the caller's `context.project`. The **model** decides `kind`, `writes` and `difficulty`
+through the same classifier call path as `auto` (`TASK_ANALYSIS_CLASSIFIER_*`: lane, model, key, timeout, retries),
+one completion, a language-independent prompt that carries the facts. Its answer is one closed JSON object, validated
+strictly (exactly these keys, any other key or type is a failure, never repaired):
+
+```
+{"kind": "research|review|plan|debug|change", "writes": true|false,
+ "difficulty": "light|normal|heavy", "confidence": "high|low",
+ "reason": "<short>", "questions": ["<what would change the answer>", ...]}   // questions optional, at most 3
+```
+
+A pair that contradicts itself (`change` with `writes: false`; `research`, `review` or `plan` with `writes: true`) is
+treated as no decision. **Stages** come from five fixed templates; every stage's `difficulty` is the model's, except
+planner, reviewer and debugger (never `light`: light becomes `normal`) and every stage is `heavy` when the facts say
+more than 10 files:
+
+| kind | stages |
+|---|---|
+| `research` | researcher |
+| `review` | reviewer |
+| `plan` | planner (always planner; there is no architect flag) |
+| `debug` | debugger (read-only) -> implementer -> tester; the implementer and tester only when `writes` |
+| `change` | planner (omitted when `light`) -> implementer -> tester -> reviewer |
+
+Added to the document (additive; `schema_version` stays 1.1):
+
+```
+task      kind, writes, difficulty, classified_by ("model" | "user" | null), confidence ("high" | "low" | null),
+          reason, needs_input (bool), [suggested {kind, writes, difficulty}], [project_facts]
+metadata  analysis_mode "model", llm_used, fallback_used (always false: there is no heuristic fallback), classifier_*
+analysis  derived from the decision and the facts so the shared shape holds (they decide nothing)
+```
+
+**No decision -> questions, not a guess.** When the classifier failed (unreachable, timeout, invalid or extra-key
+output), answered `confidence: low`, or contradicted itself, the answer is still a valid `200` document: `task.kind` and
+`task.writes` are `null`, `task.needs_input` is `true`, `missing_information` carries three **blocking** questions in the
+shape the plugin accepts (`{question, header (<= 30 chars), options: [{label, description}], blocking: true,
+recommended}`): `Task kind` (the five kinds), `Change files` (`yes` / `no`), `Difficulty` (`light` / `normal` / `heavy`).
+`recommended` is the classifier's low-confidence answer when there was one, else `null`. The only stage is the read-only
+placeholder `await-classification` (a researcher; the run is blocked until the questions are answered).
+
+**Passing the answers back.** `context.classification: {kind, writes, difficulty}` (all three, a real boolean, a
+non-contradictory pair; anything else is `400`). When present it is used as it stands (`task.classified_by: "user"`,
+`confidence: null`), no classifier is called and no classifier needs to be configured. It is read **only in `mode:
+"model"`**; in `heuristic`, `llm` and `auto` it is ignored (not validated, never a `400`, the document is byte-identical).
+A bad request-level `classifier` override (a name the host cannot resolve) is a `400`, not a `503`.
+
+**No classifier at all.** When the host has no classifier (no lane or model resolves, or the gateway key is not
+readable), the door answers `503` with the stable code `CLASSIFIER_UNAVAILABLE` and a sentence; never a heuristic guess.
+
+**The shared facts contract, `context.project`** (plugin and studio send the same object; `model` mode only; counts and
+short ids, never file contents or names the brief does not already carry). Unknown keys are ignored; a key of the
+wrong type or out of bounds is dropped and named in `limitations` (`context.project.<key> ignored: ...`), never an error:
+
+| key | type and bounds |
+|---|---|
+| `files_total` | integer 0..10000000 |
+| `files_affected` | integer 0..100000 (`context.affected_files` wins when both are sent) |
+| `languages` | at most 8 ids, `[a-z0-9+#._-]`, 1..20 chars each (lower-cased, sorted) |
+| `test_harness` | at most 8 ids as above, 1..30 chars (`pytest`, `npm-test`, `make-check`); `[]` means "none detected" |
+| `commits_recent` | integer 0..1000000 |
+| `repo_size_kb` | integer 0..100000000 |
+| `has_ci` | boolean |
+
+The facts go to the classifier prompt as input. Deterministic fact rules: `files_affected` (or `affected_files`, or the
+named files) above 10 makes every stage `heavy`; a `test_harness` list sets the `tester` stage's `validation` to run that
+check and replaces the `coverage unknown` finding with the known state; `test_harness: []` makes the document say so (an
+`observed` testing gap, and the tester's validation asks for a manual check and the list of what was not verified).
+
+## 1c. Gateway lane capabilities
+
+The opt-in Task Assessment HTTP service also exposes `GET /v1/task-capabilities`,
+authenticated with its existing bearer token, or with a client's generation key (below). It reads the gateway configuration,
+model catalog and tool-call measurements. It runs no inference and changes no lane. The service caches the built response
+in-process for `TASK_CAPABILITIES_CACHE_SEC` seconds (default 30, 0 disables);
+authentication is checked on every request and failures are never cached.
+The planner publishes the cards into guard.json with a `configDigest` (SHA-256 of the lane rows and fallback/alias maps they were computed from); the
+service serves them only while that digest matches the current config, and builds fresh cards otherwise.
+
+The response has `schemaVersion: 1`, `gatewayOrigin`, UTC `generatedAt`, and
+`lanes` keyed by alias. Each lane contains `priceClass`, `toolCall`,
+`contextTokens`, `outputTokens`, `capabilities`, `deploymentCount`, and
+`fallbackGroupCount`. Ordinary, context-window and content-policy fallback edges
+and `model_group_alias` mappings are traversed, including cycles. A lane is `free` only when every reachable
+deployment is stamped free. Mixed price classes produce `mixed`. Missing groups
+produce `unknown`. Missing tool evidence or numeric limits prevents admission.
+Limits are the smallest supported limits across reachable deployments.
+
+The planner computes the cards when it writes a plan and publishes them as guard.json `lane_cards` (section 3); the door serves that document while it is
+fresh and builds the same document itself otherwise. `schemaVersion` stays 1; every field below is additive and a client that does not know one ignores it.
+Per lane, besides the fields above:
+
+- `band`: `free` (every reachable deployment's class is free), `included` (all included), `priced` (all in {included, priced}, some priced), `mixed` (free
+  together with a paid class) or `unknown` (an unknown class, or an incomplete graph). `priceClass` is unchanged.
+- `contextTokens` and `outputTokens` are the guaranteed figures: the minimum over the whole graph, 0 when any figure is unknown. `headContextTokens` is the head
+  deployment's context; `limitsComplete: false` says a figure in the graph is unknown (so `contextTokens` is 0).
+- `families`: the model families (same weights at any provider) of the reachable deployments in chain order, head first, without repeats.
+- `basis`: per `toolCall`, `contextTokens`, `outputTokens`, `advanced_reasoning`, `vision` the weakest source over the graph, weakest first:
+  `unknown` < `declared` (the provider's catalogue) < `configured` (the deployment's `model_info`/params) < `inherited` (`<field>_inherited_from`) <
+  `measured_direct` (`tools_ok_direct`) < `measured` (the gateway bench verdict).
+- `capabilities` holds `vision` only when every deployment states `image` in `input_modalities`.
+- `checkedAt`: the newest time of the evidence read (catalogue, bench), else `generatedAt`.
+- `variantOf`: for `<base>-free` / `<base>-paid` when `<base>` is also a lane, the base name.
+
+Top level, apart from `lanes`: `publicModels[]`, one entry per public `<account>:<model>` name with `id`, `band`, `contextTokens`, `outputTokens`, `toolCall`
+and `basis` (`toolCall`, `contextTokens`, `outputTokens`). The whole document stays under 128 KiB.
+
+The OpenCode plugin fetches this endpoint on first use and rechecks it after five
+minutes when settings are opened or a new run starts. It atomically caches the
+response under the user's OpenCode config directory. A failed refresh can use a
+cache within `generation.capabilityMaxAgeSec` (default 24 hours). Expired data
+cannot admit gateway stages. The token and provider credentials are absent from
+the response and cache.
+
+A generation key (a client's LiteLLM key) is accepted on this GET only. The door checks it with one loopback `GET <LiteLLM>/v1/models` (base from
+`ASSESSMENT_LITELLM_BASE`, default `http://127.0.0.1:4000`; 3 s, no redirects) and answers the same document restricted to the lanes that call
+returned, minus gated lanes (the `lane_roles` pools `presiding`, `last_resort` and `paid_by_design`: `lead`, `last-chance`, `plan-paid` and any `-paid` variant, except that a `-paid` variant card is shown to a key whose own `/v1/models` list names it - any key whose model list includes a `-paid` lane (the paid client key, but also e.g. the master key) sees the card, and `paid_variant_gate` still refuses every other caller's calls; lanes with `client: "no"` such as `plan`, `review`, `bulk` stay visible because workstation keys use them), with `publicModels`
+restricted to the returned ids. A rejected key is 401 `UNAUTHENTICATED` (remembered 60 s, so a repeat does not reach LiteLLM); LiteLLM unreachable is 503
+`ASSESSMENT_UNAVAILABLE` (never the full document); more than 4 concurrent checks is 429 `RATE_LIMITED`. Results are cached 60 s under an HMAC of the key
+with a per-process salt in a bounded LRU; the key is never logged. `POST /v1/task-assessment` still takes only the assessment token (a generation key is 403).
+
 ## 2. `/etc/litellm/usage.json`
 
 Written by `model-usage-json` (every 15 minutes is a sane schedule, but the schedule is the consumer's).
 What was spent, on what, and against which ceilings.
 
 ```
-version        1
+version        2
 written        epoch seconds
 hour, day      {"rows": [...], "totals": {...}}   the spend log, grouped
   rows[]       alias, served, calls, failed, avg_s, tok_in, tok_out, spend
@@ -131,6 +322,16 @@ lane_order{}      version 1; written (epoch seconds); lanes{}: per lane of the c
   provider        the account the row is filed under, null when nothing names one
   model           the row's `litellm_params.model`
 ```
+
+and, written by `model-plan` after `lane_order` (additive; guard.json stays version 1; `model-guard` keeps it like the other planner keys):
+
+```
+lane_cards{}      version 1; written (epoch seconds); lanes{}: per lane, the card `GET /v1/task-capabilities` serves (section 1c);
+                  gatewayOrigin, generatedAt; publicModels[]: the public `<account>:<model>` names, each with the same figures
+```
+
+The door serves `lane_cards` while `written` is at most `TASK_CAPABILITIES_CARDS_MAX_AGE_SEC` old (default 86400) and the key holds lanes; otherwise it builds the
+document from the config and the evidence as before.
 
 usage.json `lead.queue` and `last_chance.queue` list the lane's providers in this written order (`place` 1 = the head's provider, `order` the policy's number), then a
 marked provider with nothing written (`place` null).

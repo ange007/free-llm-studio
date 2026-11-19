@@ -1,8 +1,9 @@
 ---
 id: rig-core-2026-10-07-every-store-gets-one-entry-and-exit-point
+severity: critical
+priority: P0
 project: free-llm-studio
 source: measurement
-severity: major
 evidence:
 - 'Audit of origin/main e1c3ee4 (archive «canvas - the room condenser runs on the condense lane, now that the…») plus read-only ls/md5sum/grep on 104, 109, 105 and serv1 (2026-10-07). Full inventory
   in docs/research/2026-10-07-store-inventory.md. Roughly 110 private write sites across four hosts; the same
@@ -38,7 +39,6 @@ acceptance: 'One stdlib-only helper module (atomic write, path lock, read with s
   with the replaced private code deleted (grep shows 0 hits) and its own live check passing.'
 generated_by: measurement
 proposed_on: 2026-10-07
-priority: P2
 estimate_h: 16
 triage: "`rigcore/common/filestore.py`, tests/test_store_entry_and_exit.py, 8a3b12c0 (archive: «stores wave 2: one state merge, settings accessors, mailbox…») (stores wave 2), 21f97fc0 (archive: «fix: a mailbox claim renames under the lock post_note holds, so a…») (mailbox), ratchets persisted-writes/reads. Left: steps 6-11 (gateway stores, task files, env, sandbox, panel reads, strict gua... (2026-10-13)"
 ---

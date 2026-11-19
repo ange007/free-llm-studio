@@ -1,9 +1,9 @@
 ---
 id: free-llm-2026-11-08-a-call-records-the-time-it-waited-in-our-layer
+severity: critical
+priority: P0
 project: free-llm-studio
 status: proposed
-priority: P1
-severity: major
 source: measurement
 estimate_h: 3
 files: core/litellm/quota_gate.py, core/litellm/lane_wait.py, tests/test_wait_is_recorded_2026_11_08.py

@@ -11,9 +11,12 @@ Catalogue: 270 models from the enabled services (cohere, github_copilot, google,
   5 of them are scarce (github_copilot): kept out of every room lane
   40 of them belong to the last-chance queue and are kept out of every other lane
   floor code: derived 39.7: the 0.25 quantile of coding on 17 routes that pass the hard checks (window 55000)
+  floor code-free: derived 37.8: the 0.25 quantile of coding on 25 routes that pass the hard checks (window 55000)
   floor interactive: derived 48.8: the 0.5 quantile of agentic on 25 routes that pass the hard checks (window 25000)
   floor reasoning: derived 55: the 0.5 quantile of overall on 17 routes that pass the hard checks (window 55000)
+  floor reasoning-free: derived 55: the 0.5 quantile of overall on 25 routes that pass the hard checks (window 55000)
   floor review: derived 55: the 0.5 quantile of overall on 17 routes that pass the hard checks (window 55000)
+  floor review-free: derived 55: the 0.5 quantile of overall on 25 routes that pass the hard checks (window 55000)
 Reliability: per deployment where the route has its own record (`d`), else its provider (`p`); 7-day window, half-life 2 days, spend log read to 2026-09-14
   [!] opencode: the registry says it bills per use and paid use is off for it - its listing holds priced models only, so none of it is in the catalogue (`paid: {opencode: true}` enrols them; the catalogue is not at fault)
   [!] deny `codestral` has no `providers:` and holds every copy alike (llm7, mistral, nim) - if it was written for one provider, scope it

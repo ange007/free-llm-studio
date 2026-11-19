@@ -45,7 +45,7 @@ def is_mobile_name(text):
 
 
 def _php_steps(tokens, tool):
-    steps, filters = [], []
+    steps, filters, paths = [], [], {}
     rest = list(tokens)
     while rest:
         item = rest.pop(0)
@@ -59,12 +59,17 @@ def _php_steps(tokens, tool):
             if not _spec_ok(item):
                 return None, "unsafe path %s" % item[:60]
             filters.append(os.path.basename(item)[:-4] if item.endswith(".php") else os.path.basename(item))
+            if item.endswith(".php"):
+                paths[filters[-1]] = item                 # the check's own path: `measure.specs_of` finds the test from it, not only from `files:`
         else:
             filters.append(item)
     for flt in filters or [""]:
         if flt and not re.match(r"^[A-Za-z0-9_:.\\-]+$", flt):
             return None, "unsupported filter %s" % flt[:40]
-        steps.append({"tool": tool, "args": {"filter": flt} if flt else {}, "php": True})
+        step = {"tool": tool, "args": {"filter": flt} if flt else {}, "php": True}
+        if flt in paths:
+            step["spec_path"] = paths[flt]                # never sent to sk-run: `args` is what it receives
+        steps.append(step)
     return steps, ""
 
 

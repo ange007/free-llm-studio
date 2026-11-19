@@ -383,15 +383,10 @@ def main():
 
     # `lane` is what the documentation and the launchers tell people to use: one name that follows the
     # measurement instead of a model that goes stale. It has to exist from the first minute, so it starts
-    # pointed at the strongest lane we just wrote and `model-guard` re-points it from then on. The Anthropic
-    # tier names are here for clients that insist on sending a real Claude id.
+    # pointed at the strongest lane we just wrote and model-guard re-points it from then on.
     head_lane = LANES[0][0] if entries else "code"
     aliases = {
         "lane": head_lane,
-        "claude-opus-5": "reasoning", "claude-sonnet-5": "code", "claude-fable-5": "fast",
-        "claude-opus-4-5": "reasoning", "claude-sonnet-4-5": "code", "claude-haiku-4-5": "fast",
-        "claude-haiku-4-5-20251001": "fast", "claude-3-5-haiku-20241022": "fast",
-        "claude-3-5-sonnet-20241022": "code",
     }
     written = {row["model_name"] for row in entries}
     aliases = {name: target for name, target in aliases.items() if target in written}

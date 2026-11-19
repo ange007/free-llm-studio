@@ -709,6 +709,7 @@ def load_bridge(tmp_path, env=None, free_project=True):
     # The project limit reads the live conversation list; a test that is not about it gets a free project,
     # and one that is (tests/test_one_project_limit.py) calls `rigcore.admission.may_start` itself.
     if free_project:
+        _BRIDGE_PATCHES.extend((module, name, getattr(module, name)) for name in ("may_start", "may_resume"))
         module.may_start = lambda projects, task, replaces="", reviewer=False, owner=False, grant=True: (True, "")
         module.may_resume = lambda cid, owner=False, grant=True, operator=False: (True, "")
     return module, router
@@ -997,6 +998,15 @@ class _PlannerModule(types.ModuleType):
 
 
 _STORE_PATHS = []      # (module, name, value) of what `_redirect_store` replaced, newest last
+_BRIDGE_PATCHES = []   # (module, name, original) of what `load_bridge(free_project=True)` replaced on `rigcore.admission`, which every test shares
+
+
+@pytest.fixture(autouse=True)
+def _the_admission_comes_back():
+    yield
+    while _BRIDGE_PATCHES:
+        module, name, original = _BRIDGE_PATCHES.pop()
+        setattr(module, name, original)
 
 
 def _redirect_store(store, **names):

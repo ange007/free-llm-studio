@@ -88,6 +88,8 @@ main.redo>#file{margin:0 0 var(--s-4);--c:var(--line)}
 addDict({
   uk: {
     k_proj: "проєкт", k_umbrella: "парасолька", k_stage_of: "етап {p}",
+    k_kind_research: "дослідження", k_kind_review: "рев'ю коду", k_kind_plan: "план", k_kind_debug: "пошук причини", k_kind_change: "зміна коду",
+    k_writes_yes: "пише код", k_writes_no: "лише звіт: код не змінює", k_diff_light: "легка", k_diff_normal: "звичайна", k_diff_heavy: "важка", k_taxLine: "Вид: {kind} · {writes} · складність: {difficulty}",
     k_fileH: "Приймання", k_fileSub: "з файлу задачі", k_todo: "Пункти: {done} з {n}", k_evidence: "Заміри, з яких задачу відкрито", k_depends: "залежить від {d}",
     k_none: "Такої задачі немає: ні відкритої, ні в кімнатах.", k_loadFail: "Не вдалося прочитати задачу: {e}",
     k_err_unknown: "Кімнати {room} немає ні в canvas, ні в записах rig.",
@@ -132,6 +134,8 @@ addDict({
   },
   en: {
     k_proj: "project", k_umbrella: "umbrella", k_stage_of: "stage of {p}",
+    k_kind_research: "research", k_kind_review: "code review", k_kind_plan: "plan", k_kind_debug: "debugging", k_kind_change: "code change",
+    k_writes_yes: "writes code", k_writes_no: "report only: changes no code", k_diff_light: "light", k_diff_normal: "normal", k_diff_heavy: "heavy", k_taxLine: "Kind: {kind} · {writes} · difficulty: {difficulty}",
     k_fileH: "Acceptance", k_fileSub: "from the task file", k_todo: "Items: {done} of {n}", k_evidence: "The measurement that opened the task", k_depends: "depends on {d}",
     k_none: "No such task: not open and not in any room.", k_loadFail: "Could not read the task: {e}",
     k_err_unknown: "There is no room {room}, in the canvas or in the rig's records.",
@@ -333,14 +337,20 @@ function spendCard(P){
     "</span></div><div><b class=lc>$" + P.spend.last_chance.toFixed(2) + "</b><span>" + esc(t("k_spendLc")) + "</span></div></div></article>";
 }
 
+// The shared task taxonomy as one line (kind, writes, difficulty): read from the file by the rig (`rigcore.common.taxonomy`), shown only when the file states it.
+function taxLine(F){
+  const x = F && F.taxonomy;
+  if(!x) return "";
+  return "<p class=tax>" + esc(t("k_taxLine", {kind: t("k_kind_" + x.kind), writes: t(x.writes ? "k_writes_yes" : "k_writes_no"), difficulty: x.difficulty ? t("k_diff_" + x.difficulty) : "-"})) + "</p>";
+}
 // What the task file itself asks (the old task modal's acceptance, boxes and evidence): the file's words, read once per task.
 function drawFile(){
   const F = TASK.file, el = box("file");
   const todo = (F && F.todo) || [], evidence = (F && F.evidence) || [];
-  el.hidden = !F || F.error || !(F.acceptance || todo.length || evidence.length);
+  el.hidden = !F || F.error || !(F.acceptance || todo.length || evidence.length || F.taxonomy);
   if(el.hidden) return;
   el.innerHTML = "<h2>" + esc(t("k_fileH")) + " <small>" + esc(t("k_fileSub")) + "</small></h2>" +
-    (F.acceptance ? "<p>" + foreign(F.acceptance) + "</p>" : "") +
+    taxLine(F) + (F.acceptance ? "<p>" + foreign(F.acceptance) + "</p>" : "") +
     (todo.length ? "<div class=sec-h>" + esc(t("k_todo", {done: todo.filter(x => x.done).length, n: todo.length})) + "</div><ul class=todo>" +
       todo.map(x => "<li class='" + (x.done ? "done" : "") + "'><span aria-hidden=true>" + (x.done ? "✓" : "○") + "</span><span>" + foreign(x.text) + "</span></li>").join("") + "</ul>" : "") +
     (evidence.length ? "<div class=sec-h>" + esc(t("k_evidence")) + "</div><ul class=todo>" + evidence.map(x => "<li>" + foreign(x) + "</li>").join("") + "</ul>" : "");

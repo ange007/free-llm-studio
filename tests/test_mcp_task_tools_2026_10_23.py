@@ -69,6 +69,19 @@ def test_task_propose_sends_a_strict_request_with_only_the_fields_the_door_knows
     assert ops.calls["post"][1][1]["dry_run"] is True
 
 
+def test_a_recently_closed_task_of_the_same_title_is_only_mentioned_and_the_task_is_always_filed(ops, monkeypatch):
+    done = {"kontrl": {"done_recent": [{"id": "kontrl-3-export-the-pdf"}, {"id": "kontrl-4-export-the-pdf-faster"}, {"id": "kontrl-5-pdf"}]}}
+    monkeypatch.setattr(ops, "_panel_get", lambda path, timeout=20: ops.calls["get"].append(path) or done)
+    monkeypatch.setattr(ops, "_panel_post", lambda path, body, timeout=30: ops.calls["post"].append((path, body)) or {"ok": True, "id": "kontrl-9-x", "findings": []})
+    answer = ops.task_propose("kontrl", {"title": "Export the PDF", "acceptance": "x"})
+    assert len(ops.calls["post"]) == 1, "a similar closed task never stops the filing"
+    assert answer["ok"] is True and answer["id"] == "kontrl-9-x" and "cached" not in answer
+    assert answer["similar_recent"] == "kontrl-3-export-the-pdf", "the title's slug, exactly: not '...-faster', not the substring 'pdf'"
+    assert "similar_recent" not in ops.task_propose("kontrl", {"title": "PDF export", "acceptance": "x"}), "no exact match, no mention"
+    monkeypatch.setattr(ops, "_panel_get", lambda path, timeout=20: (_ for _ in ()).throw(RuntimeError("panel down")))
+    assert ops.task_propose("kontrl", {"title": "Export the PDF", "acceptance": "x"})["ok"] is True and len(ops.calls["post"]) == 3
+
+
 def test_a_refusal_comes_back_as_codes_and_sentences_and_a_task_with_no_title_never_reaches_the_panel(ops, monkeypatch):
     refused = {"ok": False, "code": "not_ready", "error": "The task is not ready", "findings": FOUND}
     monkeypatch.setattr(ops, "_panel_post", lambda path, body, timeout=30: ops.calls["post"].append((path, body)) or refused)

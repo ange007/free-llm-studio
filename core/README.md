@@ -39,9 +39,7 @@ The numbers below are from one night on one rig; they are the reason every piece
 **Lanes are roles, models are measured.** A client asks for a lane — `code`, `review`, `reasoning`, `plan`,
 `fast`, `bulk`, and `interactive` for a person's own IDE or assistant (the fastest route above a rating floor,
 answered inside 60 s, never shared with a room) — never for a model. Each lane is a chain of a primary and fallbacks; what sits in it changes
-whenever the measurements do. `lane` is an alias the guard keeps on a lane that is working, and the
-Anthropic model names (`claude-sonnet-5`, …) are aliases onto `code`, `reasoning` and `fast`, so an unmodified
-client works. Two more lanes exist only when you mark providers for them: `lead` (a strong model for few,
+whenever the measurements do. `lane` is an alias the guard keeps on a lane that is working. Two more lanes exist only when you mark providers for them: `lead` (a strong model for few,
 high-value calls) and `last-chance` (the pay-as-you-go rung of last resort). What a lane is *for* is one table,
 `litellm/lane_roles.py`; see [docs/tiers.md](docs/tiers.md).
 
@@ -74,6 +72,16 @@ rating sources do not know, and checks it on a fixed set of checkable tasks and 
 *audition* link, late in the chain, never the head. It is optional, off by default (`measured-rating.timer`),
 and starts in shadow: it records and the planner ignores the result until the policy key
 `measured_rating_shadow` is switched off.
+
+**The same port answers the task-analysis door.** Ask for the model `task-analysis` (an alias the planner
+writes onto `fast`, so it is a name, not a lane) and the **Task Analysis Engine** answers with a document
+instead of a completion: what the task is (five 1–5 characteristics, decomposition, confidence), how it should
+be executed (a strategy and its stages, each with the lane it wants), what it found (findings, each marked
+`observed` / `inferred` / `unknown`, plus the questions the task left unanswered) and where a premium model
+would earn its place. It runs no task and keeps no state; a small configured model does the semantic reading
+(`auto` mode asks it only when the heuristic reading needs interpretation), and a host without the callback
+degrades to a cheap `fast` completion. See [docs/task-analysis.md](docs/task-analysis.md) and the contract,
+section 1b.
 
 **The gateway never notifies; it runs a hook.** A tool with something to say calls `lib/notify.py`, which runs
 the command `FREE_LLM_NOTIFY` names, and with none records the notice in `/var/lib/free-llm/notices.jsonl`.

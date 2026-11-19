@@ -33,13 +33,13 @@ FILES you may change: %(files)s. Need another file? Write its path and why under
 %(steps_title)s
 %(steps)s
 RULES
-  - First code change within 30 steps, or write `## Need more information` in the task file (what, why, next) and take at most 40 more steps.
+%(first_rule)s
   - Nobody answers questions: decide, write why in the task file, continue.
   - No git writes, no package installs in the terminal: the rig commits; `install_deps` installs.
   - The same command twice with the same result: change the approach.
   - Stuck after 2 different attempts: report `blocked` with the exact error and options.
   - Bulk reading: a sub-agent (`task` tool, `code-explorer`) given a directory and a question.
-FINISH: call `%(outcome)s` once (done | partial | blocked | wrong-task); `acceptance_quote`: the last DONE WHEN result."""
+%(finish)s"""
 WORKER_STEPS_FIRST = _prompts.WORKER_STEPS_FIRST          # the steps and the assumptions are `rigcore.common.prompts`' texts: one builder for the
 WORKER_STEPS_DEFAULT = _prompts.WORKER_STEPS_DEFAULT      # first room's brief and every successor's task block
 WORKER_STEPS_LAST = _prompts.WORKER_STEPS_LAST
@@ -110,7 +110,8 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
                              "notes in `%s`." % mine)
     else:
         where = "`%s` - the shared checkout (no worktree was cut). Write only inside it." % here
-    files = _brief_list(meta.get("files"))
+    read_only = _prompts.read_only_kind(meta)               # a task that does not write: its room reads, and writes one report (`rigcore.common.taxonomy`)
+    files = [_prompts.report_path(task)] if read_only else _brief_list(meta.get("files"))
     check = " ".join(str(meta.get("check") or "").split())
     acceptance = " ".join(str(meta.get("acceptance") or "").split())
     table = worker_profiles().get("profiles") or {}
@@ -136,6 +137,11 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
                 else "DONE WHEN: the acceptance line is met: \"%s\"" % acceptance if acceptance
                 else "DONE WHEN: the task file's own acceptance section is met.")
         outcome = _outcome.OUTCOME_TOOL
+    if read_only:
+        done = _prompts.read_only_rule(read_only, task)
+        named = _brief_list(meta.get("files"))
+        if named:
+            done += _legacy_panel.NEWLINE + "Files the task names (read them, do not change them): " + ", ".join("`%s`" % f for f in named)
     # the scout's defaults for what the task leaves open (`assumptions:` in the front matter; the owner may have edited
     # them): the room works to them and asks nobody
     assumed = _brief_list(meta.get("assumptions"))
@@ -152,7 +158,7 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
                                            if carried else
                                            "PLAN (written for you by a stronger model before you started; follow it, and where the code shows it wrong, "
                                            "say so in the task file and do what the code needs):") + _legacy_panel.NEWLINE + plan)
-    steps = _prompts.worker_steps(meta.get("steps"))
+    steps = _prompts.worker_steps(meta.get("steps"), bool(read_only))
     # WHERE: the lines where the names this brief and its task file talk about are defined in the room's own tree, asked of code-index
     # once (`rigcore.common.codewhere`): a room searched for a name its brief had named in 1031 of 2113 searches (2026-10-23). The first
     # message survives every condensation, so the room can go back to a range instead of searching again. "" when the tool is not there.
@@ -169,7 +175,7 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
                         if carried else "STEPS:"),
         "files": ", ".join("`%s`" % f for f in files) if files else "only those the task file names",
         "where": (_legacy_panel.NEWLINE + located) if located else "",
-        "done": done, "outcome": outcome,
+        "done": done, "first_rule": _prompts.worker_first_rule(bool(read_only)), "finish": _prompts.worker_finish(outcome, bool(read_only)),
         "steps": _legacy_panel.NEWLINE.join("  %d. %s" % (n, s) for n, s in enumerate(steps, 1))}
     profile_skills = [s for row in table.values() if row.get("canvas_profile") == profile_name
                       for s in (row.get("skills") or [])]

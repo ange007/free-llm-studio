@@ -14,47 +14,38 @@ from rigcore import records as _records
 
 TASK_BRANCH = "task/"
 NO_TASK = _code.NO_TASK            # the code `git_finish_branch` answers a room it refuses for want of a task
-LINEAGE_LIMIT = 24                 # rooms looked at in one walk: a lineage is a handful, a cycle or a runaway chain is not read on
+LINEAGE_LIMIT = _records.LINEAGE_LIMIT      # rooms looked at in one walk
 
 
 def lineage(cid, row=None):
-    """`(room id, record)` for `cid` and then every room it continues, nearest first (`records.LINEAGE_KEYS`: the room it was made from, the
-    one it reviews, resolves for or speaks for): breadth-first, cycle-safe, at most `LINEAGE_LIMIT` rooms. Reads records only. The room's own
-    is read as `records.recall_goal` always did (a missing file is restored from the canvas tags); an ancestor's is only looked at (`peek_goal`,
-    else the record set aside once the canvas forgot the room, `peek_retired`: no canvas call, nothing written). A room with no record on the
-    way is walked past with an empty one. `row` is `cid`'s record when the caller already holds it."""
-    seen, queue = set(), [(str(cid or ""), row)]
-    while queue and len(seen) < LINEAGE_LIMIT:
-        here, held = queue.pop(0)
-        if not here or here in seen:
-            continue
-        seen.add(here)
-        own = here == str(cid or "")
-        record = held if isinstance(held, dict) and held else \
-            ((_records.recall_goal(here) if own else (_records.peek_goal(here) or _records.peek_retired(here))) or {})
-        yield here, record
-        queue.extend((str(record[key]), None) for key in _records.LINEAGE_KEYS if record.get(key))
+    """`(room id, record)` for `cid` and then every room it continues, nearest first - `records.room_lineage` (the walk lives there, so the layers below this
+    one can ask the same question). Reads records only; at most `LINEAGE_LIMIT` rooms."""
+    return _records.room_lineage(cid, row)
 
 
 def of_room(cid, row=None):
     """The task slug of `cid`: its own record's `task`, else the nearest room it continues (`lineage`) whose record has one. "" when no
     record on the way names a task."""
-    for _here, record in lineage(cid, row):
-        got = str(record.get("task") or "").strip()
-        if got:
-            return got
-    return ""
+    return _records.lineage_task(cid, row)
+
+
+UNKNOWN = None                     # what `room_task_or_tag` answers when the canvas tag could not be read: not "no task" (""), not known
 
 
 def room_task_or_tag(cid, row=None):
-    """`of_room`, else the room's own canvas `task` tag (a panel-dispatched room carries it before its record does), else ""."""
+    """`of_room`, else the room's own canvas `task` tag (a panel-dispatched room carries it before its record does), else "" when the tag was read and names
+    none; `UNKNOWN` (None, falsy like "") when the canvas could not be asked - a caller that tells "no task" from "not known" (the run budget) must not take it
+    for none."""
     got = of_room(cid, row)
     if got:
         return got
     try:
-        return str(((_canvas.oh_get("/conversations/" + str(cid)) or {}).get("tags") or {}).get("task") or "").strip()
+        conv = _canvas.oh_get("/conversations/" + str(cid))
     except Exception:                                             # noqa: BLE001
-        return ""
+        return UNKNOWN
+    if not isinstance(conv, dict):
+        return UNKNOWN                                            # a `null` answer is no room read: not known, never "no task"
+    return str((conv.get("tags") or {}).get("task") or "").strip()
 
 
 def is_task_room(row, branch=""):

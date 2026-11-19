@@ -28,6 +28,9 @@ tiers:
   # that passes the hard checks (`floor_quantile:` is the knob, 0.25 for code and 0.5 for the others; `min_quality:` pins it by hand).
   # `review` is ranked by its `overall` rating alone and its head and first links are not the model that heads `strong` where another model of the same
   # rating band can lead (the role fields `weights` and `apart_from`; `roles: {review: {weights: null, apart_from: []}}` turns both off).
+  # Every external lane (code, review, reasoning, plan, strong, fast, bulk) also gets a derived `<lane>-free` lane for an external agent's key, planned from the
+  # same tier as its base lane and holding only rows of price class `free`; `roles: {code-free: {disabled: true}}` switches one off.
+  # `paid_variants: [code, review]` (top level, absent by default) opts into `<lane>-paid` lanes that hold only non-free rows. See docs/tiers.md.
   # `plan` and `review` ask a head for what the lane is really asked for (`needs_calls_per_day: demand`), let a model with a smaller daily allowance lead (`short_quota: head`) and wait up to 300 s
   # for it (`head_p95_max`); `code`, `strong` and `reasoning` keep the room work lanes' bars. `roles: {review: {head_p95_max: null, needs_calls_per_day: room, short_quota: none}}` gives them back.
   code:
@@ -40,6 +43,9 @@ tiers:
     want: speed
     request_tokens: 6000
     min_quality: 30
+  # Opt-in lane for image input: only models whose catalogue row states `image` stand in it. Uncomment to get it (not if the config already holds a hand-written `vision` group: see docs/tiers.md).
+  # vision:
+  #   want: quality
   plan-paid:
     want: quality
     rating_category: agentic

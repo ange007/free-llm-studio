@@ -58,6 +58,33 @@ Every step is idempotent, and re-running is the first thing to do after a failur
 | `seed` | `/etc/litellm` | `providers.yaml` and `hooks.env`: written once from the examples, **never overwritten** |
 | `unit` | `/etc/systemd/system` | services and timers; the manifest's `enable` column says which are turned on |
 
+### Connecting OpenCode Task Assessment
+
+On a gateway where the core is installed, enable the optional
+`task-assessment-http.service`. Its first start generates a private
+`assessment-token` in the gateway settings directory. Later starts retain that
+token. An explicitly supplied bearer or token file takes precedence.
+
+```bash
+sudo systemctl enable --now task-assessment-http.service
+```
+
+With the plugin already linked, run `connect-assessment.ps1` from its checkout
+using an existing trusted SSH login authorized to run
+`sudo -n /usr/local/bin/task-assessment-http --export-token`. To use an existing
+WSL SSH configuration and keep the gateway service on loopback:
+
+```powershell
+$script = (Resolve-Path -LiteralPath .\connect-assessment.ps1).ProviderPath
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -AssessmentHost operator@gateway.example.invalid -WslDistribution Ubuntu -Tunnel
+```
+
+For a gateway with an HTTPS endpoint, pass its full
+`-AssessmentUrl` instead of `-Tunnel`. The command verifies a heuristic
+request before storing the endpoint and bearer together in a private file in
+the Windows user profile. Restart OpenCode to load the saved connection.
+When configured, the plugin recreates the WSL SSH tunnel on demand.
+
 ## Settings, and which file wins
 
 | file | holds | owner |

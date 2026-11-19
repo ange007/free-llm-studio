@@ -32,6 +32,8 @@ EDGE_MEASURE_DEADLINE_S = 30 * 60  # the one check the action-budget edge runs o
 EDGE_MEASURE_POLL_S = 30          # that run waits for another rig step measuring the same room in steps of this long (`handover`)
 LOAD_READING_STALE_S = 300        # a load-governor state older than this holds nothing: a governor that stopped keeps no dispatch off and no room paused (`common.loadgov`)
 LOAD_PAUSE_SETTLE_S = 600         # a room the load governor paused may read `running` this long: `/pause` lands when the step in flight ends (`common.loadgov`)
+KEY_MINT_RETRY_S = 300            # a room key the panel did not mint is asked again after this long: no start that must have one is tried sooner, by any process of the
+#                                   host (`dispatch.mint_refused_recently`), and a queued start that did not start waits as long before it is tried again (goal-watch)
 
 # ---------------------------------------------------------------------------------------------------- look
 LOOK_GRACE_S = 2 * 3600           # how long a finished room's tree may stay unlooked-at (the bridge's look) before the answer is `unknown` (`cause.LOOK_GRACE_S`, `records.LEFT_WORK_GRACE`)
@@ -63,6 +65,7 @@ TABLE = {
     "EDGE_MEASURE_POLL_S": (MEASUREMENT, EDGE_MEASURE_POLL_S, "the budget-edge check waits for another measurement of the room in these steps"),
     "LOAD_READING_STALE_S": (MEASUREMENT, LOAD_READING_STALE_S, "a load reading older than this holds no dispatch and no room"),
     "LOAD_PAUSE_SETTLE_S": (MEASUREMENT, LOAD_PAUSE_SETTLE_S, "a room the load governor paused may still finish its step this long"),
+    "KEY_MINT_RETRY_S": (MEASUREMENT, KEY_MINT_RETRY_S, "a room key the panel did not mint is asked again after this long, not on every pass"),
     "LOOK_GRACE_S": (LOOK, LOOK_GRACE_S, "how long the bridge's look at a finished tree may take before unknown"),
     "AUTOMERGE_DELAY_MINUTES": (OWNER_VETO, AUTOMERGE_DELAY_MINUTES, "the owner's window to stop an automatic merge"),
     "RERAISE_MERGE_AFTER_S": (OWNER_VETO, RERAISE_MERGE_AFTER_S, "a merge card nobody answered is asked again"),

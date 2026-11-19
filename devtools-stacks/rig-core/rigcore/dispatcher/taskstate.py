@@ -40,7 +40,7 @@ def task_owner_hold(project, task, row, detail=False):
     """The sentence that holds `task` for the owner, or "": `rigcore.common.parked.owner_hold`, the one rule the bridge asks too
     (`admission.task_hold_refusal`) before it opens an heir, a findings room or a fix round. `detail`: `(kind, sentence)` instead."""
     got = _parked.owner_hold_detail(run_read("rows"), run_read("parks"), project, task,
-                                    cleared_used_of(project, task, row), _knobs.PROJECTS_ROOT, folder=_knobs.GOAL_DIR, write=not _DRY["on"])
+                                    cleared_used_of(project, task, row), _knobs.PROJECTS_ROOT, folder=_knobs.GOAL_DIR, write=not _DRY["on"], tip_check=True)
     return got if detail else got[1]
 
 

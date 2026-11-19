@@ -19,7 +19,7 @@ model_list:
   litellm_params:
     model: gemini/gemma-4-26b-a4b-it
     max_tokens: 4096
-    rpm: 15
+    rpm: 7
     tpm: 16000
     api_key: os.environ/GEMINI_API_KEY
     timeout: 60
@@ -68,7 +68,7 @@ model_list:
 - model_name: nemo-mistral
   litellm_params:
     model: nvidia_nim/mistralai/mistral-nemotron
-    rpm: 2
+    rpm: 1
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 240
     input_cost_per_token: 0
@@ -165,7 +165,7 @@ model_list:
   litellm_params:
     model: nvidia_nim/minimaxai/minimax-m3
     max_tokens: 8192
-    rpm: 2
+    rpm: 1
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 140
     num_retries: 0
@@ -177,14 +177,14 @@ model_list:
     max_tokens: 8192
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 150
-    rpm: 2
+    rpm: 1
   model_info:
     price_class: free
 - model_name: deep-review
   litellm_params:
     model: nvidia_nim/deepseek-ai/deepseek-v4-pro
     max_tokens: 8192
-    rpm: 2
+    rpm: 1
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 150
   model_info:
@@ -275,7 +275,7 @@ model_list:
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
     max_tokens: 8192
-    rpm: 2
+    rpm: 1
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 150
     input_cost_per_token: 0
@@ -312,7 +312,7 @@ model_list:
     api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 2
+    rpm: 1
   model_info:
     max_input_tokens: 256000
     price_class: free
@@ -323,7 +323,7 @@ model_list:
     api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 2
+    rpm: 1
   model_info:
     max_input_tokens: 256000
     price_class: free
@@ -1102,6 +1102,537 @@ model_list:
     client: 'no'
     chain_budget: 450
     free: true
+- model_name: code-free
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: code-free-fb1
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: code-free-fb2
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: code-free-fb3
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-5
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: code-free-fb4
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: code-free-fb5
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-4
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: code-free-fb6
+  litellm_params:
+    model: nvidia_nim/google/gemma-4-31b-it
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    max_input_tokens: 6000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: plan-free
+  litellm_params:
+    model: nvidia_nim/meta/muse-glimmer-30b
+    timeout: 300
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 131072
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: plan-free-fb1
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: plan-free-fb2
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-5
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: plan-free-fb3
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-4
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: plan-free-fb4
+  litellm_params:
+    model: nvidia_nim/z-ai/glm-5.3-flash
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 131072
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: review-free
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-4
+    timeout: 300
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: review-free-fb1
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: review-free-fb2
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-5
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: review-free-fb3
+  litellm_params:
+    model: nvidia_nim/z-ai/glm-5.3-flash
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 131072
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: review-free-fb4
+  litellm_params:
+    model: nvidia_nim/google/gemma-4-31b-it
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    max_input_tokens: 6000
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: review-free-fb5
+  litellm_params:
+    model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: reasoning-free
+  litellm_params:
+    model: nvidia_nim/z-ai/glm-5.3-flash
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 131072
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: reasoning-free-fb1
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: reasoning-free-fb2
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-5
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: reasoning-free-fb3
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-4
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: reasoning-free-fb4
+  litellm_params:
+    model: nvidia_nim/google/gemma-4-31b-it
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    max_input_tokens: 6000
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: reasoning-free-fb5
+  litellm_params:
+    model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: strong-free
+  litellm_params:
+    model: nvidia_nim/z-ai/glm-5.3-flash
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 131072
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: strong-free-fb1
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: strong-free-fb2
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: strong-free-fb3
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: strong-free-fb4
+  litellm_params:
+    model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: fast-free
+  litellm_params:
+    model: gemini/gemma-4-26b-a4b-it
+    timeout: 120
+    api_key: os.environ/GEMINI_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    max_input_tokens: 6000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: fast-free-fb1
+  litellm_params:
+    model: openrouter/google/gemma-4-26b-a4b-it:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    max_input_tokens: 6000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: fast-free-fb2
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-5
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: fast-free-fb3
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: fast-free-fb4
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-4
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: fast-free-fb5
+  litellm_params:
+    model: groq/golden/inherits-tools-g1
+    timeout: 120
+    api_key: os.environ/GROQ_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 8000
+  model_info:
+    max_input_tokens: 7000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: fast-free-fb6
+  litellm_params:
+    model: ollama_chat/qwen3:4b
+    timeout: 120
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    api_base: http://golden.invalid:11434
+    num_ctx: 8192
+    think: false
+  model_info:
+    max_input_tokens: 6144
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: bulk-free
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-5
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: bulk-free-fb1
+  litellm_params:
+    model: openrouter/google/gemma-4-31b-it:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    max_input_tokens: 6000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: bulk-free-fb2
+  litellm_params:
+    model: nvidia_nim/golden/inherits-tools-4
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 128000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: bulk-free-fb3
+  litellm_params:
+    model: groq/golden/inherits-tools-g1
+    timeout: 120
+    api_key: os.environ/GROQ_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 8000
+  model_info:
+    max_input_tokens: 7000
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: bulk-free-fb4
+  litellm_params:
+    model: ollama_chat/qwen3:4b
+    timeout: 120
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    api_base: http://golden.invalid:11434
+    num_ctx: 8192
+    think: false
+  model_info:
+    max_input_tokens: 6144
+    price_class: free
+    client: 'no'
+    free: true
 - model_name: condense
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -1567,6 +2098,75 @@ model_list:
     client: agent
     chain_budget: 50
     free: true
+- model_name: code-free
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    free: true
+- model_name: plan-free
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: review-free
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 450
+    free: true
+- model_name: reasoning-free
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
+- model_name: strong-free
+  litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 0
+  model_info:
+    max_input_tokens: 262144
+    price_class: free
+    client: 'no'
+    chain_budget: 270
+    free: true
 - model_name: google:gemini-2.5-flash
   litellm_params:
     model: gemini/gemini-2.5-flash
@@ -1703,7 +2303,7 @@ model_list:
   litellm_params:
     model: gemini/gemma-4-26b-a4b-it
     max_tokens: 4096
-    rpm: 15
+    rpm: 7
     tpm: 16000
     api_key: os.environ/GEMINI_API_KEY
     timeout: 60
@@ -1834,7 +2434,7 @@ model_list:
   litellm_params:
     model: nvidia_nim/deepseek-ai/deepseek-v4-pro
     max_tokens: 8192
-    rpm: 2
+    rpm: 1
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 150
   model_info:
@@ -1876,6 +2476,19 @@ model_list:
     free: true
     max_input_tokens: 128000
     public: true
+- model_name: nim:google/gemma-4-31b-it
+  litellm_params:
+    model: nvidia_nim/google/gemma-4-31b-it
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 6000
+    public: true
 - model_name: nim:meta/muse-glimmer-30b
   litellm_params:
     model: nvidia_nim/meta/muse-glimmer-30b
@@ -1892,7 +2505,7 @@ model_list:
   litellm_params:
     model: nvidia_nim/minimaxai/minimax-m3
     max_tokens: 8192
-    rpm: 2
+    rpm: 1
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 140
     num_retries: 0
@@ -1902,7 +2515,7 @@ model_list:
 - model_name: nim:mistralai/mistral-nemotron
   litellm_params:
     model: nvidia_nim/mistralai/mistral-nemotron
-    rpm: 2
+    rpm: 1
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 240
     input_cost_per_token: 0
@@ -1929,7 +2542,7 @@ model_list:
     api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 2
+    rpm: 1
   model_info:
     price_class: free
     max_input_tokens: 256000
@@ -1953,7 +2566,7 @@ model_list:
     max_tokens: 8192
     api_key: os.environ/NVIDIA_NIM_API_KEY
     timeout: 150
-    rpm: 2
+    rpm: 1
   model_info:
     price_class: free
     public: true
@@ -2009,6 +2622,32 @@ model_list:
     price_class: free
     free: true
     max_input_tokens: 6144
+    public: true
+- model_name: openrouter:google/gemma-4-26b-a4b-it:free
+  litellm_params:
+    model: openrouter/google/gemma-4-26b-a4b-it:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 6000
+    public: true
+- model_name: openrouter:google/gemma-4-31b-it:free
+  litellm_params:
+    model: openrouter/google/gemma-4-31b-it:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 15000
+  model_info:
+    price_class: free
+    free: true
+    max_input_tokens: 6000
     public: true
 - model_name: openrouter:inclusionai/ling-3.0-flash-fin:free
   litellm_params:
@@ -2297,6 +2936,142 @@ router_settings:
     - arbiter-fb5
   - arbiter-fb4:
     - arbiter-fb5
+  - code-free:
+    - code-free-fb1
+    - code-free-fb2
+    - code-free-fb3
+    - code-free-fb4
+    - code-free-fb5
+    - code-free-fb6
+  - code-free-fb1:
+    - code-free-fb2
+    - code-free-fb3
+    - code-free-fb4
+    - code-free-fb5
+    - code-free-fb6
+  - code-free-fb2:
+    - code-free-fb3
+    - code-free-fb4
+    - code-free-fb5
+    - code-free-fb6
+  - code-free-fb3:
+    - code-free-fb4
+    - code-free-fb5
+    - code-free-fb6
+  - code-free-fb4:
+    - code-free-fb5
+    - code-free-fb6
+  - code-free-fb5:
+    - code-free-fb6
+  - plan-free:
+    - plan-free-fb1
+    - plan-free-fb2
+    - plan-free-fb3
+    - plan-free-fb4
+  - plan-free-fb1:
+    - plan-free-fb2
+    - plan-free-fb3
+    - plan-free-fb4
+  - plan-free-fb2:
+    - plan-free-fb3
+    - plan-free-fb4
+  - plan-free-fb3:
+    - plan-free-fb4
+  - review-free:
+    - review-free-fb1
+    - review-free-fb2
+    - review-free-fb3
+    - review-free-fb4
+    - review-free-fb5
+  - review-free-fb1:
+    - review-free-fb2
+    - review-free-fb3
+    - review-free-fb4
+    - review-free-fb5
+  - review-free-fb2:
+    - review-free-fb3
+    - review-free-fb4
+    - review-free-fb5
+  - review-free-fb3:
+    - review-free-fb4
+    - review-free-fb5
+  - review-free-fb4:
+    - review-free-fb5
+  - reasoning-free:
+    - reasoning-free-fb1
+    - reasoning-free-fb2
+    - reasoning-free-fb3
+    - reasoning-free-fb4
+    - reasoning-free-fb5
+  - reasoning-free-fb1:
+    - reasoning-free-fb2
+    - reasoning-free-fb3
+    - reasoning-free-fb4
+    - reasoning-free-fb5
+  - reasoning-free-fb2:
+    - reasoning-free-fb3
+    - reasoning-free-fb4
+    - reasoning-free-fb5
+  - reasoning-free-fb3:
+    - reasoning-free-fb4
+    - reasoning-free-fb5
+  - reasoning-free-fb4:
+    - reasoning-free-fb5
+  - strong-free:
+    - strong-free-fb1
+    - strong-free-fb2
+    - strong-free-fb3
+    - strong-free-fb4
+  - strong-free-fb1:
+    - strong-free-fb2
+    - strong-free-fb3
+    - strong-free-fb4
+  - strong-free-fb2:
+    - strong-free-fb3
+    - strong-free-fb4
+  - strong-free-fb3:
+    - strong-free-fb4
+  - fast-free:
+    - fast-free-fb1
+    - fast-free-fb2
+    - fast-free-fb3
+    - fast-free-fb4
+    - fast-free-fb5
+    - fast-free-fb6
+  - fast-free-fb1:
+    - fast-free-fb2
+    - fast-free-fb3
+    - fast-free-fb4
+    - fast-free-fb5
+    - fast-free-fb6
+  - fast-free-fb2:
+    - fast-free-fb3
+    - fast-free-fb4
+    - fast-free-fb5
+    - fast-free-fb6
+  - fast-free-fb3:
+    - fast-free-fb4
+    - fast-free-fb5
+    - fast-free-fb6
+  - fast-free-fb4:
+    - fast-free-fb5
+    - fast-free-fb6
+  - fast-free-fb5:
+    - fast-free-fb6
+  - bulk-free:
+    - bulk-free-fb1
+    - bulk-free-fb2
+    - bulk-free-fb3
+    - bulk-free-fb4
+  - bulk-free-fb1:
+    - bulk-free-fb2
+    - bulk-free-fb3
+    - bulk-free-fb4
+  - bulk-free-fb2:
+    - bulk-free-fb3
+    - bulk-free-fb4
+  - bulk-free-fb3:
+    - bulk-free-fb4
   - condense:
     - condense-fb1
     - condense-fb2
@@ -2476,6 +3251,11 @@ router_settings:
     - reasoning-fb4
     - reasoning-fb5
     - reasoning-fb6
+  - task-analysis:
+    - fast-fb1
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
   cooldown_time: 60
   allowed_fails: 4
   retry_policy:
@@ -2521,6 +3301,18 @@ router_settings:
     - bulk
     - bulk-fb1
     - bulk-fb2
+  - bulk-free-fb1:
+    - bulk-free
+    - bulk-free-fb2
+    - bulk-free-fb3
+    - bulk-free-fb4
+  - bulk-free-fb3:
+    - bulk-free
+    - bulk-free-fb2
+  - bulk-free-fb4:
+    - bulk-free
+    - bulk-free-fb2
+    - bulk-free-fb3
   - cheap:
     - flash-lite
     - flash-lite-31
@@ -2532,6 +3324,29 @@ router_settings:
     - code
     - code-fb1
     - code-fb3
+  - code-free:
+    - code-free-fb4
+  - code-free-fb1:
+    - code-free-fb4
+  - code-free-fb2:
+    - code-free-fb4
+  - code-free-fb3:
+    - code-free
+    - code-free-fb1
+    - code-free-fb2
+    - code-free-fb4
+  - code-free-fb5:
+    - code-free
+    - code-free-fb1
+    - code-free-fb2
+    - code-free-fb4
+  - code-free-fb6:
+    - code-free
+    - code-free-fb1
+    - code-free-fb2
+    - code-free-fb3
+    - code-free-fb4
+    - code-free-fb5
   - condense:
     - condense-fb1
     - condense-fb3
@@ -2561,6 +3376,31 @@ router_settings:
     - fast-fb1
     - fast-fb2
     - fast-fb3
+  - fast-free:
+    - fast-free-fb2
+    - fast-free-fb3
+    - fast-free-fb4
+    - fast-free-fb5
+    - fast-free-fb6
+  - fast-free-fb1:
+    - fast-free-fb2
+    - fast-free-fb3
+    - fast-free-fb4
+    - fast-free-fb5
+    - fast-free-fb6
+  - fast-free-fb2:
+    - fast-free-fb3
+  - fast-free-fb4:
+    - fast-free-fb3
+  - fast-free-fb5:
+    - fast-free-fb2
+    - fast-free-fb3
+    - fast-free-fb4
+  - fast-free-fb6:
+    - fast-free-fb2
+    - fast-free-fb3
+    - fast-free-fb4
+    - fast-free-fb5
   - gemma26:
     - flash-lite
     - flash-lite-31
@@ -2648,6 +3488,17 @@ router_settings:
   - plan-fb5:
     - plan
     - plan-fb4
+  - plan-free-fb2:
+    - plan-free
+    - plan-free-fb1
+    - plan-free-fb4
+  - plan-free-fb3:
+    - plan-free
+    - plan-free-fb1
+    - plan-free-fb4
+  - plan-free-fb4:
+    - plan-free
+    - plan-free-fb1
   - reasoning-fb1:
     - reasoning
     - reasoning-fb2
@@ -2671,6 +3522,24 @@ router_settings:
   - reasoning-fb6:
     - reasoning
     - reasoning-fb2
+  - reasoning-free:
+    - reasoning-free-fb5
+  - reasoning-free-fb1:
+    - reasoning-free-fb5
+  - reasoning-free-fb2:
+    - reasoning-free
+    - reasoning-free-fb1
+    - reasoning-free-fb5
+  - reasoning-free-fb3:
+    - reasoning-free
+    - reasoning-free-fb1
+    - reasoning-free-fb5
+  - reasoning-free-fb4:
+    - reasoning-free
+    - reasoning-free-fb1
+    - reasoning-free-fb2
+    - reasoning-free-fb3
+    - reasoning-free-fb5
   - review-fb1:
     - review
     - review-fb2
@@ -2699,6 +3568,25 @@ router_settings:
     - review
     - review-fb2
     - review-fb3
+  - review-free:
+    - review-free-fb5
+  - review-free-fb1:
+    - review-free-fb5
+  - review-free-fb2:
+    - review-free
+    - review-free-fb1
+    - review-free-fb3
+    - review-free-fb5
+  - review-free-fb3:
+    - review-free
+    - review-free-fb1
+    - review-free-fb5
+  - review-free-fb4:
+    - review-free
+    - review-free-fb1
+    - review-free-fb2
+    - review-free-fb3
+    - review-free-fb5
   - review-static:
     - review-static-fb1
     - review-static-fb3
@@ -2734,6 +3622,15 @@ router_settings:
   - strong-fb2:
     - strong-fb3
     - strong-fb4
+  - strong-free:
+    - strong-free-fb3
+    - strong-free-fb4
+  - strong-free-fb1:
+    - strong-free-fb3
+    - strong-free-fb4
+  - strong-free-fb2:
+    - strong-free-fb3
+    - strong-free-fb4
   enable_health_check_routing: false
   health_check_staleness_threshold: 3600
   content_policy_fallbacks:
@@ -2777,6 +3674,31 @@ router_settings:
     interactive-fb6: interactive
     interactive-fb7: interactive
     interactive-fb8: interactive
+    vision-fb1: vision
+    vision-fb2: vision
+    vision-fb3: vision
+    vision-fb4: vision
+    vision-fb5: vision
+    vision-fb6: vision
+    vision-fb7: vision
+    vision-fb8: vision
+    code-free-fb7: code-free
+    code-free-fb8: code-free
+    plan-free-fb5: plan-free
+    plan-free-fb6: plan-free
+    plan-free-fb7: plan-free
+    plan-free-fb8: plan-free
+    review-free-fb6: review-free
+    review-free-fb7: review-free
+    review-free-fb8: review-free
+    reasoning-free-fb6: reasoning-free
+    reasoning-free-fb7: reasoning-free
+    reasoning-free-fb8: reasoning-free
+    strong-free-fb5: strong-free
+    strong-free-fb6: strong-free
+    strong-free-fb7: strong-free
+    strong-free-fb8: strong-free
+    task-analysis: fast
   routing_strategy: simple-shuffle
 litellm_settings:
   modify_params: true

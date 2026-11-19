@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Review convergence: what follows a rejected round, from the existing goal records. Read-only; runs on CT 109 (where the goal
+records are), stdlib only. F3 step 1 of docs/plans/PLAN-fl-orchestrate-integration.md - the data cut that decides the cap: keep
+AUTO_FIX_ROUNDS_MAX at 2, lower it, or cap on "no NEW finding" instead of on the count.
+
+    ssh root@192.168.1.152 "pct exec 109 -- python3 -I - --days 30" < rig/review-convergence-report
+
+Task rooms (records with no `review_of`, live `*.goal.json` and retired `*.goal.json.gone`) with a non-void `changes` review round
+in the window. A `changes` round is a rejection; "reject->ok" is a rejection whose next non-void round in the same room is `ok`.
+Prints one JSON object:
+  per round index (1-based): rejections, and what followed (ok / changes / diagnosis / no next round);
+  per head: by the exact review model that issued the rejection and by reviewer kind (static: `review-static`, `lead`; agent: the rest);
+  per lane and per rung: the room's CURRENT ladder_state (an approximation - the record does not store the lane the earlier round was
+    read on; a room that escalated since carries the later lane, so early rounds are under-counted under their rung);
+  what a second rejection was: `with_new_findings` (at least one finding not seen before), `repeat_only` (every finding a repeat of an
+    earlier round - the "no NEW finding" case the alternative cap keys on, `repeat_of` on the entry), `no_repeat_data` (no `repeat_of`
+    marks to tell);
+  fix rounds sent between the rejection and the next round, and the task-level `repeat_escalations` total;
+  `decision_inputs`: the numbers the cap decision reads, with the three options named.
+The records keep five review rounds per room: a long room's earliest rounds are not seen (`review_rounds_history` is hist[-5:]);
+`review_round_log` keeps the whole sequence for the first-ok count."""
+import argparse
+import calendar
+import glob
+import json
+import os
+import time
+from collections import Counter, defaultdict
+
+STATIC = {"review-static", "lead"}
+
+
+def ts(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        try:
+            return calendar.timegm(time.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S"))
+        except ValueError:
+            return 0.0
+
+
+def kind_of(model):
+    return "static" if str(model or "").split("-fb")[0] in STATIC else "agent"
+
+
+def load(snap, since):
+    rows = []
+    for path in glob.glob(os.path.join(snap, "*.goal.json")) + glob.glob(os.path.join(snap, "*.goal.json.gone")):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                row = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict) or row.get("review_of"):
+            continue
+        hist = [h for h in (row.get("review_rounds_history") or []) if isinstance(h, dict) and not h.get("void") and ts(h.get("at")) >= since]
+        if not hist:
+            continue
+        row["_cid"] = os.path.basename(path).split(".")[0]
+        rows.append(row)
+    return rows
+
+
+def findings_split(entry):
+    """(with_new, repeat_only) for a `changes` round: how many of its findings nobody raised before, and whether EVERY one was a repeat."""
+    found = [f for f in (entry.get("findings") or []) if isinstance(f, dict) and not f.get("kind")]
+    repeats = sum(1 for f in found if "repeat_of" in f)
+    if not found:
+        return 0, False
+    return len(found) - repeats, repeats == len(found)
+
+
+def report(rows, since):
+    out = {}
+    by_round, by_model, by_kind, by_lane, by_rung = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
+    followed, with_fix, first_ok = Counter(), Counter(), []
+    rooms = 0
+    for r in rows:
+        hist = [h for h in (r.get("review_rounds_history") or []) if isinstance(h, dict) and not h.get("void") and ts(h.get("at")) >= since]
+        state = r.get("ladder_state") or {}
+        lane, rung = str(state.get("lane") or "?"), str(state.get("rung") or "?")
+        ok_rounds = [h for h in hist if h.get("verdict") == "ok"]
+        if ok_rounds and not any(h.get("verdict") == "changes" for h in hist):
+            first_ok.append(int(ok_rounds[0].get("round") or 0) or 0)
+        fixes = [ts(f.get("at")) for f in (r.get("fix_rounds_history") or []) if isinstance(f, dict)]
+        for i, h in enumerate(hist):
+            if h.get("verdict") != "changes":
+                continue
+            rooms += 1
+            model = str(h.get("model") or "?")
+            nxt = hist[i + 1] if i + 1 < len(hist) else None
+            outcome = str(nxt.get("verdict")) if nxt else "end"
+            for table, key in ((by_round, int(h.get("round") or 0)), (by_model, model), (by_kind, kind_of(model)), (by_lane, lane), (by_rung, rung)):
+                table[key]["rejects"] += 1
+                table[key]["to_" + outcome if outcome in ("ok", "changes", "diagnosis") else "to_end"] += 1
+            if nxt is None:
+                followed["end"] += 1
+            else:
+                followed[str(nxt.get("verdict"))] += 1
+                if nxt.get("verdict") == "changes":
+                    _new, repeat_only = findings_split(nxt)
+                    followed["changes_repeat_only" if repeat_only else ("changes_with_new" if _new else "changes_no_data")] += 1
+            t0 = ts(h.get("at"))
+            t1 = ts(nxt.get("at")) if nxt else time.time()
+            with_fix["with_fix" if any(t0 < t <= t1 for t in fixes) else "no_fix"] += 1
+    out.update(rooms_reviewed=len(rows), rejects_total=rooms,
+               by_round={str(k): dict(v) for k, v in sorted(by_round.items())},
+               by_model={k: dict(v) for k, v in sorted(by_model.items())},
+               by_kind={k: dict(v) for k, v in sorted(by_kind.items())},
+               by_lane={k: dict(v) for k, v in sorted(by_lane.items())},
+               by_rung={k: dict(v) for k, v in sorted(by_rung.items())},
+               followed=dict(followed), fix_between=dict(with_fix),
+               repeat_escalations=sum(int(r.get("repeat_escalations") or 0) for r in rows),
+               rooms_first_ok_round={str(k): v for k, v in sorted(Counter(first_ok).items())})
+    later = sum(v["rejects"] for k, v in by_round.items() if k >= 2)
+    later_ok = sum(v.get("to_ok", 0) for k, v in by_round.items() if k >= 2)
+    repeat_only = followed.get("changes_repeat_only", 0)
+    with_new = followed.get("changes_with_new", 0)
+    out["decision_inputs"] = {
+        "rejects_from_round_2_on": later,
+        "of_those_to_ok": later_ok,
+        "second_rejection_repeat_only": repeat_only,
+        "second_rejection_with_new_findings": with_new,
+        "note": ("keep AUTO_FIX_ROUNDS_MAX at 2 when from-round-2 rejections still convert to ok at a rate worth their spend; "
+                 "lower it when most from-round-2 rejections end the room (to_end / repeat_only) with no ok after; "
+                 "cap on no-NEW-finding instead of the count when second rejections are mostly repeat_only - the repeat is already "
+                 "what repeat_escalations counts as a failed round")}
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--days", type=int, default=30)
+    ap.add_argument("--snap", default="/opt/stacks/studio-bridge/data/run-snapshots")
+    args = ap.parse_args()
+    since = time.time() - args.days * 86400
+    out = report(load(args.snap, since), since)
+    out["days"] = args.days
+    print(json.dumps(out, indent=1, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

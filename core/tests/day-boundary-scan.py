@@ -55,7 +55,7 @@ def python_files():
         for where, _dirs, names in sorted(os.walk(os.path.join(ROOT, folder))):
             for name in sorted(names):
                 path = os.path.join(where, name)
-                if name.endswith((".json", ".service", ".timer", ".tsv", ".md", ".pyc", ".txt")) or "__pycache__" in where:
+                if name.endswith((".json", ".service", ".timer", ".tsv", ".md", ".pyc", ".txt")) or "__pycache__" in where or ".bak-" in name:   # `*.bak-*`: a local backup, gitignored (.gitignore), never shipped
                     continue
                 with open(path, encoding="utf-8", errors="replace") as handle:
                     head = handle.read(200)

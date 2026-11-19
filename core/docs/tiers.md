@@ -35,6 +35,40 @@ gives it a short clock: a 50 s chain, the head cut at 25 s (also the p95 a head 
 rest, so a slow head hands over while the client still listens. A room's key (`AGENT_CALLERS`) that asks for it
 gets `403` (`room_gate`).
 
+### `vision`: opt-in, only models that take images
+
+`vision` is a loop lane with tool calls whose pool is only the models whose catalogue row states `image` among its `input_modalities`
+(role field `needs_image`; a row that states none - an absent, empty or malformed value - is refused, never guessed). It is paid only behind
+every free row (`paid: tail`), no room may call it (`rooms: false`), no person's client key lists it, and an external agent's key may
+(`external`: a derived `vision-free` holds only free rows with image input). A legacy `paid_tiers` / `paid_fallback_only` says nothing about it.
+It exists only on a host that asks for it: add `vision:` under `tiers:` (for example `vision: {want: quality}`); with no such tier the
+role row alone makes no group.
+
+#### A lane named like a group of your own
+
+Some hosts already hold a hand-written group called `vision`. `model-plan` never overwrites a group it did not write: when `config.yaml`
+holds a `vision` group some row of which lacks the planner's stamp (`model_info.client`), the lane is not written, the run says so
+(`lane vision was not written: ...`, and a warning notice on a write), and the group is left exactly as it is. To migrate, rename your group
+(or remove it, once nothing calls it), then keep `tiers: vision` in the policy and run `model-plan` again; the next run writes the lane.
+`litellm/llm-verify` still asks the name `vision`: with the lane on, that is the lane; with a group of your own, it is your group.
+
+### Variants for external agents (`<lane>-free`, `<lane>-paid`)
+
+A person's agent on a workstation (`workstation-key`) is given the lanes whose role says `external: true` (`code`, `review`, `reasoning`, `plan`, `strong`, `fast`, `bulk`),
+and for each of them a derived **`<lane>-free`**: the same role and the same tier (`want`, `request_tokens`, `min_quality`, ... are copied from the base lane by the
+planner), but a row stands in it only if its price class is `free`, whatever its account (`strict_free`; `unknown`, `priced` and `included` rows are out - the `paid: no`
+filter alone only removes the rows of paid accounts), and no room may call it (`rooms: false`). A variant's `apart_from` names its own counterparts (`review-free` is kept
+apart from `strong-free`). The variants are derived, never written in `ROLES`; a row of that name there stands as written (`plan-paid` is not a variant of `plan`).
+Switch one off with `roles: {code-free: {disabled: true}}`; any other field written under a variant's name is laid over the derived row.
+
+A `-paid` variant is the exception to "free lanes only": only the paid client key (`workstation-key --paid --budget <USD>`, alias `PAID_CLIENT_ALIAS`, default
+`client-paid`) may call it, under a required LiteLLM budget; `paid_variant_gate` refuses every other key, the master key included, with a 403 and journals the
+refusal. Its task-capabilities cards are shown to a key whose model list names the variant, which in practice is that key alone.
+
+`<lane>-paid` exists only when the policy opts in (`paid_variants: [code, review]`): the role says `paid: only` (priced rows and nothing else), paid by design, no
+rooms, no client key; the workstation key never lists it. Studio and rooms keep working on the base lanes, which are not changed: a variant has a hyphen in its name,
+and no pool of `lane_roles.POOLS` holds one. `lead`, `last-chance` and `plan-paid` stay what they are.
+
 Two more lanes exist only when you mark providers for them, through the `lanes:` block of the policy (see
 [policy.md](policy.md)):
 
@@ -54,15 +88,11 @@ of specific failures — **never the same provider twice in a row** (a fallback 
 quota is not a fallback), and **the same model through a different provider first**, because an identical
 model at another host is the closest substitute there is.
 
-## Two aliases, for clients that cannot follow a moving name
+## One alias, for clients that cannot follow a moving name
 
 * **`lane`** — re-pointed by `model-guard` at whatever it last measured as working, and never at a model in
   `agent_unfit`. This is the name a client should use unless it has a reason not to. Typing `code` into a
   shell profile is how a workstation ends up on a lane the gateway moved off hours ago.
-* **the Anthropic tier names** — `claude-opus-5`, `claude-sonnet-5`, `claude-fable-5`, `claude-haiku-4-5` and the 4.5/3.5
-  spellings map onto `reasoning`, `code` and `fast`, so an unmodified Anthropic client works. The table
-  lives in `router_settings.model_group_alias`, and `model-plan` rewrites only
-  `router_settings.fallbacks`, so it survives every re-plan.
 
 ## How a model earns a place
 

@@ -255,7 +255,8 @@ Where things are:
 - Rule (put it in every agent brief): **an agent runs only the test files that load what it changed (`rig/slot-test <slot>
   <test files>`); `--affected` once per install batch by the operator, the full suite only when a batch touches shared layers**
   (owner, 2026-11-04: test only what is needed; two orphaned `--affected` runs of dead agents ran 30+ min on battery).
-  Never run pytest locally; `rig/slot-test` is the only way an agent runs rig tests. CT 109 has 8 cores since 2026-11-04 (was 4):
+  Never run pytest locally; `rig/slot-test` is the only way an agent runs rig tests (the operator's one exception, a capped run when the
+  seats are busy: `rig/local-test`, below). CT 109 has 8 cores since 2026-11-04 (was 4):
   up to 3 agents' narrow runs at once.
 - Why: a narrow run of 89 tests took 561 s end to end (pytest 2.2 s): `git archive` over the UNC share, a 41 MB tar by scp and
   `pct push`, a fresh tree per run, `uv run --with` building an environment per run. And every agent ran the whole suite
@@ -331,6 +332,35 @@ Where things are:
   - The sentence for every agent brief (copy it): "Run tests only with `rig/slot-test <slot> <test files>` (finish with
     `rig/slot-test <slot> --affected`); never `uv run pytest`, `pytest`, `python -m pytest` or any script that starts them,
     locally or on a host; the full suite is the operator's."
+
+### Local test runs: rig/local-test (2026-11-11)
+- Rule: **tests run on CT 109 (`rig/slot-test`). Only when both CT 109 seats stay busy with the rooms may the operator run RIG python tests on the
+  laptop, and only through `rig/local-test <slot> <test files | --affected | --full>` inside WSL; never a bare `pytest`, `uv run pytest` or
+  `python -m pytest`. One local run at a time (a lock). Browser, node, e2e, tier 3, `--baseline`, `--coverage` and `--panel-smoke` are
+  server only and `rig/local-test` refuses them.** Owner, 2026-11-11: tests may run on the laptop when the server queue is busy, "the main
+  thing - watch them so they don't hang".
+- Why the caps: uncapped local pytest/Playwright grew python to ~14 GB and killed WSL and the session three times (2026-09-30); a pie-js mobile
+  e2e (a 55 MP canvas) killed WSL too.
+- Caps (all in the tool, none optional): one systemd user scope `MemoryMax=4G MemorySwapMax=0 CPUQuota=800% TasksMax=512`, `nice 10`,
+  `ionice -c3`; pytest `-n 1` (narrow; `--workers 2` allowed) or `-n 2` (`--affected`, `--full`), never more; pytest-timeout 300 s per test; one
+  overall deadline (narrow 15 min, `--affected` 30, `--full` 45). A watchdog stops ONLY this run's scope (`systemctl --user stop`, never a kill by
+  image name) when the run prints nothing for 5 min or the scope's memory (memory.current without file cache) passes 3.5 GB, and says why. The
+  output is pt.py's own report (summary, failures not in the baseline, short tracebacks) plus wall time, peak memory and `free -m` before/after.
+- How: a snapshot of the working tree in a detached worktree under `~/.cache/rig-local-test/slots` (removed after the run; nothing is written into
+  the MEGA tree), the venv `~/.cache/rig-local-test/venv` (uv, Python 3.13, `rig/local-test-requirements.txt` = CT 109's pins + the distro's
+  requests/yaml + pytest-timeout; rebuilt when that file changes), `rig/pt.py` reused as a library so selection and reporting match the server.
+  `--affected` fetches CT 109's newest testmon baselines over the ssh route (`/var/lib/rig-test-base`) and is refused when that route is down.
+  Like `rig/slot-test` it runs only committed code (`rig/guard-committed`). Needs the systemd user manager: `wsl -u root -- loginctl enable-linger
+  <user>` once (done 2026-11-11); without it the tool refuses rather than run uncapped.
+- Parity (2026-11-11), so the same files give the same result as on CT 109: the tests run as user-namespace root (`unshare -Ur`: permission tests
+  that expect root behave as there); the host modules CT 109 keeps in `/usr/local/lib` behind `rig-lib.pth` (filestore, envfile, rigconf,
+  secretmask, slotenv) are copied from the snapshot into `~/.cache/rig-local-test/hostlib`, which a `.pth` in the local venv puts on `sys.path`
+  (a `python -I` subprocess finds them); the snapshot is checked out with LF (WSL's global `core.autocrlf=true` made CRLF); git inside the tests
+  reads a config like the CT's (`safe.directory=*`, no identity, no autocrlf) and `HOME` is a scratch dir. A difference that remains is
+  environment, not the change: confirm a red local result on CT 109 before acting on it.
+- Glue: `rig/slot-test <slot> <args> --local-if-busy` (default off) waits for a CT 109 seat up to `RIG_LOCAL_WAIT` s (default 600), then runs
+  `rig/local-test` instead; it prints which one it chose. Not in WSL, or a server-only run: it queues on CT 109 as before.
+- Operator tool: nothing of it is shipped to a host.
 
 ### Test memory cap (`rig-test-cap`, 2026-10-19)
 - Rule: the cgroup every `pct exec` process of CT 109 lands in (`/sys/fs/cgroup/lxc/109/ns/.lxc` on serv1; the CT sees it as
@@ -1651,6 +1681,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Marks (measured 2026-11-10 from the Proxmox RRD, one-minute points over 24 h): CPU some p50/p90/p99 serv1 7.6/18.4/34.5, CT 109
   5.2/14.4/33.4, VM 105 3.0/8.3/17.9; IO some p99 serv1 17, CT 109 9.8, VM 105 6.6; the evening of panel timeouts (22:10-00:40 UTC) 15-38.
   `load.high_pct` 20, `load.low_pct` 8: replayed over that day, 8 episodes, 4.4 h held, the longest 107 min (22:09); 60/25 never fires.
+  Owner 2026-11-11: 30/15 (written through `settings.write`). 20 sat at the normal evening p90 (18.4): the night of 11-10/11 held 9 rooms
+  6 h at 15-19.7 % with nothing slow; 30 is near p99 (34.5) and the panel-timeout evening (15-38).
 - Apply: `load.governor` off | shadow | on (shadow only writes "would ..." and still gives back what it holds). Journal: `journalctl -u
   rig-load-governor` on serv1, one line a minute (`load 23.4% [ct109 cpu .. io .. | serv1 .. | vm105 ..] marks 20/8 (on) high 2 low 0;
   dispatch held, paused 1 -> paused 1a2b3c4d (p/task)`); state: `pct exec 109 -- rig-load-governor status`; the Now page has one line.
@@ -3773,12 +3805,10 @@ A date in "decide" is the operator's to keep: on that day read the evidence and 
 
 | name | where it is set | mode now | since | records | how to read it | switch when | decide |
 |---|---|---|---|---|---|---|---|
-| `consumer_checks` | settings registry | `shadow` | 2026-10-26 | a library merge's consumer suites, on the goal record (`consumer_checks`) | goal records; the merge card | a clean week: no consumer red the hold would have wrongly blocked | NOT on 2026-11-02: every red is the mechanism's own (task rig-gate-2026-10-31-consumer-checks-mount-and-unreadable-red); one week of shadow after that fix ships, then decide |
-| `tasks.queue_check` | settings registry | `shadow` | 2026-10-27 | queued tasks re-checked by the readiness rules (a check on an existing test, an uncollected test, ...) | the dispatcher journal on CT 109 | the findings are real (no false refusal) for a week | 2026-11-03 |
+| `consumer_checks` | settings registry | `shadow` | 2026-10-26 | a library merge's consumer suites, on the goal record (`consumer_checks`) | goal records; the merge card | a clean week: no consumer red the hold would have wrongly blocked, and no `unverified` the mechanism makes (`on` holds an unverified too) | 2026-11-17: the fix shipped on 2026-11-10 (installed 98b1b847, rules 3). An unreadable red is read on the base too, and an application's node run sees a library's `nodedeps_<name>` install where its checkout keeps none; vue-block-builder's stale canonical node_modules was re-installed. kontrl unit on the base is green (exit 0); the first two post-ship records of vue-edit-form-inputs (96eab1dc, 9a9e9e2a) are green on kontrl and vicus. Read the records of 11-10..11-17: switch to `on` if none is unverified by the mechanism and no red is red on the base (task rig-gate-2026-11-10-a-consumer-suite-red-with-no-readable-failure-is-read-on-the-base, done) |
 | `load.governor` | settings registry | `on` (shadow only writes "would ...") | 2026-11-10 | every minute: pressure per host, the marks, held or not, the rooms it paused | `journalctl -u rig-load-governor` on serv1; `rig-load-governor status` in CT 109 | (on from the start, the owner asked for it) set `shadow` if a pause it makes is wrong | 2026-11-17: read a week of episodes, move the marks if they fire in normal hours |
-| `outcome_rank` | policy, providers.yaml on 104 (unset means `shadow`) | `shadow` | 2026-10-19 | `[outcome shadow]` lines and the "outcome rank" table of `model-plan`: heads it would reorder inside the rating band | `model-plan --check` on 104 | the reorderings are ones the room outcomes support (it never lifts a route over a higher rating) | extended 2026-10-31: in 12 days no lane had two equal-rated routes whose rooms differed (`[outcome shadow] no lane's head changes`), so there is no evidence it acts right; decide when the first difference shows |
-| `rig-state` | always on beside the pages | shadow of the one state model | 2026-10-22 | `shadow: N of M open tasks differ from the pages`, `/var/lib/rig-state/shadow.jsonl` | `journalctl -u rig-state` on CT 109, lines with `shadow:` | 0 differences for a week; then the pages read `/api/state` only | when the count is 0 (0 standing on 2026-10-27; 6-8 standing on 2026-10-31, nearly all "which room" - the card-picker fix of 2026-10-31 targets them) |
-| `identity-shadow` | manual tool on 104, `/usr/local/bin/identity-shadow`; no timer by design | manual gate | 2026-10-21 | old against new answers: provider, price class, last-chance, panel chips, spend | run it before and after each identity step (C6, C8c, C7/C10, R4/R5, C11) | the step's run shows only intended differences | per step: `docs/TASKS/proposed/free-llm-2026-10-27-finish-the-identity-cutover-c6-to-c8c.md` |
+| `rig-state` | always on beside the pages | shadow of the one state model | 2026-10-22 | `shadow: N of M open tasks differ from the pages, S standing; T more say what the model said in the last 300 s`, `/var/lib/rig-state/shadow.jsonl` | `journalctl -u rig-state` on CT 109, lines with `shadow:` | 0 standing differences for a week; then the pages read `/api/state` only | 2026-11-17: since 2026-11-10 (installed 98b1b847) the pages take the task's room from the model's holder while the snapshot is fresh (`common.stateholders`, `taskrows.current_attempts`), and the shadow drops a page that matches a build of the last 300 s. The hour before: 10-14 differing, 9-11 standing; after: 0-3 differing, 0-2 standing (19:22-20:21 UTC), the room class 1 episode (a page built while the unit restarted). The rest is state/code words on the same room: classify them, and switch at 0 standing for the week (task rig-panel-2026-11-10-pages-name-a-superseded-room-where-the-state-model-names-the-live-one, done) |
+| `identity-shadow` | manual tool on 104, `/usr/local/bin/identity-shadow`; no timer by design | manual gate | 2026-10-21 | old against new answers: provider, price class, last-chance, panel chips, spend | run it before and after each identity step (C6, C8c, C7/C10, R4/R5, C11) | the step's run shows only intended differences | C6, C8c, C7/C10 and C11 DONE. C11: core 02e60b8, installed 98b1b847; the run of 2026-11-10 before and after is equal in every section, only the spend window and the registry hash moved. Remaining: R4/R5 (the panel's modelident, settled_free, cost_of). They need a core stamp of `identity.model_key` / `price_class` on the catalogue rows first (the panel host has no identity module). Run it before and after: `docs/TASKS/proposed/free-llm-2026-10-27-finish-the-identity-cutover-c6-to-c8c.md` |
 | `rig-taskstore shadow` | manual dry run, `rig-taskstore shadow <project>` | manual gate | task store design, step 3 | a scratch store against the base, commit by commit | its output | before the task store's cutover step | with that step |
 | `litellm-health-test` | a second LiteLLM on 104, `litellm-health-test.service`, 127.0.0.1:4001 (no client, no database, no callbacks); recorder `litellm-health-test-record.timer` | shadow of the router's own health-check routing (`background_health_checks` + `enable_health_check_routing`, interval 3600 s, the lane heads and first fallbacks only; the live gateway keeps both off) | 2026-11-11 | every ~62 min one row per checked deployment in `/var/lib/litellm-health-test/records.jsonl` (the test gateway's up/down and error beside the live gateway's real calls to that route since the last record, model-health's rest and guard's lane verdict), and `daily.json`: wrong drops, misses, health calls per provider against its allowance | `litellm-health-test report` on 104; `daily.json` `switch`; the forced-dead-head drill result in `state.json` (`drill`) | live only if wrong drops < 1% of the checks, misses no worse than model-health's, health calls < 5% of every free allowance (`switch: true`); then the liveness half of model-guard / model-health the router covers goes, guard's agent-size probe stays | 2026-11-18 |
 
@@ -3788,11 +3818,15 @@ Switched (kept for the record):
 |---|---|---|---|
 | `measured_rating_shadow` | before 2026-10-27 | `false` (live) | providers.yaml on 104 |
 | `review.patch_apply` | 2026-11-02 | removed: the per-project `project.review_fixes`, on by default (off = this shadow, per project; the per-round log `review_patch_log` stays) | 2026-10-31: 7 rounds carried a patch, 7 of 8 verdicts clean; 2026-11-02 (`rig/review-rounds-report --days 7`): clean 7, not_clean 3, no_patch 2, 8 patch rounds, 6 author rounds saved - under the 10-round bar, switched by the owner's decision of 2026-11-02. Measure on 2026-11-16: `rig/review-rounds-report --days 14` against the 2026-10-27 and 2026-11-02 tables (task rig-review-2026-11-02-a-project-applies-the-reviewers-own-fixes-by-default) |
+| `tasks.queue_check` | 2026-11-03 | `on` (settings history: operator, shadow to on, 17:42Z; the register was not updated then) | 2026-11-04..11-10 the dispatcher journal holds 36,364 `not ready for the queue` hold lines, none for a task that was ready: the findings are real kinds (`files_missing`: improvement tasks that list their parent's task file, which the tree does not have; `check_not_collected`; `no_runner`; a check on a spec that already passes on the base). `task_check` of efi-validation-required-multilang-empty-improvements still says files_missing; efi-validation-comma-joined-rules-s1 held `no_runner` on 11-05..11-08 and is ready on 2026-11-10 (the runner arrived, the hold lifted by itself). Not every one of the 36k was read by hand |
+| `outcome_rank` | 2026-11-10 | `apply` (policy, `gateway_store.update_policy` on 104, then `model-plan --verify` and `--apply --write`; a copy of the old file stays at /root/providers.yaml.bak-outcome-rank-20261110 on 104) | `model-plan --check` of 2026-11-10: the only `[outcome shadow]` line is plan lane, 1 route in the band with a better class and a lower rating (Qwen3.8-27B): the rating stands, so apply moves nothing there. Outcomes support the class: Qwen3.8-27B code 67 of 83 merged (clearly better), strong 28 of 39 (clearly better), first rounds 150 ok of 177; stepfun-ai/step-5-preview strong 11 of 27 (clearly worse than the rest, 60%); north-mini-code first rounds 18 of 38 (clearly worse). Lane heads before and after the switch are identical (agent lane heads and the room lanes); proxy restarted ok. Undo: remove the `outcome_rank:` line (or set `shadow`) in providers.yaml through `update_policy` |
 
 Evidence read on 2026-10-31 (4 days after the register was made): `tasks.queue_check` 4 findings, all real (uncollected e2e/test paths, a
 missing evidence file; one of the tasks ended as a gave-up card) - on 2026-11-03 unless a false one shows. `review.patch_apply` 7 rounds
 carried a patch, 7 of 8 verdicts clean, 6 author rounds would have been saved - below the 10-round bar so far. `consumer_checks` 186 exempt,
 82 red, 153 unverified - the reds are being classified (real catch vs red on the base already) before 2026-11-02.
+
+Evidence read on 2026-11-10 (the owner: "time has come for some of them"): `tasks.queue_check` was already `on` since 2026-11-03; `outcome_rank` switched to `apply`; `consumer_checks` and `rig-state` extended to 2026-11-17 with their reasons (rows above); `identity-shadow` steps C6, C8c, C7/C10 marked done. `load.governor` (decide 2026-11-17), `rig-taskstore shadow` (with its cutover step) and `review.patch_apply` (measure 2026-11-16) are current and left.
 
 ### A park tied to the task file is judged by the file's current hash, in every process (2026-11-01)
 - Rule: a park of `parked.FILE_KINDS` (`split_person`, `check_green_on_base` of an owner's file; with `lifecycle.who_fixes` a `split_person` park and the green park of a rig-written file hold nothing) holds only while the task file is the version that was parked (`parked.task_sig`, the one check: the

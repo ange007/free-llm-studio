@@ -7,6 +7,7 @@ import time
 
 import rigcore.common.filestore as _fs
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taxonomy as _taxonomy
 import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.rooms as _rooms
 import rigcore.panel.taskrelations as _taskrelations
@@ -76,6 +77,10 @@ def task_detail(project, task):
         meta = _taskfile.parse_head(head)
         out["severity"] = _taskfile.severity(meta.get("severity")) or str(meta.get("severity") or "")
         out["acceptance"] = _taskfile.flat(meta).get("acceptance", "")
+        # the shared taxonomy (`common.taxonomy`): shown when the file states a valid kind, `writes:` or `difficulty:` (a legacy `kind: decision` states none)
+        if _taxonomy.clean_kind(meta.get("kind")) or _taxonomy.clean_writes(meta.get("writes")) is not None or _taxonomy.clean_difficulty(meta.get("difficulty")):
+            kind, writes, difficulty = _taxonomy.task_values(meta)
+            out["taxonomy"] = {"kind": kind, "writes": writes, "difficulty": difficulty}
         evidence = meta.get("evidence")
         out["evidence"] = [str(item) for item in evidence] if isinstance(evidence, list) else (
             [str(evidence)] if evidence else [])

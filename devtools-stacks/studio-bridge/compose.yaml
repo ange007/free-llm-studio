@@ -62,6 +62,12 @@ services:
       # rather than guessing this rig's own `http://192.168.1.232:8099`. Set the real value in this
       # stack's own `.env`, never here.
       - PANEL_BASE_URL=${PANEL_BASE_URL:-}
+      # whether the run budget (AUTODISPATCH_RUNS_BUDGET_USD in the host's rig.conf) is set: `on` / `off`, filled by `rig-stack-env`. This container cannot read
+      # rig.conf, so it ASKS the panel whenever it has one (`rigcore.budget.configured`); this flag decides only what a FAILED ask (or no panel) means: `on`
+      # holds a paid move that cannot be judged, empty or `off` keeps the old behaviour (`rigcore.budget.bridge_knows_budget_on`).
+      - RUN_BUDGET_CONFIGURED=${RUN_BUDGET_CONFIGURED:-}
+      # when `rig-stack-env` wrote that flag (epoch seconds): an `off` flag newer than the panel's last `on` ends that `on` when the panel is down
+      - RUN_BUDGET_CONFIGURED_AT=${RUN_BUDGET_CONFIGURED_AT:-}
       # rig-core step 00 (docs/research/2026-09-29-rig-core-module-design.md section 3.4): the
       # container's own copy of PYTHONPATH, mirroring every host script's `sys.path.insert(0,
       # "/usr/local/lib/free-llm")` - so `import rigcore` resolves the same way in both places, and a

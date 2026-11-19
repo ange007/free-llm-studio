@@ -1407,6 +1407,7 @@
   "round_task_hold": "dispatcher.rooms",
   "rounds_that_may_start": "dispatcher.rooms",
   "row_projects": "records",
+  "run_budget_action": "panel.dispatching",
   "run_read": "dispatcher.taskstate",
   "run_scope": "gate.tests",
   "run_state_line": "cards",

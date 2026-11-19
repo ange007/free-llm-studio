@@ -28,6 +28,7 @@ from rigcore import findings as _findings
 import rigcore.common.budgets as _budgets
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
+import rigcore.common.runverdict as _runverdict
 
 DECIDE_AFTER = 2             # failed rooms before the evidence is read (setting `rooms.decide_after`)
 MAX_FAILED = _budgets.MAX_FAILED               # failed rooms with no way left: the owner (`parked.MAX_REJECTED`); `backstop` raises it with the setting
@@ -36,6 +37,7 @@ SHARED_WORDS = 3             # two findings on one file are one issue when they 
 SAME_SHARE = 0.5             # ...or this share of all the words either uses (Jaccard)
 MINOR = ("minor", "nit", "info", "style")
 CONTINUE, ESCALATE, SPLIT, PARK = "continue", "escalate", "split", "park"
+SAME_END = "same_end"        # `decision["rule"]` of the loop guard: two rooms ended on one head with one failing run
 RANK_WORK, RANK_STRONG, RANK_MONEY = 0, 1, 2
 _WORD = re.compile(r"[a-z0-9_]+")
 STOPWORDS = frozenset("the and for with that this from not are was were but has have its into when then than they them their there which what "
@@ -143,7 +145,38 @@ def facts(row, own_rounds=None, own_review=False):
         found.append(item)
     lanes = lanes_run(row)
     return {"cid": str((row or {}).get("_cid") or "")[:8], "findings": found, "lanes": lanes,
-            "rank": max([lane_rank(l) for l in lanes] or [RANK_WORK])}
+            "rank": max([lane_rank(l) for l in lanes] or [RANK_WORK]), "end": end_state(row)}
+
+
+_TIMES = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|m|min)\b")
+
+
+def end_state(row):
+    """`{"head", "red"}` of how a room ended when its last run on its head was RED - the head and the failing run's line with the noise taken off
+    (times); None when the room ended on no red run of a head (green, unmeasured, or no head recorded). The task's own check outranks the suite."""
+    row = row or {}
+    for green, head, line in ((row.get("check_green"), row.get("check_head"), row.get("check_line")), (row.get("test_green"), row.get("test_head"), row.get("test_line"))):
+        if green is False and str(head or "").strip():
+            red = " ".join(_TIMES.sub(" ", str(line or "").lower()).split())[:160]
+            if red:
+                return {"head": str(head).strip(), "red": red}
+            return None
+    return None
+
+
+def same_end(failed):
+    """`{"head", "red", "rooms"}` when the two newest failed rooms ended on the SAME head with the SAME failing run (an identical tree, an identical red
+    check output: the second room did nothing the first had not), else None. `failed` are `facts`, oldest first."""
+    if len(failed) < 2:
+        return None
+    one, two = failed[-2].get("end"), failed[-1].get("end")
+    if not one or not two or one["red"] != two["red"] or not _same_head(one["head"], two["head"]):
+        return None
+    return {"head": two["head"], "red": two["red"], "rooms": [failed[-2]["cid"], failed[-1]["cid"]]}
+
+
+def _same_head(a, b):
+    return _runverdict.same_head(a, b)
 
 
 def _finding_words(text):
@@ -194,8 +227,8 @@ def _finding_brief(finding, size=90):
     return "%s: %s" % (where, finding.get("what", "")[:size])
 
 
-def _attempt_answer(action, why="", lane="", findings=()):
-    return {"action": action, "why": why[:400], "lane": lane, "findings": list(findings)}
+def _attempt_answer(action, why="", lane="", findings=(), rule=""):
+    return {"action": action, "why": why[:400], "lane": lane, "findings": list(findings), "rule": rule}
 
 
 def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LANE):
@@ -209,6 +242,11 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
     lane up with the last findings in its brief."""
     after = decide_after() if after is None else max(2, int(after))
     n = len(failed)
+    stuck = same_end(failed)
+    if stuck and failed[-1]["rank"] == RANK_WORK:
+        # the loop guard: two rooms ended on one head with one failing run - another room on the same rung would end there too. One rung up, at once.
+        return _attempt_answer(ESCALATE, _i18n.t("common.attempts.same_end", head=stuck["head"][:12], red=stuck["red"][:100], rooms=", ".join(stuck["rooms"]), lane=strong),
+                               strong, failed[-1]["findings"], SAME_END)
     if n < after:
         return _attempt_answer(CONTINUE)
     again = repeated(failed)
@@ -219,13 +257,16 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
     if again and not escalated:
         what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2])
         return _attempt_answer(ESCALATE, _i18n.t("common.attempts.escalate", n=n, what=what, lane=strong), strong, [f for f, _r in again])
-    spent = bool(again) or n >= backstop(after)
+    spent = bool(again) or bool(stuck) or n >= backstop(after)
     if (len(files) >= SPREAD_FILES or spent) and (can_cut() if callable(can_cut) else can_cut):
         if len(files) >= SPREAD_FILES:
             return _attempt_answer(SPLIT, _i18n.t("common.attempts.split", n=n, files=len(files), names=", ".join(files[:4])), "", failed[-1]["findings"])
         what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2]) or "; ".join(_finding_brief(f, 70) for f in failed[-1]["findings"][:2]) or "?"
         return _attempt_answer(SPLIT, _i18n.t("common.attempts.split_burned", n=n, what=what, lanes=_lanes_tried(failed)), "",
                                [f for f, _r in again] or failed[-1]["findings"])
+    if stuck and not again:
+        return _attempt_answer(PARK, _i18n.t("common.attempts.park_same_end", head=stuck["head"][:12], red=stuck["red"][:100], rooms=", ".join(stuck["rooms"]),
+                                             lanes=_lanes_tried(failed)), "", failed[-1]["findings"], SAME_END)
     if again:
         what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2])
         return _attempt_answer(PARK, _i18n.t("common.attempts.park_repeat", n=n, what=what, lanes=_lanes_tried(failed), cids=", ".join(again[0][1])),
@@ -236,5 +277,5 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
     return _attempt_answer(CONTINUE, _i18n.t("common.attempts.again", n=n, lane=lift or "its own"), lift, failed[-1]["findings"])
 
 
-__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "cut_short", "decide_after", "decide_attempts",
+__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "cut_short", "decide_after", "decide_attempts", "SAME_END", "end_state", "same_end",
            "facts", "lane_rank", "lanes_run", "repeated", "same_issue", "spread", "worked"]

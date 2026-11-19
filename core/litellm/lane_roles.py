@@ -16,7 +16,7 @@ Fields (each role takes `BASE` for a field it does not state):
     steps          True: a call is a room-sized agent conversation (text plus tool calls; its request is the room window)
     tools          True: a model must call tools reliably here | False: a model that cannot call tools may serve | None: no rule
     few_calls      True: one completion per call, a few a day - a small daily allowance is no reason to rank a model down
-    paid           where a priced deployment may stand: any | tail (only behind every free one) | no
+    paid           where a priced deployment may stand: any | tail (only behind every free one) | no | only (nothing but priced rows: a `-paid` variant, see below)
     paid_by_design True: no free model is expected here (no "no free head" alert)
     smart_first    True: the free head is reordered by rating, brains before reflexes (policy `prefer_rating_above`)
     volume_reserve True: a strong free model with a large allowance is kept as the reserve (policy `volume_reserve`)
@@ -49,7 +49,10 @@ Fields (each role takes `BASE` for a field it does not state):
                    On a lane a room runs steps on that waits for its answer it is the room client's patience, which bounds the head's first token
                    (`first_token_budget`)
     rooms          False: no room may call the lane (a room key's caller class, `agent`, is refused by `room_gate`)
+    external       True: a lane an external agent's key (`workstation-key`) may call; `external_lanes` lists them
+    strict_free    True: only rows whose price class is `free` stand in the lane, whatever their account (`eligibility.lane_pool`; unknown, priced and included are out)
     prefer_vision  True: among routes equally fast, one that states image input goes first
+    needs_image    True: only rows whose carried `input_modalities` include `image` stand in the lane (`eligibility.lane_pool`); a row that states none is out (fail-closed)
     category       the rating category the lane is judged on
     strict_rating  True: a route with no rating at all is never admitted
     weights        {criterion: weight} laid over the tier's `want` weights when routes are scored (a policy tier's own `weights` come after): a lane
@@ -64,6 +67,13 @@ Fields (each role takes `BASE` for a field it does not state):
                      quick  a short chat that needs no tools
                      no     closed: a lane sized to the host's own demand, a judge, internal short-prompt work, a gated or paid lane
 
+Variants for external agents (P3-2, P3-3), derived by `table`, never written here: for every `external` lane `<lane>-free` = the lane's shipped role with
+`strict_free`, `paid: no`, `rooms: False`, `external: False` and `client: no` (a client key's `models` stay the base lanes; the workstation key reads `external`); and, only for the lanes a policy names in `paid_variants: [code, review]`, `<lane>-paid` =
+the same with `paid: only`, `paid_by_design`, `rooms: False` and no client. `apart_from` names become the variant's own counterpart where that exists, never more.
+A row of the same name in `ROLES` (`plan-paid`) stands as written; the policy's `roles: {<lane>-free: {disabled: true}}` removes a variant, and any other
+field of such an entry is laid over the derived row. The base lanes are not touched, and a legacy key never reaches a variant (a list that does not name a
+lane says nothing about it, as for `AFTER_LEGACY`). The planner gives each variant the tier of its base lane (`variant_tiers`).
+
 The precedence, highest first: the policy's `roles:` block (`roles: {code: {floor_q: 0.3}}`), then a legacy policy key that still
 names lanes (it decides its field for every lane, exactly as it did), then this table. Pure functions over plain dicts.
 """
@@ -72,7 +82,8 @@ BASE = {
     "shape": "single_shot", "steps": False, "tools": None, "few_calls": False, "paid": "no", "paid_by_design": False,
     "smart_first": False, "volume_reserve": False, "floor_q": None, "evidence": False, "head_p95_max": None, "needs_calls_per_day": None,
     "short_quota": "none", "relax_first": "speed", "rank": ("quality", "speed"), "category": "overall", "strict_rating": False, "weights": None,
-    "apart_from": (), "client": "no", "patience": None, "rooms": True, "prefer_vision": False,
+    "apart_from": (), "client": "no", "patience": None, "rooms": True, "prefer_vision": False, "external": False, "strict_free": False,
+    "needs_image": False,
 }
 # A lane judged by one rating and nothing else: the rating (of its `category`) is the whole score, every other criterion weighs nothing.
 RATING_ONLY = {"rating": 1.0, "speed": 0.0, "capacity": 0.0, "price": 0.0, "reliability": 0.0}
@@ -105,12 +116,12 @@ _ROOM_WAITS = {"head_p95_max": HALF_CHAIN}
 # whose head is sized to the host's demand (`plan`, `review`), no judge, no internal work (`bulk`, `condense`), and none that is gated or paid by design.
 ROLES = {
     "code": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.25, evidence=True, relax_first="quality",
-                 rank=("speed", "quality"), category="coding", client="agent"),
-    "plan": {**_LOOP, **_THINKS, "paid": "any", "category": "reasoning", "needs_calls_per_day": "demand", "short_quota": "head"},
+                 rank=("speed", "quality"), category="coding", client="agent", external=True),
+    "plan": {**_LOOP, **_THINKS, "paid": "any", "category": "reasoning", "needs_calls_per_day": "demand", "short_quota": "head", "external": True},
     "review": {**_LOOP, **_THINKS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "category": "overall", "weights": RATING_ONLY,
-               "apart_from": ("strong",), "needs_calls_per_day": "demand", "short_quota": "head"},
-    "reasoning": {**_LOOP, **_ROOM_WAITS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "client": "think"},
-    "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic", "client": "agent", "apart_from": ("code",)},
+               "apart_from": ("strong",), "needs_calls_per_day": "demand", "short_quota": "head", "external": True},
+    "reasoning": {**_LOOP, **_ROOM_WAITS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "client": "think", "external": True},
+    "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic", "client": "agent", "apart_from": ("code",), "external": True},
     "plan-paid": {**_THINKS, "shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     "last-chance": {"shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     # `lead`'s marked providers come first in the owner's order, their priced rows too while the account's paid switch is on (`modelplan.marked.plan_lead`):
@@ -118,8 +129,8 @@ ROLES = {
     "lead": {**_THINKS, "shape": "decisive", "paid": "any"},
     "review-static": {**_ONE_CALL, **_THINKS, "category": "coding"},
     "arbiter": {**_ONE_CALL, **_THINKS, "category": "reasoning", "strict_rating": True},
-    "fast": {"client": "quick"},
-    "bulk": {},
+    "fast": {"client": "quick", "external": True},
+    "bulk": {"external": True},
     "condense": {},
     # Owner, 2026-10-25: a person's own tool (an IDE agent, a browser assistant with a 60 s client timeout) needs a FAST lane that rooms do not share.
     # Measured that day: `strong`'s head answered 1,724 calls at 44.7 s on average, 55 of them timed out at 120 s; `code` mixed 3.4 s and 36 s heads.
@@ -131,14 +142,17 @@ ROLES = {
     # is not a room lane (`steps`: False, the lane's request size is the policy's `min_context`, not the room window).
     "interactive": {"shape": "loop", "steps": False, "tools": True, "floor_q": 0.5, "category": "agentic", "rank": ("latency", "floor"),
                     "needs_calls_per_day": "demand", "patience": 60.0, "rooms": False, "prefer_vision": True, "client": "agent"},
+    # Opt-in: the lane exists only where the operator writes `tiers: vision` (a role row alone makes no group). A loop lane with tool calls whose pool is only the rows
+    # that state image input (`needs_image`); no room calls it (`rooms`), no person's client key (`client`); an external agent's key may (`external`: `vision-free` derives).
+    "vision": {**_LOOP, "paid": "tail", "rooms": False, "client": "no", "external": True, "prefer_vision": True, "needs_image": True},
 }
 # Roles added after the legacy policy keys stopped being written (`require_tool_calls`, `smart_first_tiers`, `paid_tiers`, ...): a legacy list that
 # does not name such a lane was not written about it, so it decides nothing for it (a host whose policy still holds `require_tool_calls: [code, ...]`
 # would otherwise read "no tool rule" for a lane that needs tool calls). Every other lane keeps the legacy reading exactly as before.
-AFTER_LEGACY = frozenset({"interactive"})
+AFTER_LEGACY = frozenset({"interactive", "vision"})
 
 SHAPES = ("loop", "decisive", "single_shot")
-PAID = ("any", "tail", "no")
+PAID = ("any", "tail", "no", "only")
 SHORT_QUOTA = ("none", "link", "head")
 RANKS = (("quality", "speed"), ("speed", "quality"), ("latency", "floor"))
 CLIENTS = ("agent", "think", "quick", "no")
@@ -233,9 +247,104 @@ def own_roles(pol):
     return out
 
 
+# ---- variants for external agents: `<lane>-free` and (opt-in) `<lane>-paid`, derived from the shipped role of an `external` lane -------------------------------
+FREE_SUFFIX, PAID_SUFFIX = "-free", "-paid"
+
+
+def _disabled(pol):
+    """The lane names the policy switches off with `roles: {<lane>: {disabled: true}}` (the one opt-out of a derived variant)."""
+    raw = pol.get("roles") if isinstance(pol, dict) else None
+    return {str(lane) for lane, spec in (raw.items() if isinstance(raw, dict) else ()) if isinstance(spec, dict) and spec.get("disabled") is True}
+
+
+def _base_roles(pol=None):
+    """`{lane: fields}` of the lanes a variant may come from: the shipped `ROLES` and the policy's own lanes (`roles:`), the legacy keys NOT applied (a legacy list
+    says nothing about a variant), whose `external` flag is on. A name that is itself a variant's is never a base."""
+    own = own_roles(pol)
+    out = {}
+    for lane in list(ROLES) + sorted(set(own) - set(ROLES)):
+        if lane.endswith((FREE_SUFFIX, PAID_SUFFIX)) and lane not in ROLES:
+            continue
+        spec = dict(BASE, **(ROLES.get(lane) or {}))
+        spec.update(own.get(lane) or {})
+        if spec["external"]:
+            out[lane] = spec
+    return out
+
+
+def paid_variant_lanes(pol=None):
+    """The lanes the policy's `paid_variants` names (a list of lane names; anything else names none): the ones that get a `-paid` variant."""
+    raw = pol.get("paid_variants") if isinstance(pol, dict) else None
+    return [n for n in (raw if isinstance(raw, (list, tuple)) else ()) if isinstance(n, str) and n]
+
+
+def _variants(pol=None):
+    """`{name: fields}` of the variants derived under `pol`, in the order of their base lanes: `<lane>-free` for every external lane, `<lane>-paid` for the ones
+    `paid_variants` names. Not a lane of `ROLES` (an explicit row stands as written), not one the policy disables. The fields are the base lane's own role
+    (shipped table and `roles:` only) with what makes a variant; `apart_from` is translated to the variants' own names where they exist."""
+    base, off = _base_roles(pol), _disabled(pol)
+    paid_for = set(paid_variant_lanes(pol))
+    free = {lane + FREE_SUFFIX for lane in base if lane + FREE_SUFFIX not in ROLES and lane + FREE_SUFFIX not in off}
+    paid = {lane + PAID_SUFFIX for lane in base if lane in paid_for and lane + PAID_SUFFIX not in ROLES and lane + PAID_SUFFIX not in off}
+    out = {}
+    for lane, spec in base.items():
+        for suffix, names, mark in ((FREE_SUFFIX, free, {"strict_free": True, "paid": "no", "client": "no"}),
+                                    (PAID_SUFFIX, paid, {"paid": "only", "paid_by_design": True, "client": "no"})):
+            if lane + suffix not in names:
+                continue
+            row = dict(spec, rooms=False, external=False, **mark)
+            row["apart_from"] = tuple(n + suffix if n + suffix in names else n for n in spec["apart_from"])
+            out[lane + suffix] = row
+    return out
+
+
+def paid_variant_names(pol=None):
+    """The `-paid` variants the policy opted in (`paid_variants`), in `table` order: the lanes only a paid client key may call (`paid_variant_gate`).
+    Read from the role table (`paid: only` on a derived variant), never from a list of names."""
+    variants = _variants(pol)
+    tab = table(pol)
+    return [lane for lane in tab if lane in variants and lane.endswith(PAID_SUFFIX) and tab[lane].get("paid") == "only"]
+
+
+def is_variant(lane, pol=None):
+    """True for a lane the table derives (`<lane>-free`, `<lane>-paid`) rather than holds: it takes no legacy key, and the planner gives it its base lane's tier."""
+    return str(lane) in _variants(pol)
+
+
+def _stem(lane):
+    """The lane a variant name is made from (`code` of `code-free`)."""
+    return lane[:-len(FREE_SUFFIX)] if lane.endswith(FREE_SUFFIX) else lane[:-len(PAID_SUFFIX)]
+
+
+def variant_base(lane, pol=None):
+    """The base lane of a derived variant, else None."""
+    lane = str(lane)
+    return _stem(lane) if lane in _variants(pol) else None
+
+
+def variant_tiers(pol, tiers):
+    """Give every derived variant the tier of its base lane (a copy: `want`, `request_tokens`, `min_quality`, ...) in `tiers`, unless the policy wrote a tier of its
+    own for it or its base has none. The ONE place a variant becomes a lane of the plan (the planner's `load_policy` and the default lanes read tiers through it).
+    Returns the names added."""
+    import copy
+    added = []
+    for name in _variants(pol):
+        base = _stem(name)
+        if name not in tiers and isinstance(tiers.get(base), dict):
+            tiers[name] = copy.deepcopy(tiers[base])
+            added.append(name)
+    return added
+
+
 def role_of(lane, pol=None):
-    """The fields of role `lane` under policy `pol`: `BASE`, the shipped `ROLES` entry, a legacy policy key, the policy's `roles:` entry."""
+    """The fields of role `lane` under policy `pol`: `BASE`, the shipped `ROLES` entry, a legacy policy key, the policy's `roles:` entry. A derived variant:
+    its base lane's shipped role with what makes it a variant, no legacy key, then the policy's `roles:` entry."""
     lane = str(lane or "")
+    derived = _variants(pol).get(lane) if lane not in ROLES and lane.endswith((FREE_SUFFIX, PAID_SUFFIX)) else None
+    if derived is not None:
+        out = dict(derived)
+        out.update(own_roles(pol).get(lane) or {})
+        return out
     out = dict(BASE)
     out.update(ROLES.get(lane) or {})
     for field, rule in (_legacy(pol).items() if lane not in AFTER_LEGACY else ()):
@@ -244,16 +353,26 @@ def role_of(lane, pol=None):
     return out
 
 
+def external_lanes(pol=None):
+    """The lanes an external agent's key may call (role `external`), in `table` order: the base lanes only, never a derived variant (`<lane>-free` is theirs).
+    Whatever a policy's `roles:` says, a gated or paid lane is never external: the pools `presiding`, `last_resort`, `paid_rung` and `paid_by_design`."""
+    variants = _variants(pol)
+    tab = table(pol)
+    held = {lane for name in ("presiding", "last_resort", "paid_rung", "paid_by_design") for lane in pools(pol).get(name, [])}
+    return [lane for lane, spec in tab.items() if spec["external"] and lane not in variants and lane not in held]
+
+
 def table(pol=None):
-    """`{lane: fields}` for every lane the table, the policy's `roles:` or a legacy key names: the shipped roles in their order, then the
+    """`{lane: fields}` for every lane the table, the policy's `roles:` or a legacy key names: the shipped roles in their order, the derived variants, then the
     others sorted (the order a caller walks lanes in, so a config it writes keeps its order)."""
-    extra = set(own_roles(pol))
+    variants = _variants(pol)
+    extra = set(own_roles(pol)) - set(variants) - _disabled(pol)
     pol_d = pol if isinstance(pol, dict) else {}
     for key in ("require_tool_calls", "smart_first_tiers", "paid_tiers", "paid_fallback_only"):
         extra |= _names(pol_d.get(key))
     if isinstance(pol_d.get("volume_reserve"), dict):
         extra |= _names(pol_d["volume_reserve"].get("tiers"))
-    return {lane: role_of(lane, pol) for lane in list(ROLES) + sorted(extra - set(ROLES))}
+    return {lane: role_of(lane, pol) for lane in list(ROLES) + list(variants) + sorted(extra - set(ROLES))}
 
 
 def lanes_where(pol, field, value=True):

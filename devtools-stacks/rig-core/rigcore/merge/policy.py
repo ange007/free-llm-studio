@@ -23,6 +23,7 @@ import rigcore.gate.followups as _followups
 import rigcore.gate.consumers as _consumers
 import rigcore.gate.check as _check
 import rigcore.gate.hygiene as _hygiene
+import rigcore.gate.readonly as _readonly
 import rigcore.gate.tests as _tests
 import rigcore.gate.validate as _validate
 import rigcore.merge.dirt as _dirt
@@ -284,7 +285,7 @@ def automerge_held_for(row, key):
     return held if held.get("sticky") and held.get("key") == key else None
 
 
-def room_outcome_blocks(row, head=None):
+def room_outcome_blocks(row, head=None, read_only=False):
     """Why the room's own outcome bars a merge, or "" when it does not. Any recorded state but `done`
     (`blocked`, `partial`, `wrong-task`) is the room saying it did not solve the task; no state at all
     is not a claim and blocks nothing. `done` blocks only over a red run or one that never reached the
@@ -292,6 +293,8 @@ def room_outcome_blocks(row, head=None):
     green run vouches for a `done` whose quote is no result only for the head it measured (`outcome.gate_green`). The answer is a
     `mergecode.GateWhy`: `blocked` for a room that says it did not solve the task, `red` / `no_run` for a `done` (`outcome.done_claim_code`)."""
     state = str((row or {}).get("outcome") or "").strip().lower()
+    if state == "done" and read_only:
+        return ""                       # a read-only room has no run to back its `done`: the report is its proof (`gate.readonly`)
     if state == "done":
         problem = _outcome.done_claim_problem(row, head)
         return _code.GateWhy("кімната сказала done, але %s" % problem, _outcome.done_claim_code(row, head)) if problem else ""
@@ -491,7 +494,8 @@ def _gate_answer(cid):
     """
     row = _records.recall_goal(cid) or {}
     head = _git.row_head(cid, row) if str(row.get("outcome") or "").strip().lower() == "done" else ""
-    blocked = room_outcome_blocks(row, head)
+    read_only = bool(_readonly.read_only_task_kind(cid, row))
+    blocked = room_outcome_blocks(row, head, read_only=True) if read_only else room_outcome_blocks(row, head)
     if blocked:
         return False, _code.GateWhy(blocked, getattr(blocked, "code", "") or _code.BLOCKED)   # blocked, or red / no_run for a done
     if not row.get("review_ok"):
@@ -526,6 +530,16 @@ def _gate_answer(cid):
     pin_ok, pin_why = core_pin_gate(_records.row_projects(row), row.get("branch"))
     if not pin_ok:
         return _shut_with(_code.OTHER, pin_why)
+    # a READ-ONLY room (the task says `writes: false`, `rigcore.common.taxonomy`) is judged by its report, not by tests: the diff holds only the report and
+    # the report has its sections (`gate.readonly`); the owner's own work in the tree still counts. It has no test run or check of its own to wait for.
+    if read_only:
+        ro_ok, ro_why, ro_code = _readonly.readonly_gate(cid, row)
+        if not ro_ok:
+            return _shut_with(ro_code or _code.OTHER, ro_why)
+        ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
+        if not ov_ok:
+            return False, _code.GateWhy(ov_why, getattr(ov_why, "code", "") or _code.OTHER)
+        return True, ro_why
     # rig-bridge-2026-09-29-changed-files-are-not-checked-before-review: a `validate_code` FAIL on the
     # branch's own changed files blocks a merge exactly the way a red test run does - checked here, for
     # every branch, not only the no-test libraries `component_gate_fallback()` already covered. See
@@ -1117,8 +1131,13 @@ def owner_merge_overlap(projects, branch):
             # machine's leftover is not a reason to wait - `git_finish_branch` saves it as a patch and clears it.
             codes = _dirt.dirt_codes(dirty)
             writers = _dirt.attribute_dirt(project, root, hit, _dirt.room_of_branch(branch), branch)
+            cid_of = _dirt.room_of_branch(branch)
             mine = [p for p in hit if _dirt.resolvable(writers[p], codes.get(p, ""))]
-            rest = [p for p in hit if p not in mine]
+            # a front-matter-only edit of the room's own task file is COMMITTED by the merge (`dirt.free_agent_leftovers`), the same answer it asks here
+            committed = [p for p in hit if p not in mine and _dirt.settles_by_commit(project, root, cid_of, p, codes.get(p, ""), writers[p])]
+            if committed:
+                auto_notes.append(_i18n.t("merge.front_matter_committed", project=project, files=", ".join(committed[:8])))
+            rest = [p for p in hit if p not in mine and p not in committed]
             if mine:
                 auto_notes.append("%s: незакомічене в основній теці (%s) - залишок кімнати чи копія того, що несе "
                                   "злиття; буде збережено патчем і прибрано" % (project, ", ".join(mine[:8])))

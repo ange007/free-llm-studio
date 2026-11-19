@@ -133,9 +133,12 @@ try:
           review["weights"] == lane_roles.RATING_ONLY and review["apart_from"] == ("strong",) and review["category"] == "overall", str(review))
     check("`strong`, the rung a room on `code` escalates to, is kept apart from `code` and scores as a work lane",
           lane_roles.role_of("strong")["apart_from"] == ("code",) and lane_roles.role_of("strong")["weights"] is None, str(lane_roles.role_of("strong")))
+    # the derived `<lane>-free` variants (P3-2) are their base lane's role: `review-free` and `strong-free` carry the fields of the lanes they come from
+    own = lambda lane: lane not in ("review", "strong", "review-free", "strong-free")
     check("no other shipped role carries either field: the work lanes score and order as they did",
-          all(spec["weights"] is None and spec["apart_from"] == () for lane, spec in lane_roles.table().items() if lane not in ("review", "strong")),
-          str({lane: (s["weights"], s["apart_from"]) for lane, s in lane_roles.table().items() if lane not in ("review", "strong")}))
+          all(spec["weights"] is None and spec["apart_from"] == () for lane, spec in lane_roles.table().items() if own(lane))
+          and lane_roles.role_of("review-free")["weights"] == lane_roles.RATING_ONLY and lane_roles.role_of("review-free")["apart_from"] == ("strong-free",),
+          str({lane: (s["weights"], s["apart_from"]) for lane, s in lane_roles.table().items() if own(lane)}))
     off = lane_roles.role_of("review", {"roles": {"review": {"weights": None, "apart_from": []}}})
     check("the policy's `roles:` block turns both off (data, not a constant)", off["weights"] is None and off["apart_from"] == (), str(off))
     own = lane_roles.role_of("fast", {"roles": {"fast": {"apart_from": ["strong", "code"], "weights": {"rating": 2, "capacity": 0}}}})

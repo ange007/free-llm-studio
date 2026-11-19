@@ -52,6 +52,7 @@ litellm/call_meter.py	{etc}/call_meter.py	644	module	-
 litellm/callers.py	{etc}/callers.py	644	module	-
 litellm/caller_classes.py	{etc}/caller_classes.py	644	module	-
 litellm/capability_carry.py	{etc}/capability_carry.py	644	module	-
+litellm/catalogue_stamp.py	{etc}/catalogue_stamp.py	644	module	-
 litellm/chain_deadline.py	{etc}/chain_deadline.py	644	module	-
 litellm/cooldown_bound.py	{etc}/cooldown_bound.py	644	module	-
 litellm/copilot_quota.py	{etc}/copilot_quota.py	644	module	-
@@ -77,6 +78,7 @@ litellm/local_window.py	{etc}/local_window.py	644	module	-
 litellm/measured_rating.py	{etc}/measured_rating.py	644	module	-
 litellm/model_throttle.py	{etc}/model_throttle.py	644	module	-
 litellm/param_refusal.py	{etc}/param_refusal.py	644	module	-
+litellm/paid_variant_gate.py	{etc}/paid_variant_gate.py	644	module	-
 litellm/plan_gate.py	{etc}/plan_gate.py	644	module	-
 litellm/plan_limits.py	{etc}/plan_limits.py	644	module	-
 litellm/pool_limits.py	{etc}/pool_limits.py	644	module	-
@@ -93,6 +95,9 @@ litellm/room_switches.py	{etc}/room_switches.py	644	module	-
 litellm/session_header.py	{etc}/session_header.py	644	module	-
 litellm/stream_deadline.py	{etc}/stream_deadline.py	644	module	-
 litellm/strip_thinking.py	{etc}/strip_thinking.py	644	module	-
+litellm/task_analysis.py	{etc}/task_analysis.py	644	module	-
+litellm/task_assessment_http.py	{etc}/task_assessment_http.py	644	module	-
+litellm/task_capabilities.py	{etc}/task_capabilities.py	644	module	-
 
 # tools
 litellm/allowance-rename	{prefix}/bin/allowance-rename	755	tool	-
@@ -137,6 +142,8 @@ litellm/model-usage	{prefix}/bin/model-usage	755	tool	-
 litellm/model-usage-json	{prefix}/bin/model-usage-json	755	tool	-
 litellm/model-value	{prefix}/bin/model-value	755	tool	-
 litellm/model-watch	{prefix}/bin/model-watch	755	tool	-
+litellm/task-analysis	{prefix}/bin/task-analysis	755	tool	-
+litellm/task-assessment-http	{prefix}/bin/task-assessment-http	755	tool	-
 litellm/model-widen	{prefix}/bin/model-widen	755	tool	-
 litellm/nim-triage	{prefix}/bin/nim-triage	755	tool	-
 litellm/ollama-watchdog	{prefix}/bin/ollama-watchdog	755	tool	-
@@ -199,6 +206,7 @@ install/hooks.env.example	{etc}/hooks.env	644	seed	-
 
 # units
 litellm/last-chance-scrub.service	{systemd}/last-chance-scrub.service	644	unit	no
+litellm/task-assessment-http.service	{systemd}/task-assessment-http.service	644	unit	no
 litellm/litellm-memory-watch.service	{systemd}/litellm-memory-watch.service	644	unit	yes
 litellm/litellm-reload-recheck.service	{systemd}/litellm-reload-recheck.service	644	unit	timer
 litellm/quota-replan.service	{systemd}/quota-replan.service	644	unit	no

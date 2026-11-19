@@ -29,6 +29,7 @@ os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-regis
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 sys.modules["litellm"] = None                                # `import litellm` fails: the pure parts only, whatever the host has
 WORK = tempfile.mkdtemp(prefix="money-ceiling-")
+os.environ["LITELLM_PLAN_LOCK"] = os.path.join(WORK, "plan.lock")   # not /run/model-plan.lock: a user who cannot open it waits LITELLM_PLAN_LOCK_WAIT (300 s) in every policy write
 os.environ["QUOTA_GATE_DIR"] = WORK                          # the gate reads its files here: none, so no other verdict
 
 

@@ -17,6 +17,39 @@ import rigcore.dispatcher.optional as _optional
 import rigcore.dispatcher.panelio as _panelio
 import rigcore.dispatcher.taskstate as _taskstate
 
+# The Task Assessment door's client (the gateway's model-free reading of a task). A release installed
+# before this module (or a host without it) must keep scouting working: guarded, and `None` means the
+# assessment simply does not run - its knob defaults to `off`, so nothing changes (I10). It is imported
+# here (after `knobs`, which it reads at call time) and not via `_optional`, so the dispatcher's settings
+# are fully loaded by the time it asks for them.
+try:
+    import rigcore.assessment as _assessment
+except Exception:                                                    # noqa: BLE001 - a missing client is an absent feature, not a fault
+    _assessment = None
+else:
+    # what the assessment (a lower level) needs of the dispatcher: its knobs, and a say_line looked up at call time
+    import rigcore.common.hooks as _hooks
+    _hooks.set_assessment_host(_knobs, lambda text: _explain.say_line(text))
+
+# The durable run record (F2, rigcore.common.runstate): written at the two commit points below and read
+# here, before a room opens, so a pass killed mid-run resumes where the ladder and the record stand. Same
+# guard as the assessment client: a release without the module keeps scouting working (I10, its knob
+# defaults to `off`).
+try:
+    import rigcore.common.runstate as _runstate
+except Exception:                                                    # noqa: BLE001 - a missing ledger is an absent feature, not a fault
+    _runstate = None
+
+# The per-run usage ledger and spend ceiling (F4, rigcore.budget): the room-opening decision asks it,
+# before the room's first paid call, whether the run's rooms (their own gateway keys, the spend log
+# since the run's start) reached the run's budget - and parks it when they did (I2). Same guard as the
+# run record: a release without the module keeps scouting working (I10, its knob defaults to unset,
+# which is unbounded: no read at all).
+try:
+    import rigcore.budget as _budget
+except Exception:                                                    # noqa: BLE001 - a missing ledger is an absent feature, not a fault
+    _budget = None
+
 
 # ------------------------------------------------------------------------------------------------ the tick's one time budget
 # A tick is one process under its unit's `TimeoutStartSec` (read from the unit file: `knobs.unit_timeout_s`). Its steps (a scout, a split, a plan) each have a
@@ -29,11 +62,13 @@ _TICK = {"start": None}        # when the running tick began; None outside a tic
 
 def begin_tick(now=None):
     """Start counting the tick's budget (`rig-autodispatch` main, before `run`)."""
+    _GATED.clear()
     _TICK["start"] = time.time() if now is None else now
 
 
 def end_tick():
     """Stop counting: a later call in the same process (a test) is not held to a tick that is over."""
+    _GATED.clear()
     _TICK["start"] = None
 
 
@@ -168,6 +203,65 @@ def _read_task(path):
     return _optional.rig_split._read(path)
 
 
+_GATED = {}      # (project, task) -> the gate's answer, for the tick that is running (cleared at its start and end): the spend read is made once per task per tick
+
+
+def run_gate(project, task, root):
+    """True when NO room may open on this task now: the run record's resume read (F2, rigcore.common.runstate) and the run's budget (F4, rigcore.budget).
+
+    The resume read: where this task's run stands - the record against the same sources the ladder reads (the task's room rows, the task files in the
+    tree, the task's own done fact: its file in `done/` or gone). The line is said only when it changed. It writes no route: the room still opens on the
+    ladder's next rung. Runs under `AUTODISPATCH_RUNS` on.
+
+    The budget, before the room's first paid call, whenever one is SET (`AUTODISPATCH_RUNS_BUDGET_USD`; independent of `AUTODISPATCH_RUNS`, B2): the run's
+    record is started here if no route/plan/split commit made one (a `scout: skip` bypass, a stage that carries its `lane:`, a task run whole), then
+    whether the run's rooms (their own gateway keys, the spend log since the run's start) reached the ceiling. A run at the ceiling parks (I2: the park
+    asks nobody, the ladder is untouched) and no room opens; a read that did not stand holds a PAID next rung for this tick (B3). Called by every path that
+    opens a room (`before_room`, and `picking.pick_with_lane_gate` for the paths that do not go through it), once per task per tick. Best effort - the
+    record is evidence, not the door: an error here opens the room as before (I10)."""
+    budget_on = _budget is not None and _budget.is_on()
+    if _runstate is None or (_knobs.RUNS_MODE == "off" and not budget_on):
+        return False
+    key = (project, task)
+    if _TICK["start"] is not None and key in _GATED:
+        return _GATED[key]
+    hold = False
+    try:
+        tasks_dir = os.path.join(root, "docs", "TASKS")
+        task_done = not os.path.isfile(os.path.join(tasks_dir, task + ".md")) \
+            or os.path.isfile(os.path.join(tasks_dir, "done", task + ".md"))
+        rows = _taskstate.run_read("rows") or ()
+        if budget_on and not task_done:
+            _budget.ensure_budget_run(project, task, root=root)
+        cur = _runstate.refresh_run(project, task, rows=rows, root=root,
+                                task_done=task_done, depth=_parked.stage_depth(root, project, task))
+        if budget_on and not task_done:
+            tick_left_s = tick_left()
+            deadline = time.time() + tick_left_s if tick_left_s is not None else None
+            hold, why = _budget.admit_run(project, task, rows, cur, root=root, deadline=deadline, records_dir=_knobs.GOAL_DIR,
+                                      lane_free=lambda lane: _laneread.router_lane_is_free(lane)[0])
+            cur = _runstate.read_run(project, task)               # the ledger (or the park) just landed: the line says it
+            if hold and why and (cur or {}).get("status") != "parked":      # B3: a read that did not stand is no licence to spend - held for this tick, nothing parked
+                _explain.say_line("  %s/%s: %s" % (project, task, why))
+        line = _runstate.say_once(project, task, cur)
+        if line:
+            _explain.say_line("  " + line)
+    except Exception as error:                                   # noqa: BLE001 - the record is evidence, not the door - but with a budget set a failure proves no spend
+        hold = False
+        if budget_on:                                            # a paid next rung is held like an unread spend log; a free one goes on
+            try:
+                held = _budget.held_on_failure(project, task, error, lane_free=lambda lane: _laneread.router_lane_is_free(lane)[0],
+                                                  text=_budget._budget_task_text(root, project, task))
+                hold = bool(held)
+                if held:
+                    _explain.say_line("  %s/%s: %s" % (project, task, held))
+            except Exception:                                    # noqa: BLE001
+                hold = True
+    if _TICK["start"] is not None:
+        _GATED[key] = hold
+    return hold
+
+
 def before_room(project, task, root, state, live, called):
     """Everything a task needs before a room opens on it as it is (a stage, a direct task, a scouted one): the lane by the size and the complexity of
     its work (owner, 2026-10-21/22: `rigcore.scout.text_route`, rules only) and, for medium or high-complexity work, a strong plan (`rigcore.roomplan`:
@@ -179,6 +273,8 @@ def before_room(project, task, root, state, live, called):
     After a commit the scout's cached `text_sha` is renewed, or the next tick would scout the task again. Returns `(go, used)`: `go` False when the plan
     must wait for the tick's one model call (`called`); `used` True when this made the call. Best effort - a lane that cannot answer, or a commit that is
     refused, is said and the room starts without it."""
+    if run_gate(project, task, root):
+        return False, False
     if not triage_ready() or not hasattr(_optional.rig_scout, "text_route") or _optional.rig_split is None:
         return True, False
     path = os.path.join(root, "docs", "TASKS", task + ".md")
@@ -249,6 +345,10 @@ def before_room(project, task, root, state, live, called):
                 entry["text_sha"] = _optional.rig_scout.text_sha(_read_task(path))          # the scout's own cache must still stand
             if made:
                 state["plan"][task] = {"status": "planned", "at": time.time(), "failed": failed, "lane": made["lane"], "elapsed_s": made.get("elapsed_s", 0)}
+            if _runstate is not None and _knobs.RUNS_MODE != "off":
+                # the commit is the fact (F2): the run record is written at this same point, never a third
+                # commit. The lane is read back from the committed text - what the room will start on.
+                _runstate.note_route(project, task, out, lane=_taskfile.field(out, "lane"))
         elif made:
             state["plan"][task] = {"status": "uncommitted", "at": time.time(), "failed": failed, "lane": made["lane"], "plan": made["plan"]}
         return True, used
@@ -321,8 +421,29 @@ def scout_step(project, task, text, root, state, live, called, force_large=""):
     if not step_fits("%s/%s: its scout" % (project, task), _knobs.SCOUT_DEADLINE_S):
         return "skip", "", False
     _explain.say_line("scouting %s/%s before dispatch" % (project, task))
+    # The assessment's model-free reading, laid on the scout's model step as evidence - BEFORE the step,
+    # and never in its place: it makes no model call (the door's heuristic mode, I4) and it changes no
+    # route (I3: the route still passes through `scout.route()` unchanged). Cached per brief signature, so
+    # an unchanged task is not re-asked; a door that is out backs off (never twice in one tick). It is cut
+    # to the tick's remaining budget so it never holds a tick (I4's one call is the scout's, not this).
+    assessment_note = ""
+    if _assessment is not None and _assessment.enabled():
+        left = tick_left()
+        timeout = _knobs.ASSESS_TIMEOUT_S if left is None else max(0.0, min(_knobs.ASSESS_TIMEOUT_S, left))
+        if timeout >= 1:
+            document, why = _assessment.assess_task(task, text, state, timeout, project=project, root=root, base=_optional.rig_scout.base_commit(root))
+            if document is not None:
+                assessment_note = _assessment.note_for(document)
+                _explain.say_line("  %s/%s: assessed - %s" % (project, task, _assessment.brief_read(document)))
+            else:
+                _explain.say_line("  %s/%s: no assessment (%s)" % (project, task, why))
+        else:
+            _explain.say_line("  %s/%s: no assessment this tick (%d s left of the budget, it needs up to %d s)"
+                              % (project, task, max(0, left), _knobs.ASSESS_TIMEOUT_S))
+    left_now = tick_left()
+    facts = {} if left_now is None else {"facts_budget_s": max(0.0, min(float(_knobs.SCOUT_DEADLINE_S), left_now))}      # the project facts read inside the step's own time (I4)
     res = _optional.rig_scout.run_scout(root, project, task, scout_complete_for(task), _knobs.PROJECTS_ROOT, write=True, policy=policy,
-                              force_large=force_large)
+                              force_large=force_large, assessment_note=assessment_note, **facts)
     status = res["status"]
     if status in ("not-found", "has-stages"):
         return "old", "", False
@@ -427,4 +548,4 @@ def triage_order(candidates, state, live):
     return ordered
 
 
-__all__ = ['_KIND', '_PROMOTED', '_TICK', 'begin_tick', 'end_tick', 'step_deadline', 'step_fits', 'tick_left', 'before_room', 'kept_scout_why', 'plan_complete_for', 'scout_complete_for', 'scout_on', 'scout_reminders', 'scout_step', 'split_alt_complete_for', 'split_complete_for', 'stage_lane_fn', 'triage_order', 'triage_ready']
+__all__ = ['_KIND', '_PROMOTED', '_TICK', 'begin_tick', 'end_tick', 'step_deadline', 'step_fits', 'tick_left', 'before_room', 'run_gate', 'kept_scout_why', 'plan_complete_for', 'scout_complete_for', 'scout_on', 'scout_reminders', 'scout_step', 'split_alt_complete_for', 'split_complete_for', 'stage_lane_fn', 'triage_order', 'triage_ready']

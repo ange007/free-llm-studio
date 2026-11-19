@@ -174,6 +174,11 @@ SETTINGS = (
     Setting("tasks.split_above_h", "int", 6, "work", min=1, max=100, reload="tick",
             owner="rigcore.common.taskready (the readiness check; split.size_marker for the dispatcher's scout-first)",
             page={"section": "work", "widget": "stepper"}),
+    # 2026-11-19: 15 tasks were held "its check is the whole task's check" and never reached a room; when no rule gives the stage a check of its own, a task of at most
+    # this many estimated hours runs whole. `rigcore.split.whole_fallback` is the one reader.
+    Setting("tasks.whole_fallback_max_h", "int", 12, "work", min=1, max=100, reload="tick",
+            owner="rigcore.split.whole_fallback (run_split: a plan refused only for the whole task's check runs as one room)",
+            page={"section": "work", "widget": "stepper"}),
     # A task file past this length is a survey, not a unit of work. Measured on the corpus: the files over 6000 words were `pie-js-02` (8905, whose own successor task says it describes a
     # codebase that no longer exists), `rig-host-32` (7790) and `rig-model-63` (9213) - none of them a thing a room can finish. `rigcore.common.taskready` is the one reader.
     Setting("tasks.max_words", "int", 6000, "work", min=500, max=100000, reload="tick",

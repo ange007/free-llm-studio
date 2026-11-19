@@ -1,9 +1,9 @@
 ---
 id: free-llm-2026-11-08-the-gate-holds-new-code-to-the-size-rules
+severity: critical
+priority: P0
 project: free-llm-studio
 status: proposed
-priority: P1
-severity: major
 source: measurement
 estimate_h: 6
 files: devtools-stacks/app-host-scripts/sk_riglint.py, devtools-stacks/rig-core/rigcore/gate/validate.py, tests/test_size_rules_gate_2026_11_08.py

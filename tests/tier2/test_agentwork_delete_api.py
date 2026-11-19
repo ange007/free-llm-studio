@@ -15,7 +15,7 @@ def test_result_http_route_passes_authenticated_request_to_result_owner(review_s
     base, token, rs, tmp_path = review_server_live
     work = importlib.import_module("rigcore.panel.agentwork")
     calls = []
-    monkeypatch.setattr(work, "answer", lambda data: (calls.append(data) or {"ok": True, "fixture": action}, 200))
+    monkeypatch.setattr(work, "agentwork_answer", lambda data: (calls.append(data) or {"ok": True, "fixture": action}, 200))
     payload = dict(action=action, cid=CID, offset=0)
     request = urllib.request.Request(base + "/api/dash/agent-work", data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json", "X-Panel-Token": token})

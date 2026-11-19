@@ -44,7 +44,7 @@ scan() {
     while IFS=$'\t' read -r name regex; do
         [ -n "$name" ] || continue
         if [ "${#want[@]}" -gt 0 ] && [[ " ${want[*]} " != *" $name "* ]]; then continue; fi
-        grep -rIoE --exclude-dir=.git --exclude=checks.yml --exclude=private-refs.sh --exclude=private-refs.baseline \
+        grep -rIoE --exclude-dir=.git --exclude-dir=.claude --exclude=checks.yml --exclude=private-refs.sh --exclude=private-refs.baseline \
             -e "$regex" . 2>/dev/null | cut -d: -f1 | sed 's|^\./||' | sort | uniq -c \
             | awk -v name="$name" '{ print name, $2, $1 }'
     done <<<"$PATTERNS"

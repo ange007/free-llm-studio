@@ -1,0 +1,14 @@
+# The laptop's test venv (rig/local-test): what CT 109's /root/rig-test-venv holds (rig/pt-install.sh) plus the distro packages the suite
+# imports there (python3-requests, -yaml and their dependencies, Debian 13 versions) and pytest-timeout (the per-test cap). No playwright:
+# local runs refuse browser tests. A change here rebuilds the venv on the next run (rig/local-test hashes this file).
+pytest==9.1.1
+pytest-xdist==3.8.0
+pytest-testmon==2.2.0
+pytest-timeout==2.4.0
+coverage==7.16.2
+requests==2.32.3
+PyYAML==6.0.2
+urllib3==2.3.0
+certifi==2025.1.31
+idna==3.10
+charset-normalizer==3.4.2

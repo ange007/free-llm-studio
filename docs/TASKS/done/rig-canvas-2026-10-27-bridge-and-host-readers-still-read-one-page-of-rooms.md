@@ -1,9 +1,9 @@
 ---
 id: rig-canvas-2026-10-27-bridge-and-host-readers-still-read-one-page-of-rooms
+severity: critical
+priority: P0
 project: free-llm-studio
 source: measurement
-severity: minor
-priority: P3
 estimate_h: 2
 depends_on: [rig-state-2026-10-27-drive-the-shadow-to-zero]
 evidence:

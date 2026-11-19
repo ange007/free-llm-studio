@@ -67,7 +67,8 @@ def load_model_plan(scratch, rows=(), late=()):
     for m in rows:
         if m.get("_lat"):
             n, p50, p95 = m["_lat"]
-            latency[prefix(m["provider"]) + m["id"]] = dict({"n": n, "p50": p50, "p90": p95, "p95": p95}, **({"over": m["_over"]} if m.get("_over") else {}))
+            # the latency store files a deployment under its store key, not its route string (35432de, 8b9f6f0: "latency and cache share read the store key alone")
+            latency[module.provider_map.store_key(module.provider_map.written_params(m["provider"], m["id"]))] = dict({"n": n, "p50": p50, "p90": p95, "p95": p95}, **({"over": m["_over"]} if m.get("_over") else {}))
         bench["%s|%s" % (m["provider"], m["id"])] = {"tools_ok": True, "tools_rate": 1.0, "big_ok": 2, "big_correct": 2, "big_tries": 2}
     with open(os.path.join(live, "reliability.json"), "w", encoding="utf-8") as fh:
         json.dump({"_latency": {"deployments": latency}}, fh)

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""F4 live check (docs/plans/PLAN-fl-orchestrate-integration.md, F4 step 1): does the gateway's spend log
+carry the room keys' aliases on its rows, and does the narrow route serve an alias-filtered read that
+reproduces the same rows? Read-only; runs on 109 (where the rig-api and the log are), stdlib only.
+
+    ssh root@192.168.1.152 "pct exec 109 -- python3 -I -" < rig/run-budget-check
+
+Two reads through the SAME narrow route `rigcore.budget` uses (rig-api `POST /spend-window`,
+`spend_window.serve`), with an explicit `until` one minute in the past so both reads see the same
+rows: one wide read of the window (no alias filter) and one read filtered on the window's top
+`room-` alias (a room's own key: `room-<8>-<task>`). Prints one JSON object:
+  window: the [since, until] used (the log keeps 30 days; a wider ask is clamped);
+  rows_total / spend_total: the whole window; rows_with_alias / spend_with_alias: the rows whose
+    `key_alias` is set (the column the ledger attributes on);
+  room_rows / room_spend / room_aliases: the `room-` aliases - the rooms' own keys, the rows a run's
+    ledger reads;
+  top: the aliases with the most spend (alias, rows, spend);
+  filter: the filtered read of the top room alias - its rows and spend against the same alias' share
+    of the wide read, and whether the two agree (`matches`);
+  verdict: what F4's attribution stands on. Nothing is written anywhere."""
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+SPEND_URL_FILE = "/etc/free-llm/spend-window.url"
+SPEND_TOKEN_FILE = "/etc/free-llm/spend-window.token"
+ROOM_PREFIX = "room-"
+LOG_KEEP_DAYS = 30            # the log keeps 30 days (the route serves up to 31)
+SETTLE_S = 60                 # `until` stays this far in the past: the rows are final for both reads
+TOP = 10
+COLUMNS = ["spend", "key_alias"]
+
+
+def route():
+    """`(url, token)` of the narrow route, the way `rigcore.budget` reads it: the URL from
+    `AUTODISPATCH_SPEND_URL` or the route's own file, the token from a root-only file. None when it
+    cannot be read - a token another user can read is not used."""
+    url = os.environ.get("AUTODISPATCH_SPEND_URL") or ""
+    if not url:
+        try:
+            with open(SPEND_URL_FILE, encoding="utf-8") as handle:
+                url = handle.read().strip()
+        except OSError:
+            url = ""
+    try:
+        info = os.stat(SPEND_TOKEN_FILE)
+        if info.st_mode & 0o077:
+            return None
+        with open(SPEND_TOKEN_FILE, encoding="utf-8") as handle:
+            token = handle.read().strip()
+    except OSError:
+        return None
+    return (url, token) if url and token else None
+
+
+def http_call(url, token, since, until, key_alias, timeout=60):
+    body = json.dumps({"columns": COLUMNS, "since": since, "until": until, "key_alias": key_alias}).encode("utf-8")
+    request = urllib.request.Request(url, data=body, method="POST",
+                                     headers={"X-Rig-Api-Token": token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            doc = json.loads(answer.read().decode("utf-8") or "null")
+    except urllib.error.HTTPError as error:
+        doc = json.loads(error.read().decode("utf-8") or "null")
+        if not isinstance(doc, dict) or not doc.get("ok"):
+            raise RuntimeError("the spend route answered %s" % error.code)
+        return doc
+    if not isinstance(doc, dict) or not doc.get("ok"):
+        raise RuntimeError("the spend route did not answer ok")
+    return doc
+
+
+def pairs(doc):
+    """`[(alias, spend)]` out of one serve answer: the rows in the order the route named the columns."""
+    names = (doc or {}).get("columns") or COLUMNS
+    try:
+        i_s, i_a = names.index("spend"), names.index("key_alias")
+    except ValueError:
+        return []
+    out = []
+    for values in (doc or {}).get("rows") or []:
+        if not isinstance(values, (list, tuple)) or len(values) <= max(i_s, i_a):
+            continue
+        try:
+            spend = float(values[i_s] or 0)
+        except (TypeError, ValueError):
+            spend = 0.0
+        out.append((None if values[i_a] in (None, "") else str(values[i_a]), spend))
+    return out
+
+
+def report(wide, filtered, alias, since, until, days):
+    """The JSON of the check from the two reads: `wide` / `filtered` are the serve answers (filtered:
+    the read of `alias`, or None when there was no alias to read)."""
+    rows = pairs(wide)
+    spend_total = sum(s for _a, s in rows)
+    with_alias = [(a, s) for a, s in rows if a]
+    spend_with_alias = sum(s for _a, s in with_alias)
+    room = [(a, s) for a, s in with_alias if a.startswith(ROOM_PREFIX)]
+    by_alias = {}
+    for a, s in with_alias:
+        entry = by_alias.setdefault(a, {"rows": 0, "spend": 0.0})
+        entry["rows"] += 1
+        entry["spend"] = round(entry["spend"] + s, 6)
+    top = [{"alias": a, **v} for a, v in sorted(by_alias.items(), key=lambda kv: (-kv[1]["spend"], kv[0]))[:TOP]]
+    out = {"days": days, "since": since, "until": until,
+           "rows_total": len(rows), "spend_total": round(spend_total, 6),
+           "rows_with_alias": len(with_alias), "spend_with_alias": round(spend_with_alias, 6),
+           "room_rows": len(room), "room_spend": round(sum(s for _a, s in room), 6),
+           "room_aliases": len({a for a, _s in room}), "top": top}
+    if alias is None:
+        out["filter"] = {"alias": None, "rows_returned": 0, "spend_returned": 0.0,
+                         "spend_in_wide": 0.0, "all_rows_match": True, "matches": False}
+        out["verdict"] = ("no key alias on the window's rows: the room-key attribution has nothing to read "
+                          "(the rooms ran on shared keys, or there was no spend in the window)")
+        return out
+    frows = pairs(filtered) if filtered is not None else []
+    foreign = [a for a, _s in frows if a != alias]
+    spend_returned = sum(s for _a, s in frows)
+    spend_in_wide = sum(s for a, s in rows if a == alias)
+    matches = not foreign and abs(spend_returned - spend_in_wide) < 1e-6
+    out["filter"] = {"alias": alias, "rows_returned": len(frows), "spend_returned": round(spend_returned, 6),
+                     "spend_in_wide": round(spend_in_wide, 6), "all_rows_match": not foreign, "matches": matches}
+    if not matches:
+        out["verdict"] = ("the alias-filtered read does not reproduce the wide read's rows of %s: "
+                          "attribution on the key column is not trustworthy" % alias)
+    else:
+        out["verdict"] = ("the spend log carries the key aliases on its rows and the alias-filtered read "
+                          "reproduces them: the per-run ledger (rigcore.budget) is readable on this host")
+    return out
+
+
+def main(call=None, now=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--days", type=int, default=LOG_KEEP_DAYS)
+    args = ap.parse_args()
+    days = max(1, min(args.days, LOG_KEEP_DAYS))
+    now = float(now if now is not None else time.time())
+    until = now - SETTLE_S
+    since = until - days * 86400
+    if call is None:                                                    # the real door: it needs the route
+        cfg = route()
+        if not cfg:
+            print(json.dumps({"error": "no route to the spend log (no url or token for the rig-api)"}))
+            return 1
+        call = http_call
+    url, token = cfg if call is http_call else ("", "")
+    try:
+        wide = call(url, token, since, until, None)
+    except Exception as error:                                          # noqa: BLE001 - the diagnostic says what it saw
+        print(json.dumps({"error": "the wide read did not stand: %s" % str(error)[:160]}))
+        return 1
+    spend_of = lambda a: sum(s for x, s in pairs(wide) if x == a)        # noqa: E731 - one window, one read
+    room_aliases = sorted({a for a, _s in pairs(wide) if a and a.startswith(ROOM_PREFIX)}, key=lambda a: -spend_of(a))
+    alias = room_aliases[0] if room_aliases else None
+    if alias is None:                                                    # no room key: the most-read other alias, so the filter check still stands
+        others = sorted({a for a, _s in pairs(wide) if a}, key=lambda a: -spend_of(a))
+        alias = others[0] if others else None
+    filtered = None
+    if alias:
+        try:
+            filtered = call(url, token, since, until, alias)
+        except Exception as error:                                      # noqa: BLE001
+            print(json.dumps({"error": "the filtered read did not stand: %s" % str(error)[:160]}))
+            return 1
+    print(json.dumps(report(wide, filtered, alias, since, until, days), indent=1, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

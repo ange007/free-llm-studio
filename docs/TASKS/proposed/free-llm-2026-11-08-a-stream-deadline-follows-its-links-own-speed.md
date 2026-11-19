@@ -1,9 +1,9 @@
 ---
 id: free-llm-2026-11-08-a-stream-deadline-follows-its-links-own-speed
+severity: critical
+priority: P0
 project: free-llm-studio
 status: proposed
-priority: P2
-severity: major
 source: measurement
 estimate_h: 4
 files: core/litellm/chain_deadline.py, core/litellm/modelplan/candidates.py, tests/test_stream_deadline_per_link_2026_11_08.py

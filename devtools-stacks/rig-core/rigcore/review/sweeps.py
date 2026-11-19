@@ -450,6 +450,10 @@ def continue_gave_up_early(cid, row=None):
         return False
     branch = row.get("branch")
     lane = _revescalate.escalation_lane()
+    held = _lanes.paid_switch_hold(cid, lane)
+    if held:                                                     # the stronger lane may be a paid rung: the run's budget decides first (4c); asked again on the next sweep
+        _common.log("gave up early:", "%s: not moved to %s - %s" % (str(cid)[:8], lane, held))
+        return False
     if not _lanes.switch_and_verify(cid, lane):
         _common.log("gave up early:", "%s: did not switch to %s - not continuing" % (str(cid)[:8], lane))
         return False

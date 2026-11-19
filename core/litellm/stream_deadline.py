@@ -35,6 +35,11 @@ What it does not do: a non-streamed call is still bounded by httpx alone (per re
 non-streamed body is effectively the whole wait, and chain_deadline caps it at the budget's remainder); and the router does not count this ending as a
 deployment failure, so it does not drive a cooldown - every such call pays the deployment's `timeout` once.
 It never refuses a request and never touches one whose deployment declares no `timeout` and whose request carries no clock.
+
+Measurement (no cut): every streamed call, head or link, counts its own chunk waits (`_gap_observe`) and stamps the totals on
+`spend_logs_metadata`: `stream_first_chunk_s`, `stream_first_answer_s` (first content/tool_calls chunk; absent when none came), `stream_gap_max_s` (longest
+wait between two chunks, first chunk excluded), `stream_gaps_30` / `stream_gaps_60` (waits over 30 s / 60 s), `stream_chunks`, `stream_answered`. A wait is
+the time spent inside `__anext__`, so a slow client is not counted. The input a later stall rule needs (docs/policy.md).
 """
 import os
 import re
@@ -172,7 +177,74 @@ def _carried(stream):
     return identity.carried_provider(stream) if identity is not None else ""
 
 
+GAP_KEYS = ("stream_first_chunk_s", "stream_first_answer_s", "stream_gap_max_s", "stream_gaps_30", "stream_gaps_60", "stream_chunks", "stream_answered")
+
+
+def _has_answer(chunk):
+    """True when this chunk carries answer text or a tool call (a reasoning-only chunk is not an answer)."""
+    choices = getattr(chunk, "choices", None) or []
+    if not choices:
+        return False
+    delta = getattr(choices[0], "delta", None)
+    if delta is None:
+        return False
+    return bool(delta.get("content") or delta.get("tool_calls") or delta.get("function_call"))
+
+
+def _gap_stamp(wrapper, state):
+    """Write the counters to `spend_logs_metadata` of the call (the row of the attempt that ends the request keeps them). Measurement only."""
+    params = wrapper.logging_obj.model_call_details.get("litellm_params") or {}
+    meta = params.get("metadata")
+    if not isinstance(meta, dict):
+        return
+    tag = meta.get("spend_logs_metadata")
+    if not isinstance(tag, dict):
+        tag = meta["spend_logs_metadata"] = {}
+    tag.update(state)
+
+
+def _gap_observe(wrapper, chunk, waited, ended=False):
+    """Count one wait for the next chunk (`waited` seconds spent inside `__anext__`, so a slow client does not count). O(1) memory: a handful of numbers
+    per stream, kept on the wrapper. The first chunk is the time to first chunk, not a gap. Never raises."""
+    try:
+        st = getattr(wrapper, "_rig_gaps", None)
+        if st is None:
+            created = getattr(wrapper, "_stream_created_time", None)
+            first = (time.time() - created) if isinstance(created, (int, float)) else waited
+            st = wrapper._rig_gaps = {"stream_first_chunk_s": None, "stream_first_answer_s": None, "stream_gap_max_s": 0.0,
+                                      "stream_gaps_30": 0, "stream_gaps_60": 0, "stream_chunks": 0, "stream_answered": False}
+            st["_t0"] = time.time() - max(first, 0.0)
+        if not ended:
+            st["stream_chunks"] += 1
+            if st["stream_chunks"] == 1:
+                st["stream_first_chunk_s"] = round(max(time.time() - st["_t0"], 0.0), 3)
+            else:
+                if waited > st["stream_gap_max_s"]:
+                    st["stream_gap_max_s"] = round(waited, 3)
+                if waited > 30:
+                    st["stream_gaps_30"] += 1
+                if waited > 60:
+                    st["stream_gaps_60"] += 1
+            if not st["stream_answered"] and _has_answer(chunk):
+                st["stream_answered"] = True
+                st["stream_first_answer_s"] = round(max(time.time() - st["_t0"], 0.0), 3)
+        _gap_stamp(wrapper, {k: v for k, v in st.items() if k in GAP_KEYS and v is not None})
+    except Exception:                                             # noqa: BLE001 - a metric never breaks a request
+        pass
+
+
 async def _bounded(self):
+    began = time.time()
+    try:
+        chunk = await _bounded_cut(self)
+    except StopAsyncIteration:
+        _gap_observe(self, None, time.time() - began, ended=True)
+        raise
+    _gap_observe(self, chunk, time.time() - began)
+    return chunk
+
+
+async def _bounded_cut(self):
     if not getattr(self, "_rig_answering", False):
         deadline = _deadline_of(self)
         chain_end = _chain_end_of(self)
@@ -201,6 +273,7 @@ async def _bounded(self):
 
 
 _bounded._rig_stream_deadline = True
+_bounded_cut._rig_stream_deadline = True
 if not getattr(_original, "_rig_stream_deadline", False):
     CustomStreamWrapper.__anext__ = _bounded
 try:

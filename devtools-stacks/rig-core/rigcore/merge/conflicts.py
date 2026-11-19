@@ -609,7 +609,8 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     if overlap:
         # same rule as `git_finish_branch`: machine leftovers are saved as a patch and cleared, the rest names its writer
         writers = _dirt.attribute_dirt(project, root, overlap, cid, branch)
-        freed, _kept = _dirt.free_agent_leftovers(project, root, cid, branch, overlap, writers, _dirt.dirt_codes(dirty))
+        freed, _kept = _dirt.free_agent_leftovers(project, root, cid, branch, overlap, writers, _dirt.dirt_codes(dirty),
+                                                  commit_front_matter=False)      # the scratch index is built on the base head above: a commit now would move the base (BASE_MOVED)
         overlap = sorted(set(overlap) - set(freed))
     if overlap:
         _prune_merge_worktree()

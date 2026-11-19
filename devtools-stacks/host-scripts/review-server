@@ -2526,6 +2526,8 @@ class Handler(BaseHTTPRequestHandler):
         # token first, and before the body is read - there is nothing here to do with it.
         if parts.path in ROOM_PATHS and not rooms_present():
             return self.rooms_absent()
+        if parts.path == "/api/run-budget" and int(self.headers.get("Content-Length") or 0) > 4096:     # five small fields: bounded before it is read
+            return self._json({"ok": False, "error": "the body is too large"}, 413)
         data = self._body()
         if _auth is not None and parts.path.startswith("/api/auth/") and self.auth_post(parts.path, data, caller):
             return
@@ -2657,6 +2659,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/api/state/poke":
             state_poke()
             return self._json({"ok": _rigcore_state is not None})
+        if parts.path == "/api/run-budget":
+            # The bridge's question (`rigcore.budget.ask_host`): may a room start or move on this task as far as the run budget says. Not logged to
+            # actions.log: one line per sweep tick; what it writes is only what `budget.admit_run` writes (the run record, a park).
+            body, status = run_budget_action(data)
+            return self._json(body, status)
         if parts.path == "/api/dash/room-switch":
             body, status = room_switch_action(data)
             note_action("room switch " + ("done" if body.get("ok") else "REFUSED"), str(data.get("cid") or "")[:8], body, caller=caller)

@@ -116,6 +116,7 @@ from rigcore.dispatcher.rooms import *  # noqa: F401,F403
 from rigcore.dispatcher.taskstate import *  # noqa: F401,F403
 from rigcore.dispatcher.branches import *  # noqa: F401,F403
 from rigcore.dispatcher.laneread import *  # noqa: F401,F403
+from rigcore.dispatcher.lanereact import *  # noqa: F401,F403
 from rigcore.dispatcher.panelio import *  # noqa: F401,F403
 from rigcore.dispatcher.explain import *  # noqa: F401,F403
 from rigcore.dispatcher.knobs import *  # noqa: F401,F403
@@ -201,6 +202,56 @@ def panel_token():
         return ""
 
 
+def lane_react_named(ask):
+    """The held deployments of one ask, as one line for the journal and the card."""
+    return ", ".join("%s (%s, %s until %s)" % (row.get("alias"), row.get("model"), row.get("kind") or "held",
+                                               time.strftime("%m-%d %H:%M UTC", time.gmtime(float(row.get("until") or 0))))
+                     for row in ((ask.get("evidence") or {}).get("holds")) or [])
+
+
+def lane_react_pass(state, dry):
+    """F5 (rigcore.dispatcher.lanereact): one read of the carried snapshot and the sustained-hold rules.
+    When they fire, the ask file goes to the panel state directory, where the reverse leg of
+    litellm-usage-push (every 15 min) carries it to /etc/litellm/plan-ask.json on the gateway; the
+    gateway's watcher turns a fresh, unseen id into a gateway_store.request_plan call - the planner's
+    one door. A dry run says what it would ask and writes nothing (no state, no ask, no notification).
+    The lanes and the policy are the planner's alone (I5): this writes neither a lane nor a policy
+    file. It is the tick's first act in `on` and `dry`: a degraded lane is a fact about the gateway,
+    so it is judged before the load governor, the owner's starts and the breaker."""
+    mode = lane_react_mode()
+    if mode == "off":
+        return
+    dry = dry or mode != "on"
+    now = time.time()
+    snapshot, why = lane_react_snapshot(now)
+    if snapshot is None:
+        if dry:
+            say_line("lane-react: not judged - %s" % why)
+        return
+    react, ask = lane_react_step(snapshot, dict(state.get("lane_react") or {}), now)
+    if dry:
+        # dry writes no state (the tick's own rule, `_DRY` above), so nothing is sustained across ticks and
+        # `ask` is None here: dry says what it sees held, and that is the whole of its part.
+        if react.get("first"):
+            say_line("lane-react (dry): %d deployment(s) held right now (dry keeps no state, so none is judged "
+                     "sustained; `on` asks the planner once a hold is seen in %d of the last %d snapshots)"
+                     % (len(react["first"]), LANE_REACT_SEEN_N, LANE_REACT_SEEN_M))
+        return
+    state["lane_react"] = react
+    write_state(state)
+    if not ask:
+        return
+    _fs.atomic_write(LANE_REACT_ASK_FILE, json.dumps(ask))
+    named = lane_react_named(ask)
+    say_line("lane-react: asked the planner (id %s) for a run between the scheduled ones: %s"
+             % (ask["id"], named))
+    if tell("rig-autodispatch: the gateway has held %s in %d of the last %d carried snapshots - asked the planner "
+            "for a run between the scheduled ones (ask %s; the carry to the gateway is every 15 min)."
+            % (named, LANE_REACT_SEEN_N, LANE_REACT_SEEN_M, ask["id"]),
+            kind="lane-react", state=state, every_h=LANE_REACT_REASK_H):
+        write_state(state)                                       # the told mark, so a dead tick does not re-tell the next one
+
+
 def run(force_dry):
     _RUN_READ.clear()
     # A pass the panel started on an event (a room ended, a merge landed, a room was deleted, requeued or abandoned) leaves its reason; saying it
@@ -253,6 +304,10 @@ def run(force_dry):
         say_line("refusing: the switch is off. Nothing else was read.")
         write_state(state)                          # remember last_mode="off" for the next off->on check
         return 0
+    try:
+        lane_react_pass(state, dry=(chosen != "on"))    # F5: the sustained-hold step before everything that refuses
+    except Exception as error:                          # I10: a side step that cannot judge or write never stops the tick's dispatch
+        say_line("lane-react: skipped this tick - %s: %s" % (type(error).__name__, str(error)[:160]))
     # The load governor's own hold (rigcore.common.loadgov): host pressure stops new rooms here, owner starts included, and lifts by itself;
     # the switch above stays the owner's and is never written by it.
     governed = _loadgov.governor_dispatch_hold()

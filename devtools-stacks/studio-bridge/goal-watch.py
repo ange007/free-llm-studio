@@ -24,12 +24,14 @@ import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.due as _due  # noqa: E402
 import rigcore.common.mergetruth as _mergetruth  # noqa: E402
 import rigcore.common.places as _places  # noqa: E402
+import rigcore.common.waits as _waits  # noqa: E402
 import rigcore.common.i18n as _i18n  # noqa: E402
 import rigcore.supervise.nofinish as _nofinish  # noqa: E402  - a turn that ended without finishing: resumed once before it counts
 import rigcore.merge.seen as _mergeseen  # noqa: E402
 from rigcore import canvas as _canvas  # noqa: E402
 from rigcore import records as _records  # noqa: E402
 from rigcore import admission as _admission  # noqa: E402
+from rigcore import dispatch as _dispatch  # noqa: E402
 import rigcore.common.hooks as _hooks  # noqa: E402
 
 # The bridge's container has no projects tree: a task file is read through the canvas shell (`parked.cut_state`), as in the bridge itself.
@@ -67,6 +69,7 @@ def put(cid, row, *keys, drop=()):
 
 
 QUEUE_TTL_SECONDS = int(os.environ.get("GOAL_WATCH_QUEUE_TTL_SECONDS", "86400"))
+QUEUE_RETRY_SECONDS = _waits.KEY_MINT_RETRY_S      # a queued start that did not start (no key could be minted for it, a hold) is tried again after this long
 SETTLE_SECONDS = int(os.environ.get("GOAL_WATCH_SETTLE_SECONDS", "21600"))
 _SETTLE_FIELDS = ("review_ok", "review_overruled", "merge_asked", "merge_asked_key", "review_rounds",
                   "review_cid", "merge_ok", "hygiene_overruled", "test_green", "test_head",
@@ -140,6 +143,8 @@ def start_next_queued(freed=None):
             print("   %s: queue entry expired, dropped" % task.get("title"))
             os.remove(name)
             continue
+        if float(task.get("retry_after") or 0) > time.time():
+            continue                                               # its start was refused a moment ago (`retry_why`): not tried again yet
         wanted = set(task.get("projects") or [])
         if not wanted:
             continue
@@ -148,16 +153,34 @@ def start_next_queued(freed=None):
             print("   %s чекає: зайнято %s" % (task.get("title"), ", ".join(taken)))
             continue
         # the one gate: lanes and the project's places - and, with the task named, `on_it` when a room already works that task
-        ok, why = b.may_start(task.get("projects"), str(task.get("task") or ""))
+        ok, why = b.may_start(task.get("projects"), str(task.get("task") or ""), lane=str(task.get("tier") or ""))      # the tier the room starts on: a paid one is a paid move for the run budget
         if not ok:
             print("   %s чекає: %s" % (task.get("title"), why))
             continue
         try:
             # force: the gate was just asked above, and asking again would read the same state twice.
+            _dispatch.NO_PLACE[0] = ""
             conv = b.start_conversation(task.get("text"), title=task.get("title"),
                                         projects=task.get("projects"), tier=task.get("tier"),
                                         task=str(task.get("task") or ""), force=True)
             cid = conv.get("id") if isinstance(conv, dict) else conv
+            if not cid and not (_dispatch.KEY_REFUSED[0] or _dispatch.NO_PLACE[0]):
+                # A refusal by rule is final (the task done, held, parked, quiesced): the entry goes, as it always did.
+                os.remove(name)
+                print("   %s: not started from the queue (refused by rule) - the entry is dropped" % task.get("title"))
+                continue
+            if not cid:
+                # Nothing started for a passing reason (no key could be minted for it, no place now): the entry stays - `queue_task` saw it on
+                # disk and wrote no copy - and waits `QUEUE_RETRY_SECONDS`; the next entry is tried now, this one does not hold the queue's head.
+                why = str(_dispatch.KEY_REFUSED[0] or _dispatch.NO_PLACE[0])
+                task["retry_after"] = time.time() + QUEUE_RETRY_SECONDS
+                task["retry_why"] = why[:200]
+                try:
+                    _fs.write_json(name, task, ensure_ascii=False)
+                except Exception as e:                             # noqa: BLE001 - the entry stays as it was: tried again on the next pass
+                    print("   %s: the queue entry was not written: %s" % (task.get("title"), str(e)[:80]))
+                print("   %s: not started from the queue (%s) - the entry stays" % (task.get("title"), why[:100]))
+                continue
             os.remove(name)
             print("   з черги запущено %s (%s)" % (task.get("title"), str(cid)[:8]))
             try:

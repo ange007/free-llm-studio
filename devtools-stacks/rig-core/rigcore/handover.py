@@ -8,6 +8,7 @@ import time
 import subprocess
 import requests
 
+from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.waits as _waits
@@ -74,6 +75,8 @@ def tier_ladder(key, cid, chat_id, thread, evs):
             if stage.get("to_code"):
                 return False
             moved = ""
+            if _lanes.paid_switch_hold(cid, "code"):
+                return False                                     # a paid lane the run's budget holds: the chat ladder waits (an owner's chat is never held)
             try:
                 r = _dispatch.switch_profile(cid, "code")
                 moved = str((r or {}).get("model") or "code").split("/")[-1]
@@ -100,6 +103,8 @@ def tier_ladder(key, cid, chat_id, thread, evs):
         if stage.get("review") or not _room.wrote_files(evs):
             return False
         moved = ""
+        if _lanes.paid_switch_hold(cid, "review"):
+            return False                                         # a paid lane the run's budget holds: the chat ladder waits (an owner's chat is never held)
         try:
             r = _dispatch.switch_profile(cid, "review")
             moved = str((r or {}).get("model") or "review").split("/")[-1]
@@ -468,6 +473,7 @@ _RELEASE_FAILED_TOLD = set()
 # in eight hours, each unable to stand on the task's branch: the ten-minute timer that stood here lived in the
 # bridge's memory. The failure is now written into the predecessor's record and `common.handover_hold` decides.
 _HANDOVER_WARNED = set()
+HEIR_KEY_SAID = "heir_key_said"       # the predecessor's record field (a time): its heir's key wait was said to the owner, once, across the processes of goal-watch
 
 
 def _handover_warn(cid, kind, text, detail, branch=""):
@@ -486,6 +492,27 @@ def _handover_warn(cid, kind, text, detail, branch=""):
         if (str(cid), tag) not in _HANDOVER_WARNED:
             _HANDOVER_WARNED.add((str(cid), tag))
             _notify.room_notice(cid, words, tag, detail)
+
+
+def _heir_key_wait(cid, why):
+    """Say once per predecessor that its heir waits for a room key of its own (`dispatch.KEY_REFUSED`): the room stays as it is and the handover is retried.
+    Not a failed handover - nothing is counted toward `handover_hold`."""
+    tag = "handover_heir_no_key"
+    if (str(cid), tag) in _HANDOVER_WARNED:
+        return
+    _HANDOVER_WARNED.add((str(cid), tag))
+    try:                                                         # goal-watch is a new process every pass: the mark that it was said lives in the predecessor's record
+        record = _records.peek_goal(cid)
+        if record and record.get(HEIR_KEY_SAID):
+            return
+        if record:                                               # never invent a record that would hold only the mark
+            _records.update_goal(cid, lambda row: row.update({HEIR_KEY_SAID: time.time()}) or row, light=True)
+    except Exception as e:                                       # noqa: BLE001 - the notice is evidence, not the door
+        _common.log("handover:", "the heir's key wait mark was not kept: %s" % str(e)[:100])
+    try:
+        _notify.room_notice(cid, _i18n.t("handover.heir_no_key", why=str(why or "")[:160]), tag, str(why or "")[:200])
+    except Exception as e:                                       # noqa: BLE001
+        _common.log("handover:", "the heir's key wait was not said: %s" % str(e)[:100])
 
 
 def _stop_and_pause(cid, why="handover: the room is stopped while the work moves"):
@@ -948,6 +975,9 @@ def end_over_action_budget(cid, row, steps):
     if green_at_the_edge(cid, row, head):
         return False                                             # measured green (no cut: it reports), or being measured off the events loop (asked again next step)
     why = _i18n.t("lanes.action_budget_why" if whole else "lanes.action_budget_stalled_why", steps=steps, budget=limit, window=_config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT)
+    if not whole:
+        _common.log("budget:", "%s: loop guard - no tree change and no green run in the last %d%% of %d actions: stopped at %d%% of the budget (%d), not run to the ceiling"
+                    % (str(cid)[:8], _config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT, steps, _config.ACTION_BUDGET_NO_PROGRESS_PERCENT, limit))
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
 
 
@@ -1038,6 +1068,10 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
         return None
     if not heir:
         _restore_claims(cid, projects)
+        if _dispatch.KEY_REFUSED[0]:
+            # no key for the heir yet (the panel did not mint one): a passing state, not a failed handover - no failure is counted (`_hold`), the next pass retries
+            _heir_key_wait(cid, _dispatch.KEY_REFUSED[0])
+            return None
         _handover_warn(cid, "handover_create_failed",
                        "Передача справ не вдалась: канва не повернула наступницю. Ця кімната лишається як була.",
                        "no id", branch)
@@ -1183,12 +1217,36 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
             # the stage's one money attempt carries the rungs walked, so its spend rows say why it was spent
             rung = (_ladder.rung_label((_ladder.task_view(row).get("model_ladder") or {}).get("lanes") or [], heir_lane)
                     if heir_lane == _ladder.LAST_CHANCE_LANE else "")
-            if not (_lanes.switch_and_verify(heir, heir_lane, rung=rung) if rung else _lanes.switch_and_verify(heir, heir_lane)):
-                _common.log("передача:", "%s: рівень %s не приліпився - лишається стартовий" % (str(heir)[:8], heir_lane))
+            held = _lanes.paid_switch_hold(heir, heir_lane)       # the heir's own lane may be a paid rung: the run's budget decides first (4c)
+            if held:
+                _common.log("handover:", "%s: lane %s not taken - %s" % (str(heir)[:8], heir_lane, held))
                 try:
-                    _notify.card_note(heir, "Рівень %s не приліпився: кімната лишилась на стартовому рівні, драбина записана на задачі." % heir_lane)
+                    _notify.card_note(heir, _i18n.t("handover.heir_lane_held", lane=heir_lane, held=held))
                 except Exception:                                # noqa: BLE001 - the log line above stands
                     pass
+            else:
+                # with a run budget configured, the move onto the shared last-chance key is on the heir's record BEFORE the switch (the ledger finds the rooms
+                # that spent on that key by it - `budget._rung_rooms`); a switch that fails or dies half-way stays recorded. With none, nothing new is written
+                # and the switch goes as it always did (I10: `attempts.lanes_run` reads the same record)
+                on_rung = _ladder.base_lane(heir_lane) == _ladder.LAST_CHANCE_LANE and _admission.budget_configured()
+                if on_rung:
+                    try:
+                        _lanes.note_last_chance_attempt(heir, _ladder.base_lane(_room.conversation_model(heir)) or "?", "the heir of %s starts on the last-chance rung" % str(cid)[:8])
+                    except Exception as e:                       # noqa: BLE001 - a record that cannot be written is said; the switch below is held back (money not provably counted)
+                        _common.log("handover:", "%s: the last-chance entry was not written (%s) - not switched" % (str(heir)[:8], str(e)[:80]))
+                        on_rung = None
+                stuck = False if on_rung is None else bool(_lanes.switch_and_verify(heir, heir_lane, rung=rung) if rung else _lanes.switch_and_verify(heir, heir_lane))
+                if stuck and on_rung:
+                    try:
+                        _lanes.confirm_last_chance_attempt(heir)
+                    except Exception:                            # noqa: BLE001 - the entry stays as written (failed: counted conservatively)
+                        pass
+                if not stuck:
+                    _common.log("передача:", "%s: рівень %s не приліпився - лишається стартовий" % (str(heir)[:8], heir_lane))
+                    try:
+                        _notify.card_note(heir, "Рівень %s не приліпився: кімната лишилась на стартовому рівні, драбина записана на задачі." % heir_lane)
+                    except Exception:                            # noqa: BLE001 - the log line above stands
+                        pass
         _resume_quietly(heir)                                     # it was held while the tree changed hands
     row["handed_over"] = str(heir)
     _hold.cleared(row)

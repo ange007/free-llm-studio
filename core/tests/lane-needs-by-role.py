@@ -163,7 +163,8 @@ try:
     check("a tier's own `head_p95_seconds` decides first, and a role at 0 has no bound at all",
           bound("review", dict(pol, tiers=dict(pol["tiers"], review={"head_p95_seconds": 45}))) == 45.0
           and bound("review", dict(pol, roles={"review": {"head_p95_max": 0}})) == float("inf"))
-    route = module.provider_map.route_prefix("nim") + "slow-x"
+    # the latency store files a deployment under its store key, not its route string (35432de, 8b9f6f0: "latency and cache share read the store key alone")
+    route = module.provider_map.store_key(module.provider_map.written_params("nim", "slow-x"))
     latency = {route: {"n": 100, "p50": 86.4, "p95": 151.3}}
     module = load_model_plan(scratch, latency=latency)
     ordering, evidence = importlib.import_module("modelplan.ordering"), importlib.import_module("modelplan.evidence")

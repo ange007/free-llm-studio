@@ -1,0 +1,155 @@
+import { laneBand } from "./contracts.js";
+import { PERMISSION_ALIASES } from "./roles.js";
+
+export const DEFAULT_OPTIONS = {
+  schemaVersion: 1, enabled: true,
+  assessment: { mode: "model" },
+  generation: { providerId: "free-llm", lanes: {} },
+};
+
+export const MANAGED_AGENTS = {
+  "fl-coordinator": {
+    description: "Managed orchestration entry: any message starts a run; /fl-resume continues one", steps: 6, mode: "primary",
+    prompt: "On ANY user message call fl_orchestrate exactly once, immediately, with op=start. Use op=resume only when the message is a /fl-resume command envelope. The tool reads the task, mode flags and run ID from the user's own message; never pass them as arguments. Report the tool result accurately, in the language the user used in their message; code, comments and artifacts remain in English by default. Do not perform the task yourself. Never ask for, switch to, or recommend a paid or different model; model choice belongs to the orchestrator and the user. If the task needs something you cannot do with your tools or context (such as images, a larger context, or a missing capability), state that as a fact in your result and stop without working around it. Never approve or answer permission prompts on the user's behalf. Call the orchestration tool exactly once as instructed and never pass an approval, consent or nonce as a tool argument; approvals come only from the user's own `/fl-resume` message. When the tool report says AWAITING_ANSWER, call the native `question` tool exactly once with the JSON `questions` array that the report lists (unchanged), then call fl_orchestrate once with op=\"answer\" and the runId from the report. Never pass the answers as tool arguments: the plugin reads them from the question tool result. If the question was dismissed, tell the user they can answer by typing a plain message. An answer never approves or denies anything paid.",
+    tools: { fl_orchestrate: true, question: true, read: false, bash: false, task: false, write: false, edit: false, apply_patch: false },
+  },
+  "fl-planner": {
+    description: "Managed planning and research", steps: 8, mode: "subagent",
+    permission: { edit: "deny", bash: "deny", task: "deny" },
+    tools: { write: false, edit: false, apply_patch: false, bash: false, task: false, fl_orchestrate: false },
+  },
+  "fl-implementer": {
+    description: "Managed implementation with native OpenCode permissions", steps: 16, mode: "subagent",
+    permission: { task: "deny" }, tools: { task: false, fl_orchestrate: false },
+  },
+  "fl-reviewer": {
+    description: "Managed verification and independent review", steps: 12, mode: "subagent",
+    permission: { bash: "ask", edit: "deny", task: "deny" },
+    tools: { write: false, edit: false, apply_patch: false, task: false, fl_orchestrate: false },
+  },
+};
+
+export const MANAGED_COMMANDS = {
+  "fl-run": { description: "Run a managed task (read-only by default; --read is accepted); use --write to edit project files, --dry to only show the plan (stages, candidate lanes, consent points, limits) without running anything", agent: "fl-coordinator",
+    template: "[FL-ORCHESTRATE v1\nop=run\nargs={{args}}\n]" },
+  "fl-resume": { description: "Recover or continue a managed run in this chat. Use /fl-resume <run-id> approve <nonce> or deny <nonce> to answer a paid-escalation request (the nonce is in the run report)", agent: "fl-coordinator",
+    template: "[FL-ORCHESTRATE v1\nop=resume\nrun={{args}}\n]" },
+};
+
+// The coordinator only forwards the user's message to fl_orchestrate, so it must run on a GUARANTEED-FREE lane (its own
+// tokens are outside every paid limit). Default: `plan-free` when the capability snapshot lists it, else the first card
+// whose band is free and that supports tool calls; without a snapshot the conventional name `plan-free`.
+export function defaultCoordinatorLane(snapshot) {
+  const cards = snapshot && typeof snapshot.lanes === "object" && snapshot.lanes ? snapshot.lanes : null;
+  if (!cards || Object.hasOwn(cards, "plan-free")) return "plan-free";
+  for (const [name, card] of Object.entries(cards)) {
+    if (laneBand(card) === "free" && card?.toolCall === true) return name;
+  }
+  return "plan-free";
+}
+
+// OpenCode 2.x has no `config` hook; agents live in the core registry and are edited through `ctx.agent.transform`.
+// This maps a MANAGED_AGENTS entry to the 2.x Agent.Info fields the plugin owns (prompt -> system, tools/permission ->
+// permissions rules). Model/temperature/other fields of an existing agent are left as the user set them.
+export function v2AgentFields(managed) {
+  const rules = [];
+  for (const [tool, enabled] of Object.entries(managed.tools ?? {})) if (enabled === false) rules.push({ action: tool, resource: "*", effect: "deny" });
+  // The coordinator needs the native `question` tool to put the run's questions to the user; it is the one tool granted explicitly.
+  if (managed.tools?.question === true) rules.push({ action: "question", resource: "*", effect: "allow" });
+  for (const [action, effect] of Object.entries(managed.permission ?? {})) if (typeof effect === "string") rules.push({ action, resource: "*", effect });
+  // 2.x names the shell/subagent/patch permissions differently: emit the 2.x name right after each 1.x one.
+  const aliased = rules.flatMap((rule) => (Object.hasOwn(PERMISSION_ALIASES, rule.action) ? [rule, { ...rule, action: PERMISSION_ALIASES[rule.action] }] : [rule]));
+  rules.splice(0, rules.length, ...aliased);
+  return { description: managed.description, mode: managed.mode, steps: managed.steps, system: managed.prompt, permissions: rules };
+}
+
+// Returns the names of the managed agents that are NOT in the transform editor (NOT proof they are absent: config-defined agents are applied after the transforms, see registryAgentList): the plugin cannot create them there (2.x needs a
+// model), so a missing one is a setup error the caller reports (missingAgentsMessage) instead of failing later.
+export function applyManagedAgentsV2(editor) {
+  const missing = [];
+  for (const [name, managed] of Object.entries(MANAGED_AGENTS)) {
+    if (!editor.get(name)) { missing.push(name); continue; }
+    const fields = v2AgentFields(managed);
+    editor.update(name, (agent) => {
+      for (const [key, value] of Object.entries(fields)) {
+        if (key === "permissions") continue;
+        if (value === undefined) delete agent[key]; else agent[key] = value;
+      }
+      // Appended, not replaced: the agent's own and the host's base rules stay, and the plugin's narrowing rules come
+      // last (the last matching rule wins), so a managed agent is never given more than its existing rules allow.
+      const existing = Array.isArray(agent.permissions) ? agent.permissions : [];
+      // The one grant (`question` for the coordinator) is not added over the user's own deny of that action.
+      const denied = new Set(existing.filter((r) => r?.effect === "deny").map((r) => r.action));
+      agent.permissions = [...existing, ...fields.permissions.filter((r) => r.effect !== "allow" || !denied.has(r.action))];
+    });
+  }
+  return missing;
+}
+
+// What to tell the user (log + the tool result) when managed agents are missing from the 2.x registry.
+export function missingAgentsMessage(missing, providerId = DEFAULT_OPTIONS.generation.providerId, snapshot = null) {
+  const model = `${providerId || DEFAULT_OPTIONS.generation.providerId}/${defaultCoordinatorLane(snapshot)}`;
+  const snippet = JSON.stringify({ agent: Object.fromEntries(missing.map((name) => [name, { model }])) });
+  return `FL-ORCHESTRATE AGENTS_MISSING: the managed agent(s) ${missing.join(", ")} are not registered in OpenCode 2.x, and a plugin cannot create an agent there (it needs a model). Add ${snippet} to opencode.jsonc (any free lane works as the model; the plugin then owns the prompt, tools and permissions) and restart OpenCode. No run was started.`;
+}
+
+// The FINAL registry (what ctx.agent.list() returns at run time) is the only place the config-defined agents are visible:
+// the transform editor of ctx.agent.transform runs on a registry without them and the config is applied after it. So
+// existence is judged on this list, never on the editor. A list that cannot be read (API missing or failing) is null.
+export function registryAgentList(result) {
+  const list = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : null;
+  return list ? list.filter((agent) => agent && typeof agent.id === "string") : null;
+}
+
+export function missingManagedAgents(list) {
+  if (!Array.isArray(list)) return [];
+  const ids = new Set(list.map((agent) => agent.id));
+  return Object.keys(MANAGED_AGENTS).filter((name) => !ids.has(name));
+}
+
+// Fields of a registry agent that differ from MANAGED_AGENTS (prompt, mode, steps, tool/permission denials). A config-defined
+// agent overrides the plugin's transform edits on 2.x, so a stale copy in opencode.jsonc is what actually runs.
+export function staleAgentFields(agent, managed) {
+  if (!agent || !managed) return [];
+  const fields = v2AgentFields(managed);
+  const stale = [];
+  if (agent.system !== fields.system) stale.push("prompt");
+  if (agent.mode !== fields.mode) stale.push("mode");
+  if (agent.steps !== fields.steps) stale.push("steps");
+  const rules = Array.isArray(agent.permissions) ? agent.permissions : [];
+  // A 1.x name and its 2.x alias are the same permission (OpenCode may have normalized a config-defined agent either way).
+  const same = (action) => {
+    const names = new Set([action, PERMISSION_ALIASES[action]]);
+    for (const [legacy, current] of Object.entries(PERMISSION_ALIASES)) if (current === action) names.add(legacy);
+    return names;
+  };
+  const last = (action) => { const names = same(action); return rules.filter((r) => names.has(r?.action) && r?.resource === "*").at(-1)?.effect; };
+  const wrong = new Set();
+  for (const rule of fields.permissions) if (rule.effect !== "allow" && last(rule.action) !== rule.effect) wrong.add(rule.action);
+  if (wrong.size) stale.push(`tools/permission (${[...wrong].join(", ")})`);
+  return stale;
+}
+
+export function staleManagedAgents(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const agent of list) {
+    const managed = MANAGED_AGENTS[agent.id];
+    const fields = managed ? staleAgentFields(agent, managed) : [];
+    if (fields.length) out.push({ name: agent.id, fields });
+  }
+  return out;
+}
+
+export function staleAgentsMessage(stale) {
+  const names = stale.map((s) => `${s.name} [${s.fields.join("; ")}]`).join(", ");
+  return `FL-ORCHESTRATE AGENTS_STALE: on OpenCode 2.x the fl-* agents defined in opencode.jsonc override the plugin, so these run with an outdated definition: ${names}. The run still works (the fl_orchestrate tool call is instructed by the tool itself) but the stale prompt/tool settings are used. Fix: in opencode.jsonc replace the prompt, mode, steps and tools/permission of these agents with the current MANAGED_AGENTS values (keep your own model and temperature), or delete the agent entries except model/temperature, and restart OpenCode.`;
+}
+
+// A command template with {{args}} filled. A leading "/<name>" typed with the arguments is dropped.
+export function expandCommandTemplate(name, text) {
+  const managed = MANAGED_COMMANDS[name];
+  if (!managed) return null;
+  const args = String(text ?? "").replace(new RegExp("^ */" + name + "( +|$)"), "");
+  return managed.template.replaceAll("{{args}}", args);
+}

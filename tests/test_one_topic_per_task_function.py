@@ -205,7 +205,7 @@ def test_a_reviewers_lineage_is_in_its_record_before_the_canvas_creates_it(rooms
         return {"id": body["conversation_id"]}
     router.routes["oh_post:/conversations"] = create
     conv = b.start_conversation("REVIEW", title="r", force=True, needs_claim=False, no_topic=True, of="pred-1")
-    assert seen["row"] == {"task_of": "pred-1", "task": "t-rev"}      # the reviewer carries the task it serves
+    assert seen["row"] == {"task_of": "pred-1", "task": "t-rev", "key_stamp": 1}      # the reviewer carries the task it serves (and the key stamp, round 7)
     assert b.conv_target(conv["id"]) == (CHAT, 777) and made == []
 
 

@@ -1,8 +1,9 @@
 ---
 id: rig-panel-2026-11-08-the-owner-opens-a-demo-of-any-branch-from-the-panel
+severity: critical
+priority: P0
 project: free-llm-studio
 status: proposed
-severity: moderate
 source: owner-report
 estimate_h: 4
 files: devtools-stacks/rig-core/rigcore/panel/pageactions.py, devtools-stacks/review-panel/pages/now.html, tests/test_panel_branch_demo_2026_11_08.py

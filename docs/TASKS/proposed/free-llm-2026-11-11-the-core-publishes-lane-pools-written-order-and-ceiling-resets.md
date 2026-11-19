@@ -48,3 +48,27 @@ are fixed here first so both halves can ship apart. Every document is additive (
 - One reading of the owner's paid switch: `lane_policy.paid_accounts(pol)` (and `paid_switches(pol)`, the map) - right for a policy that holds only
   `lanes:` (the live one has no `paid:` block) as for a normalised one; every core reader calls it (ratchet in `tests/lane-pools-published.py`).
 - C10 follow-up (`free-llm-2026-11-10-drop-the-legacy-route-reads-of-the-three-stores`).
+
+## Core half done (core 7a3e88c, installed 939ef2d8, 2026-11-11)
+
+- Shipped: core main 8b9f6f0..7a3e88c (pinned in rig 939ef2d8), `CORE_PIN` on 104 7a3e88c. `lead` is `paid: any` also under the live policy's old
+  `paid_tiers` (they never named it; `lane_roles._legacy`); the planner's config goldens did not change, guard.json's did (the new keys).
+- Live on 104 and in the rig's mirror (CT 109 `/mnt/mega/free-llm-studio/devtools-stacks/litellm/`) after one planner write: guard.json `lane_roles.pools`
+  (14 pools) and `lane_order` (77 lanes); usage.json `lead.queue` now `opencode-go` (place 1, the written head `openai/kimi-k3.1-pro`) ... `github_copilot`
+  (place 5) where it listed `github_copilot` first; providers-state.json `providers.vercel.money_ceiling` = `{usd 0.15, resets_at, reset_label "00:00 UTC", day_zone null}`.
+- `lane_order` is written by the full planner write (`model-plan --apply --write`) only, not by `--adapt` (timeouts): measured 2026-11-11 the full write
+  had last run 8 h before; the order between two full writes is the last one's.
+- Left for the rig agent: the readers (rigcore `laneroles`, panel `allmodels.status_of` / providers card, usage.json queue on the panel). The rig's own
+  `room_plan` (strong, reasoning) and the Telegram `menu` list have no core pool: they are rig purposes; `panel_main` is `loop` + `client`.
+
+## Core half done (core 7a3e88c, installed 939ef2d8, 2026-11-11)
+
+- Shipped: core main 8b9f6f0..7a3e88c (pinned in rig 939ef2d8), `CORE_PIN` on 104 7a3e88c. `lead` is `paid: any` also under the live policy's old
+  `paid_tiers` (they never named it; `lane_roles._legacy`); the planner's config goldens did not change, guard.json's did (the new keys).
+- Live on 104 and in the rig's mirror (CT 109 `/mnt/mega/free-llm-studio/devtools-stacks/litellm/`) after one planner write: guard.json `lane_roles.pools`
+  (14 pools) and `lane_order` (77 lanes); usage.json `lead.queue` now `opencode-go` (place 1, the written head `openai/kimi-k3.1-pro`) ... `github_copilot`
+  (place 5) where it listed `github_copilot` first; providers-state.json `providers.vercel.money_ceiling` = `{usd 0.15, resets_at, reset_label "00:00 UTC", day_zone null}`.
+- `lane_order` is written by the full planner write (`model-plan --apply --write`) only, not by `--adapt` (timeouts): measured 2026-11-11 the full write
+  had last run 8 h before; the order between two full writes is the last one's.
+- Left for the rig agent: the readers (rigcore `laneroles`, panel `allmodels.status_of` / providers card, the panel's queue). The rig's own `room_plan`
+  (strong, reasoning) and the Telegram `menu` list have no core pool: they are rig purposes; `panel_main` is `loop` + `client`.

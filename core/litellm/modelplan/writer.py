@@ -604,6 +604,31 @@ def alias_stale_links(cfg, plan):
     settings["model_group_alias"] = aliases
     return added, removed
 _CHAIN_LINK = re.compile(r"-fb\d+$")                # a chain link (`code-fb8`): it keeps its own rows
+def task_analysis_alias(cfg):
+    """The door of the Task Analysis Engine: `model_group_alias[task-analysis] = fast`, written
+    by the planner the same way `lane` and the `claude-*` names sit in the config (a name that
+    resolves to a lane, never a lane of its own - it takes no head, no measurement, no rating).
+
+    It is written only when the target lane is in the plan: an alias to a name that has no
+    deployment answers `Invalid model name` to a bare task string, and `fast` is the lane the
+    engine degrades to when the callback is absent, so it must be a lane the gateway serves.
+    A lane that was a real `model_list` group of the same name in an older config is not
+    shadowed: a real group wins over an alias on this LiteLLM (see `alias_stale_links`).
+    Returns the sentence to say, or None when nothing changed."""
+    names = {str(item.get("model_name")) for item in (cfg.get("model_list") or [])}
+    alias, lane = _settings.TASK_ANALYSIS_ALIAS, _settings.TASK_ANALYSIS_LANE
+    if lane not in names:
+        return None                                    # the target is not planned: no door this run
+    if alias in names:
+        return None                                    # a real group owns the name: never shadow it
+    settings = cfg.setdefault("router_settings", {})
+    aliases = settings.get("model_group_alias") or {}
+    if aliases.get(alias) == lane:
+        return None
+    aliases[alias] = lane
+    settings["model_group_alias"] = aliases
+    return "   the alias `%s` resolves to `%s`: the Task Analysis Engine's door (its callback " \
+           "answers it; without the callback it is a cheap `%s` completion)" % (alias, lane, lane)
 def alias_fallbacks(cfg):
     """`{alias: <its target lane's chain>}` for every client alias (`lane`, `claude-opus-5`): the router resolves an alias for the deployment pick but
     looks the fallbacks up under the name the client SENT, so an alias with no row of its own is refused at the first 429 of the lane's head

@@ -263,7 +263,10 @@ json_parses() {   # <local file>
 }
 # `route-verdicts.json` (rig-model-2026-10-13: first-round review verdicts per author route, shadow demotion marks) rides along; the planner
 # may read its `demote` lists (route keys per stratum) only once `mode` is `enforce`; today it is `shadow` and nothing reads it.
-for f in model-outcomes.json room-window.json route-verdicts.json; do
+# `plan-ask.json` (F5, the lane auto-react: the autodispatch tick's sustained-hold ask, PLAN-fl-orchestrate-integration.md) rides along too:
+# the gateway's own watcher (lane-plan-ask, a 10-min timer) turns a fresh, unseen id into a plan run. A missing or stale source is not an
+# error here - the watcher judges its own `written`; one older than its validity never runs at all.
+for f in model-outcomes.json room-window.json route-verdicts.json plan-ask.json; do
   T=$(mktemp)
   if ! pct pull "$DST_CT" "/var/lib/review-server/$f" "$T" >/dev/null 2>&1; then
     echo "  ($f not on $DST_CT yet - $SRC_CT keeps its last copy)"

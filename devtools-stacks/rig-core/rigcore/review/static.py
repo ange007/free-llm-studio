@@ -390,6 +390,8 @@ def build_review_bundle(cid, row=None, recheck=None):
     task_text = _bundle_task_file_text(cid, projects)
     if task_text:
         parts.append("## Task\n" + task_text)
+        if _brief.read_only_note(task_text):                 # a read-only task: the reviewer reads the report, not code (`gate.readonly`)
+            parts.append("## Read-only task\n" + _brief.read_only_note(task_text))
     diff_text, touched = ("", [])
     if recheck:
         # a re-review: the previous findings and only what changed since the head they were made on

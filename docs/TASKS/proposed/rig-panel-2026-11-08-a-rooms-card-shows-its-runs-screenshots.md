@@ -1,8 +1,9 @@
 ---
 id: rig-panel-2026-11-08-a-rooms-card-shows-its-runs-screenshots
+severity: critical
+priority: P0
 project: free-llm-studio
 status: proposed
-severity: moderate
 source: owner-report
 estimate_h: 4
 depends_on: rig-apphost-2026-11-08-a-red-runs-screenshots-are-kept-with-the-run

@@ -54,6 +54,11 @@ much more constrained than the head it replaces that model may be). The shipped 
 escalates to) from `code`. The lane's speed bound wins over keeping it apart: the rule picks only among models that may lead by the lane's head rules, its head bound
 included, so where every other model of the band is over the bound the lane takes the same model as the lane it is kept apart from, and the plan says so.
 `roles: {review: {weights: null, apart_from: []}}` puts the review lane back to the work lanes' scoring.
+Every `external` role (`code`, `review`, `reasoning`, `plan`, `strong`, `fast`, `bulk`) has a derived `<lane>-free` variant for an external agent's key (see [tiers.md](tiers.md)):
+`strict_free` (only rows of price class `free`), no rooms, the base lane's tier. `roles: {code-free: {disabled: true}}` is the one opt-out; the other fields written under a
+variant's name are laid over it. `paid_variants: [code, review]` (a list of lane names, absent by default) adds `<lane>-paid` for those lanes: `paid: only` (rows of a class other than
+`free` and nothing else), paid by design, no rooms. A legacy key (`paid_tiers`, `paid_fallback_only`, `require_tool_calls`, ...) never creates or changes a variant. `paid: only` may
+also be written in `roles:`.
 A provider the `capacity:` block does not name plans at the requests a day its registry entry declares (`limits.our_day`, else `limits.day`), not at 0.
 `callers:` overrides the behaviour of a caller class (`litellm/caller_classes.py`: `agent`, `service`, `client`, `other`) with the fields `sticky` (true | false: kept on the link that holds its prompt
 cache), `wait` (`chain`, a number of seconds, or 0 for never: how long a request that found its lane out of quota may sleep for a link's return) and `price` (`lane` | `client`):
@@ -74,7 +79,8 @@ spend per subscription account.
 
 ## What a lane is asking for
 
-Under `tiers:`, one block per lane. Three keys are read:
+Under `tiers:`, one block per lane. The opt-in lane `vision` (only models whose row states image input; see [tiers.md](tiers.md)) exists only
+when `tiers:` holds a `vision` block, and `model-plan` refuses to write it over a `vision` group you wrote yourself. Three keys are read:
 
 | key | meaning |
 |---|---|
@@ -308,7 +314,7 @@ box, and a step on such a route is as slow as its raw p95 says. `timebox` still 
 it always did, so a route admitted on the first-token share can lead a lane whose real step is longer than the box. Two follow-ups are proposed,
 neither is built:
 
-* **A stall rule needs inter-chunk gaps logged first.** Cutting a stream that is alive but slow needs a number the gateway does not record today: the
+* **A stall rule needs inter-chunk gaps logged first** (measurement now built: `stream_deadline` stamps `stream_first_chunk_s`, `stream_first_answer_s`, `stream_gap_max_s`, `stream_gaps_30`, `stream_gaps_60`, `stream_chunks`, `stream_answered` on `spend_logs_metadata`; it cuts nothing and no rule exists yet). Cutting a stream that is alive but slow needs a number the gateway does not record today: the
   longest gap between two chunks of a streamed answer, and the tokens per second after the first. Until `spend_logs_metadata` carries them (a
   `stream_deadline` stamp per request would do), any cut for a stalled stream is a guess; do not add one from total seconds, which cannot tell a
   stall from a long generation.

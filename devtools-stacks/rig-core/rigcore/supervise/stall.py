@@ -157,16 +157,21 @@ def stuck_recover(key, chat_id, thread, cid, loop, idle):
     if len(kept) == 1:
         # the advice was already given and did not take: treat it as the model, not the wording
         pinned = _records.binding_tier(key)
-        moved = ""
+        moved, switched = "", False
         if pinned:
             moved = "рівень закріплений (%s), лишаю його" % pinned
         else:
             before = _room.conversation_model(cid)
             target = _lanes.next_rung(before)
-            if target:
+            held = _lanes.paid_switch_hold(cid, target) if target else ""
+            if held:                                              # the next rung may be a paid lane: the run's budget decides first; the room stays where it is
+                moved = _i18n.t("lanes.escalation_held", lane=target, held=held)
+                _common.log("stuck escalate:", "%s: %s" % (str(cid)[:8], moved))
+            elif target:
                 try:
                     r = _dispatch.switch_profile(cid, target)
                     moved = "перемкнув на **%s**" % str((r or {}).get("model") or target).split("/")[-1]
+                    switched = True
                     if before:
                         with _state.LOCK:
                             _state.STATE.setdefault("escalations", {})[key] = before
@@ -174,7 +179,8 @@ def stuck_recover(key, chat_id, thread, cid, loop, idle):
                 except Exception as e:
                     _common.log("stuck escalate:", str(e)[:140])
                     moved = "перемкнути не вдалось (%s)" % str(e)[:80]
-        if not _room.inject(key, cid, loop_advice(evidence) + _i18n.tr("loop_model_switched")):
+        # "the model was switched" only when it was: a move the budget held, a pinned lane or a failed switch leaves the room on the same model
+        if not _room.inject(key, cid, loop_advice(evidence) + (_i18n.tr("loop_model_switched") if switched else "")):
             return _common.NL + "Спроба 2: %s; підказку відкладено - цього циклу кімнаті вже щось сказано." % moved
         _nudges.record_nudge(key, kept)
         return _common.NL + "Спроба 2: %s і попросив продовжити." % moved

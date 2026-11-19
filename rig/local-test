@@ -1,0 +1,163 @@
+#!/bin/bash
+# rig/local-test <slot> <test files | pytest args | --affected | --full> - the rig python suite on THIS laptop, capped, for when the
+# CT 109 seats are busy with the rooms (owner 2026-11-11). The caps are the whole point: uncapped local pytest grew python to 14 GB and
+# killed WSL three times (2026-09-30).
+#   rig/local-test mytask tests/test_foo.py ...   narrow: -n 1 (`--workers 2` for two), 15 min overall
+#   rig/local-test mytask --affected              testmon selection against CT 109's newest baseline (fetched over ssh), -n 2, 30 min
+#   rig/local-test mytask --full                  the whole suite, -n 2, 45 min (the operator's; the server is the place for it)
+# Refused, "server only": tier 3 / Playwright / node / e2e, --baseline, --coverage, --panel-smoke (rig/slot-test on CT 109).
+# Runs only inside WSL, tests a snapshot of your working tree (a detached worktree under ~/.cache/rig-local-test/slots, never the
+# MEGA tree; nothing is written into the repo), in its own venv (~/.cache/rig-local-test/venv, Python 3.13, rig/local-test-requirements.txt).
+# Parity with CT 109 (so the same files give the same result): the tests run as (user-namespace) root via `unshare -Ur`, with the host modules CT 109
+# keeps in /usr/local/lib (filestore, envfile, rigconf, secretmask, slotenv: a .pth in the venv -> ~/.cache/rig-local-test/usr-local-lib/dist-packages, refreshed from the
+# snapshot each run), LF checkouts, and a git config like the CT's (safe.directory=*, no user, no autocrlf). Caps: one systemd user scope (MemoryMax 4G, no swap, CPUQuota 800%, TasksMax 512) at nice 10 / ionice idle; pytest-timeout 300 s per
+# test; one overall deadline; ONE local run at a time (flock). A watchdog stops ONLY this run's scope when it prints nothing for 5 min or
+# its memory (cgroup memory.current without file cache) passes 3.5 GB, and says why. Output: pt.py's report, then peak memory and wall time.
+set -o pipefail
+guard_flag=; [ "${1:-}" = --from-synced-tree ] && { guard_flag=--from-synced-tree; shift; }
+here=$(dirname "$0")
+bash "$here/guard-committed" "$0" $guard_flag "$here/local_test.py" "$here/local-test-requirements.txt" "$here/pt.py" "$here/rig_testmon_compat.py" || exit 2
+slot=${1:?usage: rig/local-test <slot> <test files | pytest args | --affected | --full>}; shift
+case $slot in *[!a-z0-9-]*) echo "slot: lowercase letters, digits and - only"; exit 2;; esac
+[ $# -eq 0 ] && { echo "usage: rig/local-test $slot <test files | pytest args | --affected | --full>   (the full suite is asked for by name)"; exit 2; }
+
+# ---- refuse what is the server's
+for a in "$@"; do
+  case $a in
+    --tier3|--panel-smoke|--baseline|--coverage|*tier3*|*e2e*|*playwright*|*.spec.*|*node_modules*|*.js|*.mjs|*.ts|node|npm|npx|vitest|jest|cypress)
+      echo "REFUSED (local-test): '$a' - browser/node/e2e/baseline/coverage runs are server only: rig/slot-test $slot ..."; exit 2;;
+  esac
+done
+# ---- WSL only
+if ! grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null || [ -z "${WSL_DISTRO_NAME:-}" ]; then
+  echo "REFUSED (local-test): runs inside WSL only (this is not a WSL shell). From Windows: wsl -d Ubuntu-24.04 -- rig/local-test ..."; exit 2
+fi
+for c in systemd-run systemctl flock ionice nice timeout git; do command -v $c >/dev/null || { echo "REFUSED (local-test): $c missing"; exit 2; }; done
+uv=${UV:-$(command -v uv || echo "$HOME/.local/bin/uv")}; [ -x "$uv" ] || { echo "REFUSED (local-test): uv not found (expected ~/.local/bin/uv)"; exit 2; }
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+[ -S "$XDG_RUNTIME_DIR/systemd/private" ] || systemctl --user is-system-running >/dev/null 2>&1 || {
+  echo "REFUSED (local-test): no systemd user manager, so no memory cap is possible. Fix once, from Windows: wsl -u root -- loginctl enable-linger $(id -un)"; exit 2; }
+ctl() { systemctl --user "$@"; }
+
+cache=${RIG_LOCAL_CACHE:-$HOME/.cache/rig-local-test}; export RIG_LOCAL_CACHE=$cache
+mkdir -p "$cache"/{slots,tmp,bases,run}
+host=${RIG_HOST:-root@192.168.1.152}; ssh=${RIG_SHIP_SSH:-ssh}
+
+# ---- one local run at a time
+exec 9>"$cache/lock"
+flock -n 9 || { echo "REFUSED (local-test): another local run holds the lock ($(cat "$cache/lock.slot" 2>/dev/null)); one at a time"; exit 2; }
+echo "$slot $(date +%H:%M:%S)" > "$cache/lock.slot"
+
+# ---- the venv: rebuilt when the requirements (or the python) change
+venv=$cache/venv; req=$here/local-test-requirements.txt
+want=$(cat "$req" | sha256sum | cut -c1-16)-py3.13
+if [ "$(cat "$venv/.stamp" 2>/dev/null)" != "$want" ]; then
+  echo "building the local test venv (uv, Python 3.13) ..."; b0=$(date +%s)
+  rm -rf "$venv"
+  "$uv" venv -q --python 3.13 "$venv" && "$uv" pip install -q --python "$venv/bin/python" -r "$req" || { echo "venv build failed"; rm -rf "$venv"; exit 2; }
+  echo "$want" > "$venv/.stamp"; echo "venv built in $(( $(date +%s) - b0 )) s"
+fi
+
+# testmon needs the patch for files without an extension (pt-install.sh puts the same file in CT 109's venv)
+site=$("$venv/bin/python" -c 'import sysconfig;print(sysconfig.get_paths()["purelib"])')
+cmp -s "$here/rig_testmon_compat.py" "$site/rig_testmon_compat.py" || cp "$here/rig_testmon_compat.py" "$site/rig_testmon_compat.py"
+
+# ---- 1. the commit to test: HEAD, or a snapshot of the working tree when dirty (never on your branch)
+ref=refs/rig-test/local-$slot; idx=; d=$cache/slots/$slot; unit=rig-local-test-$slot-$$.scope; run=$cache/run/$slot
+wd=
+cleanup() {
+  [ -n "$wd" ] && kill -9 "$wd" 2>/dev/null
+  ctl stop "$unit" >/dev/null 2>&1   # nothing of this run outlives it
+  git worktree remove --force "$d" >/dev/null 2>&1; rm -rf "$d" "$cache/tmp/$slot"; git worktree prune 2>/dev/null
+  git update-ref -d "$ref" 2>/dev/null; [ -n "$idx" ] && rm -f "$idx"
+}
+trap cleanup EXIT; trap 'exit 130' INT TERM
+if [ -n "$(git status --porcelain)" ]; then
+  idx=$(mktemp "${TMPDIR:-/tmp}/local-index-XXXXXX")
+  cp "$(git rev-parse --git-path index)" "$idx" || exit 2
+  sha=$(GIT_INDEX_FILE=$idx git add -A && tree=$(GIT_INDEX_FILE=$idx git write-tree) && git -c user.name=local-test -c user.email=local-test@localhost commit-tree "$tree" -p HEAD -m "local-test snapshot of the working tree") || { echo "snapshot failed"; exit 2; }
+  echo "note: testing a snapshot of the working tree (uncommitted changes included)"
+else
+  sha=$(git rev-parse HEAD) || exit 2
+fi
+git update-ref "$ref" "$sha" || exit 2
+git worktree remove --force "$d" >/dev/null 2>&1; rm -rf "$d"; git worktree prune
+git -c core.autocrlf=false -c core.eol=lf worktree add -q --detach -f "$d" "$sha" || { echo "worktree failed"; exit 2; }
+
+# the host modules CT 109 imports from /usr/local/lib (rig-lib.pth there); same files as there, taken from this snapshot
+hostlib=$cache/usr-local-lib/dist-packages   # named like a site dir: tests that drop /usr/local/lib and every "packages" path from sys.path then drop this too
+mkdir -p "$hostlib" "$cache/home"
+for m in core/lib/filestore.py core/lib/envfile.py devtools-stacks/host-scripts/rigconf.py devtools-stacks/rig-core/rigcore/common/secretmask.py devtools-stacks/app-host-scripts/slotenv.py; do
+  [ -f "$d/$m" ] && cp -f "$d/$m" "$hostlib/$(basename "$m")"
+done
+echo "$hostlib" > "$site/rig-lib.pth"
+# git as on CT 109: no identity, any directory safe, no autocrlf
+printf '[safe]
+	directory = *
+' > "$cache/gitconfig"
+
+# ---- 2. --affected wants CT 109's newest testmon baselines (same files pt.py keeps there); no route, no --affected
+case " $* " in *" --affected "*)
+  names=$("$ssh" -o BatchMode=yes -o ConnectTimeout=10 "$host" "pct exec 109 -- bash -c 'cd /var/lib/rig-test-base && ls -t *.testmondata | head -2; ls -t *.failed | head -3'" 2>/dev/null)
+  [ -n "$names" ] || { echo "REFUSED (local-test): --affected needs CT 109's testmon baseline and the ssh route to it ($host) is not answering. Run narrow files, or rig/slot-test."; exit 2; }
+  for f in $names; do
+    [ -s "$cache/bases/$f" ] && continue   # named by commit: immutable
+    "$ssh" -o BatchMode=yes "$host" "pct exec 109 -- cat /var/lib/rig-test-base/$f" > "$cache/bases/$f.tmp" && mv "$cache/bases/$f.tmp" "$cache/bases/$f" || { rm -f "$cache/bases/$f.tmp"; echo "baseline fetch failed ($f)"; exit 2; }
+  done
+  # keep the newest of each kind a few; the rest go
+  ( cd "$cache/bases" && ls -t *.testmondata 2>/dev/null | tail -n +3 | xargs -r rm -f; ls -t *.failed 2>/dev/null | tail -n +6 | xargs -r rm -f ) ;;
+esac
+
+# ---- 3. the capped run + the watchdog
+case " $* " in *" --affected "*) limit=1800;; *" --full "*) limit=2700;; *) limit=900;; esac
+out=$cache/run/$slot.out; log=$cache/run/$slot.log; state=$cache/run/$slot.state
+rm -f "$out" "$log" "$state" "$state.rc"; : > "$out"; mkdir -p "$cache/tmp/$slot"
+mem_free() { LC_ALL=C free -m | awk '/^Mem:/{print $3" MB used, "$7" MB available"}'; }
+echo "free before: $(mem_free)"
+main=$$
+watchdog() {   # polls its own scope only; never kills by name. Deaf to TERM/INT/HUP (a `timeout` signals the whole process group): it is the
+               # reaper too, and stops the scope when the main shell is gone
+  trap '' TERM INT HUP
+  local peak=0 cg cur file wset last now t0 why= oom=0
+  t0=$(date +%s); last=$t0
+  while :; do
+    sleep 0.5
+    kill -0 "$main" 2>/dev/null || { ctl stop "$unit" >/dev/null 2>&1; break; }
+    cg=$(ctl show -p ControlGroup --value "$unit" 2>/dev/null); [ -n "$cg" ] || { [ $(( $(date +%s) - t0 )) -gt 20 ] && break; continue; }
+    [ -d "/sys/fs/cgroup$cg" ] || break
+    cur=$(cat "/sys/fs/cgroup$cg/memory.current" 2>/dev/null) || break
+    file=$(awk '$1=="active_file"||$1=="inactive_file"{s+=$2} END{print s+0}' "/sys/fs/cgroup$cg/memory.stat" 2>/dev/null)
+    wset=$(( (cur - file) / 1048576 )); [ "$wset" -gt "$peak" ] && peak=$wset
+    oom=$(awk '$1=="oom_kill"{print $2}' "/sys/fs/cgroup$cg/memory.events" 2>/dev/null || echo "$oom")
+    echo "peak_mb=$peak oom_kills=${oom:-0} reason=$why" > "$state"
+    now=$(date +%s)
+    for f in "$out" "$log"; do [ -e "$f" ] && { t=$(stat -c %Y "$f"); [ "$t" -gt "$last" ] && last=$t; }; done
+    if [ "$wset" -gt 3584 ]; then why="memory ${wset} MB passed the 3.5 GB watchdog limit"
+    elif [ $(( now - last )) -gt 300 ]; then why="no output for 5 min (hung?)"; fi
+    if [ -n "$why" ]; then
+      echo "peak_mb=$peak oom_kills=${oom:-0} reason=$why" > "$state"
+      echo "WATCHDOG: $why - stopping this run's scope $unit" | tee /dev/stderr
+      ctl stop "$unit" >/dev/null 2>&1 || ctl kill --signal=SIGKILL "$unit" >/dev/null 2>&1
+      break
+    fi
+  done
+}
+watchdog >> "$out" 2>&1 &
+wd=$!
+w0=$(date +%s)
+# the run is a background job and this shell `wait`s: a TERM/INT (timeout, Ctrl-C) then fires the trap at once and stops the scope; waiting on
+# a foreground pipeline would defer the trap until the run ended on its own
+( env TMPDIR="$cache/tmp/$slot" HOME="$cache/home" LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 GIT_CONFIG_GLOBAL="$cache/gitconfig" GIT_CONFIG_SYSTEM=/dev/null PATH="$venv/bin:$PATH" VIRTUAL_ENV="$venv" PYTHONDONTWRITEBYTECODE=1     systemd-run --user --scope --quiet --unit="${unit%.scope}" -p MemoryMax=4G -p MemorySwapMax=0 -p CPUQuota=800% -p TasksMax=512 --     nice -n 10 ionice -c3 timeout -k 20 $(( limit + 120 ))     unshare -Ur "$venv/bin/python" "$here/local_test.py" "$slot" "$sha" "$d" "$log" "$@" 2>&1 | tee -a "$out"
+  echo "${PIPESTATUS[0]}" > "$state.rc" ) &
+job=$!
+wait $job
+rc=$(cat "$state.rc" 2>/dev/null || echo 143)
+wall=$(( $(date +%s) - w0 ))
+kill -9 "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; wd=
+peak=$(sed -n 's/.*peak_mb=\([0-9]*\).*/\1/p' "$state" 2>/dev/null); oom=$(sed -n 's/.*oom_kills=\([0-9]*\).*/\1/p' "$state" 2>/dev/null)
+why=$(sed -n 's/.*reason=//p' "$state" 2>/dev/null)
+echo "--- local run [$slot]: exit $rc, wall ${wall}s, peak memory ${peak:-?} MB (cap 4096, watchdog 3584), oom kills ${oom:-0}"
+[ -n "$why" ] && echo "--- STOPPED BY THE WATCHDOG: $why"
+[ "${oom:-0}" -gt 0 ] 2>/dev/null && echo "--- the kernel's OOM killer fired inside the scope (MemoryMax 4G): a test allocated past the cap; only this scope was affected"
+sleep 3; echo "free after: $(mem_free)"
+exit "$rc"

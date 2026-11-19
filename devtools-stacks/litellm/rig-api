@@ -59,6 +59,12 @@ Request and response, in full:
     POST /spend-window                                  (the same token; the one spend library's narrow read, spend_window.serve)
     {"columns": [...], "since": epoch, "until": epoch | null, "key_alias": text | null}
     200 {"ok": true, "columns": [...], "rows": [[...], ...]}    400 bad request    503 the spend log could not be read
+
+    POST /task-assessment                               (the same token; forwards to this host's Task Assessment door, loopback only)
+    {"task": brief (up to 16 KiB of JSON), "mode": "heuristic"}
+    200 the door's analysis document, verbatim         400 over the route's 16 KiB bound
+    the door's stable error codes (400/401/403/413/415/429/503/504) pass through unmapped
+    503 {"error": {"code": "ASSESSMENT_UNAVAILABLE"}}   the door has no credential on this host, or did not answer
 """
 import hmac
 import io
@@ -70,7 +76,9 @@ import stat
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, "/usr/local/lib")
@@ -137,6 +145,25 @@ MAX_BODY = 2048
 # connections. Four is more concurrency than two providers and one panel can use.
 MAX_INFLIGHT = 4
 _inflight = threading.BoundedSemaphore(MAX_INFLIGHT)
+
+# `POST /task-assessment`: forward a bounded brief to the local Task Assessment door (`task-assessment-http`,
+# 127.0.0.1 only) and pass its answer - success or a stable error code - back to the caller unmapped. This is
+# the ONE inbound route that forwards to another local service: the caller's rig-api token is the door's only
+# guard (checked before anything else), and the door's own bearer is read from this host's token file and never
+# sent to the caller (it stays behind this socket). The door is on this host, so no new listening port opens.
+ASSESSMENT_DOOR_ROUTE = "/task-assessment"
+ASSESSMENT_DOOR_PATH = "/v1/task-assessment"
+ASSESSMENT_DOOR_URL_DEFAULT = "http://127.0.0.1:4100"
+# The door's own byte bound (its `DEFAULT_MAX_REQUEST_BYTES`). The global MAX_BODY above (2048) would refuse a
+# real brief, so this route checks ITS bound - still before the body is read, so an over-bound brief never
+# reaches the socket. Every other route keeps MAX_BODY.
+ASSESSMENT_MAX_BODY = 16 * 1024
+# The door's bearer, read from the gateway's own token file (the door's default path). Never leaves this host:
+# it is laid on the hop to 127.0.0.1 only. Overridable for a rig that keeps it elsewhere.
+ASSESSMENT_TOKEN_FILE = os.environ.get("RIG_API_ASSESSMENT_TOKEN_FILE", "/etc/litellm/assessment-token")
+# The client's bound on the forward. The door's own heuristic deadline (5 s) is shorter than this on purpose:
+# the door answers its 504 first, and a door that does not answer at all must never hold the caller's tick.
+ASSESSMENT_TIMEOUT_S = float(os.environ.get("RIG_API_ASSESSMENT_TIMEOUT_S", "8"))
 
 
 def log(message):
@@ -272,6 +299,82 @@ def bind_port():
         return DEFAULT_PORT
 
 
+# ------------------------------------------------------------------------------------- the assessment forward
+def assessment_door_url():
+    """The local door's address, the way every other value on this rig is read: the environment, then
+    /etc/rig.conf, then the loopback default. The door binds 127.0.0.1 only, so this never names another
+    host; a value that does is still honoured (the rig's own choice), but the default cannot drift off host."""
+    value = str(rigconf.get("ASSESSMENT_DOOR_URL", "") or "").strip()
+    return (value or ASSESSMENT_DOOR_URL_DEFAULT).rstrip("/")
+
+
+def assessment_bearer():
+    """The door's bearer, read from this host's token file. None when the file is missing or unreadable -
+    the route then answers 503, it does not open the door without its credential. The value is never
+    logged and never sent to the caller: it only rides the hop to the loopback door."""
+    try:
+        info = os.stat(ASSESSMENT_TOKEN_FILE)
+    except OSError:
+        return None
+    if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        log("task-assessment: %s is not private (%04o) - refusing to use it as the door's bearer"
+            % (ASSESSMENT_TOKEN_FILE, info.st_mode & 0o7777))
+        return None
+    try:
+        with io.open(ASSESSMENT_TOKEN_FILE, "rb") as handle:
+            value = handle.read().strip()
+    except OSError:
+        return None
+    return value.decode("utf-8", "replace") or None
+
+
+def _assessment_forward_body(body):
+    """`(bytes, None)`: the body to forward, or `(None, (status, payload))`: a stable refusal. Only the model-free
+    `heuristic` mode is served (I4: a tick's planning budget is one model call and the assessment is none): an
+    absent `mode` is `heuristic` (set here, so the door's own default never applies); `auto`, `llm` or anything
+    else is a 400 INVALID_REQUEST (the door's own stable code for a bad mode) and the door is not called. A body that
+    is not a JSON object is a 400 INVALID_REQUEST too, and so is one whose FORWARDED form (with the `mode` set here)
+    is over the door's `ASSESSMENT_MAX_BODY`: the bound is enforced on the bytes the door receives, not on the ones
+    that came in."""
+    try:
+        parsed = json.loads(body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        parsed = None
+    if not isinstance(parsed, dict):
+        return None, (400, {"ok": False, "served_by": "rig-api",
+                            "error": {"code": "INVALID_REQUEST", "message": "the body is not a JSON object"}})
+    mode = parsed.get("mode")
+    if mode is None:
+        parsed["mode"] = "heuristic"
+        forwarded = json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+        if len(forwarded) > ASSESSMENT_MAX_BODY:
+            return None, (400, {"ok": False, "served_by": "rig-api",
+                                "error": {"code": "INVALID_REQUEST",
+                                          "message": "the body is over %d bytes once the heuristic mode is set" % ASSESSMENT_MAX_BODY}})
+        return forwarded, None
+    if mode != "heuristic":
+        return None, (400, {"ok": False, "served_by": "rig-api",
+                            "error": {"code": "INVALID_REQUEST",
+                                      "message": "mode: this route serves only the heuristic mode"}})
+    return body, None
+
+
+def _assessment_passthrough(status, raw):
+    """`(status, payload)` of the door's answer as this route sends it: its JSON, unmapped, with its status. A
+    body that is not a JSON object (a misbehaving door, a truncated read, a proxy's HTML page) is not the door's
+    answer at all: it is a 503 ASSESSMENT_UNAVAILABLE whatever status came with it - a 200 with such a body
+    must never reach the caller as a success."""
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        payload = None
+    if isinstance(payload, dict):
+        return status, payload
+    return 503, {"ok": False, "served_by": "rig-api",
+                 "error": {"code": "ASSESSMENT_UNAVAILABLE",
+                           "message": "the assessment door did not answer in JSON"}}
+
+
 # ------------------------------------------------------------------------------------- the one route
 
 class Handler(BaseHTTPRequestHandler):
@@ -295,13 +398,19 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
-        if length < 0 or length > MAX_BODY:
+        # The path is read only to choose the body bound (never to answer): the assessment route carries a
+        # brief up to the door's 16 KiB, every other route stays at MAX_BODY. The bound is checked BEFORE the
+        # body is read, so an over-bound brief never reaches the socket. The ANSWER is still decided by auth
+        # (401) before the route is dispatched, so an unauthenticated caller is not told which routes exist.
+        route = urllib.parse.urlsplit(self.path).path
+        bound = ASSESSMENT_MAX_BODY if route == ASSESSMENT_DOOR_ROUTE else MAX_BODY
+        if length < 0 or length > bound:
             self.answer(400, {"ok": False, "error": "bad request"}, close=True)
             return
         body = self.rfile.read(length) if length else b""
 
-        # Authentication before anything else, including the path. An unauthenticated caller learns only
-        # that this host answers 401 - not which routes exist, not which providers are known.
+        # Authentication before anything else, including the route dispatch. An unauthenticated caller learns
+        # only that this host answers 401 - not which routes exist, not which providers are known.
         if not TOKEN.matches(self.headers.get(HEADER) or ""):
             # Logged without the offered value: writing it down is how a mistyped token ends up in a
             # journal, and a real one would end up there too.
@@ -309,9 +418,11 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(401, {"ok": False, "error": "unauthorized"})
             return
 
-        route = urllib.parse.urlsplit(self.path).path
         if route == "/spend-window":
             self._spend_window(body)
+            return
+        if route == ASSESSMENT_DOOR_ROUTE:
+            self._task_assessment(body)
             return
         if route != "/signin":
             log("404 path from %s" % self.client_address[0])
@@ -364,6 +475,54 @@ class Handler(BaseHTTPRequestHandler):
                 self.answer(503, {"ok": False, "error": "the spend log could not be read"})
                 return
             self.answer(*spend_window.serve(data))
+        finally:
+            _inflight.release()
+
+    def _task_assessment(self, body):
+        """`POST /task-assessment`: forward a bounded brief to the local Task Assessment door and pass its
+        answer - a document or a stable error code - back to the caller unmapped. The rig-api token was
+        checked already; the door's own bearer is read from this host's token file and never leaves it (it
+        only rides the hop to the loopback door). A door that does not answer (down, or over the client's
+        bound) is a 503 with its stable code - never a hang: the caller's tick must not be held by a local
+        service that is not there. Only the `heuristic` mode is forwarded (see `_assessment_forward_body`)."""
+        body, refusal = _assessment_forward_body(body)
+        if refusal is not None:
+            self.answer(*refusal)
+            return
+        if not _inflight.acquire(blocking=False):
+            self.answer(503, {"ok": False, "error": "busy"})
+            return
+        try:
+            bearer = assessment_bearer()
+            if not bearer:
+                # No credential is not a wrong credential: answered before any hop, so the door's state is
+                # not probeable and its address never reaches a caller.
+                log("task-assessment: no bearer at %s - the door is not answered" % ASSESSMENT_TOKEN_FILE)
+                self.answer(503, {"ok": False, "served_by": "rig-api",
+                                  "error": {"code": "ASSESSMENT_UNAVAILABLE",
+                                            "message": "the assessment door has no credential on this host"}})
+                return
+            request = urllib.request.Request(assessment_door_url() + ASSESSMENT_DOOR_PATH, data=body, method="POST",
+                                             headers={"Content-Type": "application/json",
+                                                      "Authorization": "Bearer " + bearer})
+            try:
+                with urllib.request.urlopen(request, timeout=ASSESSMENT_TIMEOUT_S) as answer:
+                    raw = answer.read()
+                    status = getattr(answer, "status", None) or answer.getcode()
+            except urllib.error.HTTPError as error:
+                # the door answered a stable refusal (400/401/403/413/415/429/503/504): its code and its
+                # short JSON pass through unmapped - this route adds no interpretation of the door's answer.
+                raw = error.read()
+                status = error.code
+            except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as error:
+                # the door is down or did not answer in time: say nothing about why (its address could sit
+                # in the error), only that it is unavailable.
+                log("task-assessment: the door did not answer (%s)" % error.__class__.__name__)
+                self.answer(503, {"ok": False, "served_by": "rig-api",
+                                  "error": {"code": "ASSESSMENT_UNAVAILABLE",
+                                            "message": "the assessment door did not answer"}})
+                return
+            self.answer(*_assessment_passthrough(status, raw))
         finally:
             _inflight.release()
 

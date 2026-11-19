@@ -1,8 +1,9 @@
 ---
 id: rig-core-2026-10-07-every-flow-has-one-builder
+severity: critical
+priority: P0
 project: free-llm-studio
 source: measurement
-severity: major
 evidence:
 - 'Audit of origin/main 3fef7ca (archive «file - every persisted store gets one entry and one exit point») plus read-only ls/grep/md5sum/systemctl/journalctl on 109 (2026-10-07). Full
   inventory in docs/research/2026-10-07-flow-inventory.md. There are two builders for a room create request:
@@ -49,7 +50,6 @@ acceptance: 'One room-spec builder in rigcore (a RoomSpec built from a role and 
   the same task slug; deploy_parity shows the live sub-agent files equal to the repo.'
 generated_by: measurement
 proposed_on: 2026-10-07
-priority: P2
 estimate_h: 6
 triage: "steps 6-8 open: worker_brief still review-server:4049, two oh-subagents dirs, flow-builders-ratchet.json not strict (4+2+1 create sites) (2026-10-13)"
 ---
