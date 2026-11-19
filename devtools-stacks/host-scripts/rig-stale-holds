@@ -94,9 +94,10 @@ try:
     import rigcore.common.config as _config  # noqa: E402
     import rigcore.common.parkclose as _parkclose  # noqa: E402  - a park ends with its task
     import rigcore.common.places as _places  # noqa: E402  - the dispatcher's own hold rule
+    import rigcore.common.settings as _settings  # noqa: E402  - `rooms.ended_grace_hours`, the silence the stale-room sweep waits
     import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
 except ImportError:                                               # no rigcore here: the checks that need it (parks, paused rooms) are skipped, the rest runs
-    _config = _parkclose = _places = _records = None
+    _config = _parkclose = _places = _settings = _records = None
 
 SELF = "rig-stale-holds"
 
@@ -544,6 +545,10 @@ def check_paused_rooms(now, grace_hours=DEFAULT_GRACE_H, base_url=PANEL_URL,
         age_h = (now - updated) / 3600.0 if updated else None
         # the dispatcher's own rule (heir limit, rig steps in flight), asked `grace_hours` later: a room it still holds then is overdue
         overdue = (not handed_over) and updated is not None and _places.stale(goal, updated, now=now - grace_hours * 3600)
+        if overdue and _places.ended_by_rig(goal):
+            # a room the rig ended for good holds nothing, and the stale-room sweep (`rigcore.superseded`, rule `ended`) deletes it once it has stood still for
+            # `rooms.ended_grace_hours`: it is overdue only when the sweep has not (2026-11-19: 34 such rooms sat paused for up to 8 days, no rule ended them)
+            overdue = age_h is not None and age_h > float(_settings.get("rooms.ended_grace_hours")) + grace_hours
         holds.append(Hold("109", "paused_room", cid, overdue,
                           "handed_over=%s, updated %s ago, bound %g h" % (
                               handed_over, ("%.1f h" % age_h) if age_h is not None else "unknown",

@@ -1077,6 +1077,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
     its dead-man stops nothing and the ship goes on unheld (journal `timers_hold` with `timers: null`). Tests:
     `tests/test_rig_ship_holds_library_timers.py`. To release by hand: `systemctl start <timers>` then
     `systemctl stop rig-ship-hold-<lib>-<sha8>.timer`.
+    2026-11-19 19:13 (ship 565489a1): the rigcore installer failed 2 s in, after `rig-autodispatch` and `review-server` were written; the ship
+    started every held timer and the dispatch timer again at once and the 19:15 pass failed on a module only the new release has. Now a failed
+    library installer is settled first (`settle_failed_library`): link on the new release = keep, link on the old = this host's writes rolled
+    back from their backups; when that cannot be shown the host stays held (no timer, no dispatch) until the dead-man. The hold also waits up to
+    90 s (`HOLD_WAIT_S`) for a run already begun (a held timer's service, a dispatch pass) before the first write.
   - **A dead ship's timer.** The next ship starts `rig-autodispatch.timer` only while the dead ship's dead-man is still `waiting`
     (nothing has started dispatch since; the dead-man is cancelled after); if it has fired (it started dispatch) or is gone, the timer is
     left alone - someone may have stopped it on purpose - and the dead-man is removed. A stop script of the dead ship still running on
@@ -1631,6 +1636,18 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   canvas says is running now or paused while its heir is pending (listed as `kept`; see the previous section). What it does to the room is the
   rule above.
 - Why: 2026-10-18 nine rooms sat paused for days on merged or superseded tasks and the panel counted them as work.
+- Rule (2026-11-19): a fourth rule `ended`: a paused, idle or errored room the rig ended for good (`places.ended_by_rig`: a calls ceiling, the action
+  budget or a repeat cut it, and its ladder ended in a split or a park and was told) is deleted once it stood still for `rooms.ended_grace_hours`, whatever
+  its task says - its task goes on as stages or as the owner's card, never in this room; its branch stays, its tree is saved first. Never an owner's turn
+  or a stop by hand (as above). `rig-stale-holds` reports such a room as overdue only past that grace (the sweep not ending it), not from the sixth hour.
+- Why: 2026-11-19 `rig-stale-holds` reported 44 paused rooms, 34 of them cut by the action budget or a repeat (ladder `split`/`park`, told) with an open task
+  and no newer attempt: none of the three rules named them, so e5c24e6a, 6ce2ff4a and c4f6fd01 sat paused for 2 to 8 days holding nothing (the dispatcher had
+  released their places after six hours; a "release" never ended the room).
+- Rule (2026-11-19): a task room that has taken `NO_COMMIT_RUNG2` (100) calls with no file of its tree changed is ended through the same ladder as the
+  action budget (`handover.end_over_no_change`, called by the commit guard's second rung: stopped, committed, its task cut into stages); the rung no
+  longer condenses and asks again. A room with no task is stopped there (rung 3's stop). Why: 564483f5 made 101 calls and changed no file, was condensed
+  (the condense timed out) and asked again; the budget's no-progress cut came seven calls later, and with fewer than `ACTION_BUDGET_MIN_ROOMS` merged rooms
+  the budget is the step limit and that cut never falls.
 - Rule (2026-10-25): "holds uncommitted work" has one reading, `rigcore.common.treekeep.holds_work`: `git status` with `safe.directory=*`
   (the trees belong to the canvas user, the service has no `$HOME`), an untracked path the hygiene junk list calls generated (`node_modules` first) is not work (2026-10-26), a directory with no `.git`
   holding nothing but an install is not work, anything git cannot read that holds files is. A task whose file says it was split into stages counts

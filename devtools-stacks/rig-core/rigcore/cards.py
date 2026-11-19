@@ -196,6 +196,11 @@ def send_card(cid, kind, text, keyboard, projects=None, facts=None):
     elif chat is not None and str(chat) == str(_config.ROOM_CHAT) and not _notify.telegram_off():
         # `say_kb` into the rooms chat speaks through `room_say` and hands back no message id by design: said, not lost
         _common.log("card:", "%s: %s said in the rooms chat (no message id by design), the card record is saved" % (str(cid)[:8], kind))
+    elif any(got.get(k) for k in _notify.GATE_ANSWERS):
+        # The notice gate answered, not Telegram (2026-11-19: two automerge cards of identical words were folded into the one already in the
+        # topic, "repeat x2", and were logged as "no answer from Telegram" when Telegram had not been asked). The record is saved.
+        _common.log("card:", "%s: %s not sent - the notice gate kept it back: %s; the card record is saved" % (
+            str(cid)[:8], kind, ", ".join("%s=%s" % (k, got[k]) for k in _notify.GATE_ANSWERS if got.get(k))))
     else:
         _common.log("картка:", "%s: %s не надіслалась - %s" % (str(cid)[:8], kind,
                                                        str(got.get("description") or got.get("error") or "no answer from Telegram")[:120]))

@@ -162,3 +162,23 @@ def test_every_rule_has_a_note_in_both_languages():
             catalogue = json.load(fh)
         for rule in ("task_done", "superseded", "reviewer"):
             assert "{detail}" in catalogue["stale_sweep." + rule] and "{hours}" in catalogue["stale_sweep." + rule]
+
+
+# ------------------------------------------------------------------------------------------------ (d) the rig ended it for good
+
+def _ended(rung="split", told=True):
+    return {"ceiling_cut": True, "ladder_state": {"rung": rung, "told": told}}
+
+
+def test_a_room_the_rig_ended_for_good_is_swept_after_the_grace_though_its_task_is_open():
+    """2026-11-19: 34 rooms the action budget or a repeat had cut (ladder split or park, told) sat paused for up to 8 days: their task was open and no
+    newer attempt existed, so none of the three rules above named them, and `rig-stale-holds` reported each every hour."""
+    rooms = [room("spl11111"), room("par22222"), room("one33333"), room("new44444", idle_h=3)]
+    goals = {"spl11111": _ended("split"), "par22222": _ended("park"), "one33333": _ended("split", told=False), "new44444": _ended("split")}
+    assert ruled(rooms, goals=goals) == [("par22222", "ended"), ("spl11111", "ended")], "an end not told yet still holds; a young one waits out the grace"
+
+
+def test_an_ended_room_the_owner_is_to_answer_or_a_person_stopped_is_left_alone():
+    rooms = [room("own11111"), room("hand2222")]
+    goals = {"own11111": _ended("park"), "hand2222": dict(_ended("park"), operator_stopped=True)}
+    assert ruled(rooms, goals=goals, owner=("own11111",)) == []

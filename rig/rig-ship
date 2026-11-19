@@ -202,6 +202,7 @@ BRIDGE_LIVE = "/opt/stacks/%s/bridge.py" % BRIDGE_STACK
 TOOLS_LIVE = "/opt/stacks/%s/data/tools" % BRIDGE_STACK
 PKGINSTALL_104 = "/usr/local/lib/free-llm/pkginstall.py"
 AUTODISPATCH_TIMER = "rig-autodispatch.timer"
+HOLD_WAIT_S = 90                  # the hold waits this long for a run already begun (a held timer's service, a dispatch pass) to end before the first write
 PROXY_PORT_LIVELINESS = "http://127.0.0.1:4000/health/liveliness"
 PANEL_NOW = "http://127.0.0.1:8099/api/now"
 PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
@@ -2748,6 +2749,10 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
     touched_109 = "109" in hosts
     deadman = j.deadman_unit(sha)
     held = {}                                                     # host -> (hold dead-man, [timers]) while a library step runs
+    unsafe = set()                                                # hosts whose failed library installer left scripts and library apart: they stay held
+
+    def state_of_new(live_path, host):
+        return state[(host, live_path)] == "new"
 
     def jlog(event, **info):
         if journal:
@@ -2757,7 +2762,8 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
         """Before a host's writes when its step installs a library release: hold every timer whose script names the library (one rule,
         read from the host's units), so none runs new scripts on the old release or the other way round (2026-11-10 06:41 canvas-lane-follow)."""
         unit = j.hold_unit(sha, library)
-        rc, out = tr.run(host, j.script_timers_hold(library, unit, skip=(AUTODISPATCH_TIMER,)), timeout=120)
+        rc, out = tr.run(host, j.script_timers_hold(library, unit, skip=(AUTODISPATCH_TIMER,), wait_s=HOLD_WAIT_S,
+                                                    also=(AUTODISPATCH_TIMER.replace(".timer", ".service"),)), timeout=HOLD_WAIT_S + 120)
         timers = j.parse_held(out) if rc == 0 else None
         jlog("timers_hold", host=host, library=library, deadman=unit, timers=timers)
         if timers is None:
@@ -2765,6 +2771,26 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
         elif timers:
             held[host] = (unit, timers)
             say("  %s: held %d timer(s) naming %s until its release is in (dead-man %s): %s" % (host, len(timers), library, unit, " ".join(timers)))
+
+    def settle_failed_library(host, library, writes_done, stamp):
+        """A library installer that failed has left the host either on the new release whole (its link swap is its one atomic step and came first)
+        or on the old one with this ship's NEW scripts already written over it - the half-installed state a timer or dispatch pass would import
+        (2026-11-19 19:15, rig-autodispatch: no module `rigcore.dispatcher.lanereact`). The second is put back (this host's writes rolled back from their
+        backups) before anything is started again; when that cannot be shown to have worked the host stays held (True = safe to release)."""
+        rc, out = tr.run(host, j.script_library_probe(library, sha), timeout=60)
+        state = "NEW" if "LIBRARY-NEW" in out else ("OLD" if "LIBRARY-OLD" in out else None)
+        if rc != 0 or state is None:
+            ok, note = False, "the %s link could not be read" % library
+        elif state == "NEW" or not writes_done:
+            ok, note = True, "the new release is live whole" if state == "NEW" else "no script of this host was written"
+        else:
+            rrc, rout = tr.run(host, script_rollback(sha, writes_done, stamp, created={w[1] for w in writes_done if state_of_new(w[1], host)}), timeout=120)
+            ok = rrc == 0 and ("RESTORED" in rout or "REMOVED" in rout)
+            note = "the old release is live: this host's writes rolled back %s" % ("and checked" if ok else "FAILED")
+        jlog("library_settle", host=host, library=library, state=state, safe=ok, note=note)
+        say("  %s: the %s installer failed - %s%s" % (host, library, note, "" if ok else "; the host STAYS HELD (its timers and, on 109, dispatch are not "
+                                                     "started again); put its writes back (`rig/rig-ship --rollback`) or ship again, else the dead-man starts them"))
+        return ok
 
     def release(host):
         unit, timers = held.pop(host, (None, None))
@@ -2812,7 +2838,7 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                  targets=[{"path": p, "live": l, "created": state[(host, l)] == "new", "md5": md5_of(new_blob.get(p))} for p, l, _m in wl])
             if installer:
                 hold(host, installer)
-            stamp, wrote = None, []
+            stamp, wrote, done = None, [], []
             if wl:
                 scr = script_write(sha, [(p, l, m) for p, l, m in wl])
                 rc, out = tr.run(host, scr, timeout=300)
@@ -2837,6 +2863,8 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                 rc, out = tr.run(host, script_modelplan(sha), timeout=600)
                 say("  104 modelplan-install: rc=%d\n%s" % (rc, indent(out)))
                 if rc != 0:
+                    if not settle_failed_library(host, "modelplan", done, stamp):
+                        unsafe.add(host)
                     jlog("host_end", host=host, outcome="installer-failed", wrote=wrote, stamp=stamp)
                     failed = True
                     break
@@ -2844,6 +2872,8 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                 rc, out = tr.run(host, script_rigcore(sha), timeout=900)
                 say("  109 rigcore install: rc=%d\n%s" % (rc, indent(out)))
                 if rc != 0:
+                    if not settle_failed_library(host, "rigcore", done, stamp):
+                        unsafe.add(host)
                     jlog("host_end", host=host, outcome="installer-failed", wrote=wrote, stamp=stamp)
                     failed = True
                     break
@@ -2892,9 +2922,14 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                 say("  key pair: %s" % text)
                 failed = failed or not ok
     finally:
-        for host in list(held):                                    # a failed step: its timers run again on what is there (as before the hold)
+        for host in list(held):                                    # a failed step: its timers run again on what is there, unless it is half-installed
+            if host in unsafe:
+                jlog("timers_kept_held", host=host, deadman=held[host][0])
+                continue
             release(host)
-        if stopped:
+        if stopped and "109" in unsafe:
+            say("  CT 109: %s stays stopped: the rigcore step failed and its scripts could not be put back; the dead-man %s starts it" % (AUTODISPATCH_TIMER, deadman))
+        elif stopped:
             rc, out = tr.run("109", j.script_timer_start(AUTODISPATCH_TIMER, deadman), timeout=60)
             jlog("timer_start", timer=AUTODISPATCH_TIMER, deadman=deadman, started=rc == 0 and "RESTARTED" in out)
             say("  CT 109: %s restarted, dead-man cancelled: %s" % (AUTODISPATCH_TIMER, out.strip())

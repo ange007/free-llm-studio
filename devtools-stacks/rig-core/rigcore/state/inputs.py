@@ -99,8 +99,16 @@ def _canvas_fetch(base, path, timeout):
         return json.loads(answer.read().decode("utf-8"))
 
 
-def _source(name, fn, prev, now, sources):
-    """Run one reader. Its stamp goes to `sources`; a failure returns the last good value of `prev` (or the reader's empty one)."""
+def _beat(env):
+    """Tell the producer that the build is still moving (`producer.run_producer` puts `env.beat`; a test or `--once` has none): it pings systemd's watchdog
+    when the last ping is old enough. A pass that is slow but moving (a project's git over a loaded NFS) is not a hang; one that stops moving is."""
+    beat = getattr(env, "beat", None)
+    if beat:
+        beat()
+
+
+def _source(name, fn, prev, now, sources, env=None):
+    """Run one reader. Its stamp goes to `sources`; a failure returns the last good value of `prev` (or the reader's empty one). Either way the build moved: `env` beats."""
     try:
         value = fn()
         sources[name] = {"at": now, "ok": True, "error": "", "n": _count(value)}
@@ -109,6 +117,8 @@ def _source(name, fn, prev, now, sources):
         old = ((prev or {}).get("inputs") or {}).get(name) or {}
         sources[name] = {"at": old.get("at") or 0, "ok": False, "error": "%s: %s" % (type(error).__name__, str(error)[:160]), "n": old.get("n") or 0}
         return None
+    finally:
+        _beat(env)
 
 
 def _count(value):
@@ -462,6 +472,7 @@ def _project_entry(env, cache, project, burn, now, want):
         entry["git"] = _project_git(env, cache, project, want | ids | {r["parent_task"] for r in entry["tasks"]})
     except Exception as error:                                   # noqa: BLE001 - this project's facts are unknown, the others' are not
         entry["git"] = {"readable": False, "name": "", "error": True, "why": "%s: %s" % (type(error).__name__, str(error)[:120])}
+    _beat(env)
     return entry
 
 
@@ -542,18 +553,22 @@ def gather_inputs(env, prev=None, cache=None, now=None):
     sources, prev = {}, prev or {}
     previous = lambda name, empty: prev.get(name) if prev.get(name) is not None else empty
     started = time.time()
-    rows = _source("goal_records", lambda: _goal_rows(env, cache), prev, now, sources)
+    rows = _source("goal_records", lambda: _goal_rows(env, cache), prev, now, sources, env)
     full = [dict(row, _cid=cid) for cid, row in (rows or [])]
-    audit = _source("audit", lambda: _audit(env), prev, now, sources) or previous("audit", {"held": {}, "held_gave_up": {}})
-    dispatch = _source("dispatcher", lambda: _dispatcher(env), prev, now, sources) or previous("dispatch", {"at": 0, "verdicts": None, "ledger": []})
-    items = _source("canvas", lambda: _canvas_items(env), prev, now, sources)
+    audit = _source("audit", lambda: _audit(env), prev, now, sources, env) or previous("audit", {"held": {}, "held_gave_up": {}})
+    dispatch = _source("dispatcher", lambda: _dispatcher(env), prev, now, sources, env) or previous("dispatch", {"at": 0, "verdicts": None, "ledger": []})
+    items = _source("canvas", lambda: _canvas_items(env), prev, now, sources, env)
     goals_by_cid = {cid: row for cid, row in (rows or [])}
     ledger = set(dispatch.get("ledger") or [])
     if items is None:
         rooms = previous("rooms", [])
     else:                                                          # a room's failure, pending question and last step are separate reads: asked side by side
         with ThreadPoolExecutor(max_workers=ROOM_WORKERS) as pool:
-            rooms = list(pool.map(lambda item: _room_row(env, cache, item, goals_by_cid.get(str(item.get("id") or "")) or {}, audit, ledger), items))
+            def room_of(item):
+                row = _room_row(env, cache, item, goals_by_cid.get(str(item.get("id") or "")) or {}, audit, ledger)
+                _beat(env)
+                return row
+            rooms = list(pool.map(room_of, items))
     burn = _roomburn.of_task(env.snap)
     # what git is asked about, besides the open files: the tasks and the branches a record or a room names
     want = ({str(row.get("task") or "") for _cid, row in (rows or [])} | {r["task"] for r in rooms}
@@ -563,19 +578,19 @@ def gather_inputs(env, prev=None, cache=None, now=None):
         names = _project_dirs(env)
         with ThreadPoolExecutor(max_workers=PROJECT_WORKERS) as pool:
             return dict(zip(names, pool.map(lambda p: _project_entry(env, cache, p, burn, now, want), names)))
-    projects = _source("projects", read_projects, prev, now, sources)
+    projects = _source("projects", read_projects, prev, now, sources, env)
     projects = projects if projects is not None else previous("projects", {})
     for project, entry in projects.items():                         # a project whose git failed is an input error; one with no base branch is only unreadable
         if (entry.get("git") or {}).get("error"):
             sources["git:" + project] = {"at": 0, "ok": False, "error": str(entry["git"].get("why") or ""), "n": 0}
-    holds = _source("holds", lambda: _owner_holds(env, projects, full, now), prev, now, sources)
+    holds = _source("holds", lambda: _owner_holds(env, projects, full, now), prev, now, sources, env)
     edits = _source("edits", lambda: {k: float(v.get("owner_edit_at") or 0) for k, v in _editsig.read_sig_store(env.snap).items()
-                                      if isinstance(v, dict) and v.get("owner_edit_at")}, prev, now, sources)
+                                      if isinstance(v, dict) and v.get("owner_edit_at")}, prev, now, sources, env)
     wanted = {r["cid"] for r in rooms}
-    cards = _source("cards", lambda: _cards(env, wanted), prev, now, sources)
-    asks = _source("asks", lambda: _inbox.asks_from_state(_fs.read_json(env.bridge_state, {}, dict)), prev, now, sources)
-    decisions = _source("decisions", lambda: _decisions.pending_all(env.reviews, now), prev, now, sources)
-    policy = _source("policy", lambda: _policy(env), prev, now, sources)
+    cards = _source("cards", lambda: _cards(env, wanted), prev, now, sources, env)
+    asks = _source("asks", lambda: _inbox.asks_from_state(_fs.read_json(env.bridge_state, {}, dict)), prev, now, sources, env)
+    decisions = _source("decisions", lambda: _decisions.pending_all(env.reviews, now), prev, now, sources, env)
+    policy = _source("policy", lambda: _policy(env), prev, now, sources, env)
     limits, settings, per_project = policy if policy else (previous("limits", _states.room_limits({})), previous("settings", {}), {})
     for project, entry in projects.items():
         entry.update(per_project.get(project) or {"automerge": False, "parallel": [1, False]})

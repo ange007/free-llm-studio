@@ -34,6 +34,7 @@ RESUME_ITERATION_LIMIT = 3        # resumes of a room whose branch still holds n
 
 # ---------------------------------------------------------------------------------------------------- resumes of an errored room (F17, F19)
 RESUME_LIMIT = 3                  # resumes of an errored or stuck room per window before it is noticed (`audit.resume`, `common.stale.TRANSIENT_RESUMES`)
+TG_CONNECT_RETRIES = 2            # times a Telegram call that did not connect is made again before it is reported lost (`telegram.transport._tg_post`); a call that connected is never repeated
 GOVERNOR_RESUME_TRIES = 3         # refused resumes of a room the load governor paused before it is left to the rig's other rules, paused with its record (`common.loadgov`)
 
 # ---------------------------------------------------------------------------------------------------- the action budget of a task room (`common.actionbudget`, `handover.end_over_action_budget`)
@@ -71,5 +72,6 @@ TABLE = {
     "REFUSAL_SWITCH_LIMIT": ("count", REFUSAL_SWITCH_LIMIT, "lane switches on a refusal streak"),
     "RESUME_ITERATION_LIMIT": ("count", RESUME_ITERATION_LIMIT, "resumes of a room whose branch holds nothing"),
     "RESUME_LIMIT": ("count", RESUME_LIMIT, "resumes of an errored room per window"),
+    "TG_CONNECT_RETRIES": ("count", TG_CONNECT_RETRIES, "times a Telegram call that did not connect is made again before it is reported lost"),
     "GOVERNOR_RESUME_TRIES": ("count", GOVERNOR_RESUME_TRIES, "refused resumes of a room the load governor paused before it is left paused"),
 }

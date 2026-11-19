@@ -223,7 +223,10 @@ def _reviewer_over(parent, by_short, held_of, done):
 
 def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
     """`[(room, rule, detail)]`: the rooms of `rooms` (canvas search items; `goals` is `{cid: goal record}`) a person will not
-    come back to, over for `hours`, in a state that does no work (paused, idle, error, or finished without a merge). Three rules:
+    come back to, over for `hours`, in a state that does no work (paused, idle, error, or finished without a merge). Four rules:
+      ended       the rig itself ended it for good (`places.ended_by_rig`: the calls ceiling, the action budget or a repeat cut it, its ladder ended in
+                  a split or a park and was told) - its task goes on as stages or as the owner's card, never in this room, and it holds no place
+                  (2026-11-19: 34 such rooms sat paused for up to 8 days, `rig-stale-holds` reported each; no rule below named them);
       task_done   its task is merged, closed or in `done/` (`places.holds_nothing_why`, `done(room)` for the task file);
       superseded  a newer attempt of the same task exists and this is not the attempt the panel recommends (`recommended`,
                   `{task: cid}` as the panel's own task list names it), or the record says `superseded_by`;
@@ -263,6 +266,9 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
                 why = "a newer reviewer %s replaced it" % _short(newer[1])    # a hung reviewer is reaped and the next pass starts another
             if why:
                 out.append((room, "reviewer", why))
+            continue
+        if _places.ended_by_rig(row):
+            out.append((room, "ended", str((row.get("ladder_state") or {}).get("rung") or "")))
             continue
         key = _key(room)
         gone = done(room) if key else ""

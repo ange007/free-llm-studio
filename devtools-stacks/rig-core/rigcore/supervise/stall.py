@@ -8,6 +8,7 @@ import time
 from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.actionbudget as _actions
 import rigcore.common.budgets as _budgets
 import rigcore.common.backoff as _backoff
 import rigcore.common.config as _config
@@ -18,6 +19,7 @@ import rigcore.common.text as _text
 from rigcore import dispatch as _dispatch
 from rigcore import gateway as _gateway
 from rigcore import git as _git
+from rigcore import handover as _handover
 from rigcore import lanes as _lanes
 from rigcore import notify as _notify
 from rigcore import records as _records
@@ -257,21 +259,26 @@ def commit_progress_recover(key, cid, chat_id, thread, fresh, projects):
 
     # rig-prompts-2026-10-04-injected-hints-contradict-the-brief: the nudges go through `inject`, the one door, so
     # they never land in the same cycle as another hint; a rung that could not speak waits for the next cycle.
-    if target in (1, 2) and _room.spoke_recently(key, cid):
+    if target == 1 and _room.spoke_recently(key, cid):
         _save_commit_guard(cid, st)
         return False
+    if target == 2:
+        # rig-ops-2026-11-19: 564483f5 made 101 calls without changing a file; this rung condensed (the condense timed out) and asked again, and the
+        # room went on. A hundred calls with nothing changed now end the room the way the action budget does (`handover.end_over_no_change`: stopped,
+        # committed, its task cut into stages); a room with no task has no ladder to end through and is stopped and surfaced like rung 3.
+        goal = _records.recall_goal(cid) or {}
+        if _actions.works_a_task(goal):
+            if not _handover.end_over_no_change(cid, goal, calls):
+                _save_commit_guard(cid, st)                       # not stopped yet (asked again next cycle), or reporting a green run: rung 3 stands behind it
+                return False
+            _notify.say2(chat_id, thread, _i18n.tr("commit_guard_end_op", calls))
+            st["rung"] = target
+            _save_commit_guard(cid, st)
+            return True
+        target = 3
     if target == 1:
         _room.inject(key, cid, _i18n.tr("commit_guard_rung1", calls))
         _notify.say2(chat_id, thread, _i18n.tr("commit_guard_rung1_op", calls))
-    elif target == 2:
-        try:
-            _canvas.oh_post("/conversations/%s/condense" % cid, {})
-            condensed = _i18n.tr("commit_guard_condensed")
-        except Exception as e:                                    # noqa: BLE001
-            _common.log("commit guard condense:", str(e)[:140])
-            condensed = _i18n.tr("commit_guard_condense_failed")
-        _room.inject(key, cid, _i18n.tr("commit_guard_rung2", calls))
-        _notify.say2(chat_id, thread, _i18n.tr("commit_guard_rung2_op", calls, condensed))
     else:
         try:
             _canvas.agent_control(cid, "stop")

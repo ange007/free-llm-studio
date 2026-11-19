@@ -981,6 +981,24 @@ def end_over_action_budget(cid, row, steps):
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
 
 
+def end_over_no_change(cid, row, calls):
+    """A task room that has taken `calls` calls without changing a file of its tree (the commit guard's second rung, `NO_COMMIT_RUNG2`: `room_progress`
+    said no) is ended and its task handed back to the re-split, the same ending `end_over_action_budget` gives (`_end_burned`). The no-progress cut of
+    that rule needs a budget below the step limit and falls at 60% of it; this one stands on a count alone, so a room is ended at a hundred calls whatever
+    the budget says (2026-11-19: 564483f5, 101 calls and no file changed, was condensed and asked again; the budget cut came seven calls later, a rig
+    with fewer than `ACTION_BUDGET_MIN_ROOMS` merged rooms would have none until the step limit). Not for a room the review approved, one waiting for a
+    merge, one in a fix round, one with a green run of its head, or one already ended this way. True when it ended the room now, False when it did nothing or
+    the room did not stop yet (asked again on its next cycle)."""
+    state = (row or {}).get("ladder_state") or {}
+    if _ceiling.skip(row) or _parked.waits_for_merge(row) or row.get("fix_rounds_history") or (state.get("by") == _actions.KEY and state.get("told")):
+        return False
+    if _outcome.gate_green(row, _git.row_head(cid, row)):
+        return False                                             # a green run on its head: it is reporting, not exploring
+    why = _i18n.t("lanes.no_change_why", calls=calls)
+    _common.log("budget:", "%s: no file changed in %d calls: ended through the ladder, not asked again" % (str(cid)[:8], calls))
+    return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(calls), "budget": int(action_budget()), "at": time.time(), "stalled": True, "no_change": True})
+
+
 def _end_burned(cid, row, why, by, **stamps):
     """End a task room whose attempt burned (`by`: the action budget, or `ladder.ENDED_BY_REPEAT` - the same failure as the room before it) and hand its
     task back the way a ladder that ran out does: `ladder_state` rung `ladder.end_rung` - `split`, the task or the stage is cut into smaller stages by the

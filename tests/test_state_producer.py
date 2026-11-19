@@ -6,6 +6,7 @@ import os
 
 import conftest  # noqa: F401  - puts this checkout's rigcore on the path
 import rigcore.state.act as act
+import rigcore.state.inputs as inputs_module
 import rigcore.state.model as model
 import rigcore.state.producer as producer
 import rigcore.state.publish as publish
@@ -190,3 +191,18 @@ def test_a_plan_is_said_when_it_first_appears_and_only_after_a_build_whose_input
     assert said[0] == "dry: would close_task_file %s" % KEY
     assert producer.log_dry_acts(folder, dict(snapshot, inputs_ok=False), {}, {}, said.append) == []
     assert not os.path.exists(os.path.join(folder, "acted.json"))                                       # nothing wrote the ledger
+
+def test_a_build_that_is_slow_but_moving_keeps_the_watchdog_alive(tmp_path, monkeypatch):
+    """rig-state was killed by its 90 s watchdog (06:30 on 11-18 and 11-19, 19:44 on 11-19) in a pass that was only slow: the ping came after the whole build.
+    Each source, room and project that ends is a sign of life (a ping when the last is 45 s old); a fast build still sends only its one."""
+    env, folder, clock, sent = env_for(tmp_path, Canvas(items())), folder_of(tmp_path), Clock(), []
+    real = inputs_module._source
+
+    def slow_source(*args, **kwargs):                                                     # every source takes 40 s of the fake clock
+        clock.now += 40
+        return real(*args, **kwargs)
+    monkeypatch.setattr(inputs_module, "_source", slow_source)
+    producer.run_producer(env, folder, interval=20, gap=5, limit=1, clock=clock, sleep=clock.sleep, notify=lambda text: sent.append((clock.now, text.split("\n")[0])), say=lambda t: None,
+                          pages=lambda: {"inbox": {}, "tasks": {}})
+    times = [at for at, text in sent if text == "WATCHDOG=1"]
+    assert len(times) >= 4 and max(b - a for a, b in zip(times, times[1:])) < 90          # 10+ sources ended 40 s apart: no gap between pings reaches the 90 s watchdog

@@ -28,6 +28,7 @@ INTERVAL_S = 20.0
 MIN_GAP_S = 5.0
 ACTED_FILE = "acted.json"             # the ledger of the act phase (`act.plan_acts`); step 7b writes it, until then it is only read
 FAILURE_TOLD_S = 300.0
+HEARTBEAT_S = 45.0                    # a build that is still moving pings the watchdog when the last ping is older than this: half the unit's WatchdogSec=90, so a normal pass (wait + build, ~35 s) adds none (`run_producer`)
 
 
 def tell_systemd(text, environ=None):
@@ -111,6 +112,16 @@ def run_producer(env=None, folder=_publish.STATE_DIR, interval=INTERVAL_S, gap=M
     pages = pages or _shadow.read_pages
     memory = {"rules": rules_sha(), "snapshot": _publish.load_snapshot(folder), "plan_keys": set()}
     release, told, told_shadow, builds, shadow_at = release_of(), 0.0, 0.0, 0, 0.0
+    pinged = [clock()]
+
+    def ping(text="WATCHDOG=1"):
+        pinged[0] = clock()
+        notify(text)
+
+    def beat():                                                  # the build and the shadow pass call this as each step ends: moving is alive, only silence is a hang
+        if clock() - pinged[0] >= HEARTBEAT_S:
+            ping()
+    env.beat = beat
     notify("READY=1")
     while limit is None or builds < limit:
         started = clock()
@@ -124,7 +135,8 @@ def run_producer(env=None, folder=_publish.STATE_DIR, interval=INTERVAL_S, gap=M
                 log_dry_acts(folder, snapshot, memory.get("prev"), memory, say)
                 if clock() - shadow_at >= _shadow.SHADOW_EVERY_S:
                     shadow_at = clock()
-                    shadow_pass(folder, snapshot, memory, lambda: pages(), say)
+                    shadow_pass(folder, snapshot, memory, lambda: beat() or pages(), say)
+                    beat()
             except Exception as error:                           # noqa: BLE001
                 if clock() - told_shadow >= FAILURE_TOLD_S:
                     told_shadow = clock()

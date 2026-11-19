@@ -16,10 +16,12 @@ import time
 import requests
 
 from rigcore import common as _common
+import rigcore.common.budgets as _budgets
 import rigcore.common.config as _config
 import rigcore.common.hooks as _hooks
 import rigcore.common.scrub as _scrub
 import rigcore.common.text as _text
+import rigcore.common.waits as _waits
 from rigcore import notify as _notify
 from rigcore import records as _records
 import rigcore.telegram.topics as _topics
@@ -60,7 +62,7 @@ _MOVED = {}                                    # (chat, thread) of a topic that 
 def _tg_post(method, params, quiet=(), files=None):
     """One call to Telegram with the answers every method shares: a 429 waits and retries, a group that became a
     supergroup is followed. `files` is {field: (filename, path or bytes)}, opened afresh for every attempt."""
-    def once():
+    def post_once():
         if not files:
             return requests.post(TG + "/" + method, json=params, timeout=40).json()
         opened = {}
@@ -71,6 +73,20 @@ def _tg_post(method, params, quiet=(), files=None):
         finally:
             for _name, handle in opened.values():
                 handle.close()
+
+    def once():
+        """A call that did not connect never reached Telegram: made again, a bounded few times, after a wait that doubles (before this, one
+        network error ended the call: `tg` answered `{"ok": False}` and nothing sent it again). A timeout after the request went out is not repeated; a
+        connection dropped after it went out may be, which is a message twice rather than none."""
+        for attempt in range(_budgets.TG_CONNECT_RETRIES + 1):
+            try:
+                return post_once()
+            except requests.ConnectionError as e:
+                if attempt >= _budgets.TG_CONNECT_RETRIES:
+                    raise
+                wait = _waits.TG_CONNECT_RETRY_S * (2 ** attempt)
+                _common.log("telegram", method, "-> no connection (%s), trying again in %d s" % (str(e)[:80], wait))
+                time.sleep(wait)
     d = once()
     # A 429 means "later", not "no". Ignoring it meant losing messages silently.
     for _ in range(2):

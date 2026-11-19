@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -94,6 +95,62 @@ def test_the_registry_is_not_a_record_this_carrier_moves(tmp_path):
     assert sorted(p.name for p in dest.iterdir()) == ["health.json"]
 
 
+def _drift_env(tmp_path):
+    """A drift run must never reach the rig's chat: the notifier is a shim that logs to notify.log, ntfy a dead port."""
+    shim = tmp_path / "notify"
+    shim.write_text('#!/bin/sh\necho "$@" >> "$0.log"\n')
+    shim.chmod(0o755)
+    return dict(os.environ, PROJECTS_ROOT=str(tmp_path / "mnt"), PATH="/usr/bin:/bin", RIG_DRIFT_NOTIFY=str(shim),
+                RIG_DRIFT_NTFY="http://127.0.0.1:9/none")
+
+
+def _drift_repo(tmp_path):
+    repo = tmp_path / "mnt" / "free-llm-studio"
+    (repo / "devtools-stacks" / "litellm").mkdir(parents=True)
+    (repo / "devtools-stacks" / "host-scripts").mkdir(parents=True)
+    (repo / "devtools-stacks" / "host-scripts" / "tool").write_text("#!/bin/sh\n")
+    g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+    g("init", "-q")
+    g("-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    return repo
+
+
+def _run_drift(tmp_path):
+    return subprocess.run(["bash", str(DRIFT)], env=_drift_env(tmp_path), capture_output=True, text=True, timeout=60)
+
+
+def test_mirror_drift_says_nothing_written_not_a_negative_age(tmp_path):
+    """No file under litellm/ used to print the sentinel as "has not written the mirror for -1h"."""
+    _drift_repo(tmp_path)
+    done = _run_drift(tmp_path)
+    text = done.stdout + done.stderr
+    assert "-1h" not in text and "h ago" not in done.stdout, text
+    assert "carrier has written nothing" in done.stdout and "rig-carry-tools has written nothing" in done.stderr, text
+
+
+def test_mirror_drift_a_future_file_is_age_zero_not_negative(tmp_path):
+    repo = _drift_repo(tmp_path)
+    rec = repo / "devtools-stacks" / "litellm" / "health.json"
+    rec.write_text("{}\n")
+    future = time.time() + 5 * 3600                          # a clock that ran five hours ahead
+    os.utime(rec, (future, future))
+    done = _run_drift(tmp_path)
+    assert "carrier last wrote 0h ago" in done.stdout, done.stdout + done.stderr
+    assert "-" not in done.stdout.split("ago")[0].split("wrote")[-1] and "has not written" not in done.stderr, done.stderr
+
+
+def test_mirror_drift_a_stale_file_still_alarms_and_never_reaches_a_real_notifier(tmp_path):
+    repo = _drift_repo(tmp_path)
+    rec = repo / "devtools-stacks" / "litellm" / "health.json"
+    rec.write_text("{}\n")
+    old = time.time() - 5 * 3600
+    os.utime(rec, (old, old))
+    done = _run_drift(tmp_path)
+    assert "has not written the mirror for 5h" in done.stderr, done.stdout + done.stderr
+    assert "has not written the mirror for 5h" in (tmp_path / "notify.log").read_text()
+
+
 def test_mirror_drift_ignores_mode_and_crlf(tmp_path):
     repo = tmp_path / "mnt" / "free-llm-studio"
     tool = repo / "devtools-stacks" / "host-scripts" / "tool"
@@ -106,7 +163,7 @@ def test_mirror_drift_ignores_mode_and_crlf(tmp_path):
     g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
     tool.chmod(0o600)
     tool.write_bytes(b"#!/bin/sh\r\necho hi\r\n")
-    env = dict(os.environ, PROJECTS_ROOT=str(tmp_path / "mnt"), PATH="/usr/bin:/bin")
+    env = _drift_env(tmp_path)
     done = subprocess.run(["bash", str(DRIFT)], env=env, capture_output=True, text=True, timeout=60)
     assert "uncommitted: 0 tool/config" in done.stdout, done.stdout + done.stderr
     tool.write_text("#!/bin/sh\necho changed\n")
@@ -126,6 +183,6 @@ def test_mirror_drift_counts_rig_written_state_as_rolling(tmp_path):
     for name in ("cloudflare-credits.json", "openrouter-credits.json", "model-limits.json", "plan-membership.json",
                  "quota-replan.json", "quota-state.json", "units-gateway.txt"):
         (repo / "devtools-stacks" / "litellm" / name).write_text("{}\n")
-    env = dict(os.environ, PROJECTS_ROOT=str(tmp_path / "mnt"), PATH="/usr/bin:/bin")
+    env = _drift_env(tmp_path)
     done = subprocess.run(["bash", str(DRIFT)], env=env, capture_output=True, text=True, timeout=60)
     assert "uncommitted: 0 tool/config, 7 rolling" in done.stdout, done.stdout + done.stderr

@@ -563,3 +563,17 @@ def test_main_quiet_mode_hides_fresh_rows(stale_holds, capsys):
     module.main(["--quiet"])
     out = capsys.readouterr().out
     assert "fresh" not in out.split("hold(s) checked")[0]
+
+
+def test_a_paused_room_the_rig_ended_is_overdue_only_when_the_sweep_has_not_deleted_it(stale_holds):
+    """2026-11-19: 34 paused rooms the rig had ended (ladder split/park, told) were reported every hour for up to 8 days: they hold nothing and the stale-room
+    sweep ends them once they stood still for `rooms.ended_grace_hours` (rule `ended`); the alarm is for a sweep that has not."""
+    module = stale_holds
+    ended = {"ceiling_cut": True, "ladder_state": {"rung": "split", "told": True}}
+    for cid in ("room-8", "room-9"):
+        _write_json(os.path.join(module.GOAL_SNAP_DIR, cid + ".goal.json"), ended)
+    day = float(module._settings.get("rooms.ended_grace_hours"))
+    young = [{"cid": "room-8", "status": "paused", "updated": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 20 * 3600))}]
+    old = [{"cid": "room-9", "status": "paused", "updated": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - (day + 3) * 3600))}]
+    assert module.check_paused_rooms(time.time(), module.DEFAULT_GRACE_H, rooms=young)[0]["stale"] is False, "inside the sweep's own wait"
+    assert module.check_paused_rooms(time.time(), module.DEFAULT_GRACE_H, rooms=old)[0]["stale"] is True, "past it: the sweep is not ending rooms"

@@ -124,16 +124,13 @@ MSG_EN = {
     # gap every existing loop guard misses because it keys on repetition, not on progress. Text sent
     # into the conversation itself, so it stays in the bot's configured language like `loop_advice` does.
     'commit_guard_rung1': '%d tool calls so far and no file changed. Make the smallest change you can justify, or call submit_task_outcome_v2 with state=blocked and what you need. The rig saves your files; you need not commit.',
-    'commit_guard_rung2': '%d tool calls and still no changed file. The context was condensed to give you room. Make the smallest change you can justify now, or call submit_task_outcome_v2 with state=blocked.',
     "commit_guard_stop_op": (
         "🛑 %s Ladder against no change: %d calls, ~%d min, ~%d input tokens — no file changed, branch is empty."
     ),
     "commit_guard_rung1_op": "⚠️ %d calls, no file changed — told it to change something or report blocked.",
-    "commit_guard_rung2_op": "⚠️ %d calls, no file changed, still — %scondensed and asked again.",
+    "commit_guard_end_op": "🛑 %d calls and no file changed — ended the room; its task goes on in smaller stages.",
     "commit_guard_stopped": "Stopped it.",
     "commit_guard_stop_failed": "Could not stop it: %s",
-    "commit_guard_condensed": "",
-    "commit_guard_condense_failed": "(condense failed) ",
     # rig-canvas-2026-09-21: a room cut off mid-call keeps reporting `running` for ever. See
     # `stall_watch()` for the measurements behind the thresholds and behind interrupt-not-pause.
     "stall_revived": (
@@ -274,11 +271,9 @@ MSG_UK = {
         "🛑 %s Драбина проти «жодної зміни»: %d викликів, ~%d хв, ~%d вхідних токенів — файли не змінені, гілка порожня."
     ),
     "commit_guard_rung1_op": "⚠️ %d викликів, жодного зміненого файлу — попросив щось змінити або сказати, що заблокований.",
-    "commit_guard_rung2_op": "⚠️ %d викликів, жодного зміненого файлу, і досі — %sстиснув контекст і попросив ще раз.",
+    "commit_guard_end_op": "🛑 %d викликів і жодного зміненого файлу — зупинив кімнату; її завдання піде далі меншими етапами.",
     "commit_guard_stopped": "Зупинив.",
     "commit_guard_stop_failed": "Зупинити не вдалось: %s",
-    "commit_guard_condensed": "",
-    "commit_guard_condense_failed": "(стиснути не вдалось) ",
     # rig-canvas-2026-09-21: кімната, обрізана посеред виклику, назавжди лишається `running`.
     "stall_revived": (
         "♻️ Кімната `%s` — %s: досі `running`, жодної події %d хв (%s). "
@@ -348,7 +343,7 @@ MODEL_KEYS = frozenset({
     "loop_body_empty", "loop_body_no_command", "loop_body_bad_args", "loop_body_no_replacement", "loop_body_bad_path",
     "loop_body_denied", "loop_body_missing", "loop_body_tool_error", "loop_body_same_output", "loop_body_default",
     "loop_body_last_output", "loop_extra_alternating", "loop_extra_variations", "loop_extra_errors", "loop_tail",
-    "loop_model_switched", "commit_guard_rung1", "commit_guard_rung2", "review_branch_header",
+    "loop_model_switched", "commit_guard_rung1", "review_branch_header",
     "review_fix_instruction", "review_side_deleted", "review_side_line", "review_general", "review_changes_requested",
     "review_order_instruction", "handover_previous_grown", "handover_run_red", "handover_make_green",
     "handover_task_branch", "lost_tool_call", "worktree_own_tree_a", "worktree_branch_yours", "worktree_in_folder",

@@ -313,11 +313,23 @@ def hold_unit(sha, library):
     return "rig-ship-hold-%s-%s" % (re.sub(r"[^a-z0-9]", "", library.lower()), re.sub(r"[^0-9a-f]", "", sha[:8]))
 
 
-def script_timers_hold(library, unit, skip=(), minutes=DEADMAN_MINUTES):
+def script_timers_hold(library, unit, skip=(), minutes=DEADMAN_MINUTES, wait_s=0, also=()):
     """Hold, for a host's step that installs `library` (its writes and its installer), every active timer whose service runs a file naming
     `library` - read from the host's unit list, never a hand list. A dead-man (transient timer `unit`) starts them all again after `minutes`
-    if this ship dies. Prints `HELD <timer>...` (possibly none) or FAILED (dead-man not armed: nothing was stopped, the ship goes on unheld)."""
+    if this ship dies. Prints `HELD <timer>...` (possibly none) or FAILED (dead-man not armed: nothing was stopped, the ship goes on unheld).
+    A stopped timer does not stop a run that has begun: before it answers the script waits up to `wait_s` for the services of the held timers (and those
+    named in `also`: the dispatch service, whose timer the ship stops itself) that are active or activating, so no run is still importing when the first
+    file is written (2026-11-19 19:15, rig-autodispatch: ModuleNotFoundError on a ship whose installer had failed)."""
     return ("L=%s\nU=%s\nSKIP=%s\nheld=\n"
+            "settle() {\n"
+            "  units=\"%s\"; for t in $held; do units=\"$units $(systemctl show -p Unit --value \"$t\" 2>/dev/null)\"; done\n"
+            "  end=$(( $(date +%%s) + %d ))\n"
+            "  for u in $units; do\n"
+            "    while case \"$(systemctl is-active \"$u\" 2>/dev/null)\" in active|activating|reloading) true;; *) false;; esac; do\n"
+            "      [ \"$(date +%%s)\" -lt \"$end\" ] || break; sleep 2\n"
+            "    done\n"
+            "  done\n"
+            "}\n"
             "for t in $(systemctl list-units --type=timer --state=active --no-legend --plain 2>/dev/null | awk '{print $1}'); do\n"
             "  case \" $SKIP \" in *\" $t \"*) continue;; esac\n"
             "  case \"$t\" in rig-ship-*) continue;; esac\n"
@@ -326,9 +338,17 @@ def script_timers_hold(library, unit, skip=(), minutes=DEADMAN_MINUTES):
             "    if [ -f \"$f\" ] && grep -Iqs -e \"$L\" \"$f\"; then held=\"$held $t\"; break; fi\n"
             "  done\n"
             "done\n"
-            "[ -n \"$held\" ] || { echo HELD; exit 0; }\n"
+            "[ -n \"$held\" ] || { settle; echo HELD; exit 0; }\n"
             "systemd-run --quiet --on-active=%dmin --unit=\"$U\" systemctl start $held || { echo 'FAILED hold dead-man not armed'; exit 1; }\n"
-            "systemctl stop $held; echo \"HELD$held\"\n") % (shlex.quote(library), shlex.quote(unit), shlex.quote(" ".join(skip)), int(minutes))
+            "systemctl stop $held; settle; echo \"HELD$held\"\n") % (shlex.quote(library), shlex.quote(unit), shlex.quote(" ".join(skip)),
+                                                                   " ".join(also), int(wait_s), int(minutes))
+
+
+def script_library_probe(library, sha):
+    """After a failed library installer: prints LIBRARY-NEW when the host's `library` link already points at the release of `sha` (the installer's
+    swap is its one atomic step: it failed after it, the host runs the new release whole) or LIBRARY-OLD (it failed before it: the old one is live)."""
+    return ("t=$(readlink /usr/local/lib/free-llm/%s 2>/dev/null)\n"
+            "case \"$t\" in *%s*) echo LIBRARY-NEW;; *) echo LIBRARY-OLD;; esac\n") % (re.sub(r"[^a-z0-9]", "", library.lower()), re.sub(r"[^0-9a-f]", "", sha[:12]))
 
 
 def script_timers_release(timers, unit):

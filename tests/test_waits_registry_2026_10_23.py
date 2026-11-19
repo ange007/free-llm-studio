@@ -339,7 +339,7 @@ ALLOWED = (
     ("rigcore/split.py", "plumbing", "keep", "ADVANCE_WAIT_S"),
     ("rigcore/state/closeplan.py", "H18", "keep", "GRACE_H TASK_DONE_CLOSE_H"),
     ("rigcore/state/invariants.py", "H18", "keep", "INPUT_STALE_S LEFTOVER_S MERGED_OPEN_S"),
-    ("rigcore/state/producer.py", "plumbing", "keep", "FAILURE_TOLD_S INTERVAL_S MIN_GAP_S"),
+    ("rigcore/state/producer.py", "plumbing", "keep", "FAILURE_TOLD_S HEARTBEAT_S INTERVAL_S MIN_GAP_S"),
     ("rigcore/state/publish.py", "plumbing", "keep", "PUBLISH_WAIT_S WAIT_STEP_S"),
     ("rigcore/state/roles.py", "H18", "keep", "CANVAS_FRESH_S"),
     ("rigcore/state/shadow.py", "plumbing", "keep", "SHADOW_EVERY_S WINDOW_S"),

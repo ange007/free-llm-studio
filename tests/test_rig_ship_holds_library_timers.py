@@ -40,18 +40,53 @@ def test_the_hold_comes_before_the_first_write_and_ends_after_the_release_is_ins
     assert "L=rigcore" in held and "rig-autodispatch.timer" in held        # the library is the installer's; dispatch keeps its own stop/start
 
 
-def test_a_failed_installer_still_starts_the_held_timers(monkeypatch, tmp_path):
-    class InstallFails(ScriptedTr):
-        def run(self, host, script, stdin=None, timeout=0):
-            if "rig-core/install" in script:
-                self.ran.append((host, script))
-                return 1, "install refused\n"
-            return ScriptedTr.run(self, host, script, stdin, timeout)
+class InstallFails(ScriptedTr):
+    """The rigcore installer fails; the library probe answers `link` (LIBRARY-OLD: it failed before its link swap; LIBRARY-NEW: after it; "": unreadable)."""
+    link = "LIBRARY-OLD"
 
-    rc, tr = ship(monkeypatch, tmp_path, tr=InstallFails(), git=lib_git())
+    def run(self, host, script, stdin=None, timeout=0):
+        if "rig-core/install" in script:
+            self.ran.append((host, script))
+            return 1, "install refused\n"
+        if "readlink /usr/local/lib/free-llm/" in script and "LIBRARY-NEW" in script:
+            self.ran.append((host, script))
+            return (0, self.link + "\n") if self.link else (1, "")
+        return ScriptedTr.run(self, host, script, stdin, timeout)
+
+
+def _failed(monkeypatch, tmp_path, link, **fail):
+    tr = InstallFails(**fail)
+    tr.link = link
+    rc, tr = ship(monkeypatch, tmp_path, tr=tr, git=lib_git())
+    return rc, tr
+
+
+def test_a_failed_installer_puts_the_scripts_back_before_the_held_timers_and_dispatch_start(monkeypatch, tmp_path):
+    """2026-11-19 19:13: the rigcore installer failed 2 s in, after review-server and rig-autodispatch were written; the ship started every timer and
+    the dispatch timer again at once, and the 19:15 pass imported `rigcore.dispatcher.lanereact` from the OLD release. The failed step's scripts are
+    rolled back (the old release being live) and only then do the timers and dispatch start."""
+    rc, tr = _failed(monkeypatch, tmp_path, "LIBRARY-OLD")
     assert rc == j.WRITE_FAILED
-    assert _first(tr, "109", "rig-core/install") < _first(tr, "109", "echo RELEASED")
+    install, probe = _first(tr, "109", "rig-core/install"), _first(tr, "109", "LIBRARY-NEW")
+    rollback, release = _first(tr, "109", "RESTORED"), _first(tr, "109", "echo RELEASED")
+    assert install < probe < rollback < release
+    assert [e["ok"] for e in events(tmp_path, "timers_release")] == [True] and [e["state"] for e in events(tmp_path, "library_settle")] == ["OLD"]
+    assert [e["started"] for e in events(tmp_path, "timer_start")] == [True]
+
+
+def test_a_failed_installer_that_got_past_its_link_swap_keeps_the_new_scripts(monkeypatch, tmp_path):
+    rc, tr = _failed(monkeypatch, tmp_path, "LIBRARY-NEW")
+    assert rc == j.WRITE_FAILED and not [1 for _h, s in tr.ran if "RESTORED" in s]          # new scripts on the new release: consistent, no rollback
     assert [e["ok"] for e in events(tmp_path, "timers_release")] == [True]
+
+
+def test_a_host_whose_scripts_could_not_be_put_back_stays_held_and_dispatch_stays_stopped(monkeypatch, tmp_path, capsys):
+    for link, fail in (("LIBRARY-OLD", {"rollback": 1}), ("", {})):                           # the rollback fails / the link cannot be read
+        rc, tr = _failed(monkeypatch, tmp_path, link, **fail)
+        assert rc == j.WRITE_FAILED
+        assert not tr.scripts("echo RELEASED") and not events(tmp_path, "timers_release")
+        assert events(tmp_path, "timers_kept_held") and [e["started"] for e in events(tmp_path, "timer_start")] == []
+        assert "STAYS HELD" in capsys.readouterr().out
 
 
 def test_a_step_without_a_library_installer_holds_nothing(monkeypatch, tmp_path):
@@ -107,3 +142,19 @@ def test_the_hold_reads_the_unit_list_and_arms_its_dead_man_before_it_stops_anyt
     assert (rc, out) == (0, "RELEASED")
     assert "systemctl stop %s.timer" % unit in log.read_text().splitlines()
 
+
+
+@needs_posix
+def test_the_hold_waits_for_a_run_that_has_begun_up_to_its_limit(tmp_path):
+    """A timer stopped does not stop its service already running (and the dispatch service is not behind a held timer at all): the hold answers
+    only when those are no longer active, or after `wait_s`."""
+    import time
+    env, log = _fake_systemd(tmp_path)                                                       # the fake `is-active` says active for every unit, always
+    started = time.time()
+    rc, out = _bash(j.script_timers_hold("rigcore", "hold-u", skip=(rs.AUTODISPATCH_TIMER,), wait_s=3, also=("rig-autodispatch.service",)), env)
+    assert (rc, out) == (0, "HELD a.timer") and time.time() - started >= 2.5                  # waited the whole limit, then went on
+    asked = [c for c in log.read_text().splitlines() if c.startswith("systemctl is-active")]
+    assert "systemctl is-active a.service" in asked and "systemctl is-active rig-autodispatch.service" in asked
+    started = time.time()
+    rc, out = _bash(j.script_timers_hold("rigcore", "hold-v", skip=(rs.AUTODISPATCH_TIMER,)), env)
+    assert (rc, out) == (0, "HELD a.timer") and time.time() - started < 2.5                   # wait_s 0: as before

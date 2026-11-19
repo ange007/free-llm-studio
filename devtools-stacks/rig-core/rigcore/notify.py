@@ -318,6 +318,9 @@ def _merge_edit(sent, count):
         _common.log("gate:", "a repeat was not folded into its first message - %s" % str(e)[:100])
 
 
+GATE_ANSWERS = ("muted", "off", "dropped", "merged", "held")        # the keys `notice_gate` adds to its "ok, no message id" answer: the gate kept the message back
+
+
 def notice_gate(method, params):
     """None to send as asked; otherwise the answer to give the caller instead of sending."""
     if method not in GATE_METHODS or getattr(_GATE_LOCAL, "bypass", False):
@@ -776,7 +779,7 @@ def drain_spool(folder, now=None):
     return settled
 
 
-__all__ = ['DEAD_TOPIC', 'GATE_INFO_SPEAKERS', 'GATE_METHODS', 'GATE_OTHER', 'GATE_REVIEWS', 'GATE_ROOMS', 'TG_LIMIT', 'TOPIC_ALIVE_CACHE', '_GATE', '_GATE_LOCAL', '_gate_flusher', 'allowed_chats', 'card_note', 'card_seal', 'conv_target', 'gate_caller', 'gate_destination', 'gate_flush', 'gate_held', 'gate_quiet', 'gate_record', 'gate_row', 'gate_severity', 'main_chat', 'notice_gate', 'other_bindings', 'room_notice', 'room_say', 'room_topic_target', 'topic_alias', 'topic_note', 'topic_target', 'say', 'say2', 'say_all', 'say_conv', 'say_kb', 'say_plain', 'telegram_off', 'tg_off_record']
+__all__ = ['DEAD_TOPIC', 'GATE_ANSWERS', 'GATE_INFO_SPEAKERS', 'GATE_METHODS', 'GATE_OTHER', 'GATE_REVIEWS', 'GATE_ROOMS', 'TG_LIMIT', 'TOPIC_ALIVE_CACHE', '_GATE', '_GATE_LOCAL', '_gate_flusher', 'allowed_chats', 'card_note', 'card_seal', 'conv_target', 'gate_caller', 'gate_destination', 'gate_flush', 'gate_held', 'gate_quiet', 'gate_record', 'gate_row', 'gate_severity', 'main_chat', 'notice_gate', 'other_bindings', 'room_notice', 'room_say', 'room_topic_target', 'topic_alias', 'topic_note', 'topic_target', 'say', 'say2', 'say_all', 'say_conv', 'say_kb', 'say_plain', 'telegram_off', 'tg_off_record']
 
 
 # ---------------------------------------------------------------- rig-core step 09: telegram becomes

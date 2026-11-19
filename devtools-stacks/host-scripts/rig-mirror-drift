@@ -9,7 +9,10 @@ set -u
 REPO="${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}/${KIT_DIR:-free-llm-studio}"
 MIRROR="$REPO/devtools-stacks"
 BRIDGE_ENV="/opt/stacks/$(python3 /usr/local/lib/rigconf.py bridge)/.env"
-NTFY=http://localhost:8934/openhands
+# A test points both at a shim (RIG_DRIFT_NOTIFY, RIG_DRIFT_NTFY): a test run on a rig host must not send its fixtures' alarms to the rig's chat
+# (2026-11-19: the notices "uncommitted ... host-scripts/tool" and "has not written the mirror for -1h" were test fixtures, sent by real runs of the tests).
+NOTIFY="${RIG_DRIFT_NOTIFY:-/usr/local/bin/rig-notify}"
+NTFY="${RIG_DRIFT_NTFY:-http://localhost:8934/openhands}"
 STALE_HOURS=3
 
 # Output, not mechanism: rewritten on a timer, so a diff here is a clock and not a bug.
@@ -27,8 +30,8 @@ GENERATED="$GENERATED .megaignore"
 # rig-notify sends to the rig topic and records the notice (one door for Telegram, stage 2).
 tell() {
     text="$1"
-    if [ -x /usr/local/bin/rig-notify ]; then
-        LITELLM_ENV="$BRIDGE_ENV" /usr/local/bin/rig-notify --quiet --source rig-mirror-drift "$text" && return 0
+    if [ -x "$NOTIFY" ]; then
+        LITELLM_ENV="$BRIDGE_ENV" "$NOTIFY" --quiet --source rig-mirror-drift "$text" && return 0
     fi
     curl -s -m 10 -H 'Title: rig-mirror-drift' -H 'Tags: warning' \
          -d "$(printf '%s' "$text" | cut -c1-900)" "$NTFY" > /dev/null 2>&1
@@ -63,19 +66,28 @@ n_rolling=$(printf '%s' "$rolling" | wc -w)
 
 # 2. Whether the carrier that fills the mirror is still running.
 newest=$(find "$MIRROR/litellm" -type f -not -name '*.bak-*' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
-age_h=-1
+# No file is its own state, not an age (the old sentinel -1 was printed as "-1h"). A file stamped in the future (a clock that ran ahead, a
+# synced copy from another machine) is not stale either: its age is 0, never negative.
+age_h=""
 if [ -n "$newest" ]; then
-    age_h=$(( ( $(date +%s) - ${newest%.*} ) / 3600 ))
+    age_s=$(( $(date +%s) - ${newest%.*} ))
+    [ "$age_s" -lt 0 ] && age_s=0
+    age_h=$(( age_s / 3600 ))
+    wrote="carrier last wrote ${age_h}h ago"
+else
+    wrote="carrier has written nothing (no file under $MIRROR/litellm)"
 fi
 
-echo "uncommitted: $n_tools tool/config, $n_rolling rolling; carrier last wrote ${age_h}h ago"
+echo "uncommitted: $n_tools tool/config, $n_rolling rolling; $wrote"
 
 alarm=""
 if [ "$n_tools" -gt 0 ]; then
     alarm="$(printf '%s' "$tools" | tr ' ' '\n' | grep -v '^$' | sed 's|devtools-stacks/||' | head -12 | tr '\n' ' ')"
     alarm="the repo is behind the rig: $n_tools mirrored tool/config file(s) uncommitted - $alarm"
 fi
-if [ "$age_h" -gt "$STALE_HOURS" ] || [ "$age_h" -lt 0 ]; then
+if [ -z "$age_h" ]; then
+    alarm="${alarm:+$alarm; }rig-carry-tools has written nothing into the mirror (no file under $MIRROR/litellm; hourly timer on the hypervisor)"
+elif [ "$age_h" -gt "$STALE_HOURS" ]; then
     stale="rig-carry-tools has not written the mirror for ${age_h}h (hourly timer on the hypervisor)"
     alarm="${alarm:+$alarm; }$stale"
 fi
