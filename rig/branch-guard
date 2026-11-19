@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""branch-guard - the server side of the branch model: the `pre-receive` hook of /srv/git/free-llm-studio.git and /srv/git/free-llm.git.
+
+Model (README.md "Branches", docs/OPERATOR.md "Branches: future, installed, main"), chosen per bare repository by
+`git config branchguard.model`:
+  studio   main ⊆ installed ⊆ future    future: development, every change lands here; installed: exactly what is deployed (only
+                                        rig/rig-ship moves it); main: the release/public line (only rig/release-main moves it)
+  core     main ⊆ future                future: development; main: release/public (the studio pins only commits on main)
+
+Rules, per pushed ref; every other ref (feature branches, refs/rig/*, tags) passes untouched:
+  refs/heads/future      fast-forward only: no deletion, no rewind
+  refs/heads/installed   (studio) fast-forward only, and the new tip is contained in future - future as it stands after this push,
+                         so a push that moves both is judged with future's new value. One exception: rig-ship's rollback commit (its
+                         parent is the failed ship, it is on no development line) is accepted with the push option `rig-rollback`
+                         (`git push -o rig-rollback`; the repository needs receive.advertisePushOptions=true), still fast-forward
+                         only, and logged to branch-guard.log in the repository
+  refs/heads/main        fast-forward only, and the new tip is contained in installed (studio) / future (core)
+
+A refusal rejects the whole push (pre-receive is all or nothing) and prints one line per refused ref: the rule and the fix.
+No model configured: nothing is enforced and one warning line says so.
+Install: copy this file to <repo>.git/hooks/pre-receive (mode 755), then `git config branchguard.model studio|core` and, for the studio,
+`git config receive.advertisePushOptions true`. Tests: tests/test_branch_guard_2026_11_19.py.
+"""
+import os
+import subprocess
+import sys
+import time
+
+ZERO = "0" * 40
+DOC = 'see README.md "Branches"'
+ROLLBACK_OPTION = "rig-rollback"
+LOG = "branch-guard.log"
+# ref -> the branch whose (new) tip must contain it; None: fast-forward only
+MODELS = {
+    "studio": {"future": None, "installed": "future", "main": "installed"},
+    "core": {"future": None, "main": "future"},
+}
+FIX = {
+    "rewind": "fetch, rebase or merge your work onto origin/{ref} and push again (a rewritten {ref} is never accepted)",
+    "delete": "nothing to fix: {ref} is a protected branch and is never deleted",
+    ("studio", "installed"): "merge the change into future first, then ship it with `rig/rig-ship <sha>` - installed is moved only by rig-ship",
+    ("studio", "main"): "release a deployed commit with `rig/release-main <sha>` - main only moves to a commit already in installed",
+    ("core", "main"): "merge into future first; a release moves main to a tested future commit (`git push origin <sha>:main`)",
+}
+
+
+def git(*args):
+    """Run git in the repository the hook runs in (its env carries the push's quarantine, so the new objects are visible)."""
+    return subprocess.run(["git"] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def head(branch):
+    done = git("rev-parse", "-q", "--verify", "refs/heads/%s^{commit}" % branch)
+    return done.stdout.decode().strip() if done.returncode == 0 else ""
+
+
+def contains(container, sha):
+    """Is commit `sha` an ancestor of (or equal to) commit `container`?"""
+    return bool(container) and git("merge-base", "--is-ancestor", sha, container).returncode == 0
+
+
+def push_options():
+    try:
+        count = int(os.environ.get("GIT_PUSH_OPTION_COUNT") or 0)
+    except ValueError:
+        count = 0
+    return [os.environ.get("GIT_PUSH_OPTION_%d" % i, "") for i in range(count)]
+
+
+def judge(model, updates, options, after):
+    """The refusal lines for one push, and the notes to log. Pure but for git ancestry: `updates` [(old, new, ref)], `after(branch)` the tip of a
+    branch once this push lands. -> (refusals, logged)."""
+    rules = MODELS[model]
+    refusals, logged = [], []
+    for old, new, ref in updates:
+        if not ref.startswith("refs/heads/") or ref[len("refs/heads/"):] not in rules:
+            continue
+        name = ref[len("refs/heads/"):]
+        say = lambda rule, fix: refusals.append("branch-guard: REFUSED %s: %s. Fix: %s; %s." % (ref, rule, fix, DOC))  # noqa: E731
+        if new == ZERO:
+            say("%s is never deleted" % name, FIX["delete"].format(ref=name))
+            continue
+        if old != ZERO and not contains(new, old):
+            say("%s only fast-forwards and %s is not in %s (a rewind or a rewrite)" % (name, old[:8], new[:8]), FIX["rewind"].format(ref=name))
+            continue
+        container = rules[name]
+        if container is None:
+            continue
+        tip = after(container)
+        if contains(tip, new):
+            continue
+        if name == "installed" and ROLLBACK_OPTION in options:
+            logged.append("rig-rollback: %s %s -> %s accepted though not in %s (%s)" % (ref, old[:12], new[:12], container, (tip or "absent")[:12]))
+            continue
+        say("%s must point at a commit already in %s, and %s is not in %s (%s)" % (name, container, new[:8], container, (tip or "absent")[:8]),
+            FIX[(model, name)])
+    return refusals, logged
+
+
+def main():
+    updates = [tuple(line.split()) for line in sys.stdin.read().splitlines() if len(line.split()) == 3]
+    model = git("config", "--get", "branchguard.model").stdout.decode().strip()
+    if model not in MODELS:
+        print("branch-guard: no branch model configured (git config branchguard.model studio|core): nothing is enforced")
+        return 0
+    pushed = {ref: new for _old, new, ref in updates}
+
+    def after(branch):
+        ref = "refs/heads/" + branch
+        if ref in pushed:
+            return "" if pushed[ref] == ZERO else pushed[ref]
+        return head(branch)
+
+    refusals, logged = judge(model, updates, push_options(), after)
+    for line in refusals:
+        print(line)
+    if refusals:
+        return 1
+    for line in logged:
+        print("branch-guard: " + line)
+        try:
+            gitdir = git("rev-parse", "--git-dir").stdout.decode().strip() or "."
+            with open(os.path.join(gitdir, LOG), "a", encoding="utf-8") as fh:
+                fh.write("%s %s client=%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), line,
+                                                (os.environ.get("SSH_CONNECTION") or "local").split(" ")[0]))
+        except OSError as exc:
+            print("branch-guard: could not write %s: %s" % (LOG, exc))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
