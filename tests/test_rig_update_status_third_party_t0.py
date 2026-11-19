@@ -55,7 +55,8 @@ def test_an_advisory_against_the_installed_version_skips_the_settle_rule(ru):
     releases = feed(v1_99_0=90, v1_105_9=30, v1_106_3=6, v1_106_4=1)
     adv = [{"id": "PYSEC-1", "fixed_in": ["1.106.3"]}]
     pick = ru.pick_litellm(releases, 7, NOW, adv, "1.99.0")
-    assert pick == {"version": "1.106.4", "date": releases["1.106.4"], "security": True, "skipped_settle": True}
+    assert pick == {"version": "1.106.3", "date": releases["1.106.3"], "security": True, "skipped_settle": True,    # the smallest fix
+                    "settled": "1.105.9"}
     ok = ru.pick_litellm(feed(v1_99_0=90, v1_106_3=9), 7, NOW, adv, "1.99.0")
     assert ok["version"] == "1.106.3" and ok["security"] and not ok["skipped_settle"]
 

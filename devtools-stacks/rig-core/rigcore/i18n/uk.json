@@ -213,6 +213,8 @@
  "common.settings.rooms.ended_grace_hours.label": "Скільки годин до видалення завершеної кімнати",
  "common.settings.rooms.pause_sweep_live.hint": "Увімк: кімнату, зупинену невідомим викликачем, відновлюють, попереджають про неї і зрештою видаляють. Вимк: прохід лише показує, що зробив би.",
  "common.settings.rooms.pause_sweep_live.label": "Опрацьовувати кімнати, зупинені невідомим викликачем",
+ "common.settings.updates.security_gateway_idle_only.hint": "Увімк: надрукована команда оновлення безпеки чекає лише, поки завершаться поточні запити шлюзу (--idle gateway). Вимк: вона чекає ще й на простій усіх кімнат, а на завантаженому стенді його може не бути ніколи.",
+ "common.settings.updates.security_gateway_idle_only.label": "Оновлення безпеки не чекають простою кімнат",
  "common.settings.rooms.stale_sweep_live.hint": "Увімк: завершені кімнати видаляє прибирання. Вимк: воно лише показує, що видалило б.",
  "common.settings.rooms.stale_sweep_live.label": "Видаляти завершені кімнати самому",
  "common.settings.tasks.queue_check.choice.off": "вимк",

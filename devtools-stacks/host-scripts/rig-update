@@ -91,6 +91,7 @@ UA ="free-llm/rig-update (+https://github.com/free-llm)"
 STALE_DAYS = int(os.environ.get("RIG_UPDATE_STALE_DAYS", "14"))       # a release this old is settled
 SETTLE_DAYS = int(os.environ.get("RIG_UPDATE_SETTLE_DAYS", "7"))    # updates.third_party.settle_days: a churn filter, not a safety check
 RENOTIFY_DAYS = int(os.environ.get("RIG_UPDATE_RENOTIFY_DAYS", "7"))
+SECURITY_RENOTIFY_DAYS = int(os.environ.get("RIG_UPDATE_SECURITY_RENOTIFY_DAYS", "3"))   # an open High/Critical advisory comes back sooner
 # `os` backs up to here with vzdump when a guest cannot be pct/qm-snapshotted (a bind mount) - see
 # bind_mounts() and vzdump_backup() below.
 DUMP_STORAGE = os.environ.get("RIG_UPDATE_DUMP_STORAGE", "local")
@@ -385,25 +386,43 @@ def is_settled(stamp, days, now=None):
     return age is not None and age >= days
 
 
+def fixes(version, fixed_in):
+    """Whether `version` carries the fix of an advisory that PyPI says is fixed in `fixed_in`: a release of a line the advisory
+    names is fixed from that line's first patched version on; a release of a line it does not name is fixed when a lower line
+    was (the fix is carried forward)."""
+    same = [f for f in fixed_in if vkey(f)[:2] == vkey(version)[:2]]
+    if same:
+        return vkey(version) >= min(vkey(f) for f in same)
+    return any(vkey(f)[:2] < vkey(version)[:2] for f in fixed_in)
+
+
+def smallest_fix(releases, advisories, installed):
+    """The lowest final release above the installed one that fixes every advisory (the smallest change that closes them), or ''.
+    An advisory that names no patched version is closed by any later release - nothing better is known."""
+    for v in sorted((v for v in releases if vkey(v) > vkey(installed)), key=vkey):
+        if all(fixes(v, [f for f in (a.get("fixed_in") or []) if vkey(f)]) or not any(vkey(f) for f in (a.get("fixed_in") or []))
+               for a in advisories):
+            return v
+    return ""
+
+
 def pick_litellm(releases, days, now=None, advisories=(), installed=""):
-    """The settled candidate: the newest patch of the newest minor line that has a settled release. An advisory against the
-    installed version skips the settle rule for the newest fixing release. -> {version, date, security, skipped_settle}"""
+    """The candidate: the newest patch of the newest minor line that has a settled release. An advisory against the installed
+    version changes that to the SMALLEST release that fixes it (the settle rule is skipped for it; a security upgrade is
+    the smallest step that closes the hole, not a jump to the newest line). -> {version, date, security, skipped_settle,
+    settled} where `settled` is what the plain rule would have picked."""
     ok = [v for v, d in releases.items() if is_settled(d, days, now)]
     pick = ""
     if ok:
         line = max(vkey(v)[:2] for v in ok)
         pick = max((v for v in ok if vkey(v)[:2] == line), key=vkey)
-    out = {"version": pick, "date": releases.get(pick, ""), "security": False, "skipped_settle": False}
+    out = {"version": pick, "date": releases.get(pick, ""), "security": False, "skipped_settle": False, "settled": pick}
     if not advisories:
         return out
-    fixed = [vkey(f) for a in advisories for f in (a.get("fixed_in") or []) if vkey(f)]
-    need = max(fixed) if fixed else vkey(installed)
-    fixes = (lambda v: vkey(v) >= need) if fixed else (lambda v: vkey(v) > need)
     out["security"] = True
-    if not (pick and fixes(pick)):
-        newest = max((v for v in releases if fixes(v)), key=vkey, default="")
-        if newest:
-            out.update(version=newest, date=releases[newest], skipped_settle=True)
+    fix = smallest_fix(releases, advisories, installed)
+    if fix:
+        out.update(version=fix, date=releases[fix], skipped_settle=not is_settled(releases[fix], days, now))
     return out
 
 
@@ -413,6 +432,72 @@ def pypi_advisories(package, version):
     return [{"id": v.get("id") or "", "aliases": v.get("aliases") or [], "fixed_in": v.get("fixed_in") or [],
              "summary": (v.get("summary") or v.get("details") or "")[:160]}
             for v in json.loads(body).get("vulnerabilities") or [] if not v.get("withdrawn")]
+
+
+def advisory_severity(adv):
+    """{severity, cvss} of one advisory from GitHub's advisory database (the GHSA id, PyPI lists it as the id or an alias; it
+    carries the numeric CVSS score), else OSV's severity word. Best effort: {} when neither answers - never raises."""
+    ghsa = next((i for i in [adv.get("id")] + list(adv.get("aliases") or []) if str(i).startswith("GHSA-")), "")
+    out = {}
+    if ghsa:
+        try:
+            _, _, body = fetch("https://api.github.com/advisories/" + ghsa, headers={"Accept": "application/vnd.github+json"})
+            data = json.loads(body)
+            score = (data.get("cvss") or {}).get("score")
+            out = {"severity": str(data.get("severity") or "").lower(), "cvss": float(score) if score else None}
+        except Exception:                                                # noqa: BLE001
+            out = {}
+    if not out.get("severity") and adv.get("id"):
+        try:
+            _, _, body = fetch("https://api.osv.dev/v1/vulns/" + adv["id"])
+            word = str(((json.loads(body).get("database_specific") or {}).get("severity")) or "").lower()
+            out = {"severity": word, "cvss": out.get("cvss")} if word else out
+        except Exception:                                                # noqa: BLE001
+            pass
+    return {k: v for k, v in out.items() if v not in (None, "")}
+
+
+def is_urgent(adv):
+    """High or Critical: a CVSS score of 7 or more, or the advisory's own severity word."""
+    return (adv.get("cvss") or 0) >= 7 or str(adv.get("severity") or "").lower() in ("high", "critical")
+
+
+def advisory_words(adv):
+    """`GHSA-x (High, CVSS 7.7)`, or just the id when the severity is unknown."""
+    bits = [str(adv["severity"]).capitalize()] if adv.get("severity") else []
+    if adv.get("cvss"):
+        bits.append("CVSS %s" % adv["cvss"])
+    return "%s (%s)" % (adv.get("id") or "?", ", ".join(bits)) if bits else "%s (severity unknown)" % (adv.get("id") or "?")
+
+
+def security_command(component, fix, advisories, idle_gateway_only=True):
+    """The one command that closes the advisories: off the pin to the smallest fixed version, why = the advisory ids, the
+    local fixes carried across, and the idle rule (a security upgrade gates on in-flight gateway requests, not on rooms)."""
+    ids = ",".join(a["id"] for a in advisories if a.get("id")) or "security"
+    return "rig-update %s %s --off-pin --why %s --post-install %s%s" % (
+        component, fix, ids, LOCAL_FIXES, " --idle gateway" if idle_gateway_only else "")
+
+
+def security_finding(row, idle_gateway_only=True):
+    """(key, text, urgent) of a third-party row carrying advisories. The key is the advisory ids and the installed version, not
+    the text: a new release must not make the same open advisory look new."""
+    advs = row["advisories"]
+    ids = sorted(a["id"] or "?" for a in advs)
+    fix = row.get("latest") or ""
+    text = "%s on %s: SECURITY advisory against %s: %s" % (row["component"], row["host"], row.get("installed"),
+                                                           ", ".join(advisory_words(a) for a in advs[:3]))
+    if fix:
+        text += "\n  smallest fixed version: %s%s" % (fix, " (skips the %d-day settle rule)" % row.get("settle_days", 0)
+                                                     if row.get("security_skips_settle") else "")
+        if row.get("newest") and row["newest"] != fix:
+            text += " (the newest release is %s)" % row["newest"]
+        text += "\n  upgrade: " + security_command(row["component"], fix, advs, idle_gateway_only)
+    return "advisory:%s:%s@%s" % (row["component"], "+".join(ids), row.get("installed")), text, any(is_urgent(a) for a in advs)
+
+
+def fresh_findings(state, keyed, now, days, urgent_days):
+    """The (key, text, urgent) findings not told to a person within their renotify window (urgent ones come back sooner)."""
+    return [k for k in keyed if now - state.get(k[0], 0) > (urgent_days if k[2] else days) * 86400]
 
 
 def behind_by_age(installed, installed_date, candidate, candidate_date, stale):
@@ -2370,6 +2455,7 @@ def st_litellm(hosts):
     advisories = []
     try:
         advisories = pypi_advisories("litellm", have) if releases else []
+        advisories = [dict(a, **advisory_severity(a)) for a in advisories]
     except Exception as exc:                                             # noqa: BLE001
         row["note"] = (row.get("note", "") + "; advisories unreadable: %s" % str(exc)[:80]).strip("; ")
     days = settle_days()
@@ -2384,11 +2470,13 @@ def st_litellm(hosts):
                url="https://github.com/BerriAI/litellm/releases/tag/v%s" % target if target else "")
     notes = []
     if advisories:
-        notes.append("SECURITY: %d advisory(ies) against %s (%s)%s" % (
-            len(advisories), have, ", ".join(a["id"] or "?" for a in advisories[:3]),
-            "; the newest fixing release %s skips the %d-day settle rule" % (target, days) if cand["skipped_settle"] else ""))
-    if latest and latest != target:
+        notes.append("SECURITY: %d advisory(ies) against %s: %s; smallest fixed version %s%s" % (
+            len(advisories), have, ", ".join(advisory_words(a) for a in advisories[:3]), target or "unknown",
+            " (skips the %d-day settle rule)" % days if cand["skipped_settle"] else ""))
+    if latest and latest != target and not advisories:
         notes.append("newest %s is not settled (%d-day rule)" % (latest, days))
+    elif latest and latest != target:
+        notes.append("the newest release is %s" % latest)
     if info.get("running_version") and info["running_version"] != have:
         notes.append("running %s, installed %s (restart pending)" % (info["running_version"], have))
     led = info.get("ledger") or {}
@@ -2530,9 +2618,16 @@ def third_party_block(rows):
         if key:
             block[key] = {k: row.get(k) for k in ("host", "installed", "installed_date", "latest", "latest_date", "newest",
                                                    "settle_days", "behind", "stale", "advisories", "security_skips_settle",
-                                                   "refused", "target", "url") if row.get(k) not in (None, "", [])}
+                                                   "refused", "target", "url", "security_command") if row.get(k) not in (None, "", [])}
             block[key]["behind"] = bool(row.get("stale"))
     return block
+
+
+def security_idle_gateway_only(hosts):
+    """updates.security_gateway_idle_only (the settings store lives on devtools): a security upgrade waits for in-flight gateway
+    requests, not for idle rooms. True when the setting cannot be read - the exposure is the worse side of the doubt."""
+    rc, out, _ = hosts["devtools"].run(["/usr/local/bin/rig-setting", "updates.security_gateway_idle_only"], timeout=30)
+    return not (rc == 0 and out.strip() == "false")
 
 
 def cmd_status(args, hosts):
@@ -2553,6 +2648,8 @@ def cmd_status(args, hosts):
     running = rooms.get("running") or []
     idle = {"canvas_running": running, "canvas_by_status": rooms.get("by_status"), "gateway_in_flight": flight,
             "idle": not running}
+    keyed = []                                                          # (dedup key, text, urgent)
+    gateway_only = security_idle_gateway_only(hosts) if any(r.get("advisories") for r in rows) else True
     findings = []
     for row in rows:
         for what in ("hooks", "shims"):
@@ -2563,10 +2660,9 @@ def cmd_status(args, hosts):
             findings.append("%s: %d security update(s) pending" % (row["host"], row["security"]))
         elif row.get("component") in THIRD_PARTY:
             if row.get("advisories"):
-                findings.append("%s on %s: SECURITY advisory against %s (%s); fix %s%s" % (
-                    row["component"], row["host"], row.get("installed"),
-                    ", ".join(a["id"] or "?" for a in row["advisories"][:3]), row.get("latest"),
-                    ", skipping the settle rule" if row.get("security_skips_settle") else ""))
+                key, text, urgent = security_finding(row, gateway_only)
+                keyed.append((key, text, urgent))
+                row["security_command"] = security_command(row["component"], row["latest"], row["advisories"], gateway_only)                     if row.get("latest") else ""
             elif row.get("stale"):
                 findings.append("%s on %s: %s installed, settled release %s (%d-day rule)%s" % (
                     row["component"], row["host"], row.get("installed"), row.get("latest"), row.get("settle_days", 0),
@@ -2576,6 +2672,8 @@ def cmd_status(args, hosts):
             findings.append("%s on %s: %s installed, %s out for %d days"
                             % (row["component"], row["host"], row.get("installed"), row.get("latest"),
                                days_since(row["latest_date"])))
+    keyed += [(f, f, False) for f in findings]                          # a plain finding is its own key
+    findings = [text for _, text, _ in keyed]
     third = third_party_block(rows)
     if args.json:
         for row in rows:
@@ -2596,27 +2694,39 @@ def cmd_status(args, hosts):
                 print("      notes      %s" % row["url"])
             if row.get("note"):
                 print("      note       %s" % row["note"])
+        for _, text, urgent in keyed:
+            if urgent:
+                print("\n!! " + text.replace("\n", "\n!! "))
         print()
         print("rooms: %s; gateway: %s in flight -> %s"
               % ("%d running (%s)" % (len(running), ", ".join(running)) if running else "none running",
                  flight if flight >= 0 else "unknown",
                  "an update now would disconnect a room" if running else "idle, an update would disturb nobody"))
         print("(%.1fs; * = behind)" % (time.time() - t0))
-    if args.notify and findings:
+    if args.notify and keyed:
         state = {}
         try:
             state = json.load(io.open(NOTIFIED, encoding="utf-8"))
         except (OSError, ValueError):
             pass
-        fresh = [f for f in findings if time.time() - state.get(f, 0) > RENOTIFY_DAYS * 86400]
-        if fresh:
-            if notify(hosts, args, "rig-update status: things to update deliberately\n" + "\n".join(
-                    "- " + f for f in fresh) + "\n\nrig-update status on the hypervisor has the detail; "
-                    "each has its own rig-update <component> --dry-run.", urgent=False):
-                for f in fresh:
-                    state[f] = time.time()
-                os.makedirs(STATE_DIR, exist_ok=True)
-                fs.write_json(NOTIFIED, state, indent=1)
+        fresh = fresh_findings(state, keyed, time.time(), RENOTIFY_DAYS, SECURITY_RENOTIFY_DAYS)
+        urgent, calm = [f for f in fresh if f[2]], [f for f in fresh if not f[2]]
+        sent = []
+        if urgent and notify(hosts, args, "rig-update: SECURITY - High/Critical advisory, upgrade now\n\n"
+                             + "\n\n".join(f[1] for f in urgent)
+                             + "\n\n(rig-update status on the hypervisor has the detail; add --dry-run to the command for the plan first.)",
+                             urgent=True):
+            sent += urgent
+        if calm and notify(hosts, args, "rig-update status: things to update deliberately\n"
+                           + "\n".join("- " + f[1] for f in calm)
+                           + "\n\nrig-update status on the hypervisor has the detail; each has its own rig-update <component> --dry-run.",
+                           urgent=False):
+            sent += calm
+        if sent:
+            for key, _, _ in sent:
+                state[key] = time.time()
+            os.makedirs(STATE_DIR, exist_ok=True)
+            fs.write_json(NOTIFIED, state, indent=1)
     return 0
 
 

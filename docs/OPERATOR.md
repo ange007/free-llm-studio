@@ -1493,6 +1493,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   release pins it or a newer one. `DISABLE_SCHEMA_UPDATE=true` stays in 104's `/etc/litellm/.env` (`rig-update litellm --schema-switch`),
   and a version move refuses without it. The ledger is made once with `--baseline-only` and the drift repaired with `--migrate-only`, a dump
   before each, no restart. A LiteLLM lock is regenerated with `rig-update litellm --freeze-lock FILE`, never edited by hand.
+- Security: an advisory against the installed LiteLLM is reported by `rig-update status --notify` as an URGENT notice when it is High or
+  Critical (CVSS 7 or more, or the advisory's own word; score and id shown), once per advisory id and installed version (not per text), again
+  every `RIG_UPDATE_SECURITY_RENOTIFY_DAYS` (3) while open. It names the SMALLEST release that fixes every open advisory (the newest is only an
+  aside) and prints the working command: `rig-update litellm <fix> --off-pin --why <ids> --post-install /usr/local/lib/rig-update/litellm-local-fixes
+  [--idle gateway]`. The `--idle gateway` part follows the setting `updates.security_gateway_idle_only` (default on): a security upgrade gates on
+  in-flight gateway requests, not on idle rooms, which a busy rig never has (GHSA-7hp6-4w63-5g45 stayed open 22 days behind that wait).
 - Why: LiteLLM after 1.99.0 migrates its own database at every boot unless told not to, and an unlocked reinstall re-resolves ~130
   packages under the core's patches (design sections 0.1, 5.0).
 

@@ -369,7 +369,7 @@ ALLOWED = (
     ("host-scripts/rig-baseline-follow", "plumbing", "keep", "MAX_AGE"),
     ("host-scripts/rig-health-daily", "plumbing", "keep", "KEEP_DAYS"),
     ("host-scripts/rig-stale-holds", "H17", "keep", "PIN_DAYS"),
-    ("host-scripts/rig-update", "plumbing", "keep", "RENOTIFY_DAYS SETTLE_DAYS STALE_DAYS"),
+    ("host-scripts/rig-update", "plumbing", "keep", "RENOTIFY_DAYS SECURITY_RENOTIFY_DAYS SETTLE_DAYS STALE_DAYS"),
     ("host-scripts/rig-worktree-gc", "plumbing", "keep", "BASH_EVENTS_KEEP_DAYS"),
     ("host-scripts/room-failures", "plumbing", "keep", "SPEND_MAX_DAYS"),
     ("host-scripts/room_keys.py", "plumbing", "keep", "REAP_MIN_AGE"),
