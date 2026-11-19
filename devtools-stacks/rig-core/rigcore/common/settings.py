@@ -376,6 +376,8 @@ SETTINGS = (
     Setting("filter", "choice", "open", "look",
             options=("open", "merged", "noBranch", "all"),
             page={"section": "appearance"}),
+    Setting("demos.idle_minutes", "int", 30, "operator", min=1, max=1440,
+            owner="demo-idle: sleep project apps when there is no active work"),
 )
 BY_KEY = {item.key: item for item in SETTINGS}
 RESERVED = ("projects", "history", "sync_units", "sync_projects", "sync_ignore")
