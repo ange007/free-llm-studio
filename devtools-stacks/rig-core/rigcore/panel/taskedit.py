@@ -307,6 +307,7 @@ def apply(data):
                                    message, author=AUTHOR)
     _legacy_panel._CACHE.pop("dash_tasks", None)
     _legacy_panel._CACHE.pop("dash_proposed", None)             # `rigcore.panel.proposed.CACHE_KEY`: the Proposals page and its badge read the folder this may have changed
+    _legacy_panel._CACHE.pop("panel_now", None)                 # `/api/now` carries the badge (`pageactions.panel_now`, 15 s warm): it must not show the count from before this
     if not sha:
         return _say("commit", why=why[:200])
     return {"ok": True, "commit": sha[:12], "state": target, "path": new_rel, "moved": new_rel != rel,

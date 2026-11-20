@@ -144,7 +144,7 @@ def test_an_improvement_with_edits_is_judged_like_a_findings(bridge, monkeypatch
 @pytest.mark.skipif(not __import__("shutil").which("git"), reason="needs git")
 def test_the_rig_built_diff_applies_to_a_real_repository(tmp_path, monkeypatch):
     """The shell read of the reviewed head's file, the built diff, and `git apply --check --recount` of the existing script, against real git."""
-    import rigcore.canvas as canvas
+    canvas = patchapply._canvas    # the canvas THIS patchapply calls: after a `bridge` fixture purged sys.modules, `import rigcore.canvas` gives a different module
     repo = tmp_path / "r"
     (repo / "app").mkdir(parents=True)
     (repo / "app" / "a.py").write_text(A_PY)

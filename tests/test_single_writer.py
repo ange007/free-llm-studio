@@ -313,6 +313,14 @@ def test_a_run_that_probed_for_minutes_lays_only_its_own_change_over_what_was_wr
     assert "changed under this run" in refusal and "2026-12-01" in open(path, encoding="utf-8").read()
 
 
+# A script whose `write_config` lands on a scratch file of its own, never `config.yaml`: the plan lock exists so two writers of the live
+# config take turns, and nothing else writes this file. Taking it anyway would hold the unit's ExecStartPre behind a planner run (up to
+# PLAN_LOCK_WAIT, 300 s) for no reason. The test below checks that every call of such a script passes `path=TEST_CONFIG`.
+SCRATCH_CONFIG_WRITERS = {
+    os.path.join("litellm", "litellm-health-test"): "writes /etc/litellm/config.healthtest.yaml, the test gateway's copy of the live config",
+}
+
+
 def test_every_script_that_calls_write_config_holds_the_plan_lock():
     """`write_config` installs whatever it is given and leaves the lock to the caller (the planner holds it for a whole run):
     a script that calls it without `plan_lock` / `hold_the_lock` is a writer that does not take turns."""
@@ -320,6 +328,10 @@ def test_every_script_that_calls_write_config_holds_the_plan_lock():
     for path in _files():
         source = _text(path)
         if source is None or "gateway_store.write_config(" not in source:
+            continue
+        if _rel(path) in SCRATCH_CONFIG_WRITERS:
+            calls = [line for line in source.splitlines() if "gateway_store.write_config(" in line]
+            assert all("path=TEST_CONFIG" in line for line in calls), "%s may write only its own scratch config" % _rel(path)
             continue
         if "plan_lock(" not in source and "hold_the_lock(" not in source:
             lockless.append(_rel(path))

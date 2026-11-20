@@ -233,7 +233,12 @@ def test_one_value_is_the_limit_of_autodispatch_the_bridge_and_the_dashboard(sch
     # the bridge: a Telegram /task is queued with the limit named
     root_conftest.load_bridge(tmp_path, free_project=False)
     import rigcore.admission as admission
+    import rigcore.common.quiescehold as quiescehold
     import rigcore.dispatch as dispatch
+    # the gate answers a maintenance hold of THIS host (`rig-layout quiesce`, /var/lib/rig/quiesce-hold.json) before it looks at a lane: in a window the
+    # refusal was the hold's sentence and nothing was queued with the limit named. This test is about the limit; the hold has its own test.
+    monkeypatch.setattr(quiescehold, "QUIESCE_HOLD_FILE", str(tmp_path / "no-hold" / "quiesce-hold.json"))
+    monkeypatch.setattr(quiescehold, "QUIESCE_HOLD_FILE_RO", str(tmp_path / "no-hold" / "ro" / "quiesce-hold.json"))
     queued = []
     monkeypatch.setattr(admission._canvas, "conversations",
                         lambda limit=10: [{"id": "cid0-aaaaaaaa", "execution_status": "running", "tags": {}}])

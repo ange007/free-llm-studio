@@ -66,4 +66,4 @@ def test_the_three_former_copies_read_places():
     assert places.RESUMABLE_STATES == ("error", "stuck", "paused", "idle")
     assert "running" not in places.RESUMABLE_STATES
     assert places.LANE_STATES == ("running",)
-    assert places.BUSY_NOW == ("running", "waiting_for_confirmation")
+    assert places.BUSY_NOW == ("running",), "owner, 2026-11-10: working this minute is `running` only; a wait for a yes/no is not (tests/test_one_room_status_table_2026_11_10.py)"

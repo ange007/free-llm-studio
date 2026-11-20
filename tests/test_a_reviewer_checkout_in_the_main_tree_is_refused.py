@@ -151,6 +151,16 @@ def test_dispatch_refuses_a_reviewer_started_in_a_main_tree(monkeypatch):
                                         work_dir=given, role="reviewer", no_topic=True, force=True)
 
 
+@pytest.fixture(autouse=True)
+def _no_maintenance_hold_of_this_host(tmp_path, monkeypatch):
+    """`start_conversation` answers a standing maintenance hold (`rig-layout quiesce`: /var/lib/rig/quiesce-hold.json, or /rig/ through the container mount) with
+    `None` before it reaches the reviewer's-tree guard, so these tests failed with "DID NOT RAISE" whenever the host they ran on was in a window. They are about the
+    guard, not the host: the hold's files are pointed at a place where none stands (tests/test_quiesce_hold_2026_10_26.py is the one that tests the hold)."""
+    import rigcore.common.quiescehold as quiescehold
+    monkeypatch.setattr(quiescehold, "QUIESCE_HOLD_FILE", str(tmp_path / "no-hold" / "quiesce-hold.json"))
+    monkeypatch.setattr(quiescehold, "QUIESCE_HOLD_FILE_RO", str(tmp_path / "no-hold" / "ro" / "quiesce-hold.json"))
+
+
 class _Reached(Exception):
     pass
 

@@ -3,6 +3,7 @@ import contextlib
 import importlib
 import io
 import json
+import threading
 import urllib.request
 
 import pytest
@@ -28,6 +29,7 @@ def test_result_http_route_passes_authenticated_request_to_result_owner(review_s
 def test_delete_keeps_snapshot_and_canvas_removal_in_one_critical_section(review_server_live, monkeypatch, capture_fails):
     base, token, rs, tmp_path = review_server_live
     events = []
+    released = threading.Event()
     work = importlib.import_module("rigcore.panel.agentwork")
     @contextlib.contextmanager
     def lease(*args):
@@ -36,6 +38,7 @@ def test_delete_keeps_snapshot_and_canvas_removal_in_one_critical_section(review
             yield
         finally:
             events.append("unlock")
+            released.set()
     def snapshot(*args):
         events.append("snapshot")
         if capture_fails:
@@ -60,5 +63,8 @@ def test_delete_keeps_snapshot_and_canvas_removal_in_one_critical_section(review
                                      headers={"Content-Type": "application/json", "X-Panel-Token": token})
     with urllib.request.urlopen(request, timeout=20) as response:
         result = json.load(response)
+    # the handler answers from inside the lease (the reply is sent, then the lease's `finally` runs on the server thread): on a busy host the client
+    # was ahead of that `finally` and read `events` before "unlock" was in it. Wait for the lease to end, then compare the whole sequence.
+    assert released.wait(timeout=20), "the lease was never released"
     assert events == (["lock", "stop", "snapshot", "unlock"] if capture_fails else ["lock", "stop", "snapshot", "delete", "unlock"])
     assert result["ok"] is not capture_fails

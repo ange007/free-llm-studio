@@ -96,6 +96,7 @@ def file_improvement_task(project, task, items, date="", patch_log=()):
         message += " (not ready for the queue: %s)" % ", ".join(item["code"] for item in open_findings)
     sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "improvements-" + tid, {_rel(_taskedit.PROPOSED, tid): text}, message, author=AUTHOR)
     _legacy_panel._CACHE.pop("dash_proposed", None)             # `panel.proposed.CACHE_KEY`: the Proposals page and its badge read the folder this changed
+    _legacy_panel._CACHE.pop("panel_now", None)                 # `/api/now` carries the badge (`pageactions.panel_now`, 15 s warm): it must not show the count from before this
     return ("updated" if own else "filed", sha[:12]) if sha else ("refused", why[:200])
 
 
