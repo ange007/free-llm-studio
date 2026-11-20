@@ -5,8 +5,9 @@ One build = `inputs.gather_inputs` -> `model.build_state` -> `invariants.check_s
 INTERVAL_S, and sooner after a poke (`publish.poke_producer`), never closer than MIN_GAP_S. After each build the unit pings systemd's watchdog.
 
 Step 3 of the migration: the snapshot is published and nothing reads it for a page. Beside it the unit (1) every SHADOW_EVERY_S compares the model with what
-the panel's pages say and logs each task that differs (`shadow`), and (2) computes the act and close plans and logs them, dry (`act`). The only files it writes
-are `state.json` and `shadow.jsonl` (it reads `poke`). When the installed rigcore moves to a new release the unit exits, and systemd starts it on the new code.
+the panel's pages say and logs each task that differs (`shadow`), and (2) computes the act and close plans and logs them, dry (`act`), then follows each plan and says whether the live path did the same act
+(`compare`: agree / disagree / live_only, a row each in `shadow.jsonl`, a day's count in `dry-summary.jsonl`). The only files it writes
+are `state.json`, `shadow.jsonl`, `dry-pending.json` and `dry-summary.jsonl` (it reads `poke`). When the installed rigcore moves to a new release the unit exits, and systemd starts it on the new code.
 """
 import hashlib
 import json
@@ -18,6 +19,7 @@ import time
 import rigcore
 import rigcore.common.filestore as _fs
 import rigcore.state.act as _act
+import rigcore.state.compare as _compare
 import rigcore.state.inputs as _inputs
 import rigcore.state.invariants as _invariants
 import rigcore.state.model as _model
@@ -86,6 +88,7 @@ def log_dry_acts(folder, snapshot, prev, memory, say=print):
     for plan in fresh:
         _fs.append_jsonl(os.path.join(folder, _shadow.SHADOW_FILE), {"plan": plan, "dry": True, "at": snapshot["at"], "build": snapshot["build"]}, keep=_shadow.KEEP_ROWS)
         say("dry: would %s %s" % (plan["kind"], plan["key"][:80]))
+    _compare.track(folder, snapshot, prev, fresh, memory, say)           # did the live path do the same act (agree / disagree / live_only), a row each in shadow.jsonl
     return fresh
 
 
@@ -133,6 +136,7 @@ def run_producer(env=None, folder=_publish.STATE_DIR, interval=INTERVAL_S, gap=M
             try:                                                 # what is only watched never fails a build
                 _shadow.remember_build(memory.setdefault("shadow_recent", []), snapshot)
                 log_dry_acts(folder, snapshot, memory.get("prev"), memory, say)
+                _compare.daily(folder, snapshot["at"], memory, say)          # once a day: the finished days counted, shadow.jsonl cut to 14 days
                 if clock() - shadow_at >= _shadow.SHADOW_EVERY_S:
                     shadow_at = clock()
                     shadow_pass(folder, snapshot, memory, lambda: beat() or pages(), say)
@@ -160,6 +164,9 @@ def run_unit_cli(argv=None):
     """`rig-state` : run the unit. `--once` builds one snapshot into `--folder` and says what it holds (a trial; the panel is not asked)."""
     args = list(sys.argv[1:] if argv is None else argv)
     folder = args[args.index("--folder") + 1] if "--folder" in args else os.environ.get("RIG_STATE_DIR", _publish.STATE_DIR)
+    if "--summary" in args:
+        print(_compare.report(folder, int(args[args.index("--days") + 1]) if "--days" in args else 7))
+        return 0
     if "--once" in args:
         snapshot = build_once(_inputs.host_env(), folder, {"rules": rules_sha()})
         print("build %d: %d ms (gather %.1f s), %d tasks, %d rooms, counts %s, %d finding(s); written to %s" % (

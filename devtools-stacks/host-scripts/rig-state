@@ -3,6 +3,7 @@
 
     rig-state                 run the unit: a build every 20 s (sooner after a poke), /var/lib/rig-state/state.json, a ping to systemd's watchdog after each
     rig-state --once          one build, written to the folder, said in one line (a trial; nothing else is asked)
+    --summary [--days N]      the dry plans against the live path: the last days' agree / disagree / live-only counts (the rule is in docs/OPERATOR.md section 8)
     --folder DIR              where the snapshot goes (default $RIG_STATE_DIR, else /var/lib/rig-state)
 
 The panel serves the file (`GET /api/state`); in this step no page reads it. The unit also compares the model with the panel's own answers and logs each task
