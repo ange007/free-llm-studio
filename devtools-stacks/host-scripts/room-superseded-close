@@ -18,6 +18,8 @@ is off (on by default). Before the delete the tree is read (`treekeep.tree_readi
 real uncommitted work is saved (a patch and the untracked files) and a broken worktree is tarred without `node_modules`, both under
 ROOM_BACKUP_DIR/<date>/<cid8> (names only in the journal; pruned after `rooms.backup_keep_days`), then the room goes. A room whose work could
 not be saved, or that the panel refuses to delete (a room is working on the task), is `kept`. A branch is never deleted.
+2026-11-20: a task the base branch REJECTED counts as closed for both the done pass and the stale sweep, the rig's own "superseded review: " stop is not a
+person's, and a reviewer whose subject is over is ended even when the panel names the owner (12 rooms sat paused 9-25 days).
 The Telegram topic of a deleted room is not touched here (the bindings are the bridge's): the bridge's own tick deletes the topic of every room the canvas
 no longer has, `rigcore.telegram.topicgc` (bounded per pass; the one line per topic is in the bridge's `topic-gc.jsonl`).
 
@@ -133,7 +135,8 @@ def project_root(room):
 def task_done_probe(cache):
     """`done(room)` for `rigcore.superseded.run_done`: "" or why the room's task is already done on its project's base
     branch (`rigcore.common.taskdone` through `rigcore.git.task_done_check`, asked once per project and task). The room's
-    own branch is passed, so the room whose merge moved the task file answers "" (`taskdone.OWN`)."""
+    own branch is passed, so the room whose merge moved the task file answers "" (`taskdone.OWN`). A task the base branch REJECTED is closed too
+    (`taskdone.CLOSED`; 2026-11-20: 12 rooms sat paused 9-25 days on rejected tasks): a room of it has nothing to resume."""
     import rigcore.common.taskdone as _taskdone
     import rigcore.git as _git
 
@@ -143,7 +146,7 @@ def task_done_probe(cache):
         key = (project, task, branch)
         if key not in cache:
             state, why = _git.task_done_check(project, task, branch, root=project_root(room))
-            cache[key] = why if state == _taskdone.DONE else split_why(room)
+            cache[key] = why if state in _taskdone.CLOSED else split_why(room)
         return cache[key]
     return done
 

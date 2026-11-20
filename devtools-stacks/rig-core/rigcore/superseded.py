@@ -231,8 +231,11 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner, done_ho
       superseded  a newer attempt of the same task exists and this is not the attempt the panel recommends (`recommended`,
                   `{task: cid}` as the panel's own task list names it), or the record says `superseded_by`;
       reviewer    a reviewer whose room is gone, merged, ended, superseded or on a finished task.
-    Never: a room a person stopped by hand (`places.stopped_by_hand`), one whose short id is in `owner` (the panel's next_actor
-    is the owner: a question, a park, a merge to confirm), the recommended attempt of its task, or any room that works.
+    Never: a room a person stopped by hand (`places.stopped_by_hand`; the rig's own stops, `places.RIG_STOP_WHY`, are not one), a TASK room whose
+    short id is in `owner` (the panel's next_actor is the owner: a question, a park, a merge to confirm; a reviewer in `owner` whose subject is over
+    is no one's decision any more and is ended, 2026-11-20), the recommended attempt of its task, or any room that works.
+    2026-11-20: a task the base branch REJECTED is done for the reviewer rule and the `task_done` rule alike (`done(room)` answers
+    for a rejected task too): 12 rooms sat paused 9-25 days on closed tasks.
     `hours` is the silence of every rule; `done_hours` (the setting `rooms.done_grace_hours`, shorter) is the silence of `task_done` alone - a room
     whose task is finished has nothing left to wait for. None: `hours` for all."""
     quiet, done_quiet = hours * 3600, (hours if done_hours is None else done_hours) * 3600
@@ -252,8 +255,9 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner, done_ho
     for room in rooms:
         cid, tags = str(room.get("id") or ""), room.get("tags") or {}
         row, status = held_of.get(_short(cid)) or {}, str(room.get("execution_status") or "")
-        if status not in STALE_ENDABLE or _short(cid) in owner or _places.stopped_by_hand(row):
-            continue
+        parent = str(row.get("review_of") or tags.get("reviewof") or "")
+        if status not in STALE_ENDABLE or _places.stopped_by_hand(row) or (_short(cid) in owner and not parent):
+            continue                                              # a REVIEWER in `owner` is judged below: it is the owner's only while its subject lives
         if _keeps(room, rooms, goals):
             continue                                              # paused while its heir is still being put on its branch
         if status == "finished" and _places.ended_reason(row, tags):
@@ -265,9 +269,10 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner, done_ho
 
         def due(rule, age=age):
             return age >= (done_quiet if rule == "task_done" else quiet)
-        parent = str(row.get("review_of") or tags.get("reviewof") or "")
         if parent:
             why = _reviewer_over(parent, by_short, held_of, done)
+            if not why and _short(cid) in owner:
+                continue                                          # the owner's turn and its subject lives: left alone
             newer = newest_review.get(_short(parent), (0, ""))
             if not why and newer[1] and newer[1] != cid and newer[0] > (_epoch(room.get("created_at")) or 0):
                 why = "a newer reviewer %s replaced it" % _short(newer[1])    # a hung reviewer is reaped and the next pass starts another

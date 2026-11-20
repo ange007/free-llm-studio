@@ -1750,6 +1750,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   canvas says is running now or paused while its heir is pending (listed as `kept`; see the previous section). What it does to the room is the
   rule above.
 - Why: 2026-10-18 nine rooms sat paused for days on merged or superseded tasks and the panel counted them as work.
+- Fix (2026-11-20): a task the base branch REJECTED (`docs/TASKS/rejected/`) counts as closed for the sweep (`task_done` and the reviewer rule); the rig's own
+  `superseded review: ` stop is not a person's stop (`places.RIG_STOP_WHY`); a reviewer whose subject is over is ended even when the panel names the owner (a
+  task room in the owner's turn stays). Why: 12 rooms sat paused 9-25 days on closed tasks.
 - Rule (2026-11-19): a fourth rule `ended`: a paused, idle or errored room the rig ended for good (`places.ended_by_rig`: a calls ceiling, the action
   budget or a repeat cut it, and its ladder ended in a split or a park and was told) is deleted once it stood still for `rooms.ended_grace_hours`, whatever
   its task says - its task goes on as stages or as the owner's card, never in this room; its branch stays, its tree is saved first. Never an owner's turn

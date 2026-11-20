@@ -93,7 +93,7 @@ def end_superseded_reviewer(cid, why):
     owner). True when the canvas confirms the stop."""
     stopped = _canvas.stop_before_removal(cid, children=False, who="superseded review")
     try:
-        _records.mark_operator_stop(cid, "superseded review: %s" % why[:120])
+        _records.mark_operator_stop(cid, _places.SUPERSEDED_REVIEW_STOP + why[:120])
     except Exception:                                             # noqa: BLE001
         pass
     _common.log("review:", "%s: the reviewer is %s - %s" % (str(cid)[:8], "ended" if stopped else "NOT stopped", why[:160]))

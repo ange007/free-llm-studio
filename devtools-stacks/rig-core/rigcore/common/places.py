@@ -125,7 +125,8 @@ def operator_stopped(held):
 # The reasons the RIG writes into an operator stop (`gate.tree`: a tree it could not read; `review.parkhold`: its task was parked; `records.park_siblings`: the owner
 # abandoned the task's other attempt). Every other reason ("stop", "panel stop", "telegram /stop", "telegram stop button") is
 # a person pausing this very room.
-RIG_STOP_WHY = ("failed closed", "abandoned ", "parked ")
+SUPERSEDED_REVIEW_STOP = "superseded review: "                    # `gate.tree.end_superseded_reviewer` writes it, the sweeps read it (2026-11-20)
+RIG_STOP_WHY = ("failed closed", "abandoned ", "parked ", SUPERSEDED_REVIEW_STOP)
 
 
 TASK_MOVED_ON_WHY = ("abandoned ", "parked ")     # the rig's stops that say the room's task moved on: `records.park_siblings` (the owner abandoned the task's other attempt), `review.parkhold` (the task is parked for the owner)
@@ -590,5 +591,5 @@ def named(refusal):
     return ", ".join(str(entry["cid"])[:8] for entry in refusal["rooms"])
 
 
-__all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'superseded_why', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'RELEASED_STATES', 'HOLD_ALWAYS', 'SAYS_RUNNING', 'ON_PAUSE', 'HANDS_ON', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
+__all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'superseded_why', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'SUPERSEDED_REVIEW_STOP', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'RELEASED_STATES', 'HOLD_ALWAYS', 'SAYS_RUNNING', 'ON_PAUSE', 'HANDS_ON', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
            'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'parked_for_owner', 'SILENT_STATES']
