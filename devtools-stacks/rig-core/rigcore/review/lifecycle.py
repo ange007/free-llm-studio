@@ -36,6 +36,8 @@ def unchanged_head(row, head):
     row = row or {}
     if not head or not int(row.get("review_rounds") or 0):
         return ""
+    if str(row.get("review_verdict") or "") == "no_verdict" and not (row.get("review_ok") or row.get("review_overruled")):
+        return ""       # a round that ended with no verdict (the step limit, an empty answer) judged nothing: the head is still unread, and the retry the landing asks for must be allowed
     if row.get("inherit_of") and not (row.get("review_verdict") or row.get("review_ok") or row.get("review_overruled")):
         return ""       # an heir (a fix round's room) that holds no verdict of its own: the copied `review_head` is its parent's verdict, which this record cannot show
     if head in (row.get("review_head"), row.get("review_ok_head"), row.get("review_last_head")):

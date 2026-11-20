@@ -166,3 +166,13 @@ def test_an_heir_with_no_verdict_of_its_own_gets_its_own_review_round(bridge):
     assert L.unchanged_head(heir, "bfc29ce6971c") == ""
     assert L.unchanged_head(dict(heir, review_verdict="changes"), "bfc29ce6971c") != "", "an heir that holds a verdict is still not reviewed twice on one head"
     assert L.unchanged_head({"review_rounds": 1, "review_head": "bfc29ce6971c"}, "bfc29ce6971c") != "", "a room with no parent: as before"
+
+
+def test_a_round_that_ended_with_no_verdict_does_not_cover_the_head(bridge):
+    """2026-11-20, room 9f67880b: reviewer 1667c91a hit its step limit (80) with no verdict; the landing asked for a retry on another lane and
+    `review_refused` answered "same head as the last verdict, the previous one stands (no_verdict)" - a void round covered the head, nobody read it."""
+    import rigcore.review.lifecycle as L
+    row = {"review_rounds": 1, "review_head": "bfc29ce6971c", "review_last_head": "bfc29ce6971c", "review_verdict": "no_verdict"}
+    assert L.unchanged_head(row, "bfc29ce6971c") == ""
+    assert L.unchanged_head(dict(row, review_verdict="changes"), "bfc29ce6971c") != "", "a real verdict still covers its head"
+    assert L.unchanged_head(dict(row, review_ok=True), "bfc29ce6971c") != "", "an approval too"
