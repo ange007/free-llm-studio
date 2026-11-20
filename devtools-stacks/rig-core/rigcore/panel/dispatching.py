@@ -35,6 +35,8 @@ import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.rooms as _rooms
 import rigcore.panel.pageactions as _pageactions
 import rigcore.panel.attemptlane as _attemptlane
+import rigcore.mechtrail as _mechtrail
+import rigcore.common.attempts as _attempts
 
 
 def refused_by(gate, error, status=409, **extra):
@@ -240,9 +242,9 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     # ends with `send_message(message, True)` whatever `initial_message.run` says, and `switch_llm` is first-write-wins per `usage_id`, so
     # a key installed after the room's first call would silently do nothing. The room is created idle; its lane, key and header are
     # installed; then it is told what the work is.
-    lane, lane_why = _attemptlane.attempt_lane(project, task, task_path)
+    lane, lane_why, lane_rule = _attemptlane.attempt_lane_rule(project, task, task_path)
     if lane_choice:
-        lane, lane_why = lane_choice, "the lane the owner chose (the task's own rung was %s)" % (lane or "the profile's own lane")
+        lane, lane_why, lane_rule = lane_choice, "the lane the owner chose (the task's own rung was %s)" % (lane or "the profile's own lane"), ""
     _legacy_panel.note_action("first rung", "%s/%s" % (project, task), "%s - %s" % (lane or "the profile's own lane", lane_why))
     spec = _dispatch.room_spec(
         "task", "", [project], task=task, agent_profile=profile_name, profile_id=profile, lane=lane, native_tree=True,
@@ -496,6 +498,7 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
             _legacy_panel.note_action("room goal NOT recorded", cid[:8], str(error)[:160])
     else:
         _legacy_panel.note_action("room goal NOT recorded", cid[:8], "no goal-records directory here (RUN_SNAP_DIR in /etc/rig.conf names it)")
+    note_mechanisms_of_start(cid, project, task, lane, lane_why, lane_rule)
     _roomguard.stamp_start_head(cid, project, workdir, branch)
     # Last, because everything above has to be true before the agent takes a step. The brief goes in
     # with `run: false` first: that first message is what wires the hooks into the room's live state
@@ -555,6 +558,19 @@ def profile_lane(profile_id):
         if str(row.get("id") or "") == str(profile_id):
             return str(row.get("llm_profile_ref") or "").strip()
     return ""
+
+
+def note_mechanisms_of_start(cid, project, task, lane, lane_why, lane_rule):
+    """What decided this room's start, written on its record once it exists (`rigcore.mechtrail`; never changes the start): the loop guard that raised its first rung
+    (`attempts.SAME_END`, with the actions-log line) and a whole-first routing of its task (the line was written where the dispatcher decided it, `log` off here)."""
+    try:
+        if lane_rule == _attempts.SAME_END:
+            _mechtrail.fire(_mechtrail.SAME_END, cid, "%s: %s" % (lane or "-", str(lane_why)[:160]))
+        whole = _mechtrail.plan_says_whole_first(os.environ.get("AUTODISPATCH_PLAN_DIR", os.path.join(_legacy_panel.STATE_DIR, "plans")), task)
+        if whole:
+            _mechtrail.fire(_mechtrail.WHOLE_FIRST, cid, "%s/%s: %s" % (project, task, whole), log=False)
+    except Exception as error:                                     # noqa: BLE001 - the room starts either way
+        _legacy_panel.note_action("room start not traced", str(cid)[:8], str(error)[:120])
 
 
 def dispatch_lane_for(project="", task=""):

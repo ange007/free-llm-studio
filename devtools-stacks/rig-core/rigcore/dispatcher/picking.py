@@ -8,6 +8,7 @@ import re
 import time
 
 import rigcore.common.parked as _parked
+import rigcore.mechtrail as _mechtrail
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taxonomy as _taxonomy
 
@@ -154,6 +155,7 @@ def pick_after_split(candidates, state, live, called=False):
             _explain.say_line("  %s/%s: %s (%s)" % (project, task, whole, "; ".join(est["reasons"])))
             if live and kept.get(task, {}).get("status") != "whole_first":
                 kept[task] = {"status": "whole_first", "at": time.time(), "why": whole[:300], "stages": []}
+                _mechtrail.fire(_mechtrail.WHOLE_FIRST, target="%s/%s" % (project, task), detail="%s (%s)" % (whole, "; ".join(est["reasons"])))
                 _optional.rig_split.save_plan_record(_knobs.PLAN_RECORDS_DIR, dict(_optional.rig_split.plan_record(
                     {"task": task, "project": project, "status": "whole_first", "why": whole, "reasons": est["reasons"], "named": est["files"], "role": "split"})))
             if _eligibility.check_on_base(entry, state, live):

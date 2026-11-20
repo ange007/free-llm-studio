@@ -242,7 +242,7 @@ TARGET_LISTS = {
             review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service demo-idle
             rig-backup-verify.timer rig-backup.service rig-backup.timer rig-dirt rig-idle-alarm
             rig-inventory rig-inventory-local rig-mirror-drift rig-opencode rig-baseline-follow rig-nightly-tests rig-nightly-tests.service rig-nightly-tests.timer rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
-            rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py room-failures
+            rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py rig-mech-report room-failures
             room-failures-digest.service room-failures-digest.timer room-failures.service room-failures.timer
             room-outcome-audit room-preview-gc room-superseded-close room-superseded-close.service
             room-superseded-close.timer room-tool-block room_keys.py shadow-diff shadow-log shadow-mirror shadow-resolve

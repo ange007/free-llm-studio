@@ -14,6 +14,7 @@ import rigcore.common.basebranch as _basebranch
 import rigcore.common.cooloff as _cooloff
 import rigcore.common.editsig as _editsig
 import rigcore.common.holds as _holds
+import rigcore.mechtrail as _mechtrail
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergedstage as _mergedstage
 import rigcore.common.parked as _parked
@@ -137,6 +138,7 @@ def judge_task(project, row, audit, recent, state, holding=None):
     kind, owner = _taskstate.task_owner_hold(project, task, row, detail=True)
     if owner:
         fix_shadow(state, project, task, kind, owner)
+        note_ready_held(project, task, kind)
         return False, owner, "other"
 
     # Retry by cause, not by timer (docs/research/2026-10-15): a room that ended and left the task file alone is read by room-outcome-audit, and what
@@ -383,6 +385,23 @@ def report_rig_gap(state, gap, task=""):
 
 FIX_SHADOW_KEEP = 2000              # tasks whose last who-fixes answer the state remembers (one journal line per change)
 PROOF_KEEP = 200                    # "proved nothing" findings kept for their stages' re-cut; the oldest go first
+
+
+def note_ready_held(project, task, kind):
+    """The room of `task` the hold `kind` waits on, when it is the rig-green newest room held for the owner's merge (`parked.green_by_rig` through
+    `parked.ready_unmerged`, not yet reviewed and approved): stamped `mech_ready_held` on its record, with one line in the actions log, once for the head the
+    rig measured (`rigcore.mechtrail`; the hold is read every pass). A dry run writes nothing; nothing here changes the hold."""
+    if kind != _parked.READY or _taskstate._DRY["on"]:
+        return
+    try:
+        held = _parked.ready_unmerged(_taskstate.run_read("rows"), project, task)
+        if not held or _parked.waits_for_merge(held) or not str(held.get("_cid") or ""):
+            return
+        head = str(held.get("check_head") or "")
+        _mechtrail.fire(_mechtrail.READY_HELD, str(held["_cid"]), "%s/%s: branch %s green by the rig's own check at %s, held for review and merge" % (
+            project, task, held.get("branch"), head[:12]), once=head)
+    except Exception as error:                                         # noqa: BLE001 - a trail never changes the hold
+        _explain.say_line("  ready hold of %s/%s not traced: %s" % (project, task, str(error)[:80]))
 
 
 def fix_shadow(state, project, task, kind, why, text=None):

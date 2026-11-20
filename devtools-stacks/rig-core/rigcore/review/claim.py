@@ -8,6 +8,7 @@ import os
 from rigcore import canvas as _canvas
 from rigcore import git as _git
 from rigcore import common as _common
+from rigcore import mechtrail as _mech
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
@@ -98,6 +99,7 @@ def reject_done_over_bad_run(cid, key=""):
         # it on its own pass (`done_claim_code` NO_RUN) - a red or unrunnable check refuses the merge there; the room is not ended `partial` over words.
         row["outcome_quote_deferred"] = _i18n.t("review.reviewer.quote_deferred", problem=problem)[:300]
         _records.save_goal(cid, row)
+        _mech.fire(_mech.EVIDENCE_DONE, cid, "done kept on the rig's own run of the check: %s" % problem[:120], stamp_record=False)     # `outcome_quote_deferred` is the record's own stamp
         _check.measure_in_background(cid, head)
         _common.log("outcome:", "%s: done kept - its quote is not found (%s), the rig measures the check on the head instead" % (str(cid)[:8], problem[:100]))
         return ""

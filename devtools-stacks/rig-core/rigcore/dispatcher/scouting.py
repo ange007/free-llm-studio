@@ -8,6 +8,7 @@ import urllib.error
 
 import rigcore.common.config as _config
 import rigcore.common.parked as _parked
+import rigcore.mechtrail as _mechtrail
 import rigcore.common.taskfile as _taskfile
 import rigcore.dispatcher.eligibility as _eligibility
 import rigcore.dispatcher.explain as _explain
@@ -460,6 +461,8 @@ def scout_step(project, task, text, root, state, live, called, force_large=""):
                   "extra": _optional.rig_scout.split_extra(res)[:3000] if res["route"] == "large" else "", "record": saved,
                   "assumptions": list(res.get("assumptions") or []), "stage0": res.get("stage0") or None,
                   "size": res.get("size")}
+    if "whole first:" in str(res.get("why") or ""):                    # the scout routed it whole first (`scout.route`): one line per scouted plan, the room's start records it
+        _mechtrail.fire(_mechtrail.WHOLE_FIRST, target="%s/%s" % (project, task), detail=str(res["why"])[:160])
     _explain.say_line("  scout result: %s (%s) in %.0f s%s%s" % (res["route"], res["why"], res["elapsed_s"],
                                                     ", lane %s" % res["lane"] if res["lane"] else "",
                                                     " - NOT written: %s" % res["commit_error"]

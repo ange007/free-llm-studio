@@ -45,6 +45,7 @@ import rigcore.gate.check as _check
 import rigcore.gate.rounds as _rounds
 from rigcore import git as _git
 from rigcore import lanes as _lanes
+from rigcore import mechtrail as _mech
 from rigcore import needtools as _needtools
 from rigcore import notify as _notify
 from rigcore import outcome as _outcome
@@ -1141,6 +1142,7 @@ def switch_before_end(cid, row, kind, count, why):
     stamp = {"at": time.time(), "kind": kind, "from": was, "to": lane, "pick": pick, "fresh": int(fresh), "context": bool(want_context),
              "calls": int(count) if kind == "no_change" else None, "steps": int(count) if kind == "stalled" else None}
     _records.update_goal(cid, lambda rec: rec.update({SWITCH_KEY: stamp}) or rec)
+    _mech.fire(_mech.STUCK_SWITCH, cid, "%s %d: %s -> %s (%s)" % (kind, int(count), was, lane, pick), stamp_record=False)       # `SWITCH_KEY` is the record's own stamp
     try:
         _canvas.send_message(cid, _i18n.tr("stuck_switched", was, lane, int(count), int(fresh)))   # the new model's first word: not a hint that waits for a cool-down
     except Exception as e:                                       # noqa: BLE001 - the switch stands; the room goes on without the note

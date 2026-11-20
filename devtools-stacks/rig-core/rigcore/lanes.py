@@ -21,6 +21,7 @@ import rigcore.common.state as _state
 from rigcore import admission as _admission
 from rigcore import dispatch as _dispatch
 from rigcore import gateway as _gateway
+from rigcore import mechtrail as _mech
 from rigcore import notify as _notify
 from rigcore import records as _records
 from rigcore import room as _room
@@ -540,6 +541,7 @@ def paid_consent_gate(cid, row, why, now=None):
         if now - float(asked["asked_at"]) < _waits.PAID_CONSENT_WAIT_S:
             return "wait", _i18n.t("lanes.paid_consent_waiting")
         _records.update_goal(cid, lambda fresh: fresh.update({CONSENT_KEY: dict(fresh.get(CONSENT_KEY) or {}, answer="none", at=now)}) or fresh)
+        _mech.fire(_mech.PAID_CONSENT_TIMEOUT, cid, "no answer in %d h: the stage is parked" % int(_waits.PAID_CONSENT_WAIT_S // 3600))
         return "park", _i18n.t("lanes.paid_consent_unanswered", hours=int(_waits.PAID_CONSENT_WAIT_S // 3600))
     text = _i18n.t("lanes.paid_consent_ask", task=str((row or {}).get("task") or "?"), why=why)
     keyboard = {"inline_keyboard": [[{"text": _i18n.t("lanes.paid_consent_btn_yes"), "callback_data": "paidok:" + str(cid)[:8]},
@@ -548,8 +550,10 @@ def paid_consent_gate(cid, row, why, now=None):
         _hooks.request_card(cid, "paid_consent", text, keyboard, _records.row_projects(row or {}))       # the card layer sits above the ladder: through the hook
     except Exception as error:                                   # noqa: BLE001 - a question that cannot be asked is no consent
         _records.update_goal(cid, lambda fresh: fresh.update({CONSENT_KEY: {"answer": "none", "at": now, "why": "unsent: %s" % str(error)[:120]}}) or fresh)
+        _mech.fire(_mech.PAID_CONSENT_UNSENT, cid, "the card could not be sent, the stage is parked: %s" % str(error)[:100])
         return "park", _i18n.t("lanes.paid_consent_unsent", error=str(error)[:120])
     _records.update_goal(cid, lambda fresh: fresh.update({CONSENT_KEY: {"asked_at": now, "why": str(why)[:200]}}) or fresh)
+    _mech.fire(_mech.PAID_CONSENT_RAISED, cid, "task %s: %s" % ((row or {}).get("task") or "?", str(why)[:120]))
     _common.log("fixes:", "%s: the stage's paid rung waits for the owner's yes on its card" % str(cid)[:8])
     return "wait", _i18n.t("lanes.paid_consent_waiting")
 
@@ -909,6 +913,12 @@ def end_ladder(cid, row, status):
     elif status == _ladder.RUNG_PARK:
         why += _parked.final_sentence(_parked.final_entry(_config.SNAP_DIR, project, task, version))
         _parked.park(_config.SNAP_DIR, project, task, "ladder", why, cid, branch)
+        try:
+            depth = int(task_cut_depth(fresh))
+            if not _ladder.cuttable(task, depth):                 # the park the one-cut bound makes: a stage past its last cut (`ladder.end_rung`)
+                _mech.fire(_mech.CUT_DEPTH_PARK, cid, "cut depth %d, max %d: %s" % (depth, _ladder.cut_depth_max(), why[:120]))
+        except Exception as error:                                # noqa: BLE001 - the trail never changes the ladder's end
+            _common.log("mech:", "%s: the cut-depth park was not traced: %s" % (str(cid)[:8], str(error)[:100]))
         text = _i18n.t("lanes.action_budget_park" if by == "actions" else "lanes.ladder_exhausted", why=why, branch=branch or "?")
     else:
         text = _i18n.t({"actions": "lanes.action_budget_split", _ladder.ENDED_BY_REPEAT: "lanes.repeat_split"}.get(by, "lanes.ladder_split"), why=why)

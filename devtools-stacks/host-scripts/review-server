@@ -960,6 +960,7 @@ import rigcore.common.lanepause as _lanepause
 import rigcore.common.parked as _parked
 import rigcore.common.holds as _holds                  # a task taken by hand: the panel's `hold` / `release`
 import rigcore.common.dispatchnudge as _nudge          # a room ended, a merge landed: one dispatcher pass now, not at the timer's next tick
+import rigcore.mechtrail as _mechtrail                  # a mechanism fired: one line in this file's actions log, from this process and (the door) from the others
 import rigcore.common.ownerstarts as _ownerstarts      # the owner's starts that met a full rig: one queue, one door (`_owner_door`)
 import rigcore.common.i18n as _i18n
 import rigcore.common.handover_note as _handover_note
@@ -1919,6 +1920,9 @@ def note_action(what, target, result, caller=None):
         handle.write(line + "\n")
 
 
+_mechtrail.SINK = note_action        # this process writes a mechanism's line itself; the bridge and rig-autodispatch ask `/api/dash/mech`
+
+
 # ---------------------------------------------------------------- notices
 #
 # rig-panel-2026-09-24: the notices inbox. rig-notify appends every message it is given to a notices file
@@ -2645,6 +2649,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": not refused, "changed": changed, "refused": refused},
                               200 if not refused else 400)
 
+        if parts.path == "/api/dash/mech":
+            # A mechanism fired in another process (`rigcore.mechtrail`): one line, `mech <name> <room or project/task> -> <detail>`. Only the names the module lists.
+            if str(data.get("name") or "") not in _mechtrail.NAMES:
+                return self._json({"ok": False, "error": "not a mechanism of rigcore.mechtrail"}, 400)
+            note_action(_mechtrail.WHAT_PREFIX + str(data["name"]), str(data.get("target") or "-")[:80], str(data.get("detail") or "")[:200], caller=caller)
+            return self._json({"ok": True})
         if parts.path == "/api/dash/room-key":
             body, status = room_key_action(data)
             note_action("room key " + ("minted" if body.get("ok") else "REFUSED"), str(data.get("cid") or "")[:8], body, caller=caller)

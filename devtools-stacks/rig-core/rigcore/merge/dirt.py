@@ -42,6 +42,7 @@ import rigcore.common.config as _config
 import rigcore.common.dirtledger as _ledger
 import rigcore.common.filestore as _fs
 from rigcore import git as _git
+from rigcore import mechtrail as _mech
 from rigcore import records as _records
 import rigcore.common.taskfile as _taskfile
 
@@ -314,6 +315,7 @@ def commit_task_file_edit(project, root, cid, path):
     ok = "COMMIT-DONE" in text and "CHANGED" not in text and not text.replace("COMMIT-DONE", "").strip()
     if ok:
         _common.log("dirt:", "%s: %s - the uncommitted front matter edit committed on %s before the merge" % (project, path, head))
+        _mech.fire(_mech.FRONT_MATTER_COMMIT, cid, "%s: %s committed on %s before the merge" % (project, path, head))
     return ok
 
 

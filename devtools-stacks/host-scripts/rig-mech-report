@@ -1,0 +1,260 @@
+#!/usr/bin/env -S python3 -I
+# -*- coding: utf-8 -*-
+"""rig-mech-report - how often each rig mechanism of 2026-11-19/20 fired, and what became of the rooms it touched. Read-only; installed on CT 109 by
+rig-ship (goal records, task files and the panel's actions log are there), stdlib only.
+
+    rig-mech-report --days 8 --date 2026-11-19         # before / after the date; `--days 2` alone is one period
+    remote.py run pve/ct:109 "rig-mech-report --days 8 --date 2026-11-19"
+    rig-mech-report --days 8 --json                     # the same numbers as one JSON object
+
+Owner, 2026-11-20: a before/after measurement must tell "did not fire" from "not logged". Every mechanism now stamps the room's goal record,
+`mech_<name>` = `{at, detail, n}` (`rigcore.mechtrail`), and writes one `mech <name> <room or project/task> -> <detail>` line in the panel's actions log.
+This reads both, and the fields that already said the same thing before the trail existed (marked `old` below), so a window that starts before the ship
+is not empty:
+
+  paid_consent_raised / _yes / _no / _timeout / _unsent   `paid_consent` {asked_at, answer, why} (old); the answer `none` is a timeout, or `unsent: ...`
+  same_end            the loop guard raised a new room's first rung (`attempts.SAME_END`); old: the actions-log line `loop guard: identical red twice`
+  ready_held          the rig-green newest room held for review and merge instead of another room (`parked.green_by_rig`)
+  whole_first         a mid-size task got one whole room first; the decision is logged by project/task and joined to the task's first room afterwards;
+                      old: the plan record `status: whole_first` or a scout record whose `why` says so
+  front_matter_commit the rig committed the owner's uncommitted front-matter edit of the room's task file before its merge
+  cut_depth_park      a stage past its last cut parked for the owner (`task_parked: ladder`); old: the same fields on a stage id
+  stuck_switch        a room that changed no file was moved one rung up (`stuck_switch`: the record's own stamp, kept)
+  evidence_done       a `done` kept on the rig's own run of the check instead of the room's quote (`outcome_quote_deferred`, kept)
+
+Per period (all, or before / after `--date`, by the day the room was created) and mechanism: `rooms` (the room has the mark), `fired` (their `n` and the
+log lines that name no room), `merged` and its share (the room's branch merged), `done` (the room's task file is in `docs/TASKS/done/`). A mechanism with
+no record and no line in the window shows 0: it did not fire, or it predates the trail and has no old field - the `old` column says which fields exist.
+`all rooms` is the same window's rooms, for the share to compare with."""
+import argparse
+import calendar
+import glob
+import json
+import os
+import re
+import time
+
+GOALS = "/opt/stacks/studio-bridge/data/run-snapshots"
+PROJECTS = "/opt/data/projects"
+STATE = "/var/lib/review-server"
+MECHS = ("paid_consent_raised", "paid_consent_yes", "paid_consent_no", "paid_consent_timeout", "paid_consent_unsent", "same_end", "ready_held",
+         "whole_first", "front_matter_commit", "cut_depth_park", "stuck_switch", "evidence_done")
+_LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) mech (\w+) (\S+) -> ?(.*)$")
+_LOOP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) loop guard: identical red twice - one rung up (\S+) -> ")
+_STAGE = re.compile(r"-s\d+(?:-|$)")
+
+
+def ts(value):
+    """Epoch seconds of a record's time (a number or an ISO UTC stamp, `T` or a space), 0.0 when it cannot be read."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        try:
+            return float(calendar.timegm(time.strptime(str(value).replace(" ", "T")[:19], "%Y-%m-%dT%H:%M:%S")))
+        except ValueError:
+            return 0.0
+
+
+def merged_at(row):
+    """When the room's branch merged, None when it did not (`mergetruth.is_merged`'s rule, spelled out: this script imports no rigcore)."""
+    if not any(value is True or str(value or "").strip().lower() in ("true", "1", "yes") for value in (row.get("merged"), row.get("merged_git"))):
+        return None
+    records = [r for r in row.get("merge_records") or [] if isinstance(r, dict) and r.get("at")]
+    return (ts(records[-1]["at"]) if records else ts(row.get("merged_git_at"))) or 1.0
+
+
+def load(goals, since):
+    """`[(cid, row)]` of the task rooms created since `since` (live records and retired `.gone` ones; a reviewer's `review_of` record is no room of the task)."""
+    out = []
+    for path in glob.glob(os.path.join(goals, "*.goal.json")) + glob.glob(os.path.join(goals, "*.goal.json.gone")):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                row = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict) or row.get("review_of") or not (row.get("task") or str(row.get("branch") or "").startswith("task/")):
+            continue
+        if ts(row.get("created")) >= since:
+            out.append((os.path.basename(path).split(".goal.json")[0], row))
+    return out
+
+
+def project_of(row):
+    return str((row.get("projects") or [row.get("project") or ""])[0] or "")
+
+
+def task_of(row):
+    return str(row.get("task") or str(row.get("branch") or "")[len("task/"):])
+
+
+def old_marks(row):
+    """The mechanisms a room's own fields name, from before the trail: `{name: n}`."""
+    out = {}
+    got = row.get("paid_consent") if isinstance(row.get("paid_consent"), dict) else {}
+    if got.get("asked_at"):
+        out["paid_consent_raised"] = 1
+    answer = str(got.get("answer") or "")
+    if answer in ("yes", "no"):
+        out["paid_consent_" + answer] = 1
+    elif answer == "none":
+        out["paid_consent_unsent" if str(got.get("why") or "").startswith("unsent") else "paid_consent_timeout"] = 1
+    if isinstance(row.get("stuck_switch"), dict):
+        out["stuck_switch"] = 1
+    if row.get("outcome_quote_deferred"):
+        out["evidence_done"] = 1
+    if row.get("task_parked") == "ladder" and _STAGE.search(task_of(row)):
+        out["cut_depth_park"] = 1
+    return out
+
+
+def marks_of(row):
+    """`{name: (n, via)}`: `mech_<name>` stamps (`new`), else the old fields (`old`)."""
+    out = {name: (n, "old") for name, n in old_marks(row).items()}
+    for name in MECHS:
+        stamp = row.get("mech_" + name)
+        if isinstance(stamp, dict):
+            out[name] = (max(1, int(stamp.get("n") or 1)), "new")
+    return out
+
+
+def action_lines(paths, since):
+    """`[(epoch, name, target, detail)]` of the mechanism lines of the panel's actions log (and the old loop-guard line) since `since`."""
+    out = []
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for raw in fh:
+                    got = _LINE.match(raw.rstrip("\n"))
+                    if got and got.group(2) in MECHS:
+                        out.append((ts(got.group(1)), got.group(2), got.group(3), got.group(4)))
+                        continue
+                    old = _LOOP.match(raw)
+                    if old:
+                        out.append((ts(old.group(1)), "same_end", old.group(2), "old line"))
+        except OSError:
+            continue
+    return [line for line in out if line[0] >= since]
+
+
+def whole_first_plans(plans, since):
+    """`[(epoch, project, task)]` of the plan records that routed a task whole first (the dispatcher's, or a scout's whose `why` says so) since `since`."""
+    out = []
+    for path in glob.glob(os.path.join(plans, "*.plan.json")):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                rec = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and (rec.get("status") == "whole_first" or "whole first:" in str(rec.get("why") or rec.get("route_why") or "")) and ts(rec.get("at")) >= since:
+            out.append((ts(rec["at"]), str(rec.get("project") or ""), str(rec.get("task") or "")))
+    return out
+
+
+def room_facts(cid, row, done):
+    project, task = project_of(row), task_of(row)
+    return {"cid": cid, "project": project, "task": task, "created": ts(row.get("created")), "merged": bool(merged_at(row)),
+            "done": done(project, task), "marks": marks_of(row)}
+
+
+def collect(rooms, lines, plans):
+    """`{name: {"rooms": [room fact], "n": firings, "unmatched": log lines or plans that name no room, "new": rooms stamped, "old": rooms by old fields}}`."""
+    by_cid = {r["cid"][:8]: r for r in rooms}
+    by_task = {}
+    for room in sorted(rooms, key=lambda r: r["created"]):
+        by_task.setdefault((room["project"], room["task"]), []).append(room)
+    out = {name: {"rooms": {}, "n": 0, "unmatched": 0, "new": 0, "old": 0} for name in MECHS}
+    for room in rooms:
+        for name, (n, via) in room["marks"].items():
+            got = out[name]
+            got["rooms"][room["cid"]] = room
+            got["n"] += n
+            got[via] += 1
+    for at, name, target, _detail in lines:
+        got, room = out[name], by_cid.get(target[:8]) if "/" not in target else None
+        if room is None and "/" in target:                        # a decision with no room yet: the task's first room opened after it
+            room = next((r for r in by_task.get(tuple(target.split("/", 1)), []) if r["created"] >= at - 120), None)
+        if room is not None and room["cid"] in got["rooms"]:
+            continue                                              # the room's own stamp counted it
+        if room is not None:
+            got["rooms"][room["cid"]] = room
+        else:
+            got["unmatched"] += 1
+        got["n"] += 1
+    for at, project, task in plans:
+        got = out["whole_first"]
+        room = next((r for r in by_task.get((project, task), []) if r["created"] >= at - 120), None)
+        if room is not None and room["cid"] not in got["rooms"]:
+            got["rooms"][room["cid"]] = room
+            got["n"] += 1
+            got["old"] += 1
+    return out
+
+
+def stats(rooms):
+    merged, done = sum(1 for r in rooms if r["merged"]), sum(1 for r in rooms if r["done"])
+    return {"rooms": len(rooms), "merged": merged, "merged_share": round(merged / len(rooms), 3) if rooms else None, "done": done}
+
+
+def report(goals, projects, state, days, now, date=None, actions=None, plans=None):
+    """The report as one dict: `{window_days, date, periods: {name: {all_rooms, mechanisms: {name: {...}}}}}`."""
+    since = now - days * 86400
+    cache = {}
+
+    def done(project, task):
+        key = (project, task)
+        if key not in cache:
+            cache[key] = os.path.isfile(os.path.join(projects, project, "docs", "TASKS", "done", task + ".md"))
+        return cache[key]
+    rooms = [room_facts(cid, row, done) for cid, row in load(goals, since)]
+    lines = action_lines(actions if actions is not None else [os.path.join(state, "actions.log.1"), os.path.join(state, "actions.log")], since)
+    whole = whole_first_plans(plans if plans is not None else os.path.join(state, "plans"), since)
+    cut = ts(date + "T00:00:00") if date else None
+    split = {"all": (lambda t: True)} if cut is None else {"before": (lambda t: t < cut), "after": (lambda t: t >= cut)}
+    out = {"window_days": days, "date": date, "now": now, "periods": {}}
+    for name, inside in split.items():
+        mine = [r for r in rooms if inside(r["created"])]
+        found = collect(mine, [l for l in lines if inside(l[0])], [p for p in whole if inside(p[0])])
+        period = {"all_rooms": stats(mine), "mechanisms": {}}
+        for mech, got in found.items():
+            period["mechanisms"][mech] = dict(stats(list(got["rooms"].values())), fired=got["n"], unmatched=got["unmatched"], stamped=got["new"], old=got["old"])
+        out["periods"][name] = period
+    return out
+
+
+def _cell(value):
+    return "-" if value is None else str(value)
+
+
+def text(got):
+    lines = ["rig-mech-report: %d days to %s UTC%s" % (got["window_days"], time.strftime("%Y-%m-%d %H:%M", time.gmtime(got["now"])),
+                                                       (", split at %s" % got["date"]) if got["date"] else "")]
+    for name, period in got["periods"].items():
+        everyone = period["all_rooms"]
+        lines += ["", "== %s: %d rooms, %s merged (%s), %d tasks done" % (name, everyone["rooms"], everyone["merged"], _cell(everyone["merged_share"]), everyone["done"]),
+                  "%-24s %6s %7s %7s %5s %6s %7s %6s %5s" % ("mechanism", "fired", "rooms", "merged", "share", "done", "stamped", "old", "nolog")]
+        for mech in MECHS:
+            m = period["mechanisms"][mech]
+            lines.append("%-24s %6d %7d %7d %5s %6d %7d %6d %5d" % (mech, m["fired"], m["rooms"], m["merged"], _cell(m["merged_share"]), m["done"], m["stamped"], m["old"],
+                                                                   m["unmatched"]))
+    lines += ["", "fired: firings (a stamp's n, a log line, an old field); rooms: distinct rooms; stamped: rooms with mech_<name>; old: rooms found by the fields that",
+              "predate the trail; nolog: log lines that name no room (a decision before any room, a room whose record is gone)."]
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--days", type=int, default=8, help="rooms created and lines written in the last N days (default %(default)s)")
+    ap.add_argument("--date", default=None, help="YYYY-MM-DD: report before and after this UTC day instead of one period")
+    ap.add_argument("--goals", default=GOALS)
+    ap.add_argument("--projects", default=PROJECTS)
+    ap.add_argument("--state", default=STATE, help="the panel's state directory (actions.log, plans/)")
+    ap.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    got = report(args.goals, args.projects, args.state, args.days, args.now or time.time(), args.date)
+    print(json.dumps(got, indent=1, sort_keys=True) if args.json else text(got))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

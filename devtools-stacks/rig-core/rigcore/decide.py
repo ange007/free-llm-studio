@@ -27,6 +27,7 @@ import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
 import rigcore.common.treelease as _treelease
 from rigcore import git as _git
+from rigcore import mechtrail as _mech
 import rigcore.gate.readonly as _readonly
 import rigcore.gate.tree as _tree
 import rigcore.merge.breaker as _breaker
@@ -377,6 +378,7 @@ def card_paid_consent(cid, row, yes, source):
     answer = _lanes.CONSENT_YES if yes else _lanes.CONSENT_NO
     _records.update_goal(cid, lambda fresh: fresh.update({_lanes.CONSENT_KEY: dict(fresh.get(_lanes.CONSENT_KEY) or {}, answer=answer, at=time.time(),
                                                                                     by=str(source))}) or fresh)
+    _mech.fire(_mech.PAID_CONSENT_YES if yes else _mech.PAID_CONSENT_NO, cid, "the owner answered %s on %s" % ("yes" if yes else "no", source))
     return "done", _i18n.t("decide.paid_consent.yes" if yes else "decide.paid_consent.no")
 
 

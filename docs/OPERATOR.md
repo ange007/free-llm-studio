@@ -4092,3 +4092,18 @@ test-stretch nudge read the same pool, so a whole task was held to a stage's num
   stall 20), stage 221 (42%; budget 19, stall 19, ladder 2), deeper 160 (36%; budget 23, stall 26); parents (aged / done / rate / rooms, tokens and hours
   per done parent, medians) whole 22 / 11 / 0.50 / 2, 6.1M, 7.2 h; stage 22 / 11 / 0.50 / 5, 9.6M, 23.1 h; deeper 26 / 8 / 0.31 / 5.5, 19.9M, 102.9 h.
   The after-run: `--days 28 --date 2026-11-21` from 2026-12-05.
+
+### Every mechanism of 2026-11-19/20 leaves a trail (`rigcore.mechtrail`, `rig-mech-report`, owner, 2026-11-20)
+- Why: the first measurement could not tell "did not fire" from "not logged" for the paid-consent cards, the same-end escalation, the rig-green newest room
+  held for merge, whole first, the front-matter auto-commit and the cut-depth-1 park. Each now stamps the room's goal record, `mech_<name>` = `{at, detail, n}`,
+  and writes one line in the panel's actions log, `mech <name> <room or project/task> -> <detail>` (never a change of what the mechanism does). Names:
+  `paid_consent_raised|yes|no|timeout|unsent`, `same_end` (the loop guard raised a new room's first rung, stamped when the room opens), `ready_held` (once per
+  head the rig measured), `whole_first` (logged where the dispatcher or the scout decides, by project/task; the room that opens on it is stamped from the plan
+  record), `front_matter_commit`, `cut_depth_park`; `stuck_switch` and `evidence_done` add only the line (their own fields, `stuck_switch` and
+  `outcome_quote_deferred`, stay the stamp). The panel process writes the line itself; the bridge and rig-autodispatch ask the panel's door `POST /api/dash/mech`
+  (names listed in `rigcore.mechtrail.NAMES` only); a panel that does not answer leaves the line in the process's own journal.
+- Measure: `rig-mech-report` (installed on CT 109 by rig-ship from `devtools-stacks/host-scripts/rig-mech-report`; read-only):
+  `remote.py run pve/ct:109 "rig-mech-report --days 8 --date 2026-11-19"` (`--json` for the numbers). Per period (before / after `--date`, by the room's creation) and
+  mechanism: firings, distinct rooms, merged (and share), tasks done, rooms stamped, rooms found by the old fields that predate the trail (`paid_consent`,
+  `stuck_switch`, `outcome_quote_deferred`, a `task_parked: ladder` stage, a `whole_first` plan record, the old `loop guard` line), log lines that name no room.
+  Check: `rig/slot-test <slot> tests/test_mechanism_trail_2026_11_20.py`.

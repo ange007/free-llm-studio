@@ -106,15 +106,19 @@ def final_attempt_lane(project, task, text):
     return lane, why
 
 
-def attempt_lane(project, task, task_path):
-    """(lane, why) a new room for `task` starts on: `first_rung_lane` (the task file alone), raised to the rung the task's newest
+def attempt_lane_rule(project, task, task_path):
+    """(lane, why, rule): what `attempt_lane` answers, and the rule of `rigcore.common.attempts` that raised the lane ("" for none; `attempts.SAME_END` is the
+    loop guard - two failed rooms ended on one head with one red run), which the dispatch records on the room it opens (`rigcore.mechtrail`).
+
+    (lane, why) a new room for `task` starts on: `first_rung_lane` (the task file alone), raised to the rung the task's newest
     review-rejected room had reached on its ladder (`ladder.reached_lane`: `model_ladder`/`model_failures` through `pick_lane`) -
     never below it. Only among lanes the gateway serves now and that are not paid (money is never spent by the automatic ladder - only by an explicit switch - and never
     at dispatch); an unreadable record or gateway leaves the task file's answer. 2026-10-10: pie-js-24-s15 and s18 opened every
     attempt on the task file's rung, so a task rejected twice on `code` got a third room on `code`."""
     lane, why = first_rung_lane(task_path)
+    rule = ""
     if _legacy_panel._ladder is None or os.environ.get("FIRST_RUNG_OFF"):
-        return lane, why
+        return lane, why, rule
     try:
         try:
             final, final_why = final_attempt_lane(project, task, _fs.read_text(task_path, None, None) or "")
@@ -122,10 +126,10 @@ def attempt_lane(project, task, task_path):
             _legacy_panel.note_action("final attempt not read", "%s/%s" % (project, task), str(error)[:120])
             final, final_why = "", ""
         if final or final_why:
-            return final, final_why
+            return final, final_why, rule
         retry, retry_why = empty_retry_lane(project, task)
         if retry:
-            return retry, retry_why
+            return retry, retry_why, rule
         records = _parked.load_rows(_legacy_panel.SNAP_DIR)
         prior = _parked.newest_rejected(records, project, task)
         # what the rejected rooms have in common (`rigcore.common.attempts`), over the rooms made since the brief last changed (`parked.brief_since`)
@@ -137,11 +141,17 @@ def attempt_lane(project, task, task_path):
         if found.get("lane") and found["lane"] in usable and not raised:
             # never the same lane as the room that failed: the evidence names the stronger one, and the brief carries the findings (`carried_findings`)
             raised, raised_why = found["lane"], found["why"]
+            rule = str(found.get("rule") or "")
             if found.get("rule") == _attempts.SAME_END:
                 _legacy_panel.note_action("loop guard: identical red twice - one rung up", "%s/%s" % (project, task), "%s -> %s" % (found["why"][:160], raised))
     except Exception as error:                                     # noqa: BLE001 - the task file's rung stands
-        return lane, "%s (earlier rooms' rung not read: %s)" % (why, str(error)[:80])
-    return (raised, raised_why) if raised else (lane, why)
+        return lane, "%s (earlier rooms' rung not read: %s)" % (why, str(error)[:80]), ""
+    return (raised, raised_why, rule) if raised else (lane, why, "")
 
 
-__all__ = ['FINAL_WHY', 'final_attempt_lane', 'final_lane', 'attempt_lane', 'empty_retry_lane', 'first_rung_lane']
+def attempt_lane(project, task, task_path):
+    """(lane, why): `attempt_lane_rule` without the rule - what a reading of the lane (the dispatch's preview, the budget's question) asks."""
+    return attempt_lane_rule(project, task, task_path)[:2]
+
+
+__all__ = ['FINAL_WHY', 'final_attempt_lane', 'final_lane', 'attempt_lane', 'attempt_lane_rule', 'empty_retry_lane', 'first_rung_lane']
