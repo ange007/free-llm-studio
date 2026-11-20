@@ -27,6 +27,19 @@ KIND_OF_CODE = {_code.RED: _RED, _code.NO_RUN: _UNMEASURED, _code.UNMEASURED: _U
 BY_FIELDS = (_code.BLOCKED, _code.OTHER, _code.NEEDS_REVIEW, _code.WEAK_APPROVAL, _code.CONSUMER, "")
 
 
+def dropped_approval(row):
+    """The head of an approval the rig dropped because the branch moved (`review_ok_dropped`), or "" when the record is not that shape.
+
+    owner 2026-11-20: review_ok False + `review_ok_dropped` + a verdict that is not a request for changes (not changes / diagnosis / none) +
+    no overrule. Such an approval is the rig's to ask again (`review_stale`), never an owner card. Pure."""
+    row = row or {}
+    if row.get("review_ok") or row.get("review_overruled"):
+        return ""
+    if str(row.get("review_verdict") or "") in ("changes", "diagnosis", "none"):
+        return ""
+    return str(row.get("review_ok_dropped") or "")
+
+
 def refusal_gate(row, head=""):
     """`red | review_stale | rig_unmeasured | merge_refused_other | second_review | none` for a record whose merge was refused while its review is ok.
 
@@ -35,6 +48,9 @@ def refusal_gate(row, head=""):
     row = row or {}
     bound = str(row.get("review_ok_head") or "")
     if head and bound and bound != head and row.get("review_ok") and not row.get("review_overruled"):
+        return _STALE
+    dropped = dropped_approval(row)
+    if head and dropped and dropped != head:        # owner 2026-11-20: a dropped approval on a moved head is the same stale approval (records published before the fix say needs_review)
         return _STALE
     if _reviewstrength.waiting_for_second(row):         # a weak ok whose second review is asked (or will be, the moment it can start): the rig's wait, nobody is asked
         return _SECOND
@@ -51,4 +67,4 @@ def refusal_gate(row, head=""):
     return _OTHER
 
 
-__all__ = ["BY_FIELDS", "KIND_OF_CODE", "refusal_gate"]
+__all__ = ["BY_FIELDS", "KIND_OF_CODE", "dropped_approval", "refusal_gate"]

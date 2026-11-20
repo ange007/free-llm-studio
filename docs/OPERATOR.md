@@ -1482,6 +1482,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the rig's commit (`merge.policy.review_approval_stale`, `landing.drop_stale_approval`) and no second review is asked for the old head. At most
   `SIDE_CAP` (2) applied rounds a task (`fixbudget` kind `patch`) - which also ends a loop of approval, commit, re-check with new improvements; a round
   guard reset still applies to the rig's commit like any round.
+- Rule (one path for a stale approval, owner 2026-11-20): an approval is bound to its head both ways - `landing.drop_stale_approval` drops it when the
+  branch moves and RESTORES it (`review_ok_dropped` -> `review_ok_head`) when the branch is back on exactly that head; a dropped approval on another head
+  is `review_stale` in the gate (`policy.review_approval_stale`) and in `refusal.refusal_gate` (`refusal.dropped_approval`), so the rig reviews again
+  and no owner card says "the review approval is not valid on this head". Why: f59dbf19 (pie-js-30 ... s3) - approved 26343c52, the reviewer's patch moved
+  the head, the approval was dropped, the round guard reset the branch back to 26343c52 (the patch made a test red), and the owner got a `merge_refused`
+  card for a head that WAS approved, while 9f67880b with the same sentence waited as the rig's (`check_unmeasured`).
 - Why: 14 days to 2026-10-27 (`rig/review-rounds-report --days 14`, numbers in the task file): 45 of 198 reviewed rooms had a fix round, 163 rounds were
   reset as worse in 51 rooms, a `changes` round was followed by an `ok` in the same room only half the time, and an author's fix round changed a median
   172 lines while 30 % of the findings named one line and a short exact fix. 7 days to 2026-11-02: 212 rooms reviewed, 26 fix rounds (median 91 changed

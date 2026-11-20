@@ -518,14 +518,40 @@ def land_reviewer_verdict(rcid):
 
 
 def drop_stale_approval(cid):
-    """Clear a `review_ok` whose bound head is no longer the branch's, so the next pass reviews the new head.
+    """Keep an approval bound to its head, both ways. Returns True when it changed the record.
 
-    An overrule and a record with no `review_ok_head` are left alone (see `review_approval_stale`). The write is a
-    read-modify-write under the record lock. Returns True when it cleared one.
+    Clear a `review_ok` whose bound head is no longer the branch's, so the next pass reviews the new head. And (owner 2026-11-20) restore one
+    the rig dropped (`review_ok_dropped`) when the branch is back on exactly that head (a round-regression reset): the same head was approved,
+    so nothing is reviewed again. A restore needs verdict `ok`, no overrule, and a readable head.
+
+    An overrule and a record with no `review_ok_head` are left alone (see `review_approval_stale`). Each write is a
+    read-modify-write under the record lock, the fields checked again inside it.
     """
     row = _records.recall_goal(cid) or {}
-    if not _policy.review_approval_stale(cid, row):
-        return False
+    dropped = str(row.get("review_ok_dropped") or "")
+    if dropped and not row.get("review_ok") and not row.get("review_overruled") and row.get("review_verdict") == _findings.VERDICT_OK:
+        try:
+            back = str(_git.branch_head(cid, (_records.row_projects(row) or [None])[0]) or "")
+        except Exception:                                        # noqa: BLE001
+            back = ""
+        if not back or back != dropped:
+            return False
+        done = []
+
+        def restore(fresh):
+            if not fresh.get("review_ok") and not fresh.get("review_overruled") and fresh.get("review_verdict") == _findings.VERDICT_OK \
+                    and str(fresh.get("review_ok_dropped") or "") == dropped:
+                fresh["review_ok"] = True
+                fresh["review_ok_head"] = dropped
+                fresh.pop("review_ok_dropped", None)
+                done.append(1)
+            return fresh
+        _records.update_goal(cid, restore)
+        if done:
+            _common.log("review:", "%s: the approval of head %s holds again - the branch is back on it" % (str(cid)[:8], dropped[:8]))
+        return bool(done)
+    if not row.get("review_ok") or not _policy.review_approval_stale(cid, row):
+        return False               # nothing bound to drop (a dropped approval on a moved head is `review_stale` already, and the rig reviews it again)
     bound = str(row.get("review_ok_head") or "")
     try:
         now = str(_git.branch_head(cid, (_records.row_projects(row) or [None])[0]) or "")

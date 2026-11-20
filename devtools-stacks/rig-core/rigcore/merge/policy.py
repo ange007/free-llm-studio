@@ -30,6 +30,7 @@ import rigcore.merge.dirt as _dirt
 import rigcore.merge.finish as _finish
 import rigcore.merge.heirok as _heirok
 import rigcore.common.reviewstrength as _strength
+import rigcore.common.refusal as _refusal
 from rigcore import canvas as _canvas
 from rigcore import findings as _findings
 from rigcore import records as _records
@@ -437,6 +438,19 @@ def review_approval_stale(cid, row=None):
     reviews the new head itself) or `unmeasured` (the head was not read; asked again).
     """
     row = row if row is not None else (_records.recall_goal(cid) or {})
+    if not row.get("review_ok") and not row.get("review_overruled"):
+        # owner 2026-11-20: an approval the rig dropped because the branch moved is the same stale approval, not "nobody reviewed":
+        # on a head other than the dropped one the rig reviews again by itself (`review.landing.drop_stale_approval` restores it on the same head).
+        dropped = _refusal.dropped_approval(row)
+        if not dropped:
+            return ""
+        try:
+            now = str(_git.branch_head(cid, (_records.row_projects(row) or [None])[0]) or "")
+        except Exception:                                        # noqa: BLE001
+            now = ""
+        if now and now != dropped:
+            return _code.GateWhy(_i18n.t("merge.review_ok_stale", rounds=int(row.get("review_rounds") or 0)), _code.REVIEW_STALE)
+        return ""
     if not row.get("review_ok") or row.get("review_overruled"):
         return ""
     bound = str(row.get("review_ok_head") or "")
@@ -499,6 +513,9 @@ def _gate_answer(cid):
     if blocked:
         return False, _code.GateWhy(blocked, getattr(blocked, "code", "") or _code.BLOCKED)   # blocked, or red / no_run for a done
     if not row.get("review_ok"):
+        dropped_stale = review_approval_stale(cid, row)         # owner 2026-11-20: a dropped approval on a moved head is review_stale (the rig asks again), not needs_review
+        if dropped_stale:
+            return False, _code.GateWhy(dropped_stale, getattr(dropped_stale, "code", "") or _code.NEEDS_REVIEW)
         rounds = int(row.get("review_rounds") or 0)
         if rounds:
             # rig-bridge-50: a reviewer that finished and called no verdict tool made no claim at all
