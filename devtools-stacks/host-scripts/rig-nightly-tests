@@ -209,6 +209,11 @@ def file_marker(project, path):
     return "nightly-file:%s:%s" % (project, path)
 
 
+def suite_for(project, whole):
+    """The whole-suite name sk-run accepts for the project: a php LIBRARY (libs/) has `phpunit`, `tests` is an application's artisan suite (sk-run refuses it)."""
+    return "phpunit" if project.startswith("libs/") and whole == "tests" else whole
+
+
 def check_command(project, test_file, suite):
     """The check line a task carries: the rig's own runner on the file (the rig) or the project's whole suite."""
     if project == STUDIO:
@@ -642,7 +647,7 @@ def work_project(project, state, today, night, dry_run, force, cap_s, limit):
             return None                                           # serverkit names an app in lower case: this tree has no app name to run by
         _branch, tip = base_tip(project)
         import rigcore.common.packspec as packspec
-        suite = packspec.whole_suite(root)
+        suite = suite_for(project, packspec.whole_suite(root))
         if not suite:
             return None                                           # no declared whole suite: not this tool's project
     own = (state.get("projects") or {}).get(project) or {}

@@ -79,6 +79,11 @@ def test_a_project_not_measured_on_this_commit_is_not_asked_again_for_three_days
     assert mod.retry_unmeasured({}, TIP, 5) is True
 
 
+def test_a_php_library_runs_phpunit_not_the_applications_artisan_suite():
+    f = load().suite_for
+    assert f("libs/php-foundation", "tests") == "phpunit" and f("kontrl", "tests") == "tests" and f("libs/x", "unit") == "unit" and f("components/pie-js", "unit") == "unit"
+
+
 def test_the_tip_is_origin_future_unless_installed_is_ahead_of_it():
     pick = load().pick_tip
     behind = lambda old, new: (old, new) == ("i", "f")                           # noqa: E731
