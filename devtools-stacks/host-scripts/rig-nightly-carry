@@ -162,6 +162,21 @@ class Carry:
             shutil.rmtree(tmp, ignore_errors=True)
 
     # ------------------------------------------------------------------ bundle
+    def known_bases(self, tips, carried):
+        """What the bundle is cut `--not`: the commits CT 109 holds that the server repository has too. A tip that IS one of the branches being carried (CT 109 got it with a
+        ship but has no carried ref for it yet) cannot be excluded - the bundle would be empty - so its first parent stands for it."""
+        have = set()
+        for sha in set(tips.values()):
+            if self.git("--git-dir", self.repo, "cat-file", "-e", sha + "^{commit}").returncode != 0:
+                continue
+            if sha not in carried:
+                have.add(sha)
+                continue
+            parent = self.git("--git-dir", self.repo, "rev-parse", "--verify", "--quiet", sha + "^").stdout.strip()
+            if parent:
+                have.add(parent)
+        return have
+
     def bundle(self):
         tips = json.loads(self.ask("tips") or "{}")
         future = self.branch_tip("future")
@@ -171,7 +186,7 @@ class Carry:
         if tips.get("refs/carry/future") == future:
             say("bundle: CT 109 already holds future %s" % future[:8])
             return True
-        have = {sha for sha in tips.values() if self.git("--git-dir", self.repo, "cat-file", "-e", sha + "^{commit}").returncode == 0}
+        have = self.known_bases(tips, {future, self.branch_tip("installed")})
         argv = bundle_argv(self.repo, have)
         held = (tips.get("refs/carry/future") or "")[:8] or "no carried future"
         say("bundle: CT 109 holds %s, the server future is %s: %s" % (held, future[:8], "a bundle without %d known tip(s)" % len(have) if have else "a whole bundle"))

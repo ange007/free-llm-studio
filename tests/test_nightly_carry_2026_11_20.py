@@ -207,6 +207,14 @@ def test_the_bundle_carries_the_server_future_into_the_kit_checkout_as_the_carri
     assert carry_of(server, again).bundle() is True and again.verbs == ["tips"], "CT 109 is current: no second bundle"
 
 
+def test_a_future_ct109_got_with_a_ship_but_holds_no_carried_ref_for_is_still_delivered_as_the_carried_ref(server, kit):
+    git("fetch", "-q", server, "refs/heads/future", cwd=kit)
+    git("update-ref", "refs/heads/future", "FETCH_HEAD", cwd=kit)                                    # a ship put the very tip there
+    assert git("rev-parse", "refs/heads/future", cwd=kit) == future_of(server)
+    assert carry_of(server, Door(kit, [], server)).bundle() is True, "an empty bundle would fail: the tip is not what the bundle is cut without"
+    assert git("rev-parse", RECV.CARRY_REF, cwd=kit) == future_of(server)
+
+
 def test_a_moved_future_is_carried_as_a_small_bundle_on_top_of_the_carried_one(server, kit, tmp_path):
     carry_of(server, Door(kit, [], server)).bundle()
     first = git("rev-parse", RECV.CARRY_REF, cwd=kit)
