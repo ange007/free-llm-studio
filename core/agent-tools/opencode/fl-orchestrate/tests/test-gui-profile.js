@@ -1,6 +1,6 @@
 // The Settings page must never turn on paid models by itself: the paid mode it saves is the one the user chose.
 // The routing policy no longer exists (removed 2026-11-19): a saved profile never carries one.
-import { EMITTED_ROLES, applyLimitEdits, applyRoutingEdits, buildSavedProfile, freeListAdd, freeListMove, freeListRemove, freeListReplace, loadRoleColumns, parseLimitText, shownPaidSettings, shownRoles, shownStart } from "../gui-profile.js";
+import { EMITTED_ROLES, addTestCommand, testCommandOffers, applyLimitEdits, applyRoutingEdits, buildSavedProfile, freeListAdd, freeListMove, freeListRemove, freeListReplace, loadRoleColumns, parseLimitText, shownPaidSettings, shownRoles, shownStart } from "../gui-profile.js";
 
 let failures = 0;
 function ok(value, name) {
@@ -156,6 +156,24 @@ ok(parseLimitText("maxRunCostUsd", "2.5").value === 2.5 && parseLimitText("maxRu
   ok(eq(one.limits, { maxStages: 6, maxRunCostUsd: 5 }), "limits: only the changed value is written, other keys survive");
   const stale = applyLimitEdits({ schemaVersion: 1, limits: { maxDailyCostUsd: 3 } }, zero, zero);
   ok(stale.limits.maxDailyCostUsd === 0, "limits: a stale stored value is brought in line with the page");
+}
+
+// Test commands: detected hints are offered, never enabled by themselves; the page writes only what the user added.
+{
+  const hints = [{ command: "npm test", source: "package.json scripts.test" }, { command: "pytest", source: "pytest configuration" }, { command: "bad *", source: "x" }];
+  ok(JSON.stringify(testCommandOffers([], hints).map((h) => h.command)) === JSON.stringify(["npm test", "pytest"]), "test hints: offered as suggestions, a wildcard command is never offered");
+  ok(JSON.stringify(testCommandOffers(["npm test"], hints).map((h) => h.command)) === JSON.stringify(["pytest"]), "test hints: an enabled command is not offered again");
+  ok(testCommandOffers([], undefined).length === 0, "test hints: none detected -> nothing offered");
+  const added = addTestCommand(["make check"], "npm test");
+  ok(JSON.stringify(added.commands) === JSON.stringify(["make check", "npm test"]), "test hints: one click adds to the enabled list, the others stay");
+  ok(JSON.stringify(addTestCommand(["npm test"], "npm test").commands) === JSON.stringify(["npm test"]), "test hints: adding twice is a no-op");
+  ok(addTestCommand([], "npm *").error && addTestCommand(Array.from({ length: 16 }, (_, i) => `c${i}`), "x").error, "test hints: a wildcard command and the 17th command are refused");
+  const untouched = buildSavedProfile({ schemaVersion: 1, generation: {}, testCommands: ["b"] }, edits(), "ask");
+  ok(!("testCommands" in untouched), "test hints: no edits.testCommands -> nothing is enabled on save");
+  const saved = buildSavedProfile({ schemaVersion: 1, generation: {} }, { ...edits(), testCommands: ["npm test"] }, "ask");
+  ok(JSON.stringify(saved.testCommands) === JSON.stringify(["npm test"]), "test hints: the commands the user added are saved");
+  const invalid = buildSavedProfile({ schemaVersion: 1, generation: {} }, { ...edits(), testCommands: ["npm *"] }, "ask");
+  ok(!("testCommands" in invalid), "test hints: an invalid list is not saved");
 }
 
 if (failures) { console.log(`${failures} gui profile check(s) failed`); process.exit(1); }

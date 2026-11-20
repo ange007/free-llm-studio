@@ -50,6 +50,8 @@ import {
 import { EXEC_ROLES, PERMISSION_ALIASES, PLANNING_ROLES, ROLE_AGENTS, WRITE_ROLES } from "./roles.js";
 import { handoffMethods, HANDOFF_MAX_CHARS, TEST_LOG_MAX_ENTRIES, TEST_LOG_TAIL_BYTES, stageContractRule, stageRules, tailUtf8 } from "./handoffs.js";
 import { questionMethods, roundMarker } from "./questions.js";
+import { guardMethods } from "./guards.js";
+import { researchMethods } from "./research.js";
 import { commandCovers, verificationMethods } from "./verification.js";
 // Kept importable from runner.js (tests and callers use these names).
 export { DIALOG_SKILL_RULE, planDetailInstruction, stageContractRule } from "./handoffs.js";
@@ -202,6 +204,9 @@ export class RunManager {
     this.roleAlternates = deps.config?.generation?.roleAlternates ?? {};
     this.capMaxAgeSec = deps.config?.generation?.capabilityMaxAgeSec ?? 86400;
     this.testCommands = [...new Set((deps.config?.testCommands ?? []).filter(isTestCommand))];
+    // Exact allowlist of lint/quick-check commands (same safety rules as testCommands): the tester may run them without a prompt and a
+    // run's checks must pass them before the reviewer is dispatched.
+    this.lintCommands = [...new Set((deps.config?.lintCommands ?? []).filter(isTestCommand))];
     this.stageSkills = deps.config?.generation?.stageSkills ?? {};
 
     /** @type {Map<string, object>} runKey -> run record */
@@ -1565,8 +1570,8 @@ export class RunManager {
         this._persist(run);
       }
     }
-    const byId = new Map(run.stages.map((s) => [s.id, s]));
-    const order = run.order.filter((id) => byId.has(id));
+    let byId = new Map(run.stages.map((s) => [s.id, s]));
+    let order = run.order.filter((id) => byId.has(id));
     const isReadOnly = (s) => !WRITE_ROLES.has(s.role) && !EXEC_ROLES.has(s.role);
     const depFailed = (s) => (s.depends_on ?? []).find((d) => byId.get(d)?.status !== "passed");
     // A stage waiting for paid-escalation consent holds back its dependants (they are not skipped).
@@ -1586,6 +1591,8 @@ export class RunManager {
       if (run._rewind) {
         // A reviewer finding sent an author stage (and its checks) back to pending: rescan from the start.
         run._rewind = false;
+        byId = new Map(run.stages.map((s) => [s.id, s])); // a recut replaced a stage by smaller ones
+        order = run.order.filter((id) => byId.has(id));
         i = 0;
         continue;
       }
@@ -1674,7 +1681,7 @@ export class RunManager {
     const cfg = { skip: true, maxChangedFiles: 2, maxChangedLines: 30, ...(this.config?.generation?.trivialReview ?? {}) };
     if (cfg.skip !== true) return null;
     const risk = run.analysis?.risk;
-    if (run.strategy !== "direct" || !Number.isFinite(risk) || risk > 2) return null;
+    if (run.strategy !== "direct" || !Number.isFinite(risk) || risk > 2 || run.recuts?.length) return null;
     // The plan's own commands are the proof: none (docs-only / no harness) or no plan verification keeps the reviewer.
     // The commands must come from the PLANNER: the implementer's own commands (self-named verification) never prove a trivial change.
     if (this._planVerification(run)?.source !== "planner") return null;
@@ -1753,6 +1760,9 @@ export class RunManager {
     stage.qualityFailures ??= {};
     stage.approvedBands ??= [];
     const ctx = { role: effectiveRole, agent: effectiveAgent, isWrite };
+    // Read-only research scouts (parallel, free, narrow questions) feed the planning stage's handoff.
+    if (this._researchApplies(run, stage)) await this._researchFanout(run, stage);
+    if (run._cancelRequested) { stage.status = "skipped"; return; }
     // Band cascade (00-architecture 6): work in the current band; two quality failures there move to the next
     // allowed band, and any paid band is entered only through _requestBand (escalation.mode).
     let band = bandOf(stage);
@@ -1774,6 +1784,8 @@ export class RunManager {
       const accept = res.independence || plan?.mode === "strict" ? this._independenceAccept(plan) : null;
       const next = this._nextBand(stage, band, accept, res.onlyBand ?? null);
       if (!next) {
+        // P6-5: every allowed band is spent - the planner may recut the stage once into smaller ones (depth 1), else it blocks.
+        if (res.quality && await this._recutStage(run, stage, res.reason)) return;
         this._blockStage(run, stage, `${res.reason}; no further allowed band with an admissible route (bands exhausted)`);
         return;
       }
@@ -1860,6 +1872,7 @@ export class RunManager {
           }
           stage.status = "passed";
           delete stage.carry;
+          if (this._criticApplies(run, stage)) await this._planCritic(run, stage, ctx, laneChoice);
           return { done: true };
         case "cancelled":
           stage.status = "skipped";
@@ -1929,8 +1942,13 @@ export class RunManager {
           const current = this._laneContext(snap, laneChoice.lane);
           const bigger = current === null || attempt >= this.limits.maxStageAttempts ? null
             : this._selectLane(stage, snap, null, band, { skip: [laneChoice.lane], minContext: current });
+          if (!bigger && this._compressHandoff(run, stage)) {
+            // P6-4: no larger route - one retry on the same route with the compressed handoff before the block.
+            attempt--;
+            continue attemptLoop;
+          }
           if (!bigger) {
-            this._blockStage(run, stage, `context overflow in band ${band} and no route in this band with a larger guaranteed context`);
+            this._blockStage(run, stage, `context overflow in band ${band} and no route in this band with a larger guaranteed context${stage.compressHandoff ? " (also after one retry with a compressed handoff)" : ""}`);
             return { done: true };
           }
           stage.errors.push(`context overflow on "${this._routeName(laneChoice.lane)}"; retrying on "${this._routeName(bigger.lane)}" (larger context, same band)`);
@@ -1949,6 +1967,9 @@ export class RunManager {
           stage.errors.push(...outcome.problems);
           const critical = (outcome.result?.findings ?? []).some((f) => f?.severity === "critical");
           if (role === "tester") {
+            // A failing pre-check (plan command in testCommands, or a lintCommand) goes back to the implementer, not to the reviewer.
+            const back = this._precheckSendBack(run, stage);
+            if (back) return back;
             stage.status = "failed";
             return { done: true };
           }
@@ -2015,6 +2036,13 @@ export class RunManager {
     const maxQF = this.limits.maxQualityRevisions + 1;
     stage.qualityFailures[band] = (stage.qualityFailures[band] ?? 0) + 1;
     const failures = stage.qualityFailures[band];
+    if (this._stalled(stage)) {
+      // The same outcome twice in a row: not the same way again - next route/band through the cascade, or a block with the report.
+      stage.qualityFailures[band] = Math.max(failures, maxQF);
+      reason = `${this._stallReason(run, stage, band)}; ${reason}`;
+      this._setCarry(stage, ctx.isWrite ? { kind: "revision", escalate: true, problems, result, diff } : { kind: "retry", escalate: false, problems, result });
+      return { final: { escalate: true, quality: true, reason } };
+    }
     if (ctx.isWrite) {
       this._setCarry(stage, { kind: "revision", escalate: false, problems, result, diff });
       if (failures < maxQF) {
@@ -2143,6 +2171,12 @@ export class RunManager {
       stage.status = "running";
       stage.errors.push("revision did not clear the gate");
       stage.qualityFailures[band] = (stage.qualityFailures[band] ?? 0) + 1;
+      if (this._stalled(stage)) {
+        stage.qualityFailures[band] = Math.max(stage.qualityFailures[band], maxQF);
+        const reason = this._stallReason(run, stage, band);
+        this._setCarry(stage, { kind: "revision", escalate: true, problems: ["the previous revision did not clear the gate"], result: stage.result });
+        return { escalate: true, quality: true, reason };
+      }
       // An escalated revision keeps its permission to rewrite the changed files on the next try.
       this._setCarry(stage, { kind: "revision", escalate: carry?.escalate === true, problems: ["the previous revision did not clear the gate"], result: stage.result });
     }
@@ -2197,7 +2231,7 @@ export class RunManager {
       if (!Array.isArray(permission) || !permission.every((entry) => entry &&
           typeof entry.permission === "string" && typeof entry.pattern === "string" &&
           ["allow", "ask", "deny"].includes(entry.action))) return null;
-      return rulesetFor(role, mode, paths, permission, this.testCommands, this._skillsFor(role));
+      return rulesetFor(role, mode, paths, permission, [...new Set([...this.testCommands, ...this.lintCommands])], this._skillsFor(role));
     } catch {
       return null;
     }
@@ -2209,6 +2243,8 @@ export class RunManager {
   // The lane in `laneChoice` is first checked against the CURRENT cards (it may have changed band since the stage was
   // admitted or approved): see _confirmLaneBand. `laneChoice` is updated in place when another route in the band is used.
   _reservePaidDispatch(run, stage, laneChoice) {
+    const capProblem = this._childCapProblem(run);
+    if (capProblem) return capProblem;
     this._syncRestrictive();
     const verified = this._confirmLaneBand(run, stage, laneChoice);
     if (verified) return verified;
@@ -2304,6 +2340,7 @@ export class RunManager {
       if (this._definiteCreateRefusal(created)) refused();
       throw new Error("session.create returned no id");
     }
+    run.childSessions = (run.childSessions ?? 0) + 1;
     return created;
   }
 
@@ -2312,6 +2349,7 @@ export class RunManager {
     const started = this.now();
     stage._usage = null;
     const outcome = await this._attemptChildInner(run, stage, role, agent, laneChoice, isWrite);
+    this._recordAttempt(run, stage, outcome);
     this._journalAttempt(run, stage, laneChoice, outcome, started, false);
     return outcome;
   }
@@ -2320,6 +2358,7 @@ export class RunManager {
     const started = this.now();
     stage._usage = null;
     const outcome = await this._revisionChildInner(run, stage, agent, laneChoice, carry);
+    this._recordAttempt(run, stage, outcome);
     this._journalAttempt(run, stage, laneChoice, outcome, started, true);
     return outcome;
   }
@@ -2554,7 +2593,7 @@ export class RunManager {
     const asked = Array.isArray(json.value.questions) ? json.value.questions : [];
     const needsInput = json.value.status === "needs_input";
     if (needsInput && run._dry) return { kind: "invalid", code: ERR.INVALID_STAGE_OUTPUT, message: "needs_input in a dry run: nothing can be asked" };
-    if (!run._dry && (asked.length || needsInput)) {
+    if (!run._dry && !stage.side && (asked.length || needsInput)) {
       const verdict = this._stageQuestions(run, stage, role, asked, needsInput);
       if (verdict === "wait") {
         stage.dialog = { childID };
@@ -2823,6 +2862,10 @@ export class RunManager {
       for (const command of planCommands) {
         const hit = native.some((entry) => entry.passed && commandCovers(command, entry.command));
         if (!hit) problems.push(`tester gate: plan command has no native exit-zero evidence: ${command.slice(0, 160)}`);
+      }
+      // The configured lint commands are part of the checks: each needs its own native exit-zero evidence too.
+      for (const command of this.lintCommands) {
+        if (!native.some((entry) => entry.passed && commandCovers(command, entry.command))) problems.push(`tester gate: lint command has no native exit-zero evidence: ${command.slice(0, 160)}`);
       }
     }
     if (stage.requiredReview) {
@@ -3144,7 +3187,7 @@ export class RunManager {
 }
 
 // The handoff text, question/answer rounds and verification-by-plan methods live in their own modules and are installed here.
-Object.assign(RunManager.prototype, handoffMethods, questionMethods, verificationMethods);
+Object.assign(RunManager.prototype, handoffMethods, questionMethods, verificationMethods, guardMethods, researchMethods);
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));

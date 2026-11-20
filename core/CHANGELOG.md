@@ -3,6 +3,15 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-20 — a stall rule for a stream that never starts its answer: log-only
+
+`stream_stall.py` (pure: `decide`, `settings`) and `stream_deadline.py` record, per streamed call, whether a stall rule would have cut it (`stream_would_cut`,
+`stream_would_cut_s`, `stream_stall_mode` on `spend_logs_metadata`, a counter) - first answer later than 150 s, or no chunk at all for 45 s (a stream that has
+streamed steadily) / 120 s (one that has already waited over 10 s for a chunk, or has sent none yet). Mode `log` by default; `apply` (cut a stream that has a
+fallback) exists and is off; `off` stops it. Measured on 5,080 streamed calls in 4 days: the 70 that never answered streamed reasoning chunks to the end (gaps
+1-6 s), so a gap rule alone catches none and would kill a quiet-then-answering class (85 of 846 calls over 45 s). Settings `STREAM_STALL_*` in `hooks.env`
+(docs/policy.md). Test: `tests/stream-stall-rule.py`.
+
 ## 2026-11-20 — LiteLLM pin 1.99.0 -> 1.100.4 (GHSA-7hp6-4w63-5g45)
 
 GHSA-7hp6-4w63-5g45 / CVE-2026-114612 (High, CVSS 7.7): an `internal_user` can mint a forged `proxy_admin` token and

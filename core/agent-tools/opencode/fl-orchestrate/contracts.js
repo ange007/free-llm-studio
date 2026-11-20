@@ -81,6 +81,8 @@ export const LIMITS_DEFAULT = Object.freeze({
   maxFreeRoutesPerStage: MAX_FREE_ROUTES_PER_STAGE,
   maxPaidDispatches: 4,
   maxPaidDispatchesPerDay: 8,
+  // Child sessions one run may create in total (attempts, revisions, critic and recut passes); a hard stop against loops.
+  maxChildSessionsPerRun: 30,
   // Question rounds per run (assessment + planner questions together); past the limit the recommended options are
   // taken as assumptions instead of asking again.
   maxQuestionRounds: 2,
@@ -269,6 +271,11 @@ export const GENERATION_KEYS = Object.freeze([
   "variantByDifficulty",
   "trivialReview",
   "planDetailByDifficulty",
+  "preChecks",
+  "planCritic",
+  "researchers",
+  "compressHandoff",
+  "recutStages",
   "roleModels",
   "roleAlternates",
   "roleBands",
@@ -297,6 +304,7 @@ export const PROFILE_GENERATION_KEYS = Object.freeze(
 const CONFIG_SHAPE = {
   writePaths: null,
   testCommands: null,
+  lintCommands: null,
   schemaVersion: "number",
   enabled: "boolean",
   language: "string",
@@ -498,6 +506,10 @@ export function validateConfig(cfg) {
       cfg.testCommands.length > 16 || !cfg.testCommands.every(isTestCommand))) {
     errors.push("config.testCommands: up to 16 exact shell commands");
   }
+  if (cfg.lintCommands !== undefined && (!Array.isArray(cfg.lintCommands) ||
+      cfg.lintCommands.length > 16 || !cfg.lintCommands.every(isTestCommand))) {
+    errors.push("config.lintCommands: up to 16 exact shell commands");
+  }
 
   const a = cfg.assessment;
   if (a !== undefined) {
@@ -549,6 +561,29 @@ export function validateConfig(cfg) {
         } else errors.push(`generation.trivialReview.${key}: unknown key (skip, maxChangedFiles, maxChangedLines)`);
       }
     }
+    for (const key of ["preChecks", "compressHandoff", "recutStages"]) {
+      if (g[key] !== undefined && typeof g[key] !== "boolean") errors.push(`generation.${key}: must be a boolean`);
+    }
+    if (g.planCritic !== undefined) {
+      const c = g.planCritic;
+      if (!isPlainObject(c)) errors.push("generation.planCritic: must be an object {enabled, minStages}");
+      else for (const [key, value] of Object.entries(c)) {
+        if (key === "enabled") { if (typeof value !== "boolean") errors.push("generation.planCritic.enabled: must be a boolean"); }
+        else if (key === "minStages") {
+          if (!Number.isInteger(value) || value < 0 || value > 16) errors.push("generation.planCritic.minStages: must be an integer 0..16 (0 = heavy tasks only)");
+        } else errors.push(`generation.planCritic.${key}: unknown key (enabled, minStages)`);
+      }
+    }
+    if (g.researchers !== undefined) {
+      const c = g.researchers;
+      if (!isPlainObject(c)) errors.push("generation.researchers: must be an object {enabled, max}");
+      else for (const [key, value] of Object.entries(c)) {
+        if (key === "enabled") { if (typeof value !== "boolean") errors.push("generation.researchers.enabled: must be a boolean"); }
+        else if (key === "max") {
+          if (!Number.isInteger(value) || value < 0 || value > 3) errors.push("generation.researchers.max: must be an integer 0..3 (0 = off)");
+        } else errors.push(`generation.researchers.${key}: unknown key (enabled, max)`);
+      }
+    }
     validateRoutingKeys(g, errors);
     validateStageSkills(g.stageSkills, errors);
     if (g.roleAlternates !== undefined && (typeof g.roleAlternates !== "object" || g.roleAlternates === null))
@@ -574,6 +609,8 @@ export function validateConfig(cfg) {
         errors.push(`limits.${k}: integer 0..8`);
       if (k === "maxSkillQuestionRounds" && !(Number.isInteger(v) && v >= 0 && v <= 12))
         errors.push("limits.maxSkillQuestionRounds: integer 0..12");
+      if (k === "maxChildSessionsPerRun" && !(Number.isInteger(v) && v >= 1 && v <= 200))
+        errors.push("limits.maxChildSessionsPerRun: integer 1..200");
       if (k === "maxFreeRoutesPerStage" && !(Number.isInteger(v) && v >= 1 && v <= 8))
         errors.push("limits.maxFreeRoutesPerStage: integer 1..8");
       if (k === "maxPaidDispatchesPerDay" && !(Number.isInteger(v) && v >= 0 && v <= 100))

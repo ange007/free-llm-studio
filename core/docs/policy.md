@@ -314,10 +314,18 @@ box, and a step on such a route is as slow as its raw p95 says. `timebox` still 
 it always did, so a route admitted on the first-token share can lead a lane whose real step is longer than the box. Two follow-ups are proposed,
 neither is built:
 
-* **A stall rule needs inter-chunk gaps logged first** (measurement now built: `stream_deadline` stamps `stream_first_chunk_s`, `stream_first_answer_s`, `stream_gap_max_s`, `stream_gaps_30`, `stream_gaps_60`, `stream_chunks`, `stream_answered` on `spend_logs_metadata`; it cuts nothing and no rule exists yet). Cutting a stream that is alive but slow needs a number the gateway does not record today: the
-  longest gap between two chunks of a streamed answer, and the tokens per second after the first. Until `spend_logs_metadata` carries them (a
-  `stream_deadline` stamp per request would do), any cut for a stalled stream is a guess; do not add one from total seconds, which cannot tell a
-  stall from a long generation.
+* **A stall rule: built, log-only.** `stream_stall` (the pure rule) and `stream_deadline` (which asks it per chunk) stamp `stream_would_cut` (the rule:
+  `first_answer`, `silence_chatty`, `silence_quiet`) and `stream_would_cut_s` (the second of the stream it tripped at) on `spend_logs_metadata`, next to the
+  measurements `stream_first_chunk_s`, `stream_first_answer_s`, `stream_gap_max_s`, `stream_gaps_30`, `stream_gaps_60`, `stream_chunks`, `stream_answered`,
+  and count them (`stream_deadline.WOULD_CUT`, a journal line, the hookstate note). `STREAM_STALL_MODE` is `log` by default; `apply` cuts a stream that
+  has a fallback behind it (a chain link, or a lane head with a clock of its own) with the same pre-first-chunk exception the row timeout uses; `off` stops
+  the rule. Limits (`hooks.env`): `STREAM_STALL_FIRST_ANSWER_S` 150, `STREAM_STALL_SILENCE_CHATTY_S` 45, `STREAM_STALL_SILENCE_QUIET_S` 120,
+  `STREAM_STALL_QUIET_AFTER_S` 10. Measured 2026-11-20 (5,080 streamed calls, 4 days, one gateway): the 70 calls that never answered streamed reasoning
+  chunks until a row timeout or the request budget ended them (median 684 chunks, longest gap 1-6 s, 191 minutes of rooms waiting), so a gap rule alone
+  catches none of them; a deployment that goes quiet for 45-119 s and then answers had 85 of 846 completed calls over 45 s, so a 45 s silence cut for every
+  stream would kill them. The class is what the stream showed (one wait over `quiet_after_s`, or no chunk yet = quiet), not a name. 150 s on first answer
+  would have cut 0.56% of the completed calls (28 of 5,009) and 33 of the 70 unanswered ones. Switch `apply` on after a week of `log` in which
+  the share of completed calls that carry `stream_would_cut` is under 1% and at least a third of the calls that carry it ended with no answer.
 * **Admit a boxed route on the step it really costs.** With the gaps logged, the step p95 of a route boxed on `ttft_over` should be `box + fall`
   only for the calls the box cuts and the route's own total p95 for the rest.
 

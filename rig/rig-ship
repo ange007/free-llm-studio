@@ -309,7 +309,7 @@ TARGET_LISTS = {
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
             quota-replan.service quota-watch quota_gate.py quota_rows.py quota_state.py
             cache_share.py identity.py key_slots.py listing_price.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
-            rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py strip_thinking.py task-analysis task_analysis.py tool_probe.py workstation-key
+            rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py stream_stall.py strip_thinking.py task-analysis task_analysis.py tool_probe.py workstation-key
             task-assessment-http task-assessment-http.service task_assessment_http.py task_capabilities.py paid_variant_gate.py""",
         "105": "rig-inventory-local",
     },

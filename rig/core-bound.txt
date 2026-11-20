@@ -163,6 +163,7 @@ core/lib/listing_price.py
 core/lib/spend_window.py
 core/lib/rating_match.py
 core/litellm/stream_deadline.py
+core/litellm/stream_stall.py
 core/litellm/strip_thinking.py
 core/lib/tool_probe.py
 core/litellm/task-analysis

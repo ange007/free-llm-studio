@@ -359,6 +359,37 @@ function eq(a, b, name) {
   ]) ok(!gen(g).ok, `rejected: ${name}`);
 }
 
+// quality guards: lintCommands, preChecks / planCritic / compressHandoff / recutStages, limits.maxChildSessionsPerRun
+{
+  const cfg = (c) => validateConfig({ schemaVersion: 1, ...c });
+  ok(cfg({ lintCommands: ["npm run lint"], generation: { preChecks: true, compressHandoff: false, recutStages: true, planCritic: { enabled: true, minStages: 5 } }, limits: { maxChildSessionsPerRun: 20 } }).ok, "guards: the new keys validate");
+  ok(mergeLimits({}).maxChildSessionsPerRun === 30 && mergeLimits({ limits: { maxChildSessionsPerRun: 12 } }).maxChildSessionsPerRun === 12, "guards: child cap default 30, overridable");
+  for (const [c, name] of [
+    [{ lintCommands: ["npm *"] }, "lint command with a wildcard"],
+    [{ lintCommands: "npm run lint" }, "lintCommands not a list"],
+    [{ lintCommands: Array(17).fill("a") }, "more than 16 lint commands"],
+    [{ generation: { preChecks: "yes" } }, "preChecks not boolean"],
+    [{ generation: { recutStages: 1 } }, "recutStages not boolean"],
+    [{ generation: { planCritic: { minStages: -1 } } }, "planCritic.minStages negative"],
+    [{ generation: { planCritic: { mystery: 1 } } }, "unknown planCritic key"],
+    [{ limits: { maxChildSessionsPerRun: 0 } }, "child cap 0"],
+    [{ limits: { maxChildSessionsPerRun: 201 } }, "child cap above 200"],
+  ]) ok(!cfg(c).ok, "guards: rejected: " + name);
+}
+
+// generation.researchers {enabled, max 0..3}
+{
+  const cfg = (c) => validateConfig({ schemaVersion: 1, ...c });
+  ok(cfg({ generation: { researchers: { enabled: true, max: 3 } } }).ok && cfg({ generation: { researchers: { max: 0 } } }).ok, "researchers: valid forms");
+  for (const [c, name] of [
+    [{ generation: { researchers: { max: 4 } } }, "max above 3"],
+    [{ generation: { researchers: { max: -1 } } }, "max negative"],
+    [{ generation: { researchers: { enabled: "yes" } } }, "enabled not boolean"],
+    [{ generation: { researchers: { mystery: 1 } } }, "unknown key"],
+    [{ generation: { researchers: 2 } }, "not an object"],
+  ]) ok(!cfg(c).ok, "researchers: rejected: " + name);
+}
+
 if (failed) {
   console.error(`\n${failed} contract test(s) FAILED`);
   process.exit(1);

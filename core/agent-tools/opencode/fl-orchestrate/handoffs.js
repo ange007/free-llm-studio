@@ -28,7 +28,7 @@ export function tailUtf8(text, maxBytes) {
 // labels only executing roles light), so there are two texts: normal and heavy.
 export function planDetailInstruction(difficulty) {
   if (difficulty === "heavy") {
-    return "Plan detail (heavy task): give steps and acceptance criteria; list every affected file in scope and the tests to add or run; "
+    return "Plan detail (heavy task): give steps and acceptance criteria; list every affected file in scope and the narrow tests to add or run (changed files' tests, not the whole suite unless the change is global); "
       + "put the risks (as findings), the alternatives you considered and rejected (in evidence) and the rollback order (as the last steps) into the existing fields.";
   }
   return "Plan detail (normal task): give steps and acceptance criteria, plus the affected files (in scope) and the tests to add or run (in steps and acceptance). Keep it concise.";
@@ -85,6 +85,14 @@ export const handoffMethods = {
     for (const s of run.stages) {
       if (!deps.has(s.id) || s.status !== "passed" || !s.result) continue;
       const r = s.result;
+      // File refs the read-only research scouts found for a passed planning stage (at most 4, they share the evidence cap).
+      for (const scout of Array.isArray(s.research) ? s.research : []) {
+        for (const e of scout.evidence ?? []) {
+          if (evidence >= 4 || !clip(e.ref, 200)) continue;
+          evidence++;
+          add("evidence", 1, `- research ${clip(e.ref, 200)} - ${clip(e.observation, 120)}`);
+        }
+      }
       if (["planner", "architect"].includes(s.role) && Array.isArray(r.steps)) {
         for (const x of r.steps) if (steps < 12 && clip(x, 200)) { steps++; add("steps", 2, `- ${clip(x, 200)}`); }
       }
@@ -126,6 +134,8 @@ export const handoffMethods = {
   },
 
   _handoff(run, stage, role, isWrite) {
+    if (stage.side) return this._sideHandoff(run, stage, role); // plan critic / recut planner: its own task text
+    const compact = stage.compressHandoff === true; // P6-4: plan, references and the last failure tail only
     const mode = isWrite ? "write" : "read-only";
     const checks = role === "tester" ? "Read project instructions and discover the relevant checks. Run them through native tools and report every check and actual exit code. If checks cannot be run, report blocked with the reason." : "";
     const reviewPaths = stage.requiredReview
@@ -160,9 +170,12 @@ export const handoffMethods = {
       stage.validation ? `required validation: ${String(stage.validation).slice(0, 400)}` : "",
       this._answersBlock(run, role),
       stage.carry?.problems?.length ? `a previous attempt at this stage was rejected - avoid repeating it: ${stage.carry.problems.join("; ").slice(0, 600)}` : "",
-      prior ? `completed stages:\n${prior}` : "",
+      !compact && Array.isArray(stage.research) && stage.research.length ? this._researchBlock(stage) : "",
+      stage.criticFindings?.length ? `A plan critic reviewed your previous plan and found these problems; return a revised plan that fixes them (keep what was right):\n${stage.criticFindings.join("\n").slice(0, 1800)}` : "",
+      compact ? "The context was compressed after an overflow: only the plan, the references and the last failure are included; older stage narrative is omitted. Work from these and read files on demand." : "",
+      prior && !compact ? `completed stages:\n${prior}` : "",
       this._refsBlock(run, stage),
-      this._testLogBlock(run),
+      compact ? this._compactLogBlock(run) : this._testLogBlock(run),
       "",
       stageRules(role),
       "Return EXACTLY ONE final JSON object as your last message (StageResult). Do not write the StageResult to a file - the last message is the only delivery channel.",

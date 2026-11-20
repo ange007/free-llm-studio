@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { PROFILE_GENERATION_KEYS, normalizeLegacyConfig } from "./contracts.js";
 
 const PROFILE_NAME = "fl-orchestrate-settings.json";
-const PROFILE_KEYS = new Set(["schemaVersion", "policy", "writePaths", "testCommands", "language", "questions", "generation", "limits"]);
+const PROFILE_KEYS = new Set(["schemaVersion", "policy", "writePaths", "testCommands", "lintCommands", "language", "questions", "generation", "limits"]);
 const GENERATION_KEYS = new Set(PROFILE_GENERATION_KEYS);
 
 export function settingsProfilePath(home = homedir()) {

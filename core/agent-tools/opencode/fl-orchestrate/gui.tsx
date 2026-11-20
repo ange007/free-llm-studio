@@ -2,7 +2,7 @@ import { createSignal, onMount, onCleanup, For, Show } from "solid-js";
 import { Plugin, SettingsPage, Panel } from "@opencode/plugin/gui";
 import { SettingsRpc } from "./settings-rpc.js";
 import { modelChoiceKey, parseModelChoiceKey } from "./gui-models.js";
-import { DEFAULT_ON_FREE_UNAVAILABLE, DEFAULT_ON_PAID_UNAVAILABLE, TIER_KEYS, DEFAULT_QUESTIONS_MODE, PAID_COLUMNS, START_FREE_FIRST, START_PAID, STAGE_SKILL_ROLES, addSkillToText, discoveredSkills, removeSkillFromText, skillChips, skillPickerOptions, applyLimitEdits, applyQuestionAndSkillEdits, applyRoutingEdits, buildSavedProfile, freeListAdd, freeListMove, freeListRemove, freeListReplace, loadRoleColumns, parseLimitText, shownPaidSettings, shownRoles, skillTexts } from "./gui-profile.js";
+import { DEFAULT_ON_FREE_UNAVAILABLE, DEFAULT_ON_PAID_UNAVAILABLE, TIER_KEYS, DEFAULT_QUESTIONS_MODE, PAID_COLUMNS, START_FREE_FIRST, START_PAID, STAGE_SKILL_ROLES, addSkillToText, addTestCommand, testCommandOffers, discoveredSkills, removeSkillFromText, skillChips, skillPickerOptions, applyLimitEdits, applyQuestionAndSkillEdits, applyRoutingEdits, buildSavedProfile, freeListAdd, freeListMove, freeListRemove, freeListReplace, loadRoleColumns, parseLimitText, shownPaidSettings, shownRoles, skillTexts } from "./gui-profile.js";
 import { laneCardView } from "./gui-cards.js";
 
 // Some hosts (e.g. the mobile app) refuse plugin RPC calls in the client before they reach the server.
@@ -116,6 +116,13 @@ const EN_MESSAGES = {
       stageSkills: "Skills per stage",
       stageSkillsDescription: "Skills a stage loads first (and no others). Pick from the skills OpenCode sees, or type an id. Empty: stages load no skills. A dialog-style skill asks its questions through you, several rounds in one conversation (limits.maxSkillQuestionRounds).",
       addSkill: "+ add skill", searchSkills: "Search skills by id or description", removeSkill: "Remove skill", skillUnknown: "OpenCode does not list this skill", skillsNoList: "The skill list is unavailable here; type skill ids.",
+      testCommands: "Test commands",
+      testCommandsDescription: "The tester may run exactly these commands without asking (no wildcards); every other command keeps the native decision. Commands detected in the project are only suggestions: nothing is enabled until you add it.",
+      testCommandsEnabled: "Enabled",
+      testCommandsNone: "none: the tester asks before running any command",
+      testCommandsDetected: "Detected in this project",
+      testCommandsDetectedHint: "Found in the project files (package.json, pytest config, Makefile, go.mod, Cargo.toml). Add one to enable it.",
+      addTestCommand: "+ add",
       planner: "Planning",
       implementer: "Implementation",
       reviewer: "Review",
@@ -237,6 +244,13 @@ const UK_MESSAGES = {
       stageSkills: "Навички для етапів",
       stageSkillsDescription: "Навички, які етап завантажує першими (і жодних інших). Оберіть серед навичок, які бачить OpenCode, або введіть id. Порожньо: етапи не завантажують навичок. Навичка-діалог ставить запитання через вас, кілька раундів в одній розмові (limits.maxSkillQuestionRounds).",
       addSkill: "+ додати навичку", searchSkills: "Пошук навичок за id чи описом", removeSkill: "Прибрати навичку", skillUnknown: "OpenCode не бачить цієї навички", skillsNoList: "Список навичок тут недоступний; введіть id навичок.",
+      testCommands: "Команди тестів",
+      testCommandsDescription: "Tester може запускати саме ці команди без питання (без шаблонів); усі інші команди лишаються на нативному рішенні. Команди, знайдені в проєкті, лише пропозиції: нічого не вмикається, поки ви не додасте.",
+      testCommandsEnabled: "Увімкнено",
+      testCommandsNone: "немає: tester питає перед запуском будь-якої команди",
+      testCommandsDetected: "Знайдено в цьому проєкті",
+      testCommandsDetectedHint: "Знайдено у файлах проєкту (package.json, конфіг pytest, Makefile, go.mod, Cargo.toml). Додайте, щоб увімкнути.",
+      addTestCommand: "+ додати",
       planner: "Планування",
       implementer: "Реалізація",
       reviewer: "Рев’ю",
@@ -407,6 +421,10 @@ export default Plugin.define({
             setDiscovered(discoveredSkills(list));
           } catch { setDiscovered(null); }
         };
+        // Test commands: the enabled exact allowlist (effective), what the profile stores of it, and the project's suggestions.
+        const [testCommands, setTestCommands] = createSignal([]);
+        const [savedTests, setSavedTests] = createSignal(undefined);
+        const [testHints, setTestHints] = createSignal([]);
         const [lanes, setLanes] = createSignal({});
         const [roleList, setRoleList] = createSignal(shownRoles({}));
         const [lanePriceClasses, setLanePriceClasses] = createSignal({});
@@ -447,6 +465,9 @@ export default Plugin.define({
             const shownSkills = skillTexts(result.effective?.stageSkills);
             setSkills(shownSkills);
             setLoadedSkills(shownSkills);
+            setTestCommands(Array.isArray(result.effective?.testCommands) ? result.effective.testCommands : []);
+            setSavedTests(Array.isArray(result.profile?.testCommands) ? result.profile.testCommands : undefined);
+            setTestHints(Array.isArray(result.effective?.testHints) ? result.effective.testHints : []);
             setLanes({ ...(result.effective?.lanes ?? {}) });
             setLanePriceClasses({ ...(result.effective?.lanePriceClasses ?? {}) });
             setLaneUsable({ ...(result.effective?.laneUsable ?? {}) });
@@ -510,6 +531,18 @@ export default Plugin.define({
             else setRunError(String(cause?.message ?? cause));
           }
         };
+        // One click adds a suggested command to the allowlist and saves. The enabled list is written as a whole (a profile list
+        // replaces the one from the plugin options), so the commands already enabled stay.
+        const addTest = async (command) => {
+          const added = addTestCommand(testCommands(), command);
+          if (added.error) { setError(`${ctx.t("testCommands")}: ${added.error}`); return; }
+          const previousSaved = savedTests();
+          const previousEffective = testCommands();
+          setSavedTests(added.commands);
+          setTestCommands(added.commands);
+          await save();
+          if (error()) { setSavedTests(previousSaved); setTestCommands(previousEffective); }
+        };
         const dateText = (value) => value ? new Date(value).toLocaleString() : "—";
 
         const save = async () => {
@@ -523,7 +556,7 @@ export default Plugin.define({
               limits[key] = parsed.value;
             }
             const routed = applyRoutingEdits(buildSavedProfile(profile(), {
-              paid: paid(), laneBands: Object.fromEntries(Object.entries(gatewayLanes()).map(([name, lane]) => [name, lane?.band])), maxPaidDispatches: limits.maxPaidDispatches,
+              testCommands: savedTests(), paid: paid(), laneBands: Object.fromEntries(Object.entries(gatewayLanes()).map(([name, lane]) => [name, lane?.band])), maxPaidDispatches: limits.maxPaidDispatches,
             }, loadedPaid()), { columns: columns(), start: starts(), onPaidUnavailable: onPaidUnavailable(), onFreeUnavailable: onFreeUnavailable() }, loadedRouting());
             const built = applyLimitEdits(routed, limits, loadedLimits());
             // Questions mode and skills are written only when changed (see applyQuestionAndSkillEdits).
@@ -869,6 +902,20 @@ export default Plugin.define({
                     </ctx.ui.SettingsRow>
                   )}
                 </For>
+              </ctx.ui.SettingsSection>
+              <ctx.ui.SettingsSection title={ctx.t("testCommands")} footer={ctx.t("testCommandsDescription")}>
+                <ctx.ui.SettingsRow title={ctx.t("testCommandsEnabled")} description={testCommands().length ? testCommands().join(" | ") : ctx.t("testCommandsNone")} />
+                <Show when={testCommandOffers(testCommands(), testHints()).length > 0}>
+                  <ctx.ui.SettingsRow title={ctx.t("testCommandsDetected")} description={ctx.t("testCommandsDetectedHint")}>
+                    <For each={testCommandOffers(testCommands(), testHints())}>{(hint) => (
+                      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px">
+                        <code>{hint.command}</code>
+                        <span style="font-size:12px;opacity:.6">{hint.source}</span>
+                        <ctx.ui.Button size="small" busy={saving()} onClick={() => addTest(hint.command)}>{ctx.t("addTestCommand")}</ctx.ui.Button>
+                      </div>
+                    )}</For>
+                  </ctx.ui.SettingsRow>
+                </Show>
               </ctx.ui.SettingsSection>
               <ctx.ui.SettingsSection title={ctx.t("limitsTitle")} footer={ctx.t("limitsHint")}>
                 <For each={Object.keys(limitTexts())}>{(key) => (

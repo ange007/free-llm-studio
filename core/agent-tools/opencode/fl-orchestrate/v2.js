@@ -9,6 +9,7 @@ import { createV2RunnerAdapter, sessionAgentOf, v2ToolResult } from "./v2-adapte
 import { resolveModelRoutes } from "./model-routes.js";
 import { migrateLegacyRoutes } from "./route-migration.js";
 import { GatewayCapabilities } from "./capabilities.js";
+import { discoverTestHints } from "./project-facts.js";
 import { appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -246,6 +247,8 @@ export default Plugin.define({
               stageSkills: config.generation?.stageSkills ?? {},
               writePaths: config.writePaths ?? [],
               testCommands: config.testCommands ?? [],
+              // Suggestions only: what the project's files say runs its tests. Nothing is enabled until the user adds one.
+              testHints: (() => { try { return discoverTestHints(ctx.location.project?.directory ?? directory); } catch { return []; } })(),
               lanePriceClasses: checkedSnapshot.ok
                 ? Object.fromEntries(Object.entries(checkedSnapshot.lanes).map(([name, lane]) => [name, lane?.priceClass ?? "unknown"]))
                 : {},

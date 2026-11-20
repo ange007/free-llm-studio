@@ -94,6 +94,7 @@ litellm/rig_hookstate.py	{etc}/rig_hookstate.py	644	module	-
 litellm/room_switches.py	{etc}/room_switches.py	644	module	-
 litellm/session_header.py	{etc}/session_header.py	644	module	-
 litellm/stream_deadline.py	{etc}/stream_deadline.py	644	module	-
+litellm/stream_stall.py	{etc}/stream_stall.py	644	module	-
 litellm/strip_thinking.py	{etc}/strip_thinking.py	644	module	-
 litellm/task_analysis.py	{etc}/task_analysis.py	644	module	-
 litellm/task_assessment_http.py	{etc}/task_assessment_http.py	644	module	-

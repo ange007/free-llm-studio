@@ -16,7 +16,7 @@ const COUNTER_LOCK_STALE_MS = 10_000;
 const TERMINAL = new Set(["done", "failed", "blocked", "cancelled"]);
 const RUN_FIELDS = new Set([
   "runId", "state", "workspace", "parentSessionID", "rootMessageID", "task", "mode", "strategy",
-  "stages", "order", "assessment", "premium", "paidDispatches", "diagnostics", "startedAt", "updatedAt",
+  "stages", "order", "assessment", "premium", "paidDispatches", "childSessions", "recuts", "diagnostics", "startedAt", "updatedAt",
   "qualityRevisions", "costUsd", "costUnknown", "paidCostUnknown", "pausedMs", "pausedSince", "analysis", "activeChildIds", "interrupted", "checkpointFingerprint", "executionConfig", "uncertainDispatch", "workspaceBusy", "imageCount",
   "questions", "answers", "questionRounds", "questionSeq", "answeredCalls",
   "coordinatorWarning", "taskInfo", "classification", "classificationQuestions", "classificationPartial", "classificationReasks", "roundSeq", "roundOpenedAt", "awaitingClassification", "plainMessage", "writeNote", "assessmentRounds",

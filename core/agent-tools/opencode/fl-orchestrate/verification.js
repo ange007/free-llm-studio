@@ -15,6 +15,9 @@ export function commandCovers(planned, executed) {
   return rest === String(planned ?? "").trim() && rest !== "";
 }
 
+// Test selection: test only what the change touches. The planner chooses; the tester runs exactly that; the reviewer judges the choice.
+export const NARROW_TESTS_RULE = "Test only what the change touches: name narrow commands - the tests of the changed files/modules, their direct callers' tests, and the project's quick guard checks (lint, ratchets, type check). Name the whole suite only when the change is global (a shared module used everywhere, a dependency or version bump, an integration of many branches); then say so and give the reason in that command's purpose (start it with \"global change:\").";
+
 export const verificationMethods = {
   // The verification the plan decided: every passed planner's, else every passed implementer's (self-named). Merged:
   // commands are the union; "none" counts only when no command is named. Returns { source, commands, none, testsToAdd } or null.
@@ -57,6 +60,7 @@ export const verificationMethods = {
       return [
         this._testHintsLine(),
         `Also decide the verification and return it as ${verificationShape}. Discover how this project runs its tests from the hints and the project files, decide which tests to add or update (tests are written whenever possible), and name the exact commands that prove the change. Use none only with a concrete reason.`,
+        NARROW_TESTS_RULE,
       ];
     }
     if (role === "implementer" && isWrite) {
@@ -69,16 +73,21 @@ export const verificationMethods = {
       return [
         this._testHintsLine(),
         `No plan verification exists, so also return it as ${verificationShape}. Write or update tests together with the change whenever possible (list them in testsToAdd and in changedPaths) and name the exact commands that run them; use none only with a concrete reason.`,
+        NARROW_TESTS_RULE,
       ];
     }
     if (role === "tester") {
+      const lint = this.lintCommands?.length
+        ? [`Also run these configured lint/quick checks, each as its own native shell call without pipes or extra wrappers (exit code 0 required, report them in tests): ${this.lintCommands.join(" ; ")}`]
+        : [];
       if (pv?.commands.length) {
-        return [`Run exactly these planned commands, each as its own native shell call without pipes or extra wrappers: ${pv.commands.map((c) => `${c.command} (${c.purpose})`).join(" ; ")}. Every one needs exit code 0 and must be reported in tests. You may run extra commands; an extra failing command fails the stage.`];
+        return [...lint, `Run exactly these planned commands, each as its own native shell call without pipes or extra wrappers: ${pv.commands.map((c) => `${c.command} (${c.purpose})`).join(" ; ")}. Every one needs exit code 0 and must be reported in tests. You may run extra commands; an extra failing command fails the stage. Do not widen the set to the whole suite: the plan chose it to match the change.`];
       }
-      return ['The plan names no commands. Discover the relevant checks (project files, hints) and run them. If the project has no runnable checks, do NOT report blocked: return status "pass" with "tests": [] and "noTestsReason": "<why nothing could run>".', this._testHintsLine()];
+      return [...lint, 'The plan names no commands. Discover the checks that match the change - the tests of the changed files, their direct callers, the quick guard checks - and run those, not the whole suite unless the change is global (say why). If the project has no runnable checks, do NOT report blocked: return status "pass" with "tests": [] and "noTestsReason": "<why nothing could run>".', this._testHintsLine()];
     }
     if (role === "reviewer") {
       return [
+        "Judge whether the right tests were run for this change (the changed files' tests, direct callers, quick guard checks), not whether the whole suite ran: a missing narrow test is a finding; an unrun whole suite is not, unless the change is global (shared module used everywhere, dependency bump, integration of many branches).",
         pv?.none ? `The plan declared NO tests: ${pv.none.reason}. Judge whether that reason holds for this change; if tests were possible, report a finding (warning, or critical when the risk is real).` : "",
         pv?.source === "implementer" && pv.commands.length
           ? `The implementer chose these tests itself (${pv.testsToAdd.length ? JSON.stringify(pv.testsToAdd) : "no new test files"}; commands: ${pv.commands.map((c) => c.command).join(" ; ")}). Check that the tests actually exercise the changed behavior and could fail without the change; a test that cannot catch a regression is a finding.`

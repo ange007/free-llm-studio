@@ -1,5 +1,6 @@
 // The profile the Settings page saves. Pure and browser-safe: the GUI bundle imports it, so no node: modules here.
 import { migrateLegacyRoutes } from "./route-migration.js";
+import { isTestCommand } from "./contracts.js";
 
 // What the page shows for the effective `escalation.mode` ("Paid models": never | ask | auto). The removed routing
 // policy no longer exists: a stored policy free_only has already been migrated to mode never when the config was loaded.
@@ -25,6 +26,11 @@ export function buildSavedProfile(profile, edits, loadedPaid) {
   };
   delete next.writePaths;
   delete next.testCommands;
+  delete next.lintCommands;
+  // The test commands the user added on this page (edits.testCommands) are the one allowlist the page writes; none given: not saved.
+  if (Array.isArray(edits.testCommands) && edits.testCommands.length && edits.testCommands.length <= MAX_TEST_COMMANDS && edits.testCommands.every(isTestCommand)) {
+    next.testCommands = [...new Set(edits.testCommands)];
+  }
   delete next.policy;
   if (edits.paid !== undefined) {
     const stored = base.generation?.escalation?.mode;
@@ -38,6 +44,25 @@ export function buildSavedProfile(profile, edits, loadedPaid) {
     }
   }
   return next;
+}
+
+// Test commands: an exact allowlist for the tester (no wildcards). The page offers the commands the project itself
+// declares (project-facts discoverTestHints) as a one-click add; a suggestion is never enabled on its own.
+export const MAX_TEST_COMMANDS = 16;
+
+// Suggestions that are not enabled yet: [{ command, source }].
+export function testCommandOffers(enabled, hints) {
+  const have = new Set(Array.isArray(enabled) ? enabled : []);
+  return (Array.isArray(hints) ? hints : []).filter((h) => h && isTestCommand(h.command) && !have.has(h.command));
+}
+
+// The enabled list after adding one command: { commands } or { error }.
+export function addTestCommand(enabled, command) {
+  const list = Array.isArray(enabled) ? enabled.filter(isTestCommand) : [];
+  if (!isTestCommand(command)) return { error: "not an exact command (no wildcards, no line breaks, at most 512 characters)" };
+  if (list.includes(command)) return { commands: list };
+  if (list.length >= MAX_TEST_COMMANDS) return { error: `at most ${MAX_TEST_COMMANDS} test commands` };
+  return { commands: [...list, command] };
 }
 
 // Questions mode shown by the page (ask | recommended); the default is ask.

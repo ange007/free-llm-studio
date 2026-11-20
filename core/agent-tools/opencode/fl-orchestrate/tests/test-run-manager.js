@@ -86,7 +86,7 @@ function makeV2(impl = {}) {
       prompt: async (args) => {
         calls.prompt.push(args);
         const stage = args.parts[0].text.match(/stage: ([^ ]+)/)?.[1];
-        if (stage?.startsWith("fl-tester-")) {
+        if (stage?.startsWith("fl-tester-") && !impl.overrideTester) {
           return { info: { parentID: "msg_child_user" }, parts: [{type:"text", text: JSON.stringify({stageId:stage,status:"pass",summary:"checked", tests:[{command:"node --test",status:"passed",exitCode:0}]})}] };
         }
         if (stage?.startsWith("fl-reviewer-") && !impl.overrideReview) {
@@ -797,7 +797,7 @@ for (const mode of ["auto", "ask"]) {
   const { mgr } = makeManager({ doc, v2, policy: "free_only", messages: makeMessages(RUN_ENV("--write fix the parser")),
     configOverrides: { generation: { paidRoleLanes: { implementer: "incCode" }, roleAlternates: { implementer: [] }, escalation: { mode: "manual" } } } });
   const out = await mgr.start(CTX, { op: "start" });
-  ok(out.metadata.state === "blocked" && laneIds(v2).every((id) => id === "code"),
+  ok(out.metadata.state === "blocked" && v2._calls.create.filter((c) => !/-recut/.test(c.title)).every((c) => c.model?.id === "code"),
     "free_only 6: a failing writer is blocked (policy free_only migrates to never, which wins over a stored manual)");
 }
 {
@@ -987,8 +987,23 @@ for (const mode of ["auto", "ask"]) {
   const v2 = makeV2({ promptFn: async () => errReply("ContextOverflowError", { message: "too long" }) });
   const { mgr } = makeManager({ doc: plannerDoc(), v2, configOverrides: { generation: { ...PAID_PLANNER, roleLanes: { planner: "agent" }, roleAlternates: { planner: ["strong"] }, escalation: { mode: "auto" } } } });
   const out = await mgr.start(CTX, { op: "start" });
-  ok(out.metadata.state === "blocked" && v2._calls.create.length === 1 && lastRun(mgr).paidDispatches === 0,
-    "context overflow: with no larger lane in the band the stage is blocked, never a dearer band");
+  ok(out.metadata.state === "blocked" && v2._calls.create.length === 2 && lastRun(mgr).paidDispatches === 0,
+    "context overflow: with no larger lane in the band the stage retries once compressed, then is blocked, never a dearer band");
+}
+// P6-4: the compressed retry keeps the plan/refs/last failure, drops the older narrative, and happens once
+{
+  let calls = 0;
+  const v2 = makeV2({ promptFn: async () => ++calls === 1 ? errReply("ContextOverflowError", { message: "too long" }) : textReply(planResult("s1")) });
+  const { mgr } = makeManager({ doc: plannerDoc(), v2, configOverrides: { generation: { ...PAID_PLANNER, roleLanes: { planner: "agent" }, escalation: { mode: "auto" } } } });
+  const out = await mgr.start(CTX, { op: "start" });
+  ok(out.metadata.state === "done" && v2._calls.create.length === 2 && /compressed after an overflow/.test(v2._calls.prompt[1].parts[0].text) && !/compressed after an overflow/.test(v2._calls.prompt[0].parts[0].text),
+    "P6-4: one overflow with no larger lane -> one retry with the compressed handoff that then passes");
+}
+{
+  const v2 = makeV2({ promptFn: async () => errReply("ContextOverflowError", { message: "too long" }) });
+  const { mgr } = makeManager({ doc: plannerDoc(), v2, configOverrides: { generation: { ...PAID_PLANNER, roleLanes: { planner: "agent" }, compressHandoff: false, escalation: { mode: "auto" } } } });
+  const out = await mgr.start(CTX, { op: "start" });
+  ok(out.metadata.state === "blocked" && v2._calls.create.length === 1, "P6-4: generation.compressHandoff=false keeps the old immediate block");
 }
 
 // writer escalation = revision on the current tree, in the next band, after consent
@@ -1331,6 +1346,254 @@ for (const mode of ["auto", "ask"]) {
     const { mgr } = makeManager({ messages: plainMessages("[FL-ORCHESTRATE v1\nop=run\nargs=oops") });
     const out = await mgr.start(CTX, { op: "start" });
     ok(out.metadata.code === "OUT_OF_SCOPE" && mgr.runs.size === 0, "plain: a malformed envelope is refused, never run as plain text");
+  }
+}
+
+// ---- guards: no-progress, child cap, pre-checks, plan critic, recut ----------------------------------------------------
+const plannerWithVerification = (id, summary = "planned") => JSON.stringify({ stageId: id, status: "pass", summary, evidence: [{ kind: "file", ref: "README.md", observation: "read" }],
+  scope: ["src/"], steps: ["s"], acceptance: ["tests pass"], unverified: [], verification: { commands: [{ command: "node --test", purpose: "unit" }], testsToAdd: [] } });
+const WRITE_DOC = (extra = {}) => makeDoc([
+  { id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free", ...extra },
+  { id: "s2", purpose: "implement", role: "implementer", recommended_lane: "code", model_tier: "free", depends_on: ["s1"], ...extra },
+], "implement_validate");
+// The tester and the reviewer share the fl-reviewer agent: the sequence is read from the handoff text.
+const agentsOf = (v2) => v2._calls.prompt.map((p) => { const t = p.parts[0].text; return /STAGE REVISION/.test(t) ? "revision" : (t.match(/role: (\w+)/)?.[1] ?? "?"); });
+
+// 1) no progress: the same invalid result twice in a row is not retried a third time (maxQualityRevisions 3 would allow it)
+{
+  const v2 = makeV2({ promptFn: async () => textReply("garbage") });
+  const { mgr } = makeManager({ doc: plannerDoc(), v2, configOverrides: { limits: { stageTimeoutMs: 4000, maxQualityRevisions: 3, maxStageAttempts: 4 } } });
+  const out = await mgr.start(CTX, { op: "start" });
+  const run = lastRun(mgr);
+  ok(out.metadata.state === "blocked" && v2._calls.create.length === 2 && run.diagnostics.some((d) => /no progress: two consecutive attempts/.test(d)) && run.stages[0].errors.some((e) => /no progress/.test(e)),
+    `loop guard: two identical failures stop the retries with a clear report (${v2._calls.create.length} children)`);
+}
+{
+  // a different failure each time is not stopped by the guard
+  let n = 0;
+  const v2 = makeV2({ promptFn: async () => textReply(++n % 2 ? "garbage" : JSON.stringify({ stageId: "zzz", status: "pass", summary: "x" })) });
+  const { mgr } = makeManager({ doc: plannerDoc(), v2, configOverrides: { limits: { stageTimeoutMs: 4000, maxQualityRevisions: 2, maxStageAttempts: 4 } } });
+  await mgr.start(CTX, { op: "start" });
+  ok(v2._calls.create.length === 3, `loop guard: failures that differ are retried within the quality budget (${v2._calls.create.length})`);
+}
+
+// 2) per-run child-session cap
+{
+  const doc = makeDoc([
+    { id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free" },
+    { id: "s2", purpose: "plan more", role: "planner", recommended_lane: "plan", model_tier: "free", depends_on: ["s1"] },
+  ]);
+  const v2 = makeV2({ promptFn: async (_a, _c, next) => textReply(planResult("s1").replace('"s1"', `"${_a.parts[0].text.match(/stage: ([^ ]+)/)[1]}"`)) });
+  const { mgr } = makeManager({ doc, v2, configOverrides: { limits: { stageTimeoutMs: 4000, maxChildSessionsPerRun: 1 } } });
+  const out = await mgr.start(CTX, { op: "start" });
+  const run = lastRun(mgr);
+  ok(out.metadata.state === "blocked" && v2._calls.create.length === 1 && run.childSessions === 1 && run.stages.some((s) => (s.errors ?? []).some((e) => /child session cap reached/.test(e))),
+    "child cap: limits.maxChildSessionsPerRun stops the run with a report instead of another child");
+}
+
+// 3) pre-checks: a failing plan command (in testCommands) sends the stage back to the implementer; the reviewer is not dispatched
+for (const mode of ["fails-then-passes", "fails-twice-same"]) {
+  let testerCalls = 0;
+  const v2 = makeV2({
+    overrideTester: true,
+    promptFn: async (args) => {
+      const stage = args.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+      if (args.agent === "fl-planner") return textReply(plannerWithVerification(stage));
+      if (args.agent === "fl-implementer") return textReply(implResult("s2"));
+      if (stage.startsWith("fl-tester-")) {
+        testerCalls++;
+        const bad = mode === "fails-twice-same" || testerCalls === 1;
+        return textReply(JSON.stringify({ stageId: stage, status: "pass", summary: "checked", tests: [{ command: "node --test", status: bad ? "failed" : "passed", exitCode: bad ? 1 : 0 }] }));
+      }
+      return textReply(reviewResult(stage));
+    },
+  });
+  v2.session.messages = async ({ sessionID }) => [{ info: { role: "assistant", sessionID }, parts: [
+    { tool: "bash", state: { status: "completed", input: { command: "node --test" }, metadata: { exit: mode === "fails-twice-same" || testerCalls === 1 ? 1 : 0 }, output: "FAIL src/a.test.js\n  expected 1 got 2" } },
+    { tool: "read", state: { status: "completed", input: { filePath: join(WORKTREE, "src", "a.js") } } },
+  ].map((part) => ({ type: "tool", sessionID, ...part })) }];
+  const { mgr } = makeManager({ doc: WRITE_DOC(), v2, messages: makeMessages(RUN_ENV("--write fix it")), configOverrides: { testCommands: ["node --test"] } });
+  const out = await mgr.start(CTX, { op: "start" });
+  const run = lastRun(mgr);
+  const order = agentsOf(v2);
+  if (mode === "fails-then-passes") {
+    ok(out.metadata.state === "done" && testerCalls === 2 && order.join() === "planner,implementer,tester,revision,tester,reviewer",
+      `pre-check: a failing plan command goes back to the implementer (revision) before any reviewer (${order.join(",")})`);
+    ok(v2._calls.prompt.some((p) => /pre-check failed \(exit 1\)/.test(p.parts[0].text) && /expected 1 got 2/.test(p.parts[0].text)), "pre-check: the revision handoff carries the failing command and the output tail");
+    ok(!order.slice(0, order.indexOf("revision")).includes("reviewer"), "pre-check: no reviewer call is spent while the pre-check fails");
+  } else {
+    ok(out.metadata.state === "failed" && testerCalls === 2 && !order.includes("reviewer") && run.diagnostics.some((d) => /pre-check .* failed twice the same way/.test(d)),
+      `pre-check: the same failure twice is not sent back again and the reviewer is never dispatched (${order.join(",")})`);
+  }
+}
+{
+  // preChecks=false: a failing tester stays a failed stage (old behaviour)
+  const v2 = makeV2({ overrideTester: true, promptFn: async (args) => {
+    const stage = args.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+    if (args.agent === "fl-planner") return textReply(plannerWithVerification(stage));
+    if (args.agent === "fl-implementer") return textReply(implResult("s2"));
+    return textReply(JSON.stringify({ stageId: stage, status: "pass", summary: "checked", tests: [{ command: "node --test", status: "failed", exitCode: 1 }] }));
+  } });
+  v2.session.messages = async ({ sessionID }) => [{ info: { role: "assistant", sessionID }, parts: [{ type: "tool", sessionID, tool: "bash", state: { status: "completed", input: { command: "node --test" }, metadata: { exit: 1 } } }] }];
+  const { mgr } = makeManager({ doc: WRITE_DOC(), v2, messages: makeMessages(RUN_ENV("--write fix it")), configOverrides: { testCommands: ["node --test"], generation: { preChecks: false } } });
+  const out = await mgr.start(CTX, { op: "start" });
+  ok(out.metadata.state === "failed" && agentsOf(v2).filter((a) => a === "revision").length === 0, "pre-check: generation.preChecks=false keeps the old failed tester stage");
+}
+{
+  // lintCommands: a failing lint command is a pre-check too, a passing one is required evidence
+  let testerCalls = 0;
+  const run = async (lintExit) => {
+    const v2 = makeV2({ overrideTester: true, promptFn: async (args) => {
+      const stage = args.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+      if (args.agent === "fl-planner") return textReply(plannerWithVerification(stage));
+      if (args.agent === "fl-implementer") return textReply(implResult("s2"));
+      if (stage.startsWith("fl-tester-")) {
+        testerCalls++;
+        const lintOk = lintExit(testerCalls) === 0;
+        return textReply(JSON.stringify({ stageId: stage, status: "pass", summary: "checked", tests: [{ command: "node --test", status: "passed", exitCode: 0 }, { command: "npm run lint", status: lintOk ? "passed" : "failed", exitCode: lintOk ? 0 : 2 }] }));
+      }
+      return textReply(reviewResult(stage));
+    } });
+    v2.session.messages = async ({ sessionID }) => [{ info: { role: "assistant", sessionID }, parts: [
+      { tool: "bash", state: { status: "completed", input: { command: "node --test" }, metadata: { exit: 0 } } },
+      { tool: "bash", state: { status: "completed", input: { command: "npm run lint" }, metadata: { exit: lintExit(testerCalls), }, output: "lint: no-unused-vars" } },
+      { tool: "read", state: { status: "completed", input: { filePath: join(WORKTREE, "src", "a.js") } } },
+    ].map((part) => ({ type: "tool", sessionID, ...part })) }];
+    const { mgr } = makeManager({ doc: WRITE_DOC(), v2, messages: makeMessages(RUN_ENV("--write fix it")), configOverrides: { testCommands: ["node --test"], lintCommands: ["npm run lint"] } });
+    const out = await mgr.start(CTX, { op: "start" });
+    return { out, v2, mgr };
+  };
+  testerCalls = 0;
+  const bad = await run((n) => (n === 1 ? 2 : 0));
+  ok(bad.out.metadata.state === "done" && agentsOf(bad.v2).filter((a) => a === "revision").length === 1, "lintCommands: a failing lint command sends the stage back to the implementer, then the run completes");
+  ok(rulesetOfTester(bad.mgr), "lintCommands: the tester gets an exact allow rule for the lint command");
+}
+function rulesetOfTester(mgr) { return mgr.lintCommands.length === 1 && mgr.testCommands.length === 1; }
+
+// 4) plan critic for heavy tasks: one critic pass, one planner revision; off for normal difficulty
+{
+  const critReply = (id) => textReply(JSON.stringify({ stageId: id, status: "changes", summary: "gaps", evidence: [], findings: [{ severity: "warning", message: "step order wrong: tests before code", proposedFix: "reorder" }], unverified: [] }));
+  const mk = (difficulty, generation = {}) => {
+    const v2 = makeV2({ promptFn: async (args) => {
+      const text = args.parts[0].text;
+      const stage = text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+      if (stage.endsWith("-critic")) return critReply(stage);
+      return textReply(/plan critic reviewed your previous plan/.test(text) ? planResult(stage).replace("planned", "planned v2") : planResult(stage));
+    } });
+    return { v2, ...makeManager({ doc: makeDoc([{ id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free", difficulty }]), v2, configOverrides: { generation: { researchers: { enabled: false }, ...generation } } }) };
+  };
+  const heavy = mk("heavy");
+  const out = await heavy.mgr.start(CTX, { op: "start" });
+  const run = lastRun(heavy.mgr);
+  ok(out.metadata.state === "done" && heavy.v2._calls.create.length === 3 && run.stages[0].result.summary === "planned v2" && run.diagnostics.some((d) => /plan revised once after the critic/.test(d)),
+    `plan critic: heavy plan -> critic child -> one planner revision (${heavy.v2._calls.create.length} children)`);
+  ok(heavy.v2._calls.create[1].title.endsWith("s1-critic") && heavy.v2._calls.create[1].agent === "fl-reviewer" && /plan critic/.test(heavy.v2._calls.prompt[1].parts[0].text), "plan critic: the critic is a read-only reviewer child");
+  ok(run.stages.length === 1, "plan critic: the critic is not a stage of the plan");
+  const normal = mk("normal");
+  await normal.mgr.start(CTX, { op: "start" });
+  ok(normal.v2._calls.create.length === 1, "plan critic: off for normal difficulty by default");
+  const many = mk("normal", { planCritic: { minStages: 1 } });
+  await many.mgr.start(CTX, { op: "start" });
+  ok(many.v2._calls.create.length === 3, "plan critic: planCritic.minStages triggers it by stage count");
+  const off = mk("heavy", { planCritic: { enabled: false } });
+  await off.mgr.start(CTX, { op: "start" });
+  ok(off.v2._calls.create.length === 1, "plan critic: planCritic.enabled=false turns it off");
+}
+{
+  // a critic with no findings costs one child and no revision
+  const v2 = makeV2({ promptFn: async (args) => {
+    const stage = args.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+    return textReply(stage.endsWith("-critic") ? JSON.stringify({ stageId: stage, status: "pass", summary: "sound", evidence: [], findings: [], unverified: [] }) : planResult(stage));
+  } });
+  const { mgr } = makeManager({ doc: makeDoc([{ id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free", difficulty: "heavy" }]), v2, configOverrides: { generation: { researchers: { enabled: false } } } });
+  const out = await mgr.start(CTX, { op: "start" });
+  ok(out.metadata.state === "done" && v2._calls.create.length === 2, "plan critic: no findings -> no planner revision");
+}
+
+// 4b) read-only research scouts [parallel, narrow, free]: up to generation.researchers.max children before a planning stage
+{
+  const scoutReply = (id) => textReply(JSON.stringify({ stageId: id, status: "pass", summary: `found for ${id}`, evidence: [{ kind: "file", ref: "src/a.js", observation: "the function lives here" }], scope: ["src/"], steps: ["finding one", "finding two"], acceptance: ["answered: where"], unverified: [] }));
+  const classified = (stages, kind = "research", difficulty = "normal") => {
+    const doc = makeDoc(stages);
+    doc.task = { kind, writes: false, difficulty, classified_by: "model", confidence: "high", reason: "r" };
+    return doc;
+  };
+  const mk = ({ generation = {}, kind = "research", difficulty = "normal", fail = false, extraLimits = {} } = {}) => {
+    SNAPSHOT.lanes["fast-free"] = { priceClass: "free", toolCall: true, contextTokens: 32768, outputTokens: 4096 };
+    const v2 = makeV2({ promptFn: async (args) => {
+      const text = args.parts[0].text;
+      const stage = text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+      if (stage.includes("-scout")) return fail ? { info: { parentID: "msg_child_user", error: { name: "UnknownError", data: { message: "boom" } } }, parts: [] } : scoutReply(stage);
+      return textReply(planResult(stage));
+    } });
+    const made = makeManager({ messages: makeMessages(RUN_ENV("add a guard to src/a.js")), doc: classified([{ id: "s1", purpose: "plan the change to src/a.js", role: "planner", recommended_lane: "plan", model_tier: "free" }], kind, difficulty), v2,
+      configOverrides: { generation: { lanes: { ...CONFIG.generation.lanes, "fast-free": "fast-free" }, ...generation }, limits: { ...CONFIG.limits, ...extraLimits } } });
+    return { v2, ...made };
+  };
+  try {
+    const on = mk();
+    const out = await on.mgr.start(CTX, { op: "start" });
+    const run = lastRun(on.mgr);
+    const scouts = on.v2._calls.create.filter((c) => /-scout\d$/.test(c.title));
+    ok(out.metadata.state === "done" && scouts.length === 2 && on.v2._calls.create.length === 3, `research scouts: 2 scouts + the planner (${on.v2._calls.create.length} children)`);
+    ok(scouts.every((c) => c.model.id === "fast-free" && c.agent === "fl-planner"), "research scouts: they run on the fast-free lane through the read-only planner agent");
+    ok(scouts.every((c) => c.permission.some((p) => p.permission === "edit" && p.action === "deny") && c.permission.some((p) => p.permission === "bash" && p.action === "deny") && c.permission.some((p) => p.permission === "task" && p.action === "deny") && c.permission.some((p) => p.permission === "execute" && p.action === "deny")),
+      "research scouts: edit, shell, execute and subagent are denied (rulesetFor)");
+    ok(run.stages.length === 1 && run.childSessions === 3, "research scouts: not stages of the plan, counted as child sessions");
+    ok(run.stages[0].research?.length === 2 && run.diagnostics.some((d) => /research fan-out: 2\/2/.test(d)), "research scouts: the compact findings are stored on the planning stage");
+    const plannerHandoff = on.v2._calls.prompt.find((p) => /stage: s1 /.test(p.parts[0].text))?.parts[0].text ?? "";
+    ok(/research findings from read-only scouts/.test(plannerHandoff) && /\[locate\] found for s1-scout1/.test(plannerHandoff) && /src\/a\.js: the function lives here/.test(plannerHandoff), "research scouts: the planner handoff carries the findings block");
+    const scoutHandoff = on.v2._calls.prompt.find((p) => /-scout1 /.test(p.parts[0].text))?.parts[0].text ?? "";
+    ok(/question \(locate\)/.test(scoutHandoff) && /start from .*src\/a\.js/.test(scoutHandoff), "research scouts: each scout gets one narrow question and the path hints of the task");
+    const off = mk({ generation: { researchers: { enabled: false } } });
+    await off.mgr.start(CTX, { op: "start" });
+    ok(off.v2._calls.create.length === 1, "research scouts: researchers.enabled=false turns them off");
+    const three = mk({ generation: { researchers: { max: 3 } } });
+    await three.mgr.start(CTX, { op: "start" });
+    ok(three.v2._calls.create.length === 4, "research scouts: researchers.max=3 runs three scouts");
+    const light = mk({ difficulty: "light" });
+    await light.mgr.start(CTX, { op: "start" });
+    ok(light.v2._calls.create.length === 1, "research scouts: a light task gets none");
+    const capped = mk({ extraLimits: { maxChildSessionsPerRun: 2 } });
+    const cappedOut = await capped.mgr.start(CTX, { op: "start" });
+    ok(capped.v2._calls.create.length === 2 && cappedOut.metadata.state === "done", "research scouts: they count against maxChildSessionsPerRun and leave one session for the planner");
+    const failing = mk({ fail: true });
+    const failOut = await failing.mgr.start(CTX, { op: "start" });
+    ok(failOut.metadata.state === "done" && !lastRun(failing.mgr).stages[0].research && lastRun(failing.mgr).diagnostics.some((d) => /did not deliver/.test(d)), "research scouts: a scout that fails never fails the stage");
+  } finally {
+    delete SNAPSHOT.lanes["fast-free"];
+  }
+}
+
+// 5) recut (P6-5): a write stage that failed every band is cut once into <= 3 smaller stages; a recut stage is never recut
+let changeSeq = 0;
+for (const mode of ["separable", "not-separable", "sub-stages-fail"]) {
+  const v2 = makeV2({ promptFn: async (args) => {
+    const text = args.parts[0].text;
+    const stage = text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+    if (stage === "s1") return textReply(planResult("s1"));
+    if (stage === "s2-recut") {
+      return textReply(mode === "not-separable"
+        ? JSON.stringify({ stageId: stage, status: "blocked", summary: "one change touches the same files everywhere", evidence: [], findings: [], unverified: [], scope: ["n/a"], steps: ["n/a"], acceptance: ["n/a"] })
+        : JSON.stringify({ stageId: stage, status: "pass", summary: "split", evidence: [], findings: [], unverified: [], scope: ["src/a.js", "src/b.js"], steps: ["src/a.js :: part a", "src/b.js :: part b"], acceptance: ["both parts"] }));
+    }
+    if (/^s2-r\d$/.test(stage) && mode === "separable") return textReply(implResult(stage));
+    return textReply(implChanges(stage || "s2").replace("style issue", `style issue ${++changeSeq}`));
+  } });
+  const { mgr } = makeManager({ doc: WRITE_DOC(), v2, messages: makeMessages(RUN_ENV("--write fix it")), configOverrides: { generation: { escalation: { mode: "never" } } } });
+  const out = await mgr.start(CTX, { op: "start" });
+  const run = lastRun(mgr);
+  if (mode === "separable") {
+    ok(out.metadata.state === "done" && run.recuts?.length === 1 && run.recuts[0].into.join() === "s2-r1,s2-r2" && !run.stages.some((s) => s.id === "s2") && run.stages.filter((s) => s.recutOf === "s2").length === 2,
+      `recut: a stage that failed every band is cut into 2 smaller stages and the run completes (${out.metadata.state})`);
+    const rev = run.stages.find((s) => s.role === "reviewer" || s.role === "tester");
+    ok(rev && rev.depends_on.includes("s2-r1") && rev.depends_on.includes("s2-r2"), "recut: dependants wait for every sub-stage");
+  } else if (mode === "not-separable") {
+    ok(out.metadata.state === "blocked" && !run.recuts?.length && run.diagnostics.some((d) => /recut refused/.test(d)) && run.stages.find((s) => s.id === "s2").status === "blocked", "recut: files not separable -> the stage blocks with the planner's reason");
+  } else {
+    const subs = v2._calls.create.filter((c) => /s2-r\d/.test(c.title) && !/-recut/.test(c.title));
+    ok(out.metadata.state !== "done" && run.recuts?.length === 1 && !v2._calls.create.some((c) => /-r\d-recut/.test(c.title)) && subs.length > 0,
+      "recut: a failing recut stage is never recut again (depth 1)");
   }
 }
 

@@ -71,7 +71,18 @@ except ImportError:
     except ImportError:
         identity = None
 
+try:
+    import stream_stall                                           # the stall rule (pure): log-only unless STREAM_STALL_MODE=apply
+except Exception:                                                 # noqa: BLE001 - no rule, the measurement and the row timeouts stand
+    stream_stall = None
+    try:
+        import rig_hookstate
+        rig_hookstate.patch("stream_deadline", "stream_stall import", "FAILED", "no stall rule; the measurement and the row timeouts stand")
+    except Exception:                                             # noqa: BLE001 - recording never stops a hook
+        pass
+
 _original = CustomStreamWrapper.__anext__
+WOULD_CUT = {}                                                    # rule -> streams it would have cut (or cut), since this process started
 
 # LINKS_ONLY. The deadline binds on a chain link (`code-fb2`), not on a lane head or a by-name group.
 # Measured the first 16 minutes it bound everywhere (2026-09-23 20:46:55 UTC, 44,996-token
@@ -177,7 +188,8 @@ def _carried(stream):
     return identity.carried_provider(stream) if identity is not None else ""
 
 
-GAP_KEYS = ("stream_first_chunk_s", "stream_first_answer_s", "stream_gap_max_s", "stream_gaps_30", "stream_gaps_60", "stream_chunks", "stream_answered")
+GAP_KEYS = ("stream_first_chunk_s", "stream_first_answer_s", "stream_gap_max_s", "stream_gaps_30", "stream_gaps_60", "stream_chunks", "stream_answered",
+            "stream_would_cut", "stream_would_cut_s", "stream_stall_mode")
 
 
 def _has_answer(chunk):
@@ -212,10 +224,12 @@ def _gap_observe(wrapper, chunk, waited, ended=False):
             created = getattr(wrapper, "_stream_created_time", None)
             first = (time.time() - created) if isinstance(created, (int, float)) else waited
             st = wrapper._rig_gaps = {"stream_first_chunk_s": None, "stream_first_answer_s": None, "stream_gap_max_s": 0.0,
-                                      "stream_gaps_30": 0, "stream_gaps_60": 0, "stream_chunks": 0, "stream_answered": False}
+                                      "stream_gaps_30": 0, "stream_gaps_60": 0, "stream_chunks": 0, "stream_answered": False,
+                                      "stream_would_cut": None, "stream_would_cut_s": None, "stream_stall_mode": None}
             st["_t0"] = time.time() - max(first, 0.0)
         if not ended:
             st["stream_chunks"] += 1
+            st["_longest"] = max(st.get("_longest", 0.0), waited)
             if st["stream_chunks"] == 1:
                 st["stream_first_chunk_s"] = round(max(time.time() - st["_t0"], 0.0), 3)
             else:
@@ -233,14 +247,92 @@ def _gap_observe(wrapper, chunk, waited, ended=False):
         pass
 
 
+def _stall_verdict(wrapper, silence):
+    """The stall rule's verdict on this stream right now (`stream_stall.decide`), recorded once per stream: `stream_would_cut` (the rule) and
+    `stream_would_cut_s` (the second of the stream it tripped at) on the call's metadata, one line in the journal, one count in `WOULD_CUT`.
+    Returns `(rule, cfg)` when the rule trips and the mode is `apply`, else None. Never raises: a rule that cannot be read decides nothing."""
+    try:
+        if stream_stall is None:
+            return None
+        cfg = stream_stall.settings()
+        if cfg["mode"] == "off":
+            return None
+        st = getattr(wrapper, "_rig_gaps", None)
+        if st is None:
+            st = {}
+        now = time.time()
+        created = getattr(wrapper, "_stream_created_time", None)
+        t0 = st.get("_t0") or (created if isinstance(created, (int, float)) else now)
+        chunks = st.get("stream_chunks") or 0
+        quiet = stream_stall.is_quiet(chunks, st.get("_longest", 0.0), cfg)
+        verdict = stream_stall.decide(now - t0, silence, bool(st.get("stream_answered")), quiet, cfg)
+        if verdict is None:
+            return None
+        rule, fire_s = verdict
+        if not getattr(wrapper, "_rig_would_cut", False):
+            wrapper._rig_would_cut = True
+            tag = {"stream_would_cut": rule, "stream_would_cut_s": round(fire_s, 1), "stream_stall_mode": cfg["mode"]}
+            st.update(tag)                                        # the stamp of the next chunk keeps it
+            _gap_stamp(wrapper, tag)
+            WOULD_CUT[rule] = WOULD_CUT.get(rule, 0) + 1
+            _say("%s: stall rule %s tripped at %.0f s (chunks so far %d, mode %s; this process %s)"
+                 % (getattr(wrapper, "model", "") or "", rule, fire_s, chunks, cfg["mode"], WOULD_CUT))
+            try:
+                import rig_hookstate
+                rig_hookstate.patch("stream_deadline", "stall rule would-cut", "applied", "mode %s: %s" % (cfg["mode"], WOULD_CUT))
+            except Exception:                                     # noqa: BLE001 - recording never stops a hook
+                pass
+        return (rule, cfg) if cfg["mode"] == "apply" else None
+    except Exception:                                             # noqa: BLE001 - a verdict never breaks a request
+        return None
+
+
+def _stall_cut(wrapper, rule, cfg):
+    """The cut: the same exception a provider failing before its first chunk raises, which the router answers with the group's fallbacks."""
+    message = ("stalled at the start of the answer (%s, limits %s); moving to the fallbacks (stream_deadline, stall rule in apply mode)"
+               % (rule, {k: v for k, v in cfg.items() if k != "mode"}))
+    _say("%s: %s" % (getattr(wrapper, "model", "") or "", message))
+    return MidStreamFallbackError(
+        message=message, model=getattr(wrapper, "model", "") or "", llm_provider=_carried(wrapper),
+        original_exception=litellm.Timeout(message=message, model=getattr(wrapper, "model", "") or "", llm_provider=_carried(wrapper)),
+        generated_content="", is_pre_first_chunk=True)
+
+
+def _governed_wrapper(wrapper):
+    """True when a fallback can take over this stream: its group is a chain link or a lane head with a clock of its own (`_governed`)."""
+    cached = getattr(wrapper, "_rig_governed", None)
+    if cached is not None:
+        return cached
+    governed = False
+    try:
+        params = wrapper.logging_obj.model_call_details.get("litellm_params") or {}
+        info = params.get("model_info") or {}
+        router = _router()
+        deployment = router.get_deployment(model_id=info.get("id")) if (router is not None and info.get("id")) else None
+        governed = bool(deployment is not None and _governed(getattr(deployment, "model_name", "")))
+    except Exception:                                             # noqa: BLE001 - unknown means "no fallback to give it to"
+        governed = False
+    wrapper._rig_governed = governed
+    return governed
+
+
 async def _bounded(self):
     began = time.time()
     try:
         chunk = await _bounded_cut(self)
     except StopAsyncIteration:
-        _gap_observe(self, None, time.time() - began, ended=True)
+        waited = time.time() - began
+        _stall_verdict(self, waited)                              # a stream that ended with no answer after a stall: the record says so
+        _gap_observe(self, None, waited, ended=True)
         raise
-    _gap_observe(self, chunk, time.time() - began)
+    waited = time.time() - began
+    # The stall rule judges the state BEFORE this chunk counts: a chunk that ends a long silence, or arrives past the first-answer limit while the
+    # stream has still no answer, is the proof of the stall. An answer chunk is never cut (the client would keep text the router cannot take back).
+    verdict = _stall_verdict(self, waited)
+    if verdict is not None and not _has_answer(chunk) and _governed_wrapper(self):
+        _gap_observe(self, chunk, waited)
+        raise _stall_cut(self, *verdict)
+    _gap_observe(self, chunk, waited)
     return chunk
 
 
@@ -250,6 +342,9 @@ async def _bounded_cut(self):
         chain_end = _chain_end_of(self)
         now = time.time()
         elapsed = now - getattr(self, "_stream_created_time", now)
+        verdict = _stall_verdict(self, 0.0)
+        if verdict is not None and _governed_wrapper(self):
+            raise _stall_cut(self, *verdict)
         over_row = deadline > 0 and elapsed > deadline
         over_chain = chain_end is not None and now > chain_end
         if over_row or over_chain:
