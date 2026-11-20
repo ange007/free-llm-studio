@@ -30,6 +30,7 @@ import rigcore.telegram.callbacks as _callbacks
 import rigcore.telegram.commands as _commands
 import rigcore.telegram.media as _media
 import rigcore.telegram.topicgc as _topicgc
+import rigcore.telegram.topicicons as _topicicons
 import rigcore.telegram.transport as _transport
 
 
@@ -174,6 +175,11 @@ def announce_orphans():
         _topicgc.tick()
     except Exception as e:                                        # noqa: BLE001
         _common.log("topic-gc: pass failed: %s" % str(e)[:100])
+    # The icon of each room's topic follows the room's state: only when it changes, bounded per pass (`topicicons.tick`).
+    try:
+        _topicicons.tick()
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("topic-icons: pass failed: %s" % str(e)[:100])
     # The chats are taken where the rest of the bridge takes them: the env list plus those bound through /pair.
     # In this deployment the env one is empty, so a check against ALLOWED silently disabled the whole announcement.
     chats = _notify.allowed_chats() or set()

@@ -1682,6 +1682,17 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   only, skipped every tree holding an untracked `node_modules`, and listed instead of acting (dry run). Task:
   `docs/TASKS/done/rig-room-2026-10-26-ended-rooms-are-deleted-not-just-marked.md`. Tests: `tests/test_ended_rooms_are_deleted_2026_10_26.py`.
 
+### The icon of a room's Telegram topic says its state
+- Rule (owner, 2026-11-20): `rigcore.telegram.topicicons.tick` (the bridge's slow tick, every 2 minutes) sets a custom-emoji icon on the topic the rig made for a live room
+  (`editForumTopic` with `icon_custom_emoji_id` only: the name stays, the icon's colour cannot be changed after creation and is left). The state is the panel's own
+  vocabulary (`rigcore.panel.states`, read from `/api/now`; a room the page no longer lists but `/api/dash/rooms` calls merged is `merged`). Telegram allows only the
+  icons of `getForumTopicIconStickers`; the set is fetched once a day and cached. THE table is `topicicons.ICONS` (icon key -> the emoji to look for, best first; the first
+  one the set has is used) and `topicicons.STATE_ICON` (state -> key): queued/waiting = clock, working/deciding = lightning, needs (the owner's turn) = question mark, reviewing =
+  eyes, mergeable = check mark, merged = chequered flag, paused = zzz, gaveup (failed/blocked) = exclamation. A state with no emoji in the set keeps the topic's icon.
+- Change-only: the last icon per topic is in `topic-icons.json` (`/data/run-snapshots`, beside the task registry); a tick that changes nothing edits nothing. At most
+  `PASS_LIMIT` (15) edits a pass, so the first passes after this shipped walk the existing topics in steps; a 429 ends the pass and the next waits `retry_after`. Never the
+  General, rig or owner topic, a topic the rig did not make, or the topic of a room the canvas no longer lists. Tests: `tests/test_topic_icons_follow_the_room_state_2026_11_20.py`.
+
 ### Stale rooms are ended by `room-superseded-close`
 - Rule: the hourly `room-superseded-close` ends a paused, idle, errored or unmerged-finished
   room silent over `rooms.done_grace_hours` (6) when its task is merged or in `done/`, over `rooms.ended_grace_hours` (24) when a newer attempt replaced it (the
