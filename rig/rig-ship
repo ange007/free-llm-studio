@@ -394,11 +394,13 @@ STATE_FILES = ("config.yaml", "providers.yaml", "model-catalog.json", "guard.jso
 # Known and deliberately not shipped. A changed file here is a note in the plan, not a refusal.
 # host-scripts/canvas-verify, oh-pending-flush, oh-sandbox-reap, oh-conversation-monitor and their units are deleted from the repo (2026-11-10, canvas-apply):
 # the rows stay for the ship that carries the deletion (a deleted file the table does not know is refused) and go with the next one after it.
+# litellm-health-test and its three units are deleted from the repo (2026-11-20; removed by hand on 104, rig-ship never removes a live file): same rule, drop them with the ship after this one.
 NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/canvas-verify host-scripts/oh-pending-flush host-scripts/oh-sandbox-reap host-scripts/oh-conversation-monitor
     systemd/oh-sandbox-reap.service systemd/oh-sandbox-reap.timer systemd/oh-conversation-monitor.service
     systemd/oh-conversation-monitor.timer systemd/oh-pending-flush.service systemd/oh-pending-flush.timer
     host-scripts/code-index host-scripts/oh-topology-skill host-scripts/dash-page.html
     litellm/provider-upstream litellm/model-bootstrap litellm/llm-agent litellm/litellm-local-fixes
+    litellm/litellm-health-test systemd/litellm-health-test.service systemd/litellm-health-test-record.service systemd/litellm-health-test-record.timer
 """
 NOT_LIVE_REASON = "no live copy on serv1/109/104/105 (retired or never installed, scan 2026-10-18)"
 # The timers the core's policy loop replaced (`model-policy`, 2026-11-10): model-policy.timer runs their services as stages. rig-ship never
