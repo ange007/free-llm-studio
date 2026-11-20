@@ -29,8 +29,6 @@ import rigcore.telegram.ask as _ask
 import rigcore.telegram.callbacks as _callbacks
 import rigcore.telegram.commands as _commands
 import rigcore.telegram.media as _media
-import rigcore.telegram.topicgc as _topicgc
-import rigcore.telegram.topicicons as _topicicons
 import rigcore.telegram.transport as _transport
 
 
@@ -145,16 +143,6 @@ def announce_orphans():
     if now < _ORPHAN_DUE[0]:
         return
     _ORPHAN_DUE[0] = now + _config.ORPHAN_EVERY
-    # The topics of rooms the rig deleted (room-gc) or that were deleted earlier: FIRST on the tick (the passes below can take minutes), bounded per pass, its own gap (`topicgc.gc_tick`).
-    try:
-        _topicgc.gc_tick()
-    except Exception as e:                                        # noqa: BLE001
-        _common.log("topic-gc: pass failed: %s" % str(e)[:100])
-    # The icon of each room's topic follows the room's state: only when it changes, bounded per pass (`topicicons.icon_tick`).
-    try:
-        _topicicons.icon_tick()
-    except Exception as e:                                        # noqa: BLE001
-        _common.log("topic-icons: pass failed: %s" % str(e)[:100])
     # The same tick: the sweep is rare, and a walk over the bindings is cheap.
     try:
         _ask.ask_deadlines()

@@ -1680,7 +1680,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Quiet: each delete is one `room delete <cid> -> 200 why=room-gc ...` line in the panel's actions log (and `room-gc: deleted` in the journal).
   No Telegram notice: the daily summary (`rig-health-daily`, «Кімнати: ... прибрано (видалено) N, тем Telegram видалено M», and a morning line when N > 0) carries the counts.
 - Telegram topics (owner, 2026-11-20): the topic of a deleted room is deleted too, by the bridge, not by `room-superseded-close` (the bindings, the bot token and the
-  one writer of `state.json` are the bridge's): `rigcore.telegram.topicgc.gc_tick`, on the bridge's slow tick (`announce_orphans`), every 10 minutes. A binding whose conversation
+  one writer of `state.json` are the bridge's): `rigcore.telegram.topicgc.gc_tick`, in its own bridge thread (`loop.topic_loop`, not a step of the events loop: a cycle of that takes minutes), every 10 minutes. A binding whose conversation
   the canvas no longer lists AND answers a clean 404 for is an orphan: its topic gets `deleteForumTopic` (the bot lacks the right: `closeForumTopic`; a topic Telegram no longer
   has: only the binding goes), then the binding (tombstoned), the task registry entry and the cards naming it are dropped. This one rule covers a room deleted a minute ago and the
   backlog of earlier ones: at most `GC_PASS_LIMIT` (20) topics per pass, so a backlog does not meet Telegram's rate limit, and a 429 ends the pass and the next one waits its
@@ -1694,7 +1694,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `docs/TASKS/done/rig-room-2026-10-26-ended-rooms-are-deleted-not-just-marked.md`. Tests: `tests/test_ended_rooms_are_deleted_2026_10_26.py`.
 
 ### The icon of a room's Telegram topic says its state
-- Rule (owner, 2026-11-20): `rigcore.telegram.topicicons.icon_tick` (the bridge's slow tick, every 2 minutes) sets a custom-emoji icon on the topic the rig made for a live room
+- Rule (owner, 2026-11-20): `rigcore.telegram.topicicons.icon_tick` (in the same thread, every 2 minutes) sets a custom-emoji icon on the topic the rig made for a live room
   (`editForumTopic` with `icon_custom_emoji_id` only: the name stays, the icon's colour cannot be changed after creation and is left). The state is the panel's own
   vocabulary (`rigcore.panel.states`, read from `/api/now`; a room the page no longer lists but `/api/dash/rooms` calls merged is `merged`). Telegram allows only the
   icons of `getForumTopicIconStickers`; the set is fetched once a day and cached. THE table is `topicicons.ICONS` (icon key -> the emoji to look for, best first; the first

@@ -1,6 +1,6 @@
 """`rigcore.telegram.topicicons` - the icon of a room's topic says the room's state.
 
-A forum topic shows a letter by default. Here the bridge's slow tick sets a custom-emoji icon (`editForumTopic`, `icon_custom_emoji_id`; the name is
+A forum topic shows a letter by default. Here the bridge's topic thread sets a custom-emoji icon (`editForumTopic`, `icon_custom_emoji_id`; the name is
 not sent, so it stays) from the state the panel already judges - the one state vocabulary of `rigcore.panel.states` (`/api/now`, a row per live room
 with `state`), and, for a room the page no longer lists, the panel's `merged` flag (`/api/dash/rooms`). Telegram allows only the icons of
 `getForumTopicIconStickers`; that set is fetched once a day and cached, and a state whose emoji is not in it keeps whatever icon the topic has.
@@ -193,7 +193,7 @@ def icon_sweep(limit=ICON_PASS_LIMIT, now=None):
 
 
 def icon_tick():
-    """The bridge's slow tick (`poller.announce_orphans`): a pass every `ICON_SWEEP_GAP` seconds, later after a 429."""
+    """The bridge's `loop.topic_loop` thread: a pass every `ICON_SWEEP_GAP` seconds, later after a 429."""
     now = time.time()
     if now < _ICON_DUE[0]:
         return None

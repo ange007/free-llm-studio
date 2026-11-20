@@ -1,7 +1,7 @@
 """`rigcore.telegram.topicgc` - the Telegram topic of a room the rig deleted goes with it.
 
 `room-superseded-close` (room-gc) deletes ended rooms on the devtools host; the topics and their bindings live in the bridge, which is
-the one writer of its state, so the topics are removed here, on the bridge's slow tick, by what the canvas says: a binding whose
+the one writer of its state, so the topics are removed here, in the bridge's own thread (`loop.topic_loop`), by what the canvas says: a binding whose
 conversation the canvas no longer has is an orphan, and its topic is deleted (`deleteForumTopic`; closed instead when the bot lacks the
 right; the binding and the registry/cards entries are dropped either way). One rule covers a room deleted a minute ago and one deleted
 a month ago (the first sweep after this shipped finds that backlog, `GC_PASS_LIMIT` topics per pass).
@@ -232,7 +232,7 @@ def gc_sweep(limit=GC_PASS_LIMIT, now=None):
 
 
 def gc_tick():
-    """The bridge's slow tick (`poller.announce_orphans`): a pass every `GC_SWEEP_GAP` seconds, later after a 429."""
+    """The bridge's `loop.topic_loop` thread: a pass every `GC_SWEEP_GAP` seconds, later after a 429."""
     now = time.time()
     if now < _GC_DUE[0]:
         return None

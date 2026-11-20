@@ -58,6 +58,8 @@ import rigcore.telegram.ask as _ask
 import rigcore.telegram.media as _media
 import rigcore.telegram.poller as _poller
 import rigcore.telegram.stream as _stream
+import rigcore.telegram.topicgc as _topicgc
+import rigcore.telegram.topicicons as _topicicons
 import rigcore.telegram.topics as _topics
 import rigcore.telegram.transport as _transport
 
@@ -393,11 +395,24 @@ def auto_merge_loop():
         time.sleep(AUTOMERGE_EVERY)
 
 
+TOPIC_PASSES_GAP = 60                                             # seconds between looks at the topics' own passes (each keeps its own, longer gap)
+
+
+def topic_loop():
+    """The topics of rooms: the one of a deleted room goes (`topicgc`), the icon of each follows its room's state (`topicicons`). Its own thread, not a
+    step of `events_loop`: a cycle of that loop walks every binding and takes minutes, and an icon that changes a room's state ten minutes late says nothing."""
+    while True:
+        for label, call in (("topic-gc:", _topicgc.gc_tick), ("topic-icons:", _topicicons.icon_tick)):
+            _guard(label, 120, call, say="pass failed: %s")
+        time.sleep(TOPIC_PASSES_GAP)
+
+
 def start_work_loops():
     """The events loop, the automatic merge and the owner's mailbox (`presses.serve_forever`: a lane per file, projects side by side), each
     in its own thread: a pressed "merge" never waits behind a gate run or another project's merge (2026-10-25, 2026-10-31)."""
     threading.Thread(target=events_loop, daemon=True).start()
     threading.Thread(target=auto_merge_loop, daemon=True).start()
+    threading.Thread(target=topic_loop, daemon=True).start()
     threading.Thread(target=_presses.serve_forever, daemon=True).start()
 
 
