@@ -140,8 +140,8 @@ def test_a_room_the_rule_sees_first_gets_a_whole_window_from_now(nudges):
 def test_an_edit_is_progress_only_when_the_diff_of_the_tree_moved(nudges):
     n, row, sigs = nudges
     sigs.append("aaa")
-    assert n._progress_stamp("c", [_edit()], 30) == {"progress_at": 30, "progress_sig": "aaa"}
-    row.update(progress_at=30, progress_sig="aaa")
+    assert n._progress_stamp("c", [_edit()], 30) == {"progress_at": 30, "progress_sig": "aaa", "first_change_at_call": 30}, "the first change is stamped once (2026-11-20)"
+    row.update(progress_at=30, progress_sig="aaa", first_change_at_call=30)
     sigs.append("aaa")
     assert n._progress_stamp("c", [_edit()], 50) == {}, "an edit that left the diff as it was"
     sigs.append("bbb")
@@ -161,4 +161,4 @@ def test_nudge_budget_stamps_the_progress_with_the_actions(monkeypatch, nudges):
     sigs.append("aaa")
     action = {"kind": "ActionEvent", "tool_name": "terminal", "action": {"command": "ls"}}
     n.nudge_budget("room:c", "c", "chat", None, [action] * 9 + [_edit()])
-    assert stamped == {"actions": 10, "progress_at": 10, "progress_sig": "aaa"}
+    assert stamped == {"actions": 10, "progress_at": 10, "progress_sig": "aaa", "first_change_at_call": 10}

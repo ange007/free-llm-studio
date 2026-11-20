@@ -644,7 +644,12 @@ def _progress_stamp(cid, fresh, steps):
     sig = _git.diff_signature(cid, _records.row_projects(row))
     if sig is not None and sig == row.get(_actions.PROGRESS_SIG_KEY):
         return {}
-    return {_actions.PROGRESS_KEY: steps, _actions.PROGRESS_SIG_KEY: sig}
+    stamp = {_actions.PROGRESS_KEY: steps, _actions.PROGRESS_SIG_KEY: sig}
+    if sig is not None and _actions.FIRST_CHANGE_KEY not in row:
+        # the room's tree changed for the first time (a diff read, not merely an edit call): the calls it took to get here, once - the commit guard's rungs
+        # are read from this stamp over the merged rooms (`handover.no_change_limit`)
+        stamp[_actions.FIRST_CHANGE_KEY] = int(steps)
+    return stamp
 
 
 def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
@@ -671,8 +676,9 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
             # merged rooms needed, with no green run of its head, is ended and its stage handed back to the re-split instead of running to the step limit.
             stamp = {_actions.KEY: steps, **_progress_stamp(cid, fresh, steps)}
             _records.update_goal(cid, lambda row: row.update(stamp) or row, light=True)
-            if _handover.end_over_action_budget(cid, _records.recall_goal(cid) or {}, steps):
-                _common.log("budget:", "%s ended at %d actions, over the action budget" % (str(cid)[:8], steps))
+            ended = _handover.end_over_action_budget(cid, _records.recall_goal(cid) or {}, steps)
+            if ended:
+                _common.log("budget:", "%s %s at %d actions, over the action budget" % (str(cid)[:8], "moved up its ladder" if ended == _handover.SWITCHED else "ended", steps))
                 return True
     limit = int(stage.get("budget_limit") or 0)
     if not limit and steps >= BUDGET_PROBE_STEPS:

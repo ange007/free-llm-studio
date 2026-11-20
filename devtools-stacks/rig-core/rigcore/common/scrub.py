@@ -122,6 +122,9 @@ _KINDS = (
 # missing one is a LANE of the running router, which a wait or a reload cures. "No deployments available for selected model" is not
 # here: it is an LLMRateLimitError, a provider cooldown that can run for days, answered by another model (`supervise.stall`).
 LANE_MISSING_MARKS = ("proxymodelnotfounderror", "invalid model name passed in model", "there are no healthy deployments for this model")
+# A room's context ran out: the request is longer than the model's window. The answer is to condense (`supervise.stall`), and a room stuck after it
+# moves to a rung with a larger window (`handover.context_trouble`).
+CONTEXT_MARKS = ("context window", "context length", "maximum context", "too long", "token count", "prompt is too long", "reduce the length")
 # A provider's allowance is spent (not a passing per-minute limit): the one rule the rig reads, `infra_fault.lane_fault`. The core's gateway
 # keeps its own reading of a spent balance (`quota_gate.learn_balance`, separate repository); this is the rig's side of the same text.
 SPENT = re.compile(r"exceeded your current quota|insufficient[ _]quota|insufficient[ _](balance|credit|funds)|out of credits", re.I)

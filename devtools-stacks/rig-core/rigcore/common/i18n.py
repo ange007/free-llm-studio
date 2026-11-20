@@ -120,6 +120,10 @@ MSG_EN = {
     # The block a re-read brief carries after a reviewer ended without a verdict (`review.spent.carry_block`): the first reader's last run, so the next does not repeat it.
     'review_prior_test': 'A reviewer before you read this same head and ran out of steps without a verdict. Its last test run was `%s`, exit code %s. The end of its output:\n```\n%s\n```\nDo not run that call again: the code has not changed. Read the diff and judge. Run a test only for something this run did not cover.',
     'loop_model_switched': ' The model of this conversation was switched. Use the result you already have and go on with the plan.',
+    # handover.switch_before_end: the room made no change and was moved one rung up its ladder; this is the first thing its new model reads
+    'stuck_switched': 'The rig moved this conversation from lane %s to lane %s: %d tool calls so far and no file of the task changed. '
+                      'Do not re-read or re-plan. Start with one concrete edit to a file the task names, then run its check. '
+                      'You have %d calls on this lane to change a file; with none changed the room is ended and the task is cut smaller.',
     # rig-canvas-2026-09-16: a room that is *running*, healthy, and simply never lands a commit - the
     # gap every existing loop guard misses because it keys on repetition, not on progress. Text sent
     # into the conversation itself, so it stays in the bot's configured language like `loop_advice` does.
@@ -343,7 +347,7 @@ MODEL_KEYS = frozenset({
     "loop_body_empty", "loop_body_no_command", "loop_body_bad_args", "loop_body_no_replacement", "loop_body_bad_path",
     "loop_body_denied", "loop_body_missing", "loop_body_tool_error", "loop_body_same_output", "loop_body_default",
     "loop_body_last_output", "loop_extra_alternating", "loop_extra_variations", "loop_extra_errors", "loop_tail",
-    "loop_model_switched", "commit_guard_rung1", "review_branch_header",
+    "loop_model_switched", "stuck_switched", "commit_guard_rung1", "review_branch_header",
     "review_fix_instruction", "review_side_deleted", "review_side_line", "review_general", "review_changes_requested",
     "review_order_instruction", "handover_previous_grown", "handover_run_red", "handover_make_green",
     "handover_task_branch", "lost_tool_call", "worktree_own_tree_a", "worktree_branch_yours", "worktree_in_folder",

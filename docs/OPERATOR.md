@@ -1654,6 +1654,17 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   longer condenses and asks again. A room with no task is stopped there (rung 3's stop). Why: 564483f5 made 101 calls and changed no file, was condensed
   (the condense timed out) and asked again; the budget's no-progress cut came seven calls later, and with fewer than `ACTION_BUDGET_MIN_ROOMS` merged rooms
   the budget is the step limit and that cut never falls.
+- Rule (2026-11-20, owner): before that end the room's model is switched, once. The first no-change stop (the guard's second rung, or the action budget's
+  no-progress cut) moves the room one rung up its ladder (`handover.switch_before_end`, `lanes.stuck_rung`, `ladder.switch_rung`; switch_llm read back): a lane
+  above its own that has not failed the task and is usable now, a free one first, a clearly larger context (x1.5) after context trouble, another model family
+  (guard.json lane card, else the gateway's head), then the ladder's order; a paid rung only by the ladder's own money rules. The old lane is a failed attempt
+  (`model_failures`, `model_switches` kind `no_change`), the move is stamped `stuck_switch`, the new model is told to start with one edit, the card and the
+  notices say it. It then has a fresh budget (`lifecycle.switch_fresh_percent` of the limit, between `lifecycle.switch_fresh_floor_calls` and
+  `..._ceiling_calls`: 40 calls with the defaults); the second stop, no rung left, a refused paid rung or a switch that did not take ends it as before. Never
+  a room the review approved, one waiting for a merge, in a fix round or with a green run of its head. The guard's rungs of a task room come from data
+  (`handover.no_change_limit`): the 90th rank plus 10% of the calls the merged, not heir-assisted rooms of 14 days took before their first changed file
+  (`first_change_at_call`, stamped by `supervise.nudges`), between `lifecycle.no_change_floor_calls` (40) and `lifecycle.no_change_ceiling_calls` (100) -
+  the ceiling while fewer than 8 rooms carry the stamp; rung 1 is half of it. A room with no task keeps 50/100; rung 3 (150) is unchanged.
 - Rule (2026-10-25): "holds uncommitted work" has one reading, `rigcore.common.treekeep.holds_work`: `git status` with `safe.directory=*`
   (the trees belong to the canvas user, the service has no `$HOME`), an untracked path the hygiene junk list calls generated (`node_modules` first) is not work (2026-10-26), a directory with no `.git`
   holding nothing but an install is not work, anything git cannot read that holds files is. A task whose file says it was split into stages counts

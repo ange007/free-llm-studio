@@ -234,11 +234,20 @@ def commit_progress_recover(key, cid, chat_id, thread, fresh, projects):
         and not (e.get("tool_name") or "").startswith("finish"))
     calls = st["calls"]
 
-    if calls < _config.NO_COMMIT_RUNG1:
+    # 2026-11-20 (owner): a task room's first two rungs are read from the merged rooms (`handover.no_change_rungs`: the calls they took before their first changed
+    # file, between the owner's floor and ceiling); a room with no task keeps the fixed ones - the rooms the rungs are read from are task rooms
+    rung1, rung2 = _handover.no_change_rungs()
+    if calls < min(rung1, _config.NO_COMMIT_RUNG1):
+        _save_commit_guard(cid, st)
+        return False
+    goal = _records.recall_goal(cid) or {}
+    if not _actions.works_a_task(goal):
+        rung1, rung2 = _config.NO_COMMIT_RUNG1, _config.NO_COMMIT_RUNG2
+    if calls < rung1:
         _save_commit_guard(cid, st)
         return False
 
-    target = 3 if calls >= _config.NO_COMMIT_RUNG3 else (2 if calls >= _config.NO_COMMIT_RUNG2 else 1)
+    target = 3 if calls >= _config.NO_COMMIT_RUNG3 else (2 if calls >= rung2 else 1)
     if target <= st.get("rung", 0):
         _save_commit_guard(cid, st)
         return False                              # already acted at this rung - the next one waits for more calls
@@ -266,9 +275,15 @@ def commit_progress_recover(key, cid, chat_id, thread, fresh, projects):
         # rig-ops-2026-11-19: 564483f5 made 101 calls without changing a file; this rung condensed (the condense timed out) and asked again, and the
         # room went on. A hundred calls with nothing changed now end the room the way the action budget does (`handover.end_over_no_change`: stopped,
         # committed, its task cut into stages); a room with no task has no ladder to end through and is stopped and surfaced like rung 3.
-        goal = _records.recall_goal(cid) or {}
+        # 2026-11-20 (owner): the first time it is moved one rung up its ladder instead (`SWITCHED`): the guard then counts again from the fresh budget short
+        # of this rung, so the same rung asks again - and ends the room - when the new model has changed no file either
         if _actions.works_a_task(goal):
-            if not _handover.end_over_no_change(cid, goal, calls):
+            ended = _handover.end_over_no_change(cid, goal, calls)
+            if ended == _handover.SWITCHED:
+                st["calls"], st["rung"] = max(0, rung2 - _handover.switch_fresh_calls()), 1
+                _save_commit_guard(cid, st)
+                return True
+            if not ended:
                 _save_commit_guard(cid, st)                       # not stopped yet (asked again next cycle), or reporting a green run: rung 3 stands behind it
                 return False
             _notify.say2(chat_id, thread, _i18n.tr("commit_guard_end_op", calls))
@@ -622,8 +637,7 @@ RECOVERY_LIMIT = _budgets.RECOVERY_LIMIT
 SWITCH_KINDS = ("quota", "rate_limit")
 SWITCH_MARKS = ("resource exhausted", "resource_exhausted", "no deployments available for selected model")
 # Errors whose answer is to condense the history: another model would carry the same oversized context.
-LONG_MARKS = ("context window", "context length", "maximum context", "too long", "token count",
-              "prompt is too long", "reduce the length")
+LONG_MARKS = _scrub.CONTEXT_MARKS
 # Errors in the shape of the request: perhaps our own rewrite of the history has already fixed it, so it is worth another try.
 SHAPE_MARKS = ("thought_signature", "extra_forbidden", "validation error", "invalid_argument",
                "tool_use", "function call", "bad request")

@@ -321,6 +321,25 @@ SETTINGS = (
     Setting("lifecycle.final_attempt", "bool", True, "operator", reload="tick",
             owner="rigcore.common.parked.final_state (owner_hold_detail, lanes.end_ladder), panel.attemptlane.final_attempt_lane, panel.dispatching",
             page={"section": "operator"}),
+    # 2026-11-20 (owner): a task room with no changed file is moved one rung up its ladder before it is ended, and given a fresh budget there; the calls it may
+    # take before that are read from the merged rooms (the calls before their first changed file), held between a floor and a ceiling. The commit guard's
+    # nudge is half of it. Too few merged rooms say it: the ceiling. The fresh budget is a share of the same reading, held between its own floor and ceiling;
+    # a share of 0 switches nothing (the room is ended at once, as before).
+    Setting("lifecycle.no_change_floor_calls", "int", 40, "operator", min=10, max=140, reload="read",
+            owner="rigcore.handover.no_change_limit (the commit guard's rungs, supervise.stall.commit_progress_recover)",
+            page={"section": "operator"}),
+    Setting("lifecycle.no_change_ceiling_calls", "int", 100, "operator", min=10, max=140, reload="read",
+            owner="rigcore.handover.no_change_limit (the commit guard's rungs, supervise.stall.commit_progress_recover)",
+            page={"section": "operator"}),
+    Setting("lifecycle.switch_fresh_percent", "int", 40, "operator", min=10, max=100, also=(0,), reload="read",
+            owner="rigcore.handover.switch_fresh_calls (handover.switch_before_end)",
+            page={"section": "operator"}),
+    Setting("lifecycle.switch_fresh_floor_calls", "int", 20, "operator", min=5, max=140, reload="read",
+            owner="rigcore.handover.switch_fresh_calls (handover.switch_before_end)",
+            page={"section": "operator"}),
+    Setting("lifecycle.switch_fresh_ceiling_calls", "int", 60, "operator", min=5, max=140, reload="read",
+            owner="rigcore.handover.switch_fresh_calls (handover.switch_before_end)",
+            page={"section": "operator"}),
     # Step D2: 13 check_green_on_base cards were all files the rig wrote, 2,336 "proved nothing" base runs a week went to ~30 dead stages, 18 splits sat on
     # the owner for the plan's form. On: a rig-written file green on the base is closed as done; a check that proved nothing is measured once per base head
     # and its stage re-cut (an owner's file: one card); a split the rules refuse for form waits for the next rig version, never a person. Off: as before.

@@ -1,6 +1,7 @@
 """`rigcore.handover` - built by `rig/rigcore-move` (design section 4.1,
 docs/research/2026-09-29-rig-core-module-design.md). Extend this docstring by hand with what
 the module actually is; the tool only ever appends code below it."""
+import math
 import os
 import re
 import threading
@@ -976,25 +977,164 @@ def end_over_action_budget(cid, row, steps):
         return False                                             # measured green (no cut: it reports), or being measured off the events loop (asked again next step)
     why = _i18n.t("lanes.action_budget_why" if whole else "lanes.action_budget_stalled_why", steps=steps, budget=limit, window=_config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT)
     if not whole:
+        moved = row.get(SWITCH_KEY) if isinstance(row.get(SWITCH_KEY), dict) else None
+        if moved:
+            mark = moved.get("steps")
+            if mark is None:                                     # moved by the commit guard: its fresh budget is counted in actions from here
+                _records.update_goal(cid, lambda fresh: fresh.update({SWITCH_KEY: dict(fresh.get(SWITCH_KEY) or {}, steps=int(steps))}) or fresh)
+                return False
+            if int(steps) < int(mark) + int(moved.get("fresh") or switch_fresh_calls()):
+                return False                                     # still inside its fresh budget on the rung it was moved to
+        elif switch_before_end(cid, row, "stalled", steps, why):
+            return SWITCHED
         _common.log("budget:", "%s: loop guard - no tree change and no green run in the last %d%% of %d actions: stopped at %d%% of the budget (%d), not run to the ceiling"
                     % (str(cid)[:8], _config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT, steps, _config.ACTION_BUDGET_NO_PROGRESS_PERCENT, limit))
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
 
 
+NO_CHANGE_FLOOR_SETTING = "lifecycle.no_change_floor_calls"
+NO_CHANGE_CEILING_SETTING = "lifecycle.no_change_ceiling_calls"
+FRESH_PERCENT_SETTING = "lifecycle.switch_fresh_percent"
+FRESH_FLOOR_SETTING = "lifecycle.switch_fresh_floor_calls"
+FRESH_CEILING_SETTING = "lifecycle.switch_fresh_ceiling_calls"
+SWITCH_KEY = "stuck_switch"      # goal record: the one move up its ladder a room that changed no file got instead of its end, `{at, kind, from, to, pick, fresh, calls, steps}`
+SWITCHED = "switched"            # what `end_over_no_change` / `end_over_action_budget` answer when the room was moved (or its fresh budget began), not ended: truthy
+
+
+def _setting_int(key):
+    """An owner setting as an int; its registry default when the store cannot be read (`common.settings.get` gives the default for a missing store)."""
+    import rigcore.common.settings as _settings
+    try:
+        return int(_settings.get(key))
+    except Exception:                                            # noqa: BLE001 - the registry's own default
+        return int(_settings.BY_KEY[key].default)
+
+
+def _clamp(value, floor, ceiling):
+    """`value` within [`floor`, `ceiling`]; a floor above the ceiling loses to it (as `actionbudget.budget`)."""
+    return int(min(int(ceiling), max(int(floor), int(value))))
+
+
+def no_change_limit():
+    """The calls a task room may take with no changed file of its tree before the commit guard's second rung moves it up its ladder (`switch_before_end`),
+    and the second time ends it (owner, 2026-11-20: from data, like `action_budget`): the `ACTION_BUDGET_PERCENT`-th rank, plus `ACTION_BUDGET_MARGIN`, of the
+    calls the merged, not heir-assisted rooms of the last `ACTION_BUDGET_DAYS` days took before their FIRST changed file (`actionbudget.FIRST_CHANGE_KEY`), held
+    between the settings `lifecycle.no_change_floor_calls` and `lifecycle.no_change_ceiling_calls`; the ceiling while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms
+    carry the stamp (a record from before it says nothing). Re-read at most every ten minutes."""
+    def derive():
+        found = _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS, _actions.FIRST_CHANGE_KEY)
+        floor, ceiling = _setting_int(NO_CHANGE_FLOOR_SETTING), _setting_int(NO_CHANGE_CEILING_SETTING)
+        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, min(floor, ceiling), ceiling, _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
+    return _common.cached("no-change-limit", 600, derive)
+
+
+def no_change_rungs():
+    """`(rung1, rung2)` of the commit guard for a task room (`supervise.stall.commit_progress_recover`): the nudge at half of `no_change_limit()`, the move up
+    the ladder (then the end) at the limit itself. With the default settings 20-50 and 40-100 calls."""
+    limit = no_change_limit()
+    return max(1, limit // 2), limit
+
+
+def switch_fresh_calls():
+    """The calls a room moved up its ladder for making no change has on the new rung to change a file (`switch_before_end`): `lifecycle.switch_fresh_percent`
+    of `no_change_limit()`, held between `lifecycle.switch_fresh_floor_calls` and `lifecycle.switch_fresh_ceiling_calls` (40 with the defaults and no data);
+    0 when the share is 0 - the owner's off: nothing is switched, the room is ended as before."""
+    percent = _setting_int(FRESH_PERCENT_SETTING)
+    if percent <= 0:
+        return 0
+    return _clamp(math.ceil(no_change_limit() * percent / 100.0), _setting_int(FRESH_FLOOR_SETTING), _setting_int(FRESH_CEILING_SETTING))
+
+
+CONTEXT_EVENT_KINDS = ("Error", "Condens")     # the event kinds (by part of the name) whose text may say the context ran out
+
+
+def context_trouble(events):
+    """True when a room's recent `events` say its context ran out: an error or condensation event whose text names the window (`scrub.CONTEXT_MARKS`), or a
+    condensation that failed or timed out."""
+    for event in events or []:
+        if not isinstance(event, dict) or not any(part in str(event.get("kind") or "") for part in CONTEXT_EVENT_KINDS):
+            continue
+        text = " ".join(str(event.get(field) or "") for field in ("detail", "error", "message", "content", "summary")).lower()
+        if any(mark in text for mark in _scrub.CONTEXT_MARKS):
+            return True
+        if "condens" in text and any(word in text for word in ("fail", "timed out", "timeout", "error")):
+            return True
+    return False
+
+
+def switch_before_end(cid, row, kind, count, why):
+    """Move a task room that is about to be ended for changing no file (`kind`: `no_change`, the commit guard's second rung at `count` calls; `stalled`, the
+    action budget's no-progress cut at `count` actions; `why` the sentence of that end) ONE rung up its ladder instead (owner, 2026-11-20: switch the model
+    first, end only after). The rung is `lanes.stuck_rung` (the next lane of its ladder that has not failed the task and is usable now, a free one first, a
+    larger context after context trouble - `context_trouble` of its last events -, another model family); the switch is `lanes.switch_and_verify` (switch_llm,
+    read back). Then the old lane is a failed attempt of the task (`lanes.note_stuck_switch`), the move is stamped `SWITCH_KEY` with its fresh budget
+    (`switch_fresh_calls`), the room's new model is told what happened and to start with one edit, and the card and the notices say it in one line.
+
+    True when the room now runs on the new lane. False - and the caller ends the room as before - when the setting is off, the room was moved once already,
+    no rung is left (or only a paid one the money rules refuse), or the switch did not take."""
+    fresh = switch_fresh_calls()
+    if fresh <= 0 or (row or {}).get(SWITCH_KEY):
+        return False
+    rows = _gateway.litellm_tiers(max_age=60.0)
+    if not rows:
+        _common.log("budget:", "%s: no file changed - the gateway's lanes cannot be read, no rung is chosen blind: ended as before" % str(cid)[:8])
+        return False
+    want_context = context_trouble(room_events(cid))
+    try:
+        lane, pick, ladder, was = _lanes.stuck_rung(cid, row, want_context, rows=rows)
+    except Exception as e:                                       # noqa: BLE001 - no rung read: the end stands
+        lane, pick, ladder, was = "", "the rung could not be read: %s" % str(e)[:100], [], ""
+    if not lane:
+        _common.log("budget:", "%s: no file changed - no rung to move to (%s): ended as before" % (str(cid)[:8], pick))
+        return False
+    money = lane == _ladder.LAST_CHANCE_LANE
+    if money:
+        _lanes.note_last_chance_attempt(cid, was, why)           # the ledger's entry is written BEFORE the switch, as `rotate_worker` does
+    took = _lanes.switch_and_verify(cid, lane, **({"rung": _ladder.rung_label(ladder, lane)} if money else {}))
+    if not took:
+        _common.log("budget:", "%s: no file changed - the switch %s -> %s did not take: ended as before" % (str(cid)[:8], was, lane))
+        return False
+    if money:
+        _lanes.confirm_last_chance_attempt(cid)
+    _lanes.note_stuck_switch(cid, row, was, lane, why, ladder, written=money)
+    stamp = {"at": time.time(), "kind": kind, "from": was, "to": lane, "pick": pick, "fresh": int(fresh), "context": bool(want_context),
+             "calls": int(count) if kind == "no_change" else None, "steps": int(count) if kind == "stalled" else None}
+    _records.update_goal(cid, lambda rec: rec.update({SWITCH_KEY: stamp}) or rec)
+    try:
+        _canvas.send_message(cid, _i18n.tr("stuck_switched", was, lane, int(count), int(fresh)))   # the new model's first word: not a hint that waits for a cool-down
+    except Exception as e:                                       # noqa: BLE001 - the switch stands; the room goes on without the note
+        _common.log("budget:", "%s: the switch note did not reach the room: %s" % (str(cid)[:8], str(e)[:100]))
+    text = _i18n.t("lanes.stuck_switch", was=was, to=lane, why=why, fresh=fresh, pick=_i18n.t("lanes.stuck_switch_pick." + pick))
+    for tell in (lambda: _notify.card_note(cid, text), lambda: _notify.room_notice(cid, text, "model_switch", kind)):
+        try:
+            tell()
+        except Exception as e:                                   # noqa: BLE001 - the switch stands whether or not it was told
+            _common.log("budget:", "%s: the switch was not told: %s" % (str(cid)[:8], str(e)[:100]))
+    _common.log("budget:", "%s: no file changed (%s %d) - moved %s -> %s (%s), %d calls there before its end" % (str(cid)[:8], kind, int(count), was, lane, pick, fresh))
+    return True
+
+
 def end_over_no_change(cid, row, calls):
-    """A task room that has taken `calls` calls without changing a file of its tree (the commit guard's second rung, `NO_COMMIT_RUNG2`: `room_progress`
-    said no) is ended and its task handed back to the re-split, the same ending `end_over_action_budget` gives (`_end_burned`). The no-progress cut of
-    that rule needs a budget below the step limit and falls at 60% of it; this one stands on a count alone, so a room is ended at a hundred calls whatever
-    the budget says (2026-11-19: 564483f5, 101 calls and no file changed, was condensed and asked again; the budget cut came seven calls later, a rig
-    with fewer than `ACTION_BUDGET_MIN_ROOMS` merged rooms would have none until the step limit). Not for a room the review approved, one waiting for a
-    merge, one in a fix round, one with a green run of its head, or one already ended this way. True when it ended the room now, False when it did nothing or
-    the room did not stop yet (asked again on its next cycle)."""
+    """A task room that has taken `calls` calls without changing a file of its tree (the commit guard's second rung, `no_change_rungs`: `room_progress`
+    said no) is moved one rung up its ladder the first time (`switch_before_end`, owner 2026-11-20: `SWITCHED`), and ended the next time - or at once when no
+    rung is left - with its task handed back to the re-split, the same ending `end_over_action_budget` gives (`_end_burned`). The no-progress cut of that rule
+    needs a budget below the step limit and falls at 60% of it; this one stands on a count alone (2026-11-19: 564483f5, 101 calls and no file changed, was
+    condensed and asked again; the budget cut came seven calls later, a rig with fewer than `ACTION_BUDGET_MIN_ROOMS` merged rooms would have none until the
+    step limit). A room the action budget moved already (`SWITCH_KEY` with no `calls`) starts its fresh budget in the guard's count here (`SWITCHED`: the guard
+    counts again). Not for a room the review approved, one waiting for a merge, one in a fix round, one with a green run of its head, or one already ended this
+    way. True when it ended the room now, `SWITCHED`, or False when it did nothing or the room did not stop yet (asked again on its next cycle)."""
     state = (row or {}).get("ladder_state") or {}
     if _ceiling.skip(row) or _parked.waits_for_merge(row) or row.get("fix_rounds_history") or (state.get("by") == _actions.KEY and state.get("told")):
         return False
     if _outcome.gate_green(row, _git.row_head(cid, row)):
         return False                                             # a green run on its head: it is reporting, not exploring
     why = _i18n.t("lanes.no_change_why", calls=calls)
+    moved = row.get(SWITCH_KEY) if isinstance(row.get(SWITCH_KEY), dict) else None
+    if moved and moved.get("calls") is None:
+        _records.update_goal(cid, lambda fresh: fresh.update({SWITCH_KEY: dict(fresh.get(SWITCH_KEY) or {}, calls=int(calls))}) or fresh)
+        return SWITCHED
+    if not moved and switch_before_end(cid, row, "no_change", calls, why):
+        return SWITCHED
     _common.log("budget:", "%s: no file changed in %d calls: ended through the ladder, not asked again" % (str(cid)[:8], calls))
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(calls), "budget": int(action_budget()), "at": time.time(), "stalled": True, "no_change": True})
 
@@ -1574,4 +1714,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", str(_waits.WATCH_DEBOUNCE_S)))
 
-__all__ = ['EDGE_DEADLINE_S', 'EDGE_GREEN', 'EDGE_MARK', 'EDGE_PENDING', 'EDGE_SETTING', 'EDGE_WAIT_STEP_S', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['SWITCH_KEY', 'SWITCHED', 'context_trouble', 'no_change_limit', 'no_change_rungs', 'switch_before_end', 'switch_fresh_calls', 'EDGE_DEADLINE_S', 'EDGE_GREEN', 'EDGE_MARK', 'EDGE_PENDING', 'EDGE_SETTING', 'EDGE_WAIT_STEP_S', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']

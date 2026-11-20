@@ -41,6 +41,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(H.time, "sleep", lambda s: None)
     monkeypatch.setattr(H._canvas, "oh_get", lambda path, *a, **k: {"execution_status": "paused"})
     monkeypatch.setattr(H._common, "cached", lambda name, ttl, fn: fn())
+    monkeypatch.setattr(H._gateway, "litellm_tiers", lambda *a, **k: [])   # no lane read: no rung to move to, the end as before (the move: test_switch_before_close_2026_11_20)
     return H, store, notes
 
 

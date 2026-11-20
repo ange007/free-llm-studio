@@ -559,6 +559,39 @@ def next_step(ladder, failures, failed_total, usable, task="", money_why="", ser
     return {"rung": end, "lane": "", "why": "every rung rejected %s (%s): %s" % ("this stage" if is_stage(task) else "the task", done, after)}
 
 
+CONTEXT_GAIN = 1.5                    # a rung has a "clearly larger" context when its head's input window is at least this many times the room's own
+PICK_CONTEXT, PICK_FAMILY, PICK_NEXT = "context", "family", "next"
+
+
+def switch_rung(ladder, current, failures, usable, families=None, contexts=None, want_context=False, money=()):
+    """`(lane, pick)`: the rung a task room that changed no file moves to before it is ended (owner, 2026-11-20: switch the model first, end only after) - a lane
+    ABOVE `current` on its `ladder` that has not failed the task (`failures`, `MODEL_FAIL_LIMIT`) and is `usable` now; `("", why)` when none is left.
+
+    Among those: a free lane before one in `money` (the caller checks the money rules for the one picked); then, when the room hit context trouble
+    (`want_context`), a lane whose head's input window (`contexts`: {lane: tokens}) is at least `CONTEXT_GAIN` times the room's own; then a lane whose head model
+    family (`families`: {lane: family}) differs from the room's; then the ladder's order. `pick` names the reason that decided (`PICK_CONTEXT`, `PICK_FAMILY`,
+    `PICK_NEXT`). A family or a window that is not known is never a reason: the next rung stands."""
+    lanes = [base_lane(lane) for lane in ladder or []]
+    current = base_lane(current)
+    if current not in lanes:
+        return "", "the room's lane %s is not on its ladder" % (current or "?")
+    above = lanes[lanes.index(current) + 1:]
+    failures = {str(k): int(v or 0) for k, v in (failures or {}).items()}
+    left = [lane for lane in above if failures.get(lane, 0) < MODEL_FAIL_LIMIT and lane in set(usable or ())]
+    if not left:
+        return "", "no rung above %s is left (%s)" % (current, ">".join(lanes))
+    families, contexts = families or {}, contexts or {}
+    mine_family, mine_window = str(families.get(current) or ""), int(contexts.get(current) or 0)
+
+    def bigger(lane):
+        return bool(want_context and mine_window and int(contexts.get(lane) or 0) >= CONTEXT_GAIN * mine_window)
+
+    def other(lane):
+        return bool(mine_family and families.get(lane) and str(families[lane]) != mine_family)
+    lane = sorted(left, key=lambda l: (l in set(money or ()), not bigger(l), not other(l), above.index(l)))[0]
+    return lane, (PICK_CONTEXT if bigger(lane) else PICK_FAMILY if other(lane) else PICK_NEXT)
+
+
 def state_record(step, failed, at):
     """The `ladder_state` the goal record, the panel and the dispatcher read: the rung of the NEXT attempt, its lane, why, and when."""
     return {"rung": step["rung"], "lane": step["lane"], "why": step["why"], "rejections": int(failed), "at": at}
@@ -609,4 +642,5 @@ def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILIN
 __all__ = ['CHAIN_MAX', 'CUT_DEPTH_MAX', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'RUNG_KEY_WHY', 'KEY_REFUSED', 'KEY_STAMP', 'KEY_STAMP_VERSION', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
            'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STEPS_OUT_KEY', 'STEPS_OUT_SKIPPED', 'STRONG_CLASS', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
            'base_lane', 'build_ladder', 'credit_failures', 'deployment_class', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
-           'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'row_class', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit']
+           'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'row_class', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit',
+           'CONTEXT_GAIN', 'PICK_CONTEXT', 'PICK_FAMILY', 'PICK_NEXT', 'switch_rung']

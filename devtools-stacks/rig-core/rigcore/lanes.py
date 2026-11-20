@@ -669,6 +669,136 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     return "switched", target
 
 
+STUCK_SWITCH_KIND = "no_change"        # `model_switches[].kind` of a room moved up its ladder because it changed no file (`handover.switch_before_end`)
+
+
+def lane_families(rows, lanes, guard=None):
+    """{lane: the model family that heads it}: the lane card guard.json publishes (`lanes.<lane>.served`, the model the planner saw serve it), else the
+    gateway's head deployment (`review.independence.lane_head`); named by `review.static.model_family` (the maker's name, so two providers of one model
+    are one family). A lane neither names is left out: no family is no reason to prefer or avoid it."""
+    import rigcore.review.independence as _independence       # at call time: the review layer reads the lanes, not the other way round
+    import rigcore.review.static as _static
+    cards = (guard or {}).get("lanes") if isinstance((guard or {}).get("lanes"), dict) else {}
+    out = {}
+    for lane in lanes or []:
+        card = cards.get(lane) if isinstance(cards.get(lane), dict) else {}
+        model = str(card.get("served") or "") or _independence.lane_head(rows, lane)
+        if model:
+            out[lane] = _static.model_family(model)
+    return out
+
+
+def lane_contexts(info, lanes):
+    """{lane: the input window, in tokens, of the deployment that heads it (highest weight)}, from the gateway's own `/model/info` (`model_info.max_input_tokens`);
+    a lane whose head does not say it is left out."""
+    out = {}
+    for lane in lanes or []:
+        best, best_weight = None, None
+        for entry in info or []:
+            if not isinstance(entry, dict) or str(entry.get("model_name") or "") != lane:
+                continue
+            try:
+                weight = float((entry.get("litellm_params") or {}).get("weight") or 1.0)
+            except (TypeError, ValueError):
+                weight = 1.0
+            if best_weight is None or weight > best_weight:
+                best, best_weight = entry, weight
+        try:
+            window = int(((best or {}).get("model_info") or {}).get("max_input_tokens") or 0)
+        except (TypeError, ValueError):
+            window = 0
+        if window > 0:
+            out[lane] = window
+    return out
+
+
+def stuck_rung(cid, row, want_context=False, rows=None, info=None, guard=None):
+    """`(lane, pick, ladder, current)`: where a task room that changed no file moves before it is ended (`handover.switch_before_end`) - the next rung of the
+    ladder `rotate_worker` would build for it (own lane, `strong`, a stage's free peers, the money rung only past the last cut), by `ladder.switch_rung`: not a
+    lane that failed the task (its own record and its predecessors'), only one usable now (`usable_worker_lanes`) that a room may run on (`ladder.routable`;
+    `last-chance` is the ladder's own rung), a free lane first, then a clearly larger context when `want_context`, then another model family (`lane_families`),
+    then the ladder's order. A paid rung is taken only by the ladder's own money rules (`last_chance_money`, `paid_switch_hold`): one they refuse is dropped and
+    the next is picked. ("", why, ladder, current) when no rung is left, or the gateway or the room's lane cannot be read (no rung is chosen blind)."""
+    rows = rows if rows is not None else _gateway.litellm_tiers(max_age=60.0)
+    if not rows:
+        return "", "the gateway's lanes cannot be read", [], ""
+    current = _ladder.base_lane(_room.conversation_model(cid))
+    if not current:
+        return "", "the canvas does not name the room's lane", [], current
+    strong = strong_rung(rows)
+    own_rec, history = _ladder.split_record(row)
+    known = own_rec.get("model_ladder") if isinstance(own_rec.get("model_ladder"), dict) else {}
+    own = str(known.get("own") or "")
+    stage = _ladder.is_stage(row.get("task"))
+    peers = [lane for lane in _ladder.STRONG_CLASS if _ladder.lane_is_free(rows, lane)]
+    depth = task_cut_depth(row)
+    money = _ladder.money_rung(row.get("task"), depth)
+    if not own or current not in _ladder.build_ladder(own, strong, stage, peers, money):
+        own = current
+    ladder = _ladder.build_ladder(own, strong, stage, peers, money)
+    failures = {}
+    for part in (own_rec.get("model_failures"), history.get("model_failures")):
+        for lane, n in (part or {}).items():
+            failures[str(lane)] = failures.get(str(lane), 0) + int(n or 0)
+    usable = {lane for lane in usable_worker_lanes(rows, ladder) if _ladder.routable(lane) == lane or lane == _ladder.LAST_CHANCE_LANE}
+    paid = [lane for lane in ladder if not _ladder.lane_is_free(rows, lane)]
+    families = lane_families(rows, ladder, guard if guard is not None else _independence_guard())
+    contexts = lane_contexts(info if info is not None else (_gateway.model_info(max_age=60.0) or []), ladder) if want_context else {}
+    refused = []
+    while True:
+        lane, pick = _ladder.switch_rung(ladder, current, failures, usable, families, contexts, want_context, paid)
+        if not lane or lane not in paid:
+            break
+        held = ""
+        if lane == _ladder.LAST_CHANCE_LANE:
+            ok, held = last_chance_money(rows)
+            held = "" if ok else held
+        held = held or paid_switch_hold(cid, lane, rows)
+        if not held:
+            break
+        refused.append("%s: %s" % (lane, held))
+        usable.discard(lane)
+    if not lane and refused:
+        pick = "%s; a paid rung the money rules refuse (%s)" % (pick, "; ".join(refused))
+    return lane, pick, ladder, current
+
+
+def _independence_guard():
+    import rigcore.review.independence as _independence       # at call time, as `lane_families`
+    return _independence.load_guard()
+
+
+def note_stuck_switch(cid, row, was, to, why, ladder, written=False):
+    """Write on room `cid`'s goal record that it was moved from lane `was` to `to` because it changed no file: the switch in `model_switches` (kind
+    `STUCK_SWITCH_KIND`; `written` when the money rung's entry was written before the switch, `note_last_chance_attempt`), and `was` as a lane that FAILED this
+    task - one failure in the room's own `model_failures`, its `model_ladder` when it had none, and the model family that served the room's calls in
+    `model_failed_families` when its record names one - so neither this room's next rung nor the task's next room (`ladder.reached_lane`, `rotate_worker`,
+    `attempts.lanes_run`) takes it again. An heir's predecessors stay its `ladder_history`, as `rotate_worker` writes it."""
+    fresh = _records.recall_goal(cid) or row or {}
+    own, history = _ladder.split_record(fresh)
+    failures = {str(k): int(v or 0) for k, v in (own.get("model_failures") or {}).items()}
+    failures[was] = failures.get(was, 0) + 1
+    fields = {"model_failures": failures}
+    if not (isinstance(own.get("model_ladder"), dict) and own["model_ladder"].get("own")):
+        fields["model_ladder"] = {"own": was, "lanes": list(ladder), "why": "own lane, then %s; then the task is split" % (ladder[1] if len(ladder) > 1 else "nothing")}
+    families = list(own.get("model_failed_families") or [])
+    try:
+        served = _gateway.room_served_family(fresh["served_models"]) if isinstance(fresh.get("served_models"), dict) else ""
+    except Exception:                                             # noqa: BLE001 - no evidence of the model: the lane is enough
+        served = ""
+    if served and served not in families:
+        families.append(served)
+        fields["model_failed_families"] = families
+    if history and _ladder.HISTORY_KEY not in fresh:
+        fields[_ladder.HISTORY_KEY] = history
+    if not written:
+        switches = list(fresh.get("model_switches") or [])
+        switches.append({"at": time.time(), "kind": STUCK_SWITCH_KIND, "from": was, "to": to, "why": why,
+                         "model_after": str(_room.conversation_model(cid) or "")})
+        fields["model_switches"] = cap_switches(switches)
+    return _save_rotation(cid, fresh, **fields)
+
+
 def end_ladder(cid, row, status):
     """Act once on the end of a rejected task's ladder (`rotate_worker` answered `split` or `park`): the card says what happens next.
 
@@ -767,4 +897,5 @@ def auto_tier(key, cid, text):
     return (r or {}).get("model") or tier
 
 
-__all__ = ['DEFAULT_WORK_TIER', 'LANE_WAIT_STEPS', 'PEER_LANES', 'USAGE_STALE_AFTER', '_BUDGET_LAST', '_clear_lane_wait', '_lane_backoff', '_lane_wait', '_save_lane_wait', 'auto_tier', 'budget_state', 'budget_watch', 'lane_now', 'lane_of_error', 'next_tier_link', 'reap_stale_lane_waits', 'recovery_budget', 'record_switch', 'end_ladder', 'rotate_worker', 'task_cut_depth', 'strong_rung', 'next_rung', 'switch_and_verify', 'switch_for_outage', 'tier_chain', 'usable_worker_lanes', 'wait_for_lane']
+__all__ = ['DEFAULT_WORK_TIER', 'LANE_WAIT_STEPS', 'PEER_LANES', 'USAGE_STALE_AFTER', '_BUDGET_LAST', '_clear_lane_wait', '_lane_backoff', '_lane_wait', '_save_lane_wait', 'auto_tier', 'budget_state', 'budget_watch', 'lane_now', 'lane_of_error', 'next_tier_link', 'reap_stale_lane_waits', 'recovery_budget', 'record_switch', 'end_ladder', 'rotate_worker', 'task_cut_depth', 'strong_rung', 'next_rung', 'switch_and_verify', 'switch_for_outage', 'tier_chain', 'usable_worker_lanes', 'wait_for_lane',
+           'STUCK_SWITCH_KIND', 'lane_contexts', 'lane_families', 'note_stuck_switch', 'stuck_rung']

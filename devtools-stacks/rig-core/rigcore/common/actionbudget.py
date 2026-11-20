@@ -94,6 +94,9 @@ def over(steps, limit, ceiling):
 
 
 PROGRESS_KEY = "progress_at"      # the goal record's stamp: the action count at the room's last progress (0 = none yet)
+# the goal record's stamp: the action count (`counted_actions`, the commit guard's own count of calls) at which the room's tree first changed (`supervise.nudges`,
+# with `progress_at`); the commit guard's rungs are read from it over the merged rooms (`handover.no_change_limit`), like the budget from `actions`. Written once.
+FIRST_CHANGE_KEY = "first_change_at_call"
 PROGRESS_SIG_KEY = "progress_sig"  # the goal record's stamp: the signature of the room's tree diff at its last progress
 
 
