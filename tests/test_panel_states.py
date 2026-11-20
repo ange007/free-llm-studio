@@ -325,3 +325,33 @@ def test_the_panels_one_reader_of_the_stall_state_takes_the_tries_from_the_bridg
     assert (got["stall_tries"], got["stall_gave_up"]) == (2, False) and got["stall_of"] >= 1
     assert stores.stall_of("other", bridge)["stall_gave_up"] is True and stores.stall_of("gone", bridge)["stall_gave_up"] is True
     assert stores.stall_of("nobody", {}) == dict(got, stall_tries=0, stall_gave_up=False)
+
+
+# ------------------------------------------------------------------ the paid-rung card (2026-11-20): the owner's turn until it is answered
+
+def test_an_open_paid_consent_card_is_the_owners_turn_and_an_answered_one_is_not():
+    got = state_of(task({"status": "running", "paid_consent_open": True}))
+    assert (got["state"], got["next_actor"], got["reason"]["code"]) == ("needs", "owner", "paid_consent")
+    assert state_of(task({"status": "running", "paid_consent_open": False}))["state"] != "needs"
+    assert state_of(task({"merged": True, "paid_consent_open": True}))["state"] == "merged"
+    live = st.room_state(room("running", paid_consent_open=True), NOW)
+    assert (live["state"], live["reason"]["code"]) == ("needs", "paid_consent")
+
+
+def test_the_panel_reads_the_cards_openness_off_the_goal_record():
+    from rigcore.panel import stores
+    assert stores.paid_consent_open("x", {"paid_consent": {"asked_at": 5.0, "why": "w"}}) is True
+    assert stores.paid_consent_open("x", {"paid_consent": {"asked_at": 5.0, "answer": "yes"}}) is False
+    assert stores.paid_consent_open("x", {"paid_consent": {"asked_at": 5.0, "answer": "none"}}) is False
+    assert stores.paid_consent_open("x", {}) is False and stores.paid_consent_open("x", {"paid_consent": "junk"}) is False
+
+
+def test_a_paid_consent_card_has_its_kind_its_actions_and_its_words():
+    import os
+    from rigcore.panel import inbox
+    assert inbox.KIND_OF["paid_consent"] == ("paid_consent", "ask")
+    assert [a[0] for a in inbox.ACTIONS["paid_consent"]] == ["paid_yes", "paid_no"]
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "devtools-stacks", "review-panel", "cards.js")
+    js = open(path, encoding="utf-8").read()
+    for key in ("i_k_paid_consent", "r_paid_consent", "a_paid_yes", "a_paid_no"):
+        assert js.count(key + ":") == 2, key + " in uk and en"

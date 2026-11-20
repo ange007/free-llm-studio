@@ -50,6 +50,13 @@ def stall_of(cid, bridge=None):
     return {"stall_tries": tries, "stall_of": _config.STALL_REVIVE_TRIES, "stall_gave_up": bool(row.get("gave_up") or goal(cid).get("stall_gave_up"))}
 
 
+def paid_consent_open(cid, record=None):
+    """True while the room's paid-rung card is asked and not answered (`lanes.paid_consent_gate`: the goal record's `paid_consent` has `asked_at` and no `answer`):
+    the owner's turn, the panel's `needs` (reason `paid_consent`). The answer, a no, or the 12 h wait running out closes it."""
+    got = (record if record is not None else goal(cid)).get("paid_consent")
+    return bool(isinstance(got, dict) and got.get("asked_at") and not got.get("answer"))
+
+
 def card(cid):
     """One room's card record (`cards/<cid>.json`), `{}` when absent."""
     return _fs.read_json(os.path.join(_legacy_panel.SNAP_DIR, "cards", "%s.json" % cid), {}, dict)

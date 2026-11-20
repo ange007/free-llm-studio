@@ -1703,6 +1703,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Change-only: the last icon per topic is in `topic-icons.json` (`/data/run-snapshots`, beside the task registry); a tick that changes nothing edits nothing. At most
   `ICON_PASS_LIMIT` (15) edits a pass, so the first passes after this shipped walk the existing topics in steps; a 429 ends the pass and the next waits `retry_after`. Never the
   General, rig or owner topic, a topic the rig did not make, or the topic of a room the canvas no longer lists. Tests: `tests/test_topic_icons_follow_the_room_state_2026_11_20.py`.
+- Which state (2026-11-20, after a live ❗ on a healthy room): a ROOM topic takes its icon only from the room's OWN `/api/now` row (never its task's or a sibling attempt's); no own row =
+  merged (per the merged set) -> chequered flag, else the icon stays. A TASK topic (an entry of `task-topics.json`) takes the task's state from `/api/now`. A change applies when the state was
+  the same on two consecutive passes (the store keeps `pending`); merged/mergeable at once. No two icon keys share an emoji (test). Every change appends a line to `topic-icons-audit.jsonl`
+  beside the store (topic, cid8, from, to, state, source `own row`/`task row`/`merged`; last 500 lines). The passes go round-robin (`_CURSOR`) so the per-pass limit starves no topic.
+  An open paid-consent card (goal record `paid_consent` asked, not answered) is the panel state `needs` (reason `paid_consent`), so the topic shows the question mark.
 
 ### Stale rooms are ended by `room-superseded-close`
 - Rule: the hourly `room-superseded-close` ends a paused, idle, errored or unmerged-finished

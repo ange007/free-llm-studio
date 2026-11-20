@@ -54,7 +54,7 @@ import rigcore.panel.working as _working
 import rigcore.panel.states as _states
 
 # reason code -> (card kind, group). The groups are the page's headings, in this order.
-KIND_OF = {"ask": ("ask", "ask"), "confirm": ("confirm", "ask"),
+KIND_OF = {"ask": ("ask", "ask"), "confirm": ("confirm", "ask"), "paid_consent": ("paid_consent", "ask"),
            "merge_ok": ("merge", "merge"), "changes_returned": ("changes", "merge"),
            "merge_refused": ("merge", "merge"), "merge_conflict": ("conflict", "merge"), "split": ("split", "decide"), "contradiction": ("contradiction", "decide"),
            "verdict": ("verdict", "decide"), "decision": ("decision", "decide"),
@@ -71,6 +71,7 @@ INFO = "info"                                 # what the owner may override and 
 ACTIONS = {
     "ask": [("text", "", "answer")],
     "confirm": [("allow", "go", "room"), ("refuse", "warn", "room")],
+    "paid_consent": [("paid_yes", "go", "room"), ("paid_no", "warn", "room")],     # `decide.card_paid_consent`: one paid attempt, or park the stage
     "merge": [("merge", "go", "decide"), ("park", "", "decide"), ("reviewer", "", "decide")],
     "changes": [("fix", "pri", "decide"), ("overrule", "", "decide"), ("park", "", "decide")],
     "conflict": [("merge", "go", "decide"), ("park", "", "decide"), ("scratch", "", "task")],     # the merge starts the conflict resolver

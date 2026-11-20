@@ -261,6 +261,7 @@ def dash_rooms():
                 "held_max_age_h": _legacy_panel.HOLD_MAX_AGE_H_DISPLAY,
                 "held_gave_up": conv["id"] in gave_up,
                 **_stores.stall_of(conv["id"], bridge),
+                "paid_consent_open": _stores.paid_consent_open(conv["id"]),
                 # rig-panel-90. Four answers the owner could not get off this list before:
                 #   `origin`/`lane` - is this real work, or machinery, or debris nobody will return to;
                 #   `fail_*`        - what killed it, in the canvas's own words, without opening it;

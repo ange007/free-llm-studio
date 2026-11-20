@@ -156,6 +156,8 @@ def _judge(task, room, open_ids, automerge):
         return _answer("needs", "confirm", what=str(room.get("pending_action") or "")[:120])
     if room.get("ask_open"):
         return _answer("needs", "ask")
+    if room.get("paid_consent_open"):                         # a first-level stage's one paid attempt waits for the owner's yes on its card (`lanes.paid_consent_gate`)
+        return _answer("needs", "paid_consent")
     if blocked.startswith("wants a split by a person"):
         return _answer("needs", "split")
     if blocked.startswith("needs a person"):
@@ -411,6 +413,8 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
 
     if status == "waiting_for_confirmation" or row.get("verdict") == "confirm":
         return done("needs", "asks", what=str(row.get("pending_action") or "")[:120])
+    if row.get("paid_consent_open"):
+        return done("needs", "paid_consent")
     if status == "paused":
         if row.get("stall_gave_up"):
             return done("gaveup", "stall_gave_up", tries=int(row.get("stall_tries") or row.get("stall_of") or 0))
