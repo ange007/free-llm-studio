@@ -864,5 +864,7 @@
  "nightly.notice.unmeasured": "{project}: not measured - {why}",
  "nightly.notice.broke": "URGENT {project}: {new} new failures at once (more than {limit}) - likely a broken environment, not the code; one task was filed instead of one per test file.",
  "nightly.notice.stopped": "Stopped at the cutoff: {left} project(s) wait for the next night: {names}",
- "nightly.notice.unfiled": "{project}: {count} task(s) could not be filed (its tree stands on no branch, so the panel's door writes nothing there); the bodies wait in the nightly state: rig-nightly-tests unfiled"
+ "nightly.notice.unfiled": "{project}: {count} task(s) could not be filed (its tree stands on no branch, so the panel's door writes nothing there); the bodies wait in the nightly state: rig-nightly-tests unfiled",
+ "common.settings.tests.baseline_follow.label": "Rebuild the --affected baseline by day, after ships",
+ "common.settings.tests.baseline_follow.hint": "On: rig-ship starts a testmon baseline rebuild of the installed commit after every 4th ship or 12 hours (about 8 minutes of heavy CPU on a calm host, more under load). Off (default): only the nightly run (rig-nightly-tests) refreshes the baseline, so `slot-test --affected` can be up to a night behind."
 }

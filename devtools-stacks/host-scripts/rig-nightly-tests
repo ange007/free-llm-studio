@@ -11,10 +11,11 @@ task door files the tasks, the rig's notifier tells the owner.
 
 What runs, per project, one at a time (oldest last run first, so a night that stopped at the cutoff continues the next night):
 
-  * the rig's own repository (free-llm-studio): `/root/pt.py --full` in chunks (`RIG_TEST_CHUNKED`, the way `--baseline` is built) on the tip of
-    origin/future as CT 109 holds it (a ship carries origin/future into the kit checkout; installed when that is ahead), fetched into the shared
-    test repository like `rig-baseline-follow` does it. The tests that failed are run narrow once more, on the same commit: a test that passes the
-    second time is a flake, named in the notice, never a task; the second run's short tracebacks go into the task.
+  * the rig's own repository (free-llm-studio): `/root/pt.py --baseline <commit>` (the full suite in chunks WITH testmon: the run is the baseline of
+    the commit it tests, `<sha>.testmondata` and `<sha>.failed`, so `slot-test --affected` stays correct - what rig-baseline-follow built by day, which
+    is off now) on the tip of origin/future as CT 109 holds it (a ship carries origin/future into the kit checkout; installed when that is ahead),
+    fetched into the shared test repository like `rig-baseline-follow` does it. The tests that failed are run narrow once more, on the same commit: a
+    test that passes the second time is a flake, named in the notice, never a task; the second run's short tracebacks go into the task.
   * every other project with a declared whole-suite pack (`packspec.whole_suite`: node22/flutter/go `unit`, php `tests`): serverkit's
     `/consumer-suite` route, the door the merge gate reads a base run through, on the project's canonical tree at its base branch
     (`.freellm/branch`, `rigcore.common.basebranch`). A tree that is dirty or not at the base tip is NOT measured (said, no task): a person's
@@ -515,15 +516,16 @@ def confirm_failures(commit, new, seconds):
 
 
 def run_studio(commit, cap_s):
-    """One full chunked run of the rig's own tree -> {completed, failures, passed, failed, why}."""
+    """One full chunked run of the rig's own tree, as a testmon baseline of `commit` (it stores `<commit>.testmondata` and `.failed`) -> {completed, failures, passed, failed, why}."""
     if not fetch_into_repo(commit):
         return {"completed": False, "why": "the commit %s is not in the test repository and could not be fetched" % commit[:9]}
-    rc, out = pt_run(SLOT, commit, ["--full"], cap_s, chunked=True)
+    rc, out = pt_run(SLOT, commit, ["--baseline", commit], cap_s)
     log = read_log(SLOT)
     counts = counts_of(out) or counts_of(log)
     if rc not in (0, 1) or not counts:
         return {"completed": False, "why": "the full run did not finish (exit %d)%s" % (rc, ": " + " ".join(out.split())[-160:] if out else "")}
-    return {"completed": True, "failures": failed_ids_of(log), "passed": counts.get("passed", 0), "failed": counts.get("failed", 0) + counts.get("error", 0)}
+    return {"completed": True, "failures": failed_ids_of(log), "passed": counts.get("passed", 0), "failed": counts.get("failed", 0) + counts.get("error", 0),
+            "baseline": "baseline stored for" in out}
 
 
 _TESTED = re.compile(r"tested: .* at commit ([0-9a-f]{7,40}), clean")

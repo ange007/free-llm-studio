@@ -3296,7 +3296,8 @@ def opencode_step(tr, apply):
     return "ok" if rc == 0 else "FAILED rig-opencode up (exit %d)" % rc
 
 
-# The testmon baseline follows `installed` (host-scripts/rig-baseline-follow on CT 109): after a ship it counts the ship and, when the baseline is
+# The testmon baseline follows `installed` (host-scripts/rig-baseline-follow on CT 109) ONLY when the setting `tests.baseline_follow` is on (default off since
+# 2026-11-20: rig-nightly-tests refreshes the baseline every night; off, the step answers that and counts nothing): after a ship it counts the ship and, when the baseline is
 # 4 ships or 12 h behind, starts a rebuild detached (one at a time, nice 19, ionice idle). The step answers at once and never fails a ship.
 BASELINE_FOLLOW = BIN_DIR + "/rig-baseline-follow"
 

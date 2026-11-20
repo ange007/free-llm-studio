@@ -4,6 +4,10 @@
 The baseline (/var/lib/rig-test-base/<sha>.testmondata) is the commit `--affected` compares a change against. It was rebuilt by hand only: on
 2026-11-10 it was from 2026-11-08 while ~30 ships had moved `installed`, so `--affected` picked 682 of the ~8000 tests' modules and ran past 25 min.
 
+OFF BY DEFAULT since 2026-11-20 (owner): the setting `tests.baseline_follow` (default off) turns this daytime rebuild on; `rig-nightly-tests` builds the testmon
+baseline of the commit it tests every night instead (`pt.py --baseline`), so `--affected` is never more than a night behind. Off, `--ship` counts nothing and starts
+nothing, and says so. The rest of this text is what it does when the setting is on.
+
 rig-ship runs `rig-baseline-follow --ship` after every successful ship (the step never fails a ship). The script counts the ship, applies the
 rule below and, when it says so, starts `pt.py --baseline` on the installed commit detached: one at a time (a lock), `nice 19` and `ionice -c3`,
 log in /var/lib/rig-test-base/follow-<time>.log. It returns at once.
@@ -37,6 +41,17 @@ COUNT = os.path.join(BASES, "ships-since-baseline.json")
 MAX_SHIPS = 4
 MAX_AGE = 12 * 3600
 SLOT = "baseline-follow"
+
+
+def follow_enabled():
+    """The setting `tests.baseline_follow` (default off): the daytime rebuild after ships. A host that cannot read the registry keeps it off."""
+    if "/usr/local/lib/free-llm" not in sys.path:
+        sys.path.append("/usr/local/lib/free-llm")
+    try:
+        import rigcore.common.settings as settings
+        return bool(settings.get("tests.baseline_follow"))
+    except Exception:                                    # noqa: BLE001 - no registry here: the default, off
+        return False
 
 
 def decide(installed, base, age, ships, running, max_ships=MAX_SHIPS, max_age=MAX_AGE, load_held=""):
@@ -132,6 +147,9 @@ def main(argv):
     if not (ship or status):
         print(__doc__)
         return 2
+    if ship and not follow_enabled():
+        print("baseline follow: off (setting tests.baseline_follow; rig-nightly-tests refreshes the baseline every night): this ship is not counted, nothing is started")
+        return 0
     installed = installed_sha()
     base, stamp = newest_baseline()
     ships = counted(base) + (1 if ship else 0)
@@ -139,6 +157,8 @@ def main(argv):
         save_count(base, ships)
     age = time.time() - stamp if stamp else 0
     go, why = decide(installed, base, age, ships, is_running(), max_ships=limit, load_held=load_hold())
+    if status and not follow_enabled():
+        print("baseline follow: the setting tests.baseline_follow is OFF: a ship starts nothing (below: what the rule would say)")
     print("baseline follow: installed %s, baseline %s, %d ship(s) counted: %s -> %s" % (
         installed[:8] or "?", base[:8] or "none", ships, why, "start" if go and ship else "start (not asked)" if go else "no"))
     if not (go and ship):

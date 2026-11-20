@@ -325,8 +325,11 @@ Where things are:
     goes on, when it is still off.
   - `--baseline [commit]` (operator): rebuilds the testmon baseline of `installed` (or of a commit CT 109 holds), in chunks of
     ~100 test modules (one process over all 7.2k tests grows to 1.5-1.8 GB per worker and does not fit the 4.8 GB cap), ~8 min on
-    a calm host. Run it once after each `rig-ship` batch has moved `installed`; until then `--affected` selects against the older
-    baseline (still correct, only larger).
+    a calm host. Since 2026-11-20 (owner) the baseline is refreshed EVERY NIGHT by `rig-nightly-tests` (it runs this very mode on the commit it
+    tests, see "The nightly full test run"), so `--affected` is at most a night behind and no one has to run it after a `rig-ship` batch;
+    until the night passes `--affected` selects against the older baseline (still correct, only larger). The daytime follow
+    (`rig-baseline-follow`, which rig-ship started after every 4th ship or 12 h, with the load that went with it) is OFF: setting
+    `tests.baseline_follow`, default off; on, it works as before. A baseline by hand is still `rig/slot-test <slot> --baseline`.
   - Every run prints the summary, the failures that are not in `/root/suite-rac.out` (stale, 2026-10-18) nor in the newest
     baseline run's own failures, and (narrow, `--affected`) short tracebacks.
   - The sentence for every agent brief (copy it): "Run tests only with `rig/slot-test <slot> <test files>` (finish with
@@ -346,11 +349,12 @@ Where things are:
   the seat; it waits and asks again every 5 minutes until the cutoff. `nightly.project_cap_min` (28 at most: serverkit's own run stops there) bounds a
   project; a run that does not finish is "not measured" (the last completed run's failures stay), never green, and is not retried on the same commit
   for 3 days.
-- The rig's own repository: `/root/pt.py --full` in chunks (the way `--baseline` is built) on the tip of origin/future AS CT 109 HOLDS IT (a ship
-  carries origin/future into the kit checkout; `installed` when that is ahead), fetched into `/srv/rig-test.git` like `rig-baseline-follow` does. It
-  does not move the testmon baselines. The failing tests are run narrow once more on that commit: a test that passes the second time is a flake
-  (named in the notice, no task), and the second run's short tracebacks go into the task. NOTE: commits pushed to future but not yet shipped are
-  not on CT 109, so a night tests the last shipped future tip.
+- The rig's own repository: `/root/pt.py --baseline <commit>` (the whole suite in chunks with testmon) on the tip of origin/future AS CT 109 HOLDS IT (a
+  ship carries origin/future into the kit checkout; `installed` when that is ahead), fetched into `/srv/rig-test.git` like `rig-baseline-follow` does.
+  That run IS the testmon baseline of the commit (`<sha>.testmondata`, `<sha>.failed`, the newest three kept), so the night keeps `--affected` correct.
+  The failing tests are run narrow once more on that commit: a test that passes the second time is a flake (named in the notice, no task), and the
+  second run's short tracebacks go into the task. NOTE: commits pushed to future but not yet shipped are not on CT 109, so a night tests the last
+  shipped future tip.
 - Every other project with a declared whole suite (`packspec.whole_suite`: node `unit`, php `tests`, flutter/go `unit`): serverkit's
   `/consumer-suite` route (what the merge gate reads a base run through) on the project's canonical tree at its base branch. A dirty tree or one not
   at the base tip is NOT measured; browser suites are not part of it unless the pack declares them as the whole suite.

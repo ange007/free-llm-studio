@@ -359,3 +359,20 @@ def test_an_application_is_measured_only_on_a_clean_tree_at_the_base_tip(monkeyp
     monkeypatch.setattr(mod, "projects_root", lambda: str(tmp_path / "projects"))
     got = mod.run_app("app", "unit", 600, tip)                                    # a dirty tree is not measured and serverkit is never asked
     assert got["completed"] is False and "dirty" in got["why"]
+
+
+def test_the_rigs_own_nightly_run_is_a_baseline_run_of_the_commit_it_tests(monkeypatch):
+    mod = load()
+    seen = []
+    monkeypatch.setattr(mod, "fetch_into_repo", lambda commit: True)
+    monkeypatch.setattr(mod, "pt_run", lambda slot, commit, args, seconds, chunked=False: seen.append((slot, commit, list(args), seconds)) or
+                        (1, "baseline of bbbbbbbb\n  chunk 1/1: 100 modules, 20s, exit 1\nbaseline stored for bbbbbbbb (120 MB)\nbaseline run: 30s, exit 1\n99 passed, 2 failed\n"))
+    monkeypatch.setattr(mod, "read_log", lambda slot: "FAILED tests/a.py::t - boom\nERROR tests/b.py\n")
+    got = mod.run_studio(TIP, 1500)
+    assert seen == [("nightly", TIP, ["--baseline", TIP], 1500)]                                  # `pt.py --baseline <commit>`: testmon data and `.failed` of that commit
+    assert got["completed"] is True and got["baseline"] is True and got["passed"] == 99 and got["failed"] == 2
+    assert got["failures"] == ["tests/a.py::t", "tests/b.py"]
+    monkeypatch.setattr(mod, "pt_run", lambda *a, **k: (124, "timed out after 1500 s"))
+    assert mod.run_studio(TIP, 1500)["completed"] is False                                         # a baseline that did not finish is not a result
+    monkeypatch.setattr(mod, "fetch_into_repo", lambda commit: False)
+    assert "could not be fetched" in mod.run_studio(TIP, 1500)["why"]

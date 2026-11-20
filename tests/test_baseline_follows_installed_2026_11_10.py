@@ -11,10 +11,11 @@ from test_rig_ship import rs
 SCRIPT = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-baseline-follow")
 
 
-def load():
+def load(on=True):
     loader = importlib.machinery.SourceFileLoader("rig_baseline_follow_t", SCRIPT)
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("rig_baseline_follow_t", loader))
     loader.exec_module(mod)
+    mod.follow_enabled = lambda: on                                   # the daytime follow is a setting, off by default (2026-11-20)
     return mod
 
 
@@ -79,3 +80,29 @@ def test_the_ship_runs_the_follower_after_each_ship_and_ct_109_gets_the_script()
         def run(self, *a, **k):
             raise OSError("no route")
     assert rs.baseline_follow_step(Down()).startswith("skipped")
+
+
+def test_the_daytime_follow_is_a_setting_that_is_off_by_default_and_off_it_counts_and_starts_nothing(monkeypatch, tmp_path, capsys):
+    import rigcore.common.settings as settings
+    assert settings.BY_KEY["tests.baseline_follow"].default is False and settings.BY_KEY["tests.baseline_follow"].en
+    mod = load(on=False)
+    for name, value in (("BASES", str(tmp_path)), ("COUNT", str(tmp_path / "ships.json")), ("LOCK", str(tmp_path / "lock"))):
+        monkeypatch.setattr(mod, name, value)
+    (tmp_path / "aaa.testmondata").write_text("x")
+    monkeypatch.setattr(mod, "installed_sha", lambda: "bbb")
+    started = []
+    monkeypatch.setattr(mod, "start", lambda sha: started.append(sha) or str(tmp_path / "log"))
+    monkeypatch.setattr(mod, "load_hold", lambda: "")
+    mod.MAX_SHIPS = 1
+    assert mod.main(["--ship"]) == 0 and started == [] and mod.counted("aaa") == 0                  # not counted, not started
+    assert "off (setting tests.baseline_follow" in capsys.readouterr().out
+    assert mod.main(["--status"]) == 0 and "is OFF" in capsys.readouterr().out and started == []
+    on = load(on=True)
+    for name, value in (("BASES", str(tmp_path)), ("COUNT", str(tmp_path / "ships.json")), ("LOCK", str(tmp_path / "lock"))):
+        monkeypatch.setattr(on, name, value)
+    monkeypatch.setattr(on, "installed_sha", lambda: "bbb")
+    monkeypatch.setattr(on, "start", lambda sha: started.append(sha) or str(tmp_path / "log"))
+    monkeypatch.setattr(on, "load_hold", lambda: "")
+    on.MAX_SHIPS = 1
+    assert on.main(["--ship"]) == 0 and started == ["bbb"]                                          # on, it works as before
+    assert load().follow_enabled is not None and "tests.baseline_follow" in open(SCRIPT, encoding="utf-8").read()

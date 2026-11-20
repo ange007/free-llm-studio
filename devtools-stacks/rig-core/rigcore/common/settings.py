@@ -131,6 +131,10 @@ SETTINGS = (
     # their own "operator" card after the owner's cards, never in "work".
     Setting("tests.slot_ttl_hours", "int", 2, "operator", min=1, max=168, owner="slotenv.gc, run by every rig-test-env call and hourly",
             page={"section": "operator", "widget": "stepper"}),
+    # 2026-11-20 (owner): the testmon baseline of `--affected` is refreshed every night by rig-nightly-tests; the daytime rebuild rig-ship started after every 4th ship
+    # (rig-baseline-follow, load 20+ for half an hour at a time) stays in the code, off.
+    Setting("tests.baseline_follow", "bool", False, "operator", owner="rig-baseline-follow --ship (rig-ship's step after every ship): on = the daytime baseline rebuild after 4 ships or 12 h",
+            page={"section": "operator"}),
     Setting("tests.slots_max_gb", "int", 8, "operator", min=1, max=60, owner="slotenv.gc, run by every rig-test-env call and hourly",
             page={"section": "operator", "widget": "stepper"}),
     # 1.04 M terminal-log files (7.1 GB) older than five days sat in the canvas's bash_events on 2026-10-05; rig-worktree-gc prunes them daily.
