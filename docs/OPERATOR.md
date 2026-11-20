@@ -333,6 +333,39 @@ Where things are:
     `rig/slot-test <slot> --affected`); never `uv run pytest`, `pytest`, `python -m pytest` or any script that starts them,
     locally or on a host; the full suite is the operator's."
 
+### The nightly full test run (`rig-nightly-tests` on CT 109, owner, 2026-11-20)
+- What: every night each project the rig manages whose base branch moved since its last full run gets its WHOLE test suite run; a test that passed
+  before and fails now becomes a queued task. Nothing is a new mechanism: the rig's own runners, the panel's add-task door (the body
+  `rig_ops.task_propose` sends: strict, `generated_by: agent`, priority high) and `rig-notify`.
+- When: `rig-nightly-tests.timer` ticks every 10 minutes and acts only inside the window `nightly.start` (03:40) .. `nightly.cutoff` (07:00), once
+  a night; outside it, or with `nightly.enabled` off, a tick says nothing. After the cutoff no further project is launched (a run already going
+  ends); the projects not reached are first in line the next night (oldest last attempt first).
+- Per project, only when needed: the base tip has commits over the commit of the project's last completed full run (a `<sha>.failed` a
+  `--baseline` stored counts as one) and no run on that exact commit finished today; else "nothing new". One project at a time, only on a calm
+  host: no `rig-layout quiesce` hold, nothing held by the load governor (its PSI includes the rooms' load), no baseline rebuild or other full run on
+  the seat; it waits and asks again every 5 minutes until the cutoff. `nightly.project_cap_min` (28 at most: serverkit's own run stops there) bounds a
+  project; a run that does not finish is "not measured" (the last completed run's failures stay), never green, and is not retried on the same commit
+  for 3 days.
+- The rig's own repository: `/root/pt.py --full` in chunks (the way `--baseline` is built) on the tip of origin/future AS CT 109 HOLDS IT (a ship
+  carries origin/future into the kit checkout; `installed` when that is ahead), fetched into `/srv/rig-test.git` like `rig-baseline-follow` does. It
+  does not move the testmon baselines. The failing tests are run narrow once more on that commit: a test that passes the second time is a flake
+  (named in the notice, no task), and the second run's short tracebacks go into the task. NOTE: commits pushed to future but not yet shipped are
+  not on CT 109, so a night tests the last shipped future tip.
+- Every other project with a declared whole suite (`packspec.whole_suite`: node `unit`, php `tests`, flutter/go `unit`): serverkit's
+  `/consumer-suite` route (what the merge gate reads a base run through) on the project's canonical tree at its base branch. A dirty tree or one not
+  at the base tip is NOT measured; browser suites are not part of it unless the pack declares them as the whole suite.
+- Compared with the previous completed run: NEW failures -> one task per failing test FILE (title `a test that passed before fails: <test id>`; body with the
+  ids, a short traceback and `git log --oneline <previous run>..<tip>`; project = that project) - an open task that already names the test id gets a
+  note (an evidence line) instead; KNOWN (failing in both runs) -> nothing, no daily spam; FIXED -> a note on its open task. More than
+  `nightly.max_new_before_single_task` (10) new failures in a project is one task "the nightly run broke: N new failures" (look at the environment) and
+  an urgent notice. A project's first run only records its failures.
+- One notice a night (`rig-notify`, category infra): counts per project, the task ids, what waits for tomorrow.
+- State and checks: `/var/lib/rig/nightly-tests.json` (per project the last completed run: commit, passed/failed, failing ids; the last 60 runs with
+  new/known/fixed/flaky/tasks/notes); `rig-nightly-tests status` prints the last night; `rig-nightly-tests run --now [--project P] [--dry-run]`
+  runs outside the window (`--dry-run` files nothing and starts no suite). Settings (operator card): `nightly.enabled`, `.start`, `.cutoff`,
+  `.project_cap_min`, `.max_new_before_single_task`, `.excluded` (project names, comma separated).
+- The unit is new, so a ship never enables it: `systemctl enable --now rig-nightly-tests.timer` on CT 109 once.
+
 ### Local test runs: rig/local-test (2026-11-11)
 - Rule: **tests run on CT 109 (`rig/slot-test`). Only when both CT 109 seats stay busy with the rooms may the operator run RIG python tests on the
   laptop, and only through `rig/local-test <slot> <test files | --affected | --full>` inside WSL; never a bare `pytest`, `uv run pytest` or

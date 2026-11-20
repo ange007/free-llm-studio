@@ -1,0 +1,873 @@
+#!/usr/bin/env python3
+"""rig-nightly-tests - a nightly FULL test run of every project the rig manages; a test that passed before and fails now becomes a queued task.
+
+Runs on CT 109, from `rig-nightly-tests.timer` (it ticks every ten minutes and acts only inside the window the settings name:
+`nightly.start` .. `nightly.cutoff`, once a night). Nothing here is new machinery: the rig's own runners run the suites, the rig's one
+task door files the tasks, the rig's notifier tells the owner.
+
+    rig-nightly-tests run [--now] [--project P] [--dry-run]    the timer's call. `--now` ignores the window and `nightly.enabled`;
+                                                               `--dry-run` says what it would run and files nothing
+    rig-nightly-tests status                                   the last night's record, per project
+
+What runs, per project, one at a time (oldest last run first, so a night that stopped at the cutoff continues the next night):
+
+  * the rig's own repository (free-llm-studio): `/root/pt.py --full` in chunks (`RIG_TEST_CHUNKED`, the way `--baseline` is built) on the tip of
+    origin/future as CT 109 holds it (a ship carries origin/future into the kit checkout; installed when that is ahead), fetched into the shared
+    test repository like `rig-baseline-follow` does it. The tests that failed are run narrow once more, on the same commit: a test that passes the
+    second time is a flake, named in the notice, never a task; the second run's short tracebacks go into the task.
+  * every other project with a declared whole-suite pack (`packspec.whole_suite`: node22/flutter/go `unit`, php `tests`): serverkit's
+    `/consumer-suite` route, the door the merge gate reads a base run through, on the project's canonical tree at its base branch
+    (`.freellm/branch`, `rigcore.common.basebranch`). A tree that is dirty or not at the base tip is NOT measured (said, no task): a person's
+    uncommitted work is not a regression. A browser suite runs only when the project's pack declares it as `unit`/`tests`.
+
+It runs a project only when needed: the base tip is not the commit of the last completed full/baseline run (a `.failed` file `--baseline` stored
+counts as one), there are commits since, and no run on that exact commit finished today. Otherwise "nothing new". It starts only when the
+load governor holds nothing, no maintenance hold stands, no ship's baseline rebuild or other full run holds the seat; else it waits, and stops
+launching at the cutoff. A run that did not finish (cap, crash, unreadable report) is "not measured" and keeps the last completed run's failures.
+
+Compared with the previous completed run's failures: NEW (not failing before) -> one task per failing test FILE through the panel's add-task door
+(`strict`, `generated_by: agent`, project = the project, priority high; the same body `rig_ops.task_propose` sends); an open task that already names
+the test id gets a note instead; KNOWN (failing in both) -> nothing; FIXED (green again) -> a note on its open task. More than
+`nightly.max_new_before_single_task` new failures in a project is an environment, not code: ONE task "the nightly run broke: N new failures", and
+the notice is urgent. The first run of a project only records its failures. One notice for the whole night. State: /var/lib/rig/nightly-tests.json.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isdir(_lib) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
+import rigconf  # noqa: E402 - /etc/rig.conf: where the projects and the kit checkout are
+
+STATE = os.environ.get("RIG_NIGHTLY_STATE", "/var/lib/rig/nightly-tests.json")
+LOCK = os.environ.get("RIG_NIGHTLY_LOCK", "/run/rig-nightly-tests.lock")
+PT = os.environ.get("RIG_TEST_PT", "/root/pt.py")
+REPO = os.environ.get("RIG_TEST_REPO", "/srv/rig-test.git")
+BASES = os.environ.get("RIG_TEST_BASES", "/var/lib/rig-test-base")
+SEAT = os.environ.get("RIG_NIGHTLY_SEAT", "/run/suite-seat-1.lock")
+FOLLOW_LOCK = os.environ.get("RIG_BASELINE_LOCK", "/run/rig-baseline-follow.lock")
+PANEL = os.environ.get("PANEL", "http://127.0.0.1:8099")
+PANEL_TOKEN_FILE = os.environ.get("PANEL_TOKEN_FILE", "/var/lib/review-server/panel-token")
+NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+STUDIO = rigconf.get("KIT_DIR", "free-llm-studio")
+SLOT = "nightly"
+CONFIRM_SLOT = "nightly-confirm"
+KEPT_RUNS = 60            # run records kept in the state file
+LOAD_RETRY_S = 300        # a busy host (load governor, a ship, another full run) is asked again after this long, until the cutoff
+CONFIRM_FILES = 25        # failing files run narrow once more at most (beyond that the night is an environment problem anyway)
+TRACE_LINES = 25          # lines of one short traceback in a task
+RANGE_LINES = 40          # commits of the range a task lists
+EVIDENCE_IDS = 10         # failing ids a task lists as evidence items
+ID_CAP = 200              # failing ids a task body lists
+EXE = os.path.basename(sys.argv[0]) or "rig-nightly-tests"
+
+
+# ----------------------------------------------------------------------------------------------- pure decisions (tests/test_nightly_tests_2026_11_20.py)
+
+def minutes_of(text, fallback):
+    """'03:40' -> minutes after midnight; `fallback` for anything else."""
+    found = re.fullmatch(r"\s*([01]?\d|2[0-3]):([0-5]\d)\s*", str(text or ""))
+    return int(found.group(1)) * 60 + int(found.group(2)) if found else fallback
+
+
+def night_of(now, start, cutoff):
+    """(night date 'YYYY-MM-DD', open?) for a local `datetime`: the window runs start..cutoff and may cross midnight (start 23:00, cutoff 05:00);
+    its night is the date it OPENED on. `start`/`cutoff` are minutes after midnight."""
+    minute = now.hour * 60 + now.minute
+    if start <= cutoff:
+        return now.date().isoformat(), start <= minute < cutoff
+    if minute >= start:
+        return now.date().isoformat(), True
+    return (now.date() - datetime.timedelta(days=1)).isoformat(), minute < cutoff
+
+
+def needs_run(tip, last_commit, commits_since, finished_today_on_tip):
+    """(run?, why): the project's base tip against the commit of its last completed full/baseline run. `commits_since` is how many commits the tip
+    has over it (None when the last commit is unknown to the tree: then there is something new)."""
+    if not tip:
+        return False, "no base tip to test"
+    if finished_today_on_tip:
+        return False, "nothing new: a run on this commit finished today"
+    if not last_commit:
+        return True, "no completed full run yet"
+    if last_commit == tip or commits_since == 0:
+        return False, "nothing new: no commits since the last completed full run (%s)" % last_commit[:8]
+    return True, "%s commits since the last completed full run (%s)" % ("new" if commits_since is None else commits_since, last_commit[:8])
+
+
+def classify(failing_now, failing_before):
+    """(new, known, fixed) sorted lists: new = failing now and not before; known = failing in both; fixed = failing before and not now."""
+    now, before = set(failing_now), set(failing_before)
+    return sorted(now - before), sorted(now & before), sorted(before - now)
+
+
+def file_of(test_id):
+    """The test FILE (or class) a test id lives in: the part before `::`, ` > ` or ` › `."""
+    return re.split(r"::| > | › ", str(test_id), maxsplit=1)[0].strip()
+
+
+def by_file(ids):
+    """{file: [ids]} in file order."""
+    out = {}
+    for one in sorted(ids):
+        out.setdefault(file_of(one), []).append(one)
+    return out
+
+
+def is_flood(new, limit):
+    """True when more than `limit` tests newly fail at once: an environment that broke, not that many code regressions."""
+    return len(new) > int(limit)
+
+
+def failed_ids_of(text):
+    """The failing test ids of a pytest log (its `FAILED <id> - ...` and `ERROR <id>` lines, cut to the id), sorted, unique."""
+    return sorted({re.sub(r" - .*", "", line).split(" ", 1)[1].strip() for line in str(text).splitlines()
+                   if line.startswith(("FAILED ", "ERROR ")) and " " in line.strip()})
+
+
+def counts_of(text):
+    """{passed, failed, error, ...} added over every pytest summary line of `text` (or of pt.py's one summary sentence)."""
+    total = {}
+    for line in str(text).splitlines():
+        if re.search(r"\d+ (passed|failed|errors?|skipped)", line) and (" in " in line or re.fullmatch(r"[\d\w ,]+", line.strip())):
+            for number, word in re.findall(r"(\d+) (passed|failed|skipped|deselected|errors?|xfailed|xpassed)", line):
+                word = "error" if word == "errors" else word
+                total[word] = total.get(word, 0) + int(number)
+    return total
+
+
+def tracebacks_of(text):
+    """{test name: its short traceback} from a pytest log's FAILURES section (`___ test_name ___` headers), each cut to TRACE_LINES lines."""
+    found = re.search(r"= FAILURES =+\n(.*?)(?=\n=+ (?:short test summary|warnings summary|\d+ (?:passed|failed))|\Z)", str(text), re.S)
+    if not found:
+        return {}
+    out = {}
+    for block in re.split(r"\n(?=_{3,} .+ _{3,}\n)", "\n" + found.group(1)):
+        head = re.match(r"\s*_{3,} (.+?) _{3,}\n", block)
+        if head:
+            out[head.group(1).strip()] = "\n".join(block[head.end():].strip("\n").splitlines()[:TRACE_LINES])
+    return out
+
+
+def trace_for(test_id, traces):
+    """The short traceback of a test id: a parametrised or class-qualified name matches on its last `::` part."""
+    name = str(test_id).rsplit("::", 1)[-1]
+    for key in (name, name.split("[")[0], str(test_id).split("::", 1)[-1].replace("::", ".")):
+        if key in traces:
+            return traces[key]
+    return next((text for key, text in traces.items() if key.endswith(name) or name.endswith(key)), "")
+
+
+def pick_tip(future, installed, is_ancestor):
+    """(commit, ref name): origin/future when CT 109 holds it and `installed` is not ahead of it; else installed."""
+    if future and (not installed or future == installed or is_ancestor(installed, future)):
+        return future, "origin/future"
+    return installed, "installed"
+
+
+def choose_last(own, baseline):
+    """The last completed full/baseline run to compare with: `own` (this tool's record) or `baseline` ({commit, failures, finished} of the newest
+    `.failed` file a `--baseline` stored), whichever finished later. {} when neither exists."""
+    have = [one for one in (own, baseline) if one and one.get("commit")]
+    return max(have, key=lambda one: one.get("finished") or 0) if have else {}
+
+
+def order_projects(names, state):
+    """Projects by the time of their last attempt, never-run first, so a night that stopped at the cutoff continues where it stopped."""
+    seen = (state or {}).get("projects") or {}
+    return sorted(names, key=lambda name: ((seen.get(name) or {}).get("attempted") or 0, name))
+
+
+def excluded(text):
+    """The project names of the `nightly.excluded` setting (comma or space separated), as a set."""
+    return {one.strip().strip("/") for one in re.split(r"[,\s]+", str(text or "")) if one.strip()}
+
+
+def task_title(first_id, count):
+    return "a test that passed before fails: %s%s" % (first_id, "" if count < 2 else " (+%d more in the same file)" % (count - 1))
+
+
+def broke_title(project, count):
+    return "the nightly run broke: %d new failures" % count
+
+
+def broke_marker(project):
+    return "nightly-run-broke:" + project
+
+
+def file_marker(project, path):
+    return "nightly-file:%s:%s" % (project, path)
+
+
+def check_command(project, test_file, suite):
+    """The check line a task carries: the rig's own runner on the file (the rig) or the project's whole suite."""
+    if project == STUDIO:
+        return "rig/slot-test <slot> %s" % test_file
+    return "proj-test %s %s" % (project.rsplit("/", 1)[-1], suite or "unit")
+
+
+def task_fields(project, path, ids, tip, previous, log_lines, traces, night, suite="", ran_again=False):
+    """The add-task fields of ONE failing test file: title, goal (the body), acceptance, severity and the extra front matter. The same shape
+    `rig_ops.task_propose` sends: strict, generated_by agent (the door adds both), priority high."""
+    shown = ids[:ID_CAP]
+    lines = ["The nightly full test run of %s on `%s` (%s) found %d test(s) failing in `%s` that did not fail in the previous full run%s."
+             % (project, tip[:9], night, len(ids), path, " on `%s`" % previous[:9] if previous else ""),
+             "", "Failing test ids:", ""] + ["- `%s`" % one for one in shown]
+    if len(ids) > len(shown):
+        lines.append("- ... and %d more" % (len(ids) - len(shown)))
+    found = [(one, trace_for(one, traces)) for one in shown[:3]]
+    found = [(one, text) for one, text in found if text]
+    if found:
+        lines += ["", "Short traceback%s%s:" % ("s" if len(found) > 1 else "", " (from a second run on the same commit)" if ran_again else "")]
+        for one, text in found:
+            lines += ["", "`%s`" % one, "", "```", text, "```"]
+    lines += ["", "Commits since the previous full run (`git log --oneline %s..%s`):" % (previous[:9] if previous else "", tip[:9]), ""]
+    lines += ["    " + one for one in log_lines[:RANGE_LINES]] or ["    (the range is not known: the previous run's commit is not in the tree)"]
+    if len(log_lines) > RANGE_LINES:
+        lines.append("    ... and %d more" % (len(log_lines) - RANGE_LINES))
+    lines += ["", "Found by rig-nightly-tests; a test that went green again gets a note on this task.", "", "<!-- %s -->" % file_marker(project, path)]
+    return {"title": task_title(shown[0], len(ids)), "goal": "\n".join(lines),
+            "acceptance": "Every failing test id listed in this task passes on the project's base branch (`%s`)." % check_command(project, path, suite),
+            "severity": "major",
+            "fields": {"priority": "high", "source": "agent", "files": [path],
+                       "check": check_command(project, path, suite),
+                       "evidence": ["nightly full run %s on %s: %d test(s) in %s failed that passed in the previous full run" % (night, tip[:9], len(ids), path)]
+                       + ["failing: %s" % one for one in shown[:EVIDENCE_IDS]]}}
+
+
+def broke_fields(project, new, tip, previous, log_lines, night, suite=""):
+    """The ONE task of a night where more than the limit newly failed: look at the environment first."""
+    files = by_file(new)
+    lines = ["The nightly full test run of %s on `%s` (%s) found %d tests newly failing across %d files%s. That many at once usually means the "
+             "environment broke (a dependency, a full disk, a runner, a database), not that many code changes: check that first, then the commits below."
+             % (project, tip[:9], night, len(new), len(files), " (they passed in the previous full run on `%s`)" % previous[:9] if previous else ""),
+             "", "Files with the most new failures:", ""]
+    for path in sorted(files, key=lambda one: (-len(files[one]), one))[:25]:
+        lines.append("- `%s`: %d (e.g. `%s`)" % (path, len(files[path]), files[path][0]))
+    lines += ["", "Commits since the previous full run (`git log --oneline %s..%s`):" % (previous[:9] if previous else "", tip[:9]), ""]
+    lines += ["    " + one for one in log_lines[:RANGE_LINES]] or ["    (the range is not known)"]
+    lines += ["", "No per-file task was filed for this night.", "", "<!-- %s -->" % broke_marker(project)]
+    return {"title": broke_title(project, len(new)), "goal": "\n".join(lines),
+            "acceptance": "The full test run of the project's base branch is back to the failures it had before (`%s`)." % check_command(project, "", suite),
+            "severity": "major",
+            "fields": {"priority": "high", "source": "agent", "check": check_command(project, "", suite),
+                       "evidence": ["nightly full run %s on %s: %d new failures in %d files, more than the limit" % (night, tip[:9], len(new), len(files))]}}
+
+
+def open_task_for(root, needle):
+    """The id of an OPEN task of the project at `root` (docs/TASKS/*.md and docs/TASKS/proposed/*.md; done/ and rejected/ are closed) whose file
+    contains `needle`, else ''."""
+    for folder in (os.path.join(root, "docs", "TASKS"), os.path.join(root, "docs", "TASKS", "proposed")):
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for name in names:
+            if not name.endswith(".md"):
+                continue
+            try:
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
+                    if needle in handle.read(400000):
+                        return name[:-3]
+            except OSError:
+                continue
+    return ""
+
+
+def note_text(kind, tip, night):
+    if kind == "fixed":
+        return "nightly %s: this test passes again on %s" % (night, tip[:9])
+    return "nightly %s: still failing on %s" % (night, tip[:9])
+
+
+# ----------------------------------------------------------------------------------------------- state
+
+def load_state(path=None):
+    try:
+        with open(path or STATE, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {"v": 1, "projects": {}, "runs": []}
+    except (OSError, ValueError):
+        return {"v": 1, "projects": {}, "runs": []}
+
+
+def save_state(state, path=None):
+    state["runs"] = (state.get("runs") or [])[-KEPT_RUNS:]
+    fs.write_json(path or STATE, state)
+
+
+RETRY_AFTER_S = 3 * 86400   # a project that could not be measured on this very commit is not asked again for this long (no nightly spam about one reason)
+
+
+def retry_unmeasured(entry, tip, now):
+    """True when a project may be tried: it was not left 'not measured' on this very commit within RETRY_AFTER_S."""
+    if not entry or entry.get("last_status") != "not_measured" or entry.get("attempt_commit") != tip:
+        return True
+    return now - (entry.get("attempted") or 0) >= RETRY_AFTER_S
+
+
+def finished_today(entry, tip, today):
+    """True when the project's last completed run was on `tip` and finished on local date `today`."""
+    return bool(entry) and entry.get("commit") == tip and entry.get("finished_date") == today
+
+
+def record_run(state, project, run):
+    """Put one project's run into the state: `runs` always (what the panel or `status` reads); `projects[project]` (the failures the next night
+    compares with) only for a COMPLETED run, so a run that did not finish keeps the last good failure list."""
+    entry = state.setdefault("projects", {}).setdefault(project, {})
+    entry["attempted"] = run.get("finished") or time.time()
+    entry["last_status"] = run.get("status", "")
+    entry["attempt_commit"] = run.get("commit", "")
+    entry["last_why"] = run.get("why", "")
+    if run.get("completed"):
+        entry.update(commit=run["commit"], failures=run.get("failures", []), finished=run["finished"], finished_date=run["finished_date"],
+                     passed=run.get("passed", 0), failed=run.get("failed", 0))
+    state.setdefault("runs", []).append({key: run.get(key) for key in (
+        "project", "night", "commit", "previous", "started", "finished", "status", "why", "passed", "failed", "new", "known", "fixed", "flaky", "tasks", "notes", "unfiled")})
+    return entry
+
+
+# ----------------------------------------------------------------------------------------------- the host
+
+def say(text):
+    print(text, flush=True)
+
+
+def git(root, *args, timeout=60):
+    try:
+        done = subprocess.run(["git", "-c", "safe.directory=*", "-C", root] + list(args), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+    return done.returncode, (done.stdout or "").strip()
+
+
+def setting(key, fallback):
+    """The setting in force (`rig-setting`'s own reader), else `fallback` (a host with no registry reads the default)."""
+    try:
+        import rigcore.common.settings as settings
+        return settings.get(key)
+    except Exception:                                      # noqa: BLE001 - never a reason not to run: the default is the owner's default
+        return fallback
+
+
+def hold_now():
+    """The sentence of whatever says the host is not calm ('' when nothing does): a maintenance hold, the load governor, a baseline rebuild, a full run."""
+    try:
+        import rigcore.common.quiescehold as quiescehold
+        if quiescehold.quiesce_hold_active():
+            return "a maintenance hold stands (rig-layout quiesce)"
+    except Exception:                                      # noqa: BLE001
+        pass
+    try:
+        import rigcore.common.loadgov as loadgov
+        said = loadgov.governor_dispatch_hold()
+        if said:
+            return said
+    except Exception:                                      # noqa: BLE001
+        pass
+    for path, what in ((FOLLOW_LOCK, "a testmon baseline rebuild runs"), (SEAT, "a full test run holds the seat")):
+        held = fs.try_lock(path)
+        if held is None:
+            return what
+        held.close()
+    return ""
+
+
+def projects_root():
+    return rigconf.projects_root()
+
+
+def managed_projects():
+    """Every project directory under the projects root that is a git tree (`rigcore.common.projectlist`, the one definition)."""
+    import rigcore.common.projectlist as projectlist
+    root = projects_root()
+    return [name for name in projectlist.list_projects(root, dirs_only=True) if os.path.exists(os.path.join(root, name, ".git"))]
+
+
+def base_tip(project):
+    """(base branch, commit) of the project's base branch by the rig's one rule, or ('', '')."""
+    import rigcore.common.basebranch as basebranch
+    root = os.path.join(projects_root(), project)
+    branch = basebranch.working_base(basebranch.subprocess_runner(root))
+    if not branch:
+        return "", ""
+    code, sha = git(root, "rev-parse", "--verify", "--quiet", "refs/heads/%s^{commit}" % branch)
+    return (branch, sha) if code == 0 else (branch, "")
+
+
+def commits_since(root, last, tip):
+    """Commits `tip` has over `last` (None when `last` is not in the tree)."""
+    if git(root, "cat-file", "-e", last + "^{commit}")[0] != 0:
+        return None
+    code, count = git(root, "rev-list", "--count", "%s..%s" % (last, tip))
+    return int(count) if code == 0 and count.isdigit() else None
+
+
+def commit_range(root, last, tip):
+    """`git log --oneline last..tip` as a list of lines ([] when the range cannot be read)."""
+    if not last or git(root, "cat-file", "-e", last + "^{commit}")[0] != 0:
+        return []
+    code, text = git(root, "log", "--oneline", "-n", "%d" % (RANGE_LINES + 1), "%s..%s" % (last, tip))
+    return text.splitlines() if code == 0 else []
+
+
+def studio_tip():
+    """(commit, ref name) of the rig's own repository on CT 109: origin/future as a ship last carried it, or installed when that is ahead."""
+    root = os.path.join(projects_root(), STUDIO)
+    future = git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/future^{commit}")[1]
+    installed = git(root, "rev-parse", "--verify", "--quiet", "refs/heads/installed^{commit}")[1]
+    return pick_tip(future, installed, lambda old, new: git(root, "merge-base", "--is-ancestor", old, new)[0] == 0)
+
+
+def baseline_record():
+    """The newest `<sha>.failed` a `--baseline` run stored (its commit, failing ids and finish time), {} when there is none."""
+    try:
+        names = [name for name in os.listdir(BASES) if name.endswith(".failed")]
+    except OSError:
+        return {}
+    if not names:
+        return {}
+    newest = max(names, key=lambda name: os.path.getmtime(os.path.join(BASES, name)))
+    path = os.path.join(BASES, newest)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            ids = sorted({re.sub(r"^(FAILED|ERROR) ", "", line.strip()) for line in handle if line.strip()})   # pt.py writes the FAILED/ERROR lines cut at " - "
+    except OSError:
+        return {}
+    return {"commit": newest[:-len(".failed")], "failures": ids, "finished": os.path.getmtime(path)}
+
+
+def fetch_into_repo(commit):
+    """The commit into the shared test repository (the way `rig-baseline-follow` follows installed): from the kit checkout. True when it is there."""
+    root = os.path.join(projects_root(), STUDIO)
+    if subprocess.run(["git", "--git-dir", REPO, "cat-file", "-e", commit + "^{commit}"], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return True
+    try:
+        subprocess.run(["git", "--git-dir", REPO, "fetch", "-q", root, "+refs/remotes/origin/future:refs/heads/nightly-tip", "+refs/heads/installed:refs/heads/installed"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+    except subprocess.SubprocessError:
+        return False
+    return subprocess.run(["git", "--git-dir", REPO, "cat-file", "-e", commit + "^{commit}"], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def pt_run(slot, commit, args, seconds, chunked=False):
+    """`/root/pt.py <slot> <commit> nobundle <args>` at the lowest CPU and disk priority -> (exit code, its output). 124 on the time cap."""
+    env = dict(os.environ)
+    if chunked:
+        env["RIG_TEST_CHUNKED"] = "1"
+    argv = ["nice", "-n", "19"] + (["ionice", "-c", "3"] if subprocess.run(["which", "ionice"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0 else []) \
+        + ["python3", PT, slot, commit, "nobundle"] + list(args)
+    try:
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=seconds, env=env)
+    except subprocess.TimeoutExpired:
+        return 124, "timed out after %d s" % seconds
+    except OSError as error:
+        return 125, "could not start pt.py: %s" % error
+    return done.returncode, (done.stdout or "") + (done.stderr or "")
+
+
+def read_log(slot):
+    try:
+        with open("/tmp/pt-%s.log" % slot, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def confirm_failures(commit, new, seconds):
+    """The new failing ids run narrow once more on the same commit: (still failing ids, traces, ok). A file that does not run narrow leaves its ids failing."""
+    files = sorted(by_file(new))[:CONFIRM_FILES]
+    groups = {}
+    for path in files:
+        groups.setdefault(os.path.dirname(path), []).append(path)          # tests/tier2 and tests/ never share one call (two conftests)
+    still, traces, ok = set(), {}, True
+    for _folder, paths in sorted(groups.items()):
+        rc, _out = pt_run(CONFIRM_SLOT, commit, paths, seconds)
+        log = read_log(CONFIRM_SLOT)
+        if rc not in (0, 1) and not log:
+            ok = False
+            still.update(one for one in new if file_of(one) in paths)
+            continue
+        still.update(failed_ids_of(log))
+        traces.update(tracebacks_of(log))
+    return sorted(still & set(new)), traces, ok
+
+
+def run_studio(commit, cap_s):
+    """One full chunked run of the rig's own tree -> {completed, failures, passed, failed, why}."""
+    if not fetch_into_repo(commit):
+        return {"completed": False, "why": "the commit %s is not in the test repository and could not be fetched" % commit[:9]}
+    rc, out = pt_run(SLOT, commit, ["--full"], cap_s, chunked=True)
+    log = read_log(SLOT)
+    counts = counts_of(out) or counts_of(log)
+    if rc not in (0, 1) or not counts:
+        return {"completed": False, "why": "the full run did not finish (exit %d)%s" % (rc, ": " + " ".join(out.split())[-160:] if out else "")}
+    return {"completed": True, "failures": failed_ids_of(log), "passed": counts.get("passed", 0), "failed": counts.get("failed", 0) + counts.get("error", 0)}
+
+
+_TESTED = re.compile(r"tested: .* at commit ([0-9a-f]{7,40}), clean")
+
+
+def tree_state(root, tip):
+    """'' when the project's main tree (the app host reads the same files) stands at `tip` with no uncommitted path, else the reason it is not the base tip."""
+    head = git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
+    if head != tip:
+        return "the canonical tree is at %s, not at the base tip %s" % (head[:9] or "no commit", tip[:9])
+    code, dirt = git(root, "status", "--porcelain", "--untracked-files=normal", timeout=120)
+    if code != 0 or dirt:
+        return "the canonical tree is dirty: a person's uncommitted work is not measured"
+    return ""
+
+
+def run_app(project, suite, cap_s, tip):
+    """One whole-suite run of an application through serverkit's `/consumer-suite` route (the canonical tree, the project's base) -> the same dictionary.
+    A tree that is dirty or not at `tip` is not measured; an unreadable report is not measured; the verdict is the exit code, never the parser."""
+    import rigcore.actions.result as result
+    import rigcore.serverkit as serverkit
+    why = tree_state(os.path.join(projects_root(), project), tip)
+    if why:
+        return {"completed": False, "why": why}
+    got = serverkit.sk_post("/consumer-suite", {"app": project.rsplit("/", 1)[-1], "suite": suite}, timeout=min(cap_s, 1700) + 100)
+    read = result.interpret(got, "%s %s" % (project, suite), "consumer-suite", "serverkit did not answer")
+    said = read.get("said") or ""
+    if read["state"] in (result.UNREACHABLE, result.UNMEASURED):
+        return {"completed": False, "why": read["line"]}
+    if "tested a dirty tree" in said:
+        return {"completed": False, "why": "the canonical tree is dirty: a person's uncommitted work is not measured"}
+    tested = _TESTED.search(said)
+    if tested and not tip.startswith(tested.group(1)):                  # a verb that names its tree (php) says it; node's does not
+        return {"completed": False, "why": "the run says it tested %s, not the base tip %s" % (tested.group(1), tip[:9])}
+    shaped = result.shape(said, read["exit"])
+    counts = shaped.get("counts") or {}
+    if read["state"] == result.GREEN:
+        return {"completed": True, "failures": [], "passed": counts.get("passed", 0), "failed": 0}
+    ids = result.failing_ids(said)
+    if ids is None:
+        return {"completed": False, "why": "red, but the report does not account for the failing tests (not measured)"}
+    return {"completed": True, "failures": sorted(ids), "passed": counts.get("passed", 0), "failed": counts.get("failed", len(ids)),
+            "excerpt": shaped.get("excerpt", "")}
+
+
+# ----------------------------------------------------------------------------------------------- the task door
+
+def panel_call(method, path, body=None):
+    """One call of the panel's own HTTP API with its write token (the way the other CT 109 tools do it) -> (status, parsed answer or {})."""
+    headers = {"Content-Type": "application/json"}
+    try:
+        with open(PANEL_TOKEN_FILE, encoding="utf-8") as handle:
+            headers["X-Panel-Token"] = handle.read().strip()
+    except OSError:
+        pass
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = urllib.request.Request(PANEL + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=90) as answer:
+            return answer.status, json.loads(answer.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as error:
+        try:
+            return error.code, json.loads(error.read().decode("utf-8") or "{}")
+        except ValueError:
+            return error.code, {}
+    except (OSError, ValueError) as error:
+        return 0, {"error": str(error)[:160]}
+
+
+def propose(project, fields, dry_run=False):
+    """File one task through the panel's add-task door with the body `rig_ops.task_propose` sends (strict, generated_by agent) -> (ok, id or why)."""
+    extra = dict(fields.get("fields") or {})
+    extra.setdefault("source", "agent")
+    extra["generated_by"] = "agent"
+    body = {"project": project, "id": "", "title": fields["title"], "goal": fields.get("goal") or "", "acceptance": fields["acceptance"],
+            "severity": fields.get("severity") or "major", "parent": "", "depends_on": "", "strict": True, "dry_run": bool(dry_run), "fields": extra}
+    status, answer = panel_call("POST", "/api/dash/add-task", body)
+    if status == 200 and answer.get("ok"):
+        return True, str(answer.get("id") or "")
+    return False, str(answer.get("error") or "the door answered %s" % status)[:240]
+
+
+STATE_UNFILED = []          # the tasks of this pass a door did not take (merged into the state file by `cmd_run`)
+
+
+def door_open(root):
+    """True when the project's tree stands on a branch: the panel's add-task door commits there; on a detached tree it refuses (the rig's own, at installed)."""
+    return git(root, "symbolic-ref", "-q", "HEAD")[0] == 0
+
+
+def note_on(project, task, text):
+    """Add one evidence line to an open task through the task-edit door (a task a room works is refused by the door: said, not an error) -> (ok, why)."""
+    status, form = panel_call("GET", "/api/dash/task-edit?project=%s&task=%s" % (project, task))
+    if status != 200 or not form.get("ok"):
+        return False, str(form.get("error") or "the task could not be read")[:160]
+    evidence = list(form.get("evidence") or [])
+    if text in evidence:
+        return True, "already noted"
+    status, answer = panel_call("POST", "/api/dash/task-edit", {"project": project, "task": task, "evidence": evidence[-39:] + [text]})
+    return (True, "noted") if status == 200 and answer.get("ok") else (False, str(answer.get("error") or "the door answered %s" % status)[:160])
+
+
+# ----------------------------------------------------------------------------------------------- one project
+
+def work_project(project, state, today, night, dry_run, force, cap_s, limit):
+    """Decide, run, compare, file. -> the run record (status ran|nothing|not_measured|first|dry) or None when nothing is said about it."""
+    root = os.path.join(projects_root(), project)
+    studio = project == STUDIO
+    if studio:
+        tip, ref = studio_tip()
+        suite = ""
+    else:
+        if not re.fullmatch(r"[a-z0-9-]{1,40}", project.rsplit("/", 1)[-1]):
+            return None                                           # serverkit names an app in lower case: this tree has no app name to run by
+        _branch, tip = base_tip(project)
+        import rigcore.common.packspec as packspec
+        suite = packspec.whole_suite(root)
+        if not suite:
+            return None                                           # no declared whole suite: not this tool's project
+    own = (state.get("projects") or {}).get(project) or {}
+    last = choose_last(own, baseline_record() if studio else {})
+    since = commits_since(root, last["commit"], tip) if last and tip else 0
+    if not force and not retry_unmeasured(own, tip, time.time()):
+        say("%s: not measured on %s (%s); not tried again before %d days pass or the base moves" % (project, tip[:9], own.get("last_why", ""), RETRY_AFTER_S // 86400))
+        return None
+    go, why = needs_run(tip, last.get("commit", ""), since, finished_today(own, tip, today) and not force)
+    if force and tip and not go and not why.startswith("no base"):
+        go, why = True, "forced"
+    if not go:
+        say("%s: %s" % (project, why))
+        return {"project": project, "status": "nothing", "why": why}
+    if dry_run:
+        say("%s: would run the full suite on %s (%s)" % (project, tip[:9], why))
+        return {"project": project, "status": "dry", "why": why}
+    started = time.time()
+    outcome = run_studio(tip, cap_s) if studio else run_app(project, suite, cap_s, tip)
+    finished = time.time()
+    run = {"project": project, "night": night, "commit": tip, "previous": last.get("commit", ""), "started": started, "finished": finished,
+           "finished_date": today, "tasks": [], "notes": [], "new": [], "known": [], "fixed": [], "flaky": []}
+    run.update({key: outcome.get(key) for key in ("completed", "passed", "failed", "failures")})
+    if not outcome.get("completed"):
+        run.update(status="not_measured", why=outcome.get("why", ""))
+        say("%s: not measured - %s" % (project, run["why"]))
+        record_run(state, project, run)
+        return run
+    if not last:
+        run.update(status="first", why="the first full run of this project: its failures are recorded, no task is filed")
+        say("%s: %s (%d failing)" % (project, run["why"], len(run["failures"])))
+        record_run(state, project, run)
+        return run
+    new, known, fixed = classify(run["failures"], last.get("failures") or [])
+    traces = {}
+    if studio and new and not is_flood(new, limit):
+        still, traces, _ok = confirm_failures(tip, new, 600)
+        run["flaky"] = sorted(set(new) - set(still))
+        new = still
+    elif not studio and new:
+        traces = {one: outcome.get("excerpt", "") for one in new[:3]}
+    run.update(status="ran", new=new, known=known, fixed=fixed, why="")
+    log_lines = commit_range(root, last["commit"], tip)
+    if new:
+        if is_flood(new, limit):
+            run["flood"] = True
+            file_new(project, root, broke_marker(project), broke_fields(project, new, tip, last["commit"], log_lines, night, suite), run, new)
+        else:
+            for path, ids in by_file(new).items():
+                file_new(project, root, file_marker(project, path), task_fields(project, path, ids, tip, last["commit"], log_lines, traces, night, suite,
+                                                                                  ran_again=studio), run, ids)
+    for one in fixed:
+        task = open_task_for(root, one)
+        if task:
+            ok, said = note_on(project, task, "nightly %s: `%s` passes again on %s" % (night, one, tip[:9]))
+            run["notes"].append({"task": task, "test": one, "kind": "fixed", "ok": ok, "why": said})
+    say("%s: %d passed, %d failed; new %d, known %d, fixed %d, flaky %d; tasks %s" % (
+        project, run["passed"], run["failed"], len(new), len(known), len(fixed), len(run["flaky"]), ", ".join(t["id"] for t in run["tasks"] if t.get("id")) or "none"))
+    record_run(state, project, run)
+    return run
+
+
+def file_new(project, root, marker, fields, run, ids):
+    """One task for `marker` (a test file, or the night's `broke` marker): a note on the open task that already names it (a test id or the marker),
+    else a new task through the door. Appends to run['tasks'] / run['notes']."""
+    task = open_task_for(root, marker)
+    for one in ids:
+        task = task or open_task_for(root, one)
+    if task:
+        ok, said = note_on(project, task, note_text("still", run["commit"], run["night"]))
+        run["notes"].append({"task": task, "test": ids[0], "kind": "open", "ok": ok, "why": said})
+        return
+    if not door_open(root):
+        # The rig's own tree on CT 109 is held at the installed commit on no branch: the panel's door writes nothing there (a task of the rig is committed
+        # in a worktree and shipped). The task is kept whole in the state and the notice says so; `rig-nightly-tests unfiled` prints it for the operator to file.
+        run["tasks"].append({"id": "", "ok": False, "why": "its tree stands on no branch", "title": fields["title"], "unfiled": True})
+        run["unfiled"] = run.get("unfiled", 0) + 1
+        STATE_UNFILED.append({"project": project, "night": run["night"], "commit": run["commit"], "fields": fields})
+        return
+    ok, said = propose(project, fields)
+    run["tasks"].append({"id": said if ok else "", "ok": ok, "why": "" if ok else said, "title": fields["title"]})
+
+
+# ----------------------------------------------------------------------------------------------- the notice
+
+def notice_text(night, runs, stopped, limit):
+    """(text, urgent) of the night's one notice, or ('', False) when nothing ran and there is nothing to say."""
+    import rigcore.common.i18n as i18n
+    ran = [run for run in runs if run.get("status") in ("ran", "first", "not_measured")]
+    if not ran and not stopped:
+        return "", False
+    new = sum(len(run.get("new") or []) for run in ran)
+    fixed = sum(len(run.get("fixed") or []) for run in ran)
+    known = sum(len(run.get("known") or []) for run in ran)
+    flood = [run for run in ran if run.get("flood")]
+    lines = [i18n.t("nightly.notice.head", date=night, projects=len(ran), new=new, fixed=fixed, known=known)]
+    for run in ran:
+        if run["status"] == "not_measured":
+            lines.append(i18n.t("nightly.notice.unmeasured", project=run["project"], why=run.get("why", "")))
+            continue
+        if run["status"] == "first":
+            lines.append(i18n.t("nightly.notice.first", project=run["project"], commit=run["commit"][:9], failed=len(run.get("failures") or [])))
+            continue
+        made = ", ".join(task["id"] if task.get("ok") else "(refused: %s)" % task.get("why", "") for task in run.get("tasks") or []) or "-"
+        lines.append(i18n.t("nightly.notice.project", project=run["project"], commit=run["commit"][:9], passed=run.get("passed", 0), failed=run.get("failed", 0),
+                            new=len(run.get("new") or []), fixed=len(run.get("fixed") or []), flaky=len(run.get("flaky") or []), tasks=made))
+    for run in flood:
+        lines.append(i18n.t("nightly.notice.broke", project=run["project"], new=len(run["new"]), limit=limit))
+    for run in ran:
+        if run.get("unfiled"):
+            lines.append(i18n.t("nightly.notice.unfiled", project=run["project"], count=run["unfiled"]))
+    if stopped:
+        lines.append(i18n.t("nightly.notice.stopped", left=len(stopped), names=", ".join(stopped[:12])))
+    return "\n".join(lines), bool(flood)
+
+
+def tell(text, urgent):
+    argv = [NOTIFY, "--quiet", "--source", "rig-nightly-tests", "--kind", "rig-nightly-tests/summary", "--event", "infra"] + (["--urgent"] if urgent else []) + [text]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+        return done.returncode == 0
+    except (OSError, subprocess.SubprocessError) as error:
+        say("rig-notify: %s" % str(error)[:160])
+        return False
+
+
+# ----------------------------------------------------------------------------------------------- the commands
+
+def cmd_run(args):
+    now = datetime.datetime.now()
+    start = minutes_of(setting("nightly.start", "03:40"), 3 * 60 + 40)
+    cutoff = minutes_of(setting("nightly.cutoff", "07:00"), 7 * 60)
+    night, in_window = night_of(now, start, cutoff)
+    if not args.now:
+        if not setting("nightly.enabled", True) or not in_window:
+            return 0                                                   # outside the window the ten-minute tick says nothing
+    lock = fs.try_lock(LOCK)
+    if lock is None:
+        say("another rig-nightly-tests run holds the lock")
+        return 0
+    state = load_state()
+    done = state.get("night") or {}
+    if done.get("date") == night and done.get("finished") and not args.now:
+        return 0                                                       # tonight's pass is complete: quiet until the next night
+    cap_s = int(setting("nightly.project_cap_min", 28)) * 60
+    limit = int(setting("nightly.max_new_before_single_task", 10))
+    skip = excluded(setting("nightly.excluded", ""))
+    try:
+        names = [name for name in managed_projects() if name not in skip]
+    except Exception as error:                                         # noqa: BLE001
+        say("the project list could not be read: %s" % error)
+        return 1
+    if args.project:
+        names = [name for name in names if name == args.project]
+    today = now.date().isoformat()
+    runs, queue = [], order_projects(names, state)
+    say("rig-nightly-tests: night %s, %d project(s), window %02d:%02d-%02d:%02d" % (night, len(queue), start // 60, start % 60, cutoff // 60, cutoff % 60))
+    stopped = []
+    for position, project in enumerate(queue):
+        if not args.now and not night_of(datetime.datetime.now(), start, cutoff)[1]:
+            stopped = queue[position:]                                  # past the cutoff: nothing new is launched, the rest is tomorrow's
+            break
+        calm = hold_now()
+        while calm and not args.dry_run:
+            if not args.now and not night_of(datetime.datetime.now(), start, cutoff)[1]:
+                break
+            say("waiting: %s" % calm)
+            time.sleep(LOAD_RETRY_S)
+            calm = hold_now()
+        if calm and not args.dry_run:
+            stopped = queue[position:]
+            break
+        try:
+            run = work_project(project, state, today, night, args.dry_run, args.now and bool(args.project), cap_s, limit)
+        except Exception as error:                                     # noqa: BLE001 - one project's trouble is that project's line, never the night's end
+            run = {"project": project, "status": "not_measured", "why": "the run failed: %s" % str(error)[:160], "commit": "", "tasks": [], "notes": []}
+            say("%s: %s" % (project, run["why"]))
+        if run:
+            runs.append(run)
+        if not args.dry_run:
+            save_state(state)
+    if args.dry_run:
+        return 0
+    state["night"] = {"date": night, "finished": not stopped, "stopped": stopped, "at": time.time()}
+    state["unfiled"] = ((state.get("unfiled") or []) + STATE_UNFILED)[-40:]
+    text, urgent = notice_text(night, runs, stopped, limit)
+    if text:
+        say(text)
+        state["night"]["notice"] = "sent" if tell(text, urgent) else "not sent"
+    else:
+        say("nothing new tonight")
+    save_state(state)
+    return 0
+
+
+def cmd_status(_args):
+    state = load_state()
+    night = state.get("night") or {}
+    say("night %s: %s%s" % (night.get("date", "-"), "complete" if night.get("finished") else "stopped",
+                            ", waiting for the next night: %s" % ", ".join(night.get("stopped") or []) if night.get("stopped") else ""))
+    for name, entry in sorted((state.get("projects") or {}).items()):
+        say("  %s: last completed run %s on %s, %s passed, %s failed (%d failing recorded); last attempt: %s" % (
+            name, entry.get("finished_date", "-"), (entry.get("commit") or "-")[:9], entry.get("passed", "-"), entry.get("failed", "-"),
+            len(entry.get("failures") or []), entry.get("last_status", "-")))
+    if state.get("unfiled"):
+        say("  %d task(s) a door did not take (the rig's own tree stands on no branch): rig-nightly-tests unfiled" % len(state["unfiled"]))
+    last = [run for run in (state.get("runs") or []) if run.get("night") == night.get("date")]
+    for run in last:
+        say("  %s: %s %s new %s fixed %s tasks %s" % (run.get("project"), run.get("status"), (run.get("commit") or "")[:9], len(run.get("new") or []),
+                                                    len(run.get("fixed") or []), ", ".join(t.get("id") or "refused" for t in run.get("tasks") or []) or "-"))
+    if not state.get("projects"):
+        say("no run recorded yet")
+    return 0
+
+
+def cmd_unfiled(args):
+    state = load_state()
+    print(json.dumps(state.get("unfiled") or [], indent=1, ensure_ascii=False))
+    if args.clear:
+        state["unfiled"] = []
+        save_state(state)
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog=EXE, description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--now", action="store_true", help="ignore the window and nightly.enabled")
+    run.add_argument("--project")
+    run.add_argument("--dry-run", action="store_true")
+    run.set_defaults(func=cmd_run)
+    sub.add_parser("status").set_defaults(func=cmd_status)
+    unfiled = sub.add_parser("unfiled", help="print the tasks a door did not take (JSON), for the operator to file with task_propose")
+    unfiled.add_argument("--clear", action="store_true", help="forget them once filed")
+    unfiled.set_defaults(func=cmd_unfiled)
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

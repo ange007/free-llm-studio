@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly full test run of every project the rig manages: new failures become queued tasks (inside the window nightly.start..nightly.cutoff, once a night)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-nightly-tests run
+# The window is a few hours and a project's run is capped (nightly.project_cap_min, at most 28 min); a night waits for a calm host until the
+# cutoff and stops launching then. This is a guard against a hung run, not a normal end.
+TimeoutStartSec=12h
+Nice=19
+IOSchedulingClass=idle

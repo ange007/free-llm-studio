@@ -231,6 +231,7 @@ ALLOWED = (
     ("host-scripts/rig-idle-alarm", "U16", "keep", "QUIET_HOURS REMIND_HOURS"),
     ("host-scripts/rig-mega-mount-guard", "plumbing", "keep", "RENOTIFY_SECONDS"),     # serv1's mount guard, captured into the repo as it ran (design 2026-10-25 s2)
     ("host-scripts/rig-mirror-drift", "plumbing", "keep", "STALE_HOURS"),
+    ("host-scripts/rig-nightly-tests", "plumbing", "keep", "LOAD_RETRY_S RETRY_AFTER_S"),   # the nightly full run asks a busy host again after this long; a project not measurable on one commit is not retried for 3 days (2026-11-20); decide no work
     ("host-scripts/rig-overseer", "U17", "keep", "WINDOW_HOURS"),
     ("host-scripts/rig-stale-holds", "H17", "keep", "DEFAULT_GRACE_H DENY_RECHECK_GRACE_H"),
     ("host-scripts/rig-stale-holds", "U03", "keep", "NOTIFY_REPEAT_S"),

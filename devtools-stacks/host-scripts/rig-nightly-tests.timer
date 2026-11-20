@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly tests: look every ten minutes whether the night's window is open (the start and cutoff are owner settings, so the time is not fixed in this unit)
+
+[Timer]
+OnBootSec=15min
+OnActiveSec=10min
+OnUnitActiveSec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

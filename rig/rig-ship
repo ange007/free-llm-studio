@@ -241,7 +241,7 @@ TARGET_LISTS = {
             pilot-room-flag plan-coverage project-brief project-map project-notes-publish project-shapes
             review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service demo-idle
             rig-backup-verify.timer rig-backup.service rig-backup.timer rig-dirt rig-idle-alarm
-            rig-inventory rig-inventory-local rig-mirror-drift rig-opencode rig-baseline-follow rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
+            rig-inventory rig-inventory-local rig-mirror-drift rig-opencode rig-baseline-follow rig-nightly-tests rig-nightly-tests.service rig-nightly-tests.timer rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
             rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py room-failures
             room-failures-digest.service room-failures-digest.timer room-failures.service room-failures.timer
             room-outcome-audit room-preview-gc room-superseded-close room-superseded-close.service
