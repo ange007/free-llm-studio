@@ -509,6 +509,52 @@ def _save_rotation(cid, fallback, **fields):
     return fresh
 
 
+# ------------------------------------------------------------------------------------------- the owner's yes to a first-level stage's paid rung (2026-11-20)
+#
+# Under the one-cut bound (`ladder.CUT_DEPTH_MAX` 1) a first-level stage is past its last cut, so its ladder holds the one money rung a stage of a stage
+# had. The owner decided that rung is taken only with their consent (`ladder.consent_needed`, setting `lifecycle.stage_paid_needs_consent`): the room's
+# card asks (`cards.send_card`, kind `paid_consent`, buttons `paid_yes` / `paid_no` - `decide.card_act`, the panel and Telegram alike), the answer is kept
+# on the goal record as `paid_consent`, and the ladder waits for it (`rotate_worker` answers `wait`, the sweep asks again). A no, no answer within
+# `waits.PAID_CONSENT_WAIT_S`, or a card that cannot be sent parks the stage. A whole task and a stage of a stage keep their rule.
+CONSENT_KEY = "paid_consent"           # goal record: `{asked_at, answer: yes|no|none, at, by, why}`
+CONSENT_YES, CONSENT_NO = "yes", "no"
+
+
+def paid_consent_answer(row):
+    """The owner's answer on the room's paid-rung card: `yes`, `no` (a press, or `none` - no answer in time, or a card that could not be sent - read
+    as no), "" while it is open or was never asked."""
+    got = (row or {}).get(CONSENT_KEY) if isinstance((row or {}).get(CONSENT_KEY), dict) else {}
+    answer = str(got.get("answer") or "")
+    return CONSENT_YES if answer == CONSENT_YES else CONSENT_NO if answer in (CONSENT_NO, "none") else ""
+
+
+def paid_consent_gate(cid, row, why, now=None):
+    """`("wait", sentence)` while the owner's answer on the paid-rung card is open (the card sent now when it was not yet), else `("park", sentence)`: the
+    owner said no, nobody answered within `waits.PAID_CONSENT_WAIT_S`, or the card could not be sent. Never `yes`: the caller asks only without one."""
+    import rigcore.common.waits as _waits
+    now = time.time() if now is None else float(now)
+    asked = (row or {}).get(CONSENT_KEY) if isinstance((row or {}).get(CONSENT_KEY), dict) else {}
+    if paid_consent_answer(row) == CONSENT_NO:
+        return "park", _i18n.t("lanes.paid_consent_declined")
+    if asked.get("asked_at"):
+        if now - float(asked["asked_at"]) < _waits.PAID_CONSENT_WAIT_S:
+            return "wait", _i18n.t("lanes.paid_consent_waiting")
+        _records.update_goal(cid, lambda fresh: fresh.update({CONSENT_KEY: dict(fresh.get(CONSENT_KEY) or {}, answer="none", at=now)}) or fresh)
+        return "park", _i18n.t("lanes.paid_consent_unanswered", hours=int(_waits.PAID_CONSENT_WAIT_S // 3600))
+    text = _i18n.t("lanes.paid_consent_ask", task=str((row or {}).get("task") or "?"), why=why)
+    keyboard = {"inline_keyboard": [[{"text": _i18n.t("lanes.paid_consent_btn_yes"), "callback_data": "paidok:" + str(cid)[:8]},
+                                     {"text": _i18n.t("lanes.paid_consent_btn_no"), "callback_data": "paidno:" + str(cid)[:8]}]]}
+    try:
+        import rigcore.cards as _cards                           # at call time: the card layer sits above the ladder
+        _cards.send_card(cid, "paid_consent", text, keyboard, _records.row_projects(row or {}))
+    except Exception as error:                                   # noqa: BLE001 - a question that cannot be asked is no consent
+        _records.update_goal(cid, lambda fresh: fresh.update({CONSENT_KEY: {"answer": "none", "at": now, "why": "unsent: %s" % str(error)[:120]}}) or fresh)
+        return "park", _i18n.t("lanes.paid_consent_unsent", error=str(error)[:120])
+    _records.update_goal(cid, lambda fresh: fresh.update({CONSENT_KEY: {"asked_at": now, "why": str(why)[:200]}}) or fresh)
+    _common.log("fixes:", "%s: the stage's paid rung waits for the owner's yes on its card" % str(cid)[:8])
+    return "wait", _i18n.t("lanes.paid_consent_waiting")
+
+
 def task_cut_depth(row):
     """`parked.stage_depth` of a room's task: the cuts above it on its task files' `parent:` chain, read where the tree is (this host has none:
     `hooks.task_file_read`). What the room's ladder (`ladder.money_rung`, `ladder.end_rung`) and its burned end (`handover._end_burned`) read."""
@@ -546,7 +592,9 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     # the free strong-class lanes the gateway lists: a stage that starts on the strong rung gets one of them as its second free attempt (`build_ladder`)
     peers = [lane for lane in _ladder.STRONG_CLASS if _ladder.lane_is_free(rows, lane)]          # every deployment free: money is never a second free attempt
     depth = task_cut_depth(row)                          # the cuts above the task, from its files' `parent:` chain - never its id
-    money = _ladder.money_rung(row.get("task"), depth)   # the money attempt only past the last cut (`ladder.money_rung`)
+    asks = _ladder.consent_needed(row.get("task"), depth)                   # a first-level stage's money rung is the owner's to allow (2026-11-20)
+    consent = paid_consent_answer(row) != CONSENT_NO if asks else None    # while the question is open the rung stays planned; a no drops it
+    money = _ladder.money_rung(row.get("task"), depth, consent)   # the money attempt only past the last cut (`ladder.money_rung`)
     if not own or current not in _ladder.build_ladder(own, strong, stage, peers, money):
         own = current
     ladder = _ladder.build_ladder(own, strong, stage, peers, money)
@@ -580,9 +628,9 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     except Exception:                                        # noqa: BLE001 - no evidence = the ladder as before
         served = {}
     step = _ladder.next_step(ladder, failures, failed, usable, task=row.get("task"), money_why=money_why, served=served, current=current,
-                             avoid=avoid, depth=depth)
+                             avoid=avoid, depth=depth, consent=consent)
     # what the ladder would have done on the lane names alone: the skip is recorded only when it changed the pick
-    plain = _ladder.next_step(ladder, failures, failed, usable, task=row.get("task"), money_why=money_why, depth=depth)
+    plain = _ladder.next_step(ladder, failures, failed, usable, task=row.get("task"), money_why=money_why, depth=depth, consent=consent)
     skipped = ([lane for lane in ladder if _ladder.same_served_model(served, lane, current, avoid)]
                if (step["rung"], step["lane"]) != (plain["rung"], plain["lane"]) else [])
     target = step["lane"]
@@ -608,6 +656,18 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
         _save_rotation(cid, row, **state)
         _common.log("fixes:", "%s: every rung of the ladder was rejected (%s) - %s" % (str(cid)[:8], ", ".join("%s=%d" % kv for kv in sorted(failures.items())), step["rung"]))
         return step["rung"], ""
+    if asks and target == _ladder.LAST_CHANCE_LANE and paid_consent_answer(row) != CONSENT_YES:
+        # (owner, 2026-11-20) a first-level stage's one paid attempt waits for the owner's yes on its card: asked once, waited for, else parked - also on a record-only
+        # decision (the step limit, the calls ceiling: an heir would be opened on the rung it records)
+        gate, gate_why = paid_consent_gate(cid, row, why)
+        if gate == "wait":
+            _save_rotation(cid, row, **state)
+            return "wait", gate_why
+        ended = {"rung": _ladder.RUNG_PARK, "lane": "", "why": gate_why}
+        state.update(ladder_state=_ladder.state_record(ended, failed, time.time()))
+        _save_rotation(cid, row, **state)
+        _common.log("fixes:", "%s: the paid rung is not taken - %s" % (str(cid)[:8], gate_why))
+        return _ladder.RUNG_PARK, ""
     if not target and failures.get(current, 0) >= _ladder.MODEL_FAIL_LIMIT:
         _save_rotation(cid, row, **state)
         return "wait", ""                       # the next rung is not usable now and `current` has failed: never re-send on the failed lane
@@ -732,7 +792,8 @@ def stuck_rung(cid, row, want_context=False, rows=None, info=None, guard=None):
     stage = _ladder.is_stage(row.get("task"))
     peers = [lane for lane in _ladder.STRONG_CLASS if _ladder.lane_is_free(rows, lane)]
     depth = task_cut_depth(row)
-    money = _ladder.money_rung(row.get("task"), depth)
+    consent = paid_consent_answer(row) == CONSENT_YES if _ladder.consent_needed(row.get("task"), depth) else None   # only a yes already given (2026-11-20)
+    money = _ladder.money_rung(row.get("task"), depth, consent)
     if not own or current not in _ladder.build_ladder(own, strong, stage, peers, money):
         own = current
     ladder = _ladder.build_ladder(own, strong, stage, peers, money)
@@ -897,5 +958,5 @@ def auto_tier(key, cid, text):
     return (r or {}).get("model") or tier
 
 
-__all__ = ['DEFAULT_WORK_TIER', 'LANE_WAIT_STEPS', 'PEER_LANES', 'USAGE_STALE_AFTER', '_BUDGET_LAST', '_clear_lane_wait', '_lane_backoff', '_lane_wait', '_save_lane_wait', 'auto_tier', 'budget_state', 'budget_watch', 'lane_now', 'lane_of_error', 'next_tier_link', 'reap_stale_lane_waits', 'recovery_budget', 'record_switch', 'end_ladder', 'rotate_worker', 'task_cut_depth', 'strong_rung', 'next_rung', 'switch_and_verify', 'switch_for_outage', 'tier_chain', 'usable_worker_lanes', 'wait_for_lane',
+__all__ = ['CONSENT_KEY', 'CONSENT_NO', 'CONSENT_YES', 'paid_consent_answer', 'paid_consent_gate', 'DEFAULT_WORK_TIER', 'LANE_WAIT_STEPS', 'PEER_LANES', 'USAGE_STALE_AFTER', '_BUDGET_LAST', '_clear_lane_wait', '_lane_backoff', '_lane_wait', '_save_lane_wait', 'auto_tier', 'budget_state', 'budget_watch', 'lane_now', 'lane_of_error', 'next_tier_link', 'reap_stale_lane_waits', 'recovery_budget', 'record_switch', 'end_ladder', 'rotate_worker', 'task_cut_depth', 'strong_rung', 'next_rung', 'switch_and_verify', 'switch_for_outage', 'tier_chain', 'usable_worker_lanes', 'wait_for_lane',
            'STUCK_SWITCH_KIND', 'lane_contexts', 'lane_families', 'note_stuck_switch', 'stuck_rung']

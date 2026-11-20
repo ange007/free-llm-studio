@@ -128,7 +128,7 @@ def test_a_first_level_stage_is_not_cut_again_it_parks_and_reaches_the_money_run
     assert settings.BY_KEY["lifecycle.cut_depth_max"].default == 1 and L.CUT_DEPTH_MAX == 1 and L.cut_depth_max() == 1
     assert L.cuttable("t-1") and not L.cuttable("t-1-s2-a")
     assert [L.end_rung(t) for t in ("t-1", "t-1-s2-a", "t-1-s2-a-s1-b")] == ["split", "park", "park"]
-    assert not L.money_rung("t-1") and L.money_rung("t-1-s2-a"), "past the last cut the one money rung of the ladder, as a stage of a stage had"
+    assert not L.money_rung("t-1") and not L.money_rung("t-1-s2-a") and L.money_rung("t-1-s2-a", consent=True),         "past the last cut the one money rung of the ladder, as a stage of a stage had - with the owner's yes (tests/test_stage_paid_consent_2026_11_20.py)"
 
 
 def test_the_old_bound_is_one_setting_away(monkeypatch):

@@ -4035,8 +4035,13 @@ test-stretch nudge read the same pool, so a whole task was held to a stage's num
   whose ladder ends - after its one model switch (`handover.switch_before_end`) - is parked (`ladder.end_rung` `park`, then the final attempt and the
   owner card of `parked`), never cut again; it re-cuts no parent (`parked.stage_parent` answers only for a stage at `ladder.PARENT_RECUT_DEPTH`, 2, or a
   deeper bound: the stages of stages cut before this keep their one parent re-cut). Past the last cut a stage's ladder holds the one money rung
-  (`ladder.money_rung`) a stage of a stage had - still only by the money rules (the last-chance lane's daily ceiling, `last_chance_money`). 2 restores
-  the 2026-10-24 rule below. The file count is no reason to cut a stage (`split.estimate`, setting `tasks.stage_skips_file_count`, default on).
+  (`ladder.money_rung`) a stage of a stage had - by the money rules (the last-chance lane's daily ceiling, `last_chance_money`) AND, for a
+  first-level stage, only with the owner's yes (owner, 2026-11-20; `ladder.consent_needed`, setting `lifecycle.stage_paid_needs_consent`, default on):
+  when its ladder reaches that rung, `lanes.paid_consent_gate` sends the room's card (kind `paid_consent`, buttons `paid_yes` / `paid_no` on Telegram
+  and on the panel's review page - `decide.card_act`), keeps the answer on the goal record as `paid_consent`, and the ladder waits (`rotate_worker`
+  answers `wait`; the hourly sweep asks again; a record-only decision - the step limit, the calls ceiling - waits too). Yes: the paid switch is made
+  as before. No, no answer within `waits.PAID_CONSENT_WAIT_S` (12 h), or a card that cannot be sent: the stage is parked. The commit guard's model switch
+  (`stuck_rung`) takes the paid rung only after a yes already given; it never asks. Off: the money rules alone decide. 2 restores the 2026-10-24 rule below. The file count is no reason to cut a stage (`split.estimate`, setting `tasks.stage_skips_file_count`, default on).
 - Rule (whole first): a task large ONLY for mid-size reasons - more than 3 and at most `tasks.whole_first_max_files` (6) named source files, and/or an
   `estimate_h` above `tasks.split_above_h` (6) and at most `tasks.whole_first_max_h` (12) - is not cut before its first room (`split.whole_first_why`, read
   by the dispatcher's `pick_after_split`): it gets `lane: strong` in its file (`dispatcher.scouting.before_room(lane=)`, never over an author's `lane:`)
@@ -4050,6 +4055,8 @@ test-stretch nudge read the same pool, so a whole task was held to a stage's num
   stage, or `check_expect` red/runs), and `would_keep_whole` - false only when at most 20% of the pairs share a file, no file is in 3+ stages and every
   stage is red on the base. The dispatcher logs one line, `partition (shadow): ... - split OK | would keep whole (...)`. It gates nothing; setting
   `tasks.partition_shadow` (default on). Read it after two weeks against the parents' done rate before it may gate anything.
+- Rule (the brief's length, 2026-11-20): the stage brief stays under 300 words (`tests/test_task_split.py`): `prompts.RUN_THEM` says the calls are the only
+  test runner and to run the task's check and the tests of the changed files, not the whole suite, in fewer words; `GREEN_RULE` and the first step too.
 - Rule (sub-agents): the room brief says `Sub-agents (task tool) read, search and run tests; you make every edit.` A sub-agent run stays ONE action of
   the room's budget (`actionbudget.counted_actions`); the room's record gets `subagent_calls` (its runs) and `subagent_tokens` (the canvas's `task:*`
   usage rows, read when a sub-agent starts or answers - `supervise.nudges._subagent_stamp`). The gateway bills sub-agents to the room's key with

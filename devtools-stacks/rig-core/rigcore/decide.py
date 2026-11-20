@@ -83,10 +83,10 @@ def merge_unblock(project, state, detail):
 # the panel button alike. Returns (state, text); the outcome is recorded in the card record, in
 # reviews/<cid>.decision.result for the panel, and as a note under the card.
 CARD_ACTIONS = ("merge", "park", "overrule", "fix", "task", "minors", "reviewer", "preview",
-                "automerge_stop", "revert", "buildfix", "mark_merged")
+                "automerge_stop", "revert", "buildfix", "mark_merged", "paid_yes", "paid_no")
 # Whether the answer keeps the card's preview for the next card (an overruled verdict, a merge press).
 CARD_KEEP = {"merge": True, "overrule": True, "park": False, "fix": False, "task": False, "minors": False,
-             "automerge_stop": True, "buildfix": False, "mark_merged": False}
+             "automerge_stop": True, "buildfix": False, "mark_merged": False, "paid_yes": False, "paid_no": False}
 AUTOMERGE_PASS_BUDGET = 120      # seconds: past this a pass stops evaluating new rows and goes on from there next time
 _closed_why = {}                 # cid -> why `merge_allowed` said no, written by `merge_ask_key` and read once by the pass
 _automerge_cursor = 0           # where the unscheduled rows resume after a pass stopped at its budget
@@ -365,6 +365,21 @@ def _auto_merge_pass():
     return acted
 
 
+def card_paid_consent(cid, row, yes, source):
+    """The owner's answer on a first-level stage's paid-rung card (`lanes.paid_consent_gate`, 2026-11-20): kept on the goal record as `paid_consent`; the
+    ladder's next look takes the paid rung (yes) or parks the stage (no). An answer already given stands: a second press changes nothing."""
+    from rigcore import lanes as _lanes                          # at call time: the ladder's module, as `card_fix` reaches it
+    got = row.get(_lanes.CONSENT_KEY) if isinstance(row.get(_lanes.CONSENT_KEY), dict) else {}
+    if not got.get("asked_at"):
+        return "refused", _i18n.t("decide.paid_consent.not_asked")
+    if got.get("answer"):
+        return "refused", _i18n.t("decide.paid_consent.answered", answer=got.get("answer"))
+    answer = _lanes.CONSENT_YES if yes else _lanes.CONSENT_NO
+    _records.update_goal(cid, lambda fresh: fresh.update({_lanes.CONSENT_KEY: dict(fresh.get(_lanes.CONSENT_KEY) or {}, answer=answer, at=time.time(),
+                                                                                    by=str(source))}) or fresh)
+    return "done", _i18n.t("decide.paid_consent.yes" if yes else "decide.paid_consent.no")
+
+
 def card_act(cid, action, source="panel", payload=None, message_id=None):
     """Do what the card's button says. The same function behind Telegram and the panel."""
     row = _records.recall_goal(cid) or {}
@@ -507,6 +522,8 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
                 _common.log("автозлиття:", "звичайну картку не надіслав: %s" % str(e)[:100])
     elif action == "mark_merged":
         state, text = card_mark_merged(cid, row, projects, source)
+    elif action in ("paid_yes", "paid_no"):
+        state, text = card_paid_consent(cid, row, action == "paid_yes", source)
     elif action == "revert":
         if not _mergetruth.is_merged(row):
             state, text = "refused", "Ця задача ще не злита - відкочувати нічого."

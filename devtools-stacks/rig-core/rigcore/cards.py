@@ -56,6 +56,8 @@ def card_actions(kind, facts):
             acts.append("minors")
     elif kind == "automerge":
         acts = ["automerge_stop"]
+    elif kind == "paid_consent":                     # a first-level stage's one paid attempt (`lanes.paid_consent_gate`): the owner's yes or no
+        return ["paid_yes", "paid_no"]
     else:
         acts = ["fix", "overrule"]
         if facts.get("findings"):

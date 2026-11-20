@@ -31,6 +31,7 @@ HOUR = 3600
 RULES = {
     # --- a decision is asked of the owner (the panel's inbox: merge, changes, ask, confirm, conflict)
     "send_card:merge": {"ring": SOUND},               # the merge question: merge, keep the branch, look first
+    "send_card:paid_consent": {"ring": SOUND},        # a first-level stage's one paid attempt waits for the owner's yes (2026-11-20)
     "send_card:verdict": {"ring": SOUND},             # the review wants changes or disagrees: hand the defects back or let it merge
     "say_conflict_card": {"ring": SOUND},             # a proposed conflict resolution: apply or reject
     "offer_confirmation": {"ring": SOUND},            # a room waits for a permission

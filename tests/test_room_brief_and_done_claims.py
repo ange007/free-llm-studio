@@ -21,10 +21,11 @@ def _fresh(name):
 
 def test_the_green_done_when_names_the_calls_as_the_only_runner_and_the_exit_when_one_cannot_run():
     text = prompts.done_when(CHECK, "", app="pie-js", worktree="0877cd56")
-    assert "Run them yourself with these exact tool calls before you finish." in text
+    assert "Run these exact calls yourself before you finish" in text
     for runner in ("vitest", "npm test", "phpunit", "playwright"):
         assert runner in text
-    assert "the rig refuses them; these calls are the only test runner" in text
+    assert "the terminal refuses vitest, npm test, phpunit and playwright: these calls are the only test runner" in text
+    assert "Run the task's check and the tests of the files you changed, not the whole suite." in text
     assert "Copy acceptance_quote from the output of one of these calls; 'would pass' is not a result." in text
     assert "state=blocked with that file:line and stop" in text
 

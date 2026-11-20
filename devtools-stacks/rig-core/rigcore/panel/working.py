@@ -32,7 +32,7 @@ KIND_READ, KIND_ANSWER, KIND_BRAKE, KIND_LAND, KIND_MUTATE = "read", "answer", "
 
 ACTION_INVENTORY = {
     "/api/decide": dict({k: KIND_MUTATE for k in ("park", "overrule", "fix", "skip", "task", "minors", "reviewer", "preview",
-                                                  "automerge_stop", "revert", "buildfix", "mark_merged")}, merge=KIND_LAND),
+                                                  "automerge_stop", "revert", "buildfix", "mark_merged", "paid_yes", "paid_no")}, merge=KIND_LAND),
     "/api/dash/room": {"run": KIND_MUTATE, "continue": KIND_MUTATE, "requeue": KIND_MUTATE, "delete": KIND_MUTATE, "review": KIND_MUTATE,
                        "message": KIND_ANSWER,   # queued owner steering is allowed while its existing room works
                        "stop": KIND_BRAKE, "pause": KIND_BRAKE, "abandon": KIND_BRAKE, "admit": KIND_READ},
@@ -58,6 +58,7 @@ PANEL_KEY_ACTION = {
     "fix": ("/api/decide", "fix"), "overrule": ("/api/decide", "overrule"), "minors": ("/api/decide", "minors"),
     "task": ("/api/decide", "task"), "preview": ("/api/decide", "preview"), "automerge_stop": ("/api/decide", "automerge_stop"),
     "revert": ("/api/decide", "revert"), "buildfix": ("/api/decide", "buildfix"), "mark_merged": ("/api/decide", "mark_merged"),
+    "paid_yes": ("/api/decide", "paid_yes"), "paid_no": ("/api/decide", "paid_no"),
     "scratch": ("/api/dash/task", "dispatch"), "dispatch": ("/api/dash/task", "dispatch"), "newroom": ("/api/dash/task", "dispatch"),
     "resplit": ("/api/dash/task", "split"), "split": ("/api/dash/task", "split"), "whole": ("/api/dash/task", "whole"),
     "note": ("/api/dash/task", "note"), "reopen": ("/api/dash/task", "note"), "override": ("/api/dash/task", "assume"),

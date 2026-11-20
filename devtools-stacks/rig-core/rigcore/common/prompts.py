@@ -39,12 +39,11 @@ CARRIED_TEST_RULE = ("The stage-0 test carried in your branch is your check: tur
 # The calls of DONE WHEN are the only test runner of a room: the terminal refuses vitest, npm test, phpunit and playwright
 # (`deny-test-runner`), and rooms typed them 158 times in 7 days (independent review 2026-10-18). The refused names are the
 # hook's, which lives in the canvas image and cannot be imported here: change them together.
-RUN_THEM = ("Run them yourself with these exact tool calls before you finish. Do not start vitest, npm test, phpunit or "
-            "playwright in the terminal - the rig refuses them; these calls are the only test runner. Run the task's check and "
-            "the tests of the files you changed, not the whole suite.")
+RUN_THEM = ("Run these exact calls yourself before you finish; the terminal refuses vitest, npm test, phpunit and playwright: "
+            "these calls are the only test runner. Run the task's check and the tests of the files you changed, not the whole suite.")
 GREEN_RULE = ("Copy acceptance_quote from the output of one of these calls; 'would pass' is not a result. If a call cannot run "
-              "because of a file outside FILES, submit state=blocked with that file:line and stop. The rig runs the same calls "
-              "after you stop. Nothing else counts as done.")
+              "because of a file outside FILES, submit state=blocked with that file:line and stop. The rig reruns these calls "
+              "after you stop; nothing else counts as done.")
 
 # A library room (`rigcore.dispatch.profile_for` gives it the `lib` profile) is told once what it is not answerable for: running the
 # consumers of its library. Which text it gets depends on the rig setting `consumer_checks` (off | shadow | on): only `on` means the
@@ -156,8 +155,7 @@ def _done_when(check, acceptance, app, worktree, expect=""):
 
 # The worker's steps around the task's own (`steps:` in the front matter): one list for the dispatched room's brief (`panel.brief.worker_brief`)
 # and for every successor's task block (heir, fix round, clean round: `task_block`), so neither loses what the other says.
-WORKER_STEPS_FIRST = ("Run `git status` in WORKDIR and note what you found in the task file; read the task "
-                      "file and `PROJECT-MAP.md`.")
+WORKER_STEPS_FIRST = "Run `git status` in WORKDIR, note what you found in the task file, read it and `PROJECT-MAP.md`."
 WORKER_STEPS_DEFAULT = (
     "Work one slice at a time; after each, write the command and its output into the task file.",
 )

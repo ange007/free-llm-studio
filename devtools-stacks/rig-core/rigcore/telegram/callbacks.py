@@ -37,13 +37,14 @@ import rigcore.telegram.transport as _transport
 
 CARD_BUTTONS = {"mrg": "merge", "nomrg": "park", "rvskip": "overrule", "rvfix": "fix", "rvtask": "task",
                 "rvmin": "minors", "revsub": "reviewer", "pvup": "preview",
-                "amstop": "automerge_stop", "amrevert": "revert", "rvbld": "buildfix", "mkmrg": "mark_merged"}
+                "amstop": "automerge_stop", "amrevert": "revert", "rvbld": "buildfix", "mkmrg": "mark_merged",
+                "paidok": "paid_yes", "paidno": "paid_no"}
 
 CARD_TOASTS = {"mrg": "Перевіряю ворота й зливаю", "nomrg": "Лишаю гілку", "rvskip": "Записала",
                "rvfix": "Віддаю задачі", "rvtask": "Роблю задачу", "rvmin": "Віддаю дрібниці",
                "revsub": "Запускаю рев'ювера", "pvup": "Піднімаю прев'ю",
                "amstop": "Зупиняю автозлиття", "amrevert": "Відкочую злиття",
-               "rvbld": "Віддаю помилки збірки", "mkmrg": "Записую: злито"}
+               "rvbld": "Віддаю помилки збірки", "mkmrg": "Записую: злито", "paidok": "Дозволяю платну спробу", "paidno": "Паркую етап"}
 
 
 def inbound_thread(chat_id, thread):

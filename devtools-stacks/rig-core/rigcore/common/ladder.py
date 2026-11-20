@@ -125,11 +125,35 @@ def cuttable(task, depth=None):
     return (cut_depth(task) if depth is None else int(depth)) < cut_depth_max()
 
 
-def money_rung(task, depth=None):
+CONSENT_SETTING = "lifecycle.stage_paid_needs_consent"
+
+
+def stage_paid_needs_consent():
+    """True while a first-level stage's paid rung waits for the owner's yes (setting `lifecycle.stage_paid_needs_consent`, default on)."""
+    try:
+        import rigcore.common.settings as _settings         # at call time: this module stays free of I/O to import
+        return bool(_settings.get(CONSENT_SETTING))
+    except Exception:                                       # noqa: BLE001 - the default: ask
+        return True
+
+
+def consent_needed(task, depth=None):
+    """True when the money rung of `task` is the owner's to allow (owner, 2026-11-20): a stage past the last cut that is NOT a stage of a stage - under
+    the one-cut bound a first-level stage, which never had a money rung before - while the setting is on. A whole task (always cuttable) and a deeper
+    stage keep the rule they had."""
+    if cuttable(task, depth):
+        return False
+    return (cut_depth(task) if depth is None else int(depth)) < PARENT_RECUT_DEPTH and stage_paid_needs_consent()
+
+
+def money_rung(task, depth=None, consent=None):
     """Whether a task's ladder holds the one `last-chance` (money) attempt: only a stage the splitter can no longer cut (`cuttable`). A stage that can
     still be cut is cut first - a task its rooms could not do is mostly too big, and the money attempt burned on it too (owner, 2026-10-24: "re-split
-    first"). The one answer `build_ladder`'s callers, `free_lanes` and `next_step` read."""
-    return not cuttable(task, depth)
+    first"). A first-level stage holds it only with the owner's consent (`consent_needed`; `consent` True - the caller read the owner's yes, or
+    plans the ladder while the question is open). The one answer `build_ladder`'s callers, `free_lanes` and `next_step` read."""
+    if cuttable(task, depth):
+        return False
+    return bool(consent) if consent_needed(task, depth) else True
 
 
 def end_rung(task, depth=None):
@@ -245,9 +269,9 @@ def build_ladder(own, strong=STRONG_LANE, stage=False, peers=(), money=None):
     return lanes + [LAST_CHANCE_LANE] if (stage if money is None else money) else lanes
 
 
-def free_lanes(lanes, task="", depth=None):
+def free_lanes(lanes, task="", depth=None, consent=None):
     """`lanes` of an old or a new record without the pay-as-you-go ones - except `last-chance` where it is a rung (`money_rung`)."""
-    keep_last = money_rung(task, depth)
+    keep_last = money_rung(task, depth, consent)
     return [l for l in lanes or [] if l not in (PAID_LANE, LAST_CHANCE_LANE) or (keep_last and l == LAST_CHANCE_LANE)]
 
 
@@ -546,7 +570,7 @@ def rung_of(lane, ladder):
     return RUNG_STRONG if lane in (STRONG_LANE, LEGACY_STRONG) else RUNG_CODE
 
 
-def next_step(ladder, failures, failed_total, usable, task="", money_why="", served=None, current="", avoid=(), depth=None):
+def next_step(ladder, failures, failed_total, usable, task="", money_why="", served=None, current="", avoid=(), depth=None, consent=None):
     """What the next attempt of a rejected task is: `{"rung", "lane", "why"}`.
 
     `rung` is `code` or `strong` with the `lane` the attempt runs on; when every lane of the ladder has failed the task, `end_rung`: `split` (the
@@ -554,7 +578,7 @@ def next_step(ladder, failures, failed_total, usable, task="", money_why="", ser
     now (down, cooling off) is not a failure of the task: the answer is that rung with `lane` "" - wait, do not escalate past a lane that was never
     tried. The one exception is the money rung of a stage: when the only lane left is `last-chance` and it is not usable, the money rules said no
     today (`money_why`): the ladder ends at once, with that reason."""
-    if task and not money_rung(task, depth):
+    if task and not money_rung(task, depth, consent):
         ladder = [l for l in ladder or [] if l != LAST_CHANCE_LANE]     # a ladder written before the money attempt waited for the last cut
     lane = pick_lane(ladder, failures, failed_total, usable, served, current, avoid)
     if lane:
@@ -564,7 +588,7 @@ def next_step(ladder, failures, failed_total, usable, task="", money_why="", ser
     left = [l for l in ladder or [] if int((failures or {}).get(l, 0)) < MODEL_FAIL_LIMIT and l not in same]
     end = end_rung(task, depth)
     after = "it is cut into smaller stages" if end == RUNG_SPLIT else "parked: a stage of a stage is not split again"
-    if left == [LAST_CHANCE_LANE] and money_rung(task, depth):
+    if left == [LAST_CHANCE_LANE] and money_rung(task, depth, consent):
         return {"rung": end, "lane": "",
                 "why": "no money for the stage's one last-chance attempt today (%s): %s" % (money_why or "the lane is not usable", after)}
     if left:
@@ -656,7 +680,7 @@ def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILIN
     return int(min(max(float(base), float(want)), max(float(ceiling), float(base))))
 
 
-__all__ = ['CHAIN_MAX', 'CUT_DEPTH_MAX', 'CUT_DEPTH_SETTING', 'PARENT_RECUT_DEPTH', 'cut_depth_max', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'RUNG_KEY_WHY', 'KEY_REFUSED', 'KEY_STAMP', 'KEY_STAMP_VERSION', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
+__all__ = ['CHAIN_MAX', 'CONSENT_SETTING', 'consent_needed', 'stage_paid_needs_consent', 'CUT_DEPTH_MAX', 'CUT_DEPTH_SETTING', 'PARENT_RECUT_DEPTH', 'cut_depth_max', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'RUNG_KEY_WHY', 'KEY_REFUSED', 'KEY_STAMP', 'KEY_STAMP_VERSION', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
            'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STEPS_OUT_KEY', 'STEPS_OUT_SKIPPED', 'STRONG_CLASS', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
            'base_lane', 'build_ladder', 'credit_failures', 'deployment_class', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
            'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'row_class', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit',

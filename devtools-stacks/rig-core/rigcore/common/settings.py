@@ -392,6 +392,11 @@ SETTINGS = (
             page={"section": "operator"}),
     # 2026-11-20 (owner): stages of stages merged 51% (83 of 162) against 86% for first-level stages, and took 23 of 32 stall cuts. 1: a task is cut, a stage
     # whose ladder ends is parked (after its lane switch); 2: a stage is cut once more, as before.
+    # 2026-11-20 (owner): under the one-cut bound a first-level stage reaches the paid last-chance rung only with the owner's yes on its card (`paid_consent`);
+    # no answer within PAID_CONSENT_WAIT_S, a no, or a card that cannot be sent parks the stage. Off: the money rules alone decide, as for a stage of a stage.
+    Setting("lifecycle.stage_paid_needs_consent", "bool", True, "operator", reload="read",
+            owner="rigcore.common.ladder.consent_needed (money_rung; lanes.rotate_worker, lanes.paid_consent_gate, lanes.stuck_rung)",
+            page={"section": "operator"}),
     Setting("lifecycle.cut_depth_max", "int", 1, "operator", min=1, max=2, reload="tick",
             owner="rigcore.common.ladder.cuttable (end_rung, money_rung: handover._end_burned, lanes.rotate_worker, parked.cut_state, split.run_split)",
             page={"section": "operator"}),
