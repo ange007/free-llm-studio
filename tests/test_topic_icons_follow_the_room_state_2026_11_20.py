@@ -46,8 +46,8 @@ class World:
         self.ic, self.tmp = ic, tmp_path
         self.tg = Tg(stickers)
         self.bindings, self.now_rows, self.dash_rows = {}, [], []
-        ic._DUE[0] = 0.0
-        ic._FAILED.clear()
+        ic._ICON_DUE[0] = 0.0
+        ic._ICON_FAILED.clear()
         ic._SET.update(at=0.0, icons={})
         monkeypatch.setattr(ic._transport, "tg", lambda *a, **k: self.tg(*a, **k))
         monkeypatch.setattr(ic._notify, "telegram_off", lambda: False)
@@ -55,8 +55,8 @@ class World:
         monkeypatch.setattr(ic._canvas, "conversations", lambda limit=None: [{"id": c} for c in LIVE])
         monkeypatch.setitem(ic._records._state.STATE, "bindings", self.bindings)
         monkeypatch.setattr(ic._records, "recall_goal", lambda cid: {})
-        monkeypatch.setattr(ic, "store_path", lambda: str(tmp_path / "topic-icons.json"))
-        monkeypatch.setattr(ic, "panel_json", self._panel)
+        monkeypatch.setattr(ic, "icon_store_path", lambda: str(tmp_path / "topic-icons.json"))
+        monkeypatch.setattr(ic, "icon_panel_json", self._panel)
 
     def _panel(self, path, token=True):
         return {"rooms": self.now_rows} if path == "/api/now" else {"rows": self.dash_rows}
@@ -103,7 +103,7 @@ def test_each_topic_gets_the_icon_of_its_rooms_state_and_the_name_is_not_sent(wo
     world.room(3, 13, "reviewing")
     world.room(4, 14, "queued")                                       # no emoji in the set: left alone
     world.room(5, 15, "gaveup")
-    done = world.ic.sweep()
+    done = world.ic.icon_sweep()
     assert sorted(world.tg.edits()) == sorted([("editForumTopic", CHAT, 11, "id-bolt"), ("editForumTopic", CHAT, 12, "id-q"),
                                                ("editForumTopic", CHAT, 13, "id-eyes"), ("editForumTopic", CHAT, 15, "id-bang")])
     assert done["set"] == 4 and done["skipped"] == 1
@@ -111,20 +111,20 @@ def test_each_topic_gets_the_icon_of_its_rooms_state_and_the_name_is_not_sent(wo
 
 def test_an_icon_is_set_only_when_the_state_changes(world):
     world.room(1, 11, "working")
-    world.ic.sweep()
+    world.ic.icon_sweep()
     assert len(world.tg.edits()) == 1
-    world.ic.sweep()
+    world.ic.icon_sweep()
     assert len(world.tg.edits()) == 1, "the same state on the next tick: no edit"
     world.now_rows[0]["state"] = "mergeable"
-    world.ic.sweep()
+    world.ic.icon_sweep()
     assert world.tg.edits()[-1] == ("editForumTopic", CHAT, 11, "id-ok") and len(world.tg.edits()) == 2
 
 
 def test_a_state_with_no_icon_in_the_set_keeps_the_icon_the_topic_has(world):
     world.room(1, 11, "working")
-    world.ic.sweep()
+    world.ic.icon_sweep()
     world.now_rows[0]["state"] = "queued"                             # nothing in the set for it
-    world.ic.sweep()
+    world.ic.icon_sweep()
     assert len(world.tg.edits()) == 1, "no call to clear or change the icon"
 
 
@@ -132,14 +132,14 @@ def test_a_merged_room_the_panel_no_longer_lists_still_gets_the_merged_icon(worl
     cid = LIVE[0]
     world.bindings["%s:11" % CHAT] = {"conversation_id": cid, "topic_name": "x"}
     world.dash_rows.append({"cid": cid[:8], "merged": "True"})
-    world.ic.sweep()
+    world.ic.icon_sweep()
     assert world.tg.edits() == [("editForumTopic", CHAT, 11, "id-flag")]
 
 
 def test_a_reviewer_row_is_not_the_state_of_the_room_it_reads(world):
     world.room(1, 11, "working")
     world.now_rows.append({"cid": LIVE[0][:8], "state": "needs", "review_of": "x"})
-    world.ic.sweep()
+    world.ic.icon_sweep()
     assert world.tg.edits() == [("editForumTopic", CHAT, 11, "id-bolt")]
 
 
@@ -151,30 +151,30 @@ def test_only_the_rigs_own_topics_of_live_rooms_are_touched(world):
     del world.bindings["%s:14" % CHAT]["topic_name"]                  # a topic a person made
     world.bindings["%s:16" % CHAT] = {"conversation_id": "gone0001-aaaa-4000-8000-000000000000", "topic_name": "dead room"}   # the canvas no longer lists it
     world.bindings["424242:17"] = {"conversation_id": LIVE[5], "topic_name": "private"}
-    world.ic.sweep()
+    world.ic.icon_sweep()
     assert world.tg.edits() == [("editForumTopic", CHAT, 11, "id-bolt")]
 
 
 def test_nothing_is_set_without_the_panels_states_or_the_allowed_set_or_with_telegram_off(world, monkeypatch):
     world.room(1, 11, "working")
-    monkeypatch.setattr(world.ic, "panel_json", lambda path, token=True: None)
-    assert world.ic.sweep()["set"] == 0
-    monkeypatch.setattr(world.ic, "panel_json", world._panel)
+    monkeypatch.setattr(world.ic, "icon_panel_json", lambda path, token=True: None)
+    assert world.ic.icon_sweep()["set"] == 0
+    monkeypatch.setattr(world.ic, "icon_panel_json", world._panel)
     world.tg.stickers = {}
     world.ic._SET.update(at=0.0, icons={})
-    assert world.ic.sweep()["set"] == 0
+    assert world.ic.icon_sweep()["set"] == 0
     world.tg.stickers = SET
     monkeypatch.setattr(world.ic._notify, "telegram_off", lambda: True)
-    assert world.ic.sweep()["set"] == 0 and world.tg.edits() == []
+    assert world.ic.icon_sweep()["set"] == 0 and world.tg.edits() == []
 
 
 def test_a_pass_makes_at_most_pass_limit_edits_and_the_next_takes_the_rest(world):
     for n in range(1, 9):
         world.room(n, 20 + n, "working")
-    first = world.ic.sweep(limit=3)
+    first = world.ic.icon_sweep(limit=3)
     assert first["set"] == 3 and len(world.tg.edits()) == 3
-    world.ic.sweep(limit=3)
-    world.ic.sweep(limit=3)
+    world.ic.icon_sweep(limit=3)
+    world.ic.icon_sweep(limit=3)
     assert len(world.tg.edits()) == 8 and len({c[2] for c in world.tg.edits()}) == 8
 
 
@@ -184,19 +184,19 @@ def test_a_429_ends_the_pass_keeps_that_topic_for_later_and_the_next_pass_waits_
     for n in range(1, 5):
         world.room(n, 20 + n, "working")
     before = time.time()
-    done = world.ic.tick()
+    done = world.ic.icon_tick()
     assert done["set"] == 1 and done["limited"] == 90 and len(world.tg.edits()) == 2
-    assert world.ic._DUE[0] >= before + 91
+    assert world.ic._ICON_DUE[0] >= before + 91
     world.tg.calls.clear()
-    assert world.ic.tick() is None and world.tg.calls == []
-    world.ic._DUE[0] = 0.0
-    world.ic.sweep()
+    assert world.ic.icon_tick() is None and world.tg.calls == []
+    world.ic._ICON_DUE[0] = 0.0
+    world.ic.icon_sweep()
     assert len(world.tg.edits()) == 3 and {c[2] for c in world.tg.edits()} == {22, 23, 24}, "the limited topic and the rest go on; the first is not edited again"
 
 
 def test_a_topic_telegram_refuses_is_not_asked_again_for_an_hour(world):
     world.tg.edit_answers = [{"ok": False, "error_code": 400, "description": "Bad Request: not enough rights"}]
     world.room(1, 11, "working")
-    world.ic.sweep()
-    world.ic.sweep()
+    world.ic.icon_sweep()
+    world.ic.icon_sweep()
     assert len(world.tg.edits()) == 1

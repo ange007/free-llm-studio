@@ -4,7 +4,7 @@
 the one writer of its state, so the topics are removed here, on the bridge's slow tick, by what the canvas says: a binding whose
 conversation the canvas no longer has is an orphan, and its topic is deleted (`deleteForumTopic`; closed instead when the bot lacks the
 right; the binding and the registry/cards entries are dropped either way). One rule covers a room deleted a minute ago and one deleted
-a month ago (the first sweep after this shipped finds that backlog, `PASS_LIMIT` topics per pass).
+a month ago (the first sweep after this shipped finds that backlog, `GC_PASS_LIMIT` topics per pass).
 
 A room the bridge sees gone (`room.conversation_gone`) releases its binding at once, so it first queues the topic (`topics.grave_add`,
 `topic-gc-pending.json`); the pass takes those too, and the orphan bindings of a room that went while the bridge was down.
@@ -32,23 +32,23 @@ import rigcore.topics as _registry
 import rigcore.telegram.topics as _topics
 import rigcore.telegram.transport as _transport
 
-PASS_LIMIT = 20                                # topics acted on per pass: a backlog is taken in steps, not in one burst at Telegram
-SWEEP_GAP = 600                                # seconds between passes of the bridge's tick
-RETRY_GAP = 3600                               # seconds before a topic that could be neither deleted nor closed is tried again
+GC_PASS_LIMIT = 20                                # topics acted on per pass: a backlog is taken in steps, not in one burst at Telegram
+GC_SWEEP_GAP = 600                                # seconds between passes of the bridge's tick
+GC_RETRY_GAP = 3600                               # seconds before a topic that could be neither deleted nor closed is tried again
 LOG_NAME = "topic-gc.jsonl"
-LOG_KEEP = 5000
+GC_LOG_KEEP = 5000
 WHY = "room-gc"
 GENERAL = 1                                    # a forum's General topic id
 
-_DUE = [0.0]
-_FAILED = {}                                   # binding key -> when it could be neither deleted nor closed
+_GC_DUE = [0.0]
+_GC_FAILED = {}                                   # binding key -> when it could be neither deleted nor closed
 
 
-def log_path():
+def gc_log_path():
     return _config.SNAP_DIR + "/" + LOG_NAME
 
 
-def _norm(cid):
+def _gc_norm(cid):
     return str(cid or "").replace("-", "").strip().lower()
 
 
@@ -104,7 +104,7 @@ def live_pairs(live_ids, registry):
     return out
 
 
-def orphans(live_ids, live, keep):
+def gc_orphans(live_ids, live, keep):
     """`[(binding key, chat, thread, cid)]`: the bindings of topics the rig made for a room the canvas no longer lists (`live_ids`, normalised ids),
     leaving out what is `live` (a live room's topics) or in `keep` (never touched) and a topic that failed lately."""
     now, out = time.time(), []
@@ -116,25 +116,25 @@ def orphans(live_ids, live, keep):
             continue                                             # no room, no topic, General, or a private chat
         if not (binding or {}).get("topic_name"):
             continue                                             # not made by the rig: a person's own topic bound by hand
-        if pair in keep or pair in live or _norm(cid) in live_ids:
+        if pair in keep or pair in live or _gc_norm(cid) in live_ids:
             continue
-        if now - _FAILED.get(key, 0) < RETRY_GAP:
+        if now - _GC_FAILED.get(key, 0) < GC_RETRY_GAP:
             continue
         out.append((key, pair[0], pair[1], cid))
     return out
 
 
-def graves(live_ids, live, keep):
-    """`[(key, chat, thread, cid)]` queued by `room.conversation_gone` (`topics.grave_add`), the same exclusions as `orphans`."""
+def gc_graves(live_ids, live, keep):
+    """`[(key, chat, thread, cid)]` queued by `room.conversation_gone` (`topics.grave_add`), the same exclusions as `gc_orphans`."""
     now, out = time.time(), []
     for key, item in list(_registry.grave_load().items()):
         pair = _pair_of(item) if isinstance(item, dict) else None
         cid = str((item or {}).get("cid") or "")
-        if not pair or pair[1] == GENERAL or pair in keep or pair in live or _norm(cid) in live_ids:
-            if pair and (pair in live or _norm(cid) in live_ids):
+        if not pair or pair[1] == GENERAL or pair in keep or pair in live or _gc_norm(cid) in live_ids:
+            if pair and (pair in live or _gc_norm(cid) in live_ids):
                 _registry.grave_drop(*pair)                          # a live room speaks there after all: forget the queue entry, never the topic
             continue
-        if now - _FAILED.get(key, 0) < RETRY_GAP:
+        if now - _GC_FAILED.get(key, 0) < GC_RETRY_GAP:
             continue
         out.append((key, pair[0], pair[1], cid))
     return out
@@ -151,7 +151,7 @@ def canvas_says_gone(cid):
     return False
 
 
-def _retry_after(answer):
+def _gc_retry_after(answer):
     try:
         return float(((answer or {}).get("parameters") or {}).get("retry_after") or 30)
     except (TypeError, ValueError):
@@ -165,7 +165,7 @@ def _drop(chat, thread):
     _notify.TOPIC_ALIVE_CACHE.pop((str(chat), int(thread)), None)
 
 
-def remove_topic(chat, thread):
+def gc_remove_topic(chat, thread):
     """`(result, answer)`: `deleted`, `closed` (no right to delete), `gone` (Telegram has no such topic), `limited` (a 429; `answer` has the
     `retry_after`) or `failed`. The caller drops the binding for the first three."""
     answer = _transport.tg("deleteForumTopic", quiet=("not found", "TOPIC"), chat_id=chat, thread=thread)
@@ -185,7 +185,7 @@ def remove_topic(chat, thread):
     return "failed", closing
 
 
-def sweep(limit=PASS_LIMIT, now=None):
+def gc_sweep(limit=GC_PASS_LIMIT, now=None):
     """One pass. `{"deleted": n, "closed": n, "gone": n, "failed": n, "limited": retry_after or 0}`; nothing at all when the canvas list cannot be
     read, or Telegram is off."""
     done = {"deleted": 0, "closed": 0, "gone": 0, "failed": 0, "limited": 0}
@@ -197,45 +197,45 @@ def sweep(limit=PASS_LIMIT, now=None):
         _common.log("topic-gc: the canvas list cannot be read, no pass: %s" % str(error)[:100])
         return done
     registry = _registry.registry_load()
-    live_ids = {_norm(cid) for cid in live_raw if cid}
+    live_ids = {_gc_norm(cid) for cid in live_raw if cid}
     live = live_pairs([cid for cid in live_raw if cid], registry)          # the records are keyed by the id as the canvas spells it
     acted, asked = 0, 0
     keep = protected_pairs()
-    for key, chat, thread, cid in orphans(live_ids, live, keep) + graves(live_ids, live, keep):
+    for key, chat, thread, cid in gc_orphans(live_ids, live, keep) + gc_graves(live_ids, live, keep):
         if acted >= limit or asked >= limit * 3:
             break
         asked += 1
         if not canvas_says_gone(cid):
             continue
-        result, answer = remove_topic(chat, thread)
+        result, answer = gc_remove_topic(chat, thread)
         if result == "limited":
-            done["limited"] = _retry_after(answer)
+            done["limited"] = _gc_retry_after(answer)
             break
         acted += 1
         if result == "failed":
-            _FAILED[key] = time.time() if now is None else now
+            _GC_FAILED[key] = time.time() if now is None else now
             done["failed"] += 1
             _common.log("topic-gc: %s:%s of room %s could be neither deleted nor closed: %s" % (chat, thread, cid[:8], str(answer.get("description") or "")[:100]))
             continue
         _drop(chat, thread)
         _registry.grave_drop(chat, thread)
         done[result] += 1
-        _fs.append_jsonl(log_path(), {"at": time.time() if now is None else now, "chat": chat, "thread": thread, "cid": cid[:8],
-                                      "result": result, "why": WHY}, keep=LOG_KEEP)
+        _fs.append_jsonl(gc_log_path(), {"at": time.time() if now is None else now, "chat": chat, "thread": thread, "cid": cid[:8],
+                                      "result": result, "why": WHY}, keep=GC_LOG_KEEP)
         _common.log("topic-gc: %s topic %s:%s of room %s" % (result, chat, thread, cid[:8]))
     return done
 
 
-def tick():
-    """The bridge's slow tick (`poller.announce_orphans`): a pass every `SWEEP_GAP` seconds, later after a 429."""
+def gc_tick():
+    """The bridge's slow tick (`poller.announce_orphans`): a pass every `GC_SWEEP_GAP` seconds, later after a 429."""
     now = time.time()
-    if now < _DUE[0]:
+    if now < _GC_DUE[0]:
         return None
-    _DUE[0] = now + SWEEP_GAP
-    done = sweep()
+    _GC_DUE[0] = now + GC_SWEEP_GAP
+    done = gc_sweep()
     if done["limited"]:
-        _DUE[0] = now + done["limited"] + 1
+        _GC_DUE[0] = now + done["limited"] + 1
     return done
 
 
-__all__ = ['LOG_NAME', 'graves', 'PASS_LIMIT', 'WHY', 'canvas_says_gone', 'live_pairs', 'log_path', 'orphans', 'protected_pairs', 'remove_topic', 'room_pairs', 'sweep', 'tick']
+__all__ = ['LOG_NAME', 'gc_graves', 'GC_PASS_LIMIT', 'WHY', 'canvas_says_gone', 'live_pairs', 'gc_log_path', 'gc_orphans', 'protected_pairs', 'gc_remove_topic', 'room_pairs', 'gc_sweep', 'gc_tick']

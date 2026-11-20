@@ -7,7 +7,7 @@ with `state`), and, for a room the page no longer lists, the panel's `merged` fl
 
 ONE table, `ICONS`: icon key -> the emoji to look for, best first (the first one the set has is used). `STATE_ICON` maps the panel's states to a key.
 The icon is set only when it CHANGES (the last icon per topic is kept in `topic-icons.json` beside the task registry): no edit on a tick that
-changes nothing, `PASS_LIMIT` edits per pass, a 429 ends the pass and the next waits `retry_after`. Only topics the rig made for a live room
+changes nothing, `ICON_PASS_LIMIT` edits per pass, a 429 ends the pass and the next waits `retry_after`. Only topics the rig made for a live room
 (the binding's `topic_name`, a group chat, not General, not the rig or owner topic); the colour of an icon cannot be changed after creation and is left.
 
 Layer 12, the Telegram package.
@@ -20,6 +20,7 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.mergetruth as _mergetruth
 from rigcore import notify as _notify
 from rigcore import records as _records
 import rigcore.telegram.topicgc as _gc
@@ -40,22 +41,22 @@ ICONS = {
 STATE_ICON = {"queued": "queued", "waiting": "queued", "working": "working", "deciding": "working", "reviewing": "review",
               "mergeable": "ready", "merged": "merged", "needs": "owner", "gaveup": "failed", "paused": "paused"}
 
-PASS_LIMIT = 15                                # icon edits per pass
-SWEEP_GAP = 120                                # seconds between passes
+ICON_PASS_LIMIT = 15                                # icon edits per pass
+ICON_SWEEP_GAP = 120                                # seconds between passes
 STICKER_KEEP = 86400                            # seconds the allowed set is trusted
-RETRY_GAP = 3600                               # seconds before a topic Telegram refused is tried again
+ICON_RETRY_GAP = 3600                               # seconds before a topic Telegram refused is tried again
 STORE_NAME = "topic-icons.json"
 
-_DUE = [0.0]
+_ICON_DUE = [0.0]
 _SET = {"at": 0.0, "icons": {}}                # emoji (no variation selector) -> custom_emoji_id
-_FAILED = {}
+_ICON_FAILED = {}
 
 
-def store_path():
+def icon_store_path():
     return _config.SNAP_DIR + "/" + STORE_NAME
 
 
-def _plain(emoji):
+def _icon_plain(emoji):
     return str(emoji or "").replace("\ufe0f", "")
 
 
@@ -65,7 +66,7 @@ def allowed_icons(now=None):
     if _SET["icons"] and now - _SET["at"] < STICKER_KEEP:
         return _SET["icons"]
     answer = _transport.tg("getForumTopicIconStickers")
-    found = {_plain(s.get("emoji")): str(s.get("custom_emoji_id")) for s in (answer.get("result") or []) if s.get("custom_emoji_id") and s.get("emoji")}
+    found = {_icon_plain(s.get("emoji")): str(s.get("custom_emoji_id")) for s in (answer.get("result") or []) if s.get("custom_emoji_id") and s.get("emoji")}
     if found:
         _SET.update(at=now, icons=found)
     return _SET["icons"]
@@ -74,12 +75,12 @@ def allowed_icons(now=None):
 def icon_for(key, allowed):
     """The `custom_emoji_id` for icon `key` from the allowed set, or None when the set has none of its emoji."""
     for emoji in ICONS.get(key, ()):
-        if _plain(emoji) in allowed:
-            return allowed[_plain(emoji)]
+        if _icon_plain(emoji) in allowed:
+            return allowed[_icon_plain(emoji)]
     return None
 
 
-def panel_json(path, token=True):
+def icon_panel_json(path, token=True):
     url = _config.PANEL_BASE_URL
     if not url:
         return None
@@ -98,10 +99,10 @@ def panel_json(path, token=True):
         return None
 
 
-def room_states():
+def icon_room_states():
     """`(by_cid8, by_task, merged8)`: the panel's state of each live room by the room's first 8 characters, the state of each task
     (the first, most urgent row: `/api/now` sorts needs first), and the rooms the panel says are merged. None when the panel gave no `/api/now`."""
-    now = panel_json("/api/now")
+    now = icon_panel_json("/api/now")
     if not isinstance(now, dict):
         return None
     by_cid, by_task = {}, {}
@@ -112,14 +113,14 @@ def room_states():
         if row.get("task"):
             by_task.setdefault((str(row.get("project") or ""), str(row["task"])), row.get("state"))
     merged = set()
-    rooms = panel_json("/api/dash/rooms")
+    rooms = icon_panel_json("/api/dash/rooms")
     for row in ((rooms or {}).get("rows") or []) if isinstance(rooms, dict) else []:
-        if isinstance(row, dict) and row.get("merged") and row.get("cid"):
+        if isinstance(row, dict) and _mergetruth.tags_merged(row) and row.get("cid"):
             merged.add(str(row["cid"])[:8])
     return by_cid, by_task, merged
 
 
-def state_of(cid, states):
+def icon_state_of(cid, states):
     """The panel's state word for the room `cid` (a binding's conversation), or None: its own row, else its task's, else merged."""
     by_cid, by_task, merged = states
     got = by_cid.get(str(cid)[:8])
@@ -131,7 +132,7 @@ def state_of(cid, states):
     return got
 
 
-def targets(live_ids, keep):
+def icon_targets(live_ids, keep):
     """`[(key, chat, thread, cid)]`: the topics the rig made for a LIVE room (`topicgc.orphans`' own filter, inverted)."""
     out = []
     for key, binding in _records.binding_rows():
@@ -140,67 +141,67 @@ def targets(live_ids, keep):
         pair = _gc._pair_of({"chat": chat, "thread": thread})
         if not cid or not pair or pair[1] == _gc.GENERAL or not str(chat).startswith("-") or not (binding or {}).get("topic_name"):
             continue
-        if pair in keep or _gc._norm(cid) not in live_ids:
+        if pair in keep or _gc._gc_norm(cid) not in live_ids:
             continue
         out.append((key, pair[0], pair[1], cid))
     return out
 
 
-def sweep(limit=PASS_LIMIT, now=None):
+def icon_sweep(limit=ICON_PASS_LIMIT, now=None):
     """One pass: `{"set": n, "same": n, "skipped": n, "limited": retry_after or 0}`. Nothing without the panel's states, the allowed set, or while Telegram is off."""
     done = {"set": 0, "same": 0, "skipped": 0, "limited": 0}
     if _notify.telegram_off():
         return done
-    states = room_states()
+    states = icon_room_states()
     allowed = allowed_icons(now)
     if states is None or not allowed:
         return done
     try:
-        live_ids = {_gc._norm(room.get("id")) for room in _canvas.conversations(None)}
+        live_ids = {_gc._gc_norm(room.get("id")) for room in _canvas.conversations(None)}
     except Exception as error:                                   # noqa: BLE001
         _common.log("topic-icons: the canvas list cannot be read, no pass: %s" % str(error)[:100])
         return done
-    store = _fs.read_status(store_path(), {}, dict)[0]
+    store = _fs.read_status(icon_store_path(), {}, dict)[0]
     before = dict(store)
     stamp = time.time() if now is None else now
-    for key, chat, thread, cid in targets(live_ids, _gc.protected_pairs()):
+    for key, chat, thread, cid in icon_targets(live_ids, _gc.protected_pairs()):
         if done["set"] >= limit:
             break
-        icon = icon_for(STATE_ICON.get(state_of(cid, states)), allowed)
+        icon = icon_for(STATE_ICON.get(icon_state_of(cid, states)), allowed)
         if icon is None:
             done["skipped"] += 1                                 # no state, or no emoji of it in the set: the topic keeps its icon
             continue
-        if (store.get(key) or {}).get("icon") == icon or stamp - _FAILED.get(key, 0) < RETRY_GAP:
+        if (store.get(key) or {}).get("icon") == icon or stamp - _ICON_FAILED.get(key, 0) < ICON_RETRY_GAP:
             done["same"] += 1
             continue
         answer = _transport.tg("editForumTopic", quiet=("TOPIC_NOT_MODIFIED", "not modified"), chat_id=chat, thread=thread, icon_custom_emoji_id=icon)
         text = str(answer.get("description") or "")
         if answer.get("error_code") == 429:
-            done["limited"] = _gc._retry_after(answer)
+            done["limited"] = _gc._gc_retry_after(answer)
             break
         if answer.get("ok") or "not modified" in text.lower():
             store[key] = {"icon": icon, "at": stamp}
             done["set"] += 1
             continue
-        _FAILED[key] = stamp
+        _ICON_FAILED[key] = stamp
         if _notify.DEAD_TOPIC.search(text):
             store.pop(key, None)
         _common.log("topic-icons: %s:%s refused: %s" % (chat, thread, text[:100]))
     if store != before:
-        _fs.update_json(store_path(), lambda current: (current.clear(), current.update(store)) and None, default={}, want=dict)
+        _fs.update_json(icon_store_path(), lambda current: (current.clear(), current.update(store)) and None, default={}, want=dict)
     return done
 
 
-def tick():
-    """The bridge's slow tick (`poller.announce_orphans`): a pass every `SWEEP_GAP` seconds, later after a 429."""
+def icon_tick():
+    """The bridge's slow tick (`poller.announce_orphans`): a pass every `ICON_SWEEP_GAP` seconds, later after a 429."""
     now = time.time()
-    if now < _DUE[0]:
+    if now < _ICON_DUE[0]:
         return None
-    _DUE[0] = now + SWEEP_GAP
-    done = sweep()
+    _ICON_DUE[0] = now + ICON_SWEEP_GAP
+    done = icon_sweep()
     if done["limited"]:
-        _DUE[0] = now + done["limited"] + 1
+        _ICON_DUE[0] = now + done["limited"] + 1
     return done
 
 
-__all__ = ['ICONS', 'PASS_LIMIT', 'STATE_ICON', 'allowed_icons', 'icon_for', 'room_states', 'state_of', 'sweep', 'targets', 'tick']
+__all__ = ['ICONS', 'ICON_PASS_LIMIT', 'STATE_ICON', 'allowed_icons', 'icon_for', 'icon_room_states', 'icon_state_of', 'icon_sweep', 'icon_targets', 'icon_tick']

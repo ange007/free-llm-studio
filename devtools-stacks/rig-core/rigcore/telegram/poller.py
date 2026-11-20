@@ -170,14 +170,14 @@ def announce_orphans():
         _stall.reviewer_watch()
     except Exception as e:                                        # noqa: BLE001
         _common.log("рев'ю нагляд:", "прохід не вийшов: %s" % str(e)[:100])
-    # The topics of rooms the rig deleted (room-gc) or that were deleted earlier: bounded per pass, its own gap (`topicgc.tick`).
+    # The topics of rooms the rig deleted (room-gc) or that were deleted earlier: bounded per pass, its own gap (`topicgc.gc_tick`).
     try:
-        _topicgc.tick()
+        _topicgc.gc_tick()
     except Exception as e:                                        # noqa: BLE001
         _common.log("topic-gc: pass failed: %s" % str(e)[:100])
-    # The icon of each room's topic follows the room's state: only when it changes, bounded per pass (`topicicons.tick`).
+    # The icon of each room's topic follows the room's state: only when it changes, bounded per pass (`topicicons.icon_tick`).
     try:
-        _topicicons.tick()
+        _topicicons.icon_tick()
     except Exception as e:                                        # noqa: BLE001
         _common.log("topic-icons: pass failed: %s" % str(e)[:100])
     # The chats are taken where the rest of the bridge takes them: the env list plus those bound through /pair.

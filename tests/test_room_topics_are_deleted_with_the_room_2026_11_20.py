@@ -2,7 +2,7 @@
 
 `rigcore.telegram.topicgc` (the bridge's tick) deletes the topic the rig made for a room the canvas no longer has: `deleteForumTopic`, `closeForumTopic`
 when the bot lacks the right, the binding dropped either way; never the General topic, the rig or owner topic, a topic a live room still speaks in, a
-topic the rig did not make, or a room the canvas did not clearly answer a 404 for. A backlog of orphans is taken `PASS_LIMIT` at a time and a Telegram
+topic the rig did not make, or a room the canvas did not clearly answer a 404 for. A backlog of orphans is taken `GC_PASS_LIMIT` at a time and a Telegram
 429 ends the pass. `rooms.done_grace_hours` (6) is the silence of the `task_done` rule alone; the other rules keep `rooms.ended_grace_hours` (24).
 Tier 1, no network: Telegram and the canvas are replaced by what a test says.
 """
@@ -56,8 +56,8 @@ class World:
         self.cards, self.tasks, self.registry = {}, {}, {}
         self.dropped, self.forgotten = [], []
         self.tg = Tg()
-        gc._DUE[0] = 0.0
-        gc._FAILED.clear()
+        gc._GC_DUE[0] = 0.0
+        gc._GC_FAILED.clear()
         monkeypatch.setattr(gc._transport, "tg", lambda *a, **k: self.tg(*a, **k))
         monkeypatch.setattr(gc._notify, "telegram_off", lambda: False)
         monkeypatch.setattr(gc._notify, "rig_pair", lambda: RIG)
@@ -71,7 +71,7 @@ class World:
         monkeypatch.setattr(gc._registry, "grave_load", lambda snap=None: {})
         monkeypatch.setattr(gc._topics, "unbind", lambda chat, thread: self._unbind(chat, thread))
         monkeypatch.setattr(gc._records, "topic_forget", lambda chat, thread: self.forgotten.append((chat, thread)))
-        monkeypatch.setattr(gc, "log_path", lambda: str(tmp_path / "topic-gc.jsonl"))
+        monkeypatch.setattr(gc, "gc_log_path", lambda: str(tmp_path / "topic-gc.jsonl"))
 
     def _oh_get(self, endpoint, **params):
         cid = endpoint.rsplit("/", 1)[-1]
@@ -104,7 +104,7 @@ def world(tmp_path, monkeypatch):
 # ------------------------------------------------------------------------------------------------ the topic goes with its room
 def test_the_topic_of_a_deleted_room_is_deleted_unbound_forgotten_and_logged_once(world):
     world.bind(11, DEAD)
-    done = world.gc.sweep()
+    done = world.gc.gc_sweep()
     assert world.tg.calls == [("deleteForumTopic", CHAT, 11)]
     assert done["deleted"] == 1 and world.dropped == [(CHAT, 11)] and world.forgotten == [(CHAT, 11)] and "%s:11" % CHAT not in world.bindings
     rows = world.rows()
@@ -114,7 +114,7 @@ def test_the_topic_of_a_deleted_room_is_deleted_unbound_forgotten_and_logged_onc
 def test_a_bot_without_the_right_closes_the_topic_instead_and_the_binding_still_goes(world):
     world.tg.answers["deleteForumTopic"] = {"ok": False, "error_code": 400, "description": "Bad Request: not enough rights to delete the topic"}
     world.bind(11, DEAD)
-    done = world.gc.sweep()
+    done = world.gc.gc_sweep()
     assert world.tg.methods() == ["deleteForumTopic", "closeForumTopic"]
     assert done["closed"] == 1 and done["deleted"] == 0 and world.dropped == [(CHAT, 11)] and world.rows()[0]["result"] == "closed"
 
@@ -123,15 +123,15 @@ def test_a_topic_that_can_be_neither_deleted_nor_closed_keeps_its_binding_and_is
     refuse = {"ok": False, "error_code": 400, "description": "Bad Request: not enough rights"}
     world.tg.answers.update(deleteForumTopic=refuse, closeForumTopic=refuse)
     world.bind(11, DEAD)
-    assert world.gc.sweep()["failed"] == 1 and "%s:11" % CHAT in world.bindings and world.dropped == [] and world.rows() == []
+    assert world.gc.gc_sweep()["failed"] == 1 and "%s:11" % CHAT in world.bindings and world.dropped == [] and world.rows() == []
     world.tg.calls.clear()
-    assert world.gc.sweep()["failed"] == 0 and world.tg.calls == [], "the same topic is not asked of Telegram on every pass"
+    assert world.gc.gc_sweep()["failed"] == 0 and world.tg.calls == [], "the same topic is not asked of Telegram on every pass"
 
 
 def test_a_topic_telegram_no_longer_has_is_only_unbound(world):
     world.tg.answers["deleteForumTopic"] = {"ok": False, "error_code": 400, "description": "Bad Request: message thread not found"}
     world.bind(11, DEAD)
-    done = world.gc.sweep()
+    done = world.gc.gc_sweep()
     assert world.tg.methods() == ["deleteForumTopic"] and done["gone"] == 1 and world.dropped == [(CHAT, 11)] and world.rows()[0]["result"] == "gone"
 
 
@@ -153,7 +153,7 @@ def test_only_the_topic_of_the_deleted_room_goes_never_general_the_rig_owner_liv
     world.cards[LIVE] = {"chat": CHAT, "thread": 16, "name": ""}
     world.bind(17, DEAD, chat=424242)                                 # a private chat has no topics
     world.bind(18, "")                                                # bound to no conversation: not a room's topic
-    world.gc.sweep()
+    world.gc.gc_sweep()
     assert world.tg.calls == [("deleteForumTopic", CHAT, 11)], world.tg.calls
     assert sorted(world.bindings) == sorted("%s:%s" % (c, t) for c, t in [(CHAT, 1), RIG, OWNER, (CHAT, 12), (CHAT, 13), (CHAT, 14), (CHAT, 15), (CHAT, 16), (424242, 17), (CHAT, 18)])
 
@@ -161,7 +161,7 @@ def test_only_the_topic_of_the_deleted_room_goes_never_general_the_rig_owner_liv
 def test_a_room_the_canvas_did_not_clearly_call_gone_keeps_its_topic(world):
     world.unknown = {DEAD}                                            # a 503: the canvas is busy, that is not "deleted"
     world.bind(11, DEAD)
-    world.gc.sweep()
+    world.gc.gc_sweep()
     assert world.tg.calls == [] and "%s:11" % CHAT in world.bindings
 
 
@@ -171,22 +171,22 @@ def test_nothing_is_deleted_when_the_canvas_list_cannot_be_read(world, monkeypat
     def broken(limit=None):
         raise RuntimeError("canvas down")
     monkeypatch.setattr(world.gc._canvas, "conversations", broken)
-    assert world.gc.sweep()["deleted"] == 0 and world.tg.calls == [] and "%s:11" % CHAT in world.bindings
+    assert world.gc.gc_sweep()["deleted"] == 0 and world.tg.calls == [] and "%s:11" % CHAT in world.bindings
 
 
 def test_nothing_is_deleted_while_telegram_is_off(world, monkeypatch):
     world.bind(11, DEAD)
     monkeypatch.setattr(world.gc._notify, "telegram_off", lambda: True)
-    assert world.gc.sweep()["deleted"] == 0 and world.tg.calls == []
+    assert world.gc.gc_sweep()["deleted"] == 0 and world.tg.calls == []
 
 
 # ------------------------------------------------------------------------------------------------ the backlog, in steps
 def test_a_backlog_of_orphan_topics_is_taken_twenty_a_pass(world):
     for n in range(30):
         world.bind(100 + n, "gone%04d-aaaa-4000-8000-000000000000" % n)
-    first = world.gc.sweep()
-    assert first["deleted"] == 20 == world.gc.PASS_LIMIT and len(world.tg.calls) == 20 and len(world.bindings) == 10
-    second = world.gc.sweep()
+    first = world.gc.gc_sweep()
+    assert first["deleted"] == 20 == world.gc.GC_PASS_LIMIT and len(world.tg.calls) == 20 and len(world.bindings) == 10
+    second = world.gc.gc_sweep()
     assert second["deleted"] == 10 and len(world.bindings) == 0 and len(world.rows()) == 30
 
 
@@ -196,11 +196,11 @@ def test_a_429_ends_the_pass_keeps_that_topic_and_the_next_pass_waits_its_retry_
     for n in range(5):
         world.bind(100 + n, "gone%04d-aaaa-4000-8000-000000000000" % n)
     before = time.time()
-    done = world.gc.tick()
+    done = world.gc.gc_tick()
     assert done["deleted"] == 2 and done["limited"] == 120 and len(world.tg.calls) == 3 and len(world.bindings) == 3
-    assert world.gc._DUE[0] >= before + 121, "the next pass is after Telegram's retry_after"
+    assert world.gc._GC_DUE[0] >= before + 121, "the next pass is after Telegram's retry_after"
     world.tg.calls.clear()
-    assert world.gc.tick() is None and world.tg.calls == [], "a tick before then does nothing"
+    assert world.gc.gc_tick() is None and world.tg.calls == [], "a tick before then does nothing"
 
 
 # ------------------------------------------------------------------------------------------------ the done grace
@@ -301,7 +301,7 @@ def test_a_room_the_bridge_sees_gone_queues_its_own_topic_without_a_notice_and_t
     room.conversation_gone(DEAD)
     assert said == [12], "a hand-made topic still gets the old message, the rig's own topic gets none"
     assert list(graves) == ["%s:11" % CHAT] and world.bindings == {}
-    done = world.gc.sweep()
+    done = world.gc.gc_sweep()
     assert world.tg.calls == [("deleteForumTopic", CHAT, 11)] and done["deleted"] == 1 and graves == {}
     assert world.rows()[0]["thread"] == 11
 
@@ -311,5 +311,5 @@ def test_a_queued_topic_that_a_live_room_speaks_in_is_forgotten_not_deleted(worl
     world.cards[LIVE] = {"chat": CHAT, "thread": 14, "name": ""}
     monkeypatch.setattr(world.gc._registry, "grave_load", lambda snap=None: graves)
     monkeypatch.setattr(world.gc._registry, "grave_drop", lambda chat, thread, snap=None: graves.pop("%s:%s" % (chat, thread), None))
-    world.gc.sweep()
+    world.gc.gc_sweep()
     assert world.tg.calls == [] and "%s:14" % CHAT not in graves
