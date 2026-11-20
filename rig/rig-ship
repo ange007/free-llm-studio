@@ -2131,6 +2131,8 @@ def parse_args(argv):
     ap.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     ap.add_argument("--restart-units", action="store_true",
                     help="after the ship, restart each changed .service that is active with Type=simple (default: only say so)")
+    ap.add_argument("--no-key-refresh", action="store_true",
+                    help="do not refresh the gateway's client keys after a ship that changes core.pin (same: RIG_SHIP_KEY_REFRESH=0)")
     ap.add_argument("--allow-unmerged-core", action="store_true",
                     help="ship a core.pin whose commit is not on the core's origin/main (an integration pin), or when the core checkout is not here")
     ap.add_argument("--from-synced-tree", action="store_true",
@@ -2139,8 +2141,9 @@ def parse_args(argv):
 
 
 def main(argv):
-    global _CAPTURE
+    global _CAPTURE, SKIP_KEY_REFRESH
     args = parse_args(argv)
+    SKIP_KEY_REFRESH = bool(args.no_key_refresh)
     if os.name == "nt" or sys.platform in ("win32", "cygwin", "msys"):
         say("rig-ship: run it inside WSL (MSYS/Git Bash rewrites /usr/local/... paths in ssh arguments).")
         return 4
@@ -3396,6 +3399,138 @@ def spend_window_step(tr, apply):
     return "ok %s" % url
 
 
+# The gateway's client keys (`workstation`, one per machine, `devtools-opencode`, the paid client key) hold a list of the models they may call, written when
+# the key was issued. A new lane (a `<lane>-free` variant) is on no key until `workstation-key --refresh` rewrites that list - after the pin ship of 3468fed
+# three keys kept their old 54 models and OpenCode got 403 "key not allowed" on `code-free`. So a ship that changes core.pin, or the tool or the lane roles
+# it reads, refreshes every client key itself, on 104, and checks the result. `--refresh` also writes rpm 60 / 2 USD / 30d; the script puts back whatever
+# limits the key held before, so the step never changes a limit it did not set. A failure is a WARN line in the record, never a failed ship. Off:
+# `--no-key-refresh`, or RIG_SHIP_KEY_REFRESH=0 in the environment.
+CLIENT_KEY_FILES = ("core.pin", "core/litellm/workstation-key", "core/litellm/lane_roles.py")
+CLIENT_KEY_WHY = ("coding agents on a workstation", "a paid client")           # the `metadata.why` workstation-key writes on every key it issues
+SKIP_KEY_REFRESH = False                                                      # set by --no-key-refresh
+
+CLIENT_KEYS_SCRIPT = r'''
+import importlib.machinery, importlib.util, json, subprocess, sys, time, urllib.request
+loader = importlib.machinery.SourceFileLoader("wsk", %(tool)r)
+ws = importlib.util.module_from_spec(importlib.util.spec_from_loader("wsk", loader))
+loader.exec_module(ws)
+LIMITS = ("rpm_limit", "max_budget", "budget_duration")
+WHY = %(why)r
+def rows():
+    found = []
+    for page in range(1, 21):
+        listing, error = ws.call("/key/list?return_full_object=true&size=100&page=%%d" %% page)
+        if error:
+            raise SystemExit("RESULT WARN the key list could not be read: %%s" %% error)
+        part = listing.get("keys") if isinstance(listing, dict) else None
+        if not part:
+            break
+        found += [r for r in part if isinstance(r, dict) and r.get("key_alias")]
+    return found
+def is_client(r):
+    why = str((r.get("metadata") or {}).get("why") or "")
+    return r["key_alias"] == "workstation" or any(why.startswith(w) for w in WHY)
+before = [r for r in rows() if is_client(r)]
+if not before:
+    print("RESULT ok no client key exists")
+    raise SystemExit(0)
+paid_alias = ws.paid_variant_gate.client_alias() if ws.paid_variant_gate is not None else "client-paid"
+bad = 0
+done = []
+for r in before:
+    alias = r["key_alias"]
+    old = {k: r.get(k) for k in LIMITS}
+    paid = str((r.get("metadata") or {}).get("why") or "").startswith("a paid client")
+    argv = [sys.executable, %(tool)r, "--name", alias, "--refresh"]
+    if paid:
+        argv += ["--paid", "--budget", str(old["max_budget"] or 0), "--budget-duration", str(old["budget_duration"] or "30d")]
+    p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    after = ws.find(alias)[0] or {}
+    if p.returncode != 0 or not after:
+        bad += 1
+        print("KEY %%s FAILED exit %%d: %%s" %% (alias, p.returncode, (p.stdout.strip().splitlines() or [""])[-1][:150]))
+        continue
+    now = {k: after.get(k) for k in LIMITS}
+    fix = {k: v for k, v in old.items() if v is not None and now[k] != v}
+    state = "kept"
+    if fix:
+        fix["key"] = after.get("token")
+        _, error = ws.call("/key/update", fix, "POST")
+        state = "restored %%s" %% ",".join(sorted(k for k in fix if k != "key")) if not error else "RESTORE FAILED"
+        bad += 1 if error else 0
+        after = ws.find(alias)[0] or after
+    print("KEY %%s models %%d -> %%d | rpm %%s budget %%s/%%s | limits %%s" %% (
+        alias, len(r.get("models") or []), len(after.get("models") or []), after.get("rpm_limit"), after.get("max_budget"), after.get("budget_duration"), state))
+    done.append(after)
+# VERIFY: what a client sees. A key's secret is not kept, so a short-lived key with the first refreshed key's list answers /v1/models (never printed, deleted).
+free = [n for n in ws.lane_names() if n.endswith("-free")]
+if done and free:
+    tmp, error = ws.call("/key/generate", {"key_alias": "rig-ship-verify-%%d" %% time.time(), "models": done[0].get("models") or [], "duration": "2m", "rpm_limit": 5}, "POST")
+    if error or not isinstance(tmp, dict) or not tmp.get("key"):
+        bad += 1
+        print("VERIFY FAILED no probe key: %%s" %% error)
+    else:
+        try:
+            req = urllib.request.Request(ws.PROXY + "/v1/models", headers={"Authorization": "Bearer " + tmp["key"]})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                ids = {m.get("id") for m in json.load(resp).get("data") or []}
+            missing = [n for n in free if n not in ids]
+            bad += 1 if missing else 0
+            print("VERIFY /v1/models for `%%s`: %%d models, %%d of %%d -free lanes visible%%s" %% (
+                done[0].get("key_alias"), len(ids), len(free) - len(missing), len(free), " | MISSING " + ",".join(missing) if missing else ""))
+        except Exception as exc:
+            bad += 1
+            print("VERIFY FAILED %%s" %% str(exc)[:150])
+        finally:
+            ws.call("/key/delete", {"keys": [tmp["key"]]}, "POST")
+print("RESULT %%s" %% ("WARN %%d problem(s)" %% bad if bad else "ok"))
+'''
+
+
+def client_keys_reason(g, sha, base):
+    """Why this ship refreshes the client keys: 'core.pin changed' / 'core/litellm/workstation-key changed' ..., or '' (nothing it reads changed). A commit pair
+    git cannot compare is '' too: the step is a convenience, not a reason to stop."""
+    try:
+        if g.blob(base, "core.pin") != g.blob(sha, "core.pin"):
+            return "core.pin changed"
+        out = g.run("diff", "--name-only", "%s..%s" % (base, sha), "--", *CLIENT_KEY_FILES[1:], check=False).stdout.decode().split()
+    except (Exception, SystemExit):                               # noqa: BLE001
+        return ""
+    return "%s changed" % out[0] if out else ""
+
+
+def client_keys_step(tr, g, sha, base, apply=True):
+    """Refresh every client key on 104 after a core pin change -> "ok ...", "skipped <why>" or "WARN <why>" (never FAILED: a problem here does not fail
+    the ship, which is done and verified). Prints each key's model count before and after, and what a client sees at /v1/models; no key is printed."""
+    say("  gateway client keys (104):")
+    if SKIP_KEY_REFRESH or os.environ.get("RIG_SHIP_KEY_REFRESH", "").strip() in ("0", "off", "no", "false"):
+        say("    off (--no-key-refresh / RIG_SHIP_KEY_REFRESH=0): the keys are not refreshed")
+        return "skipped switched off"
+    why = client_keys_reason(g, sha, base)
+    if not why:
+        say("    core.pin, workstation-key and lane_roles did not change: nothing to refresh")
+        return "skipped nothing that grants models changed"
+    say("    %s: `workstation-key --refresh` for every client key, limits kept" % why)
+    if not apply:
+        return "ok"
+    script = "python3 - <<'RIGSHIP_KEYS_EOF'\n%s\nRIGSHIP_KEYS_EOF\n" % (CLIENT_KEYS_SCRIPT % {"tool": WORKSTATION_KEY, "why": CLIENT_KEY_WHY})
+    try:
+        rc, out = tr.run("104", script, timeout=600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        say("    LXC 104 did not answer: %s" % exc)
+        return "WARN LXC 104 did not answer: %s" % exc
+    lines = [ln.rstrip() for ln in out.splitlines() if ln.strip()]
+    for line in lines:
+        say("    " + line)
+    result = next((ln for ln in reversed(lines) if ln.startswith("RESULT ")), "")
+    if rc != 0 and not result:
+        return "WARN the refresh did not finish (exit %d); run `workstation-key --refresh` on 104" % rc
+    if result.startswith("RESULT ok"):
+        return "ok " + why
+    say("    the ship is done and verified; refresh by hand: `workstation-key --name <alias> --refresh` on 104")
+    return "WARN " + (result[len("RESULT WARN "):] if result.startswith("RESULT WARN") else result or "no result line")[:160]
+
+
 def record_with_stack_env(g, sha, base, tr):
     """record(), then - once CT 109's kit checkout is at the shipped commit - the stack env step as one more record step (`stack_env`)."""
     steps = record(g, sha, base, tr)
@@ -3409,6 +3544,7 @@ def record_with_stack_env(g, sha, base, tr):
     steps["opencode"] = opencode_step(tr, True)
     steps["baseline_follow"] = baseline_follow_step(tr)
     steps["spend_window"] = spend_window_step(tr, True)
+    steps["client_keys"] = client_keys_step(tr, g, sha, base)
     return steps
 
 

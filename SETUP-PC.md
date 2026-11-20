@@ -31,6 +31,10 @@ workstation-key --name laptop    # one key per machine, so one can be revoked wi
 workstation-key --refresh        # bring an issued key's model list up to date, secret unchanged
 ```
 
+A ship that changes `core.pin` (or the tool or the lane roles) runs `--refresh` for every client key itself (rig-ship's record step
+`client_keys`; `--no-key-refresh` or `RIG_SHIP_KEY_REFRESH=0` turns it off) and keeps each key's own limits, so new lanes reach the keys
+without you. By hand, as above, it is still the way for a key rig-ship does not know.
+
 `--refresh` is not a formality. The key on this workstation was issued before the `lane` alias existed, so
 it could not reach the one model name every launcher asks for:
 
