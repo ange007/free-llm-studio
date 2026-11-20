@@ -46,6 +46,7 @@ KEEP_DAYS = 400
 WINDOW = 86400
 PROJECTS_ROOT = rigconf.projects_root()      # the devtools guest's path to the projects (rig.conf PROJECTS_ROOT: on the hypervisor it names the guest's view)
 BURN = rigconf.bridge_dir("data", "run-snapshots", "room-burn.jsonl")
+TOPIC_LOG = rigconf.bridge_dir("data", "run-snapshots", "topic-gc.jsonl")      # one row per Telegram topic the bridge removed with its room (rigcore.telegram.topicgc)
 USAGE = "/etc/litellm/usage.json"
 ROOMS_URL = "http://127.0.0.1:8099/api/dash/rooms"
 INBOX_URL = "http://127.0.0.1:8099/api/inbox"          # what waits for the owner: `count` decisions, `gaveup` tasks the rig gave up on
@@ -88,6 +89,7 @@ def gather():
         "rooms": lambda: ct(PANEL_CT, "curl", "-s", "-m", "90", ROOMS_URL, timeout=120),
         "burn": lambda: ct(PANEL_CT, "cat", BURN),
         "deleted": lambda: ct(PANEL_CT, "sh", "-c", DELETED_SH),
+        "topics": lambda: ct(PANEL_CT, "cat", TOPIC_LOG),
         "stall": lambda: ct(GATEWAY_CT, "/usr/local/bin/llm-stats", "--stall", "24", timeout=300),
         "usage": lambda: ct(GATEWAY_CT, "cat", USAGE),
         "journal": lambda: ct(PANEL_CT, "journalctl", "-u", "rig-autodispatch", "--since", "-24h", "--no-pager",
@@ -150,6 +152,18 @@ def parse_burn(text, now):
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
     return empty
+
+
+def parse_topics(text, now):
+    """Telegram topics deleted with their room in the window, from the bridge's topic-gc ledger (a topic only closed, no right to delete, is not counted)."""
+    deleted = 0
+    for line in (text or "").splitlines():
+        try:
+            entry = json.loads(line)
+            deleted += entry.get("result") == "deleted" and float(entry["at"]) >= now - WINDOW
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return deleted
 
 
 STALL_ROW = re.compile(r"^\d{4}-\d\d-\d\dT\d\d\s+(\d+)\s+(\d+)\s+(?:no lines|[\d.]+%)\s+(\d+)\s+(\d+)\s")
@@ -241,6 +255,8 @@ def compute(raw, now, day):
         rooms["empty"] = parse_burn(raw["burn"], now)
     if rooms is not None and str(raw.get("deleted") or "").strip().isdigit():
         rooms["deleted"] = int(raw["deleted"].strip())                    # absent when the log could not be read: unknown, never zero
+    if rooms is not None and raw.get("topics") is not None:
+        rooms["topics"] = parse_topics(raw["topics"], now)              # absent when the ledger does not exist yet: unknown, never zero
     parsed = {"stall": parse_stall(raw.get("stall")), "dispatch": parse_dispatch(raw.get("journal"))}
     record = {
         "v": 1, "day": day, "at": int(now),
@@ -288,6 +304,8 @@ def summary(record):
             rooms["opened"], rooms["finished"], rooms["errored"], rooms["stuck"], _n(rooms.get("empty"))))
         if rooms.get("deleted") is not None:
             lines[-1] += ", прибрано (видалено) %d" % rooms["deleted"]
+        if rooms.get("topics") is not None:
+            lines[-1] += ", тем Telegram видалено %d" % rooms["topics"]
     gateway = record["gateway"]
     if gateway is not None:
         lines.append("Шлюз: відмов 429 для викликів %s (%d із %d), lane_wait здався %d разів" % (
@@ -395,7 +413,7 @@ def morning_lines(record, inbox):
         broke.append("lane_wait здався %d разів" % gateway["lane_gave_up"])
     lines.append("Збої: %s" % (", ".join(broke) if broke else ("немає" if rooms is not None else "немає даних")))
     if rooms is not None and rooms.get("deleted"):
-        lines.append("Прибрано завершених кімнат: %d" % rooms["deleted"])
+        lines.append("Прибрано завершених кімнат: %d%s" % (rooms["deleted"], (", тем Telegram: %d" % rooms["topics"]) if rooms.get("topics") else ""))
     if record.get("missing"):
         lines.append("Не прочиталось: " + ", ".join(record["missing"]))
     return lines

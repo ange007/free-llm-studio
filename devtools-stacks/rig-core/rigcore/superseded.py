@@ -221,7 +221,7 @@ def _reviewer_over(parent, by_short, held_of, done):
     return why
 
 
-def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
+def stale_candidates(rooms, goals, now, hours, done, recommended, owner, done_hours=None):
     """`[(room, rule, detail)]`: the rooms of `rooms` (canvas search items; `goals` is `{cid: goal record}`) a person will not
     come back to, over for `hours`, in a state that does no work (paused, idle, error, or finished without a merge). Four rules:
       ended       the rig itself ended it for good (`places.ended_by_rig`: the calls ceiling, the action budget or a repeat cut it, its ladder ended in
@@ -232,7 +232,10 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
                   `{task: cid}` as the panel's own task list names it), or the record says `superseded_by`;
       reviewer    a reviewer whose room is gone, merged, ended, superseded or on a finished task.
     Never: a room a person stopped by hand (`places.stopped_by_hand`), one whose short id is in `owner` (the panel's next_actor
-    is the owner: a question, a park, a merge to confirm), the recommended attempt of its task, or any room that works."""
+    is the owner: a question, a park, a merge to confirm), the recommended attempt of its task, or any room that works.
+    `hours` is the silence of every rule; `done_hours` (the setting `rooms.done_grace_hours`, shorter) is the silence of `task_done` alone - a room
+    whose task is finished has nothing left to wait for. None: `hours` for all."""
+    quiet, done_quiet = hours * 3600, (hours if done_hours is None else done_hours) * 3600
     newest = {}
     for room in rooms:
         key, created = _key(room), _epoch(room.get("created_at"))
@@ -256,47 +259,54 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
         if status == "finished" and _places.ended_reason(row, tags):
             continue                                              # a merged card that finished is how a card ends, not a stale room
         idle = _epoch(room.get("updated_at") or room.get("created_at"))
-        if idle is None or now - idle < hours * 3600:
+        if idle is None or now - idle < min(quiet, done_quiet):
             continue
+        age = now - idle
+
+        def due(rule, age=age):
+            return age >= (done_quiet if rule == "task_done" else quiet)
         parent = str(row.get("review_of") or tags.get("reviewof") or "")
         if parent:
             why = _reviewer_over(parent, by_short, held_of, done)
             newer = newest_review.get(_short(parent), (0, ""))
             if not why and newer[1] and newer[1] != cid and newer[0] > (_epoch(room.get("created_at")) or 0):
                 why = "a newer reviewer %s replaced it" % _short(newer[1])    # a hung reviewer is reaped and the next pass starts another
-            if why:
+            if why and due("reviewer"):
                 out.append((room, "reviewer", why))
             continue
         if _places.ended_by_rig(row):
-            out.append((room, "ended", str((row.get("ladder_state") or {}).get("rung") or "")))
+            if due("ended"):
+                out.append((room, "ended", str((row.get("ladder_state") or {}).get("rung") or "")))
             continue
         key = _key(room)
         gone = done(room) if key else ""
         why = _places.holds_nothing_why(row, tags, task_done=bool(gone))
         if why:
-            out.append((room, "task_done", "its task is already done (%s)" % gone if gone else why))
+            if due("task_done"):
+                out.append((room, "task_done", "its task is already done (%s)" % gone if gone else why))
             continue
         if not key:
             continue
         task = key[1]
         if _places.superseded_why(row):
-            out.append((room, "superseded", str(row["superseded_by"])[:8]))
+            if due("superseded"):
+                out.append((room, "superseded", str(row["superseded_by"])[:8]))
             continue
         pick, created = recommended.get(task), _epoch(room.get("created_at"))
         newer_created, newer = newest[key]
-        if pick and _short(pick) != _short(cid) and created is not None and newer != cid and newer_created > created:
+        if pick and _short(pick) != _short(cid) and created is not None and newer != cid and newer_created > created and due("superseded"):
             out.append((room, "superseded", _short(newer)))
     return out
 
 
-def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon, apply=False, live=None, kept=None, paused=None):
+def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon, apply=False, live=None, kept=None, paused=None, done_hours=None):
     """`(ended, skipped)`: lists of `(cid8, project, task, rule, detail)`; `skipped` are the rooms whose own tree holds
     uncommitted work. With `apply` each ended room first gets one card note saying why and naming the branch it leaves (`stale_sweep.<rule>`),
     then `abandon(cid)` - the panel's `abandon`: the room removed, its branch kept, its key revoked. Without it nothing is
     done and `ended` is what would be. `paused(project)`: the owner paused the project - its rooms are left alone unless their task is done
     (`task_done`: nothing is left to resume)."""
     ended, skipped = [], []
-    for room, rule, detail in stale_candidates(rooms, goals, now, hours, done, recommended, owner):
+    for room, rule, detail in stale_candidates(rooms, goals, now, hours, done, recommended, owner, done_hours=done_hours):
         tags, cid = room.get("tags") or {}, str(room["id"])
         item = (cid[:8], _project(room), str(tags.get("task") or ""), rule, detail)
         if paused and rule != "task_done" and paused(item[1]):
@@ -314,7 +324,7 @@ def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon
                     kept.append(item + (str(why),))
                 continue
             _records.card_record_outcome(cid, "stale_sweep", "abandoned",
-                                         _i18n.t("stale_sweep." + rule, detail=detail, hours="%g" % hours,
+                                         _i18n.t("stale_sweep." + rule, detail=detail, hours="%g" % (done_hours if rule == "task_done" and done_hours is not None else hours),
                                                  branch=branch_of(room, goals.get(cid))), "bridge")
         ended.append(item)
     return ended, skipped

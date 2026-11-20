@@ -29,6 +29,7 @@ import rigcore.telegram.ask as _ask
 import rigcore.telegram.callbacks as _callbacks
 import rigcore.telegram.commands as _commands
 import rigcore.telegram.media as _media
+import rigcore.telegram.topicgc as _topicgc
 import rigcore.telegram.transport as _transport
 
 
@@ -168,6 +169,11 @@ def announce_orphans():
         _stall.reviewer_watch()
     except Exception as e:                                        # noqa: BLE001
         _common.log("рев'ю нагляд:", "прохід не вийшов: %s" % str(e)[:100])
+    # The topics of rooms the rig deleted (room-gc) or that were deleted earlier: bounded per pass, its own gap (`topicgc.tick`).
+    try:
+        _topicgc.tick()
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("topic-gc: pass failed: %s" % str(e)[:100])
     # The chats are taken where the rest of the bridge takes them: the env list plus those bound through /pair.
     # In this deployment the env one is empty, so a check against ALLOWED silently disabled the whole announcement.
     chats = _notify.allowed_chats() or set()

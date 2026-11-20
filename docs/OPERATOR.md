@@ -1617,7 +1617,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   conversation, its key and its tree go, the BRANCH stays; never a branch). Ended is what the existing rules say, no second definition:
   a superseded attempt (`rigcore.superseded`), a reviewer whose room is over or replaced (`places.subject_over_why`, `places.ended_reason`), a
   room whose task is done or merged, an unexplained pause nobody resumed (`rigcore.unexplained`). The grace is the registry value
-  `rooms.ended_grace_hours` (24): silence before the room goes. The passes are live by default; the registry rows `rooms.stale_sweep_live` and
+  `rooms.ended_grace_hours` (24): silence before the room goes; a room whose task is done or merged (rule `task_done`) goes after the shorter
+  `rooms.done_grace_hours` (6; owner, 2026-11-20), every other category keeps the 24. The passes are live by default; the registry rows `rooms.stale_sweep_live` and
   `rooms.pause_sweep_live` turn each back to "only list" (they replace `STALE_SWEEP_DRY_RUN`, `PAUSE_SWEEP_DRY_RUN` and `STALE_SWEEP_HOURS` in
   `rig.conf`).
 - The tree decides what happens first (`treekeep.tree_reading`): clean (only untracked files the hygiene junk list `HYGIENE_JUNK_DEFAULT` says are
@@ -1629,14 +1630,24 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   panel says is the owner's turn, the recommended attempt, a room of a paused project (unless its task is done), a room whose work could not
   be saved, a room the panel refuses (`code: working` - a room is working on its task; it is tried again next pass).
 - Quiet: each delete is one `room delete <cid> -> 200 why=room-gc ...` line in the panel's actions log (and `room-gc: deleted` in the journal).
-  No Telegram: the daily summary (`rig-health-daily`, «Кімнати: ... прибрано (видалено) N», and a morning line when N > 0) carries the count.
+  No Telegram notice: the daily summary (`rig-health-daily`, «Кімнати: ... прибрано (видалено) N, тем Telegram видалено M», and a morning line when N > 0) carries the counts.
+- Telegram topics (owner, 2026-11-20): the topic of a deleted room is deleted too, by the bridge, not by `room-superseded-close` (the bindings, the bot token and the
+  one writer of `state.json` are the bridge's): `rigcore.telegram.topicgc.tick`, on the bridge's slow tick (`announce_orphans`), every 10 minutes. A binding whose conversation
+  the canvas no longer lists AND answers a clean 404 for is an orphan: its topic gets `deleteForumTopic` (the bot lacks the right: `closeForumTopic`; a topic Telegram no longer
+  has: only the binding goes), then the binding (tombstoned), the task registry entry and the cards naming it are dropped. This one rule covers a room deleted a minute ago and the
+  backlog of earlier ones: at most `PASS_LIMIT` (20) topics per pass, so a backlog does not meet Telegram's rate limit, and a 429 ends the pass and the next one waits its
+  `retry_after`. Only a topic the rig made for the room is touched: its binding has a conversation and the `topic_name` label of `create_topic`/`rename_topic`, in a group chat, not
+  General. Never: the rig topic, the owner's `notify_chat` topic, a topic any live room (a reviewer too) speaks in through its binding, its card or its TASK's registry topic (one
+  topic per task: a deleted attempt does not take its heir's topic), a conversation the canvas still lists or could not answer a 404 for (a canvas outage deletes nothing). Quiet: one
+  row per topic in `/data/run-snapshots/topic-gc.jsonl` (the bridge's actions log: `{at, chat, thread, cid, result: deleted|closed|gone, why: room-gc}`) and one bridge log line; no
+  notice. `rig-health-daily` counts the `deleted` rows of the day. Tests: `tests/test_room_topics_are_deleted_with_the_room_2026_11_20.py`.
 - Why: 2026-10-26 the operator deleted 40 of 100 rooms by hand (31 reviewers stalled on a hung route, 9 older attempts); the old passes marked
   only, skipped every tree holding an untracked `node_modules`, and listed instead of acting (dry run). Task:
   `docs/TASKS/done/rig-room-2026-10-26-ended-rooms-are-deleted-not-just-marked.md`. Tests: `tests/test_ended_rooms_are_deleted_2026_10_26.py`.
 
 ### Stale rooms are ended by `room-superseded-close`
 - Rule: the hourly `room-superseded-close` ends a paused, idle, errored or unmerged-finished
-  room silent over `rooms.ended_grace_hours` (24) when its task is merged or in `done/`, a newer attempt replaced it (the
+  room silent over `rooms.done_grace_hours` (6) when its task is merged or in `done/`, over `rooms.ended_grace_hours` (24) when a newer attempt replaced it (the
   panel's recommended attempt stays), or it is a reviewer of a room that is over. Never: a room a person stopped by
   hand, one the panel says is the owner's turn, the recommended attempt, a room the
   canvas says is running now or paused while its heir is pending (listed as `kept`; see the previous section). What it does to the room is the

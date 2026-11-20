@@ -219,6 +219,8 @@
  "common.settings.rooms.decide_after.label": "Rejected rooms before rig decides",
  "common.settings.rooms.backup_keep_days.hint": "Work saved from the tree of a deleted room (a patch, untracked files, or a tar of a broken tree) is removed after this many days.",
  "common.settings.rooms.backup_keep_days.label": "Days saved room work is kept",
+ "common.settings.rooms.done_grace_hours.hint": "A room whose task is done or merged is deleted after standing this long (other ended rooms: the hours above). Its branch is kept and its Telegram topic is deleted with it.",
+ "common.settings.rooms.done_grace_hours.label": "Hours before a room of a finished task is deleted",
  "common.settings.rooms.ended_grace_hours.hint": "An ended room (a superseded attempt, a reviewer of a finished room, a stale room) is deleted after standing this long. Its branch is kept.",
  "common.settings.rooms.ended_grace_hours.label": "Hours before an ended room is deleted",
  "common.settings.rooms.pause_sweep_live.hint": "On: a room paused by an unknown caller is resumed, warned about and finally deleted. Off: the pass only lists what it would do.",

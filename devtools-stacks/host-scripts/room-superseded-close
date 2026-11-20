@@ -13,11 +13,13 @@ and each room a pass ends that the canvas still knows is said in one `tree-remov
 
 An ENDED room is DELETED (`end_room`, rig-room-2026-10-26: the panel's own `delete`, one door; the branch is kept). Ended is: a superseded
 attempt, a reviewer whose room is over, a stale room of any kind (task done), an unexplained pause nobody resumed. The stale pass ends them
-once they have been silent over the registry value `rooms.ended_grace_hours`. It only LISTS what it would delete while `rooms.stale_sweep_live`
+once they have been silent over the registry value `rooms.ended_grace_hours` (`rooms.done_grace_hours`, 6 h, for a room whose task is done or merged). It only LISTS what it would delete while `rooms.stale_sweep_live`
 is off (on by default). Before the delete the tree is read (`treekeep.tree_reading`; generated files - the rig's hygiene junk list - are not work):
 real uncommitted work is saved (a patch and the untracked files) and a broken worktree is tarred without `node_modules`, both under
 ROOM_BACKUP_DIR/<date>/<cid8> (names only in the journal; pruned after `rooms.backup_keep_days`), then the room goes. A room whose work could
 not be saved, or that the panel refuses to delete (a room is working on the task), is `kept`. A branch is never deleted.
+The Telegram topic of a deleted room is not touched here (the bindings are the bridge's): the bridge's own tick deletes the topic of every room the canvas
+no longer has, `rigcore.telegram.topicgc` (bounded per pass; the one line per topic is in the bridge's `topic-gc.jsonl`).
 
 The very last pass is for a room paused with no recorded reason and no successor (`rigcore.unexplained`): resumed once through the
 panel after 15 minutes (one info notice), warned about when it is paused again within the hour (the room stays paused), deleted after
@@ -312,8 +314,10 @@ def close_stale(apply):
     """Delete (`end_room`) the rooms nobody comes back to: task done, superseded, or a reviewer of a room that is over
     (`rigcore.superseded.stale_candidates`). The panel decides what is the owner's (`/api/now` next_actor) and which attempt
     is recommended (`/api/tasks`); either unreadable and nothing is ended - the never-touch rules cannot be checked.
-    The registry value `rooms.stale_sweep_live` off only lists; `rooms.ended_grace_hours` is the silence."""
+    The registry value `rooms.stale_sweep_live` off only lists; `rooms.ended_grace_hours` is the silence, `rooms.done_grace_hours` the shorter
+    one of a room whose task is done or merged."""
     hours = float(_settings.get("rooms.ended_grace_hours"))
+    done_hours = float(_settings.get("rooms.done_grace_hours"))
     dry = not _settings.get("rooms.stale_sweep_live")
     try:
         owner = {str(r.get("cid") or "")[:8] for r in panel_get("/api/now", token=True).get("rooms") or [] if r.get("next_actor") == "owner"}
@@ -326,8 +330,8 @@ def close_stale(apply):
     rooms, goals = canvas_rooms(), dict(_records.iter_goals())
     PASS.update(rooms=rooms, goals=goals)
     ended, skipped = _superseded.run_stale(rooms, goals, time.time(), hours, done, recommended, owner, no_dirt_skip, end_room,
-                                           apply=apply and not dry, live=live_keep, kept=kept, paused=paused)
-    print("%s %d stale room(s) silent over %g h%s" % ("deleted" if apply and not dry else "would delete (dry run)", len(ended), hours,
+                                           apply=apply and not dry, live=live_keep, kept=kept, paused=paused, done_hours=done_hours)
+    print("%s %d stale room(s) silent over %g h (%g h when the task is done)%s" % ("deleted" if apply and not dry else "would delete (dry run)", len(ended), hours, done_hours,
                                                       "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
     for cid8, project, task, rule, detail in ended:
         print("  %s  %s/%s  %s  (%s)" % (cid8, project, task, rule, detail))

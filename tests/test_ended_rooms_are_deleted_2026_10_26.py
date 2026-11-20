@@ -78,7 +78,7 @@ class Sweep:
         monkeypatch.setattr(module._records, "iter_goals", lambda: iter(list((goals or {}).items())))
         monkeypatch.setattr(module._records, "card_record_outcome", lambda cid, *a, **k: self.notes.append(cid))
         monkeypatch.setattr(module._records, "mark_abandoned", lambda cid, *a, **k: self.marked.append(cid) or True)
-        values = {"rooms.ended_grace_hours": 24, "rooms.stale_sweep_live": live, "rooms.pause_sweep_live": live, "rooms.backup_keep_days": 30}
+        values = {"rooms.ended_grace_hours": 24, "rooms.done_grace_hours": 6, "rooms.stale_sweep_live": live, "rooms.pause_sweep_live": live, "rooms.backup_keep_days": 30}
         monkeypatch.setattr(module._settings, "get", lambda key, project=None: values[key])
 
     def tree(self, cid, commit=True):

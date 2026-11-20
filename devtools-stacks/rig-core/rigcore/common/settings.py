@@ -148,6 +148,11 @@ SETTINGS = (
     Setting("rooms.ended_grace_hours", "int", 24, "operator", min=1, max=720,
             owner="rigcore.superseded.run_stale (room-superseded-close): how long an ended room stands before it is deleted",
             page={"section": "operator", "widget": "stepper"}),
+    # 2026-11-20 (owner): a room whose task is done or merged has nothing left to wait for and goes sooner than the other ended rooms; its Telegram topic
+    # is deleted with it (`rigcore.telegram.topicgc`).
+    Setting("rooms.done_grace_hours", "int", 6, "operator", min=1, max=720,
+            owner="rigcore.superseded.run_stale (room-superseded-close): how long a room whose task is done or merged stands before it is deleted",
+            page={"section": "operator", "widget": "stepper"}),
     Setting("updates.security_gateway_idle_only", "bool", True, "operator",
             owner="rig-update status: the idle rule in the security upgrade command it prints (--idle gateway when on)",
             page={"section": "operator"}),
