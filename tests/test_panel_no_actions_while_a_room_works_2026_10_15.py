@@ -85,7 +85,7 @@ def test_every_key_a_button_sends_is_in_the_table_and_looking_is_the_only_read()
     assert offered <= set(wk.PANEL_KEY_ACTION), offered - set(wk.PANEL_KEY_ACTION)
     assert {k for k in wk.PANEL_KEY_ACTION if wk.working_key_kind(k) == wk.KIND_READ} == {"open"}
     assert {k for k in wk.PANEL_KEY_ACTION if wk.working_key_kind(k) == wk.KIND_BRAKE} == {"stop", "abandon"}
-    assert {k for k in wk.PANEL_KEY_ACTION if wk.working_key_kind(k) == wk.KIND_ANSWER} == {"text", "allow", "refuse"}
+    assert {k for k in wk.PANEL_KEY_ACTION if wk.working_key_kind(k) == wk.KIND_ANSWER} == {"text", "allow", "refuse", "paid_yes", "paid_no"}
     assert wk.working_key_off("fix", True) == "working" and wk.working_key_off("fix", False) is None and wk.working_key_off("open", True) is None
 
 
@@ -264,3 +264,12 @@ def test_nothing_is_refused_when_no_room_works_or_the_canvas_cannot_say(live_ser
 def test_the_dash_rooms_rows_carry_working_for_the_pages():
     source = open(os.path.join(HERE, "..", "devtools-stacks", "rig-core", "rigcore", "panel", "dash_rooms.py"), encoding="utf-8").read()
     assert 'row["working"] = (row["project"], row["task"]) in busy' in source
+
+
+def test_the_paid_consent_buttons_are_answers_and_stay_on_while_a_room_works():
+    for action in ("paid_yes", "paid_no"):
+        assert wk.working_action_kind("/api/decide", action) == wk.KIND_ANSWER
+        assert wk.working_refusal("/api/decide", action, True) == ""
+        assert wk.working_key_off(action, True) is None
+    assert not [a for a in ("paid_yes", "paid_no") if a in {x for p, x in [(p, a) for p, acts in wk.ACTION_INVENTORY.items()
+                                                                          for a, k in acts.items() if k == wk.KIND_MUTATE]}]

@@ -326,6 +326,7 @@ def test_a_task_topic_of_the_registry_gets_the_icon_of_its_tasks_state(world):
     assert world.tg.edits() == [("editForumTopic", CHAT, 46653, "id-bang")]
     line = world.audit()[-1]
     assert (line["topic"], line["state"], line["source"], line["to"]) == ("%s:46653" % CHAT, "gaveup", "task row", "❗")
+    assert line["task"] == "vbb-8-s6" and "cid8" not in line
 
 
 def test_task_topics_leave_out_the_rig_topic_room_keys_a_task_not_in_now_and_general(world):

@@ -32,7 +32,8 @@ KIND_READ, KIND_ANSWER, KIND_BRAKE, KIND_LAND, KIND_MUTATE = "read", "answer", "
 
 ACTION_INVENTORY = {
     "/api/decide": dict({k: KIND_MUTATE for k in ("park", "overrule", "fix", "skip", "task", "minors", "reviewer", "preview",
-                                                  "automerge_stop", "revert", "buildfix", "mark_merged", "paid_yes", "paid_no")}, merge=KIND_LAND),
+                                                  "automerge_stop", "revert", "buildfix", "mark_merged")},
+                          merge=KIND_LAND, paid_yes=KIND_ANSWER, paid_no=KIND_ANSWER),   # the paid-consent card: the rig asked and waits for exactly this answer, so it is on while the room works
     "/api/dash/room": {"run": KIND_MUTATE, "continue": KIND_MUTATE, "requeue": KIND_MUTATE, "delete": KIND_MUTATE, "review": KIND_MUTATE,
                        "message": KIND_ANSWER,   # queued owner steering is allowed while its existing room works
                        "stop": KIND_BRAKE, "pause": KIND_BRAKE, "abandon": KIND_BRAKE, "admit": KIND_READ},

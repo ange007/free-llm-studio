@@ -156,11 +156,11 @@ def icon_task_state_of(task, states):
     return (got, "task row") if got is not None else (None, None)
 
 
-def icon_audit(key, cid, old, new, state, source, allowed, stamp):
-    """One line per icon change in `topic-icons-audit.jsonl` (rotated to `AUDIT_KEEP`); never raises."""
+def icon_audit(key, cid, old, new, state, source, allowed, stamp, kind="room"):
+    """One line per icon change in `topic-icons-audit.jsonl` (rotated to `AUDIT_KEEP`); never raises. A room row carries `cid8`, a task row `task` (the task name)."""
     names = {v: k for k, v in allowed.items()}
     try:
-        _fs.append_jsonl(audit_path(), {"at": stamp, "topic": key, "cid8": str(cid)[:8], "from": names.get(old, old), "to": names.get(new, new),
+        _fs.append_jsonl(audit_path(), {"at": stamp, "topic": key, ("cid8" if kind == "room" else "task"): str(cid)[:8] if kind == "room" else str(cid), "from": names.get(old, old), "to": names.get(new, new),
                                         "state": state, "source": source}, keep=AUDIT_KEEP)
     except Exception as error:                                   # noqa: BLE001
         _common.log("topic-icons: the audit line was not written: %s" % str(error)[:80])
@@ -248,7 +248,7 @@ def icon_sweep(limit=ICON_PASS_LIMIT, now=None):
             break
         if answer.get("ok") or "not modified" in text.lower():
             store[key] = {"icon": icon, "at": stamp, "state": state}
-            icon_audit(key, cid, entry.get("icon"), icon, state, source, allowed, stamp)
+            icon_audit(key, cid, entry.get("icon"), icon, state, source, allowed, stamp, kind)
             done["set"] += 1
             continue
         _ICON_FAILED[key] = stamp
