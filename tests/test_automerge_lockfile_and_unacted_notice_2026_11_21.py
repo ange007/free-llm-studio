@@ -34,7 +34,7 @@ def _diff(monkeypatch, names, setting=True):
 def test_the_diff_check_lets_the_lock_file_through_with_its_manifest(monkeypatch):
     _diff(monkeypatch, ["package.json", "package-lock.json", "eslint-suppressions.json"])
     ok, why = policy.automerge_diff_check(["components/p"], "task/x")
-    assert ok, why
+    assert ok, why        # the 11000 generated lines of the lock file do not count toward the runaway cap (5000)
 
 
 def test_the_diff_check_still_denies_a_lone_lock_file_a_migration_and_the_setting_off(monkeypatch):

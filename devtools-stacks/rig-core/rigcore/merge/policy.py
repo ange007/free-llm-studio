@@ -116,7 +116,7 @@ def automerge_diff_check(projects, branch, cid=None):
     changed", with no separate `merge-base` call needed.
     """
     files, lines, denied = 0, 0, []
-    touched = set()
+    touched, sizes = set(), {}
     for project in (projects or []):
         root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
         try:
@@ -136,10 +136,15 @@ def automerge_diff_check(projects, branch, cid=None):
             lines += added + removed
             path = "%s/%s" % (project, parts[2])
             touched.add(path)
+            sizes[path] = added + removed
             if AUTOMERGE_DENY_RE.search(path):
                 denied.append(path)
-    if denied and _lockfile_with_manifest_allowed():
-        denied = [path for path in denied if not lockfile_travels_with_manifest(path, touched)]
+    if _lockfile_with_manifest_allowed():
+        travelling = [path for path in touched if lockfile_travels_with_manifest(path, touched)]
+        denied = [path for path in denied if path not in travelling]
+        # a generated lock file is not the branch's own writing: its lines (vbb-10: 11013 of 11901) do not count toward the runaway cap
+        lines -= sum(sizes.get(path, 0) for path in travelling)
+        files -= len(travelling)
     if denied:
         return False, "торкнулась заборонених шляхів: %s" % ", ".join(denied[:4])
     file_cap, line_cap = automerge_runaway_cap(projects)
