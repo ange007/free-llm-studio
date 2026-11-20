@@ -545,8 +545,7 @@ def paid_consent_gate(cid, row, why, now=None):
     keyboard = {"inline_keyboard": [[{"text": _i18n.t("lanes.paid_consent_btn_yes"), "callback_data": "paidok:" + str(cid)[:8]},
                                      {"text": _i18n.t("lanes.paid_consent_btn_no"), "callback_data": "paidno:" + str(cid)[:8]}]]}
     try:
-        import rigcore.cards as _cards                           # at call time: the card layer sits above the ladder
-        _cards.send_card(cid, "paid_consent", text, keyboard, _records.row_projects(row or {}))
+        _hooks.request_card(cid, "paid_consent", text, keyboard, _records.row_projects(row or {}))       # the card layer sits above the ladder: through the hook
     except Exception as error:                                   # noqa: BLE001 - a question that cannot be asked is no consent
         _records.update_goal(cid, lambda fresh: fresh.update({CONSENT_KEY: {"answer": "none", "at": now, "why": "unsent: %s" % str(error)[:120]}}) or fresh)
         return "park", _i18n.t("lanes.paid_consent_unsent", error=str(error)[:120])
@@ -734,17 +733,15 @@ STUCK_SWITCH_KIND = "no_change"        # `model_switches[].kind` of a room moved
 
 def lane_families(rows, lanes, guard=None):
     """{lane: the model family that heads it}: the lane card guard.json publishes (`lanes.<lane>.served`, the model the planner saw serve it), else the
-    gateway's head deployment (`review.independence.lane_head`); named by `review.static.model_family` (the maker's name, so two providers of one model
+    gateway's head deployment (`laneroles.lane_head`); named by `laneroles.model_family` (the maker's name, so two providers of one model
     are one family). A lane neither names is left out: no family is no reason to prefer or avoid it."""
-    import rigcore.review.independence as _independence       # at call time: the review layer reads the lanes, not the other way round
-    import rigcore.review.static as _static
     cards = (guard or {}).get("lanes") if isinstance((guard or {}).get("lanes"), dict) else {}
     out = {}
     for lane in lanes or []:
         card = cards.get(lane) if isinstance(cards.get(lane), dict) else {}
-        model = str(card.get("served") or "") or _independence.lane_head(rows, lane)
+        model = str(card.get("served") or "") or _laneroles.lane_head(rows, lane)
         if model:
-            out[lane] = _static.model_family(model)
+            out[lane] = _laneroles.model_family(model)
     return out
 
 
@@ -825,8 +822,7 @@ def stuck_rung(cid, row, want_context=False, rows=None, info=None, guard=None):
 
 
 def _independence_guard():
-    import rigcore.review.independence as _independence       # at call time, as `lane_families`
-    return _independence.load_guard()
+    return _laneroles.read_doc()
 
 
 def note_stuck_switch(cid, row, was, to, why, ladder, written=False):

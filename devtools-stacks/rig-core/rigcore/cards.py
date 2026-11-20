@@ -9,6 +9,7 @@ from datetime import datetime
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.taskconflict as _taskconflict
 from rigcore import findings as _findings
@@ -392,5 +393,7 @@ VERDICT_HUMAN = {
     _findings.VERDICT_DIAGNOSIS: "не той діагноз",
     _findings.VERDICT_NONE: "без вердикту",
 }
+
+_hooks.set_card_sender(lambda *args, **kwargs: send_card(*args, **kwargs))        # `lanes.ask_paid_consent` (a lower layer) sends its card through `common.hooks.request_card`
 
 __all__ = ['CARD_TICK_SECONDS', 'VERDICT_HUMAN', '_CARD_BUSY', '_card_work', 'card_actions', 'card_facts', 'card_footer', 'card_merge_note', 'card_resolved', 'drive_cards', 'run_state_line', 'say_verdict', 'send_card']

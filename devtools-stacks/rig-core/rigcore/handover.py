@@ -879,7 +879,7 @@ def room_class(cid, row):
         try:
             depth = int(_lanes.task_cut_depth(row))
         except Exception:                                        # noqa: BLE001 - unread: the id's marks say it, nothing is stamped
-            return _actions.row_class(row)
+            return _actions.goal_row_class(row)
         if cid:
             _records.update_goal(cid, lambda fresh: fresh.update({_actions.DEPTH_KEY: depth}) or fresh, light=True)
     return _actions.class_of_depth(depth)

@@ -249,26 +249,9 @@ def review_floor(tiers, index, quantile=FLOOR_QUANTILE, published=None):
     return round(floor, 1), "derived: the %g quantile of overall on %d models the gateway serves" % (quantile, len(ordered))
 
 
-def _head_row(tiers, lane):
-    """The row of the deployment that heads `lane` (highest weight, first listed on a tie), or None when the gateway has
-    no such lane or marks it unavailable."""
-    best, best_w = None, None
-    for row in (tiers or []):
-        if str(row.get("alias") or "") != lane or str(row.get("state") or "ok").lower() not in ("ok", "slow", ""):
-            continue
-        try:
-            weight = float(row.get("weight")) if row.get("weight") is not None else 1.0
-        except (TypeError, ValueError):
-            weight = 1.0
-        if best_w is None or weight > best_w:
-            best, best_w = row, weight
-    return best
-
-
-def lane_head(tiers, lane):
-    """The model that heads `lane`, or "" when the gateway has no such lane or marks it unavailable."""
-    row = _head_row(tiers, lane)
-    return str(row.get("model") or "") if row else ""
+# The head of a lane is read by the lane layer too (`lanes.lane_families`), which may not import this one: the code lives in `common.laneroles`.
+_head_row = _laneroles.head_row
+lane_head = _laneroles.lane_head
 
 
 def _paid(tiers, lane):

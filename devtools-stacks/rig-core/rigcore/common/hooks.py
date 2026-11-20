@@ -296,6 +296,23 @@ def assessment_say(text):
         pass
 
 
+_card_sender = None
+
+
+def set_card_sender(fn):
+    """`rigcore.cards` registers its `send_card` at import: `lanes.ask_paid_consent` (a lower level) puts the owner's yes/no question on a card through
+    `request_card` below."""
+    global _card_sender
+    _card_sender = fn
+
+
+def request_card(*args, **kwargs):
+    """What the registered sender answers. Raises when nothing is registered (a caller that cannot send says so and does not pretend it asked)."""
+    if _card_sender is None:
+        raise RuntimeError("no card sender registered")
+    return _card_sender(*args, **kwargs)
+
+
 __all__ = ["set_assessment_host", "assessment_knob", "assessment_say", "set_task_sig_reader", "task_sig_read", "set_on_conversation_gone", "on_conversation_gone", "set_transport", "get_transport",
            "set_clean_round", "request_clean_round", "set_task_done", "task_done_why", "set_room_gate", "room_gate",
-           "set_before_resume", "before_resume", "set_task_file_reader", "has_task_file_reader", "task_file_read"]
+           "set_before_resume", "before_resume", "set_card_sender", "request_card", "set_task_file_reader", "has_task_file_reader", "task_file_read"]

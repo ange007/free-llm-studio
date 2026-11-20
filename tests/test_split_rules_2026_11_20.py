@@ -1,7 +1,7 @@
 """Owner, 2026-11-20: the task-splitting and budget rules after the independent review of the split rules (14 days to 2026-11-20).
 
 1. The action budget, the commit guard's no-change limit and the test-stretch nudge are read from the merged rooms of the room's own CLASS - a whole
-   task, a first-level stage, a deeper stage (`actionbudget.row_class`, `handover.room_class`) - each at its ceiling while its class has fewer than
+   task, a first-level stage, a deeper stage (`actionbudget.goal_row_class`, `handover.room_class`) - each at its ceiling while its class has fewer than
    `ACTION_BUDGET_MIN_ROOMS`; `lifecycle.budget_by_class` off pools them as before.
 2. One cut (`lifecycle.cut_depth_max`, default 1): a first-level stage whose ladder ends parks, it is not cut again and it re-cuts no parent; a stage is
    never large for the source files its text names (`tasks.stage_skips_file_count`).
@@ -44,11 +44,11 @@ def _with_settings(monkeypatch, **values):
 # ------------------------------------------------------------------------------------------------------------- 1. per-class samples
 def test_a_room_class_is_its_stamped_depth_else_the_marks_of_its_id():
     assert [A.class_of_depth(d) for d in (0, 1, 2, 3)] == ["whole", "stage", "deeper", "deeper"]
-    assert A.row_class({"task": "t-7-fix"}) == "whole"
-    assert A.row_class({"task": "t-7-fix-s2-panel"}) == "stage"
-    assert A.row_class({"task": "t-7-fix-s2-panel-s1-css"}) == "deeper"
-    assert A.row_class({"task": "t-7-fix-s2-panel-s1-css", A.DEPTH_KEY: 1}) == "stage", "the stamp (the files' parent chain) wins over the id"
-    assert A.row_class({"task": "t-7-fix", A.DEPTH_KEY: True}) == "whole", "a bool is no depth"
+    assert A.goal_row_class({"task": "t-7-fix"}) == "whole"
+    assert A.goal_row_class({"task": "t-7-fix-s2-panel"}) == "stage"
+    assert A.goal_row_class({"task": "t-7-fix-s2-panel-s1-css"}) == "deeper"
+    assert A.goal_row_class({"task": "t-7-fix-s2-panel-s1-css", A.DEPTH_KEY: 1}) == "stage", "the stamp (the files' parent chain) wins over the id"
+    assert A.goal_row_class({"task": "t-7-fix", A.DEPTH_KEY: True}) == "whole", "a bool is no depth"
 
 
 def test_samples_keep_only_the_rooms_of_the_class_asked_for():
@@ -250,7 +250,7 @@ def test_a_fair_partition_is_split_ok_and_an_entangled_one_would_keep_whole():
     no_red = [STAGES[0], STAGES[1], dict(STAGES[2], check="npx vitest run src/old.test.ts", new_files=[])]
     got = S.partition_stats(no_red)
     assert got["red_on_base"] == 2 and got["would_keep_whole"] and "1 of 3 stages have no check red on the base" in got["why"]
-    assert S.red_on_base(dict(STAGES[2], check="npx vitest run src/old.test.ts", new_files=[], check_expect="red"))
+    assert S.stage_red_on_base(dict(STAGES[2], check="npx vitest run src/old.test.ts", new_files=[], check_expect="red"))
 
 
 def test_the_plan_record_carries_the_shadow_rule_and_the_log_line_says_it(monkeypatch):

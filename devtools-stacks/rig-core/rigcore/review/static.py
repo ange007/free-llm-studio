@@ -130,16 +130,7 @@ def diff_smells(projects, branch):
     return found
 
 
-def model_family(model_str):
-    """A loose family name for a model string - `openrouter/deepseek/deepseek-chat-v3.1:free` and
-    `nvidia_nim/deepseek-ai/deepseek-v4.1-flash` should both read as "deepseek"; the provider
-    directory and the version/size tail are noise for "is this the same maker's model as the
-    implementer's". Takes the last path segment, drops the `:free` suffix and anything from the
-    first digit or `-`/`_` boundary before one, and lowercases what is left.
-    """
-    tail = str(model_str or "").split("/")[-1].split(":")[0]
-    match = re.match(r"[a-zA-Z]+", tail)
-    return (match.group(0) if match else tail).lower()
+model_family = _laneroles.model_family       # the lane layer reads it too and may not import this one: the code lives in `common.laneroles`
 
 
 def lane_model_family(lane, tiers=None):

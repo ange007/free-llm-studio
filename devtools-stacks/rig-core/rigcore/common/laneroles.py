@@ -15,6 +15,7 @@ here equal to the pinned core's `lane_roles.POOLS` (tests/test_one_place_rules_2
 """
 import json
 import os
+import re
 
 # ------------------------------------------------------------------------------------------- single lanes, named by their role
 STRONG = "strong"                 # the escalation rung above a task's own lane
@@ -141,5 +142,39 @@ def lanes(role, doc=None):
     return picked or fallback
 
 
+def head_row(tiers, lane):
+    """The row of the deployment that heads `lane` (highest weight, first listed on a tie), or None when the gateway has
+    no such lane or marks it unavailable."""
+    best, best_w = None, None
+    for row in (tiers or []):
+        if str(row.get("alias") or "") != lane or str(row.get("state") or "ok").lower() not in ("ok", "slow", ""):
+            continue
+        try:
+            weight = float(row.get("weight")) if row.get("weight") is not None else 1.0
+        except (TypeError, ValueError):
+            weight = 1.0
+        if best_w is None or weight > best_w:
+            best, best_w = row, weight
+    return best
+
+
+def lane_head(tiers, lane):
+    """The model that heads `lane`, or "" when the gateway has no such lane or marks it unavailable."""
+    row = head_row(tiers, lane)
+    return str(row.get("model") or "") if row else ""
+
+
+def model_family(model_str):
+    """A loose family name for a model string - `openrouter/deepseek/deepseek-chat-v3.1:free` and
+    `nvidia_nim/deepseek-ai/deepseek-v4.1-flash` should both read as "deepseek"; the provider
+    directory and the version/size tail are noise for "is this the same maker's model as the
+    implementer's". Takes the last path segment, drops the `:free` suffix and anything from the
+    first digit or `-`/`_` boundary before one, and lowercases what is left.
+    """
+    tail = str(model_str or "").split("/")[-1].split(":")[0]
+    match = re.match(r"[a-zA-Z]+", tail)
+    return (match.group(0) if match else tail).lower()
+
+
 __all__ = ["DEFAULT_WORK", "FALLBACK", "KEY", "LAST_CHANCE", "LEAD", "LEGACY_STRONG", "PAID", "PUBLISHED", "RESOLVER", "REVIEW_STATIC",
-           "STRONG", "POOL_OF", "SINGLE_POOL", "default_paths", "pool_head", "doc_paths", "lanes", "not_routable", "read_doc", "published", "published_pools"]
+           "STRONG", "POOL_OF", "SINGLE_POOL", "default_paths", "pool_head", "doc_paths", "lanes", "not_routable", "read_doc", "head_row", "lane_head", "model_family", "published", "published_pools"]

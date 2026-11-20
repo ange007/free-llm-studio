@@ -48,7 +48,7 @@ def class_of_depth(depth):
     return CLASS_WHOLE if depth <= 0 else CLASS_STAGE if depth == 1 else CLASS_DEEPER
 
 
-def row_class(row):
+def goal_row_class(row):
     """The class of a goal record: its `DEPTH_KEY` stamp when it has one, else the `-s<N>` marks of its task id (`ladder.cut_depth` with no reader)."""
     row = row if isinstance(row, dict) else {}
     depth = row.get(DEPTH_KEY)
@@ -108,7 +108,7 @@ def unstamped(goals, now, days, key=KEY):
 def samples(goals, now, days, key=KEY, cls=None):
     """The `key` stamp (the actions, or another count of the same shape: `common.teststretch.KEY`) of each merged room created in the last `days` days that was
     not heir-assisted. `goals` is `(cid, row)` pairs; a reviewer's room (`review_of`) is not a task room, and a room with no stamp or a zero count says nothing.
-    `cls` (one of `CLASSES`) keeps only the rooms of that class (`row_class`); None pools them all."""
+    `cls` (one of `CLASSES`) keeps only the rooms of that class (`goal_row_class`); None pools them all."""
     goals = [(str(cid), row) for cid, row in goals if isinstance(row, dict)]
     inherited = {str(row.get("inherit_of")) for _cid, row in goals if row.get("inherit_of")}
     since = float(now) - float(days) * 86400.0
@@ -116,7 +116,7 @@ def samples(goals, now, days, key=KEY, cls=None):
     for cid, row in goals:
         if row.get("review_of") or row.get("inherit_of") or cid in inherited or not _mergetruth.is_merged(row):
             continue
-        if cls and row_class(row) != cls:
+        if cls and goal_row_class(row) != cls:
             continue
         actions = row.get(key)
         if isinstance(actions, int) and not isinstance(actions, bool) and actions > 0 and _goal_created_epoch(row.get("created")) >= since:
