@@ -435,6 +435,11 @@ SETTINGS = (
     Setting("lifecycle.stage_paid_needs_consent", "bool", True, "operator", reload="read",
             owner="rigcore.common.ladder.consent_needed (money_rung; lanes.rotate_worker, lanes.paid_consent_gate, lanes.stuck_rung)",
             page={"section": "operator"}),
+    # 2026-11-21 (owner): vbb-8 s6-s1 ran three rooms in a row that changed no file, pie-js-87 s4 was re-parked at 206 actions of 187. After this many rooms in a row that
+    # changed no file or were cut by a budget with no green run, no room opens the same way: a task that can be cut is cut again with what each room tried, any other
+    # is the owner's with a summary and a narrower brief to write. 0: off.
+    Setting("lifecycle.dead_rooms_after", "int", 2, "operator", min=2, max=5, also=(0,), reload="tick",
+            owner="rigcore.common.attempts.decide_attempts (parked.attempt_decision: the dispatcher, the ladder's end, the panel's attempt lane)", page={"section": "operator"}),
     Setting("lifecycle.cut_depth_max", "int", 1, "operator", min=1, max=2, reload="tick",
             owner="rigcore.common.ladder.cuttable (end_rung, money_rung: handover._end_burned, lanes.rotate_worker, parked.cut_state, split.run_split)",
             page={"section": "operator"}),

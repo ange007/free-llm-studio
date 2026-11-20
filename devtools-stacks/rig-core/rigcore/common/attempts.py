@@ -38,6 +38,8 @@ SAME_SHARE = 0.5             # ...or this share of all the words either uses (Ja
 MINOR = ("minor", "nit", "info", "style")
 CONTINUE, ESCALATE, SPLIT, PARK = "continue", "escalate", "split", "park"
 SAME_END = "same_end"        # `decision["rule"]` of the loop guard: two rooms ended on one head with one failing run
+DEAD_ROOMS = "dead_rooms"    # `decision["rule"]` of the dead-room guard: the newest `dead_after()` rooms ended with no file changed or cut by a budget with no green run
+DEAD_AFTER = 2               # dead rooms in a row before no third one is opened the same way (setting `lifecycle.dead_rooms_after`; 0 = off)
 RANK_WORK, RANK_STRONG, RANK_MONEY = 0, 1, 2
 _WORD = re.compile(r"[a-z0-9_]+")
 STOPWORDS = frozenset("the and for with that this from not are was were but has have its into when then than they them their there which what "
@@ -52,6 +54,16 @@ def decide_after():
         return max(2, int(_settings.get("rooms.decide_after")))
     except Exception:                                         # noqa: BLE001
         return DECIDE_AFTER
+
+
+def dead_after():
+    """The setting `lifecycle.dead_rooms_after` (owner, 2026-11-21: vbb-8 s6-s1 had three no-change rooms in a row, pie-js-87 s4 was re-parked at 206 actions of 187),
+    else the default; 0 switches the guard off."""
+    try:
+        import rigcore.common.settings as _settings          # at call time: a setting that cannot be read is the default
+        return max(0, int(_settings.get("lifecycle.dead_rooms_after")))
+    except Exception:                                         # noqa: BLE001
+        return DEAD_AFTER
 
 
 def backstop(after=None):
@@ -100,6 +112,25 @@ def cut_short(row):
     return bool((row or {}).get("ceiling_cut") or (row or {}).get(_ladder.STEPS_OUT_KEY))
 
 
+def dead_end(row):
+    """`""` or the sentence of how a room died, for a room that ended with NO file changed (`action_budget_cut` `no_change`, or a cut with no first
+    change and no checkpoint) or was cut by a budget (the action budget, the calls ceiling, the step limit) with no green run of its own head. Such a room
+    leaves nothing a next room of the same brief can build on. A room whose own check is green is not one (it goes to review and merge)."""
+    row = row or {}
+    cut = row.get("action_budget_cut") if isinstance(row.get("action_budget_cut"), dict) else {}
+    steps = int(cut.get("steps") or row.get("actions") or 0)
+    budget = int(cut.get("budget") or 0)
+    green = row.get("check_green") is True or (not row.get("check_cmd") and row.get("test_green") is True)
+    changed = bool(row.get("first_change_at_call") or row.get("checkpoint_heads") or row.get("left_work_heads"))
+    if green:
+        return ""
+    if cut.get("no_change") or (cut and not changed):
+        return _i18n.t("common.attempts.dead_no_change", steps=steps)
+    if cut or row.get("ceiling_cut") or row.get(_ladder.STEPS_OUT_KEY):
+        return _i18n.t("common.attempts.dead_cut", steps=steps, budget=budget or "?", first=row.get("first_change_at_call") or "-")
+    return ""
+
+
 def worked(row, own_review=False):
     """True when the room did something on the task (a real attempt): its own review, a recorded outcome, work the bridge checkpointed or found
     left in the tree, a fix round, a test run of its head, or a cut short by the calls ceiling or the step limit. A room that was made and removed leaves none of these."""
@@ -145,7 +176,7 @@ def facts(row, own_rounds=None, own_review=False):
         found.append(item)
     lanes = lanes_run(row)
     return {"cid": str((row or {}).get("_cid") or "")[:8], "findings": found, "lanes": lanes,
-            "rank": max([lane_rank(l) for l in lanes] or [RANK_WORK]), "end": end_state(row)}
+            "rank": max([lane_rank(l) for l in lanes] or [RANK_WORK]), "end": end_state(row), "dead": dead_end(row)}
 
 
 _TIMES = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|m|min)\b")
@@ -227,6 +258,11 @@ def _finding_brief(finding, size=90):
     return "%s: %s" % (where, finding.get("what", "")[:size])
 
 
+def dead_summary(rooms):
+    """What each dead room tried and where it stopped, one line per room (`facts` with `dead`): the owner's card and the splitter's brief read it."""
+    return "; ".join("%s on %s: %s" % (f.get("cid") or "?", ", ".join(f.get("lanes") or []) or "?", f.get("dead") or "?") for f in rooms)
+
+
 def _attempt_answer(action, why="", lane="", findings=(), rule=""):
     return {"action": action, "why": why[:400], "lane": lane, "findings": list(findings), "rule": rule}
 
@@ -247,6 +283,16 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
         # the loop guard: two rooms ended on one head with one failing run - another room on the same rung would end there too. One rung up, at once.
         return _attempt_answer(ESCALATE, _i18n.t("common.attempts.same_end", head=stuck["head"][:12], red=stuck["red"][:100], rooms=", ".join(stuck["rooms"]), lane=strong),
                                strong, failed[-1]["findings"], SAME_END)
+    stop = dead_after()
+    if stop and n >= stop and all(f.get("dead") for f in failed[-stop:]):
+        # the dead-room guard (owner, 2026-11-21): the newest `stop` rooms changed no file or were cut by a budget with no green run - a room on the same brief
+        # would end the same way. A task that can be cut is cut again with what each room tried; one that cannot is the owner's, with the same summary and a
+        # narrower brief to write. Never a third room the same way.
+        tail = failed[-stop:]
+        said = dead_summary(tail)
+        if can_cut() if callable(can_cut) else can_cut:
+            return _attempt_answer(SPLIT, _i18n.t("common.attempts.split_dead", n=len(tail), summary=said), "", failed[-1]["findings"], DEAD_ROOMS)
+        return _attempt_answer(PARK, _i18n.t("common.attempts.park_dead", n=len(tail), summary=said), "", failed[-1]["findings"], DEAD_ROOMS)
     if n < after:
         return _attempt_answer(CONTINUE)
     again = repeated(failed)
@@ -277,5 +323,5 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
     return _attempt_answer(CONTINUE, _i18n.t("common.attempts.again", n=n, lane=lift or "its own"), lift, failed[-1]["findings"])
 
 
-__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "cut_short", "decide_after", "decide_attempts", "SAME_END", "end_state", "same_end",
+__all__ = ["DEAD_AFTER", "DEAD_ROOMS", "dead_after", "dead_end", "dead_summary", "CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "cut_short", "decide_after", "decide_attempts", "SAME_END", "end_state", "same_end",
            "facts", "lane_rank", "lanes_run", "repeated", "same_issue", "spread", "worked"]
