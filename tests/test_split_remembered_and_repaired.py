@@ -6,9 +6,18 @@ Tier 1: real git repositories in tmp_path and a fake model, no network. Source: 
 """
 import copy
 
+import pytest
+
 import conftest
 from rigcore.panel import holds
 from test_task_split import BIG, GOOD, PROJECT, _ad, _candidates, _model, _repo, _run, _split, _stage
+
+
+@pytest.fixture(autouse=True)
+def _whole_first_off():
+    """These tests hold the splitter's own path for a task large by the count of its named files (BIG names five). Since 2026-11-20 such a task gets
+    one whole room first (`tasks.whole_first`, tests/test_split_rules_2026_11_20.py): the rule is off here."""
+    conftest.pin_setting("tasks.whole_first", False)
 
 SPLIT_LINE = "split into big-1-s1-x, big-1-s2-y (rig-autodispatch 2026-10-01)"
 

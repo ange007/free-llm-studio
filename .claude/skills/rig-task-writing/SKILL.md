@@ -80,7 +80,10 @@ write it as a question in the body and leave the task in the proposals.
 A room is a free model working alone for a few hours at most; a task that needs more fails, burns tokens and gets split by the scout
 anyway. Estimate in hours of that room's work, honestly. If your estimate is large, split it yourself: one task per independently
 mergeable step, each with its own check, linked with `depends_on`. The check tells you the limit in its message and treats a large
-estimate as a note, not a refusal: the dispatcher plans before it opens a room.
+estimate as a note, not a refusal: the dispatcher plans before it opens a room. A mid-size task - above the limit up to 12 hours, or 4 to
+6 named source files, and nothing else that calls it large - is not cut first: it gets one whole room on the strong lane, and is cut only
+when that room's ladder ends (2026-11-20). The rig cuts a task once; it never cuts a stage again, so a stage you write by hand must be small
+enough for one room.
 
 ## The body
 

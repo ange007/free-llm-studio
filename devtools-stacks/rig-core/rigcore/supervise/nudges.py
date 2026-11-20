@@ -360,7 +360,8 @@ def nudge_test_stretch(key, cid, chat_id, thread, fresh):
         _records._set_stage(key, stretch=state)
         if state["longest"] != int((before or {}).get("longest") or 0):
             _records.update_goal(cid, lambda row: row.update({_stretch.KEY: state["longest"]}) or row, light=True)
-    if not _stretch.due(state, _handover.stretch_limit()):
+    # the limit of the room's own class (`handover.room_class`): read only for a stretch with an edit in it, the one `due` can answer yes for
+    if not state.get("edited") or not _stretch.due(state, _handover.stretch_limit(_handover.room_class(cid, _records.recall_goal(cid) or {}))):
         return False
     try:
         tools = _prompts.check_tools(_check.declared_check(cid))
@@ -652,6 +653,27 @@ def _progress_stamp(cid, fresh, steps):
     return stamp
 
 
+def _subagent_stamp(key, cid, role, stage, fresh):
+    """The goal-record stamp of what a task room's sub-agents cost (owner, 2026-11-20): `subagent_calls` - the `task` tool runs so far, kept in the stage
+    beside `budget_steps` (each run is still ONE action of `actionbudget.counted_actions`) - and, in a cycle that holds a sub-agent's start or answer,
+    `subagent_tokens` from the canvas's own usage of the conversation (`canvas.conversation_cost`: the `task:*` rows; rig-tools/canvas_ui_tool.py bills
+    the same calls to the room's key). `{}` when nothing moved; a usage that cannot be read stamps no tokens (the next sub-agent event reads it again)."""
+    out = {}
+    runs = _actions.subagent_actions(fresh)
+    if runs:
+        calls = int(stage.get("subagent_calls") or 0) + runs
+        stage_set(key, cid, role, subagent_calls=calls)
+        out[_actions.SUBAGENT_CALLS_KEY] = calls
+    if _actions.subagent_event_in(fresh):
+        try:
+            used = _actions.subagent_tokens(_canvas.conversation_cost(cid))
+        except Exception:                                        # noqa: BLE001 - read again at the next sub-agent event
+            used = None
+        if used is not None:
+            out[_actions.SUBAGENT_TOKENS_KEY] = int(used)
+    return out
+
+
 def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
     """Warn a working room where it stands against its step limit, once at each rung of `BUDGET_RUNGS` (a warning only: the room-ender is the action budget below). True when
     it said something.
@@ -668,13 +690,15 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
     rungs = _budget.parse_rungs(_config.BUDGET_RUNGS)          # no rungs (`off`) switches the warnings off, not the action budget below
     reviewer = role == ROLE_REVIEWER
     stage = stage_of(key, cid, role)
-    steps = int(stage.get("budget_steps") or 0) + _actions.counted_actions(fresh)
-    if steps != int(stage.get("budget_steps") or 0):
+    before = int(stage.get("budget_steps") or 0)
+    steps = before + _actions.counted_actions(fresh)
+    if steps != before:
         stage_set(key, cid, role, budget_steps=steps)
         if not reviewer:
             # The actions are stamped on the goal record (`common.actionbudget` reads them from the merged rooms), and a room past the budget
             # merged rooms needed, with no green run of its head, is ended and its stage handed back to the re-split instead of running to the step limit.
             stamp = {_actions.KEY: steps, **_progress_stamp(cid, fresh, steps)}
+            stamp.update(_subagent_stamp(key, cid, role, stage, fresh))
             _records.update_goal(cid, lambda row: row.update(stamp) or row, light=True)
             ended = _handover.end_over_action_budget(cid, _records.recall_goal(cid) or {}, steps)
             if ended:

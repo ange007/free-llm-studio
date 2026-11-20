@@ -7,10 +7,21 @@ more into smaller stages by the rig, each with its own check and carrying what t
 the owner; and a `cleared_on` alone never reopens the brief its rooms burned (an edit of the brief does)."""
 import os
 
+import pytest
+
+import conftest
+
 import test_rejected_task_ladder as R
 import test_scout as T
 
 from rigcore.common import attempts, basebranch, handover_note, i18n, ladder, parked
+
+
+@pytest.fixture(autouse=True)
+def _two_cuts():
+    """These tests hold the re-split of a stage: the depth bound of two cuts (`lifecycle.cut_depth_max` = 2). The default is one cut since 2026-11-20
+    (tests/test_split_rules_2026_11_20.py)."""
+    conftest.pin_setting("lifecycle.cut_depth_max", 2)
 
 STAGE = "t-1-s2-the-step"
 DEEPER = STAGE + "-s1-a-part"

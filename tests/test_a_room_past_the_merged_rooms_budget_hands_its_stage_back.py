@@ -15,6 +15,13 @@ import rigcore.common.actionbudget as A
 import rigcore.common.budgets as budgets
 import rigcore.common.config as config
 
+
+@pytest.fixture(autouse=True)
+def _two_cuts():
+    """These tests hold the re-split of a stage: the depth bound of two cuts (`lifecycle.cut_depth_max` = 2). The default is one cut since 2026-11-20
+    (tests/test_split_rules_2026_11_20.py)."""
+    conftest.pin_setting("lifecycle.cut_depth_max", 2)
+
 NOW = 1_800_000_000.0
 
 
@@ -97,6 +104,7 @@ def world(tmp_path, monkeypatch):
     state = {"status": "paused"}
     monkeypatch.setattr(H._canvas, "oh_get", lambda path, *a, **k: {"execution_status": state["status"]})
     monkeypatch.setattr(H._common, "cached", lambda name, ttl, fn: fn())
+    monkeypatch.setattr(H, "room_class", lambda cid, row: None)          # one pooled budget here; the classes: tests/test_split_rules_2026_11_20.py
     # twelve merged rooms of 40-95 actions, one heir-assisted pair of 400: the 90th rank of the twelve is 90
     for i in range(12):
         store["merged-%d" % i] = {"merged": True, "actions": 40 + 5 * i, "created": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 86400)) + "Z"}

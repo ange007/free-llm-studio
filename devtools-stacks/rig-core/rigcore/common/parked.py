@@ -347,7 +347,7 @@ def approved_after(rows, project, task, epoch):
 
 # ------------------------------------------------------------------------------------------- a burned stage of a stage re-cuts its parent once
 #
-# Owner, 2026-11-03: a depth-2 split stage (`ladder.CUT_DEPTH_MAX`) whose ladder ends (it burned its budget: 8 of 16 cards) is not the owner's card on its
+# Owner, 2026-11-03: a depth-2 split stage (`ladder.PARENT_RECUT_DEPTH`; one cut is the bound since 2026-11-20) whose ladder ends (it burned its budget: 8 of 16 cards) is not the owner's card on its
 # first end. The dispatcher cuts its PARENT once more (`split.run_split(recut=...)`), told what is done (the merged stages) and what the burned stage found;
 # only when that re-cut fails, or a stage of the re-cut parent burns again, is it one owner card. At most one re-cut per (parent, parent's brief hash):
 # the re-cut rewrites only the parent's `blocked_on:` line, which `taskfile.brief_sig` leaves out, so the same brief is never re-cut twice; an owner
@@ -394,10 +394,11 @@ def stage_depth(root, project, task, text=None):
 
 
 def stage_parent(root, project, task, text=None):
-    """The parent a stage of a stage (`stage_depth` at `ladder.CUT_DEPTH_MAX`) was cut from: its file's `parent:`; for a stage file written before the
-    splitter wrote one, its id up to its last `-s<N>-` cut. "" for anything else."""
+    """The parent a stage of a stage (`stage_depth` at `ladder.PARENT_RECUT_DEPTH`, or at a deeper `ladder.cut_depth_max()`) was cut from: its file's
+    `parent:`; for a stage file written before the splitter wrote one, its id up to its last `-s<N>-` cut. "" for anything else - a first-level stage
+    too: under the one-cut bound (owner, 2026-11-20) its burned ladder parks, it never re-cuts the whole task."""
     text = _task_text(root, project, task) if text is None else text
-    if stage_depth(root, project, task, text) < _ladder.CUT_DEPTH_MAX:
+    if stage_depth(root, project, task, text) < max(_ladder.PARENT_RECUT_DEPTH, _ladder.cut_depth_max()):
         return ""
     named = _taskfile.field(text or "", "parent").strip().strip("\"'")
     if named and named != task:

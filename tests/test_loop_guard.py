@@ -95,7 +95,8 @@ def test_a_room_without_progress_in_its_last_third_is_stopped_at_the_share_of_th
 def test_the_stop_says_why_and_ends_the_attempt(monkeypatch):
     ended, logged = [], []
     row = {"task": "pie-js-53-s2", "progress_at": 40}
-    monkeypatch.setattr(handover, "action_budget", lambda: 150)
+    monkeypatch.setattr(handover, "action_budget", lambda cls=None: 150)
+    monkeypatch.setattr(handover, "room_class", lambda cid, row: None)
     monkeypatch.setattr(handover._git, "row_head", lambda cid, record: HEAD)
     monkeypatch.setattr(handover, "green_at_the_edge", lambda cid, record, head: "")
     monkeypatch.setattr(handover, "_end_burned", lambda cid, record, why, by, **stamps: ended.append((why, by, stamps)) or True)
@@ -107,7 +108,8 @@ def test_the_stop_says_why_and_ends_the_attempt(monkeypatch):
 
 
 def test_a_room_with_a_green_run_of_its_head_is_left_to_report(monkeypatch):
-    monkeypatch.setattr(handover, "action_budget", lambda: 150)
+    monkeypatch.setattr(handover, "action_budget", lambda cls=None: 150)
+    monkeypatch.setattr(handover, "room_class", lambda cid, row: None)
     monkeypatch.setattr(handover._git, "row_head", lambda cid, record: HEAD)
     monkeypatch.setattr(handover, "_end_burned", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a green room is not cut")))
     row = {"task": "t", "progress_at": 40, "check_cmd": "x", "check_green": True, "check_head": HEAD}

@@ -120,7 +120,8 @@ class Room:
         monkeypatch.setattr(nudges._records, "_stage", lambda key: self.stage)
         monkeypatch.setattr(nudges._records, "_set_stage", lambda key, **kw: self.stage.update(kw))
         monkeypatch.setattr(nudges._records, "update_goal", lambda cid, fn, light=False: self.goal.update(fn(dict(self.goal))))
-        monkeypatch.setattr(nudges._handover, "stretch_limit", lambda: limit)
+        monkeypatch.setattr(nudges._handover, "stretch_limit", lambda cls=None: limit)
+        monkeypatch.setattr(nudges._handover, "room_class", lambda cid, row: None)
         monkeypatch.setattr(nudges._check, "declared_check", lambda cid, row=None: check)
         monkeypatch.setattr(nudges._room, "inject", self._inject)
 

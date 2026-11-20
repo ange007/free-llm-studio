@@ -513,6 +513,33 @@ def registry_store():
     return os.environ[_STORE_ENV]
 
 
+def pin_setting(key, value):
+    """Hold the registry setting `key` at `value` for this test: written into the test's own store (`registry_store`), which every settings module
+    a test re-imports reads once it is pointed there (`_point_registry`: `_load_module_from_path`, `registry`, `fresh_rigcore`). A test that pins
+    the old value of a rule the owner changed keeps holding the old rule's mechanics (2026-11-20: `lifecycle.cut_depth_max`, `tasks.whole_first`)."""
+    path = registry_store()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            store = json.load(fh)
+    except (OSError, ValueError):
+        store = {}
+    store[key] = value
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(store, fh)
+    import rigcore.common.settings  # noqa: F401 - a purge may have dropped it: the reader that imports it next gets this one, pointed below
+    _point_registry()
+
+
+def fresh_rigcore():
+    """This checkout's `rigcore`, imported anew (every module dropped and imported again on demand), its settings registry pointed at the test's own
+    store as `_load_module_from_path` points it."""
+    _purge_rigcore()
+    _reassert_rigcore_path_priority()
+    import rigcore.common.settings  # noqa: F401 - imported here so that it is pointed at the test's store before any reader asks it
+    _point_registry()
+
+
 def load_rigcore_at(ref, tmp_path):
     """`rigcore` as it stood at git ref `ref`, imported fresh - the rigcore equivalent of
     `load_bridge_from_source()`: a regression test that must prove a fix fails against the pre-fix

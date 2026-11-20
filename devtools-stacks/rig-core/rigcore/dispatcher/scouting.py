@@ -262,7 +262,7 @@ def run_gate(project, task, root):
     return hold
 
 
-def before_room(project, task, root, state, live, called):
+def before_room(project, task, root, state, live, called, lane=""):
     """Everything a task needs before a room opens on it as it is (a stage, a direct task, a scouted one): the lane by the size and the complexity of
     its work (owner, 2026-10-21/22: `rigcore.scout.text_route`, rules only) and, for medium or high-complexity work, a strong plan (`rigcore.roomplan`:
     ONE completion, once per failed rung). Both are written into the task file in ONE commit.
@@ -316,10 +316,11 @@ def before_room(project, task, root, state, live, called):
         def compose(base):
             """`base` with the lane and, where it is still wanted, the plan laid on it; `(text, what was written)`."""
             out, said = base, []
-            lane, why = _optional.rig_scout.text_route(root, out, policy)
-            if lane:
-                out = _taskfile.set_fields(out, {"lane": lane}, overwrite=False) or out
-                said.append("starts on %s (%s)" % (lane, why[:90]))
+            # `lane`: the caller's route (whole first: the strong lane, `split.WHOLE_FIRST_LANE`); else the size and complexity of the work
+            route, why = (lane, "whole first") if lane else _optional.rig_scout.text_route(root, out, policy)
+            if route:
+                out = _taskfile.set_fields(out, {"lane": route}, overwrite=False) or out
+                said.append("starts on %s (%s)" % (route, why[:90]))
             if made and plans.wanted(root, out, policy, failed)[0]:
                 out = plans.plan_into(out, made["plan"], failed, made["lane"], time.strftime("%Y-%m-%d", time.gmtime())) or out
                 said.append("planned on %s" % (made["lane"] or "a strong lane"))

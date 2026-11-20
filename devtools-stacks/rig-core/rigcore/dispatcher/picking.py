@@ -147,6 +147,22 @@ def pick_after_split(candidates, state, live, called=False):
             if _eligibility.check_on_base(entry, state, live):
                 return entry
             continue
+        whole = "" if forced else _optional.rig_split.whole_first_why(est, text, task)
+        if whole:
+            # whole first (owner, 2026-11-20): large only for mid-size reasons - one room on the strong lane (its `lane:`, laid on the file by
+            # `before_room`), cut only when that room's ladder ends (`ladder_split_why`: forced above)
+            _explain.say_line("  %s/%s: %s (%s)" % (project, task, whole, "; ".join(est["reasons"])))
+            if live and kept.get(task, {}).get("status") != "whole_first":
+                kept[task] = {"status": "whole_first", "at": time.time(), "why": whole[:300], "stages": []}
+                _optional.rig_split.save_plan_record(_knobs.PLAN_RECORDS_DIR, dict(_optional.rig_split.plan_record(
+                    {"task": task, "project": project, "status": "whole_first", "why": whole, "reasons": est["reasons"], "named": est["files"], "role": "split"})))
+            if _eligibility.check_on_base(entry, state, live):
+                go, used = _scouting.before_room(project, task, root, state, live, called, lane=_optional.rig_split.WHOLE_FIRST_LANE)
+                called = called or used
+                if not go:
+                    continue
+                return entry
+            continue
         why = ladder or "; ".join(est["reasons"]) or (_scouting.kept_scout_why(state, task) if forced else "")
         if not live:
             _explain.say_line("  DRY RUN: %s/%s is large (%s) - it would be split by one `strong` completion before dispatch"
@@ -195,6 +211,9 @@ def pick_after_split(candidates, state, live, called=False):
         saved = _optional.rig_split.save_plan_record(_knobs.PLAN_RECORDS_DIR, record)
         if saved:
             kept[task]["record"] = saved
+        shadow = _optional.rig_split.partition_line(record) if hasattr(_optional.rig_split, "partition_line") else ""
+        if shadow:
+            _explain.say_line("  %s/%s %s" % (project, task, shadow))       # the shadow partition rule: logged, gates nothing
         _explain.say_line("  split result: %s%s" % (status, (" - " + result["why"][:300]) if result.get("why") else ""))
         if status == "split":
             _explain.say_line("  stages: %s" % ", ".join(result["stages"]))

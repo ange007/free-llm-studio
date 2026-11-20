@@ -205,6 +205,28 @@ SETTINGS = (
     Setting("tasks.whole_fallback_max_h", "int", 12, "work", min=1, max=100, reload="tick",
             owner="rigcore.split.whole_fallback (run_split: a plan refused only for the whole task's check runs as one room)",
             page={"section": "work", "widget": "stepper"}),
+    # 2026-11-20 (owner, the review of the split rules): a task whose ONLY split reasons are 4..this many named source files and/or an `estimate_h` above
+    # `tasks.split_above_h` up to `tasks.whole_first_max_h` gets ONE room on the strong lane first; it is cut only when that room's ladder ends. The scout's
+    # file-count route the same. Off: such a task is cut before its first room, as before. `rigcore.split.whole_first_why` is the one reader.
+    Setting("tasks.whole_first", "bool", True, "work", reload="tick",
+            owner="rigcore.split.whole_first_why (rig-autodispatch's picking; rigcore.scout.route)",
+            page={"section": "work"}),
+    Setting("tasks.whole_first_max_files", "int", 6, "work", min=4, max=12, reload="tick",
+            owner="rigcore.split.whole_first_why (rig-autodispatch's picking; rigcore.scout.route)",
+            page={"section": "work", "widget": "stepper"}),
+    Setting("tasks.whole_first_max_h", "int", 12, "work", min=1, max=100, reload="tick",
+            owner="rigcore.split.whole_first_why (rig-autodispatch's picking; rigcore.scout.route)",
+            page={"section": "work", "widget": "stepper"}),
+    # 2026-11-20 (owner): 15 stages were cut again only because their text named more than 3 source files, while a stage already touches at most 3. On: the
+    # file count is no reason to cut a stage. Off: as before.
+    Setting("tasks.stage_skips_file_count", "bool", True, "work", reload="tick",
+            owner="rigcore.split.estimate (rig-autodispatch's picking, scout.triage, split.run_split)",
+            page={"section": "work"}),
+    # 2026-11-20 (owner): the shadow partition rule - when a split plan is made, its overlap (pairs of stages sharing a file, files in 3 or more stages) and
+    # whether every stage has a check that is red on the base are written to the plan record with a "would keep whole" verdict. It gates nothing.
+    Setting("tasks.partition_shadow", "bool", True, "work", reload="tick",
+            owner="rigcore.split.plan_record (rig-autodispatch's picking: the plan record and its log line)",
+            page={"section": "work"}),
     # A task file past this length is a survey, not a unit of work. Measured on the corpus: the files over 6000 words were `pie-js-02` (8905, whose own successor task says it describes a
     # codebase that no longer exists), `rig-host-32` (7790) and `rig-model-63` (9213) - none of them a thing a room can finish. `rigcore.common.taskready` is the one reader.
     Setting("tasks.max_words", "int", 6000, "work", min=500, max=100000, reload="tick",
@@ -362,6 +384,16 @@ SETTINGS = (
             page={"section": "operator"}),
     Setting("lifecycle.switch_fresh_ceiling_calls", "int", 60, "operator", min=5, max=140, reload="read",
             owner="rigcore.handover.switch_fresh_calls (handover.switch_before_end)",
+            page={"section": "operator"}),
+    # 2026-11-20 (owner, the review of the split rules): the action budget, the commit guard's no-change limit and the test-stretch nudge are read from the merged
+    # rooms of the room's own class - a whole task, a first-level stage, a deeper stage - each at its ceiling while its class has too few rooms. Off: pooled.
+    Setting("lifecycle.budget_by_class", "bool", True, "operator", reload="read",
+            owner="rigcore.handover.room_class (action_budget, no_change_limit, stretch_limit, switch_fresh_calls)",
+            page={"section": "operator"}),
+    # 2026-11-20 (owner): stages of stages merged 51% (83 of 162) against 86% for first-level stages, and took 23 of 32 stall cuts. 1: a task is cut, a stage
+    # whose ladder ends is parked (after its lane switch); 2: a stage is cut once more, as before.
+    Setting("lifecycle.cut_depth_max", "int", 1, "operator", min=1, max=2, reload="tick",
+            owner="rigcore.common.ladder.cuttable (end_rung, money_rung: handover._end_burned, lanes.rotate_worker, parked.cut_state, split.run_split)",
             page={"section": "operator"}),
     # Step D2: 13 check_green_on_base cards were all files the rig wrote, 2,336 "proved nothing" base runs a week went to ~30 dead stages, 18 splits sat on
     # the owner for the plan's form. On: a rig-written file green on the base is closed as done; a check that proved nothing is measured once per base head

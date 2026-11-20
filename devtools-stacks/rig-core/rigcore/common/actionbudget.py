@@ -17,10 +17,63 @@ import calendar
 import math
 import time
 
+import rigcore.common.ladder as _ladder
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.testruns as _testruns
 
 KEY = "actions"          # the goal record's stamp: the actions the room has taken
+
+# Owner, 2026-11-20 (independent review of the split rules): the samples were pooled over every merged task room, so a whole task's budget was read from
+# stage-sized rooms (14 days to 2026-11-20: the 90th rank + 10% was 360 for whole rooms (n=9), 128 for first-level stages, 179 pooled). Each reading
+# (`handover.action_budget`, `no_change_limit`, `stretch_limit`) now takes the samples of the room's own CLASS: a whole task (no cut above it), a
+# first-level stage (one cut), a deeper stage (two or more). The class is the cut depth of the room's task (`DEPTH_KEY`, stamped once by
+# `handover.room_class` from `lanes.task_cut_depth`); a record from before the stamp is read by its id's `-s<N>` marks (`ladder.cut_depth` with no reader).
+CLASS_WHOLE, CLASS_STAGE, CLASS_DEEPER = "whole", "stage", "deeper"
+CLASSES = (CLASS_WHOLE, CLASS_STAGE, CLASS_DEEPER)
+DEPTH_KEY = "cut_depth"   # the goal record's stamp: the cuts of the splitter above the room's task (`lanes.task_cut_depth`), written once
+
+# A sub-agent run (the `task` tool) is ONE action of the room (`counted_actions`); what it spends is billed to the room's key (rig-tools/canvas_ui_tool.py:
+# the gateway's spend log says `caller: subagent`) and shows in the conversation's own usage as `task:<id>` rows. Both are kept on the goal record beside the
+# room's own count, never inside it. The room's OWN tokens are not taken from that usage: a room switched to its key (`switch_llm`) loses its canvas-side
+# counters (room_keys.activity); the gateway's count per room is what `rig/rig-split-report --tokens` reads.
+SUBAGENT_TOOL = "task"
+SUBAGENT_CALLS_KEY = "subagent_calls"      # the goal record's stamp: the sub-agent runs the room started
+SUBAGENT_TOKENS_KEY = "subagent_tokens"    # ... the prompt + completion tokens of those runs (the canvas's `task:*` usage rows)
+SUBAGENT_USAGE_PREFIX = "task:"
+
+
+def class_of_depth(depth):
+    """The class of a room whose task has `depth` cuts above it: `whole` (0), `stage` (1), `deeper` (2 or more)."""
+    depth = int(depth or 0)
+    return CLASS_WHOLE if depth <= 0 else CLASS_STAGE if depth == 1 else CLASS_DEEPER
+
+
+def row_class(row):
+    """The class of a goal record: its `DEPTH_KEY` stamp when it has one, else the `-s<N>` marks of its task id (`ladder.cut_depth` with no reader)."""
+    row = row if isinstance(row, dict) else {}
+    depth = row.get(DEPTH_KEY)
+    if isinstance(depth, bool) or not isinstance(depth, int):
+        depth = _ladder.cut_depth(str(row.get("task") or ""))
+    return class_of_depth(depth)
+
+
+def subagent_actions(events):
+    """The sub-agent runs among `events` (an `ActionEvent` of the `task` tool). Counted apart; each one stays ONE action of `counted_actions`."""
+    return sum(1 for e in (events or []) if isinstance(e, dict) and e.get("kind") == "ActionEvent" and str(e.get("tool_name") or "") == SUBAGENT_TOOL)
+
+
+def subagent_event_in(events):
+    """True when `events` hold a sub-agent's start or its answer (the `task` tool's action or observation): the cue to read its tokens again."""
+    return any(isinstance(e, dict) and str(e.get("tool_name") or "") == SUBAGENT_TOOL for e in events or [])
+
+
+def subagent_tokens(cost_rows):
+    """The prompt + completion tokens of the sub-agents in a conversation's usage rows (`canvas.conversation_cost`: `{who, prompt, completion}`; a
+    sub-agent's row is `task:<id>`), None when nothing was read."""
+    if not isinstance(cost_rows, list):
+        return None
+    return sum(int(r.get("prompt") or 0) + int(r.get("completion") or 0) for r in cost_rows
+               if isinstance(r, dict) and str(r.get("who") or "").startswith(SUBAGENT_USAGE_PREFIX))
 
 
 def _goal_created_epoch(stamp):
@@ -52,15 +105,18 @@ def unstamped(goals, now, days, key=KEY):
             if works_a_task(row) and key not in row and _goal_created_epoch(row.get("created")) >= since]
 
 
-def samples(goals, now, days, key=KEY):
+def samples(goals, now, days, key=KEY, cls=None):
     """The `key` stamp (the actions, or another count of the same shape: `common.teststretch.KEY`) of each merged room created in the last `days` days that was
-    not heir-assisted. `goals` is `(cid, row)` pairs; a reviewer's room (`review_of`) is not a task room, and a room with no stamp or a zero count says nothing."""
+    not heir-assisted. `goals` is `(cid, row)` pairs; a reviewer's room (`review_of`) is not a task room, and a room with no stamp or a zero count says nothing.
+    `cls` (one of `CLASSES`) keeps only the rooms of that class (`row_class`); None pools them all."""
     goals = [(str(cid), row) for cid, row in goals if isinstance(row, dict)]
     inherited = {str(row.get("inherit_of")) for _cid, row in goals if row.get("inherit_of")}
     since = float(now) - float(days) * 86400.0
     out = []
     for cid, row in goals:
         if row.get("review_of") or row.get("inherit_of") or cid in inherited or not _mergetruth.is_merged(row):
+            continue
+        if cls and row_class(row) != cls:
             continue
         actions = row.get(key)
         if isinstance(actions, int) and not isinstance(actions, bool) and actions > 0 and _goal_created_epoch(row.get("created")) >= since:

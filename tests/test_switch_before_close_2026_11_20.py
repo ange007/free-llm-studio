@@ -331,8 +331,9 @@ def _guard(tmp_path, monkeypatch, goal, answer, rungs=(50, 100), fresh=40):
     monkeypatch.setattr(S._records, "recall_goal", lambda cid: dict(goal))
     monkeypatch.setattr(S._records, "note_pause", lambda *a, **k: None)
     monkeypatch.setattr(H, "end_over_no_change", lambda cid, row, calls: asked.append(calls) or answer)
-    monkeypatch.setattr(H, "no_change_rungs", lambda: rungs)
-    monkeypatch.setattr(H, "switch_fresh_calls", lambda: fresh)
+    monkeypatch.setattr(H, "no_change_rungs", lambda cls=None: rungs)
+    monkeypatch.setattr(H, "switch_fresh_calls", lambda cls=None: fresh)
+    monkeypatch.setattr(H, "room_class", lambda cid, row: None)
     m.STATE["commit_guard"] = {"c1": {"calls": 0, "rung": 1}}
     return S, H, m, said, asked, controls
 

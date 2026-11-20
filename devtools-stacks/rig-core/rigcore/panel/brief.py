@@ -25,6 +25,8 @@ BRIEF_SKILLS_CHARS = 4000
 # rig-prompts-2026-10-04 (R1): FILES says where a needed extra file goes, DONE WHEN is the check as the
 # ServerKit calls the gate runs, and nothing here asks for a new task file (a room-written task file is
 # dispatched as a new task).
+# Owner, 2026-11-20: a sub-agent run is ONE action of the room's budget (`actionbudget.counted_actions`) whatever it does inside, and its edits are
+# outside the room's own count and review trail: sub-agents explore and run tests, the room edits (its runs and tokens are kept apart on the goal record).
 WORKER_BRIEF = """TASK  %(task)s in %(project)s: %(title)s
 TASK FILE  %(taskfile)s%(boxes)s%(taskfile_note)s
 WORKDIR  %(workdir)s%(carried)s
@@ -38,7 +40,7 @@ RULES
   - No git writes, no package installs in the terminal: the rig commits; `install_deps` installs.
   - The same command twice with the same result: change the approach.
   - Stuck after 2 different attempts: report `blocked` with the exact error and options.
-  - Bulk reading: a sub-agent (`task` tool, `code-explorer`) given a directory and a question.
+  - Sub-agents (`task` tool) read, search and run tests; you make every edit.
 %(finish)s"""
 WORKER_STEPS_FIRST = _prompts.WORKER_STEPS_FIRST          # the steps and the assumptions are `rigcore.common.prompts`' texts: one builder for the
 WORKER_STEPS_DEFAULT = _prompts.WORKER_STEPS_DEFAULT      # first room's brief and every successor's task block

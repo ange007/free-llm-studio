@@ -236,12 +236,17 @@ def commit_progress_recover(key, cid, chat_id, thread, fresh, projects):
 
     # 2026-11-20 (owner): a task room's first two rungs are read from the merged rooms (`handover.no_change_rungs`: the calls they took before their first changed
     # file, between the owner's floor and ceiling); a room with no task keeps the fixed ones - the rooms the rungs are read from are task rooms
-    rung1, rung2 = _handover.no_change_rungs()
-    if calls < min(rung1, _config.NO_COMMIT_RUNG1):
+    # (owner, 2026-11-20) read from the merged rooms of the room's own class (`handover.room_class`: whole task, first-level stage, deeper stage); under the
+    # smallest first rung of any class nothing is asked, and no goal record is read
+    if calls < min(_handover.no_change_first_rung_min(), _config.NO_COMMIT_RUNG1):
         _save_commit_guard(cid, st)
         return False
     goal = _records.recall_goal(cid) or {}
-    if not _actions.works_a_task(goal):
+    cls = None
+    if _actions.works_a_task(goal):
+        cls = _handover.room_class(cid, goal)
+        rung1, rung2 = _handover.no_change_rungs(cls)
+    else:
         rung1, rung2 = _config.NO_COMMIT_RUNG1, _config.NO_COMMIT_RUNG2
     if calls < rung1:
         _save_commit_guard(cid, st)
@@ -280,7 +285,7 @@ def commit_progress_recover(key, cid, chat_id, thread, fresh, projects):
         if _actions.works_a_task(goal):
             ended = _handover.end_over_no_change(cid, goal, calls)
             if ended == _handover.SWITCHED:
-                st["calls"], st["rung"] = max(0, rung2 - _handover.switch_fresh_calls()), 1
+                st["calls"], st["rung"] = max(0, rung2 - _handover.switch_fresh_calls(cls)), 1
                 _save_commit_guard(cid, st)
                 return True
             if not ended:

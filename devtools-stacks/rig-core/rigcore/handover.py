@@ -855,24 +855,59 @@ def finish_end(cid, row):
     return done
 
 
-def action_budget():
-    """The actions a task room may take (`common.actionbudget`): the rank `ACTION_BUDGET_PERCENT` of the merged, not heir-assisted rooms of the last
-    `ACTION_BUDGET_DAYS` days, between `ACTION_BUDGET_FLOOR` and the step limit; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` say it. Re-read at most every ten minutes."""
-    def derive():
-        found = _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS)
-        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, _config.ACTION_BUDGET_FLOOR, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS,
-                              _config.ACTION_BUDGET_MARGIN)
-    return _common.cached("action-budget", 600, derive)
+BY_CLASS_SETTING = "lifecycle.budget_by_class"
 
 
-def stretch_limit():
-    """The actions a task room may take after an edit before it is asked to run its check (`common.teststretch`): the same reading as `action_budget` - the
-    `ACTION_BUDGET_PERCENT`-th rank over the merged, not heir-assisted rooms of the last `ACTION_BUDGET_DAYS` days, of their longest such stretch (the goal
-    record's `test_stretch`) - with no floor and no margin; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms say it, so a rig with no data nudges no one."""
+def _by_class():
+    """True while the budgets are read from the merged rooms of the room's own class (setting `lifecycle.budget_by_class`, default on); off pools them."""
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(BY_CLASS_SETTING))
+    except Exception:                                            # noqa: BLE001 - the default is per class
+        return True
+
+
+def room_class(cid, row):
+    """The class whose merged rooms a task room's budgets are read from (`actionbudget.CLASSES`: whole, stage, deeper), or None - pooled - with the setting
+    `lifecycle.budget_by_class` off. The cut depth of its task (`lanes.task_cut_depth`, read where the tree is) is stamped once on its record
+    (`actionbudget.DEPTH_KEY`): the samples of later rooms read it, and this room reads no task file again."""
+    if not _by_class():
+        return None
+    row = row or {}
+    depth = row.get(_actions.DEPTH_KEY)
+    if isinstance(depth, bool) or not isinstance(depth, int):
+        try:
+            depth = int(_lanes.task_cut_depth(row))
+        except Exception:                                        # noqa: BLE001 - unread: the id's marks say it, nothing is stamped
+            return _actions.row_class(row)
+        if cid:
+            _records.update_goal(cid, lambda fresh: fresh.update({_actions.DEPTH_KEY: depth}) or fresh, light=True)
+    return _actions.class_of_depth(depth)
+
+
+def _class_samples(key, cls):
+    """The `key` stamps of the merged, not heir-assisted rooms of the last `ACTION_BUDGET_DAYS` days, of class `cls` (None: all of them)."""
+    return _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS, key, cls=cls)
+
+
+def action_budget(cls=None):
+    """The actions a task room of class `cls` may take (`common.actionbudget`; `room_class`, None pools every class): the rank `ACTION_BUDGET_PERCENT` of the merged,
+    not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days, between `ACTION_BUDGET_FLOOR` and the step limit; the step limit while fewer than
+    `ACTION_BUDGET_MIN_ROOMS` of that class say it. Re-read at most every ten minutes."""
     def derive():
-        found = _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS, _stretch.KEY)
-        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, 0, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS)
-    return _common.cached("test-stretch-limit", 600, derive)
+        return _actions.budget(_class_samples(_actions.KEY, cls), _config.ACTION_BUDGET_PERCENT, _config.ACTION_BUDGET_FLOOR, _config.TASK_ITERATIONS,
+                               _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
+    return _common.cached("action-budget:%s" % (cls or "all"), 600, derive)
+
+
+def stretch_limit(cls=None):
+    """The actions a task room of class `cls` may take after an edit before it is asked to run its check (`common.teststretch`): the same reading as
+    `action_budget` - the `ACTION_BUDGET_PERCENT`-th rank over the merged, not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days, of their
+    longest such stretch (the goal record's `test_stretch`) - with no floor and no margin; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms say
+    it, so a rig with no data nudges no one."""
+    def derive():
+        return _actions.budget(_class_samples(_stretch.KEY, cls), _config.ACTION_BUDGET_PERCENT, 0, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS)
+    return _common.cached("test-stretch-limit:%s" % (cls or "all"), 600, derive)
 
 
 EDGE_SETTING = "lifecycle.measure_at_budget_edge"
@@ -965,7 +1000,8 @@ def end_over_action_budget(cid, row, steps):
     state = (row or {}).get("ladder_state") or {}
     if _ceiling.skip(row) or _parked.waits_for_merge(row) or row.get("fix_rounds_history") or (state.get("by") == _actions.KEY and state.get("told")):
         return False
-    limit = action_budget()
+    cls = room_class(cid, row)
+    limit = action_budget(cls)
     whole = _actions.over(steps, limit, _config.TASK_ITERATIONS)
     if not whole and not _actions.stalled(steps, limit, _config.TASK_ITERATIONS, row.get(_actions.PROGRESS_KEY), _config.ACTION_BUDGET_NO_PROGRESS_PERCENT,
                                           _config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT):
@@ -983,7 +1019,7 @@ def end_over_action_budget(cid, row, steps):
             if mark is None:                                     # moved by the commit guard: its fresh budget is counted in actions from here
                 _records.update_goal(cid, lambda fresh: fresh.update({SWITCH_KEY: dict(fresh.get(SWITCH_KEY) or {}, steps=int(steps))}) or fresh)
                 return False
-            if int(steps) < int(mark) + int(moved.get("fresh") or switch_fresh_calls()):
+            if int(steps) < int(mark) + int(moved.get("fresh") or switch_fresh_calls(cls)):
                 return False                                     # still inside its fresh budget on the rung it was moved to
         elif switch_before_end(cid, row, "stalled", steps, why):
             return SWITCHED
@@ -1015,34 +1051,39 @@ def _clamp(value, floor, ceiling):
     return int(min(int(ceiling), max(int(floor), int(value))))
 
 
-def no_change_limit():
-    """The calls a task room may take with no changed file of its tree before the commit guard's second rung moves it up its ladder (`switch_before_end`),
-    and the second time ends it (owner, 2026-11-20: from data, like `action_budget`): the `ACTION_BUDGET_PERCENT`-th rank, plus `ACTION_BUDGET_MARGIN`, of the
-    calls the merged, not heir-assisted rooms of the last `ACTION_BUDGET_DAYS` days took before their FIRST changed file (`actionbudget.FIRST_CHANGE_KEY`), held
-    between the settings `lifecycle.no_change_floor_calls` and `lifecycle.no_change_ceiling_calls`; the ceiling while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms
-    carry the stamp (a record from before it says nothing). Re-read at most every ten minutes."""
+def no_change_limit(cls=None):
+    """The calls a task room of class `cls` (`room_class`; None pools every class) may take with no changed file of its tree before the commit guard's second rung
+    moves it up its ladder (`switch_before_end`), and the second time ends it (owner, 2026-11-20: from data, like `action_budget`): the `ACTION_BUDGET_PERCENT`-th
+    rank, plus `ACTION_BUDGET_MARGIN`, of the calls the merged, not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days took before their FIRST
+    changed file (`actionbudget.FIRST_CHANGE_KEY`), held between the settings `lifecycle.no_change_floor_calls` and `lifecycle.no_change_ceiling_calls`; the ceiling
+    while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms of the class carry the stamp (a record from before it says nothing). Re-read at most every ten minutes."""
     def derive():
-        found = _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS, _actions.FIRST_CHANGE_KEY)
         floor, ceiling = _setting_int(NO_CHANGE_FLOOR_SETTING), _setting_int(NO_CHANGE_CEILING_SETTING)
-        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, min(floor, ceiling), ceiling, _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
-    return _common.cached("no-change-limit", 600, derive)
+        return _actions.budget(_class_samples(_actions.FIRST_CHANGE_KEY, cls), _config.ACTION_BUDGET_PERCENT, min(floor, ceiling), ceiling,
+                               _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
+    return _common.cached("no-change-limit:%s" % (cls or "all"), 600, derive)
 
 
-def no_change_rungs():
-    """`(rung1, rung2)` of the commit guard for a task room (`supervise.stall.commit_progress_recover`): the nudge at half of `no_change_limit()`, the move up
-    the ladder (then the end) at the limit itself. With the default settings 20-50 and 40-100 calls."""
-    limit = no_change_limit()
+def no_change_rungs(cls=None):
+    """`(rung1, rung2)` of the commit guard for a task room of class `cls` (`supervise.stall.commit_progress_recover`): the nudge at half of `no_change_limit(cls)`,
+    the move up the ladder (then the end) at the limit itself. With the default settings 20-50 and 40-100 calls."""
+    limit = no_change_limit(cls)
     return max(1, limit // 2), limit
 
 
-def switch_fresh_calls():
-    """The calls a room moved up its ladder for making no change has on the new rung to change a file (`switch_before_end`): `lifecycle.switch_fresh_percent`
-    of `no_change_limit()`, held between `lifecycle.switch_fresh_floor_calls` and `lifecycle.switch_fresh_ceiling_calls` (40 with the defaults and no data);
-    0 when the share is 0 - the owner's off: nothing is switched, the room is ended as before."""
+def no_change_first_rung_min():
+    """The smallest first rung of the commit guard over every class and the pooled reading: under it no task room is asked anything, whatever its class."""
+    return min(no_change_rungs(cls)[0] for cls in (None,) + _actions.CLASSES)
+
+
+def switch_fresh_calls(cls=None):
+    """The calls a room of class `cls` moved up its ladder for making no change has on the new rung to change a file (`switch_before_end`):
+    `lifecycle.switch_fresh_percent` of `no_change_limit(cls)`, held between `lifecycle.switch_fresh_floor_calls` and `lifecycle.switch_fresh_ceiling_calls` (40 with
+    the defaults and no data); 0 when the share is 0 - the owner's off: nothing is switched, the room is ended as before."""
     percent = _setting_int(FRESH_PERCENT_SETTING)
     if percent <= 0:
         return 0
-    return _clamp(math.ceil(no_change_limit() * percent / 100.0), _setting_int(FRESH_FLOOR_SETTING), _setting_int(FRESH_CEILING_SETTING))
+    return _clamp(math.ceil(no_change_limit(cls) * percent / 100.0), _setting_int(FRESH_FLOOR_SETTING), _setting_int(FRESH_CEILING_SETTING))
 
 
 CONTEXT_EVENT_KINDS = ("Error", "Condens")     # the event kinds (by part of the name) whose text may say the context ran out
@@ -1072,7 +1113,7 @@ def switch_before_end(cid, row, kind, count, why):
 
     True when the room now runs on the new lane. False - and the caller ends the room as before - when the setting is off, the room was moved once already,
     no rung is left (or only a paid one the money rules refuse), or the switch did not take."""
-    fresh = switch_fresh_calls()
+    fresh = switch_fresh_calls(room_class(cid, row))
     if fresh <= 0 or (row or {}).get(SWITCH_KEY):
         return False
     rows = _gateway.litellm_tiers(max_age=60.0)
@@ -1136,7 +1177,8 @@ def end_over_no_change(cid, row, calls):
     if not moved and switch_before_end(cid, row, "no_change", calls, why):
         return SWITCHED
     _common.log("budget:", "%s: no file changed in %d calls: ended through the ladder, not asked again" % (str(cid)[:8], calls))
-    return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(calls), "budget": int(action_budget()), "at": time.time(), "stalled": True, "no_change": True})
+    return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(calls), "budget": int(action_budget(room_class(cid, row))), "at": time.time(),
+                                                       "stalled": True, "no_change": True})
 
 
 def _end_burned(cid, row, why, by, **stamps):
@@ -1714,4 +1756,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", str(_waits.WATCH_DEBOUNCE_S)))
 
-__all__ = ['SWITCH_KEY', 'SWITCHED', 'context_trouble', 'no_change_limit', 'no_change_rungs', 'switch_before_end', 'switch_fresh_calls', 'EDGE_DEADLINE_S', 'EDGE_GREEN', 'EDGE_MARK', 'EDGE_PENDING', 'EDGE_SETTING', 'EDGE_WAIT_STEP_S', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['BY_CLASS_SETTING', 'SWITCH_KEY', 'SWITCHED', 'context_trouble', 'no_change_first_rung_min', 'no_change_limit', 'no_change_rungs', 'room_class', 'switch_before_end', 'switch_fresh_calls', 'EDGE_DEADLINE_S', 'EDGE_GREEN', 'EDGE_MARK', 'EDGE_PENDING', 'EDGE_SETTING', 'EDGE_WAIT_STEP_S', 'green_at_the_edge', 'end_unfinished', 'finish_end', 'BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']

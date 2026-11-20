@@ -15,6 +15,13 @@ import pytest
 
 from rigcore.common import attempts, editsig, parked, roomburn
 
+
+@pytest.fixture(autouse=True)
+def _two_cuts():
+    """These tests hold the re-split of a stage: the depth bound of two cuts (`lifecycle.cut_depth_max` = 2). The default is one cut since 2026-11-20
+    (tests/test_split_rules_2026_11_20.py)."""
+    conftest.pin_setting("lifecycle.cut_depth_max", 2)
+
 LATER = 4102444800.0
 WHOLE = "---\nid: t-1\nacceptance: x\n---\n# T\n\nDo it.\n"
 

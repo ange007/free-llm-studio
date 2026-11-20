@@ -19,6 +19,13 @@ from rigcore.common import parked, taskfile
 from test_a_room_past_the_merged_rooms_budget_hands_its_stage_back import _room, world  # noqa: F401 - the fixture
 from test_task_split import BIG, GOOD, PROJECT, _git, _model, _repo, _split, _stage
 
+
+@pytest.fixture(autouse=True)
+def _two_cuts():
+    """These tests hold the re-split of a stage: the depth bound of two cuts (`lifecycle.cut_depth_max` = 2). The default is one cut since 2026-11-20
+    (tests/test_split_rules_2026_11_20.py)."""
+    conftest.pin_setting("lifecycle.cut_depth_max", 2)
+
 HEAD = "abc1234def"
 
 

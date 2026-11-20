@@ -20,11 +20,17 @@ import yaml
 import conftest
 
 
+@pytest.fixture(autouse=True)
+def _whole_first_off():
+    """These tests hold the splitter's own path for a task large by the count of its named files (BIG names five). Since 2026-11-20 such a task gets
+    one whole room first (`tasks.whole_first`, tests/test_split_rules_2026_11_20.py): the rule is off here."""
+    conftest.pin_setting("tasks.whole_first", False)
+
+
 def _fresh_rigcore():
     """This checkout's `rigcore`, imported anew: a host script's own sys.path.insert may have put an installed
     release (without `split`) into sys.modules. Never called by a test that also holds the bridge."""
-    conftest._purge_rigcore()
-    conftest._reassert_rigcore_path_priority()
+    conftest.fresh_rigcore()                 # and its settings registry pointed at this test's own store
 
 
 def _split():

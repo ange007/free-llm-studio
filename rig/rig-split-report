@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""rig-split-report - how cutting tasks into stages pays, per class, over the last N days. Read-only; runs on CT 109 (goal records, task files and the
+canvas's conversations are there), stdlib only.
+
+    ssh root@192.168.1.152 "pct exec 109 -- python3 -I - --days 14" < rig/rig-split-report
+    # with the gateway's token count per room (a CSV from LXC 104, copied to CT 109 first):
+    ssh root@192.168.1.152 "pct exec 104 -- su - postgres -c 'psql -d litellm -At -F , -v days=20'" < rig/rig-split-report.sql > /tmp/room-tokens.csv
+    scp /tmp/room-tokens.csv root@192.168.1.152:/tmp/ && ssh root@192.168.1.152 "pct push 109 /tmp/room-tokens.csv /tmp/room-tokens.csv"
+    ssh root@192.168.1.152 "pct exec 109 -- python3 -I - --days 14 --tokens /tmp/room-tokens.csv" < rig/rig-split-report
+    ssh root@192.168.1.152 "pct exec 109 -- python3 -I - --days 28 --date 2026-11-21" < rig/rig-split-report     # before / after a change
+    ... --json                                                                                                     # the same numbers as one JSON object
+
+Owner, 2026-11-20 (the split rules: per-class budgets, one cut, whole first, the shadow partition rule, sub-agent cost). A ROOM is a goal record that
+works a task (`task`, or a `task/` branch; a reviewer's `review_of` record is not one), live `*.goal.json` and retired `*.goal.json.gone`, created in the
+window. Its CLASS is the cut depth of its task - `whole` (0), `stage` (1), `deeper` (2 or more): the record's `cut_depth` stamp, else the task files'
+`parent:` chain (a link is a cut when the child's id is `<parent>-s<N>...`; open, `done/` or `rejected/`), else the `-s<N>` marks of the id. Its PARENT
+is the task at the top of that chain; a parent's class is the deepest class among its rooms. A parent is DONE when its file is in `docs/TASKS/done/`.
+
+Per period (all, or before / after `--date`) and class:
+  rooms      n, merged (share), actions (median), hours created -> merged (median, p90), cuts (`action_budget_cut`: budget, stall - no progress -, no_change -
+             the commit guard -, and `ceiling_cut` with no budget cut: ladder), review rounds (mean), tokens per room (median: prompt + completion of the
+             gateway's count for the room - its agent and its sub-agents - from `--tokens`; the canvas's own usage loses a room's counters when its key is switched in),
+             sub-agent runs and their share of those tokens (the gateway's `subagent` rows, else the record's `subagent_tokens`, else the canvas's `task:*` rows)
+  parents    n (first room in the period), aged (first room older than `--age-days`, default 5: the done rate's denominator), done, done rate (done / aged),
+             rooms, tokens and hours (first room -> last merge) per DONE parent (median; rooms and tokens also as mean)
+
+How to read it: compare a class with itself across `--date`, not one class with another (a whole task is larger than a stage). The rules of 2026-11-20 are
+working when, after the date, the `stage` parents' done rate holds or rises while `deeper` rooms fall towards none, `whole` parents gain rooms that merge
+without a split, rooms and tokens per done parent fall, and stall cuts fall. A parent younger than `--age-days` is in `n` but not in the done rate. A
+parent whose rooms began before the window is seen only by the rooms inside it."""
+import argparse
+import calendar
+import glob
+import json
+import os
+import re
+import statistics
+import time
+
+GOALS = "/opt/stacks/studio-bridge/data/run-snapshots"
+PROJECTS = "/opt/data/projects"
+CONVERSATIONS = "/root/.openhands-canvas/agent-canvas/conversations"
+CLASSES = ("whole", "stage", "deeper")
+CHAIN_MAX = 8
+_STAGE = re.compile(r"-s\d+(?:-|$)")
+_PARENT = re.compile(r"^parent:\s*['\"]?([^'\"\n]+?)['\"]?\s*$", re.M)
+
+
+def ts(value):
+    """Epoch seconds of a record's time (a number or an ISO UTC stamp), 0.0 when it cannot be read."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        try:
+            return float(calendar.timegm(time.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S")))
+        except ValueError:
+            return 0.0
+
+
+def class_of_depth(depth):
+    depth = int(depth or 0)
+    return "whole" if depth <= 0 else "stage" if depth == 1 else "deeper"
+
+
+class Tasks:
+    """The task files of the projects tree, read once each: `parent:` and whether a file sits in `done/`."""
+
+    def __init__(self, root):
+        self.root, self._parent, self._done = root, {}, {}
+
+    def _text(self, project, task, where):
+        try:
+            with open(os.path.join(self.root, project, "docs", "TASKS", where, task + ".md"), encoding="utf-8", errors="replace") as fh:
+                return fh.read(20000)
+        except OSError:
+            return None
+
+    def parent(self, project, task):
+        key = (project, task)
+        if key not in self._parent:
+            found = ""
+            for where in ("", "done", "rejected"):
+                text = self._text(project, task, where)
+                if text is not None:
+                    head = text.split("\n---", 1)[0] if text.startswith("---") else ""
+                    got = _PARENT.search(head)
+                    found = got.group(1).strip() if got else ""
+                    break
+            self._parent[key] = found
+        return self._parent[key]
+
+    def done(self, project, task):
+        key = (project, task)
+        if key not in self._done:
+            self._done[key] = os.path.isfile(os.path.join(self.root, project, "docs", "TASKS", "done", task + ".md"))
+        return self._done[key]
+
+    def chain(self, project, task):
+        """`(depth, root)`: the cuts above `task` and the task at the top of its cut chain (the rule of `ladder.cut_depth` / `parked.stage_depth`)."""
+        depth, here, seen = 0, str(task or ""), set()
+        for _link in range(CHAIN_MAX):
+            parent = self.parent(project, here)
+            if not parent or parent == here or parent in seen or not re.match(r"^%s-s\d+(?:-|$)" % re.escape(parent), here):
+                break
+            seen.add(here)
+            depth, here = depth + 1, parent
+        marks = list(_STAGE.finditer(here))
+        return depth + len(marks), (here[:marks[0].start()] if marks else here)
+
+
+def read_tokens(path):
+    """`{room id: {caller: tokens}}` from the CSV `rig/rig-split-report.sql` writes on the gateway (room, caller, prompt, completion, calls); lines of
+    another shape (a login banner) are skipped. {} for no file."""
+    out = {}
+    if not path:
+        return out
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            bits = line.strip().split(",")
+            if len(bits) != 5 or not re.match(r"^[0-9a-f-]{8,36}$", bits[0]) or not all(b.isdigit() for b in bits[2:]):
+                continue
+            room = out.setdefault(bits[0].replace("-", ""), {})
+            room[bits[1]] = room.get(bits[1], 0) + int(bits[2]) + int(bits[3])
+    return out
+
+
+ROOM_CALLERS = ("room", "subagent", "")     # the gateway rows that are the room's own work (its agent and its sub-agents); a review of it is not
+
+
+def tokens(conversations, gateway, cid, row):
+    """`(room tokens, sub-agent tokens, sub-agent runs)` of a room. Room tokens: the gateway's count for the room (`gateway`, `read_tokens`; the room's
+    agent and its sub-agents), None without it - the canvas's own usage loses a room's counters at its key switch. Sub-agent tokens: the gateway's
+    `subagent` rows, else the record's `subagent_tokens` stamp, else the canvas's `task:*` usage rows; runs: the `subagent_calls` stamp, else those rows."""
+    usage = None
+    try:
+        with open(os.path.join(conversations, str(cid).replace("-", ""), "base_state.json"), encoding="utf-8") as fh:
+            usage = (json.load(fh).get("stats") or {}).get("usage_to_metrics") or {}
+    except (OSError, ValueError, AttributeError):
+        usage = {}
+    canvas_sub = canvas_runs = 0
+    for who, metrics in (usage if isinstance(usage, dict) else {}).items():
+        if str(who).startswith("task:"):
+            got = (metrics or {}).get("accumulated_token_usage") or {}
+            canvas_sub += int(got.get("prompt_tokens") or 0) + int(got.get("completion_tokens") or 0)
+            canvas_runs += 1
+    billed = gateway.get(str(cid).replace("-", "")) if gateway else None
+    total = sum(n for caller, n in billed.items() if caller in ROOM_CALLERS) if billed else None
+    stamped = row.get("subagent_tokens")
+    sub = billed.get("subagent", 0) if billed else (stamped if isinstance(stamped, int) else canvas_sub)
+    runs = row.get("subagent_calls") if isinstance(row.get("subagent_calls"), int) else canvas_runs
+    return total, int(sub or 0), int(runs or 0)
+
+
+def load(goals, since):
+    """`[(cid, row)]` of the task rooms created since `since`."""
+    out = []
+    for path in glob.glob(os.path.join(goals, "*.goal.json")) + glob.glob(os.path.join(goals, "*.goal.json.gone")):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                row = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict) or row.get("review_of"):
+            continue
+        if not (row.get("task") or str(row.get("branch") or "").startswith("task/")) or ts(row.get("created")) < since:
+            continue
+        out.append((os.path.basename(path).split(".goal.json")[0], row))
+    return out
+
+
+def merged_at(row):
+    """When the room's branch merged (its last merge record, else the git probe that saw it), None when it did not."""
+    if not any(value is True or str(value or "").strip().lower() in ("true", "1", "yes") for value in (row.get("merged"), row.get("merged_git"))):
+        return None                                  # mergetruth.is_merged's rule (`merged` or `merged_git`), spelled out: this report imports no rigcore
+    records = [r for r in row.get("merge_records") or [] if isinstance(r, dict) and r.get("at")]
+    return ts(records[-1]["at"]) if records else (ts(row.get("merged_git_at")) or None)
+
+
+def cut_kind(row):
+    cut = row.get("action_budget_cut")
+    if isinstance(cut, dict):
+        return "no_change" if cut.get("no_change") else "stall" if cut.get("stalled") else "budget"
+    return "ladder" if row.get("ceiling_cut") else ""
+
+
+def median(values):
+    values = [v for v in values if v is not None]
+    return round(statistics.median(values), 1) if values else None
+
+
+def mean(values):
+    values = [v for v in values if v is not None]
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def p90(values):
+    values = sorted(v for v in values if v is not None)
+    return round(values[max(0, -(-len(values) * 9 // 10) - 1)], 1) if values else None
+
+
+def rooms_of(rows, tasks, conversations, gateway=None):
+    """One fact row per room: `{cid, project, task, root, cls, created, merged_at, actions, cut, rounds, tokens, sub_tokens, sub_runs}`."""
+    out = []
+    for cid, row in rows:
+        project = str((row.get("projects") or [row.get("project") or ""])[0] or "")
+        task = str(row.get("task") or str(row.get("branch") or "")[len("task/"):])
+        depth, root = tasks.chain(project, task)
+        if isinstance(row.get("cut_depth"), int) and not isinstance(row.get("cut_depth"), bool):
+            depth = row["cut_depth"]
+        total, sub, runs = tokens(conversations, gateway, cid, row)
+        actions = row.get("actions")
+        out.append({"cid": cid, "project": project, "task": task, "root": root, "cls": class_of_depth(depth), "created": ts(row.get("created")),
+                    "merged_at": merged_at(row), "actions": actions if isinstance(actions, int) and not isinstance(actions, bool) else None,
+                    "cut": cut_kind(row), "rounds": int(row.get("review_rounds") or 0) if not isinstance(row.get("review_rounds"), list) else len(row["review_rounds"]),
+                    "tokens": total, "sub_tokens": sub, "sub_runs": runs})
+    return out
+
+
+def room_stats(rooms):
+    merged = [r for r in rooms if r["merged_at"]]
+    hours = [(r["merged_at"] - r["created"]) / 3600.0 for r in merged if r["created"]]
+    total_tokens = sum(r["tokens"] or 0 for r in rooms)
+    cuts = {}
+    for room in rooms:
+        if room["cut"]:
+            cuts[room["cut"]] = cuts.get(room["cut"], 0) + 1
+    return {"rooms": len(rooms), "merged": len(merged), "merged_share": round(len(merged) / len(rooms), 3) if rooms else None,
+            "actions_median": median([r["actions"] for r in rooms]), "hours_to_merge_median": median(hours), "hours_to_merge_p90": p90(hours),
+            "cuts": cuts, "review_rounds_mean": mean([r["rounds"] for r in rooms]), "tokens_per_room_median": median([r["tokens"] for r in rooms]),
+            "subagent_runs": sum(r["sub_runs"] or 0 for r in rooms),
+            "subagent_token_share": round(sum(r["sub_tokens"] or 0 for r in rooms) / total_tokens, 3) if total_tokens else None}
+
+
+def parents_of(rooms, tasks):
+    """One row per parent task: `{project, root, cls (deepest), first, rooms, tokens, last_merge, done}`."""
+    rank = {c: n for n, c in enumerate(CLASSES)}
+    out = {}
+    for room in rooms:
+        key = (room["project"], room["root"])
+        got = out.setdefault(key, {"project": room["project"], "root": room["root"], "cls": room["cls"], "first": room["created"], "rooms": 0,
+                                   "tokens": 0, "last_merge": None})
+        got["cls"] = max(got["cls"], room["cls"], key=lambda c: rank[c])
+        got["first"] = min(got["first"], room["created"])
+        got["rooms"] += 1
+        got["tokens"] += room["tokens"] or 0
+        if room["merged_at"]:
+            got["last_merge"] = max(got["last_merge"] or 0, room["merged_at"])
+    for got in out.values():
+        got["done"] = tasks.done(got["project"], got["root"])
+    return list(out.values())
+
+
+def parent_stats(parents, now, age_days):
+    aged = [p for p in parents if p["first"] <= now - age_days * 86400]
+    done = [p for p in aged if p["done"]]
+    return {"parents": len(parents), "aged": len(aged), "done": len(done), "done_rate": round(len(done) / len(aged), 3) if aged else None,
+            "rooms_per_done_median": median([p["rooms"] for p in done]), "rooms_per_done_mean": mean([p["rooms"] for p in done]),
+            "tokens_per_done_median": median([p["tokens"] for p in done]), "tokens_per_done_mean": mean([p["tokens"] for p in done]),
+            "hours_to_done_median": median([(p["last_merge"] - p["first"]) / 3600.0 for p in done if p["last_merge"]])}
+
+
+def report(goals, projects, conversations, days, now, date=None, age_days=5, tokens_file=None):
+    """The report as one dict: `{window, periods: {name: {rooms: {class: ...}, parents: {class: ...}}}}`."""
+    tasks = Tasks(projects)
+    gateway = read_tokens(tokens_file)
+    rooms = rooms_of(load(goals, now - days * 86400), tasks, conversations, gateway)
+    cut = ts(date + "T00:00:00") if date else None
+    periods = {"all": (rooms, None)} if cut is None else {"before": ([r for r in rooms if r["created"] < cut], "before"),
+                                                           "after": ([r for r in rooms if r["created"] >= cut], "after")}
+    parents = parents_of(rooms, tasks)
+    out = {"window_days": days, "date": date, "age_days": age_days, "now": now, "periods": {},
+           "tokens_from": "the gateway (%d of %d rooms)" % (sum(1 for r in rooms if r["tokens"] is not None), len(rooms)) if gateway else "none (no --tokens)"}
+    for name, (mine, side) in periods.items():
+        mine_parents = [p for p in parents if side is None or (p["first"] < cut) == (side == "before")]
+        out["periods"][name] = {
+            "rooms": {cls: room_stats([r for r in mine if r["cls"] == cls]) for cls in CLASSES},
+            "parents": {cls: parent_stats([p for p in mine_parents if p["cls"] == cls], now, age_days) for cls in CLASSES}}
+        out["periods"][name]["rooms"]["all"] = room_stats(mine)
+        out["periods"][name]["parents"]["all"] = parent_stats(mine_parents, now, age_days)
+    return out
+
+
+def _cell(value):
+    if value is None:
+        return "-"
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 100000:
+        return "%.1fM" % (value / 1e6)
+    return str(value)
+
+
+def text(got):
+    lines = ["rig-split-report: %d days to %s UTC%s, done rate over parents older than %d days; tokens from %s" % (
+        got["window_days"], time.strftime("%Y-%m-%d %H:%M", time.gmtime(got["now"])), (", split at %s" % got["date"]) if got["date"] else "", got["age_days"],
+        got["tokens_from"])]
+    for name, period in got["periods"].items():
+        lines.append("")
+        lines.append("== %s" % name)
+        lines.append("rooms   %-7s %5s %7s %8s %9s %8s %-34s %7s %9s %7s %6s" % ("class", "n", "merged", "actions", "h->merge", "p90 h", "cuts", "rounds",
+                                                                              "tok/room", "subruns", "sub%"))
+        for cls in CLASSES + ("all",):
+            r = period["rooms"][cls]
+            cuts = ", ".join("%s %d" % kv for kv in sorted(r["cuts"].items())) or "-"
+            lines.append("        %-7s %5d %7s %8s %9s %8s %-34s %7s %9s %7d %6s" % (
+                cls, r["rooms"], _cell(r["merged_share"]), _cell(r["actions_median"]), _cell(r["hours_to_merge_median"]), _cell(r["hours_to_merge_p90"]),
+                cuts, _cell(r["review_rounds_mean"]), _cell(r["tokens_per_room_median"]), r["subagent_runs"], _cell(r["subagent_token_share"])))
+        lines.append("parents %-7s %5s %5s %5s %6s %11s %9s %13s %12s %9s" % ("class", "n", "aged", "done", "rate", "rooms/done", "(mean)", "tokens/done",
+                                                                       "(mean)", "h->done"))
+        for cls in CLASSES + ("all",):
+            p = period["parents"][cls]
+            lines.append("        %-7s %5d %5d %5d %6s %11s %9s %13s %12s %9s" % (
+                cls, p["parents"], p["aged"], p["done"], _cell(p["done_rate"]), _cell(p["rooms_per_done_median"]), _cell(p["rooms_per_done_mean"]),
+                _cell(p["tokens_per_done_median"]), _cell(p["tokens_per_done_mean"]), _cell(p["hours_to_done_median"])))
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--days", type=int, default=14, help="rooms created in the last N days (default %(default)s)")
+    ap.add_argument("--date", default=None, help="YYYY-MM-DD: report before and after this UTC day instead of one period")
+    ap.add_argument("--age-days", type=int, default=5, help="a parent counts in the done rate when its first room is older (default %(default)s)")
+    ap.add_argument("--goals", default=GOALS)
+    ap.add_argument("--projects", default=PROJECTS)
+    ap.add_argument("--conversations", default=CONVERSATIONS)
+    ap.add_argument("--tokens", default=None, help="the CSV rig/rig-split-report.sql writes on the gateway (room tokens; without it they are '-')")
+    ap.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    got = report(args.goals, args.projects, args.conversations, args.days, args.now or time.time(), args.date, args.age_days, args.tokens)
+    print(json.dumps(got, indent=1, sort_keys=True) if args.json else text(got))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -27,6 +27,13 @@ import rigcore.common.hooks as hooks
 import rigcore.common.parked as parked
 import rigcore.common.places as places
 
+
+@pytest.fixture(autouse=True)
+def _two_cuts():
+    """These tests hold the re-split of a stage: the depth bound of two cuts (`lifecycle.cut_depth_max` = 2). The default is one cut since 2026-11-20
+    (tests/test_split_rules_2026_11_20.py)."""
+    conftest.pin_setting("lifecycle.cut_depth_max", 2)
+
 @pytest.fixture(autouse=True)
 def _this_checkouts_rigcore():
     """Every test reads this checkout's rigcore: a host script another test loaded can put the INSTALLED release first on the

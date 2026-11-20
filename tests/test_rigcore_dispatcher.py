@@ -12,7 +12,16 @@ import os
 import subprocess
 import time
 
+import pytest
+
 import conftest
+
+
+@pytest.fixture(autouse=True)
+def _whole_first_off():
+    """These tests hold the splitter's own path for a task large by the count of its named files (BIG names five). Since 2026-11-20 such a task gets
+    one whole room first (`tasks.whole_first`, tests/test_split_rules_2026_11_20.py): the rule is off here."""
+    conftest.pin_setting("tasks.whole_first", False)
 
 NAMES = ("knobs", "explain", "panelio", "laneread", "branches", "taskstate", "rooms", "eligibility", "scouting", "picking", "optional")
 

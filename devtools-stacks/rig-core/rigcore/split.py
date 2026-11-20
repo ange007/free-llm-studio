@@ -203,26 +203,157 @@ def size_reason(text, files=None, task=""):
         got["est_diff"], got["clauses"], got["areas"], LARGE_DIFF_LINES)
 
 
+def _setting(key):
+    """An owner setting (`rigcore.common.settings`), its registry default when the store cannot be read."""
+    import rigcore.common.settings as _settings          # at call time, as `taskready.split_above_hours` does
+    try:
+        return _settings.get(key)
+    except Exception:                                    # noqa: BLE001 - an unreadable store is the default
+        return _settings.BY_KEY[key].default
+
+
+STAGE_FILES_SETTING = "tasks.stage_skips_file_count"
+# The kinds of `estimate`'s reasons, in the order they are found (`kinds`): what `whole_first_why` reads.
+REASON_SIZE, REASON_FILES, REASON_HOURS, REASON_MARKER, REASON_PRIOR = "size", "files", "hours", "marker", "prior"
+
+
 def estimate(text, records=None, task="", exists=None):
-    """{"large": bool, "reasons": [...], "files": [...]} for one task file's text."""
+    """{"large": bool, "reasons": [...], "kinds": [...], "files": [...]} for one task file's text; `kinds[i]` is the kind of `reasons[i]` (`REASON_*`).
+    A stage (`ladder.is_stage`) is not large for the source files its text names (owner, 2026-11-20, setting `tasks.stage_skips_file_count`): its plan
+    gave it at most `MAX_FILES_PER_STAGE` to change, and the paths its text quotes (earlier stages' specs, the parent's files) are no measure of it -
+    15 stages were cut again for that alone (14 days to 2026-11-20)."""
     files = named_files(text, exists)
-    reasons = []
+    reasons, kinds = [], []
     sized = size_reason(text, files, task)
     log = {}
     if sized:
         if size_mode() == "on":
             reasons.append(sized)
+            kinds.append(REASON_SIZE)
         else:
             log = dict(size_signals(text, files), would_split=True, reason=sized, mode="log")
-    if len(files) > LARGE_SOURCE_FILES:
+    if len(files) > LARGE_SOURCE_FILES and not (_ladder.is_stage(task) and _setting(STAGE_FILES_SETTING)):
         reasons.append("%d source files named (more than %d)" % (len(files), LARGE_SOURCE_FILES))
+        kinds.append(REASON_FILES)
     marker = size_marker(text)
     if marker:
         reasons.append("size marker `%s`" % marker)
+        kinds.append(REASON_HOURS if marker.startswith("estimate_h") else REASON_MARKER)
     prior = bad_attempt(records, task)
     if prior:
         reasons.append(prior)
-    return {"large": bool(reasons), "reasons": reasons, "files": files, "size_log": log}
+        kinds.append(REASON_PRIOR)
+    return {"large": bool(reasons), "reasons": reasons, "kinds": kinds, "files": files, "size_log": log}
+
+
+# ------------------------------------------------------------------------------------------- whole first (owner, 2026-11-20)
+#
+# Most cuts happened before any room had tried the task (14 days to 2026-11-20: 35 of 43 first cuts - scout route 23, file count 9, size marker 3; the
+# ladder 8), and a stage of a stage merged half as often as a first-level stage. A task whose ONLY reasons to be cut are mid-size - more than
+# `LARGE_SOURCE_FILES` and at most `tasks.whole_first_max_files` named source files, and/or an `estimate_h` above `tasks.split_above_h` and at most
+# `tasks.whole_first_max_h` - gets ONE room on the strong lane first (`lane: strong` in its file: its first rung; the dispatch lane gate prices that
+# lane like any room's) with the whole-task budget; it is cut only after that room's ladder ends (`ladder_split_why` forces the split then).
+WHOLE_FIRST_SETTING = "tasks.whole_first"
+WHOLE_FIRST_FILES_SETTING = "tasks.whole_first_max_files"
+WHOLE_FIRST_HOURS_SETTING = "tasks.whole_first_max_h"
+WHOLE_FIRST_LANE = _laneroles.STRONG
+
+
+def whole_first_hours(text):
+    """`(hours, mid)` of the task file's `estimate_h`: `mid` True when it is above `tasks.split_above_h` and at most `tasks.whole_first_max_h`."""
+    hours = _taskready.estimate_hours(_plan.field(text, "estimate_h"))
+    if hours is None:
+        return None, False
+    return hours, _taskready.split_above_hours() < hours <= float(_setting(WHOLE_FIRST_HOURS_SETTING))
+
+
+def whole_first_why(est, text, task):
+    """The sentence when `est` (`estimate` of `text`) is large ONLY for mid-size reasons and the task gets one whole room first, else "". Never for a stage
+    (its ladder decides), a task with the owner's size words (`size: L`, `split: needed`), an earlier room that ended badly, or the setting off."""
+    if not est.get("large") or _ladder.is_stage(task) or not _setting(WHOLE_FIRST_SETTING):
+        return ""
+    kinds = list(est.get("kinds") or [])
+    if not kinds or set(kinds) - {REASON_FILES, REASON_HOURS}:
+        return ""
+    said = []
+    if REASON_FILES in kinds:
+        count = len(est.get("files") or [])
+        if not LARGE_SOURCE_FILES < count <= int(_setting(WHOLE_FIRST_FILES_SETTING)):
+            return ""
+        said.append("%d named source files" % count)
+    if REASON_HOURS in kinds:
+        hours, mid = whole_first_hours(text)
+        if not mid:
+            return ""
+        said.append("estimate_h %g h" % hours)
+    return "whole first: only mid-size reasons (%s) - one room on the %s lane, cut only when its ladder ends" % (", ".join(said), WHOLE_FIRST_LANE)
+
+
+def whole_first_plan_why(plan, text, task, max_lines):
+    """The scout's twin of `whole_first_why`: the sentence when a scout plan routed `large` ONLY for its count of files - the files it changes on the base
+    (`plan["files"]`; its new files and tests are not counted) at most `tasks.whole_first_max_files`, its lines at most `max_lines`, its size not `l` - and
+    the task file's own reasons (`estimate`, no room records) are mid-size or none; else ""."""
+    if _ladder.is_stage(task) or not _setting(WHOLE_FIRST_SETTING):
+        return ""
+    changed = len(plan.get("files") or [])
+    if changed > int(_setting(WHOLE_FIRST_FILES_SETTING)) or int(plan.get("est_lines") or 0) > int(max_lines) or plan.get("size") == "l":
+        return ""
+    est = estimate(text, None, task)
+    if est["large"] and not whole_first_why(est, text, task):
+        return ""
+    return "whole first: %d files to change (%d with its new files and tests), about %d lines - one room on the %s lane, cut only when its ladder ends" % (
+        changed, changed + len(plan.get("new_files") or []), int(plan.get("est_lines") or 0), WHOLE_FIRST_LANE)
+
+
+# ------------------------------------------------------------------------------------------- the shadow partition rule (owner, 2026-11-20)
+#
+# Logged, never acted on: a split is a fair partition when at most `PARTITION_PAIR_SHARE_MAX` percent of its stage pairs share a file, no file is in
+# `PARTITION_HOT_STAGES` or more stages, and every stage has a check that is red on the base (its spec is a new file of the stage, or `check_expect`
+# red/runs). Else the rule "would keep it whole". Written into the plan record (`plan_record`) beside the stages; setting `tasks.partition_shadow`.
+PARTITION_SETTING = "tasks.partition_shadow"
+PARTITION_PAIR_SHARE_MAX = 20
+PARTITION_HOT_STAGES = 3
+
+
+def red_on_base(stage):
+    """True when a planned stage's check is red on the base by construction: the test it runs is a new file of the stage, or it says `check_expect: red`
+    (an existing test that fails) or `runs` (a stage 0's red test)."""
+    if str(stage.get("check_expect") or "").strip() in ("red", "runs"):
+        return True
+    new = [str(p) for p in stage.get("new_files") or []]
+    files = [str(p) for p in stage.get("files") or []] + new
+    return any(spec in new or any(p.endswith(spec) for p in new) for spec in _measure.specs_of(str(stage.get("check") or ""), files))
+
+
+def partition_stats(stages):
+    """The shadow partition rule over a plan's `stages` (dicts with `files`, `new_files`, `check`, `check_expect`): `{stages, pairs, pairs_sharing,
+    pair_share (percent), hot_files (in PARTITION_HOT_STAGES or more stages), red_on_base, would_keep_whole, why}`."""
+    stages = [s for s in stages or [] if isinstance(s, dict)]
+    sets = [set(map(str, s.get("files") or [])) | set(map(str, s.get("new_files") or [])) for s in stages]
+    pairs = len(sets) * (len(sets) - 1) // 2
+    sharing = sum(1 for i in range(len(sets)) for j in range(i + 1, len(sets)) if sets[i] & sets[j])
+    seen = {}
+    for files in sets:
+        for path in files:
+            seen[path] = seen.get(path, 0) + 1
+    hot = sorted(path for path, n in seen.items() if n >= PARTITION_HOT_STAGES)
+    red = sum(1 for s in stages if red_on_base(s))
+    share = round(100.0 * sharing / pairs, 1) if pairs else 0.0
+    why = [said for said, bad in (("%s%% of stage pairs share a file (rule: at most %d%%)" % (share, PARTITION_PAIR_SHARE_MAX), share > PARTITION_PAIR_SHARE_MAX),
+                                  ("%d file(s) in %d or more stages" % (len(hot), PARTITION_HOT_STAGES), bool(hot)),
+                                  ("%d of %d stages have no check red on the base" % (len(stages) - red, len(stages)), red < len(stages))) if bad]
+    return {"stages": len(stages), "pairs": pairs, "pairs_sharing": sharing, "pair_share": share, "hot_files": hot[:20], "red_on_base": red,
+            "would_keep_whole": bool(why), "why": "; ".join(why) or "a fair partition: the split stands"}
+
+
+def partition_line(record):
+    """The compact log line of a plan record's shadow partition rule, "" when it has none."""
+    got = (record or {}).get("partition") or {}
+    if not got:
+        return ""
+    return "partition (shadow): %d stages, %d of %d pairs share a file (%s%%), %d file(s) in %d+ stages, %d of %d red on the base - %s" % (
+        got["stages"], got["pairs_sharing"], got["pairs"], got["pair_share"], len(got["hot_files"]), PARTITION_HOT_STAGES, got["red_on_base"],
+        got["stages"], "would keep whole (%s)" % got["why"] if got["would_keep_whole"] else "split OK")
 
 
 has_stages = _taskfile.has_stages      # the predicates live in `common.taskfile`: `common.parked` asks them too (a SPLIT decision needs them)
@@ -1497,10 +1628,16 @@ def plan_record(res, role="split"):
                            "new_files": list(stage.get("new_files") or []), "check": stage.get("check"),
                            "steps": list(stage.get("steps") or []), "acceptance": stage.get("acceptance"),
                            "complexity": clean_complexity(stage.get("complexity"))})
-    return {"v": 1, "role": res.get("role") or role, "task": res.get("task"), "project": res.get("project"), "lane": LANE,
-            "status": res.get("status"), "why": res.get("why") or "", "reasons": list(res.get("reasons") or []),
-            "named_files": list(res.get("named") or []), "left_out": list(res.get("warnings") or []),
-            "attempts": res.get("attempts", 0), "stages": stages, "at": time.time()}
+    record = {"v": 1, "role": res.get("role") or role, "task": res.get("task"), "project": res.get("project"), "lane": LANE,
+              "status": res.get("status"), "why": res.get("why") or "", "reasons": list(res.get("reasons") or []),
+              "named_files": list(res.get("named") or []), "left_out": list(res.get("warnings") or []),
+              "attempts": res.get("attempts", 0), "stages": stages, "at": time.time()}
+    if stages and _setting(PARTITION_SETTING):
+        # the shadow partition rule (owner, 2026-11-20): logged with the plan, gates nothing
+        planned = [s for s in plan.get("stages") or [] if isinstance(s, dict)]
+        record["partition"] = partition_stats([dict(s, check_expect=planned[n].get("check_expect")) if n < len(planned) else s
+                                               for n, s in enumerate(stages)])
+    return record
 
 
 def save_plan_record(directory, record):

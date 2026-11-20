@@ -13,6 +13,13 @@ import test_scout as T
 import rigcore.common.ladder as ladder
 
 
+@pytest.fixture(autouse=True)
+def _two_cuts():
+    """These tests hold the re-split of a stage: the depth bound of two cuts (`lifecycle.cut_depth_max` = 2). The default is one cut since 2026-11-20
+    (tests/test_split_rules_2026_11_20.py)."""
+    conftest.pin_setting("lifecycle.cut_depth_max", 2)
+
+
 # ------------------------------------------------------------------------------------------ the strong rung's timeout
 
 # today's live shape (read 2026-10-12): the planner writes `p90` only, the strong chain's links carry per-call timeouts of 120-240 s

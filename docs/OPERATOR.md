@@ -3749,7 +3749,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   last-chance attempt), the action budget ended a room (`handover.end_over_action_budget`), two rooms failed the same way (`parked.should_park`: the same
   red line on the same head, the same review blocker, the heir cap - `ladder_state.by: repeat`), or the rooms' evidence says so (`attempts.decide_attempts`:
   the same finding after the strong lane, or the backstop count of failed rooms, now `split` while the task can be cut). One answer to "split or park" at the
-  end of a ladder: `ladder.end_rung` at the task's depth (`parked.stage_depth`: its files' `parent:` chain) refined by `parked.cut_state` (the file). The bound: `ladder.CUT_DEPTH_MAX` = 2 cuts - a task is cut, a stage
+  end of a ladder: `ladder.end_rung` at the task's depth (`parked.stage_depth`: its files' `parent:` chain) refined by `parked.cut_state` (the file). The bound (2026-10-24; one cut since 2026-11-20, `lifecycle.cut_depth_max` - see the split rules after the review): 2 cuts - a task is cut, a stage
   once more, a stage of a stage (`<task>-sN-<slug>-sM-<slug>`) never: its end is the owner's card with the findings that repeated (`lanes.end_ladder`, park kind
   `ladder`). A stage the splitter cannot cut (`carried_from:` - the last stage of a stage-0 split -, `check_expect: runs`, `run_whole`, `AUTODISPATCH_SPLIT=off`)
   is the owner's too (`lanes.stage_not_cut`). The money rung waits for the last cut (owner, 2026-10-24, "спершу перерозбиття"): only a stage of a stage (`ladder.money_rung`) gets the one last-chance attempt; a stage that can still be cut is cut first, and an older ladder that holds `last-chance` for such a stage has it dropped by `next_step`.
@@ -4006,3 +4006,51 @@ Evidence read on 2026-11-10 (the owner: "time has come for some of them"): `task
   Session data is the named volume `opencode-data`. The projects are mounted as the canvas mounts them (`${WORKSPACE_ROOT}:/workspace`, `${PROJECTS_ROOT}` at itself).
 - A change to `proxy/dynamic.yml` is a plain write plus a `docker restart devtools-proxy` (the single-file bind mount is the old inode after a rename).
 - Not done: the rig-ops MCP is an operator tool (WSL, ssh to serv1) and does not run beside the container; the key's alias is not in `CLIENT_CALLERS` (hooks.env), so the gateway counts it as `other`.
+
+### The split rules after the review: budgets per class, one cut, whole first, the partition shadow, sub-agent cost (owner, 2026-11-20)
+Measured by an independent review of the split rules over the goal records and plan records of 14 days to 2026-11-20 (CT 109): first-level stages
+merged 86% (200 of 233, median 58 actions); stages of stages 51% (83 of 162), and they took 23 of the 32 stall cuts. Most cuts were made before any
+room had tried the task: of 43 first cuts, the scout's route 23, the file count 9, a size marker 3, the ladder 8; the ladder made most re-cuts (23 of 51).
+15 stages were cut again only because their text named more than 3 files, while a stage already touches at most 3. `actionbudget.samples` pooled every
+merged task room: the 90th rank + 10% would be 360 for whole rooms (n=9), 128 for first-level stages, 179 pooled - and the no-change limit and the
+test-stretch nudge read the same pool, so a whole task was held to a stage's numbers.
+- Rule (budgets per class): `handover.action_budget`, `no_change_limit` (the commit guard's rungs and the fresh budget after a switch) and
+  `stretch_limit` take the samples of the room's own CLASS - `whole` (no cut above its task), `stage` (one), `deeper` (two or more):
+  `actionbudget.row_class`, from the goal record's `cut_depth` (stamped once by `handover.room_class` from `lanes.task_cut_depth`, the files' `parent:`
+  chain), else the `-s<N>` marks of the task id. A class with fewer than `ACTION_BUDGET_MIN_ROOMS` (8) samples is at its ceiling (the step limit, or
+  `lifecycle.no_change_ceiling_calls`). Setting `lifecycle.budget_by_class` (default on); off pools them as before. Apply: nothing to migrate - old
+  records are read by their ids; the stamp appears on a task room's record at its first budget check.
+- Rule (one cut): `ladder.cut_depth_max()` - setting `lifecycle.cut_depth_max`, default 1 (`ladder.CUT_DEPTH_MAX`). A task is cut; a first-level stage
+  whose ladder ends - after its one model switch (`handover.switch_before_end`) - is parked (`ladder.end_rung` `park`, then the final attempt and the
+  owner card of `parked`), never cut again; it re-cuts no parent (`parked.stage_parent` answers only for a stage at `ladder.PARENT_RECUT_DEPTH`, 2, or a
+  deeper bound: the stages of stages cut before this keep their one parent re-cut). Past the last cut a stage's ladder holds the one money rung
+  (`ladder.money_rung`) a stage of a stage had - still only by the money rules (the last-chance lane's daily ceiling, `last_chance_money`). 2 restores
+  the 2026-10-24 rule below. The file count is no reason to cut a stage (`split.estimate`, setting `tasks.stage_skips_file_count`, default on).
+- Rule (whole first): a task large ONLY for mid-size reasons - more than 3 and at most `tasks.whole_first_max_files` (6) named source files, and/or an
+  `estimate_h` above `tasks.split_above_h` (6) and at most `tasks.whole_first_max_h` (12) - is not cut before its first room (`split.whole_first_why`, read
+  by the dispatcher's `pick_after_split`): it gets `lane: strong` in its file (`dispatcher.scouting.before_room(lane=)`, never over an author's `lane:`)
+  and ONE room, with the whole-task budget; the lane gate prices that lane like any room's (allowances, paid rules). It is cut only when that room's
+  ladder ends (`ladder_split_why` forces the split). Never for a stage, a `size:`/`split:` word of the owner, or an earlier room that ended badly. The
+  scout the same (`scout.route`): a plan routed `large` only by its count of files, whose files to change are at most the same 6 and whose lines and
+  size are under the medium bounds, is `medium` (the strong lane), and a `small` plan of a task with such an `estimate_h` is `medium` too. Setting
+  `tasks.whole_first` (default on). Look for `whole first:` in the dispatcher's log and `status: whole_first` in the plan record.
+- Rule (partition shadow): every split plan record (`split.plan_record`, `<PLAN_RECORDS_DIR>/<task>.plan.json`) carries `partition`: the stage pairs
+  sharing a file and their share, the files in 3 or more stages, the stages whose check is red on the base by construction (its spec is a new file of the
+  stage, or `check_expect` red/runs), and `would_keep_whole` - false only when at most 20% of the pairs share a file, no file is in 3+ stages and every
+  stage is red on the base. The dispatcher logs one line, `partition (shadow): ... - split OK | would keep whole (...)`. It gates nothing; setting
+  `tasks.partition_shadow` (default on). Read it after two weeks against the parents' done rate before it may gate anything.
+- Rule (sub-agents): the room brief says `Sub-agents (task tool) read, search and run tests; you make every edit.` A sub-agent run stays ONE action of
+  the room's budget (`actionbudget.counted_actions`); the room's record gets `subagent_calls` (its runs) and `subagent_tokens` (the canvas's `task:*`
+  usage rows, read when a sub-agent starts or answers - `supervise.nudges._subagent_stamp`). The gateway bills sub-agents to the room's key with
+  `caller: subagent` (rig-tools/canvas_ui_tool.py), so a room's gateway tokens include them; the canvas's own usage does not hold a keyed room's own
+  tokens (it loses them at the key switch), so the room total is read from the gateway, not stamped.
+- Measure: `rig/rig-split-report` (read-only, CT 109) - per class and period (`--date` splits before/after), rooms: count, merged share, median actions,
+  hours to merge (median, p90), cuts (budget, stall, no_change, ladder), mean review rounds, median tokens per room, sub-agent runs and token share;
+  parents (the task at the top of a cut chain; its class the deepest of its rooms): count, aged (first room older than `--age-days`, 5), done (its file in
+  `docs/TASKS/done/`), done rate, rooms, tokens and hours per done parent. Tokens come from the gateway: `rig/rig-split-report.sql` on LXC 104 writes a
+  CSV (room, caller, tokens) that `--tokens` reads; without it the token columns are `-`. How to read it: compare a class with itself across `--date`, not
+  classes with each other; the rules work when `deeper` rooms fall towards none, the `stage` and `whole` done rates hold or rise, rooms and tokens per
+  done parent fall, and stall cuts fall. Baseline (`--days 14 --tokens`, 2026-11-20, before this change): rooms whole 68 (merged 19%; cuts: budget 13,
+  stall 20), stage 221 (42%; budget 19, stall 19, ladder 2), deeper 160 (36%; budget 23, stall 26); parents (aged / done / rate / rooms, tokens and hours
+  per done parent, medians) whole 22 / 11 / 0.50 / 2, 6.1M, 7.2 h; stage 22 / 11 / 0.50 / 5, 9.6M, 23.1 h; deeper 26 / 8 / 0.31 / 5.5, 19.9M, 102.9 h.
+  The after-run: `--days 28 --date 2026-11-21` from 2026-12-05.

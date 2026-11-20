@@ -629,6 +629,11 @@ def route(plan, task_check, policy=None, text="", task="", work=None, read_only=
     if sized:        # the rules' own reading of the task file overrules a model that called it small (pf-04, 2026-10-12)
         return "large", sized
     if count > policy["medium_max_files"] or plan["est_lines"] > policy["medium_max_lines"] or plan["size"] == "l":
+        # whole first (owner, 2026-11-20; `split.whole_first_plan_why`): large ONLY by its count of files, with a mid-size number of files to change and the
+        # task file's own reasons mid-size or none - one room on the medium lane (`strong`) first, cut only when its ladder ends
+        whole = _split.whole_first_plan_why(plan, text, task, policy["medium_max_lines"]) if text else ""
+        if whole:
+            return "medium", whole
         return "large", "%d files, about %d lines%s" % (count, plan["est_lines"],
                                                        ", size l" if plan["size"] == "l" else "")
     measured, said = work_route(work, policy)
@@ -638,6 +643,10 @@ def route(plan, task_check, policy=None, text="", task="", work=None, read_only=
         got = ("small", "%d files, about %d lines, check known" % (count, plan["est_lines"]))
     else:
         got = ("medium", "%d files, about %d lines" % (count, plan["est_lines"]))
+    whole = _split.whole_first_why(_split.estimate(text, None, task), text, task) if got[0] == "small" and text and _split.whole_first_hours(text)[1] else ""
+    if whole:
+        # a task its author estimated above `tasks.split_above_h` (and at most `tasks.whole_first_max_h`) is one whole room on the strong lane, not the code lane
+        got = ("medium", "%s; %s" % (got[1], whole))
     return _max_route(got[0], got[1], plan.get("complexity"), plan.get("complexity_why"), policy)
 
 

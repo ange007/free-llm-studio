@@ -20,6 +20,11 @@ again (`common.attempts`, `parked.should_park`) - is cut once more into smaller 
 on the task files' `parent:` chain (`cut_depth`, `parked.stage_depth`), never on the id: only past it, or when the splitter cannot cut the file
 (`parked.cut_state`), is the stage parked for the owner.
 
+Owner decision 2026-11-20 (independent review of the split rules, 14 days to 2026-11-20): first-level stages merged 86% (200 of 233), stages of
+stages 51% (83 of 162) and took 23 of the 32 stall cuts. The depth is now ONE cut (`cut_depth_max`, setting `lifecycle.cut_depth_max`, default 1):
+a first-level stage whose ladder ends - after the lane switch of `handover.switch_before_end` - is parked (the final attempt and the owner card of
+`parked`), never cut again. Past the last cut a stage's ladder holds the one money rung (`money_rung`), as a stage of a stage's did.
+
 Owner decision 2026-10-21 ("a smart ladder"), extended 2026-10-22, amends these things and leaves the rest standing:
 
     out of steps  a room that ends at its step limit with no result (`MaxIterationsReached`, `out_of_steps`) is a failure of the lane it ran
@@ -79,7 +84,9 @@ def is_stage(task):
     return bool(_STAGE_ID.search(str(task or "")))
 
 
-CUT_DEPTH_MAX = 2                     # cuts above a task that still allow one more: a task (0) and a stage (1) are cut, a stage of a stage (2) never
+CUT_DEPTH_MAX = 1                     # (the default of `lifecycle.cut_depth_max`) cuts above a task that still allow one more: a task (0) is cut, a stage (1) never
+CUT_DEPTH_SETTING = "lifecycle.cut_depth_max"
+PARENT_RECUT_DEPTH = 2                # a stage this deep (a stage of a stage, cut under the old bound of 2) re-cuts its parent once (`parked.stage_parent`)
 ENDED_BY_REPEAT = "repeat"            # `ladder_state.by` of a room ended because two rooms failed the same way (`parked.should_park`), not by a rejection
 CHAIN_MAX = 8                         # `parent:` links `cut_depth` follows at most (a loop in the files ends there)
 
@@ -102,10 +109,20 @@ def cut_depth(task, parent_of=None):
     return depth + len(_STAGE_ID.findall(here))
 
 
+def cut_depth_max():
+    """The cuts above a task under which it may still be cut (setting `lifecycle.cut_depth_max`: 1 - a task is cut, its stages never; 2 - the old rule, a
+    stage once more). `CUT_DEPTH_MAX` when the store cannot be read."""
+    try:
+        import rigcore.common.settings as _settings         # at call time: this module stays free of I/O to import
+        return int(_settings.get(CUT_DEPTH_SETTING))
+    except Exception:                                       # noqa: BLE001 - the default
+        return CUT_DEPTH_MAX
+
+
 def cuttable(task, depth=None):
     """True while the cuts above `task` (`depth`, the caller's `parked.stage_depth`; `cut_depth(task)` with no reader when not given) are under
-    `CUT_DEPTH_MAX`: the bound that keeps a re-split from recursing. What the FILE allows is `parked.cut_state`, which asks this first."""
-    return (cut_depth(task) if depth is None else int(depth)) < CUT_DEPTH_MAX
+    `cut_depth_max()`: the bound that keeps a re-split from recursing. What the FILE allows is `parked.cut_state`, which asks this first."""
+    return (cut_depth(task) if depth is None else int(depth)) < cut_depth_max()
 
 
 def money_rung(task, depth=None):
@@ -639,7 +656,7 @@ def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILIN
     return int(min(max(float(base), float(want)), max(float(ceiling), float(base))))
 
 
-__all__ = ['CHAIN_MAX', 'CUT_DEPTH_MAX', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'RUNG_KEY_WHY', 'KEY_REFUSED', 'KEY_STAMP', 'KEY_STAMP_VERSION', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
+__all__ = ['CHAIN_MAX', 'CUT_DEPTH_MAX', 'CUT_DEPTH_SETTING', 'PARENT_RECUT_DEPTH', 'cut_depth_max', 'ENDED_BY_REPEAT','cut_depth', 'cuttable', 'end_rung', 'DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'RUNG_KEY_WHY', 'KEY_REFUSED', 'KEY_STAMP', 'KEY_STAMP_VERSION', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
            'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STEPS_OUT_KEY', 'STEPS_OUT_SKIPPED', 'STRONG_CLASS', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
            'base_lane', 'build_ladder', 'credit_failures', 'deployment_class', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
            'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'row_class', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit',

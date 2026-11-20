@@ -7,11 +7,19 @@ so `parked.stage_parent` refused their real `parent:` and answered an id that na
 pie-js-touch-object-gestures-s1-...-s1-... (a stage of a stage) had its newest room still mid-ladder, so its end fell to the `rejected` hold, which
 never asked for the parent's re-cut. The fixtures below are those files and records (front matter and the fields the rules read; no chat ids).
 """
+import pytest
 import copy
 
 import conftest  # noqa: F401
 from rigcore.common import ladder, parked, taskfile
 from test_task_split import BIG, GOOD, PROJECT, _model, _repo, _split
+
+
+@pytest.fixture(autouse=True)
+def _two_cuts():
+    """These tests hold the re-split of a stage: the depth bound of two cuts (`lifecycle.cut_depth_max` = 2). The default is one cut since 2026-11-20
+    (tests/test_split_rules_2026_11_20.py)."""
+    conftest.pin_setting("lifecycle.cut_depth_max", 2)
 
 EFI_P, PIE = "components/vue-edit-form-inputs", "components/pie-js"
 EFI = "efi-validation-errors-on-mount"

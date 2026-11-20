@@ -22,6 +22,13 @@ from test_check_measurable_before_dispatch import _task as _onbase_task
 from test_rigcore_dispatcher import _load
 from test_task_split import BIG, GOOD, PROJECT, _model, _mut, _repo, _split
 
+
+@pytest.fixture(autouse=True)
+def _whole_first_off():
+    """These tests hold the splitter's own path for a task large by the count of its named files (BIG names five). Since 2026-11-20 such a task gets
+    one whole room first (`tasks.whole_first`, tests/test_split_rules_2026_11_20.py): the rule is off here."""
+    conftest.pin_setting("tasks.whole_first", False)
+
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "lifecycle_d_2026_11_04.json")
 STAGE_TEXT = "---\nid: {id}\nparent: {parent}\ncheck: npx vitest run a.test.ts\nacceptance: x\ngenerated_by: {by}\n---\n# s\n"
 PARENT_TEXT = "---\nid: {id}\nacceptance: x\nblocked_on: split into {stages} (rig-autodispatch 2026-11-01)\n---\n# p\n\nDo p.\n"
