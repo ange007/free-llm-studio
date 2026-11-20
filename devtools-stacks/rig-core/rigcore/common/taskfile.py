@@ -638,6 +638,12 @@ STORE_PROJECTS_KEY = "RIG_TASKS_STORE_PROJECTS"       # the projects whose tasks
 HISTORY_PROJECTS_KEY = "RIG_TASKS_HISTORY_PROJECTS"   # the projects whose history is READ from the store (once its replay equals the base's)
 
 
+def is_task_path(path):
+    """True for a path under `docs/TASKS/` - a task file, never a source file a room changes (owner, 2026-11-20: eight efi `-improvements` tasks named the
+    task file of the stage they followed in `files:`; that file had moved to `done/`, so the readiness check refused each of them for good)."""
+    return str(path or "").replace("\\", "/").lstrip("./").startswith(STORE_PATHS)
+
+
 def in_store(rel):
     """Whether the repository path `rel` is one the store holds (a derived file is not)."""
     rel = str(rel or "").lstrip("/")

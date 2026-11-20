@@ -1423,6 +1423,18 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   holds it as `check_base_unrunnable`); (3) an item the reviewer's applied edit made (`review_patch_log` verdict `applied`, kept though a later sighting replaces the
   item's own `applied` mark) is left out of the file (`improvements.without_applied`, read by the sweep and `render_improvement_task`). An ordinary task keeps its
   `empty` and `check_green_on_base` parks. Check: `rig/slot-test <slot> tests/test_improvement_task_nothing_left_2026_11_03.py`.
+- A task file is never a file of a task (owner, 2026-11-20): `taskfile.is_task_path` (anything under `docs/TASKS/`) - `render_improvement_task` leaves it out
+  of `files:` and `screen_improvements` drops an item that points into one; `split.validate_plan` takes it out of a stage's `files`/`new_files`. Why: eight
+  queued efi `-improvements` tasks named the task file of the stage they followed, which had moved to `done/`; the readiness door refused each of them
+  (`files_missing`) on every pass for weeks. The eight were fixed through the panel's task-edit door the same day (one owner commit each).
+- A refused advance leaves nothing behind (2026-11-20): `split.commit_files` puts back what a failed `merge --ff-only` wrote into the checkout
+  (`taskstore.undo_failed_advance`: only while HEAD is unmoved and only content this commit wrote). Why: at 03:49:35 the improvement filer's advance in pie-js wrote
+  the tree and the index, then failed on a lock the bridge's merge held ("remove the file manually to continue"); the proposal stayed STAGED and every
+  pie-js task (100) was held `canon_dirty` from then on.
+- A dead queue is said (owner, 2026-11-20): `rig-autodispatch` - open tasks (this rig's own repo not counted, `explain.DEAD_NOT_COUNTED`) and no eligible task
+  for `dispatch.dead_queue_hours` (6; 0 off) -> the journal line `dead queue: 0 of N open task(s) eligible for H h - <code> [<project>] <n>, ...`,
+  `dead_queue` in last.json (and `pool.zero_eligible_h`, the Now page's pool), one notice per window (kind `dead_queue`, category holds); rig-health-daily's
+  summary adds `Черга мертва: ...` for the day. Why: 0 eligible of 235 open (106 held) was found by a review, not by the rig.
 - Why not at each round: a task that is abandoned, split or re-planned leaves no improvement task behind. Why `proposed/` and not a setting: nothing is spent
   on an improvement nobody asked for; a project setting that lets the dispatcher take them when its queue is empty is a follow-up
   (`docs/TASKS/proposed/rig-review-2026-10-22-improvement-tasks-may-fill-an-empty-queue.md`).

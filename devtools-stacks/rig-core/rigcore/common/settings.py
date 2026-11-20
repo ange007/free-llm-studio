@@ -121,6 +121,11 @@ SETTINGS = (
             options=("off", "dry", "on"),
             confirm_at="on",
             page={"section": "work", "widget": "segmented"}),
+    # 2026-11-20 (owner): the queue was dead for hours - 0 eligible of 235 open tasks (100 tasks of one project held by one staged file, canon_dirty) - and only a
+    # review noticed. A pass that finds no eligible task while open tasks exist (this rig's own repo not counted) for this many hours says so once per that
+    # many hours: a journal line, `dead_queue` in last.json (the Now page's pool) and a notice; rig-health-daily's summary carries the line. 0: off.
+    Setting("dispatch.dead_queue_hours", "int", 6, "work", min=1, max=72, also=(0,), reload="tick",
+            owner="rig-autodispatch (rigcore.dispatcher.explain.dead_queue), every tick", page={"section": "work", "widget": "stepper"}),
     # With three or four rooms the agent server's own API went from 0.04 s to 60 s per read, so the range stops at 4.
     Setting("rooms.max_running", "int", 2, "work", min=1, max=4, reload="tick",
             owner="rig-autodispatch, rigcore.dispatch (a Telegram task), the dashboard's idle-lane count",

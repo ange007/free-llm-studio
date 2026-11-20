@@ -685,6 +685,14 @@ def run(force_dry):
         "uncleared room-outcome-audit mark, %d excluded for other reasons"
         % (total_open, len([p for p in tasks if (tasks[p] or {}).get("open")]),
            len(candidates), tally["held"], tally["audit"], tally["other"]))
+    # owner, 2026-11-20: open tasks and none eligible for hours is said, not found by a review (`explain.dead_queue`, setting dispatch.dead_queue_hours)
+    dead_hours = float(_settings.get("dispatch.dead_queue_hours") or 0)
+    dead = dead_queue(state, time.time(), total_open, len(candidates), list(held_by.values()), dead_hours)
+    if dead:
+        say_line(dead_queue_line(dead))
+        _LAST["dead_queue"] = dead
+        _LAST["pool"]["zero_eligible_h"] = dead["hours"]
+        tell("rig-autodispatch: " + dead_queue_line(dead), kind="dead_queue", state=state, every_h=max(dead_hours, 1.0), category="holds")
     say_line("")
     if fleet_full:
         if fix_refusal["code"] == "fix_first":

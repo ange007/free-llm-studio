@@ -201,10 +201,12 @@ def fold_reason(sentence):
 
 def parse_dispatch(text):
     """Ticks (a `mode:` line each), dispatched, idle, and each tick's FIRST refusal by folded reason."""
-    out = {"ticks": 0, "dispatched": 0, "idle": 0, "refused": {}}
+    out = {"ticks": 0, "dispatched": 0, "idle": 0, "refused": {}, "dead_queue": ""}
     refused_this_tick = False
     for line in (text or "").splitlines():
-        if line.startswith("mode: "):
+        if line.startswith("dead queue: "):
+            out["dead_queue"] = line[len("dead queue: "):].strip()          # the day's last one (rig-autodispatch, `explain.dead_queue_line`)
+        elif line.startswith("mode: "):
             out["ticks"] += 1
             refused_this_tick = False
         elif line.startswith("dispatched: room"):
@@ -321,6 +323,8 @@ def summary(record):
         lines.append("Автозапуск: тиків %d, запущено %d, відмов %d%s" % (
             dispatch["ticks"], dispatch["dispatched"], sum(dispatch["refused"].values()),
             " (%s)" % "; ".join("%s: %d" % pair for pair in top) if top else ""))
+        if dispatch.get("dead_queue"):
+            lines.append("Черга мертва: %s" % dispatch["dead_queue"])
     disk = record["disk"]
     lines.append("Диск: корінь 109 — %s, пул — %s, слоти — %s" % (
         _n(disk["root_109_pct"], "%"), _n(disk["pool_pct"], "%"),

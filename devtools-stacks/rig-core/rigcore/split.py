@@ -983,6 +983,11 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
         raw_files, raw_new = stage.get("files") or [], stage.get("new_files") or []
         files = [_clean_path(p) for p in raw_files] if isinstance(raw_files, list) else None
         new = [_clean_path(p) for p in raw_new] if isinstance(raw_new, list) else None
+        if files is not None and new is not None:
+            # a task file (its own, or its parent's) is never a source file of a stage (`taskfile.is_task_path`): it moves to done/, and the stage that
+            # named it could never be queued (owner, 2026-11-20)
+            files, new = [p for p in files if not _taskfile.is_task_path(p)], [p for p in new if not _taskfile.is_task_path(p)]
+            stage["files"], stage["new_files"] = files, new
         if files is None or new is None or "" in files or "" in new:
             problems.append("%s: files are not a clean list of relative paths" % tag)
             continue
@@ -1432,8 +1437,9 @@ def _commit_files_unlocked(root, scratch_base, key, files, message, rig, author)
     _ledger.record_writes(_ledger.project_of(root), list(files), _ledger.KIND_TOOL, note="split commit")
     code, out = _git(root, "merge", "--ff-only", sha, timeout=120, ident=True)
     if code != 0:
+        undone = _taskstore.undo_failed_advance(root, head.strip(), files)
         # The last line is git's reason; the first is only "Updating a..b", which is all the log showed for six days.
-        return "", "advance refused: %s" % (out.strip().splitlines() or [""])[-1][:200]
+        return "", "advance refused: %s%s" % ((out.strip().splitlines() or [""])[-1][:200], ("; put back: %s" % ", ".join(undone)) if undone else "")
     return sha, ""
 
 

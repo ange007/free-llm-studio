@@ -79,6 +79,34 @@ def _stdout_text(out):
     return out.decode("utf-8", "replace").strip()
 
 
+def undo_failed_advance(root, head, files):
+    """The paths of `files` ({rel path: text or bytes; None removes it}) that a refused `merge --ff-only` of a commit made from them left written into the
+    checkout `root`, put back to `head` - `[path]` of what was put back (`split.commit_files`). Measured 2026-11-20: the improvement filer's advance
+    wrote the tree and the index, then failed on a lock the bridge's merge held ("remove the file manually to continue"); HEAD stayed, the new task file stayed
+    STAGED, and the dispatcher held all 100 open tasks of that project (`canon_dirty`) for hours. Only while HEAD is still `head` (another writer's advance is never
+    undone), and only a path whose content is what the commit wrote (or is gone, for a removal): the writer found each of them clean before."""
+    code, out, _err = git(root, "rev-parse", "HEAD")
+    if code != 0 or _stdout_text(out) != head:
+        return []
+    undone = []
+    for rel, body in files.items():
+        code, out, _err = git(root, "status", "--porcelain", "--", rel)
+        if code != 0 or not _stdout_text(out):
+            continue
+        path = os.path.join(root, *rel.split("/"))
+        there = _fs.read_bytes(path, None)
+        if there != (None if body is None else body if isinstance(body, bytes) else str(body).encode("utf-8")):
+            continue                                         # not what the commit wrote: somebody's edit, left as it is
+        in_head = git(root, "cat-file", "-e", "%s:%s" % (head, rel))[0] == 0
+        git(root, "reset", "-q", head, "--", rel)            # the index entry back to HEAD's (or none)
+        if in_head:
+            git(root, "checkout", "-q", head, "--", rel)
+        elif there is not None:
+            _fs.discard(path)
+        undone.append(rel)
+    return undone
+
+
 def git_dir(root):
     """The absolute common git directory of the repository at `root` ("" when it is none): the same for a project's own tree and any worktree of it."""
     code, out, _err = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")

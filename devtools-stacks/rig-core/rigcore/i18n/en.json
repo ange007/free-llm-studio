@@ -100,6 +100,8 @@
  "common.settings.consumer_checks.choice.on": "on",
  "common.settings.consumer_checks.hint": "Whether the rig runs the projects that import a changed library. Off and shadow: a library room is told the rig does not run them yet; on: it is told the gate does.",
  "common.settings.consumer_checks.label": "Consumer checks",
+ "common.settings.dispatch.dead_queue_hours.hint": "When open tasks exist (this rig's own repository not counted) but no dispatcher pass has found one it may start for this many hours, a line goes into the journal and the Now page's pool, a notice is sent (once per that many hours) and the daily summary says it. 0: off.",
+ "common.settings.dispatch.dead_queue_hours.label": "Hours with no eligible task before the queue is reported dead",
  "common.settings.dispatch.mode.choice.dry": "dry run",
  "common.settings.dispatch.mode.choice.off": "off",
  "common.settings.dispatch.mode.choice.on": "on",

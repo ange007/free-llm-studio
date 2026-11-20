@@ -148,6 +148,42 @@ def tell(text, urgent=False, kind="", state=None, every_h=6.0, category="", room
     return sent
 
 
+DEAD_SINCE_KEY = "zero_eligible_since"     # the dispatcher's state: when a pass first found no eligible task while open ones existed
+DEAD_NOT_COUNTED = ("own_repo",)           # open tasks no pass may ever dispatch (this rig's own repository): they never make a queue look alive or dead
+
+
+def dead_queue(state, now, open_tasks, eligible, held, hours):
+    """`None`, or `{since, hours, open, top}` once no pass has found an eligible task for `hours` while open tasks exist (owner, 2026-11-20: 0 of 235 eligible
+    for hours, and nobody was told). `held` is this pass's groups of refused tasks (`{project, code, count}`); a group whose code is in `DEAD_NOT_COUNTED`
+    is not an open task here. Keeps `DEAD_SINCE_KEY` in `state`: set by the first such pass, dropped by a pass with an eligible task or with nothing open.
+    `top`: the four biggest reasons, `[(code, project or "", count)]` (the project named when a reason sits in one project). `hours` 0: off."""
+    counted = int(open_tasks) - sum(int(g.get("count") or 0) for g in held or [] if str(g.get("code") or "") in DEAD_NOT_COUNTED)
+    if counted <= 0 or int(eligible) > 0:
+        state.pop(DEAD_SINCE_KEY, None)
+        return None
+    since = float(state.setdefault(DEAD_SINCE_KEY, float(now)))
+    age = (float(now) - since) / 3600.0
+    if float(hours) <= 0 or age < float(hours):
+        return None
+    by_code = {}
+    for group in held or []:
+        code = str(group.get("code") or group.get("category") or "other")
+        if code in DEAD_NOT_COUNTED:
+            continue
+        entry = by_code.setdefault(code, {"count": 0, "projects": set()})
+        entry["count"] += int(group.get("count") or 0)
+        entry["projects"].add(str(group.get("project") or ""))
+    top = sorted(((code, next(iter(e["projects"])) if len(e["projects"]) == 1 else "", e["count"]) for code, e in by_code.items()),
+                 key=lambda item: (-item[2], item[0]))[:4]
+    return {"since": since, "hours": round(age, 1), "open": counted, "top": top}
+
+
+def dead_queue_line(dead):
+    """The one line of a dead queue (`dead_queue`), for the journal, the notice and rig-health-daily (which looks for its `dead queue:` start)."""
+    return "dead queue: 0 of %d open task(s) eligible for %.1f h - %s" % (dead["open"], dead["hours"], ", ".join(
+        "%s%s %d" % (code, (" " + project) if project else "", count) for code, project, count in dead["top"]) or "no reason recorded")
+
+
 def note_verdict(project, task, category, code=""):
     """Keep this pass's verdict on one open task for `last.json` `verdicts` (`"project/task": [category, code]`): `eligible`, or the category of the hold or refusal (`held`, `audit`, `other`) with its code. The state model reads the map whole."""
     _LAST.setdefault("verdicts", {})["%s/%s" % (project, task)] = [category, code]
@@ -161,4 +197,4 @@ def hold_task(project, task, why, code=""):
     _LAST["eligible"] = [e for e in _LAST.get("eligible") or [] if e.get("task") != task]
 
 
-__all__ = ['HOLD_CODES', 'REFUSAL_CODES', 'SKIP_TABLE_EVERY_S', '_LAST', 'hold_code', 'hold_task', 'note_decision', 'note_verdict', 'say_line', 'skip_table_due', 'skip_table_signature', 'tell']
+__all__ = ['DEAD_NOT_COUNTED', 'DEAD_SINCE_KEY', 'HOLD_CODES', 'REFUSAL_CODES', 'SKIP_TABLE_EVERY_S', '_LAST', 'dead_queue', 'dead_queue_line', 'hold_code', 'hold_task', 'note_decision', 'note_verdict', 'say_line', 'skip_table_due', 'skip_table_signature', 'tell']

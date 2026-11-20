@@ -62,7 +62,7 @@ def screen_improvements(items, diff_paths, files, dismissed=(), blocking=()):
     kept, dropped = [], 0
     for item in (items or []):
         where = item.get("where")
-        if not _anchors.names_a_line(where) or not _anchors.in_scope(where, diff_paths, files) \
+        if not _anchors.names_a_line(where) or not _anchors.in_scope(where, diff_paths, files) or _taskfile.is_task_path(_anchors.parse_where(where)[0]) \
                 or _arbiter.is_dismissed(item, dismissed) or _arbiter.is_dismissed(item, blocking):
             dropped += 1
         else:
@@ -143,7 +143,8 @@ def render_improvement_task(project, parent, items, date, check="", patch_log=()
     NEW test file it lists in `new_files:`; never the whole suite, which is green on the base and which a component path cannot even run),the title `Improvements after <parent>`, and one numbered line per improvement: `where` (kind) - the weak spot -> the exact change.
     An item the reviewer's applied edit already made (`patch_log`: the reviewed room's `review_patch_log`, `without_applied`) is left out."""
     items = without_applied(items, patch_log)
-    files = list(dict.fromkeys(_anchors.parse_where(item.get("where"))[0] for item in items if _anchors.parse_where(item.get("where"))[0]))
+    # a task file is never a file of the task (`taskfile.is_task_path`): the parent's own moves to done/ when it merges, and a room is not to edit it
+    files = list(dict.fromkeys(path for path in (_anchors.parse_where(item.get("where"))[0] for item in items) if path and not _taskfile.is_task_path(path)))
     new_files = list(new_files or [])
     acceptance = ACCEPTANCE + ((ACCEPTANCE_NEW_TEST % (check, new_files[0]) if new_files else ACCEPTANCE_TESTS % check) if check else "")
     fields = [("id", improvement_task_id(parent)), ("project", project), ("source", "review"), ("severity", "minor"), ("parent", parent),

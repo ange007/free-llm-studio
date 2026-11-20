@@ -100,6 +100,8 @@
  "common.settings.consumer_checks.choice.on": "увімк",
  "common.settings.consumer_checks.hint": "Чи запускає rig проєкти, що імпортують змінену бібліотеку. Вимк і тінь: кімнаті бібліотеки кажуть, що rig їх ще не запускає; увімк: що це робить гейт.",
  "common.settings.consumer_checks.label": "Перевірка споживачів",
+ "common.settings.dispatch.dead_queue_hours.hint": "Коли відкриті задачі є (власний репозиторій риги не рахується), а жоден прохід диспетчера стільки годин не знайшов задачі, яку можна почати, - рядок у журнал і в пул сторінки «Зараз», сповіщення (раз на стільки годин) і рядок у щоденному підсумку. 0: вимкнено.",
+ "common.settings.dispatch.dead_queue_hours.label": "Години без придатної задачі, після яких черга мертва",
  "common.settings.dispatch.mode.choice.dry": "пробно",
  "common.settings.dispatch.mode.choice.off": "вимк",
  "common.settings.dispatch.mode.choice.on": "увімк",
