@@ -59,6 +59,7 @@ MERGED_READS_ALLOWED = {
     "rig/room-steps": (5, "/api/dash/rooms rows (the panel's mergetruth answer) and its own summary"),
     "rig/weak-review-report": (3, "its own report items"),
     "rig/rig-split-report": (1, "a stdlib-only report run with python3 -I on CT 109 (no rigcore): mergetruth.is_merged's rule spelled out once"),
+    "devtools-stacks/host-scripts/rig-mech-report": (4, "a stdlib-only report installed on CT 109 (no rigcore): `merged_at` spells mergetruth.is_merged's rule out once, and its own JSON counts are named `merged`"),
 }
 
 

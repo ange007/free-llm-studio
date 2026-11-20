@@ -351,6 +351,7 @@ NOT_READERS = {
         "an exclude pathspec: the base's code commits that name a task (`parked.park_over`), no task file is read",
     ("host-scripts/rig-overseer", "`git log` over `docs/TASKS`"): "prose of a docstring",
     ("host-scripts/overseer_facts.py", "TASK FILE COMMITS IN THE LAST"): "a printed heading",
+    ("host-scripts/rig-mech-report", "the room's task file is in `docs/TASKS/done/`"): "prose of a docstring",
     ("rig-core/rigcore/merge/squash.py", "git ls-files -z -- docs/TASKS | git checkout-index"):
         "writes the task files of the merge's own scratch index out to move them, as the checkout it replaced did",
 }

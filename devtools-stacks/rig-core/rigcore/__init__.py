@@ -46,6 +46,7 @@ LAYERS = {
     "previewgc": 1,      # how a preview stack is named and when it must go; reads common's one "merged" and "superseded"
     "superseded": 3,     # imports records (2); the hourly close of attempts a newer room replaced
     "roomtask": 3,       # imports canvas (1) and records (2); the task a room works, read along the rooms it continues
+    "mechtrail": 3,      # imports records (2) and common: the trail a rig mechanism leaves (goal-record stamp, one actions-log line through the panel's door)
     "unexplained": 3,    # imports records (2); the last pass of that hourly close: a paused room nothing explains is resumed once, warned about, then ended
     "git": 4,
     "room": 4,

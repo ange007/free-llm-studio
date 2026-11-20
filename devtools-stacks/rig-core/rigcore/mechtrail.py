@@ -42,7 +42,7 @@ HOST_TOKEN_FILE = "/var/lib/review-server/panel-token"
 HOST_PANEL = "http://127.0.0.1:8099"       # where a host script finds the panel (rig-autodispatch's own default)
 
 
-def field(name):
+def mech_field(name):
     """The goal-record field of mechanism `name`."""
     return KEY + name
 
@@ -66,10 +66,10 @@ def stamp(cid, name, detail="", once="", now=None):
             return None
 
         def put(row):
-            old = row.get(field(name))
+            old = row.get(mech_field(name))
             if once and isinstance(old, dict) and old.get("key") == str(once)[:80]:
                 return row
-            row[field(name)] = _stamp_value(old, detail, once, now)
+            row[mech_field(name)] = _stamp_value(old, detail, once, now)
             seen["new"] = True
             return row
         if _records.update_goal(cid, put, light=True) is None:
@@ -80,7 +80,7 @@ def stamp(cid, name, detail="", once="", now=None):
     return seen["new"]
 
 
-def _panel_door():
+def _mech_panel_door():
     """`(url, token)` of the panel's door for this process: the bridge's `PANEL_BASE_URL` and mounted token, or the host's own."""
     url = (_config.PANEL_BASE_URL or _config.rig_setting("PANEL_URL", "") or HOST_PANEL).rstrip("/")
     for path in (_config.PANEL_TOKEN_FILE, HOST_TOKEN_FILE):
@@ -94,10 +94,10 @@ def _panel_door():
     return url, ""
 
 
-def _post(body):
+def _mech_post(body):
     if os.environ.get("PYTEST_CURRENT_TEST"):
         raise OSError("a test run never writes the live panel's actions log")
-    url, token = _panel_door()
+    url, token = _mech_panel_door()
     if not (url and token):
         raise OSError("no panel address or token")
     request = urllib.request.Request(url + DOOR, data=json.dumps(body).encode("utf-8"), method="POST",
@@ -107,7 +107,7 @@ def _post(body):
             raise OSError("the panel answered %s" % answer.status)
 
 
-def line(name, target, detail="", post=None):
+def mech_line(name, target, detail="", post=None):
     """The one actions-log line of a firing. In the panel process the sink writes it; elsewhere the panel's door does (`post`, for a test); when neither
     can, it is in this process's journal. Never raises."""
     target, detail = str(target or "-")[:80], " ".join(str(detail or "").split())[:DETAIL_MAX]
@@ -115,7 +115,7 @@ def line(name, target, detail="", post=None):
         if SINK is not None:
             SINK(WHAT_PREFIX + name, target, detail)
         else:
-            (post or _post)({"name": name, "target": target, "detail": detail})
+            (post or _mech_post)({"name": name, "target": target, "detail": detail})
         return True
     except Exception as error:                                       # noqa: BLE001 - the stamp stands; the journal keeps the line
         _common.log("mech:", "%s %s -> %s (the panel's actions log was not written: %s)" % (name, target, detail, str(error)[:80]))
@@ -132,7 +132,7 @@ def fire(name, cid="", detail="", target="", once="", stamp_record=True, log=Tru
     if cid and stamp_record and stamp(cid, name, detail, once, now) is False:
         return False
     if log:
-        line(name, str(cid)[:8] if cid else target, detail, post=post)
+        mech_line(name, str(cid)[:8] if cid else target, detail, post=post)
     return True
 
 
@@ -151,4 +151,4 @@ def plan_says_whole_first(directory, task):
 
 
 __all__ = ["CUT_DEPTH_PARK", "DOOR", "EVIDENCE_DONE", "FRONT_MATTER_COMMIT", "KEY", "NAMES", "PAID_CONSENT_NO", "PAID_CONSENT_RAISED", "PAID_CONSENT_TIMEOUT",
-           "PAID_CONSENT_UNSENT", "PAID_CONSENT_YES", "READY_HELD", "SAME_END", "SINK", "STUCK_SWITCH", "WHAT_PREFIX", "WHOLE_FIRST", "field", "fire", "line", "plan_says_whole_first", "stamp"]
+           "PAID_CONSENT_UNSENT", "PAID_CONSENT_YES", "READY_HELD", "SAME_END", "SINK", "STUCK_SWITCH", "WHAT_PREFIX", "WHOLE_FIRST", "fire", "mech_field", "mech_line", "plan_says_whole_first", "stamp"]

@@ -28,6 +28,7 @@
 "devtools-stacks/host-scripts/rig-backup": 12,
 "devtools-stacks/host-scripts/rig-baseline-follow": 1,
 "devtools-stacks/host-scripts/rig-hv-pull": 5,
+"devtools-stacks/host-scripts/rig-nightly-tests": 1,
 "devtools-stacks/host-scripts/rig-serial-log": 3,
 "devtools-stacks/host-scripts/rig-stack-env": 1,
 "devtools-stacks/host-scripts/rig-update": 2,
@@ -44,7 +45,7 @@
 "devtools-stacks/rig-core/pkginstall.py": 3,
 "rig/mcp/rig_ops.py": 2
 },
-"total": 151,
+"total": 152,
 "why": {
 "core/lib/pkginstall.py": "the same installer, the core's copy of it (read-only here)",
 "core/litellm/copilot-signin": "a core file (the pinned copy, read-only here), after free-llm-core-2026-11-10-the-core-tools-write-through-filestore: its two token files are LiteLLM's own format and its poll.log is an append-only line log with no secret in it; the state file and both whole-run locks go through filestore now",
@@ -74,6 +75,7 @@
 "devtools-stacks/host-scripts/rig-backup": "a hypervisor tool kept self-contained on purpose (backup, self-update): it must run when /usr/local/lib is missing or broken, since it is what restores it (it runs on all four hosts)",
 "devtools-stacks/host-scripts/rig-baseline-follow": "the detached rebuild's own log file, which the child process streams into",
 "devtools-stacks/host-scripts/rig-hv-pull": "a hypervisor tool kept self-contained on purpose (backup, self-update): it must run when /usr/local/lib is missing or broken, since it is what restores it: it installs the hypervisor's files, filestore.py among them",
+"devtools-stacks/host-scripts/rig-nightly-tests": "a stream: the carried git bundle (up to CARRY_MAX_BYTES, 400 MB) is written chunk by chunk to a scratch path that is verified, fetched and removed in the same call - never held in memory, never a store any reader opens (2026-11-20)",
 "devtools-stacks/host-scripts/rig-serial-log": "a serial console log: an unbuffered append stream and its rotation by rename",
 "devtools-stacks/host-scripts/rig-stack-env": "envfile.write_text: the env-file owner's own writer (counted by its name), mode 0600 before the content",
 "devtools-stacks/host-scripts/rig-update": "the two text appends (the log and the history tsv) are append-only journals; the lock file and flock are marked kernel-interface",

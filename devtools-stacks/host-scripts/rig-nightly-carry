@@ -25,7 +25,6 @@ Settings (environment, else /etc/rig.conf through rigconf): CARRY_TARGET (`user@
 CARRY_REPO (default /srv/git/free-llm-studio.git).
 """
 import argparse
-import fcntl
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -40,6 +39,11 @@ import tempfile
 for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib"):
     if os.path.isdir(_lib) and _lib not in sys.path:
         sys.path.append(_lib)
+# filestore.py (rigcore/common/filestore.py, shipped to /usr/local/lib of the app host) is the one way a file of the rig is written - the run lock too
+_REPO_LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rig-core", "rigcore", "common")
+if not any(os.path.isfile(os.path.join(p, "filestore.py")) for p in sys.path if isinstance(p, str)) and os.path.isfile(os.path.join(_REPO_LIB, "filestore.py")):
+    sys.path.append(_REPO_LIB)
+import filestore as fs  # noqa: E402
 
 LOCK = os.environ.get("RIG_CARRY_LOCK", "/run/rig-nightly-carry.lock")
 BRANCHES = ("future", "installed")               # what the bundle carries (the nightly tests `future`; `installed` keeps CT 109's own line in step)
@@ -229,10 +233,8 @@ def main(argv):
         say("CARRY_TARGET (user@host of CT 109) is not set: environment RIG_CARRY_TARGET or /etc/rig.conf")
         return 2
     carry = Carry(target, setting("CARRY_KEY", "/root/.ssh/rig-carry"), setting("CARRY_REPO", "/srv/git/free-llm-studio.git"), args.dry_run)
-    lock = open(LOCK, "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = fs.try_lock(LOCK)                                             # held to the end of the run (the handle), never waited for
+    if lock is None:
         say("another run holds the lock: nothing done")
         return 0
     failed = []

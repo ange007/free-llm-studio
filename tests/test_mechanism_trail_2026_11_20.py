@@ -82,12 +82,12 @@ def test_without_the_panels_sink_the_door_is_asked_and_a_door_that_fails_leaves_
     import rigcore.mechtrail as M
     monkeypatch.setattr(M, "SINK", None)
     sent = []
-    assert M.line("same_end", CID[:8], "a  b\nc", post=sent.append) is True
+    assert M.mech_line("same_end", CID[:8], "a  b\nc", post=sent.append) is True
     assert sent == [{"name": "same_end", "target": CID[:8], "detail": "a b c"}]
-    assert M.line("same_end", CID[:8], "x", post=lambda body: (_ for _ in ()).throw(OSError("no panel"))) is False
+    assert M.mech_line("same_end", CID[:8], "x", post=lambda body: (_ for _ in ()).throw(OSError("no panel"))) is False
     assert "same_end %s -> x (the panel's actions log was not written: no panel)" % CID[:8] in capsys.readouterr().out
     with pytest.raises(OSError):
-        M._post({"name": "same_end"})                                    # a test run never reaches the live panel's log
+        M._mech_post({"name": "same_end"})                                    # a test run never reaches the live panel's log
 
 
 def test_the_panels_door_takes_only_the_names_of_the_module_and_writes_its_own_line(review_server):
@@ -240,7 +240,7 @@ def test_the_rigs_commit_of_a_front_matter_edit_is_written_on_the_room(tmp_path,
     monkeypatch.setattr(dirt._mech, "SINK", lambda what, target, result: lines.append((what, target, result)))
     _write(root / "docs" / "TASKS" / (TASK + ".md"), FRONT_ONLY)
     assert dirt.commit_task_file_edit(scratch["project"], str(root).replace("\\", "/"), cid, REL) is True
-    stamp = module.recall_goal(cid)[M.field(M.FRONT_MATTER_COMMIT)]
+    stamp = module.recall_goal(cid)[M.mech_field(M.FRONT_MATTER_COMMIT)]
     assert stamp["n"] == 1 and REL in stamp["detail"] and "master" in stamp["detail"]
     assert [(w, t) for w, t, _r in lines] == [("mech front_matter_commit", cid[:8])] and REL in lines[0][2]
 
