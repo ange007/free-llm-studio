@@ -174,6 +174,11 @@ if [ "$HAVE_LITELLM" = "0" ]; then
     LOCK_BAD="$(uv pip freeze --python "$TOOLPY" 2>/dev/null | python3 "$PINPY" diff "$LOCK")" \
         || die "the installed environment is not the lock: $(printf '%s' "$LOCK_BAD" | head -3 | tr '\n' ';')"
     ln -sf "$HOME/.local/bin/litellm" "$PREFIX/bin/litellm" 2>/dev/null || true
+    # The two local fixes the gateway needs on top of this LiteLLM (litellm/litellm-local-fixes): a fresh install gets them here, the
+    # way an upgrade gets them through `rig-update --post-install`. Idempotent; it refuses (rc 2) a LiteLLM it does not recognise.
+    python3 "$HERE/litellm/litellm-local-fixes" --tool-dir "$(uv tool dir)/litellm" >/tmp/litellm-local-fixes.log 2>&1 \
+        || die "the local LiteLLM fixes could not be applied (see /tmp/litellm-local-fixes.log)"
+    note "litellm local fixes: $(tail -1 /tmp/litellm-local-fixes.log)"
 else
     note "litellm is already installed and is left as it is; the core's pin is $(python3 "$PINPY" version "$PINS" litellm 2>/dev/null)"
 fi

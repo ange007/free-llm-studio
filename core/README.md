@@ -160,6 +160,23 @@ scripts — `python3 tests/<name>.py` for each file there, `bash tests/smoke-ins
 a temporary root, `bash tests/private-refs.sh` for references to anyone's private tree. CI runs all of them
 ([.github/workflows/checks.yml](.github/workflows/checks.yml)).
 
+## Branches
+
+| Branch | What it is | How it moves |
+|---|---|---|
+| `future` | The development line: every change lands here. | Fast-forward or `git merge --squash` of your branch, then `git push origin future` |
+| `main` | The release/public line. | A release: `git push origin <sha>:main` for a tested commit already on `future` |
+
+Work on a branch cut from `origin/future`. A deployment that pins the core (the studio's `core.pin`) pins only a
+commit on `main`, so a change reaches a deployment only after it is released. The server repository enforces this
+with a `pre-receive` hook; each refusal is one line starting `branch-guard: REFUSED`:
+
+| Refusal | Fix |
+|---|---|
+| `future only fast-forwards` (or `main`) | `git fetch origin`, rebase or merge your work onto `origin/<branch>`, push again. History is never rewritten. |
+| `<branch> is never deleted` | Nothing to fix: both branches are permanent. |
+| `main must point at a commit already in future` | Merge into `future` first; then release that tested commit to `main`. |
+
 ## Where things are
 
 | | |

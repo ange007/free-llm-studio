@@ -48,13 +48,13 @@ def _lock_freeze():
 def test_the_studio_manifest_pins_what_runs_today_and_names_a_lock_that_reads_back(ru, tmp_path):
     pins = ru.load_pins(_pins_dir(tmp_path))
     lit, canvas = pins["litellm"], pins["agent_canvas"]
-    assert ru.pin_version(lit) == "1.99.0" and lit["python"] == "3.12" and lit["drift_allow"] == []
+    assert ru.pin_version(lit) == "1.100.4" and lit["python"] == "3.12" and lit["drift_allow"] == []
     assert lit["_lock_path"].endswith("/litellm.lock") and lit["lock"] == "litellm/litellm.lock" and lit["_source"].endswith("/core.toml")
     assert re.match(r"^sha256:[0-9a-f]{64}$", canvas["digest"]) and canvas["version"] == "1.21.0"
     assert canvas["image"] == "ghcr.io/openhands/agent-canvas" and len(canvas["revision"]) == 40
     lock = ru.parse_lock(open(LOCK, encoding="utf-8").read())
-    assert len(lock) == 131 and all(v["hashes"] for v in lock.values())
-    assert lock["litellm"]["version"] == "1.99.0" and lock["prisma"]["version"] == "0.15.0"
+    assert len(lock) == 134 and all(v["hashes"] for v in lock.values())
+    assert lock["litellm"]["version"] == "1.100.4" and lock["prisma"]["version"] == "0.15.0"
     assert ru.lock_vs_freeze(lock, _lock_freeze()) == []
     assert "agrees" in ru.lock_line(lit, _lock_freeze())
 
@@ -73,23 +73,23 @@ def test_the_manifest_still_cuts_and_its_version_line_is_the_top_level_one():
 
 
 def test_a_pin_in_both_manifests_is_refused_one_writer(ru, tmp_path):
-    core = '[third_party.litellm]\nspec = "litellm[proxy]==1.99.0"\n'
+    core = '[third_party.litellm]\nspec = "litellm[proxy]==1.100.4"\n'
     with pytest.raises(ru.Refuse, match="one writer"):
         ru.load_pins(_pins_dir(tmp_path, studio=open(MANIFEST, encoding="utf-8").read() + core))
     assert ru.load_pins(str(tmp_path / "nothing-here")) == {}
 
 
 def test_the_target_is_the_pin_and_anything_else_needs_off_pin_and_a_why(ru):
-    assert ru.choose_target("1.99.0", None, False, "") == ("1.99.0", False)
-    assert ru.choose_target("1.99.0", "1.99.0", True, "") == ("1.99.0", False)
+    assert ru.choose_target("1.100.4", None, False, "") == ("1.100.4", False)
+    assert ru.choose_target("1.100.4", "1.100.4", True, "") == ("1.100.4", False)
     with pytest.raises(ru.Refuse, match="is not the pin"):
-        ru.choose_target("1.99.0", "1.106.4", False, "")
+        ru.choose_target("1.100.4", "1.106.4", False, "")
     with pytest.raises(ru.Refuse, match="needs --why"):
-        ru.choose_target("1.99.0", "1.106.4", True, "  ")
-    assert ru.choose_target("1.99.0", "1.106.4", True, "a security fix") == ("1.106.4", True)
+        ru.choose_target("1.100.4", "1.106.4", True, "  ")
+    assert ru.choose_target("1.100.4", "1.106.4", True, "a security fix") == ("1.106.4", True)
     with pytest.raises(ru.Refuse, match="no litellm pin is installed"):
         ru.choose_target("", None, False, "")
-    assert ru.choose_target("", "1.99.0", True, "before the first ship") == ("1.99.0", True)
+    assert ru.choose_target("", "1.100.4", True, "before the first ship") == ("1.100.4", True)
 
 
 def test_a_lock_is_built_from_the_freeze_and_its_reader_names_every_difference(ru):
@@ -201,7 +201,7 @@ def _ledger_world(ru, tmp_path, applied_after, record_pending, client=CLIENT):
     ns, said = _agent(ru, tmp_path, extras=lambda root=None: (str(tmp_path / "schema.prisma"), str(mig), sorted(MIGRATIONS)),
                       proxy_schema=lambda root=None: str(tmp_path / "schema.prisma"), ledger=ledger, prisma=prisma,
                       psql=lambda sql, db=None: "t" if "to_regclass" in sql else "0",
-                      dist=lambda name, root=None: ("1.99.0", ""))
+                      dist=lambda name, root=None: ("1.100.4", ""))
     if record_pending is not None:
         (tmp_path / "backups" / "ledger-baseline-litellm.json").write_text(json.dumps({"pending": record_pending}))
     return ns, said, ran
@@ -311,11 +311,11 @@ class FakeHost:
 
 
 def _probe(**over):
-    base = {"ok": True, "version": "1.99.0", "extras": "0.4.89", "python": "3.12", "migrations": 157,
-            "requirements": [{"name": "litellm", "extras": ["proxy"], "specifier": "==1.99.0"}, {"name": "prisma"}],
+    base = {"ok": True, "version": "1.100.4", "extras": "0.4.89", "python": "3.12", "migrations": 157,
+            "requirements": [{"name": "litellm", "extras": ["proxy"], "specifier": "==1.100.4"}, {"name": "prisma"}],
             "ledger": {"exists": False, "tables": 80}, "pending": [], "failed_migrations": [], "patched": [], "db_local": True,
             "has_llm_verify": False, "schema_switch": "", "freeze": _lock_freeze(), "free_mb": 15000, "db_mb": 955,
-            "db_name": "litellm", "running_version": "1.99.0"}
+            "db_name": "litellm", "running_version": "1.100.4"}
     base.update(over)
     return base
 
@@ -330,7 +330,7 @@ def world(ru, tmp_path, monkeypatch):
         {"ok": True, "written": True, "md5_before": "a" * 32, "md5_after": "b" * 32, "keys_before": 25, "keys_after": 26,
          "mode": "0600", "other_keys_unchanged": True, "backup": "/etc/litellm/.env.bak-schema-switch"},
         "pending_plan": {"ok": True, "ledger": True, "applied": 152, "pending": PENDING, "problems": [], "db": "litellm",
-                         "extras": "0.4.89", "version": "1.99.0", "pid": "4242", "ready": 200,
+                         "extras": "0.4.89", "version": "1.100.4", "pid": "4242", "ready": 200,
                          "plan": [{"name": n, "statements": ["create table"], "rows": {}} for n in PENDING]},
         "drift": {"ok": True, "clean": True, "status_ok": True, "status": "up to date", "drift": [], "filtered": []},
         "dump": {"ok": True, "dir": "/var/backups/rig-update/dump-litellm-x", "dump_mb": 120, "db_mb": 955, "table_data": 80,
@@ -347,7 +347,7 @@ def world(ru, tmp_path, monkeypatch):
     monkeypatch.setattr(ru, "STATE_DIR", str(tmp_path))
     monkeypatch.setattr(ru, "LOG", str(tmp_path / "rig-update.log"))
     monkeypatch.setattr(ru, "LOCK", str(tmp_path / "rig-update.lock"))
-    monkeypatch.setattr(ru, "pypi", lambda package: ({"1.99.0": "2026-09-01T00:00:00Z", "1.106.4": "2026-10-25T00:00:00Z"}, "1.106.4"))
+    monkeypatch.setattr(ru, "pypi", lambda package: ({"1.99.0": "2026-09-01T00:00:00Z", "1.100.4": "2026-09-20T00:00:00Z", "1.106.4": "2026-10-25T00:00:00Z"}, "1.106.4"))
     monkeypatch.setattr(ru, "resolve_hosts", lambda args: hosts)
     monkeypatch.setattr(ru.os, "geteuid", lambda: 0)
     notes = []
@@ -381,25 +381,25 @@ def test_every_dry_run_asks_only_read_only_questions_and_journals_nothing(ru, wo
 def test_the_pin_dry_run_names_the_pin_the_lock_and_the_switch(ru, world, capsys):
     assert ru.main(["--no-notify", "litellm", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "pin: litellm[proxy]==1.99.0 (python 3.12, with prisma, google-cloud-aiplatform)" in out
-    assert "131 packages); the live environment agrees with it" in out
-    assert "DISABLE_SCHEMA_UPDATE is NOT set to true" in out and "already at 1.99.0 (the pin) - nothing to do" in out
+    assert "pin: litellm[proxy]==1.100.4 (python 3.12, with prisma, google-cloud-aiplatform)" in out
+    assert "134 packages); the live environment agrees with it" in out
+    assert "DISABLE_SCHEMA_UPDATE is NOT set to true" in out and "already at 1.100.4 (the pin) - nothing to do" in out
 
 
 def test_an_off_pin_dry_run_names_the_drift_and_the_missing_switch_blocks_a_move(ru, world, capsys):
     assert ru.main(["--no-notify", "litellm", "1.106.4", "--off-pin", "--why", "a proof", "--dry-run"]) == 3
     out = capsys.readouterr().out
-    assert "OFF PIN: 1.106.4 instead of the pin 1.99.0 - a real run records components.litellm.drift" in out
+    assert "OFF PIN: 1.106.4 instead of the pin 1.100.4 - a real run records components.litellm.drift" in out
     assert "a real run would REFUSE: DISABLE_SCHEMA_UPDATE=true is not in /etc/litellm/.env" in out
     assert ru.main(["--no-notify", "litellm", "1.106.4", "--dry-run"]) == 3
-    assert "is not the pin (1.99.0)" in capsys.readouterr().out
+    assert "is not the pin (1.100.4)" in capsys.readouterr().out
 
 
 def test_a_real_off_pin_run_journals_the_drift_before_it_touches_anything(ru, world):
     world.gw.answers["probe"] = lambda p: _probe(schema_switch="true")
     assert ru.main(["--no-notify", "litellm", "1.106.4", "--off-pin", "--why", "a security fix"]) == 1   # the stage stub fails
     rows = world.history.read_text().splitlines()
-    assert rows[1].split("\t")[1:] == ["components.litellm.drift", "CT 104 gateway", "1.99.0", "1.106.4", "off-pin: a security fix"]
+    assert rows[1].split("\t")[1:] == ["components.litellm.drift", "CT 104 gateway", "1.100.4", "1.106.4", "off-pin: a security fix"]
 
 
 def test_the_schema_switch_journals_the_md5s_and_restarts_nothing(ru, world):
@@ -485,7 +485,7 @@ def test_the_canvas_installs_its_pin_and_anything_else_is_drift(ru, world, monke
 
 
 def test_the_ledger_verbs_take_no_version_and_one_at_a_time(ru, world):
-    assert ru.main(["--no-notify", "litellm", "1.99.0", "--baseline-only", "--dry-run"]) == 3
+    assert ru.main(["--no-notify", "litellm", "1.100.4", "--baseline-only", "--dry-run"]) == 3
     assert ru.main(["--no-notify", "litellm", "--baseline-only", "--schema-switch", "--dry-run"]) == 3
     assert ru.main(["--no-notify", "litellm", "--db", "litellm_rigupdate_scratch", "--dry-run"]) == 3
     assert world.gw.calls == []

@@ -3,6 +3,22 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-20 — LiteLLM pin 1.99.0 -> 1.100.4 (GHSA-7hp6-4w63-5g45)
+
+GHSA-7hp6-4w63-5g45 / CVE-2026-114612 (High, CVSS 7.7): an `internal_user` can mint a forged `proxy_admin` token and
+reach code execution through the MCP stdio endpoint; 1.99.0 is affected, 1.100.4 is the lowest fixed release (the
+1.99.x line has no fix). `release.toml` pins `litellm[proxy]==1.100.4`, the lock is regenerated from the upgraded
+gateway (`rig-update litellm --freeze-lock`, 134 packages; uvicorn 0.52.4 -> 0.54.0, fastapi 0.141.1 -> 0.165.0) and
+the migrations head is `20260829000000_add_model_access_group_budget_table` (four additive migrations: two new tables,
+new columns with defaults). Upgraded on the reference gateway 2026-11-20 00:45 by `rig-update litellm 1.100.4
+--post-install litellm-local-fixes` (both local fixes still needed and re-applied), verified: 194 models, `code` and
+`review` 200, a streamed `code` call complete, the assessment door 200, 13 hooks loaded and no patch FAILED, 0 5xx
+and 0 tracebacks in the first 6 minutes.
+
+`task_analysis` now records itself in `/run/litellm/hooks.json` like every other callback. It was absent there
+(while answering 200), and rig-update's verify failed the first upgrade attempt, and its rollback, on "callback
+task_analysis is configured and did not load".
+
 ## 2026-11-16 — the task-analysis door: what a task IS and how it should be executed
 
 A stateless decision engine behind the alias `task-analysis` (planner-written, pointing at `fast`, so a

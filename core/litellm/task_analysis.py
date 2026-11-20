@@ -2495,3 +2495,11 @@ def handler_factory():
 
 # The module-level handler, the way the planner's callback table names it: `task_analysis.handler`.
 handler = handler_factory()
+# Recorded like every other callback in litellm_settings.callbacks: rig-update's verify reads /run/litellm/hooks.json and fails an
+# upgrade (and its rollback) on a configured callback that is missing there. Measured 2026-11-20 on a live gateway: the door answered 200
+# but was absent from hooks.json, so the LiteLLM 1.99.0 -> 1.100.4 upgrade rolled back on "callback task_analysis ... did not load".
+try:
+    import rig_hookstate
+    rig_hookstate.loaded("task_analysis")
+except Exception:                                                 # noqa: BLE001 - recording never stops a hook
+    pass

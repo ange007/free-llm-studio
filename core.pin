@@ -1,3 +1,3 @@
-commit fa7812827cf59978c6b195a23885e25ad9426168
-tree 9588587bc45677320cc54dabe47ba4fe9f2b7637
-subject fl-orchestrate: deny OpenCode 2.x code mode (execute) to stages that do not write - model-written code that calls tools is a second way to tools those stages are denied
+commit 3468fed19de74e9c34eec1951b79935576c65a01
+tree 651e0b221c1a1794b8bd2069ac42fd22adaa0e3a
+subject install.sh: a fresh install runs litellm-local-fixes on the LiteLLM it just installed, so it gets the two local fixes an upgrade gets through rig-update --post-install; install-pins.py checks the call, its place and that a refusal stops the install

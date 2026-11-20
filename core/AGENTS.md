@@ -18,6 +18,13 @@ in [README.md](README.md) and [SETUP-CORE.md](SETUP-CORE.md); this file is the r
 | `tests/` | plain scripts and one smoke test | not installed |
 | `quickstart/`, `docs/`, `SETUP-*.md` | the container quickstart and the documentation | not installed |
 
+## Branches
+
+`future` is the development line: cut a branch from `origin/future` and bring it back by fast-forward or squash.
+`main` is the release/public line and only moves to a tested commit already on `future`. Both only fast-forward;
+the server's `pre-receive` hook refuses a rewind, a deletion and a `main` outside `future`. A deployment that pins
+the core (the studio's `core.pin`) pins only commits on `main`. Details and each refusal's fix: README.md "Branches".
+
 ## The rules
 
 1. **No provider or model names in code.** Which provider a route string, a host or a basket means comes from
@@ -61,6 +68,14 @@ in [README.md](README.md) and [SETUP-CORE.md](SETUP-CORE.md); this file is the r
     `litellm/day_window.py` (the registry's `adapter.day_zone`, DST-safe, UTC by default; `rolling:<hours>` for a rolling window) - never a `replace(hour=0)`, a `timedelta(days=1)` on a
     reset, an epoch divided by 86400, a host-local date or a fixed `+03`; `tests/day-boundary-scan.py` fails on a new one. A setting whose value is empty is unset (`first_set` in `lib/env.py`):
     read a setting with `env.setting` or `env.environ`, not `os.environ.get(name, default)` (`tests/settings-empty-value.py` counts those down).
+12. **No stray directories; leave no test data behind.** Do not create new directories beside the repository, in the
+    home directory or in a shared temp folder for tests, experiments or notes unless the task needs one. Use the
+    places that exist: fixtures under `tests/`, documents under `docs/`, throwaway data in a fresh `mktemp -d`, branch
+    work in a git worktree. Name anything you do create for its purpose (`tmp-<task>-<date>`), never `test`, `smoke`
+    or `base`. When the work ends, also on failure, remove what you made: scratch directories, temporary worktrees
+    (`git worktree remove`), test projects, run records, stashes, and restore any configuration you changed for a
+    test. Before deleting, check that nothing unique is inside (uncommitted changes, unpushed commits); if there is,
+    report it instead. A test builds its fixtures in a temporary directory and deletes them, pass or fail.
 
 ## Checks
 

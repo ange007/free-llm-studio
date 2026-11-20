@@ -3,10 +3,10 @@
 # one writer: this file. A pin moves only by a commit here, with a new lock made by `rig-update litellm --freeze-lock FILE` (never by hand).
 # The rest of the release manifest (version, contract, ...) comes with the release tooling; nothing reads a key not named here.
 [third_party.litellm]
-spec        = "litellm[proxy]==1.99.0"
+spec        = "litellm[proxy]==1.100.4"   # GHSA-7hp6-4w63-5g45 (High): 1.99.0 is affected; 1.100.4 is the lowest fixed release
 with        = ["prisma", "google-cloud-aiplatform"]
 python      = "3.12"
-lock        = "litellm/litellm.lock"           # the full lock: every package of the environment, with its sha256 (131 packages)
+lock        = "litellm/litellm.lock"           # the full lock: every package of the environment, with its sha256 (134 packages)
 staged      = ""                               # installed before staging existed
-migrations  = { head = "20260819000000_shadow_eval_max_budget", rollback = "" }
+migrations  = { head = "20260829000000_add_model_access_group_budget_table", rollback = "" }
 drift_allow = []                               # regexes of schema-diff statements the drift rule may ignore

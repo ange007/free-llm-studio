@@ -20,6 +20,12 @@ whole, useful part included.
 **A model failing is data, not an error.** A tool here exits non-zero when it could not read what it needed,
 never because a provider said no. See [docs/contract.md](docs/contract.md) §4 before changing an exit code.
 
+## Branches
+
+Work on a branch cut from `origin/future` and merge it back into `future` (fast-forward or squash). `main` is the
+release line: it moves only to a tested commit already on `future`, never by a rewind. README.md "Branches" has the
+server's refusals and their fixes.
+
 ## Layout
 
 `litellm/` and `lib/` look similar and are installed differently, which matters if you are adding code

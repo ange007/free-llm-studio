@@ -129,5 +129,17 @@ with tempfile.TemporaryDirectory() as tmp:
 check("install.sh sets the switch through envfile.py", re.search(r'envfile\.py" set "\$ETC/\.env" DISABLE_SCHEMA_UPDATE true', install) is not None)
 check("install.sh never appends it with printf", not re.search(r"printf[^\n]*DISABLE_SCHEMA_UPDATE", install))
 
+# 7: a fresh install gets the local LiteLLM fixes, from the tree's own copy, after the locked install and before anything uses LiteLLM
+fix_at = install.find('litellm/litellm-local-fixes" --tool-dir "$(uv tool dir)/litellm"')
+check("install.sh applies litellm-local-fixes to the tool environment it just installed", fix_at > 0)
+check("... after the lock's hashes and the environment check, before litellm is used",
+      install.find("--require-hashes") < install.find('diff "$LOCK"') < fix_at < install.find("litellm is still not on the path"))
+check("... and a refusal stops the install", re.search(r"litellm-local-fixes[^\n]*\\\n\s*\|\| die ", install) is not None)
+manifest = open(os.path.join(ROOT, "install", "manifest.tsv"), encoding="utf-8").read()
+check("litellm-local-fixes is a manifest row, so it is laid for `rig-update --post-install` too",
+      re.search(r"^litellm/litellm-local-fixes\t\{prefix\}/bin/litellm-local-fixes\t755\ttool", manifest, re.M) is not None)
+check("the tool and the install agree on the environment: the default of the tool is `uv tool dir`'s litellm",
+      "/.local/share/uv/tools/litellm" in open(os.path.join(ROOT, "litellm", "litellm-local-fixes"), encoding="utf-8").read())
+
 print("\n%s" % ("all passed" if not failed else "FAILED: %d" % len(failed)))
 sys.exit(1 if failed else 0)
