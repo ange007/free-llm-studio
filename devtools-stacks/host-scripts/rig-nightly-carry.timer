@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly carry: shortly before the nightly test window opens (03:40) and once after it closes (07:00); change the times with a drop-in (systemctl edit rig-nightly-carry.timer)
+
+[Timer]
+# Europe/Kyiv, the clock the window settings (nightly.start/.cutoff) are read in. Not Persistent: a missed run is the next one's.
+OnCalendar=*-*-* 03:20:00 Europe/Kyiv
+OnCalendar=*-*-* 07:30:00 Europe/Kyiv
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

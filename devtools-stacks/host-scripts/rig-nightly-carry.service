@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly carry: bring the git server's future to CT 109 (a bundle) and file the rig's own nightly tasks CT 109 could not (proposals on future); CT 109 never reaches the server
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-nightly-carry run
+TimeoutStartSec=30min
+Nice=10

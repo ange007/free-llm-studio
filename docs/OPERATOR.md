@@ -349,12 +349,11 @@ Where things are:
   the seat; it waits and asks again every 5 minutes until the cutoff. `nightly.project_cap_min` (28 at most: serverkit's own run stops there) bounds a
   project; a run that does not finish is "not measured" (the last completed run's failures stay), never green, and is not retried on the same commit
   for 3 days.
-- The rig's own repository: `/root/pt.py --baseline <commit>` (the whole suite in chunks with testmon) on the tip of origin/future AS CT 109 HOLDS IT (a
-  ship carries origin/future into the kit checkout; `installed` when that is ahead), fetched into `/srv/rig-test.git` like `rig-baseline-follow` does.
+- The rig's own repository: `/root/pt.py --baseline <commit>` (the whole suite in chunks with testmon) on the tip of origin/future AS CT 109 HOLDS IT (the
+  future `rig-nightly-carry` delivered before the window - see "The carry" below - else the one a ship carried; `installed` when that is ahead), fetched into `/srv/rig-test.git` like `rig-baseline-follow` does.
   That run IS the testmon baseline of the commit (`<sha>.testmondata`, `<sha>.failed`, the newest three kept), so the night keeps `--affected` correct.
   The failing tests are run narrow once more on that commit: a test that passes the second time is a flake (named in the notice, no task), and the
-  second run's short tracebacks go into the task. NOTE: commits pushed to future but not yet shipped are not on CT 109, so a night tests the last
-  shipped future tip.
+  second run's short tracebacks go into the task. Commits pushed to future but not yet shipped reach CT 109 through the carry, so a night tests the real future tip.
 - Every other project: its whole suite is what the project's own declaration and files say (`packspec.whole_suite`: the pack its `.freellm/toolchain`
   or its files resolve to; a php pack offers `tests` (the artisan suite of an app with an `artisan` file) and `phpunit` (phpunit named in composer.json or a
   phpunit.xml, no artisan) and the FILES pick - never the directory or the project's name), and only when sk-run offers that suite for the project (serverkit's
@@ -366,9 +365,25 @@ Where things are:
   `libs/`/`components/` prefix beyond the baseline (`tests/owner-project-names-ratchet.json`, which only shrinks).
 - The rig's own tasks: the panel's door refuses the detached tree, so the nightly keeps them (`rig-nightly-tests unfiled`) and `rig/nightly-file-unfiled`
   (operator side) files each as a proposal on origin/future the way the proposal tools write one (a commit in a temp worktree, pushed; recorded with its own
-  rig-ship when future holds nothing unshipped) and clears them on CT 109. Run it after a night that reported unfiled tasks.
-- Tip: for the rig's own repo the nightly first tries `git fetch origin future` in the kit checkout; where origin is not reachable from CT 109 (the case on this
-  rig) it tests the origin/future a ship last carried. Projects' base tips are their own local base branches.
+  rig-ship when future holds nothing unshipped) and clears them on CT 109. The carry below does the same by itself on the app host (no recording ship: the
+  proposals go live with the next ship); the operator tool stays for a by-hand run.
+- Tip: for the rig's own repo the nightly picks, in this order: the carried future (`refs/carry/future` of the kit checkout, written by the carry) when
+  `installed` is not ahead of it; else origin/future as the kit checkout holds it (it first tries `git fetch origin future`, which CT 109 cannot do on this rig); else
+  `installed`. Projects' base tips are their own local base branches.
+- The carry (`rig-nightly-carry` on the APP HOST, VM 105; `rig-nightly-carry.timer` runs it at 03:20 and 07:30 Europe/Kyiv, i.e. just before the window opens
+  and once after it closes; change the times with `systemctl edit rig-nightly-carry.timer`): the git server (/srv/git) is on that host and CT 109 cannot reach it, so the
+  host goes to CT 109, not the other way round. One run does two things, in this order, and is idempotent:
+  `file` - reads `unfiled` from CT 109, writes each entry as `docs/TASKS/proposed/<id>.md` (the functions of `rig/nightly-file-unfiled`, loaded from its own clone of future) in
+  ONE commit, pushes it to the local repository (the server hook applies: fast-forward only, no merge commit; a push refused because future moved is retried once from a
+  fresh clone) and only then clears the filed entries on CT 109 - by digest, so an entry that arrived meanwhile stays; an entry that is already a proposal is cleared
+  without a commit; `bundle` - asks CT 109 which refs it holds, cuts `git bundle create - refs/heads/future refs/heads/installed --not <what CT 109 has>` from the server
+  repository (the bundle rig-ship pipes into CT 109, the same way) and sends it; CT 109 stores it as `refs/carry/future` / `refs/carry/installed` in the kit checkout.
+  Nothing is sent when CT 109 already holds the server's future. By hand: `rig-nightly-carry --now [--dry-run] [--only file|bundle]` (logs: `journalctl -u rig-nightly-carry`).
+  The door: the app host holds ONE ssh key (`/root/.ssh/rig-carry`, no passphrase, used by nothing else) and CT 109's `authorized_keys` carries its public half as
+  `restrict,from="<app host ip>",command="/usr/local/bin/rig-nightly-tests carry-recv" ssh-ed25519 ... rig-carry@app-host`. That forced command answers four verbs
+  (`tips`, `bundle`, `unfiled`, `clear <sha256>...`) and refuses everything else, so the key gives the app host no shell on CT 109, and CT 109 still has NO access to the
+  server. To revoke: delete that line on CT 109. Settings in /etc/rig.conf of the app host: `CARRY_TARGET` (`root@<CT 109 address>`, required), `CARRY_KEY`, `CARRY_REPO`.
+  Installed the usual way (it is in the app host's rig-ship table); the key line is the one manual step, once.
 - Compared with the previous completed run: NEW failures -> one task per failing test FILE (title `a test that passed before fails: <test id>`; body with the
   ids, a short traceback and `git log --oneline <previous run>..<tip>`; project = that project) - an open task that already names the test id gets a
   note (an evidence line) instead; KNOWN (failing in both runs) -> nothing, no daily spam; FIXED -> a note on its open task. More than

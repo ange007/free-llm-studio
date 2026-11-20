@@ -13,7 +13,7 @@ What runs, per project, one at a time (oldest last run first, so a night that st
 
   * the rig's own repository (free-llm-studio): `/root/pt.py --baseline <commit>` (the full suite in chunks WITH testmon: the run is the baseline of
     the commit it tests, `<sha>.testmondata` and `<sha>.failed`, so `slot-test --affected` stays correct - what rig-baseline-follow built by day, which
-    is off now) on the tip of origin/future as CT 109 holds it (a ship carries origin/future into the kit checkout; installed when that is ahead),
+    is off now) on the tip of origin/future as CT 109 holds it (the future `rig-nightly-carry` delivered from the git server before the window, else the one a ship carried; installed when that is ahead),
     fetched into the shared test repository like `rig-baseline-follow` does it. The tests that failed are run narrow once more, on the same commit: a
     test that passes the second time is a flake, named in the notice, never a task; the second run's short tracebacks go into the task.
   * every other project with a declared whole-suite pack (`packspec.whole_suite`: node22/flutter/go `unit`, php `tests`): serverkit's
@@ -168,8 +168,15 @@ def trace_for(test_id, traces):
     return next((text for key, text in traces.items() if key.endswith(name) or name.endswith(key)), "")
 
 
-def pick_tip(future, installed, is_ancestor):
-    """(commit, ref name): origin/future when CT 109 holds it and `installed` is not ahead of it; else installed."""
+CARRY_REF = "refs/carry/future"       # where `rig-nightly-carry` (the app host: it reaches the git server, CT 109 does not) delivers the real origin/future
+CARRIED = "carried future"
+
+
+def pick_tip(future, installed, is_ancestor, carried=""):
+    """(commit, ref name): the future the carry delivered when `installed` is not ahead of it (it is the real tip of origin, fresher than the last ship's);
+    else origin/future when CT 109 holds it and `installed` is not ahead of it; else installed."""
+    if carried and (not installed or carried == installed or is_ancestor(installed, carried)):
+        return carried, CARRIED
     if future and (not installed or future == installed or is_ancestor(installed, future)):
         return future, "origin/future"
     return installed, "installed"
@@ -444,12 +451,13 @@ def commit_range(root, last, tip):
 
 
 def studio_tip():
-    """(commit, ref name) of the rig's own repository on CT 109: origin/future as a ship last carried it, or installed when that is ahead."""
+    """(commit, ref name) of the rig's own repository on CT 109: the future the carry delivered, else origin/future as a ship last carried it, or installed when that is ahead."""
     root = os.path.join(projects_root(), STUDIO)
     git(root, "fetch", "-q", "origin", "+refs/heads/future:refs/remotes/origin/future", timeout=90)       # the real tip when origin answers here; else the one a ship last carried
     future = git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/future^{commit}")[1]
     installed = git(root, "rev-parse", "--verify", "--quiet", "refs/heads/installed^{commit}")[1]
-    return pick_tip(future, installed, lambda old, new: git(root, "merge-base", "--is-ancestor", old, new)[0] == 0)
+    carried = git(root, "rev-parse", "--verify", "--quiet", CARRY_REF + "^{commit}")[1]
+    return pick_tip(future, installed, lambda old, new: git(root, "merge-base", "--is-ancestor", old, new)[0] == 0, carried)
 
 
 def baseline_record():
@@ -470,13 +478,20 @@ def baseline_record():
     return {"commit": newest[:-len(".failed")], "failures": ids, "finished": os.path.getmtime(path)}
 
 
-def fetch_into_repo(commit):
-    """The commit into the shared test repository (the way `rig-baseline-follow` follows installed): from the kit checkout. True when it is there."""
+def source_ref_of(commit, root):
+    """The ref of the kit checkout `commit` is the tip of: the carried future when it is that, else origin/future."""
+    return CARRY_REF if git(root, "rev-parse", "--verify", "--quiet", CARRY_REF + "^{commit}")[1] == commit else "refs/remotes/origin/future"
+
+
+def fetch_into_repo(commit, source=""):
+    """The commit into the shared test repository (the way `rig-baseline-follow` follows installed): from the kit checkout. True when it is there.
+    `source`: the ref of the kit checkout the commit was picked from (default: the carried future when it is the commit, else origin/future)."""
     root = os.path.join(projects_root(), STUDIO)
+    source = source or source_ref_of(commit, root)
     if subprocess.run(["git", "--git-dir", REPO, "cat-file", "-e", commit + "^{commit}"], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
         return True
     try:
-        subprocess.run(["git", "--git-dir", REPO, "fetch", "-q", root, "+refs/remotes/origin/future:refs/heads/nightly-tip", "+refs/heads/installed:refs/heads/installed"],
+        subprocess.run(["git", "--git-dir", REPO, "fetch", "-q", root, "+%s:refs/heads/nightly-tip" % (source or "refs/remotes/origin/future"), "+refs/heads/installed:refs/heads/installed"],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
     except subprocess.SubprocessError:
         return False
@@ -916,6 +931,97 @@ def cmd_unfiled(args):
     return 0
 
 
+# ----------------------------------------------------------------------------------------------- the carry's door (CT 109 side)
+# CT 109 cannot reach the git server, so `rig-nightly-carry` (the app host, which holds /srv/git) comes to it: ONE ssh key, forced to this command
+# (`restrict,from=<app host>,command="rig-nightly-tests carry-recv"` in CT 109's authorized_keys), which does exactly four things and nothing else:
+#   tips              print the refs of the kit checkout the sender needs to cut a small bundle (JSON {ref: sha})
+#   bundle            read a git bundle on stdin and store its future and installed under refs/carry/ (CARRY_REF is what the nightly tests)
+#   unfiled           print the tasks a door did not take (the same JSON as `unfiled`)
+#   clear <sha256>..  forget the unfiled entries with these digests (an entry added since stays)
+CARRY_REFS = ("refs/carry/future", "refs/carry/installed", "refs/remotes/origin/future", "refs/heads/future", "refs/heads/installed")
+CARRY_MAX_BYTES = 400 * 1024 * 1024
+CARRY_BUNDLE = os.environ.get("RIG_CARRY_BUNDLE", "/var/lib/rig/carry.bundle")
+CARRY_ACCEPT = {"refs/heads/future": "refs/carry/future", "refs/heads/installed": "refs/carry/installed"}
+
+
+def entry_digest(entry):
+    """sha256 of one unfiled entry, the name `rig-nightly-carry` clears it by (the same function on both sides: the sender hashes what it read)."""
+    import hashlib
+    return hashlib.sha256(json.dumps(entry, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def carry_tips(root):
+    """{ref: sha} of the refs in CARRY_REFS the kit checkout holds."""
+    out = {}
+    for ref in CARRY_REFS:
+        sha = git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")[1]
+        if sha:
+            out[ref] = sha
+    return out
+
+
+def carry_refspecs(heads):
+    """The fetch refspecs for the refs a bundle lists (`git bundle list-heads` lines `<sha> <ref>`): future and installed only, never anything else."""
+    found = {line.split(" ", 1)[1].strip() for line in heads.splitlines() if " " in line}
+    return ["+%s:%s" % (ref, CARRY_ACCEPT[ref]) for ref in sorted(found) if ref in CARRY_ACCEPT]
+
+
+def carry_store(root, stream):
+    """Bundle bytes from `stream` into the kit checkout -> (ok, line). The file is capped, verified, fetched into refs/carry/ and removed."""
+    os.makedirs(os.path.dirname(CARRY_BUNDLE), exist_ok=True)
+    size = 0
+    with open(CARRY_BUNDLE, "wb") as handle:
+        while True:
+            chunk = stream.read(1 << 20)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > CARRY_MAX_BYTES:
+                return False, "the bundle is over %d MB: refused" % (CARRY_MAX_BYTES >> 20)
+            handle.write(chunk)
+    try:
+        code, heads = git(root, "bundle", "list-heads", CARRY_BUNDLE)
+        specs = carry_refspecs(heads) if code == 0 else []
+        if not specs or not any(spec.endswith(CARRY_REF) for spec in specs):
+            return False, "the bundle carries no future"
+        if git(root, "bundle", "verify", CARRY_BUNDLE, timeout=300)[0] != 0:
+            return False, "the bundle does not verify (its base is not in the kit checkout)"
+        if git(root, "fetch", "-q", CARRY_BUNDLE, *specs, timeout=300)[0] != 0:
+            return False, "git fetch of the bundle failed"
+    finally:
+        try:
+            os.unlink(CARRY_BUNDLE)
+        except OSError:
+            pass
+    return True, "carried %s" % git(root, "rev-parse", CARRY_REF)[1]
+
+
+def cmd_carry_recv(args):
+    """The forced command: what the sender asked for is SSH_ORIGINAL_COMMAND, parsed strictly."""
+    asked = (os.environ.get("SSH_ORIGINAL_COMMAND") or "").split()
+    root = os.path.join(projects_root(), STUDIO)
+    verb, rest = (asked[0] if asked else ""), asked[1:]
+    if verb == "tips" and not rest:
+        print(json.dumps(carry_tips(root), sort_keys=True))
+        return 0
+    if verb == "bundle" and not rest:
+        ok, line = carry_store(root, sys.stdin.buffer)
+        say(line)
+        return 0 if ok else 1
+    if verb == "unfiled" and not rest:
+        print(json.dumps(load_state().get("unfiled") or [], indent=1, ensure_ascii=False))
+        return 0
+    if verb == "clear" and rest and all(re.fullmatch(r"[0-9a-f]{64}", one) for one in rest):
+        state = load_state()
+        keep = [entry for entry in state.get("unfiled") or [] if entry_digest(entry) not in set(rest)]
+        say("cleared %d of %d" % (len(state.get("unfiled") or []) - len(keep), len(state.get("unfiled") or [])))
+        state["unfiled"] = keep
+        save_state(state)
+        return 0
+    say("refused: tips | bundle | unfiled | clear <sha256>...")
+    return 2
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog=EXE, description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -928,6 +1034,7 @@ def main(argv):
     unfiled = sub.add_parser("unfiled", help="print the tasks a door did not take (JSON), for the operator to file with task_propose")
     unfiled.add_argument("--clear", action="store_true", help="forget them once filed")
     unfiled.set_defaults(func=cmd_unfiled)
+    sub.add_parser("carry-recv", help="the forced command of rig-nightly-carry's ssh key (tips | bundle | unfiled | clear), read from SSH_ORIGINAL_COMMAND").set_defaults(func=cmd_carry_recv)
     args = parser.parse_args(argv)
     return args.func(args)
 

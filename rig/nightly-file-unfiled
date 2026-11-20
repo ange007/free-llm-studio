@@ -70,6 +70,31 @@ def already_there(wt, entry):
     return ""
 
 
+def commit_message(count):
+    return "tasks: %d test failure(s) the nightly run found in the rig's own tree" % count
+
+
+def file_entries(tmp, entries, taskfile, dry_run, say=print):
+    """Write each entry that is not already there as a proposal file in the worktree `tmp` (and `git add` it) -> the entries filed or already there (the ones to
+    clear). Also what `rig-nightly-carry` runs on the app host, from its own clone of future."""
+    filed = []
+    for entry in entries:
+        there = already_there(tmp, entry)
+        if there:
+            say("already there: %s" % there)
+            filed.append(entry)
+            continue
+        path = "docs/TASKS/proposed/%s.md" % task_id(entry)
+        say("%s %s" % ("would file" if dry_run else "filing", path))
+        if not dry_run:
+            os.makedirs(os.path.join(tmp, "docs/TASKS/proposed"), exist_ok=True)
+            with open(os.path.join(tmp, path), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(task_text(entry, taskfile))
+            git(["add", path], cwd=tmp)
+            filed.append(entry)
+    return filed
+
+
 def read_unfiled(path):
     if path:
         with open(path, encoding="utf-8") as handle:
@@ -98,22 +123,10 @@ def main(argv):
         raise SystemExit("git worktree add failed")
     filed = []
     try:
-        for entry in entries:
-            there = already_there(tmp, entry)
-            if there:
-                print("already there: %s" % there)
-                filed.append(entry)
-                continue
-            path = "docs/TASKS/proposed/%s.md" % task_id(entry)
-            print("%s %s" % ("would file" if args.dry_run else "filing", path))
-            if not args.dry_run:
-                with open(os.path.join(tmp, path), "w", encoding="utf-8", newline="\n") as handle:
-                    handle.write(task_text(entry, taskfile))
-                git(["add", path], cwd=tmp)
-                filed.append(entry)
+        filed = file_entries(tmp, entries, taskfile, args.dry_run)
         if args.dry_run or len(filed) == 0 or not git(["status", "--porcelain"], cwd=tmp).stdout.strip():
             return 0
-        if git(["commit", "-q", "-m", "tasks: %d test failure(s) the nightly run found in the rig's own tree" % len(filed)], cwd=tmp).returncode != 0:
+        if git(["commit", "-q", "-m", commit_message(len(filed))], cwd=tmp).returncode != 0:
             raise SystemExit("git commit failed")
         sha = git(["rev-parse", "HEAD"], cwd=tmp).stdout.strip()
         push = git(["push", "-q", "origin", "HEAD:refs/heads/future"], cwd=tmp)

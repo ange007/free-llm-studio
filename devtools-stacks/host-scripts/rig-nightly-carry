@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""rig-nightly-carry - the app host's two errands for the nightly test run on CT 109, which cannot reach the git server (ssh from CT 109 to it is refused).
+
+The git server (/srv/git, bare repositories) lives on this host. CT 109 holds only what a rig-ship carried, so its nightly run (`rig-nightly-tests`) tested the
+future of the last ship, and the nightly tasks of the rig's own repository (its tree stands on no branch: the panel's door refuses it) waited in a list nobody
+read. This host reaches CT 109 over ssh with ONE key whose line in CT 109's authorized_keys is forced to `rig-nightly-tests carry-recv` (`restrict`, `from=` this
+host): that command answers four verbs and nothing else (tips, bundle, unfiled, clear). Nothing here gives CT 109 any access to the server.
+
+    rig-nightly-carry [run] [--now] [--dry-run] [--only file|bundle]
+
+The timer (`rig-nightly-carry.timer`) runs it twice a night, shortly before the nightly window opens and once after it closes. Each run does, in this order:
+
+  file    read `unfiled` from CT 109; each entry becomes a proposal file (`docs/TASKS/proposed/<id>.md`, the same text `rig/nightly-file-unfiled` writes: that
+          tool's own functions, loaded from the clone) in ONE commit on a clone of future, pushed to the local repository (its hook applies: fast-forward only, no
+          merge commits); only after the push (or when every entry is already a proposal) the filed entries are cleared on CT 109, by digest, so an entry
+          that arrived meanwhile stays. The proposals go live with the next rig-ship, as the operator tool's do when future holds unshipped commits.
+  bundle  ask CT 109 which refs it holds, cut a git bundle of future and installed from the server repository with `--not` what CT 109 has (the same
+          `git bundle create -` rig-ship pipes into CT 109), pipe it over the ssh key; CT 109 stores it under refs/carry/ and the nightly tests that tip.
+
+Idempotent: a run with nothing unfiled and CT 109 already at the tip changes nothing. Output goes to the journal; secrets are never printed (only shas,
+counts and file names). `--now` is accepted for symmetry with rig-nightly-tests (there is no window to ignore here); `--dry-run` reads from CT 109 and
+changes nothing anywhere.
+
+Settings (environment, else /etc/rig.conf through rigconf): CARRY_TARGET (`user@host` of CT 109, required), CARRY_KEY (default /root/.ssh/rig-carry),
+CARRY_REPO (default /srv/git/free-llm-studio.git).
+"""
+import argparse
+import fcntl
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib"):
+    if os.path.isdir(_lib) and _lib not in sys.path:
+        sys.path.append(_lib)
+
+LOCK = os.environ.get("RIG_CARRY_LOCK", "/run/rig-nightly-carry.lock")
+BRANCHES = ("future", "installed")               # what the bundle carries (the nightly tests `future`; `installed` keeps CT 109's own line in step)
+AUTHOR = ["-c", "user.name=rig-nightly-carry", "-c", "user.email=rig-nightly-carry@localhost"]
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def setting(name, default=""):
+    """The environment, then /etc/rig.conf through rigconf (the one reader), then `default`."""
+    value = os.environ.get("RIG_" + name)
+    if value:
+        return value
+    try:
+        import rigconf
+        return rigconf.get(name, default) or default
+    except Exception:                                                    # noqa: BLE001 - no rigconf on this host: the default answers
+        return default
+
+
+def ssh_argv(target, key, verb):
+    """The ssh command that sends one verb to CT 109's forced command (batch mode, only this key, a host key learned on the first contact)."""
+    return ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=20", "-o", "StrictHostKeyChecking=accept-new", target, verb]
+
+
+def bundle_argv(repo, have):
+    """`git bundle create -` of the carried branches, without what CT 109 already holds (`have`: shas that exist in `repo`); the whole history when it has none."""
+    return ["git", "-c", "safe.directory=*", "--git-dir", repo, "bundle", "create", "-"] + ["refs/heads/%s" % name for name in BRANCHES] + (["--not"] + sorted(have) if have else [])
+
+
+def entry_digest(entry):
+    """The name CT 109 clears an entry by: the same function as `rig-nightly-tests entry_digest`."""
+    return hashlib.sha256(json.dumps(entry, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def clear_verb(entries):
+    return "clear " + " ".join(entry_digest(one) for one in entries)
+
+
+def usable(entries):
+    """The entries a proposal can be written from: a project and a title, as `rig/nightly-file-unfiled` takes them."""
+    return [one for one in entries if isinstance(one, dict) and one.get("project") and isinstance(one.get("fields"), dict) and one["fields"].get("title")]
+
+
+def run(argv, cwd=None, stdin=None, timeout=300):
+    return subprocess.run(argv, cwd=cwd, stdin=stdin if stdin is not None else subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+
+
+class Carry:
+    def __init__(self, target, key, repo, dry_run=False, runner=run, popen=subprocess.Popen):
+        self.target, self.key, self.repo, self.dry_run, self.run, self.popen = target, key, repo, dry_run, runner, popen
+
+    def ask(self, verb, timeout=120):
+        done = self.run(ssh_argv(self.target, self.key, verb), timeout=timeout)
+        if done.returncode != 0:
+            raise SystemExit("CT 109 refused or did not answer `%s` (exit %d): %s" % (verb.split()[0], done.returncode, (done.stderr or "").strip()[-160:]))
+        return done.stdout
+
+    def git(self, *args, cwd=None, timeout=120):
+        return self.run(["git", "-c", "safe.directory=*"] + list(args), cwd=cwd, timeout=timeout)
+
+    def branch_tip(self, name):
+        done = self.git("--git-dir", self.repo, "rev-parse", "--verify", "--quiet", "refs/heads/%s^{commit}" % name)
+        return done.stdout.strip() if done.returncode == 0 else ""
+
+    # ------------------------------------------------------------------ file
+    def file(self):
+        entries = usable(json.loads(self.ask("unfiled") or "[]"))
+        if not entries:
+            say("file: nothing unfiled on CT 109")
+            return True
+        for attempt in (1, 2):                                       # future may move while the clone is made: once more from a fresh clone
+            ok, filed = self.file_once(entries)
+            if ok is not None:
+                break
+            say("file: future moved under the push; trying again from a fresh clone")
+        if not ok:
+            say("file: nothing cleared on CT 109 (nothing was pushed)")
+            return False
+        if self.dry_run:
+            return True
+        say("file: %s" % self.ask(clear_verb(filed)).strip())
+        return True
+
+    def file_once(self, entries):
+        """-> (True|False|None, entries to clear): True filed or already there, False failed, None the push was refused because future moved."""
+        tmp = tempfile.mkdtemp(prefix="nightly-carry-")
+        try:
+            clone = os.path.join(tmp, "future")
+            done = self.git("clone", "-q", "--single-branch", "--branch", "future", self.repo, clone, timeout=300)
+            if done.returncode != 0:
+                say("file: cannot clone future: %s" % (done.stderr or "").strip()[-160:])
+                return False, []
+            sys.dont_write_bytecode = True                           # importing the clone's code must leave no __pycache__ in it
+            filer = load_filer(clone)
+            sys.path.insert(0, os.path.join(clone, "devtools-stacks", "rig-core"))
+            try:
+                import rigcore.common.taskfile as taskfile
+            finally:
+                sys.path.pop(0)
+            filed = filer.file_entries(clone, entries, taskfile, self.dry_run, say=lambda text: say("file: " + text))
+            if self.dry_run:
+                return True, filed
+            if not self.git("status", "--porcelain", "--untracked-files=no", cwd=clone).stdout.strip():
+                return True, filed                                    # every entry was already a proposal: nothing to push, the list can go
+            if self.git(*AUTHOR, "commit", "-q", "-m", filer.commit_message(len(filed)), cwd=clone).returncode != 0:
+                say("file: git commit failed")
+                return False, []
+            sha = self.git("rev-parse", "--short", "HEAD", cwd=clone).stdout.strip()
+            pushed = self.git("push", "-q", "origin", "HEAD:refs/heads/future", cwd=clone, timeout=300)
+            if pushed.returncode != 0:
+                text = (pushed.stderr or "").strip()
+                say("file: push of %s refused: %s" % (sha, text[-200:]))
+                return (None, []) if re.search(r"non-fast-forward|fetch first|rejected", text) else (False, [])
+            say("file: pushed %s to future (%d proposal file(s)); it goes live with the next rig-ship" % (sha, len(filed)))
+            return True, filed
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # ------------------------------------------------------------------ bundle
+    def bundle(self):
+        tips = json.loads(self.ask("tips") or "{}")
+        future = self.branch_tip("future")
+        if not future:
+            say("bundle: the repository has no future")
+            return False
+        if tips.get("refs/carry/future") == future:
+            say("bundle: CT 109 already holds future %s" % future[:8])
+            return True
+        have = {sha for sha in tips.values() if self.git("--git-dir", self.repo, "cat-file", "-e", sha + "^{commit}").returncode == 0}
+        argv = bundle_argv(self.repo, have)
+        held = (tips.get("refs/carry/future") or "")[:8] or "no carried future"
+        say("bundle: CT 109 holds %s, the server future is %s: %s" % (held, future[:8], "a bundle without %d known tip(s)" % len(have) if have else "a whole bundle"))
+        if self.dry_run:
+            say("bundle: would run %s | %s" % (" ".join(argv[2:]), " ".join(ssh_argv(self.target, self.key, "bundle")[:1] + ["... bundle"])))
+            return True
+        maker = self.popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            sender = self.run(ssh_argv(self.target, self.key, "bundle"), stdin=maker.stdout, timeout=900)
+        finally:
+            maker.stdout.close()
+        made = maker.wait()
+        if made != 0 or sender.returncode != 0:
+            say("bundle: failed (bundle exit %d, ssh exit %d): %s" % (made, sender.returncode, ((sender.stdout or "") + (sender.stderr or "")).strip()[-200:]))
+            return False
+        say("bundle: CT 109 says: %s" % (sender.stdout or "").strip()[-120:])
+        return True
+
+
+def load_filer(clone):
+    """`rig/nightly-file-unfiled` of the clone (the proposal text and the dedupe live there, once)."""
+    path = os.path.join(clone, "rig", "nightly-file-unfiled")
+    loader = importlib.machinery.SourceFileLoader("nightly_file_unfiled", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("nightly_file_unfiled", loader))
+    loader.exec_module(module)
+    return module
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command")
+    runp = sub.add_parser("run")
+    for one in (parser, runp):
+        one.add_argument("--now", action="store_true", help="accepted for symmetry with rig-nightly-tests: there is no window to ignore")
+        one.add_argument("--dry-run", action="store_true")
+        one.add_argument("--only", choices=("file", "bundle"))
+    args = parser.parse_args(argv)
+    target = setting("CARRY_TARGET")
+    if not target:
+        say("CARRY_TARGET (user@host of CT 109) is not set: environment RIG_CARRY_TARGET or /etc/rig.conf")
+        return 2
+    carry = Carry(target, setting("CARRY_KEY", "/root/.ssh/rig-carry"), setting("CARRY_REPO", "/srv/git/free-llm-studio.git"), args.dry_run)
+    lock = open(LOCK, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        say("another run holds the lock: nothing done")
+        return 0
+    failed = []
+    for name in ("file", "bundle"):
+        if args.only and args.only != name:
+            continue
+        try:
+            if not getattr(carry, name)():
+                failed.append(name)
+        except SystemExit as exc:
+            say("%s: %s" % (name, exc))
+            failed.append(name)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            say("%s: failed: %s" % (name, str(exc)[:200]))
+            failed.append(name)
+    say("done%s" % (": FAILED " + ", ".join(failed) if failed else ""))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

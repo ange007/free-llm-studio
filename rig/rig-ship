@@ -254,7 +254,8 @@ TARGET_LISTS = {
             rig-backup.timer rig-inventory-local rig-stale-holds rigconf.py""",
         "105": """envfile.py mega-revert-watch rig-failed-units rig-backup rig-backup-offsite-watch.service rig-backup-offsite-watch.timer
             rig-backup-verify.service rig-backup-verify.timer rig-backup.service rig-backup.timer
-            rig-inventory-local rig-tree-skeletons rigconf.py shared-perms-guard""",
+            rig-inventory-local rig-tree-skeletons rigconf.py shared-perms-guard
+            rig-nightly-carry rig-nightly-carry.service rig-nightly-carry.timer""",
     },
     "systemd": {
         "serv1": """litellm-usage-push.service litellm-usage-push.timer rig-host-memory.service rig-host-memory.timer
