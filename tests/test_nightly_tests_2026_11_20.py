@@ -61,6 +61,15 @@ def test_the_window_opens_at_the_start_and_closes_at_the_cutoff_even_across_midn
     assert mod.minutes_of("junk", 99) == 99
 
 
+def test_the_night_is_read_on_the_rigs_clock_not_the_hosts(monkeypatch):
+    mod = load()
+    monkeypatch.setattr(mod.rigconf, "get", lambda name, fallback="": "Pacific/Kiritimati" if name == "RIG_TZ" else fallback)     # UTC+14 all year
+    ahead = (mod.now_local() - datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)).total_seconds()
+    assert abs(ahead - 14 * 3600) < 5
+    monkeypatch.setattr(mod.rigconf, "get", lambda name, fallback="": "No/Such_Zone" if name == "RIG_TZ" else fallback)
+    assert abs((mod.now_local() - datetime.datetime.now()).total_seconds()) < 5                  # an unknown zone is the host's clock
+
+
 def test_a_project_not_measured_on_this_commit_is_not_asked_again_for_three_days_but_a_moved_base_is():
     mod = load()
     entry = {"last_status": "not_measured", "attempt_commit": TIP, "attempted": 1000.0}

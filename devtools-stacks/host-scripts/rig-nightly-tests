@@ -350,6 +350,18 @@ def git(root, *args, timeout=60):
     return done.returncode, (done.stdout or "").strip()
 
 
+def now_local():
+    """The rig's own wall clock as a naive datetime: `RIG_TZ` of /etc/rig.conf (CT 109 itself runs on UTC; the owner's 03:40 is Kyiv time), else the host's."""
+    name = rigconf.get("RIG_TZ", "")
+    if name:
+        try:
+            import zoneinfo
+            return datetime.datetime.now(zoneinfo.ZoneInfo(name)).replace(tzinfo=None)
+        except Exception:                                  # noqa: BLE001 - an unknown zone name is the host's clock, not a stop
+            pass
+    return datetime.datetime.now()
+
+
 def setting(key, fallback):
     """The setting in force (`rig-setting`'s own reader), else `fallback` (a host with no registry reads the default)."""
     try:
@@ -758,7 +770,7 @@ def tell(text, urgent):
 # ----------------------------------------------------------------------------------------------- the commands
 
 def cmd_run(args):
-    now = datetime.datetime.now()
+    now = now_local()
     start = minutes_of(setting("nightly.start", "03:40"), 3 * 60 + 40)
     cutoff = minutes_of(setting("nightly.cutoff", "07:00"), 7 * 60)
     night, in_window = night_of(now, start, cutoff)
@@ -788,12 +800,12 @@ def cmd_run(args):
     say("rig-nightly-tests: night %s, %d project(s), window %02d:%02d-%02d:%02d" % (night, len(queue), start // 60, start % 60, cutoff // 60, cutoff % 60))
     stopped = []
     for position, project in enumerate(queue):
-        if not args.now and not night_of(datetime.datetime.now(), start, cutoff)[1]:
+        if not args.now and not night_of(now_local(), start, cutoff)[1]:
             stopped = queue[position:]                                  # past the cutoff: nothing new is launched, the rest is tomorrow's
             break
         calm = hold_now()
         while calm and not args.dry_run:
-            if not args.now and not night_of(datetime.datetime.now(), start, cutoff)[1]:
+            if not args.now and not night_of(now_local(), start, cutoff)[1]:
                 break
             say("waiting: %s" % calm)
             time.sleep(LOAD_RETRY_S)
