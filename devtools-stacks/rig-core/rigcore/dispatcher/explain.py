@@ -152,14 +152,20 @@ DEAD_SINCE_KEY = "zero_eligible_since"     # the dispatcher's state: when a pass
 DEAD_NOT_COUNTED = ("own_repo",)           # open tasks no pass may ever dispatch (this rig's own repository): they never make a queue look alive or dead
 
 
-def dead_queue(state, now, open_tasks, eligible, held, hours):
+DEAD_TOLD_KEY = "dead_queue"               # `tell`'s kind for the notice, and its key in the dispatcher state's `told`: dropped when the episode ends
+
+
+def dead_queue(state, now, open_tasks, eligible, held, hours, min_open=0):
     """`None`, or `{since, hours, open, top}` once no pass has found an eligible task for `hours` while open tasks exist (owner, 2026-11-20: 0 of 235 eligible
     for hours, and nobody was told). `held` is this pass's groups of refused tasks (`{project, code, count}`); a group whose code is in `DEAD_NOT_COUNTED`
     is not an open task here. Keeps `DEAD_SINCE_KEY` in `state`: set by the first such pass, dropped by a pass with an eligible task or with nothing open.
+    `min_open` (setting `dispatch.dead_queue_min_open`): a queue of at most this many open tasks is not dead, it is just short. The end of an episode also
+    forgets the notice told for it (`DEAD_TOLD_KEY`), so the caller tells once per episode, not once per `hours` (owner, 2026-11-21).
     `top`: the four biggest reasons, `[(code, project or "", count)]` (the project named when a reason sits in one project). `hours` 0: off."""
     counted = int(open_tasks) - sum(int(g.get("count") or 0) for g in held or [] if str(g.get("code") or "") in DEAD_NOT_COUNTED)
-    if counted <= 0 or int(eligible) > 0:
+    if counted <= 0 or counted <= int(min_open) or int(eligible) > 0:
         state.pop(DEAD_SINCE_KEY, None)
+        (state.get("told") or {}).pop(DEAD_TOLD_KEY, None)
         return None
     since = float(state.setdefault(DEAD_SINCE_KEY, float(now)))
     age = (float(now) - since) / 3600.0
@@ -197,4 +203,4 @@ def hold_task(project, task, why, code=""):
     _LAST["eligible"] = [e for e in _LAST.get("eligible") or [] if e.get("task") != task]
 
 
-__all__ = ['DEAD_NOT_COUNTED', 'DEAD_SINCE_KEY', 'HOLD_CODES', 'REFUSAL_CODES', 'SKIP_TABLE_EVERY_S', '_LAST', 'dead_queue', 'dead_queue_line', 'hold_code', 'hold_task', 'note_decision', 'note_verdict', 'say_line', 'skip_table_due', 'skip_table_signature', 'tell']
+__all__ = ['DEAD_NOT_COUNTED', 'DEAD_TOLD_KEY', 'DEAD_SINCE_KEY', 'HOLD_CODES', 'REFUSAL_CODES', 'SKIP_TABLE_EVERY_S', '_LAST', 'dead_queue', 'dead_queue_line', 'hold_code', 'hold_task', 'note_decision', 'note_verdict', 'say_line', 'skip_table_due', 'skip_table_signature', 'tell']

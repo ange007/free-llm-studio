@@ -28,10 +28,16 @@ def room_title(cid, row, branch=None):
 
 
 def unchanged_head(row, head):
-    """"" when a review of `head` is new work; else the sentence that says the last verdict already covers it."""
+    """"" when a review of `head` is new work; else the sentence that says the last verdict already covers it.
+
+    Not for an heir that carries no verdict (2026-11-20, room 9f67880b): the fix round of cc56172c finished without moving the head, the heir's record had only the
+    parent's `review_head`, so the merge gate said "the approval is not valid on this head - a new review is needed" and this said "no new review, the previous one
+    stands (verdict in record)" - for 22 h, the verdict being nowhere in that record. The heir's head gets its own round."""
     row = row or {}
     if not head or not int(row.get("review_rounds") or 0):
         return ""
+    if row.get("inherit_of") and not (row.get("review_verdict") or row.get("review_ok") or row.get("review_overruled")):
+        return ""       # an heir (a fix round's room) that holds no verdict of its own: the copied `review_head` is its parent's verdict, which this record cannot show
     if head in (row.get("review_head"), row.get("review_ok_head"), row.get("review_last_head")):
         return _i18n.t("review.lifecycle.unchanged_head", head=str(head)[:8],
                        verdict=row.get("review_verdict") or _i18n.t("review.lifecycle.verdict_in_record"))

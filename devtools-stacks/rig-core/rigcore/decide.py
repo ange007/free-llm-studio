@@ -13,6 +13,7 @@ from rigcore import cards as _cards
 from rigcore import common as _common
 import rigcore.common.waits as _waits
 import rigcore.common.backoff as _backoff
+import rigcore.common.cause as _cause
 import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.holds as _holds
@@ -23,6 +24,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.projectmode as _projectmode
+import rigcore.common.settings as _settings
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
 import rigcore.common.treelease as _treelease
@@ -240,6 +242,55 @@ def _automerge_facts(rows):
     return live, probes, len(rows) - len(live)
 
 
+MERGEABLE_SINCE = "mergeable_since"        # goal record: `{key, at}` - when this head (branch + gate inputs) was first seen mergeable and not scheduled
+MERGEABLE_TOLD = "mergeable_told"          # goal record: the `key` the unacted notice was said for
+
+
+def _forget_mergeable_since(fresh):
+    fresh.pop(MERGEABLE_SINCE, None)
+    return fresh
+
+
+def automerge_unacted_notice(rows, now=None):
+    """ONE owner notice, with the reason, for a branch that has been mergeable for `automerge.unacted_notice_h` hours without auto-merge acting
+    (owner, 2026-11-21: vbb-10 - green, approved, `merge_ok`, project on auto-merge - waited 4 days; the dispatcher said "waits for the owner's merge" and
+    nothing said why auto-merge never merged it). `rows`: the pass's `(cid, row, projects, branch, title)`. Mergeable = the gate's own answer
+    (`parked.waits_for_merge`) and no schedule standing; the clock starts at the first pass that sees it and restarts when the head or the gate's inputs
+    change. The reason is the standing refusal the pass recorded (`automerge_blocked`, `automerge_failing`), else the project's level or hold
+    (`automerge_why_not`). Said once per head (`MERGEABLE_TOLD`). Returns the number of notices said. 0 hours: off."""
+    try:
+        hours = float(_settings.get("automerge.unacted_notice_h") or 0)
+    except Exception:                                            # noqa: BLE001
+        return 0
+    if hours <= 0:
+        return 0
+    now = time.time() if now is None else now
+    said = 0
+    for cid, row, projects, branch, title in rows:
+        mergeable = (bool(branch) and row.get("merge_ok") is True and _parked.waits_for_merge(row) and not _mergetruth.is_merged(row)
+                     and not (row.get("automerge_at") and not row.get("automerge_stopped")))
+        key = "%s|%s" % (branch, row.get("merge_inputs") or "")
+        since = row.get(MERGEABLE_SINCE) if isinstance(row.get(MERGEABLE_SINCE), dict) else {}
+        if not mergeable:
+            if since:
+                _records.update_goal(cid, _forget_mergeable_since)
+            continue
+        if since.get("key") != key:
+            _records.update_goal(cid, lambda fresh, key=key: fresh.update({MERGEABLE_SINCE: {"key": key, "at": now}}) or fresh)
+            continue
+        if row.get(MERGEABLE_TOLD) == key or now - float(since.get("at", now)) < hours * 3600:
+            continue
+        why = ((row.get("automerge_blocked") or {}).get("why") or (row.get("automerge_failing") or {}).get("why")
+               or automerge_why_not(projects, row.get("task") or None) or _i18n.t("automerge.unacted.no_reason"))
+        text = _i18n.t("automerge.unacted.notice", task=title, cid=str(cid)[:8], hours="%.0f" % ((now - float(since["at"])) / 3600.0),
+                       why=_text.trim_words(str(why), _cause.WHY_SHOWN))
+        _records.update_goal(cid, lambda fresh, key=key: fresh.update({MERGEABLE_TOLD: key}) or fresh)
+        _notify.say_conv(cid, text)
+        _common.log("auto-merge:", "%s: mergeable %.0f h and not merged - the owner is told (%s)" % (str(cid)[:8], (now - float(since["at"])) / 3600.0, str(why)[:100]))
+        said += 1
+    return said
+
+
 def auto_merge_pass():
     """Once per `AUTOMERGE_EVERY`: schedule, execute or cancel an automatic merge, per room.
 
@@ -360,6 +411,10 @@ def _auto_merge_pass():
         _cards.send_card(cid, "automerge", text, keyboard, projects)
         acted += 1
     _automerge_cursor = (start + done) % n if (over and n) else 0
+    try:
+        automerge_unacted_notice(all_rows)
+    except Exception as e:                                    # noqa: BLE001 - a notice never stops the pass
+        _common.log("auto-merge:", "unacted notice: %s" % str(e)[:100])
     _common.log("auto-merge:", "pass rows=%d evaluated=%d head_calls=%d condition_runs=%d acted=%d held=%d dropped=%d probes=%d %.1fs%s"
         % (len(all_rows), done, keys, conds, acted, held, dropped, probes, time.monotonic() - started,
            " (budget hit)" if over else ""))
@@ -1153,4 +1208,4 @@ def maybe_offer_merge(key, cid, chat_id, thread):
     return True
 
 
-__all__ = ['AUTOMERGE_PASS_BUDGET', 'CARD_ACTIONS', 'CARD_KEEP', 'OWNER_OVERLAP_PREFIX', 'RERAISE_MERGE_AFTER_S', '_REVIEW_WAIT', '_auto_merge_pass', '_automerge_cursor', '_automerge_breaker_hold', '_automerge_facts', '_automerge_hand_to_owner', '_automerge_needs_head', '_automerge_rows', '_automerge_run_due', 'ask_merge', 'automerge_why_not', 'auto_merge_pass', 'card_act', 'card_merge', 'maybe_offer_merge', 'maybe_reraise_merge_card', 'merge_ask_key', 'merge_unblock', 'take_reviews']
+__all__ = ['MERGEABLE_SINCE', 'MERGEABLE_TOLD', 'automerge_unacted_notice', 'AUTOMERGE_PASS_BUDGET', 'CARD_ACTIONS', 'CARD_KEEP', 'OWNER_OVERLAP_PREFIX', 'RERAISE_MERGE_AFTER_S', '_REVIEW_WAIT', '_auto_merge_pass', '_automerge_cursor', '_automerge_breaker_hold', '_automerge_facts', '_automerge_hand_to_owner', '_automerge_needs_head', '_automerge_rows', '_automerge_run_due', 'ask_merge', 'automerge_why_not', 'auto_merge_pass', 'card_act', 'card_merge', 'maybe_offer_merge', 'maybe_reraise_merge_card', 'merge_ask_key', 'merge_unblock', 'take_reviews']

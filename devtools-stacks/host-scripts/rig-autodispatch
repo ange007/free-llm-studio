@@ -599,6 +599,9 @@ def run(force_dry):
     ahead += [w for w in transient if w["cid"] not in {r["cid"] for r in ahead}]
     # a waiting room that is stuck, errored or paused with no agent step past the hold limit cannot use the lane (`places.stale`)
     ahead = _places.still_waited_for(ahead, rooms_by_cid, lambda cid: _records.peek_goal(cid, GOAL_DIR))
+    # ...and one idle for longer than `rooms.fix_hold_idle_h` runs when a lane frees but keeps none (2026-11-20: a paused room's round refused 50 eligible tasks)
+    ahead = _places.reserving(ahead, list(rooms_by_cid.values()), lambda cid: (rooms_by_cid.get(cid) or {}).get("last_step"),
+                              float(_settings.get("rooms.fix_hold_idle_h") or 0))
     # a round whose task may get no further room (done, blocked, parked: `admission.task_hold_why`, the predicate its start asks)
     # is refused at start, so the lane held for it is held for nothing
     ahead = rounds_that_may_start(ahead, busy=busy_projects)
@@ -687,12 +690,13 @@ def run(force_dry):
            len(candidates), tally["held"], tally["audit"], tally["other"]))
     # owner, 2026-11-20: open tasks and none eligible for hours is said, not found by a review (`explain.dead_queue`, setting dispatch.dead_queue_hours)
     dead_hours = float(_settings.get("dispatch.dead_queue_hours") or 0)
-    dead = dead_queue(state, time.time(), total_open, len(candidates), list(held_by.values()), dead_hours)
+    dead = dead_queue(state, time.time(), total_open, len(candidates), list(held_by.values()), dead_hours,
+                      int(_settings.get("dispatch.dead_queue_min_open") or 0))
     if dead:
         say_line(dead_queue_line(dead))
         _LAST["dead_queue"] = dead
         _LAST["pool"]["zero_eligible_h"] = dead["hours"]
-        tell("rig-autodispatch: " + dead_queue_line(dead), kind="dead_queue", state=state, every_h=max(dead_hours, 1.0), category="holds")
+        tell("rig-autodispatch: " + dead_queue_line(dead), kind="dead_queue", state=state, every_h=24 * 365, category="holds")   # once per episode: `dead_queue` forgets it when the episode ends
     say_line("")
     if fleet_full:
         if fix_refusal["code"] == "fix_first":

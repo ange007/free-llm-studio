@@ -116,6 +116,7 @@ def automerge_diff_check(projects, branch, cid=None):
     changed", with no separate `merge-base` call needed.
     """
     files, lines, denied = 0, 0, []
+    touched = set()
     for project in (projects or []):
         root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
         try:
@@ -134,8 +135,11 @@ def automerge_diff_check(projects, branch, cid=None):
             removed = int(parts[1]) if parts[1].isdigit() else 0
             lines += added + removed
             path = "%s/%s" % (project, parts[2])
+            touched.add(path)
             if AUTOMERGE_DENY_RE.search(path):
                 denied.append(path)
+    if denied and _lockfile_with_manifest_allowed():
+        denied = [path for path in denied if not lockfile_travels_with_manifest(path, touched)]
     if denied:
         return False, "торкнулась заборонених шляхів: %s" % ", ".join(denied[:4])
     file_cap, line_cap = automerge_runaway_cap(projects)
@@ -1202,9 +1206,32 @@ AUTOMERGE_DENY_RE = re.compile(
     r"(^|/)migrations?/|(^|/)\.github/|(^|/)\.gitlab-ci|(^|/)Dockerfile|(^|/)docker-compose|"
     r"(^|/)deploy/|(^|/)\.freellm/|(^|/)compose\.demo\.yaml$|"
     r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|pubspec\.lock|go\.sum)$", re.I)
+LOCKFILE_MANIFESTS = {"package-lock.json": "package.json", "yarn.lock": "package.json", "pnpm-lock.yaml": "package.json",
+                      "composer.lock": "composer.json", "pubspec.lock": "pubspec.yaml", "go.sum": "go.mod"}
+LOCKFILE_SETTING = "automerge.lockfile_with_manifest"
+
+
+def lockfile_travels_with_manifest(path, touched):
+    """True when `path` is a lock file and the same diff changes the manifest beside it (`LOCKFILE_MANIFESTS`): a dependency change reviewed with its
+    lock is one change, and a green, approved branch of it waited 4 days for the owner's merge (2026-11-20: vbb-10 moved the linter to ESLint 9, package.json
+    and package-lock.json together, refused every pass for "touched forbidden paths: package-lock.json"). A lock file alone (nobody changed the manifest)
+    stays denied: that is a dependency drift nobody asked for. Other denied paths (migrations, CI, Docker, deploy) are never lifted."""
+    folder, _, name = str(path).rpartition("/")
+    manifest = LOCKFILE_MANIFESTS.get(name.lower())
+    return bool(manifest) and ((folder + "/" if folder else "") + manifest) in touched
+
+
+def _lockfile_with_manifest_allowed():
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(LOCKFILE_SETTING))
+    except Exception:                                             # noqa: BLE001 - the default is on
+        return True
+
+
 # rig-apphost-2026-09-27: allow-listed regenerated files a room's own tooling drops into a
 # project root without ever being asked to - PROJECT-MAP.md is rebuilt on demand and carries no
 # edit worth blocking a merge over.
 _CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
 
-__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'MEASURE_RETRY_S', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'owner_merge_allowed', 'OWNER_SOURCES', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'refusal_due_again', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']
+__all__ = ['LOCKFILE_MANIFESTS', 'lockfile_travels_with_manifest', 'AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'MEASURE_RETRY_S', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'owner_merge_allowed', 'OWNER_SOURCES', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'refusal_due_again', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']

@@ -586,10 +586,33 @@ def still_waited_for(waiting, rooms_by_cid, held_of, now=None):
     return out
 
 
+def reserving(waiting, rows, step_of, limit_h, now=None):
+    """`waiting` (`admit`'s fix rounds, `{"cid", ...}`) without the rounds of a room that has been idle for more than `limit_h` hours
+    (setting `rooms.fix_hold_idle_h`; 0 = no limit): such a round runs when a lane frees, as every round does, but it does not KEEP a lane
+    while new tasks wait. Measured 2026-11-20: room 5d73fba7 sat paused (a handover) for 13 h with its review asking for changes, and
+    for hours every pass said "fix_first" with 50 tasks eligible. A room that is working (`LANE_STATES`) or in a rig step reserves; so does
+    one whose age cannot be read (`step_of(cid)` -> epoch or None: the age is unknown, the room keeps its lane, as in `stale`).
+    `rows`: `room_row` shapes (cid, status)."""
+    if not limit_h or limit_h <= 0:
+        return list(waiting or ())
+    by_cid = {str(r.get("cid") or ""): r for r in rows or ()}
+    out = []
+    for entry in waiting or ():
+        row = by_cid.get(str(entry.get("cid") or ""))
+        if row is None or row.get("lane") or str(row.get("status") or "").lower() in LANE_STATES:
+            out.append(entry)
+            continue
+        at = step_of(str(entry["cid"]))
+        quiet = _hoststop.quiet_age(at, now)
+        if quiet is None or quiet <= limit_h * 3600:
+            out.append(entry)
+    return out
+
+
 def named(refusal):
     """The short ids of the rooms a refusal names, one per place - the way every hold line words it."""
     return ", ".join(str(entry["cid"])[:8] for entry in refusal["rooms"])
 
 
 __all__ = ['ended_by_rig', 'released', 'holds_place', 'LADDER_ENDS', 'superseded_by_merge', 'superseded_why', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'SUPERSEDED_REVIEW_STOP', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'RELEASED_STATES', 'HOLD_ALWAYS', 'SAYS_RUNNING', 'ON_PAUSE', 'HANDS_ON', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
-           'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'parked_for_owner', 'SILENT_STATES']
+           'lanes_of', 'named', 'reserving', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_PAGE', 'ROOM_PAGES', 'every_room', 'room_kind', 'speaks_for_task', 'parked_for_owner', 'SILENT_STATES']

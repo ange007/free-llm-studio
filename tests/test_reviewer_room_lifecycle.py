@@ -156,3 +156,13 @@ def test_a_reviewer_waiting_for_confirmation_goes_through_auto_confirm(dog, monk
     monkeypatch.setattr(watchdog._canvas, "auto_confirm", lambda cid, evs=None: "")
     assert watchdog.reviewer_watchdog() == 0, "not yet due: the owner's for now"
     assert seen["retired"] == [] and seen["nudges"] == [] and "reviewer_stuck_since" not in b.recall_goal("rev-1")
+
+
+def test_an_heir_with_no_verdict_of_its_own_gets_its_own_review_round(bridge):
+    """2026-11-20, room 9f67880b: a fix round's heir left the head where its parent's `changes` verdict judged it; the gate asked for a new review and
+    `unchanged_head` refused it for 22 h because `review_head` was copied into the heir's record while the verdict was not."""
+    import rigcore.review.lifecycle as L
+    heir = {"review_rounds": 1, "review_head": "bfc29ce6971c", "inherit_of": "cc56172c-0000"}
+    assert L.unchanged_head(heir, "bfc29ce6971c") == ""
+    assert L.unchanged_head(dict(heir, review_verdict="changes"), "bfc29ce6971c") != "", "an heir that holds a verdict is still not reviewed twice on one head"
+    assert L.unchanged_head({"review_rounds": 1, "review_head": "bfc29ce6971c"}, "bfc29ce6971c") != "", "a room with no parent: as before"

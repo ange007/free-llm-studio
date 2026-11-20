@@ -209,9 +209,24 @@ def rounds_waiting():
         if not waiting:
             return []
         held, policy = rooms(), _records.project_policy_all()     # one read of the places for all the rounds
-        return [w for w in waiting if fix_round_startable(w, rooms=held, policy=policy)[0]]
+        startable = [w for w in waiting if fix_round_startable(w, rooms=held, policy=policy)[0]]
+        return fix_rounds_that_reserve(startable, held)
     except Exception:                                          # noqa: BLE001
         return []
+
+
+FIX_IDLE_SETTING = "rooms.fix_hold_idle_h"
+
+
+def fix_rounds_that_reserve(waiting, held):
+    """`waiting` without the rounds of a room idle for longer than `rooms.fix_hold_idle_h` (`places.reserving`): they run when a lane frees but keep none.
+    `held`: the rooms as `places.room_row` shapes. The canvas is asked (`room_step`, cached a minute) only for a room that is not working."""
+    try:
+        limit = float(_settings.get(FIX_IDLE_SETTING) or 0)
+    except Exception:                                            # noqa: BLE001
+        limit = 0.0
+    created = {str(r.get("cid") or ""): r.get("created") for r in held or ()}
+    return _places.reserving(waiting, held, lambda cid: _canvas.room_step(cid, created.get(cid)), limit)
 
 
 def task_done_refusal(projects, task, replaces="", reviewer=False, root=""):

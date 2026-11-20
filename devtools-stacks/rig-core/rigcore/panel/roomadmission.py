@@ -162,6 +162,7 @@ def admit_room(projects, task, replaces="", reviewer=False, owner=False, recomme
             recommended = recommended_of_tasks({w["task"] for w in waiting if w.get("task")})
             policy = rig_settings.projects()                   # the places counted below, the very rows `admit` is given
             waiting = [w for w in waiting if _admission.fix_round_startable(w, recommended, root=_legacy_panel.PROJECTS_ROOT, rooms=rows, policy=policy)[0]]
+            waiting = _admission.fix_rounds_that_reserve(waiting, rows)         # a round of a long-idle room runs when a lane frees, it keeps none
         except Exception:                                      # noqa: BLE001
             waiting = []
     refusal = _places.admit(rows, projects, task, rig_settings.projects(), rig_settings.get("rooms.max_running"),

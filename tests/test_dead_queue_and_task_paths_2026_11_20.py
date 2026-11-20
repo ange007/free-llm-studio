@@ -52,16 +52,32 @@ def test_an_eligible_task_or_nothing_open_resets_the_clock_and_zero_hours_is_off
 
 def test_the_dispatcher_says_it_once_per_window_and_the_daily_summary_carries_it():
     source = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-autodispatch"), encoding="utf-8").read()
-    assert 'dead_queue(state, time.time(), total_open, len(candidates), list(held_by.values()), dead_hours)' in source
-    assert 'kind="dead_queue", state=state, every_h=max(dead_hours, 1.0)' in source and '_LAST["dead_queue"] = dead' in source
+    assert 'dead_queue(state, time.time(), total_open, len(candidates), list(held_by.values()), dead_hours,' in source
+    assert 'dead_queue_min_open' in source and 'kind="dead_queue", state=state, every_h=24 * 365' in source and '_LAST["dead_queue"] = dead' in source
     import rigcore.common.settings as settings
     item = settings.BY_KEY["dispatch.dead_queue_hours"]
-    assert item.default == 6 and 0 in item.also
+    assert item.default == 1 and 0 in item.also      # 2026-11-21: one hour (was 6)
+    assert settings.BY_KEY["dispatch.dead_queue_min_open"].default == 50
     daily = conftest._load_module_from_path(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-health-daily"), "rig_health_daily_dq", {})
     journal = "mode: on\nnothing to dispatch\ndead queue: 0 of 171 open task(s) eligible for 6.5 h - canon_dirty components/pie-js 100\nmode: on\n"
     parsed = daily.parse_dispatch(journal)
     assert parsed["dead_queue"].startswith("0 of 171 open task(s)") and parsed["ticks"] == 2
     assert daily.parse_dispatch("mode: on\n")["dead_queue"] == ""
+
+
+def test_a_short_queue_is_not_dead_and_the_notice_is_one_per_episode():
+    """Owner, 2026-11-21: the queue is reported after 1 h with none eligible, only while more than `min_open` tasks are open, and once per episode."""
+    state = {}
+    assert explain.dead_queue(state, 0.0, 30, 0, [], 1, 50) is None and explain.DEAD_SINCE_KEY not in state, "30 open of a threshold of 50: a short queue"
+    assert explain.dead_queue(state, 2 * HOUR, 30, 0, [], 1, 50) is None
+    assert explain.dead_queue(state, 3 * HOUR, 300, 0, _held(), 1, 50) is None and state[explain.DEAD_SINCE_KEY] == 3 * HOUR
+    dead = explain.dead_queue(state, 4.5 * HOUR, 300, 0, _held(), 1, 50)
+    assert dead and dead["top"][0][0] == "canon_dirty"
+    state["told"] = {explain.DEAD_TOLD_KEY: 4.5 * HOUR}                 # the notice went out for this episode
+    assert explain.dead_queue(state, 5 * HOUR, 300, 0, _held(), 1, 50), "still dead: still the same episode, nothing forgotten"
+    assert explain.DEAD_TOLD_KEY in state["told"]
+    assert explain.dead_queue(state, 6 * HOUR, 300, 2, _held(), 1, 50) is None
+    assert explain.DEAD_TOLD_KEY not in state["told"], "the episode ended: the next one may tell again"
 
 
 # ------------------------------------------------------------------------------------------------------------------- a task file is no task file

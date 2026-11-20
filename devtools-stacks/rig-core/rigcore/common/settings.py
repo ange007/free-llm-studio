@@ -124,7 +124,11 @@ SETTINGS = (
     # 2026-11-20 (owner): the queue was dead for hours - 0 eligible of 235 open tasks (100 tasks of one project held by one staged file, canon_dirty) - and only a
     # review noticed. A pass that finds no eligible task while open tasks exist (this rig's own repo not counted) for this many hours says so once per that
     # many hours: a journal line, `dead_queue` in last.json (the Now page's pool) and a notice; rig-health-daily's summary carries the line. 0: off.
-    Setting("dispatch.dead_queue_hours", "int", 6, "work", min=1, max=72, also=(0,), reload="tick",
+    # 2026-11-21 (owner): the first hour is enough (was 6), and only for a queue that is long: with at most `dead_queue_min_open` open tasks a pass with none
+    # eligible is a short queue, not a dead one. One notice per episode (it ends with the first pass that finds an eligible task), with the top refusal reasons.
+    Setting("dispatch.dead_queue_hours", "int", 1, "work", min=1, max=72, also=(0,), reload="tick",
+            owner="rig-autodispatch (rigcore.dispatcher.explain.dead_queue), every tick", page={"section": "work", "widget": "stepper"}),
+    Setting("dispatch.dead_queue_min_open", "int", 50, "work", min=0, max=1000, reload="tick",
             owner="rig-autodispatch (rigcore.dispatcher.explain.dead_queue), every tick", page={"section": "work", "widget": "stepper"}),
     # With three or four rooms the agent server's own API went from 0.04 s to 60 s per read, so the range stops at 4.
     Setting("rooms.max_running", "int", 2, "work", min=1, max=4, reload="tick",
@@ -200,6 +204,17 @@ SETTINGS = (
             owner="rigcore.common.agentwork: refuse oversized exports and keep the project for direct retrieval"),
     Setting("rooms.agent_upload_max_mb", "int", 16, "operator", min=1, max=256,
             owner="rigcore.panel.agentwork: maximum decoded input bytes per temporary project upload"),
+    # 2026-11-21: a paused room whose review asked for changes kept a lane refused ("fix_first") for 13 h while 50 tasks were eligible. A round of a room idle longer
+    # than this still runs when a lane frees; it just does not keep one. 0: no limit (the old behaviour).
+    Setting("rooms.fix_hold_idle_h", "int", 2, "work", min=0, max=48, reload="tick",
+            owner="rigcore.common.places.reserving (the start gate and the dispatcher's `fix_first`)", page={"section": "dispatch"}),
+    # 2026-11-21: vbb-10 (ESLint 9: package.json + package-lock.json, green, approved, merge_ok) was refused by every auto-merge pass for 4 days ("touched forbidden
+    # paths: package-lock.json") and nobody was told. A lock file changed together with the manifest beside it is one reviewed change: it no longer blocks the auto-merge.
+    Setting("automerge.lockfile_with_manifest", "bool", True, "work", reload="read",
+            owner="rigcore.merge.policy.automerge_diff_check", page={"section": "dispatch"}),
+    # ...and a mergeable branch that auto-merge has not acted on for this many hours raises ONE notice with the reason (`decide.automerge_unacted_notice`). 0: off.
+    Setting("automerge.unacted_notice_h", "int", 4, "work", min=1, max=168, also=(0,), reload="tick",
+            owner="rigcore.decide.automerge_unacted_notice, every auto-merge pass", page={"section": "dispatch", "widget": "stepper"}),
     Setting("rooms.count_reviewers", "bool", True, "work", reload="tick",
             owner="rigcore.common.places.admit (every start and resume), rig-autodispatch's lane count",
             page={"section": "dispatch"}),
