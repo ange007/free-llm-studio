@@ -8,7 +8,7 @@ Structural notes and the reasoning behind each rule are in `setup.md` and `log.m
 this file is the inventory plus the verbatim prompt text.
 
 
-## Two working rules for every agent (owner, 2026-11-19)
+## Three working rules for every agent (owner, 2026-11-19, 2026-11-20)
 
 - **All changes go through `future`.** Cut a branch from `origin/future` and bring it back with
   `git merge --squash <branch>` and ONE commit per change ("area: what changed and why"; a fast-forward of a single
@@ -19,6 +19,10 @@ this file is the inventory plus the verbatim prompt text.
   project or home directory. Whatever a task creates (worktrees, clones, temp directories, helper scripts, scratch
   branches) is removed when it ends, also when it fails (`trap 'rm -rf "$T"' EXIT`), and any configuration changed
   for the task is restored.
+- **Test only what the change touches.** Run the task's check and the tests of the files you changed, plus their direct
+  callers' tests and the quick guard checks (ratchets, lint) - not the whole suite. The whole suite is for a global change
+  only (a shared module used everywhere, a dependency or pin bump, integration of many branches). Your report says which
+  tests ran and why that set is enough.
 
 
 ## Where each piece lives

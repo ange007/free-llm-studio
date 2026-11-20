@@ -1116,7 +1116,7 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
     if earlier:
         body += ["", "Earlier stages' tests on the same source are in FILES (%s). They are merged and green on the base. If this stage's change "
                      "makes one of their expectations stale, update that expectation (and the comment that describes it) and nothing else in "
-                     "the file; run the whole suite before `done`. A failing test that is in no stage's files is not yours." % ", ".join(earlier)]
+                     "the file; run those tests (not the whole suite) before `done`. A failing test that is in no stage's files is not yours." % ", ".join(earlier)]
     if note:
         body += ["", note]
     return _taskfile.render_task(fields, "\n".join(body) + "\n")

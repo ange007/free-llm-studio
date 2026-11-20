@@ -40,7 +40,8 @@ CARRIED_TEST_RULE = ("The stage-0 test carried in your branch is your check: tur
 # (`deny-test-runner`), and rooms typed them 158 times in 7 days (independent review 2026-10-18). The refused names are the
 # hook's, which lives in the canvas image and cannot be imported here: change them together.
 RUN_THEM = ("Run them yourself with these exact tool calls before you finish. Do not start vitest, npm test, phpunit or "
-            "playwright in the terminal - the rig refuses them; these calls are the only test runner.")
+            "playwright in the terminal - the rig refuses them; these calls are the only test runner. Run the task's check and "
+            "the tests of the files you changed, not the whole suite.")
 GREEN_RULE = ("Copy acceptance_quote from the output of one of these calls; 'would pass' is not a result. If a call cannot run "
               "because of a file outside FILES, submit state=blocked with that file:line and stop. The rig runs the same calls "
               "after you stop. Nothing else counts as done.")
