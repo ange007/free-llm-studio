@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""rig-remeasure - measure the rig changes of 2026-11-19/20 again on the dates the owner named, and tell him ONE summary per date.
+
+Runs on CT 109 from `rig-remeasure.timer` (hourly). The dates are the setting `remeasure.dates` (local time of the rig's clock, `RIG_TZ`), counted from
+`remeasure.since`. A date that is due (<= now) and not yet recorded in /var/lib/rig-remeasure/state.json runs once:
+
+  rig-mech-report --days N --date <since> --json         how often each mechanism fired, and what became of its rooms
+  rig-split-report --days N --date <since> --json        per class (whole/stage/deeper): rooms, merged share, median actions, hours to merge,
+                                                          cuts, review rounds; per parent: done rate, rooms per done parent
+  (rig-split-report is run from the CT 109 kit checkout - rigconf.kit_path("rig", "rig-split-report"); rig-ship ships devtools-stacks only, and every ship
+  moves that checkout to the shipped commit, so there is one copy of the report.)
+
+N covers the span from `since` to now TWICE (rounded up to whole days): the window must reach back before `since` as far as it reaches forward, or the "before"
+side of the comparison is empty. One notice goes out through `rig-notify --category rooms` (not quiet, not silent: the owner wants to see it). The date is
+recorded as done only after the notice was sent; a report run or a notice that fails is tried again on the next hour, three times at most, then the date is
+recorded as failed with a notice that says so. The state is written only through filestore.
+
+    rig-remeasure                      the timer's call
+    rig-remeasure --dry-run            print the text of every due date; send and record nothing
+    rig-remeasure --now "2026-11-23 09:05"   pretend it is this local time (a test, a dry run before the date)
+    rig-remeasure --force 2026-11-23   run that date again whether or not it is due or done (with --dry-run: only print)
+    rig-remeasure --status             the state file
+
+The timer is NEW: a ship installs it but does not enable it. Once, on CT 109: `systemctl enable --now rig-remeasure.timer`.
+"""
+import argparse
+import datetime
+import json
+import math
+import os
+import subprocess
+import sys
+
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isdir(_lib) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore as fs  # noqa: E402 - the one way a file of the rig is written
+import rigconf  # noqa: E402 - /etc/rig.conf: RIG_TZ and where the kit checkout is
+
+STATE = os.environ.get("RIG_REMEASURE_STATE", "/var/lib/rig-remeasure/state.json")
+LOCK = os.environ.get("RIG_REMEASURE_LOCK", "/run/rig-remeasure.lock")
+MECH_REPORT = os.environ.get("RIG_MECH_REPORT", "/usr/bin/rig-mech-report")
+NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+MAX_TRIES = 3                          # a date's report or notice that fails is tried on this many hourly runs, then recorded as failed
+TEXT_LIMIT = 1500
+FORMAT = "%Y-%m-%d %H:%M"
+CLASSES = ("whole", "stage", "deeper")
+SIDES = ("before", "after")
+
+
+def say(message):
+    print("rig-remeasure: %s" % message, flush=True)
+
+
+def now_local():
+    """The rig's own wall clock as a naive datetime: `RIG_TZ` of /etc/rig.conf (CT 109 itself runs on UTC; the owner's 09:00 is Kyiv time), else the host's."""
+    name = rigconf.get("RIG_TZ", "")
+    if name:
+        try:
+            import zoneinfo
+            return datetime.datetime.now(zoneinfo.ZoneInfo(name)).replace(tzinfo=None)
+        except Exception:                                  # noqa: BLE001 - an unknown zone name is the host's clock, not a stop
+            pass
+    return datetime.datetime.now()
+
+
+def setting(key, fallback):
+    """The setting in force (`rig-setting`'s own reader), else `fallback` (a host with no registry reads the default)."""
+    try:
+        import rigcore.common.settings as settings
+        return settings.get(key)
+    except Exception:                                      # noqa: BLE001 - never a reason not to run: the default is the owner's default
+        return fallback
+
+
+def parse_when(text):
+    """A naive datetime from `YYYY-MM-DD HH:MM` or `YYYY-MM-DD` (midnight), None when it is neither."""
+    text = str(text or "").strip()
+    for form in (FORMAT, "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(text, form)
+        except ValueError:
+            continue
+    return None
+
+
+def parse_dates(value):
+    """`[datetime]` of the comma separated date-times of `remeasure.dates`, sorted, a word that is no date skipped."""
+    found = {parse_when(part) for part in str(value or "").replace(";", ",").split(",")}
+    return sorted(when for when in found if when)
+
+
+def key_of(when):
+    return when.strftime(FORMAT)
+
+
+def window_days(since, when):
+    """Days of the report window: the span since -> `when`, rounded up to whole days, twice (the same span before `since`), at least 2."""
+    span = max(1, math.ceil((when - since).total_seconds() / 86400.0))
+    return 2 * span
+
+
+def load_state(path=None):
+    got, _status = fs.read_status(path or STATE, {}, dict)
+    return got if isinstance(got, dict) else {}
+
+
+def record(key, row, path=None):
+    """Put `row` under `key` in the state file (filestore's locked read-modify-write)."""
+    def put(state):
+        state[key] = row
+    return fs.update_json(path or STATE, put, default={}, indent=1, sort_keys=True)
+
+
+def due_dates(dates, state, now, force=None):
+    """`[datetime]` still to run: due (<= now) and not recorded done or failed. A forced date runs whatever its state."""
+    if force is not None:
+        return [force]
+    return [when for when in dates if when <= now and (state.get(key_of(when)) or {}).get("status") not in ("done", "failed")]
+
+
+# ----------------------------------------------------------------------------------------------- the two reports
+
+def run_json(argv, label):
+    """The JSON object a report prints, or raises RuntimeError with what went wrong."""
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("%s: %s" % (label, str(error)[:160]))
+    if done.returncode != 0:
+        raise RuntimeError("%s exited %d: %s" % (label, done.returncode, (done.stderr or done.stdout or "").strip()[-200:]))
+    try:
+        got = json.loads(done.stdout)
+    except ValueError:
+        got = None
+    if not isinstance(got, dict):
+        raise RuntimeError("%s printed no JSON object" % label)
+    return got
+
+
+def mech_argv(days, since):
+    return [MECH_REPORT, "--days", str(days), "--date", since, "--json"]
+
+
+def split_argv(days, since):
+    return ["python3", "-I", rigconf.kit_path("rig", "rig-split-report"), "--days", str(days), "--date", since, "--json"]
+
+
+def reports(days, since):
+    """`(mech report, split report)` as dicts."""
+    return run_json(mech_argv(days, since), "rig-mech-report"), run_json(split_argv(days, since), "rig-split-report")
+
+
+# ----------------------------------------------------------------------------------------------- the text
+
+def cell(value, suffix=""):
+    if value is None:
+        return "-"
+    if isinstance(value, float) and value == int(value) and abs(value) < 1e6:
+        value = int(value)
+    return "%s%s" % (value, suffix)
+
+
+def percent(value):
+    return "-" if value is None else "%d%%" % round(value * 100)
+
+
+def class_line(side, cls, rooms, parents):
+    cuts = rooms.get("cuts") or {}
+    kinds = ", ".join("%s %d" % kv for kv in sorted(cuts.items()))
+    import rigcore.common.i18n as i18n
+    return i18n.t("remeasure.notice.class", side=side, cls=cls, merged=rooms.get("merged", 0), rooms=rooms.get("rooms", 0), share=percent(rooms.get("merged_share")),
+                  perdone=cell(parents.get("rooms_per_done_mean")), actions=cell(rooms.get("actions_median")), hours=cell(rooms.get("hours_to_merge_median")),
+                  cuts=sum(cuts.values()), kinds=(" (%s)" % kinds) if kinds else "", rounds=cell(rooms.get("review_rounds_mean")))
+
+
+def summary_text(date, since, days, mech, split):
+    """The one notice of a date, under TEXT_LIMIT characters, from the JSON of the two reports."""
+    import rigcore.common.i18n as i18n
+    lines = [i18n.t("remeasure.notice.head", date=date, since=since, days=days)]
+    periods = split.get("periods") or {}
+    for side in SIDES:
+        period = periods.get(side) or {}
+        for cls in CLASSES:
+            lines.append(class_line(side, cls, (period.get("rooms") or {}).get(cls) or {}, (period.get("parents") or {}).get(cls) or {}))
+    for side in SIDES:
+        mechs = ((mech.get("periods") or {}).get(side) or {}).get("mechanisms") or {}
+        fired = ["%s %s/%s/%s" % (name, m.get("fired", 0), m.get("rooms", 0), m.get("merged", 0)) for name, m in sorted(mechs.items()) if m.get("fired")]
+        lines.append(i18n.t("remeasure.notice.mech", side=side, items=", ".join(fired) or "-"))
+    out = "\n".join(lines)
+    return out if len(out) <= TEXT_LIMIT else out[:TEXT_LIMIT - 1] + "…"
+
+
+def failure_text(date, why):
+    import rigcore.common.i18n as i18n
+    return i18n.t("remeasure.notice.failed", date=date, tries=MAX_TRIES, why=str(why)[:300])
+
+
+# ----------------------------------------------------------------------------------------------- the notice
+
+def notice_argv(date, text):
+    """`rig-notify` for one date: category rooms, never `--quiet` or `--silent` (the owner asked to see this one)."""
+    return [NOTIFY, "--category", "rooms", "--kind", "remeasure-%s" % date, "--source", "rig-remeasure", text]
+
+
+def tell(date, text):
+    try:
+        done = subprocess.run(notice_argv(date, text), capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        say("rig-notify: %s" % str(error)[:160])
+        return False
+    if done.returncode != 0:
+        say("rig-notify exited %d: %s" % (done.returncode, (done.stderr or done.stdout or "").strip()[-160:]))
+    return done.returncode == 0
+
+
+# ----------------------------------------------------------------------------------------------- one date
+
+def run_date(when, since, dry, state_path=None, now=None, fresh=False):
+    """Run one date. Returns the status: done, failed, retry (will be tried on the next run), or printed (dry run)."""
+    key, date, days = key_of(when), when.strftime("%Y-%m-%d"), window_days(parse_when(since) or when, when)
+    row = load_state(state_path).get(key) or {}
+    tries = 0 if fresh else int(row.get("tries") or 0)
+    why = row.get("why") or ""
+    text = None
+    if tries < MAX_TRIES or dry:
+        try:
+            mech, split = reports(days, since)
+            text = summary_text(date, since, days, mech, split)
+        except RuntimeError as error:
+            why = str(error)
+            say("%s: the report failed: %s" % (key, why))
+    if dry:
+        print(text if text is not None else "(report failed) %s" % why)
+        return "printed"
+    when_iso = (now or datetime.datetime.now()).strftime(FORMAT)
+    if text is not None:
+        if tell(date, text):
+            record(key, {"status": "done", "at": when_iso, "tries": tries + 1, "notice": "sent", "days": days}, state_path)
+            return "done"
+        why = "the notice was not sent"
+    tries = tries + 1 if tries < MAX_TRIES else tries
+    if tries < MAX_TRIES:
+        record(key, {"status": "retry", "at": when_iso, "tries": tries, "why": why}, state_path)
+        return "retry"
+    if tell(date, failure_text(date, why)):                # the failed state is recorded once the notice that says so is out
+        record(key, {"status": "failed", "at": when_iso, "tries": tries, "why": why, "notice": "sent"}, state_path)
+        return "failed"
+    record(key, {"status": "retry", "at": when_iso, "tries": tries, "why": why}, state_path)
+    return "retry"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--dry-run", action="store_true", help="print the text of every due date; send and record nothing")
+    ap.add_argument("--now", default=None, help="the local time to act at, YYYY-MM-DD[ HH:MM] (a test, a dry run)")
+    ap.add_argument("--force", default=None, metavar="DATE", help="run this date whether or not it is due or done")
+    ap.add_argument("--status", action="store_true", help="print the state file")
+    args = ap.parse_args(argv)
+    if args.status:
+        print(json.dumps(load_state(), indent=1, sort_keys=True))
+        return 0
+    now = parse_when(args.now) if args.now else now_local()
+    if now is None:
+        say("--now is not a date: %s" % args.now)
+        return 2
+    force = None
+    if args.force:
+        force = parse_when(args.force)
+        if force is None:
+            say("--force is not a date: %s" % args.force)
+            return 2
+    since = str(setting("remeasure.since", "2026-11-19")).strip()
+    if parse_when(since) is None:
+        say("remeasure.since is not a date: %s" % since)
+        return 2
+    lock = fs.try_lock(LOCK) if not args.dry_run else True
+    if lock is None:
+        say("another rig-remeasure run holds the lock")
+        return 0
+    dates = parse_dates(setting("remeasure.dates", "2026-11-23 09:00, 2026-11-27 09:00"))
+    todo = due_dates(dates, load_state(), now, force)
+    if not todo and args.dry_run:
+        print("nothing is due at %s (dates: %s)" % (key_of(now), ", ".join(key_of(d) for d in dates) or "none"))
+    for when in todo:
+        status = run_date(when, since, args.dry_run, now=now, fresh=force is not None)
+        say("%s: %s" % (key_of(when), status))
+    return 0                                               # a retry is said in the journal; a failed unit would only add a second notice
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

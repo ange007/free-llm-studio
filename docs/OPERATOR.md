@@ -4146,3 +4146,17 @@ test-stretch nudge read the same pool, so a whole task was held to a stage's num
   mechanism: firings, distinct rooms, merged (and share), tasks done, rooms stamped, rooms found by the old fields that predate the trail (`paid_consent`,
   `stuck_switch`, `outcome_quote_deferred`, a `task_parked: ladder` stage, a `whole_first` plan record, the old `loop guard` line), log lines that name no room.
   Check: `rig/slot-test <slot> tests/test_mechanism_trail_2026_11_20.py`.
+
+### The rig changes of 2026-11-19/20 are measured again by themselves (`rig-remeasure`, owner, 2026-11-20)
+- Rule: on 2026-11-23 09:00 and 2026-11-27 09:00 (Europe/Kyiv, the rig's `RIG_TZ` clock) `rig-remeasure` runs `rig-mech-report` and `rig-split-report` with
+  `--date 2026-11-19` and sends ONE notice per date (`rig-notify --category rooms`, neither `--quiet` nor `--silent`). The dates and the start day are the settings
+  `remeasure.dates` (default `2026-11-23 09:00, 2026-11-27 09:00`, local time) and `remeasure.since` (`2026-11-19`). The notice says, per class (whole/stage/deeper),
+  before and after: merged/rooms, rooms per done task, median actions, median hours to merge, cuts by kind, mean review rounds; and the mechanisms that fired
+  (fired/rooms/merged). The report window is the span since -> now, rounded up to days, TWICE: the "before" side needs as many days behind the date as the "after" side has.
+- Why: the owner wants the comparison of the rules of 2026-11-19/20 without remembering to run it. A report run that fails (or a notice that is not sent) is tried on the
+  next hourly run, three times at most per date, then the date is recorded as failed with a notice that says so; a date is recorded as done only after its notice was sent.
+  State: `/var/lib/rig-remeasure/state.json` (written through filestore; `rig-remeasure --status`). `rig-split-report` runs from the CT 109 kit checkout (`rig/`, moved to
+  the shipped commit by every ship), so there is still one copy of it; `rig-mech-report` is the installed one.
+- Apply: the timer is NEW, so a ship installs `rig-remeasure` and its units but does not enable it. Once, on CT 109: `systemctl enable --now rig-remeasure.timer`.
+  Try before the date: `rig-remeasure --dry-run --force 2026-11-23` prints the text and sends nothing; `--now "2026-11-23 09:05"` plays the clock; `--force <date>` runs a
+  date again. Check: `rig/slot-test <slot> tests/test_rig_remeasure_2026_11_20.py`.

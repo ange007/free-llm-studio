@@ -179,6 +179,13 @@ SETTINGS = (
             page={"section": "operator", "widget": "stepper"}),
     Setting("nightly.excluded", "text", "", "operator", max=400, owner="rig-nightly-tests: project names (comma separated) the nightly run leaves out",
             page={"section": "operator", "placeholder": "my-app, tools/my-lib"}),
+    # 2026-11-20 (owner): the rig changes of 2026-11-19/20 are measured again on these dates and the owner gets one summary notice per date (host-scripts/rig-remeasure).
+    Setting("remeasure.dates", "text", "2026-11-23 09:00, 2026-11-27 09:00", "operator", max=200,
+            owner="rig-remeasure (hourly): local times (the rig's RIG_TZ clock), comma separated, YYYY-MM-DD HH:MM; each runs once when it is due",
+            page={"section": "operator", "placeholder": "2026-11-23 09:00, 2026-11-27 09:00"}),
+    Setting("remeasure.since", "text", "2026-11-19", "operator", max=10,
+            owner="rig-remeasure: the day (YYYY-MM-DD) the measured changes started; rooms before it are the 'before' side",
+            page={"section": "operator", "placeholder": "2026-11-19"}),
     Setting("rooms.stale_sweep_live", "bool", True, "operator", owner="room-superseded-close, the stale-room pass: false only lists what it would delete",
             page={"section": "operator"}),
     Setting("rooms.pause_sweep_live", "bool", True, "operator", owner="room-superseded-close, the unexplained-pause pass: false only lists what it would handle",

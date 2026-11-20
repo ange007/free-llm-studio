@@ -902,5 +902,13 @@
  "nightly.notice.unfiled": "{project}: {count} task(s) could not be filed (its tree stands on no branch, so the panel's door writes nothing there); the bodies wait in the nightly state: rig-nightly-tests unfiled",
  "common.settings.tests.baseline_follow.label": "Rebuild the --affected baseline by day, after ships",
  "common.settings.tests.baseline_follow.hint": "On: rig-ship starts a testmon baseline rebuild of the installed commit after every 4th ship or 12 hours (about 8 minutes of heavy CPU on a calm host, more under load). Off (default): only the nightly run (rig-nightly-tests) refreshes the baseline, so `slot-test --affected` can be up to a night behind.",
- "nightly.notice.undeclared": "Not measured, no whole test suite declared (a `.freellm/toolchain` line names the pack; a php library needs phpunit in composer.json): {names}"
+ "nightly.notice.undeclared": "Not measured, no whole test suite declared (a `.freellm/toolchain` line names the pack; a php library needs phpunit in composer.json): {names}",
+ "common.settings.remeasure.dates.label": "Re-measurement: dates",
+ "common.settings.remeasure.dates.hint": "Local times (YYYY-MM-DD HH:MM, comma separated) at which the rig changes of 2026-11-19/20 are measured again. Each date runs once, on the first hourly check after it, and sends one summary notice.",
+ "common.settings.remeasure.since.label": "Re-measurement: changes started on",
+ "common.settings.remeasure.since.hint": "Day (YYYY-MM-DD) the measured changes went live. Rooms created before it are the \"before\" side of the comparison, from it the \"after\" side.",
+ "remeasure.notice.head": "Re-measurement {date} (changes of {since}, window {days} days). Per class: merged/rooms, rooms per done task, median actions, median hours to merge, cuts, mean review rounds.",
+ "remeasure.notice.class": "{side} {cls}: merged {merged}/{rooms} ({share}); rooms per done task {perdone}; actions {actions}; hours to merge {hours}; cuts {cuts}{kinds}; rounds {rounds}",
+ "remeasure.notice.mech": "Mechanisms {side} (fired/rooms/merged): {items}",
+ "remeasure.notice.failed": "Re-measurement {date} failed after {tries} tries and will not be repeated: {why}. Run it by hand: rig-remeasure --force {date}"
 }

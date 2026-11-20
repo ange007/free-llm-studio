@@ -902,5 +902,13 @@
  "nightly.notice.unfiled": "{project}: {count} завдань не вдалося створити (дерево стоїть без гілки, тож двері панелі там нічого не пишуть); тексти чекають у стані нічного прогону: rig-nightly-tests unfiled",
  "common.settings.tests.baseline_follow.label": "Перебудова бази --affected вдень, після поставок",
  "common.settings.tests.baseline_follow.hint": "Увімк: rig-ship запускає перебудову бази testmon для встановленого коміту після кожної 4-ї поставки або через 12 годин (близько 8 хвилин сильного навантаження CPU на спокійному хості, більше під навантаженням). Вимк (типово): базу оновлює лише нічний прогін (rig-nightly-tests), тож `slot-test --affected` може відставати до доби.",
- "nightly.notice.undeclared": "Не виміряно, повний набір тестів не оголошено (рядок `.freellm/toolchain` називає пакет; php-бібліотеці потрібен phpunit у composer.json): {names}"
+ "nightly.notice.undeclared": "Не виміряно, повний набір тестів не оголошено (рядок `.freellm/toolchain` називає пакет; php-бібліотеці потрібен phpunit у composer.json): {names}",
+ "common.settings.remeasure.dates.label": "Повторне вимірювання: дати",
+ "common.settings.remeasure.dates.hint": "Місцевий час (РРРР-ММ-ДД ГГ:ХХ, через кому), коли зміни рига від 2026-11-19/20 вимірюють знову. Кожна дата спрацьовує один раз, на першій щогодинній перевірці після неї, і надсилає одне зведення.",
+ "common.settings.remeasure.since.label": "Повторне вимірювання: зміни діють з",
+ "common.settings.remeasure.since.hint": "День (РРРР-ММ-ДД), з якого діють виміряні зміни. Кімнати, створені раніше, це сторона «до», від нього сторона «після».",
+ "remeasure.notice.head": "Повторне вимірювання {date} (зміни від {since}, вікно {days} дн.). По класах: злито/кімнат, кімнат на виконане завдання, медіана дій, медіана годин до зливання, зупинки, середнє кіл рев'ю.",
+ "remeasure.notice.class": "{side} {cls}: злито {merged}/{rooms} ({share}); кімнат на виконане завдання {perdone}; дій {actions}; годин до зливання {hours}; зупинок {cuts}{kinds}; кіл {rounds}",
+ "remeasure.notice.mech": "Механізми {side} (спрацювань/кімнат/злито): {items}",
+ "remeasure.notice.failed": "Повторне вимірювання {date} не вдалося після {tries} спроб і не повторюватиметься: {why}. Запустіть вручну: rig-remeasure --force {date}"
 }

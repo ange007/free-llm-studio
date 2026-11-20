@@ -1,0 +1,12 @@
+[Unit]
+Description=Re-measure: look every hour whether a date of remeasure.dates is due (each listed date runs once; the dates are an owner setting, so they are not fixed in this unit)
+
+[Timer]
+OnBootSec=20min
+OnActiveSec=10min
+OnUnitActiveSec=1h
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

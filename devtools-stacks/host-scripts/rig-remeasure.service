@@ -1,0 +1,10 @@
+[Unit]
+Description=Measure the rig changes of 2026-11-19/20 again on the dates the owner named (remeasure.dates) and send one summary notice per date
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-remeasure
+# Two reports over the goal records (a few seconds each) and one notice; a hung report must not hold the hour's next run.
+TimeoutStartSec=30min
+Nice=19
+IOSchedulingClass=idle
