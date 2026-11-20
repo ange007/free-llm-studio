@@ -408,6 +408,7 @@ def test_the_report_is_installed_on_ct_109_by_the_ship():
     import re
     ship = open(os.path.join(conftest.REPO_ROOT, "rig", "rig-ship"), encoding="utf-8").read()
     row = ship[ship.index('"109": """ai baked-files'):ship.index('"104": """envfile.py rig-failed-units')]
-    assert re.search(r"\brig-mech-report\b", row), "devtools-stacks/host-scripts/rig-mech-report -> CT 109's /usr/local/bin"
+    assert re.search(r"\brig-mech-report\b", row), "devtools-stacks/host-scripts/rig-mech-report -> CT 109"
+    assert '("host-scripts", "109", "rig-mech-report"): "/usr/bin"' in ship, "in a directory of `pct exec`'s PATH, so `remote.py run pve/ct:109 \"rig-mech-report ...\"` finds it"
     first = open(REPORT, encoding="utf-8").readline()
     assert first.startswith("#!") and "python3" in first and " -I" in first

@@ -344,6 +344,7 @@ LIVE_DIR_OVERRIDE = {
     ("app-host-scripts", "105", "rig-eslint-default.mjs"): "/usr/local/lib/rig-lint/eslint",   # beside the node_modules rig-lint-install builds
     ("app-host-scripts", "105", "rig-eslint-package.json"): "/usr/local/lib/rig-lint/eslint",
     ("app-host-scripts", "105", "rig-eslint-package-lock.json"): "/usr/local/lib/rig-lint/eslint",
+    ("host-scripts", "109", "rig-mech-report"): "/usr/bin",           # `pct exec` / remote.py run have no /usr/local/bin in PATH: a bare `rig-mech-report` must resolve
     ("host-scripts", "109", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "109", "rigconf.py"): "/usr/local/lib",
     ("host-scripts", "109", "oh-skills-snapshot-patch.py"): "/usr/local/lib",

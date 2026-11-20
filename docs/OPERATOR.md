@@ -4102,7 +4102,8 @@ test-stretch nudge read the same pool, so a whole task was held to a stage's num
   record), `front_matter_commit`, `cut_depth_park`; `stuck_switch` and `evidence_done` add only the line (their own fields, `stuck_switch` and
   `outcome_quote_deferred`, stay the stamp). The panel process writes the line itself; the bridge and rig-autodispatch ask the panel's door `POST /api/dash/mech`
   (names listed in `rigcore.mechtrail.NAMES` only); a panel that does not answer leaves the line in the process's own journal.
-- Measure: `rig-mech-report` (installed on CT 109 by rig-ship from `devtools-stacks/host-scripts/rig-mech-report`; read-only):
+- Measure: `rig-mech-report` (installed on CT 109 by rig-ship from `devtools-stacks/host-scripts/rig-mech-report`, into `/usr/bin` because `pct exec` has no
+  `/usr/local/bin` in its PATH; read-only):
   `remote.py run pve/ct:109 "rig-mech-report --days 8 --date 2026-11-19"` (`--json` for the numbers). Per period (before / after `--date`, by the room's creation) and
   mechanism: firings, distinct rooms, merged (and share), tasks done, rooms stamped, rooms found by the old fields that predate the trail (`paid_consent`,
   `stuck_switch`, `outcome_quote_deferred`, a `task_parked: ladder` stage, a `whole_first` plan record, the old `loop guard` line), log lines that name no room.
