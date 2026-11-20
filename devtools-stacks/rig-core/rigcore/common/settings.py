@@ -173,7 +173,7 @@ SETTINGS = (
             owner="rig-nightly-tests: more new failures than this in one project is one task and an urgent notice, not one task per file",
             page={"section": "operator", "widget": "stepper"}),
     Setting("nightly.excluded", "text", "", "operator", max=400, owner="rig-nightly-tests: project names (comma separated) the nightly run leaves out",
-            page={"section": "operator", "placeholder": "components/pie-js, vicus"}),
+            page={"section": "operator", "placeholder": "my-app, tools/my-lib"}),
     Setting("rooms.stale_sweep_live", "bool", True, "operator", owner="room-superseded-close, the stale-room pass: false only lists what it would delete",
             page={"section": "operator"}),
     Setting("rooms.pause_sweep_live", "bool", True, "operator", owner="room-superseded-close, the unexplained-pause pass: false only lists what it would handle",

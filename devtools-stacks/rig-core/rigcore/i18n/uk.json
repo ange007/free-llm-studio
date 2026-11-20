@@ -871,7 +871,7 @@
  "common.settings.nightly.max_new_before_single_task.label": "Нічні тести: нових падінь до одного завдання",
  "common.settings.nightly.max_new_before_single_task.hint": "Більше нових падінь в одному проєкті зазвичай означає зламане середовище, а не стільки змін коду: замість завдання на кожен тестовий файл створюється одне «нічний прогін зламався», а сповіщення термінове.",
  "common.settings.nightly.excluded.label": "Нічні тести: проєкти поза прогоном",
- "common.settings.nightly.excluded.hint": "Назви проєктів через кому (components/pie-js, vicus). Їх уночі не проганяють.",
+ "common.settings.nightly.excluded.hint": "Назви проєктів через кому (my-app, tools/my-lib). Їх уночі не проганяють.",
  "nightly.notice.head": "Нічні тести {date}: прогнано проєктів {projects}, нових падінь {new}, виправлено {fixed}, досі падає з минулого разу {known}.",
  "nightly.notice.project": "{project} на {commit}: пройшло {passed}, впало {failed}; нових {new}, виправлено {fixed}, нестабільних {flaky}; завдання: {tasks}",
  "nightly.notice.first": "{project} на {commit}: перший повний прогін, {failed} тест(ів), що падають, записано як початкову точку; завдань немає.",
@@ -880,5 +880,6 @@
  "nightly.notice.stopped": "Зупинено на межі часу: {left} проєкт(ів) чекають наступної ночі: {names}",
  "nightly.notice.unfiled": "{project}: {count} завдань не вдалося створити (дерево стоїть без гілки, тож двері панелі там нічого не пишуть); тексти чекають у стані нічного прогону: rig-nightly-tests unfiled",
  "common.settings.tests.baseline_follow.label": "Перебудова бази --affected вдень, після поставок",
- "common.settings.tests.baseline_follow.hint": "Увімк: rig-ship запускає перебудову бази testmon для встановленого коміту після кожної 4-ї поставки або через 12 годин (близько 8 хвилин сильного навантаження CPU на спокійному хості, більше під навантаженням). Вимк (типово): базу оновлює лише нічний прогін (rig-nightly-tests), тож `slot-test --affected` може відставати до доби."
+ "common.settings.tests.baseline_follow.hint": "Увімк: rig-ship запускає перебудову бази testmon для встановленого коміту після кожної 4-ї поставки або через 12 годин (близько 8 хвилин сильного навантаження CPU на спокійному хості, більше під навантаженням). Вимк (типово): базу оновлює лише нічний прогін (rig-nightly-tests), тож `slot-test --affected` може відставати до доби.",
+ "nightly.notice.undeclared": "Не виміряно, повний набір тестів не оголошено (рядок `.freellm/toolchain` називає пакет; php-бібліотеці потрібен phpunit у composer.json): {names}"
 }

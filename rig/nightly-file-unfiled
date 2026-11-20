@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""rig/nightly-file-unfiled - file the rig's own tasks the nightly run could not (operator side, in WSL or Git Bash).
+
+The rig's own repository on CT 109 stands on no branch, so the panel's add-task door refuses it and `rig-nightly-tests` keeps those task bodies in its state
+(`rig-nightly-tests unfiled`). This reads them over ssh and files each as a proposal the way the rig-ops proposal tools write one: a commit on top of
+origin/future in a detached temp worktree (removed at the end), pushed to future; when future holds nothing unshipped the commit is recorded with its own
+`rig-ship <sha> --yes`, else it goes live with the next ship. A task whose file marker is already named by an open proposal gets nothing new. The ones filed (or
+already there) are cleared on CT 109 with `rig-nightly-tests unfiled --clear`.
+
+    rig/nightly-file-unfiled [--dry-run] [--from-file unfiled.json]     (--from-file: a JSON list instead of the ssh read, for a proof)
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(REPO, "devtools-stacks", "rig-core"))
+HOST = os.environ.get("RIG_HOST", "root@192.168.1.152")
+FOLDERS = ("docs/TASKS", "docs/TASKS/proposed")
+DONE = "docs/TASKS/done"
+
+
+def git(args, cwd=None, timeout=120):
+    return subprocess.run(["git"] + args, cwd=cwd or REPO, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+
+
+def slug(text, limit=70):
+    return re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")[:limit].strip("-")
+
+
+def task_id(entry):
+    """`tests-<night>-<slug of the title>`: the rig's own `<area>-<date>-<words>` naming."""
+    return "tests-%s-%s" % (entry.get("night") or datetime.date.today().isoformat(), slug(entry["fields"]["title"]))
+
+
+def marker_of(entry):
+    found = re.search(r"<!-- ([a-z-]+:[^ ]+) -->", entry["fields"].get("goal") or "")
+    return found.group(1) if found else ""
+
+
+def task_text(entry, taskfile):
+    """The whole proposal file of one entry (front matter by the one writer, `taskfile.render_task`)."""
+    fields = entry["fields"]
+    extra = dict(fields.get("fields") or {})
+    pairs = [("id", task_id(entry)), ("project", entry["project"]), ("source", "agent"), ("severity", fields.get("severity") or "major"),
+             ("evidence", extra.pop("evidence", None) or ["the nightly full test run"]), ("acceptance", fields["acceptance"]), ("generated_by", "agent"),
+             ("proposed_on", datetime.date.today().isoformat())] + sorted((k, v) for k, v in extra.items() if k not in ("source", "generated_by"))
+    return taskfile.render_task(pairs, "# %s\n\n%s\n" % (fields["title"], fields.get("goal") or ""))
+
+
+def already_there(wt, entry):
+    """The id of an existing proposal or queued task that is this entry's (same id, or its file marker named in the text), else ''."""
+    wanted, marker = task_id(entry), marker_of(entry)
+    for folder in FOLDERS + (DONE,):
+        base = os.path.join(wt, folder)
+        for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+            if name == wanted + ".md":
+                return wanted
+            if marker and folder != DONE and name.endswith(".md"):
+                with open(os.path.join(base, name), encoding="utf-8", errors="replace") as handle:
+                    if marker in handle.read(400000):
+                        return name[:-3]
+    return ""
+
+
+def read_unfiled(path):
+    if path:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    done = subprocess.run(["ssh", "-o", "BatchMode=yes", HOST, "pct exec 109 -- /usr/local/bin/rig-nightly-tests unfiled"], capture_output=True, text=True, timeout=120)
+    if done.returncode != 0:
+        raise SystemExit("cannot read CT 109: " + (done.stderr or "")[-200:])
+    return json.loads(done.stdout)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--from-file")
+    args = ap.parse_args(argv)
+    entries = [one for one in read_unfiled(args.from_file) if one.get("project") and (one.get("fields") or {}).get("title")]
+    if not entries:
+        print("nothing unfiled")
+        return 0
+    import rigcore.common.taskfile as taskfile
+    git(["fetch", "-q", "origin", "+refs/heads/future:refs/remotes/origin/future", "+refs/heads/installed:refs/remotes/origin/installed"])
+    base = git(["rev-parse", "refs/remotes/origin/future"]).stdout.strip()
+    tmp = tempfile.mkdtemp(prefix="nightly-unfiled-")
+    shutil.rmtree(tmp)
+    if git(["worktree", "add", "--detach", "-q", tmp, base]).returncode != 0:
+        raise SystemExit("git worktree add failed")
+    filed = []
+    try:
+        for entry in entries:
+            there = already_there(tmp, entry)
+            if there:
+                print("already there: %s" % there)
+                filed.append(entry)
+                continue
+            path = "docs/TASKS/proposed/%s.md" % task_id(entry)
+            print("%s %s" % ("would file" if args.dry_run else "filing", path))
+            if not args.dry_run:
+                with open(os.path.join(tmp, path), "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(task_text(entry, taskfile))
+                git(["add", path], cwd=tmp)
+                filed.append(entry)
+        if args.dry_run or len(filed) == 0 or not git(["status", "--porcelain"], cwd=tmp).stdout.strip():
+            return 0
+        if git(["commit", "-q", "-m", "tasks: %d test failure(s) the nightly run found in the rig's own tree" % len(filed)], cwd=tmp).returncode != 0:
+            raise SystemExit("git commit failed")
+        sha = git(["rev-parse", "HEAD"], cwd=tmp).stdout.strip()
+        push = git(["push", "-q", "origin", "HEAD:refs/heads/future"], cwd=tmp)
+        if push.returncode != 0:
+            raise SystemExit("push of %s failed (future moved? run again): %s" % (sha[:8], push.stderr[-200:]))
+        live = git(["rev-parse", "refs/remotes/origin/installed"]).stdout.strip()
+        local = git(["rev-parse", "installed"]).stdout.strip()
+        if live == base and local == live:
+            ship = subprocess.run([os.path.join(tmp, "rig", "rig-ship"), sha, "--yes"], cwd=tmp, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+            print("recorded with rig-ship" if ship.returncode == 0 else "rig-ship did not record %s (exit %d): `rig/rig-ship %s --yes` from a worktree finishes it" % (sha[:8], ship.returncode, sha))
+        else:
+            print("pushed %s to future; it goes live with the next rig-ship (future holds unshipped commits)" % sha[:8])
+    finally:
+        git(["worktree", "remove", "--force", tmp])
+        shutil.rmtree(tmp, ignore_errors=True)
+    if filed and not args.from_file:
+        subprocess.run(["ssh", "-o", "BatchMode=yes", HOST, "pct exec 109 -- /usr/local/bin/rig-nightly-tests unfiled --clear"], capture_output=True, text=True, timeout=120)
+        print("cleared on CT 109")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

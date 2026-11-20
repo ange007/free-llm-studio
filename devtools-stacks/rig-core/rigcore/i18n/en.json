@@ -871,7 +871,7 @@
  "common.settings.nightly.max_new_before_single_task.label": "Nightly tests: new failures before one task",
  "common.settings.nightly.max_new_before_single_task.hint": "More new failures than this in one project usually means a broken environment, not that many code changes: one task \"the nightly run broke\" is filed instead of one per test file, and the notice is urgent.",
  "common.settings.nightly.excluded.label": "Nightly tests: projects left out",
- "common.settings.nightly.excluded.hint": "Project names, comma separated (components/pie-js, vicus). These are not run at night.",
+ "common.settings.nightly.excluded.hint": "Project names, comma separated (my-app, tools/my-lib). These are not run at night.",
  "nightly.notice.head": "Nightly tests {date}: {projects} project(s) run, {new} new failure(s), {fixed} fixed, {known} still failing from before.",
  "nightly.notice.project": "{project} at {commit}: {passed} passed, {failed} failed; new {new}, fixed {fixed}, flaky {flaky}; tasks: {tasks}",
  "nightly.notice.first": "{project} at {commit}: first full run, {failed} failing test(s) recorded as the starting point; no task.",
@@ -880,5 +880,6 @@
  "nightly.notice.stopped": "Stopped at the cutoff: {left} project(s) wait for the next night: {names}",
  "nightly.notice.unfiled": "{project}: {count} task(s) could not be filed (its tree stands on no branch, so the panel's door writes nothing there); the bodies wait in the nightly state: rig-nightly-tests unfiled",
  "common.settings.tests.baseline_follow.label": "Rebuild the --affected baseline by day, after ships",
- "common.settings.tests.baseline_follow.hint": "On: rig-ship starts a testmon baseline rebuild of the installed commit after every 4th ship or 12 hours (about 8 minutes of heavy CPU on a calm host, more under load). Off (default): only the nightly run (rig-nightly-tests) refreshes the baseline, so `slot-test --affected` can be up to a night behind."
+ "common.settings.tests.baseline_follow.hint": "On: rig-ship starts a testmon baseline rebuild of the installed commit after every 4th ship or 12 hours (about 8 minutes of heavy CPU on a calm host, more under load). Off (default): only the nightly run (rig-nightly-tests) refreshes the baseline, so `slot-test --affected` can be up to a night behind.",
+ "nightly.notice.undeclared": "Not measured, no whole test suite declared (a `.freellm/toolchain` line names the pack; a php library needs phpunit in composer.json): {names}"
 }

@@ -209,9 +209,14 @@ def file_marker(project, path):
     return "nightly-file:%s:%s" % (project, path)
 
 
-def suite_for(project, whole):
-    """The whole-suite name sk-run accepts for the project: a php LIBRARY (libs/) has `phpunit`, `tests` is an application's artisan suite (sk-run refuses it)."""
-    return "phpunit" if project.startswith("libs/") and whole == "tests" else whole
+def pick_suite(whole, offered):
+    """(suite, why not): the project's whole suite as `packspec.whole_suite` reads it off its declaration and files, when sk-run offers it for the project
+    (`offered`: the names `list_suites` gave, None when serverkit did not answer: then the declaration decides alone)."""
+    if not whole:
+        return "", "no whole suite is declared (a `.freellm/toolchain` line names the pack; php: phpunit in composer.json or an artisan file)"
+    if offered is not None and whole not in offered:
+        return "", "sk-run does not offer the suite %r for it (it offers: %s)" % (whole, ", ".join(sorted(offered)) or "none")
+    return whole, ""
 
 
 def check_command(project, test_file, suite):
@@ -441,6 +446,7 @@ def commit_range(root, last, tip):
 def studio_tip():
     """(commit, ref name) of the rig's own repository on CT 109: origin/future as a ship last carried it, or installed when that is ahead."""
     root = os.path.join(projects_root(), STUDIO)
+    git(root, "fetch", "-q", "origin", "+refs/heads/future:refs/remotes/origin/future", timeout=90)       # the real tip when origin answers here; else the one a ship last carried
     future = git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/future^{commit}")[1]
     installed = git(root, "rev-parse", "--verify", "--quiet", "refs/heads/installed^{commit}")[1]
     return pick_tip(future, installed, lambda old, new: git(root, "merge-base", "--is-ancestor", old, new)[0] == 0)
@@ -533,38 +539,67 @@ def run_studio(commit, cap_s):
             "baseline": "baseline stored for" in out}
 
 
-_TESTED = re.compile(r"tested: .* at commit ([0-9a-f]{7,40}), clean")
+def offered_suites(app):
+    """The suite names sk-run offers for `app` (serverkit's `list_suites`: `<pack> <suite> ...` per line), None when serverkit did not answer."""
+    import rigcore.serverkit as serverkit
+    got = serverkit.sk_call("list_suites", {"app": app}, timeout=120)
+    if not isinstance(got, dict) or got.get("exit_code") != 0:
+        return None
+    return {line.split()[1] for line in str(got.get("output") or "").splitlines() if len(line.split()) >= 2}
 
 
-def tree_state(root, tip):
-    """'' when the project's main tree (the app host reads the same files) stands at `tip` with no uncommitted path, else the reason it is not the base tip."""
-    head = git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
-    if head != tip:
-        return "the canonical tree is at %s, not at the base tip %s" % (head[:9] or "no commit", tip[:9])
-    code, dirt = git(root, "status", "--porcelain", "--untracked-files=normal", timeout=120)
-    if code != 0 or dirt:
-        return "the canonical tree is dirty: a person's uncommitted work is not measured"
-    return ""
+def clean_tree(project, tip):
+    """(tree key, path, why): a clean detached worktree of `tip` where the rooms' trees live (`<projects root>/.worktrees/<key>/<leaf>`: the one place sk-run
+    runs a tree from, `--in=<key>`), made in the project's own repository. Uncommitted work in the canonical tree is never in it."""
+    root = os.path.join(projects_root(), project)
+    leaf = project.rsplit("/", 1)[-1]
+    key = "nightly-" + leaf
+    drop_tree(project, key)                                            # what a killed run left
+    path = os.path.join(projects_root(), ".worktrees", key, leaf)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    code, said = git(root, "worktree", "add", "--detach", "-q", path, tip, timeout=300)
+    if code != 0:
+        drop_tree(project, key)
+        return key, "", "a clean worktree of %s could not be made: %s" % (tip[:9], " ".join(said.split())[:120])
+    return key, path, ""
 
 
-def run_app(project, suite, cap_s, tip):
-    """One whole-suite run of an application through serverkit's `/consumer-suite` route (the canonical tree, the project's base) -> the same dictionary.
-    A tree that is dirty or not at `tip` is not measured; an unreadable report is not measured; the verdict is the exit code, never the parser."""
+def drop_tree(project, key):
+    """The temporary worktree away again (a failed or timed out run too): git's own record, then the folder."""
+    import shutil
+    root = os.path.join(projects_root(), project)
+    folder = os.path.join(projects_root(), ".worktrees", key)
+    path = os.path.join(folder, project.rsplit("/", 1)[-1])
+    if os.path.exists(path):
+        git(root, "worktree", "remove", "--force", path, timeout=300)
+    shutil.rmtree(folder, ignore_errors=True)
+    git(root, "worktree", "prune")
+
+
+def run_app(project, suite, cap_s, tip, offered=None):
+    """One whole-suite run of an application in a CLEAN worktree of its base tip, through serverkit's `run_suite` (the tool a room's gate runs with, `--in=<key>`):
+    its dependencies first when sk-run offers a `deps` suite -> {completed, failures, passed, failed, why}. The worktree is removed whatever happens. The
+    verdict is the exit code; a report that does not account for the failing tests is not measured."""
     import rigcore.actions.result as result
     import rigcore.serverkit as serverkit
-    why = tree_state(os.path.join(projects_root(), project), tip)
+    leaf = project.rsplit("/", 1)[-1]
+    key, path, why = clean_tree(project, tip)
     if why:
         return {"completed": False, "why": why}
-    got = serverkit.sk_post("/consumer-suite", {"app": project.rsplit("/", 1)[-1], "suite": suite}, timeout=min(cap_s, 1700) + 100)
-    read = result.interpret(got, "%s %s" % (project, suite), "consumer-suite", "serverkit did not answer")
+    try:
+        seconds = max(60, min(cap_s, 1800))
+        if offered and "deps" in offered:
+            deps = result.interpret(serverkit.sk_call("run_suite", {"app": leaf, "suite": "deps", "worktree": key, "timeout": seconds}, timeout=seconds + 120),
+                                    "%s deps" % project, "run_suite", "serverkit did not answer")
+            if deps["state"] != result.GREEN:
+                return {"completed": False, "why": "its dependencies could not be installed in the clean tree: %s" % deps["line"]}
+        got = serverkit.sk_call("run_suite", {"app": leaf, "suite": suite, "worktree": key, "timeout": seconds}, timeout=seconds + 120)
+    finally:
+        drop_tree(project, key)
+    read = result.interpret(got, "%s %s" % (project, suite), "run_suite", "serverkit did not answer")
     said = read.get("said") or ""
     if read["state"] in (result.UNREACHABLE, result.UNMEASURED):
         return {"completed": False, "why": read["line"]}
-    if "tested a dirty tree" in said:
-        return {"completed": False, "why": "the canonical tree is dirty: a person's uncommitted work is not measured"}
-    tested = _TESTED.search(said)
-    if tested and not tip.startswith(tested.group(1)):                  # a verb that names its tree (php) says it; node's does not
-        return {"completed": False, "why": "the run says it tested %s, not the base tip %s" % (tested.group(1), tip[:9])}
     shaped = result.shape(said, read["exit"])
     counts = shaped.get("counts") or {}
     if read["state"] == result.GREEN:
@@ -639,17 +674,19 @@ def work_project(project, state, today, night, dry_run, force, cap_s, limit):
     """Decide, run, compare, file. -> the run record (status ran|nothing|not_measured|first|dry) or None when nothing is said about it."""
     root = os.path.join(projects_root(), project)
     studio = project == STUDIO
+    offered = None
     if studio:
         tip, ref = studio_tip()
         suite = ""
     else:
         if not re.fullmatch(r"[a-z0-9-]{1,40}", project.rsplit("/", 1)[-1]):
-            return None                                           # serverkit names an app in lower case: this tree has no app name to run by
+            return {"project": project, "status": "undeclared", "why": "serverkit names an app in lower case: this tree has no app name to run it by"}
         _branch, tip = base_tip(project)
         import rigcore.common.packspec as packspec
-        suite = suite_for(project, packspec.whole_suite(root))
+        offered = offered_suites(project.rsplit("/", 1)[-1]) if not dry_run else None
+        suite, why = pick_suite(packspec.whole_suite(root), offered)
         if not suite:
-            return None                                           # no declared whole suite: not this tool's project
+            return {"project": project, "status": "undeclared", "why": why}
     own = (state.get("projects") or {}).get(project) or {}
     last = choose_last(own, baseline_record() if studio else {})
     since = commits_since(root, last["commit"], tip) if last and tip else 0
@@ -666,7 +703,7 @@ def work_project(project, state, today, night, dry_run, force, cap_s, limit):
         say("%s: would run the full suite on %s (%s)" % (project, tip[:9], why))
         return {"project": project, "status": "dry", "why": why}
     started = time.time()
-    outcome = run_studio(tip, cap_s) if studio else run_app(project, suite, cap_s, tip)
+    outcome = run_studio(tip, cap_s) if studio else run_app(project, suite, cap_s, tip, offered)
     finished = time.time()
     run = {"project": project, "night": night, "commit": tip, "previous": last.get("commit", ""), "started": started, "finished": finished,
            "finished_date": today, "tasks": [], "notes": [], "new": [], "known": [], "fixed": [], "flaky": []}
@@ -733,11 +770,11 @@ def file_new(project, root, marker, fields, run, ids):
 
 # ----------------------------------------------------------------------------------------------- the notice
 
-def notice_text(night, runs, stopped, limit):
+def notice_text(night, runs, stopped, limit, undeclared=()):
     """(text, urgent) of the night's one notice, or ('', False) when nothing ran and there is nothing to say."""
     import rigcore.common.i18n as i18n
     ran = [run for run in runs if run.get("status") in ("ran", "first", "not_measured")]
-    if not ran and not stopped:
+    if not ran and not stopped and not undeclared:
         return "", False
     new = sum(len(run.get("new") or []) for run in ran)
     fixed = sum(len(run.get("fixed") or []) for run in ran)
@@ -761,6 +798,8 @@ def notice_text(night, runs, stopped, limit):
             lines.append(i18n.t("nightly.notice.unfiled", project=run["project"], count=run["unfiled"]))
     if stopped:
         lines.append(i18n.t("nightly.notice.stopped", left=len(stopped), names=", ".join(stopped[:12])))
+    if undeclared:
+        lines.append(i18n.t("nightly.notice.undeclared", names=", ".join(undeclared[:20])))
     return "\n".join(lines), bool(flood)
 
 
@@ -827,13 +866,18 @@ def cmd_run(args):
             say("%s: %s" % (project, run["why"]))
         if run:
             runs.append(run)
+            if run.get("status") == "undeclared":
+                say("%s: not declared - %s" % (project, run.get("why", "")))
         if not args.dry_run:
             save_state(state)
     if args.dry_run:
         return 0
     state["night"] = {"date": night, "finished": not stopped, "stopped": stopped, "at": time.time()}
     state["unfiled"] = ((state.get("unfiled") or []) + STATE_UNFILED)[-40:]
-    text, urgent = notice_text(night, runs, stopped, limit)
+    undeclared = sorted(run["project"] for run in runs if run.get("status") == "undeclared")
+    fresh = [name for name in undeclared if name not in (state.get("undeclared") or [])]      # said once, again only when the list changes
+    state["undeclared"] = undeclared
+    text, urgent = notice_text(night, runs, stopped, limit, fresh)
     if text:
         say(text)
         state["night"]["notice"] = "sent" if tell(text, urgent) else "not sent"

@@ -79,9 +79,16 @@ def test_a_project_not_measured_on_this_commit_is_not_asked_again_for_three_days
     assert mod.retry_unmeasured({}, TIP, 5) is True
 
 
-def test_a_php_library_runs_phpunit_not_the_applications_artisan_suite():
-    f = load().suite_for
-    assert f("libs/php-foundation", "tests") == "phpunit" and f("kontrl", "tests") == "tests" and f("libs/x", "unit") == "unit" and f("components/pie-js", "unit") == "unit"
+def test_the_suite_is_what_the_declaration_names_and_sk_run_offers_never_a_directory_name():
+    pick = load().pick_suite
+    assert pick("phpunit", {"phpunit", "tests", "deps"}) == ("phpunit", "")
+    assert pick("unit", None) == ("unit", "")                                      # serverkit did not answer: the declaration decides alone
+    suite, why = pick("tests", {"phpunit"})
+    assert suite == "" and "does not offer" in why
+    suite, why = pick("", {"unit"})
+    assert suite == "" and "no whole suite is declared" in why and ".freellm/toolchain" in why
+    src = open(SCRIPT, encoding="utf-8").read()
+    assert "suite_for" not in src and 'startswith("libs/")' not in src
 
 
 def test_the_tip_is_origin_future_unless_installed_is_ahead_of_it():
@@ -346,38 +353,59 @@ def test_state_is_one_small_json_a_status_command_reads(monkeypatch, tmp_path, c
     assert "night 2026-11-21: complete" in out and "p: last completed run 2026-11-21" in out and "p-1" in out
 
 
-def test_an_application_is_measured_only_on_a_clean_tree_at_the_base_tip(monkeypatch, tmp_path):
+def _repo(tmp_path, name="app"):
     import subprocess
-    mod = load()
-    repo = tmp_path / "projects" / "app"
+    repo = tmp_path / "projects" / name
     repo.mkdir(parents=True)
     run = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"] + list(a), check=True, capture_output=True, text=True).stdout.strip()   # noqa: E731
     run("init", "-q")
-    (repo / "a.txt").write_text("x")
+    (repo / "a.txt").write_text("committed")
     run("add", "a.txt")
     run("commit", "-q", "-m", "one")
-    tip = run("rev-parse", "HEAD")
-    assert mod.tree_state(str(repo), tip) == ""
-    assert "not at the base tip" in mod.tree_state(str(repo), "f" * 40)
-    (repo / "a.txt").write_text("changed")
-    assert "dirty" in mod.tree_state(str(repo), tip)
-    monkeypatch.setattr(mod, "projects_root", lambda: str(tmp_path / "projects"))
-    got = mod.run_app("app", "unit", 600, tip)                                    # a dirty tree is not measured and serverkit is never asked
-    assert got["completed"] is False and "dirty" in got["why"]
+    return repo, run, run("rev-parse", "HEAD")
 
 
-def test_the_rigs_own_nightly_run_is_a_baseline_run_of_the_commit_it_tests(monkeypatch):
+def test_an_application_runs_in_a_clean_worktree_of_its_tip_and_the_worktree_is_gone_after(monkeypatch, tmp_path):
+    import rigcore.serverkit as serverkit
     mod = load()
+    repo, run, tip = _repo(tmp_path)
+    (repo / "a.txt").write_text("uncommitted work in the canonical tree")                  # must not matter, must not be in the tree that is tested
+    monkeypatch.setattr(mod, "projects_root", lambda: str(tmp_path / "projects"))
     seen = []
-    monkeypatch.setattr(mod, "fetch_into_repo", lambda commit: True)
-    monkeypatch.setattr(mod, "pt_run", lambda slot, commit, args, seconds, chunked=False: seen.append((slot, commit, list(args), seconds)) or
-                        (1, "baseline of bbbbbbbb\n  chunk 1/1: 100 modules, 20s, exit 1\nbaseline stored for bbbbbbbb (120 MB)\nbaseline run: 30s, exit 1\n99 passed, 2 failed\n"))
-    monkeypatch.setattr(mod, "read_log", lambda slot: "FAILED tests/a.py::t - boom\nERROR tests/b.py\n")
-    got = mod.run_studio(TIP, 1500)
-    assert seen == [("nightly", TIP, ["--baseline", TIP], 1500)]                                  # `pt.py --baseline <commit>`: testmon data and `.failed` of that commit
-    assert got["completed"] is True and got["baseline"] is True and got["passed"] == 99 and got["failed"] == 2
-    assert got["failures"] == ["tests/a.py::t", "tests/b.py"]
-    monkeypatch.setattr(mod, "pt_run", lambda *a, **k: (124, "timed out after 1500 s"))
-    assert mod.run_studio(TIP, 1500)["completed"] is False                                         # a baseline that did not finish is not a result
-    monkeypatch.setattr(mod, "fetch_into_repo", lambda commit: False)
-    assert "could not be fetched" in mod.run_studio(TIP, 1500)["why"]
+
+    def answer(tool, args, timeout=0):
+        tree = tmp_path / "projects" / ".worktrees" / args["worktree"] / args["app"]
+        seen.append((args["suite"], args["worktree"], (tree / "a.txt").read_text()))
+        return {"exit_code": 0, "output": "Tests  3 passed (3)\n"}
+    monkeypatch.setattr(serverkit, "sk_call", answer)
+    got = mod.run_app("app", "unit", 600, tip, offered={"unit", "deps"})
+    assert got["completed"] is True and got["failures"] == []
+    assert [one[0] for one in seen] == ["deps", "unit"] and {one[1] for one in seen} == {"nightly-app"}      # dependencies first, one tree key
+    assert {one[2] for one in seen} == {"committed"}                                         # the tip's file, not the dirty one
+    assert not (tmp_path / "projects" / ".worktrees" / "nightly-app").exists() and "nightly-app" not in run("worktree", "list")
+
+
+def test_the_clean_worktree_is_removed_when_the_run_fails_and_a_bad_tip_is_not_measured(monkeypatch, tmp_path):
+    import rigcore.serverkit as serverkit
+    mod = load()
+    repo, run, tip = _repo(tmp_path)
+    monkeypatch.setattr(mod, "projects_root", lambda: str(tmp_path / "projects"))
+
+    def boom(*a, **k):
+        raise RuntimeError("serverkit fell over")
+    monkeypatch.setattr(serverkit, "sk_call", boom)
+    try:
+        mod.run_app("app", "unit", 600, tip)
+        raise AssertionError("must raise")
+    except RuntimeError:
+        pass
+    assert not (tmp_path / "projects" / ".worktrees" / "nightly-app").exists()              # also after a failure
+    got = mod.run_app("app", "unit", 600, "f" * 40)
+    assert got["completed"] is False and "clean worktree" in got["why"] and not (tmp_path / "projects" / ".worktrees" / "nightly-app").exists()
+
+
+def test_an_undeclared_project_is_named_in_the_notice_once_not_every_night(monkeypatch):
+    mod = load()
+    text, _urgent = mod.notice_text("2026-11-21", [], [], 10, ["p", "q"])
+    assert "no whole test suite declared" in text and "p, q" in text and ".freellm/toolchain" in text
+    assert mod.notice_text("2026-11-21", [], [], 10, []) == ("", False)

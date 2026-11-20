@@ -1,0 +1,1357 @@
+{
+ "devtools-stacks/app-host-scripts/app-vendor-guard": {
+  "components/": 2,
+  "libs/": 1,
+  "vue-block-builder": 1
+ },
+ "devtools-stacks/app-host-scripts/mirror-sync": {
+  "components/": 1,
+  "libs/": 1,
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/mirror-sync.conf": {
+  "components/": 3,
+  "kontrl": 4,
+  "libs/": 2,
+  "pie-js": 2,
+  "vicus": 2,
+  "vue-block-builder": 2
+ },
+ "devtools-stacks/app-host-scripts/nodedeps.py": {
+  "pie-js": 1,
+  "vue-block-builder": 1
+ },
+ "devtools-stacks/app-host-scripts/packnode.py": {
+  "components/": 2,
+  "kontrl": 1,
+  "libs/": 2,
+  "pie-js": 3,
+  "vue-block-builder": 1
+ },
+ "devtools-stacks/app-host-scripts/proj-test": {
+  "components/": 5,
+  "kontrl": 2,
+  "libs/": 4,
+  "pie-js": 3
+ },
+ "devtools-stacks/app-host-scripts/projaccess.py": {
+  "components/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/app-host-scripts/project-dir-perms-guard": {
+  "components/": 1,
+  "kontrl": 2,
+  "pie-js": 1,
+  "vicus": 2
+ },
+ "devtools-stacks/app-host-scripts/projects-root-watch": {
+  "kontrl": 2
+ },
+ "devtools-stacks/app-host-scripts/rig-apphost-gc": {
+  "components/": 3,
+  "libs/": 3,
+  "pie-js": 1
+ },
+ "devtools-stacks/app-host-scripts/rig-images.conf": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/rig-projects": {
+  "kontrl": 2
+ },
+ "devtools-stacks/app-host-scripts/rig-publish": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/shared-perms-guard": {
+  "kontrl": 1,
+  "libs/": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-demo.py": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-mem": {
+  "kontrl": 2,
+  "vicus": 2
+ },
+ "devtools-stacks/app-host-scripts/sk-run": {
+  "components/": 10,
+  "kontrl": 6,
+  "libs/": 10,
+  "pie-js": 5,
+  "vicus": 3
+ },
+ "devtools-stacks/app-host-scripts/sk-run-deps.sh": {
+  "kontrl": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-run-e2e.sh": {
+  "kontrl": 6,
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-run-host.sh": {
+  "components/": 4,
+  "libs/": 4
+ },
+ "devtools-stacks/app-host-scripts/sk-run-newapp.sh": {
+  "kontrl": 3,
+  "pie-js": 2,
+  "vicus": 3
+ },
+ "devtools-stacks/app-host-scripts/sk-run-stacks.sh": {
+  "kontrl": 1,
+  "pie-js": 4,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-run-tools.sh": {
+  "components/": 2,
+  "kontrl": 1,
+  "libs/": 2,
+  "pie-js": 6,
+  "vicus": 1,
+  "vue-block-builder": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-run-verbs.sh": {
+  "components/": 3,
+  "kontrl": 4,
+  "libs/": 7,
+  "pie-js": 2,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-validate.py": {
+  "kontrl": 2,
+  "libs/": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-worktree": {
+  "components/": 10,
+  "kontrl": 10,
+  "libs/": 6,
+  "pie-js": 13,
+  "vicus": 15
+ },
+ "devtools-stacks/app-host-scripts/sk_wsprep.py": {
+  "components/": 1,
+  "pie-js": 3
+ },
+ "devtools-stacks/app-host-scripts/slotenv.py": {
+  "components/": 1,
+  "pie-js": 3
+ },
+ "devtools-stacks/app-host-scripts/toolchains/flutter344/pack.toml": {
+  "kontrl": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/node22/Dockerfile": {
+  "pie-js": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/php83/Dockerfile": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/canvas-lane-follow": {
+  "kontrl": 1,
+  "pie-js": 1,
+  "vicus": 3
+ },
+ "devtools-stacks/host-scripts/canvas-worker-profiles": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/host-scripts/code-index": {
+  "kontrl": 12,
+  "pie-js": 2,
+  "vicus": 4
+ },
+ "devtools-stacks/host-scripts/infra_fault.py": {
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/model-outcomes": {
+  "pie-js": 3,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/oh-apply-config": {
+  "components/": 1
+ },
+ "devtools-stacks/host-scripts/oh-provision": {
+  "components/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/host-scripts/oh-skills-lint": {
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/oh-verify-infra": {
+  "kontrl": 2
+ },
+ "devtools-stacks/host-scripts/oh-workspace-skill": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/project-map": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/host-scripts/project-shapes": {
+  "components/": 2,
+  "kontrl": 2,
+  "pie-js": 2
+ },
+ "devtools-stacks/host-scripts/review-server": {
+  "components/": 6,
+  "kontrl": 3,
+  "libs/": 1,
+  "pie-js": 15,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/rig-autodispatch": {
+  "pie-js": 1
+ },
+ "devtools-stacks/host-scripts/rig-dirt": {
+  "libs/": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/rig-health-daily": {
+  "libs/": 1
+ },
+ "devtools-stacks/host-scripts/rig-setting": {
+  "kontrl": 1
+ },
+ "devtools-stacks/host-scripts/rig-taskstore": {
+  "components/": 1
+ },
+ "devtools-stacks/host-scripts/rig-tree-skeletons": {
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/rig-worktree-gc": {
+  "components/": 6,
+  "libs/": 1,
+  "pie-js": 7,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/rig_origin.py": {
+  "components/": 1,
+  "kontrl": 2,
+  "pie-js": 1
+ },
+ "devtools-stacks/host-scripts/room_keys.py": {
+  "pie-js": 2,
+  "vicus": 3
+ },
+ "devtools-stacks/host-scripts/shadow-snap": {
+  "components/": 2
+ },
+ "devtools-stacks/host-scripts/shared-checkout-write-watch": {
+  "kontrl": 2,
+  "vicus": 3
+ },
+ "devtools-stacks/host-scripts/shared-map-gen": {
+  "components/": 2,
+  "libs/": 5
+ },
+ "devtools-stacks/host-scripts/shared-perms-guard": {
+  "kontrl": 1,
+  "libs/": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/host-scripts/site-watch": {
+  "kontrl": 1,
+  "vicus": 2
+ },
+ "devtools-stacks/host-scripts/task-forge": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/actions/parsers/_diag.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/actions/parsers/testrunner.py": {
+  "vue-block-builder": 1
+ },
+ "devtools-stacks/rig-core/rigcore/admission.py": {
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/audit/finished.py": {
+  "pie-js": 3
+ },
+ "devtools-stacks/rig-core/rigcore/audit/hold.py": {
+  "kontrl": 1,
+  "pie-js": 3,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/audit/store.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/audit/taskfacts.py": {
+  "components/": 1,
+  "kontrl": 1,
+  "pie-js": 4
+ },
+ "devtools-stacks/rig-core/rigcore/basebroken.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/canvas.py": {
+  "components/": 1,
+  "kontrl": 2,
+  "libs/": 3,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/cards.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/attemptrank.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/checkplan.py": {
+  "components/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/collected.py": {
+  "pie-js": 4
+ },
+ "devtools-stacks/rig-core/rigcore/common/config.py": {
+  "kontrl": 3,
+  "pie-js": 3,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/dirtledger.py": {
+  "libs/": 2,
+  "vicus": 2
+ },
+ "devtools-stacks/rig-core/rigcore/common/handover_note.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/holds.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/infraend.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/ladder.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/measure.py": {
+  "components/": 1,
+  "kontrl": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/measurement.py": {
+  "kontrl": 1,
+  "pie-js": 1,
+  "vicus": 2
+ },
+ "devtools-stacks/rig-core/rigcore/common/newproject.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/packspec.py": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/parked.py": {
+  "pie-js": 9
+ },
+ "devtools-stacks/rig-core/rigcore/common/places.py": {
+  "kontrl": 1,
+  "pie-js": 6
+ },
+ "devtools-stacks/rig-core/rigcore/common/projectkind.py": {
+  "components/": 3,
+  "kontrl": 2,
+  "libs/": 2,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/projectlist.py": {
+  "components/": 1,
+  "libs/": 2
+ },
+ "devtools-stacks/rig-core/rigcore/common/projectsource.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/prompts.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/reviewstrength.py": {
+  "pie-js": 3
+ },
+ "devtools-stacks/rig-core/rigcore/common/runverdict.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/settings.py": {
+  "components/": 1,
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/common/sharedmap.py": {
+  "components/": 1,
+  "kontrl": 1,
+  "libs/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/stale.py": {
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/taskdone.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/taskfile.py": {
+  "components/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/taskready.py": {
+  "kontrl": 3,
+  "libs/": 3
+ },
+ "devtools-stacks/rig-core/rigcore/decide.py": {
+  "components/": 1,
+  "pie-js": 3,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/dispatch.py": {
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/dispatcher/branches.py": {
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/dispatcher/eligibility.py": {
+  "components/": 1,
+  "kontrl": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/dispatcher/knobs.py": {
+  "components/": 3,
+  "libs/": 1,
+  "pie-js": 4,
+  "vicus": 2
+ },
+ "devtools-stacks/rig-core/rigcore/dispatcher/panelio.py": {
+  "components/": 1,
+  "pie-js": 4
+ },
+ "devtools-stacks/rig-core/rigcore/dispatcher/picking.py": {
+  "components/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/dispatcher/rooms.py": {
+  "pie-js": 4,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/findings.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/basered.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/builds.py": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/check.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/consumers.py": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/e2e.py": {
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/gate/hygiene.py": {
+  "pie-js": 6
+ },
+ "devtools-stacks/rig-core/rigcore/gate/landing.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/refresh.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/tests.py": {
+  "components/": 5,
+  "kontrl": 4,
+  "libs/": 4,
+  "pie-js": 2,
+  "vicus": 4,
+  "vue-block-builder": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/tree.py": {
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/gate/validate.py": {
+  "kontrl": 2,
+  "libs/": 2,
+  "pie-js": 1,
+  "vicus": 6
+ },
+ "devtools-stacks/rig-core/rigcore/git.py": {
+  "components/": 3,
+  "kontrl": 3,
+  "libs/": 2,
+  "pie-js": 5,
+  "vue-block-builder": 4
+ },
+ "devtools-stacks/rig-core/rigcore/handover.py": {
+  "pie-js": 7,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/lanes.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/merge/dirt.py": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/merge/finish.py": {
+  "components/": 1,
+  "libs/": 2,
+  "pie-js": 5,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/merge/heirok.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/merge/leftovers.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/merge/policy.py": {
+  "kontrl": 3,
+  "vicus": 4
+ },
+ "devtools-stacks/rig-core/rigcore/merge/squash.py": {
+  "kontrl": 1,
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/onbase.py": {
+  "components/": 1,
+  "libs/": 1,
+  "pie-js": 4
+ },
+ "devtools-stacks/rig-core/rigcore/panel/attemptlane.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/dash_tables.py": {
+  "pie-js": 5
+ },
+ "devtools-stacks/rig-core/rigcore/panel/dispatching.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/mcp_demos.py": {
+  "pie-js": 6
+ },
+ "devtools-stacks/rig-core/rigcore/panel/notices.py": {
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/now.py": {
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/panel/projectnew.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/roomadmission.py": {
+  "components/": 1,
+  "libs/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/roomguard.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/rooms.py": {
+  "components/": 1,
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/panel/roomsweeps.py": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/stages.py": {
+  "pie-js": 5
+ },
+ "devtools-stacks/rig-core/rigcore/panel/states.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/stores.py": {
+  "components/": 1,
+  "libs/": 2
+ },
+ "devtools-stacks/rig-core/rigcore/panel/taskclose.py": {
+  "kontrl": 1,
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/panel/taskdetail.py": {
+  "components/": 2,
+  "libs/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/taskrelations.py": {
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/panel/taskrows.py": {
+  "components/": 1,
+  "kontrl": 2,
+  "pie-js": 8,
+  "vicus": 2
+ },
+ "devtools-stacks/rig-core/rigcore/panel/taskwrite.py": {
+  "components/": 1,
+  "kontrl": 3,
+  "pie-js": 4
+ },
+ "devtools-stacks/rig-core/rigcore/panel/worktrees.py": {
+  "components/": 4,
+  "libs/": 1,
+  "pie-js": 6
+ },
+ "devtools-stacks/rig-core/rigcore/preview.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/records.py": {
+  "components/": 4,
+  "kontrl": 2,
+  "libs/": 2,
+  "pie-js": 4,
+  "vicus": 3
+ },
+ "devtools-stacks/rig-core/rigcore/review/escalate.py": {
+  "kontrl": 1
+ },
+ "devtools-stacks/rig-core/rigcore/review/landing.py": {
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/review/parkhold.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/review/start.py": {
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/review/static.py": {
+  "components/": 1,
+  "pie-js": 2
+ },
+ "devtools-stacks/rig-core/rigcore/review/sweeps.py": {
+  "kontrl": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/room.py": {
+  "pie-js": 1,
+  "vicus": 3
+ },
+ "devtools-stacks/rig-core/rigcore/roomtask.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/scout.py": {
+  "libs/": 5,
+  "vicus": 1
+ },
+ "devtools-stacks/rig-core/rigcore/split.py": {
+  "kontrl": 3,
+  "pie-js": 5,
+  "vicus": 3
+ },
+ "devtools-stacks/rig-core/rigcore/state/inputs.py": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "devtools-stacks/rig-core/rigcore/superseded.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/supervise/stall.py": {
+  "libs/": 1,
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/telegram/ask.py": {
+  "pie-js": 1
+ },
+ "devtools-stacks/rig-core/rigcore/telegram/media.py": {
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "rig/.a-canvas-restart-leaves-every-running-room-paused-for-hours.py": {
+  "kontrl": 1,
+  "pie-js": 1,
+  "vicus": 2
+ },
+ "rig/.a-closed-task-says-what-was-done-backfill.py": {
+  "components/": 4,
+  "pie-js": 4
+ },
+ "rig/.a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-panel.py": {
+  "components/": 2,
+  "pie-js": 2
+ },
+ "rig/.a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-server.py": {
+  "pie-js": 3
+ },
+ "rig/.a-component-gate-can-go-green-deps.py": {
+  "pie-js": 3
+ },
+ "rig/.a-component-gate-can-go-green.py": {
+  "components/": 2,
+  "pie-js": 12
+ },
+ "rig/.a-failed-preview-offers-no-retry-on-the-same-code.py": {
+  "pie-js": 1
+ },
+ "rig/.a-finished-room-commits-what-it-left.py": {
+  "components/": 2,
+  "kontrl": 1,
+  "pie-js": 9,
+  "vicus": 1
+ },
+ "rig/.a-gone-room-keeps-its-record-until-asked.py": {
+  "pie-js": 1
+ },
+ "rig/.a-merged-or-superseded-room-still-holds-and-tasks-that-need-a-person.py": {
+  "pie-js": 3
+ },
+ "rig/.a-merged-room-tree-is-removed-dereg.py": {
+  "components/": 2,
+  "pie-js": 1
+ },
+ "rig/.a-merged-room-tree-is-removed.py": {
+  "kontrl": 3
+ },
+ "rig/.a-no-verdict-review-sends-no-card.py": {
+  "components/": 1
+ },
+ "rig/.a-panel-merge-says-what-happened.py": {
+  "kontrl": 2
+ },
+ "rig/.a-project-can-be-set-to-review-and-merge-its-rooms-server.py": {
+  "components/": 1,
+  "libs/": 1
+ },
+ "rig/.a-project-ships-its-own-demo-mcp.py": {
+  "components/": 3,
+  "pie-js": 6
+ },
+ "rig/.a-project-ships-its-own-demo-shapes.py": {
+  "pie-js": 3
+ },
+ "rig/.a-re-dispatched-task-inherits-the-broken-branch.py": {
+  "vicus": 3
+ },
+ "rig/.a-refused-dispatch-should-not-hold-back-a-task-nothing-was-wrong-with.py": {
+  "components/": 1,
+  "pie-js": 4
+ },
+ "rig/.a-room-cut-off-mid-call-stays-running-test.py": {
+  "kontrl": 1
+ },
+ "rig/.a-room-ends-with-a-card-the-owner-can-open-exit.py": {
+  "pie-js": 1
+ },
+ "rig/.a-room-ends-with-a-card-the-owner-can-open-keep.py": {
+  "components/": 1
+ },
+ "rig/.a-room-ends-with-a-card-the-owner-can-open.py": {
+  "components/": 6,
+  "kontrl": 1,
+  "libs/": 3,
+  "pie-js": 10,
+  "vicus": 1
+ },
+ "rig/.a-room-is-cut-from-the-working-branch.py": {
+  "components/": 1,
+  "kontrl": 1,
+  "libs/": 1,
+  "pie-js": 10,
+  "vicus": 1
+ },
+ "rig/.a-room-is-not-dispatched-into-a-project-that-cannot-hold-one.py": {
+  "components/": 3,
+  "libs/": 1
+ },
+ "rig/.a-room-key-is-not-swept-in-its-first-minutes.py": {
+  "pie-js": 1,
+  "vicus": 2
+ },
+ "rig/.a-room-speaks-with-its-own-voice-lib.py": {
+  "vicus": 3
+ },
+ "rig/.a-room-the-canvas-stored-no-guard-for-does-not-run.py": {
+  "components/": 4,
+  "pie-js": 1
+ },
+ "rig/.a-room-tree-path-resolves-on-every-host.py": {
+  "components/": 3,
+  "pie-js": 4
+ },
+ "rig/.a-task-too-big-for-one-room-is-split-before-code.py": {
+  "components/": 1,
+  "pie-js": 12
+ },
+ "rig/.a-vhost-worker-in-nfs-reclaim-deadlocks-the-app-host.py": {
+  "kontrl": 1,
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "rig/.admin54-inventory.py": {
+  "vicus": 4
+ },
+ "rig/.agent-unfit-ling-family.py": {
+  "pie-js": 1
+ },
+ "rig/.agents-to-plan.py": {
+  "pie-js": 1
+ },
+ "rig/.close-lint-tasks.py": {
+  "components/": 2,
+  "vue-block-builder": 3
+ },
+ "rig/.close-piejs01.py": {
+  "components/": 1,
+  "pie-js": 9
+ },
+ "rig/.close52.py": {
+  "components/": 1,
+  "kontrl": 4,
+  "libs/": 2,
+  "vicus": 9
+ },
+ "rig/.close53.py": {
+  "vicus": 6
+ },
+ "rig/.closetasks.py": {
+  "components/": 1,
+  "kontrl": 6,
+  "libs/": 5,
+  "pie-js": 11,
+  "vicus": 2
+ },
+ "rig/.code-stays-in-small-cohesive-modules.py": {
+  "pie-js": 2
+ },
+ "rig/.commit-guard-and-resume-limit.py": {
+  "pie-js": 1
+ },
+ "rig/.commit-piejs-on-app-host.sh": {
+  "components/": 1,
+  "kontrl": 1,
+  "pie-js": 16,
+  "vicus": 1
+ },
+ "rig/.componenttasks.py": {
+  "components/": 4,
+  "vue-block-builder": 7
+ },
+ "rig/.crlf-task.py": {
+  "components/": 1,
+  "kontrl": 7,
+  "libs/": 1,
+  "vicus": 3
+ },
+ "rig/.dashfix.py": {
+  "components/": 2,
+  "libs/": 2
+ },
+ "rig/.demo-up.py": {
+  "components/": 1,
+  "pie-js": 2
+ },
+ "rig/.deny-agent-unfit-ling-sante.py": {
+  "pie-js": 2
+ },
+ "rig/.deny-generated-reads-hook.py": {
+  "kontrl": 1,
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "rig/.dispatch-piejs.py": {
+  "components/": 4,
+  "pie-js": 12
+ },
+ "rig/.dispatch-rooms.py": {
+  "components/": 1,
+  "kontrl": 1,
+  "libs/": 1,
+  "vicus": 1
+ },
+ "rig/.dispatch-survives-a-worktree-timeout.py": {
+  "kontrl": 4,
+  "pie-js": 2,
+  "vicus": 2
+ },
+ "rig/.dispatch2.py": {
+  "components/": 4,
+  "pie-js": 11,
+  "vicus": 10
+ },
+ "rig/.dispatch3.py": {
+  "vicus": 14
+ },
+ "rig/.dispatch4.py": {
+  "components/": 1,
+  "kontrl": 9,
+  "libs/": 1,
+  "vicus": 9
+ },
+ "rig/.dispatch5.py": {
+  "components/": 4,
+  "pie-js": 10
+ },
+ "rig/.dispatch6.py": {
+  "components/": 3,
+  "pie-js": 8
+ },
+ "rig/.dispatch7.py": {
+  "components/": 1,
+  "kontrl": 12,
+  "libs/": 5,
+  "vicus": 2
+ },
+ "rig/.e2e-gives-the-persistent-stack-back.py": {
+  "kontrl": 11,
+  "vicus": 2
+ },
+ "rig/.efibadge.py": {
+  "components/": 2
+ },
+ "rig/.efimode.py": {
+  "components/": 1
+ },
+ "rig/.efimode2.py": {
+  "components/": 2
+ },
+ "rig/.finished-verdict-reads-the-branch.py": {
+  "pie-js": 1
+ },
+ "rig/.fix-globalsettings-imports.py": {
+  "vicus": 1
+ },
+ "rig/.fix-vicus-provider.py": {
+  "vicus": 3
+ },
+ "rig/.fixassets.py": {
+  "kontrl": 3,
+  "libs/": 1
+ },
+ "rig/.fixnodeflags.py": {
+  "kontrl": 1
+ },
+ "rig/.foundation-fix-all-configs.py": {
+  "kontrl": 7,
+  "libs/": 4
+ },
+ "rig/.free-the-dead-rooms.py": {
+  "components/": 1,
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "rig/.git-writes-stop-at-git-itself.py": {
+  "kontrl": 3,
+  "vicus": 1
+ },
+ "rig/.goal-watch-keeps-measuring-dead-rooms-skrun.py": {
+  "components/": 1,
+  "pie-js": 3
+ },
+ "rig/.iconsprobe.py": {
+  "vicus": 1
+ },
+ "rig/.langratio.py": {
+  "kontrl": 1,
+  "libs/": 1,
+  "vicus": 1
+ },
+ "rig/.langtask.py": {
+  "components/": 2,
+  "kontrl": 2,
+  "libs/": 3,
+  "vicus": 1
+ },
+ "rig/.langtask2.py": {
+  "components/": 2,
+  "kontrl": 1,
+  "libs/": 2,
+  "vicus": 1
+ },
+ "rig/.langtask3.py": {
+  "components/": 4,
+  "kontrl": 5,
+  "libs/": 3,
+  "vicus": 5
+ },
+ "rig/.lazy-leaflet.py": {
+  "components/": 2,
+  "libs/": 1,
+  "vicus": 1
+ },
+ "rig/.lazy-realtime.py": {
+  "components/": 1,
+  "libs/": 4,
+  "vicus": 3
+ },
+ "rig/.lint-hand-fixes.py": {
+  "components/": 3,
+  "vue-block-builder": 3
+ },
+ "rig/.locales-task.py": {
+  "kontrl": 7,
+  "libs/": 3,
+  "vicus": 11
+ },
+ "rig/.log-guard.py": {
+  "kontrl": 1,
+  "pie-js": 1
+ },
+ "rig/.log-the-rig-session.py": {
+  "components/": 2,
+  "pie-js": 2
+ },
+ "rig/.megaweight.sh": {
+  "kontrl": 2,
+  "vicus": 1
+ },
+ "rig/.nudge-piejs.py": {
+  "components/": 1,
+  "pie-js": 5
+ },
+ "rig/.nudge.py": {
+  "vicus": 3
+ },
+ "rig/.one-429-is-not-a-fault.py": {
+  "kontrl": 1
+ },
+ "rig/.one-project-limit-2026-10-04.py": {
+  "pie-js": 1
+ },
+ "rig/.ownertasks.py": {
+  "components/": 2,
+  "kontrl": 12,
+  "libs/": 4,
+  "vicus": 10,
+  "vue-block-builder": 1
+ },
+ "rig/.parallel-resettable-test-slots-sk-run-nm-cache.py": {
+  "pie-js": 1
+ },
+ "rig/.pie-js-rooms-get-the-trim-cache-pilot-automatically.py": {
+  "components/": 2,
+  "pie-js": 4
+ },
+ "rig/.piejs-demo-task.py": {
+  "components/": 2,
+  "pie-js": 10
+ },
+ "rig/.piejs-headless.html": {
+  "pie-js": 3
+ },
+ "rig/.piejs-p1-wip.py": {
+  "components/": 1,
+  "pie-js": 10
+ },
+ "rig/.piejs-replay-finding.py": {
+  "components/": 3,
+  "pie-js": 12
+ },
+ "rig/.piejsgit.sh": {
+  "components/": 1,
+  "pie-js": 4
+ },
+ "rig/.piejsgit2.sh": {
+  "components/": 1,
+  "pie-js": 7
+ },
+ "rig/.piejsplan.py": {
+  "components/": 2,
+  "pie-js": 25
+ },
+ "rig/.postergen-task.py": {
+  "components/": 3
+ },
+ "rig/.preview-state-words.py": {
+  "pie-js": 1
+ },
+ "rig/.readme-demo.py": {
+  "components/": 1,
+  "pie-js": 1
+ },
+ "rig/.resume-with-budget.py": {
+  "vicus": 1
+ },
+ "rig/.review-ux-task.py": {
+  "pie-js": 1
+ },
+ "rig/.rig-autodispatch-clears-an-audit-mark.py": {
+  "vicus": 1
+ },
+ "rig/.rig-host-2026-09-14-install-application-via-compose.py": {
+  "components/": 2,
+  "kontrl": 3,
+  "libs/": 9,
+  "vicus": 5
+ },
+ "rig/.rig-host-2026-09-14-worktree-admin-gitdir.py": {
+  "components/": 15,
+  "kontrl": 10,
+  "libs/": 11,
+  "pie-js": 16,
+  "vicus": 18
+ },
+ "rig/.rig-host-68-worktree-source-for-components.py": {
+  "components/": 2,
+  "kontrl": 3,
+  "libs/": 2,
+  "pie-js": 9,
+  "vicus": 3
+ },
+ "rig/.rig-model-67-deny-codestral-latest-small-context.py": {
+  "pie-js": 2
+ },
+ "rig/.rig-model-68-tier-context-floor.py": {
+  "pie-js": 1
+ },
+ "rig/.rig-overseer-18-log.md": {
+  "vicus": 2
+ },
+ "rig/.rig-prompts-2026-10-04-devtools.py": {
+  "components/": 4,
+  "libs/": 4
+ },
+ "rig/.room-dirty-reads-its-own-tree.py": {
+  "components/": 10,
+  "pie-js": 12
+ },
+ "rig/.room-list-reads-at-a-glance.py": {
+  "pie-js": 1
+ },
+ "rig/.skrun-allow.py": {
+  "components/": 2
+ },
+ "rig/.skrun-dyn.py": {
+  "components/": 8
+ },
+ "rig/.skrun-libs.py": {
+  "components/": 16,
+  "libs/": 8,
+  "pie-js": 1
+ },
+ "rig/.skrun-libs2.py": {
+  "components/": 15,
+  "libs/": 7,
+  "pie-js": 1
+ },
+ "rig/.skrun-node.py": {
+  "components/": 3
+ },
+ "rig/.skrun-nodekit.py": {
+  "components/": 8
+ },
+ "rig/.skrun-vol.py": {
+  "components/": 5
+ },
+ "rig/.tasknotes.py": {
+  "vicus": 6
+ },
+ "rig/.tg-key-and-git.py": {
+  "pie-js": 2
+ },
+ "rig/.tg-model06-and-panel.py": {
+  "pie-js": 1
+ },
+ "rig/.tg-piejs-phase3.py": {
+  "pie-js": 5
+ },
+ "rig/.tgmsg.txt": {
+  "kontrl": 1,
+  "pie-js": 4,
+  "vicus": 3
+ },
+ "rig/.tgmsg2.txt": {
+  "kontrl": 2,
+  "pie-js": 1,
+  "vicus": 3
+ },
+ "rig/.tgmsg3.txt": {
+  "kontrl": 2,
+  "pie-js": 6,
+  "vicus": 3
+ },
+ "rig/.tgmsg4.txt": {
+  "pie-js": 2,
+  "vicus": 1
+ },
+ "rig/.the-ceiling-nothing-has-hit-yet.py": {
+  "components/": 1,
+  "libs/": 2,
+  "vicus": 2
+ },
+ "rig/.the-clearing-signal-never-reaches-the-scheduler.py": {
+  "pie-js": 1
+ },
+ "rig/.the-fixed-prefix-fits-the-condenser-window.py": {
+  "components/": 1,
+  "libs/": 1,
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "rig/.the-guard-was-blind-to-a-write-into-someone-elses-project.py": {
+  "libs/": 2,
+  "vicus": 3
+ },
+ "rig/.tools-ok-through-the-proxy-lanecheck.py": {
+  "vicus": 1
+ },
+ "rig/.unjunk-chunks.py": {
+  "vicus": 2
+ },
+ "rig/.validate-code-in-the-project-runtime-mcp.py": {
+  "kontrl": 1
+ },
+ "rig/.validate-code-in-the-project-runtime-skill.py": {
+  "kontrl": 2,
+  "pie-js": 1
+ },
+ "rig/.validate-code-in-the-project-runtime.py": {
+  "kontrl": 3,
+  "pie-js": 1,
+  "vicus": 1
+ },
+ "rig/.vendor-core.py": {
+  "vicus": 2
+ },
+ "rig/.vicus-barrel.py": {
+  "components/": 3,
+  "kontrl": 1,
+  "libs/": 5,
+  "vicus": 3
+ },
+ "rig/.vicus-chromeicons.py": {
+  "vicus": 3
+ },
+ "rig/.vicus-chunkcomments.py": {
+  "vicus": 1
+ },
+ "rig/.vicus-expiry-diagnose.sh": {
+  "vicus": 4
+ },
+ "rig/.vicus-icons.py": {
+  "components/": 2,
+  "vicus": 2
+ },
+ "rig/.vicus54-scope.py": {
+  "vicus": 4
+ },
+ "rig/.wireform.py": {
+  "kontrl": 2,
+  "libs/": 1,
+  "vicus": 2
+ },
+ "rig/.worktree-gc-can-finish.py": {
+  "vicus": 3
+ },
+ "rig/.worktree-node-modules-link.py": {
+  "components/": 3,
+  "kontrl": 9,
+  "libs/": 2,
+  "pie-js": 2,
+  "vicus": 6
+ },
+ "rig/.worktree-overlay-for-persistent-services.py": {
+  "kontrl": 12,
+  "vicus": 1
+ },
+ "rig/AGENTS.md": {
+  "components/": 1,
+  "kontrl": 4,
+  "libs/": 2,
+  "vicus": 4
+ },
+ "rig/README-mega-sync.md": {
+  "kontrl": 3
+ },
+ "rig/a-stale-refusal-ends-devtools.py": {
+  "kontrl": 6,
+  "libs/": 2,
+  "pie-js": 3,
+  "vicus": 6
+ },
+ "rig/a-task-chooses-its-own-agent-profile.py": {
+  "components/": 8,
+  "kontrl": 9,
+  "libs/": 8,
+  "pie-js": 5,
+  "vicus": 9
+ },
+ "rig/canvas-dispatch.py": {
+  "kontrl": 2,
+  "vicus": 2
+ },
+ "rig/canvas-followup.py": {
+  "kontrl": 3,
+  "libs/": 1,
+  "vicus": 4
+ },
+ "rig/core-greps": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "rig/critical-notices-and-daily-health-hypervisor.py": {
+  "libs/": 1
+ },
+ "rig/make-public.sh": {
+  "kontrl": 2,
+  "vicus": 1
+ },
+ "rig/make-rig.sh": {
+  "kontrl": 2,
+  "vicus": 2
+ },
+ "rig/mcp/README.md": {
+  "components/": 1,
+  "pie-js": 2
+ },
+ "rig/mcp/rig_ops.py": {
+  "components/": 7,
+  "pie-js": 10
+ },
+ "rig/owner-projects-level-2026-10-06.py": {
+  "components/": 5,
+  "kontrl": 3,
+  "libs/": 6,
+  "pie-js": 3,
+  "vicus": 3
+ },
+ "rig/piejs-headless-demo.html": {
+  "pie-js": 6
+ },
+ "rig/prompt-prefix-ab.py": {
+  "kontrl": 1,
+  "pie-js": 1
+ },
+ "rig/publish-audit.py": {
+  "kontrl": 12,
+  "vicus": 2
+ },
+ "rig/publish-audit.sh": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "rig/room-floor-and-churn-devtools.py": {
+  "pie-js": 1
+ },
+ "rig/secret-files-are-narrow.py": {
+  "kontrl": 2,
+  "vicus": 4
+ },
+ "rig/serverkit-serves-a-project-for-a-while-mcp.py": {
+  "components/": 4
+ },
+ "rig/serverkit-serves-a-project-for-a-while-skrun.py": {
+  "components/": 3,
+  "kontrl": 1,
+  "pie-js": 1
+ },
+ "rig/skills/ws-grounding-SKILL.md": {
+  "kontrl": 4,
+  "libs/": 4
+ },
+ "rig/state-backup-apphost.py": {
+  "kontrl": 4,
+  "vicus": 3
+ },
+ "rig/state-backup/apphost.part.py": {
+  "kontrl": 1,
+  "vicus": 1
+ }
+}

@@ -355,9 +355,20 @@ Where things are:
   The failing tests are run narrow once more on that commit: a test that passes the second time is a flake (named in the notice, no task), and the
   second run's short tracebacks go into the task. NOTE: commits pushed to future but not yet shipped are not on CT 109, so a night tests the last
   shipped future tip.
-- Every other project with a declared whole suite (`packspec.whole_suite`: node `unit`, php `tests`, flutter/go `unit`): serverkit's
-  `/consumer-suite` route (what the merge gate reads a base run through) on the project's canonical tree at its base branch. A dirty tree or one not
-  at the base tip is NOT measured; browser suites are not part of it unless the pack declares them as the whole suite.
+- Every other project: its whole suite is what the project's own declaration and files say (`packspec.whole_suite`: the pack its `.freellm/toolchain`
+  or its files resolve to; a php pack offers `tests` (the artisan suite of an app with an `artisan` file) and `phpunit` (phpunit named in composer.json or a
+  phpunit.xml, no artisan) and the FILES pick - never the directory or the project's name), and only when sk-run offers that suite for the project (serverkit's
+  `list_suites`). It runs in a CLEAN detached worktree of the project's base tip (`<projects root>/.worktrees/nightly-<project>`, made in the project's own repo,
+  removed afterwards also on failure), through serverkit's `run_suite` with that tree key, dependencies first: uncommitted work in the canonical tree is
+  neither tested nor in the way. A project with no declared whole suite is named in the notice ONCE as "not declared" (add a `.freellm/toolchain` line, or for a
+  php library phpunit in composer.json); the nightly never writes into a project. Browser suites are not part of it unless the pack's whole suite is one.
+  A rule of the repo keeps it so: `tests/test_no_owner_project_names_in_rig_code_2026_11_20.py` fails when rig code names a project of the owner or a
+  `libs/`/`components/` prefix beyond the baseline (`tests/owner-project-names-ratchet.json`, which only shrinks).
+- The rig's own tasks: the panel's door refuses the detached tree, so the nightly keeps them (`rig-nightly-tests unfiled`) and `rig/nightly-file-unfiled`
+  (operator side) files each as a proposal on origin/future the way the proposal tools write one (a commit in a temp worktree, pushed; recorded with its own
+  rig-ship when future holds nothing unshipped) and clears them on CT 109. Run it after a night that reported unfiled tasks.
+- Tip: for the rig's own repo the nightly first tries `git fetch origin future` in the kit checkout; where origin is not reachable from CT 109 (the case on this
+  rig) it tests the origin/future a ship last carried. Projects' base tips are their own local base branches.
 - Compared with the previous completed run: NEW failures -> one task per failing test FILE (title `a test that passed before fails: <test id>`; body with the
   ids, a short traceback and `git log --oneline <previous run>..<tip>`; project = that project) - an open task that already names the test id gets a
   note (an evidence line) instead; KNOWN (failing in both runs) -> nothing, no daily spam; FIXED -> a note on its open task. More than

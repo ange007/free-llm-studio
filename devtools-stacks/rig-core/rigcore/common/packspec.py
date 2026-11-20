@@ -562,15 +562,21 @@ def test_runner(root):
 
 def whole_suite(tree, packs=None):
     """The name of the suite that runs the project's whole test suite (`proj-test <project> <suite>`), from the first pack its files resolve to
-    (`resolve_project`) that has one of `WHOLE_SUITES`; "" when none does."""
+    (`resolve_project`) that has one of `WHOLE_SUITES`; "" when none does. A php pack offers two (`tests`, the artisan suite of a Laravel app, and
+    `phpunit`, the project's own phpunit): the project's FILES say which (`php_runners`: an `artisan` file -> `tests`; phpunit named in composer.json or a
+    phpunit.xml with no artisan -> `phpunit`; neither -> "": no test runner is declared). Never the directory the project stands in."""
     packs = installed() if packs is None else packs
     try:
         resolved = resolve_project(tree, packs=packs)[0]
     except ValueError:
         return ""
-    for name, _folder in resolved:
+    for name, folder in resolved:
         have = (packs.get(name) or {}).get("suites") or ()
-        found = next((suite for suite in WHOLE_SUITES if suite in have), "")
+        if "tests" in have and "phpunit" in have:
+            runners = php_runners(os.path.join(tree, folder) if folder else tree)
+            found = "tests" if "artisan" in runners else "phpunit" if "phpunit" in runners else ""
+        else:
+            found = next((suite for suite in WHOLE_SUITES if suite in have), "")
         if found:
             return found
     return ""
