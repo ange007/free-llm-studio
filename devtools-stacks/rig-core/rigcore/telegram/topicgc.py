@@ -6,6 +6,9 @@ conversation the canvas no longer has is an orphan, and its topic is deleted (`d
 right; the binding and the registry/cards entries are dropped either way). One rule covers a room deleted a minute ago and one deleted
 a month ago (the first sweep after this shipped finds that backlog, `PASS_LIMIT` topics per pass).
 
+A room the bridge sees gone (`room.conversation_gone`) releases its binding at once, so it first queues the topic (`topics.grave_add`,
+`topic-gc-pending.json`); the pass takes those too, and the orphan bindings of a room that went while the bridge was down.
+
 Only topics the rig made for a room are touched: the binding carries the label `create_topic`/`rename_topic` give a topic of the rig's
 own (`topic_name`), has a conversation, sits in a group chat (a thread other than General). Never: the rig topic, the owner's
 `notify_chat` topic, a topic that another live room still speaks in (its binding, its card, or its task's registry entry - one topic per
@@ -121,6 +124,22 @@ def orphans(live_ids, live, keep):
     return out
 
 
+def graves(live_ids, live, keep):
+    """`[(key, chat, thread, cid)]` queued by `room.conversation_gone` (`topics.grave_add`), the same exclusions as `orphans`."""
+    now, out = time.time(), []
+    for key, item in list(_registry.grave_load().items()):
+        pair = _pair_of(item) if isinstance(item, dict) else None
+        cid = str((item or {}).get("cid") or "")
+        if not pair or pair[1] == GENERAL or pair in keep or pair in live or _norm(cid) in live_ids:
+            if pair and (pair in live or _norm(cid) in live_ids):
+                _registry.grave_drop(*pair)                          # a live room speaks there after all: forget the queue entry, never the topic
+            continue
+        if now - _FAILED.get(key, 0) < RETRY_GAP:
+            continue
+        out.append((key, pair[0], pair[1], cid))
+    return out
+
+
 def canvas_says_gone(cid):
     """True only on a clean 404 for the conversation: an error of any other kind is "unknown", never "gone"."""
     try:
@@ -181,7 +200,8 @@ def sweep(limit=PASS_LIMIT, now=None):
     live_ids = {_norm(cid) for cid in live_raw if cid}
     live = live_pairs([cid for cid in live_raw if cid], registry)          # the records are keyed by the id as the canvas spells it
     acted, asked = 0, 0
-    for key, chat, thread, cid in orphans(live_ids, live, protected_pairs()):
+    keep = protected_pairs()
+    for key, chat, thread, cid in orphans(live_ids, live, keep) + graves(live_ids, live, keep):
         if acted >= limit or asked >= limit * 3:
             break
         asked += 1
@@ -198,6 +218,7 @@ def sweep(limit=PASS_LIMIT, now=None):
             _common.log("topic-gc: %s:%s of room %s could be neither deleted nor closed: %s" % (chat, thread, cid[:8], str(answer.get("description") or "")[:100]))
             continue
         _drop(chat, thread)
+        _registry.grave_drop(chat, thread)
         done[result] += 1
         _fs.append_jsonl(log_path(), {"at": time.time() if now is None else now, "chat": chat, "thread": thread, "cid": cid[:8],
                                       "result": result, "why": WHY}, keep=LOG_KEEP)
@@ -217,4 +238,4 @@ def tick():
     return done
 
 
-__all__ = ['LOG_NAME', 'PASS_LIMIT', 'WHY', 'canvas_says_gone', 'live_pairs', 'log_path', 'orphans', 'protected_pairs', 'remove_topic', 'room_pairs', 'sweep', 'tick']
+__all__ = ['LOG_NAME', 'graves', 'PASS_LIMIT', 'WHY', 'canvas_says_gone', 'live_pairs', 'log_path', 'orphans', 'protected_pairs', 'remove_topic', 'room_pairs', 'sweep', 'tick']

@@ -242,6 +242,28 @@ def topic_merge_plan(registry, family, dead=frozenset()):
     return plan
 
 
-__all__ = ['REGISTRY_NAME', 'RIG_KEY', 'registry_path', 'registry_lock', 'registry_load', 'registry_save', 'topic_id',
+GRAVE_NAME = "topic-gc-pending.json"
+
+
+def grave_path(snap=None):
+    return os.path.join(_snap(snap), GRAVE_NAME)
+
+
+def grave_add(chat, thread, cid, snap=None):
+    """A room is gone and its topic was the rig's own: remember the topic for `telegram.topicgc` (the binding is about to be released, and
+    with it the only record that the topic exists - a bot cannot list a chat's topics). `{"chat:thread": {chat, thread, cid}}`."""
+    entry = {"chat": int(chat), "thread": int(thread), "cid": str(cid)}
+    _fs.update_json(grave_path(snap), lambda graves: graves.__setitem__("%s:%s" % (chat, thread), entry), default={}, want=dict)
+
+
+def grave_load(snap=None):
+    return _fs.read_status(grave_path(snap), {}, dict)[0]
+
+
+def grave_drop(chat, thread, snap=None):
+    _fs.update_json(grave_path(snap), lambda graves: graves.pop("%s:%s" % (chat, thread), None) and None, default={}, want=dict)
+
+
+__all__ = ['GRAVE_NAME', 'grave_path', 'grave_add', 'grave_load', 'grave_drop', 'REGISTRY_NAME', 'RIG_KEY', 'registry_path', 'registry_lock', 'registry_load', 'registry_save', 'topic_id',
            'topic_oldest', 'topic_register', 'topic_adopt', 'topic_canonical', 'topic_for', 'topic_resolve',
            'topic_dead', 'topic_merge_plan']

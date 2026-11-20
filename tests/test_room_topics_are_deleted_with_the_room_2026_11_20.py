@@ -68,6 +68,7 @@ class World:
         monkeypatch.setattr(gc._records, "card_topic", lambda cid: self.cards.get(cid))
         monkeypatch.setattr(gc._records, "task_key", lambda cid: ("", self.tasks.get(cid)))
         monkeypatch.setattr(gc._registry, "registry_load", lambda snap=None: self.registry)
+        monkeypatch.setattr(gc._registry, "grave_load", lambda snap=None: {})
         monkeypatch.setattr(gc._topics, "unbind", lambda chat, thread: self._unbind(chat, thread))
         monkeypatch.setattr(gc._records, "topic_forget", lambda chat, thread: self.forgotten.append((chat, thread)))
         monkeypatch.setattr(gc, "log_path", lambda: str(tmp_path / "topic-gc.jsonl"))
@@ -279,3 +280,36 @@ def test_the_daily_summary_counts_the_topics_deleted_in_the_day_and_not_the_clos
         {"at": now - 300, "result": "deleted"})) + "\nnot json\n"
     assert module.parse_topics(ledger, now) == 2
     assert module.parse_topics("", now) == 0
+
+
+# ------------------------------------------------------------------------------------------------ the bridge releases the binding first
+def test_a_room_the_bridge_sees_gone_queues_its_own_topic_without_a_notice_and_the_pass_deletes_it(world, monkeypatch):
+    import rigcore.room as room
+    graves = {}
+    world.bind(11, DEAD)                                              # the rig made it
+    world.bind(12, DEAD, named="")                                    # a person's own topic bound by hand
+    said = []
+    monkeypatch.setattr(room, "_GONE_TOLD", set())
+    monkeypatch.setattr(room._records, "drop_room_entries", lambda cid: 0)
+    monkeypatch.setattr(room._records, "recall_goal", lambda cid: {})
+    monkeypatch.setattr(room._state, "save_state", lambda st: None)
+    monkeypatch.setattr(room._notify, "say", lambda chat, text, **kw: said.append(kw.get("thread")))
+    monkeypatch.setattr(room._registry, "grave_add", lambda chat, thread, cid: graves.__setitem__("%s:%s" % (chat, thread), {"chat": int(chat), "thread": int(thread), "cid": cid}))
+    monkeypatch.setattr(room._registry, "grave_load", lambda snap=None: graves)
+    monkeypatch.setattr(room._registry, "grave_drop", lambda chat, thread, snap=None: graves.pop("%s:%s" % (chat, thread), None))
+    monkeypatch.setattr(room._state, "STATE", {"bindings": world.bindings}, raising=False)
+    room.conversation_gone(DEAD)
+    assert said == [12], "a hand-made topic still gets the old message, the rig's own topic gets none"
+    assert list(graves) == ["%s:11" % CHAT] and world.bindings == {}
+    done = world.gc.sweep()
+    assert world.tg.calls == [("deleteForumTopic", CHAT, 11)] and done["deleted"] == 1 and graves == {}
+    assert world.rows()[0]["thread"] == 11
+
+
+def test_a_queued_topic_that_a_live_room_speaks_in_is_forgotten_not_deleted(world, monkeypatch):
+    graves = {"%s:14" % CHAT: {"chat": CHAT, "thread": 14, "cid": DEAD}, "%s:1" % CHAT: {"chat": CHAT, "thread": 1, "cid": DEAD}}
+    world.cards[LIVE] = {"chat": CHAT, "thread": 14, "name": ""}
+    monkeypatch.setattr(world.gc._registry, "grave_load", lambda snap=None: graves)
+    monkeypatch.setattr(world.gc._registry, "grave_drop", lambda chat, thread, snap=None: graves.pop("%s:%s" % (chat, thread), None))
+    world.gc.sweep()
+    assert world.tg.calls == [] and "%s:14" % CHAT not in graves

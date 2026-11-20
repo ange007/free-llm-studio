@@ -24,6 +24,7 @@ import rigcore.common.scrub as _scrub
 import rigcore.common.state as _state
 from rigcore import findings as _findings
 from rigcore import notify as _notify
+import rigcore.topics as _registry
 from rigcore import outcome as _outcome
 from rigcore import records as _records
 
@@ -45,6 +46,13 @@ def conversation_gone(cid):
     # directly - only rigcore.records may (design 3.3, step 08).
     for key, bind in list(_records.bindings_matching(cid)):
         chat, _, thread = str(key).partition(":")
+        if thread.lstrip("-").isdigit() and (bind or {}).get("topic_name") and str(chat).startswith("-"):
+            try:
+                _registry.grave_add(chat, thread, cid)       # the rig's own topic goes with its room (`telegram.topicgc`): no notice into it
+                _state.forget_key(_state.STATE, "bindings", key)
+                continue
+            except Exception as e:                            # noqa: BLE001 - not queued: say it as before
+                _common.log("gone:", "could not queue the topic %s: %s" % (key, str(e)[:80]))
         try:
             _notify.say(chat, _i18n.t("room.conversation_gone", cid=cid[:8], branch=branch or _i18n.t("room.branch_unknown")),
                 thread=int(thread) if thread.isdigit() else None)
