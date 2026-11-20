@@ -143,6 +143,17 @@ def budget(values, percent, floor, ceiling, minimum, margin=0):
     return int(min(ceiling, max(int(floor), with_margin)))
 
 
+def pooled_floor(pooled, percent, floor, minimum, margin=0):
+    """The least budget of a class (owner, 2026-11-20): the `percent`-th rank of the POOLED samples (every class's merged rooms) plus `margin` percent,
+    never under `floor`; just `floor` when `percent` is 0 (the owner's off) or fewer than `minimum` pooled samples back it (too few say nothing). With it
+    a class's own reading can only raise its budget: the first day of per-class budgets put first-level stages at 128 against the pooled 179, and every
+    stage it cut was cut for no progress at 88-105 actions."""
+    counts = [v for v in pooled or [] if int(v) > 0]
+    if int(percent) <= 0 or len(counts) < int(minimum):
+        return int(floor)
+    return max(int(floor), int(math.ceil(nearest_rank(counts, percent) * (100 + int(margin)) / 100.0)))
+
+
 def over(steps, limit, ceiling):
     """True when a room that has taken `steps` actions has used the budget `limit`: only a budget below the ceiling cuts (at the ceiling the step
     limit of the canvas ends the room, as it always did)."""

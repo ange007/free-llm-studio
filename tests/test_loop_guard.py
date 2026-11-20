@@ -99,6 +99,7 @@ def test_the_stop_says_why_and_ends_the_attempt(monkeypatch):
     monkeypatch.setattr(handover, "room_class", lambda cid, row: None)
     monkeypatch.setattr(handover._git, "row_head", lambda cid, record: HEAD)
     monkeypatch.setattr(handover, "green_at_the_edge", lambda cid, record, head: "")
+    monkeypatch.setattr(handover, "switch_attempt", lambda *a: handover.SWITCH_NONE)   # 2026-11-20: no rung to move to - the cut stands
     monkeypatch.setattr(handover, "_end_burned", lambda cid, record, why, by, **stamps: ended.append((why, by, stamps)) or True)
     monkeypatch.setattr(handover._common, "log", lambda tag, text: logged.append(text))
     assert handover.end_over_action_budget("2953e9b4-1", row, 120) is True

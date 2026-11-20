@@ -891,12 +891,31 @@ def _class_samples(key, cls):
     return _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS, key, cls=cls)
 
 
+STALL_SWITCH_WAIT_KEY = "stall_switch_wait"     # goal record: the stall cut held because its move up the ladder did not take, `{steps, n, at}`
+STALL_SWITCH_RETRY_STEPS = 5                     # actions between two tries of that move (one try per poll would call switch_llm every few seconds)
+CLASS_FLOOR_SETTING = "lifecycle.budget_floor_%s"    # per class (`actionbudget.CLASSES`): the rank of the pooled merged rooms that is the class's least budget
+
+
+def class_floor(cls):
+    """The least action budget of a room of class `cls` (owner, 2026-11-20): `ACTION_BUDGET_FLOOR`, raised to the rank `lifecycle.budget_floor_<cls>` (+
+    `ACTION_BUDGET_MARGIN`) of the merged rooms of EVERY class (`actionbudget.pooled_floor`) - the class's own reading can raise its budget, never take it
+    under the pooled one. None (pooled anyway) or a setting of 0: `ACTION_BUDGET_FLOOR` alone."""
+    floor = int(_config.ACTION_BUDGET_FLOOR)
+    if not cls:
+        return floor
+    try:
+        percent = _setting_int(CLASS_FLOOR_SETTING % cls)
+    except Exception:                                            # noqa: BLE001 - an unknown class or an unread store: the fixed floor
+        return floor
+    return _actions.pooled_floor(_class_samples(_actions.KEY, None), percent, floor, _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
+
+
 def action_budget(cls=None):
     """The actions a task room of class `cls` may take (`common.actionbudget`; `room_class`, None pools every class): the rank `ACTION_BUDGET_PERCENT` of the merged,
-    not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days, between `ACTION_BUDGET_FLOOR` and the step limit; the step limit while fewer than
-    `ACTION_BUDGET_MIN_ROOMS` of that class say it. Re-read at most every ten minutes."""
+    not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days, between `class_floor(cls)` (`ACTION_BUDGET_FLOOR`, raised to the pooled rank the
+    owner set for the class) and the step limit; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` of that class say it. Re-read at most every ten minutes."""
     def derive():
-        return _actions.budget(_class_samples(_actions.KEY, cls), _config.ACTION_BUDGET_PERCENT, _config.ACTION_BUDGET_FLOOR, _config.TASK_ITERATIONS,
+        return _actions.budget(_class_samples(_actions.KEY, cls), _config.ACTION_BUDGET_PERCENT, class_floor(cls), _config.TASK_ITERATIONS,
                                _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
     return _common.cached("action-budget:%s" % (cls or "all"), 600, derive)
 
@@ -1022,8 +1041,21 @@ def end_over_action_budget(cid, row, steps):
                 return False
             if int(steps) < int(mark) + int(moved.get("fresh") or switch_fresh_calls(cls)):
                 return False                                     # still inside its fresh budget on the rung it was moved to
-        elif switch_before_end(cid, row, "stalled", steps, why):
-            return SWITCHED
+        else:
+            # owner, 2026-11-20: the stall cut falls on the NEXT lane, never before the switch was made - a switch that did not take holds the cut and is
+            # tried again every STALL_SWITCH_RETRY_STEPS actions; the whole budget (`over`) still ends the room.
+            wait = row.get(STALL_SWITCH_WAIT_KEY) if isinstance(row.get(STALL_SWITCH_WAIT_KEY), dict) else {}
+            if wait and int(steps) < int(wait.get("steps") or 0) + STALL_SWITCH_RETRY_STEPS:
+                return False
+            tried = switch_attempt(cid, row, "stalled", steps, why)
+            if tried == SWITCH_TOOK:
+                return SWITCHED
+            if tried == SWITCH_FAILED:
+                tries = int(wait.get("n") or 0) + 1
+                _records.update_goal(cid, lambda fresh: fresh.update({STALL_SWITCH_WAIT_KEY: {"steps": int(steps), "n": tries, "at": time.time()}}) or fresh)
+                _common.log("budget:", "%s: no progress at %d actions, but the move up the ladder did not take (try %d): no stall cut before it - asked again in %d "
+                            "actions, the whole budget (%d) still ends it" % (str(cid)[:8], steps, tries, STALL_SWITCH_RETRY_STEPS, limit))
+                return False
         _common.log("budget:", "%s: loop guard - no tree change and no green run in the last %d%% of %d actions: stopped at %d%% of the budget (%d), not run to the ceiling"
                     % (str(cid)[:8], _config.ACTION_BUDGET_PROGRESS_WINDOW_PERCENT, steps, _config.ACTION_BUDGET_NO_PROGRESS_PERCENT, limit))
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
@@ -1113,29 +1145,41 @@ def switch_before_end(cid, row, kind, count, why):
     (`switch_fresh_calls`), the room's new model is told what happened and to start with one edit, and the card and the notices say it in one line.
 
     True when the room now runs on the new lane. False - and the caller ends the room as before - when the setting is off, the room was moved once already,
-    no rung is left (or only a paid one the money rules refuse), or the switch did not take."""
+    no rung is left (or only a paid one the money rules refuse), or the switch did not take (`switch_attempt` tells the last apart)."""
+    return switch_attempt(cid, row, kind, count, why) == SWITCH_TOOK
+
+
+SWITCH_TOOK, SWITCH_NONE, SWITCH_FAILED = "took", "none", "failed"     # `switch_attempt`: moved / nothing to try (off, moved once, no rung) / tried and it did not take
+
+
+def switch_attempt(cid, row, kind, count, why):
+    """`switch_before_end`, answering what happened: `SWITCH_TOOK` (the room runs on the next lane), `SWITCH_NONE` (nothing to try: the setting off, the room
+    moved once already, no rung left) or `SWITCH_FAILED` (a rung was there but the move did not happen: the gateway's lanes or the rung could not be read, or
+    `switch_and_verify` did not see the new model - 2026-11-20: all three first-level stages cut for no progress were cut in the SAME second their switch
+    'did not stick'; 5d73fba7's switch took two minutes later). The action budget's stall cut waits on `SWITCH_FAILED` (`end_over_action_budget`)."""
     fresh = switch_fresh_calls(room_class(cid, row))
     if fresh <= 0 or (row or {}).get(SWITCH_KEY):
-        return False
+        return SWITCH_NONE
     rows = _gateway.litellm_tiers(max_age=60.0)
     if not rows:
-        _common.log("budget:", "%s: no file changed - the gateway's lanes cannot be read, no rung is chosen blind: ended as before" % str(cid)[:8])
-        return False
+        _common.log("budget:", "%s: no file changed - the gateway's lanes cannot be read, no rung is chosen blind" % str(cid)[:8])
+        return SWITCH_FAILED
     want_context = context_trouble(room_events(cid))
     try:
         lane, pick, ladder, was = _lanes.stuck_rung(cid, row, want_context, rows=rows)
-    except Exception as e:                                       # noqa: BLE001 - no rung read: the end stands
-        lane, pick, ladder, was = "", "the rung could not be read: %s" % str(e)[:100], [], ""
+    except Exception as e:                                       # noqa: BLE001 - no rung read: not tried
+        _common.log("budget:", "%s: no file changed - the rung could not be read: %s" % (str(cid)[:8], str(e)[:100]))
+        return SWITCH_FAILED
     if not lane:
         _common.log("budget:", "%s: no file changed - no rung to move to (%s): ended as before" % (str(cid)[:8], pick))
-        return False
+        return SWITCH_NONE
     money = lane == _ladder.LAST_CHANCE_LANE
     if money:
         _lanes.note_last_chance_attempt(cid, was, why)           # the ledger's entry is written BEFORE the switch, as `rotate_worker` does
     took = _lanes.switch_and_verify(cid, lane, **({"rung": _ladder.rung_label(ladder, lane)} if money else {}))
     if not took:
-        _common.log("budget:", "%s: no file changed - the switch %s -> %s did not take: ended as before" % (str(cid)[:8], was, lane))
-        return False
+        _common.log("budget:", "%s: no file changed - the switch %s -> %s did not take" % (str(cid)[:8], was, lane))
+        return SWITCH_NONE if money else SWITCH_FAILED          # a paid rung is never tried again on its own: its ledger entry is one attempt
     if money:
         _lanes.confirm_last_chance_attempt(cid)
     _lanes.note_stuck_switch(cid, row, was, lane, why, ladder, written=money)
@@ -1154,7 +1198,7 @@ def switch_before_end(cid, row, kind, count, why):
         except Exception as e:                                   # noqa: BLE001 - the switch stands whether or not it was told
             _common.log("budget:", "%s: the switch was not told: %s" % (str(cid)[:8], str(e)[:100]))
     _common.log("budget:", "%s: no file changed (%s %d) - moved %s -> %s (%s), %d calls there before its end" % (str(cid)[:8], kind, int(count), was, lane, pick, fresh))
-    return True
+    return SWITCH_TOOK
 
 
 def end_over_no_change(cid, row, calls):

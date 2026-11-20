@@ -4056,6 +4056,18 @@ test-stretch nudge read the same pool, so a whole task was held to a stage's num
   chain), else the `-s<N>` marks of the task id. A class with fewer than `ACTION_BUDGET_MIN_ROOMS` (8) samples is at its ceiling (the step limit, or
   `lifecycle.no_change_ceiling_calls`). Setting `lifecycle.budget_by_class` (default on); off pools them as before. Apply: nothing to migrate - old
   records are read by their ids; the stamp appears on a task room's record at its first budget check.
+- Rule (a class's floor, owner 2026-11-20 evening): a class's ACTION budget never falls under the pooled one - `handover.class_floor` raises
+  `ACTION_BUDGET_FLOOR` to the rank `lifecycle.budget_floor_<whole|stage|deeper>` (default 90, 0 = off) + `ACTION_BUDGET_MARGIN` of every class's merged
+  rooms (`actionbudget.pooled_floor`; too few pooled rooms: the fixed floor). Why: the first morning of per-class budgets put stages at 128 (their own p90+10%,
+  n=46, median 53, p95 130, max 252 - refactor stages such as vbb-8 live in that tail) against the pooled 179, and all three first-level stage parks after
+  02:00 UTC were stall cuts at 88, 88 and 105 of 128 - under the pooled budget's 60% point (108); before the switch stages merged 86% under the pooled
+  budget, and cuts fell at 103-123 of 167-186. The pooled rank, not a literal: it moves with the data, and the classes whose own reading is higher (whole
+  186, deeper 188 on that day) keep theirs. The no-change limit and the stretch nudge keep their per-class readings.
+- Rule (the stall cut falls on the next lane, owner 2026-11-20 evening): the action budget's no-progress cut waits until the room's move up its ladder was
+  MADE (`handover.switch_attempt`: `SWITCH_TOOK` / `SWITCH_NONE` - off, moved once, no rung - / `SWITCH_FAILED` - lanes or rung unread, or switch_llm not
+  read back). On `SWITCH_FAILED` the cut is held (`stall_switch_wait` {steps, n, at} on the record) and the move tried again every
+  `handover.STALL_SWITCH_RETRY_STEPS` (5) actions; the whole budget still ends the room; a failed paid rung is not retried (its ledger entry is the one
+  attempt). Why: c545625b, 5d73fba7 and 505f58bd were each cut in the same second their switch "did not stick"; 5d73fba7's switch took two minutes later.
 - Rule (one cut): `ladder.cut_depth_max()` - setting `lifecycle.cut_depth_max`, default 1 (`ladder.CUT_DEPTH_MAX`). A task is cut; a first-level stage
   whose ladder ends - after its one model switch (`handover.switch_before_end`) - is parked (`ladder.end_rung` `park`, then the final attempt and the
   owner card of `parked`), never cut again; it re-cuts no parent (`parked.stage_parent` answers only for a stage at `ladder.PARENT_RECUT_DEPTH`, 2, or a

@@ -71,8 +71,9 @@ def _room(store, cid, **extra):
     store[cid] = dict({"objective": "do it", "projects": ["demo"], "branch": "task/demo-x", "task": "demo-1", "test_green": False, "test_line": "red"}, **extra)
 
 
-def test_a_room_with_no_progress_in_its_last_third_is_handed_over_at_60_percent_of_the_budget(world):
+def test_a_room_with_no_progress_in_its_last_third_is_handed_over_at_60_percent_of_the_budget(world, monkeypatch):
     H, store, notes = world
+    monkeypatch.setattr(H, "switch_attempt", lambda *a: H.SWITCH_NONE)     # 2026-11-20: nothing to switch to - a switch that did not take holds the cut
     assert H.action_budget() == 99
     _room(store, "r1")
     assert H.end_over_action_budget("r1", store["r1"], 59) is False and "ladder_state" not in store["r1"]

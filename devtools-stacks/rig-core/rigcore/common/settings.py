@@ -390,6 +390,17 @@ SETTINGS = (
     Setting("lifecycle.budget_by_class", "bool", True, "operator", reload="read",
             owner="rigcore.handover.room_class (action_budget, no_change_limit, stretch_limit, switch_fresh_calls)",
             page={"section": "operator"}),
+    # 2026-11-20 (owner, the first day of per-class budgets): a class's action budget has a FLOOR read from the POOLED merged rooms - this rank (percent) of
+    # every class's merged rooms plus ACTION_BUDGET_MARGIN - so a class's own reading can only raise its budget, never take it under what the pooled budget
+    # gave. Measured on CT 109, 14 days to 2026-11-20: stage p90+10% 128 (n=46, median 53, p95 130, max 252) against pooled 179 (n=96); all three first-level
+    # stage cuts after the switch (02:00-11:38 UTC) were stall cuts at 88, 88 and 105 actions, under the pooled budget's 60% point (108); before it, stages
+    # merged 86% (200/233) under the pooled budget. 0: no pooled floor, ACTION_BUDGET_FLOOR alone.
+    Setting("lifecycle.budget_floor_whole", "int", 90, "operator", min=50, max=100, also=(0,), reload="read",
+            owner="rigcore.handover.action_budget (handover.class_floor)", page={"section": "operator"}),
+    Setting("lifecycle.budget_floor_stage", "int", 90, "operator", min=50, max=100, also=(0,), reload="read",
+            owner="rigcore.handover.action_budget (handover.class_floor)", page={"section": "operator"}),
+    Setting("lifecycle.budget_floor_deeper", "int", 90, "operator", min=50, max=100, also=(0,), reload="read",
+            owner="rigcore.handover.action_budget (handover.class_floor)", page={"section": "operator"}),
     # 2026-11-20 (owner): stages of stages merged 51% (83 of 162) against 86% for first-level stages, and took 23 of 32 stall cuts. 1: a task is cut, a stage
     # whose ladder ends is parked (after its lane switch); 2: a stage is cut once more, as before.
     # 2026-11-20 (owner): under the one-cut bound a first-level stage reaches the paid last-chance rung only with the owner's yes on its card (`paid_consent`);
