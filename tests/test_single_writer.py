@@ -316,9 +316,7 @@ def test_a_run_that_probed_for_minutes_lays_only_its_own_change_over_what_was_wr
 # A script whose `write_config` lands on a scratch file of its own, never `config.yaml`: the plan lock exists so two writers of the live
 # config take turns, and nothing else writes this file. Taking it anyway would hold the unit's ExecStartPre behind a planner run (up to
 # PLAN_LOCK_WAIT, 300 s) for no reason. The test below checks that every call of such a script passes `path=TEST_CONFIG`.
-SCRATCH_CONFIG_WRITERS = {
-    os.path.join("litellm", "litellm-health-test"): "writes /etc/litellm/config.healthtest.yaml, the test gateway's copy of the live config",
-}
+SCRATCH_CONFIG_WRITERS = {}              # none now: litellm-health-test, the one script that wrote a scratch copy, was removed on 2026-11-20
 
 
 def test_every_script_that_calls_write_config_holds_the_plan_lock():
