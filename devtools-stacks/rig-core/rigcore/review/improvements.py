@@ -31,7 +31,6 @@ MAX_PENDING = 20                      # improvements one task keeps; the newest 
 SUFFIX = "-improvements"              # the id of the improvement task: the reviewed task's id and this
 GENERATED_BY = _taskfile.IMPROVEMENT_BY  # `generated_by:` of the file: how the rig tells its own improvement tasks from any other
 TITLE = "Improvements after %s"       # `panel.proposed` reads the parent from this title too (and from `parent:`)
-ID_MAX = 150                          # `panel.taskedit.ID_RE`: 151 characters in all
 ACCEPTANCE = ("Every improvement listed below is applied, or struck out of the list with a one-line reason; behaviour does not change, and the "
               "project's own checks are as green as before.")
 ACCEPTANCE_TESTS = " The check `%s` runs the existing test of those files and passes before and after."
@@ -107,7 +106,7 @@ def to_file(pending, patch_log=()):
 # ------------------------------------------------------------------------------------------------------ the task file
 def improvement_task_id(parent):
     """The id of the one improvement task of the reviewed task `parent`."""
-    return str(parent or "").strip()[:ID_MAX - len(SUFFIX)] + SUFFIX
+    return _taskfile.capped_id(str(parent or "").strip(), SUFFIX)
 
 
 def parse_improvement_items(text):

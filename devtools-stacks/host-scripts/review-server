@@ -1916,6 +1916,9 @@ def note_action(what, target, result, caller=None):
         ua = caller.get("ua") or ""
         if ua:
             line += ' ua="%s"' % ua.replace("\n", " ").replace('"', "'")
+        who = re.sub(r"[^a-z]", "", str(caller.get("who") or "").lower())[:12]      # the `who` the request carried (a settings write): hass, mcp, panel
+        if who:
+            line += " who=%s" % who
     with io.open(ACTION_LOG, "a", encoding="utf-8") as handle:
         handle.write(line + "\n")
 
@@ -2643,7 +2646,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 changed, refused = settings_write(data.get("values") or {}, who)
             if changed:
-                note_action("settings", ",".join(sorted(changed)), changed, caller=caller)
+                note_action("settings", ",".join(sorted(changed)), changed, caller=dict(caller, who=who))
                 if any(str(key).startswith(("dispatch.", "rooms.")) for key in changed):
                     _nudge.schedule_pass("settings changed")     # the switch or the room limit moved: look now, not at the timer's next tick
             return self._json({"ok": not refused, "changed": changed, "refused": refused},

@@ -1127,7 +1127,19 @@ def stage_slug(task, number, slug):
 
 
 def stage_id(task, number, stage):
-    return "%s-s%d-%s" % (task, number, stage_slug(task, number, stage["slug"]))
+    """`<task>-s<N>-<slug>`, within `taskfile.TASK_ID_NEW_MAX`: a long id keeps the parent's id and `s<N>` whole when they fit and gives up the slug's
+    end for `-<hash>` (2026-11-20: pie-js 78 s3/s4 grew to 156/158 characters, past what the task door takes); a parent too long for that is cut
+    short at its end - the stage's `parent:` field, not its name, says whose stage it is."""
+    slug = stage_slug(task, number, stage["slug"])
+    full = "%s-s%d-%s" % (task, number, slug)
+    if len(full) <= _taskfile.TASK_ID_NEW_MAX:
+        return full
+    base = "%s-s%d-" % (task, number)
+    mark = _taskfile.id_hash(full)
+    room = _taskfile.TASK_ID_NEW_MAX - len(base) - len(mark) - 1
+    if room >= 4:
+        return "%s%s-%s" % (base, slug[:room].strip("-"), mark)
+    return _taskfile.capped_id(task, "-s%d-%s" % (number, mark))
 
 
 def recut_stages(tasks_dir, task):

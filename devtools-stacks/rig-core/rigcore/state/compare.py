@@ -12,7 +12,7 @@ therefore followed for WINDOW_S and judged:
 
 A verdict is one row of `shadow.jsonl`, `{cmp, kind, key, at, after_s, build}`. Once a day (`close_days`) the complete UTC days are counted into one row
 each of `dry-summary.jsonl` (kept), and rows of `shadow.jsonl` older than KEEP_DAYS are dropped (`rotate`). The rule that switches the act phase on
-is in docs/OPERATOR.md section 8. `observe`, `done`, `summarize` are pure; the rest reads and writes the state folder.
+is in docs/OPERATOR.md section 8. `observe_plans`, `done`, `summarize_days` are pure; the rest reads and writes the state folder.
 """
 import json
 import os
@@ -69,7 +69,7 @@ def live_events(prev, snapshot):
     return out
 
 
-def observe(pending, prev, snapshot, fresh, now, window_s=WINDOW_S):
+def observe_plans(pending, prev, snapshot, fresh, now, window_s=WINDOW_S):
     """`(pending, rows)` after one more build: `fresh` plans join `pending` (one per kind and key), each is judged `agree` when its effect is in `snapshot` and
     `disagree` when its window ended; a live act nobody planned is `live_only`. `rows` are the verdicts of this build."""
     held = {(p["kind"], p["key"]): p for p in pending}
@@ -91,7 +91,7 @@ def observe(pending, prev, snapshot, fresh, now, window_s=WINDOW_S):
     return keep, rows
 
 
-def summarize(rows):
+def summarize_days(rows):
     """`{day: {agree, disagree, live_only, total, pct}}` of the verdict rows; `pct` is agree over all three (None when there is none)."""
     days = {}
     for row in rows:
@@ -118,11 +118,11 @@ def load_pending(folder):
     return [p for p in got if isinstance(p, dict) and p.get("kind") and p.get("key") and p.get("planned_at") is not None]
 
 
-def track(folder, snapshot, prev, fresh, memory, say=print, window_s=WINDOW_S):
+def track_plans(folder, snapshot, prev, fresh, memory, say=print, window_s=WINDOW_S):
     """One build's comparison: judge the pending plans, write the verdict rows to shadow.jsonl and say each; returns the rows."""
     if "dry_pending" not in memory:
         memory["dry_pending"] = load_pending(folder)
-    pending, rows = observe(memory["dry_pending"], prev, snapshot, fresh, float(snapshot["at"]), window_s)
+    pending, rows = observe_plans(memory["dry_pending"], prev, snapshot, fresh, float(snapshot["at"]), window_s)
     changed = len(pending) != len(memory["dry_pending"]) or bool(fresh)
     memory["dry_pending"] = pending
     for row in rows:
@@ -142,7 +142,7 @@ def close_days(folder, now, say=print):
     """Count every complete UTC day (before today's) that has verdicts and no row in dry-summary.jsonl yet; returns the days written."""
     counted = {row.get("day") for row in read_rows(folder, SUMMARY_FILE)}
     today, written = day_of(now), []
-    for day, found in sorted(summarize(read_rows(folder)).items()):
+    for day, found in sorted(summarize_days(read_rows(folder)).items()):
         if day < today and day not in counted:
             _fs.append_jsonl(os.path.join(folder, SUMMARY_FILE), dict(found, day=day), keep=1000)
             say(summary_line(day, found))
@@ -174,11 +174,11 @@ def daily(folder, now, memory, say=print):
     return written
 
 
-def report(folder, days=7):
+def report_days(folder, days=7):
     """The last `days` day rows of dry-summary.jsonl and today's running count, as text for `rig-state --summary`."""
     rows = read_rows(folder, SUMMARY_FILE)[-days:]
     lines = [summary_line(row["day"], row) for row in rows]
-    today = summarize(read_rows(folder))
+    today = summarize_days(read_rows(folder))
     if today:
         day = max(today)
         if day not in {row.get("day") for row in rows}:

@@ -531,7 +531,26 @@ OPEN, PROPOSED, DONE, REJECTED, GONE, BOTH = "open", "proposed", "done", "reject
 PLACES = (OPEN, PROPOSED, DONE, REJECTED, GONE, BOTH)
 PLACE_FOLDERS = ((OPEN, ""), (PROPOSED, "proposed"), (DONE, "done"), (REJECTED, "rejected"))
 CLOSING_STATUSES = ("rejected", "superseded")           # a `status:` that closes a task without doing it, whatever folder holds the file
-TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")   # a task id (a file name without `.md`): the one validity rule
+TASK_ID_NEW_MAX = 151        # the longest id the rig WRITES (a stage, a re-cut, an improvement task): `capped_id`, `split.stage_id`, `review.improvements.improvement_task_id`
+TASK_ID_MAX = 200            # the longest id the doors READ and edit: an id written before the cap (pie-js 78 s3 and s4: 156 and 158) stays editable; a file name is 255 with `.md`, a git ref part 255 without `.lock`
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,%d}$" % (TASK_ID_MAX - 1))   # a task id (a file name without `.md`): the one validity rule
+
+
+def id_hash(text):
+    """Six hex characters that depend only on `text`: the stable tail of an id cut short, so two long ids never meet on the same cut."""
+    return hashlib.sha1(str(text).encode("utf-8")).hexdigest()[:6]
+
+
+def capped_id(head, tail):
+    """`head + tail` within `TASK_ID_NEW_MAX`: as it is when it fits; otherwise `head` is shortened and `-<hash of the whole>` put before `tail`, so the id
+    stays unique, stable, and safe as a file name and a git ref. `tail` itself is cut only when it alone does not fit."""
+    head, tail = str(head), str(tail)
+    whole = head + tail
+    if len(whole) <= TASK_ID_NEW_MAX:
+        return whole
+    mark = "-" + id_hash(whole)
+    tail = tail[:TASK_ID_NEW_MAX - len(mark) - 4]
+    return head[:TASK_ID_NEW_MAX - len(mark) - len(tail)].rstrip("-._") + mark + tail
 
 
 def is_task_id(value):
@@ -740,7 +759,7 @@ def show_script(base_cmd, root, rel):
     return "%sR=%s; %s[ -n \"$TREV_OK\" ] && git -C \"$R\" show \"$TREV:docs/TASKS/%s\" 2>/dev/null" % (base_cmd, shlex.quote(str(root)), rev_sh(root), rel)
 
 
-__all__ = ["IMPROVEMENT_BY", "is_improvement_task", "RIG_WRITERS", "is_rig_written", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "run_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
+__all__ = ["IMPROVEMENT_BY", "is_improvement_task", "RIG_WRITERS", "is_rig_written", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "TASK_ID_MAX", "TASK_ID_NEW_MAX", "capped_id", "id_hash", "brief_sig", "run_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split", "fence",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task",
            "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",

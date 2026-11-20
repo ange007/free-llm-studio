@@ -88,7 +88,7 @@ def log_dry_acts(folder, snapshot, prev, memory, say=print):
     for plan in fresh:
         _fs.append_jsonl(os.path.join(folder, _shadow.SHADOW_FILE), {"plan": plan, "dry": True, "at": snapshot["at"], "build": snapshot["build"]}, keep=_shadow.KEEP_ROWS)
         say("dry: would %s %s" % (plan["kind"], plan["key"][:80]))
-    _compare.track(folder, snapshot, prev, fresh, memory, say)           # did the live path do the same act (agree / disagree / live_only), a row each in shadow.jsonl
+    _compare.track_plans(folder, snapshot, prev, fresh, memory, say)           # did the live path do the same act (agree / disagree / live_only), a row each in shadow.jsonl
     return fresh
 
 
@@ -165,7 +165,7 @@ def run_unit_cli(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     folder = args[args.index("--folder") + 1] if "--folder" in args else os.environ.get("RIG_STATE_DIR", _publish.STATE_DIR)
     if "--summary" in args:
-        print(_compare.report(folder, int(args[args.index("--days") + 1]) if "--days" in args else 7))
+        print(_compare.report_days(folder, int(args[args.index("--days") + 1]) if "--days" in args else 7))
         return 0
     if "--once" in args:
         snapshot = build_once(_inputs.host_env(), folder, {"rules": rules_sha()})
