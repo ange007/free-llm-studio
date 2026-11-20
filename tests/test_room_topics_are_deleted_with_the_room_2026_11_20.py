@@ -313,3 +313,27 @@ def test_a_queued_topic_that_a_live_room_speaks_in_is_forgotten_not_deleted(worl
     monkeypatch.setattr(world.gc._registry, "grave_drop", lambda chat, thread, snap=None: graves.pop("%s:%s" % (chat, thread), None))
     world.gc.gc_sweep()
     assert world.tg.calls == [] and "%s:14" % CHAT not in graves
+
+
+# ------------------------------------------------------------------------------------------------ topics left bound to no conversation
+def test_a_rig_topic_bound_to_no_conversation_goes_after_the_grace_and_not_before(world, monkeypatch):
+    world.bind(11, "")
+    world.bind(12, "", prev_conversation_id=LIVE)                     # its previous room is alive: not an orphan
+    world.bind(13, "", named="")                                      # not the rig's
+    assert world.gc.gc_sweep()["deleted"] == 0 and world.tg.calls == [], "first sight: nothing yet"
+    first = world.gc._GC_IDLE["%s:11" % CHAT]
+    monkeypatch.setattr(world.gc.time, "time", lambda: first + world.gc.GC_IDLE_GRACE + 1)
+    done = world.gc.gc_sweep()
+    assert world.tg.calls == [("deleteForumTopic", CHAT, 11)] and done["deleted"] == 1
+
+
+def test_an_idle_topic_a_live_task_still_uses_is_not_deleted(world, monkeypatch):
+    world.live = [LIVE, TASKMATE]
+    world.tasks[TASKMATE] = "t-shared"
+    world.registry["t-shared"] = {"chat": CHAT, "thread": 11, "aliases": []}
+    world.bind(11, "")
+    world.gc.gc_sweep()
+    first = world.gc._GC_IDLE.get("%s:11" % CHAT, 0)
+    monkeypatch.setattr(world.gc.time, "time", lambda: first + world.gc.GC_IDLE_GRACE + 1)
+    world.gc.gc_sweep()
+    assert world.tg.calls == []

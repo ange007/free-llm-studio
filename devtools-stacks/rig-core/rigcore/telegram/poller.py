@@ -145,6 +145,16 @@ def announce_orphans():
     if now < _ORPHAN_DUE[0]:
         return
     _ORPHAN_DUE[0] = now + _config.ORPHAN_EVERY
+    # The topics of rooms the rig deleted (room-gc) or that were deleted earlier: FIRST on the tick (the passes below can take minutes), bounded per pass, its own gap (`topicgc.gc_tick`).
+    try:
+        _topicgc.gc_tick()
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("topic-gc: pass failed: %s" % str(e)[:100])
+    # The icon of each room's topic follows the room's state: only when it changes, bounded per pass (`topicicons.icon_tick`).
+    try:
+        _topicicons.icon_tick()
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("topic-icons: pass failed: %s" % str(e)[:100])
     # The same tick: the sweep is rare, and a walk over the bindings is cheap.
     try:
         _ask.ask_deadlines()
@@ -170,16 +180,6 @@ def announce_orphans():
         _stall.reviewer_watch()
     except Exception as e:                                        # noqa: BLE001
         _common.log("рев'ю нагляд:", "прохід не вийшов: %s" % str(e)[:100])
-    # The topics of rooms the rig deleted (room-gc) or that were deleted earlier: bounded per pass, its own gap (`topicgc.gc_tick`).
-    try:
-        _topicgc.gc_tick()
-    except Exception as e:                                        # noqa: BLE001
-        _common.log("topic-gc: pass failed: %s" % str(e)[:100])
-    # The icon of each room's topic follows the room's state: only when it changes, bounded per pass (`topicicons.icon_tick`).
-    try:
-        _topicicons.icon_tick()
-    except Exception as e:                                        # noqa: BLE001
-        _common.log("topic-icons: pass failed: %s" % str(e)[:100])
     # The chats are taken where the rest of the bridge takes them: the env list plus those bound through /pair.
     # In this deployment the env one is empty, so a check against ALLOWED silently disabled the whole announcement.
     chats = _notify.allowed_chats() or set()

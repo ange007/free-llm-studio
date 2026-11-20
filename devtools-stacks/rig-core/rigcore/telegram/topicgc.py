@@ -41,7 +41,9 @@ WHY = "room-gc"
 GENERAL = 1                                    # a forum's General topic id
 
 _GC_DUE = [0.0]
-_GC_FAILED = {}                                   # binding key -> when it could be neither deleted nor closed
+_GC_IDLE = {}                                  # binding key -> when a binding with no conversation was first seen
+GC_IDLE_GRACE = 600                            # seconds such a binding stands before its topic goes: a topic is made a moment before it is bound
+_GC_FAILED = {}                                # binding key -> when it could be neither deleted nor closed
 
 
 def gc_log_path():
@@ -106,18 +108,21 @@ def live_pairs(live_ids, registry):
 
 def gc_orphans(live_ids, live, keep):
     """`[(binding key, chat, thread, cid)]`: the bindings of topics the rig made for a room the canvas no longer lists (`live_ids`, normalised ids),
-    leaving out what is `live` (a live room's topics) or in `keep` (never touched) and a topic that failed lately."""
+    and the topics bound to no conversation that stood `GC_IDLE_GRACE` seconds, leaving out what is `live` (a live room's topics) or in `keep` (never touched) and a topic that failed lately."""
     now, out = time.time(), []
     for key, binding in _records.binding_rows():
         chat, thread = _text.split_bkey(key)
         cid = str((binding or {}).get("conversation_id") or "")
         pair = _pair_of({"chat": chat, "thread": thread})
-        if not cid or not pair or pair[1] == GENERAL or str(chat).lstrip("-") == str(chat):
-            continue                                             # no room, no topic, General, or a private chat
+        if not pair or pair[1] == GENERAL or str(chat).lstrip("-") == str(chat):
+            continue                                             # no topic, General, or a private chat
         if not (binding or {}).get("topic_name"):
             continue                                             # not made by the rig: a person's own topic bound by hand
-        if pair in keep or pair in live or _gc_norm(cid) in live_ids:
+        if pair in keep or pair in live or (cid and _gc_norm(cid) in live_ids):
             continue
+        if not cid:                                              # a topic of the rig's own bound to no conversation (what was left when its room went)
+            if _gc_norm((binding or {}).get("prev_conversation_id")) in live_ids or now - _GC_IDLE.setdefault(key, now) < GC_IDLE_GRACE:
+                continue
         if now - _GC_FAILED.get(key, 0) < GC_RETRY_GAP:
             continue
         out.append((key, pair[0], pair[1], cid))
@@ -205,7 +210,7 @@ def gc_sweep(limit=GC_PASS_LIMIT, now=None):
         if acted >= limit or asked >= limit * 3:
             break
         asked += 1
-        if not canvas_says_gone(cid):
+        if cid and not canvas_says_gone(cid):
             continue
         result, answer = gc_remove_topic(chat, thread)
         if result == "limited":
