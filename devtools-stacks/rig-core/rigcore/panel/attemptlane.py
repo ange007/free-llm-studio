@@ -9,11 +9,13 @@ import os
 import rigcore.common.attempts as _attempts
 import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.gateway as _gateway
 import rigcore.lanes as _lanes
 import rigcore.review.independence as _ind
 from rigcore import _legacy_panel
+from rigcore import outcome as _outcome
 
 
 def first_rung_lane(task_path):
@@ -76,20 +78,71 @@ def final_lane(text, rows, tiers, index=None, guard=None, failed_families=()):
         rating = _ind.rating_of(head, index, fields=tuple(dict.fromkeys((category or "overall", "agentic", "overall"))))
         if rating is None or (floor is not None and rating < floor):
             continue
-        family = str(_ind.canonical(head, index) or head)
-        scored.append((family in set(failed_families or ()), -rating, _ind.AGENT_POOL.index(lane), lane, head))   # a tie goes to the earlier pool lane (strong before plan)
+        failed = sorted(_head_ids(head, index) & {str(f) for f in failed_families or () if f})
+        scored.append((bool(failed), -rating, _ind.AGENT_POOL.index(lane), lane, head, failed))   # a tie goes to the earlier pool lane (strong before plan)
     if not scored:
         return "", "no free agent lane's head clears the %s floor of the task's size (lane %s, %s)" % (
             category or "rating", size_lane, "%.1f" % floor if floor is not None else "no floor published")
-    failed, rating, _order, lane, head = sorted(scored)[0]
+    _failed, rating, _order, lane, head, failed = sorted(scored, key=lambda s: s[:5])[0]
     return lane, "%s: the strongest free lane over the %s floor %s of lane %s - %s, head %s rated %.1f%s" % (
         FINAL_WHY, category or "rating", "%.1f" % floor if floor is not None else "(none published)", size_lane, lane, head, -rating,
-        " (its model failed the task before: no other lane clears the floor)" if failed else "")
+        " (its model %s failed the task before: no other lane clears the floor)" % failed[0] if failed else "")
+
+
+def _head_ids(head, index):
+    """The names a lane head is compared with a failed model family by: the family the gateway's own `served` table names it (`gateway.room_served_family`
+    asked of the head alone - the very table and rule a failed room's calls were named by, so both sides are one namespace), its rating-index identity
+    (`independence.canonical`) and that identity without the index (for a family written when no fresh table was there)."""
+    try:
+        served = _gateway.room_served_family({head: 1}) if head else ""
+    except Exception:                                              # noqa: BLE001 - no table: the spellings below still compare
+        served = ""
+    return {str(name) for name in (served, _ind.canonical(head, index), _ind.canonical(head, None), head) if name}
+
+
+def room_failed_task(row, empty=False):
+    """True when an ended room of the task FAILED it, so the model that served its calls is no candidate for the task's final room: it left nothing
+    (`empty`: `editsig`'s count of this version, or `attempts.dead_end`), the rig cut it short (`attempts.cut_short`: the step limit or the calls
+    ceiling), or its outcome is a bad attempt (`outcome.attempt_ended_badly`: partial / blocked / wrong-task, or a done over a red or unmeasured run),
+    judged on the head its own runs measured. Not a failure of the model: a merged room, one the operator stopped, an end judged infrastructure's
+    (`ladder.STEPS_OUT_SKIPPED`), and a room its own review approved (it has a result, as `ladder.steps_out_credit` reads it)."""
+    row = row or {}
+    if _mergetruth.is_merged(row) or row.get("operator_stopped") or row.get(_legacy_panel._ladder.STEPS_OUT_SKIPPED) or row.get("review_ok"):
+        return False
+    if empty or _attempts.dead_end(row) or _attempts.cut_short(row):
+        return True
+    head = str(row.get("check_head") or row.get("test_head") or "") or None
+    return bool(row.get("outcome") and _outcome.attempt_ended_badly(row, head=head))
+
+
+def task_failed_families(rooms, empties=(), family_of=None):
+    """`(families, unnamed)` of a task's rooms: every model family the rooms recorded as failed by the review-fix rotation or a stuck switch
+    (`model_failed_families`, own and history: `ladder.fold_history`), and the family that served most of the calls (`served_models`, named by
+    `gateway.room_served_family` or `family_of`) of every room that failed the task some other way (`room_failed_task`; `empties`: the cid8s
+    `editsig` counted as empty). `unnamed` counts the failed rooms whose record names no served model: they add nothing."""
+    family_of = family_of or _gateway.room_served_family
+    empty = {str(cid)[:8] for cid in empties or ()}
+    families, unnamed = set(), 0
+    for row in rooms or []:
+        families.update(f for f in _legacy_panel._ladder.fold_history(row).get("model_failed_families") or [] if f)
+        if not room_failed_task(row, empty=str(row.get("_cid") or "")[:8] in empty):
+            continue
+        served = row.get("served_models") if isinstance(row.get("served_models"), dict) else {}
+        try:
+            family = str(family_of(served) or "") if served else ""
+        except Exception:                                          # noqa: BLE001 - an unreadable snapshot names no model: the room adds nothing
+            family = ""
+        if family:
+            families.add(family)
+        else:
+            unnamed += 1
+    return families, unnamed
 
 
 def final_attempt_lane(project, task, text):
     """`(lane, why)` when the task's one final attempt is due (`parked.final_due`), else ("", ""). No lane over the floor is recorded at once
-    (`parked.note_final` with no lane), so the next reading of the task is the owner's card that says so, and the room is not opened."""
+    (`parked.note_final` with no lane), so the next reading of the task is the owner's card that says so, and the room is not opened.
+    The models the task's rooms failed on (`task_failed_families`) are taken last."""
     folder, root = _legacy_panel.SNAP_DIR, _legacy_panel.PROJECTS_ROOT
     rows = _parked.load_rows(folder)
     if not _parked.final_due(rows, folder, root, project, task):
@@ -97,10 +150,11 @@ def final_attempt_lane(project, task, text):
     tiers = _gateway.litellm_tiers(_legacy_panel.LITELLM, _legacy_panel.litellm_key())
     if not tiers:
         return "", ""                                              # the gateway cannot be read: nothing is decided now
-    failed = set()
-    for row in _parked.task_rooms(rows, project, task):
-        failed.update(_legacy_panel._ladder.fold_history(row).get("model_failed_families") or [])
+    entry = _editsig.read_sig_store(folder, _editsig.SIGS_FILE).get(_editsig.sig_key(project, task))
+    failed, unnamed = task_failed_families(_parked.task_rooms(rows, project, task), [e.get("cid") for e in _editsig.empties_of(entry)])
     lane, why = final_lane(text, rows, tiers, failed_families=failed)
+    if unnamed:
+        why += "; %d failed room(s) name no served model" % unnamed
     if not lane:
         _parked.note_final(folder, project, task, _parked.task_version(folder, project, task), "", why)
     return lane, why

@@ -1,6 +1,9 @@
 ---
 id: rig-ladder-2026-11-19-the-final-attempt-skips-a-lane-whose-head-model-already-failed-the-task
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "attemptlane.task_failed_families: besides the rotation's model_failed_families, the family that served most calls (served_models via gateway.room_served_family) of every room that failed the task - empty (editsig or attempts.dead_end), cut short (steps_out / ceiling_cut), or a bad attempt by outcome.attempt_ended_badly (blocked, partial, wrong-task, done over a red/unmeasured run or with an unbacked quote) - is taken last by final_lane. Not counted: merged, operator-stopped, infra end (steps_out_skipped), review-approved rooms. A head is matched by the family the gateway's own served table names it (the table that names a room's served model), its index identity and its index-free identity (_head_ids); merged means mergetruth.is_merged. The suffix names the failed model; failed rooms with no served_models are counted in the why. tests/test_final_attempt_avoids_failed_model.py: 14 tests (one with the real canonical and room_served_family over a two-provider table), red on the base except the unchanged-behaviour cases; with the neighbours 96 passed on CT 109. Independent review (Opus): its two findings (namespace, merged_git) are fixed."
 source: review
 severity: moderate
 evidence:
