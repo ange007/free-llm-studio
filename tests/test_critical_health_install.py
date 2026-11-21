@@ -4,6 +4,7 @@ The 'from' md5 of each file is the live file's (measured 2026-10-05 on serv1, 10
 committed with the script. Live files are stood in for under a tmp `--root`; nothing here touches a host. The BASE comparison skips when the commit is not
 in this checkout (a slot loaded from a tar has no history).
 """
+import glob
 import hashlib
 import importlib.util
 import os
@@ -17,7 +18,13 @@ HOSTS = ("hypervisor", "gateway", "devtools")
 
 
 def _path(host):
-    return os.path.join(conftest.REPO_ROOT, "rig", "critical-notices-and-daily-health-%s.py" % host)
+    """The script is in rig/ until it is applied and archived under rig/applied/<month>/ (rig/applied/INDEX.tsv); either place is the script."""
+    name = "critical-notices-and-daily-health-%s.py" % host
+    live = os.path.join(conftest.REPO_ROOT, "rig", name)
+    if os.path.exists(live):
+        return live
+    found = sorted(glob.glob(os.path.join(conftest.REPO_ROOT, "rig", "applied", "*", name)))
+    return found[-1] if found else live
 
 
 def _module(host):
@@ -55,7 +62,8 @@ def _run(host, tmp_path, *args):
 
 def _as_committed_with_the_script(host, repo):
     """The file as the commit that added the script had it: a later change to the same file (a newer install) must not break this one."""
-    first = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", conftest.HISTORY_REF, "--", _path(host)],
+    first = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", conftest.HISTORY_REF, "--",
+                            "rig/" + os.path.basename(_path(host))],     # the script was added under rig/; archiving it later is a move, not its commit
                            cwd=conftest.REPO_ROOT, capture_output=True, text=True).stdout.strip()
     done = subprocess.run(["git", "show", "%s:%s" % (first, repo)], cwd=conftest.REPO_ROOT, capture_output=True) if first else None
     if done is None or done.returncode != 0:

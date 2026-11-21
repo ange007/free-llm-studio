@@ -7,6 +7,7 @@ are stood in for by `git show BASE:path` under a tmp `--root`; nothing here touc
 (`devtools-stacks/rig-core/install --ref <sha>` carries it).
 """
 import fcntl
+import glob
 import hashlib
 import importlib.util
 import os
@@ -19,7 +20,19 @@ import pytest
 import conftest
 
 NAMES = ("gateway", "devtools")
-SCRIPT = {n: os.path.join(conftest.REPO_ROOT, "rig", "the-dispatch-gate-reads-the-gateways-holds-%s.py" % n) for n in NAMES}
+
+
+def _script(name):
+    """In rig/ until it is applied and archived under rig/applied/<month>/ (rig/applied/INDEX.tsv); either place is the script."""
+    base = "the-dispatch-gate-reads-the-gateways-holds-%s.py" % name
+    live = os.path.join(conftest.REPO_ROOT, "rig", base)
+    if os.path.exists(live):
+        return live
+    found = sorted(glob.glob(os.path.join(conftest.REPO_ROOT, "rig", "applied", "*", base)))
+    return found[-1] if found else live
+
+
+SCRIPT = {n: _script(n) for n in NAMES}
 SLUG = {n: "dispatch-gate-holds-" + n for n in NAMES}
 
 
