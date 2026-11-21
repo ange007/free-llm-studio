@@ -1,6 +1,9 @@
 ---
 id: rig-merge-2026-11-21-finish-one-project-is-three-phases
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "_finish_one_project (252 lines) is cut along its own steps into _read_tree (the branch, the tree's state, the CR-only restore; 89 lines), _land_project (overlap, squash, answer; 91) and _record_and_remove (the record, the room's stop, the tree and branch; 88), with _finish_one_project (8 lines) joining them; they share the _Merge carrier, a phase answers None when the project's answer is given and the carrier when it goes on. The statements moved unchanged. tests/test_git_finish_branch_locked_2026_11_21.py gains the ast check that no function of the cut is above 100 lines (it failed before: _finish_one_project was 252) and its earlier cases stay green; one source-text test of the dependency refresh reads _record_and_remove. 42 test files naming the merge and the ratchets: 499 passed, 2 skipped (CT 109)."
 source: measurement
 severity: moderate
 depends_on: rig-merge-2026-11-21-git-finish-branch-locked-loop-body-is-its-own-function

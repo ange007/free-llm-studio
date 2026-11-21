@@ -758,14 +758,15 @@ class _Merge:
     def __init__(self, cid, branch, title, source, why, row_now, head_now, results, merged_projects, room_stopped):
         self.cid, self.branch, self.title, self.source, self.why = cid, branch, title, source, why
         self.row_now, self.head_now, self.results, self.merged_projects, self.room_stopped = row_now, head_now, results, merged_projects, room_stopped
+        self.root = self.canon = self.base_name = self.here = self.dirty = self.crdiff_ok = self.crdiff_cached_ok = self.crlf_note = None
+        self.bhead = self.final_sha = self.merge_files = self.old_target = self.short_sha = None
 
 
-def _finish_one_project(d, project):
-    """One project of the merge: the branch is looked for, the tree's state read, the owner's uncommitted work weighed, the task squashed onto the
-    base, the merge recorded, the room stopped and its tree and branch removed. Its answer is appended to `d.results` (a project that landed also
-    to `d.merged_projects`); a refusal stops here, the next project goes on."""
-    cid, branch, title, source, why = d.cid, d.branch, d.title, d.source, d.why
-    row_now, head_now, results, merged_projects, room_stopped = d.row_now, d.head_now, d.results, d.merged_projects, d.room_stopped
+def _read_tree(d, project):
+    """The first step of one project: the branch is looked for (a missing one is answered by `gone_branch_result`), the tree's state, its base and its
+    uncommitted work are read, and CR-only drift is restored. None when the project's answer is given (appended to `d.results`), else `d` with `root`,
+    `canon`, `base_name`, `here`, `dirty`, `crdiff_ok`, `crdiff_cached_ok` and `crlf_note` on it."""
+    cid, branch, row_now, results = d.cid, d.branch, d.row_now, d.results
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
     canon = _records.project_on_host(project)
     # The branch may be gone because it was merged earlier (then the base proves it) or because something removed it - a
@@ -847,6 +848,18 @@ def _finish_one_project(d, project):
             crlf_note = "лише реген. untracked-файли (CR-only)"
         if crlf_note:
             _common.log("merge:", "%s %s" % (project, crlf_note))
+    d.root, d.canon, d.base_name, d.here, d.dirty = root, canon, base_name, here, dirty
+    d.crdiff_ok, d.crdiff_cached_ok, d.crlf_note = crdiff_ok, crdiff_cached_ok, crlf_note
+    return d
+
+
+def _land_project(d, project):
+    """The second step of one project: the owner's own uncommitted work weighed against the branch's files (a real overlap refuses, named), the task
+    squashed onto the base (`_land_squash`) and the answer appended. None when the project did not land, else `d` with `bhead`, `final_sha`,
+    `merge_files`, `old_target` and `short_sha` on it."""
+    cid, branch, title, why, row_now, results, merged_projects = d.cid, d.branch, d.title, d.why, d.row_now, d.results, d.merged_projects
+    root, canon, base_name, here, dirty = d.root, d.canon, d.base_name, d.here, d.dirty
+    crdiff_ok, crdiff_cached_ok, crlf_note = d.crdiff_ok, d.crdiff_cached_ok, d.crlf_note
     # rig-bridge-writeup-2026-09-28: main-tree cleanliness is no longer a merge condition by
     # itself - only a file both the branch and the owner's own real, uncommitted work touch is.
     # `owner_merge_overlap` already asked this before we got here (`merge_allowed`); this re-asks
@@ -929,6 +942,15 @@ def _finish_one_project(d, project):
         detail_out = "%s (%s)" % (detail_out, landed["detail"])
     results.append((project, _code.MERGED, detail_out))
     merged_projects.add(project)
+    d.bhead, d.final_sha, d.merge_files, d.old_target, d.short_sha = bhead, final_sha, merge_files, old_target, short_sha
+    return d
+
+
+def _record_and_remove(d, project):
+    """The last step of one project: the merge recorded with the head that was merged, the room stopped before its tree goes, and the tree, the
+    branch and the claim removed (the checkout is really gone, or the owner hears it is not). `d.room_stopped` is written back."""
+    cid, branch, source, why, head_now, room_stopped = d.cid, d.branch, d.source, d.why, d.head_now, d.room_stopped
+    root, bhead, final_sha, merge_files, old_target, short_sha = d.root, d.bhead, d.final_sha, d.merge_files, d.old_target, d.short_sha
     # We record the head that was merged and master's commit — without them the next press has nothing to
     # tell "done" from "it did not work" by.
     def _save_merged(project=project, head_now=head_now, short_sha=short_sha, bhead=bhead, final_sha=final_sha, old_target=old_target):
@@ -1012,6 +1034,16 @@ def _finish_one_project(d, project):
         except Exception as e:                               # noqa: BLE001
             _common.log("merge:", "%s: дерево не перевірив - %s" % (project, str(e)[:100]))
     d.room_stopped = room_stopped
+
+
+def _finish_one_project(d, project):
+    """One project of the merge, in three steps (`_read_tree`, `_land_project`, `_record_and_remove`): each answers None when the project's
+    answer is already given, and the next project goes on."""
+    if _read_tree(d, project) is not d:
+        return
+    if _land_project(d, project) is not d:
+        return
+    _record_and_remove(d, project)
 
 
 def _git_finish_branch_locked(cid, projects, branch, title, source=""):

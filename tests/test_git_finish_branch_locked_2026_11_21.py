@@ -157,3 +157,9 @@ def test_the_loop_body_is_its_own_function_and_the_locked_merge_is_short():
     lines = _functions()
     assert "_finish_one_project" in lines
     assert lines["_git_finish_branch_locked"] <= 60, "it was 294 lines; the body of its project loop left it"
+
+
+def test_no_function_of_the_finish_cut_is_above_a_hundred_lines():
+    lines = _functions()
+    for name in ("_read_tree", "_land_project", "_record_and_remove", "_finish_one_project", "_git_finish_branch_locked"):
+        assert name in lines and lines[name] <= 100, (name, lines.get(name))
