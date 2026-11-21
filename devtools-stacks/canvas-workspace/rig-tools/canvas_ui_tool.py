@@ -816,6 +816,88 @@ def _apply_on_demand_sections() -> str:
     return "patched Skill.load - marked sections become pointers"
 
 
+# What serverkit itself gives one run (devtools-stacks/serverkit-mcp/server.py `_remote`): `timeout` 0 is 960 s, anything else is held to 60..1800 s,
+# and that budget covers the whole remote command, the wait for a test seat on the application host included. The room waits that long and a margin
+# for the ssh round trip and the trim; tests/test_an_mcp_run_waits_its_own_budget_2026_11_22.py keeps these numbers equal to serverkit's.
+MCP_RUN_DEFAULT_S = 960
+MCP_RUN_FLOOR_S = 60
+MCP_RUN_MAX_S = 1800
+MCP_RUN_MARGIN_S = 60
+
+
+def _mcp_run_wait(data, sdk_wait):
+    """Seconds a room waits for one call of an MCP tool that takes a `timeout` argument: the budget the server applies to `data["timeout"]` plus
+    `MCP_RUN_MARGIN_S`, never less than the SDK's own cut `sdk_wait`. serverkit's reading: an empty value is the default, anything else is
+    `int()` held to the floor and the cap ("0" and -5 are the floor); a value `int()` refuses (serverkit answers an error at once) waits the default."""
+    raw = data.get("timeout") if isinstance(data, dict) else None
+    budget = MCP_RUN_DEFAULT_S
+    if raw:
+        try:
+            budget = min(max(int(raw), MCP_RUN_FLOOR_S), MCP_RUN_MAX_S)
+        except (TypeError, ValueError):
+            budget = MCP_RUN_DEFAULT_S
+    return max(float(sdk_wait), float(budget + MCP_RUN_MARGIN_S))
+
+
+def _apply_mcp_run_wait() -> str:
+    """A room waits for a serverkit run as long as serverkit lets the run go on.
+
+    Measured on 192.168.1.232, 2026-11-08..22: 151 MCP calls in 50 of 196 rooms ended with "MCP tool '<name>' timed out after 300
+    seconds" (run_unit_spec 74, run_e2e 25, run_npm_script 23, run_suite 10, install_deps 8), several of them called with
+    `timeout: 900`. SDK 1.49.3 cuts every MCP call at `MCP_TOOL_TIMEOUT_SECONDS = 300` (openhands/sdk/mcp/tool.py), and the
+    transport's httpx read gives up at the same 300 s (`mcp.shared._httpx_utils.MCP_DEFAULT_SSE_READ_TIMEOUT`); neither is a
+    setting. serverkit runs the call for up to 960 s by default (1800 asked), a test seat on the application host is waited
+    for inside that, so the room got a generic timeout, sent the call again, and the first run went on holding a seat.
+
+    A tool whose input schema has a `timeout` property (serverkit's runners; another server's tool of that shape only gets the same longer upper
+    bound) gets, per call, `_mcp_run_wait` (a copy of its executor is called, so two
+    calls of one tool at once never share a wait); every other MCP tool keeps the SDK's 300 s. The read timeout is raised to the
+    longest wait, so it never ends a call first: the per-call cut stays the guard for a server that stops answering."""
+    try:
+        import copy
+
+        from openhands.sdk.mcp import tool as mcp_tool
+        from mcp.shared import _httpx_utils as httpx_utils
+    except Exception as error:  # noqa: BLE001
+        return "openhands.sdk.mcp.tool not importable (%s) - left unpatched" % error
+    executor_cls, definition_cls = getattr(mcp_tool, "MCPToolExecutor", None), getattr(mcp_tool, "MCPToolDefinition", None)
+    if executor_cls is None or definition_cls is None or not hasattr(httpx_utils, "MCP_DEFAULT_SSE_READ_TIMEOUT"):
+        return "MCPToolExecutor, MCPToolDefinition or MCP_DEFAULT_SSE_READ_TIMEOUT missing - left unpatched"
+    if getattr(executor_cls, "_rig_run_wait", False):
+        return "already applied"
+
+    create = definition_cls.create.__func__
+    call = executor_cls.__call__
+
+    def create_with_run_wait(cls, *args, **kwargs):
+        made = create(cls, *args, **kwargs)                       # the SDK calls create(mcp_tool=..., mcp_client=...): every argument goes through as given
+        spec = kwargs.get("mcp_tool", args[0] if args else None)
+        try:
+            schema = getattr(spec, "inputSchema", None) or {}
+            if "timeout" in (schema.get("properties") or {}):
+                for definition in made:
+                    definition.executor._rig_takes_timeout = True
+        except Exception:  # noqa: BLE001 - fail open: the SDK's own cut
+            _logger.debug("[rig] mcp run wait: %s keeps the SDK cut", getattr(spec, "name", "?"))
+        return made
+
+    def call_with_run_wait(self, *args, **kwargs):
+        if not getattr(self, "_rig_takes_timeout", False):
+            return call(self, *args, **kwargs)
+        action = args[0] if args else kwargs.get("action")
+        timed = copy.copy(self)
+        timed.timeout = _mcp_run_wait(getattr(action, "data", None), self.timeout)
+        return call(timed, *args, **kwargs)
+
+    definition_cls.create = classmethod(create_with_run_wait)
+    executor_cls.__call__ = call_with_run_wait
+    executor_cls._rig_run_wait = True
+    httpx_utils.MCP_DEFAULT_SSE_READ_TIMEOUT = max(float(httpx_utils.MCP_DEFAULT_SSE_READ_TIMEOUT),
+                                                   float(MCP_RUN_MAX_S + MCP_RUN_MARGIN_S))
+    return "patched MCPToolExecutor.__call__ - a tool with a timeout argument waits its run budget (read timeout %ds)" \
+        % int(httpx_utils.MCP_DEFAULT_SSE_READ_TIMEOUT)
+
+
 SHIMS_FILE = os.environ.get("RIG_SHIMS_FILE") or os.path.join(os.path.expanduser("~"), ".openhands", "rig-shims.json")
 _shims = {}
 _shims_started = time.time()
@@ -875,6 +957,7 @@ _run_shim("condenser_digest", "condenser digest", _apply_condenser_digest)
 _run_shim("model_info_cipher", "model-info cipher", _apply_model_info_cipher)
 _run_shim("subagent_profile_cipher", "sub-agent profile cipher", _apply_subagent_profile_cipher)
 _run_shim("task_tracker_pending_status", "task_tracker pending status", _apply_task_tracker_pending_status)
+_run_shim("mcp_run_wait", "mcp run wait", _apply_mcp_run_wait)
 
 
 def _apply_room_system_prompt() -> str:

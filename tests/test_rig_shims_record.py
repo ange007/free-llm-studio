@@ -54,7 +54,7 @@ def test_an_unwritable_file_never_stops_the_server(monkeypatch, tmp_path):
 
 
 def test_every_shim_the_module_runs_is_listed_under_its_own_name():
-    """A new `_apply_*` that is called without `_run_shim` would leave no record: ten run today, each through the helper."""
+    """A new `_apply_*` that is called without `_run_shim` would leave no record: eleven run today, each through the helper."""
     with open(TOOL, encoding="utf-8") as handle:
         text = handle.read()
-    assert text.count("\n_run_shim(") == 10
+    assert text.count("\n_run_shim(") == 11
