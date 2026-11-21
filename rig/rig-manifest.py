@@ -262,7 +262,6 @@ LITELLM_TOOLS = [
 LITELLM_LEFT = [
     ("rig-health, chain-audit", "they audit the gateway's own policy - duplicate routes, unmeasured links, a paid model leading a free tier. That is core's subject even though the name says rig"),
     ("oh-model-bench", "two divergent copies of this file exist in the tree, here and under `canvas-workspace`. The canvas copy travels because the canvas is what runs it; this one is left for the divergence to be resolved first"),
-    ("rig-inventory-local", "byte-identical to `host-scripts/rig-inventory-local`, which travels. One copy, not two"),
     ("llm-agent", "zero bytes in the mirror. Nothing to travel, and the same truncation class `make-core.sh`'s empty-file guard was written for"),
 ]
 

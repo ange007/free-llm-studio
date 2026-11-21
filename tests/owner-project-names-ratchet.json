@@ -252,11 +252,6 @@
   "components/": 2,
   "libs/": 5
  },
- "devtools-stacks/host-scripts/shared-perms-guard": {
-  "kontrl": 1,
-  "libs/": 1,
-  "vicus": 1
- },
  "devtools-stacks/host-scripts/site-watch": {
   "kontrl": 1,
   "vicus": 2

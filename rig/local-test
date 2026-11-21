@@ -41,7 +41,13 @@ ctl() { systemctl --user "$@"; }
 
 cache=${RIG_LOCAL_CACHE:-$HOME/.cache/rig-local-test}; export RIG_LOCAL_CACHE=$cache
 mkdir -p "$cache"/{slots,tmp,bases,run}
-host=${RIG_HOST:-root@192.168.1.152}; ssh=${RIG_SHIP_SSH:-ssh}
+# The hypervisor: RIG_HOST (root@<addr>) wins; otherwise [hosts.hypervisor] address in rig/mcp/hosts.toml (the rig's host map, one place). No default address here.
+if [ -n "${RIG_HOST:-}" ]; then host=$RIG_HOST; else
+  hv_addr=$(sed -n '/^\[hosts\.hypervisor\]/,/^\[/s/^address *= *"\([^"]*\)".*/\1/p' "$here/mcp/hosts.toml" 2>/dev/null | head -1)
+  [ -n "$hv_addr" ] || { echo "REFUSED ($(basename "$0")): no hypervisor address - set RIG_HOST=root@<address> or [hosts.hypervisor] address in rig/mcp/hosts.toml"; exit 2; }
+  host=root@$hv_addr
+fi
+ssh=${RIG_SHIP_SSH:-ssh}
 
 # ---- one local run at a time
 exec 9>"$cache/lock"

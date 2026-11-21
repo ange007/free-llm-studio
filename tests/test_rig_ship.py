@@ -6,6 +6,7 @@ Pure functions only - no host, no git, no ssh. The script is loaded by path (it 
 import importlib.machinery
 import importlib.util
 import os
+import types
 
 import conftest
 
@@ -263,7 +264,10 @@ def test_parse_name_status_reads_the_nul_separated_form():
 
 
 def test_dedupe_keeps_one_write_for_identical_copies_and_conflicts_flags_different_ones():
-    p = rs.build_plan([("M", DS + "host-scripts/rig-inventory-local"), ("M", DS + "litellm/rig-inventory-local")])
+    # two repo paths that write the same three live files (no such pair is left in the tree: tests/test_no_identical_copies.py)
+    items = [rs.Item(DS + path, "M", host, "/usr/local/bin/twin", "write")
+             for path in ("host-scripts/twin", "litellm/twin") for host in ("104", "105", "109")]
+    p = types.SimpleNamespace(items=items)
     assert len(p.items) == 6 and len(rs.dedupe(p.items)) == 3
     same = rs.conflicts(p.items, lambda path: "x")
     assert same == []

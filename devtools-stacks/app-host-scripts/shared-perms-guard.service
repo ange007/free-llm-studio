@@ -1,8 +1,0 @@
-[Unit]
-Description=Keep shared project files readable by the app containers
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/shared-perms-guard
-Nice=10
-IOSchedulingClass=idle

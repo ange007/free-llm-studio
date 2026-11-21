@@ -168,8 +168,24 @@ from collections import namedtuple
 # by that folder). The same setting and default as rigconf's `bridge_stack()` (this file runs isolated, so it cannot import it; tests/test_rig_rename_bridge_2026_10_26.py
 # holds the two equal). `rig/rig-rename-bridge repo --apply` rewrites the default in the window's commit.
 BRIDGE_STACK = os.environ.get("BRIDGE_STACK") or "studio-bridge"
-HV_ADDR = os.environ.get("RIG_SHIP_HV", "192.168.1.152")
-APP_ADDR = os.environ.get("RIG_SHIP_APPHOST", "192.168.1.247")
+HOSTS_TOML = os.path.join(os.path.dirname(os.path.realpath(__file__)), "mcp", "hosts.toml")
+
+
+def host_address(env_name, section, toml_path=HOSTS_TOML):
+    """A host's address: the environment variable, else `[hosts.<section>] address` of rig/mcp/hosts.toml (the rig's host map: one place, no
+    address in this file), else "" (main refuses with the fix; a module import never fails on it)."""
+    if os.environ.get(env_name):
+        return os.environ[env_name]
+    try:
+        import tomllib
+        with open(toml_path, "rb") as fh:
+            return str(tomllib.load(fh)["hosts"][section]["address"])
+    except (OSError, KeyError, ImportError, ValueError):
+        return ""
+
+
+HV_ADDR = host_address("RIG_SHIP_HV", "hypervisor")
+APP_ADDR = host_address("RIG_SHIP_APPHOST", "apphost")
 HOST_ORDER = ("serv1", "105", "104", "109")           # the order a ship touches them; 109 (rigcore) last
 HOSTS = {
     "serv1": {"addr": HV_ADDR, "ct": None, "label": "hypervisor serv1"},
@@ -255,7 +271,7 @@ TARGET_LISTS = {
             rig-backup.timer rig-inventory-local rig-stale-holds rigconf.py""",
         "105": """envfile.py mega-revert-watch rig-failed-units rig-backup rig-backup-offsite-watch.service rig-backup-offsite-watch.timer
             rig-backup-verify.service rig-backup-verify.timer rig-backup.service rig-backup.timer
-            rig-inventory-local rig-tree-skeletons rigconf.py shared-perms-guard
+            rig-inventory-local rig-tree-skeletons rigconf.py
             rig-nightly-carry rig-nightly-carry.service rig-nightly-carry.timer""",
     },
     "systemd": {
@@ -293,7 +309,7 @@ TARGET_LISTS = {
     },
     "litellm": {
         "serv1": "rig-notify",
-        "109": "identity.py key_slots.py provider_map.py spend_window.py rig-inventory-local rig-notify",
+        "109": "identity.py key_slots.py provider_map.py spend_window.py rig-notify",
         "104": """bench-key-migrate budget_gate.py call_meter.py callers.py caller_classes.py capability_carry.py catalogue_stamp.py chain-audit identity-shadow chain_deadline.py cooldown_bound.py copilot-signin
             copilot_quota.py free_tier.py gateway_store.py key_health.py lane_demand.py lane_policy.py lane_roles.py lane_served.py
             day_window.py lane_wait.py lane_chain.py room_gate.py room_sticky.py room_start.py reader_bar.py room_switches.py session_header.py last-chance-scrub last-chance-scrub.service last_chance.py
@@ -308,10 +324,9 @@ TARGET_LISTS = {
             openrouter-tools-declared plan_gate.py plan_limits.py policy-drift pool_limits.py provider-apply provider-audit
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
             quota-replan.service quota-watch quota_gate.py quota_rows.py quota_state.py
-            cache_share.py identity.py key_slots.py listing_price.py rating_match.py spend_window.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
+            cache_share.py identity.py key_slots.py listing_price.py rating_match.py spend_window.py rig-api rig-health rig-notify rig-notify@.service rig-run
             rig-unit-failed param_refusal.py rig_hookstate.py stream_deadline.py stream_stall.py strip_thinking.py task-analysis task_analysis.py tool_probe.py workstation-key
             task-assessment-http task-assessment-http.service task_assessment_http.py task_capabilities.py paid_variant_gate.py""",
-        "105": "rig-inventory-local",
     },
     "app-host-scripts": {
         "109": "rig-test-env sk-run-base.sh slotenv.py",
@@ -321,8 +336,8 @@ TARGET_LISTS = {
             projlib.py projaccess.py projbackup.py rig-projects-backup.service rig-projects-backup.timer
             projstore.py projjobs.py projwebdav.py rig-projsync.service rig-projsync.timer
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
-            rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
-            shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
+            rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard
+            sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
             rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py packnode.py pwselect.py packsandbox.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
             sk-worktree sk_wsprep.py slotenv.py sk_semgrep.py rig-semgrep-rules.yaml rig-semgrep-install
@@ -681,6 +696,14 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/projectsource.py"] = Res("files", [
 # manifest, a new file of its own beside the hand-shipped app-host.toml, so a ship lays it (design 2026-10-25 project sources and sync, 3.5).
 EXACT[ROOT_PREFIX + "rig-backup.d/projects-secrets.toml"] = Res("files", [Target("105", "/etc/rig-backup.d/projects-secrets.toml", "write")], (), "")
 EXACT[ROOT_PREFIX + "rig-backup.d/panel.toml"] = Res("files", [Target("109", "/etc/rig-backup.d/panel.toml", "write")], (), "")   # the panel's secrets list: shipped like projects-secrets.toml (owner 2026-10-25: no hand step)
+# Byte-identical copies deleted 2026-11-21 (tests/test_no_identical_copies.py): each has one source that is still shipped to the same hosts, so
+# the deletion is a skip, not a "deleted live file" refusal. (path under devtools-stacks/ -> the file that stays)
+for _gone, _kept in (
+        ("litellm/rig-inventory-local", "host-scripts/rig-inventory-local"),
+        ("host-scripts/shared-perms-guard", "app-host-scripts/shared-perms-guard"),
+        ("app-host-scripts/shared-perms-guard.service", "systemd/shared-perms-guard.service"),
+        ("app-host-scripts/shared-perms-guard.timer", "systemd/shared-perms-guard.timer")):
+    EXACT[ROOT_PREFIX + _gone] = Res("skip", [], (), "a byte-identical copy deleted 2026-11-21; the one source is %s%s" % (ROOT_PREFIX, _kept))
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
@@ -2146,6 +2169,10 @@ def main(argv):
     SKIP_KEY_REFRESH = bool(args.no_key_refresh)
     if os.name == "nt" or sys.platform in ("win32", "cygwin", "msys"):
         say("rig-ship: run it inside WSL (MSYS/Git Bash rewrites /usr/local/... paths in ssh arguments).")
+        return 4
+    missing = [name for name, addr in (("hypervisor (RIG_SHIP_HV, [hosts.hypervisor])", HV_ADDR), ("app host (RIG_SHIP_APPHOST, [hosts.apphost])", APP_ADDR)) if not addr]
+    if missing:
+        say("rig-ship: no address for the %s: set the environment variable or the address in rig/mcp/hosts.toml (%s)." % (" and the ".join(missing), HOSTS_TOML))
         return 4
     try:
         return run_mode(args)

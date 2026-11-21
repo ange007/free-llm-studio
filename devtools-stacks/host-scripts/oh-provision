@@ -245,13 +245,12 @@ done
 
 step "4. skills, subagents, the canvas policy"
 act "directories" mkdir -p /root/.openhands /root/.openhands-canvas /root/canvas-workspace
-[ -d "$MIRROR/openhands/skills" ] && act "legacy skills" copy_dir \
-  "$MIRROR/openhands/skills" /root/.openhands-canvas/skills
-# the canvas tree is the one GUI conversations read; if the mirror predates it, fall back to the legacy copy
+# One skills tree: openhands-canvas/skills is the one GUI conversations read. The legacy devtools-stacks/openhands/skills copy (byte-identical
+# twins, written back by stacks-backup) was deleted 2026-11-21; a mirror older than that still carries it and is copied from as before.
 if [ -d "$MIRROR/openhands-canvas/skills" ]; then
   act "canvas skills" copy_dir "$MIRROR/openhands-canvas/skills" /root/.openhands-canvas/skills
-else
-  echo "  [note] no canvas skills in the mirror — copying the legacy set"
+elif [ -d "$MIRROR/openhands/skills" ]; then
+  echo "  [note] no canvas skills in the mirror - copying the pre-2026-11-21 legacy set"
   act "canvas skills (from legacy)" copy_dir "$MIRROR/openhands/skills" /root/.openhands-canvas/skills
 fi
 [ -d "$MIRROR/oh-subagents" ] && act "subagents" copy_dir \

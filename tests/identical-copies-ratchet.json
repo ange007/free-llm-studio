@@ -1,0 +1,4 @@
+{
+  "max": 0,
+  "why": "surplus byte-identical tracked copies outside tests/fixtures and the allowlist in tests/test_no_identical_copies.py; 87 groups on 2026-11-21 before the legacy openhands/skills tree and four host copies went. Lower it when a copy goes, never raise it."
+}

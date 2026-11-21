@@ -1516,8 +1516,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   unless its live copy already holds the change: a stack file of a `docker compose` stack on CT 109 (studio-bridge, agent-canvas, proxy,
   searxng, ntfy, playwright-mcp) whose `/opt/stacks/<stack>/<file>` md5 equals the blob, and `host-scripts/rig.conf` when every KEY=value line
   the commit adds or changes is in `/etc/rig.conf` on every host, are settled as `already live` (a `skip` line of the plan, read-only checks;
-  2026-10-26). A stale or unread copy still refuses the ship, with the reason. The legacy `openhands/skills/` is a skip: its live twin is
-  `openhands-canvas/skills/`, which oh-provision lays over it. `systemd/openhands-serve.service` (the retired server's unit, disabled) is a plain
+  2026-10-26). A stale or unread copy still refuses the ship, with the reason. The legacy `openhands/skills/` is deleted (2026-11-21; its rig-ship row stays a skip for old commits): its live twin is
+  `openhands-canvas/skills/`, the one source. The other byte-identical copies went the same way (`litellm/rig-inventory-local`, `host-scripts/shared-perms-guard`,
+  `app-host-scripts/shared-perms-guard.service|.timer`: skip rows in rig-ship, the kept file ships to the same hosts) and `tests/test_no_identical_copies.py` holds
+  the rest to a count that may only fall. `systemd/openhands-serve.service` (the retired server's unit, disabled) is a plain
   write to CT 109.
 
 ### Client tools are versioned by name

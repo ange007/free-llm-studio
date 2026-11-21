@@ -47,12 +47,10 @@ documented contract between the two repositories, or is cut in two.
 * `devtools-stacks/litellm/model-score` - rig: 192\.168\.1\., agent-canvas, openhands; core: NVIDIA_NIM_API_KEY, OPENROUTER_API_KEY, litellm
 * `devtools-stacks/litellm/oh-model-bench` - rig: /mnt/mega, 192\.168\.1\., agent-canvas; core: :4000, litellm
 * `devtools-stacks/litellm/providers.yaml` - rig: openhands; core: litellm, min_quality, model-catalog
-* `devtools-stacks/litellm/rig-inventory-local` - rig: /mnt/mega; core: litellm
 * `devtools-stacks/oh-subagents/test_runner.md` - rig: serverkit; core: litellm
 * `devtools-stacks/studio-bridge/compose.yaml` - rig: agent-canvas, canvas-, studio-bridge; core: litellm
 * `devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md` - rig: 192\.168\.1\., LXC, agent-canvas; core: :4000, litellm
 * `devtools-stacks/openhands/oh-subagents/test_runner.md` - rig: serverkit; core: litellm
-* `devtools-stacks/openhands/skills/self-infrastructure/SKILL.md` - rig: 192\.168\.1\., LXC, agent-canvas; core: :4000, litellm
 * `devtools-stacks/systemd/review-server.service` - rig: /mnt/mega, 192\.168\.1\., localhost:8000; core: :4000, litellm
 * `docs/TASKS/rig-model-02-agents-on-plan-lane.md` - rig: canvas-; core: litellm, min_quality
 * `docs/TASKS/rig-model-04-more-free-capacity.md` - rig: telegram; core: /v1/messages, litellm, model-catalog
@@ -123,8 +121,6 @@ documented contract between the two repositories, or is cut in two.
 * `devtools-stacks/openhands/oh-subagents/code_reviewer.md`
 * `devtools-stacks/openhands/oh-subagents/planner.md`
 * `devtools-stacks/openhands/oh-subagents/web_researcher.md`
-* `devtools-stacks/openhands/skills/model-tiering/SKILL.md`
-* `devtools-stacks/openhands/skills/side-calls/SKILL.md`
 * `devtools-stacks/systemd/litellm-unpin.service`
 * `devtools-stacks/systemd/litellm-usage-push.service`
 * `devtools-stacks/systemd/litellm-usage-push.timer`
@@ -219,18 +215,6 @@ documented contract between the two repositories, or is cut in two.
 * `devtools-stacks/openhands-canvas/skills/ws-plans/SKILL.md`
 * `devtools-stacks/openhands-canvas/skills/ws-sites/SKILL.md`
 * `devtools-stacks/openhands-canvas/skills/ws-tests/SKILL.md`
-* `devtools-stacks/openhands/skills/01-workspace.md`
-* `devtools-stacks/openhands/skills/automations-here/SKILL.md`
-* `devtools-stacks/openhands/skills/cross-project-work/SKILL.md`
-* `devtools-stacks/openhands/skills/project-selection/SKILL.md`
-* `devtools-stacks/openhands/skills/safe-code-changes/SKILL.md`
-* `devtools-stacks/openhands/skills/serverkit-testing/SKILL.md`
-* `devtools-stacks/openhands/skills/tool-habits/SKILL.md`
-* `devtools-stacks/openhands/skills/ws-grounding/SKILL.md`
-* `devtools-stacks/openhands/skills/ws-output/SKILL.md`
-* `devtools-stacks/openhands/skills/ws-plans/SKILL.md`
-* `devtools-stacks/openhands/skills/ws-sites/SKILL.md`
-* `devtools-stacks/openhands/skills/ws-tests/SKILL.md`
 * `devtools-stacks/proxy/dynamic.yml`
 * `devtools-stacks/searxng/compose.yaml`
 * `devtools-stacks/serverkit-mcp/compose.yaml`

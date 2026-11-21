@@ -39,13 +39,12 @@
 "devtools-stacks/litellm/rig-unit-failed": 3,
 "devtools-stacks/local-model/ollama-floor": 3,
 "devtools-stacks/openhands-canvas/skills/compress/scripts/compress.py": 4,
-"devtools-stacks/openhands/skills/compress/scripts/compress.py": 4,
 "devtools-stacks/rig-core/_movelib.py": 6,
 "devtools-stacks/rig-core/install": 1,
 "devtools-stacks/rig-core/pkginstall.py": 3,
 "rig/mcp/rig_ops.py": 2
 },
-"total": 152,
+"total": 148,
 "why": {
 "core/lib/pkginstall.py": "the same installer, the core's copy of it (read-only here)",
 "core/litellm/copilot-signin": "a core file (the pinned copy, read-only here), after free-llm-core-2026-11-10-the-core-tools-write-through-filestore: its two token files are LiteLLM's own format and its poll.log is an append-only line log with no secret in it; the state file and both whole-run locks go through filestore now",
@@ -86,7 +85,6 @@
 "devtools-stacks/litellm/rig-unit-failed": "a notifier: it must still speak when the shared libraries are missing or broken (it is what reports that), so it degrades and never dies on a missing helper - the same rule as its optional secretmask import; its state writes stay its own tmp + fsync + replace",
 "devtools-stacks/local-model/ollama-floor": "runs on the local-model guest (CT 110), where filestore is not installed (rig-ship refuses this file: installed by hand)",
 "devtools-stacks/openhands-canvas/skills/compress/scripts/compress.py": "an agent skill's helper script, run by a room inside its sandbox on the room's own files; no filestore there",
-"devtools-stacks/openhands/skills/compress/scripts/compress.py": "an agent skill's helper script, run by a room inside its sandbox on the room's own files; no filestore there (the legacy twin of the canvas skill)",
 "devtools-stacks/rig-core/_movelib.py": "a developer tool that rewrites source files of a checkout (the move of a name between modules): not a store of the rig",
 "devtools-stacks/rig-core/install": "copies bridge.py over the single-file bind mount of the bridge container in place (a replace would detach the mount)",
 "devtools-stacks/rig-core/pkginstall.py": "the installer: a release directory's MANIFEST and the atomic swap of its symlink, the way a release is laid; not a store",

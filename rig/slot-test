@@ -23,7 +23,12 @@ slot=${1:?usage: rig/slot-test <slot> <test files | pytest args | --affected | -
 case $slot in *[!a-z0-9-]*) echo "slot: lowercase letters, digits and - only"; exit 2;; esac
 lib=0; rest=(); for a in "$@"; do [ "$a" = --local-if-busy ] && lib=1 || rest+=("$a"); done; set -- "${rest[@]}"
 [ $# -eq 0 ] && { echo "usage: rig/slot-test $slot <test files | pytest args | --affected | --full | --tier3 | --panel-smoke>   (the full suite is asked for by name)"; exit 2; }
-host=${RIG_HOST:-root@192.168.1.152}
+# The hypervisor: RIG_HOST (root@<addr>) wins; otherwise [hosts.hypervisor] address in rig/mcp/hosts.toml (the rig's host map, one place). No default address here.
+if [ -n "${RIG_HOST:-}" ]; then host=$RIG_HOST; else
+  hv_addr=$(sed -n '/^\[hosts\.hypervisor\]/,/^\[/s/^address *= *"\([^"]*\)".*/\1/p' "$(dirname "$0")/mcp/hosts.toml" 2>/dev/null | head -1)
+  [ -n "$hv_addr" ] || { echo "REFUSED ($(basename "$0")): no hypervisor address - set RIG_HOST=root@<address> or [hosts.hypervisor] address in rig/mcp/hosts.toml"; exit 2; }
+  host=root@$hv_addr
+fi
 ssh=${RIG_SHIP_SSH:-ssh}
 
 # --local-if-busy (default off): both narrow seats of CT 109 taken for RIG_LOCAL_WAIT s (default 600) -> run rig/local-test (capped, on this

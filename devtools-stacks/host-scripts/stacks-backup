@@ -144,8 +144,7 @@ for f in \
 done
 
 # skills and sub-agents: the behaviour of the agents lives here
-mkdir -p "$DEST/openhands"
-[ -d /root/.openhands-canvas/skills ] && cp -a /root/.openhands-canvas/skills "$DEST/openhands/" 2>/dev/null
+# (the legacy $DEST/openhands/skills copy is gone: openhands-canvas/skills below is the one source, 2026-11-21)
 # Canvas reads its own copy, and it is the one the GUI conversations use
 # 01-workspace.md is rendered from this template, so the template is what must survive
 mkdir -p "$DEST/oh-skills"
@@ -190,7 +189,7 @@ reconstructed from memory. Refreshed by `stacks-backup` on LXC 109 (devtools).
 | `ntfy/` | push notifications |
 | `host-scripts/` | shadow-git, env-backup, oh-apply-config, oh-verify-infra, sk-run |
 | `systemd/` | the units and timers that drive all of it |
-| `openhands/skills/` | always-on defaults and the topic skills |
+| `openhands-canvas/skills/` | always-on defaults and the topic skills |
 | `oh-subagents/` | planner, reviewer, test-runner and the rest (the source: installed from here, never copied back) |
 
 Excluded because it is rebuildable and large: image layers, searxng cache, ntfy's

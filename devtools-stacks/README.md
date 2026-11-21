@@ -13,7 +13,7 @@ reconstructed from memory. Refreshed by `stacks-backup` on LXC 109 (devtools).
 | `ntfy/` | push notifications |
 | `host-scripts/` | shadow-git, env-backup, oh-apply-config, oh-verify-infra, sk-run |
 | `systemd/` | the units and timers that drive all of it |
-| `openhands/skills/` | always-on defaults and the topic skills |
+| `openhands-canvas/skills/` | always-on defaults and the topic skills |
 | `oh-subagents/` | planner, reviewer, test-runner and the rest (the source; a ship installs it to /root/oh-subagents) |
 
 Excluded because it is rebuildable and large: image layers, searxng cache, ntfy's

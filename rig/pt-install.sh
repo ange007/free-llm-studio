@@ -12,7 +12,12 @@
 # Run it when no test run is in flight: a script moved under a running pytest is not stopped, only no longer startable.
 set -e
 cd "$(dirname "$0")"
-host=${RIG_HOST:-root@192.168.1.152}
+# The hypervisor: RIG_HOST (root@<addr>) wins; otherwise [hosts.hypervisor] address in rig/mcp/hosts.toml (the rig's host map, one place). No default address here.
+if [ -n "${RIG_HOST:-}" ]; then host=$RIG_HOST; else
+  hv_addr=$(sed -n '/^\[hosts\.hypervisor\]/,/^\[/s/^address *= *"\([^"]*\)".*/\1/p' "$(dirname "$0")/mcp/hosts.toml" 2>/dev/null | head -1)
+  [ -n "$hv_addr" ] || { echo "REFUSED ($(basename "$0")): no hypervisor address - set RIG_HOST=root@<address> or [hosts.hypervisor] address in rig/mcp/hosts.toml"; exit 2; }
+  host=root@$hv_addr
+fi
 ssh=${RIG_SHIP_SSH:-ssh}; scp=${RIG_SHIP_SCP:-scp}
 for f in pt.py pt.sh rig_testmon_compat.py; do
   "$scp" -q "$f" "$host:/tmp/rig-$f"

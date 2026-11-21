@@ -247,8 +247,6 @@
    "devtools-stacks/openhands/oh-subagents/code_reviewer.md",
    "devtools-stacks/openhands/oh-subagents/planner.md",
    "devtools-stacks/openhands/oh-subagents/web_researcher.md",
-   "devtools-stacks/openhands/skills/model-tiering/SKILL.md",
-   "devtools-stacks/openhands/skills/side-calls/SKILL.md",
    "devtools-stacks/systemd/litellm-usage-push.service",
    "devtools-stacks/systemd/litellm-usage-push.timer",
    "devtools-stacks/systemd/rig-health.service",
