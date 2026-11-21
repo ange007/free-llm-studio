@@ -1807,8 +1807,8 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
-    "headContextTokens": 0,
+    "contextTokens": 6000,
+    "headContextTokens": 6144,
     "outputTokens": 0,
     "limitsComplete": false,
     "capabilities": [],
@@ -1824,7 +1824,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "declared",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -1865,7 +1865,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
+    "contextTokens": 6000,
     "headContextTokens": 1048576,
     "outputTokens": 0,
     "limitsComplete": false,
@@ -1882,7 +1882,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "declared",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -1895,7 +1895,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
+    "contextTokens": 6000,
     "headContextTokens": 256000,
     "outputTokens": 0,
     "limitsComplete": false,
@@ -1912,7 +1912,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "declared",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -2320,8 +2320,8 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
-    "headContextTokens": 0,
+    "contextTokens": 6144,
+    "headContextTokens": 6144,
     "outputTokens": 0,
     "limitsComplete": false,
     "capabilities": [],
@@ -2330,7 +2330,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "configured",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -2541,8 +2541,8 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
-    "headContextTokens": 0,
+    "contextTokens": 6144,
+    "headContextTokens": 6144,
     "outputTokens": 0,
     "limitsComplete": false,
     "capabilities": [],
@@ -2551,7 +2551,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "configured",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -2664,7 +2664,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
+    "contextTokens": 6000,
     "headContextTokens": 1048576,
     "outputTokens": 0,
     "limitsComplete": false,
@@ -2681,7 +2681,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "declared",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -3412,7 +3412,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
+    "contextTokens": 6000,
     "headContextTokens": 1000000,
     "outputTokens": 0,
     "limitsComplete": false,
@@ -3429,7 +3429,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "declared",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -3442,7 +3442,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
+    "contextTokens": 6000,
     "headContextTokens": 20000,
     "outputTokens": 0,
     "limitsComplete": false,
@@ -3455,7 +3455,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "configured",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -3580,7 +3580,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 0,
+    "contextTokens": 6000,
     "headContextTokens": 1048576,
     "outputTokens": 0,
     "limitsComplete": false,
@@ -3597,7 +3597,7 @@
     ],
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "declared",
      "outputTokens": "unknown",
      "advanced_reasoning": "unknown",
      "vision": "unknown"
@@ -3842,12 +3842,12 @@
     "id": "nim:deepseek-ai/deepseek-v4-pro",
     "band": "free",
     "contextTokens": 0,
-    "outputTokens": 0,
+    "outputTokens": 8192,
     "toolCall": false,
     "basis": {
      "toolCall": "unknown",
      "contextTokens": "unknown",
-     "outputTokens": "unknown"
+     "outputTokens": "configured"
     }
    },
    {
@@ -3914,12 +3914,12 @@
     "id": "nim:minimaxai/minimax-m3",
     "band": "free",
     "contextTokens": 0,
-    "outputTokens": 0,
+    "outputTokens": 8192,
     "toolCall": true,
     "basis": {
      "toolCall": "measured",
      "contextTokens": "unknown",
-     "outputTokens": "unknown"
+     "outputTokens": "configured"
     }
    },
    {
@@ -4009,12 +4009,12 @@
    {
     "id": "ollama:granite4:tiny-h",
     "band": "free",
-    "contextTokens": 0,
+    "contextTokens": 6144,
     "outputTokens": 0,
     "toolCall": false,
     "basis": {
      "toolCall": "unknown",
-     "contextTokens": "unknown",
+     "contextTokens": "configured",
      "outputTokens": "unknown"
     }
    },
