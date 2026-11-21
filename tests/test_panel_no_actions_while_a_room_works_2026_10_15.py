@@ -71,7 +71,8 @@ def test_the_decide_endpoint_actions_the_server_accepts_are_all_in_the_table():
     accepted = re.search(r'if action not in \(([^)]*)\):\n\s+return self\._json\(\{"ok": False, "error": "unknown action"\}\)', source).group(1)
     names = set(re.findall(r'"(\w+)"', accepted))
     assert names and names <= set(wk.ACTION_INVENTORY["/api/decide"]), names - set(wk.ACTION_INVENTORY["/api/decide"])
-    room = set(re.findall(r'if action == "(\w+)"', source[source.index('if parts.path == "/api/dash/room"'):source.index('if parts.path == "/api/ask"')]))
+    routes_room = open(os.path.join(HERE, "..", "devtools-stacks", "rig-core", "rigcore", "panel", "routes_room.py"), encoding="utf-8").read()   # moved out of do_POST (2026-11-21)
+    room = set(re.findall(r'if action == "(\w+)"', routes_room)) | set(re.findall(r'^    "(\w+)": _act_', routes_room, re.M))
     assert room - {"admit"} <= set(wk.ACTION_INVENTORY["/api/dash/room"]), room - set(wk.ACTION_INVENTORY["/api/dash/room"])
 
 

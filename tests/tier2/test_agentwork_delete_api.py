@@ -4,6 +4,7 @@ import importlib
 import io
 import json
 import threading
+import types
 import urllib.request
 
 import pytest
@@ -50,15 +51,14 @@ def test_delete_keeps_snapshot_and_canvas_removal_in_one_critical_section(review
     monkeypatch.setattr(rs, "stop_room_before_removal", lambda *a, **kw: events.append("stop"))
     monkeypatch.setattr(rs, "sweep_room_profiles", lambda *a: None)
     monkeypatch.setattr(rs, "room_keys", None)
-    original = urllib.request.urlopen
-    def open_url(request, *a, **kw):
-        if request.full_url == rs.CANVAS + "/api/conversations/" + CID and request.get_method() == "DELETE":
+    canvas = importlib.import_module("rigcore.canvas")             # the one door of a raw canvas call (rigcore.canvas.request)
+    original = canvas.request
+    def canvas_request(method, endpoint, **kw):
+        if method == "delete" and endpoint == "/conversations/" + CID:
             events.append("delete")
-            response = io.BytesIO(b"")
-            response.status = 204
-            return response
-        return original(request, *a, **kw)
-    monkeypatch.setattr(rs.urllib.request, "urlopen", open_url)
+            return types.SimpleNamespace(status_code=204)
+        return original(method, endpoint, **kw)
+    monkeypatch.setattr(canvas, "request", canvas_request)
     request = urllib.request.Request(base + "/api/dash/room", data=json.dumps(dict(action="delete", cid=CID)).encode(),
                                      headers={"Content-Type": "application/json", "X-Panel-Token": token})
     with urllib.request.urlopen(request, timeout=20) as response:

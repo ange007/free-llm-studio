@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-room-route-moves-whole-into-the-table
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "/api/dash/room moved whole (all 15 action branches in one function, post_room) into rigcore/panel/routes_room.py; do_POST lost 289 lines. One deliberate change beyond a move: the three raw canvas HTTP calls of the branch (run, continue, delete) now go through rigcore.canvas.request + status_or_raise, because tests/test_no_raw_canvas_http.py holds raw calls in rigcore at 0 (the review-server was exempt, rigcore is not); same endpoints, bodies and status handling. Tests that read the old source or stubbed urlopen follow: test_panel_no_actions_while_a_room_works (reads routes_room.py), tier2 test_agentwork_delete_api (stubs canvas.request). tests/test_panel_routes_room_2026_11_21.py (new, fails on the base): path in ROUTES, short cid 400 which room?, a gone conversation answers the base's sentences with and without a later attempt. 172 root and 31 tier2 tests passed on CT 109 (inventory, the 14 files naming the route, review-server, ratchets)."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-task-routes-move-into-the-table
