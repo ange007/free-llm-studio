@@ -968,6 +968,7 @@ import rigcore.common.places as _places
 import rigcore.panel.models as _rigcore_models
 import rigcore.panel.stores as _stores
 import rigcore.panel.routes as _panel_routes            # the POST routes as a table: do_POST looks a path up in it (the route modules register into it)
+import rigcore.panel.routes_settings  # noqa: F401  (registers its routes in _panel_routes)
 # The optional password. A release without it leaves the panel as it was: no gate, and its routes answer 404.
 try:
     import rigcore.panel.auth as _auth
@@ -2617,63 +2618,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(answer)
             return self._json({"ok": False, "error": "action must be up or down"}, 400)
 
-        if parts.path == "/api/dash/provider":
-            body, status = provider_request(data)
-            note_action("provider", provider_label(data.get("provider")), body, caller=caller)
-            return self._json(body, status)
 
-        if parts.path == "/api/dash/messenger":
-            # A bot token is taken only on the listener that is https (`secure`); the refusal names the https address.
-            body, status = messenger_apply(data, caller=caller, secure=self.secure,
-                                           secure_url=tls_address(self.headers.get("Host"), TLS_PORT) if TLS_UP else "")
-            return self._json(body, status)
 
-        if parts.path == "/api/dash/rigconf":
-            changed, refused = rig_conf_write(data.get("values") or {})
-            if changed:
-                note_action("rig.conf", ",".join(sorted(changed)), changed, caller=caller)
-            return self._json({"ok": not refused, "changed": changed, "refused": refused},
-                              200 if not refused else 400)
 
-        if parts.path == "/api/dash/settings":
-            who = re.sub(r"[^a-z]", "", str(data.get("who") or "panel").lower())[:12] or "panel"
-            if data.get("undo"):
-                changed, refused = settings_undo(str(data["undo"]), who)
-            else:
-                changed, refused = settings_write(data.get("values") or {}, who)
-            if changed:
-                note_action("settings", ",".join(sorted(changed)), changed, caller=dict(caller, who=who))
-                if any(str(key).startswith(("dispatch.", "rooms.")) for key in changed):
-                    _nudge.schedule_pass("settings changed")     # the switch or the room limit moved: look now, not at the timer's next tick
-            return self._json({"ok": not refused, "changed": changed, "refused": refused},
-                              200 if not refused else 400)
 
-        if parts.path == "/api/dash/mech":
-            # A mechanism fired in another process (`rigcore.mechtrail`): one line, `mech <name> <room or project/task> -> <detail>`. Only the names the module lists.
-            if str(data.get("name") or "") not in _mechtrail.NAMES:
-                return self._json({"ok": False, "error": "not a mechanism of rigcore.mechtrail"}, 400)
-            note_action(_mechtrail.WHAT_PREFIX + str(data["name"]), str(data.get("target") or "-")[:80], str(data.get("detail") or "")[:200], caller=caller)
-            return self._json({"ok": True})
-        if parts.path == "/api/dash/room-key":
-            body, status = room_key_action(data)
-            note_action("room key " + ("minted" if body.get("ok") else "REFUSED"), str(data.get("cid") or "")[:8], body, caller=caller)
-            return self._json(body, status)
-        if parts.path == "/api/dash/dispatch-nudge":
-            # The bridge's and goal-watch's door to the dispatcher: a room ended or a merge landed, so a seat is free. Coalesced and spaced
-            # by `rigcore.common.dispatchnudge`; the pass it starts is the ordinary one with every gate. Not written to actions.log -
-            # rig-autodispatch reads that file for its own dispatches, and this is one line per event.
-            body, status = _nudge.nudge_action(data)
-            state_poke()                                           # a room ended or a merge landed: the state moved too
-            return self._json(body, status)
-        if parts.path == "/api/run-budget":
-            # The bridge's question (`rigcore.budget.ask_host`): may a room start or move on this task as far as the run budget says. Not logged to
-            # actions.log: one line per sweep tick; what it writes is only what `budget.admit_run` writes (the run record, a park).
-            body, status = run_budget_action(data)
-            return self._json(body, status)
-        if parts.path == "/api/dash/room-switch":
-            body, status = room_switch_action(data)
-            note_action("room switch " + ("done" if body.get("ok") else "REFUSED"), str(data.get("cid") or "")[:8], body, caller=caller)
-            return self._json(body, status)
 
         if parts.path == "/api/dash/project":
             body, status = project_hold_action(data)

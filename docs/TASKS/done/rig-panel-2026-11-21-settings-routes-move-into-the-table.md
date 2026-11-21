@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-settings-routes-move-into-the-table
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "The nine settings and mechanism routes (provider, messenger, rigconf, settings, mech, room-key, dispatch-nudge, run-budget, room-switch) moved unchanged into rigcore/panel/routes_settings.py as post_* handlers registered with routes.post_route (the review-server imports the module so the decorators run); do_POST lost 55 lines. The run-budget Content-Length check stays in do_POST's preamble until the closing stage. tests/test_panel_routes_settings_2026_11_21.py (new, fails on the base) pins the paths and one refusal per route (dispatch-nudge takes any body, so it is pinned by its answer). Two source-reading tests follow the code: test_dispatch_nudge (wiring needles now also read routes*.py) and test_mechanism_trail (reads post_mech). The tests load the review-server first, because loading it replaces the rigcore modules. 230 root and 103 tier2 tests passed on CT 109 (inventory, the 20 files posting to these routes, review-server, ratchets incl. layers/legacy_panel and layout)."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-do-post-looks-routes-up-in-a-table

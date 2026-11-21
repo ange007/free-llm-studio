@@ -292,7 +292,10 @@ def test_the_timer_stays_a_three_minute_fallback():
     '_nudge.schedule_pass("room stopped")', '_nudge.nudge_action(data)', "_nudge.serve_nudges_here()",
 ])
 def test_the_panel_wires_every_room_action_that_frees_a_seat(needle):
+    import glob
     text = open(conftest.REPO_ROOT + "/devtools-stacks/host-scripts/review-server", encoding="utf-8").read()
+    for path in sorted(glob.glob(conftest.REPO_ROOT + "/devtools-stacks/rig-core/rigcore/panel/routes*.py")):     # the POST routes live there now (2026-11-21)
+        text += open(path, encoding="utf-8").read()
     assert needle in text
 
 

@@ -93,10 +93,10 @@ def test_without_the_panels_sink_the_door_is_asked_and_a_door_that_fails_leaves_
 def test_the_panels_door_takes_only_the_names_of_the_module_and_writes_its_own_line(review_server):
     import rigcore.mechtrail as M
     assert review_server._mechtrail.SINK is review_server.note_action, "the panel process writes its own line, not through its own door"
-    source = open(review_server.__file__, encoding="utf-8").read()
-    door = source[source.index('parts.path == "/api/dash/mech"'):]
-    door = door[:door.index('parts.path == "/api/dash/room-key"')]
-    assert M.DOOR == "/api/dash/mech" and "not in _mechtrail.NAMES" in door and "note_action(_mechtrail.WHAT_PREFIX + " in door
+    import inspect
+    import rigcore.panel.routes_settings as routes_settings          # the route moved out of do_POST (2026-11-21)
+    door = inspect.getsource(routes_settings.post_mech)
+    assert M.DOOR == "/api/dash/mech" and "not in panel._mechtrail.NAMES" in door and "panel.note_action(panel._mechtrail.WHAT_PREFIX + " in door
 
 
 # ------------------------------------------------------------------------------------------------------------------------ the paid-consent card
