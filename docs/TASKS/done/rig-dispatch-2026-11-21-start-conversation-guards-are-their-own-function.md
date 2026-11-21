@@ -1,6 +1,9 @@
 ---
 id: rig-dispatch-2026-11-21-start-conversation-guards-are-their-own-function
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "start_conversation's guards (the room uuid, project claim, task-done, task-hold, quiesce window and the places; lines 1244-1309, 66 lines) are now _start_guards(d) over a small _Start carrier (the call's 23 arguments, then room_cid, native_tree, continuing, named_task, room_task); the statements moved unchanged, so every refusal is still the unchanged 'return None' and a start that goes on returns the carrier. tests/test_start_conversation_phases_2026_11_21.py pins the phase, the shorter function, the refusals and the queue rule; the 41 test files naming start_conversation (and the task's named tests) and the ratchets stay green (646 passed, 2 skipped)."
 source: measurement
 severity: moderate
 evidence:

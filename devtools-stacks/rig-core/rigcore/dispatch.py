@@ -1203,44 +1203,45 @@ def record_new_room(cid, projects, task, inherit_from="", tree=""):
         _common.log("room:", "%s: not recorded as opened: %s" % (str(cid)[:8], str(e)[:100]))
 
 
-def start_conversation(text, title=None, projects=None, tools_profile=None, tier=None, force=False, needs_claim=True, parent=None, work_dir=None, extra_tools=None, no_topic=False,
-                       inherit_from=None, max_iterations=None, keep_native_branch=False, agent_profile=None,
-                       before_brief=None, reviewer=False, owner=False, of=None, topic_by_caller=False, role=None, task="", reader=None):
-    # `reader`: what a reviewer room asks the gateway for (`review.independence.reader_ask`), written into its record with the lineage, before the
-    # create, as `review_reader`: every writer of its spend header reads it there (`room_reader_of`).
-    # `role` (`chat` by default, `heir` with `inherit_from`, `reviewer`, `resolver`) and `task` (the task file's slug, which an heir passes on so
-    # its spend rows carry the same name as its predecessor's) go to `room_spec`: what a room is made of is decided there.
-    # `topic_by_caller`: the caller makes and binds the room's topic itself (a person's /new, /next), so this
-    # function must not make a second one that nothing is bound to.
-    # `of`: the conversation this one serves - a reviewer's reviewed room, a resolver's conflicted room,
-    # a fix-round child's parent. Written into the new room's record BEFORE the canvas creates it, so
-    # that the first notice about it resolves to that room's task and its one topic (an heir passes
-    # `inherit_from`, which counts as `of`). Without it a notice racing the caller's own later
-    # `review_of`/`inherit_of` mark made a topic of its own (52a1a5d2, 2026-10-05).
-    # `agent_profile`: a canvas agent profile name (`reviewer`, `resolver`, a predecessor's `worker-*`). The room
-    # is then built from that profile, not from the global settings: no always-on worker skill for a reviewer,
-    # no keyword skills, no ask tool, no outbox hint (rig-prompts-2026-10-04-bridge-made-rooms-skip-the-worker-
-    # and-reviewer-profiles). A name the canvas does not offer falls back to the settings, as before.
-    # `before_brief(cid, tree)`: run after the room and its tree exist and before its first message is sent.
-    # `keep_native_branch`: a handover heir continues the predecessor's own task branch, so it must NOT be
-    # given a `task/<slug>-<cid8>` branch of its own first - that fresh name is exactly what a failed switch
-    # left behind on a11062a2 (2026-09-29). The caller switches the tree onto the task's branch itself.
-    # Over the limit we do not start a new task: the agent server is single-process, and a third agent in a step
-    # stops more than itself. The task is not lost — the queue takes it when a place frees up.
-    # A project under another task — we do not start. The claim used to be checked after the conversation was
-    # created, and a failure only written to the log: the second agent got its goal and went to work in a tree
-    # standing on somebody else's branch. A condition checked and ignored is worse than one absent — it gives
-    # exactly the breakage it guards against, and does it silently.
-    # A tree per task. The claim existed so that two agents would not edit one tree; when each has its own, it is
-    # not needed for editing — it remains only for merging, because master really is shared.
-    # The room's uuid, chosen here and not by the server, and the reason is attribution rather
-    # than tidiness. `canvas_agent_settings` below builds the LLM's `extra_headers`, and
-    # `initial_message.run` is True, so the room's first model call happens inside the create
-    # request - before `created["id"]` exists. A header written after the create would miss it.
-    # `POST /api/conversations` takes the id (`conversation_id = request.conversation_id or
-    # uuid4()` in `conversation_service._start_conversation`), and the worktree the server makes
-    # is simply named after whatever id it ends up with - so choosing it here costs nothing and
-    # makes every request of the room's life attributable, the first one included.
+class _Start:
+    """What `start_conversation` hands from phase to phase (`_start_guards`, `_create_canvas_room`, `_send_first_brief`): the call's own arguments,
+    then what each phase leaves for the next. Like `_Poll` in `rigcore.loop`: a phase reads what it needs at its top and writes back what the next
+    one reads. A phase that can refuse returns None for the refusal the function gave and the carrier itself when the start goes on."""
+
+    def __init__(self, text, title, projects, tools_profile, tier, force, needs_claim, parent, work_dir, extra_tools, no_topic, inherit_from, max_iterations, keep_native_branch, agent_profile, before_brief, reviewer, owner, of, topic_by_caller, role, task, reader):
+        self.text = text
+        self.title = title
+        self.projects = projects
+        self.tools_profile = tools_profile
+        self.tier = tier
+        self.force = force
+        self.needs_claim = needs_claim
+        self.parent = parent
+        self.work_dir = work_dir
+        self.extra_tools = extra_tools
+        self.no_topic = no_topic
+        self.inherit_from = inherit_from
+        self.max_iterations = max_iterations
+        self.keep_native_branch = keep_native_branch
+        self.agent_profile = agent_profile
+        self.before_brief = before_brief
+        self.reviewer = reviewer
+        self.owner = owner
+        self.of = of
+        self.topic_by_caller = topic_by_caller
+        self.role = role
+        self.task = task
+        self.reader = reader
+        self.room_cid = self.native_tree = self.continuing = self.named_task = self.room_task = None
+        self.created = self.outbox_hint = self.profile_id = self.room_tree = None
+
+
+def _start_guards(d):
+    """The guards before any room is made: the room's uuid, the project claim, the task already done, the task's hold, the quiesce window and the
+    places (`admission.may_start`). None when one of them refused (queued or logged, as the function did), else `d` with `room_cid`, `native_tree`,
+    `continuing`, `named_task` and `room_task` on it."""
+    force, inherit_from, needs_claim, of, owner, parent, projects = d.force, d.inherit_from, d.needs_claim, d.of, d.owner, d.parent, d.projects
+    reviewer, task, text, tier, title, topic_by_caller, work_dir = d.reviewer, d.task, d.text, d.tier, d.title, d.topic_by_caller, d.work_dir
     import uuid
     room_cid = str(uuid.uuid4())
     KEY_REFUSED[0] = ""
@@ -1307,6 +1308,53 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
                 queue_task(text, title, projects, tier, why, task=str(task or ""))
             _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
             return None
+    d.room_cid, d.native_tree, d.continuing, d.named_task, d.room_task = room_cid, native_tree, continuing, named_task, room_task
+    return d
+
+
+def start_conversation(text, title=None, projects=None, tools_profile=None, tier=None, force=False, needs_claim=True, parent=None, work_dir=None, extra_tools=None, no_topic=False,
+                       inherit_from=None, max_iterations=None, keep_native_branch=False, agent_profile=None,
+                       before_brief=None, reviewer=False, owner=False, of=None, topic_by_caller=False, role=None, task="", reader=None):
+    # `reader`: what a reviewer room asks the gateway for (`review.independence.reader_ask`), written into its record with the lineage, before the
+    # create, as `review_reader`: every writer of its spend header reads it there (`room_reader_of`).
+    # `role` (`chat` by default, `heir` with `inherit_from`, `reviewer`, `resolver`) and `task` (the task file's slug, which an heir passes on so
+    # its spend rows carry the same name as its predecessor's) go to `room_spec`: what a room is made of is decided there.
+    # `topic_by_caller`: the caller makes and binds the room's topic itself (a person's /new, /next), so this
+    # function must not make a second one that nothing is bound to.
+    # `of`: the conversation this one serves - a reviewer's reviewed room, a resolver's conflicted room,
+    # a fix-round child's parent. Written into the new room's record BEFORE the canvas creates it, so
+    # that the first notice about it resolves to that room's task and its one topic (an heir passes
+    # `inherit_from`, which counts as `of`). Without it a notice racing the caller's own later
+    # `review_of`/`inherit_of` mark made a topic of its own (52a1a5d2, 2026-10-05).
+    # `agent_profile`: a canvas agent profile name (`reviewer`, `resolver`, a predecessor's `worker-*`). The room
+    # is then built from that profile, not from the global settings: no always-on worker skill for a reviewer,
+    # no keyword skills, no ask tool, no outbox hint (rig-prompts-2026-10-04-bridge-made-rooms-skip-the-worker-
+    # and-reviewer-profiles). A name the canvas does not offer falls back to the settings, as before.
+    # `before_brief(cid, tree)`: run after the room and its tree exist and before its first message is sent.
+    # `keep_native_branch`: a handover heir continues the predecessor's own task branch, so it must NOT be
+    # given a `task/<slug>-<cid8>` branch of its own first - that fresh name is exactly what a failed switch
+    # left behind on a11062a2 (2026-09-29). The caller switches the tree onto the task's branch itself.
+    # Over the limit we do not start a new task: the agent server is single-process, and a third agent in a step
+    # stops more than itself. The task is not lost — the queue takes it when a place frees up.
+    # A project under another task — we do not start. The claim used to be checked after the conversation was
+    # created, and a failure only written to the log: the second agent got its goal and went to work in a tree
+    # standing on somebody else's branch. A condition checked and ignored is worse than one absent — it gives
+    # exactly the breakage it guards against, and does it silently.
+    # A tree per task. The claim existed so that two agents would not edit one tree; when each has its own, it is
+    # not needed for editing — it remains only for merging, because master really is shared.
+    # The room's uuid, chosen here and not by the server, and the reason is attribution rather
+    # than tidiness. `canvas_agent_settings` below builds the LLM's `extra_headers`, and
+    # `initial_message.run` is True, so the room's first model call happens inside the create
+    # request - before `created["id"]` exists. A header written after the create would miss it.
+    # `POST /api/conversations` takes the id (`conversation_id = request.conversation_id or
+    # uuid4()` in `conversation_service._start_conversation`), and the worktree the server makes
+    # is simply named after whatever id it ends up with - so choosing it here costs nothing and
+    # makes every request of the room's life attributable, the first one included.
+    d = _Start(text, title, projects, tools_profile, tier, force, needs_claim, parent, work_dir, extra_tools, no_topic, inherit_from, max_iterations, keep_native_branch, agent_profile, before_brief, reviewer, owner, of, topic_by_caller, role, task, reader)
+    started = _start_guards(d)
+    if started is not d:
+        return started
+    room_cid, native_tree, continuing, named_task, room_task = d.room_cid, d.native_tree, d.continuing, d.named_task, d.room_task
     if _backend.is_canvas():
         # A heir's DONE WHEN names its own tree key, which is only known now (`common.prompts.WORKTREE_SLOT`).
         text = str(text or "").replace(_prompts.WORKTREE_SLOT, room_cid[:8])

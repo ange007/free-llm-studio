@@ -1,0 +1,87 @@
+"""rig-dispatch-2026-11-21-start-conversation-*: `start_conversation` (356 lines on origin/future) is cut into named phases over a `_Start` carrier, the
+way `rigcore/loop.py` cut `events_loop`. Each phase holds the statements of its block unchanged; these tests pin that the phases exist, that
+`start_conversation` keeps only the lines that join them, and that a phase called with stubs answers what the block answered."""
+import ast
+import os
+import uuid
+
+import pytest
+
+import conftest
+
+DISPATCH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "dispatch.py")
+
+
+def _function(name):
+    tree = ast.parse(open(DISPATCH, encoding="utf-8").read())
+    return next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
+
+
+def _lines(name):
+    node = _function(name)
+    return node.end_lineno - node.lineno + 1
+
+
+@pytest.fixture
+def dispatch(tmp_path, monkeypatch):
+    conftest.load_bridge(tmp_path, free_project=False)
+    import rigcore.dispatch as dispatch
+    monkeypatch.setattr(dispatch._config, "SNAP_DIR", str(tmp_path / "snap"))
+    monkeypatch.setattr(dispatch._config, "NATIVE_WORKTREE", True)
+    monkeypatch.setattr(dispatch._admission, "task_done_refusal", lambda *a, **kw: "")
+    monkeypatch.setattr(dispatch._admission, "task_hold_refusal", lambda *a, **kw: "")
+    monkeypatch.setattr(dispatch._admission, "may_start", lambda *a, **kw: (True, ""))
+    monkeypatch.setattr(dispatch._quiesce, "quiesce_hold_refusal", lambda: "")
+    return dispatch
+
+
+def _carrier(dispatch, text="x", **kw):
+    args = dict(title="t", projects=["p"], tools_profile=None, tier=None, force=False, needs_claim=True, parent=None, work_dir=None, extra_tools=None,
+                no_topic=False, inherit_from=None, max_iterations=None, keep_native_branch=False, agent_profile=None, before_brief=None,
+                reviewer=False, owner=False, of=None, topic_by_caller=False, role=None, task="", reader=None)
+    args.update(kw)
+    return dispatch._Start(text, **args)
+
+
+def test_start_conversation_is_shorter_than_it_was_and_the_guards_phase_exists():
+    assert _lines("start_conversation") <= 300, "start_conversation was 356 lines; the guards block (66) left it"
+    assert [a.arg for a in _function("_start_guards").args.args] == ["d"]
+    assert any(isinstance(n, ast.ClassDef) and n.name == "_Start" for n in ast.parse(open(DISPATCH, encoding="utf-8").read()).body)
+
+
+def test_the_guards_let_a_start_go_on_and_leave_what_the_next_phase_reads(dispatch):
+    d = _carrier(dispatch, task="p-1-stage")
+    assert dispatch._start_guards(d) is d
+    assert str(uuid.UUID(d.room_cid)) == d.room_cid
+    assert (d.native_tree, d.continuing, d.named_task, d.room_task) == (True, False, "p-1-stage", "p-1-stage")
+    heir = _carrier(dispatch, inherit_from="pred-1", role="heir", task="p-2")
+    assert dispatch._start_guards(heir) is heir and heir.continuing is True and heir.named_task == "p-2"
+
+
+def test_the_guards_refuse_with_none_and_queue_a_new_task_but_not_a_continuation(dispatch, monkeypatch):
+    queued = []
+    monkeypatch.setattr(dispatch, "queue_task", lambda *a, **kw: queued.append((a, kw)))
+    monkeypatch.setattr(dispatch._admission, "may_start", lambda *a, **kw: (False, "the lanes are full"))
+    assert dispatch._start_guards(_carrier(dispatch, task="p-1")) is None
+    assert dispatch.NO_PLACE[0] == "the lanes are full" and queued == [((("x", "t", ["p"], None, "the lanes are full")), {"task": "p-1"})]
+    assert dispatch._start_guards(_carrier(dispatch, parent="pred", task="p-1")) is None and len(queued) == 1
+    d = _carrier(dispatch, force=True)
+    assert dispatch._start_guards(d) is d, "force skips the places"
+
+
+def test_the_guards_refuse_a_done_task_a_hold_and_the_quiesce_window_each_with_its_own_log_line(dispatch, monkeypatch):
+    logged = []
+    monkeypatch.setattr(dispatch._common, "log", lambda tag, text, *a, **k: logged.append(text))
+    for name, owner, text in (("task_done_refusal", dispatch._admission, "done on base"), ("task_hold_refusal", dispatch._admission, "parked"),
+                              ("quiesce_hold_refusal", dispatch._quiesce, "window")):
+        monkeypatch.setattr(owner, name, (lambda *a, **kw: text) if name != "quiesce_hold_refusal" else (lambda: text))
+        del logged[:]
+        assert dispatch._start_guards(_carrier(dispatch, force=True, task="p-1")) is None
+        assert logged == ["the room does not start: %s" % text]
+        monkeypatch.setattr(owner, name, (lambda *a, **kw: "") if name != "quiesce_hold_refusal" else (lambda: ""))
+
+
+def test_start_conversation_stops_where_the_guards_refused(dispatch, monkeypatch):
+    monkeypatch.setattr(dispatch, "_start_guards", lambda d: None)
+    monkeypatch.setattr(dispatch._backend, "is_canvas", lambda: (_ for _ in ()).throw(AssertionError("went on past a refusal")))
+    assert dispatch.start_conversation("x", "t", projects=["p"]) is None
