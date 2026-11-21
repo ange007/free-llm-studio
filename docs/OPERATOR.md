@@ -4062,12 +4062,12 @@ Review of 2026-11-20 (the owner): `litellm-health-test` removed (criteria missed
 
 ### opencode web on CT 109 (2026-11-09)
 - Rule: `devtools-stacks/opencode/` is a rig stack (`/opt/stacks/opencode`, container `opencode`, port 4096 on CT 109, `http://opencode.local` through traefik). Everything is
-  installed by `rig/rig-ship`: the stack files are plain writes to CT 109, `rig-stack-env` writes its `.env` (FREE_LLM_URL, WORKSPACE_ROOT, PROJECTS_ROOT from rig.conf; a
-  generated OPENCODE_SERVER_PASSWORD), and the record step `opencode` (`opencode_step`) mints the stack's gateway key with the core's `workstation-key --name devtools-opencode`
+  installed by `rig/rig-ship`: the stack files are plain writes to CT 109, `rig-stack-env` writes its `.env` (FREE_LLM_URL, WORKSPACE_ROOT, PROJECTS_ROOT from rig.conf), and the record step `opencode` (`opencode_step`) mints the stack's gateway key with the core's `workstation-key --name devtools-opencode`
   on 104, pipes it into `rig-opencode set-key` on CT 109 (never printed, never an argument) and runs `rig-opencode up` (`docker compose up -d --build`, waits `healthy`).
   A key already in the `.env` is kept; an alias that exists with no copy here is revoked and issued again.
-- Login: user `opencode`, password in `/opt/stacks/opencode/.env` (`OPENCODE_SERVER_PASSWORD`, root-only 0600; `rig-opencode password-path` names it). On 2.x the login guards the
-  API (`/api/*`: 401 without it); the browser front's static files at `/` answer without one.
+- No login (2026-11-21, the owner's decision): the server runs WITHOUT a password and is open to the whole LAN; anyone on the LAN can run agent commands on CT 109. OpenCode turns its login on when
+  `OPENCODE_SERVER_PASSWORD` is set, so the variable must be absent from `/opt/stacks/opencode/.env`: `rig-opencode up` removes it (the old file is kept once as `.env.bak-nopass`) and `rig-stack-env` no longer
+  generates it. Health checks and `/api/*` need no credentials.
 - Image (2026-11-21, OpenCode 2.3): `node:22-slim` + the OpenCode release binary `opencode-linux-<arch>.tar.gz` of `github.com/anomalyco/opencode` at `OPENCODE_VERSION` (2.3.2), checked against the
   per-architecture sha256 pinned in the Dockerfile (2.x is not on npm: `opencode-ai` ends at 1.19.x, and 2.x has no `opencode web`, its server is `opencode serve`),
   git, ssh, ripgrep; uid 10001 like a room, so it writes where a room writes. Config `opencode.json` is baked (`OPENCODE_CONFIG`), the key comes by `{env:FREE_LLM_KEY}`;

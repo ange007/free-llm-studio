@@ -322,13 +322,12 @@ def plan():
         ("snippet-mcp", "CANVAS_SESSION_KEY", "fill", session_key,
          "mirrored from agent-canvas/.env, the same one key the bridge carries"),
 
-        # opencode web (devtools-stacks/opencode): the gateway, the projects tree the rooms see, and a login that only this host holds.
+        # opencode web (devtools-stacks/opencode): the gateway, and the projects tree the rooms see. No login: by the owner's decision the server is open on the LAN (`rig-opencode up` removes a retired OPENCODE_SERVER_PASSWORD).
         # FREE_LLM_KEY is the one value no run of this tool can issue (the gateway is on LXC 104): `rig-ship` mints it there and
         # `rig-opencode set-key` places it here, so it is declared empty and left alone.
         ("opencode", "FREE_LLM_URL", "fill", gateway, "rig.conf LITELLM_URL (the gateway; the config adds /v1)"),
         ("opencode", "WORKSPACE_ROOT", "fill", workspace, "rig.conf WORKSPACE_ROOT: mounted at /workspace, as the canvas does"),
         ("opencode", "PROJECTS_ROOT", "fill", app_root, "rig.conf APP_HOST_PROJECTS_ROOT: mounted at itself, as the canvas does (worktrees hold absolute paths)"),
-        ("opencode", "OPENCODE_SERVER_PASSWORD", "generate", None, "random, made once on this host: the login of the web server (user `opencode`)"),
         ("opencode", "FREE_LLM_KEY", "declare", "", "a gateway key of its own (alias devtools-opencode): rig-ship mints it on 104, `rig-opencode set-key` places it"),
         ("opencode", "FREE_LLM_ASSESSMENT_TOKEN", "declare", "", "the bearer of the gateway's Task Assessment door (POST /v1/task-assessment): rig-ship exports it from 104, `rig-opencode set-assessment-token` places it"),
     ]

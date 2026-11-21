@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """rig-opencode - the host half of the opencode web stack on CT 109 (/opt/stacks/opencode).
 
-`rig-stack-env` writes the stack's .env (the gateway address, the projects roots, a generated login password) and leaves FREE_LLM_KEY
+`rig-stack-env` writes the stack's .env (the gateway address, the projects roots) and leaves FREE_LLM_KEY
 empty: the key is issued by the gateway on LXC 104, which nothing on this host can reach. `rig-ship` mints it there (the core's
 `workstation-key --name devtools-opencode`) and pipes the output into `rig-opencode set-key`; the secret goes from one process to a 0600
 file and is never printed, never in an argument, never in a log. A key that is already in the file is kept.
@@ -16,7 +16,7 @@ file and is never printed, never in an argument, never in a log. A key that is a
     rig-opencode models            write the generated config only (what `up` does second); prints the model count, never the key. The config also
                                    carries the free routes of the plugin's roles (see `direct_routes`) and the coordinator on `plan-free`
     rig-opencode plugin            lay the plugin's runtime files from the rig's checkout (the pinned core) into the stack's build context
-    rig-opencode password-path     the path of the file holding the login (user `opencode`), for the owner
+    rig-opencode password-path     says the server has no login: it is open on the LAN by the owner's decision (kept as a verb for old notes)
 """
 import json
 import os
@@ -41,7 +41,10 @@ STACKS = os.environ.get("STACKS_DIR", "/opt/stacks")
 FOLDER = os.path.join(STACKS, "opencode")
 ENV = os.path.join(FOLDER, ".env")
 ASSESSMENT_TOKEN = "FREE_LLM_ASSESSMENT_TOKEN"                         # the door's own bearer: not the gateway key, and optional for `up` (the plugin then reports ASSESSMENT_UNAVAILABLE)
-NEEDED = ("FREE_LLM_URL", "FREE_LLM_KEY", "OPENCODE_SERVER_PASSWORD", "WORKSPACE_ROOT", "PROJECTS_ROOT")
+NEEDED = ("FREE_LLM_URL", "FREE_LLM_KEY", "WORKSPACE_ROOT", "PROJECTS_ROOT")
+# By the owner's decision the web server has NO login and is open to the whole LAN. OpenCode turns its login on when this variable is set,
+# so it must be absent from the .env (not blank): `up` removes it, keeping the file as it was in `.env.bak-nopass`.
+RETIRED = ("OPENCODE_SERVER_PASSWORD",)
 DEADLINE = 240
 BASE = os.path.join(FOLDER, "opencode.json")                 # shipped from the repo: the provider, the options and a short fallback list of models
 GENERATED = os.path.join(FOLDER, "opencode.generated.json")  # what the container reads (compose mounts it): the base with the key's own models
@@ -334,7 +337,24 @@ def sh(args, timeout):
     return done.returncode, done.stdout.decode("utf-8", "replace")
 
 
+def retire_keys():
+    """Remove the retired names from the .env (the old file kept once as .env.bak-nopass). Returns 0, or the code of a refused write."""
+    have = held()
+    gone = [name for name in RETIRED if name in have]
+    if not gone:
+        return 0
+    error = envfile.set_values(ENV, {name: None for name in gone}, backup=".bak-nopass")
+    if error:
+        print("not removed: %s" % str(error)[:120])
+        return 5
+    print("retired: %s removed from the .env (the web server is open on the LAN, no login)" % ", ".join(gone))
+    return 0
+
+
 def up():
+    code = retire_keys()
+    if code:
+        return code
     code = status()
     if code:
         print("not complete: the stack is not brought up")
@@ -378,7 +398,7 @@ def main():
     if verb == "up":
         return up()
     if verb == "password-path":
-        print(ENV + "  (OPENCODE_SERVER_PASSWORD; user `opencode`)")
+        print("no login: the web server is open on the LAN by the owner's decision (anyone on the LAN can run agent commands on CT 109)")
         return 0
     print(__doc__)
     return 2
