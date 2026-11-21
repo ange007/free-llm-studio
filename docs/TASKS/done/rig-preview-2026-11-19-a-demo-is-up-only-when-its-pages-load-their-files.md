@@ -34,3 +34,9 @@ The rig calls a demo `up` once its container started. A page that references a f
 ## Boundaries
 
 No browser or Playwright dependency, no change to how sk-run builds or to the `.sk-built-head` rule, no restart of anything. The pie-js side (an e2e smoke over every examples page) is task pie-js-103, in the project itself.
+
+## Done
+
+2026-11-21. New `rigcore/demo_probe.py` (stdlib `html.parser`): fetches the entry page and the html pages it links to (one level), collects same-origin `script src`, `link href`, `img src` and import-map targets (`imports` and `scopes`), fetches each, returns the 4xx/5xx ones with file, status and referencing page. External, `data:` and other non-http(s) references are never fetched; an unreadable demo or a probe exception is no finding (logged). `preview.preview_result` turns a built-and-started demo with a missing file into `failed` with one `errors` line per file (`preview.probe_missing`, en + uk); a clean probe stays `up`. Bounds: `budgets.DEMO_PROBE_PAGES_MAX` (12), `budgets.DEMO_PROBE_ASSETS_MAX` (80), `waits.DEMO_PROBE_TIMEOUT_S` (5, measurement). Layer `demo_probe: 1`.
+Tests (CT 109, `rig/slot-test`): `tests/test_demo_probe_finds_missing_assets.py` 10 passed on the branch; on the base (test only) it errors on import of the missing module.
+Not done: the live run against `http://192.168.1.247:8400` (no network probe from this room); no console-error reading (needs a browser). Report, not block, by default: the setting preview.probe_blocks (off) makes a missing file a failed preview; off, the preview stays up and the card names the files (missing). The acceptance case runs with the setting on.

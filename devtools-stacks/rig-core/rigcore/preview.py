@@ -11,6 +11,7 @@ from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.text as _text
+from rigcore import demo_probe as _demo_probe
 from rigcore import git as _git
 from rigcore import notify as _notify
 from rigcore import previewgc as _previewgc
@@ -171,9 +172,11 @@ def preview_line(pv):
         text = _i18n.t("preview.up", until=_text._hhmm(pv.get("expires")), urls=" · ".join(shown or urls))
         if pv.get("probe") and pv.get("probe") != "200":
             text += _i18n.t("preview.probe_answered", probe=pv.get("probe"))
+        if pv.get("missing"):
+            text = _common.NL.join([text] + ["  " + line for line in (pv.get("missing") or [])[:6]])
         return text
     if state == "failed":
-        head = _i18n.t("preview.failed", code=pv.get("code"))
+        head = _i18n.t("preview.failed_probe") if pv.get("probe_failed") else _i18n.t("preview.failed", code=pv.get("code"))
         return _common.NL.join([head] + ["  " + line for line in (pv.get("errors") or [])[:6]])
     if state == "refused":
         return _i18n.t("preview.refused", reason=str(pv.get("reason") or "")[:400])
@@ -254,6 +257,33 @@ def build_error_lines(out, limit=6):
         tail = [line.strip() for line in text.splitlines() if line.strip()]
         picked = [line[:220] for line in tail[-4:]]
     return picked
+def demo_missing_files(urls):
+    """The lines that name each file a started demo's pages load and it answers 4xx/5xx for (`rigcore.demo_probe`), [] when all load or the
+    probe could not read the demo: a probe that fails is logged and is no finding."""
+    url = next((u for u in urls if IP_URL.match(u)), urls[0] if urls else "")
+    if not url:
+        return []
+    try:
+        found = _demo_probe.find_missing(url)
+    except Exception as e:                                       # noqa: BLE001
+        _common.log("preview:", "demo probe of %s failed (%s)" % (url, type(e).__name__))
+        return []
+    return [_i18n.t("preview.probe_missing", file=m["file"], status=m["status"], page=m["page"]) for m in found]
+
+
+PROBE_BLOCKS_SETTING = "preview.probe_blocks"
+
+
+def probe_blocks():
+    """Whether a missing file the demo probe found makes the preview `failed` (the setting `preview.probe_blocks`, off by default): off, the preview
+    stays `up` and the card names the files (`missing`)."""
+    try:
+        import rigcore.common.settings as _settings
+        return bool(_settings.get(PROBE_BLOCKS_SETTING))
+    except Exception:                                            # noqa: BLE001 - the default: report, not block
+        return False
+
+
 def preview_result(got):
     """sk-run `preview`'s answer as a state: up (URLs, EXPIRES), failed, refused or lost."""
     if not isinstance(got, dict):
@@ -275,7 +305,13 @@ def preview_result(got):
     if built:
         return {"state": "failed", "code": int(built.group(1)), "errors": build_error_lines(out)}
     if urls and code == 0:
-        return {"state": "up", "urls": urls, "expires": expires, "code": code}
+        gone = demo_missing_files(urls)
+        if gone and probe_blocks():   # built and started, but a page of it loads a file the build never served: not up
+            return {"state": "failed", "code": code, "urls": urls, "errors": gone, "probe_failed": True}
+        up = {"state": "up", "urls": urls, "expires": expires, "code": code}
+        if gone:
+            up["missing"] = gone      # reported on the card (`preview_line`), not a failure while `preview.probe_blocks` is off
+        return up
     if code not in (None, 0) or any("did not build or start" in line for line in lines):
         return {"state": "failed", "code": code, "errors": build_error_lines(out)}
     return {"state": "lost", "reason": (" ".join(lines[-3:]) or _i18n.t("preview.no_output"))[:200], "code": code}
@@ -307,7 +343,8 @@ def _running_previews():
         cid = name[:-len(".json")]
         store = _records.card_load(cid)
         pv = store.get("preview") or {}
-        if pv.get("state") not in ("up", "building") or not pv.get("stack"):
+        standing = pv.get("state") in ("up", "building") or (pv.get("state") == "failed" and pv.get("urls"))     # a probe-failed demo is a running stack
+        if not standing or not pv.get("stack"):
             continue
         out.append({"cid": cid, "stack": pv["stack"], "finished": bool(preview_finished(cid, store)),
                     "at": str(pv.get("built_at") or pv.get("at") or "")})
@@ -377,7 +414,7 @@ def card_build_preview(cid):
     if result.get("state") in PREVIEW_MERGE_RETRY:           # refused / failed / lost: say why, and whether it is worth another try
         result = preview_note_failure(pv, result)
     _preview_set(cid, result["state"], result,
-                 drop=("urls", "expires", "errors", "reason", "code", "probe", "forced") + PREVIEW_RESULT_KEYS)
+                 drop=("urls", "expires", "errors", "reason", "code", "probe", "missing", "probe_failed", "forced") + PREVIEW_RESULT_KEYS)
     _common.log("preview:", "%s: %s %s%s" % (str(cid)[:8], result["state"],
                                  " ".join(result.get("urls") or result.get("errors") or [str(result.get("reason") or "")])[:160],
                                  " [%s%s]" % (result["kind"], ", next try in %d min" % ((result["retry_at"] - time.time()) // 60 + 1)
@@ -413,4 +450,4 @@ def card_preview_expired(cid):
 # when the card drive last ran; a card change zeroes it so the next loop pass works at once
 _CARD_TICK = [0.0]
 
-__all__ = ['BUILD_ERROR', 'EXISTS_AS', 'IP_URL', 'PERMANENT_REFUSAL', 'PREVIEW_MERGE_OK_IF_SAME_HEAD', 'PREVIEW_MERGE_RETRY', 'PREVIEW_RESULT_KEYS', 'PREVIEW_RETRY_BACKOFF_S', 'TRANSIENT_BUILD', '_CARD_TICK', '_make_room', '_preview_set', '_running_previews', 'build_error_lines', 'card_build_preview', 'card_drop_preview', 'card_preview_expired', 'card_refresh', 'preview_again', 'preview_backoff_s', 'preview_expired', 'preview_finished', 'preview_kind', 'preview_line', 'preview_merge_check', 'preview_note_failure', 'preview_plan', 'preview_result', 'preview_why']
+__all__ = ['BUILD_ERROR', 'EXISTS_AS', 'IP_URL', 'PERMANENT_REFUSAL', 'PREVIEW_MERGE_OK_IF_SAME_HEAD', 'PREVIEW_MERGE_RETRY', 'PREVIEW_RESULT_KEYS', 'PREVIEW_RETRY_BACKOFF_S', 'TRANSIENT_BUILD', '_CARD_TICK', '_make_room', '_preview_set', '_running_previews', 'build_error_lines', 'demo_missing_files', 'card_build_preview', 'card_drop_preview', 'card_preview_expired', 'card_refresh', 'preview_again', 'preview_backoff_s', 'preview_expired', 'preview_finished', 'preview_kind', 'preview_line', 'preview_merge_check', 'preview_note_failure', 'preview_plan', 'preview_result', 'preview_why']

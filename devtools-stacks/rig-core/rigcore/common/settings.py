@@ -210,6 +210,10 @@ SETTINGS = (
             owner="rigcore.common.places.reserving (the start gate and the dispatcher's `fix_first`)", page={"section": "dispatch"}),
     # 2026-11-21: vbb-10 (ESLint 9: package.json + package-lock.json, green, approved, merge_ok) was refused by every auto-merge pass for 4 days ("touched forbidden
     # paths: package-lock.json") and nobody was told. A lock file changed together with the manifest beside it is one reviewed change: it no longer blocks the auto-merge.
+    # rig-preview-2026-11-19: a started demo whose pages load a file it answers 4xx/5xx for (`rigcore.demo_probe`) is said on the card; with this on it is a
+    # failed preview (which the gate, the review and auto-merge trust). Off by default: a project whose demo is already red is not stopped by a new probe.
+    Setting("preview.probe_blocks", "bool", False, "work", reload="read",
+            owner="rigcore.preview.preview_result, every preview build", page={"section": "dispatch"}),
     Setting("automerge.lockfile_with_manifest", "bool", True, "work", reload="read",
             owner="rigcore.merge.policy.automerge_diff_check", page={"section": "dispatch"}),
     # ...and a mergeable branch that auto-merge has not acted on for this many hours raises ONE notice with the reason (`decide.automerge_unacted_notice`). 0: off.

@@ -37,6 +37,8 @@ RESUME_LIMIT = 3                  # resumes of an errored or stuck room per wind
 TG_CONNECT_RETRIES = 2            # times a Telegram call that did not connect is made again before it is reported lost (`telegram.transport._tg_post`); a call that connected is never repeated
 GOVERNOR_RESUME_TRIES = 3         # refused resumes of a room the load governor paused before it is left to the rig's other rules, paused with its record (`common.loadgov`)
 DONE_COPY_REMOVE_TRIES = 3         # passes that try to remove an open task copy its done/ copy already holds, when git refuses for a reason that may pass (a race with another commit), before it is said once and left (`panel.taskwrite`)
+DEMO_PROBE_PAGES_MAX = 12               # html pages of a built demo the files probe fetches (the entry page and the pages it links to) before it stops (`demo_probe`)
+DEMO_PROBE_ASSETS_MAX = 80             # files (scripts, styles, images, import-map targets) of those pages the probe fetches before it stops (`demo_probe`)
 
 # ---------------------------------------------------------------------------------------------------- the action budget of a task room (`common.actionbudget`, `handover.end_over_action_budget`)
 ACTION_BUDGET_PERCENT = 90        # the rank, in percent, of the merged rooms the budget is read at: the actions the room at that rank needed (setting `ACTION_BUDGET_PERCENT` overrides)
@@ -76,4 +78,6 @@ TABLE = {
     "TG_CONNECT_RETRIES": ("count", TG_CONNECT_RETRIES, "times a Telegram call that did not connect is made again before it is reported lost"),
     "GOVERNOR_RESUME_TRIES": ("count", GOVERNOR_RESUME_TRIES, "refused resumes of a room the load governor paused before it is left paused"),
     "DONE_COPY_REMOVE_TRIES": ("count", DONE_COPY_REMOVE_TRIES, "transient refusals of removing an open task copy a done/ copy already holds before it is said once and left"),
+    "DEMO_PROBE_PAGES_MAX": ("count", DEMO_PROBE_PAGES_MAX, "html pages of a built demo whose files are fetched"),
+    "DEMO_PROBE_ASSETS_MAX": ("count", DEMO_PROBE_ASSETS_MAX, "files of a built demo fetched to see that each loads"),
 }

@@ -35,6 +35,8 @@ LOAD_PAUSE_SETTLE_S = 600         # a room the load governor paused may read `ru
 TG_CONNECT_RETRY_S = 3            # a Telegram call that did not connect (network blip, DNS) is made again after this long, and after twice this long the next time (`telegram.transport`)
 KEY_MINT_RETRY_S = 300            # a room key the panel did not mint is asked again after this long: no start that must have one is tried sooner, by any process of the
 #                                   host (`dispatch.mint_refused_recently`), and a queued start that did not start waits as long before it is tried again (goal-watch)
+DEMO_PROBE_TIMEOUT_S = 5              # one fetch of a built demo page or file: a demo that does not answer in this long is not read, never a failed preview (`demo_probe`)
+DEMO_PROBE_TOTAL_S = 60                # the whole probe of one built demo: past this it stops and reports what it found (`demo_probe`)
 
 # ---------------------------------------------------------------------------------------------------- look
 LOOK_GRACE_S = 2 * 3600           # how long a finished room's tree may stay unlooked-at (the bridge's look) before the answer is `unknown` (`cause.LOOK_GRACE_S`, `records.LEFT_WORK_GRACE`)
@@ -69,6 +71,8 @@ TABLE = {
     "LOAD_PAUSE_SETTLE_S": (MEASUREMENT, LOAD_PAUSE_SETTLE_S, "a room the load governor paused may still finish its step this long"),
     "TG_CONNECT_RETRY_S": (MEASUREMENT, TG_CONNECT_RETRY_S, "a Telegram call that did not connect is made again after this long, doubling"),
     "KEY_MINT_RETRY_S": (MEASUREMENT, KEY_MINT_RETRY_S, "a room key the panel did not mint is asked again after this long, not on every pass"),
+    "DEMO_PROBE_TIMEOUT_S": (MEASUREMENT, DEMO_PROBE_TIMEOUT_S, "one fetch of a built demo page or file; no answer in this long is no finding"),
+    "DEMO_PROBE_TOTAL_S": (MEASUREMENT, DEMO_PROBE_TOTAL_S, "the whole probe of a built demo stops after this long and reports what it found"),
     "LOOK_GRACE_S": (LOOK, LOOK_GRACE_S, "how long the bridge's look at a finished tree may take before unknown"),
     "AUTOMERGE_DELAY_MINUTES": (OWNER_VETO, AUTOMERGE_DELAY_MINUTES, "the owner's window to stop an automatic merge"),
     "RERAISE_MERGE_AFTER_S": (OWNER_VETO, RERAISE_MERGE_AFTER_S, "a merge card nobody answered is asked again"),
