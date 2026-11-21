@@ -1,6 +1,9 @@
 ---
 id: rig-tests-2026-11-21-two-tests-red-on-future
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "Both red tests had a different wrong side. The thread list: the bridge starts topic_loop on purpose since d2f2d68c, so the test now expects it. The condense check: a regression of summarycheck - b906fc09 reworded RUN_THEM (Run them yourself -> Run these exact calls yourself) and the GREEN_RULE ending, which were copied as DONE WHEN end markers, so the check fact took in the rule sentences; _DONE_END now also ends at an indented line that starts with a capital (a rule line; a call line starts with its lower-case name), so a later rewording cannot do it again. summarycheck stays stdlib-only. Both tests plus every test of summarycheck/condense: 325 passed on CT 109."
 source: measurement
 severity: minor
 generated_by: agent

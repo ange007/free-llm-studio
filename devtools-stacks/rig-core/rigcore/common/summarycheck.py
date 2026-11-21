@@ -10,8 +10,11 @@ import math
 import re
 
 _TASK_ID = re.compile(r"\bTASK\s+([A-Za-z0-9][A-Za-z0-9._-]*)\s*:")
-# DONE WHEN runs to the next field of the task block or to the rule sentences the brief appends after the calls.
-_DONE_END = re.compile(r"\n\s*\n|\bFILES:|\bPlan file:|\bTask branch:|\bRun (?:them|it) yourself|\bNothing else counts|\n## ")
+# DONE WHEN runs to the next field of the task block or to the rule sentences the brief appends after the calls. A call line is indented and
+# starts with the call's lower-case name (`  run_unit_spec(`); a rule line is indented and starts with a capital (`  Run these exact calls`,
+# `  Copy acceptance_quote`, a stage-0 or measuring rule): matched by that shape, so a reworded rule (b906fc09, 2026-11-20, "Run them yourself" ->
+# "Run these exact calls yourself") does not pull the rules into the check.
+_DONE_END = re.compile(r"\n\s*\n|\bFILES:|\bPlan file:|\bTask branch:|\bRun (?:them|it) yourself|\bNothing else counts|\n## |\n[ \t]+[A-Z]")
 _CALL = re.compile(r"\b([a-z][a-z0-9_]*)\(((?:[^()]|\([^()]*\))*)\)")
 _ARG = re.compile(r'(\w+)="([^"]*)"')
 _TICKED = re.compile(r"`([^`]{3,200})`")

@@ -25,7 +25,8 @@ def test_the_events_loop_does_not_run_the_merge_pass_and_its_own_thread_does(mon
 
     monkeypatch.setattr(threading, "Thread", _Thread)
     bridge.start_work_loops()
-    assert started == [bridge.events_loop, bridge.auto_merge_loop, sys.modules["rigcore.presses"].serve_forever]
+    # the topic passes (gc, icons) have their own thread since d2f2d68c (2026-11-20): their cycle takes minutes
+    assert started == [bridge.events_loop, bridge.auto_merge_loop, sys.modules["rigcore.loop"].topic_loop, sys.modules["rigcore.presses"].serve_forever]
     assert "take_reviews(" not in inspect.getsource(sys.modules["rigcore.loop"]._fast_passes), "a pressed merge must not wait behind the gate runs"
 
 
