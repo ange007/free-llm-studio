@@ -1,6 +1,9 @@
 ---
 id: rig-merge-2026-11-21-git-finish-branch-locked-loop-body-is-its-own-function
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "The body of _git_finish_branch_locked's project loop (245 lines) is now _finish_one_project(d, project) over a small _Merge carrier (cid, branch, title, source, why, row_now, head_now, the results list and merged_projects set it fills, and room_stopped, written back at the end because one stop per room per merge spans the projects); the statements moved unchanged, de-indented by one level, except that the seven loop 'continue' statements are 'return' now (they end the project the way they ended the iteration). _git_finish_branch_locked is 51 lines (was 294). The characterization test gains the ast check (_finish_one_project exists, at most 60 lines for the locked merge) and stays green with the two existing tests; one source-text test of the dependency refresh reads _finish_one_project. 42 test files naming the merge and the ratchets: 498 passed, 2 skipped (CT 109)."
 source: measurement
 severity: moderate
 depends_on: rig-merge-2026-11-21-git-finish-branch-locked-has-a-characterization-test

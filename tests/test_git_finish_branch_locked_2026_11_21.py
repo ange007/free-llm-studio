@@ -3,11 +3,20 @@ project loop and then into phases. This is the CHARACTERIZATION test written fir
 scratch repositories (the harness of `test_git_finish_branch_safe_merge.py`: `oh_post("/bash/execute_bash_command")` runs through a real bash) and pins
 the return value and the final state of the base branch, the branches and the worktrees for a clean merge, a missing branch, a conflict and a call
 over two projects - so the cuts that follow are proved by the same assertions passing before and after."""
+import ast
 import os
 
 import conftest
 import rigcore.common.mergecode as mergecode
 from test_git_finish_branch_safe_merge import _base_row, _env, _git, _init_repo, _p, _scratch, _wire, _write
+
+
+FINISH = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "merge", "finish.py")
+
+
+def _functions():
+    tree = ast.parse(open(FINISH, encoding="utf-8").read())
+    return {node.name: node.end_lineno - node.lineno + 1 for node in tree.body if isinstance(node, ast.FunctionDef)}
 
 
 def _world(tmp_path, cid):
@@ -142,3 +151,9 @@ def test_two_projects_that_both_merge_stop_the_room_once_and_take_both_trees_awa
     for repo, name in ((root, project), (other_root, other)):
         assert branch not in _git(repo, "branch", "--list", "task/*") and not os.path.exists(str(scratch["room_root"] / name))
     assert _git(other_root, "show", "master:README.md") == "hi, changed by the room\n"
+
+
+def test_the_loop_body_is_its_own_function_and_the_locked_merge_is_short():
+    lines = _functions()
+    assert "_finish_one_project" in lines
+    assert lines["_git_finish_branch_locked"] <= 60, "it was 294 lines; the body of its project loop left it"

@@ -750,6 +750,270 @@ def git_finish_branch(cid, projects, branch, title, source=""):
 MERGE_LEASE_FOR = 30                # a merge's lease if its process dies; the merge step's own stamp lives 1800 s (rig_step above)
 
 
+class _Merge:
+    """What `_git_finish_branch_locked` hands to the function that finishes one project: the call's own arguments, what the gate and the record
+    said (`why`, `row_now`, `head_now`), the answer list and the set of merged projects it fills, and `room_stopped` - one stop per room per
+    merge, however many projects it has (None not asked, else the canvas's confirmed answer)."""
+
+    def __init__(self, cid, branch, title, source, why, row_now, head_now, results, merged_projects, room_stopped):
+        self.cid, self.branch, self.title, self.source, self.why = cid, branch, title, source, why
+        self.row_now, self.head_now, self.results, self.merged_projects, self.room_stopped = row_now, head_now, results, merged_projects, room_stopped
+
+
+def _finish_one_project(d, project):
+    """One project of the merge: the branch is looked for, the tree's state read, the owner's uncommitted work weighed, the task squashed onto the
+    base, the merge recorded, the room stopped and its tree and branch removed. Its answer is appended to `d.results` (a project that landed also
+    to `d.merged_projects`); a refusal stops here, the next project goes on."""
+    cid, branch, title, source, why = d.cid, d.branch, d.title, d.source, d.why
+    row_now, head_now, results, merged_projects, room_stopped = d.row_now, d.head_now, d.results, d.merged_projects, d.room_stopped
+    root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
+    canon = _records.project_on_host(project)
+    # The branch may be gone because it was merged earlier (then the base proves it) or because something removed it - a
+    # force-delete, a wrong project-root spelling, a mount the sandbox does not see. Only the first is "already merged".
+    try:
+        alive = _canvas.oh_post("/bash/execute_bash_command",
+                        {"command": "git -C %s rev-parse --verify --quiet %s >/dev/null 2>&1 && echo yes || echo no" % (root, branch), "timeout": 60}) or {}
+        exists = "yes" in str(alive.get("stdout") or "")
+    except Exception:                                        # noqa: BLE001
+        exists = True
+    if not exists:
+        code, detail = gone_branch_result(cid, project, branch, row_now)
+        results.append((project, code, detail))
+        return
+    # rig-bridge-writeup-2026-09-28: the merge is built away from the owner's tree - a scratch index of our own
+    # (`merge.squash`, no checkout), never the main checkout. We only read `root` here
+    # (its base branch, its current branch, its uncommitted state) - nothing in it is switched,
+    # reset or stashed at this stage.
+    crlf_note = ""
+    try:
+        state = _canvas.oh_post("/bash/execute_bash_command",
+                        {"command": _common.NL.join([
+                            "export LC_ALL=C",
+                            "cd %s" % root,
+                            _git.base_branch_cmd(root),
+                            'echo "БАЗА:$BASE"',
+                            'echo "ТУТ:$(git branch --show-current)"',
+                            'echo "СТАТУС-СТАРТ"',
+                            "git status --porcelain",
+                            'echo "СТАТУС-КІНЕЦЬ"',
+                            'git diff --ignore-cr-at-eol --quiet; echo "CRDIFF:$?"',
+                            'git diff --cached --ignore-cr-at-eol --quiet; echo "CRDIFFCACHED:$?"',
+                        ]), "timeout": 90}) or {}
+        here, base_name, dirty, crdiff_ok, crdiff_cached_ok, in_status = "", "", [], False, False, False
+        for line in str(state.get("stdout") or "").splitlines():
+            if line.startswith("БАЗА:"):
+                base_name = line.split(":", 1)[1].strip()
+            elif line.startswith("ТУТ:"):
+                here = line.split(":", 1)[1].strip()
+            elif line.strip() == "СТАТУС-СТАРТ":
+                in_status = True
+            elif line.strip() == "СТАТУС-КІНЕЦЬ":
+                in_status = False
+            elif line.startswith("CRDIFF:"):
+                crdiff_ok = line.split(":", 1)[1].strip() == "0"
+            elif line.startswith("CRDIFFCACHED:"):
+                crdiff_cached_ok = line.split(":", 1)[1].strip() == "0"
+            elif in_status and line.strip():
+                dirty.append(line)
+    except Exception as e:                                   # noqa: BLE001
+        # Failing to read the tree's state is not "the tree is clean" - the unknown does not count as safe.
+        results.append((project, _code.NO_STATE, str(e)[:80]))
+        _common.log("merge:", "%s стан дерева не прочитався: %s" % (project, str(e)[:80]))
+        return
+    if not base_name:
+        results.append((project, _code.NOT_MERGED, "базової гілки не визначив"))
+        _common.log("merge:", "%s: базової гілки не визначив" % project)
+        return
+    # CR-only drift (rig-apphost-2026-09-27) is restored here, before anything is measured against
+    # it - a stray line-ending rewrite must not itself look like an overlap with the branch, nor
+    # like a real refusal at the ff-only step below. A real edit is never touched: it stays the
+    # owner's, in their own tree, whatever this merge decides.
+    if dirty:
+        safe, restore_paths = _policy.crlf_only_dirt(dirty, crdiff_ok, crdiff_cached_ok)
+        if safe and restore_paths:
+            quoted = " ".join(_crlf_sh_quote(p) for p in restore_paths)
+            fix = _canvas.oh_post("/bash/execute_bash_command",
+                          {"command": "cd %s && git checkout -- %s && git status --porcelain"
+                           % (root, quoted), "timeout": 60}) or {}
+            still_dirty = [r for r in str(fix.get("stdout") or "").splitlines() if r.strip()]
+            if still_dirty:
+                detail = ("дерево на %s, незакомічене: %s"
+                         % (here or "?", ", ".join(d.strip()[:40] for d in still_dirty)))
+                _common.log("merge:", "%s відмова (CR-відновлення не дало чистого дерева): %s" % (project, detail))
+                results.append((project, _code.DIRTY, detail))
+                return
+            crlf_note = "crlf-only відновлено: %s" % ", ".join(restore_paths)
+        elif safe:
+            crlf_note = "лише реген. untracked-файли (CR-only)"
+        if crlf_note:
+            _common.log("merge:", "%s %s" % (project, crlf_note))
+    # rig-bridge-writeup-2026-09-28: main-tree cleanliness is no longer a merge condition by
+    # itself - only a file both the branch and the owner's own real, uncommitted work touch is.
+    # `owner_merge_overlap` already asked this before we got here (`merge_allowed`); this re-asks
+    # it against the current tree, so a race between that check and this run still refuses named,
+    # not silently. Nothing has been built yet - refusing here touches nothing at all.
+    real_dirty = _policy.owner_real_dirt(dirty, crdiff_ok, crdiff_cached_ok)
+    task_slug = _task_file_slug_for(cid, project)
+    diffed = _canvas.oh_post("/bash/execute_bash_command",
+                     {"command": _common.NL.join([
+                         "export LC_ALL=C",
+                         "git -C %s diff --name-only %s 2>/dev/null" % (root, _git.diff_range(branch, base_name)),
+                         'echo "===БАЗА-SHA==="',
+                         "git -C %s rev-parse %s 2>/dev/null" % (canon, base_name),
+                         'echo "===СТАТИСТИКА==="',
+                         # rig-panel-2026-09-28-a-closed-task-says-nothing-about-what-was-done: the
+                         # same "N files changed, +A/-D" line the Outcome section below reports -
+                         # one extra `echo` in a round trip this call already makes, not a new one.
+                         "git -C %s diff --shortstat %s 2>/dev/null" % (root, _git.diff_range(branch, base_name)),
+                     ]), "timeout": 90}) or {}
+    raw = str(diffed.get("stdout") or "")
+    files_part, _, rest = raw.partition("===БАЗА-SHA===")
+    sha_part, _, stat_part = rest.partition("===СТАТИСТИКА===")
+    merge_files = [ln.strip() for ln in files_part.splitlines() if ln.strip()]
+    old_target = (sha_part.strip().split() or [""])[0]
+    merge_diffstat = stat_part.strip()
+    if not old_target:
+        results.append((project, _code.NOT_MERGED, "не визначив голову базової гілки (%s)" % base_name))
+        _common.log("merge:", "%s: голову %s не визначив" % (project, base_name))
+        return
+    candidate_files = set(merge_files)
+    if task_slug:
+        candidate_files.add("docs/TASKS/%s.md" % task_slug)
+    overlap = sorted(set(real_dirty) & candidate_files)
+    if overlap:
+        # acceptance 2 (rig-bridge-2026-09-28): an untracked file at one of these paths whose
+        # content is already the branch's own copy is not overlap - it is moved aside into a
+        # salvage directory (never deleted: the owner never asked for it to go away, only for it
+        # to stop blocking a merge it was never in conflict with) and the merge proceeds.
+        untracked = {ln[3:].strip() for ln in dirty if ln[:2] == "??"}
+        untracked_overlap = [p for p in overlap if p in untracked]
+        if untracked_overlap:
+            same = _identical_untracked_paths(root, branch, untracked_overlap)
+            if same:
+                moved = _salvage_identical_untracked(root, cid, same)
+                if moved:
+                    _common.log("merge:", "%s: untracked, ідентичні гілці %s, прибрано в salvage: %s"
+                        % (project, branch, ", ".join(moved)))
+                overlap = sorted(set(overlap) - set(moved))
+    if overlap:
+        # rig-bridge-2026-10-08-uncommitted-changes-say-who-made-them: name who wrote each file; what a
+        # room or tool left behind is saved as a patch and cleared (never discarded unsaved), only what a
+        # person - or nobody we can name - wrote still waits, with the writer in the sentence.
+        writers = _dirt.attribute_dirt(project, root, overlap, cid, branch)
+        freed, _kept = _dirt.free_agent_leftovers(project, root, cid, branch, overlap, writers,
+                                                  _dirt.dirt_codes(dirty))
+        overlap = sorted(set(overlap) - set(freed))
+        if overlap:
+            detail = _dirt.say_dirt(project, writers, overlap[:12])
+            results.append((project, _code.OVERLAP, detail))
+            _common.log("merge:", "%s відмова (перетин): %s" % (project, detail))
+            return
+    _git.git_commit_task([project], title, cid=cid, extra="Гілка %s. Прогін: %s" % (branch, why))
+    # The task lands as ONE squashed commit on the base as it is now (`merge.squash`), built with a scratch index and no checkout: the
+    # owner's checkout is never switched, reset or stashed. A base that moved before the advance (another rig writer committed into it)
+    # is not a refusal: the commit is built again on the new head, at most MERGE_ATTEMPTS times.
+    write_targets = set(candidate_files) | ({"docs/TASKS/done/%s.md" % task_slug} if task_slug else set())
+    landed = _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row_now, task_slug,
+                          merge_diffstat, write_targets)
+    if landed["code"] != _code.MERGED:
+        results.append((project, landed["code"], landed["detail"]))
+        return
+    final_sha, bhead, old_target, bautogen = landed["sha"], landed["branch_head"], landed["base"], landed["autogen"]
+    short_sha = final_sha[:12]
+    detail_out = short_sha
+    if crlf_note:
+        detail_out = "%s (%s)" % (detail_out, crlf_note)
+    if bautogen:
+        detail_out = "%s (згенеровані файли розв'язано автоматично: %s)" % (detail_out, bautogen)
+    if landed["detail"]:
+        detail_out = "%s (%s)" % (detail_out, landed["detail"])
+    results.append((project, _code.MERGED, detail_out))
+    merged_projects.add(project)
+    # We record the head that was merged and master's commit — without them the next press has nothing to
+    # tell "done" from "it did not work" by.
+    def _save_merged(project=project, head_now=head_now, short_sha=short_sha, bhead=bhead, final_sha=final_sha, old_target=old_target):
+        done_row = _records.recall_goal(cid) or {}
+        done_row["merged"] = True
+        done_row.pop("merge_missing", None)                    # a branch that was missing and is merged now is not missing any more
+        done_row["merged_head"] = head_now or _git.branch_head(cid, project)
+        done_row["merged_commit"] = short_sha
+        done_row.setdefault("merged_commits", {})[project] = short_sha
+        record_merge(done_row, cid, project, source or "bridge", [bhead, final_sha], why, base_before=old_target)
+        _records.save_goal(cid, done_row)
+    after_merge_landed(project, merge_files, _save_merged)
+    # After a squash git does not see the merge, so `-d` will refuse. We delete with `-D`, but only after
+    # master has really moved — otherwise this is destroying work.
+    # We release the tree first and only then delete the branch: `branch -D` refuses while the branch is
+    # checked out somewhere, and the deletion used to come first — so master moved, the work landed, and the
+    # branch stayed and looked like a failed merge.
+    # The test database is cleaned up by `sk-worktree gc` on the application host — there is no docker here.
+    # rig-bridge-55: `worktree` is written in exactly one place - inside `if rebased:` on the
+    # native-tree creation path - so a room whose rebase never ran, or whose row predates that
+    # write, carries no such key, and this release used to be skipped outright: `branch -D`
+    # below then refused "used by" against a tree still registered and checked out, the same
+    # symptom fc85911 closed for the other of the two ways the tree is found.
+    # drop_empty_branch() needs no such field - the server always names a task's tree
+    # WORKTREE_ROOT/<cid>, which is not a guess, it is how the tree was made. Same derivation,
+    # used here as the fallback; the goal record's own field, where present, is still preferred.
+    # Measured live: room 14d01450 (pie-js-15) has exactly this gap - a registered worktree,
+    # confirmed via `git worktree list`, and no `worktree` key in its goal record.
+    home = (_records.recall_goal(cid) or {}).get("worktree") or ("%s/%s" % (_config.WORKTREE_ROOT, cid))
+    cleanup = []
+    # stop-before-remove (2026-10-14): the merged room is stopped BEFORE its tree goes. Its conversation used to run on over a
+    # deleted working_dir, every hook failed to start, and it wrote the project's canonical tree. rig-room-2026-10-19: and a stop the
+    # canvas does not confirm keeps the tree (`room_stopped` False): the work has landed, the tree can wait for `rig-worktree-gc`.
+    if home and room_stopped is None:
+        room_stopped = _canvas.stop_before_removal(cid, who="merge")
+    if home and not room_stopped:
+        _common.log("merge:", "%s: room %s still running after the stop - its tree %s is kept" % (project, str(cid)[:8], home))
+        home = ""
+    if home:
+        # Through CANON_ROOT rather than through the canvas directory: a tree is bound to the repository by two
+        # absolute paths, and they are written canonically. The same directory under another string, and git
+        # refuses: "does not point back to .git/worktrees/...", and branch -D refuses after it.
+        canon = _records.project_on_host(project)
+        # rig-bridge-43: the checkout by its own name. `home` is the tree's ROOT and the
+        # directory inside it is the project's last segment, not the whole project name.
+        # rig-bridge-45: and in the spelling git wrote down. `home` is a WORKTREE_ROOT
+        # (`/workspace/...`) path while the registration names CANON_ROOT; git matches a
+        # worktree by the string it recorded, so this used to answer "is not a working tree"
+        # for every project, slashed or not, and the `branch -D` below then refused with
+        # "used by" - the merged work landed and its branch stayed behind looking like a
+        # failure. Measured on probe rooms f4983ff8 (libs/@foundation) and 985a9339 (vicus).
+        host_home = _records.worktree_on_host(str(home).rstrip("/"))
+        cleanup.append(_git.unlock_tree_script(canon, _records.tree_checkout(host_home, project)).strip())
+        cleanup.append("git -C %s worktree remove --force %s 2>&1 | tail -1"
+                       % (canon, _records.tree_checkout(host_home, project)))
+        # rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: never a
+        # bare `git worktree prune` on `canon` - see rigcore.git.safe_prune_command's own
+        # docstring.
+        cleanup.append(_git.safe_prune_command(canon))
+        # `worktree remove` takes the checkout, not the tree root above it, so the room's own
+        # directory would stay behind - holding nothing but `sk-worktree`'s note about a tree
+        # that no longer exists. That note is written so that `sk-worktree gc` can identify a
+        # tree the bridge deregistered but could not delete; it is removed there together with
+        # the checkout, in a loop over checkouts, so once the removal really works the note
+        # outlives everything that would ever look at it. Measured on probe room 8a6bed56:
+        # the checkout went, `.sk-worktree-vicus` stayed and kept the directory alive. The test
+        # database is untouched by this - `gc` drops it on the absence of the checkout.
+        # `rmdir` still refuses a root that holds another project's checkout, which is exactly
+        # the wanted behaviour for a multi-project room.
+        if host_home.startswith(_config.CANON_ROOT + "/.worktrees/"):
+            cleanup.append("rm -f %s/.sk-worktree-* 2>/dev/null || true" % host_home)
+            cleanup.append("rmdir %s 2>/dev/null || true" % host_home)
+    cleanup.append("git -C %s branch -D %s 2>&1 | tail -1" % (root, branch))
+    gone = _canvas.oh_post("/bash/execute_bash_command",
+                   {"command": "; ".join(cleanup), "timeout": 90}) or {}
+    _common.log("merge:", "%s злито, прибирання: %s" % (project, " ".join(str(gone.get("stdout") or "").split())[:200]))
+    # a-merged-room-tree-is-removed: the checkout is really gone, or the owner hears that it is not.
+    if home:
+        try:
+            _git.tree_teardown(cid, project, host_home, stopped=True)
+        except Exception as e:                               # noqa: BLE001
+            _common.log("merge:", "%s: дерево не перевірив - %s" % (project, str(e)[:100]))
+    d.room_stopped = room_stopped
+
+
 def _git_finish_branch_locked(cid, projects, branch, title, source=""):
     # The gate: a tick in the plan is written by the same one whose work it judges, so it cannot be the criterion.
     allowed, why = _policy.merge_allowed(cid)
@@ -776,252 +1040,9 @@ def _git_finish_branch_locked(cid, projects, branch, title, source=""):
     results = []
     merged_projects = set()
     room_stopped = None                                            # one stop per room per merge, however many projects it has: None not asked, else the canvas's confirmed answer
+    d = _Merge(cid, branch, title, source, why, row_now, head_now, results, merged_projects, room_stopped)
     for project in (projects or []):
-        root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
-        canon = _records.project_on_host(project)
-        # The branch may be gone because it was merged earlier (then the base proves it) or because something removed it - a
-        # force-delete, a wrong project-root spelling, a mount the sandbox does not see. Only the first is "already merged".
-        try:
-            alive = _canvas.oh_post("/bash/execute_bash_command",
-                            {"command": "git -C %s rev-parse --verify --quiet %s >/dev/null 2>&1 && echo yes || echo no" % (root, branch), "timeout": 60}) or {}
-            exists = "yes" in str(alive.get("stdout") or "")
-        except Exception:                                        # noqa: BLE001
-            exists = True
-        if not exists:
-            code, detail = gone_branch_result(cid, project, branch, row_now)
-            results.append((project, code, detail))
-            continue
-        # rig-bridge-writeup-2026-09-28: the merge is built away from the owner's tree - a scratch index of our own
-        # (`merge.squash`, no checkout), never the main checkout. We only read `root` here
-        # (its base branch, its current branch, its uncommitted state) - nothing in it is switched,
-        # reset or stashed at this stage.
-        crlf_note = ""
-        try:
-            state = _canvas.oh_post("/bash/execute_bash_command",
-                            {"command": _common.NL.join([
-                                "export LC_ALL=C",
-                                "cd %s" % root,
-                                _git.base_branch_cmd(root),
-                                'echo "БАЗА:$BASE"',
-                                'echo "ТУТ:$(git branch --show-current)"',
-                                'echo "СТАТУС-СТАРТ"',
-                                "git status --porcelain",
-                                'echo "СТАТУС-КІНЕЦЬ"',
-                                'git diff --ignore-cr-at-eol --quiet; echo "CRDIFF:$?"',
-                                'git diff --cached --ignore-cr-at-eol --quiet; echo "CRDIFFCACHED:$?"',
-                            ]), "timeout": 90}) or {}
-            here, base_name, dirty, crdiff_ok, crdiff_cached_ok, in_status = "", "", [], False, False, False
-            for line in str(state.get("stdout") or "").splitlines():
-                if line.startswith("БАЗА:"):
-                    base_name = line.split(":", 1)[1].strip()
-                elif line.startswith("ТУТ:"):
-                    here = line.split(":", 1)[1].strip()
-                elif line.strip() == "СТАТУС-СТАРТ":
-                    in_status = True
-                elif line.strip() == "СТАТУС-КІНЕЦЬ":
-                    in_status = False
-                elif line.startswith("CRDIFF:"):
-                    crdiff_ok = line.split(":", 1)[1].strip() == "0"
-                elif line.startswith("CRDIFFCACHED:"):
-                    crdiff_cached_ok = line.split(":", 1)[1].strip() == "0"
-                elif in_status and line.strip():
-                    dirty.append(line)
-        except Exception as e:                                   # noqa: BLE001
-            # Failing to read the tree's state is not "the tree is clean" - the unknown does not count as safe.
-            results.append((project, _code.NO_STATE, str(e)[:80]))
-            _common.log("merge:", "%s стан дерева не прочитався: %s" % (project, str(e)[:80]))
-            continue
-        if not base_name:
-            results.append((project, _code.NOT_MERGED, "базової гілки не визначив"))
-            _common.log("merge:", "%s: базової гілки не визначив" % project)
-            continue
-        # CR-only drift (rig-apphost-2026-09-27) is restored here, before anything is measured against
-        # it - a stray line-ending rewrite must not itself look like an overlap with the branch, nor
-        # like a real refusal at the ff-only step below. A real edit is never touched: it stays the
-        # owner's, in their own tree, whatever this merge decides.
-        if dirty:
-            safe, restore_paths = _policy.crlf_only_dirt(dirty, crdiff_ok, crdiff_cached_ok)
-            if safe and restore_paths:
-                quoted = " ".join(_crlf_sh_quote(p) for p in restore_paths)
-                fix = _canvas.oh_post("/bash/execute_bash_command",
-                              {"command": "cd %s && git checkout -- %s && git status --porcelain"
-                               % (root, quoted), "timeout": 60}) or {}
-                still_dirty = [r for r in str(fix.get("stdout") or "").splitlines() if r.strip()]
-                if still_dirty:
-                    detail = ("дерево на %s, незакомічене: %s"
-                             % (here or "?", ", ".join(d.strip()[:40] for d in still_dirty)))
-                    _common.log("merge:", "%s відмова (CR-відновлення не дало чистого дерева): %s" % (project, detail))
-                    results.append((project, _code.DIRTY, detail))
-                    continue
-                crlf_note = "crlf-only відновлено: %s" % ", ".join(restore_paths)
-            elif safe:
-                crlf_note = "лише реген. untracked-файли (CR-only)"
-            if crlf_note:
-                _common.log("merge:", "%s %s" % (project, crlf_note))
-        # rig-bridge-writeup-2026-09-28: main-tree cleanliness is no longer a merge condition by
-        # itself - only a file both the branch and the owner's own real, uncommitted work touch is.
-        # `owner_merge_overlap` already asked this before we got here (`merge_allowed`); this re-asks
-        # it against the current tree, so a race between that check and this run still refuses named,
-        # not silently. Nothing has been built yet - refusing here touches nothing at all.
-        real_dirty = _policy.owner_real_dirt(dirty, crdiff_ok, crdiff_cached_ok)
-        task_slug = _task_file_slug_for(cid, project)
-        diffed = _canvas.oh_post("/bash/execute_bash_command",
-                         {"command": _common.NL.join([
-                             "export LC_ALL=C",
-                             "git -C %s diff --name-only %s 2>/dev/null" % (root, _git.diff_range(branch, base_name)),
-                             'echo "===БАЗА-SHA==="',
-                             "git -C %s rev-parse %s 2>/dev/null" % (canon, base_name),
-                             'echo "===СТАТИСТИКА==="',
-                             # rig-panel-2026-09-28-a-closed-task-says-nothing-about-what-was-done: the
-                             # same "N files changed, +A/-D" line the Outcome section below reports -
-                             # one extra `echo` in a round trip this call already makes, not a new one.
-                             "git -C %s diff --shortstat %s 2>/dev/null" % (root, _git.diff_range(branch, base_name)),
-                         ]), "timeout": 90}) or {}
-        raw = str(diffed.get("stdout") or "")
-        files_part, _, rest = raw.partition("===БАЗА-SHA===")
-        sha_part, _, stat_part = rest.partition("===СТАТИСТИКА===")
-        merge_files = [ln.strip() for ln in files_part.splitlines() if ln.strip()]
-        old_target = (sha_part.strip().split() or [""])[0]
-        merge_diffstat = stat_part.strip()
-        if not old_target:
-            results.append((project, _code.NOT_MERGED, "не визначив голову базової гілки (%s)" % base_name))
-            _common.log("merge:", "%s: голову %s не визначив" % (project, base_name))
-            continue
-        candidate_files = set(merge_files)
-        if task_slug:
-            candidate_files.add("docs/TASKS/%s.md" % task_slug)
-        overlap = sorted(set(real_dirty) & candidate_files)
-        if overlap:
-            # acceptance 2 (rig-bridge-2026-09-28): an untracked file at one of these paths whose
-            # content is already the branch's own copy is not overlap - it is moved aside into a
-            # salvage directory (never deleted: the owner never asked for it to go away, only for it
-            # to stop blocking a merge it was never in conflict with) and the merge proceeds.
-            untracked = {ln[3:].strip() for ln in dirty if ln[:2] == "??"}
-            untracked_overlap = [p for p in overlap if p in untracked]
-            if untracked_overlap:
-                same = _identical_untracked_paths(root, branch, untracked_overlap)
-                if same:
-                    moved = _salvage_identical_untracked(root, cid, same)
-                    if moved:
-                        _common.log("merge:", "%s: untracked, ідентичні гілці %s, прибрано в salvage: %s"
-                            % (project, branch, ", ".join(moved)))
-                    overlap = sorted(set(overlap) - set(moved))
-        if overlap:
-            # rig-bridge-2026-10-08-uncommitted-changes-say-who-made-them: name who wrote each file; what a
-            # room or tool left behind is saved as a patch and cleared (never discarded unsaved), only what a
-            # person - or nobody we can name - wrote still waits, with the writer in the sentence.
-            writers = _dirt.attribute_dirt(project, root, overlap, cid, branch)
-            freed, _kept = _dirt.free_agent_leftovers(project, root, cid, branch, overlap, writers,
-                                                      _dirt.dirt_codes(dirty))
-            overlap = sorted(set(overlap) - set(freed))
-            if overlap:
-                detail = _dirt.say_dirt(project, writers, overlap[:12])
-                results.append((project, _code.OVERLAP, detail))
-                _common.log("merge:", "%s відмова (перетин): %s" % (project, detail))
-                continue
-        _git.git_commit_task([project], title, cid=cid, extra="Гілка %s. Прогін: %s" % (branch, why))
-        # The task lands as ONE squashed commit on the base as it is now (`merge.squash`), built with a scratch index and no checkout: the
-        # owner's checkout is never switched, reset or stashed. A base that moved before the advance (another rig writer committed into it)
-        # is not a refusal: the commit is built again on the new head, at most MERGE_ATTEMPTS times.
-        write_targets = set(candidate_files) | ({"docs/TASKS/done/%s.md" % task_slug} if task_slug else set())
-        landed = _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row_now, task_slug,
-                              merge_diffstat, write_targets)
-        if landed["code"] != _code.MERGED:
-            results.append((project, landed["code"], landed["detail"]))
-            continue
-        final_sha, bhead, old_target, bautogen = landed["sha"], landed["branch_head"], landed["base"], landed["autogen"]
-        short_sha = final_sha[:12]
-        detail_out = short_sha
-        if crlf_note:
-            detail_out = "%s (%s)" % (detail_out, crlf_note)
-        if bautogen:
-            detail_out = "%s (згенеровані файли розв'язано автоматично: %s)" % (detail_out, bautogen)
-        if landed["detail"]:
-            detail_out = "%s (%s)" % (detail_out, landed["detail"])
-        results.append((project, _code.MERGED, detail_out))
-        merged_projects.add(project)
-        # We record the head that was merged and master's commit — without them the next press has nothing to
-        # tell "done" from "it did not work" by.
-        def _save_merged(project=project, head_now=head_now, short_sha=short_sha, bhead=bhead, final_sha=final_sha, old_target=old_target):
-            done_row = _records.recall_goal(cid) or {}
-            done_row["merged"] = True
-            done_row.pop("merge_missing", None)                    # a branch that was missing and is merged now is not missing any more
-            done_row["merged_head"] = head_now or _git.branch_head(cid, project)
-            done_row["merged_commit"] = short_sha
-            done_row.setdefault("merged_commits", {})[project] = short_sha
-            record_merge(done_row, cid, project, source or "bridge", [bhead, final_sha], why, base_before=old_target)
-            _records.save_goal(cid, done_row)
-        after_merge_landed(project, merge_files, _save_merged)
-        # After a squash git does not see the merge, so `-d` will refuse. We delete with `-D`, but only after
-        # master has really moved — otherwise this is destroying work.
-        # We release the tree first and only then delete the branch: `branch -D` refuses while the branch is
-        # checked out somewhere, and the deletion used to come first — so master moved, the work landed, and the
-        # branch stayed and looked like a failed merge.
-        # The test database is cleaned up by `sk-worktree gc` on the application host — there is no docker here.
-        # rig-bridge-55: `worktree` is written in exactly one place - inside `if rebased:` on the
-        # native-tree creation path - so a room whose rebase never ran, or whose row predates that
-        # write, carries no such key, and this release used to be skipped outright: `branch -D`
-        # below then refused "used by" against a tree still registered and checked out, the same
-        # symptom fc85911 closed for the other of the two ways the tree is found.
-        # drop_empty_branch() needs no such field - the server always names a task's tree
-        # WORKTREE_ROOT/<cid>, which is not a guess, it is how the tree was made. Same derivation,
-        # used here as the fallback; the goal record's own field, where present, is still preferred.
-        # Measured live: room 14d01450 (pie-js-15) has exactly this gap - a registered worktree,
-        # confirmed via `git worktree list`, and no `worktree` key in its goal record.
-        home = (_records.recall_goal(cid) or {}).get("worktree") or ("%s/%s" % (_config.WORKTREE_ROOT, cid))
-        cleanup = []
-        # stop-before-remove (2026-10-14): the merged room is stopped BEFORE its tree goes. Its conversation used to run on over a
-        # deleted working_dir, every hook failed to start, and it wrote the project's canonical tree. rig-room-2026-10-19: and a stop the
-        # canvas does not confirm keeps the tree (`room_stopped` False): the work has landed, the tree can wait for `rig-worktree-gc`.
-        if home and room_stopped is None:
-            room_stopped = _canvas.stop_before_removal(cid, who="merge")
-        if home and not room_stopped:
-            _common.log("merge:", "%s: room %s still running after the stop - its tree %s is kept" % (project, str(cid)[:8], home))
-            home = ""
-        if home:
-            # Through CANON_ROOT rather than through the canvas directory: a tree is bound to the repository by two
-            # absolute paths, and they are written canonically. The same directory under another string, and git
-            # refuses: "does not point back to .git/worktrees/...", and branch -D refuses after it.
-            canon = _records.project_on_host(project)
-            # rig-bridge-43: the checkout by its own name. `home` is the tree's ROOT and the
-            # directory inside it is the project's last segment, not the whole project name.
-            # rig-bridge-45: and in the spelling git wrote down. `home` is a WORKTREE_ROOT
-            # (`/workspace/...`) path while the registration names CANON_ROOT; git matches a
-            # worktree by the string it recorded, so this used to answer "is not a working tree"
-            # for every project, slashed or not, and the `branch -D` below then refused with
-            # "used by" - the merged work landed and its branch stayed behind looking like a
-            # failure. Measured on probe rooms f4983ff8 (libs/@foundation) and 985a9339 (vicus).
-            host_home = _records.worktree_on_host(str(home).rstrip("/"))
-            cleanup.append(_git.unlock_tree_script(canon, _records.tree_checkout(host_home, project)).strip())
-            cleanup.append("git -C %s worktree remove --force %s 2>&1 | tail -1"
-                           % (canon, _records.tree_checkout(host_home, project)))
-            # rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: never a
-            # bare `git worktree prune` on `canon` - see rigcore.git.safe_prune_command's own
-            # docstring.
-            cleanup.append(_git.safe_prune_command(canon))
-            # `worktree remove` takes the checkout, not the tree root above it, so the room's own
-            # directory would stay behind - holding nothing but `sk-worktree`'s note about a tree
-            # that no longer exists. That note is written so that `sk-worktree gc` can identify a
-            # tree the bridge deregistered but could not delete; it is removed there together with
-            # the checkout, in a loop over checkouts, so once the removal really works the note
-            # outlives everything that would ever look at it. Measured on probe room 8a6bed56:
-            # the checkout went, `.sk-worktree-vicus` stayed and kept the directory alive. The test
-            # database is untouched by this - `gc` drops it on the absence of the checkout.
-            # `rmdir` still refuses a root that holds another project's checkout, which is exactly
-            # the wanted behaviour for a multi-project room.
-            if host_home.startswith(_config.CANON_ROOT + "/.worktrees/"):
-                cleanup.append("rm -f %s/.sk-worktree-* 2>/dev/null || true" % host_home)
-                cleanup.append("rmdir %s 2>/dev/null || true" % host_home)
-        cleanup.append("git -C %s branch -D %s 2>&1 | tail -1" % (root, branch))
-        gone = _canvas.oh_post("/bash/execute_bash_command",
-                       {"command": "; ".join(cleanup), "timeout": 90}) or {}
-        _common.log("merge:", "%s злито, прибирання: %s" % (project, " ".join(str(gone.get("stdout") or "").split())[:200]))
-        # a-merged-room-tree-is-removed: the checkout is really gone, or the owner hears that it is not.
-        if home:
-            try:
-                _git.tree_teardown(cid, project, host_home, stopped=True)
-            except Exception as e:                               # noqa: BLE001
-                _common.log("merge:", "%s: дерево не перевірив - %s" % (project, str(e)[:100]))
+        _finish_one_project(d, project)
     freed = _git.release_claims(cid)
     if freed:
         _common.log("claim:", "відпущено %s" % ", ".join(freed))

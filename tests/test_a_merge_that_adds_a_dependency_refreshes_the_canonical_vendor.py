@@ -240,8 +240,8 @@ def test_both_doors_use_it_after_the_merge_landed():
     import inspect
 
     import rigcore.merge.conflicts as conflicts
-    for fn in (finish._git_finish_branch_locked, conflicts.apply_conflict_patch.__wrapped__):   # git_finish_branch only takes the tree lease
+    for fn in (finish._finish_one_project, conflicts.apply_conflict_patch.__wrapped__):   # git_finish_branch only takes the tree lease; the merge of one project is cut out of the locked merge: its text is in `_finish_one_project`
         src = inspect.getsource(fn)
         assert "after_merge_landed(" in src and "refresh_deps_after_merge(" not in src
-    body = inspect.getsource(finish._git_finish_branch_locked)
+    body = inspect.getsource(finish._finish_one_project)
     assert body.index("_save_merged") < body.index("after_merge_landed(project")
