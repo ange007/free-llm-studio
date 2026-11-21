@@ -1,6 +1,9 @@
 ---
 id: rig-split-2026-11-19-a-split-refused-for-its-check-falls-back-to-one-room
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "Implemented by the deploy commit 565489a1 (2026-11-19), whose message did not name the task: a stage gets a derived check or the task runs whole (run_whole, tasks.whole_fallback_max_h); tests/test_split_check_derived_or_run_whole.py, tests/test_split_stage_check_rules_stay_safe.py. Closed by the 2026-11-21 triage."
 source: review
 severity: moderate
 evidence:

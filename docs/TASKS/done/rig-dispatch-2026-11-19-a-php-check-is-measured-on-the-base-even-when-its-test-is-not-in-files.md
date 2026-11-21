@@ -1,6 +1,9 @@
 ---
 id: rig-dispatch-2026-11-19-a-php-check-is-measured-on-the-base-even-when-its-test-is-not-in-files
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "Implemented by the deploy commit 565489a1 (2026-11-19), whose message did not name the task: measure.specs_of and checkplan spec_path find the php test by its path; tests/test_base_class_finds_the_check_test_by_its_path.py. Closed by the 2026-11-21 triage."
 source: review
 severity: major
 evidence:

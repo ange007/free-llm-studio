@@ -1,6 +1,9 @@
 ---
 id: rig-state-2026-11-19-a-mergeable-task-on-an-auto-merge-project-always-says-when-or-why
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "Implemented by the deploy commit 565489a1 (2026-11-19), whose message did not name the task: every auto-merge skip records a reason; tests/test_automerge_untimed_has_a_reason.py, tests/test_automerge_reason_keeps_its_time.py. Closed by the 2026-11-21 triage."
 source: review
 severity: major
 evidence:

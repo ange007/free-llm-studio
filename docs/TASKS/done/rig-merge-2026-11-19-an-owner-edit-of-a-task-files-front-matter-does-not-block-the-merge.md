@@ -1,6 +1,9 @@
 ---
 id: rig-merge-2026-11-19-an-owner-edit-of-a-task-files-front-matter-does-not-block-the-merge
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "Implemented by the deploy commit 565489a1 (2026-11-19), whose message did not name the task: a front-matter-only edit of the room task file is committed on the base before the merge; tests/test_task_file_front_matter_edit_does_not_block_the_merge.py, tests/test_task_file_front_matter_commit_is_safe.py. Closed by the 2026-11-21 triage."
 source: review
 severity: major
 evidence:

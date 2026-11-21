@@ -1,6 +1,9 @@
 ---
 id: rig-redispatch-2026-11-19-a-bad-verdict-on-one-old-room-does-not-follow-every-new-room
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "Implemented by the deploy commit 565489a1 (2026-11-19), whose message did not name the task: panel/worktrees.newest_task_attempt decides the base; an approved quote-only done is measured (outcome.attempt_ended_badly measure) instead of judged bad; tests/test_done_is_proven_by_the_rigs_own_run.py. Closed by the 2026-11-21 triage."
 source: review
 severity: major
 evidence:

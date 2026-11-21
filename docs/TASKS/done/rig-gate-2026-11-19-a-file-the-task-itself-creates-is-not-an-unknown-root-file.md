@@ -1,6 +1,9 @@
 ---
 id: rig-gate-2026-11-19-a-file-the-task-itself-creates-is-not-an-unknown-root-file
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "Implemented by the deploy commit 565489a1 (2026-11-19), whose message did not name the task: gate/hygiene.py task_own_files and root_declared (files: and new_files:); tests/test_hygiene_task_own_files.py, tests/test_hygiene_root_declared_matcher.py. Closed by the 2026-11-21 triage."
 source: review
 severity: major
 evidence:
