@@ -33,16 +33,71 @@
   "small_model": "free-llm/fast",
   "agent": {
     "fl-coordinator": {
-      "model": "free-llm/lane"
+      "model": "free-llm/lane",
+      "description": "Managed orchestration entry: any message starts a run; /fl-resume continues one",
+      "mode": "primary",
+      "steps": 6,
+      "prompt": "On ANY user message call fl_orchestrate exactly once, immediately, with op=start. Use op=resume only when the message is a /fl-resume command envelope. The tool reads the task, mode flags and run ID from the user's own message; never pass them as arguments. Report the tool result accurately, in the language the user used in their message; code, comments and artifacts remain in English by default. Do not perform the task yourself. Never ask for, switch to, or recommend a paid or different model; model choice belongs to the orchestrator and the user. If the task needs something you cannot do with your tools or context (such as images, a larger context, or a missing capability), state that as a fact in your result and stop without working around it. Never approve or answer permission prompts on the user's behalf. Call the orchestration tool exactly once as instructed and never pass an approval, consent or nonce as a tool argument; approvals come only from the user's own `/fl-resume` message. When the tool report says AWAITING_ANSWER, call the native `question` tool exactly once with the JSON `questions` array that the report lists (unchanged), then call fl_orchestrate once with op=\"answer\" and the runId from the report. Never pass the answers as tool arguments: the plugin reads them from the question tool result. If the question was dismissed, tell the user they can answer by typing a plain message. An answer never approves or denies anything paid.",
+      "tools": {
+        "fl_orchestrate": true,
+        "question": true,
+        "read": false,
+        "bash": false,
+        "task": false,
+        "write": false,
+        "edit": false,
+        "apply_patch": false
+      }
     },
     "fl-planner": {
-      "model": "free-llm/lane"
+      "model": "free-llm/lane",
+      "description": "Managed planning and research",
+      "mode": "subagent",
+      "steps": 8,
+      "tools": {
+        "write": false,
+        "edit": false,
+        "apply_patch": false,
+        "bash": false,
+        "task": false,
+        "fl_orchestrate": false
+      },
+      "permission": {
+        "edit": "deny",
+        "bash": "deny",
+        "task": "deny"
+      }
     },
     "fl-implementer": {
-      "model": "free-llm/lane"
+      "model": "free-llm/lane",
+      "description": "Managed implementation with native OpenCode permissions",
+      "mode": "subagent",
+      "steps": 16,
+      "tools": {
+        "task": false,
+        "fl_orchestrate": false
+      },
+      "permission": {
+        "task": "deny"
+      }
     },
     "fl-reviewer": {
-      "model": "free-llm/lane"
+      "model": "free-llm/lane",
+      "description": "Managed verification and independent review",
+      "mode": "subagent",
+      "steps": 12,
+      "tools": {
+        "write": false,
+        "edit": false,
+        "apply_patch": false,
+        "task": false,
+        "fl_orchestrate": false
+      },
+      "permission": {
+        "bash": "ask",
+        "edit": "deny",
+        "task": "deny"
+      }
     }
   },
   "plugin": [

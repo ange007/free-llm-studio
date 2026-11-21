@@ -4076,7 +4076,9 @@ Review of 2026-11-20 (the owner): `litellm-health-test` removed (criteria missed
   from the rig's own checkout on CT 109 (`core/agent-tools/...`, which every ship moves to the shipped commit, so it is the commit `core.pin` names) into `/opt/stacks/opencode/fl-orchestrate/`, and the
   Dockerfile copies that to `/opt/fl-orchestrate` and runs `npm install --omit=dev`. `opencode.json` registers it (`plugin`): escalation `ask`, every role on the `free` band only, assessment
   mode `heuristic` with the key as its token (`tokenEnv`); the four managed agents (`fl-coordinator`, `fl-planner`, `fl-implementer`, `fl-reviewer`) are declared under `agent` with the model `free-llm/lane`
-  (2.x cannot create an agent from a plugin without a model; the plugin owns their prompt, tools and permissions); `rig-opencode` adds `assessment.url` = the gateway's host at port 4100 (`/v1/task-assessment`, the core's task-assessment-http).
+  and the plugin's own prompt, mode, steps, tools and permissions (2.x cannot create an agent from a plugin without a model, and a config-defined agent overrides the plugin's edits, so a
+  model-only entry would leave the read-only planner with write access; `tests/test_opencode_stack_2026_11_09.py` holds the copy equal to the pinned core's `MANAGED_AGENTS`; the plugin's
+  AGENTS_STALE line still names `write`/`apply_patch`/`patch`, which 2.x folds into `edit`, a false positive); `rig-opencode` adds `assessment.url` = the gateway's host at port 4100 (`/v1/task-assessment`, the core's task-assessment-http).
   That door listens on 127.0.0.1 of the gateway by default and the plugin reads the lane cards (`/v1/task-capabilities`) from it: until a rig publishes the door on its address, the plugin
   loads and lists its agents and commands but has no capability snapshot, so a managed run finds no admitted lane. The settings `policy: free_first` of the plugin's older versions is a
   removed setting there (ignored), so it is not written. A moved config makes `rig-opencode up` recreate the container (a bind-mounted file written by rename is the old inode).
