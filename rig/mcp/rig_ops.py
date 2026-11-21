@@ -1004,6 +1004,9 @@ def room_message(cid_or_prefix: str, message: str) -> dict[str, Any]:
     return redact({"cid": cid, **result})
 
 
+DESTRUCTIVE_TIMEOUT = 240      # seconds a `delete`/`abandon` of a room may take on the panel (see `room_action`)
+
+
 @mcp.tool()
 def room_action(cid: str, action: str, steps: Optional[str] = None, confirm: bool = False) -> dict[str, Any]:
     """Act on a room. `action` is one of: continue, requeue, abandon, delete, run, stop, review
@@ -1043,7 +1046,9 @@ def room_action(cid: str, action: str, steps: Optional[str] = None, confirm: boo
     body = {"action": action, "cid": cid}
     if steps is not None:
         body["steps"] = steps
-    return redact(_panel_post("/api/dash/room", body))
+    # A delete or an abandon stops the room and its child rooms against the canvas before it deletes the conversation: 60-90 s a room
+    # (2026-11-22). Cut at the 30 s default, the call reported a timeout while the panel was mid-way, and most such deletions never finished.
+    return redact(_panel_post("/api/dash/room", body, timeout=DESTRUCTIVE_TIMEOUT if destructive else 30))
 
 
 @mcp.tool()
