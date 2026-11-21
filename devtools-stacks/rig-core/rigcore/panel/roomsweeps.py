@@ -10,11 +10,11 @@ import subprocess
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 
 import rigcore.common.filestore as _fs
 import rigcore.common.parked as _parked
 from rigcore import _legacy_panel
+from rigcore import canvas as _canvas
 import rigcore.panel.roomstops as _roomstops
 
 
@@ -203,9 +203,7 @@ def drop_room(cid, why):
     do anything about it. Better to have no room than a room nobody can account for.
     """
     try:
-        request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/" + str(cid), method="DELETE")
-        with urllib.request.urlopen(request, timeout=60) as response:
-            response.read()
+        _canvas.status_or_raise(_canvas.request("delete", "/conversations/" + str(cid), timeout=60))
         _legacy_panel.note_action("room deleted after a failed key mint", str(cid)[:8], why[:160])
         return True
     except Exception as error:                                     # noqa: BLE001

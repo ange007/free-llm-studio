@@ -4,11 +4,9 @@ A reviewer deliberately has no topic of its own, so the event loop never walks i
 the task's topic, `live_reviewer_conversations` and `reviewer_stuck` find the ones that hung, and `retire_reviewer` removes one whose
 verdict is already in the task's record."""
 from datetime import datetime
-import requests
 
 from rigcore import canvas as _canvas
 from rigcore import common as _common
-import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -177,8 +175,7 @@ def retire_reviewer(rcid):
             pass
     gone = False
     try:
-        resp = requests.delete(_backend.api_base() + "/conversations/" + str(rcid), timeout=60,
-                               headers=_canvas.oh_headers())
+        resp = _canvas.request("delete", "/conversations/" + str(rcid), timeout=60)
         gone = resp.status_code < 300
     except Exception as e:                                       # noqa: BLE001
         _common.log("review:", "conversation %s was not deleted: %s" % (str(rcid)[:8], str(e)[:80]))

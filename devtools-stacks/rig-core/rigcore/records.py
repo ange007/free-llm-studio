@@ -299,8 +299,7 @@ def save_trajectory(cid, path=None):
     target = path or ("/data/trajectories/%s.json" % cid[:8])
     try:
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        r = requests.get(_backend.api_base() + "/file/download-trajectory/%s" % _canvas.events_target(cid),
-                         headers=_canvas.oh_headers(), timeout=120)
+        r = _canvas.request("get", "/file/download-trajectory/%s" % _canvas.events_target(cid), timeout=120)
         if r.status_code >= 400:
             _common.log("траєкторія:", "%s %s" % (r.status_code, r.text[:120]))
             return None
@@ -1619,11 +1618,11 @@ def read_file(cid, path):
     is normal here, so it must be distinguishable from a broken request.
     """
     if _backend.is_canvas():
-        url, params = "%s/file/download" % _backend.api_base(), {"path": path}
+        endpoint, params = "/file/download", {"path": path}
     else:
-        url, params = "%s/app-conversations/%s/file" % (_backend.api_base(), cid), {"path": path}
+        endpoint, params = "/app-conversations/%s/file" % cid, {"path": path}
     try:
-        r = requests.get(url, params=params, headers=_canvas.oh_headers(), timeout=40)
+        r = _canvas.request("get", endpoint, params=params, timeout=40)
     except Exception as e:
         return None, str(e)[:120]
     if r.status_code in (404, 422):

@@ -14,7 +14,6 @@ reviewed and waiting for its merge decision.
 import json
 import os
 import time
-import urllib.request
 
 import pytest
 
@@ -38,6 +37,7 @@ PERSON = {"ua": "curl/8.14.1"}
 
 class _Answer:
     status = 200
+    status_code = 200
 
     def __enter__(self):
         return self
@@ -68,7 +68,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(rs, "canvas", lambda path, timeout=0: {"execution_status": state["status"].get(path.rsplit("/", 1)[1], "paused")})
     monkeypatch.setattr(rs, "note_action", lambda *a, **kw: None)
     monkeypatch.setattr(rs, "room_keys", None, raising=False)
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: _Answer())
+    import rigcore.canvas as canvas_module
+    monkeypatch.setattr(canvas_module, "request", lambda *a, **kw: _Answer())
 
     class World:
         pass

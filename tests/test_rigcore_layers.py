@@ -19,6 +19,7 @@ RIGCORE_PKG_ROOT = os.path.join(REPO_ROOT, "devtools-stacks", "rig-core")
 RIGCORE_ROOT = os.path.join(RIGCORE_PKG_ROOT, "rigcore")
 BRIDGE_PATH = os.path.join(REPO_ROOT, "devtools-stacks", "studio-bridge", "bridge.py")
 RATCHET_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rigcore-legacy-ratchet.json")
+LEGACY_PANEL_RATCHET_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rigcore-legacy-panel-ratchet.json")
 
 # Section 7: "A module over 1,200 lines is a signal to split it. Over 2,000 lines, this test fails
 # unless the module is on its allow-list with a task id." No rigcore module is over either limit yet
@@ -244,3 +245,30 @@ def test_legacy_reference_count_does_not_exceed_ratchet():
         "%d '_legacy.' references in rigcore, over the ratchet (%d) recorded in %s - a step may only "
         "lower this number or hold it, never raise it silently (design section 4.2)" %
         (count, ratchet["max"], RATCHET_PATH))
+
+
+def _legacy_panel_reference_count():
+    count = 0
+    for rel, path in _iter_modules():
+        if rel in ("_legacy.py", "_legacy_panel.py", "_legacy_dispatcher.py"):
+            continue
+        count += _read(path).count("_legacy_panel.")
+    return count
+
+
+def test_legacy_panel_reference_count_does_not_exceed_ratchet():
+    """The same ratchet as `_legacy.` for the review-server shim: a moved module that still reads
+    `_legacy_panel.<name>` is a name that has not moved. `tests/rigcore-legacy-panel-ratchet.json` only falls."""
+    with open(LEGACY_PANEL_RATCHET_PATH, encoding="utf-8") as fh:
+        ratchet = json.load(fh)
+    count = _legacy_panel_reference_count()
+    assert count <= ratchet["max"], (
+        "%d '_legacy_panel.' references in rigcore, over the ratchet (%d) in %s - lower it, never raise it"
+        % (count, ratchet["max"], LEGACY_PANEL_RATCHET_PATH))
+
+
+def test_legacy_panel_ratchet_equals_the_count_so_it_only_falls():
+    with open(LEGACY_PANEL_RATCHET_PATH, encoding="utf-8") as fh:
+        ratchet = json.load(fh)
+    assert _legacy_panel_reference_count() == ratchet["max"], (
+        "lower `max` in %s to the current count (it never rises)" % LEGACY_PANEL_RATCHET_PATH)

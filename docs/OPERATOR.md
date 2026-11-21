@@ -109,6 +109,12 @@ Where things are:
 - Apply: every agent brief that touches a decision has that first step; human-language words are never logic (codes in
   one place, words only in i18n).
 
+### Raw HTTP to the canvas goes through `rigcore.canvas.request`
+- Rule: a call to the canvas that reads its own status or catches its own errors uses `canvas.request(method, endpoint, timeout=...)` (the base URL from `backend.api_base()`,
+  `oh_headers()` added, the `requests.Response` returned, nothing raised); a caller that used urllib's raising behaviour wraps it in `canvas.status_or_raise`.
+  `oh_get`/`oh_post`/`oh_patch` stay for the calls that want the JSON or an exception. `tests/test_no_raw_canvas_http.py` counts a `requests.<verb>(` / `urllib.request`
+  call built from the canvas address in `rigcore/` and `studio-bridge/*.py` against `tests/raw-canvas-http-ratchet.json` (only falls); `host-scripts/` keep their own stdlib clients.
+
 ### The last questions with two answers have one owner each (audit 2026-11-11)
 - Rule: each of these is answered in ONE place, and a ratchet in `tests/test_one_place_rules_2026_11_11.py` fails a copy:
   - **Which lanes play which role** (the sideways peers of a room, the review pool and rotation, the panel's main lanes, the client lanes, the strong plan's

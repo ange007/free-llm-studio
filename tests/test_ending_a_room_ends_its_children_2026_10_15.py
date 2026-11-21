@@ -81,7 +81,7 @@ def test_the_panel_stops_the_reviewer_when_the_subject_is_abandoned_or_deleted(t
     assert stopped == [REVIEWER, SUBJECT]
     source = conftest.read_source(conftest.REVIEW_SERVER_PATH)
     release = source[source.index("def _release_stuck_room"):source.index("def _outofsteps_card_path")]
-    assert release.index("stop_room_before_removal(cid, who=") < release.index('method="DELETE"'), "abandon and requeue stop before they delete"
+    assert release.index("stop_room_before_removal(cid, who=") < release.index('_canvas.request("delete"'), "abandon and requeue stop before they delete"
     assert release.index("stop_room_before_removal(cid, who=") < release.index('_operator_mark(cid, "abandon" if park else "end")'), "the reviewers are stopped, then marked"
 
 

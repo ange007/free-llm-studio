@@ -5,7 +5,9 @@ import json
 import os
 import re
 import sys
+import io
 import time
+import urllib.error
 
 import requests
 
@@ -105,6 +107,30 @@ def oh_post(path, body, timeout=60):
     if not r.ok:
         _fail(r, "POST " + path, 300)
     return r.json() if r.text.strip() else {}
+
+
+def request(method, endpoint, *, timeout, body=None, params=None, headers=None):
+    """The one door for a raw canvas call whose caller keeps its own handling: returns the `requests.Response`.
+
+    Unlike `oh_get`/`oh_post`/`oh_patch` it raises on NO status and converts NO transport error: a caller that
+    reads `status_code` itself (404 = gone, 422 = absent, `< 300` = done) or that catches `requests` exceptions
+    keeps exactly that. `headers` are merged over `oh_headers()`. `method` is a `requests` verb name, looked up
+    at call time."""
+    kw = {"headers": dict(oh_headers(), **(headers or {})), "timeout": timeout}
+    if body is not None:
+        kw["json"] = body
+    if params is not None:
+        kw["params"] = params
+    return getattr(requests, method)(_backend.api_base() + endpoint, **kw)
+
+
+def status_or_raise(response):
+    """For a caller that used to read `urlopen(...).status` (urllib raised on 4xx/5xx): the status code
+    below 400, else the `urllib.error.HTTPError` such a caller already catches (`.code`)."""
+    if response.status_code < 400:
+        return response.status_code
+    raise urllib.error.HTTPError(getattr(response, "url", ""), response.status_code, str(getattr(response, "reason", "") or ""),
+                                 getattr(response, "headers", None), io.BytesIO(getattr(response, "content", b"") or b""))
 
 
 def conversations(limit=10):

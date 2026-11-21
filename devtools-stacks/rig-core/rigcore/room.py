@@ -631,8 +631,7 @@ def last_error_detail(evs):
 
 def condense_now(cid):
     """Condense the history by hand: the same thing the button in the interface does."""
-    r = requests.post(_backend.api_base() + "/conversations/%s/condense" % cid,
-                      headers=_canvas.oh_headers(), json={}, timeout=60)
+    r = _canvas.request("post", "/conversations/%s/condense" % cid, body={}, timeout=60)
     if r.status_code >= 400:
         raise RuntimeError("%s %s" % (r.status_code, r.text[:120]))
     return True

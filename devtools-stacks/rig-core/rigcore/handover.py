@@ -7,7 +7,6 @@ import re
 import threading
 import time
 import subprocess
-import requests
 
 from rigcore import admission as _admission
 from rigcore import canvas as _canvas
@@ -440,7 +439,7 @@ def abandon_heir(heir):
         except Exception:                                           # noqa: BLE001
             pass
     try:
-        requests.delete(_backend.api_base() + "/conversations/" + str(heir), timeout=30, headers=_canvas.oh_headers())
+        _canvas.request("delete", "/conversations/" + str(heir), timeout=30)
     except Exception:                                               # noqa: BLE001
         pass
 

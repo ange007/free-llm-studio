@@ -9,7 +9,6 @@ import subprocess
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 
 import rigcore.common.filestore as _fs
 import rigcore.common.loadgov as _loadgov
@@ -21,6 +20,7 @@ import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.roomsweeps as _roomsweeps
 import rigcore.panel.stores as _stores
 from rigcore import _legacy_panel
+from rigcore import canvas as _canvas
 
 
 # What the owner needs to see first.  A broken room goes to the top of the list, not to the bottom of it
@@ -69,19 +69,13 @@ def pause_between_steps(cid, by, why, timeout=60):
     in the middle of one (the panel's `stop` interrupts and is a person's). Returns the HTTP status."""
     if _legacy_panel._rigcore_records is not None:
         _legacy_panel._rigcore_records.mark_pause(cid, by, why, snap_dir=_legacy_panel.SNAP_DIR)
-    request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/%s/pause" % cid,
-                                     data=b"{}", method="POST", headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.status
+    return _canvas.status_or_raise(_canvas.request("post", "/conversations/%s/pause" % cid, timeout=timeout, body={}))
 
 
 def interrupt_room(cid, timeout=120):
     """`POST /interrupt` on a room: the one stop the panel's `stop` action and every stop-before-remove use. Not `/pause`, which waits
     for the current model call to return, so the room reads as still running long after. Returns the HTTP status."""
-    request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/%s/interrupt" % cid,
-                                     data=b"{}", method="POST", headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.status
+    return _canvas.status_or_raise(_canvas.request("post", "/conversations/%s/interrupt" % cid, timeout=timeout, body={}))
 
 
 def stop_room_before_removal(cid, wait_s=10.0, children=True, who=""):
@@ -215,9 +209,8 @@ def _release_stuck_room(cid, caller=None, park=False):
     parked = _operator_mark(cid, "abandon" if park else "end")
     if parked:
         _legacy_panel.note_action("room release: siblings left alone", cid, ", ".join(parked), caller=caller)
-    request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/%s" % cid, method="DELETE")
-    with urllib.request.urlopen(request, timeout=120) as response:
-        _legacy_panel.note_action("room release", cid, response.status, caller=caller)
+    status = _canvas.status_or_raise(_canvas.request("delete", "/conversations/%s" % cid, timeout=120))
+    _legacy_panel.note_action("room release", cid, status, caller=caller)
     gone, why = [], ""
     if _legacy_panel.room_keys is not None:
         try:

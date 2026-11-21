@@ -447,8 +447,7 @@ def canvas_agent_settings(tools_profile=None, projects_for_profile=None, room=""
     itself — the plaintext never passes through this process. Without tools the conversation starts
     with nothing to execute, so the exec set is merged in.
     """
-    r = requests.get(_backend.api_base() + "/settings", timeout=40,
-                     headers=dict(_canvas.oh_headers(), **{"X-Expose-Secrets": "encrypted"}))
+    r = _canvas.request("get", "/settings", timeout=40, headers={"X-Expose-Secrets": "encrypted"})
     r.raise_for_status()
     s = dict((r.json() or {}).get("agent_settings") or {})
     s.pop("schema_version", None)
@@ -785,7 +784,7 @@ def delete_created_room(cid):
         except Exception:                                         # noqa: BLE001
             pass
     try:
-        answer = requests.delete(_backend.api_base() + "/conversations/" + str(cid), timeout=30, headers=_canvas.oh_headers())
+        answer = _canvas.request("delete", "/conversations/" + str(cid), timeout=30)
         status = int(getattr(answer, "status_code", 0) or 0)
         return 200 <= status < 300 or status == 404
     except Exception:                                             # noqa: BLE001
@@ -1618,8 +1617,7 @@ def room_key_for(cid):
         return ""
     name = ROOM_KEY_PROFILE + stem
     try:
-        r = requests.get(_backend.api_base() + "/profiles/" + name, timeout=25,
-                         headers=dict(_canvas.oh_headers(), **{"X-Expose-Secrets": "encrypted"}))
+        r = _canvas.request("get", "/profiles/" + name, timeout=25, headers={"X-Expose-Secrets": "encrypted"})
     except Exception as e:                                       # noqa: BLE001
         _common.log("room key:", "%s: %s" % (name, str(e)[:120]))
         return ""
@@ -1656,8 +1654,7 @@ def rung_key_for(profile=RUNG_KEY_PROFILE):
     onto `last-chance` at all - which is the intended failure: no key, no money spent.
     """
     try:
-        r = requests.get(_backend.api_base() + "/profiles/" + profile, timeout=25,
-                         headers=dict(_canvas.oh_headers(), **{"X-Expose-Secrets": "encrypted"}))
+        r = _canvas.request("get", "/profiles/" + profile, timeout=25, headers={"X-Expose-Secrets": "encrypted"})
     except Exception as e:                                       # noqa: BLE001
         _common.log("rung key:", "%s: %s" % (profile, str(e)[:120]))
         return ""

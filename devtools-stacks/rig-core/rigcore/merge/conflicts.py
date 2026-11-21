@@ -7,10 +7,8 @@ import json
 import os
 import time
 
-import requests
 
 from rigcore import common as _common
-import rigcore.common.backend as _backend
 import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
@@ -312,8 +310,7 @@ def retire_conflict_resolver(rcid):
         except Exception:                                        # noqa: BLE001
             pass
     try:
-        resp = requests.delete(_backend.api_base() + "/conversations/" + str(rcid), timeout=60,
-                               headers=_canvas.oh_headers())
+        resp = _canvas.request("delete", "/conversations/" + str(rcid), timeout=60)
         if resp.status_code < 300:
             _common.log("конфлікт:", "розмову %s прибрано - пропозиція вже в записі задачі" % str(rcid)[:8])
     except Exception as e:                                        # noqa: BLE001

@@ -1,0 +1,4 @@
+{
+  "max": 737,
+  "why": "Raw substring occurrences of '_legacy_panel.' in every rigcore/**/*.py except _legacy.py, _legacy_panel.py and _legacy_dispatcher.py (the same counting unit as rigcore-legacy-ratchet.json). 743 on origin/future (2026-11-21); the six canvas calls that read _legacy_panel.CANVAS moved to rigcore.canvas.request (-6). It only falls."
+}

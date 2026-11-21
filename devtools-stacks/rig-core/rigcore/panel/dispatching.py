@@ -12,7 +12,6 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 
 from rigcore import outcome as _outcome
 import rigcore.common.basebranch as _basebranch
@@ -30,6 +29,7 @@ import rigcore.panel.roomsweeps as _roomsweeps
 import rigcore.panel.worktrees as _worktrees
 import rigcore.room as _rigcore_room
 from rigcore import _legacy_panel
+from rigcore import canvas as _canvas
 import rigcore.panel.brief as _brief
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.rooms as _rooms
@@ -128,8 +128,7 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
                 import rigcore.panel.agentwork as agentwork
                 with agentwork.deletion_guard(full):
                     agentwork.before_delete(full)
-                    request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/" + full, method="DELETE")
-                    urllib.request.urlopen(request, timeout=60).read()
+                    _canvas.status_or_raise(_canvas.request("delete", "/conversations/" + full, timeout=60))
                 freed = ("room %s was finished and had left nothing - deleted, and the task dispatched "
                          "again" % held_by)
                 # Its key goes with it. A key that outlives its room is a second problem, not a solved

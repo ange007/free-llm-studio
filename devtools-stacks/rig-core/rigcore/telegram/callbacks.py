@@ -8,12 +8,10 @@ answer it (`ack`, `toast`).
 
 Layer 12, the Telegram package.
 """
-import requests
 
 from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
-import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.mergecode as _code
 import rigcore.common.places as _places
@@ -139,7 +137,7 @@ def cb_drop(tap):
             pass
     _git.release_claims(found)
     try:
-        requests.delete(_backend.api_base() + "/conversations/" + found, timeout=40, headers=_canvas.oh_headers())
+        _canvas.request("delete", "/conversations/" + found, timeout=40)
     except Exception as e:                                   # noqa: BLE001
         _common.log("прибрати:", str(e)[:100])
     _notify.say2(chat_id, thread, "Прибрала розмову %s." % short)

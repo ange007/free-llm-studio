@@ -8,7 +8,6 @@ import os
 import re
 import urllib.error
 import urllib.parse
-import urllib.request
 
 import rigcore.common.editsig as _editsig
 import rigcore.common.config as _config
@@ -19,6 +18,7 @@ import rigcore.common.parked as _parked
 import rigcore.common.roomburn as _roomburn
 import rigcore.panel.worktrees as _worktrees
 from rigcore import _legacy_panel
+from rigcore import canvas as _canvas
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.roomadmission as _roomadmission
 
@@ -93,9 +93,7 @@ def drop_unguarded_room(cid, project, workdir, branches, keyed):
         except Exception:                                          # noqa: BLE001
             workdir = ""
     try:
-        request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/" + cid, method="DELETE")
-        with urllib.request.urlopen(request, timeout=60) as response:
-            response.read()
+        _canvas.status_or_raise(_canvas.request("delete", "/conversations/" + cid, timeout=60))
         said.append("room deleted")
     except Exception as error:                                     # noqa: BLE001
         said.append("room NOT deleted (%s)" % str(error)[:80])

@@ -1,0 +1,4 @@
+{
+  "max": 0,
+  "why": "Raw requests/urllib calls built from the canvas address live in rigcore.canvas (request, status_or_raise, oh_get/oh_post/oh_patch); every caller outside it converted to canvas.request in 2026-11 keeping its own timeout, headers and status handling. host-scripts/* keep their own stdlib clients (they run without rigcore) and audit/canvasapi.py::call takes a prebuilt URL; neither is counted. See the docstring of tests/test_no_raw_canvas_http.py for the counting rule."
+}

@@ -18,11 +18,11 @@ import importlib.util
 import json
 import os
 import sys
-import urllib.request
 
 loader = importlib.machinery.SourceFileLoader("bridge", "/app/bridge.py")
 b = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
 loader.exec_module(b)
+import rigcore.canvas as _canvas  # noqa: E402
 import rigcore.common.mergetruth as _mergetruth  # noqa: E402  - the one reading of "merged" (bridge.py put rigcore on the path)
 
 IDLE_HOURS = float(os.environ.get("RETIRE_IDLE_HOURS", "6"))
@@ -109,9 +109,8 @@ for position, cid in enumerate(ids):
         retired.append((cid, "списав би, траєкторія %s" % saved))
         continue
     try:
-        request = urllib.request.Request(b.api_base() + "/conversations/" + cid, method="DELETE")
-        with urllib.request.urlopen(request, timeout=60) as response:
-            retired.append((cid, "видалено %s, траєкторія %s" % (response.status, saved)))
+        status = _canvas.status_or_raise(_canvas.request("delete", "/conversations/" + cid, timeout=60))
+        retired.append((cid, "видалено %s, траєкторія %s" % (status, saved)))
     except Exception as e:                                             # noqa: BLE001
         kept.append((cid, "видалення не вийшло: %s" % str(e)[:50]))
 

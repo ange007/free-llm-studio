@@ -422,6 +422,6 @@ def test_retiring_a_reviewer_removes_its_packet_file(bridge, monkeypatch):
     monkeypatch.setattr(P, "discard_file", lambda path: gone.append(path) or True)
     monkeypatch.setattr(W._records, "recall_goal", lambda cid: {"review_of": "", "review_packet": {"path": "/w/cid/REVIEW-PACKET-cid-abc.md"}})
     monkeypatch.setattr(W._canvas, "oh_post", lambda *a, **k: {})
-    monkeypatch.setattr(W.requests, "delete", lambda *a, **k: type("R", (), {"status_code": 500})())
+    monkeypatch.setattr(W._canvas, "request", lambda *a, **k: type("R", (), {"status_code": 500})())
     assert W.retire_reviewer("r1") is False
     assert gone == ["/w/cid/REVIEW-PACKET-cid-abc.md"]

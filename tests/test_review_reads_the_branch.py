@@ -128,7 +128,7 @@ def test_a_retired_reviewer_gives_its_own_tree_back_but_not_the_tasks(bridge, mo
     released = []
     monkeypatch.setattr(T, "release", lambda cid, projects: released.append((cid, projects)) or True)
     monkeypatch.setattr(watch._canvas, "oh_post", lambda *a, **k: {})
-    monkeypatch.setattr(watch.requests, "delete", lambda *a, **k: type("R", (), {"status_code": 204})())
+    monkeypatch.setattr(watch._canvas, "request", lambda *a, **k: type("R", (), {"status_code": 204})())
     watch.retire_reviewer("rev1")
     assert released == [("par1", ["demo"])]
 

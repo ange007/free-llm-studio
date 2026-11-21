@@ -12,7 +12,6 @@ import requests
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.actionbudget as _actions
-import rigcore.common.backend as _backend
 import rigcore.common.budget as _budget
 import rigcore.common.calltext as _calltext
 import rigcore.common.config as _config
@@ -282,8 +281,7 @@ def condense_for_new_task(key, cid, chat_id, thread, text):
     if size < NEW_TASK_CONDENSE_AT:
         return False
     try:
-        r = requests.post(_backend.api_base() + "/conversations/%s/condense" % cid,
-                          headers=_canvas.oh_headers(), timeout=120)
+        r = _canvas.request("post", "/conversations/%s/condense" % cid, timeout=120)
         if r.status_code >= 300:
             _common.log("auto-condense:", "%s %s" % (r.status_code, r.text[:120]))
             return False
@@ -419,8 +417,7 @@ def ask_agent(cid, question):
     # The endpoint answers when the agent answers, so the poller's loop must not wait on it.
     # A timeout here means "delivered, the answer will come as an event", not "it did not work".
     try:
-        r = requests.post(_backend.api_base() + "/conversations/%s/ask_agent" % _canvas.events_target(cid),
-                          headers=_canvas.oh_headers(), json={"question": question}, timeout=8)
+        r = _canvas.request("post", "/conversations/%s/ask_agent" % _canvas.events_target(cid), body={"question": question}, timeout=8)
         if r.status_code >= 400:
             _common.log("питання:", "%s %s" % (r.status_code, r.text[:120]))
             return False

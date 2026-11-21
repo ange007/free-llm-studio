@@ -7,7 +7,6 @@ Layer 12, the Telegram package.
 import re
 from datetime import datetime
 
-import requests
 
 from rigcore import admission as _admission
 from rigcore import canvas as _canvas
@@ -303,8 +302,7 @@ def cmd_clear(chat_id, text, thread, cmd, rest):
     want = rest.strip()
 
     try:
-        r = requests.post(_backend.api_base() + "/conversations/%s/condense" % cid,
-                          headers=_canvas.oh_headers(), timeout=120)
+        r = _canvas.request("post", "/conversations/%s/condense" % cid, timeout=120)
         ok = r.status_code < 300
     except Exception as e:                        # noqa: BLE001 - reported, not raised
         _notify.say2(chat_id, thread, "Не вийшло стиснути історію: %s" % str(e)[:200])
