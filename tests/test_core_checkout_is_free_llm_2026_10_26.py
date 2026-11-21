@@ -17,9 +17,9 @@ sys.path.insert(0, os.path.join(conftest.REPO_ROOT, "rig"))
 import releasecut  # noqa: E402
 
 MARK = "alias until the next release"
-# History and frozen records keep the old path: dated task files, research, design, the pinned core copy, the one-shot patch scripts,
+# History and frozen records keep the old path: dated task files, research, design, the pinned core copy, the one-shot patch scripts (live and archived under rig/applied),
 # the rename kit's own fixtures, this test.
-HISTORY = (":!docs/TASKS", ":!docs/research", ":!docs/design", ":!docs/SESSION-*", ":!core", ":!rig/.*.py",
+HISTORY = (":!docs/TASKS", ":!docs/research", ":!docs/design", ":!docs/SESSION-*", ":!core", ":!rig/.*.py", ":!rig/applied",
            ":!tests/test_rig_rename_kit_2026_10_25.py", ":!tests/test_core_checkout_is_free_llm_2026_10_26.py")
 
 

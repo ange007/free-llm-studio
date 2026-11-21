@@ -168,10 +168,12 @@ def test_the_panel_run_continue_and_admit_endpoint_refuses_a_merged_room_and_a_g
     # the person's own click skips the card reading, not the tree
     assert rs.room_run_refusal("c" * 32, {"tags": {"merged": "true"}}, {"ua": "curl"}) is None
     assert rs.room_run_refusal("c" * 32, {"tags": {"workdir": gone}}, {"ua": "curl"})["code"] == "tree"
-    handler = _src("devtools-stacks", "host-scripts", "review-server")
-    assert "refusal = admit_existing_room(cid, info, caller)" in handler
+    # the POST route moved out of review-server into rigcore.panel.routes_room (2026-11-21)
+    handler = _src("devtools-stacks", "rig-core", "rigcore", "panel", "routes_room.py")
+    assert "refusal = panel.admit_existing_room(cid, info, caller)" in handler
     block = handler[handler.index('if action in ("run", "continue", "message", "admit")'):]
-    assert block.index("admit_existing_room(cid, info, caller)") < block.index('if action == "run":')
+    # the refusal is asked before the action is dispatched (it used to precede `if action == "run":`; now the `_RoomCall` and the `_ACTIONS` dispatch)
+    assert block.index("panel.admit_existing_room(cid, info, caller)") < block.index("call = _RoomCall(") < block.index('_ACTIONS["admit"](call)')
 
 
 def test_the_transient_resume_does_not_wait_for_a_merged_room(tmp_path):
@@ -246,12 +248,15 @@ def test_the_panel_release_and_leak_sweep_and_delete_stop_the_room_first(tmp_pat
     assert rs._release_worktree(root, path) == (True, "")
     assert order[0] == ("stop", "abcdef123456") and order[1][0] == "git"
     assert rs._room_of_tree(os.path.join(str(tmp_path), ".worktrees", "_merge-abc", "p")) == "", "a scratch merge tree is no room"
-    src = _src("devtools-stacks", "host-scripts", "review-server")
-    leak = src[src.index("def sweep_initializing_worktrees"):]
+    # the sweep and the delete route moved out of review-server into rigcore.panel (2026-11-21)
+    sweeps = _src("devtools-stacks", "rig-core", "rigcore", "panel", "roomsweeps.py")
+    leak = sweeps[sweeps.index("def sweep_initializing_worktrees"):]
     assert leak.index("stop_room_before_removal(_roomstops._room_of_tree(path), who=") < leak.index('git_in(root, "worktree", "remove", "--force", path')
-    gone = src[src.index('            if action == "delete":'):]
-    assert gone.index("stop_room_before_removal(cid, who=") < gone.index('method="DELETE"')
-    assert "status_code = interrupt_room(cid)" in src, "the stop action and the stop-before-remove share one call"
+    routes = _src("devtools-stacks", "rig-core", "rigcore", "panel", "routes_room.py")
+    gone = routes[routes.index("def _act_delete(room):"):]
+    assert gone.index("stop_room_before_removal(cid, who=") < gone.index('_canvas.request("delete", "/conversations/%s" % cid')
+    stops = _src("devtools-stacks", "rig-core", "rigcore", "panel", "roomstops.py")
+    assert "status_code = panel.interrupt_room(cid)" in routes and "interrupt_room(cid, timeout=60)" in stops, "the stop action and the stop-before-remove share one call"
 
 
 def test_the_panel_waits_for_the_room_to_leave_running(tmp_path, monkeypatch):
