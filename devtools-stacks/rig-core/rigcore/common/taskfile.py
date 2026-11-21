@@ -532,7 +532,7 @@ PLACES = (OPEN, PROPOSED, DONE, REJECTED, GONE, BOTH)
 PLACE_FOLDERS = ((OPEN, ""), (PROPOSED, "proposed"), (DONE, "done"), (REJECTED, "rejected"))
 CLOSING_STATUSES = ("rejected", "superseded")           # a `status:` that closes a task without doing it, whatever folder holds the file
 TASK_ID_NEW_MAX = 151        # the longest id the rig WRITES (a stage, a re-cut, an improvement task): `capped_id`, `split.stage_id`, `review.improvements.improvement_task_id`
-TASK_ID_MAX = 200            # the longest id the doors READ and edit: an id written before the cap (pie-js 78 s3 and s4: 156 and 158) stays editable; a file name is 255 with `.md`, a git ref part 255 without `.lock`
+TASK_ID_MAX = 200            # the longest id the doors READ and edit: an id written before the cap (two stage ids of 156 and 158 characters) stays editable; a file name is 255 with `.md`, a git ref part 255 without `.lock`
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,%d}$" % (TASK_ID_MAX - 1))   # a task id (a file name without `.md`): the one validity rule
 
 

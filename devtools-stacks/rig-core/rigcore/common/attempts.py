@@ -57,7 +57,7 @@ def decide_after():
 
 
 def dead_after():
-    """The setting `lifecycle.dead_rooms_after` (owner, 2026-11-21: vbb-8 s6-s1 had three no-change rooms in a row, pie-js-87 s4 was re-parked at 206 actions of 187),
+    """The setting `lifecycle.dead_rooms_after` (owner, 2026-11-21: a stage had three no-change rooms in a row, another was re-parked at 206 actions of 187),
     else the default; 0 switches the guard off."""
     try:
         import rigcore.common.settings as _settings          # at call time: a setting that cannot be read is the default

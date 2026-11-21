@@ -1128,7 +1128,7 @@ def stage_slug(task, number, slug):
 
 def stage_id(task, number, stage):
     """`<task>-s<N>-<slug>`, within `taskfile.TASK_ID_NEW_MAX`: a long id keeps the parent's id and `s<N>` whole when they fit and gives up the slug's
-    end for `-<hash>` (2026-11-20: pie-js 78 s3/s4 grew to 156/158 characters, past what the task door takes); a parent too long for that is cut
+    end for `-<hash>` (2026-11-20: two stage ids grew to 156 and 158 characters, past what the task door takes); a parent too long for that is cut
     short at its end - the stage's `parent:` field, not its name, says whose stage it is."""
     slug = stage_slug(task, number, stage["slug"])
     full = "%s-s%d-%s" % (task, number, slug)
