@@ -157,6 +157,7 @@ def test_the_generated_config_keeps_the_provider_and_swaps_only_the_models(monke
     monkeypatch.setattr(mod, "GENERATED", str(tmp_path / "opencode.generated.json"))
     monkeypatch.setattr(mod, "held", lambda: {"FREE_LLM_URL": "http://gw", "FREE_LLM_KEY": "sk-x"})
     monkeypatch.setattr(mod, "model_ids", lambda url, key, opener=None: ["lane", "strong", "bulk"])
+    monkeypatch.setattr(mod, "capability_snapshot", lambda gateway, token, opener=None: {"publicModels": []})
     assert mod.write_models() == (0, True)
     assert list(json.load(open(mod.GENERATED))["provider"]["free-llm"]["models"]) == ["lane", "strong", "bulk"]
     assert mod.write_models() == (0, False)                            # same list: nothing to restart
@@ -276,3 +277,106 @@ def test_up_lays_the_plugin_and_recreates_the_container_when_the_config_moved(mo
     assert mod.up() == 0 and "--force-recreate" not in calls[0]
     monkeypatch.setattr(mod, "sync_plugin", lambda: (9, False))
     assert mod.up() == 9                                                                                # no plugin: the stack is not built without it
+
+
+def _public(model_id, context, output, tools="measured", band="free", tool_call=True):
+    return {"id": model_id, "band": band, "contextTokens": context, "outputTokens": output, "toolCall": tool_call,
+            "basis": {"toolCall": tools, "contextTokens": "declared", "outputTokens": "declared"}}
+
+
+SNAPSHOT = {"publicModels": [
+    _public("hetzner:qwen3.8-27b", 262144, 16384),
+    _public("nim:z-ai/glm-5.3-flash", 1048576, 131072),
+    _public("opencode-go:beam-free", 1048576, 131072),
+    _public("google:gemini-3.5-flash", 1048576, 65536),
+    _public("google:gemini-3.7-flash", 1048576, 65536),                  # a second gemini: one model per maker
+    _public("nim:minimaxai/minimax-m3.1-flash", 1048576, 512000, tools="declared"),     # tool calls only claimed
+    _public("groq:openai/gpt-oss-120b", 7000, 8192),                     # window too small
+    _public("llm7:codestral-latest", 20000, 0),                          # output unknown
+    _public("nim:paid-thing", 1048576, 131072, band="priced"),
+    _public("nim:no-tools", 1048576, 131072, tool_call=False),
+]}
+IDS = [row["id"] for row in SNAPSHOT["publicModels"]]
+
+
+def test_the_roles_are_routed_to_measured_single_models_because_no_lane_card_clears_the_plugins_floors():
+    mod = _ctl()
+    picks = mod.direct_routes(SNAPSHOT, IDS)
+    assert [p["id"] for p in picks] == ["nim:z-ai/glm-5.3-flash", "opencode-go:beam-free", "google:gemini-3.5-flash"]     # measured, largest first, one per maker
+    assert mod.direct_routes(SNAPSHOT, ["hetzner:qwen3.8-27b"]) == [{"id": "hetzner:qwen3.8-27b", "context": 262144, "output": 16384}]    # only models the key lists
+    assert mod.direct_routes(None, IDS) == [] and mod.direct_routes({"publicModels": []}, IDS) == []
+    silent = {"nim:z-ai/glm-5.3-flash", "google:gemini-3.5-flash"}                                              # a model that holds a request is passed over
+    assert [p["id"] for p in mod.direct_routes(SNAPSHOT, IDS, lambda model_id: model_id not in silent)] == ["opencode-go:beam-free", "google:gemini-3.7-flash",
+                                                                                                           "hetzner:qwen3.8-27b"]
+    base = json.load(open(os.path.join(STACK, "opencode.json"), encoding="utf-8"))
+    conf = mod.build_config(base, ["lane", "plan-free"] + IDS, "http://192.168.1.162:4000", SNAPSHOT)
+    models = conf["provider"]["free-llm"]["models"]
+    assert models["nim:z-ai/glm-5.3-flash"] == {"name": "nim:z-ai/glm-5.3-flash", "tool_call": True, "limit": {"context": 1048576, "output": 131072},
+                                                "cost": {"input": 0, "output": 0}}
+    assert models["lane"] == {"name": "lane"} and "limit" not in models["hetzner:qwen3.8-27b"]                  # only the picked ones are written
+    routes = conf["plugin"][0][1]["generation"]["roleRoutes"]
+    assert sorted(routes) == sorted(mod.ROLES)
+    names = lambda role: [r["modelID"] for r in routes[role]["free"]]
+    assert names("implementer")[0] == "nim:z-ai/glm-5.3-flash" and names("reviewer")[0] == "opencode-go:beam-free"      # the reviewer starts elsewhere
+    assert sorted(names("reviewer")) == sorted(names("implementer")) and all(r["providerID"] == "free-llm" for r in routes["tester"]["free"])
+    assert "roleRoutes" not in base["plugin"][0][1]["generation"]                                              # the shipped base is not touched
+    assert "roleRoutes" not in mod.build_config(base, ["lane"], "http://gw:4000", None)["plugin"][0][1]["generation"]    # no snapshot: no routes
+
+
+def test_the_coordinator_runs_on_plan_free_when_the_key_lists_it_else_on_what_is_shipped():
+    mod = _ctl()
+    base = json.load(open(os.path.join(STACK, "opencode.json"), encoding="utf-8"))
+    assert mod.build_config(base, ["lane", "plan-free"])["agent"]["fl-coordinator"]["model"] == "free-llm/plan-free"
+    assert mod.build_config(base, ["lane", "plan-free"])["agent"]["fl-planner"]["model"] == "free-llm/lane"     # only the coordinator's own tokens need the guarantee
+    assert mod.build_config(base, ["lane", "code"])["agent"]["fl-coordinator"]["model"] == "free-llm/lane"
+    assert base["agent"]["fl-coordinator"]["model"] == "free-llm/lane"
+
+
+def test_the_capabilities_are_read_from_the_door_with_its_bearer_and_a_silent_door_keeps_the_config(monkeypatch, tmp_path):
+    mod = _ctl()
+    seen = {}
+
+    def opener(request, timeout):
+        seen["url"], seen["auth"] = request.full_url, request.get_header("Authorization")
+        return _Answer(SNAPSHOT)
+    assert mod.capability_snapshot("http://192.168.1.162:4000", "door-token", opener) == SNAPSHOT
+    assert seen == {"url": "http://192.168.1.162:4100/v1/task-capabilities", "auth": "Bearer door-token"}
+    assert mod.capability_snapshot("http://gw:4000", "", opener) is None and mod.capability_snapshot("nope", "t", opener) is None
+    assert mod.capability_snapshot("http://gw:4000", "t", lambda *a, **k: _Answer({"lanes": {}})) is None       # no public models: not a snapshot
+
+    def broken(*a, **k):
+        raise OSError("refused")
+    assert mod.capability_snapshot("http://gw:4000", "t", broken) is None
+    base = json.load(open(os.path.join(STACK, "opencode.json"), encoding="utf-8"))
+    (tmp_path / "opencode.json").write_text(json.dumps(base))
+    monkeypatch.setattr(mod, "BASE", str(tmp_path / "opencode.json"))
+    monkeypatch.setattr(mod, "GENERATED", str(tmp_path / "opencode.generated.json"))
+    monkeypatch.setattr(mod, "held", lambda: {"FREE_LLM_URL": "http://gw:4000", "FREE_LLM_KEY": "sk-x", "FREE_LLM_ASSESSMENT_TOKEN": "door-token"})
+    monkeypatch.setattr(mod, "model_ids", lambda url, key, opener=None: ["lane", "plan-free"] + IDS)
+    tokens = []
+    monkeypatch.setattr(mod, "capability_snapshot", lambda gateway, token, opener=None: tokens.append(token) or SNAPSHOT)
+    monkeypatch.setattr(mod, "answers", lambda gateway, key, model_id, opener=None: model_id != "nim:z-ai/glm-5.3-flash")        # the largest model is silent now
+    assert mod.write_models() == (0, True) and tokens == ["door-token"]                                        # the door's own bearer, not the gateway key
+    written = json.load(open(mod.GENERATED))
+    assert written["plugin"][0][1]["generation"]["roleRoutes"]["implementer"]["free"][0]["modelID"] == "opencode-go:beam-free"      # not the silent one
+    assert written["agent"]["fl-coordinator"]["model"] == "free-llm/plan-free"
+    assert mod.write_models() == (0, False)                                                                    # same inputs: nothing to restart
+    monkeypatch.setattr(mod, "capability_snapshot", lambda gateway, token, opener=None: None)
+    assert mod.write_models() == (0, False) and json.load(open(mod.GENERATED)) == written                      # a silent door: the routes it has stand
+
+
+def test_a_model_answers_when_the_gateway_returns_choices_within_the_probe_time():
+    mod = _ctl()
+    seen = {}
+
+    def opener(request, timeout):
+        seen.update(url=request.full_url, auth=request.get_header("Authorization"), timeout=timeout, body=json.loads(request.data))
+        return _Answer({"choices": [{"message": {"content": "OK"}}]})
+    assert mod.answers("http://gw:4000/", "sk-test", "opencode-go:beam-free", opener) is True
+    assert seen["url"] == "http://gw:4000/v1/chat/completions" and seen["auth"] == "Bearer sk-test" and seen["timeout"] == mod.PROBE_SECONDS
+    assert seen["body"]["model"] == "opencode-go:beam-free" and seen["body"]["max_tokens"] == 16
+    assert mod.answers("http://gw", "k", "m", lambda *a, **k: _Answer({"error": "busy"})) is False
+
+    def slow(*a, **k):
+        raise TimeoutError("timed out")
+    assert mod.answers("http://gw", "k", "m", slow) is False

@@ -13,7 +13,8 @@ file and is never printed, never in an argument, never in a log. A key that is a
     rig-opencode up                lay the fl-orchestrate plugin into the build context, write the generated config (models from the gateway's /v1/models
                                    for this key, the plugin's Task Assessment door), `docker compose up -d --build` once the .env is complete (the
                                    container is recreated when the config moved), then wait for `healthy` (deadline 240 s)
-    rig-opencode models            write the generated config only (what `up` does second); prints the model count, never the key
+    rig-opencode models            write the generated config only (what `up` does second); prints the model count, never the key. The config also
+                                   carries the free routes of the plugin's roles (see `direct_routes`) and the coordinator on `plan-free`
     rig-opencode plugin            lay the plugin's runtime files from the rig's checkout (the pinned core) into the stack's build context
     rig-opencode password-path     the path of the file holding the login (user `opencode`), for the owner
 """
@@ -50,6 +51,19 @@ PLUGIN_NOT_SHIPPED = ("vite.config.js",)                               # the GUI
 DOOR_PORT = 4100                                                       # the core's task-assessment-http default port, on the gateway's host
 DOOR_PATH = "/v1/task-assessment"                                      # the plugin reads /v1/task-capabilities from the same origin
 FIRST = "lane"
+COORDINATOR = "plan-free"                                     # the coordinator only forwards the message: its own tokens must be a guaranteed-free lane (the plugin's own default)
+# The free routes of the plugin's roles. A lane card is the guaranteed MINIMUM over the lane's whole fallback chain, so one tail model whose limits no provider
+# listing states (or a 6000-token one) zeroes the card: on the 2026-11-21 gateway every lane failed the plugin's 8192 context / 2048 output floors and every
+# stage was refused. A public model is ONE deployment: its card is its own, measured and exact. The roles are routed to such models, which the plugin registers
+# as direct free routes (it needs their limits and zero prices in the catalogue, so they are written to the model entries too).
+ROLES = ("scout", "explorer", "planner", "architect", "researcher", "analyst", "reporter", "implementer", "debugger", "tester", "reviewer")
+OFFSET = {"reviewer": 1}                                      # the reviewer starts on another model than the implementer: the plugin asks for an independent head
+ROUTES = 3                                                    # the plugin tries up to three free routes per stage (maxFreeRoutesPerStage)
+CONTEXT_MIN = 65536                                           # well above the plugin's floors (8192 / 2048): a room reads files and writes whole ones
+OUTPUT_MIN = 8192
+PROVIDER = "free-llm"
+TOOL_BASES = {"measured": 2, "measured_direct": 1}            # a declared tool claim is not enough: the gateway measured it
+PROBE_SECONDS = 25                                            # a free model that does not answer one tiny request in this time is not routed to (a stage times out after 300 s)
 HIDDEN = ("claude-",)                                         # the Claude aliases are for the Claude clients, not for opencode
 
 
@@ -151,17 +165,88 @@ def door_url(gateway):
     return "%s://%s:%d%s" % (parsed.scheme, host, DOOR_PORT, DOOR_PATH)
 
 
-def build_config(base, ids, gateway=None):
-    """`base` (the shipped config) with the `free-llm` provider's models replaced by `ids` and, when `gateway` names the gateway, the plugin's
-    assessment door on that host; the rest untouched. Pure."""
+def capability_snapshot(gateway, token, opener=urllib.request.urlopen):
+    """The gateway's lane cards and public models (`GET /v1/task-capabilities` on the Task Assessment door, with the door's bearer), or None when it
+    did not answer a usable document (the caller keeps what it has). The token is in a header and never in a message."""
+    url = door_url(gateway)
+    if not url or not token:
+        return None
+    request = urllib.request.Request(url.rsplit("/v1/", 1)[0] + "/v1/task-capabilities", headers={"Authorization": "Bearer " + token})
+    try:
+        with opener(request, timeout=20) as answer:
+            document = json.loads(answer.read().decode("utf-8"))
+    except Exception as error:                                # noqa: BLE001
+        print("capabilities: the door did not answer: %s" % str(error)[:120])
+        return None
+    return document if isinstance(document, dict) and isinstance(document.get("publicModels"), list) else None
+
+
+def _family(model_id):
+    """`nim:z-ai/glm-5.3-flash` -> `glm`, `opencode-go:beam-free` -> `beam`: the leading letters of the model's own name, to tell two makers apart."""
+    name = str(model_id).split(":", 1)[-1].rsplit("/", 1)[-1].lower()
+    found = re.match(r"[a-z]+", name)
+    return found.group(0) if found else name
+
+
+def answers(gateway, key, model_id, opener=urllib.request.urlopen):
+    """Does the gateway get an answer from `model_id` within PROBE_SECONDS (one 16-token request)? On 2026-11-21 the largest free model of the list held a
+    request for 238 s before its first token and the stage timed out: the snapshot carries no latency, so each pick is asked once."""
+    body = json.dumps({"model": model_id, "max_tokens": 16, "messages": [{"role": "user", "content": "Say OK"}]}).encode("utf-8")
+    request = urllib.request.Request(str(gateway).rstrip("/") + "/v1/chat/completions", data=body,
+                                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    try:
+        with opener(request, timeout=PROBE_SECONDS) as answer:
+            return bool((json.loads(answer.read().decode("utf-8")) or {}).get("choices"))
+    except Exception:                                         # noqa: BLE001 - a timeout, a refusal and a bad body all mean "not now"
+        return False
+
+
+def direct_routes(snapshot, ids, alive=None):
+    """Up to ROUTES models of the key (`ids`) that the plugin can run any stage on, from the snapshot's public models: free band, tool calls measured by the
+    gateway, context >= CONTEXT_MIN and output >= OUTPUT_MIN, one per maker, the largest windows first (then the id: deterministic), and - when `alive`
+    (a function of the model id) is given - answering now. Returns [{id, context, output}]; empty when the snapshot holds none. Pure."""
+    models = []
+    for row in (snapshot or {}).get("publicModels") or []:
+        if not isinstance(row, dict) or row.get("id") not in (ids or []) or row.get("band") != "free" or row.get("toolCall") is not True:
+            continue
+        basis = TOOL_BASES.get((row.get("basis") or {}).get("toolCall"))
+        context, output = row.get("contextTokens"), row.get("outputTokens")
+        if not basis or not all(isinstance(n, int) and not isinstance(n, bool) for n in (context, output)) or context < CONTEXT_MIN or output < OUTPUT_MIN:
+            continue
+        models.append((-basis, -context, -output, row["id"], context, output))
+    chosen, makers = [], set()
+    for _basis, _context, _output, model_id, context, output in sorted(models):
+        if _family(model_id) in makers or (alive is not None and not alive(model_id)):
+            continue
+        makers.add(_family(model_id))
+        chosen.append({"id": model_id, "context": context, "output": output})
+        if len(chosen) == ROUTES:
+            break
+    return chosen
+
+
+def build_config(base, ids, gateway=None, snapshot=None, alive=None):
+    """`base` (the shipped config) with the `free-llm` provider's models replaced by `ids`, the plugin's assessment door on `gateway`'s host and, when the
+    key lists `plan-free`, the coordinator on it (a guaranteed-free lane; `lane` turns mixed when a paid model joins its chain). With a capability
+    `snapshot` (and `alive`, see `direct_routes`), the models `direct_routes` picks carry their limits, zero prices and tool support, and every role's free routes name them; the rest untouched. Pure."""
     conf = json.loads(json.dumps(base))
     if ids:
         conf["provider"]["free-llm"]["models"] = {name: {"name": name} for name in ids}
+        if COORDINATOR in ids and isinstance(conf.get("agent", {}).get("fl-coordinator"), dict):
+            conf["agent"]["fl-coordinator"]["model"] = "%s/%s" % (PROVIDER, COORDINATOR)
     url = door_url(gateway)
+    picks = direct_routes(snapshot, ids, alive)
     for entry in conf.get("plugin") or []:
         options = entry[1] if isinstance(entry, list) and len(entry) > 1 and isinstance(entry[1], dict) else None
         if url and options is not None and isinstance(options.get("assessment"), dict):
             options["assessment"]["url"] = url
+        if picks and options is not None and isinstance(options.get("generation"), dict):
+            options["generation"]["roleRoutes"] = {
+                role: {"free": [{"providerID": PROVIDER, "modelID": picks[(i + OFFSET.get(role, 0)) % len(picks)]["id"]} for i in range(len(picks))]}
+                for role in ROLES}
+    models = conf["provider"]["free-llm"]["models"]
+    for pick in picks:
+        models[pick["id"]].update({"tool_call": True, "limit": {"context": pick["context"], "output": pick["output"]}, "cost": {"input": 0, "output": 0}})
     return conf
 
 
@@ -222,12 +307,14 @@ def write_models():
         print("models: the shipped config is unreadable: %s" % str(error)[:120])
         return 7, False
     ids = model_ids(have.get("FREE_LLM_URL", ""), have.get("FREE_LLM_KEY", "")) if have.get("FREE_LLM_KEY") else None
-    if ids is None:
+    snapshot = capability_snapshot(have.get("FREE_LLM_URL"), have.get(ASSESSMENT_TOKEN) or have.get("FREE_LLM_KEY")) if ids else None
+    if ids is None or snapshot is None:                       # a silent gateway or door must not turn a config with routes into one without
         if os.path.isfile(GENERATED):
             print("models: kept the generated config as it is")
             return 0, False
-        print("models: none from the gateway; the shipped list stands")
-    conf = build_config(base, ids, have.get("FREE_LLM_URL"))
+        print("models: none from the gateway; the shipped list stands" if ids is None else "models: no capabilities from the door; no direct routes")
+    key = have.get("FREE_LLM_KEY", "")
+    conf = build_config(base, ids, have.get("FREE_LLM_URL"), snapshot, lambda model_id: answers(have.get("FREE_LLM_URL"), key, model_id))
     text = json.dumps(conf, indent=2) + chr(10)
     before = open(GENERATED, encoding="utf-8").read() if os.path.isfile(GENERATED) else None
     if before == text:
