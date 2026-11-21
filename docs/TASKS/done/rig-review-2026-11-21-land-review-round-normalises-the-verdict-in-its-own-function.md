@@ -1,6 +1,9 @@
 ---
 id: rig-review-2026-11-21-land-review-round-normalises-the-verdict-in-its-own-function
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "land_review_round's findings filtering, arbiter-less state and weak-ok flip (lines 95-200, 106 lines) are now _normalise_verdict(d) over a small _Round carrier (the call's arguments, then prow, prev_round, filter_counts, filtered_all, no_verdict, task_files, contract, off_task, dismissed_all, noted, diff_paths, judged_head, revived, had_findings, arbiter_cleared_all, same_head, flip, flip_held, findings); the statements moved unchanged. tests/test_land_review_round_phases_2026_11_21.py pins the phase, the shorter function and what the phase leaves on the carrier; the existing landing tests and the ratchets stay green (530 passed)."
 source: measurement
 severity: moderate
 evidence:

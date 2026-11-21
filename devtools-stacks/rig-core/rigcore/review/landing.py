@@ -79,19 +79,22 @@ def _since_lines(cid, prow, since):
     return _anchors.diff_lines(text) if text else None
 
 
-def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=None, pick=None, void_why=""):
-    """Everything that happens once a review round's raw verdict is known, whichever reviewer
-    produced it - an agent room (`collect_reviewer_verdicts`, `rcid` given) or a static completion
-    (`start_reviewer`'s own static-first attempt, `rcid=None`): apply the arbiter to any finding
-    repeated from the previous round despite the room's own claim to have fixed it, derive the
-    recorded verdict by rule (`verdict_by_rule`), record the round (`review_rounds`,
-    `review_models`, `review_rounds_history`), run the auto-fix loop or the implementer escalation,
-    publish the merge gate, and show the card - the single tail `collect_reviewer_verdicts` used to
-    run inline for the agent path only. Returns the verdict actually recorded.
+class _Round:
+    """What `land_review_round` hands from phase to phase (`_normalise_verdict`, `_record_round`, `_log_and_card`): the call's own arguments, then
+    what each phase leaves for the next. Like `_Poll` in `rigcore.loop`: a phase reads what it needs at its top and writes back what the next one reads."""
 
-    `void_why` names why a round with no verdict gave none (`max_steps`: the reviewer used its whole step limit); it is written on the
-    round's history entry and said on the task's card.
-    """
+    def __init__(self, cid, model_used, verdict_model, findings, spoken, rcid, pick, void_why):
+        self.cid, self.model_used, self.verdict_model, self.findings, self.spoken = cid, model_used, verdict_model, findings, spoken
+        self.rcid, self.pick, self.void_why = rcid, pick, void_why
+        self.prow = self.prev_round = self.filter_counts = self.filtered_all = self.no_verdict = None
+        self.task_files = self.contract = self.off_task = self.dismissed_all = self.noted = self.diff_paths = None
+        self.judged_head = self.revived = self.had_findings = self.arbiter_cleared_all = self.same_head = self.flip = self.flip_held = None
+
+
+def _normalise_verdict(d):
+    """The round's findings put through the rules (hygiene-owned, out of scope, anchored, the re-review's scope, the remembered dismissals) and the
+    state the arbiter and the verdict read: the goal record, the previous round, the filter counts, the head judged, the weak-ok `flip`. Left on `d`."""
+    cid, verdict_model, findings = d.cid, d.verdict_model, d.findings
     prow = _records.recall_goal(cid) or {}
     history = list(prow.get("review_rounds_history") or [])
     prev_round = history[-1] if history else None
@@ -198,6 +201,33 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
     flip = (verdict_model == _findings.VERDICT_CHANGES and bool(findings) and bool(prev_round) and prow.get("review_verdict") == _findings.VERDICT_OK
             and int(prow.get("review_rounds") or 0) > 0 and prow.get("review_strength") != _strength.WEAK)
     flip_held = []
+    d.findings = findings
+    d.prow, d.prev_round, d.filter_counts, d.filtered_all, d.no_verdict = prow, prev_round, filter_counts, filtered_all, no_verdict
+    d.task_files, d.contract, d.off_task, d.dismissed_all, d.noted, d.diff_paths = task_files, contract, off_task, dismissed_all, noted, diff_paths
+    d.judged_head, d.revived, d.had_findings, d.arbiter_cleared_all, d.same_head, d.flip, d.flip_held = (
+        judged_head, revived, had_findings, arbiter_cleared_all, same_head, flip, flip_held)
+
+
+def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=None, pick=None, void_why=""):
+    """Everything that happens once a review round's raw verdict is known, whichever reviewer
+    produced it - an agent room (`collect_reviewer_verdicts`, `rcid` given) or a static completion
+    (`start_reviewer`'s own static-first attempt, `rcid=None`): apply the arbiter to any finding
+    repeated from the previous round despite the room's own claim to have fixed it, derive the
+    recorded verdict by rule (`verdict_by_rule`), record the round (`review_rounds`,
+    `review_models`, `review_rounds_history`), run the auto-fix loop or the implementer escalation,
+    publish the merge gate, and show the card - the single tail `collect_reviewer_verdicts` used to
+    run inline for the agent path only. Returns the verdict actually recorded.
+
+    `void_why` names why a round with no verdict gave none (`max_steps`: the reviewer used its whole step limit); it is written on the
+    round's history entry and said on the task's card.
+    """
+    d = _Round(cid, model_used, verdict_model, findings, spoken, rcid, pick, void_why)
+    _normalise_verdict(d)
+    findings = d.findings
+    prow, prev_round, filter_counts, filtered_all, no_verdict = d.prow, d.prev_round, d.filter_counts, d.filtered_all, d.no_verdict
+    task_files, contract, off_task, dismissed_all, noted, diff_paths = d.task_files, d.contract, d.off_task, d.dismissed_all, d.noted, d.diff_paths
+    judged_head, revived, had_findings, arbiter_cleared_all, same_head, flip, flip_held = (
+        d.judged_head, d.revived, d.had_findings, d.arbiter_cleared_all, d.same_head, d.flip, d.flip_held)
     if verdict_model in (_findings.VERDICT_OK, _findings.VERDICT_CHANGES) and (prev_round or flip or revived):
         disputed = list(findings) if flip else _arbiter.repeated_disputed_findings(prev_round, {"findings": findings})
         disputed += [f for f in revived if f not in disputed]
