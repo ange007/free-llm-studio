@@ -1,6 +1,9 @@
 ---
 id: rig-dispatch-2026-11-21-start-conversation-is-three-calls
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "start_conversation is 60 lines (was 356, 35 of them the parameter comments) over three named phases: _start_guards(d), _create_canvas_room(d) and _send_first_brief(d) (the brief for a profile-built room and the assignment as the last step; it returns the created conversation or None); the statements moved unchanged over the _Start carrier. tests/test_start_conversation_phases_2026_11_21.py pins start_conversation at most 90 lines, the three phases, their order and what they answer. 41 test files naming start_conversation, the ratchets: 654 passed, 2 skipped; tier2 settings api: 15 passed (CT 109)."
 source: measurement
 severity: moderate
 depends_on: rig-dispatch-2026-11-21-start-conversation-creates-the-canvas-room-in-its-own-function

@@ -1543,6 +1543,37 @@ def _create_canvas_room(d):
     return d
 
 
+def _send_first_brief(d):
+    """The first message of a created canvas room: the task text for a profile-built room in a given directory, then the assignment as the last
+    step for a native tree. The created conversation, or None when the canvas gave it no id."""
+    created, native_tree, outbox_hint, profile_id, projects, room_tree, text = (
+        d.created, d.native_tree, d.outbox_hint, d.profile_id, d.projects, d.room_tree, d.text)
+    # A profile-built room in a given directory (a reviewer) was created idle: its brief goes now.
+    if profile_id and not native_tree and created.get("id"):
+        try:
+            _canvas.send_message(created["id"], text)
+        except Exception as e:                                   # noqa: BLE001
+            _common.log("profile:", "%s: the task was not sent: %s" % (str(created["id"])[:8], str(e)[:120]))
+    # The assignment as the last step: the tree is already on the right commit, the branch is named, the tier is chosen.
+    if native_tree and created.get("id"):
+        try:
+            # The tree's key goes together with the assignment, in one message. Without it a run goes against
+            # the canonical directory and the shared database: measured on two tasks that did exactly that.
+            _canvas.send_message(created["id"], _common.NL.join([
+                # rig-bridge-42: the directory the canvas reported, handed over rather than looked
+                # up again - the brief used to print the tree's root, which is one level above the
+                # room's own checkout and holds no repository.
+                _git.worktree_brief(created["id"], projects, workdir=room_tree),
+                "",
+                text,
+            ] + (["", outbox_hint] if outbox_hint else [])))
+        except Exception as e:                                   # noqa: BLE001
+            _common.log("native tree:", "the task was not sent: %s" % str(e)[:120])
+    # unlike the app server, this returns the conversation itself — no polling for it to appear
+    return created if created.get("id") else None
+
+
+
 def start_conversation(text, title=None, projects=None, tools_profile=None, tier=None, force=False, needs_claim=True, parent=None, work_dir=None, extra_tools=None, no_topic=False,
                        inherit_from=None, max_iterations=None, keep_native_branch=False, agent_profile=None,
                        before_brief=None, reviewer=False, owner=False, of=None, topic_by_caller=False, role=None, task="", reader=None):
@@ -1589,31 +1620,7 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
         started = _create_canvas_room(d)
         if started is not d:
             return started
-        native_tree = d.native_tree
-        created, outbox_hint, profile_id, room_tree, text = d.created, d.outbox_hint, d.profile_id, d.room_tree, d.text
-        # A profile-built room in a given directory (a reviewer) was created idle: its brief goes now.
-        if profile_id and not native_tree and created.get("id"):
-            try:
-                _canvas.send_message(created["id"], text)
-            except Exception as e:                                   # noqa: BLE001
-                _common.log("profile:", "%s: the task was not sent: %s" % (str(created["id"])[:8], str(e)[:120]))
-        # The assignment as the last step: the tree is already on the right commit, the branch is named, the tier is chosen.
-        if native_tree and created.get("id"):
-            try:
-                # The tree's key goes together with the assignment, in one message. Without it a run goes against
-                # the canonical directory and the shared database: measured on two tasks that did exactly that.
-                _canvas.send_message(created["id"], _common.NL.join([
-                    # rig-bridge-42: the directory the canvas reported, handed over rather than looked
-                    # up again - the brief used to print the tree's root, which is one level above the
-                    # room's own checkout and holds no repository.
-                    _git.worktree_brief(created["id"], projects, workdir=room_tree),
-                    "",
-                    text,
-                ] + (["", outbox_hint] if outbox_hint else [])))
-            except Exception as e:                                   # noqa: BLE001
-                _common.log("native tree:", "the task was not sent: %s" % str(e)[:120])
-        # unlike the app server, this returns the conversation itself — no polling for it to appear
-        return created if created.get("id") else None
+        return _send_first_brief(d)
     body = {"initial_message": {"content": [{"type": "text", "text": text}]}}
     if title:
         body["title"] = title

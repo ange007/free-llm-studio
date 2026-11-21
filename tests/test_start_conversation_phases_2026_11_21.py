@@ -44,9 +44,10 @@ def _carrier(dispatch, text="x", **kw):
 
 
 def test_start_conversation_is_shorter_than_it_was_and_the_guards_phase_exists():
-    assert _lines("start_conversation") <= 120, "start_conversation was 356 lines; the guards (66) and canvas-room (215) blocks left it"
+    assert _lines("start_conversation") <= 90, "start_conversation was 356 lines; the guards (66), canvas-room (215) and first-brief (23) blocks left it"
     assert [a.arg for a in _function("_start_guards").args.args] == ["d"]
     assert [a.arg for a in _function("_create_canvas_room").args.args] == ["d"]
+    assert [a.arg for a in _function("_send_first_brief").args.args] == ["d"]
     assert any(isinstance(n, ast.ClassDef) and n.name == "_Start" for n in ast.parse(open(DISPATCH, encoding="utf-8").read()).body)
 
 
@@ -152,3 +153,50 @@ def test_start_conversation_joins_the_guards_and_the_canvas_room_in_order(dispat
     monkeypatch.setattr(dispatch, "_start_guards", lambda d: calls.append("guards") or d)
     monkeypatch.setattr(dispatch, "_create_canvas_room", lambda d: calls.append("room") or None)
     assert dispatch.start_conversation("x", "t", projects=["p"]) is None and calls == ["guards", "room"]
+
+
+def _brief_carrier(dispatch, monkeypatch, sent, **kw):
+    d = _carrier(dispatch, text="the task", **kw)
+    d.created, d.native_tree, d.outbox_hint, d.profile_id, d.room_tree = {"id": CID}, False, "", "", "/workspace/p"
+    monkeypatch.setattr(dispatch._canvas, "send_message", lambda cid, text: sent.append((cid, text)))
+    monkeypatch.setattr(dispatch._git, "worktree_brief", lambda cid, projects, workdir="": "TREE %s %s" % (projects, workdir))
+    return d
+
+
+def test_the_brief_phase_sends_the_text_to_a_profile_built_room_in_a_given_directory(dispatch, monkeypatch):
+    sent = []
+    d = _brief_carrier(dispatch, monkeypatch, sent)
+    d.profile_id = "reviewer"
+    assert dispatch._send_first_brief(d) == {"id": CID} and sent == [(CID, "the task")]
+
+
+def test_the_brief_phase_sends_the_assignment_with_the_trees_brief_and_the_outbox_hint_to_a_native_tree(dispatch, monkeypatch):
+    sent = []
+    d = _brief_carrier(dispatch, monkeypatch, sent)
+    d.native_tree, d.outbox_hint = True, "the outbox"
+    assert dispatch._send_first_brief(d) == {"id": CID}
+    assert sent == [(CID, "TREE ['p'] /workspace/p\n\nthe task\n\nthe outbox")]
+    del sent[:]
+    d.outbox_hint = ""
+    dispatch._send_first_brief(d)
+    assert sent == [(CID, "TREE ['p'] /workspace/p\n\nthe task")]
+
+
+def test_the_brief_phase_answers_none_for_a_room_with_no_id_and_a_refused_send_does_not_stop_the_start(dispatch, monkeypatch):
+    sent = []
+    d = _brief_carrier(dispatch, monkeypatch, sent)
+    d.native_tree, d.created = True, {}
+    assert dispatch._send_first_brief(d) is None and sent == []
+    d.created = {"id": CID}
+    logged = []
+    monkeypatch.setattr(dispatch._common, "log", lambda tag, text, *a, **k: logged.append((tag, text)))
+    monkeypatch.setattr(dispatch._canvas, "send_message", lambda cid, text: (_ for _ in ()).throw(OSError("canvas down")))
+    assert dispatch._send_first_brief(d) == {"id": CID} and logged == [("native tree:", "the task was not sent: canvas down")]
+
+
+def test_start_conversation_answers_what_the_brief_phase_answers(dispatch, monkeypatch):
+    monkeypatch.setattr(dispatch._backend, "is_canvas", lambda: True)
+    monkeypatch.setattr(dispatch, "_start_guards", lambda d: d)
+    monkeypatch.setattr(dispatch, "_create_canvas_room", lambda d: d)
+    monkeypatch.setattr(dispatch, "_send_first_brief", lambda d: {"id": CID})
+    assert dispatch.start_conversation("x", "t", projects=["p"]) == {"id": CID}
