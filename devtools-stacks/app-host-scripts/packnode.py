@@ -48,6 +48,7 @@ NODE_ENV = ("NODE_OPTIONS=--max-old-space-size=1024", "CI=1")          # sk-run'
 INSTALL = "if [ -f package-lock.json ]; then npm ci --no-audit --fund=false; else npm install --no-audit --fund=false --no-package-lock; fi"
 E2E_PROJECTS = {"e2e-desktop": "project", "e2e-mobile": "skip"}       # pwselect's desktop lines, or the mobile ones it skips for a room
 E2E_CAPS = ("--memory", "3g", "--memory-swap", "3g", "--cpus", "3", "--shm-size", "512m")   # sk-run's component e2e (D3)
+UNIT_CAPS = ("--memory", "2g", "--memory-swap", "2g", "--cpus", "2", "--pids-limit", "256")   # the unit suites' own containers: capped like the e2e ones (was a hand edit on app host 105, 2026-11-13; ported here)
 E2E_WORKERS = "2"
 PW_BROWSERS_VOLUME, PW_BROWSERS_PATH = "sk_pw_browsers", "/pw-browsers"      # sk-run's e2e names the same two
 # Other spellings of the mobile suite are not aliases: one name, one cap.
@@ -292,7 +293,7 @@ def run_suite(projects, pdir, slot_dir, suite, key, narrow=None, arg=""):
             rc, out = run.docker(cmd, suite, extra)
             out += "e2e: ran %ds\n" % (time.time() - started)
         else:
-            rc, out = run.docker(cmd, suite)
+            rc, out = run.docker(cmd, suite, list(UNIT_CAPS))
     finally:
         slotenv.heavy_release(ticket)
         if seat:
