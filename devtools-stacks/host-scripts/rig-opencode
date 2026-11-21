@@ -18,6 +18,7 @@ file and is never printed, never in an argument, never in a log. A key that is a
     rig-opencode plugin            lay the plugin's runtime files from the rig's checkout (the pinned core) into the stack's build context
     rig-opencode password-path     says how the web server is reached: no login through opencode.local, `opencode`/`opencode` on port 4096
 """
+import base64
 import json
 import os
 import re
@@ -25,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -334,12 +336,127 @@ def sh(args, timeout):
     return done.returncode, done.stdout.decode("utf-8", "replace")
 
 
+IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\.{1,2}/[^"']+)["']""")
+IMPORT_WAIT = 150                                                      # seconds the kit checkout may still be receiving the plugin's files (MEGA carries them one by one)
+PLUGIN_COMMAND = "fl-run"                                              # a command only the loaded plugin registers
+PLUGIN_WAIT = 60                                                       # seconds the plugin may take to load (lazily, on the first request)
+SERVER_URL = "http://127.0.0.1:4096"
+
+
+def missing_imports(context):
+    """[(file, specifier)] of the relative imports (`from "./x.js"`, `import("./x.js")`, `import "./x.js"`) in the .js files under `context` that name no file
+    in it. A plugin whose runner imports a sibling that was not copied does not load at all (2026-11-21: consent.js)."""
+    found = []
+    for folder, dirs, names in os.walk(context):
+        dirs[:] = [d for d in dirs if d != "node_modules"]
+        for name in sorted(names):
+            if not name.endswith(".js"):
+                continue
+            path = os.path.join(folder, name)
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            for spec in IMPORT_RE.findall(text):
+                target = os.path.normpath(os.path.join(folder, spec))
+                if not os.path.isfile(target):
+                    found.append((os.path.relpath(path, context), spec))
+    return found
+
+
+def await_complete_plugin(context=None, sleep=time.sleep, wait=IMPORT_WAIT, sync=None):
+    """Build only a plugin whose imports all resolve. The kit checkout on CT 109 is MEGA-synced: after a ship moved HEAD the files arrive one by one, so
+    a copy made early holds a new runner.js and none of its new siblings. Copy again every 5 s for `wait` s; then refuse. -> 0, or 10 naming the file."""
+    context = context or PLUGIN_DIR
+    sync = sync or sync_plugin
+    waited = 0
+    while True:
+        missing = missing_imports(context)
+        if not missing:
+            return 0
+        if waited >= wait:
+            for name, spec in missing:
+                print("plugin: %s imports %s, which is not in the build context (%s): not built" % (name, spec, context))
+            return 10
+        print("plugin: %d import(s) not there yet (%s imports %s): the checkout may still be syncing, waiting" % (len(missing), missing[0][0], missing[0][1]))
+        sleep(5)
+        waited += 5
+        code, _moved = sync()
+        if code:
+            return code
+
+
+def command_names(body):
+    """Every string in a JSON answer (keys and values, a leading slash dropped): the names of the commands it lists."""
+    try:
+        data = json.loads(body)
+    except (TypeError, ValueError):
+        return set()
+    names = set()
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, str):
+            names.add(item.lstrip("/"))
+    return names
+
+
+def plugin_decision(status_code, body, log):
+    """(loaded, why): the plugin is loaded when /api/command answered 200 and lists `fl-run`. Not loaded -> the log's `failed to load plugin` line when it has one."""
+    if status_code == 200 and PLUGIN_COMMAND in command_names(body):
+        return True, ""
+    for line in (log or "").splitlines():
+        if "failed to load plugin" in line:
+            return False, line.strip()[:300]
+    return False, "/api/command answered %s and does not list %s" % (status_code, PLUGIN_COMMAND)
+
+
+def ask_commands():
+    """GET /api/command with the server's login from the .env (never printed). -> (status or None, body)."""
+    password = held().get("OPENCODE_SERVER_PASSWORD", "")
+    request = urllib.request.Request(SERVER_URL + "/api/command")
+    token = base64.b64encode(("opencode:" + password).encode("utf-8")).decode("ascii")
+    request.add_header("Authorization", "Basic " + token)
+    try:
+        with urllib.request.urlopen(request, timeout=15) as answer:
+            return answer.status, answer.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        return error.code, ""
+    except (OSError, ValueError):
+        return None, ""
+
+
+def verify_plugin(ask=None, logs=None, sleep=time.sleep, wait=PLUGIN_WAIT):
+    """After `healthy`: the plugin must have loaded. It loads on the first request, so ask for up to `wait` s. -> 0, or 11 with the log's cause line."""
+    ask = ask or ask_commands
+    waited = 0
+    while True:
+        status_code, body = ask()
+        loaded, why = plugin_decision(status_code, body, "")
+        if loaded:
+            print("opencode: plugin loaded (%s listed)" % PLUGIN_COMMAND)
+            return 0
+        if waited >= wait:
+            log = (logs or (lambda: sh(["docker", "logs", "--tail", "200", "opencode"], 30)[1]))()
+            loaded, why = plugin_decision(status_code, body, log)
+            print("opencode: healthy, but the plugin did not load: %s" % why)
+            return 11
+        sleep(3)
+        waited += 3
+
+
 def up():
     code = status()
     if code:
         print("not complete: the stack is not brought up")
         return code
     code, _plugin_moved = sync_plugin()
+    if code:
+        return code
+    code = await_complete_plugin()
     if code:
         return code
     code, config_moved = write_models()
@@ -357,7 +474,7 @@ def up():
         state = out.strip()
         if state == "healthy":
             print("opencode: healthy")
-            return 0
+            return verify_plugin()
         time.sleep(5)
     print("opencode: %s after %d s" % (state or "no state", DEADLINE))
     return 6

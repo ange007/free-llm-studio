@@ -398,3 +398,64 @@ def test_a_model_answers_when_the_gateway_returns_choices_within_the_probe_time(
     def slow(*a, **k):
         raise TimeoutError("timed out")
     assert mod.answers("http://gw", "k", "m", slow) is False
+
+
+# --- a plugin that must be whole to be built, and must have loaded to be called up (2026-11-21: consent.js missing after a MEGA-late copy) -----------------
+def _plugin_ctl(monkeypatch, tmp_path):
+    stacks = tmp_path / "stacks"
+    (stacks / "opencode").mkdir(parents=True)
+    monkeypatch.setenv("STACKS_DIR", str(stacks))
+    sys.path.insert(0, os.path.join(conftest.REPO_ROOT, "core", "lib"))
+    mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-opencode"), "rig_opencode_plugin_guard")
+    assert mod.ENV.startswith(str(tmp_path))                       # never the live stack
+    return mod
+
+
+def test_a_build_context_with_an_import_that_names_no_file_is_refused_and_names_it(monkeypatch, tmp_path, capsys):
+    mod = _plugin_ctl(monkeypatch, tmp_path)
+    ctx = tmp_path / "ctx"
+    ctx.mkdir()
+    (ctx / "runner.js").write_text('import { ask } from "./consent.js";\nconst x = await import("./lifecycle.js");\nimport fs from "node:fs";\nimport "./side.js";\n')
+    (ctx / "lifecycle.js").write_text("export const a = 1;\n")
+    (ctx / "side.js").write_text("")
+    assert mod.missing_imports(str(ctx)) == [("runner.js", "./consent.js")]
+    assert mod.await_complete_plugin(str(ctx), sleep=lambda s: None, wait=0) == 10
+    assert "runner.js imports ./consent.js" in capsys.readouterr().out
+    (ctx / "consent.js").write_text("export const ask = 1;\n")
+    assert mod.missing_imports(str(ctx)) == [] and mod.await_complete_plugin(str(ctx), sleep=lambda s: None, wait=0) == 0
+
+
+def test_a_file_that_arrives_while_the_checkout_is_still_syncing_is_picked_up(monkeypatch, tmp_path):
+    mod = _plugin_ctl(monkeypatch, tmp_path)
+    ctx = tmp_path / "ctx"
+    ctx.mkdir()
+    (ctx / "runner.js").write_text('import "./consent.js";\n')
+    calls = []
+
+    def sync():
+        calls.append(1)
+        (ctx / "consent.js").write_text("")
+        return 0, True
+    assert mod.await_complete_plugin(str(ctx), sleep=lambda s: None, wait=30, sync=sync) == 0 and calls == [1]
+
+
+def test_the_plugin_counts_as_loaded_only_when_the_command_list_has_fl_run(monkeypatch, tmp_path):
+    mod = _plugin_ctl(monkeypatch, tmp_path)
+    log = "x\nfailed to load plugin /opt/fl-orchestrate/index.js: Cannot find module './consent.js' imported from /opt/fl-orchestrate/runner.js\n"
+    assert mod.plugin_decision(200, json.dumps([{"name": "init"}, {"name": "fl-run"}]), "") == (True, "")
+    assert mod.plugin_decision(200, json.dumps({"commands": ["/fl-run", "fl-resume"]}), "") == (True, "")
+    ok, why = mod.plugin_decision(200, json.dumps([{"name": "init"}]), log)
+    assert not ok and why.startswith("failed to load plugin") and "consent.js" in why
+    ok, why = mod.plugin_decision(401, "", "")
+    assert not ok and "401" in why and "fl-run" in why
+    assert not mod.plugin_decision(200, "not json fl-run", "")[0]
+
+
+def test_verify_plugin_retries_then_fails_with_the_log_cause_and_never_prints_the_login(monkeypatch, tmp_path, capsys):
+    mod = _plugin_ctl(monkeypatch, tmp_path)
+    answers = iter([(None, ""), (200, "[]"), (200, json.dumps([{"name": "fl-run"}]))])
+    assert mod.verify_plugin(ask=lambda: next(answers), sleep=lambda s: None) == 0
+    cause = "failed to load plugin /opt/fl-orchestrate/index.js: Cannot find module './consent.js'"
+    assert mod.verify_plugin(ask=lambda: (200, "[]"), logs=lambda: "noise\n" + cause + "\n", sleep=lambda s: None, wait=6) == 11
+    out = capsys.readouterr().out
+    assert "Cannot find module './consent.js'" in out and "Basic" not in out
