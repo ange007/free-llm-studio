@@ -3,7 +3,7 @@ id: rig-panel-2026-11-21-dispatch-task-is-a-sequence-of-three-phases
 project: free-llm-studio
 status: done
 resolved_on: 2026-11-21
-outcome: "dispatch_task is 17 lines (was 479) over three named phases: _preflight(d), _open_room(d) and _tag_and_brief(d, cid) (243 lines: the plural tags, spend attribution, branch and stage-0 carry, brief, goal record, first message, guard check, run); the statements moved unchanged and the carrier is _Dispatch. tests/test_dispatch_task_phases_2026_11_21.py now pins dispatch_task at most 90 lines, the three phases, their refusals and answers and their order. Four source-text tests (scratch start, stage-0 carry, inbox dead cards) read the phase that holds the text now. 293 narrow tests and the ratchets passed on CT 109; tier2 owner-starts and task-page: 16 passed."
+outcome: "dispatch_task is 20 lines (was 479) over three named phases: _preflight(d), _open_room(d) and _tag_and_brief(d, cid) (243 lines: the plural tags, spend attribution, branch and stage-0 carry, brief, goal record, first message, guard check, run); the statements moved unchanged and the carrier is _Dispatch. tests/test_dispatch_task_phases_2026_11_21.py now pins dispatch_task at most 90 lines, the three phases, their refusals and answers and their order. Four source-text tests (scratch start, stage-0 carry, inbox dead cards) read the phase that holds the text now. 293 narrow tests and the ratchets passed on CT 109; tier2 owner-starts and task-page: 16 passed."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-dispatch-task-opens-the-room-in-its-own-function

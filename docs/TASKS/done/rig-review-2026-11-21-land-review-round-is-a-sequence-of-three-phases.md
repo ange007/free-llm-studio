@@ -3,7 +3,7 @@ id: rig-review-2026-11-21-land-review-round-is-a-sequence-of-three-phases
 project: free-llm-studio
 status: done
 resolved_on: 2026-11-21
-outcome: "land_review_round is 20 lines (was 388) over three named phases: _normalise_verdict(d), _record_round(d) and _log_and_card(d) (127 lines: the outcome log, judged head, patches, merge gate, second review, fix round or escalation, card, reviewer retirement, void retry; it returns the verdict); the statements moved unchanged over the _Round carrier. tests/test_land_review_round_phases_2026_11_21.py pins land_review_round at most 90 lines, the three phases, their order and what they leave. The landing tests and the ratchets pass (536 passed on CT 109)."
+outcome: "land_review_round is 17 lines (was 388) over three named phases: _normalise_verdict(d), _record_round(d) and _log_and_card(d) (127 lines: the outcome log, judged head, patches, merge gate, second review, fix round or escalation, card, reviewer retirement, void retry; it returns the verdict); the statements moved unchanged over the _Round carrier. tests/test_land_review_round_phases_2026_11_21.py pins land_review_round at most 90 lines, the three phases, their order and what they leave. The landing tests and the ratchets pass (536 passed on CT 109)."
 source: measurement
 severity: moderate
 depends_on: rig-review-2026-11-21-land-review-round-records-the-round-in-its-own-function
