@@ -41,6 +41,10 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
               until the installer is done, every active timer on that host whose service runs a file naming the library - read from the
               host's unit list, never a hand list (rigship_journal.script_timers_hold) - behind its own dead-man (rig-ship-hold-<lib>-<sha8>,
               30 min), and starts them again after, failed or not: no timer runs new scripts on the old release or the other way round.
+              Retired install paths: when core/ changes, the ship reads core/install/retired.tsv of the commit (the core's own list, install.sh acts
+              on the same file; the rig keeps no copy) and, for each listed path that exists on 104, copies it to /var/backups/free-llm-retired/<date>/<path>,
+              checks the copy and removes the original, after the file writes and CORE_PIN. Only the exact paths listed; a path outside the manifest's roots,
+              with `..` or a glob, one the core's manifest still installs, or one this ship writes, is REFUSED. The dry run lists each as "retire" or "already gone".
   4 verify    a table (target, old md5 -> new md5 == source md5), Tracebacks in the studio-bridge and review-server
               logs since the ship started, the panel's /api/now HTTP code, the gateway's liveliness.
   5 record    `git branch -f installed <sha>`, push it to origin, `git reset --mixed installed` in the main
@@ -567,6 +571,16 @@ LITELLM_CONFIG_PATH = "devtools-stacks/litellm/config.yaml"
 LITELLM_SOURCE_DIR = "devtools-stacks/litellm/"
 LITELLM_SOURCE_DIRS = (LITELLM_SOURCE_DIR, "core/litellm/", "core/lib/")     # where the gateway's modules live (the core's two included)
 
+# The core's own list of install paths a release stopped installing (core/install/retired.tsv: `path<TAB>reason`, the roots spelled as in the core's
+# install/manifest.tsv). install.sh acts on it; this rig deploys file by file and never runs install.sh, so rig-ship reads the SAME file from the
+# pinned core/ of the commit it ships (no list of its own) and does what install.sh does, on 104: back the path up under RETIRED_BACKUP_DIR/<date>/
+# (the path mirrored), then remove it. Only the paths listed, never a glob, never a path outside these roots.
+CORE_RETIRED_LIST = "core/install/retired.tsv"
+CORE_MANIFEST_LIST = "core/install/manifest.tsv"
+RETIRED_BACKUP_DIR = "/var/backups/free-llm-retired"
+CORE_INSTALL_ROOTS = (("{prefix}/bin/", BIN_DIR + "/"), ("{etc}/", LITELLM_MODULE_DIR + "/"), ("{lib}/", LITELLM_LIB_DIR + "/"),
+                      ("{systemd}/", "/etc/systemd/system/"))
+
 UNREACHABLE = "unreachable"
 Target = namedtuple("Target", "host live role")           # role: "write" | "check" (an installer writes it; we compare)
 Res = namedtuple("Res", "kind targets installers reason")  # kind: "files" | "skip" | "refuse"
@@ -760,7 +774,8 @@ FOLDER_MOVES = (("oh" + "-telegram", "studio-bridge"),)
 
 # Core files that moved inside the core (core 2026-11-21: four modules went from lib/ to litellm/, so they install in /etc/litellm beside the
 # tools, not in /usr/local/lib/free-llm). The deletion of the old path is a skip "moved to ..."; the old live copy on 104 is not removed by
-# rig-ship (it never removes a live file): the operator removes it by hand.
+# rig-ship as a deletion (it never removes a live file on its own): the core's install/retired.tsv names the old live copy and the ship retires it
+# on 104 with a backup (CORE_RETIRED_LIST).
 CORE_MOVED_WITHIN = {"core/lib/" + n: "core/litellm/" + n for n in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py")}
 
 
@@ -1794,6 +1809,54 @@ def script_core_pin_write(commit):
             "mv -f -- \"$tmp\" \"$f\" && echo \"WROTE $f\"\n") % (shlex.quote(CORE_PIN_LIVE), shlex.quote(commit))
 
 
+def core_install_path(raw):
+    """A path as the core's manifest spells it (`{etc}/x.py`) -> (its live path on 104, "") or (None, why it is refused). The same rules as
+    install.sh's retire_files: one of the manifest's roots, a name under it, no `..`, no `//`, no glob character, no blank, no trailing `/`. Pure."""
+    for root, live_root in CORE_INSTALL_ROOTS:
+        if raw.startswith(root):
+            rel = raw[len(root):]
+            if not rel or ".." in rel or rel.startswith("/") or "//" in rel or rel.endswith("/") or any(c in rel for c in "*?[]\\ \t"):
+                return None, "not an exact path under the install roots"
+            return live_root + rel, ""
+    return None, "outside the install roots (%s)" % ", ".join(r for r, _l in CORE_INSTALL_ROOTS)
+
+
+def core_retired(list_text, manifest_text):
+    """The core's retired.tsv text (and its manifest.tsv text) -> ([(live path on 104, reason)], [(raw path, why refused)]). A path the manifest
+    still installs is refused. Rows are read as install.sh reads them: `#` and blank lines skipped, the path is the first TAB field. Pure."""
+    def rows(text):
+        for line in (text or "").replace("\r", "").split("\n"):
+            if line.strip() and not line.lstrip().startswith("#"):
+                yield line.split("\t")
+    installed = {core_install_path(f[1])[0] for f in rows(manifest_text) if len(f) > 1}
+    good, bad, seen = [], [], set()
+    for f in rows(list_text):
+        live_path, why = core_install_path(f[0])
+        if live_path is None:
+            bad.append((f[0], why))
+        elif live_path in installed:
+            bad.append((f[0], "the core's manifest still installs it"))
+        elif live_path not in seen:
+            seen.add(live_path)
+            good.append((live_path, (f[1] if len(f) > 1 else "").strip()))
+    return good, bad
+
+
+def script_retire(paths, backup_dir=RETIRED_BACKUP_DIR):
+    """The host script of the retirement: each path that exists is copied under <backup_dir>/<date>/<path> (checked with cmp) and only then
+    removed; a directory or a failed backup is KEPT and the exit is 1. A path already gone is GONE. One line per path. Paths come from
+    core_retired (validated); the script takes no glob and removes nothing it was not handed."""
+    return ("backup=%s\nday=$(date +%%Y-%%m-%%d)\nrc=0\nfor f in %s; do\n"
+            "  if [ -d \"$f\" ] && [ ! -L \"$f\" ]; then echo \"KEPT $f (a directory)\"; rc=1; continue; fi\n"
+            "  if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then echo \"GONE $f\"; continue; fi\n"
+            "  dest=\"$backup/$day$f\"\n"
+            "  if [ -e \"$dest\" ] || [ -L \"$dest\" ]; then dest=\"$dest.$(date +%%H%%M%%S)\"; fi\n"
+            "  if mkdir -p -- \"$(dirname \"$dest\")\" && cp -a -- \"$f\" \"$dest\" && cmp -s -- \"$f\" \"$dest\"; then\n"
+            "    rm -f -- \"$f\" && echo \"RETIRED $f -> $dest\" || { echo \"KEPT $f (rm failed)\"; rc=1; }\n"
+            "  else echo \"KEPT $f (the backup failed)\"; rc=1; fi\n"
+            "done\nexit $rc\n") % (shlex.quote(backup_dir), " ".join(shlex.quote(p) for p in paths))
+
+
 def parse_md5_output(text):
     """`md5sum` / MISSING lines -> {path: md5 or None}."""
     out = {}
@@ -2371,11 +2434,21 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
         refusals.append(("core", why))
     if pin_text is not None and not why and any(p.startswith(CORE_PREFIX) for _st, p in changes):
         plan = plan._replace(core_pin=parse_core_pin(pin_text)["commit"])
+    # The core's retired install paths (core/install/retired.tsv of the commit being shipped), considered whenever this ship moves the core.
+    retire_rows = []
+    if plan.core_pin:
+        retire_rows, bad_rows = core_retired((g.blob(sha, CORE_RETIRED_LIST) or b"").decode("utf-8", "replace"),
+                                             (g.blob(sha, CORE_MANIFEST_LIST) or b"").decode("utf-8", "replace"))
+        refusals += [(CORE_RETIRED_LIST, "%s: %s" % (raw, reason)) for raw, reason in bad_rows]
     for path in [p for _st, p in changes] + sorted({it.path for it in extra}):
         problem = crlf_problem(new_blob[path] or b"")
         if problem and any(it.path == path and it.role == "write" for it in plan.items):
             refusals.append((path, problem))
     items = dedupe(plan.items)
+    shipped_here = {it.live for it in items if it.host == "104"}
+    for live_path, _reason in retire_rows:
+        if live_path in shipped_here:
+            refusals.append((CORE_RETIRED_LIST, "%s is retired and this ship writes it" % live_path))
     for host, live, paths in conflicts(plan.items, lambda p: md5_of(new_blob[p])):
         refusals.append((", ".join(paths), "two sources, different content, one live file: %s:%s" % (host, live)))
 
@@ -2443,7 +2516,8 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     # --- live md5 check (read-only) ---
     run.phase("check", "running")
     try:
-        live = live_md5s(tr, items + pend_items + removal_items, tolerant=args.dry_run)
+        retire_items = [Item(CORE_RETIRED_LIST, "R", "104", live_path, "check") for live_path, _reason in retire_rows]
+        live = live_md5s(tr, items + pend_items + removal_items + retire_items, tolerant=args.dry_run)
         pin_live = live_core_pin(tr, tolerant=args.dry_run) if plan.core_pin else None
     except SystemExit as exc:
         say("\n%s" % exc)
@@ -2482,6 +2556,17 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
         say("  %-58s -> %-4s %-52s %s" % (CORE_PIN_FILE, "104", CORE_PIN_LIVE,
             "already live (nothing to do)" if pin_live == plan.core_pin else "write core commit %s (live %s)" % (
                 plan.core_pin[:12], (pin_live or "-")[:12] if pin_live != UNREACHABLE else "UNREACHABLE")))
+    retire_now = []
+    for live_path, reason in retire_rows:
+        here = live[("104", live_path)]
+        if here == UNREACHABLE:
+            what = "UNREACHABLE (not checked)"
+        elif here is None:
+            what = "already gone (nothing to do)"
+        else:
+            retire_now.append(live_path)
+            what = "retire: backup under %s/<date>%s, then remove" % (RETIRED_BACKUP_DIR, live_path)
+        say("  %-58s -> %-4s %-52s %s" % ("retired " + live_path.rsplit("/", 1)[-1], "104", live_path, what + (" (%s)" % reason if reason else "")))
     for inst in plan.installers:
         say("  installer: %s" % {"rigcore": "CT 109: quiesce goal-watch, rig-core/install --ref %s (also restarts review-server + %s)" % (sha[:12], BRIDGE_STACK),
                                  "modelplan": "LXC 104: modelplan-install --ref %s" % sha[:12]}[inst])
@@ -2525,7 +2610,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
         run.phase("check", "refused", still_there=["%s:%s" % hp for hp in still])
         return j.REFUSED
     unreachable = sorted({it.host for it in items + pend_items + removal_items if state.get((it.host, it.live)) == "unreachable"}
-                         | ({"104"} if pin_live == UNREACHABLE else set()))
+                         | ({"104"} if pin_live == UNREACHABLE or any(live[("104", lp)] == UNREACHABLE for lp, _r in retire_rows) else set()))
     run.phase("check", "ok", items=len(items))
     run.note(items=[{"host": it.host, "live": it.live, "path": it.path, "state": state[(it.host, it.live)]} for it in items])
     if nothing:
@@ -2545,7 +2630,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     if not confirmed(args, "Ship %s to the live rig?" % sha[:8]):
         return j.USAGE
     return ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restart_units=args.restart_units,
-                pin_live=pin_live, baked=baked, run=run)
+                pin_live=pin_live, baked=baked, run=run, retire=retire_now)
 
 
 PARITY_NOT_COVERED = ("not table targets, so not compared: the rigcore and modelplan releases (their installers own them), baked-image files "
@@ -2725,7 +2810,7 @@ def restart_changed_units(tr, act, t0):
     return restarted, failed
 
 
-def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restart_units=False, pin_live=None, baked=(), run=None):
+def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restart_units=False, pin_live=None, baked=(), run=None, retire=()):
     j = jr()
     run = run or j.Run()
     journal = run.journal
@@ -2944,6 +3029,12 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
             jlog("core_pin", commit=plan.core_pin)
             rc, out = tr.run("104", script_core_pin_write(plan.core_pin), timeout=60)
             say("  104: CORE_PIN %s: %s" % (plan.core_pin[:12], indent(out).strip() or "rc=%d" % rc))
+            failed = rc != 0
+        if not failed and retire:
+            # The core's retired install paths: backed up on 104, then removed (what install.sh does by hand).
+            jlog("retire", paths=list(retire))
+            rc, out = tr.run("104", script_retire(retire), timeout=120)
+            say("  104: retired install path(s), backups under %s/<date>/ (rc=%d):\n%s" % (RETIRED_BACKUP_DIR, rc, indent(out)))
             failed = rc != 0
         act = post_actions(written, proxy_mods)
         if not failed:

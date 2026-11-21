@@ -107,7 +107,7 @@ def test_the_rest_of_core_lib_lands_where_the_gateway_modules_import_it_from():
 
 def test_the_four_modules_that_moved_from_core_lib_to_core_litellm_install_beside_the_tools_and_their_old_path_is_a_skip():
     # core 2026-11-21: budget_gate, prune_guard, rating_match, tool_probe sit in core/litellm (installed in /etc/litellm), day_calendar is new there.
-    # The old live copies in /usr/local/lib/free-llm are not removed by rig-ship (it never removes a live file); the operator does.
+    # The old live copies in /usr/local/lib/free-llm are retired by the ship from the core's install/retired.tsv (tests/test_rig_ship_core_retired_2026_11_21.py).
     for name in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py", "day_calendar.py"):
         assert [(t.host, t.live, t.role) for t in rs.resolve("core/litellm/" + name).targets] == [("104", "/etc/litellm/" + name, "write")], name
     for name in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py"):
