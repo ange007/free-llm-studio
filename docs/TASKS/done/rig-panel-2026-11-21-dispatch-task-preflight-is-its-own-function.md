@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-dispatch-task-preflight-is-its-own-function
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "dispatch_task's holds and guards before a room exists (118 lines) are now _preflight(d), over a small _Dispatch carrier (the call's arguments, then row, task_path, carried, freed); the statements moved unchanged and a refusal is still returned as (body, status). tests/test_dispatch_task_phases_2026_11_21.py pins the phase, the shorter dispatch_task and the refusals; the existing dispatch tests and the ratchets stay green (171 passed)."
 source: measurement
 severity: moderate
 evidence:

@@ -67,17 +67,20 @@ def dispatch_gate(project, task):
     return ({"ok": True} if denied is None else dict(denied, ok=False, gate="room")), 200
 
 
-def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
-    """Start one room on one task file. Returns (payload, http status).
+class _Dispatch:
+    """What `dispatch_task` hands from phase to phase (`_preflight`, `_open_room`, `_tag_and_brief`): the call's own arguments, then what each
+    phase leaves for the next. Like `_Poll` in `rigcore.loop`: a phase reads what it needs at its top and writes back what the next one reads."""
 
-    `from_scratch`: the owner's own "з нуля" (clause 3) - never set by anything but an explicit
-    request. It does not mint a second branch: `reset_task_branch()` tags the existing one's head
-    (never dropping it) and resets it to base, so the ordinary continue-the-branch path below
-    still finds and hands out the very same name, now empty.
+    def __init__(self, task, project, from_scratch, lane_choice, owner):
+        self.task, self.project, self.from_scratch, self.lane_choice, self.owner = task, project, from_scratch, lane_choice, owner
+        self.row, self.task_path, self.carried, self.freed = None, "", None, ""
 
-    `lane_choice`: a lane the owner picked (one of `agent_lanes`, never a paid one); "" leaves the choice to the task's own rung. `owner`: the
-    owner's explicit start, which `places.admit` lets past the fix rounds waiting for a lane (`fix_first`) and nothing else.
-    """
+
+def _preflight(d):
+    """The holds and guards before a room exists (the pause, the task row, the task's hold, the lane choice, the carried stage-0 head, the hygiene
+    of a finished room that left nothing, the ticked boxes, the onbase check, the project guard, the preflight, the origin check, the shapes
+    refresh): the refusal `(body, status)` or None. What the later phases read (`row`, `task_path`, `carried`, `freed`) is left on `d`."""
+    task, project, from_scratch, lane_choice, owner = d.task, d.project, d.from_scratch, d.lane_choice, d.owner
     held = _legacy_panel.lane_pause()
     if held:
         left = int((int(held["until"]) - time.time()) // 60)
@@ -196,6 +199,26 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     shapes_ok, shapes_detail = _roomsweeps.refresh_shapes("dispatch %s/%s" % (project, task))
     _legacy_panel.note_action("shapes refreshed" if shapes_ok else "shapes NOT refreshed",
                 "%s/%s" % (project, task), shapes_detail)
+    d.row, d.task_path, d.carried, d.freed = row, task_path, carried, freed
+    return None
+
+
+def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
+    """Start one room on one task file. Returns (payload, http status).
+
+    `from_scratch`: the owner's own "з нуля" (clause 3) - never set by anything but an explicit
+    request. It does not mint a second branch: `reset_task_branch()` tags the existing one's head
+    (never dropping it) and resets it to base, so the ordinary continue-the-branch path below
+    still finds and hands out the very same name, now empty.
+
+    `lane_choice`: a lane the owner picked (one of `agent_lanes`, never a paid one); "" leaves the choice to the task's own rung. `owner`: the
+    owner's explicit start, which `places.admit` lets past the fix rounds waiting for a lane (`fix_first`) and nothing else.
+    """
+    d = _Dispatch(task, project, from_scratch, lane_choice, owner)
+    refusal = _preflight(d)
+    if refusal is not None:
+        return refusal
+    row, task_path, carried, freed = d.row, d.task_path, d.carried, d.freed
 
     # One choice of an agent profile (`rigcore.dispatch.profile_for`), from the same data the bridge's rooms use: the task file's own
     # `tools:`, the project's stack, what the project published (`.rig/deploy`) and what ServerKit serves. A name the canvas does not
