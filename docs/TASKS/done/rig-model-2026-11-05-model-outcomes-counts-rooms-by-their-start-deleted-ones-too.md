@@ -1,6 +1,9 @@
 ---
 id: rig-model-2026-11-05-model-outcomes-counts-rooms-by-their-start-deleted-ones-too
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "model-outcomes writes since.lane_starts (and all_time.lane_starts): per lane and route, rooms and merged_rooms, each settled room counted for the route of its FIRST answered call on the lane (usage_entry_from_spend first_routes, calls in time order), deleted rooms (<cid>.goal.json.gone, gone_records) included, with the won rule of lane_routes (merged and not rotated off the lane) and the same settling rule; a gone room gets no infra check. lane_routes and the other tables keep their meaning. The rig_room_start.home_model stamp is not read (the spend log first call is the start). Note: the policy room_start mode is equal since 2026-11-20 (Thompson removed), so today only outcome_rank reads lane_starts. Tests: 2 new in tests/test_model_outcomes_lane_routes.py (red on the base); every model-outcomes test 160 passed on CT 109."
 source: measurement
 severity: major
 priority: P2

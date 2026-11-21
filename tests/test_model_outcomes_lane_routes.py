@@ -106,3 +106,34 @@ def test_a_call_is_filed_under_the_deployment_its_address_proves_not_the_route_s
             {"served": route, "key": keys[1], "group": "code-fb1", "in": 1, "out": 1, "ok": True},
             {"served": "p/x", "key": "", "group": "code", "in": 1, "out": 1, "ok": True}]
     assert module.usage_entry_from_spend(rows)["routes"] == {"code": {keys[0]: 1, keys[1]: 1, "p/x": 1}}
+
+
+def test_lane_starts_counts_a_room_for_the_route_it_started_on_and_counts_deleted_rooms(tmp_path):
+    """rig-model-2026-11-05: `lane_routes` credits the route that did most of the lane's work and reads no deleted room, so a link whose rooms fell
+    back or were deleted looked best. `lane_starts` counts each settled room for the route of its FIRST answered call on the lane, `.gone` rooms
+    included, with the same `won` rule; `lane_routes` keeps its meaning."""
+    module = conftest.load_model_outcomes(tmp_path)
+    module.spend_deployment = lambda r: r["served"]
+    times = {"t1": 1.0, "t2": 2.0, "t3": 3.0, "t4": 4.0}
+    module.spend_time = lambda r: times.get(r.get("t"))
+    # started on p/start (a failed first call served nothing), then fell back to p/fall for most of the lane's work
+    fell = module.usage_entry_from_spend([
+        {"served": "p/fall", "group": "code-fb1", "in": 1, "out": 1, "ok": True, "t": "t3"},
+        {"served": "p/start", "group": "code", "in": 1, "out": 1, "ok": False, "t": "t1"},
+        {"served": "p/start", "group": "code", "in": 1, "out": 1, "ok": True, "t": "t2"},
+        {"served": "p/fall", "group": "code-fb1", "in": 1, "out": 1, "ok": True, "t": "t4"}])
+    assert fell["first_routes"] == {"code": "p/start"} and fell["routes"]["code"] == {"p/start": 1, "p/fall": 2}
+    gone = module.usage_entry_from_spend([{"served": "p/start", "group": "code", "in": 1, "out": 1, "ok": True, "t": "t1"}])
+    usage = {"aaaaaaaa": fell, "bbbbbbbb": gone}
+    out = module.build({"aaaaaaaa": _goal(merged=True)}, usage, 30, check_infra=False, gone={"bbbbbbbb": _goal(branch="")})
+    assert out["lane_starts"] == {"code": {"p/start": {"rooms": 2, "merged_rooms": 1}}}
+    assert out["lane_routes"]["code"]["p/fall"]["rooms"] == 1 and "bbbbbbbb" not in str(out["lane_routes"]), "lane_routes as before: no deleted room"
+
+
+def test_a_rotated_off_or_settling_room_is_no_start_win_and_a_settling_one_no_start_at_all(tmp_path):
+    module = conftest.load_model_outcomes(tmp_path)
+    rotated = _goal(merged=True, model_switches=[{"from": "code", "to": "strong"}])
+    usage = {"cccccccc": dict(_routes_room({"code": {"p/a": 3}}), first_routes={"code": "p/a"}),
+             "dddddddd": dict(_routes_room({"code": {"p/a": 3}}), first_routes={"code": "p/a"}, last_call=999.0)}
+    out = module.build({"cccccccc": rotated}, usage, 30, check_infra=False, now=1000.0, gone={"dddddddd": _goal()})
+    assert out["lane_starts"] == {"code": {"p/a": {"rooms": 1, "merged_rooms": 0}}}, "rotated off code: no win there; still working: not counted"

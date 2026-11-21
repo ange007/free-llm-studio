@@ -125,6 +125,14 @@ def goal_records():
     return {cid: row for cid, row in _records.iter_goals(GOAL_DIR) if row}
 
 
+def gone_records():
+    """{cid: row} for every `<cid>.goal.json.gone` - a room the canvas no longer knows, set aside by `records.retire_gone_record` (read-only here).
+    Counted for `since.lane_starts` only (`build(gone=)`): the other tables keep their meaning."""
+    if not os.path.isdir(GOAL_DIR):
+        return {}
+    return {cid: row for cid, row in _fs.iter_json(GOAL_DIR, ".goal.json.gone") if row}
+
+
 def merged_from_git(rows):
     """Mark in memory (`merged_git`, `merged_via`; nothing is written to a record) every room git shows merged whose flag does not say
     so: a merge a person, an operator branch or a cherry-pick made sets no `merged`, and a model is rated by what its rooms achieved.
@@ -540,8 +548,10 @@ def usage_entry_from_spend(spend_rows):
     good = [r for r in spend_rows if r.get("ok")] or spend_rows
     if not good:
         return None
-    models, deployments, routes = {}, {}, {}
-    for r in good:
+    models, deployments, routes, first_routes = {}, {}, {}, {}
+    # in call order (a row with no readable time keeps its place after the timed ones): the route of a lane's FIRST answered call is where the room
+    # STARTED on that lane (`since.lane_starts`), whatever it fell back to later
+    for r in sorted(good, key=lambda row: (spend_time(row) is None, spend_time(row) or 0)):
         served = r.get("served") or "unknown"
         lane = re.sub(r"-fb\d+$", "", r.get("group") or "") or served
         m = models.setdefault(served, {"alias": lane, "calls": 0, "tok": 0})
@@ -549,10 +559,11 @@ def usage_entry_from_spend(spend_rows):
         m["tok"] += int(r.get("in") or 0) + int(r.get("out") or 0)      # this model's own tokens, not the room's
         route = store_key(r) or served                                   # the deployment's store key since 2026-11-10; the route where none is proven
         routes.setdefault(lane, {})[route] = routes.get(lane, {}).get(route, 0) + 1
+        first_routes.setdefault(lane, route)
         label = spend_deployment(r)
         deployments[label] = deployments.get(label, 0) + 1
     times = [t for t in (spend_time(r) for r in spend_rows) if t]
-    return {"calls": len(spend_rows), "models": models, "deployments": deployments, "routes": routes,
+    return {"calls": len(spend_rows), "models": models, "deployments": deployments, "routes": routes, "first_routes": first_routes,
             "tok_in": sum(int(r.get("in") or 0) for r in spend_rows),
             "tok_out": sum(int(r.get("out") or 0) for r in spend_rows),
             "first_call": min(times) if times else None, "last_call": max(times) if times else None}
@@ -583,9 +594,17 @@ def usage_from_spend(rows, since_days, fetch=None, now=None):
     return {"since": since, "all_time": all_time}
 
 
-def build(rows, usage_window, since_days, check_infra=True, now=None):
+def build(rows, usage_window, since_days, check_infra=True, now=None, gone=None):
     models, providers, lanes, deployments = {}, {}, {}, {}
     lane_routes = {}                      # lane -> route -> what that route did on that lane (the planner's evidence)
+    lane_starts = {}                      # lane -> route a room STARTED on (its first answered call there) -> {rooms, merged_rooms}; deleted rooms too (`gone`)
+
+    def count_starts(row, usage_room, bucket):
+        left = lanes_left(row)
+        for lane, route in ((usage_room or {}).get("first_routes") or {}).items():
+            cell = lane_starts.setdefault(lane, {}).setdefault(route, {"rooms": 0, "merged_rooms": 0})
+            cell["rooms"] += 1
+            cell["merged_rooms"] += int(bucket == "merged" and lane not in left)     # the `won` rule of `lane_routes`
     unattributed_rooms = 0
     infra_checked = infra_excluded = 0
     settling_rooms = 0
@@ -697,6 +716,17 @@ def build(rows, usage_window, since_days, check_infra=True, now=None):
                 cell["rooms"] += 1
                 cell["merged_rooms"] += int(won)
                 cell["left_rooms"] += int(lane in left)
+            count_starts(row, usage_room, bucket)
+
+    # the rooms the canvas no longer knows (`<cid>.goal.json.gone`: most of them deleted, nearly all unmerged) count for `lane_starts` only - left out,
+    # the links whose rooms were deleted most looked best (2026-11-05: code 61 % merged in the store, 38 % of its rooms). No infra check: the canvas
+    # cannot answer for them; settling and the `won` rule are the same.
+    for cid, row in (gone or {}).items():
+        usage_room = (usage_window or {}).get(cid.replace("-", "")[:8])
+        bucket = outcome_bucket(cid, row)
+        last_call = (usage_room or {}).get("last_call")
+        if not (bucket != "merged" and bool(last_call) and now - last_call < SETTLE_HOURS * 3600):
+            count_starts(row, usage_room, bucket)
 
     def render(table):
         out = {}
@@ -737,6 +767,7 @@ def build(rows, usage_window, since_days, check_infra=True, now=None):
         "deployments": render(deployments),
         "lane_routes": {lane: {route: dict(cell, n=round(cell["n"], 2), merged=round(cell["merged"], 2)) for route, cell in routes.items()}
                         for lane, routes in lane_routes.items()},
+        "lane_starts": lane_starts,
         "unattributed_rooms": unattributed_rooms, "settling_rooms": settling_rooms,
         "infra_checked": infra_checked, "infra_excluded": infra_excluded,
         "since_days": since_days,
@@ -747,16 +778,17 @@ def main():
     since_days = int(os.environ.get("MODEL_OUTCOMES_SINCE_DAYS", str(SINCE_DAYS_DEFAULT)))
     check_infra = os.environ.get("MODEL_OUTCOMES_CHECK_INFRA", "1") != "0"
     rows = goal_records()
+    gone = gone_records()
     print("  %d room(s) merged by git that the record's flag does not say" % merged_from_git(rows))
     usage = load_json(ROOM_MODEL_USAGE, {})
     if os.environ.get("MODEL_OUTCOMES_SPEND", "1") != "0":
-        spend = usage_from_spend(rows, since_days)
+        spend = usage_from_spend(dict(gone, **rows), since_days)             # the deleted rooms' calls too: `lane_starts` counts them
         for window in ("since", "all_time"):
             filled = dict(spend[window])
             filled.update(usage.get(window) or {})                 # a real usage file wins per room
             usage[window] = filled
-    since_out = build(rows, usage.get("since") or {}, since_days, check_infra=check_infra)
-    all_out = build(rows, usage.get("all_time") or {}, None, check_infra=check_infra)
+    since_out = build(rows, usage.get("since") or {}, since_days, check_infra=check_infra, gone=gone)
+    all_out = build(rows, usage.get("all_time") or {}, None, check_infra=check_infra, gone=gone)
     snapshot = {
         "version": CONTRACT_VERSION,
         "written": int(time.time()),
