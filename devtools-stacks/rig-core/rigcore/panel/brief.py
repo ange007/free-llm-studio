@@ -167,14 +167,14 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
     # works to it and says in the task file where the code made it wrong
     # (the section `taskfile.plan_section` reads, spelled out here: tests slice this function with a bare namespace and an old `rigcore` may be loaded)
     found = re.search(r"^## Plan[ \t]*\n(.*?)(?=^## |\Z)", _fs.read_text(task_path, 40000, None) or "", re.M | re.S)
-    plan = found.group(1).strip()[:4200] if found else ""
+    plan = _prompts.runnable_text(found.group(1).strip()[:4200], key.group(1) if key else "") if found else ""
     if plan:
         done += (_legacy_panel.NEWLINE + ("PLAN OF THE WHOLE TASK (written by a stronger model before the first room; the branch already holds part of it, "
                                            "see above: do what it does not have, and where the code shows the plan wrong, say so in the task file and do what the code needs):"
                                            if carried else
                                            "PLAN (written for you by a stronger model before you started; follow it, and where the code shows it wrong, "
                                            "say so in the task file and do what the code needs):") + _legacy_panel.NEWLINE + plan)
-    steps = _prompts.worker_steps(meta.get("steps"), bool(read_only))
+    steps = _prompts.worker_steps(meta.get("steps"), bool(read_only), worktree=key.group(1) if key else "")
     # WHERE: the lines where the names this brief and its task file talk about are defined in the room's own tree, asked of code-index
     # once (`rigcore.common.codewhere`): a room searched for a name its brief had named in 1031 of 2113 searches (2026-10-23). The first
     # message survives every condensation, so the room can go back to a range instead of searching again. "" when the tool is not there.

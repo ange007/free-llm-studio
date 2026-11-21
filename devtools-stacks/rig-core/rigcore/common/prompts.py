@@ -212,12 +212,46 @@ report_path = _taxonomy.report_path              # where a read-only room's repo
 read_only_rule = _taxonomy.read_only_rule
 
 
-def worker_steps(steps, read_only=False):
+def worker_steps(steps, read_only=False, worktree=""):
     """The numbered steps a worker follows: the first and last rig steps around the task's own `steps:` (the default slice rule when it has none);
-    a read-only room (`read_only`) reads and writes its report instead."""
+    a read-only room (`read_only`) reads and writes its report instead. The task's own steps are made runnable for the room (`runnable_text`)."""
+    own = [runnable_text(step, worktree) for step in text_list(steps)]
     if read_only:
-        return [WORKER_STEPS_FIRST] + (text_list(steps) or list(READ_ONLY_STEPS_DEFAULT)) + [READ_ONLY_STEPS_LAST]
-    return [WORKER_STEPS_FIRST] + (text_list(steps) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
+        return [WORKER_STEPS_FIRST] + (own or list(READ_ONLY_STEPS_DEFAULT)) + [READ_ONLY_STEPS_LAST]
+    return [WORKER_STEPS_FIRST] + (own or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
+
+
+# rig-prompts-2026-11-09: three rooms spent their budget on a step their brief gave them and the rig refused - `git checkout 794077f1 -- <spec>`, which the
+# git-writes hook denies (room dc51da04, 4 refusals), and a ServerKit call on the worktree of a retired room (6088833b: every call `DENIED: room retired`).
+# The task file is left as it is; the brief says the same thing in a form the room can run.
+# A FILE path (its last part has an extension; a directory cannot be written by `git show ... >`), ended where the path ends: not cut inside a longer
+# word, a `:line` suffix or a glob.
+_PATH_WORD = r"(?:[\w@.-]+/)*[\w@-][\w@-]*(?:\.[\w@-]+)*\.[A-Za-z][\w-]*(?![\w/*:@-])"
+_REF = r"(?!-)[\w./~^@{}-]+"                     # a commit, branch or tag; never a flag (`-f`, `--ours`), which would turn into `git show -f:<path> > <path>`
+_GIT_FROM_REF = re.compile(r"\bgit[ \t]+(?:checkout[ \t]+(?P<ref>" + _REF + r")[ \t]+--|restore[ \t]+--source[= \t](?P<src>" + _REF + r")(?:[ \t]+--)?)"
+                           r"(?P<paths>(?:[ \t]+" + _PATH_WORD + r")+)")
+_NEGATED = re.compile(r"\b(?:not|never|don't|dont|avoid)\b(?:\W+\w+){0,3}\W*$", re.I)     # "do not run `git checkout ...`" stays a prohibition
+_WORKTREE_KEY = re.compile(r"""(?P<lead>\bworktree\s*=\s*["']?|--in=)(?P<key>[0-9a-f]{8})\b""")
+
+
+def runnable_text(text, worktree=""):
+    """`text` (a step or a plan line of a task file) with what a room cannot run said the way it can: a git write that only restores a file from a commit
+    (`git checkout <ref> -- <file>...`, `git restore --source=<ref> <file>...`, both refused by the git-writes hook) becomes `git show <ref>:<file> > <file>` for
+    each file (not a flag, a directory, or a sentence that forbids it), and a ServerKit worktree key (`worktree="<8 hex>"`, `--in=<8 hex>`) that is not
+    the room's own (`worktree`: its key, or `WORKTREE_SLOT` in a successor's block, which the dispatcher fills in later) becomes its own."""
+    text = str(text or "")
+
+    def restore(match):
+        if _NEGATED.search(match.string[max(0, match.start() - 60):match.start()]):
+            return match.group(0)
+        ref = match.group("ref") or match.group("src")
+        return " && ".join("git show %s:%s > %s" % (ref, path, path) for path in match.group("paths").split())
+
+    text = _GIT_FROM_REF.sub(restore, text)
+    own = str(worktree or "").strip()
+    if re.fullmatch(r"[0-9a-f]{8}", own) or own == WORKTREE_SLOT:
+        text = _WORKTREE_KEY.sub(lambda m: m.group("lead") + own, text)
+    return text
 
 
 def assumptions_line(assumed):
@@ -257,7 +291,7 @@ def task_block(facts):
         lines.append(("FILES you may write: %s (the files the task names are for reading)" if read_only else "FILES: %s") % ", ".join(files))
     if text_list(facts.get("steps")):
         lines.append("STEPS OF THE TASK (check each against the branch before you do it):")
-        lines += ["  %d. %s" % (n, s) for n, s in enumerate(text_list(facts.get("steps")), 1)]
+        lines += ["  %d. %s" % (n, runnable_text(s, facts.get("worktree") or "")) for n, s in enumerate(text_list(facts.get("steps")), 1)]
     lines.append("Plan file: %s." % plan_path(task))
     return "\n".join(lines)
 

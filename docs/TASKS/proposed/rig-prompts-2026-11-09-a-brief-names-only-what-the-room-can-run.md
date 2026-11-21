@@ -41,3 +41,9 @@ full suite sent through a tool that is cut at 60 s. The room cannot tell a defec
 ## Out of scope
 
 The hooks' own lists, the git-writes rules, how long a suite takes, the contents of any project's task file (the rewrite happens in the brief, not in the file).
+
+## Progress 2026-11-21
+
+Items 1 and 2 are done: `prompts.runnable_text` rewrites `git checkout <ref> -- <path>` and `git restore --source=<ref> <path>` into `git show <ref>:<path> > <path>`, and a ServerKit worktree key that is not the room own (`worktree="<8 hex>"`, `--in=<8 hex>`) into its own; applied to the task steps and the plan in `worker_brief` and to the steps of `task_block` (heirs, fix rounds). Test: tests/test_a_brief_names_only_what_the_room_can_run_2026_11_09.py (4 tests, red on the base). The rewrite covers the one git write a brief legitimately asks for (restoring a file from a commit); the other sub-commands of the hook have no read-only equivalent and are not rewritten.
+
+Still open: item 3 (find where the 60 s cap on run_npm_script sits and route a whole-suite check to a call that is not cut) and item 4 (end a room after 3 consecutive `blocked` outcomes with the same note, one card). Item 4 needs the room-stop path of the bridge and is the larger part.
