@@ -45,6 +45,7 @@ LOOK_GRACE_S = 2 * 3600           # how long a finished room's tree may stay unl
 AUTOMERGE_DELAY_MINUTES = 30      # auto-merge waits this long after it schedules a merge: the owner's window to press "stop" (setting `AUTOMERGE_DELAY_MINUTES` overrides)
 RERAISE_MERGE_AFTER_S = 6 * 3600.0  # a merge card nobody answered is asked again after this long (`decide.maybe_reraise_merge_card`)
 PAID_CONSENT_WAIT_S = 12 * 3600   # a first-level stage's paid-rung card nobody answered this long: the stage is parked as if the owner said no (`lanes.paid_consent_gate`)
+CATCH_UP_SETTLE_S = 600           # a canonical checkout its base moved away from is caught up only after the same (HEAD, index) stood this long: a person at work changes it, the stale case lasts hours (`common.basebranch.catch_up`)
 
 # ---------------------------------------------------------------------------------------------------- spacing
 NUDGE_DEBOUNCE_S = 10             # the events of one ending arrive within seconds of each other: one dispatcher pass starts for them (`common.dispatchnudge`)
@@ -77,6 +78,7 @@ TABLE = {
     "AUTOMERGE_DELAY_MINUTES": (OWNER_VETO, AUTOMERGE_DELAY_MINUTES, "the owner's window to stop an automatic merge"),
     "RERAISE_MERGE_AFTER_S": (OWNER_VETO, RERAISE_MERGE_AFTER_S, "a merge card nobody answered is asked again"),
     "PAID_CONSENT_WAIT_S": (OWNER_VETO, PAID_CONSENT_WAIT_S, "a stage's paid-rung card nobody answered: the stage is parked"),
+    "CATCH_UP_SETTLE_S": (OWNER_VETO, CATCH_UP_SETTLE_S, "a stale canonical checkout stood unchanged this long before the rig catches it up"),
     "NUDGE_DEBOUNCE_S": (SPACING, NUDGE_DEBOUNCE_S, "the events of one ending start one dispatcher pass"),
     "NUDGE_SPACING_S": (SPACING, NUDGE_SPACING_S, "two nudged passes are never closer than this"),
     "NUDGE_BUSY_RECHECK_S": (SPACING, NUDGE_BUSY_RECHECK_S, "how often the nudge asks whether the pass has ended"),

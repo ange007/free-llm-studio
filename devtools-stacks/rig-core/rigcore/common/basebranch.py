@@ -97,6 +97,198 @@ def back_to_base(main_tree, run=None):
     return True, "switched from %s to %s; %s is kept as it was" % (here or "a detached head", base, here or "its commit")
 
 
+_ZERO = "0" * 40
+_OPERATION_MARKS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer")
+SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "submodule.recurse=false"]       # no stale monitor answering for the tree; never into submodules
+
+
+def _catch_up_runner(main_tree, timeout):
+    """`run(args) -> (code, text)`: git in `main_tree` with `SAFE_GIT`; on a failure the text is stdout and stderr (git's reason)."""
+    def run(args):
+        try:
+            done = subprocess.run(["git", "-c", "safe.directory=*"] + SAFE_GIT + ["-C", main_tree] + list(args),
+                                  capture_output=True, text=True, timeout=timeout)
+        except Exception as error:                                 # noqa: BLE001 - an unanswered git refuses the catch-up
+            return None, str(error)[:200]
+        return done.returncode, (done.stdout or "") if done.returncode == 0 else (done.stdout or "") + (done.stderr or "")
+    return run
+
+
+def _nul_records(text):
+    """`git ... -z` output split into its NUL-separated records ([] for none); the callers refuse a record that does not parse."""
+    return [part for part in str(text or "").split("\0") if part]
+
+
+def _catch_up_unchanged(run, main_tree, tree):
+    """True when every file the switch to HEAD rewrites or removes (`git diff <index tree> HEAD`) holds, read afresh, exactly its index blob: each one
+    is opened and hashed (`git hash-object`), not judged by its cached `stat` - over NFS a stat can be a minute old, and an edit made on the app host
+    in that minute would be overwritten. A link, a missing file or any answer that does not parse is no proof: False."""
+    code, out = run(["diff", "--name-only", "-z", "--no-renames", tree, "HEAD"])
+    code_ls, listed = run(["ls-files", "-s", "-z"])
+    if code != 0 or code_ls != 0:
+        return False
+    blobs = {}
+    for record in _nul_records(listed):
+        meta, tab, path = record.partition("\t")
+        parts = meta.split()
+        if not tab or len(parts) != 3:
+            return False
+        blobs[path] = (parts[0], parts[1])
+    mine = [path for path in _nul_records(out) if path in blobs]
+    if any(blobs[path][0] == "120000" for path in mine):
+        return False
+    for start in range(0, len(mine), 200):
+        chunk = mine[start:start + 200]
+        if any(not os.path.isfile(os.path.join(main_tree, *path.split("/"))) for path in chunk):
+            return False
+        code, out = run(["hash-object", "--"] + chunk)
+        hashes = out.split() if code == 0 else []
+        if len(hashes) != len(chunk) or any(found != blobs[path][1] for found, path in zip(hashes, chunk)):
+            return False
+    return True
+
+
+def _catch_up_match(run, tree, head, history):
+    """The older first-parent commit of HEAD the index tree `tree` stands for, "" for none. An exact tree first (one `git log`); else a commit the index
+    equals but for a FEW files already as HEAD has them (mode and content), and only when the index differs from HEAD in many more files: the
+    2026-11-08 shape (~200 staged, 1 such file). A person's revert of one file, or a `git rm`, is the opposite shape and is never matched."""
+    code, out = run(["log", "--first-parent", "-n", str(history), "--format=%H %T", head + "^"])
+    if code != 0:
+        return ""
+    commits = [line.split() for line in out.splitlines() if len(line.split()) == 2]
+    for commit, commit_tree in commits:
+        if commit_tree == tree:
+            return commit
+    code, out = run(["diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD"])
+    staged = len(_nul_records(out) or []) if code == 0 else 0
+    code, listed = run(["ls-tree", "-r", "-z", "--full-tree", "HEAD"])
+    if code != 0:
+        return ""
+    at_head = {}
+    for record in _nul_records(listed):
+        meta, tab, path = record.partition("\t")
+        parts = meta.split()
+        if not tab or len(parts) != 3:
+            return ""                                              # a line that does not parse: refuse, never read it as "no difference"
+        at_head[path] = (parts[0], parts[2])
+    for commit, _tree in commits:
+        code, raw = run(["diff-tree", "-r", "-z", "--no-renames", commit, tree])
+        if code != 0:
+            continue
+        fields = _nul_records(raw)
+        differs = []
+        while fields:                                              # -z: ":<old mode> <new mode> <old sha> <new sha> <status>" NUL path NUL
+            meta = fields.pop(0).split()
+            if len(meta) < 5 or not fields:
+                return ""
+            differs.append((fields.pop(0), (meta[1], meta[3])))
+        if not differs or len(differs) > 3 or staged < 10 * len(differs):
+            continue
+        if all(at_head.get(path) == (None if sha == _ZERO else (mode, sha)) for path, (mode, sha) in differs):
+            return commit
+    return ""
+
+
+def _catch_up_blocked(run, main_tree):
+    """The paths HEAD has and the index lacks that something untracked (a file, a link, a directory, or a non-directory where HEAD needs one) already
+    occupies in the working tree: writing HEAD there would destroy what git does not hold."""
+    code, out = run(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D", "HEAD"])
+    if code != 0:
+        return ["?"]
+    blocked = []
+    for path in _nul_records(out):
+        parts = path.split("/")
+        here = os.path.join(main_tree, *parts)
+        parents = [os.path.join(main_tree, *parts[:n]) for n in range(1, len(parts))]
+        if os.path.lexists(here) or any(os.path.lexists(p) and (os.path.islink(p) or not os.path.isdir(p)) for p in parents):
+            blocked.append(path)
+    return blocked
+
+
+def catch_up(main_tree, run=None, history=None, seen=None, now=None, settle_s=None):
+    """Bring a canonical checkout its base moved away from back to HEAD: `(caught, words)`. 2026-11-07/08, a component project: an agent advanced
+    `future` by ref while the canonical tree stood on it; the tree kept the files of an older commit, `git status` read as ~200 staged changes undoing
+    the batch, and the dispatcher held the project (`canon_dirty`) for ~21 h. Caught up only when nothing git does not hold can be lost - all of:
+
+      the tree stands on its declared base (`.freellm/branch`) with no merge, revert, cherry-pick or rebase in progress, no sparse checkout and no
+      entry marked assume-unchanged or skip-worktree; the working tree equals the index (no submodule ignored, no file-system monitor trusted); the
+      index differs from HEAD and stands for an older first-parent commit of it (`_catch_up_match`, the last `history`, default `budgets.CATCH_UP_HISTORY`);
+      the same (HEAD, index) was seen on every pass for at least `settle_s` (default `waits.CATCH_UP_SETTLE_S`; a gap between passes longer than that
+      starts the clock again) - `seen` is the caller's kept dict for this tree, which this function updates (and which remembers a "no match" so the
+      history is not searched again each pass); no untracked or ignored path stands where HEAD writes (`_catch_up_blocked`: the one guard for an
+      ignored file - git treats those as expendable); and every file the switch rewrites holds its index blob when opened and hashed afresh
+      (`_catch_up_unchanged`: a cached stat over NFS can hide an edit of the last minute).
+
+    Then `git read-tree -m -u <index tree> HEAD` (git's two-tree switch; it refuses an untracked file in its way as well) after the index and the
+    working tree are read once more. Anything else is left as it is with the reason: the caller keeps its hold."""
+    import time as _time
+
+    import rigcore.common.budgets as _budgets
+    import rigcore.common.waits as _waits
+    given = run
+    run = run or _catch_up_runner(main_tree, 120)
+    history = int(history or _budgets.CATCH_UP_HISTORY)
+    settle_s = float(_waits.CATCH_UP_SETTLE_S if settle_s is None else settle_s)
+    now = _time.time() if now is None else float(now)
+    seen = seen if seen is not None else {}
+    base = declared_branch(main_tree)
+    if not base:
+        return False, "no declared base"
+    code, out = run(["branch", "--show-current"])
+    if code != 0 or out.strip() != base:
+        return False, "the tree is not on its base %s" % base
+    code, git_dir = run(["rev-parse", "--absolute-git-dir"])
+    if code != 0 or not git_dir.strip():
+        return False, "git did not answer"
+    busy = [mark for mark in _OPERATION_MARKS if os.path.exists(os.path.join(git_dir.strip(), mark))]
+    if busy:
+        return False, "an operation is in progress (%s)" % ", ".join(busy)
+    if run(["config", "--bool", "core.sparseCheckout"])[1].strip() == "true":
+        return False, "a sparse checkout"
+    code, out = run(["ls-files", "-v", "-z"])
+    if code != 0 or any(item[:1].islower() or item[:1] == "S" for item in _nul_records(out)):
+        return False, "an entry is marked assume-unchanged or skip-worktree" if code == 0 else "git did not list the index"
+
+    def clean():
+        return run(["diff", "--quiet", "--ignore-submodules=none"])[0] == 0
+
+    if not clean():
+        return False, "the working tree has unstaged changes"
+    code, tree = run(["write-tree"])
+    tree = tree.strip() if code == 0 else ""
+    code, out = run(["rev-parse", "HEAD", "HEAD^{tree}"])
+    head, head_tree = (out.split() + ["", ""])[:2] if code == 0 else ("", "")
+    if not tree or not head:
+        return False, "git did not answer"
+    if tree == head_tree:
+        return False, "nothing to catch up"
+    if seen.get("head") != head or seen.get("tree") != tree:
+        seen.clear()
+        seen.update({"head": head, "tree": tree, "at": now, "match": _catch_up_match(run, tree, head, history) or "none"})
+    if seen.get("last") is not None and now - float(seen["last"]) > settle_s:
+        seen["at"] = now                                           # not looked at for a while: what happened meanwhile is unknown, the clock starts again
+    seen["last"] = now
+    if seen["match"] == "none":
+        return False, "the staged difference is no older commit of %s (a person's work?): left as it is" % base
+    if now - float(seen.get("at") or now) < settle_s:
+        return False, "the checkout holds %s, an older commit of %s: caught up once it has stood %d min unchanged" % (
+            seen["match"][:12], base, int(settle_s // 60))
+    blocked = _catch_up_blocked(run, main_tree)
+    if blocked:
+        return False, "untracked files stand where HEAD writes (%s): left as it is" % ", ".join(blocked[:5])
+    code, again = run(["write-tree"])
+    if code != 0 or again.strip() != tree or not clean() or not _catch_up_unchanged(run, main_tree, tree):
+        seen.clear()
+        return False, "the tree changed while it was read (a file no longer holds its index blob, or the index moved)"
+    matched = seen["match"]
+    switch = given or _catch_up_runner(main_tree, 1800)             # never cut short: a killed switch leaves index.lock and half a tree
+    code, said = switch(["read-tree", "-m", "-u", tree, "HEAD"])
+    if code != 0:
+        return False, "git refused the switch: %s" % (said or "").strip()[:200]
+    seen.clear()
+    return True, "the checkout held %s, an older commit of %s: caught up to HEAD %s" % (matched[:12], base, head[:12])
+
+
 def working_base(run):
     """The project's base branch by name ("" when the tree is no repository), by the rule in the module's docstring.
 

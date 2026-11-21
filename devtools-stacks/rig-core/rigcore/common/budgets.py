@@ -39,6 +39,7 @@ GOVERNOR_RESUME_TRIES = 3         # refused resumes of a room the load governor 
 DONE_COPY_REMOVE_TRIES = 3         # passes that try to remove an open task copy its done/ copy already holds, when git refuses for a reason that may pass (a race with another commit), before it is said once and left (`panel.taskwrite`)
 DEMO_PROBE_PAGES_MAX = 12               # html pages of a built demo the files probe fetches (the entry page and the pages it links to) before it stops (`demo_probe`)
 DEMO_PROBE_ASSETS_MAX = 80             # files (scripts, styles, images, import-map targets) of those pages the probe fetches before it stops (`demo_probe`)
+CATCH_UP_HISTORY = 300                # first-parent commits of HEAD a canonical index is compared with before a stale checkout is caught up to HEAD (`common.basebranch.catch_up`)
 
 # ---------------------------------------------------------------------------------------------------- "give up and say so" (sweeps that retried a failure that cannot change)
 RESULT_CAPTURE_TRIES = 5          # failed captures of one finished room (at one status and updated time) before the agent-work sweep gives up on it and says so once (setting `rooms.result_capture_tries` overrides)
@@ -84,6 +85,7 @@ TABLE = {
     "DONE_COPY_REMOVE_TRIES": ("count", DONE_COPY_REMOVE_TRIES, "transient refusals of removing an open task copy a done/ copy already holds before it is said once and left"),
     "DEMO_PROBE_PAGES_MAX": ("count", DEMO_PROBE_PAGES_MAX, "html pages of a built demo whose files are fetched"),
     "DEMO_PROBE_ASSETS_MAX": ("count", DEMO_PROBE_ASSETS_MAX, "files of a built demo fetched to see that each loads"),
+    "CATCH_UP_HISTORY": ("count", CATCH_UP_HISTORY, "older commits of the base a canonical index may equal to be caught up to HEAD"),
     "RESULT_CAPTURE_TRIES": ("count", RESULT_CAPTURE_TRIES, "failed result captures of one room before the sweep gives up on it"),
     "STALE_DELETE_TRIES": ("count", STALE_DELETE_TRIES, "refused deletes of one stale room before it is listed as undeletable"),
 }

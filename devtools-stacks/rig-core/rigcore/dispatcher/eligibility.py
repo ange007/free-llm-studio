@@ -13,6 +13,7 @@ import rigcore.common.cause as _cause
 import rigcore.common.basebranch as _basebranch
 import rigcore.common.cooloff as _cooloff
 import rigcore.common.editsig as _editsig
+import rigcore.common.filestore as _fs
 import rigcore.common.holds as _holds
 import rigcore.mechtrail as _mechtrail
 import rigcore.common.i18n as _i18n
@@ -321,11 +322,24 @@ def base_broken_hold(project):
             % str(entry.get("line") or "no detail")[:160])
 
 
+CATCH_UP_FILE = "canon-catch-up.json"         # beside the goal records: per project, what `basebranch.catch_up` saw of its canonical tree on earlier passes
+
+
+def _forget_catch_up(project):
+    """Drop what `basebranch.catch_up` saw of `project`'s tree (`CATCH_UP_FILE`), so a later stale state gets its own settle time."""
+    store = os.path.join(_knobs.GOAL_DIR, CATCH_UP_FILE)
+    kept = _fs.read_json(store, {}, dict) or {}
+    if project in kept:
+        kept.pop(project)
+        _fs.write_json(store, kept, indent=1)
+
+
 def canon_dirty_hold(project):
     """The sentence that holds `project` for this pass while its canonical tree's index differs from HEAD (`git diff --cached --quiet
     HEAD` exits 1), else "". Never legitimate - a room's `git checkout` was cut short and left stale files staged (2026-10-14) - and
     a room opened there would be cut from, and measured against, that. Asked afresh every pass, so the hold ends the moment the index
-    equals HEAD; nothing resets the tree, and the person is told by `shared-checkout-write-watch`. Any other non-zero exit is a git
+    equals HEAD. The rig resets one case itself: a checkout its base moved away from by ref, which holds only an older commit of that base
+    (`basebranch.catch_up`, 2026-11-08); any other staged difference is a person's and stays, told by `shared-checkout-write-watch`. Any other non-zero exit is a git
     error, not a staged index: one line in the log and the project is read as before. Unstaged edits and new files are not staged."""
     folder = os.path.join(_knobs.PROJECTS_ROOT, project)
     if not os.path.exists(os.path.join(folder, ".git")):
@@ -340,6 +354,22 @@ def canon_dirty_hold(project):
         _explain.say_line("  canonical index: %s not read (git diff --cached exited %d) - not held" % (project, code))
         return ""
     if code == 0:
+        _forget_catch_up(project)                                      # a clean index: what was seen of a stale one before no longer counts
+        return ""
+    # the one case the rig resets itself: the checkout holds an older commit of its own base, which moved by ref under it (`basebranch.catch_up`)
+    # what it saw of this tree on earlier passes (`seen`: HEAD, index tree, since when, the matched commit or "none") is kept beside the goal records
+    store = os.path.join(_knobs.GOAL_DIR, CATCH_UP_FILE)
+    kept = _fs.read_json(store, {}, dict) or {}
+    seen = dict(kept.get(project) or {})
+    try:
+        caught, words = _basebranch.catch_up(folder, seen=seen)
+    except Exception as error:                                         # noqa: BLE001 - a catch-up that cannot run leaves the hold
+        caught, words = False, "not tried (%s)" % str(error)[:100]
+    if seen != (kept.get(project) or {}):
+        kept[project] = seen
+        _fs.write_json(store, {name: entry for name, entry in kept.items() if entry}, indent=1)
+    if caught:
+        _explain.say_line("  canonical index: %s - %s" % (project, words))
         return ""
     return ("its canonical tree has staged changes that HEAD does not: no room is opened until the index equals HEAD again "
             "- a person resets it")
