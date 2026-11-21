@@ -247,18 +247,60 @@ def test_legacy_reference_count_does_not_exceed_ratchet():
         (count, ratchet["max"], RATCHET_PATH))
 
 
+def _legacy_panel_aliases(tree):
+    """Names a module binds the `_legacy_panel` shim to: `import rigcore._legacy_panel as X`,
+    `from rigcore import _legacy_panel [as X]`, `from . import _legacy_panel [as X]`."""
+    aliases = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "rigcore._legacy_panel" and a.asname:
+                    aliases.add(a.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module in ("rigcore", None):
+            for a in node.names:
+                if a.name == "_legacy_panel":
+                    aliases.add(a.asname or a.name)
+    return aliases
+
+
+def _legacy_panel_uses(source):
+    """Number of `X.attr` uses of the `_legacy_panel` shim in `source`, through any alias (also the dotted
+    `rigcore._legacy_panel.attr` form). Parsed, so comments and docstrings do not count."""
+    tree = ast.parse(source)
+    aliases = _legacy_panel_aliases(tree)
+    count = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute):
+            continue
+        v = node.value
+        if isinstance(v, ast.Name) and v.id in aliases:
+            count += 1
+        elif (isinstance(v, ast.Attribute) and v.attr == "_legacy_panel"
+              and isinstance(v.value, ast.Name) and v.value.id == "rigcore"):
+            count += 1
+    return count
+
+
 def _legacy_panel_reference_count():
     count = 0
     for rel, path in _iter_modules():
         if rel in ("_legacy.py", "_legacy_panel.py", "_legacy_dispatcher.py"):
             continue
-        count += _read(path).count("_legacy_panel.")
+        count += _legacy_panel_uses(_read(path))
     return count
+
+
+def test_legacy_panel_count_follows_aliases():
+    src = ("from rigcore import _legacy_panel as panel, canvas\n"
+           "import rigcore._legacy_panel as lp\n"
+           "from rigcore import _legacy_panel\n"
+           "panel.a(); panel.b; lp.c; _legacy_panel.d; other.e; '_legacy_panel.x'  # _legacy_panel.y\n")
+    assert _legacy_panel_uses(src) == 4
 
 
 def test_legacy_panel_reference_count_does_not_exceed_ratchet():
     """The same ratchet as `_legacy.` for the review-server shim: a moved module that still reads
-    `_legacy_panel.<name>` is a name that has not moved. `tests/rigcore-legacy-panel-ratchet.json` only falls."""
+    `_legacy_panel.<name>` (or `panel.<name>` after `from rigcore import _legacy_panel as panel`) is a name that has not moved. `tests/rigcore-legacy-panel-ratchet.json` only falls."""
     with open(LEGACY_PANEL_RATCHET_PATH, encoding="utf-8") as fh:
         ratchet = json.load(fh)
     count = _legacy_panel_reference_count()
