@@ -129,6 +129,7 @@ jobs:
           # the callbacks model-bootstrap wires are module rows, and the planner release imports.
           python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y -qq python3-yaml
           bash tests/smoke-install.sh
+          bash tests/install-retired.sh
 
       - name: the policy, the registry and the compose file are valid
         run: |

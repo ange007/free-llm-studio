@@ -56,6 +56,28 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
 
 
+def output_limit(max_output, *params):
+    """The output limit a row is known to have, or None. ONE definition for the lane cards (`task_capabilities.facts_for`) and the strict-free lane pool
+    (`modelplan.eligibility.lane_pool`), so the number a card reports and the rows a lane admits cannot drift: the smallest positive of the catalogue's
+    `max_output` (after `carry`) and any configured `max_tokens` / `max_completion_tokens` found in the given dicts (a deployment's `litellm_params`, a planner row).
+    No positive figure anywhere is None: a limit is never copied from another snapshot or line of a model to fill the gap."""
+    found = [max_output] if _number(max_output) else []
+    for source in params:
+        for key in ("max_tokens", "max_completion_tokens"):
+            if isinstance(source, dict) and _number(source.get(key)):
+                found.append(source[key])
+    return min(found) if found else None
+
+
+def context_limit(context, *boxes):
+    """The context window a row is known to have, or None: the catalogue's `context` (after `carry`) min'd with any configured `max_input_tokens` box given
+    (numbers: a deployment's `model_info`, a planner row). ONE definition for the lane cards and the strict-free lane pool, beside `output_limit`. No positive
+    figure is None."""
+    found = [context] if _number(context) else []
+    found.extend(box for box in boxes if _number(box))
+    return min(found) if found else None
+
+
 def _own(row, field):
     """The row states `field` itself (a value that is not one it inherited)."""
     value = row.get(field)

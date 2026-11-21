@@ -18,8 +18,12 @@
 #   bash install.sh --prefix /usr/local      where the tools go (default /usr/local)
 #   bash install.sh --destdir /tmp/root      lay the files under /tmp/root and stop: nothing is installed,
 #                                            enabled or started, and root is not needed (a smoke test, a package)
+#   bash install.sh --retire-only            only retire the paths install/retired.tsv lists (back up, then remove)
+#   bash install.sh --dry-run                say what would be retired, change nothing, and stop
 #
-# What goes where is install/manifest.tsv: this script holds no list of files.
+# What goes where is install/manifest.tsv: this script holds no list of files. What no longer goes anywhere is
+# install/retired.tsv: a listed path that exists on the host is backed up under
+# /var/backups/free-llm-retired/<date>/ (the path mirrored) and removed, on every install.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,6 +37,9 @@ ETC="/etc/litellm"
 SYSTEMD="/etc/systemd/system"
 DESTDIR=""
 MANIFEST="$HERE/install/manifest.tsv"
+RETIRED="$HERE/install/retired.tsv"
+RETIRE_ONLY=0
+DRY_RUN=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -41,7 +48,9 @@ while [ $# -gt 0 ]; do
         --with-db) WITH_DB=1 ;;
         --prefix) shift; PREFIX="${1:-/usr/local}" ;;
         --destdir) shift; DESTDIR="${1:-}"; [ -n "$DESTDIR" ] || { echo "--destdir needs a directory"; exit 2; } ;;
-        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \?//'; exit 0 ;;
+        --retire-only) RETIRE_ONLY=1 ;;
+        --dry-run) DRY_RUN=1 ;;
+        -h|--help) sed -n '2,26p' "$0" | sed 's/^# \?//'; exit 0 ;;
         *) echo "unknown argument: $1"; exit 2 ;;
     esac
     shift
@@ -64,6 +73,45 @@ expand() {
     path="${path//\{lib\}/$PREFIX/lib/free-llm}"
     path="${path//\{systemd\}/$SYSTEMD}"
     printf '%s%s' "$DESTDIR" "$path"
+}
+
+# ---------------------------------------------------------------- retired paths
+# install/retired.tsv: path, reason - TAB separated, '#' comments. A path a release moved or removed; the old copy
+# stays on a host that had it installed, so each install takes it away: copied under
+# /var/backups/free-llm-retired/<date>/ (the path mirrored), then removed. It acts on the exact paths listed, never
+# on a glob and never on "a file the manifest does not know", and refuses a path outside the roots the manifest
+# installs into ({prefix}/bin, {etc}, {lib}, {systemd}), a path with `..`, and a directory. --dry-run only reports.
+# Returns 1 when a row was refused.
+retire_files() {
+    local path reason rel real backup stamp refused=0 acted=0 root
+    local roots=('{prefix}/bin/' '{etc}/' '{lib}/' '{systemd}/')
+    local day="${FREE_LLM_RETIRE_DATE:-$(date +%Y-%m-%d)}"
+    [ -f "$RETIRED" ] || return 0
+    while IFS="$TAB" read -r path reason; do
+        [ -n "$path" ] || continue
+        rel=""
+        for root in "${roots[@]}"; do
+            case "$path" in "$root"*) rel="${path#"$root"}" ;; esac
+        done
+        case "$rel" in ""|/*|*..*|*//*|*/|*[\*\?\[\]]*|*" "*)
+            note "refused (not an exact path under the install roots): $path"; refused=1; continue ;;
+        esac
+        real="$(expand "$path")"
+        if [ -d "$real" ] && [ ! -L "$real" ]; then note "refused (a directory): $path"; refused=1; continue; fi
+        [ -e "$real" ] || [ -L "$real" ] || continue
+        backup="$DESTDIR/var/backups/free-llm-retired/$day${real#"$DESTDIR"}"
+        if [ "$DRY_RUN" = 1 ]; then note "would retire $real (${reason:-no reason}) -> $backup"; acted=$((acted + 1)); continue; fi
+        if [ -e "$backup" ] || [ -L "$backup" ]; then stamp="$(date +%H%M%S)"; backup="$backup.$stamp"; fi
+        if mkdir -p "$(dirname "$backup")" && cp -a "$real" "$backup" && cmp -s "$real" "$backup"; then
+            rm -f "$real"
+        else
+            note "kept $real: the backup to $backup failed"; refused=1; continue
+        fi
+        note "retired $real (${reason:-no reason}); backup $backup"
+        acted=$((acted + 1))
+    done < <(awk -F"$TAB" '!/^[ 	]*(#|$)/' "$RETIRED")
+    [ "$acted" = 0 ] && note "nothing to retire"
+    return "$refused"
 }
 
 # The units whose `enable` column is $1, by file name.
@@ -119,10 +167,20 @@ lay_planner() {
     rm -rf "$stage"
 }
 
+if [ "$DRY_RUN" = 1 ] || [ "$RETIRE_ONLY" = 1 ]; then
+    [ -n "$DESTDIR" ] || [ "$DRY_RUN" = 1 ] || [ "$(id -u)" = "0" ] || die "retiring paths on this host needs root (or --destdir)"
+    step "retired paths (install/retired.tsv)${DESTDIR:+ under $DESTDIR}"
+    retire_files || exit 1
+    [ "$DRY_RUN" = 1 ] && note "dry run: nothing was changed"
+    exit 0
+fi
+
 if [ -n "$DESTDIR" ]; then
     step "laying the files under $DESTDIR"
     lay_files
     lay_planner
+    step "retired paths"
+    retire_files || note "a retired.tsv row was refused (see above)"
     note "nothing was installed, enabled or started"
     exit 0
 fi
@@ -287,6 +345,8 @@ mkdir -p "$ETC"
 # `model-bootstrap` wires the ones a first config needs into `litellm_settings.callbacks` below.
 lay_files
 lay_planner
+step "retired paths"
+retire_files || note "a retired.tsv row was refused (see above)"
 # The caller classes replaced ROOM_STICKY_CALLERS and LANE_WAIT_CALLERS: a hooks.env that still sets them is translated once (nothing happens when it does not).
 python3 "$ETC/caller_classes.py" --migrate "$ETC/hooks.env" "$ETC/providers.yaml" 2>&1 | sed 's/^/   /' || true
 # The merged registry (the shipped one plus this host's overlay, with its hash) is the one copy a reader that cannot see the overlay is given:

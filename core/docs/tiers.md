@@ -59,6 +59,7 @@ and for each of them a derived **`<lane>-free`**: the same role and the same tie
 planner), but a row stands in it only if its price class is `free`, whatever its account (`strict_free`; `unknown`, `priced` and `included` rows are out - the `paid: no`
 filter alone only removes the rows of paid accounts), and no room may call it (`rooms: false`). A variant's `apart_from` names its own counterparts (`review-free` is kept
 apart from `strong-free`). The variants are derived, never written in `ROLES`; a row of that name there stands as written (`plan-paid` is not a variant of `plan`).
+A `<lane>-free` variant also keeps only rows whose context window is known and at least the policy key `free_variant_min_context` (default 8192), and whose output limit is known (the catalogue's `max_output`, or a configured `max_tokens` / `max_completion_tokens`; `capability_carry.output_limit`, the figure the lane card uses): a lane card's `outputTokens` is the minimum over the whole chain and 0 when any row's limit is unknown, which an orchestrator that needs a minimum output refuses. The base lanes keep such a row.
 Switch one off with `roles: {code-free: {disabled: true}}`; any other field written under a variant's name is laid over the derived row.
 
 A `-paid` variant is the exception to "free lanes only": only the paid client key (`workstation-key --paid --budget <USD>`, alias `PAID_CLIENT_ALIAS`, default

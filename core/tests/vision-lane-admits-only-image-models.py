@@ -32,7 +32,7 @@ def check(claim, ok, detail=""):
 
 
 def row(ident, modalities="absent", klass="free"):
-    out = {"provider": "acct-free", "id": ident, "_price_class": klass}
+    out = {"provider": "acct-free", "id": ident, "_price_class": klass, "max_output": 4096, "context": 131072}
     if modalities != "absent":
         out["input_modalities"] = modalities
     return out

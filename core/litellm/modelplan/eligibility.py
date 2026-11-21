@@ -2,6 +2,7 @@
 `why_not_in_lane`, `absent_providers`. Level 4: it may import levels 0-3 (`settings`, `state`, `stores`, `quota`, `evidence`, `rows`, `limits`, `scoring`, `local`, `report`) and no module of its own level.
 """
 
+import capability_carry
 import lane_policy
 import provider_map
 
@@ -399,18 +400,26 @@ def capability_barred(item, name, pol):
     return ""
 
 
+def states_card_limits(m, pol):
+    """True when the row's output limit and its context window are both known, and the window reaches the policy's `free_variant_min_context`: the rows a
+    strict-free variant may hold (`capability_carry.output_limit` / `context_limit`, the figures the lane card uses)."""
+    window = capability_carry.context_limit(m.get("context"), m.get("max_input_tokens"), (m.get("model_info") or {}).get("max_input_tokens"))
+    return (capability_carry.output_limit(m.get("max_output"), m, m.get("litellm_params")) is not None
+            and window is not None and window >= _limits.free_variant_min_context(pol))
+
+
 def lane_pool(name, models, pol):
     """The rows lane `name` may draw on at all. Paid ROWS (`quota.row_paid`: a paid account's row above price class free) only on a lane whose role lets paid stand (`paid: any | tail`): a
     subscription's shared budget must not be spent on streaming work (see the comment in main).
 
-    Two roles state the price of a row itself, not of its account: `strict_free` (a `<lane>-free` variant) keeps ONLY rows of price class `free`, so a row of an account that is
+    Two roles state the price of a row itself, not of its account: `strict_free` (a `<lane>-free` variant) keeps ONLY rows of price class `free` whose output limit is known and whose context window is known and at least `free_variant_min_context` (`capability_carry.output_limit` / `context_limit`: a card's `outputTokens` is the lane's minimum, so one row without a limit makes the whole variant report 0 and an orchestrator refuse it), so a row of an account that is
     not paid but whose class is `unknown`, `priced` or `included` - which the `paid: no` filter above lets through - is out; `paid: only` (a `<lane>-paid` variant) keeps ONLY the
     rows that are not free."""
     spec = _scoring.role(name, pol)
     if spec.get("needs_image"):
         models = [m for m in models if states_image_input(m)]       # image input is a hard filter on the pool, before any price rule below
     if spec.get("strict_free"):
-        return [m for m in models if _quota.row_price_class(m, pol) == "free"]
+        return [m for m in models if _quota.row_price_class(m, pol) == "free" and states_card_limits(m, pol)]
     if spec["paid"] == "only":
         return [m for m in models if _quota.row_price_class(m, pol) != "free"]
     paid = _quota.paid_accounts(pol) if spec["paid"] == "no" else None
@@ -418,4 +427,4 @@ def lane_pool(name, models, pol):
         return [m for m in models if not _quota.row_paid(m, pol, paid)]
     return list(models)
 
-__all__ = ['absent_providers', 'capability_barred', 'denied', 'eligible', 'is_fim_only', 'lacks_image_input', 'lane_pool', 'over_request_cap', 'size_evidence_applies', 'states_image_input', 'tools_direct_shown', 'tools_shown', 'unfit_reason', 'why_not_in_lane', 'wrong_modality']
+__all__ = ['absent_providers', 'capability_barred', 'denied', 'eligible', 'is_fim_only', 'lacks_image_input', 'lane_pool', 'states_card_limits', 'over_request_cap', 'size_evidence_applies', 'states_image_input', 'tools_direct_shown', 'tools_shown', 'unfit_reason', 'why_not_in_lane', 'wrong_modality']

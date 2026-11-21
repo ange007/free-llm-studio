@@ -36,7 +36,7 @@ def check(claim, ok, detail=""):
 
 
 def row(provider, ident, klass):
-    return {"provider": provider, "id": ident, "_price_class": klass}
+    return {"provider": provider, "id": ident, "_price_class": klass, "max_output": 4096, "context": 131072}
 
 
 ROWS = [row("acct-free", "a", "free"), row("acct-free", "b", "unknown"), row("acct-free", "c", "priced"), row("acct-free", "d", "included"),

@@ -50,7 +50,7 @@ Fields (each role takes `BASE` for a field it does not state):
                    (`first_token_budget`)
     rooms          False: no room may call the lane (a room key's caller class, `agent`, is refused by `room_gate`)
     external       True: a lane an external agent's key (`workstation-key`) may call; `external_lanes` lists them
-    strict_free    True: only rows whose price class is `free` stand in the lane, whatever their account (`eligibility.lane_pool`; unknown, priced and included are out)
+    strict_free    True: only rows whose price class is `free` stand in the lane, whatever their account (`eligibility.lane_pool`; unknown, priced and included are out), and only rows whose output limit and context window are known, the window at least the policy's `free_variant_min_context` (`capability_carry.output_limit` / `context_limit`), so a card's minimum is never 0
     prefer_vision  True: among routes equally fast, one that states image input goes first
     needs_image    True: only rows whose carried `input_modalities` include `image` stand in the lane (`eligibility.lane_pool`); a row that states none is out (fail-closed)
     category       the rating category the lane is judged on

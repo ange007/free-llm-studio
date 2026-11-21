@@ -15,6 +15,7 @@ in [README.md](README.md) and [SETUP-CORE.md](SETUP-CORE.md); this file is the r
 | `lib/` | stdlib helpers every tool may import: `filestore`, `envfile`, `env`, `notify`, `pkginstall`, … | `/usr/local/lib/free-llm` |
 | `policy/providers.example.yaml`, `install/hooks.env.example` | the seeds for the host's own files | `/etc/litellm`, written once |
 | `install/manifest.tsv`, `install.sh` | the only list of installable files, and the script that reads it | |
+| `install/retired.tsv` | the only list of paths a release stopped installing (path, reason); each install backs up a listed path that exists under `/var/backups/free-llm-retired/<date>/` and removes it | |
 | `tests/` | plain scripts and one smoke test | not installed |
 | `quickstart/`, `docs/`, `SETUP-*.md` | the container quickstart and the documentation | not installed |
 
@@ -48,7 +49,8 @@ the core (the studio's `core.pin`) pins only commits on `main`. Details and each
    `$FREE_LLM_LIB` (default `/usr/local/lib/free-llm`), and never by importing anything from outside this repository.
 6. **A file that installs has a manifest row.** A new tool, module, unit or data file gets a row in
    `install/manifest.tsv` (destination, mode, role, and for a unit the `enable` column); `install.sh` holds no list
-   and `tests/smoke-install.sh` fails for a shipped file without a row. A timer needs its service; a unit may run
+   and `tests/smoke-install.sh` fails for a shipped file without a row. A file a release moves or stops installing gets a row in
+   `install/retired.tsv` in the same commit (`tests/install-retired.sh`), or its old copy stays on every host that had it. A timer needs its service; a unit may run
    only a tool the manifest installs. A unit that spends money or someone's allowance without being asked is `no`.
 7. **Every fix carries the test that would have caught it.** Tests are plain scripts in `tests/`: run with
    `python3`, exit non-zero on failure, offline, loading the tool from this checkout, building their own fixtures,

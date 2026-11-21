@@ -6,7 +6,7 @@
 //   - in-memory run record keyed by workspaceIdentity + parentSessionID + rootMessageID
 //   - topological stage execution, <= parallelReadStages concurrent read-only children,
 //     exactly one managed writer per workspace
-//   - technical fallback: at most one confirmed alternate free lane per stage
+//   - technical fallback (also a stage timeout, after the timed-out child was aborted): at most one confirmed alternate free lane per read-only stage
 //   - quality escalation: at most maxQualityRevisions targeted revisions
 //   - paid stages are selected only from a verified capability snapshot and a
 //     bounded per-run paid child-session budget

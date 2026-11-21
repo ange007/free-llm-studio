@@ -533,6 +533,15 @@ def unscoped_deny_spread(models, pol):
     return found
 
 
+FREE_VARIANT_MIN_CONTEXT = 8192
+
+
+def free_variant_min_context(pol):
+    """The smallest context window a row may have and stand in a strict-free `<lane>-free` variant: the policy's `free_variant_min_context`, default 8192 (an
+    external orchestrator's admission floor; a lane card reports the minimum over the whole chain, so one smaller row makes the lane unusable to it)."""
+    return int((pol or {}).get("free_variant_min_context") or FREE_VARIANT_MIN_CONTEXT)
+
+
 def request_tokens_for(tier, pol):
     """How many tokens a typical request of this tier carries: an agent step, unless the tier says otherwise."""
     if isinstance(tier, dict) and tier.get("request_tokens"):

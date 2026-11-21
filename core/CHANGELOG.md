@@ -3,6 +3,13 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-21 — a file a release moves or removes is retired from the hosts that had it
+
+`install/retired.tsv` (path, reason; `{prefix}/bin`, `{etc}`, `{lib}`, `{systemd}` as in the manifest) lists installed paths a release stopped installing. Each `install.sh` run copies a listed path
+that exists to `/var/backups/free-llm-retired/<date>/` (the path mirrored) and removes it; it acts on exact listed paths only, refuses a path outside the manifest's roots, a `..`, a glob or a
+directory, and `--dry-run` / `--retire-only` report or run just that step. Measured: `budget_gate.py`, `prune_guard.py`, `rating_match.py` and `tool_probe.py` moved from `lib/` to `litellm/`
+and the old copies stayed in `/usr/local/lib/free-llm/` until removed by hand; the four are the first rows. Test: `tests/install-retired.sh`.
+
 ## 2026-11-20 — a boxed head that is cut on a large share of its calls just now is failing
 
 `latency_plan.cut_hot` (policy `head_failing.cut_share`, `cut_minutes`, `cut_min_calls`; defaults 0.25 of the calls over 30 minutes, 8 calls; 0 turns it off): the box's own cuts

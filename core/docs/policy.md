@@ -94,6 +94,7 @@ when `tiers:` holds a `vision` block, and `model-plan` refuses to write it over 
 | key | meaning |
 |---|---|
 | `min_context` | a window smaller than this cannot hold a real request. |
+| `free_variant_min_context` | the smallest context window a row may have in a `<lane>-free` variant (default 8192); a variant also drops a row whose context or output limit is unknown. |
 | `step_context_tokens` | the size a step is assumed to be when nothing has been measured. |
 | `min_tool_rate`, `min_tool_rate_tail` | the share of requests that must come back as a real tool call — full rate for a chain head, `_tail` for the rest of the chain. |
 | `require_tool_calls` | the lanes where a model that writes a tool call as prose is a failure, not a style. |

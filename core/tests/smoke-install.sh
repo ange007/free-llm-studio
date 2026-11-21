@@ -70,7 +70,7 @@ done < <(rows)
 before=$failures
 declared="$(rows | cut -d"$TAB" -f1 | sort)"
 shipped="$(cd "$HERE" && find litellm lib systemd policy install -type f ! -name '*.pyc' ! -name '*.bak-*' ! -path '*/__pycache__/*' \
-           ! -name manifest.tsv | sort)"
+           ! -name manifest.tsv ! -name retired.tsv | sort)"
 for file in $shipped; do
     grep -qxF "$file" <<<"$declared" || bad "$file ships in the tree and has no manifest row"
 done

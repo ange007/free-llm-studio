@@ -1,3 +1,3 @@
-commit 63e3badfce4fe256662caa595fe1b8bba532f02b
-tree 0bbfa7cef8ec6d7b854b40e24b1e9a0a4971a1f7
-subject model-widen and openrouter-tools-declared: import os (the 4a refactors dropped it; both died with a NameError on their first line); a test starts both
+commit ddb4a5ed7549b3fcdda883c18ec52c9c2a63d980
+tree e26fc147b6b51ce6622b7d6aa572121c6d97e405
+subject install: retired.tsv refuses a path with a leading slash after its root ({etc}//x), in install.sh and in the test

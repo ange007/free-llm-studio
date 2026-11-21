@@ -174,17 +174,13 @@ def load_facts():
                    if (name, model) in catalog_index]
         row = matches[0] if matches else {}
         context, context_source = row.get("context"), catalog_source(row, "context")
-        box = info.get("max_input_tokens")
-        if _positive(box) and _positive(context):
-            if box < context:
-                context_source = "configured"
-            context = min(box, context)
+        window = capability_carry.context_limit(context, info.get("max_input_tokens"))
+        if window is not None and window != context:
+            context, context_source = window, "configured"
         output, output_source = row.get("max_output"), catalog_source(row, "max_output")
-        for key in ("max_tokens", "max_completion_tokens"):
-            if _positive(params.get(key)) and _positive(output):
-                if params[key] < output:
-                    output_source = "configured"
-                output = min(params[key], output)
+        limit = capability_carry.output_limit(output, params)
+        if limit is not None and limit != output:
+            output, output_source = limit, "configured"
         modalities = row.get("input_modalities")
         sees = isinstance(modalities, list) and "image" in modalities
         caps = (["advanced_reasoning"] if row.get("reasoning") is True else []) + (["vision"] if sees else [])

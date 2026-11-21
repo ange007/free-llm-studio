@@ -239,6 +239,15 @@ export const childRunMethods = {
         default: {
           // Technical failure: at most one confirmed other route IN THE SAME BAND (the next entry of the band's routes), then stop (spec 8).
           run.diagnostics.push(`stage ${stage.id} attempt ${attempt}: ${outcome.code} ${outcome.message ?? ""}`.slice(0, 400));
+          // A stage timeout is a technical failure: the timed-out child is aborted and settled BEFORE any other route
+          // starts (never two children of one stage), the run record names the timeout, and the alternate follows the
+          // same rules as any technical fallback (same band, read-only stage, one alternate) and the run deadline.
+          let timedOutOn = null;
+          if (outcome.kind === "timeout") {
+            timedOutOn = this._routeName(laneChoice.lane);
+            stage.errors.push(`stage timed out on route "${timedOutOn}" after ${this.limits.stageTimeoutMs} ms`);
+            await Promise.all([...run.activeChildren.values()].map((child) => child.abort).filter(Boolean));
+          }
           // No-progress detection: if the same failure repeats, stop retrying instead
           // of burning another attempt/lane on an identical error (spec P2.7).
           const techFp = `${outcome.code}:${(outcome.message ?? "").slice(0, 200)}`;
@@ -248,12 +257,20 @@ export const childRunMethods = {
             break attemptLoop;
           }
           stage._lastTechFailureFp = techFp;
-          if (outcome.kind !== "timeout" && !run.activeChildren.size &&
+          const runLeft = this.limits.runTimeoutMs - (this.now() - run.startedAt - (Number.isFinite(run.pausedMs) ? run.pausedMs : 0));
+          if (!run.activeChildren.size && runLeft > 0 &&
               !isWrite && !EXEC_ROLES.has(role) && attempt === 1 && attempt < this.limits.maxStageAttempts) {
-            const alternate = this._selectLane(stage, this._checkedSnapshot(), stage.lane, band);
+            // After a timeout prefer a route of another model family when families are known; else the next route.
+            const failedFamilies = this._routeFamilies(laneChoice.lane);
+            const otherFamily = timedOutOn && failedFamilies
+              ? (info) => Array.isArray(info.families) && info.families.length > 0 && !info.families.some((f) => failedFamilies.includes(f)) : null;
+            const snap = this._checkedSnapshot();
+            const alternate = (otherFamily && this._selectLane(stage, snap, laneChoice.lane, band, { accept: otherFamily }))
+              || this._selectLane(stage, snap, laneChoice.lane, band);
             if (alternate) {
-              laneChoice = alternate;
               stage.errors.push(`technical fallback to "${this._routeName(alternate.lane)}" (next route of the same band ${band})`);
+              if (timedOutOn) run.diagnostics.push(`stage ${stage.id}: timeout on "${timedOutOn}", child aborted; switched to "${this._routeName(alternate.lane)}" (same band ${band})`.slice(0, 400));
+              laneChoice = alternate;
               continue attemptLoop;
             }
           }
