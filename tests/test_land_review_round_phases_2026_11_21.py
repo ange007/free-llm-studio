@@ -22,8 +22,9 @@ def _lines(name):
 
 
 def test_land_review_round_is_shorter_than_it_was_and_the_verdict_phase_exists():
-    assert _lines("land_review_round") <= 300, "land_review_round was 388 lines; the verdict block (106) left it"
+    assert _lines("land_review_round") <= 160, "land_review_round was 388 lines; the verdict (106) and the record (142) blocks left it"
     assert [a.arg for a in _function("_normalise_verdict").args.args] == ["d"]
+    assert [a.arg for a in _function("_record_round").args.args] == ["d"]
     assert any(n.name == "_Round" for n in ast.parse(open(LANDING, encoding="utf-8").read()).body if isinstance(n, ast.ClassDef))
 
 
@@ -52,3 +53,45 @@ def test_the_verdict_phase_keeps_a_finding_of_a_first_round_and_touches_no_filte
     clean = L._Round("ph2", "strong", bridge.module.VERDICT_OK, [], "t", None, None, "")
     L._normalise_verdict(clean)
     assert clean.findings == [] and clean.filter_counts is None and clean.had_findings is False and clean.revived == []
+
+
+def _void_findings():
+    return [{"severity": "blocker", "where": "the whole module", "what": "wrong approach and it breaks"}]
+
+
+def _through_the_record(bridge, monkeypatch, cid, row, verdict_model, findings, pick=None, void_why=""):
+    """The two first phases, in order, over one goal record: what `land_review_round` runs before the log and the card."""
+    import rigcore.review.landing as L
+    _stub_landing(bridge, monkeypatch)
+    bridge.module.save_goal(cid, row)
+    d = L._Round(cid, "strong", verdict_model, findings, "t", None, pick, void_why)
+    L._normalise_verdict(d)
+    assert L._record_round(d) is None
+    return d
+
+
+def test_the_record_phase_counts_a_round_with_findings_and_leaves_its_history_entry(bridge, monkeypatch):
+    findings = [{"severity": "major", "where": "app/a.py:2", "what": "the value is wrong and breaks"}]
+    d = _through_the_record(bridge, monkeypatch, "ph3", {"branch": "task/x", "projects": ["demo"], "review_started_head": "bbbbbbb2"},
+                            bridge.module.VERDICT_CHANGES, findings, pick={"model": "m1", "same_model": False, "reason": "independent"})
+    assert d.verdict == bridge.module.VERDICT_CHANGES and d.void_round is False and d.shown_round == 1 and d.same is False
+    assert d.prow["review_rounds"] == 1 and d.prow["review_verdict"] == "changes" and d.prow["review_ok"] is False
+    assert d.prow["review_models"] == ["strong"] and d.prow["review_findings"] == findings
+    assert d.prow["review_rounds_history"][-1] is d.entry
+    assert (d.entry["round"], d.entry["verdict"], d.entry["reviewer_model"], d.entry["independence"]) == (1, "changes", "m1", "independent")
+    assert d.entry["filter"] == {} or "dropped_out_of_scope" not in d.entry["filter"]
+
+
+def test_the_record_phase_does_not_count_a_void_round_and_says_it_on_the_entry(bridge, monkeypatch):
+    d = _through_the_record(bridge, monkeypatch, "ph4", {"branch": "task/x", "projects": ["demo"], "review_started_head": "bbbbbbb2"},
+                            bridge.module.VERDICT_CHANGES, _void_findings(), pick={"model": "kimi-k3"}, void_why="max_steps")
+    assert d.verdict == bridge.module.VERDICT_NONE and d.void_round is True and d.shown_round == 1
+    assert not d.prow.get("review_rounds") and d.prow["review_void_models"] == ["kimi-k3"]
+    assert d.entry["void"] is True and d.entry["void_why"] == "max_steps" and d.strength is None
+
+
+def test_the_record_phase_lands_ok_when_every_finding_fell_to_the_rules(bridge, monkeypatch):
+    findings = [{"severity": "major", "where": "app/a.py:2", "what": "the value is wrong and breaks the caller"}]
+    d = _through_the_record(bridge, monkeypatch, "ph5", _second_round_row(), bridge.module.VERDICT_CHANGES, findings)
+    assert d.verdict == bridge.module.VERDICT_OK and d.prow["review_ok"] is True and d.prow["review_findings"] == []
+    assert d.prow["review_rounds"] == 2 and d.entry["filter"]["dropped_out_of_scope"] == 1

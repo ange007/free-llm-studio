@@ -1,6 +1,9 @@
 ---
 id: rig-review-2026-11-21-land-review-round-records-the-round-in-its-own-function
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "land_review_round's arbiter step, improvements, verdict by rule, round counters, void round, history entry and saved history (142 lines) are now _record_round(d); it leaves prow, entry, same, second_landed, shown_round, strength, verdict and void_round on the _Round carrier. The statements moved unchanged. Three new tests in tests/test_land_review_round_phases_2026_11_21.py (a counted round, a void round, a round every finding of which fell to the rules); the existing landing tests and the ratchets stay green (533 passed)."
 source: measurement
 severity: moderate
 depends_on: rig-review-2026-11-21-land-review-round-normalises-the-verdict-in-its-own-function
