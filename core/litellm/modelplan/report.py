@@ -64,3 +64,25 @@ def write_answer_seen(models, pol, now=None):
         print("  [!] %s was not written: %s" % (path, str(error)[:120]))
 
 __all__ = ['catalogue_notes', 'evidence_note', 'write_answer_seen']
+def _say_pool(models, enabled, spent_out, priced_off, lanes_off, overridden, observed, unserved, not_on_plan):
+    """Say what the catalogue gave, and what was left out and why."""
+    print("Catalogue: %d models from the enabled services (%s)" % (sum(1 for m in models if not m.get("_spent")), ", ".join(sorted(enabled))))
+    for prov, count in sorted(spent_out.items()):
+        print("  %s: %d model(s) left out of every lane - its quota window is used up until the reset" % (prov, count))
+    for prov, count in sorted(priced_off.items()):
+        print("  %s: %d model(s) with a price or none stated are left out - paid use is off for it (its free models stay)" % (prov, count))
+    for prov, count in sorted(lanes_off.items()):
+        print("  %s: %d model(s) left out - the lane setting of their price class is off" % (prov, count))
+    if overridden:
+        print("Learned limits (what each model's own 429s named) override the declared capacity of %d model(s):" % len(overridden))
+        for prov, mid, real, declared in sorted(overridden):
+            print("   %-14s %-36s %6d/day, declared %s" % (prov, mid[:36], real, declared or "none"))
+    if observed:
+        print("Observed service raises the declared capacity of %d model(s) (what each served in the spend log, faded by age, capped):" % len(observed))
+        for prov, mid, seen, declared in sorted(observed):
+            print("   %-14s %-36s %6d/day, declared %s" % (prov, mid[:36], seen, declared or "none"))
+    for prov, mid, why in sorted(unserved):
+        print("  [!!] %s/%s is not placed in any lane: %s" % (prov, mid, why))
+    if not_on_plan:
+        print("Not on this plan (a learned per-day limit of 0, or a call the plan refused) - never placed in any lane: %s"
+              % ", ".join(sorted(not_on_plan)))

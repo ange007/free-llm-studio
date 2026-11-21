@@ -512,6 +512,11 @@ LINK_SECONDS = (
     r"""least(extract(epoch from ("endTime" - "startTime")), coalesce(case when metadata->'spend_logs_metadata'->>'rig_link_start' ~ '^[0-9]+([.][0-9]+)?$' """
     r"""then greatest(0, extract(epoch from "endTime") - (metadata->'spend_logs_metadata'->>'rig_link_start')::float8) end, """
     r"""extract(epoch from ("endTime" - "startTime"))))""")
+# The seconds a request waited in OUR gates (`chain_deadline.note_wait`: `rig_wait_s`, the sum of `rig_wait` = {meter: the counter slot quota_gate's filter
+# waited for, lane: lane_wait's sleep between walks}), 0 on a row with no stamp. A wait inside the answering attempt (meter) is already out of <link>
+# (the stamp moved `rig_link_start` past it), so <link> is the provider's time and this is ours: model-reliability's `_latency` reports the two apart.
+WAIT_SECONDS = (r"""coalesce(case when metadata->'spend_logs_metadata'->>'rig_wait_s' ~ '^[0-9]+([.][0-9]+)?$' """
+                r"""then (metadata->'spend_logs_metadata'->>'rig_wait_s')::float8 end, 0)""")
 # A "success" that is no answer. LiteLLM (1.99) logs a streamed call whose client hung up as status `success` with error class `ClientDisconnected`
 # (499) and the tokens it had: measured 2026-10-26 on one gateway, 735 such rows in 7 days with 3 tokens or fewer, the room's client gone at ~300 s. Who
 # is to blame is the link that HELD the call: the row's deployment when its own seconds (<link>) are at least HANG_FLOOR and HUNG_SHARE of the request's
@@ -598,6 +603,12 @@ def link_seconds(row):
     if start is not None and _STAMP.fullmatch(start):
         return min(request, max(0.0, row["end_us"] / 1000000 - float(start)))
     return request
+
+
+def wait_seconds(row):
+    """WAIT_SECONDS of one call: the seconds it waited in our gates, 0 without a readable stamp."""
+    found = sql_field(row.get("spend_logs_metadata"), "rig_wait_s")
+    return float(found) if found is not None and _STAMP.fullmatch(found) else 0.0
 
 
 def held(row):

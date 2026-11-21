@@ -3,6 +3,15 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-22 — a call records the time it waited in the gateway's own gates, and that time is not the provider's
+
+`chain_deadline.note_wait` stamps `rig_wait` ({gate: seconds}) and `rig_wait_s` on the request's spend-log row: `meter`, the counter slot quota_gate's filter waits for (up to
+`key_wait`, an agent 10 s), and `lane`, lane_wait's sleep before it walks a lane again (a quota hold's wait included). The filter runs after the attempt's `rig_link_start` was
+stamped, so its wait also moves that stamp and the attempt's own clock past it: a link's seconds, its first-token seconds and a failed link's seconds are the provider's alone, and
+the planner no longer charges our queueing to a deployment. A counter wait of 1 s or more says one journal line; model-reliability's per-deployment `_latency` has `wait` {n, p50,
+p95, max} beside the provider's own seconds (`latency_plan.WAIT_SECONDS`, one expression). Measured on one gateway: a model asked directly answered its first token in 0.6-0.8 s, the
+same model in rooms over 72 h at p50 10.2-11.1 s whatever the prompt size, and nothing told the two apart. Test: `tests/wait-is-recorded.py`.
+
 ## 2026-11-21 — a file a release moves or removes is retired from the hosts that had it
 
 `install/retired.tsv` (path, reason; `{prefix}/bin`, `{etc}`, `{lib}`, `{systemd}` as in the manifest) lists installed paths a release stopped installing. Each `install.sh` run copies a listed path

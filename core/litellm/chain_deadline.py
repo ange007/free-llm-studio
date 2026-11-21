@@ -451,6 +451,45 @@ def _stamp_link_start(kwargs):
         pass
 
 
+WAIT_KEY, WAIT_TOTAL_KEY = "rig_wait", "rig_wait_s"
+WAIT_MIN_S = 0.01                  # a "wait" shorter than this is the gate's own bookkeeping, not a wait
+
+
+def note_wait(kwargs, gate, seconds, in_link=False):
+    """Record that the request waited `seconds` in one of OUR gates (`gate`: `meter`, the counter slot quota_gate's filter waits for; `lane`, lane_wait's
+    sleep between walks of a lane, a quota hold's wait included): `spend_logs_metadata.rig_wait` = {gate: seconds, summed} and `rig_wait_s` = their sum,
+    on the row that ends the request.
+
+    Measured 2026-11-08 on one gateway: a model answered its first token in 0.6-0.8 s when asked directly and at p50 10-11 s in rooms over 72 h, and
+    nothing told our queueing from the provider's speed. `in_link`: the wait happened inside the attempt now open (the filter runs after `_make_call`
+    stamped `rig_link_start`), so that stamp moves on by the same seconds - LINK_SECONDS and the first-token seconds then measure the provider alone, and
+    the planner stops charging our wait to the deployment. Either way the attempt's own clock (`link_start`) moves on too: a wait between attempts comes
+    after a failed one whose `seconds` `_stamp_failed_link` reads only when the next attempt opens, and the next attempt sets the clock afresh. Never raises."""
+    try:
+        seconds = float(seconds)
+        if not math.isfinite(seconds) or seconds < WAIT_MIN_S:
+            return
+        meta = _metadata(kwargs)
+        if not isinstance(meta, dict):
+            return
+        tag = meta.get("spend_logs_metadata")
+        if not isinstance(tag, dict):
+            tag = meta["spend_logs_metadata"] = {}
+        waits = tag.get(WAIT_KEY)
+        if not isinstance(waits, dict):
+            waits = tag[WAIT_KEY] = {}
+        name = str(gate or "other")
+        waits[name] = round(float(waits.get(name) or 0.0) + seconds, 3)
+        tag[WAIT_TOTAL_KEY] = round(sum(float(v) for v in waits.values() if isinstance(v, (int, float))), 3)
+        if in_link and isinstance(tag.get("rig_link_start"), (int, float)):
+            tag["rig_link_start"] = round(float(tag["rig_link_start"]) + seconds, 3)
+        state = _state(kwargs)
+        if state is not None and isinstance(state.get("link_start"), (int, float)):
+            state["link_start"] = float(state["link_start"]) + seconds
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
 FAILED_LINKS = "rig_failed_links"
 FAILED_LINKS_MAX = 8
 

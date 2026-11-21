@@ -452,9 +452,13 @@ def _install():
                 if dead and _open_failing(state):
                     _say("walked again with its links marked failing: %s, %s - nothing else could take the request" % (model, who))
                     continue
+                asleep = _now()
                 try:
-                    await _walk_again(self, str(model), error, state, walked, limit, dead=dead, hold_wait=held_wait(kwargs) if dead else 0.0,
-                                      keep=request_keeps(kwargs))
+                    try:
+                        await _walk_again(self, str(model), error, state, walked, limit, dead=dead, hold_wait=held_wait(kwargs) if dead else 0.0,
+                                          keep=request_keeps(kwargs))
+                    finally:                                 # the request's time in our layer, on its spend-log row (`rig_wait.lane`), given up or not
+                        chain_deadline.note_wait(kwargs, "lane", _now() - asleep)
                 except LaneOutOfQuota as gone:
                     _say("gave up: %s, %s asked %d time(s) over %.0f s - out of quota until %s"
                          % (model, who, walked, _now() - started, iso(gone.until)))

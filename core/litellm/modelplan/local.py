@@ -82,6 +82,13 @@ def local_window_fits(tier_name, tier, pol):
     return num_ctx is None or (num_ctx - output_reserve) >= _limits.request_tokens_for(tier, pol)
 
 
+def local_row_window(entry):
+    """The `max_input_tokens` a local runtime's deployment carries: its adapter's `num_ctx` less the output reserve, or None. The one figure `local_window_rows` writes
+    and a strict-free lane's eligibility reads."""
+    adapter = (entry or {}).get("adapter") or {}
+    return int(adapter["num_ctx"]) - int(adapter.get("output_reserve") or 0) if adapter.get("num_ctx") else None
+
+
 def local_window_rows(cfg):
     """Every local deployment: its chat prefix, the runtime's `adapter` (num_ctx, params such as think off unless said),
     an honest max_input_tokens. Returns [(entry, [model_name that changed])].
@@ -108,7 +115,7 @@ def local_window_rows(cfg):
         params.setdefault("input_cost_per_token", 0)
         params.setdefault("output_cost_per_token", 0)
         info = item.get("model_info") or {}
-        info["max_input_tokens"] = int(adapter["num_ctx"]) - int(adapter.get("output_reserve") or 0)
+        info["max_input_tokens"] = local_row_window(entry)
         item["litellm_params"] = params
         item["model_info"] = info
         if repr((params, info)) != before:
@@ -146,4 +153,4 @@ def local_unserved(prov, m, persist=False, now=None):
     until = float((_evidence._find_row(key, m["id"]) or {}).get("refused_until") or 0)
     return "%s; asked again after %s UTC" % (why, time.strftime("%H:%M", time.gmtime(until)))
 
-__all__ = ['local_base', 'local_endpoints', 'local_entry_of_deployment', 'local_unserved', 'local_window_fits', 'local_window_rows']
+__all__ = ['local_base', 'local_endpoints', 'local_entry_of_deployment', 'local_row_window', 'local_unserved', 'local_window_fits', 'local_window_rows']

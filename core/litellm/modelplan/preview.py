@@ -198,10 +198,10 @@ def build_pool(run):
     # One row per deployment: two ids one endpoint and one key accept for one model are one route (the second is `_same_as` of the first, and its
     # evidence is read with the first's). Two rows of one deployment in a chain share a key's limit and fail together: no fallback at all.
     models = _limits.one_per_deployment(models, lambda line: print("  " + line))
-    _say_pool(models, enabled, spent_out, priced_off, lanes_off, overridden, observed, unserved, not_on_plan)
+    _report._say_pool(models, enabled, spent_out, priced_off, lanes_off, overridden, observed, unserved, not_on_plan)
     models = _settle_models(models, args)
     models, scarce_pool, lead_tail, queue_tail, lead_pool, lc_models = _split_pools(models, scarce, lead_only, lead_names, lc_names, pol)
-    _say_lane_rules(models, pol, tiers)
+    _lane_rules._say_lane_rules(models, pol, tiers)
     have = set((cat.get("models") or {}).keys())
     missing = sorted(enabled - have)
     for line in _report.catalogue_notes(missing, enabled, paid_providers, free_providers, models, pol):
@@ -217,28 +217,6 @@ def build_pool(run):
         return 1
     print()
     run.pool.have, run.pool.lc_models, run.pool.lead_pool, run.pool.lead_tail, run.pool.models, run.pool.queue_tail, run.pool.scarce_pool = have, lc_models, lead_pool, lead_tail, models, queue_tail, scarce_pool
-def _say_pool(models, enabled, spent_out, priced_off, lanes_off, overridden, observed, unserved, not_on_plan):
-    """Say what the catalogue gave, and what was left out and why."""
-    print("Catalogue: %d models from the enabled services (%s)" % (sum(1 for m in models if not m.get("_spent")), ", ".join(sorted(enabled))))
-    for prov, count in sorted(spent_out.items()):
-        print("  %s: %d model(s) left out of every lane - its quota window is used up until the reset" % (prov, count))
-    for prov, count in sorted(priced_off.items()):
-        print("  %s: %d model(s) with a price or none stated are left out - paid use is off for it (its free models stay)" % (prov, count))
-    for prov, count in sorted(lanes_off.items()):
-        print("  %s: %d model(s) left out - the lane setting of their price class is off" % (prov, count))
-    if overridden:
-        print("Learned limits (what each model's own 429s named) override the declared capacity of %d model(s):" % len(overridden))
-        for prov, mid, real, declared in sorted(overridden):
-            print("   %-14s %-36s %6d/day, declared %s" % (prov, mid[:36], real, declared or "none"))
-    if observed:
-        print("Observed service raises the declared capacity of %d model(s) (what each served in the spend log, faded by age, capped):" % len(observed))
-        for prov, mid, seen, declared in sorted(observed):
-            print("   %-14s %-36s %6d/day, declared %s" % (prov, mid[:36], seen, declared or "none"))
-    for prov, mid, why in sorted(unserved):
-        print("  [!!] %s/%s is not placed in any lane: %s" % (prov, mid, why))
-    if not_on_plan:
-        print("Not on this plan (a learned per-day limit of 0, or a call the plan refused) - never placed in any lane: %s"
-              % ", ".join(sorted(not_on_plan)))
 def _settle_models(models, args):
     """Ratings and tool verdicts, then the rows of an account whose quota window is used up leave the pool, and the providers whose tool calling is settled model by model are noted."""
     _scoring.backfill_ratings(models)          # a near key in the index, never a guess
@@ -295,29 +273,6 @@ def _split_pools(models, scarce, lead_only, lead_names, lc_names, pol):
         print("  %d of them belong to the last-chance queue and are kept out of every other lane"
               % len(lc_models))
     return models, scarce_pool, lead_tail, queue_tail, lead_pool, lc_models
-def _say_lane_rules(models, pol, tiers):
-    """Decide the lane rules of this run once, and say the floors, the merged-room evidence and the outcome rank."""
-    # The lane rules of this run, decided once: the room window, the rating category and the floor of `code`/`review`/`reasoning`
-    # (a quantile of the hard-checked pool), and the merged-room evidence that admits a route below the floor.
-    _lane_rules.resolve_lane_rules(models, pol, tiers)
-    for lane, sentence in sorted(_state.FLOORS.items()):
-        print("  floor %s: %s" % (lane, sentence))
-    for lane, found in sorted(_state.EVIDENCE.items()):
-        if found:
-            print("  evidence %s: %d route(s) served merged rooms in the outcomes window: %s" % (
-                lane, len(found), ", ".join("%s (%d)" % (r, n) for r, n in sorted(found.items(), key=lambda kv: -kv[1])[:8])))
-    rank = _state.OUTCOME_RANK
-    if rank.get("stale"):
-        print("  outcome rank: %s older than its window - no evidence from it (the lanes plan as on a fresh install)" % ", ".join(rank["stale"]))
-    table = _outcome_rank.outcome_table(rank)
-    if table:
-        print("  outcome rank (%s): what a route's rooms achieved against the rest of its lane, from %d rooms on; it orders routes of EQUAL rating only%s" % (
-            rank["mode"], rank["min_rooms"], "" if rank["mode"] == "apply" else " and moves nothing in shadow"))
-        for line in table:
-            print(line)
-    # The `reliab` column below is a rate over a stated window, and says so here, because
-    # the same figure without a window produced a wrong recommendation from a human reader in minutes.
-    print("Reliability: %s" % _evidence.reliability_legend())
 def _pool_rows(items, allowed_local, pol, prov, cap_for, paced, paid_names, priced_off, lanes_off, scarce, quota_spent, spent_out, models, free_providers, unserved, not_on_plan, observed, args, overridden):
     """The rows of one provider's catalogue that the lanes may plan from: priced, capped, with the paid switch and the lane setting applied."""
     for m in items:

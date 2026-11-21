@@ -400,10 +400,23 @@ def capability_barred(item, name, pol):
     return ""
 
 
+def effective_window(m, pol):
+    """The `max_input_tokens` the writer will put on this row's deployment, or None when none is known: the catalogue's context, tightened by the figure the writer
+    settles later - a local runtime's window (`local.local_row_window`, as `local_window_rows` writes it) or the policy's per-request cap for the route
+    (`limits.request_cap_of`, as `limits.request_caps_on_deployments` writes it). The card reads that box, so a strict-free lane must judge the row by it."""
+    boxes = [m.get("max_input_tokens"), (m.get("model_info") or {}).get("max_input_tokens")]
+    provider = m.get("provider")
+    if provider_map.is_local(provider):
+        boxes.append(_local.local_row_window(provider_map.local_entry_of(provider)))
+    else:
+        boxes.append(_limits.request_cap_of(pol or {}, provider_map.names_of(provider), provider_map.route_prefix(provider) + str(m.get("id") or "")))
+    return capability_carry.context_limit(m.get("context"), *boxes)
+
+
 def states_card_limits(m, pol):
-    """True when the row's output limit and its context window are both known, and the window reaches the policy's `free_variant_min_context`: the rows a
-    strict-free variant may hold (`capability_carry.output_limit` / `context_limit`, the figures the lane card uses)."""
-    window = capability_carry.context_limit(m.get("context"), m.get("max_input_tokens"), (m.get("model_info") or {}).get("max_input_tokens"))
+    """True when the row's output limit and its effective context window (`effective_window`) are both known, and the window reaches the policy's
+    `free_variant_min_context`: the rows a strict-free variant may hold (`capability_carry.output_limit` / `context_limit`, the figures the lane card uses)."""
+    window = effective_window(m, pol)
     return (capability_carry.output_limit(m.get("max_output"), m, m.get("litellm_params")) is not None
             and window is not None and window >= _limits.free_variant_min_context(pol))
 
@@ -427,4 +440,4 @@ def lane_pool(name, models, pol):
         return [m for m in models if not _quota.row_paid(m, pol, paid)]
     return list(models)
 
-__all__ = ['absent_providers', 'capability_barred', 'denied', 'eligible', 'is_fim_only', 'lacks_image_input', 'lane_pool', 'states_card_limits', 'over_request_cap', 'size_evidence_applies', 'states_image_input', 'tools_direct_shown', 'tools_shown', 'unfit_reason', 'why_not_in_lane', 'wrong_modality']
+__all__ = ['absent_providers', 'capability_barred', 'denied', 'effective_window', 'eligible', 'is_fim_only', 'lacks_image_input', 'lane_pool', 'states_card_limits', 'over_request_cap', 'size_evidence_applies', 'states_image_input', 'tools_direct_shown', 'tools_shown', 'unfit_reason', 'why_not_in_lane', 'wrong_modality']

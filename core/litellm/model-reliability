@@ -142,6 +142,10 @@ LINK_SEC="least(extract(epoch from (\"endTime\"-\"startTime\")), coalesce(case w
 # when it ends: its TTFT is its seconds (LINK_SEC). Both columns are `timestamp without time zone` in UTC - `startTime` is naive UTC while this database's session
 # is local time (Europe/Kyiv) - so the difference needs no zone, and the epoch of one is compared with `rig_link_start` (an epoch) as the line above does.
 TTFT_SEC="coalesce(case when \"completionStartTime\" is not null then least(extract(epoch from (\"completionStartTime\"-\"startTime\")), coalesce(case when metadata->'spend_logs_metadata'->>'rig_link_start' ~ '^[0-9]+([.][0-9]+)?\$' then greatest(0, extract(epoch from \"completionStartTime\") - (metadata->'spend_logs_metadata'->>'rig_link_start')::float8) end, extract(epoch from (\"completionStartTime\"-\"startTime\")))) end, $LINK_SEC)"
+# The seconds the call waited in OUR gates (latency_plan.WAIT_SECONDS, the same expression): `rig_wait_s`, stamped by chain_deadline.note_wait. `wait` per
+# deployment is reported beside the provider's own seconds above, which no longer hold the wait inside the answering attempt (the stamp moves `rig_link_start`
+# past it): measured 2026-11-08, a first token in under 1 s asked directly was 10-11 s in rooms, and the two could not be told apart.
+WAIT_SEC="coalesce(case when metadata->'spend_logs_metadata'->>'rig_wait_s' ~ '^[0-9]+([.][0-9]+)?\$' then (metadata->'spend_logs_metadata'->>'rig_wait_s')::float8 end, 0)"
 LAT_DAYS=${LAT_DAYS:-3}
 # The time-box evidence (modelplan.evidence.timebox): per deployment, how many answers took over each cut a link may be given (the grid is
 # `modelplan.settings.TIMEBOX_GRID`; tests/test_timebox.py holds the two equal) - `over` by total seconds, `ttft_over` by seconds to the first token, which is the share
@@ -157,7 +161,7 @@ for T in $BOX_GRID; do
 done
 psql "$URL" -Atc "
 with b as (
-  select model m, coalesce(api_base, '') ab, ($LINK_SEC) d, ($TTFT_SEC) tt, completion_tokens ct
+  select model m, coalesce(api_base, '') ab, ($LINK_SEC) d, ($TTFT_SEC) tt, completion_tokens ct, ($WAIT_SEC) w
   from \"LiteLLM_SpendLogs\"
   where \"startTime\" > (now() at time zone 'UTC') - interval '$LAT_DAYS days'
     and coalesce(model_id,'') <> '' and position('/' in model) > 0 and status = 'success'
@@ -183,6 +187,9 @@ select json_build_object('window_days', $LAT_DAYS, 'deployments', coalesce((sele
       'ttft', json_build_object('p50', round(percentile_cont(0.5) within group (order by tt)::numeric, 1),
               'p95', round(percentile_cont(0.95) within group (order by tt)::numeric, 1), 'max', round(max(tt)::numeric, 1)),
       'ttft_over', json_build_object($TTFT_COLS),
+      'wait', json_build_object('n', count(*) filter (where w > 0),
+              'p50', round((percentile_cont(0.5) within group (order by w) filter (where w > 0))::numeric, 1),
+              'p95', round((percentile_cont(0.95) within group (order by w) filter (where w > 0))::numeric, 1), 'max', round(max(w)::numeric, 1)),
       'short', json_build_object('n', count(*) filter (where ct > 0 and ct <= mct),
                'p95', round((percentile_cont(0.95) within group (order by d) filter (where ct > 0 and ct <= mct))::numeric, 1)),
       'long', json_build_object('n', count(*) filter (where ct > mct),
@@ -267,7 +274,9 @@ try:
         latency["deployments"] = latency_keys(latency["deployments"])
         latency["as_of"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         latency["counts"] = ("successful deployment rows only (model_id present); seconds, endTime - startTime (`over`, p50-p95); "
-                             "ttft: seconds to the first token, completionStartTime - startTime (`ttft_over`, `ttft`)")
+                             "ttft: seconds to the first token, completionStartTime - startTime (`ttft_over`, `ttft`); "
+                             "wait: seconds the whole request waited in the gateway's own gates (`rig_wait_s`, every attempt's, on its answering "
+                             "deployment's row; n = calls that waited), not in any of the above")
         out["_latency"] = latency
 except (IndexError, OSError, ValueError):
     pass                                                        # no latency this run; model-plan says so

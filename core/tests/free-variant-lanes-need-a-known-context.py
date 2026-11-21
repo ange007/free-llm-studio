@@ -67,7 +67,30 @@ print("3. the base lane keeps every row")
 base = eligibility.lane_pool("code", ROWS, {})
 check("`code` keeps small, unknown and boxed rows", {"small", "unknown", "zero", "boxed"} <= set(ids(base)), ids(base))
 
-print("4. one definition for the card and the pool")
+print("4. the box the writer settles later counts")
+capped = {"provider_request_cap": {"acct-free": 6000}}
+cpool = eligibility.lane_pool("code-free", ROWS, capped)
+check("a provider's per-request cap makes the box 6000 though the catalogue window is large: dropped from the variant", ids(cpool) == [], ids(cpool))
+check("the base lane keeps those rows", {"big", "edge", "small"} <= set(ids(eligibility.lane_pool("code", ROWS, capped))))
+check("the effective window is the cap", eligibility.effective_window(ROWS[0], capped) == 6000, eligibility.effective_window(ROWS[0], capped))
+by_model = {"model_request_cap": {"small-window": 6000}}
+mpool = eligibility.lane_pool("code-free", [row("small-window-9b", context=131072), row("wide", context=131072)], by_model)
+check("a per-model cap drops only that model", ids(mpool) == ["wide"], ids(mpool))
+check("a cap over the floor keeps the row", ids(eligibility.lane_pool("code-free", [row("a", context=131072)], {"provider_request_cap": {"acct-free": 70000}})) == ["a"])
+check("a policy floor under the cap keeps the capped row", ids(eligibility.lane_pool("code-free", [row("a", context=131072)], dict(capped, free_variant_min_context=4096))) == ["a"])
+
+import provider_map  # noqa: E402
+from modelplan import local  # noqa: E402
+local_entries = provider_map.local_entries()
+window = local.local_row_window(local_entries[0]) if local_entries else None
+if window:
+    prov = str(local_entries[0]["id"])
+    lrow = row("local-model", provider=prov, context=262144)
+    check("a local runtime's window (num_ctx less the reserve) is the box: %d" % window, eligibility.effective_window(lrow, {}) == window, eligibility.effective_window(lrow, {}))
+    check("a local row under the floor is out of the variant and in the base lane", ("local-model" in ids(eligibility.lane_pool("code-free", [lrow], {}))) == (window >= 8192)
+          and "local-model" in ids(eligibility.lane_pool("code", [lrow], {})))
+
+print("5. one definition for the card and the pool")
 check("catalogue window alone", capability_carry.context_limit(131072) == 131072)
 check("unknown, zero, negative, bool and text are None", all(capability_carry.context_limit(v) is None for v in (None, 0, -1, True, "8192")))
 check("the smallest positive figure wins", capability_carry.context_limit(131072, None, 6000, 65536) == 6000)

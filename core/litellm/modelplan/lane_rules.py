@@ -13,6 +13,7 @@ except ImportError:                   # then no window is known spent and only t
     quota_state = None
 
 from modelplan import eligibility as _eligibility
+from modelplan import evidence as _evidence
 from modelplan import limits as _limits
 from modelplan import outcome_rank as _outcome_rank
 from modelplan import scoring as _scoring
@@ -320,3 +321,26 @@ def _publish(key, lanes, path, now, **extra):
     return view
 
 __all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_cards', 'publish_floors', 'publish_order', 'publish_roles', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share', 'written_order']
+def _say_lane_rules(models, pol, tiers):
+    """Decide the lane rules of this run once, and say the floors, the merged-room evidence and the outcome rank."""
+    # The lane rules of this run, decided once: the room window, the rating category and the floor of `code`/`review`/`reasoning`
+    # (a quantile of the hard-checked pool), and the merged-room evidence that admits a route below the floor.
+    resolve_lane_rules(models, pol, tiers)
+    for lane, sentence in sorted(_state.FLOORS.items()):
+        print("  floor %s: %s" % (lane, sentence))
+    for lane, found in sorted(_state.EVIDENCE.items()):
+        if found:
+            print("  evidence %s: %d route(s) served merged rooms in the outcomes window: %s" % (
+                lane, len(found), ", ".join("%s (%d)" % (r, n) for r, n in sorted(found.items(), key=lambda kv: -kv[1])[:8])))
+    rank = _state.OUTCOME_RANK
+    if rank.get("stale"):
+        print("  outcome rank: %s older than its window - no evidence from it (the lanes plan as on a fresh install)" % ", ".join(rank["stale"]))
+    table = _outcome_rank.outcome_table(rank)
+    if table:
+        print("  outcome rank (%s): what a route's rooms achieved against the rest of its lane, from %d rooms on; it orders routes of EQUAL rating only%s" % (
+            rank["mode"], rank["min_rooms"], "" if rank["mode"] == "apply" else " and moves nothing in shadow"))
+        for line in table:
+            print(line)
+    # The `reliab` column below is a rate over a stated window, and says so here, because
+    # the same figure without a window produced a wrong recommendation from a human reader in minutes.
+    print("Reliability: %s" % _evidence.reliability_legend())

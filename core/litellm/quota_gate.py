@@ -1033,6 +1033,25 @@ async def meter_gate(deployments, sleep=asyncio.sleep, clock=time.time, wait_max
     return meter_filter(deployments, clock())[0]
 
 
+METER_WAIT_SAY_S = 1.0             # a counter wait at least this long has its journal line (a shorter one is only on the spend-log row)
+
+
+def note_meter_wait(group, request_kwargs, seconds):
+    """`meter_gate`'s wait, recorded where the request's latency is read: `chain_deadline.note_wait(..., "meter", in_link=True)` stamps it on the spend log
+    and moves the attempt's start past it (the filter runs inside the attempt), and a wait of METER_WAIT_SAY_S or more says one journal line. chain_deadline
+    is asked only when the proxy loaded it (it imports this module, so this one never imports it). Never raises."""
+    try:
+        chain = sys.modules.get("chain_deadline")
+        if chain is not None and hasattr(chain, "note_wait"):
+            chain.note_wait(request_kwargs, "meter", seconds, in_link=True)
+        if seconds >= METER_WAIT_SAY_S:
+            import callers
+            print("quota_gate: waited %.1f s in the filter for a held counter slot of %s (%s)"
+                  % (seconds, group, callers.alias_of(request_kwargs if isinstance(request_kwargs, dict) else {}) or "no key alias"))
+    except Exception:                                       # noqa: BLE001 - the record never costs the call
+        pass
+
+
 def count_call(deployment, clock=time.time):
     """Count the call that is starting on its key and model (`call_meter.start`); the place the filter held for it, if any, is the one it takes. Never raises."""
     try:
@@ -1671,7 +1690,9 @@ class QuotaGate(CustomLogger):
             kept = failing_filter(model, kept, request_kwargs=request_kwargs, spent=spent)                  # a link marked failing on its lane is held out, as a spent provider is (the lane's last live link excepted)
             kept = once_per_request(model, kept, request_kwargs)            # a deployment this request already tried in another group of its chain
             if call_meter is not None:
+                began = time.time()
                 kept = await meter_gate(kept, wait_max=key_wait(request_kwargs))      # the counter is read at once, not from the 20 s verdict
+                note_meter_wait(model, request_kwargs, time.time() - began)
             if healthy_deployments and not kept:
                 held_out(request_kwargs)
             return kept
