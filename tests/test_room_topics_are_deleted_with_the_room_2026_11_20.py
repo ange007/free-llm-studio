@@ -263,7 +263,8 @@ def test_the_sweep_hands_the_done_grace_to_the_stale_rules(tmp_path, monkeypatch
     module.task_done_probe = lambda cache: (lambda room: "")
     module.canvas_rooms = lambda: []
     monkeypatch.setattr(module._records, "iter_goals", lambda: iter([]))
-    values = {"rooms.ended_grace_hours": 24, "rooms.done_grace_hours": 6, "rooms.stale_sweep_live": True}
+    module.REFUSED_FILE = str(tmp_path / "stale-delete-refused.json")
+    values = {"rooms.ended_grace_hours": 24, "rooms.done_grace_hours": 6, "rooms.stale_sweep_live": True, "rooms.stale_delete_tries": 3}
     monkeypatch.setattr(module._settings, "get", lambda key, project=None: values[key])
     monkeypatch.setattr(module._superseded, "run_stale", lambda *a, **k: seen.update(k, hours=a[3]) or ([], []))
     module.close_stale(True)

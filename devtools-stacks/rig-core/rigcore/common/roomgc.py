@@ -26,6 +26,11 @@ class Kept(Exception):
     deletion (a room is working on the task). A sweep lists the room as kept, with the message, and goes on to the next."""
 
 
+class DeleteRefused(Kept):
+    """A `Kept` for a refusal of the panel that is not a reasoned one (the room is not working): a failure that can repeat for ever. A sweep counts
+    it (`superseded.run_stale`) and gives the room up after `rooms.stale_delete_tries` of the same cause."""
+
+
 def backup_dir(root, cid, now):
     """`<root>/<UTC date>/<short cid>`: one dated directory per day, one subdirectory per room."""
     return os.path.join(root, time.strftime("%Y-%m-%d", time.gmtime(now)), str(cid)[:8])

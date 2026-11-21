@@ -207,6 +207,8 @@ SETTINGS = (
             owner="rigcore.panel.agentwork: maximum decoded input bytes per temporary project upload"),
     Setting("rooms.result_capture_tries", "int", _budgets.RESULT_CAPTURE_TRIES, "operator", min=1, max=100,
             owner="rigcore.panel.agentwork: failed captures of a finished room's result before the sweep gives up on it until its status or updated time changes"),
+    Setting("rooms.stale_delete_tries", "int", _budgets.STALE_DELETE_TRIES, "operator", min=1, max=100,
+            owner="room-superseded-close, the stale-room pass: refused deletes of one room (same cause, same record) before it is listed as undeletable and the owner is told once"),
     # 2026-11-21: a paused room whose review asked for changes kept a lane refused ("fix_first") for 13 h while 50 tasks were eligible. A round of a room idle longer
     # than this still runs when a lane frees; it just does not keep one. 0: no limit (the old behaviour).
     Setting("rooms.fix_hold_idle_h", "int", 2, "work", min=0, max=48, reload="tick",

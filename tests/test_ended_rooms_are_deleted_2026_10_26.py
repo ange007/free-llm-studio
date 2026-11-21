@@ -65,6 +65,7 @@ class Sweep:
     def __init__(self, tmp_path, monkeypatch, rooms, goals=None, live=True, refuse=None):
         module = conftest._load_module_from_path(os.path.join(HOSTS, "room-superseded-close"), "room_superseded_close_1026", {})
         self.module, self.tmp = module, tmp_path
+        module.REFUSED_FILE = str(tmp_path / "stale-delete-refused.json")
         module.PROJECTS_ROOT, module.SEEN, module.BACKUP_ROOT = str(tmp_path / "root"), "/workspace", str(tmp_path / "backup")
         self.calls, self.marked, self.notes = [], [], []
         refuse = refuse or {}
@@ -78,7 +79,7 @@ class Sweep:
         monkeypatch.setattr(module._records, "iter_goals", lambda: iter(list((goals or {}).items())))
         monkeypatch.setattr(module._records, "card_record_outcome", lambda cid, *a, **k: self.notes.append(cid))
         monkeypatch.setattr(module._records, "mark_abandoned", lambda cid, *a, **k: self.marked.append(cid) or True)
-        values = {"rooms.ended_grace_hours": 24, "rooms.done_grace_hours": 6, "rooms.stale_sweep_live": live, "rooms.pause_sweep_live": live, "rooms.backup_keep_days": 30}
+        values = {"rooms.ended_grace_hours": 24, "rooms.done_grace_hours": 6, "rooms.stale_sweep_live": live, "rooms.pause_sweep_live": live, "rooms.backup_keep_days": 30, "rooms.stale_delete_tries": 3}
         monkeypatch.setattr(module._settings, "get", lambda key, project=None: values[key])
 
     def tree(self, cid, commit=True):

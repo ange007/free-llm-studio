@@ -42,6 +42,7 @@ DEMO_PROBE_ASSETS_MAX = 80             # files (scripts, styles, images, import-
 
 # ---------------------------------------------------------------------------------------------------- "give up and say so" (sweeps that retried a failure that cannot change)
 RESULT_CAPTURE_TRIES = 5          # failed captures of one finished room (at one status and updated time) before the agent-work sweep gives up on it and says so once (setting `rooms.result_capture_tries` overrides)
+STALE_DELETE_TRIES = 3            # refusals of one room delete, for the same cause and the same record, before the stale-room sweep lists the room as undeletable and tells the owner once (setting `rooms.stale_delete_tries` overrides)
 
 # ---------------------------------------------------------------------------------------------------- the action budget of a task room (`common.actionbudget`, `handover.end_over_action_budget`)
 ACTION_BUDGET_PERCENT = 90        # the rank, in percent, of the merged rooms the budget is read at: the actions the room at that rank needed (setting `ACTION_BUDGET_PERCENT` overrides)
@@ -84,4 +85,5 @@ TABLE = {
     "DEMO_PROBE_PAGES_MAX": ("count", DEMO_PROBE_PAGES_MAX, "html pages of a built demo whose files are fetched"),
     "DEMO_PROBE_ASSETS_MAX": ("count", DEMO_PROBE_ASSETS_MAX, "files of a built demo fetched to see that each loads"),
     "RESULT_CAPTURE_TRIES": ("count", RESULT_CAPTURE_TRIES, "failed result captures of one room before the sweep gives up on it"),
+    "STALE_DELETE_TRIES": ("count", STALE_DELETE_TRIES, "refused deletes of one stale room before it is listed as undeletable"),
 }

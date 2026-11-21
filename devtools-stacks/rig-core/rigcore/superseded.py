@@ -11,6 +11,8 @@ its record is not merged, parked or already superseded, and its own worktree hol
 cannot be read counts as holding work. Host-safe: records, a canvas list and two injected calls, nothing else.
 """
 import datetime
+import hashlib
+import json
 
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
@@ -304,18 +306,48 @@ def stale_candidates(rooms, goals, now, hours, done, recommended, owner, done_ho
     return out
 
 
-def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon, apply=False, live=None, kept=None, paused=None, done_hours=None):
+# The fields of a room record that mean the room really changed (it ended, was replaced, merged, handed on or came back to work). Anything else a hook or a
+# periodic pass writes into the record (stamps, counters, the stop before a removal) must not give a refused room a new life.
+STAMP_FIELDS = tuple(_places.OVER_FLAGS) + ("merged", "merged_git", "outcome", "ceiling_cut", "stall_gave_up", "ladder_state")
+
+
+def record_stamp(goal, room=None):
+    """A short digest of what makes a room a different case: its canvas status and the `STAMP_FIELDS` of its record. A refusal count belongs to one such state."""
+    goal = goal or {}
+    state = {key: goal.get(key) for key in STAMP_FIELDS if goal.get(key) not in (None, "", False)}
+    state["status"] = str((room or {}).get("execution_status") or "")
+    return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon, apply=False, live=None, kept=None, paused=None, done_hours=None,
+              refused=None, tries=None, give_up=None):
     """`(ended, skipped)`: lists of `(cid8, project, task, rule, detail)`; `skipped` are the rooms whose own tree holds
     uncommitted work. With `apply` each ended room first gets one card note saying why and naming the branch it leaves (`stale_sweep.<rule>`),
     then `abandon(cid)` - the panel's `abandon`: the room removed, its branch kept, its key revoked. Without it nothing is
     done and `ended` is what would be. `paused(project)`: the owner paused the project - its rooms are left alone unless their task is done
-    (`task_done`: nothing is left to resume)."""
+    (`task_done`: nothing is left to resume).
+    `refused` (the caller keeps it between passes, `{cid8: {n, why, stamp}}`) remembers the rooms `abandon` could not delete: a `roomgc.DeleteRefused` (the
+    panel failed, the room is not working) of the same cause at the same record `tries` times in a row (`budgets.STALE_DELETE_TRIES`) is the last:
+    the room is listed once in `kept` as undeletable, `give_up(item, why, n)` tells the owner once, and the room is not offered again until its
+    record changes. Any other outcome (deleted, `Kept` for work that could not be saved or a room that works, another cause) clears or restarts the count;
+    a room no longer in `rooms` drops out."""
     ended, skipped = [], []
+    if refused is not None:
+        present = {str(room.get("id") or "")[:8] for room in rooms}
+        for gone in [key for key in refused if key not in present]:
+            del refused[gone]
     for room, rule, detail in stale_candidates(rooms, goals, now, hours, done, recommended, owner, done_hours=done_hours):
         tags, cid = room.get("tags") or {}, str(room["id"])
         item = (cid[:8], _project(room), str(tags.get("task") or ""), rule, detail)
         if paused and rule != "task_done" and paused(item[1]):
             continue
+        stamp = record_stamp(goals.get(cid), room)
+        mark = refused.get(cid[:8]) if refused is not None else None
+        if mark and mark.get("stamp") != stamp:
+            del refused[cid[:8]]                                  # the record changed: a new life for the room
+            mark = None
+        if mark and tries and mark.get("n", 0) >= tries:
+            continue                                              # undeletable: said once when it was given up
         if _asked_live(room, live, kept, item):
             continue
         if dirty(room):
@@ -324,10 +356,26 @@ def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon
         if apply:
             try:
                 abandon(cid)                                      # first: a room that is kept (`Kept`) gets no note saying it was ended
+            except _roomgc.DeleteRefused as why:
+                n = (mark["n"] if mark and mark.get("why") == str(why) else 0) + 1
+                if refused is not None and tries:
+                    refused[cid[:8]] = dict(n=n, why=str(why), stamp=stamp)
+                if refused is not None and tries and n >= tries:
+                    if kept is not None:
+                        kept.append(item + ("cannot be deleted, given up after %d refusals: %s" % (n, why),))
+                    if give_up:
+                        give_up(item, str(why), n)
+                elif kept is not None:
+                    kept.append(item + (str(why),))
+                continue
             except Kept as why:
+                if refused is not None:
+                    refused.pop(cid[:8], None)                    # another reason to keep it: the count of the refusal ends
                 if kept is not None:
                     kept.append(item + (str(why),))
                 continue
+            if refused is not None:
+                refused.pop(cid[:8], None)
             _records.card_record_outcome(cid, "stale_sweep", "abandoned",
                                          _i18n.t("stale_sweep." + rule, detail=detail, hours="%g" % (done_hours if rule == "task_done" and done_hours is not None else hours),
                                                  branch=branch_of(room, goals.get(cid))), "bridge")

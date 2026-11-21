@@ -40,12 +40,14 @@ import urllib.request
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.config as _config  # noqa: E402
+import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.projectmode as _projectmode  # noqa: E402
 import rigcore.common.roomgc as _roomgc  # noqa: E402
 import rigcore.common.settings as _settings  # noqa: E402
 import rigcore.common.taskfile as _taskfile  # noqa: E402
 import rigcore.records as _records  # noqa: E402
 import rigcore.common.treekeep as _treekeep  # noqa: E402
+import rigcore.panel.working as _working  # noqa: E402
 import rigcore.superseded as _superseded  # noqa: E402
 import rigcore.unexplained as _unexplained  # noqa: E402
 
@@ -125,6 +127,7 @@ def revoke(cid):
 PANEL = os.environ.get("PANEL", "http://localhost:8099")
 PANEL_TOKEN_FILE = os.environ.get("PANEL_TOKEN_FILE", "/var/lib/review-server/panel-token")
 RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+REFUSED_FILE = os.environ.get("ROOM_SUPERSEDED_REFUSED", os.path.join(os.path.dirname(_config.STATE_PATH), "stale-delete-refused.json"))   # the rooms the panel could not delete, with the count
 
 
 def project_root(room):
@@ -274,7 +277,8 @@ def end_room(cid):
     if refused:
         if saved_in:                                              # the room stays: its saved copy is no use
             shutil.rmtree(saved_in, ignore_errors=True)
-        raise _roomgc.Kept("the panel refused the delete: %s" % refused)
+        # a refusal because a room works on the task is the panel doing its job and passes; any other answer (an HTTP failure) can repeat for ever and is counted
+        raise (_roomgc.Kept if refused == _working.WORKING_WHY else _roomgc.DeleteRefused)("the panel refused the delete: %s" % refused)
     try:
         _records.mark_abandoned(cid)                              # nothing is queued or started for it any more (what the panel's `abandon` also does)
     except Exception:                                             # noqa: BLE001 - the room is gone; a record that cannot be marked is not worth a crash
@@ -332,8 +336,16 @@ def close_stale(apply):
     kept = []
     rooms, goals = canvas_rooms(), dict(_records.iter_goals())
     PASS.update(rooms=rooms, goals=goals)
+    refused = _fs.read_json(REFUSED_FILE, {}, dict)
+    before = json.dumps(refused, sort_keys=True)
     ended, skipped = _superseded.run_stale(rooms, goals, time.time(), hours, done, recommended, owner, no_dirt_skip, end_room,
-                                           apply=apply and not dry, live=live_keep, kept=kept, paused=paused, done_hours=done_hours)
+                                           apply=apply and not dry, live=live_keep, kept=kept, paused=paused, done_hours=done_hours,
+                                           refused=refused, tries=_settings.get("rooms.stale_delete_tries"), give_up=tell_undeletable)
+    if json.dumps(refused, sort_keys=True) != before:
+        try:
+            _fs.write_json(REFUSED_FILE, refused)
+        except OSError as error:                                  # noqa: BLE001 - a count that cannot be kept only means one more try next pass
+            print("  [!!] refused-delete counts not saved: %s" % str(error)[:120])
     print("%s %d stale room(s) silent over %g h (%g h when the task is done)%s" % ("deleted" if apply and not dry else "would delete (dry run)", len(ended), hours, done_hours,
                                                       "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
     for cid8, project, task, rule, detail in ended:
@@ -344,14 +356,23 @@ def close_stale(apply):
         print("  kept %s  %s/%s  %s  (%s)" % (cid8, project, task, rule, why_kept))
 
 
-def tell(severity, kind, text):
+def tell(severity, kind, text, title="free-llm: rooms paused by an unknown caller"):
     """One notice through rig-notify; a repeat of the same `kind` is folded there. Never fails the pass."""
     try:
         subprocess.run([RIG_NOTIFY, "--source", "room-superseded-close", "--event", "rooms", "--severity", severity,
-                        "--title", "free-llm: rooms paused by an unknown caller", "--kind", kind, text],
+                        "--title", title, "--kind", kind, text],
                        capture_output=True, text=True, timeout=120)
     except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
         print("  [!!] rig-notify: %s" % str(error)[:120])
+
+
+def tell_undeletable(item, why, tries):
+    """The one notice of a room the stale-room sweep gave up deleting (`run_stale`'s `give_up`): the sweep does not offer it again until its record changes."""
+    cid8, project, task, rule, _detail = item
+    tell("warning", "stale-delete-refused-" + cid8,
+         "Room %s (%s/%s, ended as %s) cannot be deleted: the panel refused %d times (%s). The stale-room sweep stops offering it until its record changes; "
+         "delete it by hand or repair its conversation." % (cid8, project, task or "-", rule, tries, why),
+         title="free-llm: a room cannot be deleted")
 
 
 def handle_unexplained(apply):
