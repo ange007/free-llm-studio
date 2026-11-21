@@ -302,7 +302,7 @@ def test_the_learned_limits_are_updated_under_the_files_lock(tmp_path):
 def test_the_probe_ledger_the_probe_store_and_the_bench_store_have_one_writer_each(tmp_path):
     env = {"PROBE_SPEND_FILE": str(tmp_path / "probe-spend.json"), "BENCH_BIG_FILE": str(tmp_path / "bench-big.json"),
            "PROBE_FILE": str(tmp_path / "probe.json")}
-    tp = conftest._load_module_from_path(os.path.join(conftest.GATEWAY_LIB, "tool_probe.py"), "tool_probe_for_stores", env)
+    tp = conftest._load_module_from_path(os.path.join(conftest.GATEWAY_DIR, "tool_probe.py"), "tool_probe_for_stores", env)
     tp.record_probe_spend("alpha", 120)
     tp.record_probe_spend("alpha", 30)
     tp.record_probe_spend("beta", 5)

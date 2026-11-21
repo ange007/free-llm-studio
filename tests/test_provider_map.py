@@ -174,15 +174,15 @@ def _load(path, name):
 
 
 def test_the_small_gates_and_tools_use_the_same_answers(tmp_path):
-    budget = _load(os.path.join(conftest.GATEWAY_LIB, "budget_gate.py"), "t_pmap_budget_gate")
+    budget = _load(os.path.join(conftest.GATEWAY_DIR, "budget_gate.py"), "t_pmap_budget_gate")
     assert budget.provider_of("nvidia_nim/foo") == "nim" and budget.provider_of("mistral") == "mistral"
     assert budget.is_local("ollama_chat/qwen3:4b") and not budget.is_local("nvidia_nim/foo")
-    prune = _load(os.path.join(conftest.GATEWAY_LIB, "prune_guard.py"), "t_pmap_prune_guard")
+    prune = _load(os.path.join(conftest.GATEWAY_DIR, "prune_guard.py"), "t_pmap_prune_guard")
     cfg = {"model_list": [{"model_name": "agent", "litellm_params": {"model": "ollama_chat/qwen3:8b"}},
                           {"model_name": "code", "litellm_params": {"model": "nvidia_nim/x"}},
                           {"model_name": "lm", "litellm_params": {"model": "openai/x", "api_base": "http://127.0.0.1:1234/v1"}}]}
     assert prune.local_aliases(cfg) == {"agent", "lm"}
-    probe = _load(os.path.join(conftest.GATEWAY_LIB, "tool_probe.py"), "t_pmap_tool_probe")
+    probe = _load(os.path.join(conftest.GATEWAY_DIR, "tool_probe.py"), "t_pmap_tool_probe")
     assert probe.store_key_of("nvidia_nim/nvidia/x") == "nim|nvidia/x" and probe.store_key_of("gemini/g") == "google|g"
     assert probe.store_key_of("openrouter/qwen/x") == "openrouter|qwen/x", "the stores file OpenRouter under its own name"
     assert probe.store_key_of("openai/glm") is None and probe.store_key_of("nothing") is None, "a generic prefix with no endpoint names nobody (there is no owner of a bare route)"

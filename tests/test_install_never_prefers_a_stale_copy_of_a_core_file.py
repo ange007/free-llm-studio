@@ -50,8 +50,11 @@ def test_install_sh_lays_what_the_tools_import_by_name_where_the_live_gateway_ke
     assert "core/litellm/modelplan-install" in code and "--install-launcher" in code and "core.pin" in code
     # the libraries the tools reach for are the ones the install lays: no tool of the core names a helper that this script does not place
     laid = {n for n in os.listdir(conftest.GATEWAY_LIB) if n.endswith(".py")} | {"provider_map.py", "gateway_store.py"}
-    for name in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py", "env.py", "notify.py", "filestore.py", "envfile.py", "pkginstall.py"):
+    for name in ("env.py", "notify.py", "filestore.py", "envfile.py", "pkginstall.py"):
         assert name in laid, name
+    # budget_gate, prune_guard, rating_match, tool_probe moved to core/litellm (core 2026-11-21): laid in /etc/litellm with the tools, not in LIB
+    for name in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py", "day_calendar.py"):
+        assert os.path.exists(os.path.join(conftest.GATEWAY_DIR, name)) and name not in laid, name
 
 
 def test_setup_sh_and_oh_provision_skip_a_stale_copy_of_a_core_unit():

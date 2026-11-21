@@ -7,6 +7,7 @@ admissible head the run says so once per condition and exits 0.
 """
 import os
 import sys
+import types
 
 import conftest
 
@@ -73,9 +74,9 @@ class World:
             "__doc__": "model-repair test", "argparse": __import__("argparse"), "fs": __import__("filestore"),
             "re": __import__("re"), "time": __import__("time"),
             "LOCK": str(world.tmp_path / "lock"), "CONFIG": "", "SNAPSHOT": "",
-            "gateway_store": Store, "tool_probe": Probe,
+            "gateway_store": Store, "tool_probe": Probe, "env": types.SimpleNamespace(master_key=lambda *a, **k: "k"),
             "say": say, "notify": lambda title, body: world.notified.append(body),
-            "master_key": lambda: "k", "fleet_paused": lambda: (0, ""),
+            "fleet_paused": lambda: (0, ""),
             "live_traffic": lambda tier: (0, 0, 0.0, ""),
             "alias_routes": lambda: {lane: "prov/dead-head-" + lane for lane in world.dead},
             "probe": probe, "replan": replan, "settle": lambda why, seconds=0: True,

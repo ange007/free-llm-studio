@@ -27,7 +27,8 @@ FILES = [conftest.gateway_file(name) for name in (
     # 2026-11-10 part two: the listing parsers became the registry's listing description (s07), the sign-in allow-list the registry's (s08)
     "model-catalog", "model-audit", "oh-model-audit", "rig-api", "provider-discover")] + [
     os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-autodispatch")] + [
-    os.path.join(conftest.GATEWAY_LIB, name) for name in ("budget_gate.py", "prune_guard.py", "tool_probe.py", "identity.py", "spend_window.py")]
+    os.path.join(conftest.GATEWAY_DIR, name) for name in ("budget_gate.py", "prune_guard.py", "tool_probe.py")] + [
+    os.path.join(conftest.GATEWAY_LIB, name) for name in ("identity.py", "spend_window.py")]
 
 
 def package_files(litellm):

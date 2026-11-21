@@ -99,7 +99,7 @@ def tool_probe(monkeypatch):
     import tool_probe as module
     monkeypatch.setattr(module, "spent_note", lambda provider, model: "")
     monkeypatch.setattr(module, "record_probe_spend", lambda provider, tokens: None)
-    monkeypatch.setattr(module, "env_value", lambda name: "k-" + name)
+    monkeypatch.setattr(module.env, "env_value", lambda name, path=None: "k-" + name)
     return module
 
 

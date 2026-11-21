@@ -60,7 +60,7 @@ def test_a_script_installed_on_every_host_goes_to_every_host():
 def test_gateway_modules_tools_and_units_land_in_their_directories():
     assert targets("litellm/last_chance.py") == [("104", "/etc/litellm/last_chance.py", "write")]
     assert targets("litellm/litellm-reload") == [("104", "/usr/local/bin/litellm-reload", "write")]
-    assert targets("litellm/tool_probe.py") == [("104", "/usr/local/lib/free-llm/tool_probe.py", "write")]
+    assert targets("litellm/tool_probe.py") == [("104", "/etc/litellm/tool_probe.py", "write")]      # beside the tools since core 2026-11-21
     assert targets("systemd/litellm.service") == [("104", "/etc/systemd/system/litellm.service", "write")]
     assert targets("litellm/model-plan-launcher") == [("104", "/usr/local/bin/model-plan", "write")]
 
@@ -773,7 +773,7 @@ def _live_is(content):
 
 def test_the_core_layout_maps_onto_the_old_one_through_one_table():
     for core, old in (("core/litellm/model-guard", DS + "litellm/model-guard"),
-                      ("core/lib/budget_gate.py", DS + "litellm/budget_gate.py"),
+                      ("core/litellm/budget_gate.py", DS + "litellm/budget_gate.py"),
                       ("core/lib/env.py", DS + "litellm/lib/env.py"),
                       ("core/lib/notify.py", DS + "litellm/lib/notify.py"),
                       ("core/systemd/model-guard.timer", DS + "systemd/model-guard.timer"),
@@ -793,11 +793,11 @@ def test_every_row_of_the_table_round_trips():
 
 
 def test_a_core_path_has_the_targets_of_its_old_path():
-    for core, old in (("core/litellm/litellm-reload", OLD_TOOL), ("core/lib/budget_gate.py", DS + "litellm/budget_gate.py"),
-                      ("core/systemd/litellm.service", DS + "systemd/litellm.service"), ("core/lib/tool_probe.py", DS + "litellm/tool_probe.py"),
+    for core, old in (("core/litellm/litellm-reload", OLD_TOOL), ("core/litellm/budget_gate.py", DS + "litellm/budget_gate.py"),
+                      ("core/systemd/litellm.service", DS + "systemd/litellm.service"), ("core/litellm/tool_probe.py", DS + "litellm/tool_probe.py"),
                       ("core/litellm/model-plan", DS + "litellm/model-plan")):
         assert rs.resolve(core) == rs.resolve(old) and rs.resolve(core).kind == "files"
-    assert ("104", "/usr/local/lib/free-llm/budget_gate.py", "write") in targets("litellm/budget_gate.py")
+    assert ("104", "/etc/litellm/budget_gate.py", "write") in targets("litellm/budget_gate.py")
 
 
 def test_core_paths_that_are_never_installed_are_skips_and_unknown_ones_are_refused():

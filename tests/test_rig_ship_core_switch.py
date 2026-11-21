@@ -100,9 +100,25 @@ def test_the_helpers_of_core_lib_have_the_targets_of_the_rig_copies_and_never_ru
 
 
 def test_the_rest_of_core_lib_lands_where_the_gateway_modules_import_it_from():
-    for name in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py", "env.py", "notify.py"):
+    for name in ("env.py", "notify.py"):
         assert [(t.host, t.live, t.role) for t in rs.resolve("core/lib/" + name).targets] == [
             ("104", "/usr/local/lib/free-llm/" + name, "write")], name
+
+
+def test_the_four_modules_that_moved_from_core_lib_to_core_litellm_install_beside_the_tools_and_their_old_path_is_a_skip():
+    # core 2026-11-21: budget_gate, prune_guard, rating_match, tool_probe sit in core/litellm (installed in /etc/litellm), day_calendar is new there.
+    # The old live copies in /usr/local/lib/free-llm are not removed by rig-ship (it never removes a live file); the operator does.
+    for name in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py", "day_calendar.py"):
+        assert [(t.host, t.live, t.role) for t in rs.resolve("core/litellm/" + name).targets] == [("104", "/etc/litellm/" + name, "write")], name
+    for name in ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py"):
+        blobs = {("sha", "core/litellm/" + name): b"x"}
+        class G:
+            def blob(self, rev, path):
+                return blobs.get((rev, path))
+        assert rs.moved_twin(G(), "sha", "core/lib/" + name) == "core/litellm/" + name
+        assert rs.moved_twin(G(), "sha", "core/lib/other.py") is None
+        plan = rs.build_plan([("D", "core/lib/" + name)], moved_to=lambda p: rs.moved_twin(G(), "sha", p))
+        assert plan.refusals == [] and plan.skips == [("core/lib/" + name, "moved to core/litellm/" + name)]
 
 
 def test_the_planner_resolves_through_core_litellm_to_the_planner_installer():

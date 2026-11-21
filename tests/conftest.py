@@ -324,7 +324,7 @@ for _shared in ("provider_map", "gateway_store"):
 # in devtools-stacks/litellm before the pin are now in three places - core/litellm, four modules of core/lib (the ones that sat beside the
 # tools; the other helpers of core/lib are the shared copies and have tests of their own), and the rig's own tools and records. The relative
 # names are the old ones (`model-plan`, `modelplan/state.py`, `budget_gate.py`, `lib/env.py`), so an allow-list keyed by name still reads.
-_LIB_BESIDE_TOOLS = ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py")
+_LIB_BESIDE_TOOLS = ()   # budget_gate, prune_guard, rating_match, tool_probe moved from core/lib to core/litellm (core 2026-11-21): the walk of GATEWAY_DIR holds them
 _LIB_HOOKS = ("env.py", "notify.py")
 # Core files this rig never installs (rig-ship's CORE_NOT_SHIPPED; tests/test_core_copy_parity.py holds the two lists together): the core's stand-in
 # for oh-model-audit, and the local-model watchdog the rig keeps its own copy of. A guard over "the gateway as this rig runs it" does not read them.
