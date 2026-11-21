@@ -65,10 +65,16 @@ def _post(base_url, path, body, token=None, raw_length=None):
 def test_the_post_route_inventory_is_frozen():
     found = _paths_compared_in_do_post()
     try:
+        import importlib
+        import pkgutil
+        import rigcore.panel
         import rigcore.panel.routes as routes
     except ImportError:                                   # before the stage that creates it
         routes = None
     if routes is not None:
+        for module in pkgutil.iter_modules(rigcore.panel.__path__):       # the route modules register their paths when imported (the review-server imports them)
+            if module.name.startswith("routes_"):
+                importlib.import_module("rigcore.panel." + module.name)
         found |= set(routes.ROUTES)
     assert tuple(sorted(found)) == FROZEN, "added: %s, lost: %s" % (sorted(found - set(FROZEN)), sorted(set(FROZEN) - found))
 

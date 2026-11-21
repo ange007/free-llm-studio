@@ -2539,7 +2539,8 @@ class Handler(BaseHTTPRequestHandler):
         # token first, and before the body is read - there is nothing here to do with it.
         if parts.path in ROOM_PATHS and not rooms_present():
             return self.rooms_absent()
-        if parts.path == "/api/run-budget" and int(self.headers.get("Content-Length") or 0) > 4096:     # five small fields: bounded before it is read
+        limit = _panel_routes.BODY_LIMITS.get(parts.path)             # a route that bounds its body before it is read (routes.BODY_LIMITS)
+        if limit and int(self.headers.get("Content-Length") or 0) > limit:
             return self._json({"ok": False, "error": "the body is too large"}, 413)
         data = self._body()
         if _auth is not None and parts.path.startswith("/api/auth/") and self.auth_post(parts.path, data, caller):
@@ -2557,22 +2558,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*waits)
         if _panel_routes.dispatch_route(self, parts, data, caller):
             return
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         if not task_by_cid(str(data.get("cid") or "")):                # the card routes (rigcore.panel.routes_review) look their card up themselves
             return self._json({"ok": False, "error": "no such task"}, 400)
         return self._json({"error": "no such path"}, 404)

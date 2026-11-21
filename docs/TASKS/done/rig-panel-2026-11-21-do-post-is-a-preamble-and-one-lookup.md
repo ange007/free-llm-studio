@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-do-post-is-a-preamble-and-one-lookup
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "do_POST is 44 lines (was 735): auth, write refusal, room-path gate, body bound, body, owner-start door, one dispatch_route lookup, and the unknown-path answer (400 no such task without a card, else 404). The one remaining route literal, run-budget's 4096-byte bound, became routes.BODY_LIMITS (registered in routes_settings), same 413 text. tests/test_do_post_is_a_lookup_2026_11_21.py (new, fails on the base): do_POST <= 90 lines, no route literal compared to parts.path except /api/auth/login, every path of the frozen inventory is a ROUTES key. The inventory test now imports the routes_* modules itself, so it does not depend on the review-server having been loaded. review-server-global-names.json needed no change. Whole tests/tier2: 293 passed; plus the six new root tests (124 passed with the stage tests and ratchets) on CT 109."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-review-routes-move-into-the-table

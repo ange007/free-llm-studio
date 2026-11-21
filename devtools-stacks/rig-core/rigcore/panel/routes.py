@@ -9,6 +9,7 @@ The other route modules (`routes_*.py`) register into the same table and are imp
 from rigcore import _legacy_panel as panel
 
 ROUTES = {}
+BODY_LIMITS = {}      # path -> the most bytes of body `do_POST` reads for it; a longer one is a 413 before the body is read
 
 
 def post_route(path):

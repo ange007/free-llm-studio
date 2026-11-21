@@ -77,6 +77,9 @@ def post_dispatch_nudge(ctx, data, caller):
     return ctx._json(body, status)
 
 
+routes.BODY_LIMITS["/api/run-budget"] = 4096     # five small fields: bounded before it is read
+
+
 @routes.post_route("/api/run-budget")
 def post_run_budget(ctx, data, caller):
     """POST /api/run-budget."""
