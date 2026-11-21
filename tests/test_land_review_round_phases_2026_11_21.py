@@ -22,9 +22,10 @@ def _lines(name):
 
 
 def test_land_review_round_is_shorter_than_it_was_and_the_verdict_phase_exists():
-    assert _lines("land_review_round") <= 160, "land_review_round was 388 lines; the verdict (106) and the record (142) blocks left it"
+    assert _lines("land_review_round") <= 90, "land_review_round was 388 lines; the verdict (106), record (142) and log-and-card (127) blocks left it"
     assert [a.arg for a in _function("_normalise_verdict").args.args] == ["d"]
     assert [a.arg for a in _function("_record_round").args.args] == ["d"]
+    assert [a.arg for a in _function("_log_and_card").args.args] == ["d"]
     assert any(n.name == "_Round" for n in ast.parse(open(LANDING, encoding="utf-8").read()).body if isinstance(n, ast.ClassDef))
 
 
@@ -95,3 +96,33 @@ def test_the_record_phase_lands_ok_when_every_finding_fell_to_the_rules(bridge, 
     d = _through_the_record(bridge, monkeypatch, "ph5", _second_round_row(), bridge.module.VERDICT_CHANGES, findings)
     assert d.verdict == bridge.module.VERDICT_OK and d.prow["review_ok"] is True and d.prow["review_findings"] == []
     assert d.prow["review_rounds"] == 2 and d.entry["filter"]["dropped_out_of_scope"] == 1
+
+
+def test_the_card_phase_saves_the_round_log_and_the_head_and_returns_the_recorded_verdict(bridge, monkeypatch):
+    import rigcore.review.landing as L
+    findings = [{"severity": "major", "where": "app/a.py:2", "what": "the value is wrong and breaks"}]
+    d = _through_the_record(bridge, monkeypatch, "ph6", {"branch": "task/x", "projects": ["demo"], "review_started_head": "bbbbbbb2"},
+                            bridge.module.VERDICT_CHANGES, findings)
+    assert L._log_and_card(d) == bridge.module.VERDICT_CHANGES
+    saved = bridge.module.recall_goal("ph6")
+    assert saved["review_round_log"] == [[1, "changes", None]] and "review_started_head" not in saved
+    assert saved["review_last_head"] == "bbbbbbb2" and saved["review_head"] == "bbbbbbb2" and "review_ok_head" not in saved
+
+
+def test_the_card_phase_stops_a_second_void_round_and_retires_no_reviewer_without_one(bridge, monkeypatch):
+    import rigcore.review.landing as L
+    d = _through_the_record(bridge, monkeypatch, "ph7", {"branch": "task/x", "projects": ["demo"], "review_started_head": "bbbbbbb2",
+                                                          "review_void": 1, "review_void_models": ["kimi-k3"]},
+                            bridge.module.VERDICT_CHANGES, _void_findings(), pick={"model": "gemini/qwen3.8-27b"})
+    assert L._log_and_card(d) == bridge.module.VERDICT_NONE
+    saved = bridge.module.recall_goal("ph7")
+    assert saved["review_stop"] == "bbbbbbb2" and saved["review_void"] == 2 and not saved.get("review_rounds")
+
+
+def test_land_review_round_joins_the_three_phases_in_order(monkeypatch):
+    import rigcore.review.landing as L
+    calls = []
+    monkeypatch.setattr(L, "_normalise_verdict", lambda d: calls.append("normalise"))
+    monkeypatch.setattr(L, "_record_round", lambda d: calls.append("record"))
+    monkeypatch.setattr(L, "_log_and_card", lambda d: calls.append("card") or "the verdict")
+    assert L.land_review_round("c1", "m", "ok", [], "t") == "the verdict" and calls == ["normalise", "record", "card"]

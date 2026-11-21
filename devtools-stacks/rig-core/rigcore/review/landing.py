@@ -364,22 +364,11 @@ def _record_round(d):
         prow, entry, same, second_landed, shown_round, strength, verdict, void_round)
 
 
-def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=None, pick=None, void_why=""):
-    """Everything that happens once a review round's raw verdict is known, whichever reviewer
-    produced it - an agent room (`collect_reviewer_verdicts`, `rcid` given) or a static completion
-    (`start_reviewer`'s own static-first attempt, `rcid=None`): apply the arbiter to any finding
-    repeated from the previous round despite the room's own claim to have fixed it, derive the
-    recorded verdict by rule (`verdict_by_rule`), record the round (`review_rounds`,
-    `review_models`, `review_rounds_history`), run the auto-fix loop or the implementer escalation,
-    publish the merge gate, and show the card - the single tail `collect_reviewer_verdicts` used to
-    run inline for the agent path only. Returns the verdict actually recorded.
-
-    `void_why` names why a round with no verdict gave none (`max_steps`: the reviewer used its whole step limit); it is written on the
-    round's history entry and said on the task's card.
-    """
-    d = _Round(cid, model_used, verdict_model, findings, spoken, rcid, pick, void_why)
-    _normalise_verdict(d)
-    _record_round(d)
+def _log_and_card(d):
+    """What follows the saved round: the compact outcome log, the head judged and the approval for it, the reviewer's own patches, the merge gate,
+    the second review of a weak approval, the author's fix round or the escalation, the card, the reviewer's retirement and the void round's retry.
+    The verdict actually recorded."""
+    cid, rcid, spoken, void_why = d.cid, d.rcid, d.spoken, d.void_why
     prow, entry, same, second_landed, shown_round, strength, verdict, void_round = (
         d.prow, d.entry, d.same, d.second_landed, d.shown_round, d.strength, d.verdict, d.void_round)
     # `review_rounds_history` keeps five rounds; this compact log keeps the whole task for model-outcomes.
@@ -509,6 +498,26 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         except Exception as e:                                    # noqa: BLE001
             _common.log("review:", "%s: could not tell the card the reviewer ran out of steps: %s" % (str(cid)[:8], str(e)[:100]))
     return verdict
+
+
+
+def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=None, pick=None, void_why=""):
+    """Everything that happens once a review round's raw verdict is known, whichever reviewer
+    produced it - an agent room (`collect_reviewer_verdicts`, `rcid` given) or a static completion
+    (`start_reviewer`'s own static-first attempt, `rcid=None`): apply the arbiter to any finding
+    repeated from the previous round despite the room's own claim to have fixed it, derive the
+    recorded verdict by rule (`verdict_by_rule`), record the round (`review_rounds`,
+    `review_models`, `review_rounds_history`), run the auto-fix loop or the implementer escalation,
+    publish the merge gate, and show the card - the single tail `collect_reviewer_verdicts` used to
+    run inline for the agent path only. Returns the verdict actually recorded.
+
+    `void_why` names why a round with no verdict gave none (`max_steps`: the reviewer used its whole step limit); it is written on the
+    round's history entry and said on the task's card.
+    """
+    d = _Round(cid, model_used, verdict_model, findings, spoken, rcid, pick, void_why)
+    _normalise_verdict(d)
+    _record_round(d)
+    return _log_and_card(d)
 
 
 def land_reviewer_verdict(rcid):
