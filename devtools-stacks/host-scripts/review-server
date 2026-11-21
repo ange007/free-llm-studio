@@ -967,6 +967,7 @@ import rigcore.common.handover_note as _handover_note
 import rigcore.common.places as _places
 import rigcore.panel.models as _rigcore_models
 import rigcore.panel.stores as _stores
+import rigcore.panel.routes as _panel_routes            # the POST routes as a table: do_POST looks a path up in it (the route modules register into it)
 # The optional password. A release without it leaves the panel as it was: no gate, and its routes answer 404.
 try:
     import rigcore.panel.auth as _auth
@@ -2549,13 +2550,8 @@ class Handler(BaseHTTPRequestHandler):
                 note_action("owner start queued (behind earlier presses)", _owner_target(data), waits[0], caller=caller)
                 _nudge.schedule_pass("owner start queued")
                 return self._json(*waits)
-        if parts.path == "/api/dash/ide-key":
-            return self.ide_key(data, caller)
-        if parts.path == "/api/dash/notices":
-            if str(data.get("action") or "") != "read":
-                return self._json({"ok": False, "error": "action must be read"}, 400)
-            body, status = notices_mark_read(data, caller=caller)
-            return self._json(body, status)
+        if _panel_routes.dispatch_route(self, parts, data, caller):
+            return
         if parts.path == "/api/packs":
             # The new pack form and the owner's card (check | refresh | admit | discard): an admit is one commit in the rig repository, never an install.
             if _rigcore_packforms is None:
@@ -2669,9 +2665,6 @@ class Handler(BaseHTTPRequestHandler):
             body, status = _nudge.nudge_action(data)
             state_poke()                                           # a room ended or a merge landed: the state moved too
             return self._json(body, status)
-        if parts.path == "/api/state/poke":
-            state_poke()
-            return self._json({"ok": _rigcore_state is not None})
         if parts.path == "/api/run-budget":
             # The bridge's question (`rigcore.budget.ask_host`): may a room start or move on this task as far as the run budget says. Not logged to
             # actions.log: one line per sweep tick; what it writes is only what `budget.admit_run` writes (the run record, a park).

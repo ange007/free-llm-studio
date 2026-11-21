@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-do-post-looks-routes-up-in-a-table
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "rigcore/panel/routes.py holds the route table: ROUTES, the decorator (post_route, not route: tests/test_rigcore_layers.py wants every rigcore def name unique and scout.py has route) and dispatch_route (not dispatch: dispatcher/panelio.py has it). The three smallest branches (ide-key, notices, state/poke) moved unchanged as post_* handlers, do_POST has one lookup after the owner-start block. tests/test_panel_route_table_2026_11_21.py (new, fails on the base) pins the three as a subset of ROUTES, since later stages add routes. 97 root tests and 73 tier2 tests passed on CT 109 (inventory test, auth, idekey, state, review-server, names-stay-resolvable, one-place, core-greps, owner-names, identical-copies, raw-canvas, layers incl. the _legacy_panel ratchet, layout). The stray grep.exe.stackdump that stage 1 committed by mistake is removed here."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-do-post-routes-are-pinned-by-an-inventory-test
