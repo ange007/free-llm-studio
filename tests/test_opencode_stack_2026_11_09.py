@@ -47,31 +47,29 @@ def test_the_compose_file_publishes_4096_and_mounts_the_projects_as_the_canvas_d
     assert "${WORKSPACE_ROOT}:/workspace" in text and "${PROJECTS_ROOT}:${PROJECTS_ROOT}" in text and "opencode-data:/home/opencode" in text
 
 
-def test_rig_stack_env_plans_the_opencode_env_with_no_login(monkeypatch, tmp_path):
+def test_rig_stack_env_plans_the_opencode_env_and_fixes_the_password_to_opencode(monkeypatch, tmp_path):
     mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-stack-env"), "rig_stack_env_oc")
-    rows = {name: how for stack, name, how, _v, _w in mod.plan() if stack == "opencode"}
-    assert rows == {"FREE_LLM_URL": "fill", "WORKSPACE_ROOT": "fill", "PROJECTS_ROOT": "fill",
-                    "FREE_LLM_KEY": "declare", "FREE_LLM_ASSESSMENT_TOKEN": "declare"}
-    assert "OPENCODE_SERVER_PASSWORD" not in rows            # the owner's decision: open on the LAN, and a set variable would turn the login on
-    assert mod.is_secret("FREE_LLM_KEY") and mod.is_secret("FREE_LLM_ASSESSMENT_TOKEN")
+    rows = {name: (how, value) for stack, name, how, value, _w in mod.plan() if stack == "opencode"}
+    assert {n: h for n, (h, _v) in rows.items()} == {"FREE_LLM_URL": "fill", "WORKSPACE_ROOT": "fill", "PROJECTS_ROOT": "fill",
+                                                     "OPENCODE_SERVER_PASSWORD": "fill", "FREE_LLM_KEY": "declare", "FREE_LLM_ASSESSMENT_TOKEN": "declare"}
+    assert rows["OPENCODE_SERVER_PASSWORD"][1] == "opencode"        # a `fill` row: a host holding another (random) value is brought to it
+    assert not mod.is_secret("OPENCODE_SERVER_PASSWORD") and mod.is_secret("FREE_LLM_KEY") and mod.is_secret("FREE_LLM_ASSESSMENT_TOKEN")
+    assert mod.is_secret("SERVERKIT_PASSWORD") and mod.is_secret("TG_BOT_TOKEN")        # every other secret is still never printed
 
 
-def test_rig_opencode_does_not_require_the_password_and_up_removes_a_leftover_line(monkeypatch, tmp_path, capsys):
-    stacks = tmp_path / "stacks"
-    (stacks / "opencode").mkdir(parents=True)
-    env = stacks / "opencode" / ".env"
-    env.write_text("FREE_LLM_URL=http://gw\nOPENCODE_SERVER_PASSWORD=hunter2\nFREE_LLM_KEY=sk-x\n", encoding="utf-8")
-    env.chmod(0o600)
-    monkeypatch.setenv("STACKS_DIR", str(stacks))
-    sys.path.insert(0, os.path.join(conftest.REPO_ROOT, "core", "lib"))
-    mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-opencode"), "rig_opencode_nopass")
-    assert "OPENCODE_SERVER_PASSWORD" not in mod.NEEDED
-    assert mod.retire_keys() == 0
-    text = env.read_text(encoding="utf-8")
-    assert "OPENCODE_SERVER_PASSWORD" not in text and "FREE_LLM_KEY=sk-x" in text and "FREE_LLM_URL=http://gw" in text
-    assert "OPENCODE_SERVER_PASSWORD=hunter2" in (stacks / "opencode" / ".env.bak-nopass").read_text(encoding="utf-8")
-    assert "hunter2" not in capsys.readouterr().out
-    assert mod.retire_keys() == 0 and env.read_text(encoding="utf-8") == text          # a second run changes nothing
+def test_traefik_logs_in_for_the_browser_with_the_password_the_contract_fixes():
+    import base64
+    import yaml
+    mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-stack-env"), "rig_stack_env_oc_login")
+    password = next(v for s, n, _h, v, _w in mod.plan() if s == "opencode" and n == "OPENCODE_SERVER_PASSWORD")
+    with open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "proxy", "dynamic.yml"), encoding="utf-8") as fh:
+        http = yaml.safe_load(fh)["http"]
+    for router in ("opencode_local", "opencode_local_tls"):
+        assert http["routers"][router]["middlewares"] == ["opencode-login"], router
+    header = http["middlewares"]["opencode-login"]["headers"]["customRequestHeaders"]["Authorization"]
+    assert header.startswith("Basic ")
+    assert base64.b64decode(header[len("Basic "):]).decode("utf-8") == "opencode:" + password
+    assert [n for n, r in http["routers"].items() if not n.startswith("opencode") and r.get("middlewares")] == []      # no other route gets the login
 
 
 def test_rig_opencode_places_the_doors_token_once_without_printing_it(monkeypatch, tmp_path, capsys):
@@ -83,6 +81,7 @@ def test_rig_opencode_places_the_doors_token_once_without_printing_it(monkeypatc
     monkeypatch.setenv("STACKS_DIR", str(stacks))
     sys.path.insert(0, os.path.join(conftest.REPO_ROOT, "core", "lib"))
     mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-opencode"), "rig_opencode_door")
+    assert mod.ENV == str(env) and not mod.ENV.startswith("/opt/stacks")        # guard: a test that writes the .env never resolves the live stack
 
     class In:
         def __init__(self, text):

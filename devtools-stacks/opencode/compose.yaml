@@ -7,8 +7,8 @@ services:
     container_name: opencode
     restart: unless-stopped
     # Everything here comes from this stack's .env, which `rig-stack-env` and `rig-opencode` write (nothing is in this file):
-    # FREE_LLM_URL (rig.conf LITELLM_URL), FREE_LLM_KEY (a gateway key of its own, alias devtools-opencode), WORKSPACE_ROOT and PROJECTS_ROOT (rig.conf).
-    # No OPENCODE_SERVER_PASSWORD: the server is open on the LAN by the owner's decision (set, it would turn the login on).
+    # FREE_LLM_URL (rig.conf LITELLM_URL), FREE_LLM_KEY (a gateway key of its own, alias devtools-opencode), OPENCODE_SERVER_PASSWORD
+    # (the fixed, public `opencode`: traefik logs in with it, port 4096 asks for `opencode`/`opencode`), WORKSPACE_ROOT and PROJECTS_ROOT (rig.conf).
     env_file: .env
     ports:
     - 4096:4096

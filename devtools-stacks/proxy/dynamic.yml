@@ -45,16 +45,26 @@ http:
       service: canvas
       tls: {}
     opencode_local:
+      middlewares:
+      - opencode-login
       rule: Host(`opencode.local`) || Host(`opencode.home.local`)
       entryPoints:
       - web
       service: opencode
     opencode_local_tls:
+      middlewares:
+      - opencode-login
       rule: Host(`opencode.local`) || Host(`opencode.home.local`)
       entryPoints:
       - websecure
       service: opencode
       tls: {}
+  # opencode 2.3 always asks for a password; the owner wants it open on the LAN, so traefik logs in for the browser.
+  middlewares:
+    opencode-login:
+      headers:
+        customRequestHeaders:
+          Authorization: "Basic b3BlbmNvZGU6b3BlbmNvZGU="
   services:
     canvas:
       loadBalancer:
@@ -72,7 +82,8 @@ http:
       loadBalancer:
         servers:
         - url: http://host.docker.internal:8443
-    # opencode web (devtools-stacks/opencode): on proxy_default, reached by name; its own login protects it.
+    # opencode web (devtools-stacks/opencode): on proxy_default, reached by name. OpenCode 2.x always asks for a login, so traefik logs in for the
+    # browser (the opencode-login middleware); by the owner's decision it is open on the LAN through opencode.local.
     opencode:
       loadBalancer:
         servers:

@@ -3405,7 +3405,7 @@ def opencode_step(tr, apply):
     if "stack: absent" in out:
         say("    /opt/stacks/opencode does not exist yet: this ship writes it")
         return "skipped no stack folder yet"
-    if re.search(r"^FREE_LLM_URL\s+MISSING", out, re.M):
+    if re.search(r"^OPENCODE_SERVER_PASSWORD\s+MISSING", out, re.M) or re.search(r"^FREE_LLM_URL\s+MISSING", out, re.M):
         say("    the .env is not complete before the key (rig-stack-env writes it first): nothing to do yet")
         return "skipped the .env is incomplete"
     key_missing = bool(re.search(r"^FREE_LLM_KEY\s+MISSING", out, re.M))

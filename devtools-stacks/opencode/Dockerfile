@@ -2,7 +2,8 @@
 # OpenCode 2.x is not on npm (`opencode-ai` stops at 1.x): it is a release binary of github.com/anomalyco/opencode, fetched here at a pinned version and checked
 # against a pinned sha256 (the per-architecture lines of that release's SHA256SUMS). Moving it is a deliberate act: change OPENCODE_VERSION and both sums,
 # ship, the ship rebuilds the image. 2.x has no `opencode web`: `opencode serve` is its server, the browser front is served from `/`, the API under `/api` asks
-# for a login only when OPENCODE_SERVER_PASSWORD is set; the owner decided it is not (open on the LAN), so it must be absent from the .env.
+# for the login (user `opencode`, the password of OPENCODE_SERVER_PASSWORD, which rig-stack-env fixes to the literal `opencode`: traefik sends it for the browser, so
+# opencode.local is open on the LAN by the owner's decision).
 FROM node:22-slim
 ARG OPENCODE_VERSION=2.3.2
 ARG OPENCODE_SHA256_AMD64=563b5d663637226b6e3bb4bb6803281bc39b0d2cd88db06d674b6420aab009b0
