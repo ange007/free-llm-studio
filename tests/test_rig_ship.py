@@ -1569,3 +1569,17 @@ def test_every_legacy_skill_has_a_canvas_twin_rig_ship_installs_and_the_two_are_
                 continue                                       # the rendered 01-workspace.md keeps its own row (its canvas copy is generated)
             assert open(mine, "rb").read() == open(twin, "rb").read(), "%s differs from its canvas twin" % mine
     assert targets("canvas-workspace/canvasroots.py") == [("109", "/root/.openhands-canvas/hooks/canvasroots.py", "write")]
+
+
+def test_host_addresses_come_from_the_env_then_hosts_toml_and_never_from_the_script(tmp_path, monkeypatch):
+    toml = tmp_path / "hosts.toml"
+    toml.write_text('[hosts.devtools]\naddress = "10.0.0.9"\n\n[hosts.hypervisor]\nroute = "winssh"\naddress = "10.0.0.1"  # c\n', encoding="utf-8")
+    monkeypatch.delenv("RIG_SHIP_HV", raising=False)
+    assert rs.host_address("RIG_SHIP_HV", "hypervisor", str(toml)) == "10.0.0.1"
+    assert rs.host_address("RIG_SHIP_HV", "devtools", str(toml)) == "10.0.0.9"
+    assert rs.host_address("RIG_SHIP_HV", "apphost", str(toml)) == ""             # no section: empty, main refuses with the fix
+    assert rs.host_address("RIG_SHIP_HV", "hypervisor", str(tmp_path / "none.toml")) == ""
+    monkeypatch.setenv("RIG_SHIP_HV", "10.9.9.9")
+    assert rs.host_address("RIG_SHIP_HV", "hypervisor", str(toml)) == "10.9.9.9"
+    src = open(PATH, encoding="utf-8").read()
+    assert "192.168." not in src.split("HOSTS_TOML =", 1)[1].split("HOST_ORDER", 1)[0]

@@ -173,15 +173,25 @@ HOSTS_TOML = os.path.join(os.path.dirname(os.path.realpath(__file__)), "mcp", "h
 
 def host_address(env_name, section, toml_path=HOSTS_TOML):
     """A host's address: the environment variable, else `[hosts.<section>] address` of rig/mcp/hosts.toml (the rig's host map: one place, no
-    address in this file), else "" (main refuses with the fix; a module import never fails on it)."""
+    address in this file), else "" (main refuses with the fix; a module import never fails on it). A line scan, not tomllib: the operator's
+    WSL python may be older than 3.11, and the file's own comment says one `address = "..."` line sits under each `[hosts.<name>]` header."""
     if os.environ.get(env_name):
         return os.environ[env_name]
     try:
-        import tomllib
-        with open(toml_path, "rb") as fh:
-            return str(tomllib.load(fh)["hosts"][section]["address"])
-    except (OSError, KeyError, ImportError, ValueError):
+        with open(toml_path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
         return ""
+    inside = False
+    for line in lines:
+        text = line.strip()
+        if text.startswith("["):
+            inside = text == "[hosts.%s]" % section
+        elif inside:
+            found = re.match(r'address\s*=\s*"([^"]*)"', text)
+            if found:
+                return found.group(1)
+    return ""
 
 
 HV_ADDR = host_address("RIG_SHIP_HV", "hypervisor")
