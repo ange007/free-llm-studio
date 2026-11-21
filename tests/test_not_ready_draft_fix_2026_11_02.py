@@ -198,8 +198,8 @@ def test_what_cannot_be_suggested_is_said_and_the_lane_is_not_asked(demo):
 def test_the_route_is_a_read_for_the_working_guard_and_the_server_answers_it():
     import rigcore.panel.working as working
     assert working.working_action_kind("/api/dash/task-fix-suggest") == working.KIND_READ
-    source = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "review-server"), encoding="utf-8").read()
-    assert 'parts.path == "/api/dash/task-fix-suggest"' in source and "_rigcore_taskfix.suggest(data)" in source
+    source = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "panel", "routes_tasks.py"), encoding="utf-8").read()     # the route moved out of do_POST (2026-11-21)
+    assert '@routes.post_route("/api/dash/task-fix-suggest")' in source and "_rigcore_taskfix.suggest(data)" in source
     assert not re.search(r"[Ѐ-ӿ]", open(taskfix.__file__, encoding="utf-8").read()), "no Cyrillic in the Python: the words are the catalogue's"
     for lang in ("en", "uk"):
         words = json.load(open(os.path.join(os.path.dirname(taskedit.__file__), "..", "i18n", lang + ".json"), encoding="utf-8"))

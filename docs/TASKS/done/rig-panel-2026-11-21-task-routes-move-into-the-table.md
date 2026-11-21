@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-task-routes-move-into-the-table
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "The six task routes (task, task-hold, task-edit, agent-work, task-fix-suggest, add-task) moved unchanged into rigcore/panel/routes_tasks.py as post_* handlers; do_POST lost 121 lines; `parts.path` in the working_refusal calls became the route's literal. One comment named a project (pie-js-13) and now says \"one project's task\"; the owner-names baseline for the review-server went 15 to 14. tests/test_panel_routes_tasks_2026_11_21.py (new, fails on the base) pins the paths and a refusal per route. tests/test_not_ready_draft_fix_2026_11_02 now reads the route from routes_tasks.py. 337 root and 113 tier2 tests passed on CT 109 (inventory, the files posting to these routes, review-server, ratchets)."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-project-and-pack-routes-move-into-the-table
