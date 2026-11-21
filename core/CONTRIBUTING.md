@@ -35,9 +35,11 @@ rather than editing prose:
   "$PREFIX/bin"`. A new tool goes here only if a person or a timer is meant to run it directly.
 * **`lib/`** is shared code with no command line of its own, installed read-only to
   `$PREFIX/lib/free-llm` and imported by tools in `litellm/` via
-  `sys.path.insert(0, os.environ.get("FREE_LLM_LIB", "/usr/local/lib/free-llm"))`. `prune_guard.py` is
-  the pattern to follow: one question two tools needed the same answer to (`model-prune` and
-  `model-watch`'s `prune_dead`), written once so the two could not quietly disagree again.
+  `sys.path.insert(0, os.environ.get("FREE_LLM_LIB", "/usr/local/lib/free-llm"))`. It imports the standard
+  library and other `lib/` modules only (`tests/layering-rule5.py`). A helper that needs `provider_map` or
+  `gateway_store` is a module of `litellm/` instead, installed to `/etc/litellm`: `prune_guard.py` is the pattern
+  to follow, one question two tools needed the same answer to (`model-prune` and `model-watch`'s `prune_dead`),
+  written once so the two could not quietly disagree again.
 
 Everything else: `docs/` is reference material read by a person, `policy/providers.example.yaml` is the
 policy to start from, `quickstart/` is the Docker path, `systemd/` is the units `install.sh` copies into

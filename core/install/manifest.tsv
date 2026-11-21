@@ -31,7 +31,6 @@
 # src	dest	mode	role	enable
 
 # helpers
-lib/budget_gate.py	{lib}/budget_gate.py	644	lib	-
 lib/envfile.py	{lib}/envfile.py	644	lib	-
 lib/env.py	{lib}/env.py	644	lib	-
 lib/filestore.py	{lib}/filestore.py	644	lib	-
@@ -40,13 +39,11 @@ lib/key_slots.py	{lib}/key_slots.py	644	lib	-
 lib/notify.py	{lib}/notify.py	644	lib	-
 lib/pins.py	{lib}/pins.py	644	lib	-
 lib/pkginstall.py	{lib}/pkginstall.py	644	lib	-
-lib/prune_guard.py	{lib}/prune_guard.py	644	lib	-
 lib/listing_price.py	{lib}/listing_price.py	644	lib	-
-lib/rating_match.py	{lib}/rating_match.py	644	lib	-
 lib/spend_window.py	{lib}/spend_window.py	644	lib	-
-lib/tool_probe.py	{lib}/tool_probe.py	644	lib	-
 
 # proxy callbacks and the modules the tools import
+litellm/budget_gate.py	{etc}/budget_gate.py	644	module	-
 litellm/cache_share.py	{etc}/cache_share.py	644	module	-
 litellm/call_meter.py	{etc}/call_meter.py	644	module	-
 litellm/callers.py	{etc}/callers.py	644	module	-
@@ -56,6 +53,7 @@ litellm/catalogue_stamp.py	{etc}/catalogue_stamp.py	644	module	-
 litellm/chain_deadline.py	{etc}/chain_deadline.py	644	module	-
 litellm/cooldown_bound.py	{etc}/cooldown_bound.py	644	module	-
 litellm/copilot_quota.py	{etc}/copilot_quota.py	644	module	-
+litellm/day_calendar.py	{etc}/day_calendar.py	644	module	-
 litellm/day_window.py	{etc}/day_window.py	644	module	-
 litellm/favours.py	{etc}/favours.py	644	module	-
 litellm/free_tier.py	{etc}/free_tier.py	644	module	-
@@ -83,9 +81,11 @@ litellm/plan_gate.py	{etc}/plan_gate.py	644	module	-
 litellm/plan_limits.py	{etc}/plan_limits.py	644	module	-
 litellm/pool_limits.py	{etc}/pool_limits.py	644	module	-
 litellm/provider_map.py	{etc}/provider_map.py	644	module	-
+litellm/prune_guard.py	{etc}/prune_guard.py	644	module	-
 litellm/quota_gate.py	{etc}/quota_gate.py	644	module	-
 litellm/quota_rows.py	{etc}/quota_rows.py	644	module	-
 litellm/quota_state.py	{etc}/quota_state.py	644	module	-
+litellm/rating_match.py	{etc}/rating_match.py	644	module	-
 litellm/reader_bar.py	{etc}/reader_bar.py	644	module	-
 litellm/room_gate.py	{etc}/room_gate.py	644	module	-
 litellm/room_start.py	{etc}/room_start.py	644	module	-
@@ -99,6 +99,7 @@ litellm/strip_thinking.py	{etc}/strip_thinking.py	644	module	-
 litellm/task_analysis.py	{etc}/task_analysis.py	644	module	-
 litellm/task_assessment_http.py	{etc}/task_assessment_http.py	644	module	-
 litellm/task_capabilities.py	{etc}/task_capabilities.py	644	module	-
+litellm/tool_probe.py	{etc}/tool_probe.py	644	module	-
 
 # tools
 litellm/allowance-rename	{prefix}/bin/allowance-rename	755	tool	-

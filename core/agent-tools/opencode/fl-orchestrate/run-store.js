@@ -13,7 +13,9 @@ const MAX_RECORD = 2 * 1024 * 1024;
 const MAX_LIST = 500;
 const JOURNAL_MAX_BYTES = 20 * 1024 * 1024;
 const COUNTER_LOCK_STALE_MS = 10_000;
-const TERMINAL = new Set(["done", "failed", "blocked", "cancelled"]);
+export const TERMINAL = new Set(["done", "failed", "blocked", "cancelled"]);
+// States in which the run clock is paused and no mutation lock is held: the run waits for the user.
+export const WAITING = new Set(["awaiting_escalation", "awaiting_answer"]);
 const RUN_FIELDS = new Set([
   "runId", "state", "workspace", "parentSessionID", "rootMessageID", "task", "mode", "strategy",
   "stages", "order", "assessment", "premium", "paidDispatches", "childSessions", "recuts", "diagnostics", "startedAt", "updatedAt",

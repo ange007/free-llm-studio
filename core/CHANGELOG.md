@@ -3,6 +3,13 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-11-20 — a boxed head that is cut on a large share of its calls just now is failing
+
+`latency_plan.cut_hot` (policy `head_failing.cut_share`, `cut_minutes`, `cut_min_calls`; defaults 0.25 of the calls over 30 minutes, 8 calls; 0 turns it off): the box's own cuts
+(`rig_box_cuts`, read by `stats_rows(cuts=)`) are still no failure of the share or timeout legs, but a head cut on more than a quarter of its last half hour of calls gets the failing
+mark, which the gateway holds out of the lane and a replan reads. Measured on one gateway: a boxed head went from 0 cuts an hour to 29 of about 70 calls in the hour, every 1-token
+probe on the lane took 51 s for two hours, and the lane read ok because each cut call was answered by the next link. Test: `tests/head-box-cut-share.py`.
+
 ## 2026-11-20 — a stall rule for a stream that never starts its answer: log-only
 
 `stream_stall.py` (pure: `decide`, `settings`) and `stream_deadline.py` record, per streamed call, whether a stall rule would have cut it (`stream_would_cut`,

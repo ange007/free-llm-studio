@@ -8,9 +8,11 @@ After=network.target
 Type=simple
 EnvironmentFile=-/etc/litellm/hooks.env
 # The generated bearer lives in a private file. hooks.env may name an operator-managed file.
-# Bind loopback by default; a deployment with an ingress publishes the path behind it.
+# Bind and port come from hooks.env (ASSESSMENT_HOST default 127.0.0.1, ASSESSMENT_PORT default 4100), read
+# by the tool itself; ASSESSMENT_ALLOW lists the IPs/CIDRs admitted besides loopback when the bind is wider.
+# A deployment with an ingress publishes the path behind it.
 ExecStartPre=/usr/local/bin/task-assessment-http --provision-token
-ExecStart=/usr/local/bin/task-assessment-http --host 127.0.0.1 --port 4100
+ExecStart=/usr/local/bin/task-assessment-http
 Restart=on-failure
 RestartSec=5
 Nice=10

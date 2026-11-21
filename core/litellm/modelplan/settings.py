@@ -7,6 +7,15 @@ the name reaches every caller (tests/test_modelplan_layers.py). Design: docs/res
 
 import os
 import re
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(_HERE, "lib"), os.path.join(os.path.dirname(_HERE), "lib"), os.path.dirname(_HERE),
+             "/usr/local/lib/free-llm"):
+    if _lib and os.path.isfile(os.path.join(_lib, "env.py")):
+        if _lib not in sys.path:
+            sys.path.append(_lib)
+        break
 
 import gateway_store
 import provider_map
@@ -349,6 +358,14 @@ HEAD_FAILING_TIMEOUT_MAX = 0.10
 # mark rests on what the head did lately, so a head that has answered in time since it was marked is let go within hours, not a day. One route is not judged by its calls on another lane: the same route
 # was cut on 2.6% of 266 code calls and 25.9% of 81 plan calls.
 HEAD_FAILING_TIMEOUT_HOURS = 6
+# ...and a boxed head that is cut at its box on too many of its calls just now is failing as well (policy `head_failing.cut_share`, `cut_minutes`, `cut_min_calls`; `cut_share` 0 turns
+# the leg off). The box is a trade the planner made on the day's evidence (TIMEBOX_MAX_CUT_SHARE over 24 h) and its own cuts feed neither the share nor the timeout leg above, so a
+# provider that starts hanging mid-day kept the head for as long as the day's tail stayed small: measured 2026-11-20 on one gateway, a boxed head went from 0 cuts an hour to 29 of
+# about 70 calls in the hour, every probe on the lane took 51 s (the box, then the next link), and the lane read ok. The short window is what makes it react: with CUT_MIN_CALLS calls
+# (its answers, its failures and its cuts) in the last CUT_MINUTES, a cut share over CUT_SHARE marks it, and it stays marked while the share is over it.
+HEAD_FAILING_CUT_SHARE = 0.25
+HEAD_FAILING_CUT_MINUTES = 30
+HEAD_FAILING_CUT_MIN_CALLS = 8
 # room-lanes-collapsed-to-one-deployment >>
 # Every room lane keeps a chain. Each rule the planner applies is reasonable alone (quality-first heads, twins
 # obey lane rules, no google mid-chain, request caps, a paused band) and together they left `code`, `review`

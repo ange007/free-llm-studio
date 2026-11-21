@@ -23,7 +23,7 @@ const freshState = () => join(root, `state${++stateN}`);
 const mkTree = (name) => { const t = join(root, name); mkdirSync(t); execFileSync("git", ["init", t], { stdio: "ignore" }); writeFileSync(join(t, "README.md"), "fixture"); return t; };
 const lane = (extra = {}) => ({ priceClass: "free", toolCall: true, contextTokens: 32000, outputTokens: 4096, ...extra });
 const baseConfig = (mode = "ask", extra = {}) => ({ ...DEFAULT_OPTIONS, policy: "balanced",
-  generation: { providerId: "gateway", lanes: { plan: "plan", code: "code", review: "review", paid: "paid" }, paidRoleLanes: { planner: "paid" }, escalation: { mode } },
+  generation: { providerId: "gateway", lanes: { plan: "plan", code: "code", review: "review", paid: "paid" }, paidRoleLanes: { planner: "paid" }, escalation: { mode }, researchers: { enabled: false } },
   ...extra });
 const snapshot = { schemaVersion: 1, gatewayOrigin: "fixture", generatedAt: new Date().toISOString(),
   lanes: { plan: lane(), code: lane(), review: lane(), paid: lane({ priceClass: "premium", band: "included" }) } };

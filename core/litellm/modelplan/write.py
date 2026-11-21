@@ -210,6 +210,84 @@ def write_plan_membership(content):
         print("Wrote %s (%d provider(s))" % (path, len(content.get("providers") or {})))
     except Exception as error:                                    # noqa: BLE001
         print("  [!] %s was not written: %s" % (path, str(error)[:120]))
+def _assemble_lane(alias, picked, entries, pol, before, fallbacks, models, ordered_tiers, deduped):
+    """One lane's rows: its head (or pin), its chain links and the fallback rows for each. Returns the running count of duplicate chain rows not written."""
+    # Before the chain is written: the primary's twin on another provider, if there is one, leads the
+    # fallbacks. Three lanes died on one 429 tonight while exactly such a twin sat unused in the config.
+    # The twin comes from what this run plans from - enabled services only, and never one whose
+    # purse is spent. From the whole catalogue it was a stepped-off subscription: measured
+    # 2026-09-23, four `-fb1` links and one standby on `https://opencode.ai/zen/go/v1` while
+    # `paid: opencode-go` was false and every call to it answered `Go usage limit exceeded`.
+    # 2026-10-01: a twin must obey the lane exclude_providers too - Cloudflare glm-5.3 sat beside NIM glm-5.3
+    # at the head of four room lanes, where its 10k neurons a day cannot carry one 70k-token call.
+    # ...and its request cap: groq qwen3.8-27b (7k cap) became the twin on  (70k requests).
+    _tier = (((_state.POLICY_CACHE or {}).get("tiers") or {}).get(alias) or {})
+    # The lane `lead` is in the owner's order and the rating's, and a twin or a pin would only reorder it.
+    is_lead = _marked.lead() is not None and alias == _settings.LEAD_LANE
+    # The queue's order is the owner's too: a twin on another provider would be put ahead of the scarce
+    # tail, or behind it, against the order the lane states.
+    if not is_lead and alias != _settings.LAST_CHANCE_LANE:
+        picked = _writer.twin_first(picked, {"planned": [m for m in models if _writer._twin_fits(m, _tier, alias)]})
+    pin = None if is_lead else _writer.pinned_head(alias, entries)
+    # A pin may reorder, and it
+    # may not put a last-chance provider into a lane that is not the queue.
+    if pin and alias != _settings.LAST_CHANCE_LANE and _marked.last_chance_violations(
+            {"model_list": [dict(pin, model_name=alias)]}, pol):
+        print("   pin %s refused: %s is a last-chance provider" % (alias, pin.get("model_name")))
+        pin = None
+    # The pin is refused here rather than inside `pinned_head`, because that function reads
+    # POLICY_CACHE - empty at import, filled later - and the guard silently never fired.
+    # A pin may reorder; it may not admit. Measured: `code` and `reasoning` are headed by a route
+    # whose own bench record says `tools_ok: false` and whose provider cap is a quarter of the lane's
+    # request size, because the pin was checked against a date and `agent_unfit` and nothing else.
+    if pin and not _writer.pin_admitted(alias, pin, models, dict(ordered_tiers).get(alias) or _tier, pol):
+        pin = None
+    if pin and _scoring.is_loop(alias, pol):
+        for pattern, reason in (pol.get("agent_unfit") or {}).items():
+            if str(pattern) in str(pin):
+                print("   pin %s -> %s refused: agent_unfit `%s` - %s"
+                      % (alias, pin, pattern, str(reason)[:70]))
+                pin = None
+                break
+    chain = []
+    if pin:
+        # The pinned model leads the tier and the calculated head becomes the first fallback — so that
+        # when the pin expires or the model is removed, its place is taken by the one that would have
+        # led the tier without any pin.
+        head = copy.deepcopy(pin)
+        head["model_name"] = alias
+        entries.append(head)
+        print("   %s is led by the pinned %s" % (alias, pin.get("model_name")))
+        rest = picked
+    else:
+        entries.append(_writer.box_head(_writer.as_entry(alias, picked[0]), alias, picked[0], pol))
+        rest = picked[1:]
+    # Each link keeps the name it had: a dropped link no longer renames the rows behind it, so it is a chain edit
+    # the running proxy applies itself, not a restart (gateway_store.link_names).
+    links = [_writer.as_entry(alias, m, link=True) for m in rest]
+    if not pin:                       # the rows a new room may start on carry its weight (`room_start`); a pinned lane is led by its pin alone
+        _writer.stamp_room_start(alias, [(entries[-1], picked[0])] + list(zip(links, rest)))
+    for entry, sub in zip(links, gateway_store.link_names(before, alias, links)):
+        entry["model_name"] = sub
+        entries.append(entry)
+        chain.append(sub)
+    if chain:
+        if chain_row_absent(fallbacks, alias, chain):
+            fallbacks.append({alias: chain})
+        else:
+            deduped += 1
+        # And every link gets the rest of the chain as its own fallbacks. A caller that names a link -
+        # a room pinned to `reasoning-fb1` by an older bridge, a workstation with a stale profile -
+        # otherwise sits on one deployment with nowhere to go: measured, an hour of "No deployments
+        # available for selected model" against a chain whose head was answering in four seconds.
+        for position, link in enumerate(chain):
+            tail = chain[position + 1:]
+            if tail:
+                if chain_row_absent(fallbacks, link, tail):
+                    fallbacks.append({link: tail})
+                else:
+                    deduped += 1
+    return deduped
 def assemble(run):
     """The config this run would write: the lock (held until the run ends, in `run.draft`), the rows of every planned lane, then everything that is pruned, standing by, capped, repaired or refused for a key. Returns None to go on, or an exit code."""
     args, only = run.args, run.only
@@ -260,93 +338,13 @@ def assemble(run):
     for alias, picked in plan.items():
         if not picked:
             continue
-        # Before the chain is written: the primary's twin on another provider, if there is one, leads the
-        # fallbacks. Three lanes died on one 429 tonight while exactly such a twin sat unused in the config.
-        # The twin comes from what this run plans from - enabled services only, and never one whose
-        # purse is spent. From the whole catalogue it was a stepped-off subscription: measured
-        # 2026-09-23, four `-fb1` links and one standby on `https://opencode.ai/zen/go/v1` while
-        # `paid: opencode-go` was false and every call to it answered `Go usage limit exceeded`.
-        # 2026-10-01: a twin must obey the lane exclude_providers too - Cloudflare glm-5.3 sat beside NIM glm-5.3
-        # at the head of four room lanes, where its 10k neurons a day cannot carry one 70k-token call.
-        # ...and its request cap: groq qwen3.8-27b (7k cap) became the twin on  (70k requests).
-        _tier = (((_state.POLICY_CACHE or {}).get("tiers") or {}).get(alias) or {})
-        # The lane `lead` is in the owner's order and the rating's, and a twin or a pin would only reorder it.
-        is_lead = _marked.lead() is not None and alias == _settings.LEAD_LANE
-        # The queue's order is the owner's too: a twin on another provider would be put ahead of the scarce
-        # tail, or behind it, against the order the lane states.
-        if not is_lead and alias != _settings.LAST_CHANCE_LANE:
-            picked = _writer.twin_first(picked, {"planned": [m for m in models if _writer._twin_fits(m, _tier, alias)]})
-        pin = None if is_lead else _writer.pinned_head(alias, entries)
-        # A pin may reorder, and it
-        # may not put a last-chance provider into a lane that is not the queue.
-        if pin and alias != _settings.LAST_CHANCE_LANE and _marked.last_chance_violations(
-                {"model_list": [dict(pin, model_name=alias)]}, pol):
-            print("   pin %s refused: %s is a last-chance provider" % (alias, pin.get("model_name")))
-            pin = None
-        # The pin is refused here rather than inside `pinned_head`, because that function reads
-        # POLICY_CACHE - empty at import, filled later - and the guard silently never fired.
-        # A pin may reorder; it may not admit. Measured: `code` and `reasoning` are headed by a route
-        # whose own bench record says `tools_ok: false` and whose provider cap is a quarter of the lane's
-        # request size, because the pin was checked against a date and `agent_unfit` and nothing else.
-        if pin and not _writer.pin_admitted(alias, pin, models, dict(ordered_tiers).get(alias) or _tier, pol):
-            pin = None
-        if pin and _scoring.is_loop(alias, pol):
-            for pattern, reason in (pol.get("agent_unfit") or {}).items():
-                if str(pattern) in str(pin):
-                    print("   pin %s -> %s refused: agent_unfit `%s` - %s"
-                          % (alias, pin, pattern, str(reason)[:70]))
-                    pin = None
-                    break
-        chain = []
-        if pin:
-            # The pinned model leads the tier and the calculated head becomes the first fallback — so that
-            # when the pin expires or the model is removed, its place is taken by the one that would have
-            # led the tier without any pin.
-            head = copy.deepcopy(pin)
-            head["model_name"] = alias
-            entries.append(head)
-            print("   %s is led by the pinned %s" % (alias, pin.get("model_name")))
-            rest = picked
-        else:
-            entries.append(_writer.box_head(_writer.as_entry(alias, picked[0]), alias, picked[0], pol))
-            rest = picked[1:]
-        # Each link keeps the name it had: a dropped link no longer renames the rows behind it, so it is a chain edit
-        # the running proxy applies itself, not a restart (gateway_store.link_names).
-        links = [_writer.as_entry(alias, m, link=True) for m in rest]
-        if not pin:                       # the rows a new room may start on carry its weight (`room_start`); a pinned lane is led by its pin alone
-            _writer.stamp_room_start(alias, [(entries[-1], picked[0])] + list(zip(links, rest)))
-        for entry, sub in zip(links, gateway_store.link_names(before, alias, links)):
-            entry["model_name"] = sub
-            entries.append(entry)
-            chain.append(sub)
-        if chain:
-            if chain_row_absent(fallbacks, alias, chain):
-                fallbacks.append({alias: chain})
-            else:
-                deduped += 1
-            # And every link gets the rest of the chain as its own fallbacks. A caller that names a link -
-            # a room pinned to `reasoning-fb1` by an older bridge, a workstation with a stale profile -
-            # otherwise sits on one deployment with nowhere to go: measured, an hour of "No deployments
-            # available for selected model" against a chain whose head was answering in four seconds.
-            for position, link in enumerate(chain):
-                tail = chain[position + 1:]
-                if tail:
-                    if chain_row_absent(fallbacks, link, tail):
-                        fallbacks.append({link: tail})
-                    else:
-                        deduped += 1
+        deduped = _assemble_lane(alias, picked, entries, pol, before, fallbacks, models, ordered_tiers, deduped)
     # A planner that planned nothing must not write. On a host with no measurements every tier reports
     # "0 models pass the conditions", and writing that emptied a working config: every request answered
     # `Invalid model`. If nothing was planned for any alias, the existing config is better than ours.
     planned = [alias for alias, picked in plan.items()
                if picked and (alias != _settings.LAST_CHANCE_LANE or _settings.LAST_CHANCE_LANE in only)]
-    # One warn notice per run that
-    # left a lane alone, on the write path only (a bare --apply is a preview and stays quiet).
-    if _state.NO_FREE_LANES and args.write:
-        _stores.notify_warn("model-plan: no free model for lane %s: check the catalogue/probe. %s left as %s "
-                    "was, and nothing was moved onto a paid provider."
-                    % (", ".join(sorted(_state.NO_FREE_LANES)), "It was" if len(_state.NO_FREE_LANES) == 1 else "They were",
-                       "it" if len(_state.NO_FREE_LANES) == 1 else "they"), "no-free-model")
+    _warn_no_free_lanes(args)
     if not planned:
         print("Nothing was planned for any tier: no ratings, no measurements, or every candidate is denied.")
         print("The config is left exactly as it was. `model-bootstrap` writes a starter one from what the")
@@ -354,6 +352,41 @@ def assemble(run):
         return 1
 
     cfg["model_list"] = entries
+    _stamp_rows(cfg, models, pol, lp, latency_before)
+    _drop_denied(cfg, fallbacks, pol)
+
+    _drop_paused(cfg, fallbacks, on_pause)
+
+    _state.STEPPED_OFF_WRITE.clear()
+    stash = _writer.step_off_routes(cfg, fallbacks, _writer.stepped_off(pol, enabled), ours, pol)
+    if stash is not None:
+        _state.STEPPED_OFF_WRITE["stash"] = stash
+
+    cfg.setdefault("router_settings", {})["fallbacks"] = fallbacks
+    if deduped:
+        print("   %d duplicate chain row(s) not written - an equivalent row for that head was "
+              "already there" % deduped)
+
+    # Before the rates, because a standby is a deployment that competes for the allowance too.
+    standbys = _writer.add_standbys(cfg, plan)
+    if standbys:
+        print("   %d lane(s) given a standby inside the group: %s" % (len(standbys), ", ".join(standbys)))
+
+    _settle_rates(cfg, pol, plan)
+
+    _finish_plan(cfg)
+    run.draft.cfg, run.draft.before, run.draft.lock = cfg, before, lock
+def _warn_no_free_lanes(args):
+    """Say once that a lane was left alone because no free model fits it."""
+    # One warn notice per run that
+    # left a lane alone, on the write path only (a bare --apply is a preview and stays quiet).
+    if _state.NO_FREE_LANES and args.write:
+        _stores.notify_warn("model-plan: no free model for lane %s: check the catalogue/probe. %s left as %s "
+                    "was, and nothing was moved onto a paid provider."
+                    % (", ".join(sorted(_state.NO_FREE_LANES)), "It was" if len(_state.NO_FREE_LANES) == 1 else "They were",
+                       "it" if len(_state.NO_FREE_LANES) == 1 else "they"), "no-free-model")
+def _stamp_rows(cfg, models, pol, lp, latency_before):
+    """Stamp the price class on rows nobody generated and carry the latency marks of the previous rows."""
     # Every row says what a call on it may cost: the generated ones were stamped by `as_entry`, the rest (hand-written aliases, a pin's copy) by the same rule here.
     unstamped = _writer.stamp_price_class(cfg, models, pol)
     if unstamped:
@@ -364,6 +397,8 @@ def assemble(run):
         carried = lp.restore(cfg, latency_before)
         if carried:
             print("   latency: %d row(s) carry the timeout and slow mark of their previous version" % carried)
+def _drop_denied(cfg, fallbacks, pol):
+    """Remove the deployments of a denied model, and what the chains name that is gone."""
     # A paused basket keeps no deployments: `enabled` decides what is *planned*, and an entry left in
     # `model_list` is still reachable by an alias or by a chain position that predates the pause. Measured:
     # ten hours after openrouter was paused, its entries took 926 attempts and 0 successes.
@@ -422,7 +457,8 @@ def assemble(run):
             for entry in fallbacks:
                 for alias, chain in list(entry.items()):
                     entry[alias] = [name for name in chain if name in names]
-
+def _drop_paused(cfg, fallbacks, on_pause):
+    """Remove the deployments of a paused basket, and what the chains name that is gone."""
     if on_pause:
         keep, dropped = [], []
         for item in cfg.get("model_list") or []:
@@ -443,22 +479,8 @@ def assemble(run):
             for entry in fallbacks:
                 for alias, chain in list(entry.items()):
                     entry[alias] = [name for name in chain if name in names]
-
-    _state.STEPPED_OFF_WRITE.clear()
-    stash = _writer.step_off_routes(cfg, fallbacks, _writer.stepped_off(pol, enabled), ours, pol)
-    if stash is not None:
-        _state.STEPPED_OFF_WRITE["stash"] = stash
-
-    cfg.setdefault("router_settings", {})["fallbacks"] = fallbacks
-    if deduped:
-        print("   %d duplicate chain row(s) not written - an equivalent row for that head was "
-              "already there" % deduped)
-
-    # Before the rates, because a standby is a deployment that competes for the allowance too.
-    standbys = _writer.add_standbys(cfg, plan)
-    if standbys:
-        print("   %d lane(s) given a standby inside the group: %s" % (len(standbys), ", ".join(standbys)))
-
+def _settle_rates(cfg, pol, plan):
+    """The allowance rates and caps on the final list of deployments, then the stale links and the client aliases."""
     # Last, because it needs the final list: the pauses and the denies have already removed what they
     # remove, and a deployment that is gone is not competing for the allowance.
     _limits.share_account_rates(cfg, pol, plan)
@@ -489,7 +511,8 @@ def assemble(run):
     walks = _writer.alias_fallbacks(cfg)
     if walks:
         print("   %d client alias(es) given their lane's fallback chain: %s" % (len(walks), ", ".join(walks[:8]) + (" …" if len(walks) > 8 else "")))
-
+def _finish_plan(cfg):
+    """The last passes over the finished config: the local endpoints, the provider model rows, the hook callbacks, the proxy's general settings, the key check and the chain rows that name nothing."""
     # The one door the file has: whatever route a deployment took into `cfg`, it does not leave here
     # with a key nobody has.
     # Before the key gate, and for the same reason it exists: this is the last point that sees every
@@ -527,7 +550,6 @@ def assemble(run):
         print("   %d chain row(s) dropped for naming a deployment that is not in this config" % lost)
     if collapsed:
         print("   %d duplicate chain row(s) collapsed" % collapsed)
-    run.draft.cfg, run.draft.before, run.draft.lock = cfg, before, lock
 def commit(run):
     """The guards that refuse a write, the proposal file, and with `--write` the config itself, the answer-seen and plan-membership documents and the reload. Returns the exit code."""
     import yaml

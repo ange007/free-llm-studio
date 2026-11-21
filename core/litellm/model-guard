@@ -70,6 +70,10 @@ _install_user_agent()
 # imports as well. Two tools published opposite verdicts about the same model on 2026-09-09 because each
 # kept its own copy of all three.
 sys.path.insert(0, "/usr/local/lib/free-llm")
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):   # the gateway's modules sit beside a checkout's tools, in /etc/litellm on a host
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
 import tool_probe                                                # noqa: E402
 import provider_map                                              # noqa: E402  (tool_probe has put it on sys.path)
 import gateway_store                                            # noqa: E402  (the only writer of config.yaml and providers.yaml)

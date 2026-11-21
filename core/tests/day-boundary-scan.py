@@ -23,12 +23,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
-OWNER = "litellm/day_window.py"
+OWNER = ("litellm/day_window.py", "litellm/day_calendar.py")      # the registry half and the zone arithmetic it is built on
 
 # file -> {construct: (count, why it stays)}. A date label is not a boundary: these are dated notes, cadences and ages in whole days, where the
 # date is a label written once and read back as a label, and no allowance renews on it.
 ALLOWED = {
-    "lib/tool_probe.py": {"day-step": (1, "a retry backoff counted in whole days from the date a probe last refused: a label plus N, read back as a label")},
+    "litellm/tool_probe.py": {"day-step": (1, "a retry backoff counted in whole days from the date a probe last refused: a label plus N, read back as a label")},
     "litellm/measured_rating.py": {"today": (1, "the age in whole days of a stored verdict date, against a retry window of days: a cadence, no allowance renews on it")},
     "litellm/model-context-bench": {"today": (2, "the age in whole days of a stored verdict date, and the same date handed to the candidate filter: a cadence")},
     "litellm/model-daily-cap": {"day-step": (10, "dates of the policy's own bookkeeping: a deny's probation, its re-check horizon, the evidence days a lift looks back over - "
@@ -116,7 +116,7 @@ def hits_of(tree):
 def scan():
     counts, lines = {}, {}
     for rel, path in python_files():
-        if rel == OWNER:
+        if rel in OWNER:
             continue
         try:
             with open(path, encoding="utf-8", errors="replace") as handle:

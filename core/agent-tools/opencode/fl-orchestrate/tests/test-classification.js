@@ -26,7 +26,7 @@ const mkTree = () => {
 };
 const lane = () => ({ priceClass: "free", toolCall: true, contextTokens: 32000, outputTokens: 4096 });
 const snapshot = { schemaVersion: 1, gatewayOrigin: "fixture", generatedAt: new Date().toISOString(), lanes: { plan: lane(), code: lane(), review: lane() } };
-const config = (extra = {}) => ({ schemaVersion: 1, enabled: true, generation: { providerId: "gateway", lanes: { plan: "plan", code: "code", review: "review" } }, ...extra });
+const config = (extra = {}) => ({ schemaVersion: 1, enabled: true, generation: { providerId: "gateway", lanes: { plan: "plan", code: "code", review: "review" }, researchers: { enabled: false } }, ...extra });
 
 const QUESTIONS = [
   { question: "What kind of task is this?", header: "Task kind", blocking: true, options: [{ label: "research", description: "read and report" }, { label: "change", description: "modify code" }], recommended: "research" },
@@ -151,7 +151,7 @@ try {
     assert.equal(m.calls.length, 2, "the door is asked once more");
     assert.deepEqual(m.calls[1].context.classification, { kind: "research", writes: false, difficulty: "heavy" });
     assert.equal(second.metadata.state, "done", second.output);
-    assert.equal(m.created.length, 1, "after the answers the real plan runs");
+    assert.ok(m.created.length >= 1 && m.created[0].title.endsWith(" s1"), "after the answers the real plan runs (its first child is stage s1, not the await-classification placeholder; a heavy planner also gets a critic)");
     assert.match(second.output, /classified by user/);
     assert.equal(m.run().mode, "read");
   }

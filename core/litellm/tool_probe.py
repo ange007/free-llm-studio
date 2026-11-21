@@ -26,16 +26,12 @@ import io
 import json
 import os
 import re
-import sys
 import time
 import urllib.error
 import urllib.request
 
-for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
-    if os.path.isfile(os.path.join(_base, "provider_map.py")):
-        sys.path.insert(0, _base)
-        break
-import provider_map                                                # noqa: E402
+import provider_map                                                # (beside this module; it puts lib/ on the path)
+import env                                                         # noqa: E402  (lib/: the one reader of `.env`)
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
 import day_window                                                  # noqa: E402  (the day a provider counts its allowance in: its registry `adapter.day_zone`)
 
@@ -239,24 +235,6 @@ def agent_tiers():
     """The alias prefixes for which the hook raises the output floor. See AGENT_TIERS in strip_thinking.py."""
     value = _hook_constant("AGENT_TIERS", ())
     return tuple(value) if isinstance(value, (list, tuple)) else ()
-
-
-def env_value(name):
-    if not name:
-        return ""
-    if os.environ.get(name):
-        return os.environ[name]
-    try:
-        for line in io.open(ENV, encoding="utf-8"):
-            if line.startswith(name + "="):
-                return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return ""
-
-
-def master_key():
-    return env_value("LITELLM_MASTER_KEY")
 
 
 def _scalar(text):
@@ -470,7 +448,7 @@ def proxy_attempt(address, model_label=None, forced=False, system=SYSTEM_NUDGE, 
     `plan-paid-fb2` and was answered by ollama/qwen3:4b. A lane probe (`model-guard`) leaves it False,
     because a room's request does fall back and that is the path it is proving.
     """
-    token = token or master_key()
+    token = token or env.master_key(path=ENV)
     if not token:
         return None, "no gateway key", ""
     messages = []
@@ -561,7 +539,7 @@ def direct_attempt(url, keyvar, model, forced=False, system=SYSTEM_NUDGE, filler
     headers = {"Content-Type": "application/json", "User-Agent": "context-bench/1.0"}
     headers.update(provider_map.serving_headers(url))      # what this endpoint requires: a direct call is refused without it
     if keyvar:
-        api_key = env_value(keyvar)
+        api_key = env.env_value(keyvar, ENV)
         if not api_key:
             return None, "no key"
         headers["Authorization"] = "Bearer " + api_key
@@ -596,7 +574,7 @@ def _google_direct(model, forced=False, system=None, timeout=90, provider=None):
     correct functionCall, so measuring the compatible one recorded "cannot call tools" about a route
     nobody uses.
     """
-    api_key = env_value("GEMINI_API_KEY")
+    api_key = env.env_value("GEMINI_API_KEY", ENV)
     if not api_key:
         return None, "no key"
     url = ("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"

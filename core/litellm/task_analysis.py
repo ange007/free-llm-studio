@@ -880,88 +880,47 @@ def heuristic_analysis(request):
             signals.append(name)
 
     # --- what the task is
-    type_hits = _type_hits(typed)
-    testing = bool(context.get("tests_available") is True and _present(None, typed, TEST_WORDS)) \
-        or "testing" in type_hits
-    if security_words_present(task):
-        security = True
-        add("security_words")
-
-    if len(type_hits) >= 3:
-        # the typical words of `mixed` count in the title and the first paragraph only (E-16): the
-        # acceptance, the `Out of scope` section and the notes of a one-subject brief name every type
-        head_hits = _type_hits(_TEST_FILE_RE.sub(" ", mixed_head(request["task"]).lower()))
-        if len(head_hits) < 3:
-            type_hits = head_hits or type_hits
-    if len(type_hits) >= 3:
-        task_type = "mixed"
-        add("multiple_task_types", ", ".join(sorted(set(type_hits))))
-    elif type_hits:
-        # most hits first; on a tie the fixed TYPE_PRIORITY decides, never set or hash order (E-7)
-        task_type = min(set(type_hits), key=lambda t: (-type_hits.count(t), TYPE_PRIORITY.index(t)))
-    elif testing:
-        task_type = "testing"
-    else:
-        task_type = "coding"
-    add("task_type:%s" % task_type)
+    task_type, testing, security = _task_type_reading(request, task, typed, context, security, add)
 
     # --- complexity: logical depth, from the kind of thinking the task is, not its size
-    complexity = 1
-    if task_type in ("architecture",):
-        complexity = 4
-        add("architecture_depth")
-    if task_type in ("research", "planning"):
-        complexity = max(complexity, 3)
-        add("open_ended")
-    if _present(None, task, ("integrate", "integration", "interact", "interaction", "coordinate", "distributed",
-                             "concurrent", "concurrency", "asynchronous", "state machine", "protocol",
-                             "consensus", "scaling", "scalable", "scalability")):
-        complexity += 1
-        add("interaction_depth")
-    if task_type == "mixed":
-        complexity += 1
-        add("mixed_scope_depth")
-    if _present(None, task, ("optimize", "optimization", "performance", "memory", "latency")) and \
-            not _present(None, task, ("simple", "quick", "small", "minor")):
-        complexity += 1
-        add("performance_reasoning")
-    size_files = context["affected_files"] if context.get("affected_files") is not None else len(text_files)
-    if _present(None, task, MULTI_FILE_WORDS):
-        size_files = 0      # a mechanical bulk change is one repeated step: its file count is not depth
-    size, size_reasons = size_points(request["task"], task, size_files)
-    if size:
-        complexity += size
-        add("size_in_complexity", ", ".join(size_reasons))
-    complexity = min(5, complexity)
+    complexity = _complexity_reading(task, task_type, context, text_files, request, add)
 
     # --- risk: the cost of a mistake, from what the mistake would touch
-    risk = 1
-    # a research or spike brief that only reads about a migration does not touch data (E-12)
-    implementing = has_implementation_verb(task)
-    read_only_migration = (task_type == "research" or _present(None, task, SPIKE_WORDS)) and not implementing
-    if security:
-        risk = max(risk, 4)
-        add("security_risk")
-    if context.get("production_critical") is True:
-        risk = max(risk, 4)
-        add("production_critical")
-    elif _present(None, task, PRODUCTION_WORDS if not read_only_migration else
-                  tuple(w for w in PRODUCTION_WORDS if w != "migration")):
-        risk = max(risk, 3)
-        add("production_words")
-    if _present(None, task, ("delete", "drop table") if read_only_migration
-                else ("delete", "drop table", "migrate", "migration")):
-        risk = max(risk, 3)
-        add("destructive")
-    if _present(None, task, ("payment", "billing", "money", "invoice", "payroll", "refund")):
-        risk = max(risk, 4)
-        add("money_flow")
-    if _present(None, task, CONSTRAINT_WORDS) and risk >= 3:
-        risk = min(5, risk + 1)
-        add("hard_constraints")
-    risk = min(5, max(1, risk))
+    risk = _risk_reading(task, task_type, context, security, add)
 
     # --- scope: the spread of the change, from the change itself
+    scope = _scope_reading(context, text_files, task, task_type, add)
+
+    # --- uncertainty: how much is unknown
+    uncertainty = _uncertainty_reading(request, task, context, task_type, add)
+
+    # --- verifiability: how objectively the result can be checked (5 = trivially checkable)
+    verifiability = _verifiability_reading(testing, context, task, task_type, add)
+
+    # --- confidence in this reading, not a calibrated probability: what the signals agree on
+    #     (several independent signals), vs what is guessed (a short task, no metadata, ambiguity).
+    confidence = _confidence_reading(context, signals, uncertainty, task)
+
+    if has_implementation_verb(task):
+        signals.append("implementation_verb")       # after the confidence: it is not evidence of a type
+
+    limitations = _limitations(context, signals, task)
+
+    return {
+        "task_type": task_type,
+        "complexity": complexity,
+        "risk": risk,
+        "scope": scope,
+        "uncertainty": uncertainty,
+        "verifiability": verifiability,
+        "confidence": confidence,
+        "signals": signals,
+        "limitations": limitations,
+    }
+
+
+def _scope_reading(context, text_files, task, task_type, add):
+    """The spread of the change, from the change itself."""
     scope = 1
     files = context.get("affected_files")
     lines = context.get("changed_lines")
@@ -1000,8 +959,11 @@ def heuristic_analysis(request):
         scope = max(scope, 4)
         add("system_wide_by_type")
     scope = min(5, max(1, scope))
+    return scope
 
-    # --- uncertainty: how much is unknown
+
+def _uncertainty_reading(request, task, context, task_type, add):
+    """How much is unknown."""
     uncertainty = 1
     if _present(None, task, AMBIGUOUS_WORDS):
         uncertainty += 1
@@ -1033,8 +995,11 @@ def heuristic_analysis(request):
         uncertainty = max(uncertainty, 3)
         add("open_question")
     uncertainty = min(5, uncertainty)
+    return uncertainty
 
-    # --- verifiability: how objectively the result can be checked (5 = trivially checkable)
+
+def _verifiability_reading(testing, context, task, task_type, add):
+    """How objectively the result can be checked (5 = trivially checkable)."""
     verifiability = 3
     if testing or context.get("tests_available") is True:
         verifiability = 5
@@ -1057,9 +1022,11 @@ def heuristic_analysis(request):
         verifiability = min(verifiability, 3)
         add("no_tests_confirmed")
     verifiability = max(1, min(5, verifiability))
+    return verifiability
 
-    # --- confidence in this reading, not a calibrated probability: what the signals agree on
-    #     (several independent signals), vs what is guessed (a short task, no metadata, ambiguity).
+
+def _confidence_reading(context, signals, uncertainty, task):
+    """Confidence in this reading: what the signals agree on, against what is guessed."""
     confidence = 0.6
     if len(signals) >= 5:
         confidence += 0.1
@@ -1074,10 +1041,11 @@ def heuristic_analysis(request):
     if "non_english_text" in signals:
         confidence -= 0.15      # the word lists do not read this language
     confidence = round(max(0.2, min(0.95, confidence)), 2)
+    return confidence
 
-    if has_implementation_verb(task):
-        signals.append("implementation_verb")       # after the confidence: it is not evidence of a type
 
+def _limitations(context, signals, task):
+    """What the reading cannot claim."""
     limitations = []
     if not context:
         limitations.append("no structured context was provided; scope is read from the words")
@@ -1088,18 +1056,98 @@ def heuristic_analysis(request):
     if _present(None, task, AMBIGUOUS_WORDS) or _present(None, task, UNCLEAR_QUESTION):
         limitations.append("the request is under-specified; the scores are a reading, not a measurement")
     limitations.append("heuristic signals, not a measurement on the codebase")
+    return limitations
 
-    return {
-        "task_type": task_type,
-        "complexity": complexity,
-        "risk": risk,
-        "scope": scope,
-        "uncertainty": uncertainty,
-        "verifiability": verifiability,
-        "confidence": confidence,
-        "signals": signals,
-        "limitations": limitations,
-    }
+
+def _task_type_reading(request, task, typed, context, security, add):
+    """What the task is: its type, whether it is a testing task, whether its words are security words."""
+    type_hits = _type_hits(typed)
+    testing = bool(context.get("tests_available") is True and _present(None, typed, TEST_WORDS)) \
+        or "testing" in type_hits
+    if security_words_present(task):
+        security = True
+        add("security_words")
+
+    if len(type_hits) >= 3:
+        # the typical words of `mixed` count in the title and the first paragraph only (E-16): the
+        # acceptance, the `Out of scope` section and the notes of a one-subject brief name every type
+        head_hits = _type_hits(_TEST_FILE_RE.sub(" ", mixed_head(request["task"]).lower()))
+        if len(head_hits) < 3:
+            type_hits = head_hits or type_hits
+    if len(type_hits) >= 3:
+        task_type = "mixed"
+        add("multiple_task_types", ", ".join(sorted(set(type_hits))))
+    elif type_hits:
+        # most hits first; on a tie the fixed TYPE_PRIORITY decides, never set or hash order (E-7)
+        task_type = min(set(type_hits), key=lambda t: (-type_hits.count(t), TYPE_PRIORITY.index(t)))
+    elif testing:
+        task_type = "testing"
+    else:
+        task_type = "coding"
+    add("task_type:%s" % task_type)
+    return task_type, testing, security
+
+
+def _complexity_reading(task, task_type, context, text_files, request, add):
+    """Logical depth, from the kind of thinking the task is, not its size."""
+    complexity = 1
+    if task_type in ("architecture",):
+        complexity = 4
+        add("architecture_depth")
+    if task_type in ("research", "planning"):
+        complexity = max(complexity, 3)
+        add("open_ended")
+    if _present(None, task, ("integrate", "integration", "interact", "interaction", "coordinate", "distributed",
+                             "concurrent", "concurrency", "asynchronous", "state machine", "protocol",
+                             "consensus", "scaling", "scalable", "scalability")):
+        complexity += 1
+        add("interaction_depth")
+    if task_type == "mixed":
+        complexity += 1
+        add("mixed_scope_depth")
+    if _present(None, task, ("optimize", "optimization", "performance", "memory", "latency")) and \
+            not _present(None, task, ("simple", "quick", "small", "minor")):
+        complexity += 1
+        add("performance_reasoning")
+    size_files = context["affected_files"] if context.get("affected_files") is not None else len(text_files)
+    if _present(None, task, MULTI_FILE_WORDS):
+        size_files = 0      # a mechanical bulk change is one repeated step: its file count is not depth
+    size, size_reasons = size_points(request["task"], task, size_files)
+    if size:
+        complexity += size
+        add("size_in_complexity", ", ".join(size_reasons))
+    complexity = min(5, complexity)
+    return complexity
+
+
+def _risk_reading(task, task_type, context, security, add):
+    """The cost of a mistake, from what the mistake would touch."""
+    risk = 1
+    # a research or spike brief that only reads about a migration does not touch data (E-12)
+    implementing = has_implementation_verb(task)
+    read_only_migration = (task_type == "research" or _present(None, task, SPIKE_WORDS)) and not implementing
+    if security:
+        risk = max(risk, 4)
+        add("security_risk")
+    if context.get("production_critical") is True:
+        risk = max(risk, 4)
+        add("production_critical")
+    elif _present(None, task, PRODUCTION_WORDS if not read_only_migration else
+                  tuple(w for w in PRODUCTION_WORDS if w != "migration")):
+        risk = max(risk, 3)
+        add("production_words")
+    if _present(None, task, ("delete", "drop table") if read_only_migration
+                else ("delete", "drop table", "migrate", "migration")):
+        risk = max(risk, 3)
+        add("destructive")
+    if _present(None, task, ("payment", "billing", "money", "invoice", "payroll", "refund")):
+        risk = max(risk, 4)
+        add("money_flow")
+    if _present(None, task, CONSTRAINT_WORDS) and risk >= 3:
+        risk = min(5, risk + 1)
+        add("hard_constraints")
+    risk = min(5, max(1, risk))
+    return risk
 
 
 # ===================================================================== llm mode

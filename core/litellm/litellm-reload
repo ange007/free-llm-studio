@@ -410,38 +410,6 @@ LANES = tuple(w for w in os.environ.get(
     "RELOAD_LANES", "code:review:reasoning:plan:fast:bulk").split(":") if w)
 
 
-def master_key():
-    """The proxy's master key, or "" - needed to ask `/v1/models` what the router actually serves.
-
-    `general_settings.master_key` in the config is an `os.environ/LITELLM_MASTER_KEY` reference rather
-    than a literal, so the value comes from `/etc/litellm/.env` - the same file `model-autoroute` and
-    `model-widen` already read. Returning "" leaves the caller's conservative behaviour intact: an
-    unknown router state must not be the thing that forces a restart.
-    """
-    try:
-        with io.open(CONFIG, encoding="utf-8") as fh:
-            ref = str(((yaml.safe_load(fh) or {}).get("general_settings") or {}).get("master_key") or "")
-    except Exception:                                              # noqa: BLE001
-        return ""
-    if not ref:
-        return ""
-    if not ref.startswith("os.environ/"):
-        return ref                                                 # already a literal
-    name = ref.split("/", 1)[1].strip()
-    got = os.environ.get(name)
-    if got:
-        return got
-    try:
-        with io.open("/etc/litellm/.env", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.strip()
-                if line.startswith(name + "="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except Exception:                                              # noqa: BLE001
-        return ""
-    return ""
-
-
 def lanes_missing_from_router():
     """Lanes the config file names but the *running* proxy does not serve. Empty when all is well.
 
@@ -469,7 +437,7 @@ def lanes_missing_from_router():
     # `a room is working - deferring` on every call while no room could possibly be working.
     try:
         request = urllib.request.Request("http://127.0.0.1:4000/v1/models")
-        token = master_key()
+        token = env.master_key(CONFIG, ENV)
         if token:
             request.add_header("Authorization", "Bearer " + token)
         with urllib.request.urlopen(request, timeout=10) as answer:
@@ -492,7 +460,7 @@ def names_served():
     """What the running proxy lists on `/v1/models`, or None when it cannot be asked (unknown is not drift)."""
     try:
         request = urllib.request.Request("http://127.0.0.1:4000/v1/models")
-        token = master_key()
+        token = env.master_key(CONFIG, ENV)
         if token:
             request.add_header("Authorization", "Bearer " + token)
         with urllib.request.urlopen(request, timeout=10) as answer:
@@ -528,7 +496,7 @@ def api(method, path, body=None, timeout=30):
     data = None if body is None else json.dumps(body, default=str).encode("utf-8")
     request = urllib.request.Request("http://127.0.0.1:4000" + path, data=data, method=method)
     request.add_header("Content-Type", "application/json")
-    token = master_key()
+    token = env.master_key(CONFIG, ENV)
     if token:
         request.add_header("Authorization", "Bearer " + token)
     try:
@@ -906,7 +874,7 @@ def requests_in_flight():
     """
     try:
         request = urllib.request.Request("http://127.0.0.1:4000/health/backlog")
-        token = master_key()
+        token = env.master_key(CONFIG, ENV)
         if token:
             request.add_header("Authorization", "Bearer " + token)
         with urllib.request.urlopen(request, timeout=10) as answer:
@@ -1040,27 +1008,10 @@ def publish_registry():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--why", default="", help="what changed, carried into the journal and the chat")
-    parser.add_argument("--now", action="store_true", help="skip the debounce (the timer uses this)")
-    parser.add_argument("--force", action="store_true", help="restart even if nothing changed")
-    parser.add_argument("--urgent", action="store_true",
-                        help="the change replaces a dead head: never wait for a restart that happens anyway, skip the gap")
-    parser.add_argument("--recheck", action="store_true",
-                        help="the recheck timer's call: look at a held lazy change (and apply it when it is due); does "
-                             "nothing, silently, when none is held")
-    parser.add_argument("--status", action="store_true", help="print what is known and change nothing")
-    parser.add_argument("--publish", action="store_true",
-                        help="copy config.yaml to config.running.yaml (the unit's ExecStartPre: the proxy is stopped)")
-    args = parser.parse_args()
+    args = _parse_args()
 
     if args.publish:
-        # No lock, no state: systemd runs this between the stop and the start of every restart, whoever asked for
-        # it (this tool, rig-update, Restart=always), so whatever starts reads what config.yaml says now.
-        gateway_store.note_restart()
-        copied = gateway_store.publish(CONFIG, force=True)
-        record_started()                # what the proxy loads from its file now (the copy, or the previous one if this failed)
-        return 0 if copied else 1
+        return _publish_for_start()
 
     if not args.status:
         publish_registry()
@@ -1077,56 +1028,20 @@ def main():
     state = load()
     start_record(state)                # what the proxy started with, whoever started it (`--publish`)
     if args.recheck and not state.get("lazy_since") and not state.get("budget_since"):
-        if state.get("live"):          # live rows a later write dropped: out of the proxy, quietly; the rest at the file's rpm/tpm
-            sync_live(state, "lazy-recheck")
-            sync_live_rates(state, "lazy-recheck")
-            save(state)
-        return 0                       # the timer's call: nothing is held, so nothing to look at (and nothing to log)
+        return _recheck_idle(state)
     if args.recheck:
         args.why = args.why or "lazy-recheck"
     parts = digest_parts()
     current = _sha(parts)
     rows, not_held = config_rows(CONFIG), rows_not_held(state)
     if args.status:
-        last = state.get("restarted_at") or 0
-        print("applied hash : %s" % (state.get("hash") or "none")[:16])
-        print("current hash : %s%s" % (current[:16], "" if current == state.get("hash") else "   (%s)" % changed_parts(state, parts)))
-        print("rows         : %d, %d not held by the running proxy" % (len(rows), len(not_held)))
-        print("last restart : %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last))
-                                     if last else "unknown"))
-        print("lazy rows    : %s" % ("held since %s" % time.strftime("%H:%M:%S", time.localtime(state["lazy_since"]))
-                                      if state.get("lazy_since") else "nothing waiting"))
-        print("pending      : %s" % ", ".join(state.get("pending") or []) or "nothing")
-        print("live rows    : %d in the proxy's database (%s)" % (len(state.get("live") or []),
-                                                              "applied live" if LIVE_APPLY else "RELOAD_LIVE_APPLY=0"))
-        print("restarts 24h : %d of a budget of %d%s" % (len(recent_starts()), DAILY_RESTARTS, (
-            ", a change held since %s" % time.strftime("%H:%M:%S", time.localtime(state["budget_since"]))
-            if state.get("budget_since") else "")))
-        return 0
+        return _print_status(state, current, rows, not_held, parts)
 
-    unchanged = current == state.get("hash") and not not_held
-    drifted = unserved_names(state) if unchanged else []
-    if drifted:
-        # The file matches what this tool last applied, but the running proxy does not serve all of it.
-        unchanged = False
-        args.force = True
-        say("the running proxy does not serve %s that config.yaml names - the file is not 'unchanged' "
-            "for it, restarting" % ", ".join(drifted[:12]), args.why)
-    for stale in ("soft_hash", "soft_since"):           # the rpm/tpm drift record of DIGEST_VERSION 3: the drift goes in live now
-        state.pop(stale, None)
+    unchanged = _settle_unchanged(state, args, current, not_held)
     if unchanged and not args.force:
         # A chain edit or a removed row is the running proxy's to apply (its 30 s reconcile), and a row's timeout/rpm/tpm the
         # callbacks' (live_timeout.py): make sure its copy has it.
-        gateway_store.publish(CONFIG)
-        say("nothing that needs a restart changed - no restart; the running proxy applies chain edits, removed rows and the "
-            "rows' timeout/rpm/tpm itself within 30 s (%s)" % (args.why or "no reason given"), args.why)
-        # Nothing to apply means nothing is pending either; otherwise the next real change would carry a
-        # stranger's reason into the chat.
-        state["pending"], state["pending_since"], state["lazy_since"], state["budget_since"] = [], 0, 0, 0
-        sync_live(state, args.why)      # a live row this write dropped: the copy no longer names it, the database still does
-        sync_live_rates(state, args.why)    # ... and the ones it keeps at the file's rpm/tpm (the callbacks cannot reach a database row)
-        save(state)
-        return 0
+        return _unchanged(state, args)
 
     # Only rows differ from what the proxy holds (the hard hash is the one it was started with): they go in through its model API.
     # Urgent or --now changes too - a dead head replaced live is replaced at once - but not --force, which asks for the restart.
@@ -1139,40 +1054,87 @@ def main():
     # them out). --urgent, --now (a guard settling a repair) and --force assert the restart is wanted now, and so is the
     # callback a deferred restart scheduled (it runs with --now).
     if not_held and current == state.get("hash") and not (args.urgent or args.now or args.force):
-        lazy, urgent = lazy_rows(set(not_held))
-        held_lazy = time.time() - float(state.get("lazy_since") or time.time())
-        if lazy and not urgent:
-            if held_lazy >= LAZY_MAX or (held_lazy >= LAZY_HOLD and quiet_for(LAZY_QUIET)):
-                args.why = ("%s; " % args.why if args.why else "") + "held %ds" % held_lazy
-            else:
-                gateway_store.publish(CONFIG)           # the removals and chain edits go live now, the additions wait
-                state["lazy_since"] = state.get("lazy_since") or time.time()
-                save(state)
-                if not args.recheck:                    # the timer looks every 5 min: it says something only when it acts
-                    say("only rows the running proxy can do without changed (%s) - no restart; they ride the next one, "
-                        "or go in alone after %ds quiet for %ds (held %ds, at most %ds) (%s)"
-                        % (", ".join(lazy)[:120], LAZY_HOLD, LAZY_QUIET, held_lazy, LAZY_MAX,
-                           args.why or "no reason given"), args.why)
-                return 0
+        code = _lazy_gate(state, args, not_held)
+        if code is not None:
+            return code
     since = time.time() - float(state.get("restarted_at") or 0)
     reasons = [r for r in (state.get("pending") or []) if r]
     if args.why:
         reasons.append(args.why)
     if not args.now and not args.urgent and since < MIN_GAP:
-        state["pending"] = reasons[-8:]
-        state["pending_since"] = state.get("pending_since") or time.time()
-        save(state)
-        wait = int(MIN_GAP - since) + 5
-        if schedule(wait, reasons, force=args.force):
-            say("coalesced: a restart is already due in %ds and will carry this change (%s)"
-                % (wait, args.why or "no reason given"), args.why)
-            return 0
-        say("could not schedule a coalesced restart - restarting now instead", args.why)
+        code = _coalesce(state, reasons, since, args)
+        if code is not None:
+            return code
 
     # A room mid-step loses its call to this restart and does not necessarily come back: measured
     # 2026-09-21, a room errored one second after `Stopped` and still read `running`, doing
     # nothing, half an hour later. Wait for it - but not for ever.
     waited = time.time() - float(state.get("deferred_since") or 0)
+    broken = _repair_lanes(args)
+    # The daily budget bounds churn: rows that could not go in live and the rpm/tpm drift. Once the proxy has started
+    # DAILY_RESTARTS times in the window such a change waits, the running proxy serving what it holds; the recheck timer looks
+    # every 5 min and applies it once the window has room. A change outside the rows - a callback, a module, the `.env` - is an
+    # install's or an operator's and never churn (0 in the 24 h measured): it restarts (drained, coalesced) and counts.
+    starts = recent_starts()
+    if DAILY_RESTARTS > 0 and len(starts) >= DAILY_RESTARTS and current == state.get("hash") \
+            and not (args.urgent or args.force or broken):
+        return _hold_for_budget(state, reasons, args, starts)
+    _say_why_restarting(state, args, current, parts, not_held)
+    code = _drain(state, args, reasons, broken, waited)
+    if code is not None:
+        return code
+
+    # The unit's ExecStartPre (`--publish`) copies config.yaml for the proxy between the stop and the start. Not
+    # before the stop: uvicorn drains for up to TimeoutStopSec with the event loop - and the 30 s reconcile - still
+    # running (118 of 228 stops measured in "Waiting for background tasks to complete", 90-timeout-stop.conf).
+    started = time.time()
+    code = _restart_proxy(args, reasons)
+    if code is not None:
+        return code
+
+    _record_restart(state, parts, started, current, args, rows, reasons)
+
+    _check_policy_drift(reasons)
+    return 0
+
+
+def _recheck_idle(state):
+    """The timer's call with nothing held: take out the live rows a later write dropped, quietly."""
+    if state.get("live"):          # live rows a later write dropped: out of the proxy, quietly; the rest at the file's rpm/tpm
+        sync_live(state, "lazy-recheck")
+        sync_live_rates(state, "lazy-recheck")
+        save(state)
+    return 0                       # the timer's call: nothing is held, so nothing to look at (and nothing to log)
+
+
+def _settle_unchanged(state, args, current, not_held):
+    """Whether anything needs a restart: a proxy that does not serve a name the file names forces one."""
+    unchanged = current == state.get("hash") and not not_held
+    drifted = unserved_names(state) if unchanged else []
+    if drifted:
+        # The file matches what this tool last applied, but the running proxy does not serve all of it.
+        unchanged = False
+        args.force = True
+        say("the running proxy does not serve %s that config.yaml names - the file is not 'unchanged' "
+            "for it, restarting" % ", ".join(drifted[:12]), args.why)
+    for stale in ("soft_hash", "soft_since"):           # the rpm/tpm drift record of DIGEST_VERSION 3: the drift goes in live now
+        state.pop(stale, None)
+    return unchanged
+
+
+def _lazy_gate(state, args, not_held):
+    """Rows the running proxy can do without wait for a quiet moment. Returns an exit code while they wait, None when the restart is due."""
+    lazy, urgent = lazy_rows(set(not_held))
+    held_lazy = time.time() - float(state.get("lazy_since") or time.time())
+    if lazy and not urgent:
+        if held_lazy >= LAZY_MAX or (held_lazy >= LAZY_HOLD and quiet_for(LAZY_QUIET)):
+            args.why = ("%s; " % args.why if args.why else "") + "held %ds" % held_lazy
+        else:
+            return _hold_lazy(state, args, lazy, held_lazy)
+
+
+def _repair_lanes(args):
+    """The lanes the router lacks that a room depends on: a repair, never deferred."""
     # A repair is never deferred: the wait would be spent inside the fault it is fixing. Measured
     # 2026-09-21 - a repaired config sat unapplied for 63 minutes while every call to the `review` lane
     # died, because the deferral could not tell a repair from routine churn.
@@ -1190,31 +1152,124 @@ def main():
     elif missing:
         say("the running proxy serves no %s, but nothing has called it in the last %d minutes - the "
             "drain still applies" % (", ".join(missing), LANE_LIVE_MINUTES), args.why)
-    # The daily budget bounds churn: rows that could not go in live and the rpm/tpm drift. Once the proxy has started
-    # DAILY_RESTARTS times in the window such a change waits, the running proxy serving what it holds; the recheck timer looks
-    # every 5 min and applies it once the window has room. A change outside the rows - a callback, a module, the `.env` - is an
-    # install's or an operator's and never churn (0 in the 24 h measured): it restarts (drained, coalesced) and counts.
-    starts = recent_starts()
-    if DAILY_RESTARTS > 0 and len(starts) >= DAILY_RESTARTS and current == state.get("hash") \
-            and not (args.urgent or args.force or broken):
-        state["pending"] = reasons[-8:]
-        state["pending_since"] = state.get("pending_since") or time.time()
-        state["budget_since"] = state.get("budget_since") or time.time()
-        state["deferred_since"] = 0
-        gateway_store.publish(CONFIG)                   # the removals and chain edits still go live now
-        save(state)
-        if not args.recheck:
-            say("held: the proxy started %d times in the last %dh, the budget (RELOAD_DAILY_RESTARTS) - this change waits "
-                "about %ds for the oldest to leave it, the proxy serving what it holds meanwhile (%s)"
-                % (len(starts), BUDGET_WINDOW // 3600, int(min(starts) + BUDGET_WINDOW - time.time()),
-                   args.why or "no reason given"), args.why)
-        return 0
+    return broken
+
+
+def _say_why_restarting(state, args, current, parts, not_held):
+    """Say in the journal what the restart is for."""
     if current != state.get("hash"):
         say("restarting for a change outside the rows - %s" % changed_parts(state, parts), args.why)
     elif args.force and not not_held:
         say("restarting because it was forced (%s)" % (args.why or "no reason given"), args.why)
     if not_held:
         say("restarting for %d row(s) the proxy does not hold: %s" % (len(not_held), describe_rows(not_held)), args.why)
+
+
+def _parse_args():
+    """The command line."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--why", default="", help="what changed, carried into the journal and the chat")
+    parser.add_argument("--now", action="store_true", help="skip the debounce (the timer uses this)")
+    parser.add_argument("--force", action="store_true", help="restart even if nothing changed")
+    parser.add_argument("--urgent", action="store_true",
+                        help="the change replaces a dead head: never wait for a restart that happens anyway, skip the gap")
+    parser.add_argument("--recheck", action="store_true",
+                        help="the recheck timer's call: look at a held lazy change (and apply it when it is due); does "
+                             "nothing, silently, when none is held")
+    parser.add_argument("--status", action="store_true", help="print what is known and change nothing")
+    parser.add_argument("--publish", action="store_true",
+                        help="copy config.yaml to config.running.yaml (the unit's ExecStartPre: the proxy is stopped)")
+    args = parser.parse_args()
+    return args
+
+
+def _publish_for_start():
+    """The unit's ExecStartPre: copy config.yaml for the proxy and record what it starts with."""
+    # No lock, no state: systemd runs this between the stop and the start of every restart, whoever asked for
+    # it (this tool, rig-update, Restart=always), so whatever starts reads what config.yaml says now.
+    gateway_store.note_restart()
+    copied = gateway_store.publish(CONFIG, force=True)
+    record_started()                # what the proxy loads from its file now (the copy, or the previous one if this failed)
+    return 0 if copied else 1
+
+
+def _print_status(state, current, rows, not_held, parts):
+    """The --status report."""
+    last = state.get("restarted_at") or 0
+    print("applied hash : %s" % (state.get("hash") or "none")[:16])
+    print("current hash : %s%s" % (current[:16], "" if current == state.get("hash") else "   (%s)" % changed_parts(state, parts)))
+    print("rows         : %d, %d not held by the running proxy" % (len(rows), len(not_held)))
+    print("last restart : %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last))
+                                 if last else "unknown"))
+    print("lazy rows    : %s" % ("held since %s" % time.strftime("%H:%M:%S", time.localtime(state["lazy_since"]))
+                                  if state.get("lazy_since") else "nothing waiting"))
+    print("pending      : %s" % ", ".join(state.get("pending") or []) or "nothing")
+    print("live rows    : %d in the proxy's database (%s)" % (len(state.get("live") or []),
+                                                          "applied live" if LIVE_APPLY else "RELOAD_LIVE_APPLY=0"))
+    print("restarts 24h : %d of a budget of %d%s" % (len(recent_starts()), DAILY_RESTARTS, (
+        ", a change held since %s" % time.strftime("%H:%M:%S", time.localtime(state["budget_since"]))
+        if state.get("budget_since") else "")))
+    return 0
+
+
+def _unchanged(state, args):
+    """Nothing that needs a restart changed: keep the running copy in step and clear what was pending."""
+    gateway_store.publish(CONFIG)
+    say("nothing that needs a restart changed - no restart; the running proxy applies chain edits, removed rows and the "
+        "rows' timeout/rpm/tpm itself within 30 s (%s)" % (args.why or "no reason given"), args.why)
+    # Nothing to apply means nothing is pending either; otherwise the next real change would carry a
+    # stranger's reason into the chat.
+    state["pending"], state["pending_since"], state["lazy_since"], state["budget_since"] = [], 0, 0, 0
+    sync_live(state, args.why)      # a live row this write dropped: the copy no longer names it, the database still does
+    sync_live_rates(state, args.why)    # ... and the ones it keeps at the file's rpm/tpm (the callbacks cannot reach a database row)
+    save(state)
+    return 0
+
+
+def _hold_lazy(state, args, lazy, held_lazy):
+    """Rows the proxy can do without: publish the removals and chain edits, keep the additions waiting."""
+    gateway_store.publish(CONFIG)           # the removals and chain edits go live now, the additions wait
+    state["lazy_since"] = state.get("lazy_since") or time.time()
+    save(state)
+    if not args.recheck:                    # the timer looks every 5 min: it says something only when it acts
+        say("only rows the running proxy can do without changed (%s) - no restart; they ride the next one, "
+            "or go in alone after %ds quiet for %ds (held %ds, at most %ds) (%s)"
+            % (", ".join(lazy)[:120], LAZY_HOLD, LAZY_QUIET, held_lazy, LAZY_MAX,
+               args.why or "no reason given"), args.why)
+    return 0
+
+
+def _coalesce(state, reasons, since, args):
+    """Put the restart off to the end of the minimum gap. Returns an exit code when a restart is already due, None to restart now."""
+    state["pending"] = reasons[-8:]
+    state["pending_since"] = state.get("pending_since") or time.time()
+    save(state)
+    wait = int(MIN_GAP - since) + 5
+    if schedule(wait, reasons, force=args.force):
+        say("coalesced: a restart is already due in %ds and will carry this change (%s)"
+            % (wait, args.why or "no reason given"), args.why)
+        return 0
+    say("could not schedule a coalesced restart - restarting now instead", args.why)
+
+
+def _hold_for_budget(state, reasons, args, starts):
+    """Hold the change for the daily restart budget."""
+    state["pending"] = reasons[-8:]
+    state["pending_since"] = state.get("pending_since") or time.time()
+    state["budget_since"] = state.get("budget_since") or time.time()
+    state["deferred_since"] = 0
+    gateway_store.publish(CONFIG)                   # the removals and chain edits still go live now
+    save(state)
+    if not args.recheck:
+        say("held: the proxy started %d times in the last %dh, the budget (RELOAD_DAILY_RESTARTS) - this change waits "
+            "about %ds for the oldest to leave it, the proxy serving what it holds meanwhile (%s)"
+            % (len(starts), BUDGET_WINDOW // 3600, int(min(starts) + BUDGET_WINDOW - time.time()),
+               args.why or "no reason given"), args.why)
+    return 0
+
+
+def _drain(state, args, reasons, broken, waited):
+    """Wait for in-flight requests before the restart: defer it, wait here, or apply it. Returns an exit code when the restart is deferred, None to go on."""
     in_flight, defer_max = requests_in_flight(), defer_max_seconds()
     if not broken and in_flight > 0 and (not state.get("deferred_since") or waited < defer_max):
         state["pending"] = reasons[-8:]
@@ -1265,10 +1320,9 @@ def main():
         say("the restart has waited %ds - as long as the %ds it waits for a quiet moment, and "
             "what is still running is cut by the stop timeout anyway. Applying it." % (waited, defer_max), args.why)
 
-    # The unit's ExecStartPre (`--publish`) copies config.yaml for the proxy between the stop and the start. Not
-    # before the stop: uvicorn drains for up to TimeoutStopSec with the event loop - and the 30 s reconcile - still
-    # running (118 of 228 stops measured in "Waiting for background tasks to complete", 90-timeout-stop.conf).
-    started = time.time()
+
+def _restart_proxy(args, reasons):
+    """Restart the unit and wait for the proxy to answer. Returns an exit code on a failure, None when it is ready."""
     result = subprocess.run(["systemctl", "restart", "litellm"], capture_output=True, text=True)
     if result.returncode:
         notify("litellm-reload could not restart the proxy: %s" % (result.stderr or "")[:200])
@@ -1280,6 +1334,9 @@ def main():
         say("the proxy restarted but is not answering /health/readiness after %ds" % READY_WAIT, args.why)
         return 1
 
+
+def _record_restart(state, parts, started, current, args, rows, reasons):
+    """Record what the proxy was started with, not what was asked for, and say the restart is done."""
     # Record what the proxy was started with, not what was asked for. With the copy that is the copy. The
     # ExecStartPre that writes it is `-`, so a failed copy starts the proxy on the previous one. Recording `current`
     # then marked a callback or general_settings change as applied, though it was never served. Without a copy,
@@ -1307,13 +1364,15 @@ def main():
     save(state)
     say("restarted and ready%s" % ((" - " + "; ".join(reasons)[:160]) if reasons else ""), args.why)
 
+
+def _check_policy_drift(reasons):
+    """After a restart, say so when the applied config no longer obeys the policy."""
     drift = subprocess.run(["/usr/local/bin/policy-drift"], capture_output=True, text=True, check=False)
     if drift.returncode:
         tail = (drift.stdout or drift.stderr or "").strip().split("\n")[-6:]
         notify("the applied config no longer obeys the policy after: %s\n%s"
                % ("; ".join(reasons)[:120], "\n".join(tail)[:600]))
         print("policy-drift is unhappy:\n%s" % "\n".join(tail))
-    return 0
 
 
 if __name__ == "__main__":

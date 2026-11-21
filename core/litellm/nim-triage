@@ -23,6 +23,10 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, "/usr/local/lib/free-llm")
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):   # the gateway's modules sit beside a checkout's tools, in /etc/litellm on a host
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
 import tool_probe                                        # noqa: E402  (the one entry and exit of bench-big.json)
 import gateway_store                                     # noqa: E402  (tool_probe has put it on sys.path; the one reader of the catalogue)
 for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
@@ -30,19 +34,19 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map                                      # noqa: E402  (where a provider is called and with which key: the registry's)
+# The gateway's env-file reader (`lib/env.py`): the one place a key or an address is read from `.env`.
+for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
+             "/usr/local/lib/free-llm"):
+    if _lib and os.path.isfile(os.path.join(_lib, "env.py")):
+        sys.path.append(_lib)
+        break
+import env                                                         # noqa: E402
 
 ENV = "/etc/litellm/.env"
 SKIP = ("embed", "retriev", "rerank", "-vl", "vlm", "vision", "clip", "neva", "kosmos", "fuyu",
         "parse", "translate", "riva", "reward", "ocr", "video", "detector", "whisper", "speech",
         "safety", "guard", "topic-control", "moderation", "calibration", "sdxl", "-image", "-tts",
         "palmyra-med", "palmyra-fin", "palmyra-creative", "sea-lion")
-
-
-def env_value(name):
-    for line in io.open(ENV, encoding="utf-8"):
-        if line.startswith(name + "="):
-            return line.split("=", 1)[1].strip()
-    return ""
 
 
 def phantom(text):
@@ -76,11 +80,11 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    url, key_name = provider_map.chat_endpoints(env_value).get(args.provider, (None, None))
+    url, key_name = provider_map.chat_endpoints(lambda name: env.env_value(name, ENV)).get(args.provider, (None, None))
     if not url:
         print("I do not know where to knock for %s" % args.provider)
         return 1
-    key = env_value(key_name)
+    key = env.env_value(key_name, ENV)
 
     catalog = gateway_store.read_json("model-catalog", {})
     store = tool_probe.load_store()

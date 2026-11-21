@@ -1,3 +1,3 @@
-commit 9b13bef0da8e98d844553505fa411243e25a671b
-tree b9c759495b6030e94e5646ec42e00dc29d79fd81
-subject fl-orchestrate eval: the research brief's recorded run is a live recording (OpenCode 2.3.2, passes all 10 expectations, 1 child session, free lane)
+commit e3a8547575b1fbcbb7236a5b114819ac5c5eaac1
+tree fb7fc08848c34848b1f41657ebc1f8ceac5bd1cd
+subject fl-orchestrate tests: test-p8 and test-classification pin researchers off and expect the planner critic (stale since the research scouts, 2ac3b6f)

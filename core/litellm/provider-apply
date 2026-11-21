@@ -1035,126 +1035,58 @@ def handle(path, known, caps_spec, dry_run):
 
     # ---- one of several accounts out (`slot`: 1 is the first); the later accounts move down a slot, whole
     if action == "remove_key":
-        changes, refused = remove_key(item, request.get("slot"))
-        if refused:
-            return {"ok": False, "error": refused}
-        if dry_run:
-            out["did"].append("would take out the account in slot %d and move %d name(s)" % (request["slot"], len(changes)))
-            return out
-        env_set_many(changes)
-        out["did"].append("took out the account in slot %d; %s" % (request["slot"], ", ".join(
-            "%s %s" % (name, "moved down" if value else "cleared") for name, value in sorted(changes.items()))))
-        note = record_provenance(item.get("allowance") or provider, "account %d removed from the panel" % request["slot"])
-        if note:
-            out["did"].append(note)
-        out["did"].append(refresh_key_rows("provider %s: account %d removed from the panel" % (provider, request["slot"])))
-        out["keys"] = accounts_held(item)
-        return out
+        return _remove_key(request, item, provider, dry_run, out)
 
     # ---- the device-code sign-in: a connected account, not a key. Dispatched through
     # `rig-run` as a plain local command - this process already runs as root on the gateway, so it takes
     # the same guarded path an SSH caller would (the metacharacter check, the per-login flock) without an
     # SSH hop to itself.
     if action in ("signin_start", "signin_forget"):
-        flow = provider_map.signin(item)                   # registry `adapter.signin`: the auth provider and the verbs of the sign-in helper
-        auth_provider = flow.get("auth_provider")
-        if not auth_provider:
-            return {"ok": False,
-                    "error": "`%s` has no device-code sign-in (its registry entry has no adapter.signin)" % provider}
-        if dry_run:
-            out["did"].append("would %s %s" % ("start sign-in for" if action == "signin_start"
-                                                else "forget the sign-in for", auth_provider))
-            return out
-        verb = str((flow.get("verbs") or {}).get("start" if action == "signin_start" else "forget") or "")
-        if not verb:
-            return {"ok": False, "error": "`%s`: its registry adapter.signin names no %s verb" % (provider, action)}
-        result = subprocess.run(["/usr/local/bin/rig-run", verb, auth_provider],
-                                capture_output=True, text=True, timeout=60)
-        try:
-            answer = json.loads((result.stdout or "").strip() or "{}")
-        except ValueError:
-            answer = {}
-        if result.returncode or not answer.get("ok", result.returncode == 0):
-            out["ok"] = False
-            out["error"] = (answer.get("error") or (result.stderr or "").strip()[:160]
-                            or "rig-run %s exited %d" % (verb, result.returncode))
-            return out
-        # The whole answer travels back to the panel verbatim (user_code, verification_uri, expires_in,
-        # interval for a start; removed for a forget) - none of it is the token, and the panel's card
-        # reads these exact field names.
-        out.update({key: value for key, value in answer.items() if key not in ("ok", "provider")})
-        out["did"].append("signed out" if action == "signin_forget"
-                          else "device code requested: %s" % answer.get("user_code", "?"))
-        return out
+        return _signin(item, provider, action, dry_run, out)
 
     # ---- taking a provider out, which until now was impossible from the panel
     if action == "remove":
-        basket = item.get("allowance") or provider
-        for name in env_names_of(item):
-            if env_has(name):
-                users = env_kept_by(known, provider, name)
-                if users:
-                    out["did"].append("kept %s: still used by %s" % (name, ", ".join(users)))
-                elif dry_run:
-                    out["did"].append("would forget %s" % name)
-                else:
-                    env_unset(name)
-                    out["did"].append("forgot %s" % name)
-        if dry_run:
-            out["did"].append("would take `%s` out of enabled, free_providers and paid" % basket)
-            return out
-        dropped = policy_forget(basket)
-        out["did"].extend(dropped)
-        note = record_provenance(basket, "removed from the panel: " + str(request.get("why") or "no reason given"))
-        if note:
-            out["did"].append(note)
-        note = unroute_provider(item, provider)
-        if note:
-            out["did"].append(note)
-        # The catalogue and the measurements stay: they cost real requests, and `enabled` is what routes.
-        out["did"].append("the catalogue basket and its measurements are kept - only routing was changed")
-        out["note"] = ("removed from routing; its own key is gone from the gateway's env (a name another provider still uses is kept). `model-plan --apply "
-                       "--write` rebuilds the chains without it")
-        return out
+        return _remove_provider(request, item, provider, known, dry_run, out)
 
     # ---- a local provider has an endpoint, not a key
     if action == "set_base":
-        url = str(request.get("api_base") or "").strip()
-        if not url.startswith(("http://", "https://")):
-            return {"ok": False, "error": "api_base must be an http(s) URL"}
-        host = url.split("//", 1)[1].split("/", 1)[0].split(":")[0]
-        private = (host in ("localhost", "127.0.0.1", "::1", "host.docker.internal")
-                   or host.startswith(("10.", "192.168.", "172.16.", "172.17.", "172.18.", "172.19.",
-                                       "172.2", "172.30.", "172.31."))
-                   or host.endswith(".local"))
-        if item.get("class") == "local" and not private:
-            return {"ok": False, "error": ("a local provider must point at a private address; %s is not one "
-                                           "- add it as its own provider instead" % host)}
-        target = (item.get("env") or [None])[0]
-        if not target:
-            return {"ok": False, "error": "the registry has no env variable for this provider's endpoint"}
-        if dry_run:
-            out["did"].append("would set %s to %s" % (target, url))
-            return out
-        env_set(target, url)
-        out["did"].append("set %s to %s" % (target, url))
-        note = record_provenance(item.get("allowance") or provider, "endpoint set from the panel: " + url)
-        if note:
-            out["did"].append(note)
-        reachable, detail = reachable_now(url)
-        out["did"].append("the endpoint %s: %s" % ("answered" if reachable else "did not answer", detail))
-        if reachable:
-            enable(provider, item)
-            out["did"].append("enabled `%s`" % (item.get("allowance") or provider))
-        else:
-            out["note"] = ("the URL was saved but nothing answered there, so the provider was not enabled - "
-                           "start it and press check")
-        return out
+        return _set_base(request, item, provider, dry_run, out)
 
     # ---- the values: one per registry env name, each to its own name in .env
     values, padding, refused = incoming_values(request, item)
     if refused:
         return {"ok": False, "error": refused}
+    _write_values(out, values, padding, request, item, action, provider, dry_run)
+
+    # ---- the limits
+    try:
+        _write_caps(out, request, item, action, provider, dry_run, caps_spec)
+    except ValueError as error:
+        return {"ok": False, "error": str(error)}
+
+    # ---- the lane setting per price class:
+    #      {"lanes": {"free": "all", "paid": "strong_last"}, "lanes_order": 2, "lanes_owner": true}
+    #      Either class may be left out. `lanes_owner` (default true) says a person chose it; false is an «apply the recommendation» tap.
+    refusal = _lane_setting(out, request, item, action, provider, dry_run)
+    if refusal:
+        return refusal
+
+    # ---- paid mode, when the request says so
+    refusal = _marks(out, request, item, action, provider, dry_run)
+    if refusal:
+        return refusal
+
+    # ---- the route: asked before the slow steps below, so a missing name or a refusing provider is known
+    # first. Never on a dry run; on a check it is only a real request when nothing was left unwritten.
+    _route_step(out, item, values, action, dry_run)
+
+    # ---- what it would mean
+    _what_it_means(out, item, provider, action, dry_run)
+    return out
+
+
+def _write_values(out, values, padding, request, item, action, provider, dry_run):
+    """The values of the request: reported on a check or dry run, else written to the env, with the derived names and the rows of another account."""
     if padding:
         # Which padding the request arrived in. Not a secret and worth reading: it is how a panel
         # still sending the old one would be noticed rather than guessed at.
@@ -1183,24 +1115,23 @@ def handle(path, known, caps_spec, dry_run):
     if action == "apply" and not dry_run and not values:     # with values it ran above
         out["did"] += derive_env(item)
 
-    # ---- the limits
-    try:
-        # Five different limits, and the registry knows the documented value of each: requests a minute,
-        # tokens a minute, requests a day we allow, what the provider itself gives, and the dollars a day the owner lets it charge
-        # (`usd_day`; null takes the ceiling away).
-        caps = {key: request[key] for key in CAP_KEYS if key in request}
-        if caps and (dry_run or action == "check"):
-            out["did"].append("would set " + ", ".join("%s=%s" % (k, v) for k, v in sorted(caps.items())))
-        elif caps:
-            # The basket, not the id: the policy keys these limits by allowance.
-            out["did"] += ["policy: " + ", ".join(caps_write(item.get("allowance") or provider,
-                                                             caps, caps_spec))]
-    except ValueError as error:
-        return {"ok": False, "error": str(error)}
 
-    # ---- the lane setting per price class:
-    #      {"lanes": {"free": "all", "paid": "strong_last"}, "lanes_order": 2, "lanes_owner": true}
-    #      Either class may be left out. `lanes_owner` (default true) says a person chose it; false is an «apply the recommendation» tap.
+def _write_caps(out, request, item, action, provider, dry_run, caps_spec):
+    """The limits the request carries, written or reported."""
+    # Five different limits, and the registry knows the documented value of each: requests a minute,
+    # tokens a minute, requests a day we allow, what the provider itself gives, and the dollars a day the owner lets it charge
+    # (`usd_day`; null takes the ceiling away).
+    caps = {key: request[key] for key in CAP_KEYS if key in request}
+    if caps and (dry_run or action == "check"):
+        out["did"].append("would set " + ", ".join("%s=%s" % (k, v) for k, v in sorted(caps.items())))
+    elif caps:
+        # The basket, not the id: the policy keys these limits by allowance.
+        out["did"] += ["policy: " + ", ".join(caps_write(item.get("allowance") or provider,
+                                                         caps, caps_spec))]
+
+
+def _lane_setting(out, request, item, action, provider, dry_run):
+    """The lane setting per price class the request carries, and the refusal of the old switches beside it. Returns the refusal, or None."""
     if "lanes" in request:
         lanes = request["lanes"]
         if not isinstance(lanes, dict) or not lanes or set(lanes) - set(lane_policy.KINDS):
@@ -1224,7 +1155,9 @@ def handle(path, known, caps_spec, dry_run):
         return {"ok": False, "error": "`%s` is set by its lane setting (`lanes`); the `%s` switch no longer applies to it"
                                       % (item.get("allowance") or provider, "`, `".join(old_keys))}
 
-    # ---- paid mode, when the request says so
+
+def _marks(out, request, item, action, provider, dry_run):
+    """The paid, last-chance and lead settings the request carries. Returns the refusal, or None."""
     if "paid" in request:
         if dry_run or action == "check":
             out["did"].append("would switch paid requests %s" % ("on" if request["paid"] else "off"))
@@ -1261,8 +1194,9 @@ def handle(path, known, caps_spec, dry_run):
         else:
             out["did"].append(set_lead(provider, item, bool(request["lead"]), order))
 
-    # ---- the route: asked before the slow steps below, so a missing name or a refusing provider is known
-    # first. Never on a dry run; on a check it is only a real request when nothing was left unwritten.
+
+def _route_step(out, item, values, action, dry_run):
+    """The route check, asked before the slow steps and never on a dry run."""
     if not dry_run:
         out["route"] = route_check(item, unwritten=tuple(values) if action == "check" else ())
         if out["route"]["state"] == "missing":
@@ -1270,7 +1204,9 @@ def handle(path, known, caps_spec, dry_run):
         elif out["route"]["state"] in ("ok", "error"):
             out["did"].append("route check: " + out["route"]["detail"])
 
-    # ---- what it would mean
+
+def _what_it_means(out, item, provider, action, dry_run):
+    """What the request would mean: a check, a dry run, or the registration, discovery and plan of an apply."""
     if action == "check":
         catalogue, rc = ([], 0) if dry_run else catalogue_refresh()
         out["catalogue"] = catalogue
@@ -1306,6 +1242,124 @@ def handle(path, known, caps_spec, dry_run):
         plan, _ = plan_check()
         out["plan"] = plan
         out["did"].append("a plan was proposed; `model-plan --apply --write` on the gateway installs it")
+
+
+def _remove_key(request, item, provider, dry_run, out):
+    """One of several accounts out; the later accounts move down a slot."""
+    changes, refused = remove_key(item, request.get("slot"))
+    if refused:
+        return {"ok": False, "error": refused}
+    if dry_run:
+        out["did"].append("would take out the account in slot %d and move %d name(s)" % (request["slot"], len(changes)))
+        return out
+    env_set_many(changes)
+    out["did"].append("took out the account in slot %d; %s" % (request["slot"], ", ".join(
+        "%s %s" % (name, "moved down" if value else "cleared") for name, value in sorted(changes.items()))))
+    note = record_provenance(item.get("allowance") or provider, "account %d removed from the panel" % request["slot"])
+    if note:
+        out["did"].append(note)
+    out["did"].append(refresh_key_rows("provider %s: account %d removed from the panel" % (provider, request["slot"])))
+    out["keys"] = accounts_held(item)
+    return out
+
+
+def _signin(item, provider, action, dry_run, out):
+    """The device-code sign-in of a connected account, run through rig-run."""
+    flow = provider_map.signin(item)                   # registry `adapter.signin`: the auth provider and the verbs of the sign-in helper
+    auth_provider = flow.get("auth_provider")
+    if not auth_provider:
+        return {"ok": False,
+                "error": "`%s` has no device-code sign-in (its registry entry has no adapter.signin)" % provider}
+    if dry_run:
+        out["did"].append("would %s %s" % ("start sign-in for" if action == "signin_start"
+                                            else "forget the sign-in for", auth_provider))
+        return out
+    verb = str((flow.get("verbs") or {}).get("start" if action == "signin_start" else "forget") or "")
+    if not verb:
+        return {"ok": False, "error": "`%s`: its registry adapter.signin names no %s verb" % (provider, action)}
+    result = subprocess.run(["/usr/local/bin/rig-run", verb, auth_provider],
+                            capture_output=True, text=True, timeout=60)
+    try:
+        answer = json.loads((result.stdout or "").strip() or "{}")
+    except ValueError:
+        answer = {}
+    if result.returncode or not answer.get("ok", result.returncode == 0):
+        out["ok"] = False
+        out["error"] = (answer.get("error") or (result.stderr or "").strip()[:160]
+                        or "rig-run %s exited %d" % (verb, result.returncode))
+        return out
+    # The whole answer travels back to the panel verbatim (user_code, verification_uri, expires_in,
+    # interval for a start; removed for a forget) - none of it is the token, and the panel's card
+    # reads these exact field names.
+    out.update({key: value for key, value in answer.items() if key not in ("ok", "provider")})
+    out["did"].append("signed out" if action == "signin_forget"
+                      else "device code requested: %s" % answer.get("user_code", "?"))
+    return out
+
+
+def _remove_provider(request, item, provider, known, dry_run, out):
+    """Take a provider out of routing: forget the keys no other provider uses, drop it from the policy and the chains."""
+    basket = item.get("allowance") or provider
+    for name in env_names_of(item):
+        if env_has(name):
+            users = env_kept_by(known, provider, name)
+            if users:
+                out["did"].append("kept %s: still used by %s" % (name, ", ".join(users)))
+            elif dry_run:
+                out["did"].append("would forget %s" % name)
+            else:
+                env_unset(name)
+                out["did"].append("forgot %s" % name)
+    if dry_run:
+        out["did"].append("would take `%s` out of enabled, free_providers and paid" % basket)
+        return out
+    dropped = policy_forget(basket)
+    out["did"].extend(dropped)
+    note = record_provenance(basket, "removed from the panel: " + str(request.get("why") or "no reason given"))
+    if note:
+        out["did"].append(note)
+    note = unroute_provider(item, provider)
+    if note:
+        out["did"].append(note)
+    # The catalogue and the measurements stay: they cost real requests, and `enabled` is what routes.
+    out["did"].append("the catalogue basket and its measurements are kept - only routing was changed")
+    out["note"] = ("removed from routing; its own key is gone from the gateway's env (a name another provider still uses is kept). `model-plan --apply "
+                   "--write` rebuilds the chains without it")
+    return out
+
+
+def _set_base(request, item, provider, dry_run, out):
+    """A local provider's endpoint: validated, written, reached, and the provider enabled when it answers."""
+    url = str(request.get("api_base") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return {"ok": False, "error": "api_base must be an http(s) URL"}
+    host = url.split("//", 1)[1].split("/", 1)[0].split(":")[0]
+    private = (host in ("localhost", "127.0.0.1", "::1", "host.docker.internal")
+               or host.startswith(("10.", "192.168.", "172.16.", "172.17.", "172.18.", "172.19.",
+                                   "172.2", "172.30.", "172.31."))
+               or host.endswith(".local"))
+    if item.get("class") == "local" and not private:
+        return {"ok": False, "error": ("a local provider must point at a private address; %s is not one "
+                                       "- add it as its own provider instead" % host)}
+    target = (item.get("env") or [None])[0]
+    if not target:
+        return {"ok": False, "error": "the registry has no env variable for this provider's endpoint"}
+    if dry_run:
+        out["did"].append("would set %s to %s" % (target, url))
+        return out
+    env_set(target, url)
+    out["did"].append("set %s to %s" % (target, url))
+    note = record_provenance(item.get("allowance") or provider, "endpoint set from the panel: " + url)
+    if note:
+        out["did"].append(note)
+    reachable, detail = reachable_now(url)
+    out["did"].append("the endpoint %s: %s" % ("answered" if reachable else "did not answer", detail))
+    if reachable:
+        enable(provider, item)
+        out["did"].append("enabled `%s`" % (item.get("allowance") or provider))
+    else:
+        out["note"] = ("the URL was saved but nothing answered there, so the provider was not enabled - "
+                       "start it and press check")
     return out
 
 

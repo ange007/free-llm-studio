@@ -27,7 +27,7 @@ A proxy that is not answering is not a failed tier. The verify step first waits 
 the reload tool measures, for as long as a deferred restart can take); a tier refused because the proxy was restarting is
 asked again once it is back; and whatever still cannot be asked is "not measured": it is reported, never rolled back on.
 
-Reporting: the journal always, plus an ntfy topic if `/etc/model-autoroute.conf` names one. No address is baked in.
+Reporting: the journal always, plus the notice hook `FREE_LLM_NOTIFY` names (`lib/notify.py`). No address is baked in.
 """
 import re
 import argparse
@@ -51,6 +51,7 @@ for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.pat
         sys.path.append(_lib)
         break
 import notify as hook                                              # noqa: E402
+import env                                                         # noqa: E402  (lib/env.py, beside notify.py: the one reader of `.env`)
 import gateway_store                                               # noqa: E402  (the only writer of config.yaml and providers.yaml)
 
 # One identity for every outbound request in this process. `urllib` otherwise announces
@@ -66,7 +67,6 @@ _install_user_agent()
 
 CONFIG = "/etc/litellm/config.yaml"
 SNAPSHOT = "/etc/litellm/config.yaml.autoroute-prev"
-CONF = "/etc/model-autoroute.conf"
 PROXY = "http://127.0.0.1:4000"
 TIERS = ("plan", "code", "review", "reasoning", "fast", "bulk")
 
@@ -78,45 +78,13 @@ REGISTRY_TRIES = 3
 REGISTRY_PAUSE = 10
 
 
-def settings():
-    """Optional config: ntfy=<url>. Absent file means journal-only, which is a valid setup."""
-    found = {}
-    if os.path.exists(CONF):
-        for line in io.open(CONF, encoding="utf-8"):
-            line = line.split("#", 1)[0].strip()
-            if "=" in line:
-                key, _, value = line.partition("=")
-                found[key.strip()] = value.strip()
-    return found
-
-
 def say(text):
     print(text, flush=True)
 
 
 def notify(title, body):
-    # `/etc/model-autoroute.conf` does not exist on this host, so the `ntfy` branch below has always
-    # returned before sending anything: every warning this script raised went to the journal and nowhere
-    # else, including the one that preceded a week of paid routing. The notice hook is the channel every
-    # other guard on this host already uses, so it is tried first and does not depend on that file.
-    if not hook.notify("%s\n\n%s" % (title, body), "model-autoroute"):
+    if not hook.notify(title + "\n\n" + body, "model-autoroute"):
         say("the notice hook did not carry it")
-    url = settings().get("ntfy")
-    if not url:
-        return
-    try:
-        request = urllib.request.Request(url, data=body.encode("utf-8"),
-                                         headers={"Title": title, "Content-Type": "text/plain; charset=utf-8"})
-        urllib.request.urlopen(request, timeout=15).read()
-    except Exception as e:                                   # noqa: BLE001 - a failed notification is not a failure
-        say("the notification did not go out: %s" % str(e)[:120])
-
-
-def master_key():
-    for line in io.open("/etc/litellm/.env", encoding="utf-8"):
-        if line.startswith("LITELLM_MASTER_KEY="):
-            return line.split("=", 1)[1].strip()
-    return ""
 
 
 def aliases(path):
@@ -256,7 +224,7 @@ def verify_tiers():
     Returns (rows, bad, unmeasured): `bad` are measured failures, `unmeasured` are tiers the proxy could not be asked
     about. Only `bad` is a reason to roll a proposal back.
     """
-    key = master_key()
+    key = env.master_key()
     rows, bad, unmeasured = [], [], []
     for alias in TIERS:
         verdict, who, took = probe_tier(alias, key)
@@ -268,7 +236,6 @@ def verify_tiers():
         elif verdict == "bad":
             bad.append("%s did not answer: %s" % (alias, who))
     return rows, bad, unmeasured
-
 
 
 def duplicate_routes(path="/etc/litellm/config.yaml"):

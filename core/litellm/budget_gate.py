@@ -42,13 +42,8 @@ Which routes are the local floor and which basket a route spends are `provider_m
 import json
 import os
 import subprocess
-import sys
 
-for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
-    if os.path.isfile(os.path.join(_base, "provider_map.py")):
-        sys.path.insert(0, _base)
-        break
-import provider_map                                                # noqa: E402
+import provider_map                                                # (beside this module; it puts lib/ on the path)
 import env                                                         # noqa: E402  (a setting: an empty value is an unset one)
 
 MODEL_DAILY_CAP = "/usr/local/bin/model-daily-cap"

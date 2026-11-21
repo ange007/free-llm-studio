@@ -194,97 +194,31 @@ def build_pool(run):
     for prov, items in (cat.get("models") or {}).items():
         if prov not in enabled:
             continue
-        for m in items:
-            if provider_map.is_local(prov) and allowed_local and m["id"] not in allowed_local:
-                continue
-            # A row is free only on a stated price of zero or the account's own allowance kind
-            # (`settled_free`); a row with no stated price on an account nobody called free is paid, never free by default.
-            # A row the provider PRICED stays priced whatever the account is.
-            # An `included` row is prepaid by a subscription (model-catalog): not free, so the plan's switch gates it like a priced
-            # row; while the switch is on it costs nothing per call and plans as it always has (free here means "costs the lane nothing").
-            tier_spec = _quota.free_tier_of(prov, m.get("id")) if not m.get("free") else None
-            if tier_spec is not None:
-                # A model the registry lists as free behind a payment method, on an account a call has shown to answer: free within the tier's limits.
-                m["free"], m["_free_tier"] = True, True
-            if m.get("included") and not m.get("free"):
-                if prov not in paid_names and not provider_map.is_local(prov):
-                    priced_off[prov] = priced_off.get(prov, 0) + 1
-                    continue
-                m["free"], m["_prepaid"] = True, True
-            elif m.get("free") is None:
-                m["free"] = _quota.settled_free(m, prov, free_providers)
-            # Paid is a property of the row (`lane_policy.paid_row`): a row of a paid account carries its price class, worked out once here (`quota.row_paid` reads it).
-            m.pop("_price_class", None)
-            if prov in paid_names and not provider_map.is_local(prov):
-                m["_price_class"] = _quota.row_price_class(m, pol)
-            # The paid switch gates PRICED models only: a provider with the switch off keeps its free models and loses the rest.
-            if not m["free"] and prov not in paid_names and not provider_map.is_local(prov):
-                priced_off[prov] = priced_off.get(prov, 0) + 1
-                continue
-            # `lanes:` can also switch a price class of a provider off (lane_policy); a prepaid row is of the priced class.
-            if lane_policy.is_off(pol, prov, _quota.free_class(m)):
-                lanes_off[prov] = lanes_off.get(prov, 0) + 1
-                continue
-            # A provider that does not carry tool-call identifiers cannot be a link in a chain: a
-            # conversation switched to it loses track of its own calls. The details are in the policy.
-            # `midchain_unsafe` means "not a link in a chain", which is what the policy says - not "not
-            # a candidate". Dropping the provider from the pool took all 40 Google models out of every
-            # lane, and Google is the second-largest free allowance in the policy (14,400 a day, 21 of the
-            # fleet's 57 rated models). It is skipped for fallback positions below instead.
-            midchain_ok_as_primary = True
-            if not midchain_ok_as_primary and prov in set(pol.get("midchain_unsafe") or ()):
-                continue
-            refused_why = _local.local_unserved(prov, m, persist=bool(args.write))
-            if refused_why:
-                unserved.append((prov, m["id"], refused_why))
-                continue                              # the local runtime has answered none of its calls: not placed until the hold ends
-            learned = _evidence.learned_row(prov, m["id"])
-            if _evidence.learned_refused(learned):
-                not_on_plan.append("%s/%s" % (prov, m["id"]))
-                continue                                # a learned per-day limit of 0, or a refusal: not on this plan
-            # a prompt-cache hit saves something only where the price or a limit counts tokens (`evidence.cache_held_class` reads this)
-            m["_token_bound"] = _limits.token_bound(m, pol, learned, free_tier.limits(tier_spec) if tier_spec else None, _quota.meter_units(prov))
-            m["capacity"] = cap_for(prov, m["id"])
-            real =plan_limits.capacity(learned) if learned else None
-            if real is not None:
-                if real != m["capacity"]:
-                    overridden.append((prov, m["id"], real, m["capacity"]))
-                m["capacity"], m["_capacity_learned"] = real, real
-            raised = _evidence.raise_capacity_by_observation(m, pol)       # a declared guess gives way to what the route served
-            if raised:
-                observed.append((prov, m["id"], raised, cap_for(prov, m["id"])))
-            if m.get("_free_tier"):
-                # within the tier's limits: the smaller of its requests a day and its tokens a day over one step
-                tier_cap = free_tier.day_capacity(tier_spec, _stores.step_tokens(pol))
-                if tier_cap is not None and (not m["capacity"] or tier_cap < m["capacity"]):
-                    m["capacity"], m["_capacity_free_tier"] = tier_cap, tier_cap
-            live = _quota.scarce_capacity(prov, m) if prov in scarce else None     # the account's own daily spread
-            if live is not None:
-                m["capacity"] = live
-            credits = _quota.credit_capacity(prov, m)                                  # an allowance paid per call, by cost class
-            if credits is not None and (not m["capacity"] or credits < m["capacity"]):
-                m["capacity"], m["_capacity_credits"] = credits, credits
-            # For a subscription the account is more accurate than a hand-written number: the purse is
-            # shared, and it says outright how many steps this particular model still affords.
-            from_purse = _quota.purse_capacity(m, pol)
-            if from_purse is not None and (not m["capacity"] or from_purse < m["capacity"]):
-                m["capacity"] = from_purse
-                m["_capacity_from_purse"] = from_purse
-            # And per account, for the free band that has no purse price and so no purse capacity: the
-            # window is spent for every model of the subscription at once, which is what the 429s said. A window
-            # of the free band alone (`free_only`) holds only the free models; a priced one draws on the credit.
-            if prov in paced:
-                m["_paced"] = True
-            hit = quota_spent.get(provider_map.basket_of(prov) or prov)
-            # what a used-up window holds is the window's scope (`holds_model`): a free band the free models, a window of money or of a paid budget the
-            # priced and included ones, any other the whole account but the models the vendor marks free (calls to them do not move its meter)
-            if hit and _quota.holds_model(hit, prov, m):
-                spent_out[prov] = spent_out.get(prov, 0) + 1      # no new member until the reset; a live one stays (`hold_members`)
-                m["_spent"] = hit[0]
-            models.append(m)
+        _pool_rows(items, allowed_local, pol, prov, cap_for, paced, paid_names, priced_off, lanes_off, scarce, quota_spent, spent_out, models, free_providers, unserved, not_on_plan, observed, args, overridden)
     # One row per deployment: two ids one endpoint and one key accept for one model are one route (the second is `_same_as` of the first, and its
     # evidence is read with the first's). Two rows of one deployment in a chain share a key's limit and fail together: no fallback at all.
     models = _limits.one_per_deployment(models, lambda line: print("  " + line))
+    _say_pool(models, enabled, spent_out, priced_off, lanes_off, overridden, observed, unserved, not_on_plan)
+    models = _settle_models(models, args)
+    models, scarce_pool, lead_tail, queue_tail, lead_pool, lc_models = _split_pools(models, scarce, lead_only, lead_names, lc_names, pol)
+    _say_lane_rules(models, pol, tiers)
+    have = set((cat.get("models") or {}).keys())
+    missing = sorted(enabled - have)
+    for line in _report.catalogue_notes(missing, enabled, paid_providers, free_providers, models, pol):
+        print(line)
+    if not models:
+        print("  The catalogue holds no model from the allowed services, so there is nothing to plan.")
+        # An empty free catalogue is an
+        # alert, never a reason to plan with what is left. The lanes are not touched.
+        print("  [!!] no free model for any lane: check the catalogue/probe")
+        if args.write:
+            _stores.notify_warn("model-plan: no free model for any lane: check the catalogue/probe. Every lane was left "
+                        "as it was, and nothing was moved onto a paid provider.", "no-free-model")
+        return 1
+    print()
+    run.pool.have, run.pool.lc_models, run.pool.lead_pool, run.pool.lead_tail, run.pool.models, run.pool.queue_tail, run.pool.scarce_pool = have, lc_models, lead_pool, lead_tail, models, queue_tail, scarce_pool
+def _say_pool(models, enabled, spent_out, priced_off, lanes_off, overridden, observed, unserved, not_on_plan):
+    """Say what the catalogue gave, and what was left out and why."""
     print("Catalogue: %d models from the enabled services (%s)" % (sum(1 for m in models if not m.get("_spent")), ", ".join(sorted(enabled))))
     for prov, count in sorted(spent_out.items()):
         print("  %s: %d model(s) left out of every lane - its quota window is used up until the reset" % (prov, count))
@@ -305,6 +239,8 @@ def build_pool(run):
     if not_on_plan:
         print("Not on this plan (a learned per-day limit of 0, or a call the plan refused) - never placed in any lane: %s"
               % ", ".join(sorted(not_on_plan)))
+def _settle_models(models, args):
+    """Ratings and tool verdicts, then the rows of an account whose quota window is used up leave the pool, and the providers whose tool calling is settled model by model are noted."""
     _scoring.backfill_ratings(models)          # a near key in the index, never a guess
     # Tool calling a model inherited from the same model at another provider is "likely": the stored probe verdicts decide at once, and a
     # verifying run (`--verify`, which `--write` turns on; not `--check`, not `--no-verify`) asks the ones still without, one tiny request each, within each provider's day. A preview asks nobody.
@@ -324,6 +260,9 @@ def build_pool(run):
     _state.PROBE_REGIME.update(str(row.get("provider") or "") for row in ((_state.LEARNED.get("models") or {}).values())
                         if isinstance(row, dict) and row.get("tools") is not None)
     _state.PROBE_REGIME.discard("")
+    return models
+def _split_pools(models, scarce, lead_only, lead_names, lc_names, pol):
+    """Split the pool: the scarce rows leave every room lane, the lead lane takes copies of its own, the last-chance queue its own."""
     # A scarce provider's rows leave the pool every room lane
     # plans from, member or not, and before the member pools are taken, so its rows reach a lane only as that lane's
     # tail - never also through the marked path (`lead_pool`, `lc_models`), which would place them twice.
@@ -355,6 +294,9 @@ def build_pool(run):
     if lc_models:
         print("  %d of them belong to the last-chance queue and are kept out of every other lane"
               % len(lc_models))
+    return models, scarce_pool, lead_tail, queue_tail, lead_pool, lc_models
+def _say_lane_rules(models, pol, tiers):
+    """Decide the lane rules of this run once, and say the floors, the merged-room evidence and the outcome rank."""
     # The lane rules of this run, decided once: the room window, the rating category and the floor of `code`/`review`/`reasoning`
     # (a quantile of the hard-checked pool), and the merged-room evidence that admits a route below the floor.
     _lane_rules.resolve_lane_rules(models, pol, tiers)
@@ -376,21 +318,99 @@ def build_pool(run):
     # The `reliab` column below is a rate over a stated window, and says so here, because
     # the same figure without a window produced a wrong recommendation from a human reader in minutes.
     print("Reliability: %s" % _evidence.reliability_legend())
-    have = set((cat.get("models") or {}).keys())
-    missing = sorted(enabled - have)
-    for line in _report.catalogue_notes(missing, enabled, paid_providers, free_providers, models, pol):
-        print(line)
-    if not models:
-        print("  The catalogue holds no model from the allowed services, so there is nothing to plan.")
-        # An empty free catalogue is an
-        # alert, never a reason to plan with what is left. The lanes are not touched.
-        print("  [!!] no free model for any lane: check the catalogue/probe")
-        if args.write:
-            _stores.notify_warn("model-plan: no free model for any lane: check the catalogue/probe. Every lane was left "
-                        "as it was, and nothing was moved onto a paid provider.", "no-free-model")
-        return 1
-    print()
-    run.pool.have, run.pool.lc_models, run.pool.lead_pool, run.pool.lead_tail, run.pool.models, run.pool.queue_tail, run.pool.scarce_pool = have, lc_models, lead_pool, lead_tail, models, queue_tail, scarce_pool
+def _pool_rows(items, allowed_local, pol, prov, cap_for, paced, paid_names, priced_off, lanes_off, scarce, quota_spent, spent_out, models, free_providers, unserved, not_on_plan, observed, args, overridden):
+    """The rows of one provider's catalogue that the lanes may plan from: priced, capped, with the paid switch and the lane setting applied."""
+    for m in items:
+        if provider_map.is_local(prov) and allowed_local and m["id"] not in allowed_local:
+            continue
+        # A row is free only on a stated price of zero or the account's own allowance kind
+        # (`settled_free`); a row with no stated price on an account nobody called free is paid, never free by default.
+        # A row the provider PRICED stays priced whatever the account is.
+        # An `included` row is prepaid by a subscription (model-catalog): not free, so the plan's switch gates it like a priced
+        # row; while the switch is on it costs nothing per call and plans as it always has (free here means "costs the lane nothing").
+        tier_spec = _quota.free_tier_of(prov, m.get("id")) if not m.get("free") else None
+        if tier_spec is not None:
+            # A model the registry lists as free behind a payment method, on an account a call has shown to answer: free within the tier's limits.
+            m["free"], m["_free_tier"] = True, True
+        if m.get("included") and not m.get("free"):
+            if prov not in paid_names and not provider_map.is_local(prov):
+                priced_off[prov] = priced_off.get(prov, 0) + 1
+                continue
+            m["free"], m["_prepaid"] = True, True
+        elif m.get("free") is None:
+            m["free"] = _quota.settled_free(m, prov, free_providers)
+        # Paid is a property of the row (`lane_policy.paid_row`): a row of a paid account carries its price class, worked out once here (`quota.row_paid` reads it).
+        m.pop("_price_class", None)
+        if prov in paid_names and not provider_map.is_local(prov):
+            m["_price_class"] = _quota.row_price_class(m, pol)
+        # The paid switch gates PRICED models only: a provider with the switch off keeps its free models and loses the rest.
+        if not m["free"] and prov not in paid_names and not provider_map.is_local(prov):
+            priced_off[prov] = priced_off.get(prov, 0) + 1
+            continue
+        # `lanes:` can also switch a price class of a provider off (lane_policy); a prepaid row is of the priced class.
+        if lane_policy.is_off(pol, prov, _quota.free_class(m)):
+            lanes_off[prov] = lanes_off.get(prov, 0) + 1
+            continue
+        # A provider that does not carry tool-call identifiers cannot be a link in a chain: a
+        # conversation switched to it loses track of its own calls. The details are in the policy.
+        # `midchain_unsafe` means "not a link in a chain", which is what the policy says - not "not
+        # a candidate". Dropping the provider from the pool took all 40 Google models out of every
+        # lane, and Google is the second-largest free allowance in the policy (14,400 a day, 21 of the
+        # fleet's 57 rated models). It is skipped for fallback positions below instead.
+        midchain_ok_as_primary = True
+        if not midchain_ok_as_primary and prov in set(pol.get("midchain_unsafe") or ()):
+            continue
+        refused_why = _local.local_unserved(prov, m, persist=bool(args.write))
+        if refused_why:
+            unserved.append((prov, m["id"], refused_why))
+            continue                              # the local runtime has answered none of its calls: not placed until the hold ends
+        learned = _evidence.learned_row(prov, m["id"])
+        if _evidence.learned_refused(learned):
+            not_on_plan.append("%s/%s" % (prov, m["id"]))
+            continue                                # a learned per-day limit of 0, or a refusal: not on this plan
+        _row_capacity(m, pol, learned, cap_for, prov, paced, tier_spec, scarce, quota_spent, spent_out, observed, overridden)
+        models.append(m)
+def _row_capacity(m, pol, learned, cap_for, prov, paced, tier_spec, scarce, quota_spent, spent_out, observed, overridden):
+    """A row's capacity: the declared one, then what was learned, observed, left of a purse or a credit, and whether its quota window is used up."""
+    # a prompt-cache hit saves something only where the price or a limit counts tokens (`evidence.cache_held_class` reads this)
+    m["_token_bound"] = _limits.token_bound(m, pol, learned, free_tier.limits(tier_spec) if tier_spec else None, _quota.meter_units(prov))
+    m["capacity"] = cap_for(prov, m["id"])
+    real =plan_limits.capacity(learned) if learned else None
+    if real is not None:
+        if real != m["capacity"]:
+            overridden.append((prov, m["id"], real, m["capacity"]))
+        m["capacity"], m["_capacity_learned"] = real, real
+    raised = _evidence.raise_capacity_by_observation(m, pol)       # a declared guess gives way to what the route served
+    if raised:
+        observed.append((prov, m["id"], raised, cap_for(prov, m["id"])))
+    if m.get("_free_tier"):
+        # within the tier's limits: the smaller of its requests a day and its tokens a day over one step
+        tier_cap = free_tier.day_capacity(tier_spec, _stores.step_tokens(pol))
+        if tier_cap is not None and (not m["capacity"] or tier_cap < m["capacity"]):
+            m["capacity"], m["_capacity_free_tier"] = tier_cap, tier_cap
+    live = _quota.scarce_capacity(prov, m) if prov in scarce else None     # the account's own daily spread
+    if live is not None:
+        m["capacity"] = live
+    credits = _quota.credit_capacity(prov, m)                                  # an allowance paid per call, by cost class
+    if credits is not None and (not m["capacity"] or credits < m["capacity"]):
+        m["capacity"], m["_capacity_credits"] = credits, credits
+    # For a subscription the account is more accurate than a hand-written number: the purse is
+    # shared, and it says outright how many steps this particular model still affords.
+    from_purse = _quota.purse_capacity(m, pol)
+    if from_purse is not None and (not m["capacity"] or from_purse < m["capacity"]):
+        m["capacity"] = from_purse
+        m["_capacity_from_purse"] = from_purse
+    # And per account, for the free band that has no purse price and so no purse capacity: the
+    # window is spent for every model of the subscription at once, which is what the 429s said. A window
+    # of the free band alone (`free_only`) holds only the free models; a priced one draws on the credit.
+    if prov in paced:
+        m["_paced"] = True
+    hit = quota_spent.get(provider_map.basket_of(prov) or prov)
+    # what a used-up window holds is the window's scope (`holds_model`): a free band the free models, a window of money or of a paid budget the
+    # priced and included ones, any other the whole account but the models the vendor marks free (calls to them do not move its meter)
+    if hit and _quota.holds_model(hit, prov, m):
+        spent_out[prov] = spent_out.get(prov, 0) + 1      # no new member until the reset; a live one stays (`hold_members`)
+        m["_spent"] = hit[0]
 def prepare_plan(run):
     """The prober (live with --verify, the stored verdicts otherwise), the scorer, the demand and the order of the lanes."""
     args = run.args

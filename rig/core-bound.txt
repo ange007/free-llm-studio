@@ -25,7 +25,8 @@ core/lib/notify.py
 # --- gateway code, tools, data and the units that sit beside them: devtools-stacks/litellm/
 core/litellm/allowance-rename
 core/litellm/bench-key-migrate
-core/lib/budget_gate.py
+core/litellm/budget_gate.py
+core/litellm/day_calendar.py
 core/litellm/call_meter.py
 core/litellm/cache_share.py
 core/litellm/caller_classes.py
@@ -144,7 +145,7 @@ core/litellm/provider-upstream
 core/litellm/provider_map.py
 core/litellm/providers-registry.json
 core/policy/providers.example.yaml
-core/lib/prune_guard.py
+core/litellm/prune_guard.py
 core/litellm/quality-index-build
 core/litellm/model-plan-replay
 core/litellm/model-policy
@@ -161,11 +162,11 @@ core/lib/identity.py
 core/lib/key_slots.py
 core/lib/listing_price.py
 core/lib/spend_window.py
-core/lib/rating_match.py
+core/litellm/rating_match.py
 core/litellm/stream_deadline.py
 core/litellm/stream_stall.py
 core/litellm/strip_thinking.py
-core/lib/tool_probe.py
+core/litellm/tool_probe.py
 core/litellm/task-analysis
 core/litellm/task_analysis.py
 core/litellm/task-assessment-http

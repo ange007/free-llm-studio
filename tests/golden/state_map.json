@@ -32,7 +32,7 @@
  },
  "EVIDENCE": {
   "readers": [
-   "build_pool",
+   "_say_lane_rules",
    "eligible",
    "evidence_note"
   ],
@@ -42,7 +42,7 @@
  },
  "FLOORS": {
   "readers": [
-   "build_pool",
+   "_say_lane_rules",
    "lane_floors"
   ],
   "writers": [
@@ -75,6 +75,7 @@
  "LEARNED": {
   "readers": [
    "_find_row",
+   "_settle_models",
    "learned_row",
    "local_unserved"
   ],
@@ -84,7 +85,7 @@
  },
  "NO_FREE_LANES": {
   "readers": [
-   "assemble",
+   "_warn_no_free_lanes",
    "check"
   ],
   "writers": [
@@ -111,7 +112,7 @@
  },
  "OUTCOME_RANK": {
   "readers": [
-   "build_pool",
+   "_say_lane_rules",
    "lane_report",
    "outcome_applied",
    "outcome_class",
@@ -127,11 +128,11 @@
  },
  "POLICY_CACHE": {
   "readers": [
+   "_assemble_lane",
    "_twin_fits",
    "add_standbys",
    "alias_stale_links",
    "as_entry",
-   "assemble",
    "callback_rows",
    "measures",
    "pinned_head",
@@ -148,7 +149,7 @@
    "eligible"
   ],
   "writers": [
-   "build_pool"
+   "_settle_models"
   ]
  },
  "QUOTA_KINDS": {

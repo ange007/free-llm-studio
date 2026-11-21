@@ -56,6 +56,14 @@ for _lib in (HERE, os.path.join(HERE, "lib"), os.path.join(HERE, "..", "lib"), o
 import identity                                                    # noqa: E402  (one merge, one hash, one endpoint rule)
 
 
+def _model_names():
+    import rating_match                                            # loaded when a model name is asked about: it reads stores
+    return rating_match
+
+
+identity.set_names(_model_names)                                   # lib/identity.py names a model by rating_match's `canon`, and may not import it
+
+
 class RegistryError(RuntimeError):
     """The provider registry is missing or unreadable."""
 
@@ -106,17 +114,24 @@ def read_registry(path=None):
     return identity.merge_registry(shipped, local)
 
 
+def _store():
+    """The gateway's store module, `gateway_store`: the door the merged registry is written through, and where the live config is. It imports
+    this module's dependencies, so this module does not import it (a ring, measured 2026-11-21); a process that publishes has loaded it."""
+    module = sys.modules.get("gateway_store")
+    if module is None:
+        raise RuntimeError("provider_map: import gateway_store before publishing the registry (the store door is not loaded)")
+    return module
+
+
 def merged_path():
     """Where `publish` writes the merged registry: the store `providers-registry-merged` of `gateway_store` (beside the gateway's config; `PROVIDER_REGISTRY_MERGED` moves it)."""
-    import gateway_store
-    return gateway_store.store_path("providers-registry-merged")
+    return _store().store_path("providers-registry-merged")
 
 
 def is_live_registry(registry=None):
     """True when the registry (default: `registry_path()`) is the one this gateway runs on - the file sits in the directory of its config - and not a
     checkout's or a test's: only the live one is published (`publish`)."""
-    import gateway_store
-    return os.path.dirname(os.path.abspath(registry or registry_path())) == os.path.dirname(os.path.abspath(gateway_store.CONFIG))
+    return os.path.dirname(os.path.abspath(registry or registry_path())) == os.path.dirname(os.path.abspath(_store().CONFIG))
 
 
 REFRESH_SECONDS = 3600      # a copy whose content did not change is stamped again after this long: its age says the publisher is alive
@@ -127,7 +142,7 @@ def publish(registry=None):
     through the store door, atomically: the one file a reader that cannot see the overlay (the review panel, carried by `litellm-usage-push`) reads. It is
     written when the content changed or its stamp is older than `REFRESH_SECONDS`, so the panel can tell a registry nobody has published for a day from one
     that did not change. True when the file was written. Raises what `read_registry` raises for a registry that cannot be read - a stale copy is no answer."""
-    import gateway_store
+    store = _store()
     merged = read_registry(registry)
     digest, now = identity.registry_hash(merged), time.time()
 
@@ -135,7 +150,7 @@ def publish(registry=None):
         if isinstance(old, dict) and old.get("_hash") == digest and now - float(old.get("_written") or 0) < REFRESH_SECONDS:
             return old
         return dict(merged, _hash=digest, _written=int(now))
-    return bool(gateway_store.update_json("providers-registry-merged", mutate, default={}))
+    return bool(store.update_json("providers-registry-merged", mutate, default={}))
 
 
 def _stamp(path):
@@ -457,6 +472,18 @@ def base_of(name):
         return None
     word = _word(entry.get("route_prefix") or entry.get("prefix"))
     return str(entry["api_base"]) if word in load().generic else None
+
+
+def registry_api_base(provider_id, path=None):
+    """The registry's own `api_base` of the provider with this id (host overlay included), without a trailing slash; "" when the registry
+    cannot be read, has no such provider or the provider names no address. Read from `path` (default `registry_path()`) on every call."""
+    try:
+        for item in (read_registry(path) or {}).get("providers") or []:
+            if item.get("id") == provider_id and item.get("api_base"):
+                return str(item["api_base"]).rstrip("/")
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return ""
 
 
 def names_of(name):

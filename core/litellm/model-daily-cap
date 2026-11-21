@@ -103,6 +103,7 @@ for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.pat
         sys.path.append(_lib)
         break
 import notify as hook                                              # noqa: E402
+import env                                                         # noqa: E402  (lib/env.py, beside notify.py: the one reader of `.env`)
 
 POLICY = "/etc/litellm/providers.yaml"
 ENV = "/etc/litellm/.env"
@@ -118,13 +119,6 @@ def say(text):
     print(text, flush=True)
 
 
-def env_value(name):
-    for line in io.open(ENV, encoding="utf-8"):
-        if line.startswith(name + "="):
-            return line.split("=", 1)[1].strip()
-    return ""
-
-
 def route_for(model):
     """`service:model` for this name — so that the probe measures the route the proxy actually takes."""
     catalog = gateway_store.read_json(CATALOG, {})
@@ -137,7 +131,7 @@ def route_for(model):
 
 def _database():
     """`(user, password, host, port, database)` of the spend log's DATABASE_URL, or None."""
-    match = re.match(r".*://([^:]+):([^@]+)@([^:/]+):?(\d*)/(\S+)", env_value("DATABASE_URL") or "")
+    match = re.match(r".*://([^:]+):([^@]+)@([^:/]+):?(\d*)/(\S+)", env.env_value("DATABASE_URL", ENV) or "")
     return match.groups() if match else None
 
 
@@ -1054,7 +1048,7 @@ def psql_rows(query):
     route was not called, which is a fact about the route; an unreadable database means we know nothing,
     and a lift must never be taken on that.
     """
-    url = env_value("DATABASE_URL")
+    url = env.env_value("DATABASE_URL", ENV)
     match = re.match(r".*://([^:]+):([^@]+)@([^:/]+):?(\d*)/(\S+)", url or "")
     if not match:
         return None

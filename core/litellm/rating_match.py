@@ -41,12 +41,10 @@ import os
 import re
 import sys
 
-for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
-    if os.path.isfile(os.path.join(_base, "gateway_store.py")):
-        if _base not in sys.path:
-            sys.path.insert(0, _base)
-        break
-import gateway_store                                               # noqa: E402  (the one door to every JSON store)
+import gateway_store                                               # (beside this module; it puts lib/ on the path) the one door to every JSON store
+import identity                                                    # noqa: E402  (lib/: it asks this module for the model-name functions, see `set_names`)
+
+identity.set_names(lambda: sys.modules[__name__])                  # `identity` names a model by `canon`, `unsnap` and `flat` here; it imports nothing upward
 
 ALIASES = "/etc/litellm/ratings/aliases.json"
 FAMILY_WEIGHT = 0.85

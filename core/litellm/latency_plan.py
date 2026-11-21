@@ -341,6 +341,20 @@ def _note_hang(row, hang):
         _set_adapt(row, hang=int(round(hang)))
 
 
+def cut_hot(info, now, rules):
+    """Whether a boxed head is being cut at its box on too many of its calls just now: in the last `rules["cut_window"]` seconds, with at least `rules["cut_min_calls"]` calls on
+    the lane (its answers, its failures and its box cuts), the share cut at the box is over `rules["cut_share"]` (0 or no rule: off). The box's own cuts are no failure of the
+    other legs (`OWN_CUT_ROW_SQL`), so a provider that starts to hang after the box was chosen is read here, over a window short enough to see it."""
+    share = float(rules.get("cut_share") or 0.0)
+    window = float(rules.get("cut_window") or 0.0)
+    if share <= 0 or window <= 0:
+        return False
+    cuts = len([1 for t in (info or {}).get("cuts") or [] if now - window <= t <= now])
+    calls = (cuts + len([1 for t, _d in (info or {}).get("ok") or [] if now - window <= t <= now])
+             + len([1 for t in (info or {}).get("fail") or [] if now - window <= t <= now]))
+    return cuts > 0 and calls >= int(rules.get("cut_min_calls") or 1) and cuts > share * calls
+
+
 def failing_marks(rows, found, model, now, rules, report):
     """{lane: failing} for the lanes of one deployment's `rows` whose mark flips in this run (`failing_verdict` over the deployment's calls on that lane in
     `rules["window"]`). A flip is made in this run, at once, and listed in `report["failing"]`."""
@@ -367,6 +381,8 @@ def failing_marks(rows, found, model, now, rules, report):
                  len([1 for t, _d in info.get("ok") or [] if now - horizon <= t <= now]) + len([1 for t in info.get("fail") or [] if now - horizon <= t <= now]))
         age = now - max([float(_adapt(row).get("failing_at") or 0) for row in on])
         verdict = failing_verdict(was, answered, failed, rules, age, [ok for _t, ok in seen], late, spell)
+        if cut_hot(info, now, rules):
+            verdict = True
         if verdict == was:
             continue
         out[lane] = verdict
@@ -608,10 +624,11 @@ def _names_a_route(row):
     return bool(row.get("model_id")) and "/" in (row.get("model") or "")
 
 
-def stats_rows(calls, now, window=0):
+def stats_rows(calls, now, window=0, cuts=None):
     """What `build_stats` takes, from the calls of the last day: (the last `max(QUIET, window) + 60` seconds' rows `[model, epoch, seconds or None, lane,
     kind]` - the calls' own and the failed links stamped on them -, `{model: [n, median, p90]}` over 24 h of answers, `{model: {lane: [n, p90]}}`).
-    `calls`: `LOG_COLUMNS` rows of `spend_window`, any order."""
+    `calls`: `LOG_COLUMNS` rows of `spend_window`, any order. `cuts`: a list the box's own cuts are appended to as `[model, epoch, None, lane, "cut"]` (the request's `rig_box_cuts`,
+    one per cut, on the answering row's lane): they are no failure of the rows above, only the evidence of `cut_hot`, so they are kept apart (None: not collected)."""
     recent_from, day_from = int(round((now - max(QUIET, window) - 60) * 1e6)), int(round((now - DAY) * 1e6))
     recent, seconds, lanes = [], {}, {}
     for row in calls:
@@ -626,6 +643,10 @@ def stats_rows(calls, now, window=0):
             if _names_a_route(row) and ((success and (not hung_up or own is True)) or (error in TIMEOUT_CLASSES and not own_cut_row(row))):
                 recent.append([row["model"], start / 1e6, link_seconds(row) if success and not hung_up and not blank else None,
                                LINK.sub("", row.get("model_group") or ""), "empty" if success and blank else "ok" if success and not hung_up else "timeout"])
+            for cut in box_cuts(row) if cuts is not None else []:
+                cut_model = sql_field(cut, "model")
+                if "/" in (cut_model or ""):
+                    cuts.append([cut_model, start / 1e6, None, LINK.sub("", row.get("model_group") or ""), "cut"])
             meta = row.get("spend_logs_metadata")
             links = meta.get("rig_failed_links") if isinstance(meta, dict) else None
             for link in links if isinstance(links, list) else []:
@@ -653,6 +674,10 @@ def build_stats(recent_rows, medians, lanes=None):
         model, epoch, seconds = entry[0], entry[1], entry[2]
         row = stats.setdefault(str(model), {"ok": [], "timeouts": [], "median24": None, "n24": 0})
         info = row.setdefault("lanes", {}).setdefault(str(entry[3]), {"ok": [], "fail": []}) if len(entry) > 3 and entry[3] else None
+        if len(entry) > 4 and entry[4] == "cut":     # the box's own cut: no failure of any other leg, only the cut leg's evidence (`cut_hot`)
+            if info is not None:
+                info.setdefault("cuts", []).append(float(epoch))
+            continue
         if seconds is None:
             empty = len(entry) > 4 and entry[4] == "empty"
             if not empty:
@@ -696,4 +721,6 @@ def load_stats(now=None, window=0, read=None):
     caller leaves the config exactly as it was. `window`: the failing mark's, when a policy makes it longer than the slow flag's evidence."""
     now = time.time() if now is None else now
     calls = (read or _spend_reader())(LOG_COLUMNS, now - max(DAY, QUIET, window) - 60)
-    return build_stats(*stats_rows(calls, now, window))
+    cuts = []
+    recent, medians, lanes = stats_rows(calls, now, window, cuts)
+    return build_stats(recent + cuts, medians, lanes)

@@ -22,8 +22,10 @@ for name, value in required.items():
     assert keys.get(name) == [value], f"{name} must be {value!r}, got {keys.get(name)}"
 assert keys.get("RestrictAddressFamilies") == ["AF_INET AF_INET6 AF_UNIX"]
 
-# the door still binds loopback 4100 and provisions the token before start
-assert "--host 127.0.0.1 --port 4100" in keys["ExecStart"][0]
+# bind and port are settings (hooks.env), not ExecStart arguments; the tool's own defaults are loopback 4100
+assert keys["ExecStart"][0].endswith("task-assessment-http"), keys["ExecStart"]
+assert "--host" not in keys["ExecStart"][0] and "--port" not in keys["ExecStart"][0]
+assert keys["EnvironmentFile"] == ["-/etc/litellm/hooks.env"]
 assert keys["ExecStartPre"][0].endswith("task-assessment-http --provision-token")
 
 # the token directory the code writes to is writable; derived from the code's default

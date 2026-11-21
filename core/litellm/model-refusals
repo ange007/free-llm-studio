@@ -50,8 +50,12 @@ _install_user_agent()
 # no-alias spend. Weigh it against the served route's provider allowance before asking, the same as
 # `model-guard` and `model-context-bench`.
 sys.path.insert(0, "/usr/local/lib/free-llm")
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):   # the gateway's modules sit beside a checkout's tools, in /etc/litellm on a host
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
 import budget_gate                                                # noqa: E402
-import provider_map                                              # noqa: E402  (budget_gate has put it on sys.path)
+import provider_map                                              # noqa: E402
 import gateway_store                                              # noqa: E402  (the only writer of config.yaml and providers.yaml)
 import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.

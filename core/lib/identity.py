@@ -33,11 +33,19 @@ import re
 from urllib.parse import urlsplit
 
 
+_names = None                              # `rating_match`'s `canon`, `unsnap`, `flat`: it reads stores, so it is handed in (`set_names`), never imported here
+
+
+def set_names(loader):
+    """`provider_map` and `rating_match` register a function that returns the `rating_match` module, which this stdlib-only helper may not import."""
+    global _names
+    _names = loader
+
+
 def _rating_match():
-    """`rating_match` (the model-name functions), loaded when a model name is asked about: it reads stores at import, and the provider functions
-    here are imported by hosts that carry this file and no store (the panel host, the dispatcher)."""
-    import rating_match
-    return rating_match
+    if _names is None:
+        raise RuntimeError("identity: no model-name functions registered (import provider_map or rating_match first)")
+    return _names()
 
 
 SURE = frozenset(("endpoint", "env_template", "prefix", "named", "config"))

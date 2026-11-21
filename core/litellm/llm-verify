@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """Verify every LiteLLM alias resolves, and report which model served it."""
 import io
-import json, sys, time, urllib.request
+import json, os, sys, time, urllib.request
+
+# The gateway's env-file reader (`lib/env.py`): the one place a key or an address is read from `.env`.
+for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
+             "/usr/local/lib/free-llm"):
+    if _lib and os.path.isfile(os.path.join(_lib, "env.py")):
+        sys.path.append(_lib)
+        break
+import env                                                         # noqa: E402
 
 # One identity for every outbound request in this process. `urllib` otherwise announces
 # `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
@@ -14,20 +22,10 @@ def _install_user_agent():
 
 _install_user_agent()
 
-def _master_key():
-    """The gateway key, from the file that owns it. Never a literal: this tool is copied to the mirror.
-
-    It used to be `KEY = "sk-..."` right here, and the mirror carried it to the cloud account in clear
-    text. Every other tool on this box reads it from `/etc/litellm/.env` (0600), and so does this one now.
-    """
-    for line in io.open("/etc/litellm/.env", encoding="utf-8"):
-        if line.startswith("LITELLM_MASTER_KEY="):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
-    raise SystemExit("no LITELLM_MASTER_KEY in /etc/litellm/.env - refusing to verify without a key, "
-                     "because every lane would look dead")
-
-
-KEY = _master_key()
+# The gateway key comes from the file that owns it, never from a literal: this tool is copied to the mirror, and it used to be
+# `KEY = "sk-..."` right here, which the mirror carried to the cloud account in clear text.
+KEY = env.master_key() or sys.exit("no LITELLM_MASTER_KEY in /etc/litellm/.env - refusing to verify without a key, "
+                                   "because every lane would look dead")
 # `plan` and `plan-paid` are lanes too, and until 2026-09-10 this list did not name them. `plan`,
 # `plan-fb1` and `plan-paid-fb1` answered `500 ... Missing credentials` for as long as nobody looked
 # at them, and 86% of that day's refusals were on this lane: a lane the verifier does not ask

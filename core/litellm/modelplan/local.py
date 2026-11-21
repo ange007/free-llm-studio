@@ -18,6 +18,8 @@ from modelplan import limits as _limits
 from modelplan import settings as _settings
 from modelplan import state as _state
 
+import env                                  # lib/env.py: the one reader of `.env` (settings has put the library on the path)
+
 
 def local_base(entry):
     """Where a local runtime answers, without a trailing slash.
@@ -26,30 +28,8 @@ def local_base(entry):
     `/etc/litellm/.env`, so the file is read first and the process environment second; `adapter.env_alias` names
     other variables accepted for it (LiteLLM's own name for Ollama's). Then the registry's `api_base`.
     """
-    import shlex as _shlex
-
-    def from_file(name):
-        try:
-            for line in open(_settings.LOCAL_ENV_FILE, encoding="utf-8"):
-                line = line.strip()
-                if line.startswith("export "):
-                    line = line[len("export "):].strip()
-                if line.startswith(name + "="):
-                    raw = line.split("=", 1)[1].strip()
-                    try:
-                        parts = _shlex.split(raw, comments=True)
-                    except ValueError:
-                        parts = [raw.strip("'\"")]
-                    return parts[0].strip() if parts else ""
-        except OSError:
-            pass
-        return ""
-
-    for name in list(entry.get("env") or []) + list((entry.get("adapter") or {}).get("env_alias") or []):
-        value = from_file(name) or os.environ.get(name, "").strip()
-        if value:
-            return value.rstrip("/")
-    return str(entry.get("api_base") or "").rstrip("/")
+    names = list(entry.get("env") or []) + list((entry.get("adapter") or {}).get("env_alias") or [])
+    return env.local_base(names, _settings.LOCAL_ENV_FILE, entry.get("api_base"))
 
 
 def local_entry_of_deployment(params):

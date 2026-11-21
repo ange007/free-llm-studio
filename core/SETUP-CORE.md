@@ -85,6 +85,21 @@ request before storing the endpoint and bearer together in a private file in
 the Windows user profile. Restart OpenCode to load the saved connection.
 When configured, the plugin recreates the WSL SSH tunnel on demand.
 
+### Reaching the Task Assessment door from another host
+
+The door binds `ASSESSMENT_HOST` (default `127.0.0.1`) on `ASSESSMENT_PORT` (default `4100`), both read from
+`hooks.env`; the unit's `ExecStart` carries no address. To admit one other host, set in `hooks.env`:
+
+```
+ASSESSMENT_HOST=0.0.0.0
+ASSESSMENT_ALLOW=192.0.2.10
+```
+
+`ASSESSMENT_ALLOW` is a comma list of IPs/CIDRs admitted besides loopback, which is always admitted. A source not on
+the list gets 403 before the body is read. With a wider bind and no list only loopback is admitted; an entry that does
+not parse stops the start (fail closed). A firewall rule for the port is still good practice: the list is checked by
+the process, a firewall also keeps strangers from reaching it at all. Restart the unit after a change.
+
 ## Settings, and which file wins
 
 | file | holds | owner |

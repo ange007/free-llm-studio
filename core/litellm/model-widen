@@ -35,11 +35,27 @@ import subprocess
 import sys
 
 sys.path.insert(0, "/usr/local/lib/free-llm")
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):   # the gateway's modules sit beside a checkout's tools, in /etc/litellm on a host
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
 import tool_probe                                                # noqa: E402
 import provider_map                                              # noqa: E402  (tool_probe has put it on sys.path)
 import lane_policy                                               # noqa: E402  (the same directory)
 
 CATALOG = tool_probe.gateway_store.store_path("model-catalog")
+
+
+def planner_scoring():
+    """The planner's scoring module (`modelplan.scoring`: `index_groups`, `near_index_key`), or None where the planner package is not installed.
+    `measured_rating` asks for it here instead of importing the planner, which imports `measured_rating`."""
+    try:
+        sys.path.append("/usr/local/lib/free-llm")
+        from modelplan import scoring
+        return scoring
+    except Exception:                                              # noqa: BLE001 - no planner: no id is called ambiguous
+        return None
+
 BENCH_BIG = tool_probe.BENCH_STORE
 POLICY = "/etc/litellm/providers.yaml"
 

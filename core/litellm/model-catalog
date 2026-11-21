@@ -43,17 +43,24 @@ _install_user_agent()
 
 # The one name matcher, shared with quality-index-build and provider-discover
 sys.path.insert(0, "/usr/local/lib/free-llm")
-import rating_match                                               # noqa: E402
 import listing_price                                               # noqa: E402  (what a listing holds and costs; shared with provider-discover)
 from listing_price import per_million                              # noqa: E402
 for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
     if os.path.isfile(os.path.join(_base, "lane_policy.py")):
         sys.path.insert(0, _base)
         break
+import rating_match                                               # noqa: E402  (the one name matcher; in the gateway's modules directory, found by the loop above)
 import lane_policy                                                # noqa: E402  (`paid:` may be implied by `lanes:`)
 import provider_map                                               # noqa: E402  (which headers an endpoint requires: `serving_headers`)
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
 import catalogue_stamp                                           # noqa: E402  (who each row is and what it costs, written beside it)
+# The gateway's env-file reader (`lib/env.py`): the one place a key or an address is read from `.env`.
+for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
+             "/usr/local/lib/free-llm"):
+    if _lib and os.path.isfile(os.path.join(_lib, "env.py")):
+        sys.path.append(_lib)
+        break
+import env                                                         # noqa: E402
 import filestore as fs                                              # noqa: E402  (gateway_store has put it on the path: the one door every file is written through)
 
 ENV ="/etc/litellm/.env"
@@ -62,53 +69,13 @@ QUALITY = gateway_store.store_path("quality-index")
 BENCH = gateway_store.store_path("bench")
 OUT = gateway_store.store_path("model-catalog")
 
-# The one answer to "where is Ollama". Before it the address was written in four
-# places and the panel's "set endpoint" wrote a fifth that nothing read. The same function is written in
-# model-plan, model-catalog and model-bootstrap - three standalone tools with no module in common - and
-# the three copies must stay identical.
+# The one answer to "where is Ollama" is `env.local_base` (lib/env.py): the env file first - the panel's "set endpoint" writes it - then the
+# process environment, then the registry's `api_base`, then the loopback address Ollama listens on by default. `OLLAMA_API_BASE` is
+# LiteLLM's own name, accepted as an alias. Asked when needed (a run that never probes the local runtime reads nothing).
 OLLAMA_ENV_FILE = "/etc/litellm/.env"
 OLLAMA_REGISTRY = provider_map.registry_path()          # the registry file every tool reads (`PROVIDER_REGISTRY`, else /etc/litellm on a gateway)
 OLLAMA_DEFAULT = "http://127.0.0.1:11434"
-
-
-def ollama_base():
-    """Where Ollama answers, without a trailing slash.
-
-    `OLLAMA_BASE_URL` is the name the registry lists under `env` and the one the panel's "set endpoint"
-    writes into `/etc/litellm/.env`, so the file is read first and the process environment second.
-    `OLLAMA_API_BASE` - LiteLLM's own name, which `model-bootstrap` used to read - is accepted as an alias
-    for one release. Then the registry's `api_base`, then the historical loopback address.
-    """
-    import shlex as _shlex
-
-    def from_file(name):
-        try:
-            for line in open(OLLAMA_ENV_FILE, encoding="utf-8"):
-                line = line.strip()
-                if line.startswith("export "):
-                    line = line[len("export "):].strip()
-                if line.startswith(name + "="):
-                    raw = line.split("=", 1)[1].strip()
-                    try:
-                        parts = _shlex.split(raw, comments=True)
-                    except ValueError:
-                        parts = [raw.strip("'\"")]
-                    return parts[0].strip() if parts else ""
-        except OSError:
-            pass
-        return ""
-
-    for name in ("OLLAMA_BASE_URL", "OLLAMA_API_BASE"):
-        value = from_file(name) or os.environ.get(name, "").strip()
-        if value:
-            return value.rstrip("/")
-    try:
-        for item in (provider_map.read_registry(OLLAMA_REGISTRY) or {}).get("providers") or []:
-            if item.get("id") == "ollama" and item.get("api_base"):
-                return str(item["api_base"]).rstrip("/")
-    except Exception:                                             # noqa: BLE001 - then the default
-        pass
-    return OLLAMA_DEFAULT
+OLLAMA_NAMES = ("OLLAMA_BASE_URL", "OLLAMA_API_BASE")
 
 
 DEFAULT_POLICY = {
@@ -190,7 +157,8 @@ def rec(provider, mid, context=0, price_in=None, price_out=None, free=None):
 # ---------------------------------------------------------------- providers
 
 def ollama():
-    base = ollama_base()
+    base = env.local_base(OLLAMA_NAMES, OLLAMA_ENV_FILE,
+                          provider_map.registry_api_base("ollama", OLLAMA_REGISTRY) or OLLAMA_DEFAULT)
     sys.stderr.write("ollama: tags read from %s\n" % base)
     d = get(base + "/api/tags")
     if "__error__" in d:

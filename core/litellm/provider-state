@@ -52,6 +52,7 @@ for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.pat
         sys.path.append(_lib)
         break
 import notify as hook                                              # noqa: E402
+import env                                                         # noqa: E402  (lib/env.py, beside notify.py: the one reader of `.env`)
 try:
     import key_health                                             # noqa: E402  (is the KEY the problem: the one table and the episode of a provider)
 except ImportError:                                                # pragma: no cover - a partial install: no key verdicts, everything else still runs
@@ -423,14 +424,14 @@ def probe_full(item, basket, catalogue_ids):
     base = item.get("api_base")
     if str(base or "").startswith("os.environ/"):
         # The registry may name the base by its env var, as config.yaml does (Cloudflare's holds the account id).
-        base = env_value(str(base).split("/", 1)[1])
+        base = env.env_value(str(base).split("/", 1)[1], ENV_FILE)
     if not base:
         return None, "", None
     if not catalogue_ids:
         return None, "no model to ask with", None
     key = ""
     for name in item.get("env") or []:
-        key = env_value(name)
+        key = env.env_value(name, ENV_FILE)
         if key:
             break
     if not key and item.get("secret") is not False:
@@ -491,16 +492,6 @@ def ask_once(base, key, model, basket):
         return False, str(error)[:70], None
 
 
-def env_value(name):
-    try:
-        for line in io.open(ENV_FILE, encoding="utf-8"):
-            if line.strip().startswith(name + "="):
-                return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return ""
-
-
 def catalogue_ids_for(basket, paid_on=None):
     """The catalogue ids of `basket` in the order a probe should ask them: the models marked free first, then the ones the catalogue
     does not price (`free` unknown), and the priced ones (`free` False) only when the provider's paid switch is on - a probe of a
@@ -521,7 +512,7 @@ def local_endpoint_state(item):
         return None, ""
     base = item.get("api_base") or ""
     for name in item.get("env") or []:
-        value = env_value(name)
+        value = env.env_value(name, ENV_FILE)
         if value:
             base = value
             break
@@ -598,7 +589,7 @@ def connected_account_state(item):
 
 def key_fingerprints(item):
     """The fingerprints of the key values this provider's env names hold now, the one probe uses first."""
-    return [key_health.fingerprint(env_value(name)) for name in item.get("env") or [] if env_value(name)]
+    return [key_health.fingerprint(env.env_value(name, ENV_FILE)) for name in item.get("env") or [] if env.env_value(name, ENV_FILE)]
 
 
 def key_check(item, basket, keys, touched, refusal, now):
@@ -650,7 +641,7 @@ def other_keys(item, basket, keys, touched, present, now, quiet=False):
     for slot, name in enumerate(key_slots.key_slots(held[0]) if held else (), 1):
         rid = key_health.row_id(basket, name)
         row = keys.get(rid) if slot > 1 else keys.get(basket)
-        if slot > 1 and row is not None and (name not in held or row.get("key") != key_health.fingerprint(env_value(name)) or key_health.expired(row, now)):
+        if slot > 1 and row is not None and (name not in held or row.get("key") != key_health.fingerprint(env.env_value(name, ENV_FILE)) or key_health.expired(row, now)):
             del keys[rid]
             touched.add(rid)
             row = None

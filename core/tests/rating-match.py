@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""`lib/rating_match.py`: which published rating a catalogue id answers to - the spellings it must meet and the models it must never merge.
+"""`litellm/rating_match.py`: which published rating a catalogue id answers to - the spellings it must meet and the models it must never merge.
 
 Plain assertions, no pytest, no network, no files outside a temporary directory: `python3 tests/rating-match.py`. The index and the alias file are
 built here (made-up model names), in the shape `quality-index-build` writes them: a key is the name with letters, digits and dots, and the alias file

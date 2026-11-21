@@ -152,7 +152,13 @@ head_failing:
   streak: 2              # with fewer than min_calls calls: this many failures in a row mark it, as many answers in a row clear it
   timeout_max: 0.10      # the share of calls that may run out their time (a Wilson lower bound over it marks; default 0.10); 0 = no timeout leg
   timeout_hours: 6       # the timeout leg reads the lane's calls over this many hours (at least window_minutes); 0 = the window alone
+  cut_share: 0.25        # a boxed head cut at its box on more than this share of its calls in cut_minutes is failing (the box's own cuts count in no other leg); 0 = no cut leg
+  cut_minutes: 30        # the short window the cut leg reads
+  cut_min_calls: 8       # calls (answers, failures, cuts) in that window before the share counts
 ```
+
+The cut leg exists because the time-box is chosen on the day's evidence and its cuts are no failure anywhere else: a provider that starts hanging after the box was chosen kept the head while every call
+on the lane paid the box and then the next link (measured 2026-11-20 on one gateway: 29 cuts of about 70 calls in an hour, a 1-token probe on the lane at 51 s). It stays marked while the share is over the line and is cleared by the rules above.
 
 ## A new room starts on any fit link of its lane (`room_start`)
 

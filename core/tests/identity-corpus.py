@@ -323,16 +323,16 @@ def source_value(path, name, func=None):
 
 
 WORDS = REGISTRY["model_words"]
-check("`weights_tail` is rating_match.QUANT", source_value("lib/rating_match.py", "QUANT") == "^(-(%s))+$" % "|".join(WORDS["weights_tail"]) and rating_match.QUANT.pattern == "^(-(%s))+$" % "|".join(WORDS["weights_tail"]))
+check("`weights_tail` is rating_match.QUANT", source_value("litellm/rating_match.py", "QUANT") == "^(-(%s))+$" % "|".join(WORDS["weights_tail"]) and rating_match.QUANT.pattern == "^(-(%s))+$" % "|".join(WORDS["weights_tail"]))
 check("`snapshot` is rating_match.SNAPSHOT", rating_match.SNAPSHOT.pattern == "(-(%s))+$" % "|".join(WORDS["snapshot"]))
-check("`serving_tags` is the tuple `canon` drops", tuple(source_value("lib/rating_match.py", None, "canon")) == tuple(WORDS["serving_tags"]), source_value("lib/rating_match.py", None, "canon"))
+check("`serving_tags` is the tuple `canon` drops", tuple(source_value("litellm/rating_match.py", None, "canon")) == tuple(WORDS["serving_tags"]), source_value("litellm/rating_match.py", None, "canon"))
 check("`dash_noise` is the planner's _NOISE_TAIL", source_value("litellm/modelplan/settings.py", "_NOISE_TAIL") == "(?:-(?:%s))+$" % "|".join(WORDS["dash_noise"]))
 check("`flat_stem` is the planner's _FLAT_QUANT", source_value("litellm/modelplan/settings.py", "_FLAT_QUANT") == "(?:%s)+$" % "|".join(WORDS["flat_stem"]))
 check("`rating_variant` is QUANT_VARIANT_SUFFIXES", tuple(source_value("litellm/modelplan/settings.py", "QUANT_VARIANT_SUFFIXES")) == tuple(WORDS["rating_variant"]))
 check("`rating_variant` is rating_match.RATING_VARIANT (the tags an index key carries for the same weights)",
-      tuple(source_value("lib/rating_match.py", "RATING_VARIANT")) == tuple(WORDS["rating_variant"]))
+      tuple(source_value("litellm/rating_match.py", "RATING_VARIANT")) == tuple(WORDS["rating_variant"]))
 check("`inline_noise` is rating_match.INLINE and `mode_tail` is rating_match.MODE",
-      tuple(source_value("lib/rating_match.py", "INLINE")) == tuple(WORDS["inline_noise"]) and tuple(source_value("lib/rating_match.py", "MODE")) == tuple(WORDS["mode_tail"]))
+      tuple(source_value("litellm/rating_match.py", "INLINE")) == tuple(WORDS["inline_noise"]) and tuple(source_value("litellm/rating_match.py", "MODE")) == tuple(WORDS["mode_tail"]))
 check("`inline_noise` words are weights-tail words too, and no `mode_tail` word is one (a mode is not the same weights)",
       set(WORDS["inline_noise"]) <= set(WORDS["weights_tail"]) and not set(WORDS["mode_tail"]) & set(WORDS["weights_tail"]))
 check("the roles are kept apart: `preview` is noise but not a weights tail, `it` is no flat stem",
@@ -378,10 +378,10 @@ word_lists = [[e.value for e in n.elts if isinstance(e, ast.Constant)] for n in 
 check("no list, tuple or set literal holds two of the model words", not [w for w in word_lists if len([x for x in w if x in words]) >= 2], word_lists)
 check("no string is an alternation of words", not [s for s in literals if len(re.findall(r"[A-Za-z0-9]+(?:\|[A-Za-z0-9]+){2,}", s))], [s for s in literals if "|" in s])
 imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-check("stdlib, rating_match and key_slots only, no file, environment or process", imported <= {"collections", "fnmatch", "hashlib", "json", "re", "urllib.parse", "rating_match", "key_slots"}
+check("stdlib and key_slots only, no file, environment or process", imported <= {"collections", "fnmatch", "hashlib", "json", "re", "urllib.parse", "key_slots"}
       and not re.search(r"\bopen\(|\bos\.|subprocess|getenv", source.replace("os.environ/", "")), imported)       # `os.environ/X` is how a config writes a value, not a read
 check("the module stays small (625 since paid_row, tier_covers and upstream_id moved in; 708 since the free band's tags, the zero-rated class, "
-      "`costs_nothing` and `store_key` moved in, 2026-11-10 part two)", len(source.splitlines()) <= 708, len(source.splitlines()))
+      "`costs_nothing` and `store_key` moved in, 2026-11-10 part two; 716 since `set_names` took the place of the import of `rating_match`, 2026-11-21)", len(source.splitlines()) <= 716, len(source.splitlines()))
 
 print()
 print("%d cases, %d failed" % (len(results), results.count(False)))

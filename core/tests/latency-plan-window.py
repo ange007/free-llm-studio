@@ -115,7 +115,9 @@ def read(columns, since):
 
 got = lp.load_stats(now=NOW, read=read)
 check("one read, the columns of LOG_COLUMNS, from a day and a minute back", asked == [(lp.LOG_COLUMNS, NOW - 86400 - 60)], asked)
-check("the stats are the counting's", got == lp.build_stats(*lp.stats_rows(log, NOW)))
+counted_cuts = []
+counted, counted_medians, counted_lanes = lp.stats_rows(log, NOW, 0, counted_cuts)
+check("the stats are the counting's (its rows and the box's own cuts, which `stats_rows` keeps apart)", got == lp.build_stats(counted + counted_cuts, counted_medians, counted_lanes))
 check("every column is one the spend reader names, and none is a wide one", all(name in sw.COLUMNS for name in lp.LOG_COLUMNS) and not set(sw.NOT_COPIED) & set(lp.LOG_COLUMNS))
 asked.clear()
 lp.load_stats(now=NOW, window=30 * 3600, read=read)

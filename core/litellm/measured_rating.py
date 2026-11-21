@@ -617,19 +617,18 @@ def http_listing(url, key, timeout=20):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def ambiguous_ids(ids, index):
-    """The ids among `ids` that the planner's own backfill reads as fitting more than one index key. Needs the planner package; without
-    it nothing is called ambiguous (the id is simply unrated)."""
+def ambiguous_ids(ids, index, scoring=None):
+    """The ids among `ids` that the planner's own backfill reads as fitting more than one index key. `scoring` is the planner's `modelplan.scoring`,
+    handed in by the shell (`main`: `model-widen` loads the planner) because the planner imports this module; without it, or without the planner
+    package, nothing is called ambiguous (the id is simply unrated)."""
     try:
-        sys.path.append("/usr/local/lib/free-llm")
-        from modelplan import scoring
         groups = scoring.index_groups(index)                       # made once for every id
         return {i for i in ids if scoring.near_index_key(i, index, groups)[1] == "ambiguous"}
     except Exception:                                              # noqa: BLE001
         return set()
 
 
-def discover(score, widen, pol, say=print):
+def discover(score, widen, pol, say=print, scoring=None):
     """The rows to consider: every id of every free provider's own listing that no public rating covers, as
     `{provider, id, free, quality, categories}`; first sightings go into the store's `seen`."""
     import rating_match
@@ -666,7 +665,7 @@ def discover(score, widen, pol, say=print):
         spec = free_tier.spec_of(entry)
         account_open = bool(spec) and free_tier.account_open(_state_row(state, entry))
         dev_key = str(((entry.get("adapter") or {}).get("catalog") or {}).get("models_dev") or "")
-        unclear = ambiguous_ids([i["id"] for i in listing], index)
+        unclear = ambiguous_ids([i["id"] for i in listing], index, scoring)
         for item in listing:
             seen_as = dev.get("%s/%s" % (dev_key, item["id"])) if dev_key else None
             chat = chat_verdict(item.get("raw"), seen_as if seen_as is not None else dev.get(item["id"].lower()))
@@ -802,7 +801,7 @@ def main(argv=None):
     version, check_names, items, instructions = load_set()
     needed = needed_calls(len(check_names), len(items))
     store = read_store()
-    rows = discover(score, widen, pol)
+    rows = discover(score, widen, pol, scoring=widen.planner_scoring())
     note_seen([r for r in rows if not has_public_rating(r)], now)
     store = read_store()
     denied = dict(pol.get("deny") or {})

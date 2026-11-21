@@ -24,6 +24,7 @@ os.environ.pop("PROVIDER_REGISTRY_MERGED", None)
 
 import identity                                              # noqa: E402
 import provider_map                                          # noqa: E402
+import gateway_store                                         # noqa: E402,F401  (the store door `publish` writes through: provider_map finds it loaded, it does not import it)
 
 results = []
 

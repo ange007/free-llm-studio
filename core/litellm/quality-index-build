@@ -155,6 +155,10 @@ SHRINK = 0.5                 # a copy with fewer than half the previous rows is 
 CATEGORIES = ("coding", "reasoning", "agentic", "knowledge", "math", "instructionFollowing")
 
 sys.path.insert(0, "/usr/local/lib/free-llm")
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):   # the gateway's modules sit beside a checkout's tools, in /etc/litellm on a host
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
 import rating_match                                               # noqa: E402
 
 

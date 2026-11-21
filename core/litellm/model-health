@@ -104,6 +104,7 @@ for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.pat
         sys.path.append(_lib)
         break
 import notify as hook                                              # noqa: E402
+import env                                                         # noqa: E402  (lib/env.py, beside notify.py: the one reader of `.env`)
 import spend_window                                                # noqa: E402  (the one reader of the spend log: narrow columns, one read a run)
 
 HEALTH = gateway_store.store_path("health")
@@ -146,16 +147,6 @@ CLASS_BY_ERROR = {
 
 def say(text):
     print(text)
-
-
-def env_value(name):
-    try:
-        for line in io.open(ENV_FILE, encoding="utf-8"):
-            if line.strip().startswith(name + "="):
-                return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return ""
 
 
 SIZE_FAULT = "the provider refused the size of the request, not its timing"
@@ -355,7 +346,7 @@ def purposes_from_log(hours=PURPOSE_HOURS):
     Same connection as `rows_from_log`, same UTC boundary: `startTime` is naive UTC while the session is
     local, and a bare `now()` selects a window three hours short.
     """
-    url = env_value("DATABASE_URL")
+    url = env.env_value("DATABASE_URL", ENV_FILE)
     match = re.match(r".*://([^:]+):([^@]+)@([^:/]+):?(\d*)/(\S+)", url or "")
     if not match:
         return {}, "no spend log configured"

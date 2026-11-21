@@ -41,8 +41,19 @@ def _install_user_agent():
 _install_user_agent()
 
 sys.path.insert(0, "/usr/local/lib/free-llm")
-import prune_guard                                           # noqa: E402  (puts provider_map on sys.path)
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):   # the gateway's modules sit beside a checkout's tools, in /etc/litellm on a host
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
+import prune_guard                                           # noqa: E402
 import gateway_store                                         # noqa: E402  (the only writer of config.yaml and providers.yaml)
+# The gateway's env-file reader (`lib/env.py`): the one place a key or an address is read from `.env`.
+for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
+             "/usr/local/lib/free-llm"):
+    if _lib and os.path.isfile(os.path.join(_lib, "env.py")):
+        sys.path.append(_lib)
+        break
+import env                                                         # noqa: E402
 
 CONFIG = "/etc/litellm/config.yaml"
 # One literal, in the module that reads it and in the tool that writes it.
@@ -68,19 +79,6 @@ def log(line):
         gateway_store.append_line(LOG, "%s %s" % (stamp, line))
     except OSError:
         pass
-
-
-def master_key():
-    """The key LiteLLM was started with; probes are ordinary requests and need one."""
-    for path in ("/etc/litellm/.env", "/etc/litellm/config.yaml"):
-        try:
-            for line in open(path, encoding="utf-8"):
-                if "sk-" in line:
-                    at = line.find("sk-")
-                    return line[at:].split()[0].strip().strip('"').strip("'")
-        except OSError:
-            continue
-    return ""
 
 
 def ask(alias, key, timeout):
@@ -245,7 +243,7 @@ def main():
     for entry in config.get("model_list") or []:
         counts[entry.get("model_name")] = counts.get(entry.get("model_name"), 0) + 1
 
-    key = master_key()
+    key = env.master_key(CONFIG)
     if not key:
         sys.exit("no master key found — the check is impossible")
 

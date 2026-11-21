@@ -26,13 +26,8 @@ Nothing here writes anything. `model-prune` owns the quarantine file; this modul
 """
 import io
 import os
-import sys
 
-for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
-    if os.path.isfile(os.path.join(_base, "provider_map.py")):
-        sys.path.insert(0, _base)
-        break
-import provider_map                                                # noqa: E402
+import provider_map                                                # (beside this module)
 
 QUARANTINE = "/etc/litellm/quarantine.yaml"
 

@@ -659,8 +659,8 @@ def note_restart(keep=20):
     try:
         def record(d):
             d = d if isinstance(d, dict) else {}
-            import day_window                                      # one calendar for every daily counter, whatever the host clock says
-            today = day_window.key_in(None, time.time())
+            import day_calendar                                    # one calendar for every daily counter, whatever the host clock says (the UTC day)
+            today = day_calendar.key_in(None, time.time())
             days = dict(d.get("per_day") or {})
             days[today] = days.get(today, 0) + 1
             return {"at": (d.get("at") or [])[-(keep - 1):] + [round(time.time(), 1)],

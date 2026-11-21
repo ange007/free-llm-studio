@@ -33,12 +33,16 @@ the integration contract of `docs/opencode-integration/01-architecture-and-spec.
 This is a MINIMAL supported process: stdlib `http.server`, no FastAPI, no monkey-patch of the
 proxy's router (the spec rules that out as a contract). Run it with `task-assessment-http` or as
 a systemd unit; it binds one host:port and answers one path. Settings read through lib/env.py
-(the environment, then hooks.env, then the default; an empty value is unset).
+(the environment, then hooks.env, then the default; an empty value is unset): ASSESSMENT_HOST (default
+127.0.0.1), ASSESSMENT_PORT (4100) and ASSESSMENT_ALLOW, the comma list of IPs/CIDRs admitted besides loopback.
+Loopback is always admitted; with no list a loopback-bound door is unchanged and a wider bind admits loopback
+only; an entry that does not parse stops the start. A source not admitted gets 403 before the body is read.
 """
 import argparse
 import collections
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -107,6 +111,49 @@ DOOR_RECURSION_MARKERS = ta.RECURSION_MARKERS + (ALLOWED_PATH,)
 
 def _setting(name, default=None):
     return _env.setting(name, default) if _env else os.environ.get(name) or default
+
+
+def _is_loopback_host(host):
+    """True when a bind host can only be reached from this machine."""
+    name = str(host or "").strip().lower()
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False                    # "", 0.0.0.0, ::, a LAN address or a name: not loopback-only
+
+
+def parse_allow(text):
+    """The source allowlist: a comma list of IPs/CIDRs -> list of networks. An entry that does not parse
+    raises ValueError (the door refuses to start rather than guess: fail closed)."""
+    nets = []
+    for part in str(text or "").replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(part, strict=False))
+        except ValueError:
+            raise ValueError("ASSESSMENT_ALLOW: %r is not an IP address or CIDR" % part)
+    return nets
+
+
+def source_admitted(address, nets, host):
+    """May a client at `address` talk to a door bound to `host` with allowlist `nets`? Loopback always. Listed
+    sources when there is a list. With no list, a loopback-bound door stays as it was (only loopback can reach it)
+    and a door bound wider admits loopback only. An unreadable address is refused."""
+    try:
+        ip = ipaddress.ip_address(str(address).split("%", 1)[0])
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return True
+    if nets:
+        return any(ip.version == net.version and ip in net for net in nets)
+    return _is_loopback_host(host)
 
 
 def _assessment_token_path():
@@ -269,8 +316,10 @@ class Door(object):
                  max_response_bytes=DEFAULT_MAX_RESPONSE_BYTES,
                  heuristic_deadline=DEFAULT_HEURISTIC_DEADLINE_S,
                  auto_deadline=DEFAULT_AUTO_DEADLINE_S, max_inflight=DEFAULT_MAX_INFLIGHT,
-                 analyzer=None, litellm_base=None, gated_lanes=None):
+                 analyzer=None, litellm_base=None, gated_lanes=None, host="127.0.0.1", allow=None):
         self.token = token if token is not None else _token_from_host()
+        self.host = host
+        self.allow_nets = parse_allow(allow if allow is not None else _setting("ASSESSMENT_ALLOW", ""))
         self.litellm_base = str(litellm_base or _setting("ASSESSMENT_LITELLM_BASE", DEFAULT_LITELLM_BASE)).rstrip("/")
         self.gated_lanes = gated_lanes if gated_lanes is not None else _default_gated_lanes
         # generation-key checks: HMAC(key, per-process salt) -> (allowed ids or None for a rejected key, expiry); the salt never leaves the process
@@ -293,6 +342,9 @@ class Door(object):
                                        thread_name_prefix="assessment")
         # Injectable for the offline tests: a stub stands in for `task_analysis.analyze`.
         self.analyzer = analyzer if analyzer is not None else ta.analyze
+
+    def source_allowed(self, address):
+        return source_admitted(address, self.allow_nets, self.host)
 
     def authorized(self, header):
         """(status, code, message) to answer when the request may NOT proceed, or `None` when it
@@ -459,6 +511,13 @@ class AssessmentRequestHandler(BaseHTTPRequestHandler):
             # nothing to report to a closed socket
             self.close_connection = True
 
+    def _source_refused(self, request_id):
+        """403 for a source that is not admitted, answered before the path, the headers' content or the body are looked at."""
+        if self.door.source_allowed(self.client_address[0]):
+            return False
+        self._error(403, E_FORBIDDEN, "this source address is not admitted", request_id)
+        return True
+
     def _error(self, status, code, message, request_id):
         # close=True: an early refusal (413 before the body is read, 401/403 before analysis)
         # leaves the socket mid-stream; closing it is the only way to keep the client clean.
@@ -467,6 +526,8 @@ class AssessmentRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request_id = secrets.token_hex(12)
+        if self._source_refused(request_id):
+            return
         if self.path.split("?", 1)[0] != ALLOWED_PATH:
             self._error(404, E_INVALID_REQUEST, "not found", request_id)
             return
@@ -524,6 +585,8 @@ class AssessmentRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         request_id = secrets.token_hex(12)
+        if self._source_refused(request_id):
+            return
         if self.path != CAPABILITIES_PATH:
             self._error(404, E_INVALID_REQUEST, "not found", request_id)
             return
@@ -567,8 +630,8 @@ class AssessmentServer:
                  max_response_bytes=DEFAULT_MAX_RESPONSE_BYTES,
                  heuristic_deadline=DEFAULT_HEURISTIC_DEADLINE_S,
                  auto_deadline=DEFAULT_AUTO_DEADLINE_S, max_inflight=DEFAULT_MAX_INFLIGHT,
-                 analyzer=None, litellm_base=None, gated_lanes=None):
-        self.door = Door(token=token, max_request_bytes=max_request_bytes,
+                 analyzer=None, litellm_base=None, gated_lanes=None, allow=None):
+        self.door = Door(host=host, allow=allow, token=token, max_request_bytes=max_request_bytes,
                          max_response_bytes=max_response_bytes,
                          heuristic_deadline=heuristic_deadline,
                          auto_deadline=auto_deadline, max_inflight=max_inflight,
@@ -631,16 +694,21 @@ def main():
             print("task-assessment-http: %s" % error, file=sys.stderr)
             return 1
 
-    server = AssessmentServer(args.host, args.port, **{"token": args.token},
-                              max_request_bytes=args.max_request_bytes,
-                              max_response_bytes=args.max_response_bytes,
-                              heuristic_deadline=args.heuristic_deadline,
-                              auto_deadline=args.auto_deadline,
-                              max_inflight=args.max_inflight)
+    try:
+        server = AssessmentServer(args.host, args.port, **{"token": args.token},
+                                  max_request_bytes=args.max_request_bytes,
+                                  max_response_bytes=args.max_response_bytes,
+                                  heuristic_deadline=args.heuristic_deadline,
+                                  auto_deadline=args.auto_deadline,
+                                  max_inflight=args.max_inflight)
+    except ValueError as error:
+        print("task-assessment-http: %s" % error, file=sys.stderr)
+        return 1
     if args.check:
         print(json.dumps({
             "path": ALLOWED_PATH,
             "host": args.host, "port": args.port,
+            "allow": [str(n) for n in server.door.allow_nets],
             "auth_configured": server.door.token is not None,
             "max_request_bytes": args.max_request_bytes,
             "max_response_bytes": args.max_response_bytes,
