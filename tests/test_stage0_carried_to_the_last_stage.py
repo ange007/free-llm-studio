@@ -11,6 +11,7 @@ approved head into the base, and not before.
 """
 import importlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -348,7 +349,12 @@ def test_dispatch_puts_the_head_in_after_every_kind_of_start_and_never_before_th
     body = source[source.index("def _tag_and_brief("):]   # dispatch_task is cut into phases: the carry step is in this one
     body = body[:body.index("\ndef ", 10)]
     assert body.index("repoint_to_working_branch(") < body.index("merge_stage0_head(") < body.index("hold_stage0_carry(")
-    assert 'kind") == "best"' in body and '"carried"' not in body, "no stage-1 carry path is left in dispatch"
+    assert 'kind") == "best"' in body
+    # the whole family of dispatch_task (its entry plus every phase it calls), not only the one phase that holds the carry step
+    dispatching = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "panel", "dispatching.py")
+    family, names = conftest.function_family_source(dispatching, "dispatch_task")
+    assert {"_preflight", "_open_room", "_tag_and_brief"} <= set(names), names
+    assert '"carried"' not in family, "no stage-1 carry path is left in dispatch"
 
 
 def test_a_from_scratch_reset_of_the_last_stage_goes_back_to_the_base_plus_stage_0(review_server, tmp_path):

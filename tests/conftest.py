@@ -1114,6 +1114,29 @@ def load_strip_thinking(tmp_path, env=None):
     return _load_module_from_path(STRIP_THINKING_PATH, "strip_thinking", env or {})
 
 
+def function_family_source(path, entry, stop=()):
+    """The text of `entry` plus every function of the same module it reaches by name (a call, or a name handed on as a callback),
+    found from the module's AST, transitively. A source-text test that scans one phase of a function cut into phases would miss an
+    edit in another phase; scanning the family does not. `stop` names functions that are reached but not entered (a sink the test
+    pins by name, e.g. the one helper that is allowed to hold the call the test forbids elsewhere)."""
+    import ast
+    with io.open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    tree = ast.parse(text)
+    defs = {node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    assert entry in defs, "%s is not a top-level function of %s" % (entry, path)
+    seen, todo = [], [entry]
+    while todo:
+        name = todo.pop(0)
+        if name in seen:
+            continue
+        seen.append(name)
+        for node in ast.walk(defs[name]):
+            if isinstance(node, ast.Name) and node.id in defs and node.id not in seen and node.id not in stop:
+                todo.append(node.id)
+    return (chr(10)).join(ast.get_source_segment(text, defs[name]) for name in seen), seen
+
+
 def read_source(path):
     """The text of a source file. For `review-server` it is the file plus every `rigcore/panel/*.py`, for `rig-autodispatch` the file plus every
     `rigcore/dispatcher/*.py`: that code is one body of text to a test that greps it for a line or an order of calls, wherever slimming has put

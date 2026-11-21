@@ -240,8 +240,12 @@ def test_both_doors_use_it_after_the_merge_landed():
     import inspect
 
     import rigcore.merge.conflicts as conflicts
-    for fn in (finish._record_and_remove, conflicts.apply_conflict_patch.__wrapped__):   # git_finish_branch only takes the tree lease; the merge of one project is cut out of the locked merge: its text is in `_record_and_remove`
-        src = inspect.getsource(fn)
-        assert "after_merge_landed(" in src and "refresh_deps_after_merge(" not in src
+    # each door is scanned as a family: its entry function plus every phase it calls in its module (git_finish_branch only takes the tree lease;
+    # the merge of one project is cut out of the locked merge into phases), stopping at the one sink that may hold the refresh
+    for module, entry in ((finish, "git_finish_branch"), (conflicts, "apply_conflict_patch")):
+        src, names = conftest.function_family_source(inspect.getsourcefile(module), entry, stop=("after_merge_landed",))
+        assert "after_merge_landed(" in src and "refresh_deps_after_merge(" not in src, (entry, names)
+    names = conftest.function_family_source(inspect.getsourcefile(finish), "git_finish_branch", stop=("after_merge_landed",))[1]
+    assert "_record_and_remove" in names, names
     body = inspect.getsource(finish._record_and_remove)
     assert body.index("_save_merged") < body.index("after_merge_landed(project")
