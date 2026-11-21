@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-remaining-room-actions-become-functions
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "message, continue, requeue, abandon and review became _act_<name> next to the four of the previous stage, and admit (which only answers ok after the gates above it) is _act_admit reached through the same table at the point where the old branch sat; _ACTIONS has all ten keys. post_room is the preflight plus one lookup, 83 lines. The block bodies are unchanged. tests/test_panel_routes_room_2026_11_21.py extended: ten keys, post_room under 90 lines (ast), an unknown action answers the base's text. 177 root and 31 tier2 tests passed on CT 109."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-room-actions-become-a-table-of-functions

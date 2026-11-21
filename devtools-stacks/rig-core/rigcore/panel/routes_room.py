@@ -59,8 +59,9 @@ def post_room(ctx, data, caller):
         refusal = panel.admit_existing_room(cid, info, caller)
         if refusal:
             return ctx._json({"ok": False, "error": refusal["error"], "code": refusal["code"]}, 409)
+    call = _RoomCall(ctx, data, caller, cid, action, info, status, tags)
     if action == "admit":
-        return ctx._json({"ok": True})
+        return _ACTIONS["admit"](call)
     if action in ("run", "continue", "message"):
         rekey = panel.rekey_before_resume(cid, info)
         if rekey:
@@ -84,118 +85,7 @@ def post_room(ctx, data, caller):
                           409)
     handler = _ACTIONS.get(action)
     if handler:
-        return handler(_RoomCall(ctx, data, caller, cid, action, info, status, tags))
-    # a-room-that-runs-out-of-steps-can-be-given-more: MaxIterationsReached is its own ending -
-    # measured, raising max_iterations on an existing conversation is not possible through this
-    # API (POST with the same id always takes conversation_service's "existing record" branch,
-    # which never reaches the resume path where a fresh max_iterations would apply; PATCH takes
-    # only title/tags; fork carries no max_iterations field either). What room-outcome-audit
-    # already measured still holds: `/run` takes no body and resets the per-run count to a fresh
-    # `max_iterations` every time, so "continue" sends a message and relies on that, honestly.
-    if action == "message":
-        message = data.get("message")
-        if not isinstance(message, str) or not message.strip() or len(message.strip()) > 16000:
-            return ctx._json({"ok": False, "error": "message must contain 1-16000 characters"}, 400)
-        try:
-            from rigcore import canvas as _message_canvas
-            import rigcore.common.holds as _message_holds
-            with _agentwork_guard.project_execution([tags.get("project")]):
-                if _message_holds.active(panel.SNAP_DIR, tags.get("project"), tags.get("task") or "*"):
-                    return ctx._json({"ok": False, "error": "project/task is held"}, 409)
-                response = _message_canvas.send_message(cid, message.strip())
-                panel._ADMIT_GRANTS[cid] = time.time() + panel.ADMIT_GRANT_S
-            return ctx._json({"ok": True, "accepted": True, "execution_requested": True,
-                               "execution_confirmed": False, "response": response})
-        except Exception as error:
-            return ctx._json({"ok": False, "error": str(error)[:200], "acceptance": "unknown"}, 409)
-    if action == "continue":
-        if status in panel.ROOM_BUSY:        # a finished room is continued too: it is the owner's "go on" for a task given up
-            return ctx._json({"ok": False, "error":
-                               "a room in state '%s' is not continued" % status}, 409)
-        try:
-            steps = max(1, min(2000, int(data.get("steps") or 150)))
-        except (TypeError, ValueError):
-            steps = 150
-        message = (
-            "You stopped earlier after reaching this run's step limit. Continue exactly where "
-            "you left off: re-orient with a quick look at your prior work and the task file, "
-            "then keep going until the task is actually done. The owner asked for about %d more "
-            "steps; this run gets its own fresh step budget regardless of that number, since "
-            "there is no way to raise the ceiling on an existing conversation - use the budget "
-            "efficiently." % steps)
-        try:
-            body = {"role": "user",
-                    "content": [{"type": "text", "text": message}],
-                    "run": True}
-            with _agentwork_guard.project_execution([tags.get("project")]):
-                response_status = _canvas.status_or_raise(_canvas.request("post", "/conversations/%s/events" % cid, timeout=180, body=body))
-                panel._ADMIT_GRANTS[cid] = time.time() + panel.ADMIT_GRANT_S
-                panel.note_action("room continue", cid, "%s steps=%d" % (response_status, steps),
-                           caller=caller)
-                panel._operator_mark(cid, "resume", caller)
-                cleared = panel.clear_audit_mark(cid, str((info.get("tags") or {}).get("task") or ""))
-                panel._outofsteps_mark(cid, "continue requested (+%d steps)" % steps, steps=steps)
-                panel._CACHE.pop("dash_rooms", None)
-                panel._CACHE.pop("tasks", None)
-                return ctx._json({"ok": True, "status": response_status, "steps": steps,
-                                   "cleared": cleared})
-        except Exception as error:                             # noqa: BLE001
-            panel.note_action("room continue", cid, error, caller=caller)
-            return ctx._json({"ok": False, "error": str(error)[:200]})
-    if action == "requeue":
-        try:
-            panel.requeue_lifts_park(cid, caller=caller)                       # before the room goes: its record names the task
-            gone, why = panel._release_stuck_room(cid, caller=caller)
-            panel._outofsteps_mark(cid, "requeued - room removed, branch kept")
-            panel._CACHE.pop("dash_rooms", None)
-            panel._CACHE.pop("tasks", None)
-            panel._nudge.schedule_pass("room requeued")
-            return ctx._json({"ok": True, "revoked": gone, "revoke_error": why})
-        except Exception as error:                             # noqa: BLE001
-            panel.note_action("room requeue", cid, error, caller=caller)
-            return ctx._json({"ok": False, "error": str(error)[:200]})
-    if action == "abandon":
-        try:
-            # only a person's own click parks the task's other attempts; a sweep (`room-superseded-close`) ends this room alone
-            gone, why = panel._release_stuck_room(cid, caller=caller, park=not panel._is_automatic(caller))
-            if panel._rigcore_records is not None:               # nothing is queued or started for it any more (`records.mark_abandoned`)
-                panel._rigcore_records.mark_abandoned(cid, snap_dir=panel.SNAP_DIR, review_dir=panel.REVIEW_DIR)
-            panel._outofsteps_mark(cid, "abandoned - room removed, branch left as is")
-            panel._CACHE.pop("dash_rooms", None)
-            panel._CACHE.pop("tasks", None)
-            panel._nudge.schedule_pass("room abandoned")
-            return ctx._json({"ok": True, "revoked": gone, "revoke_error": why})
-        except Exception as error:                             # noqa: BLE001
-            panel.note_action("room abandon", cid, error, caller=caller)
-            return ctx._json({"ok": False, "error": str(error)[:200]})
-    if action == "review":
-        # rig-panel-34 (c): ask for the independent reviewer rig-canvas-25 built. It lives in
-        # `bridge.py` (`start_reviewer`) and its only trigger so far was the `revsub:` button
-        # on a Telegram keyboard, which a panel-dispatched room - with no topic behind it -
-        # can never reach. Asked for through the directory the review page already uses to
-        # reach the bridge's own loop (`take_reviews`), rather than by building a second
-        # review mechanism on this side of the wall.
-        try:
-            info = panel.canvas("/api/conversations/%s" % cid, timeout=45) or {}
-        except Exception as error:                         # noqa: BLE001
-            return ctx._json({"ok": False, "error": str(error)[:200]}, 502)
-        tags = {str(k): str(v) for k, v in (info.get("tags") or {}).items()}
-        branch = tags.get("branch") or ""
-        if not branch:
-            return ctx._json({"ok": False, "error":
-                               "this room has no branch of its own - there is no diff for a "
-                               "reviewer to read"}, 409)
-        over = panel._places.subject_over_why((panel._rigcore_records.peek_goal(cid, panel.SNAP_DIR) if panel._rigcore_records is not None else None) or {})
-        if over:                                           # the same reading `start_reviewer` asks: nothing is queued for an over room
-            return ctx._json({"ok": False, "error": over}, 409)
-        body = {"cid": cid, "branch": branch,
-                "projects": [p for p in str(tags.get("projects")
-                                            or tags.get("project") or "").split(",") if p],
-                "title": tags.get("task") or ""}
-        # Whole or not at all: `take_reviews` reads this directory on its own clock.
-        panel._mailbox.post(panel.REVIEW_DIR, "%s.reviewer.json" % cid, body)
-        panel.note_action("reviewer asked", cid[:8], branch, caller=caller)
-        return ctx._json({"ok": True, "branch": branch})
+        return handler(call)
     return ctx._json({"ok": False,
                        "error": "action must be run, stop, delete, review, continue, "
                                 "requeue, abandon or admit"}, 400)  # a-room-that-runs-out-of-steps-can-be-given-more
@@ -313,6 +203,142 @@ def _act_delete(room):
         _deletion_lease.__exit__(None, None, None)
 
 
+# a-room-that-runs-out-of-steps-can-be-given-more: MaxIterationsReached is its own ending -
+# measured, raising max_iterations on an existing conversation is not possible through this
+# API (POST with the same id always takes conversation_service's "existing record" branch,
+# which never reaches the resume path where a fresh max_iterations would apply; PATCH takes
+# only title/tags; fork carries no max_iterations field either). What room-outcome-audit
+# already measured still holds: `/run` takes no body and resets the per-run count to a fresh
+# `max_iterations` every time, so "continue" sends a message and relies on that, honestly.
+def _act_message(room):
+    """The `message` action of a room."""
+    ctx, data, cid, tags = room.ctx, room.data, room.cid, room.tags
+    message = data.get("message")
+    if not isinstance(message, str) or not message.strip() or len(message.strip()) > 16000:
+        return ctx._json({"ok": False, "error": "message must contain 1-16000 characters"}, 400)
+    try:
+        from rigcore import canvas as _message_canvas
+        import rigcore.common.holds as _message_holds
+        with _agentwork_guard.project_execution([tags.get("project")]):
+            if _message_holds.active(panel.SNAP_DIR, tags.get("project"), tags.get("task") or "*"):
+                return ctx._json({"ok": False, "error": "project/task is held"}, 409)
+            response = _message_canvas.send_message(cid, message.strip())
+            panel._ADMIT_GRANTS[cid] = time.time() + panel.ADMIT_GRANT_S
+        return ctx._json({"ok": True, "accepted": True, "execution_requested": True,
+                           "execution_confirmed": False, "response": response})
+    except Exception as error:
+        return ctx._json({"ok": False, "error": str(error)[:200], "acceptance": "unknown"}, 409)
+
+
+def _act_continue(room):
+    """The `continue` action of a room."""
+    ctx, data, caller, cid, info, status, tags = room.ctx, room.data, room.caller, room.cid, room.info, room.status, room.tags
+    if status in panel.ROOM_BUSY:        # a finished room is continued too: it is the owner's "go on" for a task given up
+        return ctx._json({"ok": False, "error":
+                           "a room in state '%s' is not continued" % status}, 409)
+    try:
+        steps = max(1, min(2000, int(data.get("steps") or 150)))
+    except (TypeError, ValueError):
+        steps = 150
+    message = (
+        "You stopped earlier after reaching this run's step limit. Continue exactly where "
+        "you left off: re-orient with a quick look at your prior work and the task file, "
+        "then keep going until the task is actually done. The owner asked for about %d more "
+        "steps; this run gets its own fresh step budget regardless of that number, since "
+        "there is no way to raise the ceiling on an existing conversation - use the budget "
+        "efficiently." % steps)
+    try:
+        body = {"role": "user",
+                "content": [{"type": "text", "text": message}],
+                "run": True}
+        with _agentwork_guard.project_execution([tags.get("project")]):
+            response_status = _canvas.status_or_raise(_canvas.request("post", "/conversations/%s/events" % cid, timeout=180, body=body))
+            panel._ADMIT_GRANTS[cid] = time.time() + panel.ADMIT_GRANT_S
+            panel.note_action("room continue", cid, "%s steps=%d" % (response_status, steps),
+                       caller=caller)
+            panel._operator_mark(cid, "resume", caller)
+            cleared = panel.clear_audit_mark(cid, str((info.get("tags") or {}).get("task") or ""))
+            panel._outofsteps_mark(cid, "continue requested (+%d steps)" % steps, steps=steps)
+            panel._CACHE.pop("dash_rooms", None)
+            panel._CACHE.pop("tasks", None)
+            return ctx._json({"ok": True, "status": response_status, "steps": steps,
+                               "cleared": cleared})
+    except Exception as error:                             # noqa: BLE001
+        panel.note_action("room continue", cid, error, caller=caller)
+        return ctx._json({"ok": False, "error": str(error)[:200]})
+
+
+def _act_requeue(room):
+    """The `requeue` action of a room."""
+    ctx, caller, cid = room.ctx, room.caller, room.cid
+    try:
+        panel.requeue_lifts_park(cid, caller=caller)                       # before the room goes: its record names the task
+        gone, why = panel._release_stuck_room(cid, caller=caller)
+        panel._outofsteps_mark(cid, "requeued - room removed, branch kept")
+        panel._CACHE.pop("dash_rooms", None)
+        panel._CACHE.pop("tasks", None)
+        panel._nudge.schedule_pass("room requeued")
+        return ctx._json({"ok": True, "revoked": gone, "revoke_error": why})
+    except Exception as error:                             # noqa: BLE001
+        panel.note_action("room requeue", cid, error, caller=caller)
+        return ctx._json({"ok": False, "error": str(error)[:200]})
+
+
+def _act_abandon(room):
+    """The `abandon` action of a room."""
+    ctx, caller, cid = room.ctx, room.caller, room.cid
+    try:
+        # only a person's own click parks the task's other attempts; a sweep (`room-superseded-close`) ends this room alone
+        gone, why = panel._release_stuck_room(cid, caller=caller, park=not panel._is_automatic(caller))
+        if panel._rigcore_records is not None:               # nothing is queued or started for it any more (`records.mark_abandoned`)
+            panel._rigcore_records.mark_abandoned(cid, snap_dir=panel.SNAP_DIR, review_dir=panel.REVIEW_DIR)
+        panel._outofsteps_mark(cid, "abandoned - room removed, branch left as is")
+        panel._CACHE.pop("dash_rooms", None)
+        panel._CACHE.pop("tasks", None)
+        panel._nudge.schedule_pass("room abandoned")
+        return ctx._json({"ok": True, "revoked": gone, "revoke_error": why})
+    except Exception as error:                             # noqa: BLE001
+        panel.note_action("room abandon", cid, error, caller=caller)
+        return ctx._json({"ok": False, "error": str(error)[:200]})
+
+
+def _act_review(room):
+    """The `review` action of a room."""
+    ctx, caller, cid = room.ctx, room.caller, room.cid
+    # rig-panel-34 (c): ask for the independent reviewer rig-canvas-25 built. It lives in
+    # `bridge.py` (`start_reviewer`) and its only trigger so far was the `revsub:` button
+    # on a Telegram keyboard, which a panel-dispatched room - with no topic behind it -
+    # can never reach. Asked for through the directory the review page already uses to
+    # reach the bridge's own loop (`take_reviews`), rather than by building a second
+    # review mechanism on this side of the wall.
+    try:
+        info = panel.canvas("/api/conversations/%s" % cid, timeout=45) or {}
+    except Exception as error:                         # noqa: BLE001
+        return ctx._json({"ok": False, "error": str(error)[:200]}, 502)
+    tags = {str(k): str(v) for k, v in (info.get("tags") or {}).items()}
+    branch = tags.get("branch") or ""
+    if not branch:
+        return ctx._json({"ok": False, "error":
+                           "this room has no branch of its own - there is no diff for a "
+                           "reviewer to read"}, 409)
+    over = panel._places.subject_over_why((panel._rigcore_records.peek_goal(cid, panel.SNAP_DIR) if panel._rigcore_records is not None else None) or {})
+    if over:                                           # the same reading `start_reviewer` asks: nothing is queued for an over room
+        return ctx._json({"ok": False, "error": over}, 409)
+    body = {"cid": cid, "branch": branch,
+            "projects": [p for p in str(tags.get("projects")
+                                        or tags.get("project") or "").split(",") if p],
+            "title": tags.get("task") or ""}
+    # Whole or not at all: `take_reviews` reads this directory on its own clock.
+    panel._mailbox.post(panel.REVIEW_DIR, "%s.reviewer.json" % cid, body)
+    panel.note_action("reviewer asked", cid[:8], branch, caller=caller)
+    return ctx._json({"ok": True, "branch": branch})
+
+
+def _act_admit(room):
+    """`admit` only asks: the gates above were the whole answer."""
+    return room.ctx._json({"ok": True})
+
+
 class _RoomCall:
     """What the preflight of `post_room` knows, handed to one action."""
     __slots__ = ("ctx", "data", "caller", "cid", "action", "info", "status", "tags")
@@ -327,4 +353,10 @@ _ACTIONS = {
     "pause": _act_pause,
     "stop": _act_stop,
     "delete": _act_delete,
+    "message": _act_message,
+    "continue": _act_continue,
+    "requeue": _act_requeue,
+    "abandon": _act_abandon,
+    "review": _act_review,
+    "admit": _act_admit,
 }

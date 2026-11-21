@@ -69,3 +69,22 @@ def test_deleting_a_running_room_is_refused_with_the_base_text(tmp_path, monkeyp
     running = lambda *a, **kw: {"id": CID, "execution_status": "running", "tags": {}}      # noqa: E731
     assert _ask(tmp_path, {"action": "delete", "cid": CID}, monkeypatch, canvas=running) == (
         {"ok": False, "error": "it is running - the step in flight would be lost"}, 409)
+
+
+def test_the_action_table_has_all_ten_actions(tmp_path):
+    assert set(_routes(tmp_path)[2]._ACTIONS) == {"run", "pause", "stop", "delete", "message", "continue", "requeue", "abandon", "review", "admit"}
+
+
+def test_post_room_is_a_preflight_and_one_lookup_under_ninety_lines():
+    import ast
+    path = conftest.REPO_ROOT + "/devtools-stacks/rig-core/rigcore/panel/routes_room.py"
+    with open(path, encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    room = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "post_room")
+    assert room.end_lineno - room.lineno + 1 < 90
+
+
+def test_an_unknown_action_answers_what_the_base_answered(tmp_path, monkeypatch):
+    finished = lambda *a, **kw: {"id": CID, "execution_status": "finished", "tags": {}}      # noqa: E731
+    assert _ask(tmp_path, {"action": "bogus", "cid": CID}, monkeypatch, canvas=finished) == (
+        {"ok": False, "error": "action must be run, stop, delete, review, continue, requeue, abandon or admit"}, 400)
