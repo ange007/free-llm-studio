@@ -8,17 +8,21 @@ file and is never printed, never in an argument, never in a log. A key that is a
 
     rig-opencode status            what the stack holds, by name and length (never a value); exit 0 when it is complete
     rig-opencode set-key           read the output of `workstation-key` (or the bare key) on stdin into FREE_LLM_KEY when it is empty
-    rig-opencode up                write the generated config (models from the gateway's /v1/models for this key), `docker compose up -d --build`
-                                   once the .env is complete, restart the container when the models moved, then wait for `healthy` (deadline 240 s)
-    rig-opencode models            write the generated config only (what `up` does first); prints the model count, never the key
+    rig-opencode up                lay the fl-orchestrate plugin into the build context, write the generated config (models from the gateway's /v1/models
+                                   for this key, the plugin's Task Assessment door), `docker compose up -d --build` once the .env is complete (the
+                                   container is recreated when the config moved), then wait for `healthy` (deadline 240 s)
+    rig-opencode models            write the generated config only (what `up` does second); prints the model count, never the key
+    rig-opencode plugin            lay the plugin's runtime files from the rig's checkout (the pinned core) into the stack's build context
     rig-opencode password-path     the path of the file holding the login (user `opencode`), for the owner
 """
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, "/usr/local/lib")
@@ -28,6 +32,7 @@ for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr
     if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
         sys.path.append(_lib)
 import filestore as fs  # noqa: E402 - the one way a file of the rig is written
+import rigconf              # noqa: E402 - /etc/rig.conf: where the rig's own checkout is (KIT_DIR)
 
 STACKS = os.environ.get("STACKS_DIR", "/opt/stacks")
 FOLDER = os.path.join(STACKS, "opencode")
@@ -36,6 +41,11 @@ NEEDED = ("FREE_LLM_URL", "FREE_LLM_KEY", "OPENCODE_SERVER_PASSWORD", "WORKSPACE
 DEADLINE = 240
 BASE = os.path.join(FOLDER, "opencode.json")                 # shipped from the repo: the provider, the options and a short fallback list of models
 GENERATED = os.path.join(FOLDER, "opencode.generated.json")  # what the container reads (compose mounts it): the base with the key's own models
+PLUGIN_REL = ("core", "agent-tools", "opencode", "fl-orchestrate")      # in the rig's checkout: the pinned core's plugin (core.pin)
+PLUGIN_DIR = os.path.join(FOLDER, "fl-orchestrate")                    # the build context's copy: the Dockerfile COPYs it to /opt/fl-orchestrate
+PLUGIN_NOT_SHIPPED = ("vite.config.js",)                               # the GUI bundle's build config: a server has no GUI to build
+DOOR_PORT = 4100                                                       # the core's task-assessment-http default port, on the gateway's host
+DOOR_PATH = "/v1/task-assessment"                                      # the plugin reads /v1/task-capabilities from the same origin
 FIRST = "lane"
 HIDDEN = ("claude-",)                                         # the Claude aliases are for the Claude clients, not for opencode
 
@@ -102,11 +112,68 @@ def model_ids(url, key, opener=urllib.request.urlopen):
     return sorted(ids, key=lambda name: name != FIRST)      # stable: only `lane` moves
 
 
-def build_config(base, ids):
-    """`base` (the shipped config) with the `free-llm` provider's models replaced by `ids`; the rest untouched. Pure."""
+def door_url(gateway):
+    """The plugin's Task Assessment door on the gateway's host: `<scheme>://<host>:4100/v1/task-assessment`, or None for a gateway address that is no URL.
+    The door (task-assessment-http on the gateway) answers on loopback by default; a rig that publishes it on its address makes this reachable. Pure."""
+    parsed = urllib.parse.urlsplit(str(gateway or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    host = "[%s]" % parsed.hostname if ":" in parsed.hostname else parsed.hostname
+    return "%s://%s:%d%s" % (parsed.scheme, host, DOOR_PORT, DOOR_PATH)
+
+
+def build_config(base, ids, gateway=None):
+    """`base` (the shipped config) with the `free-llm` provider's models replaced by `ids` and, when `gateway` names the gateway, the plugin's
+    assessment door on that host; the rest untouched. Pure."""
     conf = json.loads(json.dumps(base))
-    conf["provider"]["free-llm"]["models"] = {name: {"name": name} for name in ids}
+    if ids:
+        conf["provider"]["free-llm"]["models"] = {name: {"name": name} for name in ids}
+    url = door_url(gateway)
+    for entry in conf.get("plugin") or []:
+        options = entry[1] if isinstance(entry, list) and len(entry) > 1 and isinstance(entry[1], dict) else None
+        if url and options is not None and isinstance(options.get("assessment"), dict):
+            options["assessment"]["url"] = url
     return conf
+
+
+def plugin_files(source):
+    """The plugin's runtime files in `source`: the top-level scripts, package.json and its lock (never tests/, eval/, the GUI sources or a build config)."""
+    return [name for name in sorted(os.listdir(source)) if os.path.isfile(os.path.join(source, name)) and name not in PLUGIN_NOT_SHIPPED
+            and (name.endswith(".js") or name in ("package.json", "package-lock.json"))]
+
+
+def sync_plugin(source=None, target=None):
+    """Make `target` (the build context's fl-orchestrate/) hold exactly the plugin's runtime files from `source` (the rig's checkout, at the pinned core).
+    Returns (code, changed): 0 with the files in place, 9 when the checkout holds no plugin."""
+    source = source or rigconf.kit_path(*PLUGIN_REL)
+    target = target or PLUGIN_DIR
+    if not os.path.isfile(os.path.join(source, "package.json")):
+        print("plugin: no fl-orchestrate in the rig's checkout (%s)" % source)
+        return 9, False
+    wanted = plugin_files(source)
+    os.makedirs(target, exist_ok=True)
+    changed = False
+    for name in os.listdir(target):                          # what the pin no longer carries goes
+        if name not in wanted:
+            path = os.path.join(target, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.unlink(path)
+            changed = True
+    for name in wanted:
+        with open(os.path.join(source, name), "rb") as fh:
+            data = fh.read()
+        path = os.path.join(target, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                if fh.read() == data:
+                    continue
+        fs.atomic_write(path, data, mode=0o644, keep=False)
+        changed = True
+    print("plugin: %d files, %s" % (len(wanted), "written" if changed else "unchanged"))
+    return 0, changed
+
+
+def plugin():
+    return sync_plugin()[0]
 
 
 def write_models():
@@ -131,7 +198,7 @@ def write_models():
             print("models: kept the generated config as it is")
             return 0, False
         print("models: none from the gateway; the shipped list stands")
-    conf = build_config(base, ids) if ids else base
+    conf = build_config(base, ids, have.get("FREE_LLM_URL"))
     text = json.dumps(conf, indent=2) + chr(10)
     before = open(GENERATED, encoding="utf-8").read() if os.path.isfile(GENERATED) else None
     if before == text:
@@ -156,7 +223,14 @@ def up():
     if code:
         print("not complete: the stack is not brought up")
         return code
-    rc, out = sh(["docker", "compose", "up", "-d", "--build"], 900)
+    code, _plugin_moved = sync_plugin()
+    if code:
+        return code
+    code, config_moved = write_models()
+    if code:
+        return code
+    # A bind-mounted file written by rename is the old inode in a running container: a moved config needs the container made again.
+    rc, out = sh(["docker", "compose", "up", "-d", "--build"] + (["--force-recreate"] if config_moved else []), 900)
     print("\n".join(out.strip().splitlines()[-6:]))
     if rc:
         return rc
@@ -181,6 +255,8 @@ def main():
         return set_key()
     if verb == "models":
         return models()
+    if verb == "plugin":
+        return plugin()
     if verb == "up":
         return up()
     if verb == "password-path":

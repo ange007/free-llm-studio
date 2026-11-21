@@ -11,14 +11,93 @@
         "apiKey": "{env:FREE_LLM_KEY}"
       },
       "models": {
-        "lane": { "name": "lane" },
-        "code": { "name": "code" },
-        "strong": { "name": "strong" },
-        "fast": { "name": "fast" },
-        "review": { "name": "review" }
+        "lane": {
+          "name": "lane"
+        },
+        "code": {
+          "name": "code"
+        },
+        "strong": {
+          "name": "strong"
+        },
+        "fast": {
+          "name": "fast"
+        },
+        "review": {
+          "name": "review"
+        }
       }
     }
   },
   "model": "free-llm/lane",
-  "small_model": "free-llm/fast"
+  "small_model": "free-llm/fast",
+  "agent": {
+    "fl-coordinator": {
+      "model": "free-llm/lane"
+    },
+    "fl-planner": {
+      "model": "free-llm/lane"
+    },
+    "fl-implementer": {
+      "model": "free-llm/lane"
+    },
+    "fl-reviewer": {
+      "model": "free-llm/lane"
+    }
+  },
+  "plugin": [
+    [
+      "/opt/fl-orchestrate",
+      {
+        "schemaVersion": 1,
+        "enabled": true,
+        "assessment": {
+          "mode": "heuristic",
+          "tokenEnv": "FREE_LLM_KEY"
+        },
+        "generation": {
+          "providerId": "free-llm",
+          "lanes": {},
+          "escalation": {
+            "mode": "ask"
+          },
+          "roleBands": {
+            "scout": [
+              "free"
+            ],
+            "explorer": [
+              "free"
+            ],
+            "planner": [
+              "free"
+            ],
+            "architect": [
+              "free"
+            ],
+            "researcher": [
+              "free"
+            ],
+            "analyst": [
+              "free"
+            ],
+            "reporter": [
+              "free"
+            ],
+            "implementer": [
+              "free"
+            ],
+            "debugger": [
+              "free"
+            ],
+            "reviewer": [
+              "free"
+            ],
+            "tester": [
+              "free"
+            ]
+          }
+        }
+      }
+    ]
+  ]
 }

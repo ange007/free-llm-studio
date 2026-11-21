@@ -15,7 +15,8 @@ services:
     volumes:
     # Session data, in a named volume.
     - opencode-data:/home/opencode
-    # The config the container reads: `rig-opencode up` writes it (the shipped opencode.json with the models the gateway lists for this key).
+    # The config the container reads: `rig-opencode up` writes it (the shipped opencode.json with the models the gateway lists for this key and the
+    # fl-orchestrate plugin's assessment door). The plugin's files are laid into ./fl-orchestrate (the build context) by the same command.
     - ./opencode.generated.json:/etc/opencode/opencode.json:ro
     # The projects tree as the rooms see it: the canvas mounts the same two paths (agent-canvas/compose.yaml).
     - ${WORKSPACE_ROOT}:/workspace

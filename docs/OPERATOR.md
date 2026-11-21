@@ -4066,9 +4066,20 @@ Review of 2026-11-20 (the owner): `litellm-health-test` removed (criteria missed
   generated OPENCODE_SERVER_PASSWORD), and the record step `opencode` (`opencode_step`) mints the stack's gateway key with the core's `workstation-key --name devtools-opencode`
   on 104, pipes it into `rig-opencode set-key` on CT 109 (never printed, never an argument) and runs `rig-opencode up` (`docker compose up -d --build`, waits `healthy`).
   A key already in the `.env` is kept; an alias that exists with no copy here is revoked and issued again.
-- Login: user `opencode`, password in `/opt/stacks/opencode/.env` (`OPENCODE_SERVER_PASSWORD`, root-only 0600; `rig-opencode password-path` names it). Without it the server is unsecured.
-- Image: `node:22-slim` + `opencode-ai@<OPENCODE_VERSION>` pinned in the Dockerfile (the config schema moves between releases: 1.19.5 reads `provider`/`options`, not `providers`/`settings`),
-  git, ssh, ripgrep; uid 10001 like a room, so it writes where a room writes. Config `opencode.json` is baked (`OPENCODE_CONFIG`), the key comes by `{env:FREE_LLM_KEY}`.
+- Login: user `opencode`, password in `/opt/stacks/opencode/.env` (`OPENCODE_SERVER_PASSWORD`, root-only 0600; `rig-opencode password-path` names it). On 2.x the login guards the
+  API (`/api/*`: 401 without it); the browser front's static files at `/` answer without one.
+- Image (2026-11-21, OpenCode 2.3): `node:22-slim` + the OpenCode release binary `opencode-linux-<arch>.tar.gz` of `github.com/anomalyco/opencode` at `OPENCODE_VERSION` (2.3.2), checked against the
+  per-architecture sha256 pinned in the Dockerfile (2.x is not on npm: `opencode-ai` ends at 1.19.x, and 2.x has no `opencode web`, its server is `opencode serve`),
+  git, ssh, ripgrep; uid 10001 like a room, so it writes where a room writes. Config `opencode.json` is baked (`OPENCODE_CONFIG`), the key comes by `{env:FREE_LLM_KEY}`;
+  2.x reads the 1.x keys (`provider`, `model`, `plugin`) and converts them itself (`opencode debug config` shows the result).
+- The fl-orchestrate plugin (OpenCode 2.x only) is the pinned core's `agent-tools/opencode/fl-orchestrate`: `rig-opencode up` copies its runtime files (top-level `*.js`, `package.json`, the lock)
+  from the rig's own checkout on CT 109 (`core/agent-tools/...`, which every ship moves to the shipped commit, so it is the commit `core.pin` names) into `/opt/stacks/opencode/fl-orchestrate/`, and the
+  Dockerfile copies that to `/opt/fl-orchestrate` and runs `npm install --omit=dev`. `opencode.json` registers it (`plugin`): escalation `ask`, every role on the `free` band only, assessment
+  mode `heuristic` with the key as its token (`tokenEnv`); the four managed agents (`fl-coordinator`, `fl-planner`, `fl-implementer`, `fl-reviewer`) are declared under `agent` with the model `free-llm/lane`
+  (2.x cannot create an agent from a plugin without a model; the plugin owns their prompt, tools and permissions); `rig-opencode` adds `assessment.url` = the gateway's host at port 4100 (`/v1/task-assessment`, the core's task-assessment-http).
+  That door listens on 127.0.0.1 of the gateway by default and the plugin reads the lane cards (`/v1/task-capabilities`) from it: until a rig publishes the door on its address, the plugin
+  loads and lists its agents and commands but has no capability snapshot, so a managed run finds no admitted lane. The settings `policy: free_first` of the plugin's older versions is a
+  removed setting there (ignored), so it is not written. A moved config makes `rig-opencode up` recreate the container (a bind-mounted file written by rename is the old inode).
   Session data is the named volume `opencode-data`. The projects are mounted as the canvas mounts them (`${WORKSPACE_ROOT}:/workspace`, `${PROJECTS_ROOT}` at itself).
 - A change to `proxy/dynamic.yml` is a plain write plus a `docker restart devtools-proxy` (the single-file bind mount is the old inode after a rename).
 - Not done: the rig-ops MCP is an operator tool (WSL, ssh to serv1) and does not run beside the container; the key's alias is not in `CLIENT_CALLERS` (hooks.env), so the gateway counts it as `other`.

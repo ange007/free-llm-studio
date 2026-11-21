@@ -8,7 +8,7 @@ reconstructed from memory. Refreshed by `stacks-backup` on LXC 109 (devtools).
 | `studio-bridge/` | the Telegram bridge: bridge.py, compose, .env, and its state.json |
 | `serverkit-mcp/` | MCP wrapper over ServerKit, plus the test-running tools |
 | `websearch-mcp/` | search and page-fetch MCP over the local SearxNG |
-| `opencode/` | opencode web (the browser coding agent) on the rig gateway: image, compose, baked config; `host-scripts/rig-opencode` is its host half |
+| `opencode/` | opencode serve (OpenCode 2.x: the browser coding agent and API, with the fl-orchestrate plugin) on the rig gateway: image, compose, baked config; `host-scripts/rig-opencode` is its host half |
 | `searxng/` | SearxNG settings (json format and limiter off are what matter) |
 | `ntfy/` | push notifications |
 | `host-scripts/` | shadow-git, env-backup, oh-apply-config, oh-verify-infra, sk-run |

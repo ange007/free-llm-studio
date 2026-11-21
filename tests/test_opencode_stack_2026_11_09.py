@@ -151,3 +151,83 @@ def test_a_directory_docker_made_of_the_missing_config_is_replaced_by_the_file(m
     monkeypatch.setattr(mod, "model_ids", lambda url, key, opener=None: None)      # the gateway silent, as in the ship that met it
     assert mod.write_models() == (0, True)
     assert os.path.isfile(mod.GENERATED) and "lane" in json.load(open(mod.GENERATED))["provider"]["free-llm"]["models"]
+
+
+# --- OpenCode 2.3 and the fl-orchestrate plugin (2026-11-21) -------------------------------------------------------------------------------------------
+def test_the_image_pins_opencode_2_3_as_a_checked_release_binary_and_installs_the_plugin():
+    text = open(os.path.join(STACK, "Dockerfile"), encoding="utf-8").read()
+    assert "ARG OPENCODE_VERSION=2.3." in text                      # the pin is a 2.3 patch, not floating
+    assert "opencode-ai@" not in text                               # 2.x is not on npm
+    assert text.count("sha256sum -c") == 1 and "OPENCODE_SHA256_AMD64=" in text and "OPENCODE_SHA256_ARM64=" in text
+    assert "COPY fl-orchestrate /opt/fl-orchestrate" in text and "npm install --omit=dev" in text
+    assert '"opencode", "serve"' in text and "opencode web" not in text.split("CMD")[-1]
+
+
+def test_the_shipped_config_registers_the_plugin_free_only_with_escalation_ask_and_no_secret():
+    with open(os.path.join(STACK, "opencode.json"), encoding="utf-8") as fh:
+        conf = json.load(fh)
+    (path, options), = conf["plugin"]
+    assert path == "/opt/fl-orchestrate" and options["schemaVersion"] == 1 and options["enabled"] is True
+    gen = options["generation"]
+    assert gen["providerId"] == "free-llm" and gen["escalation"] == {"mode": "ask"}
+    assert gen["roleBands"] and all(bands == ["free"] for bands in gen["roleBands"].values())         # no paid band for any role
+    assert options["assessment"] == {"mode": "heuristic", "tokenEnv": "FREE_LLM_KEY"}              # the key by env name; the url is added per host
+    assert "sk-" not in json.dumps(conf)
+    # 2.x cannot create an agent from a plugin (it needs a model): the four managed agents are declared with a free-only key's lane, the plugin owns the rest
+    assert conf["agent"] == {name: {"model": "free-llm/lane"} for name in ("fl-coordinator", "fl-planner", "fl-implementer", "fl-reviewer")}
+    assert not {"permission", "tools", "mcp"} & set(conf)                                             # no 1.x permission names (bash/task/apply_patch) or mcp block is written
+
+
+def test_the_generated_config_carries_the_plugin_and_the_door_on_the_gateways_host():
+    mod = _ctl()
+    base = json.load(open(os.path.join(STACK, "opencode.json"), encoding="utf-8"))
+    conf = mod.build_config(base, ["lane"], "http://192.168.1.162:4000")
+    assert conf["plugin"][0][0] == "/opt/fl-orchestrate"
+    assert conf["plugin"][0][1]["assessment"]["url"] == "http://192.168.1.162:4100/v1/task-assessment"
+    assert conf["plugin"][0][1]["assessment"]["tokenEnv"] == "FREE_LLM_KEY"
+    assert "url" not in base["plugin"][0][1]["assessment"]                                           # the shipped base is not touched
+    assert "url" not in mod.build_config(base, ["lane"], None)["plugin"][0][1]["assessment"]
+    assert mod.door_url("https://gw.example/") == "https://gw.example:4100/v1/task-assessment"
+    assert mod.door_url("http://[fd00::1]:4000") == "http://[fd00::1]:4100/v1/task-assessment" and mod.door_url("not a url") is None
+    assert conf["provider"]["free-llm"]["models"] == {"lane": {"name": "lane"}}
+
+
+def test_the_plugin_files_come_from_the_rigs_checkout_and_only_the_runtime_ones(tmp_path):
+    mod = _ctl()
+    source, target = tmp_path / "src", tmp_path / "ctx" / "fl-orchestrate"
+    (source / "tests").mkdir(parents=True)
+    for name in ("index.js", "v2.js", "package.json", "package-lock.json", "vite.config.js", "gui.tsx", "link-opencode.ps1", "README.txt"):
+        (source / name).write_text(name)
+    (source / "tests" / "t.js").write_text("x")
+    assert mod.plugin_files(str(source)) == ["index.js", "package-lock.json", "package.json", "v2.js"]
+    target.mkdir(parents=True)
+    (target / "gone.js").write_text("a file the pin no longer carries")
+    assert mod.sync_plugin(str(source), str(target)) == (0, True)
+    assert sorted(os.listdir(target)) == ["index.js", "package-lock.json", "package.json", "v2.js"]
+    assert mod.sync_plugin(str(source), str(target)) == (0, False)                                     # unchanged: nothing to rebuild
+    (source / "v2.js").write_text("new")
+    assert mod.sync_plugin(str(source), str(target)) == (0, True) and (target / "v2.js").read_text() == "new"
+    assert mod.sync_plugin(str(tmp_path / "none"), str(target))[0] == 9                                # no plugin in the checkout: said, not guessed
+
+
+def test_the_pinned_core_carries_the_plugin_the_image_installs():
+    plugin = os.path.join(conftest.REPO_ROOT, "core", "agent-tools", "opencode", "fl-orchestrate")
+    mod = _ctl()
+    names = mod.plugin_files(plugin)
+    assert {"index.js", "v2.js", "package.json", "package-lock.json"} <= set(names) and "vite.config.js" not in names
+    assert json.load(open(os.path.join(plugin, "package.json")))["dependencies"]["@opencode/plugin"].startswith("2.3")
+
+
+def test_up_lays_the_plugin_and_recreates_the_container_when_the_config_moved(monkeypatch):
+    mod = _ctl()
+    calls = []
+    monkeypatch.setattr(mod, "status", lambda: 0)
+    monkeypatch.setattr(mod, "sync_plugin", lambda: (0, False))
+    monkeypatch.setattr(mod, "write_models", lambda: (0, True))
+    monkeypatch.setattr(mod, "sh", lambda args, timeout: (calls.append(args) or (0, "")) if args[:2] == ["docker", "compose"] else (0, "healthy"))
+    assert mod.up() == 0 and calls[0][-1] == "--force-recreate"
+    calls.clear()
+    monkeypatch.setattr(mod, "write_models", lambda: (0, False))
+    assert mod.up() == 0 and "--force-recreate" not in calls[0]
+    monkeypatch.setattr(mod, "sync_plugin", lambda: (9, False))
+    assert mod.up() == 9                                                                                # no plugin: the stack is not built without it
