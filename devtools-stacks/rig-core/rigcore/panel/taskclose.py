@@ -5,6 +5,7 @@ Moved out of `devtools-stacks/host-scripts/review-server` by `rig/rigcore-move` 
 `docs/TASKS` to `docs/TASKS/done` in a commit of its own, built with a scratch index (no checkout) and fast-forwarded. Review-server's
 own globals are reached lazily through `_legacy_panel`, always inside a function body."""
 
+import hashlib
 import io
 import os
 import re
@@ -367,6 +368,80 @@ def _move_task_file_committed_locked(project, task, message, name="owner", email
     return done_rel, ""
 
 
+def _copy_lines(data):
+    """The set of non-empty, stripped lines of a task file's bytes."""
+    return {line.strip() for line in data.decode("utf-8", "replace").splitlines() if line.strip()}
+
+
+def adds_nothing(open_bytes, done_bytes):
+    """True when the open copy of a task adds nothing to its `done/` copy: every non-empty line of the open copy (compared stripped)
+    also stands in the done copy. An identical copy is the empty case; the done copy only ever gains lines (the outcome, the notes)."""
+    return _copy_lines(open_bytes) <= _copy_lines(done_bytes)
+
+
+def copies_fingerprint(project, task):
+    """A short hash of the bytes of the open copy and the `done/` copy as they lie on disk, or "" when either is not a file - what a
+    "this pair was handled" mark is keyed on, so a change of either file makes the pair worth looking at again."""
+    root = os.path.join(_legacy_panel.PROJECTS_ROOT, project)
+    open_bytes = _fs.read_bytes(os.path.join(root, "docs", "TASKS", task + ".md"))
+    done_bytes = _fs.read_bytes(os.path.join(root, "docs", "TASKS", "done", task + ".md"))
+    if open_bytes is None or done_bytes is None:
+        return ""
+    return hashlib.sha1(open_bytes + b"\0" + done_bytes).hexdigest()[:16]
+
+
+def remove_open_copy_committed(project, task, message, name="agent", email="agent@local"):
+    """`_remove_open_copy_locked` inside the project's tree lease, like `move_task_file_committed`. A busy lease is `("busy", why)`."""
+    try:
+        with _treelease.held(os.path.join(_legacy_panel.PROJECTS_ROOT, project)):
+            return _remove_open_copy_locked(project, task, message, name, email)
+    except _treelease.TreeBusy as busy:
+        return "busy", str(busy)
+
+
+def _remove_open_copy_locked(project, task, message, name, email):
+    """A task whose `done/` copy exists and whose open copy is still there (the state `move_task_file_committed` refuses with "already in
+    done/"): when the open copy adds nothing to the done copy (`adds_nothing`), remove it **as a commit** built exactly as
+    `move_task_file_committed` builds its move - HEAD's `docs/TASKS` read through a scratch index, `split.commit_object` on HEAD with only
+    that one removal, `git merge --ff-only` into the owner's tree under the same identity - so no other dirty file is swept into it and an
+    owner's edit of the open file makes the advance refuse (named) instead of being lost. Both copies are read from HEAD, not from the
+    working tree.
+
+    Returns (state, why): ("removed", ""), ("differs", "") - the open copy has lines the done copy lacks, nothing touched - or
+    ("refused", why) - permanent (not a repository, a copy not committed in HEAD) - / ("retry", why) - git refused for a reason that may pass - / ("busy", why)."""
+    root = os.path.join(_legacy_panel.PROJECTS_ROOT, project)
+    source_rel = "docs/TASKS/%s.md" % task
+    done_rel = "docs/TASKS/done/%s.md" % task
+    if not os.path.isdir(os.path.join(root, ".git")):
+        return "refused", "%s is not a git repository" % project
+    head = _legacy_panel.git_in(root, "rev-parse", "HEAD").strip()
+    if not head:
+        return "retry", "could not read HEAD"
+    scratch = tempfile.mkdtemp(prefix="rig-taskclose-")
+    try:
+        tree, why = _tasks_at(root, head, scratch)
+        if why:
+            return "retry", "the task files of HEAD were not read: %s" % why
+        files = _files_under(tree)
+        if source_rel not in files:
+            return "refused", "the open copy is not committed in HEAD"
+        if done_rel not in files:
+            return "refused", "the done/ copy is not committed in HEAD"
+        if not adds_nothing(files[source_rel], files[done_rel]):
+            return "differs", ""
+        final_sha, why = _split.commit_object(root, head, {source_rel: None}, message, (name, email), key="taskclose-open-" + task)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    if not final_sha:
+        return "retry", "git commit failed: %s" % why[:160]
+    ff = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "-c", "user.name=" + name, "-c", "user.email=" + email,
+                         "merge", "--ff-only", final_sha], capture_output=True, text=True, timeout=90)
+    if ff.returncode != 0:
+        return "retry", ("advance refused (an owner edit overlaps the removal, or the tree moved meanwhile): %s"
+                           % (ff.stderr or ff.stdout or "").strip()[:200])
+    return "removed", ""
+
+
 def close_finished_parents(apply=False, projects=None):
     """The one-shot sweep of the parents-close-with-their-last-stage rule (`rigcore.common.stageclose`): every open parent in
     every project whose stages are all in `done/`. Returns `[(project, parent, stage ids, result)]`; `result` is "would close"
@@ -566,4 +641,4 @@ def room_verdict(row):
                                    else "the canvas gave this room no execution_status")
 
 
-__all__ = ['OUTCOME_HEAD_RE', '_identical_untracked_file', '_merge_diffstat', '_nearest_existing_ancestor', '_salvage_task_close_file', '_strip_outcome_stanza', '_files_under', '_move_in', '_tasks_at', 'TASKS_REL', 'append_outcome_section', 'clear_audit_mark', 'close_finished_parents', 'close_finished_parents_main', 'close_task_by_hand', 'move_task_file_committed', 'room_verdict', 'task_file_facts_raw_front_matter']
+__all__ = ['OUTCOME_HEAD_RE', '_identical_untracked_file', '_merge_diffstat', '_nearest_existing_ancestor', '_salvage_task_close_file', '_strip_outcome_stanza', '_files_under', '_move_in', '_tasks_at', 'TASKS_REL', 'adds_nothing', 'copies_fingerprint', 'remove_open_copy_committed', 'append_outcome_section', 'clear_audit_mark', 'close_finished_parents', 'close_finished_parents_main', 'close_task_by_hand', 'move_task_file_committed', 'room_verdict', 'task_file_facts_raw_front_matter']

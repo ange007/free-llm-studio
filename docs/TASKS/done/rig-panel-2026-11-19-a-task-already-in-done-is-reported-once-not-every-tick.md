@@ -31,3 +31,7 @@ For 15 days the panel wrote about 7,500 lines a day, "task NOT closed ... is alr
 ## Boundaries
 
 No change to the rule that a task is closed only when its work is in the base. Do not touch any project's task files by hand and do not restart the panel.
+
+## Done
+
+2026-11-21. `close_task_on_verdict` now hands the "already in done/" case to `_handle_task_in_done_once` (`panel/taskwrite.py`). The mark is `done_copy_handled` in the room goal record (`records.update_goal`, light), keyed on a hash of both files, so it survives a restart and a change of either file gives a new look. Rule: the open copy is removed when every non-empty stripped line of it is in the done/ copy (identical or a subset), by `taskclose.remove_open_copy_committed` (HEAD tasks via scratch index, `split.commit_object` with only that removal, `git merge --ff-only`, identity agent / agent@local, under the tree lease); the action says "open copy removed". A differing pair is left and said once ("differs"); a refused removal is said once with why; a busy tree lease is silent and retried. Tests: `tests/test_task_already_in_done_is_handled_once.py` fails on base (4 failed) and passes after; the close, tree-lease, fast-forward and panel-layout tests passed on CT 109 (see the commit report).

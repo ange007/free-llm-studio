@@ -10,6 +10,7 @@ import subprocess
 import time
 
 from rigcore import outcome as _outcome
+import rigcore.common.budgets as _budgets
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
@@ -22,6 +23,7 @@ import rigcore.common.treelease as _treelease
 import rigcore.panel.taskclose as _taskclose
 import rigcore.panel.taskedit as _taskedit
 from rigcore import _legacy_panel
+from rigcore import records as _records
 
 
 # latinize() (a title here is Ukrainian too, and an id built only from what `[^a-z0-9]` keeps would
@@ -380,6 +382,58 @@ def work_landed_in_base(project, have):
     return "", "the branch is not contained in %s" % base
 
 
+DONE_COPY_MARK = "done_copy_handled"        # the room's goal record: {"fp": <hash of both copies>, "at": <epoch>, "state": ...}
+
+
+def _handle_task_in_done_once(cid, project, task):
+    """rig-panel-2026-11-19-a-task-already-in-done-is-reported-once-not-every-tick: the task's open copy stands beside its `done/` copy.
+    Handled once per state of the two files, not once per tick (7,500 "already in done/" lines a day measured):
+
+    - the open copy adds nothing to the done copy (every non-empty line of it is in the done copy): it is removed by a commit
+      (`taskclose.remove_open_copy_committed`, built like `move_task_file_committed`), and the action says "open copy removed";
+    - it has lines the done copy lacks: nothing is touched, and the line is written once;
+    - the removal was refused for good (a copy not committed in HEAD): said once, with why; refused for a reason that may pass (a race with
+      another commit, an owner edit in the way): silent, counted in the mark, retried up to `budgets.DONE_COPY_REMOVE_TRIES` passes, then said once;
+    - the project's tree is busy (a sync holds the lease): nothing is said or marked, the next pass tries again.
+
+    "Once" is a mark on the room's goal record (`DONE_COPY_MARK`, like `improvements_filed`), keyed on a hash of both files' bytes, so
+    it survives a panel restart and a change of either file makes the pair worth a new look."""
+    fingerprint = _taskclose.copies_fingerprint(project, task)
+    record = _records.peek_goal(cid) if cid else None            # no record: nothing is marked (update_goal would make a stub row of it)
+    mark = (record or {}).get(DONE_COPY_MARK)
+    tries = 0
+    if fingerprint and isinstance(mark, dict) and mark.get("fp") == fingerprint:
+        if mark.get("state") != "retry":
+            return
+        tries = int(mark.get("tries") or 0)
+    state, why = _taskclose.remove_open_copy_committed(
+        project, task, "file: %s open copy removed, its done/ copy holds all of it" % task, name="agent", email="agent@local")
+    if state == "busy":
+        return
+
+    def put(state_now, tries_now=0):
+        if record is not None:
+            mark_now = {"fp": fingerprint, "at": time.time(), "state": state_now, "tries": tries_now}
+            _records.update_goal(cid, lambda row: row.update({DONE_COPY_MARK: mark_now}) or row, light=True)
+
+    if state == "retry":
+        tries += 1
+        if tries < _budgets.DONE_COPY_REMOVE_TRIES or record is None:
+            put("retry", tries)                                  # a transient refusal: no line, the next pass tries again
+            return
+        state = "refused"
+    short = str(cid)[:8]
+    if state == "removed":
+        _legacy_panel.note_action("task NOT closed", short, "%s is already in done/ - open copy removed (it adds nothing to the done/ copy)" % task)
+    elif state == "differs":
+        _legacy_panel.note_action("task NOT closed", short,
+                    "%s is already in done/ and the open copy differs from it - both left where they are" % task)
+    else:
+        _legacy_panel.note_action("task NOT closed", short,
+                    "%s is already in done/ - open copy left where it is: %s" % (task, why))
+    put(state, tries)
+
+
 def close_task_on_verdict(cid, tags):
     """Move the room's task file into `done/` once its work is really in the project's base branch.
     Returns the new path or "".
@@ -455,8 +509,7 @@ def close_task_on_verdict(cid, tags):
                                              outcome=outcome)
     if not done_rel:
         if why == "already in done/":
-            _legacy_panel.note_action("task NOT closed", str(cid)[:8],
-                        "%s is already in done/ - left where it is" % task)
+            _handle_task_in_done_once(cid, project, task)
         else:
             _legacy_panel.note_action("task NOT closed", str(cid)[:8], "%s: %s" % (task, why))
         return ""
