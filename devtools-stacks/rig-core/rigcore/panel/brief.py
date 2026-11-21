@@ -11,6 +11,8 @@ from rigcore import outcome as _outcome
 import rigcore.common.codewhere as _codewhere
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.measure as _measure
+import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
 import rigcore.common.taskfile as _taskfile
 import rigcore.panel.settings as _settings
@@ -128,6 +130,18 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
         missing = [t for t in _legacy_panel._prompts.check_tools(check) if mine_tools and t not in mine_tools]
         if missing:
             done += _legacy_panel.NEWLINE + "  You have no %s here: the rig runs it after you stop." % ", ".join(missing)
+        # the test files the check runs (a php filter found among files:/new_files:) that the room's own tree lacks and its steps do not already name: the room writes them.
+        # Not for a measuring stage (it writes no test) nor for a stage the stage-0 test is carried to (that test is the stage-0 room's, merged in).
+        writes_test = str(meta.get("check_expect") or "").strip().lower() != _measurement.EXPECT_MEASURES and not str(meta.get("carried_from") or "").strip()
+        try:
+            said = " ".join(_brief_list(meta.get("steps")))
+            absent = [spec for spec in _measure.specs_of(check, files + _brief_list(meta.get("new_files")))
+                      if os.path.basename(spec) not in said
+                      and not os.path.isfile(_config.canvas_to_host("%s/%s" % (here, spec.lstrip("/")), _legacy_panel.PROJECTS_ROOT))] if check and not read_only and writes_test else []
+        except Exception:                                      # noqa: BLE001 - an unread tree says nothing rather than something false
+            absent = []
+        if absent:
+            done += _legacy_panel.NEWLINE + "  " + _prompts.new_test_rule(absent)
         # A library room (the `lib` profile, chosen by `dispatch.profile_for`) is not answerable for its consumers: the gate runs them.
         if profile_name and (table.get("lib") or {}).get("canvas_profile") == profile_name:
             done += _legacy_panel.NEWLINE + "  " + _legacy_panel._prompts.consumers_rule()

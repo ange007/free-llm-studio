@@ -32,6 +32,18 @@ MEASURE_RULE = ("This stage only measures: run the check as it is, quote the res
                 "result the acceptance names. The base may not hold that result yet: report what it prints, red or not. "
                 "Write no test and change no code.")
 # The LAST stage of a split (`carried_from:`) has the approved stage-0 head merged into its branch: the stage-0 test is in its tree. The stages between never carry it.
+# A test the check runs that the room's tree does not hold yet (rig-tasks-2026-11-09: efi-7, vbb-9 named their spec only in `check` and `files`; the
+# rooms refactored and never wrote it, so the check had nothing to run). The door reads an absent test as a new one (`taskready.path_findings`); the
+# brief says so to the room.
+NEW_TEST_RULE = "Not in your tree yet: %s. Writing it, at exactly that path, is part of the task: the check runs it, and without it nothing is proven."
+
+
+def new_test_rule(paths):
+    """The brief's line for the check's test files the room's tree lacks ("" for none)."""
+    paths = [str(p) for p in paths or () if str(p or "").strip()]
+    return NEW_TEST_RULE % ", ".join("`%s`" % p for p in paths) if paths else ""
+
+
 CARRIED_TEST_RULE = ("The stage-0 test carried in your branch is your check: turn it green. Do not weaken, skip or delete "
                      "that test.")
 

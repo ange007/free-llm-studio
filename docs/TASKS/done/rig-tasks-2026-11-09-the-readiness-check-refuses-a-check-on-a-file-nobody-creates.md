@@ -1,7 +1,9 @@
 ---
 id: rig-tasks-2026-11-09-the-readiness-check-refuses-a-check-on-a-file-nobody-creates
 project: free-llm-studio
-status: proposed
+status: done
+resolved_on: 2026-11-21
+outcome: "Solved in the brief, not at the door. The door already reads an absent test the check runs as a new one (2026-10-31: the test the check runs is the one it creates, tests/test_taskready_stage_paths_2026_10_31.py), and the brief never reads new_files, so a refusal asking to declare the spec in new_files would not have told efi-7 or vbb-9 to write it. worker_brief now adds to DONE WHEN, for each test file the check runs that the room tree lacks and the steps do not already name: Not in your tree yet: <path>. Writing it, at exactly that path, is part of the task (prompts.new_test_rule). Item 3 (red_only) is not done: a stage-0 make-the-check stage (check_expect runs) is test-only by design and is carried to the last stage. Item 4: split.validate_plan already requires a stage check spec to be one of its own files and asks the door through stage_door_findings. Tests: tests/test_a_brief_says_the_check_test_is_to_be_written_2026_11_21.py (5, 2 red on the base); with every test of worker_brief/prompts and the ratchets 571 passed on CT 109 (1 failure also red on future: rig-tests-2026-11-21-two-tests-red-on-future)."
 severity: major
 source: measurement
 estimate_h: 3
