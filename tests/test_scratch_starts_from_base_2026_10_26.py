@@ -57,7 +57,7 @@ def test_a_failed_clear_resets_nothing(review_server, monkeypatch):
 
 def test_scratch_is_never_cut_from_a_checkpoint_and_is_the_owners_start(review_server):
     import rigcore.panel.dispatching as D
-    body = inspect.getsource(D.dispatch_task)
+    body = inspect.getsource(D._open_room) + inspect.getsource(D.dispatch_task)   # dispatch_task is cut into phases: the text is in these
     assert "fresh_base = None if from_scratch else _worktrees.redispatch_base(project, task)" in body
     assert body.index("clear_task(") < body.index("_worktrees.reset_task_branch(")
     assert "owner_started=True" in body

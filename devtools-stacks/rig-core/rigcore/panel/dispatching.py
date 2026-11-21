@@ -74,6 +74,8 @@ class _Dispatch:
     def __init__(self, task, project, from_scratch, lane_choice, owner):
         self.task, self.project, self.from_scratch, self.lane_choice, self.owner = task, project, from_scratch, lane_choice, owner
         self.row, self.task_path, self.carried, self.freed = None, "", None, ""
+        self.boxes, self.branch, self.branch_why, self.guard, self.keep, self.key_why, self.keyed = "", "", "", None, {}, "", ""
+        self.lane, self.lane_rule, self.lane_why, self.profile_name, self.workdir = "", "", "", "", ""
 
 
 def _preflight(d):
@@ -203,23 +205,13 @@ def _preflight(d):
     return None
 
 
-def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
-    """Start one room on one task file. Returns (payload, http status).
-
-    `from_scratch`: the owner's own "з нуля" (clause 3) - never set by anything but an explicit
-    request. It does not mint a second branch: `reset_task_branch()` tags the existing one's head
-    (never dropping it) and resets it to base, so the ordinary continue-the-branch path below
-    still finds and hands out the very same name, now empty.
-
-    `lane_choice`: a lane the owner picked (one of `agent_lanes`, never a paid one); "" leaves the choice to the task's own rung. `owner`: the
-    owner's explicit start, which `places.admit` lets past the fix rounds waiting for a lane (`fix_first`) and nothing else.
-    """
-    d = _Dispatch(task, project, from_scratch, lane_choice, owner)
-    refusal = _preflight(d)
-    if refusal is not None:
-        return refusal
-    row, task_path, carried, freed = d.row, d.task_path, d.carried, d.freed
-
+def _open_room(d):
+    """The room's creation: the agent profile, the lane freed by hygiene, the guard, the destructive `from_scratch` reset, the room spec, the
+    canvas create with its retries, the lane and key notes and the canvas's own record of the room. The created conversation id, or the refusal
+    `(body, status)`. What the next phase reads (`boxes`, `branch`, `branch_why`, `guard`, `keep`, `key_why`, `keyed`, `lane`, `lane_rule`,
+    `lane_why`, `profile_name`, `workdir`) is left on `d`."""
+    task, project, from_scratch, lane_choice = d.task, d.project, d.from_scratch, d.lane_choice
+    row, task_path, freed = d.row, d.task_path, d.freed
     # One choice of an agent profile (`rigcore.dispatch.profile_for`), from the same data the bridge's rooms use: the task file's own
     # `tools:`, the project's stack, what the project published (`.rig/deploy`) and what ServerKit serves. A name the canvas does not
     # offer degrades to `default`, then to its active profile (`resolve_agent_profile`); only a canvas that names none is a refusal.
@@ -325,6 +317,33 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     except Exception:                                              # noqa: BLE001 - the room exists either way
         workdir = ""
     keep = dict(was)
+    d.boxes, d.branch, d.branch_why, d.guard, d.keep, d.key_why, d.keyed = boxes, branch, branch_why, guard, keep, key_why, keyed
+    d.lane, d.lane_rule, d.lane_why, d.profile_name, d.workdir = lane, lane_rule, lane_why, profile_name, workdir
+    return cid
+
+
+def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
+    """Start one room on one task file. Returns (payload, http status).
+
+    `from_scratch`: the owner's own "з нуля" (clause 3) - never set by anything but an explicit
+    request. It does not mint a second branch: `reset_task_branch()` tags the existing one's head
+    (never dropping it) and resets it to base, so the ordinary continue-the-branch path below
+    still finds and hands out the very same name, now empty.
+
+    `lane_choice`: a lane the owner picked (one of `agent_lanes`, never a paid one); "" leaves the choice to the task's own rung. `owner`: the
+    owner's explicit start, which `places.admit` lets past the fix rounds waiting for a lane (`fix_first`) and nothing else.
+    """
+    d = _Dispatch(task, project, from_scratch, lane_choice, owner)
+    refusal = _preflight(d)
+    if refusal is not None:
+        return refusal
+    row, task_path, carried, freed = d.row, d.task_path, d.carried, d.freed
+
+    cid = _open_room(d)
+    if isinstance(cid, tuple):
+        return cid
+    boxes, branch, branch_why, guard, keep, key_why, keyed = d.boxes, d.branch, d.branch_why, d.guard, d.keep, d.key_why, d.keyed
+    lane, lane_rule, lane_why, profile_name, workdir = d.lane, d.lane_rule, d.lane_why, d.profile_name, d.workdir
     # The bridge's own plural spelling, which is what its `tags_recall`/`row_projects` read for a room
     # that has no goal record of its own - and a panel dispatch writes none. Without it
     # `merge_allowed`'s docs-only escape has no project to look a diff up in, so the gate would answer

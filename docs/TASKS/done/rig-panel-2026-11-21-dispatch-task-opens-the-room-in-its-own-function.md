@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-dispatch-task-opens-the-room-in-its-own-function
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "dispatch_task's profile, guard, from_scratch reset, room spec, canvas create and key/lane notes (105 lines) are now _open_room(d), which returns the created cid or the refusal (body, status) and leaves boxes, branch, branch_why, guard, keep, key_why, keyed, lane, lane_rule, lane_why, profile_name and workdir on the _Dispatch carrier; the statements moved unchanged. Four new tests in tests/test_dispatch_task_phases_2026_11_21.py; tests/test_scratch_starts_from_base_2026_10_26.py reads the source of the phase now (it asserted text of dispatch_task). Existing dispatch tests and ratchets green (173 passed)."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-dispatch-task-preflight-is-its-own-function
