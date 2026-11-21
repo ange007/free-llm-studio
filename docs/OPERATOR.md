@@ -4071,6 +4071,10 @@ Review of 2026-11-20 (the owner): `litellm-health-test` removed (criteria missed
   can run agent commands on CT 109. OpenCode 2.3 `serve` always requires a password (unset or blank = a random one), so `rig-stack-env` fixes `OPENCODE_SERVER_PASSWORD` to the literal
   `opencode` (a `fill` row: a host with another value is brought to it on the next run) and the traefik middleware `opencode-login` (`devtools-stacks/proxy/dynamic.yml`) sends
   `Authorization: Basic <opencode:opencode>` for the browser. Change one, change both: a test decodes the header against the contract's value. `rig-opencode password-path` says this.
+- Guards of `rig-opencode up` (2026-11-22): the kit checkout on CT 109 is MEGA-synced, so after a ship moved HEAD its files arrive one by one and an early copy held a new `runner.js` without its new
+  siblings (the plugin did not load: `Cannot find module './consent.js'`). `up` now copies again every 5 s (up to 150 s) until every relative import of the build context's `.js` files resolves, else
+  exit 10 naming the file; and after `healthy` it asks `/api/command` (the server's login from the `.env`, never printed) until `fl-run` is listed (60 s), else exit 11 with the log's
+  `failed to load plugin` line. A non-zero `up` is a FAILED record step of rig-ship (`RECORD FAILED`, non-zero exit).
 - Image (2026-11-21, OpenCode 2.3): `node:22-slim` + the OpenCode release binary `opencode-linux-<arch>.tar.gz` of `github.com/anomalyco/opencode` at `OPENCODE_VERSION` (2.3.2), checked against the
   per-architecture sha256 pinned in the Dockerfile (2.x is not on npm: `opencode-ai` ends at 1.19.x, and 2.x has no `opencode web`, its server is `opencode serve`),
   git, ssh, ripgrep; uid 10001 like a room, so it writes where a room writes. Config `opencode.json` is baked (`OPENCODE_CONFIG`), the key comes by `{env:FREE_LLM_KEY}`;
