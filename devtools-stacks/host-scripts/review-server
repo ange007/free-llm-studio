@@ -968,6 +968,7 @@ import rigcore.common.places as _places
 import rigcore.panel.models as _rigcore_models
 import rigcore.panel.stores as _stores
 import rigcore.panel.routes as _panel_routes            # the POST routes as a table: do_POST looks a path up in it (the route modules register into it)
+import rigcore.panel.routes_projects  # noqa: F401  (registers its routes in _panel_routes)
 import rigcore.panel.routes_settings  # noqa: F401  (registers its routes in _panel_routes)
 # The optional password. A release without it leaves the panel as it was: no gate, and its routes answer 404.
 try:
@@ -2553,80 +2554,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*waits)
         if _panel_routes.dispatch_route(self, parts, data, caller):
             return
-        if parts.path == "/api/packs":
-            # The new pack form and the owner's card (check | refresh | admit | discard): an admit is one commit in the rig repository, never an install.
-            if _rigcore_packforms is None:
-                return self._json({"ok": False, "error": "rigcore.panel.packforms is not installed on this host: " + RIGCORE_PACKFORMS_WHY}, 501)
-            body, status = _rigcore_packforms.packs_post(data, by=caller)
-            note_action("packs " + str(data.get("action") or "")[:20], str(data.get("name") or data.get("template") or "")[:40],
-                        body.get("error") or body.get("commit") or body.get("state") or "ok", caller=caller)
-            return self._json(body, status)
-        if parts.path == "/api/dash/demo":
-            action = str(data.get("action") or "")
-            name = str(data.get("name") or "")
-            if not name.replace("-", "").isalnum() or len(name) > 21:
-                return self._json({"ok": False, "error": "bad demo name"}, 400)
-            if action == "up":
-                subdir = str(data.get("subdir") or "")
-                kind = str(data.get("kind") or "static")
-                if kind not in ("static", "php"):
-                    return self._json({"ok": False, "error": "kind must be static or php"}, 400)
-                answer = mcp_call("create_demo", {"name": name, "subdir": subdir, "kind": kind})
-                # The refusal an operator meets most often is "it is already there", and the honest
-                # answer to "raise it" is to start it. A demo is not protected from the host's memory
-                # collector (`sk-mem` guards the infrastructure, kontrl and vicus, nothing else), so a
-                # demo that served this morning is routinely found stopped in the afternoon - that is the
-                # collector working, and this is the button that brings it back.
-                if not answer.get("ok") and "already exists" in str(answer.get("error") or ""):
-                    started = mcp_call("compose_up", {"app": name}, timeout=600)
-                    if started.get("ok"):
-                        answer = dict(started)
-                        answer["ok"] = True
-                        answer["note"] = ("the stack was already on the host and had been stopped - it is "
-                                          "started again, not recreated")
-                    else:
-                        answer["error"] = ("`%s` is already on the application host and could not be "
-                                           "started: %s" % (name, started.get("error")
-                                                            or started.get("output") or "no reason given"))
-                note_action("demo up", "%s <- %s (%s)" % (name, subdir, kind), answer.get("output") or answer,
-                            caller=caller)
-                if answer.get("ok"):
-                    # `new-app` prints two addresses: the `<name>.now` one, which only resolves where
-                    # somebody added it by hand, and a published port, which works from any machine on the
-                    # network. The second is the one a person can actually click, so it is kept first.
-                    urls = [line.split("URL:", 1)[1].split("(")[0].strip()
-                            for line in (answer.get("output") or "").splitlines() if "URL:" in line]
-                    # Same order as `dash_demos`: a published port, then the `.now` wildcard. A
-                    # `.demo.local` address is recorded only as a last resort, because nothing resolves it.
-                    port = next((u for u in urls if u.rsplit(":", 1)[-1].isdigit()), "")
-                    local = next((u for u in urls if ".now" in u), "") or \
-                        next((u for u in urls if ".demo.local" in u), "")
-                    known = demos_known()
-                    known[name] = {"subdir": subdir, "kind": kind, "since": int(time.time()),
-                                   "url": port or local or ("http://%s.now" % name),
-                                   "url_alt": local if port else ""}
-                    demos_save(known)
-                    _CACHE.pop("dash_demos", None)
-                return self._json(answer)
-            if action == "down":
-                answer = mcp_call("remove_app", {"name": name})
-                note_action("demo down", name, answer.get("output") or answer, caller=caller)
-                known = demos_known()
-                known.pop(name, None)
-                demos_save(known)
-                _CACHE.pop("dash_demos", None)
-                return self._json(answer)
-            return self._json({"ok": False, "error": "action must be up or down"}, 400)
 
 
 
 
 
 
-        if parts.path == "/api/dash/project":
-            body, status = project_hold_action(data)
-            note_action("project " + str(data.get("action")) + ("" if body.get("ok") else " REFUSED"), str(data.get("project") or ""), body, caller=caller)
-            return self._json(body, status)
 
         if parts.path == "/api/dash/task":
             held = working_refusal(parts.path, str(data.get("action") or ""), str(data.get("project") or ""), str(data.get("task") or ""))
@@ -2743,30 +2676,7 @@ class Handler(BaseHTTPRequestHandler):
                         {key: body.get(key) for key in ("ok", "code", "changed", "ready") if key in body}, caller=caller)
             return self._json(body, status)
 
-        if parts.path == "/api/dash/new-project":
-            # A new project from the panel (rigcore.panel.projectnew): `preview` writes nothing, `create` is made only for the plan the preview showed.
-            if _rigcore_projectnew is None:
-                return self._json({"ok": False, "error": "this rigcore release cannot create a project: " + RIGCORE_CONTROLS_WHY}, 501)
-            if data.get("token") and self.auth_needs_tls():               # a git token is typed only over https, like a bot token
-                return None
-            body, status = _rigcore_projectnew.new_project(data, secure=self.secure)
-            if str(data.get("action") or "") in ("create", "clone") or not body.get("ok"):
-                note_action("new-project " + str(data.get("action") or "?") + ("" if body.get("ok") else " REFUSED"), str(data.get("name") or "")[:60],
-                            {key: body.get(key) for key in ("ok", "code", "path", "commit") if key in body}, caller=caller)
-            return self._json(body, status)
 
-        if parts.path == "/api/sync":
-            # The project sources and sync page (rigcore.panel.projsync). A secret (the backup storage) and the SFTP password's reveal go only over
-            # https; the reveal is the one answer the secret mask leaves alone, and needs a panel password (owner Q8b). The log has names, never values.
-            if _rigcore_projsync is None:
-                return self._json({"ok": False, "error": "rigcore.panel.projsync is not installed on this host: " + RIGCORE_PROJSYNC_WHY}, 501)
-            action = str(data.get("action") or "")
-            if action in ("access-show", "backup-set", "storage-create", "storage-answer", "oauth-relay") and self.auth_needs_tls():
-                return None
-            body, status = _rigcore_projsync.sync_post(data, self.panel_password_set(), self.secure)
-            note_action("sync " + action[:24] + ("" if body.get("ok") else " REFUSED"), str(data.get("unit") or "")[:60],
-                        {key: body.get(key) for key in ("ok", "code") if key in body}, caller=caller)
-            return self._json(body, status, headers=(("Cache-Control", "no-store"),), unmasked=action == "access-show" and bool(body.get("ok")))
 
         if parts.path == "/api/dash/add-task":
             # rig-panel-2026-09-27-tasks-page-owns-automation-and-adding-tasks clause 2: the owner's

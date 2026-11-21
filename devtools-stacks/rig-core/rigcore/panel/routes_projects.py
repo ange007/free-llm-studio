@@ -1,0 +1,116 @@
+"""`rigcore.panel.routes_projects` - the POST routes of the packs, the demos, the project hold, the new project and the sources/sync page, moved out of the review-server's `do_POST` unchanged (see `rigcore.panel.routes`)."""
+import time
+
+from rigcore import _legacy_panel as panel
+import rigcore.panel.routes as routes
+
+
+@routes.post_route("/api/packs")
+def post_packs(ctx, data, caller):
+    """POST /api/packs."""
+    # The new pack form and the owner's card (check | refresh | admit | discard): an admit is one commit in the rig repository, never an install.
+    if panel._rigcore_packforms is None:
+        return ctx._json({"ok": False, "error": "rigcore.panel.packforms is not installed on this host: " + panel.RIGCORE_PACKFORMS_WHY}, 501)
+    body, status = panel._rigcore_packforms.packs_post(data, by=caller)
+    panel.note_action("packs " + str(data.get("action") or "")[:20], str(data.get("name") or data.get("template") or "")[:40],
+                body.get("error") or body.get("commit") or body.get("state") or "ok", caller=caller)
+    return ctx._json(body, status)
+
+
+@routes.post_route("/api/dash/demo")
+def post_demo(ctx, data, caller):
+    """POST /api/dash/demo."""
+    action = str(data.get("action") or "")
+    name = str(data.get("name") or "")
+    if not name.replace("-", "").isalnum() or len(name) > 21:
+        return ctx._json({"ok": False, "error": "bad demo name"}, 400)
+    if action == "up":
+        subdir = str(data.get("subdir") or "")
+        kind = str(data.get("kind") or "static")
+        if kind not in ("static", "php"):
+            return ctx._json({"ok": False, "error": "kind must be static or php"}, 400)
+        answer = panel.mcp_call("create_demo", {"name": name, "subdir": subdir, "kind": kind})
+        # The refusal an operator meets most often is "it is already there", and the honest
+        # answer to "raise it" is to start it. A demo is not protected from the host's memory
+        # collector (`sk-mem` guards the infrastructure and the owner's own projects, nothing else), so a
+        # demo that served this morning is routinely found stopped in the afternoon - that is the
+        # collector working, and this is the button that brings it back.
+        if not answer.get("ok") and "already exists" in str(answer.get("error") or ""):
+            started = panel.mcp_call("compose_up", {"app": name}, timeout=600)
+            if started.get("ok"):
+                answer = dict(started)
+                answer["ok"] = True
+                answer["note"] = ("the stack was already on the host and had been stopped - it is "
+                                  "started again, not recreated")
+            else:
+                answer["error"] = ("`%s` is already on the application host and could not be "
+                                   "started: %s" % (name, started.get("error")
+                                                    or started.get("output") or "no reason given"))
+        panel.note_action("demo up", "%s <- %s (%s)" % (name, subdir, kind), answer.get("output") or answer,
+                    caller=caller)
+        if answer.get("ok"):
+            # `new-app` prints two addresses: the `<name>.now` one, which only resolves where
+            # somebody added it by hand, and a published port, which works from any machine on the
+            # network. The second is the one a person can actually click, so it is kept first.
+            urls = [line.split("URL:", 1)[1].split("(")[0].strip()
+                    for line in (answer.get("output") or "").splitlines() if "URL:" in line]
+            # Same order as `dash_demos`: a published port, then the `.now` wildcard. A
+            # `.demo.local` address is recorded only as a last resort, because nothing resolves it.
+            port = next((u for u in urls if u.rsplit(":", 1)[-1].isdigit()), "")
+            local = next((u for u in urls if ".now" in u), "") or \
+                next((u for u in urls if ".demo.local" in u), "")
+            known = panel.demos_known()
+            known[name] = {"subdir": subdir, "kind": kind, "since": int(time.time()),
+                           "url": port or local or ("http://%s.now" % name),
+                           "url_alt": local if port else ""}
+            panel.demos_save(known)
+            panel._CACHE.pop("dash_demos", None)
+        return ctx._json(answer)
+    if action == "down":
+        answer = panel.mcp_call("remove_app", {"name": name})
+        panel.note_action("demo down", name, answer.get("output") or answer, caller=caller)
+        known = panel.demos_known()
+        known.pop(name, None)
+        panel.demos_save(known)
+        panel._CACHE.pop("dash_demos", None)
+        return ctx._json(answer)
+    return ctx._json({"ok": False, "error": "action must be up or down"}, 400)
+
+
+@routes.post_route("/api/dash/project")
+def post_project(ctx, data, caller):
+    """POST /api/dash/project."""
+    body, status = panel.project_hold_action(data)
+    panel.note_action("project " + str(data.get("action")) + ("" if body.get("ok") else " REFUSED"), str(data.get("project") or ""), body, caller=caller)
+    return ctx._json(body, status)
+
+
+@routes.post_route("/api/dash/new-project")
+def post_new_project(ctx, data, caller):
+    """POST /api/dash/new-project."""
+    # A new project from the panel (rigcore.panel.projectnew): `preview` writes nothing, `create` is made only for the plan the preview showed.
+    if panel._rigcore_projectnew is None:
+        return ctx._json({"ok": False, "error": "this rigcore release cannot create a project: " + panel.RIGCORE_CONTROLS_WHY}, 501)
+    if data.get("token") and ctx.auth_needs_tls():               # a git token is typed only over https, like a bot token
+        return None
+    body, status = panel._rigcore_projectnew.new_project(data, secure=ctx.secure)
+    if str(data.get("action") or "") in ("create", "clone") or not body.get("ok"):
+        panel.note_action("new-project " + str(data.get("action") or "?") + ("" if body.get("ok") else " REFUSED"), str(data.get("name") or "")[:60],
+                    {key: body.get(key) for key in ("ok", "code", "path", "commit") if key in body}, caller=caller)
+    return ctx._json(body, status)
+
+
+@routes.post_route("/api/sync")
+def post_sync(ctx, data, caller):
+    """POST /api/sync."""
+    # The project sources and sync page (rigcore.panel.projsync). A secret (the backup storage) and the SFTP password's reveal go only over
+    # https; the reveal is the one answer the secret mask leaves alone, and needs a panel password (owner Q8b). The log has names, never values.
+    if panel._rigcore_projsync is None:
+        return ctx._json({"ok": False, "error": "rigcore.panel.projsync is not installed on this host: " + panel.RIGCORE_PROJSYNC_WHY}, 501)
+    action = str(data.get("action") or "")
+    if action in ("access-show", "backup-set", "storage-create", "storage-answer", "oauth-relay") and ctx.auth_needs_tls():
+        return None
+    body, status = panel._rigcore_projsync.sync_post(data, ctx.panel_password_set(), ctx.secure)
+    panel.note_action("sync " + action[:24] + ("" if body.get("ok") else " REFUSED"), str(data.get("unit") or "")[:60],
+                {key: body.get(key) for key in ("ok", "code") if key in body}, caller=caller)
+    return ctx._json(body, status, headers=(("Cache-Control", "no-store"),), unmasked=action == "access-show" and bool(body.get("ok")))

@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-project-and-pack-routes-move-into-the-table
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "The five project and pack routes (packs, demo, project, new-project, sync) moved unchanged into rigcore/panel/routes_projects.py as post_* handlers; do_POST lost 91 lines. The demo branch's comment named two owner projects, so it now says \"the owner's own projects\", and tests/owner-project-names-ratchet.json for the review-server went down by the same two names (kontrl 3 to 2, vicus 1 to 0). tests/test_panel_routes_projects_2026_11_21.py (new, fails on the base) pins the paths and a refusal per route (the three module-missing 501s, the demo name/kind/action refusals, the project action). 132 root and 52 tier2 tests passed on CT 109 (inventory, the files posting to these routes, review-server, ratchets)."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-settings-routes-move-into-the-table

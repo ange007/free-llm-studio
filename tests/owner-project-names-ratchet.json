@@ -201,10 +201,9 @@
  },
  "devtools-stacks/host-scripts/review-server": {
   "components/": 6,
-  "kontrl": 3,
+  "kontrl": 2,
   "libs/": 1,
-  "pie-js": 15,
-  "vicus": 1
+  "pie-js": 15
  },
  "devtools-stacks/host-scripts/rig-autodispatch": {
   "pie-js": 1
