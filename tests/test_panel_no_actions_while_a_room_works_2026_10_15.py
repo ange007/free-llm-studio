@@ -67,8 +67,8 @@ def test_stop_and_abandon_the_answers_and_the_reads_stay_on():
 
 
 def test_the_decide_endpoint_actions_the_server_accepts_are_all_in_the_table():
-    source = open(os.path.join(HERE, "..", "devtools-stacks", "host-scripts", "review-server"), encoding="utf-8").read()
-    accepted = re.search(r'if action not in \(([^)]*)\):\n\s+return self\._json\(\{"ok": False, "error": "unknown action"\}\)', source).group(1)
+    source = open(os.path.join(HERE, "..", "devtools-stacks", "rig-core", "rigcore", "panel", "routes_review.py"), encoding="utf-8").read()     # moved out of do_POST (2026-11-21)
+    accepted = re.search(r'if action not in \(([^)]*)\):\n\s+return ctx\._json\(\{"ok": False, "error": "unknown action"\}\)', source).group(1)
     names = set(re.findall(r'"(\w+)"', accepted))
     assert names and names <= set(wk.ACTION_INVENTORY["/api/decide"]), names - set(wk.ACTION_INVENTORY["/api/decide"])
     routes_room = open(os.path.join(HERE, "..", "devtools-stacks", "rig-core", "rigcore", "panel", "routes_room.py"), encoding="utf-8").read()   # moved out of do_POST (2026-11-21)

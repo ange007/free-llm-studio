@@ -128,11 +128,12 @@ def test_an_answer_to_a_room_that_cannot_run_is_refused_with_the_reason_and_send
 
 def test_the_panels_answer_endpoint_asks_the_room_gate_before_it_leaves_a_file():
     source = conftest.read_source(os.path.join(SCRIPTS, "review-server"))
-    start = source.index('if parts.path == "/api/ask":')
-    block = source[start:source.index("task = task_by_cid(", start)]
+    routes = conftest.read_source(os.path.join(SCRIPTS, "..", "rig-core", "rigcore", "panel", "routes_review.py"))     # the route moved out of do_POST (2026-11-21)
+    start = routes.index('@routes.post_route("/api/ask")')
+    block = routes[start:routes.index("@routes.post_route", start + 10)]
     assert "ask_room_refusal(request[\"cid\"], caller)" in block
     assert block.index("ask_room_refusal") < block.index("_mailbox.post"), "refused before anything is posted"
-    assert "return self._json(dict(refusal, ok=False), 409)" in block
+    assert "return ctx._json(dict(refusal, ok=False), 409)" in block
     guard = source[source.index("def task_dispatch_hold_detail("):][:1500]          # the one reading (kind and sentence); `task_dispatch_hold` is its sentence
     assert "_admission.task_hold_detail" in guard and "return task_dispatch_hold_detail(project, task)[1]" in source
     assert "if not from_scratch:" in source[source.index("def _preflight("):][:3500]   # dispatch_task is cut into phases: the hold check is in the first

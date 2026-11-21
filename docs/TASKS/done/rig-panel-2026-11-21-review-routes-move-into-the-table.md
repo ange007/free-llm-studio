@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-review-routes-move-into-the-table
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "The seven review and inbox routes (ask, send, decide, comment, comment/drop, viewed, confirm) moved unchanged into rigcore/panel/routes_review.py; the card lookup they shared (task_by_cid, cid, load_draft, and the working guard for send and decide) is the helper _route_card. do_POST keeps only a card check for an unknown path so that path still answers 400 no such task / 404 no such path as before. tests/test_panel_routes_review_2026_11_21.py (new, fails on the base): paths in ROUTES, ask 501, every card route asks for a card, decide's unknown action. Two source-reading tests follow the code (test_panel_no_actions_while_a_room_works, test_panel_inbox_dead_cards). 159 root and 33 tier2 tests passed on CT 109."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-remaining-room-actions-become-functions
