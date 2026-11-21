@@ -1,6 +1,9 @@
 ---
 id: rig-merge-2026-11-21-git-finish-branch-locked-has-a-characterization-test
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "tests/test_git_finish_branch_locked_2026_11_21.py (new, no source change) drives the real git_finish_branch over real scratch repositories (the harness of test_git_finish_branch_safe_merge.py) and passes on the base: a clean merge (one commit, the record, branch and tree gone), the gate refusal and the already-merged answer, a branch that does not exist (MISSING with merge_missing on the record), a conflict (aborted, base/branch/tree untouched, resolver room recorded), two projects where the second fails (first result and record kept) and two projects that both merge (the room is stopped once, both trees go). With the two existing tests and the ratchets: 68 passed on CT 109."
 source: measurement
 severity: moderate
 evidence:
