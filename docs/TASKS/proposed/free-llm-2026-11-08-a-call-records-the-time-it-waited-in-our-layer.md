@@ -19,3 +19,21 @@ acceptance: "tests/test_wait_is_recorded_2026_11_08.py: a call that waited in me
 
 Rooms see a ~10 s first token on models that answer in under 1 s when asked directly; the wait in our pacing gates is not recorded, so it cannot be
 told from the provider's speed. Record it, and record failed attempts with their real duration.
+
+## Progress 2026-11-22: done in the core, waiting for a core release and a pin
+
+Core commit 6d1e94c3 on free-llm `future` (not on `main`, so not pinnable without `--allow-unmerged`):
+
+- `chain_deadline.note_wait`: `spend_logs_metadata.rig_wait` ({gate: seconds}) and `rig_wait_s` on the row. Gates: `meter` (quota_gate's filter waiting for a held counter
+  slot, which ran after the attempt's `rig_link_start` was stamped, so it was counted as the provider's seconds by `latency_plan.LINK_SECONDS` and model-reliability) and `lane`
+  (lane_wait's sleep between walks, a quota hold's wait included). The meter wait now moves `rig_link_start` past it; every wait moves the attempt's own clock, so a failed
+  link's `seconds` exclude it too. One journal line for a counter wait of 1 s or more (lane_wait already said one per waited request).
+- Failed attempts with their real duration and model: already there since 2026-10-26 (`rig_failed_links`), now without our wait in them.
+- Readers: `latency_plan.WAIT_SECONDS` / `wait_seconds`; model-reliability's per-deployment `_latency` has `wait` {n, p50, p95, max} beside the provider's own seconds. The
+  SQL was run read-only on the gateway's database (valid; 0 waits recorded before the deploy).
+- Test: core `tests/wait-is-recorded.py` (the stamp, the real filter, a two-attempt walk through `_make_call` and the filter, lane_wait's sleep, the readers). Checked on CT 109
+  on a throwaway `--allow-unmerged` pin: it and the 45 other core scripts that touch these modules pass, private-refs and smoke-install pass.
+
+Left: move free-llm `main` to it, `rig/core-pin`, add `tests/test_wait_is_recorded_2026_11_08.py` here (runs `core/tests/wait-is-recorded.py`, the pattern of
+`tests/test_owner_favour_2026_11_08.py`), ship to 104. Note for that pin: the planner goldens are already red on core `future` without this commit (2 cases of
+`test_model_plan_golden.py`, identical failure text with and without it), so the pin re-records them for the commits before this one.
