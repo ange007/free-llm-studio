@@ -44,8 +44,9 @@ def _carrier(dispatch, text="x", **kw):
 
 
 def test_start_conversation_is_shorter_than_it_was_and_the_guards_phase_exists():
-    assert _lines("start_conversation") <= 300, "start_conversation was 356 lines; the guards block (66) left it"
+    assert _lines("start_conversation") <= 120, "start_conversation was 356 lines; the guards (66) and canvas-room (215) blocks left it"
     assert [a.arg for a in _function("_start_guards").args.args] == ["d"]
+    assert [a.arg for a in _function("_create_canvas_room").args.args] == ["d"]
     assert any(isinstance(n, ast.ClassDef) and n.name == "_Start" for n in ast.parse(open(DISPATCH, encoding="utf-8").read()).body)
 
 
@@ -85,3 +86,69 @@ def test_start_conversation_stops_where_the_guards_refused(dispatch, monkeypatch
     monkeypatch.setattr(dispatch, "_start_guards", lambda d: None)
     monkeypatch.setattr(dispatch._backend, "is_canvas", lambda: (_ for _ in ()).throw(AssertionError("went on past a refusal")))
     assert dispatch.start_conversation("x", "t", projects=["p"]) is None
+
+
+CID = "11111111-2222-3333-4444-555555555555"
+
+
+def _to_the_create(dispatch, monkeypatch, **kw):
+    """`_create_canvas_room` with every external call stubbed: a room spec, a canvas that creates the room `CID`, no tree, no topic."""
+    import types
+    spec = types.SimpleNamespace(room_cid=CID, lane="", key_required=False)
+    monkeypatch.setattr(dispatch, "room_spec", lambda *a, **k: spec)
+    monkeypatch.setattr(dispatch, "key_required_for", lambda *a, **k: False)
+    monkeypatch.setattr(dispatch, "create_room", lambda spec: {"id": CID, "rig_profile_id": "prof"})
+    monkeypatch.setattr(dispatch, "arm_conversation", lambda cid: None)
+    monkeypatch.setattr(dispatch, "push_secrets", lambda cid: None)
+    monkeypatch.setattr(dispatch, "room_keyed_fields", lambda *a, **k: {})
+    monkeypatch.setattr(dispatch, "chat_room", lambda *a, **k: False)
+    monkeypatch.setattr(dispatch._git, "snapshot_tree", lambda cid, projects: None)
+    monkeypatch.setattr(dispatch._git, "tree_missing", lambda path: False)
+    monkeypatch.setattr(dispatch._records, "set_goal", lambda cid, text: None)
+    monkeypatch.setattr(dispatch._records, "remember_goal", lambda cid, text, projects: None)
+    monkeypatch.setattr(dispatch._notify, "main_chat", lambda: None)
+    d = _carrier(dispatch, needs_claim=False, **kw)
+    d.room_cid, d.native_tree, d.continuing, d.named_task, d.room_task = CID, False, False, "", ""
+    return d
+
+
+def test_the_canvas_room_phase_creates_the_room_and_leaves_what_the_brief_phase_reads(dispatch, monkeypatch):
+    d = _to_the_create(dispatch, monkeypatch, text="work in " + dispatch._prompts.WORKTREE_SLOT)
+    assert dispatch._create_canvas_room(d) is d
+    assert d.created == {"id": CID, "rig_profile_id": "prof"} and d.profile_id == "prof"
+    assert d.outbox_hint == "" and d.room_tree == "" and d.text == "work in " + CID[:8]
+
+
+def test_the_canvas_room_phase_refuses_a_reviewer_with_no_tree_and_a_released_directory(dispatch, monkeypatch):
+    d = _to_the_create(dispatch, monkeypatch, reviewer=True)
+    monkeypatch.setattr(dispatch._git, "_tree_of", lambda path: "")
+    with pytest.raises(RuntimeError, match="a reviewer without a tree of its own \(no directory\)"):
+        dispatch._create_canvas_room(d)
+    d = _to_the_create(dispatch, monkeypatch, work_dir="/gone/tree")
+    monkeypatch.setattr(dispatch._git, "tree_missing", lambda path: True)
+    with pytest.raises(RuntimeError, match="is a released tree"):
+        dispatch._create_canvas_room(d)
+
+
+def test_the_canvas_room_phase_drops_a_room_whose_key_was_refused_and_queues_a_new_task_once(dispatch, monkeypatch):
+    queued, dropped, noted = [], [], []
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+
+    def refuse(spec):
+        raise dispatch.RoomRefused(CID, "no key", kind="key")
+    monkeypatch.setattr(dispatch, "create_room", refuse)
+    monkeypatch.setattr(dispatch._records, "move_unstarted_goal", lambda old, new: None)
+    monkeypatch.setattr(dispatch, "note_mint_refused", lambda why: noted.append(why))
+    monkeypatch.setattr(dispatch, "drop_unstarted_room", lambda cid, why: dropped.append((cid, why)))
+    monkeypatch.setattr(dispatch, "queue_task", lambda *a, **kw: queued.append((a, kw)))
+    assert dispatch._create_canvas_room(d) is None
+    assert noted == ["no key"] and dropped == [(CID, "no key")] and dispatch.NO_PLACE[0] == dispatch.KEY_REFUSED[0] == "no key"
+    assert queued == [(("x", "t", ["p"], None, "no key"), {"task": "p-1"})]
+
+
+def test_start_conversation_joins_the_guards_and_the_canvas_room_in_order(dispatch, monkeypatch):
+    calls = []
+    monkeypatch.setattr(dispatch._backend, "is_canvas", lambda: True)
+    monkeypatch.setattr(dispatch, "_start_guards", lambda d: calls.append("guards") or d)
+    monkeypatch.setattr(dispatch, "_create_canvas_room", lambda d: calls.append("room") or None)
+    assert dispatch.start_conversation("x", "t", projects=["p"]) is None and calls == ["guards", "room"]

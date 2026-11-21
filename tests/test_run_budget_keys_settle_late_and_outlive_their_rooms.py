@@ -66,7 +66,7 @@ def test_start_conversation_stamps_keyed_into_every_task_room_and_only_a_real_ke
     assert dispatch.room_keyed_fields("", {"keyed": "room-2"}) == dict(S, keyed="room-2")     # an owner's chat that really got a key
     assert dispatch.room_keyed_fields("", {"keyed": "", "key_why": ""}) == dict(S, key_refused="no: no key was minted for this room")   # ...one that never mints: no tag, a record field
     source = open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "dispatch.py"), encoding="utf-8").read()
-    start = source.index("def start_conversation")
+    start = source.index("def _create_canvas_room")   # start_conversation is cut into phases: the create is in this one
     assert "room_keyed_fields(room_task, created)" in source[start:source.index("\ndef ", start + 10)]
 
 

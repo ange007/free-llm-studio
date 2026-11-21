@@ -1,6 +1,9 @@
 ---
 id: rig-dispatch-2026-11-21-start-conversation-creates-the-canvas-room-in-its-own-function
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "The body of start_conversation's 'if _backend.is_canvas()' up to the first brief (215 lines: the heir's tree key, directory checks, room spec, run-budget key gate, lineage record, the one create, native tree, claim, goal, topic, branch, tier, before_brief) is now _create_canvas_room(d), de-indented by one level and otherwise unchanged; it returns None for a refusal (the unchanged 'return None' statements) and the _Start carrier with created, outbox_hint, profile_id, room_tree and text on it when the start goes on. Four new tests in tests/test_start_conversation_phases_2026_11_21.py; two source-text tests of the run budget read the phase that holds the text now; the 41 test files naming start_conversation and the ratchets stay green (650 passed, 2 skipped)."
 source: measurement
 severity: moderate
 depends_on: rig-dispatch-2026-11-21-start-conversation-guards-are-their-own-function

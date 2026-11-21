@@ -1312,6 +1312,237 @@ def _start_guards(d):
     return d
 
 
+def _create_canvas_room(d):
+    """The canvas room's creation: the heir's tree key in its text, the directory checks, the room spec, the run-budget key gate, the lineage record,
+    the one create, the native tree put in order, the project claim, the goal, the room's fields, the outbox hint, the topic, the branch, the
+    secrets, the tier and `before_brief`. None when the start was refused (queued or logged, as the function did), else `d` with `created`,
+    `outbox_hint`, `profile_id`, `room_tree` and `text` on it."""
+    agent_profile, before_brief, continuing, extra_tools, inherit_from, keep_native_branch = (
+        d.agent_profile, d.before_brief, d.continuing, d.extra_tools, d.inherit_from, d.keep_native_branch)
+    max_iterations, named_task, native_tree, needs_claim, no_topic, of, owner = (
+        d.max_iterations, d.named_task, d.native_tree, d.needs_claim, d.no_topic, d.of, d.owner)
+    parent, projects, reader, reviewer, role, room_cid, room_task, task = (
+        d.parent, d.projects, d.reader, d.reviewer, d.role, d.room_cid, d.room_task, d.task)
+    text, tier, title, tools_profile, topic_by_caller, work_dir = d.text, d.tier, d.title, d.tools_profile, d.topic_by_caller, d.work_dir
+    # A heir's DONE WHEN names its own tree key, which is only known now (`common.prompts.WORKTREE_SLOT`).
+    text = str(text or "").replace(_prompts.WORKTREE_SLOT, room_cid[:8])
+    # A conversation started in a released tree's path gets the directory made and `git init` run in
+    # it by the agent server, and everything after reads an empty repository on master. Refuse first.
+    given_dir = _records.parent_working_dir(parent) or work_dir
+    # A resolver is `reviewer` for admission only (no task, no place): it edits files, so it is given no directory - the server makes it a
+    # tree of its own, cut from the base (`native_tree`), where `merge.conflicts.prepare_conflict_tree` squash-merges the branch before its brief.
+    # A directory handed from above is what the guard is about; this one has none to hand, and the guard refused it ("no directory", 2e79ccc0).
+    if reviewer and not (native_tree and role == "resolver") and not _git._tree_of(given_dir or ""):
+        # A reviewer in a project's main tree can switch what every merge starts from with one `git checkout`.
+        raise RuntimeError("a reviewer without a tree of its own (%s): not starting in the project's main tree" % (given_dir or "no directory"))
+    if given_dir and _git.tree_missing(given_dir):
+        raise RuntimeError("working directory %s is a released tree (no .git): not starting a conversation in it, "
+                           "the canvas would run an empty git init there" % given_dir)
+    spec = room_spec(role or ("heir" if inherit_from else "chat"), text, projects, title=title, task=task, parent=parent,
+                     inherit_from=inherit_from, of=of, work_dir=given_dir, agent_profile=agent_profile,
+                     tools_profile=tools_profile, lane=tier, max_iterations=max_iterations, extra_tools=extra_tools,
+                     no_topic=no_topic, native_tree=native_tree, room_cid=room_cid)
+    # rig-bridge-42: the room's own working directory, filled in below once the canvas reports it
+    # and read by the brief in the last statement of this function.
+    room_tree = ""
+    outbox_hint = ""
+    serves = str(of or inherit_from or "")
+    # With a run budget configured, a TASK room of the rig's own (an heir, a fix round, a reviewer or resolver serving a task, a queued start) gets a key
+    # of its own or does not start: a keyless room's spend cannot be told, and every later paid move of its run would be held for it. A person's own
+    # start and a room of no task are no run's money (owner rule); with no budget nothing changes (I10).
+    spec.key_required = key_required_for(room_task, bool(owner or topic_by_caller))
+    # The panel refused a key a moment ago (`mint_refused_recently`, kept for every process of the host): such a room is refused here, before its
+    # canvas create and before its record - not created, waited for up to `ROOM_KEY_WAIT` and deleted again on every pass of every caller.
+    mint_held = mint_refused_recently() if spec.key_required and not key_from_rung(spec.lane) else ""
+    if mint_held:
+        why = "no key could be minted for this room a moment ago (%s); not asked again for %d s" % (mint_held[:160], _waits.KEY_MINT_RETRY_S)
+        NO_PLACE[0] = KEY_REFUSED[0] = why
+        if not continuing:
+            queue_task(text, title, projects, tier, why, task=str(task or ""))
+        _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
+        return None
+    lineage_cid = spec.room_cid
+    if serves or room_task or owner or topic_by_caller:
+        # BEFORE the create, with the lineage: the first notice and the start gate read the room's task from this record. `owner_started`: a person's
+        # own start (`owner`, a /new they typed) - the only room `review.parkhold` leaves running on a parked task.
+        try:
+            _records.update_goal(lineage_cid, lambda row: row.update(room_lineage_fields(serves, room_task, bool(owner or topic_by_caller), reader),
+                                                                     **{_ladder.KEY_STAMP: _ladder.KEY_STAMP_VERSION}),
+                                 light=True)
+        except Exception as e:                                # noqa: BLE001
+            _common.log("topic:", "the lineage was not recorded: %s" % str(e)[:100])
+    # The one create: the guard, the body (the standing instruction beside the profile), the title, then the lane, the key and the
+    # spend header of a profile-built room - all `create_room`'s, the same for the panel's rooms.
+    try:
+        created = create_room(spec)
+    except RoomRefused as refused:
+        if refused.kind != "key":
+            raise
+        _records.move_unstarted_goal(lineage_cid, refused.cid)      # a retried native-tree create made the room under an id of its own
+        if not refused.transient:                             # a mint that only timed out is not a refusal: the next start asks again
+            note_mint_refused(refused.why)
+        drop_unstarted_room(refused.cid, refused.why)
+        NO_PLACE[0] = KEY_REFUSED[0] = str(refused.why)
+        if not continuing:
+            queue_task(text, title, projects, tier, refused.why, task=str(task or ""))
+        _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", refused.why))
+        return None
+    except RoomNotBuilt:
+        try:
+            _records.discard_unstarted_goal(lineage_cid)          # nothing exists on the canvas: the record written for it is no room of any run
+        except Exception:                                     # noqa: BLE001
+            pass
+        raise
+    if created.get("id") and str(created["id"]) != str(lineage_cid):
+        _records.move_unstarted_goal(lineage_cid, created["id"])    # the lineage under the id the room really has (a retried native-tree create)
+    profile_id = created.get("rig_profile_id") or ""
+    tier = spec.lane
+    if created.get("id"):
+        # A net under destructive commands: the watchdogs cover git and the database, this one covers the shell.
+        arm_conversation(created["id"])
+        # And we photograph the tree: otherwise at the end there is no telling this run's changes from the earlier ones.
+        _git.snapshot_tree(created["id"], projects)
+        # The native tree: we put it on our default branch and give the branch a readable name while the agent
+        # is still doing nothing. A claim on the project is not needed — the task's tree is its own.
+        if native_tree:
+            needs_claim = False
+            try:
+                info = _canvas.oh_get("/conversations/" + created["id"]) or {}
+                tree = str(((info.get("workspace") or {}).get("working_dir")) or "")
+                # rig-bridge-42: kept for the brief at the end of this function. `tree` is local to
+                # this try, and the rebase below can fail without the directory being unknown - the
+                # canvas has already answered by this line.
+                room_tree = tree
+                native_branch = "openhands/%s" % created["id"]
+                nice = native_branch if keep_native_branch else _git.branch_name(created["id"], title or text[:40], projects)
+                rebased, observed_native = (False, "")
+                if tree:
+                    rebased, observed_native = _git.worktree_rebase_to_local(
+                        tree, projects[0], nice, native_branch)
+                if rebased:
+                    fresh = _records.recall_goal(created["id"]) or {}
+                    fresh["worktree"] = tree.rsplit("/", 1)[0]
+                    if not keep_native_branch:
+                        fresh["branch"] = nice
+                    fresh["native_branch"] = observed_native or native_branch
+                    _records.save_goal(created["id"], fresh)
+                    # We bring the test container up in advance: otherwise the task's first run pays for
+                    # bringing it up in the middle of the work.
+                    try:
+                        _git.warm_tree(created["id"], projects[0])
+                    except Exception:                     # noqa: BLE001
+                        pass
+                    # We do NOT commission a memory of the project here. Measured 2026-08-29: conversation
+                    # 97fe6423 got its task, then "First — a memory of the project", and finished with an
+                    # empty branch and a last word about PROJECT-BRIEF.md. A second commission from the same
+                    # owner, and with the word "first" in it, reads as work: this had already broken reviewers,
+                    # and there the rule was moved out of the brief. One conversation — one piece of work.
+                    # Memories are written by separate runs, which is how three projects got theirs;
+                    # `prep_brief` stays for them.
+                    # rig-canvas-25: the manual tag-patch that used to sit here is gone -
+                    # `save_goal` just above already mirrors `branch`/`native_branch`/
+                    # `worktree`/`worktreekey`/`projects` into the conversation's own tags via
+                    # `tags_mirror` (TAG_FIELDS). This call, always running after it, wrote
+                    # tags as a full replacement rather than a merge and was silently erasing
+                    # the `nativebranch` tag `tags_mirror` had just set.
+            except Exception as e:                               # noqa: BLE001
+                _common.log("tree:", "the native tree was not put in order: %s" % str(e)[:120])
+        # A project is taken by one task at a time, and it works in a branch of its own: a branch changes files
+        # under every agent at once, so without a claim this is impossible.
+        branch = None
+        if projects and needs_claim:
+            taken, busy = _git.claim_projects(created["id"], projects)
+            if taken:
+                branch, _started = _git.git_start_branch(created["id"], projects, title or text[:40])
+            else:
+                # A race between the check above and the claim here is possible, so we back off: a conversation
+                # without a branch in somebody else's tree means two agents on the same files.
+                _common.log("claim:", "not taken: %s - folding the conversation into the queue" % busy)
+                delete_created_room(created["id"])
+                if not continuing:
+                    queue_task(text, title, projects, tier, "the claim was taken over: %s" % busy, task=str(task or ""))
+                return None
+        # A goal, not just a message: otherwise the conversation works one turn and stops.
+        _records.set_goal(created["id"], text)
+        # And we remember it together with the branch: a successor created through `/next` inherits both,
+        # otherwise it opens a second line of work in the same project.
+        _records.remember_goal(created["id"], text, projects)
+        # The alias of the room's own gateway key (or why it has none) goes on every TASK room this creates - fix-round heirs, resolvers, queued starts
+        # included - so the run budget's ledger tells a genuine mint failure (`no: ...`) from a room nobody wrote the key for. A room of no task (an
+        # owner's chat) is no run's money: it carries a key it really got, never a refusal it was never meant to avoid (the dashboard shows the tag).
+        # not light: the canvas tag follows the record (`TAG_FIELDS`), so the places read the task off the room itself too
+        room_fields = room_keyed_fields(room_task, created)
+        if room_fields:
+            _records.update_goal(created["id"], lambda row: row.update(room_fields))
+        if named_task and projects and not reviewer and (role or "") not in ("reviewer", "resolver"):
+            record_new_room(created["id"], projects, named_task, str(inherit_from or ""), room_tree or given_dir or "")
+        # rig-canvas-25: the wt_made-only "you are in your own tree" message is gone - the native
+        # path's own equivalent (`worktree_brief`) is already sent with the assignment, below.
+        # A room a person talks to in Telegram knows its own outbox: otherwise we are guessing the author of a
+        # file again. A reviewer, a resolver or a panel task's room has no chat to deliver a file to, and the
+        # hint only pulled the `ws-output` skill into it.
+        # The hint never goes BEFORE the assignment: in a native tree the assignment is sent last, and a 249-character outbox
+        # note as the room's first message started its run on nothing (measured 2026-10-06: an heir asked twice "please give me
+        # the files"; its brief came 2h33m later). There it rides in the assignment's own message.
+        if chat_room(profile_id, tools_profile, no_topic, inherit_from or parent):
+            outbox_hint = _i18n.tr("outbox_hint", "/home/openhands/.openhands/outbox/%s" % str(created["id"])[:8])
+        if outbox_hint and not native_tree:
+            try:
+                _canvas.send_message(created["id"], outbox_hint)
+            except Exception as e:                            # noqa: BLE001
+                _common.log("outbox:", str(e)[:100])
+        # A topic per TASK, not per conversation: everything a task says - progress, a question, a review
+        # verdict - lands in the one topic its key resolves to (`notify.topic_target`). A continuation (a
+        # hand-over heir, a fix-round child) finds the topic of what it continues; a topic of its own is made
+        # only for a new task, once. A reviewer or resolver passes `no_topic` and speaks through its task.
+        try:
+            home = _notify.main_chat()
+            if home and str(home).startswith("-") and not no_topic and not topic_by_caller:
+                spot = _notify.topic_target(
+                    created["id"], name=title or text[:40],
+                    make=lambda name: (home, _notify.transport().ensure_topic(home, None, name, complain=False)))
+                if spot:
+                    _common.log("topic:", "%s -> thread ..%s" % (str(created["id"])[:8], str(spot[1])[-3:]))
+                    # the chat surface's own `bind` (the legacy shim once defined a `bind` of its own, and through
+                    # it every continuation raised TypeError, was never bound and never got its lineage written).
+                    _notify.transport().bind(spot[0], created["id"], thread=spot[1], named=bool(title))
+                older = parent or inherit_from
+                if older:
+                    # The lineage in the record: the predecessor holds the topic, and we are the ones who must speak in it.
+                    try:
+                        fresh = _records.recall_goal(created["id"]) or {}
+                        fresh["inherit_of"] = str(older)
+                        _records.save_goal(created["id"], fresh)
+                    except Exception:                         # noqa: BLE001
+                        pass
+        except Exception as e:                                # noqa: BLE001
+            _common.log("topic:", str(e)[:120])
+        if branch:
+            try:
+                row = _records.recall_goal(created["id"]) or {}
+                row["branch"] = branch
+                row["title"] = title or text[:60]
+                _records.save_goal(created["id"], row)
+            except Exception as e:                            # noqa: BLE001
+                _common.log("branch:", str(e)[:120])
+        push_secrets(created["id"])
+        # A tier chosen for this task, rather than climbed to after five failures. Design work is a handful
+        # of calls where the strongest model we have is affordable; volume work is not.
+        if tier and not profile_id:
+            try:
+                switch_profile(created["id"], tier)
+                _common.log("tools: conversation created at tier %s" % tier)
+            except Exception as e:                       # noqa: BLE001 - keep the default tier
+                _common.log("tier at creation:", str(e)[:140])
+        if before_brief is not None:
+            try:
+                before_brief(created["id"], room_tree or given_dir or "")
+            except Exception as e:                       # noqa: BLE001 - the brief still goes; the room checks
+                _common.log("conversation:", "%s: the preparation failed: %s" % (str(created["id"])[:8], str(e)[:120]))
+    d.created, d.outbox_hint, d.profile_id, d.room_tree, d.text = created, outbox_hint, profile_id, room_tree, text
+    return d
+
+
 def start_conversation(text, title=None, projects=None, tools_profile=None, tier=None, force=False, needs_claim=True, parent=None, work_dir=None, extra_tools=None, no_topic=False,
                        inherit_from=None, max_iterations=None, keep_native_branch=False, agent_profile=None,
                        before_brief=None, reviewer=False, owner=False, of=None, topic_by_caller=False, role=None, task="", reader=None):
@@ -1354,223 +1585,12 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
     started = _start_guards(d)
     if started is not d:
         return started
-    room_cid, native_tree, continuing, named_task, room_task = d.room_cid, d.native_tree, d.continuing, d.named_task, d.room_task
     if _backend.is_canvas():
-        # A heir's DONE WHEN names its own tree key, which is only known now (`common.prompts.WORKTREE_SLOT`).
-        text = str(text or "").replace(_prompts.WORKTREE_SLOT, room_cid[:8])
-        # A conversation started in a released tree's path gets the directory made and `git init` run in
-        # it by the agent server, and everything after reads an empty repository on master. Refuse first.
-        given_dir = _records.parent_working_dir(parent) or work_dir
-        # A resolver is `reviewer` for admission only (no task, no place): it edits files, so it is given no directory - the server makes it a
-        # tree of its own, cut from the base (`native_tree`), where `merge.conflicts.prepare_conflict_tree` squash-merges the branch before its brief.
-        # A directory handed from above is what the guard is about; this one has none to hand, and the guard refused it ("no directory", 2e79ccc0).
-        if reviewer and not (native_tree and role == "resolver") and not _git._tree_of(given_dir or ""):
-            # A reviewer in a project's main tree can switch what every merge starts from with one `git checkout`.
-            raise RuntimeError("a reviewer without a tree of its own (%s): not starting in the project's main tree" % (given_dir or "no directory"))
-        if given_dir and _git.tree_missing(given_dir):
-            raise RuntimeError("working directory %s is a released tree (no .git): not starting a conversation in it, "
-                               "the canvas would run an empty git init there" % given_dir)
-        spec = room_spec(role or ("heir" if inherit_from else "chat"), text, projects, title=title, task=task, parent=parent,
-                         inherit_from=inherit_from, of=of, work_dir=given_dir, agent_profile=agent_profile,
-                         tools_profile=tools_profile, lane=tier, max_iterations=max_iterations, extra_tools=extra_tools,
-                         no_topic=no_topic, native_tree=native_tree, room_cid=room_cid)
-        # rig-bridge-42: the room's own working directory, filled in below once the canvas reports it
-        # and read by the brief in the last statement of this function.
-        room_tree = ""
-        outbox_hint = ""
-        serves = str(of or inherit_from or "")
-        # With a run budget configured, a TASK room of the rig's own (an heir, a fix round, a reviewer or resolver serving a task, a queued start) gets a key
-        # of its own or does not start: a keyless room's spend cannot be told, and every later paid move of its run would be held for it. A person's own
-        # start and a room of no task are no run's money (owner rule); with no budget nothing changes (I10).
-        spec.key_required = key_required_for(room_task, bool(owner or topic_by_caller))
-        # The panel refused a key a moment ago (`mint_refused_recently`, kept for every process of the host): such a room is refused here, before its
-        # canvas create and before its record - not created, waited for up to `ROOM_KEY_WAIT` and deleted again on every pass of every caller.
-        mint_held = mint_refused_recently() if spec.key_required and not key_from_rung(spec.lane) else ""
-        if mint_held:
-            why = "no key could be minted for this room a moment ago (%s); not asked again for %d s" % (mint_held[:160], _waits.KEY_MINT_RETRY_S)
-            NO_PLACE[0] = KEY_REFUSED[0] = why
-            if not continuing:
-                queue_task(text, title, projects, tier, why, task=str(task or ""))
-            _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
-            return None
-        lineage_cid = spec.room_cid
-        if serves or room_task or owner or topic_by_caller:
-            # BEFORE the create, with the lineage: the first notice and the start gate read the room's task from this record. `owner_started`: a person's
-            # own start (`owner`, a /new they typed) - the only room `review.parkhold` leaves running on a parked task.
-            try:
-                _records.update_goal(lineage_cid, lambda row: row.update(room_lineage_fields(serves, room_task, bool(owner or topic_by_caller), reader),
-                                                                         **{_ladder.KEY_STAMP: _ladder.KEY_STAMP_VERSION}),
-                                     light=True)
-            except Exception as e:                                # noqa: BLE001
-                _common.log("topic:", "the lineage was not recorded: %s" % str(e)[:100])
-        # The one create: the guard, the body (the standing instruction beside the profile), the title, then the lane, the key and the
-        # spend header of a profile-built room - all `create_room`'s, the same for the panel's rooms.
-        try:
-            created = create_room(spec)
-        except RoomRefused as refused:
-            if refused.kind != "key":
-                raise
-            _records.move_unstarted_goal(lineage_cid, refused.cid)      # a retried native-tree create made the room under an id of its own
-            if not refused.transient:                             # a mint that only timed out is not a refusal: the next start asks again
-                note_mint_refused(refused.why)
-            drop_unstarted_room(refused.cid, refused.why)
-            NO_PLACE[0] = KEY_REFUSED[0] = str(refused.why)
-            if not continuing:
-                queue_task(text, title, projects, tier, refused.why, task=str(task or ""))
-            _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", refused.why))
-            return None
-        except RoomNotBuilt:
-            try:
-                _records.discard_unstarted_goal(lineage_cid)          # nothing exists on the canvas: the record written for it is no room of any run
-            except Exception:                                     # noqa: BLE001
-                pass
-            raise
-        if created.get("id") and str(created["id"]) != str(lineage_cid):
-            _records.move_unstarted_goal(lineage_cid, created["id"])    # the lineage under the id the room really has (a retried native-tree create)
-        profile_id = created.get("rig_profile_id") or ""
-        tier = spec.lane
-        if created.get("id"):
-            # A net under destructive commands: the watchdogs cover git and the database, this one covers the shell.
-            arm_conversation(created["id"])
-            # And we photograph the tree: otherwise at the end there is no telling this run's changes from the earlier ones.
-            _git.snapshot_tree(created["id"], projects)
-            # The native tree: we put it on our default branch and give the branch a readable name while the agent
-            # is still doing nothing. A claim on the project is not needed — the task's tree is its own.
-            if native_tree:
-                needs_claim = False
-                try:
-                    info = _canvas.oh_get("/conversations/" + created["id"]) or {}
-                    tree = str(((info.get("workspace") or {}).get("working_dir")) or "")
-                    # rig-bridge-42: kept for the brief at the end of this function. `tree` is local to
-                    # this try, and the rebase below can fail without the directory being unknown - the
-                    # canvas has already answered by this line.
-                    room_tree = tree
-                    native_branch = "openhands/%s" % created["id"]
-                    nice = native_branch if keep_native_branch else _git.branch_name(created["id"], title or text[:40], projects)
-                    rebased, observed_native = (False, "")
-                    if tree:
-                        rebased, observed_native = _git.worktree_rebase_to_local(
-                            tree, projects[0], nice, native_branch)
-                    if rebased:
-                        fresh = _records.recall_goal(created["id"]) or {}
-                        fresh["worktree"] = tree.rsplit("/", 1)[0]
-                        if not keep_native_branch:
-                            fresh["branch"] = nice
-                        fresh["native_branch"] = observed_native or native_branch
-                        _records.save_goal(created["id"], fresh)
-                        # We bring the test container up in advance: otherwise the task's first run pays for
-                        # bringing it up in the middle of the work.
-                        try:
-                            _git.warm_tree(created["id"], projects[0])
-                        except Exception:                     # noqa: BLE001
-                            pass
-                        # We do NOT commission a memory of the project here. Measured 2026-08-29: conversation
-                        # 97fe6423 got its task, then "First — a memory of the project", and finished with an
-                        # empty branch and a last word about PROJECT-BRIEF.md. A second commission from the same
-                        # owner, and with the word "first" in it, reads as work: this had already broken reviewers,
-                        # and there the rule was moved out of the brief. One conversation — one piece of work.
-                        # Memories are written by separate runs, which is how three projects got theirs;
-                        # `prep_brief` stays for them.
-                        # rig-canvas-25: the manual tag-patch that used to sit here is gone -
-                        # `save_goal` just above already mirrors `branch`/`native_branch`/
-                        # `worktree`/`worktreekey`/`projects` into the conversation's own tags via
-                        # `tags_mirror` (TAG_FIELDS). This call, always running after it, wrote
-                        # tags as a full replacement rather than a merge and was silently erasing
-                        # the `nativebranch` tag `tags_mirror` had just set.
-                except Exception as e:                               # noqa: BLE001
-                    _common.log("tree:", "the native tree was not put in order: %s" % str(e)[:120])
-            # A project is taken by one task at a time, and it works in a branch of its own: a branch changes files
-            # under every agent at once, so without a claim this is impossible.
-            branch = None
-            if projects and needs_claim:
-                taken, busy = _git.claim_projects(created["id"], projects)
-                if taken:
-                    branch, _started = _git.git_start_branch(created["id"], projects, title or text[:40])
-                else:
-                    # A race between the check above and the claim here is possible, so we back off: a conversation
-                    # without a branch in somebody else's tree means two agents on the same files.
-                    _common.log("claim:", "not taken: %s - folding the conversation into the queue" % busy)
-                    delete_created_room(created["id"])
-                    if not continuing:
-                        queue_task(text, title, projects, tier, "the claim was taken over: %s" % busy, task=str(task or ""))
-                    return None
-            # A goal, not just a message: otherwise the conversation works one turn and stops.
-            _records.set_goal(created["id"], text)
-            # And we remember it together with the branch: a successor created through `/next` inherits both,
-            # otherwise it opens a second line of work in the same project.
-            _records.remember_goal(created["id"], text, projects)
-            # The alias of the room's own gateway key (or why it has none) goes on every TASK room this creates - fix-round heirs, resolvers, queued starts
-            # included - so the run budget's ledger tells a genuine mint failure (`no: ...`) from a room nobody wrote the key for. A room of no task (an
-            # owner's chat) is no run's money: it carries a key it really got, never a refusal it was never meant to avoid (the dashboard shows the tag).
-            # not light: the canvas tag follows the record (`TAG_FIELDS`), so the places read the task off the room itself too
-            room_fields = room_keyed_fields(room_task, created)
-            if room_fields:
-                _records.update_goal(created["id"], lambda row: row.update(room_fields))
-            if named_task and projects and not reviewer and (role or "") not in ("reviewer", "resolver"):
-                record_new_room(created["id"], projects, named_task, str(inherit_from or ""), room_tree or given_dir or "")
-            # rig-canvas-25: the wt_made-only "you are in your own tree" message is gone - the native
-            # path's own equivalent (`worktree_brief`) is already sent with the assignment, below.
-            # A room a person talks to in Telegram knows its own outbox: otherwise we are guessing the author of a
-            # file again. A reviewer, a resolver or a panel task's room has no chat to deliver a file to, and the
-            # hint only pulled the `ws-output` skill into it.
-            # The hint never goes BEFORE the assignment: in a native tree the assignment is sent last, and a 249-character outbox
-            # note as the room's first message started its run on nothing (measured 2026-10-06: an heir asked twice "please give me
-            # the files"; its brief came 2h33m later). There it rides in the assignment's own message.
-            if chat_room(profile_id, tools_profile, no_topic, inherit_from or parent):
-                outbox_hint = _i18n.tr("outbox_hint", "/home/openhands/.openhands/outbox/%s" % str(created["id"])[:8])
-            if outbox_hint and not native_tree:
-                try:
-                    _canvas.send_message(created["id"], outbox_hint)
-                except Exception as e:                            # noqa: BLE001
-                    _common.log("outbox:", str(e)[:100])
-            # A topic per TASK, not per conversation: everything a task says - progress, a question, a review
-            # verdict - lands in the one topic its key resolves to (`notify.topic_target`). A continuation (a
-            # hand-over heir, a fix-round child) finds the topic of what it continues; a topic of its own is made
-            # only for a new task, once. A reviewer or resolver passes `no_topic` and speaks through its task.
-            try:
-                home = _notify.main_chat()
-                if home and str(home).startswith("-") and not no_topic and not topic_by_caller:
-                    spot = _notify.topic_target(
-                        created["id"], name=title or text[:40],
-                        make=lambda name: (home, _notify.transport().ensure_topic(home, None, name, complain=False)))
-                    if spot:
-                        _common.log("topic:", "%s -> thread ..%s" % (str(created["id"])[:8], str(spot[1])[-3:]))
-                        # the chat surface's own `bind` (the legacy shim once defined a `bind` of its own, and through
-                        # it every continuation raised TypeError, was never bound and never got its lineage written).
-                        _notify.transport().bind(spot[0], created["id"], thread=spot[1], named=bool(title))
-                    older = parent or inherit_from
-                    if older:
-                        # The lineage in the record: the predecessor holds the topic, and we are the ones who must speak in it.
-                        try:
-                            fresh = _records.recall_goal(created["id"]) or {}
-                            fresh["inherit_of"] = str(older)
-                            _records.save_goal(created["id"], fresh)
-                        except Exception:                         # noqa: BLE001
-                            pass
-            except Exception as e:                                # noqa: BLE001
-                _common.log("topic:", str(e)[:120])
-            if branch:
-                try:
-                    row = _records.recall_goal(created["id"]) or {}
-                    row["branch"] = branch
-                    row["title"] = title or text[:60]
-                    _records.save_goal(created["id"], row)
-                except Exception as e:                            # noqa: BLE001
-                    _common.log("branch:", str(e)[:120])
-            push_secrets(created["id"])
-            # A tier chosen for this task, rather than climbed to after five failures. Design work is a handful
-            # of calls where the strongest model we have is affordable; volume work is not.
-            if tier and not profile_id:
-                try:
-                    switch_profile(created["id"], tier)
-                    _common.log("tools: conversation created at tier %s" % tier)
-                except Exception as e:                       # noqa: BLE001 - keep the default tier
-                    _common.log("tier at creation:", str(e)[:140])
-            if before_brief is not None:
-                try:
-                    before_brief(created["id"], room_tree or given_dir or "")
-                except Exception as e:                       # noqa: BLE001 - the brief still goes; the room checks
-                    _common.log("conversation:", "%s: the preparation failed: %s" % (str(created["id"])[:8], str(e)[:120]))
+        started = _create_canvas_room(d)
+        if started is not d:
+            return started
+        native_tree = d.native_tree
+        created, outbox_hint, profile_id, room_tree, text = d.created, d.outbox_hint, d.profile_id, d.room_tree, d.text
         # A profile-built room in a given directory (a reviewer) was created idle: its brief goes now.
         if profile_id and not native_tree and created.get("id"):
             try:

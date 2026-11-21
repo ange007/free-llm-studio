@@ -85,7 +85,7 @@ def test_a_stamped_record_without_a_key_is_never_given_a_derived_alias_and_an_ol
 
 def test_the_stamp_is_written_before_the_create_with_the_lineage():
     source = open(dispatch.__file__, encoding="utf-8").read()
-    start = source.index("def start_conversation")
+    start = source.index("def _create_canvas_room")   # start_conversation is cut into phases: the create is in this one
     body = source[start:source.index("\ndef ", start + 10)]
     assert "_ladder.KEY_STAMP: _ladder.KEY_STAMP_VERSION" in body and "room_keyed_fields(room_task, created)" in body
 
