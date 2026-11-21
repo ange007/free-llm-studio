@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-do-post-routes-are-pinned-by-an-inventory-test
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "tests/tier2/test_panel_post_routes_2026_11_21.py pins the POST routes of the review-server (32 distinct paths found in do_POST by ast, frozen; unknown path 404, no token 403, notices 400, short cid 400, run-budget 413); 6 passed on CT 109 on the base. It is the behaviour-unchanged proof for the later stages."
 source: measurement
 severity: moderate
 evidence:
