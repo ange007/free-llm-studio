@@ -59,9 +59,6 @@
      "condense-fb1",
      "condense-fb3"
     ],
-    "fast-free": [
-     "fast-free"
-    ],
     "interactive": [
      "interactive"
     ],
@@ -96,14 +93,8 @@
      "bulk-fb3",
      "bulk-fb5"
     ],
-    "bulk-free": [
-     "bulk-free-fb3"
-    ],
     "fast": [
      "fast-fb3"
-    ],
-    "fast-free": [
-     "fast-free-fb5"
     ]
    },
    "why_none": null
@@ -167,7 +158,8 @@
     ],
     "bulk-free": [
      "bulk-free",
-     "bulk-free-fb2"
+     "bulk-free-fb2",
+     "bulk-free-fb4"
     ],
     "code": [
      "code",
@@ -177,8 +169,7 @@
     "code-free": [
      "code-free",
      "code-free-fb3",
-     "code-free-fb5",
-     "code-free-fb6"
+     "code-free-fb5"
     ],
     "condense": [
      "condense",
@@ -189,6 +180,7 @@
      "fast-fb2"
     ],
     "fast-free": [
+     "fast-free",
      "fast-free-fb2",
      "fast-free-fb4"
     ],
@@ -270,14 +262,8 @@
     "bulk": [
      "bulk-fb4"
     ],
-    "bulk-free": [
-     "bulk-free-fb4"
-    ],
     "fast": [
      "fast-fb4"
-    ],
-    "fast-free": [
-     "fast-free-fb6"
     ]
    },
    "why_none": null
@@ -310,7 +296,8 @@
      "bulk-fb1"
     ],
     "bulk-free": [
-     "bulk-free-fb1"
+     "bulk-free-fb1",
+     "bulk-free-fb3"
     ],
     "code": [
      "code",

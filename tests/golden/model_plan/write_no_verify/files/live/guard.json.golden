@@ -684,18 +684,18 @@
     },
     {
      "alias": "bulk-free-fb2",
-     "provider": "openrouter",
-     "model": "openrouter/google/gemma-4-31b-it:free"
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
     },
     {
      "alias": "bulk-free-fb3",
-     "provider": "groq",
-     "model": "groq/qwen/qwen3.8-27b"
+     "provider": "openrouter",
+     "model": "openrouter/poolside/laguna-s-2.1:free"
     },
     {
      "alias": "bulk-free-fb4",
-     "provider": "ollama",
-     "model": "ollama_chat/qwen3:4b"
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
     }
    ],
    "cheap": [
@@ -774,11 +774,6 @@
      "alias": "code-free-fb4",
      "provider": "nim",
      "model": "nvidia_nim/z-ai/glm-5.3-flash"
-    },
-    {
-     "alias": "code-free-fb5",
-     "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
     }
    ],
    "code-local": [
@@ -898,13 +893,13 @@
     },
     {
      "alias": "fast-free-fb3",
-     "provider": "groq",
-     "model": "groq/qwen/qwen3.8-27b"
+     "provider": "nim",
+     "model": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
     },
     {
      "alias": "fast-free-fb4",
-     "provider": "ollama",
-     "model": "ollama_chat/qwen3:4b"
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-sante:free"
     }
    ],
    "fast-local": [
@@ -1309,13 +1304,6 @@
      "model": "nvidia_nim/golden/inherits-tools-5"
     }
    ],
-   "nim:google/gemma-4-31b-it": [
-    {
-     "alias": "nim:google/gemma-4-31b-it",
-     "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
-    }
-   ],
    "nim:meta/muse-glimmer-30b": [
     {
      "alias": "nim:meta/muse-glimmer-30b",
@@ -1393,18 +1381,18 @@
      "model": "ollama_chat/qwen3:4b"
     }
    ],
-   "openrouter:google/gemma-4-31b-it:free": [
-    {
-     "alias": "openrouter:google/gemma-4-31b-it:free",
-     "provider": "openrouter",
-     "model": "openrouter/google/gemma-4-31b-it:free"
-    }
-   ],
    "openrouter:inclusionai/ling-3.0-flash-fin:free": [
     {
      "alias": "openrouter:inclusionai/ling-3.0-flash-fin:free",
      "provider": "openrouter",
      "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
+    }
+   ],
+   "openrouter:inclusionai/ling-3.0-flash-sante:free": [
+    {
+     "alias": "openrouter:inclusionai/ling-3.0-flash-sante:free",
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-sante:free"
     }
    ],
    "openrouter:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": [
@@ -1564,7 +1552,7 @@
     {
      "alias": "reasoning-free-fb4",
      "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
     },
     {
      "alias": "reasoning-free-fb5",
@@ -1633,7 +1621,7 @@
     {
      "alias": "review-free-fb4",
      "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
     },
     {
      "alias": "review-free-fb5",
@@ -1925,20 +1913,20 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": true,
-    "contextTokens": 6000,
+    "contextTokens": 131072,
     "headContextTokens": 131072,
-    "outputTokens": 16384,
+    "outputTokens": 20480,
     "limitsComplete": true,
     "capabilities": [],
     "families": [
      "museglimmer30b",
      "codestral2508",
-     "gemma431b",
-     "qwen3827b",
-     "qwen34b"
+     "nemotron3nanoomni30ba3breasoning",
+     "lagunas21",
+     "ling30flashfin"
     ],
     "basis": {
-     "toolCall": "declared",
+     "toolCall": "measured",
      "contextTokens": "declared",
      "outputTokens": "declared",
      "advanced_reasoning": "unknown",
@@ -2290,7 +2278,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": true,
-    "contextTokens": 6000,
+    "contextTokens": 131072,
     "headContextTokens": 131072,
     "outputTokens": 32768,
     "limitsComplete": true,
@@ -2301,8 +2289,7 @@
      "kimik3",
      "lagunas21",
      "nemotron3ultra550ba55b",
-     "glm53flash",
-     "gemma431b"
+     "glm53flash"
     ],
     "basis": {
      "toolCall": "measured",
@@ -2312,8 +2299,8 @@
      "vision": "unknown"
     },
     "checkedAt": "2026-09-07T14:30:00+00:00",
-    "deploymentCount": 7,
-    "fallbackGroupCount": 6,
+    "deploymentCount": 6,
+    "fallbackGroupCount": 5,
     "variantOf": "code"
    },
    "code-local": {
@@ -2513,20 +2500,20 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": true,
-    "contextTokens": 6000,
+    "contextTokens": 131072,
     "headContextTokens": 131072,
-    "outputTokens": 16384,
+    "outputTokens": 20480,
     "limitsComplete": true,
     "capabilities": [],
     "families": [
      "museglimmer30b",
      "codestral2508",
      "ling30flashfin",
-     "qwen3827b",
-     "qwen34b"
+     "nemotron3nanoomni30ba3breasoning",
+     "ling30flashsante"
     ],
     "basis": {
-     "toolCall": "declared",
+     "toolCall": "measured",
      "contextTokens": "declared",
      "outputTokens": "declared",
      "advanced_reasoning": "unknown",
@@ -3176,9 +3163,9 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": true,
-    "contextTokens": 6000,
+    "contextTokens": 131072,
     "headContextTokens": 131072,
-    "outputTokens": 32768,
+    "outputTokens": 117964,
     "limitsComplete": true,
     "capabilities": [
      "advanced_reasoning"
@@ -3188,7 +3175,7 @@
      "lagunas21",
      "glm53flash",
      "museglimmer30b",
-     "gemma431b",
+     "nemotron3ultra550ba55b",
      "deepseekv4pro0813"
     ],
     "basis": {
@@ -3292,9 +3279,9 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": true,
-    "contextTokens": 6000,
+    "contextTokens": 131072,
     "headContextTokens": 131072,
-    "outputTokens": 32768,
+    "outputTokens": 117964,
     "limitsComplete": true,
     "capabilities": [
      "advanced_reasoning"
@@ -3304,7 +3291,7 @@
      "lagunas21",
      "glm53flash",
      "museglimmer30b",
-     "gemma431b",
+     "nemotron3ultra550ba55b",
      "deepseekv4pro0813"
     ],
     "basis": {
@@ -3887,18 +3874,6 @@
     }
    },
    {
-    "id": "nim:google/gemma-4-31b-it",
-    "band": "free",
-    "contextTokens": 6000,
-    "outputTokens": 32768,
-    "toolCall": true,
-    "basis": {
-     "toolCall": "measured",
-     "contextTokens": "configured",
-     "outputTokens": "declared"
-    }
-   },
-   {
     "id": "nim:meta/muse-glimmer-30b",
     "band": "free",
     "contextTokens": 131072,
@@ -4031,22 +4006,22 @@
     }
    },
    {
-    "id": "openrouter:google/gemma-4-31b-it:free",
-    "band": "free",
-    "contextTokens": 6000,
-    "outputTokens": 16384,
-    "toolCall": true,
-    "basis": {
-     "toolCall": "declared",
-     "contextTokens": "configured",
-     "outputTokens": "declared"
-    }
-   },
-   {
     "id": "openrouter:inclusionai/ling-3.0-flash-fin:free",
     "band": "free",
     "contextTokens": 262144,
     "outputTokens": 235929,
+    "toolCall": true,
+    "basis": {
+     "toolCall": "measured",
+     "contextTokens": "declared",
+     "outputTokens": "declared"
+    }
+   },
+   {
+    "id": "openrouter:inclusionai/ling-3.0-flash-sante:free",
+    "band": "free",
+    "contextTokens": 262144,
+    "outputTokens": 32000,
     "toolCall": true,
     "basis": {
      "toolCall": "measured",
@@ -4103,6 +4078,6 @@
     }
    }
   ],
-  "configDigest": "94a18e046bc448c5d6d404ba139ea54b7800449477c959e1c287e2084dfd2e7f"
+  "configDigest": "22862e0d5127e82ecef647433fdc57b4631506d63ab6dd57b78707ce6939b69e"
  }
 }

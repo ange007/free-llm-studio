@@ -675,7 +675,7 @@
     {
      "alias": "bulk-free-fb1",
      "provider": "openrouter",
-     "model": "openrouter/google/gemma-4-31b-it:free"
+     "model": "openrouter/inclusionai/ling-3.0-flash-vl:free"
     },
     {
      "alias": "bulk-free-fb2",
@@ -684,13 +684,13 @@
     },
     {
      "alias": "bulk-free-fb3",
-     "provider": "groq",
-     "model": "groq/golden/inherits-tools-g1"
+     "provider": "openrouter",
+     "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
     },
     {
      "alias": "bulk-free-fb4",
-     "provider": "ollama",
-     "model": "ollama_chat/qwen3:4b"
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
     }
    ],
    "cheap": [
@@ -774,11 +774,6 @@
      "alias": "code-free-fb5",
      "provider": "nim",
      "model": "nvidia_nim/golden/inherits-tools-4"
-    },
-    {
-     "alias": "code-free-fb6",
-     "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
     }
    ],
    "code-local": [
@@ -826,12 +821,12 @@
     {
      "alias": "condense-fb4",
      "provider": "openrouter",
-     "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
+     "model": "openrouter/inclusionai/ling-3.0-flash-vl:free"
     },
     {
      "alias": "condense-fb5",
      "provider": "openrouter",
-     "model": "openrouter/inclusionai/ling-3.0-flash-sante:free"
+     "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
     }
    ],
    "critic": [
@@ -878,38 +873,28 @@
    "fast-free": [
     {
      "alias": "fast-free",
-     "provider": "google",
-     "model": "gemini/gemma-4-26b-a4b-it"
-    },
-    {
-     "alias": "fast-free-fb1",
-     "provider": "openrouter",
-     "model": "openrouter/google/gemma-4-26b-a4b-it:free"
-    },
-    {
-     "alias": "fast-free-fb2",
      "provider": "nim",
      "model": "nvidia_nim/golden/inherits-tools-5"
     },
     {
-     "alias": "fast-free-fb3",
+     "alias": "fast-free-fb1",
      "provider": "openrouter",
      "model": "openrouter/nvidia/nemotron-3-super-120b-a12b:free"
     },
     {
-     "alias": "fast-free-fb4",
+     "alias": "fast-free-fb2",
      "provider": "nim",
      "model": "nvidia_nim/golden/inherits-tools-4"
     },
     {
-     "alias": "fast-free-fb5",
-     "provider": "groq",
-     "model": "groq/golden/inherits-tools-g1"
+     "alias": "fast-free-fb3",
+     "provider": "openrouter",
+     "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
     },
     {
-     "alias": "fast-free-fb6",
-     "provider": "ollama",
-     "model": "ollama_chat/qwen3:4b"
+     "alias": "fast-free-fb4",
+     "provider": "nim",
+     "model": "nvidia_nim/meta/muse-glimmer-30b"
     }
    ],
    "fast-local": [
@@ -1313,13 +1298,6 @@
      "model": "nvidia_nim/golden/inherits-tools-5"
     }
    ],
-   "nim:google/gemma-4-31b-it": [
-    {
-     "alias": "nim:google/gemma-4-31b-it",
-     "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
-    }
-   ],
    "nim:meta/muse-glimmer-30b": [
     {
      "alias": "nim:meta/muse-glimmer-30b",
@@ -1397,20 +1375,6 @@
      "model": "ollama_chat/qwen3:4b"
     }
    ],
-   "openrouter:google/gemma-4-26b-a4b-it:free": [
-    {
-     "alias": "openrouter:google/gemma-4-26b-a4b-it:free",
-     "provider": "openrouter",
-     "model": "openrouter/google/gemma-4-26b-a4b-it:free"
-    }
-   ],
-   "openrouter:google/gemma-4-31b-it:free": [
-    {
-     "alias": "openrouter:google/gemma-4-31b-it:free",
-     "provider": "openrouter",
-     "model": "openrouter/google/gemma-4-31b-it:free"
-    }
-   ],
    "openrouter:inclusionai/ling-3.0-flash-fin:free": [
     {
      "alias": "openrouter:inclusionai/ling-3.0-flash-fin:free",
@@ -1418,11 +1382,11 @@
      "model": "openrouter/inclusionai/ling-3.0-flash-fin:free"
     }
    ],
-   "openrouter:inclusionai/ling-3.0-flash-sante:free": [
+   "openrouter:inclusionai/ling-3.0-flash-vl:free": [
     {
-     "alias": "openrouter:inclusionai/ling-3.0-flash-sante:free",
+     "alias": "openrouter:inclusionai/ling-3.0-flash-vl:free",
      "provider": "openrouter",
-     "model": "openrouter/inclusionai/ling-3.0-flash-sante:free"
+     "model": "openrouter/inclusionai/ling-3.0-flash-vl:free"
     }
    ],
    "openrouter:nvidia/nemotron-3-super-120b-a12b:free": [
@@ -1600,7 +1564,7 @@
     {
      "alias": "reasoning-free-fb4",
      "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
     },
     {
      "alias": "reasoning-free-fb5",
@@ -1684,7 +1648,7 @@
     {
      "alias": "review-free-fb4",
      "provider": "nim",
-     "model": "nvidia_nim/google/gemma-4-31b-it"
+     "model": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
     },
     {
      "alias": "review-free-fb5",
@@ -1969,17 +1933,17 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 6000,
+    "contextTokens": 128000,
     "headContextTokens": 128000,
     "outputTokens": 16384,
     "limitsComplete": true,
     "capabilities": [],
     "families": [
      "inheritstools5",
-     "gemma431b",
+     "ling30flashvl",
      "inheritstools4",
-     "inheritstoolsg1",
-     "qwen34b"
+     "nemotron3super120ba12b",
+     "museglimmer30b"
     ],
     "basis": {
      "toolCall": "unknown",
@@ -2323,7 +2287,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 6000,
+    "contextTokens": 128000,
     "headContextTokens": 262144,
     "outputTokens": 16384,
     "limitsComplete": true,
@@ -2333,8 +2297,7 @@
      "lagunas21",
      "inheritstools5",
      "nemotron3ultra550ba55b",
-     "inheritstools4",
-     "gemma431b"
+     "inheritstools4"
     ],
     "basis": {
      "toolCall": "unknown",
@@ -2344,8 +2307,8 @@
      "vision": "unknown"
     },
     "checkedAt": "2026-09-07T14:30:00+00:00",
-    "deploymentCount": 8,
-    "fallbackGroupCount": 7,
+    "deploymentCount": 7,
+    "fallbackGroupCount": 6,
     "variantOf": "code"
    },
    "code-local": {
@@ -2433,8 +2396,8 @@
      "gemini35flashlite",
      "inheritstools4",
      "gemini3flashpreview",
-     "ling30flashfin",
-     "ling30flashsante"
+     "ling30flashvl",
+     "ling30flashfin"
     ],
     "basis": {
      "toolCall": "unknown",
@@ -2545,18 +2508,17 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 6000,
-    "headContextTokens": 6000,
+    "contextTokens": 128000,
+    "headContextTokens": 128000,
     "outputTokens": 16384,
     "limitsComplete": true,
     "capabilities": [],
     "families": [
-     "gemma426ba4b",
      "inheritstools5",
      "nemotron3super120ba12b",
      "inheritstools4",
-     "inheritstoolsg1",
-     "qwen34b"
+     "ling30flashfin",
+     "museglimmer30b"
     ],
     "basis": {
      "toolCall": "unknown",
@@ -2566,8 +2528,8 @@
      "vision": "unknown"
     },
     "checkedAt": "2026-09-07T14:30:00+00:00",
-    "deploymentCount": 7,
-    "fallbackGroupCount": 7,
+    "deploymentCount": 5,
+    "fallbackGroupCount": 5,
     "variantOf": "fast"
    },
    "fast-local": {
@@ -3203,7 +3165,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 6000,
+    "contextTokens": 128000,
     "headContextTokens": 131072,
     "outputTokens": 16384,
     "limitsComplete": true,
@@ -3213,7 +3175,7 @@
      "lagunas21",
      "inheritstools5",
      "inheritstools4",
-     "gemma431b",
+     "nemotron3ultra550ba55b",
      "deepseekv4pro0813"
     ],
     "basis": {
@@ -3321,7 +3283,7 @@
     "priceClass": "free",
     "band": "free",
     "toolCall": false,
-    "contextTokens": 6000,
+    "contextTokens": 128000,
     "headContextTokens": 128000,
     "outputTokens": 16384,
     "limitsComplete": true,
@@ -3331,7 +3293,7 @@
      "lagunas21",
      "inheritstools5",
      "glm53flash",
-     "gemma431b",
+     "nemotron3ultra550ba55b",
      "deepseekv4pro0813"
     ],
     "basis": {
@@ -3938,18 +3900,6 @@
     }
    },
    {
-    "id": "nim:google/gemma-4-31b-it",
-    "band": "free",
-    "contextTokens": 6000,
-    "outputTokens": 32768,
-    "toolCall": true,
-    "basis": {
-     "toolCall": "measured",
-     "contextTokens": "configured",
-     "outputTokens": "declared"
-    }
-   },
-   {
     "id": "nim:meta/muse-glimmer-30b",
     "band": "free",
     "contextTokens": 131072,
@@ -4082,30 +4032,6 @@
     }
    },
    {
-    "id": "openrouter:google/gemma-4-26b-a4b-it:free",
-    "band": "free",
-    "contextTokens": 6000,
-    "outputTokens": 235929,
-    "toolCall": true,
-    "basis": {
-     "toolCall": "measured",
-     "contextTokens": "configured",
-     "outputTokens": "declared"
-    }
-   },
-   {
-    "id": "openrouter:google/gemma-4-31b-it:free",
-    "band": "free",
-    "contextTokens": 6000,
-    "outputTokens": 16384,
-    "toolCall": true,
-    "basis": {
-     "toolCall": "declared",
-     "contextTokens": "configured",
-     "outputTokens": "declared"
-    }
-   },
-   {
     "id": "openrouter:inclusionai/ling-3.0-flash-fin:free",
     "band": "free",
     "contextTokens": 262144,
@@ -4118,10 +4044,10 @@
     }
    },
    {
-    "id": "openrouter:inclusionai/ling-3.0-flash-sante:free",
+    "id": "openrouter:inclusionai/ling-3.0-flash-vl:free",
     "band": "free",
     "contextTokens": 262144,
-    "outputTokens": 32000,
+    "outputTokens": 32768,
     "toolCall": true,
     "basis": {
      "toolCall": "measured",
@@ -4166,6 +4092,6 @@
     }
    }
   ],
-  "configDigest": "a4ccf731d5513ea1f5e408560ce1fa4ffa2e43c7e447665c791aadfa273daccd"
+  "configDigest": "e7143e58ec51ffb14dc05d732b4a2332091acc4457ea423e86fcd7d5afa85801"
  }
 }

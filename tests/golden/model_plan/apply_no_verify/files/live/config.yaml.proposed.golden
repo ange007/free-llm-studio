@@ -1107,19 +1107,6 @@ model_list:
     price_class: free
     client: 'no'
     free: true
-- model_name: code-free-fb5
-  litellm_params:
-    model: nvidia_nim/google/gemma-4-31b-it
-    timeout: 120
-    api_key: os.environ/NVIDIA_NIM_API_KEY
-    input_cost_per_token: 0
-    output_cost_per_token: 0
-    tpm: 15000
-  model_info:
-    max_input_tokens: 6000
-    price_class: free
-    client: 'no'
-    free: true
 - model_name: plan-free
   litellm_params:
     model: nvidia_nim/meta/muse-glimmer-30b
@@ -1241,14 +1228,13 @@ model_list:
     free: true
 - model_name: review-free-fb4
   litellm_params:
-    model: nvidia_nim/google/gemma-4-31b-it
+    model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
     timeout: 120
     api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    tpm: 15000
   model_info:
-    max_input_tokens: 6000
+    max_input_tokens: 1000000
     price_class: free
     client: 'no'
     chain_budget: 450
@@ -1321,14 +1307,13 @@ model_list:
     free: true
 - model_name: reasoning-free-fb4
   litellm_params:
-    model: nvidia_nim/google/gemma-4-31b-it
+    model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
     timeout: 120
     api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    tpm: 15000
   model_info:
-    max_input_tokens: 6000
+    max_input_tokens: 1000000
     price_class: free
     client: 'no'
     chain_budget: 270
@@ -1461,28 +1446,25 @@ model_list:
     free: true
 - model_name: fast-free-fb3
   litellm_params:
-    model: groq/qwen/qwen3.8-27b
+    model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
     timeout: 120
-    api_key: os.environ/GROQ_API_KEY
+    api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    tpm: 8000
   model_info:
-    max_input_tokens: 6000
+    max_input_tokens: 256000
     price_class: free
     client: 'no'
     free: true
 - model_name: fast-free-fb4
   litellm_params:
-    model: ollama_chat/qwen3:4b
+    model: openrouter/inclusionai/ling-3.0-flash-sante:free
     timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    api_base: http://golden.invalid:11434
-    num_ctx: 8192
-    think: false
   model_info:
-    max_input_tokens: 6144
+    max_input_tokens: 262144
     price_class: free
     client: 'no'
     free: true
@@ -1510,41 +1492,37 @@ model_list:
     client: 'no'
 - model_name: bulk-free-fb2
   litellm_params:
-    model: openrouter/google/gemma-4-31b-it:free
+    model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
     timeout: 120
-    api_key: os.environ/OPENROUTER_API_KEY
+    api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    tpm: 15000
   model_info:
-    max_input_tokens: 6000
+    max_input_tokens: 256000
     price_class: free
     client: 'no'
     free: true
 - model_name: bulk-free-fb3
   litellm_params:
-    model: groq/qwen/qwen3.8-27b
+    model: openrouter/poolside/laguna-s-2.1:free
     timeout: 120
-    api_key: os.environ/GROQ_API_KEY
+    api_key: os.environ/OPENROUTER_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    tpm: 8000
   model_info:
-    max_input_tokens: 6000
+    max_input_tokens: 262144
     price_class: free
     client: 'no'
     free: true
 - model_name: bulk-free-fb4
   litellm_params:
-    model: ollama_chat/qwen3:4b
+    model: openrouter/inclusionai/ling-3.0-flash-fin:free
     timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    api_base: http://golden.invalid:11434
-    num_ctx: 8192
-    think: false
   model_info:
-    max_input_tokens: 6144
+    max_input_tokens: 262144
     price_class: free
     client: 'no'
     free: true
@@ -2404,19 +2382,6 @@ model_list:
     free: true
     max_input_tokens: 128000
     public: true
-- model_name: nim:google/gemma-4-31b-it
-  litellm_params:
-    model: nvidia_nim/google/gemma-4-31b-it
-    timeout: 120
-    api_key: os.environ/NVIDIA_NIM_API_KEY
-    input_cost_per_token: 0
-    output_cost_per_token: 0
-    tpm: 15000
-  model_info:
-    price_class: free
-    free: true
-    max_input_tokens: 6000
-    public: true
 - model_name: nim:meta/muse-glimmer-30b
   litellm_params:
     model: nvidia_nim/meta/muse-glimmer-30b
@@ -2550,22 +2515,21 @@ model_list:
     free: true
     max_input_tokens: 6144
     public: true
-- model_name: openrouter:google/gemma-4-31b-it:free
+- model_name: openrouter:inclusionai/ling-3.0-flash-fin:free
   litellm_params:
-    model: openrouter/google/gemma-4-31b-it:free
+    model: openrouter/inclusionai/ling-3.0-flash-fin:free
     timeout: 120
     api_key: os.environ/OPENROUTER_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
-    tpm: 15000
   model_info:
     price_class: free
     free: true
-    max_input_tokens: 6000
+    max_input_tokens: 262144
     public: true
-- model_name: openrouter:inclusionai/ling-3.0-flash-fin:free
+- model_name: openrouter:inclusionai/ling-3.0-flash-sante:free
   litellm_params:
-    model: openrouter/inclusionai/ling-3.0-flash-fin:free
+    model: openrouter/inclusionai/ling-3.0-flash-sante:free
     timeout: 120
     api_key: os.environ/OPENROUTER_API_KEY
     input_cost_per_token: 0
@@ -2824,21 +2788,15 @@ router_settings:
     - code-free-fb2
     - code-free-fb3
     - code-free-fb4
-    - code-free-fb5
   - code-free-fb1:
     - code-free-fb2
     - code-free-fb3
     - code-free-fb4
-    - code-free-fb5
   - code-free-fb2:
     - code-free-fb3
     - code-free-fb4
-    - code-free-fb5
   - code-free-fb3:
     - code-free-fb4
-    - code-free-fb5
-  - code-free-fb4:
-    - code-free-fb5
   - plan-free:
     - plan-free-fb1
     - plan-free-fb2
@@ -3196,17 +3154,15 @@ router_settings:
     - bulk-fb5
   - bulk-free:
     - bulk-free-fb1
+    - bulk-free-fb2
+    - bulk-free-fb3
+    - bulk-free-fb4
+  - bulk-free-fb1:
+    - bulk-free-fb3
+    - bulk-free-fb4
   - bulk-free-fb2:
-    - bulk-free
-    - bulk-free-fb1
+    - bulk-free-fb3
     - bulk-free-fb4
-  - bulk-free-fb3:
-    - bulk-free
-    - bulk-free-fb1
-    - bulk-free-fb4
-  - bulk-free-fb4:
-    - bulk-free
-    - bulk-free-fb1
   - cheap:
     - flash-lite
     - flash-lite-31
@@ -3232,12 +3188,6 @@ router_settings:
     - code-free-fb1
     - code-free-fb2
     - code-free-fb3
-  - code-free-fb5:
-    - code-free
-    - code-free-fb1
-    - code-free-fb2
-    - code-free-fb3
-    - code-free-fb4
   - condense:
     - condense-fb1
     - condense-fb3
@@ -3275,17 +3225,14 @@ router_settings:
   - fast-free:
     - fast-free-fb1
     - fast-free-fb2
+    - fast-free-fb3
+    - fast-free-fb4
   - fast-free-fb1:
     - fast-free-fb2
+    - fast-free-fb4
   - fast-free-fb3:
-    - fast-free
-    - fast-free-fb1
     - fast-free-fb2
     - fast-free-fb4
-  - fast-free-fb4:
-    - fast-free
-    - fast-free-fb1
-    - fast-free-fb2
   - gemma26:
     - flash-lite
     - flash-lite-31
@@ -3398,22 +3345,20 @@ router_settings:
   - reasoning-fb3:
     - reasoning
   - reasoning-free:
+    - reasoning-free-fb4
     - reasoning-free-fb5
   - reasoning-free-fb1:
+    - reasoning-free-fb4
     - reasoning-free-fb5
   - reasoning-free-fb2:
     - reasoning-free
     - reasoning-free-fb1
+    - reasoning-free-fb4
     - reasoning-free-fb5
   - reasoning-free-fb3:
     - reasoning-free
     - reasoning-free-fb1
-    - reasoning-free-fb5
-  - reasoning-free-fb4:
-    - reasoning-free
-    - reasoning-free-fb1
-    - reasoning-free-fb2
-    - reasoning-free-fb3
+    - reasoning-free-fb4
     - reasoning-free-fb5
   - review-fb1:
     - review
@@ -3427,22 +3372,20 @@ router_settings:
     - review
     - review-fb2
   - review-free:
+    - review-free-fb4
     - review-free-fb5
   - review-free-fb1:
+    - review-free-fb4
     - review-free-fb5
   - review-free-fb2:
     - review-free
     - review-free-fb1
+    - review-free-fb4
     - review-free-fb5
   - review-free-fb3:
     - review-free
     - review-free-fb1
-    - review-free-fb5
-  - review-free-fb4:
-    - review-free
-    - review-free-fb1
-    - review-free-fb2
-    - review-free-fb3
+    - review-free-fb4
     - review-free-fb5
   - review-static:
     - review-static-fb1
@@ -3557,6 +3500,7 @@ router_settings:
     vision-fb6: vision
     vision-fb7: vision
     vision-fb8: vision
+    code-free-fb5: code-free
     code-free-fb6: code-free
     code-free-fb7: code-free
     code-free-fb8: code-free

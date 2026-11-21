@@ -309,18 +309,16 @@ Served share read from the spend log (24 h): nothing in the log
    to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 300
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    rejected moonshotai/kimi-k3                       nim            HTTP 404 model not found
-   volume reserve: google/gemma-4-31b-it                  14400 requests/day, the tool call is measured
-   the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
    smarter first: golden/inherits-tools-5                rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
-   deeper into the chain: gemma-4-31b-it (reserve)
+   deeper into the chain: 
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
    to the tail, after the local one: nvidia/nemotron-3-ultra-550b-a55b:free does not answer at 30k, or answers wrongly
    code-free: 3 fallback position(s) dropped - midchain_unsafe google
-   code-free: 5 link(s) reordered so no two in a row share a provider (longest run now 2)
+   code-free: 4 link(s) reordered so no two in a row share a provider (longest run now 1)
    code-free: nvidia/nemotron-3-super-120b-a12b leads (48.8) - golden/inherits-tools-5 was ahead of it (65.0)
    code-free: no candidate on a provider outside google, nim leads with the same evidence - left alone
-   code-free: 5 link(s) reordered so no two in a row share a provider (longest run now 2)
+   code-free: 4 link(s) reordered so no two in a row share a provider (longest run now 1)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
@@ -329,7 +327,6 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 2 golden/inherits-tools-5              nim            score 0.70 | overall    64% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
    fallback 3 nvidia/nemotron-3-ultra-550b-a55b:fr openrouter     score 0.26 | coding     46% bench  100% speed    0% limit    1% reliab   9%d free | p50/p95 -
    fallback 4 golden/inherits-tools-4              nim            score 0.67 | overall    60% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
-   fallback 5 google/gemma-4-31b-it                nim            score 0.27 | overall    54% bench   —  speed    0% limit   74% reliab  33%d free | p50/p95 -
 
 == plan-free  (quality, minimum quality 60, 20 models pass the conditions)
    the primary's capacity: from 200 requests/day (the role's default (no measurements)) - a model with less may stand in the chain until its allowance is spent and lead it
@@ -337,7 +334,6 @@ Served share read from the spend log (24 h): nothing in the log
    to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 200
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    rejected moonshotai/kimi-k3                       nim            HTTP 404 model not found
-   the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
    smarter first: meta/muse-glimmer-30b                  rating 78.3
    smarter first: golden/inherits-tools-5                rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
@@ -365,12 +361,11 @@ Served share read from the spend log (24 h): nothing in the log
    to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 200
    rejected moonshotai/kimi-k3                       nim            HTTP 404 model not found
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
-   volume reserve: google/gemma-4-31b-it                  14400 requests/day, the tool call is measured
-   the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
+   volume reserve: nvidia/nemotron-3-ultra-550b-a55b      57600 requests/day, the tool call is measured
    smarter first: golden/inherits-tools-5                rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
    smarter first: z-ai/glm-5.3-flash                     rating 64.0
-   deeper into the chain: gemini-3.5-flash (daily allowance), gemini-3-flash-preview (daily allowance), gemma-4-31b-it (reserve)
+   deeper into the chain: gemini-3.5-flash (daily allowance), gemini-3-flash-preview (daily allowance), nemotron-3-ultra-550b-a5 (reserve)
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
    review-free: 4 fallback position(s) dropped - midchain_unsafe google
@@ -385,7 +380,7 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 1 poolside/laguna-s-2.1:free           openrouter     score 0.04 | overall     4% bench   —  speed    0% limit    1% reliab  75%d free | p50/p95 -
    fallback 2 golden/inherits-tools-5              nim            score 0.40 | overall    40% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
    fallback 3 z-ai/glm-5.3-flash                   nim            score 0.36 | overall    36% bench   56% speed   31% limit  100% reliab  63%p free | p50/p95 -
-   fallback 4 google/gemma-4-31b-it                nim            score 0.27 | overall    54% bench   —  speed    0% limit   74% reliab  33%d free | p50/p95 -
+   fallback 4 nvidia/nemotron-3-ultra-550b-a55b    nim            score 0.55 | coding     46% bench  100% speed    0% limit  100% reliab  58%d free | p50/p95 -
    fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.36 | overall    36% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == reasoning-free  (balance, minimum quality 55.0, 16 models pass the conditions)
@@ -396,12 +391,11 @@ Served share read from the spend log (24 h): nothing in the log
    to the fallbacks gemini-3-flash-preview                   20 requests/day, and the primary needs 1000
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    rejected moonshotai/kimi-k3                       nim            HTTP 404 model not found
-   volume reserve: google/gemma-4-31b-it                  14400 requests/day, the tool call is measured
-   the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
+   volume reserve: nvidia/nemotron-3-ultra-550b-a55b      57600 requests/day, the tool call is measured
    smarter first: golden/inherits-tools-5                rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
    smarter first: z-ai/glm-5.3-flash                     rating 64.0
-   deeper into the chain: gemini-3.7-flash (daily allowance), gemini-3.6-flash (daily allowance), gemini-3.5-flash-lite (daily allowance), gemma-4-31b-it (reserve), gemini-3.1-flash-lite (daily allowance)
+   deeper into the chain: gemini-3.7-flash (daily allowance), gemini-3.6-flash (daily allowance), gemini-3.5-flash-lite (daily allowance), nemotron-3-ultra-550b-a5 (reserve), gemini-3.1-flash-lite (daily allowance)
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
    reasoning-free: 4 fallback position(s) dropped - midchain_unsafe google
@@ -416,7 +410,7 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 1 poolside/laguna-s-2.1:free           openrouter     score 0.11 | overall     4% bench   —  speed    0% limit    1% reliab  75%d free | p50/p95 -
    fallback 2 golden/inherits-tools-5              nim            score 0.51 | overall    40% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
    fallback 3 golden/inherits-tools-4              nim            score 0.47 | overall    36% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
-   fallback 4 google/gemma-4-31b-it                nim            score 0.27 | overall    54% bench   —  speed    0% limit   74% reliab  33%d free | p50/p95 -
+   fallback 4 nvidia/nemotron-3-ultra-550b-a55b    nim            score 0.55 | coding     46% bench  100% speed    0% limit  100% reliab  58%d free | p50/p95 -
    fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.36 | overall    36% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == strong-free  (quality, minimum quality 70, 17 models pass the conditions)
@@ -427,7 +421,6 @@ Served share read from the spend log (24 h): nothing in the log
    to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 300
    rejected moonshotai/kimi-k3                       nim            HTTP 404 model not found
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
-   the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
    smarter first: z-ai/glm-5.3-flash                     rating 75.1
    deeper into the chain: gemini-flash-latest (does not call tools)
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
@@ -448,61 +441,43 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 4 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.61 | agentic    53% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == fast-free  (speed, minimum quality 30, 47 models pass the conditions)
-   the benchmark rejected qwen3:8b                                 2/7 tasks
    the primary's capacity: from 1000 requests/day (the role's default (no measurements))
-   to the fallbacks golden/inherits-tools-g1               8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks golden/inherits-tools-g0               8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks golden/inherits-tools-g2               8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks qwen/qwen3.8-27b                       8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks openai/gpt-oss-120b                    8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks openai/gpt-oss-20b                     8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks google/gemma-4-31b-it:free             15000 tokens/min — 3 of our steps need 165000
    to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 1000
    to the fallbacks gemini-2.5-flash                         20 requests/day, and the primary needs 1000
    to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 1000
    rejected nvidia/nemotron-3-nano-omni-30b-a3b-reas nim            HTTP 404 model not found
    rejected codestral-2508                           mistral        HTTP 404 model not found
-   deeper into the chain: inherits-tools-g1 (tokens/min)
-   fast-free: 1 fallback position(s) dropped - midchain_unsafe google
-   fast-free: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
+   deeper into the chain: gemini-3.7-flash (daily allowance), gemini-2.5-flash (daily allowance), gemini-3.5-flash (daily allowance)
+   fast-free: 3 fallback position(s) dropped - midchain_unsafe google
+   fast-free: 4 link(s) reordered so no two in a row share a provider (longest run now 1)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
-   primary  gemma-4-26b-a4b-it                   google         score 0.86 | overall    59% bench   —  speed  100% limit   58% reliab 100%p free | p50/p95 -
-   fallback 1 golden/inherits-tools-5              nim            score 0.85 | overall    76% bench   —  speed  100% limit   88% reliab  63%p free | p50/p95 -
-   fallback 2 nvidia/nemotron-3-super-120b-a12b:fr openrouter     score 0.51 | overall    50% bench   —  speed   88% limit    0% reliab  26%p free | p50/p95 -
-   fallback 3 golden/inherits-tools-4              nim            score 0.78 | overall    75% bench   —  speed   84% limit   88% reliab  63%p free | p50/p95 -
-   fallback 4 golden/inherits-tools-g1             groq           score 0.66 | overall    65% bench   —  speed   93% limit    0% reliab   —   free | p50/p95 -
-   fallback 5 qwen3:4b                             ollama         score 0.00 | overall    —  bench   —  speed   —  limit   —  reliab 100%p free | p50/p95 -
+   primary  golden/inherits-tools-5              nim            score 0.87 | overall    69% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
+   fallback 1 nvidia/nemotron-3-super-120b-a12b:fr openrouter     score 0.50 | overall    36% bench   —  speed   88% limit    1% reliab  26%p free | p50/p95 -
+   fallback 2 golden/inherits-tools-4              nim            score 0.79 | overall    67% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
+   fallback 3 inclusionai/ling-3.0-flash-fin:free  openrouter     score 0.37 | overall    49% bench   —  speed   67% limit    1% reliab   9%d free | p50/p95 -
+   fallback 4 meta/muse-glimmer-30b                nim            score 0.79 | overall    49% bench   56% speed   88% limit  100% reliab  63%p free | p50/p95 -
 
 == bulk-free  (throughput, minimum quality 35, 47 models pass the conditions)
-   the benchmark rejected qwen3:8b                                 2/7 tasks
    the primary's capacity: from 10000 requests/day (the role's default (no measurements))
-   to the fallbacks google/gemma-4-31b-it:free             15000 tokens/min — 3 of our steps need 165000
-   to the fallbacks google/gemma-4-26b-a4b-it:free         15000 tokens/min — 3 of our steps need 165000
-   to the fallbacks golden/inherits-tools-g1               8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks golden/inherits-tools-g0               8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks golden/inherits-tools-g2               8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks qwen/qwen3.8-27b                       8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks openai/gpt-oss-120b                    8000 tokens/min — 3 of our steps need 165000
-   to the fallbacks openai/gpt-oss-20b                     8000 tokens/min — 3 of our steps need 165000
    to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 10000
    to the fallbacks gemini-flash-latest                      20 requests/day, and the primary needs 10000
    to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 10000
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    rejected nvidia/nemotron-3-nano-omni-30b-a3b-reas nim            HTTP 404 model not found
    rejected codestral-2508                           mistral        HTTP 404 model not found
-   deeper into the chain: gemma-4-31b-it:free (tokens/min), inherits-tools-g1 (tokens/min)
-   bulk-free: 2 fallback position(s) dropped - midchain_unsafe google
-   bulk-free: 2 link(s) reordered so no two in a row share a provider (longest run now 1)
+   deeper into the chain: gemini-3.7-flash (daily allowance), gemini-flash-latest (daily allowance), gemini-3.5-flash (daily allowance), nemotron-3-super-120b-a1 (daily allowance), ling-3.0-flash-vl:free (daily allowance)
+   bulk-free: 3 fallback position(s) dropped - midchain_unsafe google
+   bulk-free: 4 link(s) reordered so no two in a row share a provider (longest run now 1)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
-   primary  golden/inherits-tools-5              nim            score 0.82 | overall    76% bench   —  speed  100% limit   88% reliab  63%p free | p50/p95 -
-   fallback 1 google/gemma-4-31b-it:free           openrouter     score 0.55 | overall    54% bench   —  speed   91% limit   58% reliab  26%p free | p50/p95 -
-   fallback 2 golden/inherits-tools-4              nim            score 0.78 | overall    75% bench   —  speed   84% limit   88% reliab  63%p free | p50/p95 -
-   fallback 3 golden/inherits-tools-g1             groq           score 0.37 | overall    65% bench   —  speed   93% limit    0% reliab   —   free | p50/p95 -
-   fallback 4 qwen3:4b                             ollama         score 0.00 | overall    —  bench   —  speed   —  limit   —  reliab 100%p free | p50/p95 -
+   primary  golden/inherits-tools-5              nim            score 0.86 | overall    69% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
+   fallback 1 inclusionai/ling-3.0-flash-vl:free   openrouter     score 0.31 | overall    63% bench   —  speed   88% limit    1% reliab  26%p free | p50/p95 -
+   fallback 2 golden/inherits-tools-4              nim            score 0.83 | overall    67% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
+   fallback 3 nvidia/nemotron-3-super-120b-a12b:fr openrouter     score 0.28 | overall    36% bench   —  speed   88% limit    1% reliab  26%p free | p50/p95 -
+   fallback 4 meta/muse-glimmer-30b                nim            score 0.81 | overall    49% bench   56% speed   88% limit  100% reliab  63%p free | p50/p95 -
 
 == condense  (speed, minimum quality 45, 36 models pass the conditions)
    the primary's capacity: from 800 requests/day (from the policy)
@@ -522,8 +497,8 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 1 gemini-3.5-flash-lite                google         score 0.67 | overall    53% bench  100% speed   84% limit    0% reliab 100%p free | p50/p95 -
    fallback 2 golden/inherits-tools-4              nim            score 0.77 | overall    63% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
    fallback 3 gemini-3-flash-preview               google         score 0.66 | overall  ~ 65% bench   —  speed   60% limit   —  reliab 100%p free | p50/p95 -
-   fallback 4 inclusionai/ling-3.0-flash-fin:free  openrouter     score 0.37 | overall    42% bench   —  speed   67% limit    1% reliab   9%d free | p50/p95 -
-   fallback 5 inclusionai/ling-3.0-flash-sante:fre openrouter     score 0.35 | overall    42% bench   —  speed   63% limit    1% reliab   9%d free | p50/p95 -
+   fallback 4 inclusionai/ling-3.0-flash-vl:free   openrouter     score 0.53 | overall    58% bench   —  speed   88% limit    1% reliab  26%p free | p50/p95 -
+   fallback 5 inclusionai/ling-3.0-flash-fin:free  openrouter     score 0.37 | overall    42% bench   —  speed   67% limit    1% reliab   9%d free | p50/p95 -
 
 == interactive  (quality, minimum quality 51.2, 19 models pass the conditions)
    busy now, kept z-ai/glm-5.3-flash                     nim            HTTP 429 rate limit
@@ -642,7 +617,6 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
    review is led by the pinned flash-lite
    pin plan refused: it does not pass the tier's own gates (the provider's tier does not accept requests of this size)
    the same model through another provider is the first fallback: nvidia/nemotron-3-super-120b-a12b:free (openrouter)
-   the same model through another provider is the first fallback: google/gemma-4-26b-a4b-it:free (openrouter)
    37 row(s) not generated here given their price class: agent, auto, cheap, cloud-fast, code-local, code-was, codestral, critic ...
    11 lane(s) given a standby inside the group: code + code-fb1, plan + plan-fb1, review + review-fb2, reasoning + reasoning-fb1, strong + strong-fb1, interactive + interactive-fb1, code-free + code-free-fb1, plan-free + plan-free-fb1, review-free + review-free-fb1, reasoning-free + reasoning-free-fb1, strong-free + strong-free-fb1
    google gemini-2.5-flash: 15 rpm -> by name: flash-25 15; lanes uncapped (none)
@@ -656,11 +630,11 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
    google gemini-3.6-flash: 10 rpm -> by name: none; lanes uncapped (arbiter, plan-paid)
    google gemini-3.7-flash: 10 rpm -> by name: none; lanes uncapped (arbiter, review)
    google gemini-3.8-flash: 15 rpm -> by name: none; lanes uncapped (lead)
-   google gemma-4-26b-a4b-it: 15 rpm -> by name: gemma26 7; lanes uncapped (fast-free)
+   google gemma-4-26b-a4b-it: 15 rpm -> by name: gemma26 15; lanes uncapped (none)
    google gemma-4-31b-it: 15 rpm -> by name: cheap 15; lanes uncapped (none)
    groq gpt-oss-120b: 30 rpm -> by name: oss-groq 10, cloud-fast 10; lanes uncapped (snippet)
    groq inherits-tools-g0: 30 rpm -> by name: none; lanes uncapped (bulk)
-   groq inherits-tools-g1: 30 rpm -> by name: none; lanes uncapped (bulk, bulk-free, fast, fast-free)
+   groq inherits-tools-g1: 30 rpm -> by name: none; lanes uncapped (bulk, fast)
    groq qwen3.8-27b: 30 rpm -> by name: none; lanes uncapped (snippet)
    groq whisper-large-v3-turbo: 30 rpm -> by name: transcribe 30; lanes uncapped (none)
    llm7: 40 rpm -> by name: none; lanes uncapped (snippet)
@@ -669,16 +643,16 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
    mistral ministral-8b-2512: 188 rpm -> by name: ministral8 188; lanes uncapped (none)
    nim: 40 rpm -> by name: nemo-mistral 1, minimax 1, smart-reserve 1, deep-review 1, nemotron-ultra-nim 1, code-was 1; lanes uncapped (arbiter, bulk, bulk-free, code, code-free, condense, fast, fast-free, interactive, lead, plan, plan-free, reasoning, reasoning-free, review, review-free, review-static, strong, strong-free)
    openrouter: 20 rpm -> by name: none; lanes uncapped (bulk, bulk-free, code, code-free, condense, fast, fast-free, interactive, plan, plan-free, reasoning, reasoning-free, review, review-free, review-static, strong, strong-free)
-   11 deployment(s) given the policy's per-request cap as max_input_tokens: bulk-fb3 7000, bulk-fb5 7000, fast-fb3 7000, code-free-fb6 6000, review-free-fb4 6000, reasoning-free-fb4 6000, fast-free 6000, fast-free-fb1 6000 ...
-   31 stale chain link(s) now resolve to their lane: strong-fb5, strong-fb6, strong-fb7, strong-fb8, interactive-fb6, interactive-fb7, interactive-fb8, vision-fb1 …
+   3 deployment(s) given the policy's per-request cap as max_input_tokens: bulk-fb3 7000, bulk-fb5 7000, fast-fb3 7000
+   32 stale chain link(s) now resolve to their lane: strong-fb5, strong-fb6, strong-fb7, strong-fb8, interactive-fb6, interactive-fb7, interactive-fb8, vision-fb1 …
    rig-model-54: 18 chain link(s) had a stale alias removed - a real deployment now fills that slot and no longer sits behind an alias shadowing it: code-fb2, code-fb3, code-fb4, plan-fb1, plan-fb2, plan-fb3, plan-fb4, plan-fb5 …
    the alias `task-analysis` resolves to `fast`: the Task Analysis Engine's door (its callback answers it; without the callback it is a cheap `fast` completion)
    13 client alias(es) given their lane's fallback chain: claude-3-5-haiku-20241022, claude-3-5-sonnet-20241022, claude-fable-5, claude-haiku-4-5, claude-haiku-4-5-20251001, claude-opus-4-5, claude-opus-5, claude-sonnet-4-5 …
-   ollama: 8 deployment(s) carry http://golden.invalid:11434 (8 changed)
-   ollama: 4 deployment(s) set to ollama_chat/, num_ctx 8192, max_input_tokens 6144: bulk-fb4, fast-fb4, fast-free-fb6, bulk-free-fb4
-   48 provider model name(s) written: one free deployment each, no fallbacks (google:gemini-2.5-flash, google:gemini-2.5-flash-lite, google:gemini-3-flash-preview ...)
+   ollama: 6 deployment(s) carry http://golden.invalid:11434 (6 changed)
+   ollama: 2 deployment(s) set to ollama_chat/, num_ctx 8192, max_input_tokens 6144: bulk-fb4, fast-fb4
+   45 provider model name(s) written: one free deployment each, no fallbacks (google:gemini-2.5-flash, google:gemini-2.5-flash-lite, google:gemini-3-flash-preview ...)
    general_settings.scheduled_job_stagger set to {"enabled": false} (why: PROXY_GENERAL_SETTINGS in modelplan/rows.py)
-   context_window_fallbacks (links with a larger window) set for agent, arbiter, arbiter-fb2, arbiter-fb4, bulk, bulk-fb1, bulk-fb2, bulk-fb3, bulk-fb4, bulk-fb5, bulk-free-fb1, bulk-free-fb3, bulk-free-fb4, cheap, code, code-fb1, code-fb2, code-fb4, code-free, code-free-fb1, code-free-fb2, code-free-fb3, code-free-fb5, code-free-fb6, condense, condense-fb2, condense-fb4, condense-fb5, critic, fast-fb1, fast-fb2, fast-fb3, fast-fb4, fast-free, fast-free-fb1, fast-free-fb2, fast-free-fb4, fast-free-fb5, fast-free-fb6, gemma26, interactive-fb1, interactive-fb2, interactive-fb3, interactive-fb4, interactive-fb5, last-chance, last-chance-fb1, last-chance-fb2, last-chance-fb3, lead, lead-fb1, lead-fb2, lead-fb3, lead-fb4, lead-fb5, lead-fb7, lead-fb8, plan, plan-fb1, plan-fb2, plan-fb3, plan-fb5, plan-free-fb2, plan-free-fb3, plan-free-fb4, reasoning, reasoning-fb1, reasoning-fb3, reasoning-fb4, reasoning-fb5, reasoning-fb6, reasoning-free, reasoning-free-fb1, reasoning-free-fb2, reasoning-free-fb3, reasoning-free-fb4, review, review-fb1, review-fb2, review-fb4, review-fb5, review-fb6, review-fb7, review-free, review-free-fb1, review-free-fb2, review-free-fb3, review-free-fb4, review-static, review-static-fb2, review-static-fb4, review-static-fb5, snippet, snippet-fb1, snippet-fb2, snippet-fb3, snippet-fb4, snippet-fb5, strong, strong-fb1, strong-fb2, strong-free, strong-free-fb1, strong-free-fb2 - an oversize prompt moves to a larger window or ends at once
+   context_window_fallbacks (links with a larger window) set for agent, arbiter, arbiter-fb2, arbiter-fb4, bulk, bulk-fb1, bulk-fb2, bulk-fb3, bulk-fb4, bulk-fb5, bulk-free, bulk-free-fb2, bulk-free-fb4, cheap, code, code-fb1, code-fb2, code-fb4, code-free, code-free-fb1, code-free-fb2, code-free-fb3, code-free-fb5, condense, condense-fb2, condense-fb4, condense-fb5, critic, fast-fb1, fast-fb2, fast-fb3, fast-fb4, fast-free, fast-free-fb2, fast-free-fb4, gemma26, interactive-fb1, interactive-fb2, interactive-fb3, interactive-fb4, interactive-fb5, last-chance, last-chance-fb1, last-chance-fb2, last-chance-fb3, lead, lead-fb1, lead-fb2, lead-fb3, lead-fb4, lead-fb5, lead-fb7, lead-fb8, plan, plan-fb1, plan-fb2, plan-fb3, plan-fb5, plan-free-fb2, plan-free-fb3, plan-free-fb4, reasoning, reasoning-fb1, reasoning-fb3, reasoning-fb4, reasoning-fb5, reasoning-fb6, reasoning-free, reasoning-free-fb1, reasoning-free-fb2, reasoning-free-fb3, review, review-fb1, review-fb2, review-fb4, review-fb5, review-fb6, review-fb7, review-free, review-free-fb1, review-free-fb2, review-free-fb3, review-static, review-static-fb2, review-static-fb4, review-static-fb5, snippet, snippet-fb1, snippet-fb2, snippet-fb3, snippet-fb4, snippet-fb5, strong, strong-fb1, strong-fb2, strong-free, strong-free-fb1, strong-free-fb2 - an oversize prompt moves to a larger window or ends at once
    skipped snippet          openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
    skipped snippet-fb1      openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
    skipped snippet-fb2      openai/GLM-5.3-Flash                           - LLM7_API_KEY is not in /etc/litellm/.env
@@ -689,10 +663,10 @@ Agent lane heads (a head that passes: lead penalty 0 and admitted by the lane he
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 4018 lines (the first 40)
+Difference: 3927 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
-  @@ -5,17 +5,21 @@
+  @@ -5,12 +5,16 @@
        api_key: os.environ/GEMINI_API_KEY
        timeout: 180
        rpm: 15
@@ -709,12 +683,6 @@ Difference: 4018 lines (the first 40)
    - model_name: gemma26
      litellm_params:
        model: gemini/gemma-4-26b-a4b-it
-       max_tokens: 4096
-  -    rpm: 15
-  +    rpm: 7
-       tpm: 16000
-       api_key: os.environ/GEMINI_API_KEY
-       timeout: 60
   @@ -23,6 +27,7 @@
        output_cost_per_token: 0
      model_info:
@@ -730,12 +698,18 @@ Difference: 4018 lines (the first 40)
   +  model_info:
   +    price_class: free
    - model_name: ministral8
-   168 row(s) entered their lane now (model_info.since)
+     litellm_params:
+       model: mistral/ministral-8b-2512
+  @@ -43,6 +50,8 @@
+       tpm: 625000
+       input_cost_per_token: 0
+       output_cost_per_token: 0
+   162 row(s) entered their lane now (model_info.since)
 Wrote /etc/litellm/config.yaml in one step (a copy of the previous one: /etc/litellm/config.yaml.bak-plan)
 Wrote `lane_floors` (19 lane(s)) into guard.json
 Wrote `lane_roles` (23 lane(s), 5 open to a client) into guard.json
-Wrote `lane_order` (95 lane(s)) into guard.json
-Wrote `lane_cards` (65 lane(s), 44 public model(s)) into guard.json
+Wrote `lane_order` (92 lane(s)) into guard.json
+Wrote `lane_cards` (65 lane(s), 41 public model(s)) into guard.json
 Wrote /etc/litellm/answer-seen.json (26 route(s) seen answering)
 Wrote /etc/litellm/plan-membership.json (20 provider(s))
 Proxy restart: ok
