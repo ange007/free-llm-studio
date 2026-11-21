@@ -322,26 +322,12 @@ def _open_room(d):
     return cid
 
 
-def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
-    """Start one room on one task file. Returns (payload, http status).
-
-    `from_scratch`: the owner's own "з нуля" (clause 3) - never set by anything but an explicit
-    request. It does not mint a second branch: `reset_task_branch()` tags the existing one's head
-    (never dropping it) and resets it to base, so the ordinary continue-the-branch path below
-    still finds and hands out the very same name, now empty.
-
-    `lane_choice`: a lane the owner picked (one of `agent_lanes`, never a paid one); "" leaves the choice to the task's own rung. `owner`: the
-    owner's explicit start, which `places.admit` lets past the fix rounds waiting for a lane (`fix_first`) and nothing else.
-    """
-    d = _Dispatch(task, project, from_scratch, lane_choice, owner)
-    refusal = _preflight(d)
-    if refusal is not None:
-        return refusal
-    row, task_path, carried, freed = d.row, d.task_path, d.carried, d.freed
-
-    cid = _open_room(d)
-    if isinstance(cid, tuple):
-        return cid
+def _tag_and_brief(d, cid):
+    """What follows the room's creation: the bridge's plural tags and the spend attribution on the room, the branch (continued, or renamed from
+    the native one) and the carried stage-0 head, the room's tags, the brief and its findings, the goal record, the first message, the guard
+    check, the run, and the answer `(body, status)` of the whole dispatch."""
+    task, project, from_scratch = d.task, d.project, d.from_scratch
+    task_path, carried = d.task_path, d.carried
     boxes, branch, branch_why, guard, keep, key_why, keyed = d.boxes, d.branch, d.branch_why, d.guard, d.keep, d.key_why, d.keyed
     lane, lane_rule, lane_why, profile_name, workdir = d.lane, d.lane_rule, d.lane_why, d.profile_name, d.workdir
     # The bridge's own plural spelling, which is what its `tags_recall`/`row_projects` read for a room
@@ -587,6 +573,29 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
             "keyed": keyed, "keyed_why_not": key_why,
             "outcome_tool": _outcome.OUTCOME_TOOL, "outcome_tool_drift": "",
             "worktree": _worktrees.own_checkout(workdir, project)}, 200
+
+
+
+def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False):
+    """Start one room on one task file. Returns (payload, http status).
+
+    `from_scratch`: the owner's own "з нуля" (clause 3) - never set by anything but an explicit
+    request. It does not mint a second branch: `reset_task_branch()` tags the existing one's head
+    (never dropping it) and resets it to base, so the ordinary continue-the-branch path below
+    still finds and hands out the very same name, now empty.
+
+    `lane_choice`: a lane the owner picked (one of `agent_lanes`, never a paid one); "" leaves the choice to the task's own rung. `owner`: the
+    owner's explicit start, which `places.admit` lets past the fix rounds waiting for a lane (`fix_first`) and nothing else.
+    """
+    d = _Dispatch(task, project, from_scratch, lane_choice, owner)
+    refusal = _preflight(d)
+    if refusal is not None:
+        return refusal
+
+    cid = _open_room(d)
+    if isinstance(cid, tuple):
+        return cid
+    return _tag_and_brief(d, cid)
 
 
 def profile_lane(profile_id):

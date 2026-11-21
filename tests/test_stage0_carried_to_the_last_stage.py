@@ -345,7 +345,7 @@ def test_a_redispatch_that_starts_from_the_base_keeps_stage_0(review_server, tmp
 def test_dispatch_puts_the_head_in_after_every_kind_of_start_and_never_before_the_tree_is_placed():
     """The wiring: one carry step, after the continued-branch / repoint choice, for every start - not a branch of its own."""
     source = conftest.read_source(conftest.REVIEW_SERVER_PATH)
-    body = source[source.index("def dispatch_task("):]
+    body = source[source.index("def _tag_and_brief("):]   # dispatch_task is cut into phases: the carry step is in this one
     body = body[:body.index("\ndef ", 10)]
     assert body.index("repoint_to_working_branch(") < body.index("merge_stage0_head(") < body.index("hold_stage0_carry(")
     assert 'kind") == "best"' in body and '"carried"' not in body, "no stage-1 carry path is left in dispatch"

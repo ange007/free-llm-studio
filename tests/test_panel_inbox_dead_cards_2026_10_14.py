@@ -135,7 +135,7 @@ def test_the_panels_answer_endpoint_asks_the_room_gate_before_it_leaves_a_file()
     assert "return self._json(dict(refusal, ok=False), 409)" in block
     guard = source[source.index("def task_dispatch_hold_detail("):][:1500]          # the one reading (kind and sentence); `task_dispatch_hold` is its sentence
     assert "_admission.task_hold_detail" in guard and "return task_dispatch_hold_detail(project, task)[1]" in source
-    assert "if not from_scratch:" in source[source.index("def dispatch_task("):][:3500]
+    assert "if not from_scratch:" in source[source.index("def _preflight("):][:3500]   # dispatch_task is cut into phases: the hold check is in the first
 
 
 # ------------------------------------------------------------------ (d) the words
