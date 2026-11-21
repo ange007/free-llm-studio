@@ -261,8 +261,10 @@ def test_saved_work_is_pruned_after_its_keep_days_and_other_entries_are_left(tmp
 
 
 def test_the_panel_logs_why_a_rig_timer_deleted_a_room_and_the_daily_summary_counts_them():
-    text = open(os.path.join(HOSTS, "review-server"), encoding="utf-8").read()
-    assert 'str(data.get("why")' in text and '" why=" + said' in text and "if _is_automatic(caller) else" in text
+    # the room action POST route moved out of review-server into rigcore.panel.routes_room (2026-11-21): the delete is `_act_delete`
+    routes = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "panel", "routes_room.py")
+    text = open(routes, encoding="utf-8").read()
+    assert 'str(data.get("why")' in text and '" why=" + said' in text and "if panel._is_automatic(caller) else" in text
     daily = conftest._load_module_from_path(os.path.join(HOSTS, "rig-health-daily"), "rig_health_daily_1026", {})
     raw = {"merges": "", "rooms": '{"rows": []}', "deleted": "7\n"}
     record = daily.compute(raw, NOW, "2026-10-26")

@@ -226,8 +226,9 @@ def test_close_park_is_what_a_requeue_does(mods, tmp_path):
     assert parked.close_park(folder, PROJECT, TASK, "requeued: room 9f95f30f requeued by the panel", now=NOW + 1)
     assert not parked.close_park(folder, PROJECT, TASK, "again"), "closed once"
     assert parked.read_parks(folder) == {}
-    src = conftest.read_source(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "review-server"))
-    at = src.index('if action == "requeue":')
+    # the room action POST route moved out of review-server into rigcore.panel.routes_room (2026-11-21): the requeue is `_act_requeue`
+    src = conftest.read_source(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "panel", "routes_room.py"))
+    at = src.index("def _act_requeue(room):")
     assert "requeue_lifts_park(cid" in src[at:at + 400], "the panel's requeue lifts the task's park before the room goes"
 
 
