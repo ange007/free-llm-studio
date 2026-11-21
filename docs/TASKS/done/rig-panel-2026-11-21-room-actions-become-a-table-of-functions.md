@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-11-21-room-actions-become-a-table-of-functions
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-21
+outcome: "In rigcore/panel/routes_room.py post_room keeps the shared preflight and looks the action up in _ACTIONS; run, pause, stop and delete became _act_run, _act_pause, _act_stop, _act_delete over a small _RoomCall carrier (cid, action, info, status, tags, data, caller, ctx). The bodies are the old blocks unchanged (they read the carrier's fields through one unpacking line). tests/test_panel_routes_room_2026_11_21.py extended: the four keys, and a running room's delete refuses with the base text. 174 root and 31 tier2 tests passed on CT 109 (inventory, the room-route files, review-server, ratchets)."
 source: measurement
 severity: moderate
 depends_on: rig-panel-2026-11-21-room-route-moves-whole-into-the-table

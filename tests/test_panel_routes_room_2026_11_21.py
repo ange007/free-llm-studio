@@ -59,3 +59,13 @@ def test_a_gone_conversation_with_no_later_attempt_says_it_is_gone(tmp_path, mon
 def test_a_gone_conversation_names_the_later_attempt(tmp_path, monkeypatch):
     assert _ask(tmp_path, {"action": "run", "cid": CID}, monkeypatch, canvas=_gone, _latest_open_attempt_cid=lambda cid: LATER) == (
         {"ok": False, "error": "this room's own conversation is gone - the task's own later attempt is bbbbbbbb; act there instead"}, 409)
+
+
+def test_the_action_table_has_the_four_moved_actions(tmp_path):
+    assert {"run", "pause", "stop", "delete"} <= set(_routes(tmp_path)[2]._ACTIONS)
+
+
+def test_deleting_a_running_room_is_refused_with_the_base_text(tmp_path, monkeypatch):
+    running = lambda *a, **kw: {"id": CID, "execution_status": "running", "tags": {}}      # noqa: E731
+    assert _ask(tmp_path, {"action": "delete", "cid": CID}, monkeypatch, canvas=running) == (
+        {"ok": False, "error": "it is running - the step in flight would be lost"}, 409)

@@ -82,102 +82,9 @@ def post_room(ctx, data, caller):
         # running one does - deleting it under it is the same loss, just one click later.
         return ctx._json({"ok": False, "error": "it is running - the step in flight would be lost"},
                           409)
-    if action == "run":
-        try:
-            with _agentwork_guard.project_execution([tags.get("project")]):
-                response_status = _canvas.status_or_raise(_canvas.request("post", "/conversations/%s/run" % cid, timeout=180, body={}))
-                panel._ADMIT_GRANTS[cid] = time.time() + panel.ADMIT_GRANT_S
-                panel.note_action("room run", cid, response_status, caller=caller)
-                panel._operator_mark(cid, "resume", caller)
-                # A person resuming the room answers the "needs a person" the audit was asking
-                # for, so the mark stops standing. If this run also ends empty the audit marks
-                # it again on its own pass - see clear_audit_mark().
-                cleared = panel.clear_audit_mark(
-                    cid, str((info.get("tags") or {}).get("task") or ""))
-                if cleared:
-                    panel.note_action("room run: audit mark cleared", cid,
-                                ", ".join(cleared), caller=caller)
-                panel._CACHE.pop("dash_rooms", None)
-                panel._CACHE.pop("tasks", None)
-                return ctx._json({"ok": True, "status": response_status,
-                                   "cleared": cleared})
-        except Exception as error:                             # noqa: BLE001
-            panel.note_action("room run", cid, error, caller=caller)
-            return ctx._json({"ok": False, "error": str(error)[:200]})
-    if action == "pause":
-        # Between steps, with its record (`pause_between_steps`): the load governor's lever (rigcore.common.loadgov). Not a person's
-        # stop: no operator mark, so the rig's own paths may bring it back.
-        if status != "running":
-            return ctx._json({"ok": False, "error": "a room in state '%s' is not running" % status}, 409)
-        agent = str((caller or {}).get("ua") or "")
-        by = agent.split("/", 1)[1].split()[0] if panel._is_automatic(caller) and "/" in agent else "panel pause"
-        why = " ".join(str(data.get("why") or "").split())[:200] or "paused between steps"
-        try:
-            status_code = panel.pause_between_steps(cid, by, why)
-            panel.note_action("room pause", cid, "%s by %s: %s" % (status_code, by, why), caller=caller)
-            panel._CACHE.pop("dash_rooms", None)
-            panel._CACHE.pop("tasks", None)
-            return ctx._json({"ok": True, "status": status_code})
-        except Exception as error:                             # noqa: BLE001
-            panel.note_action("room pause", cid, error, caller=caller)
-            return ctx._json({"ok": False, "error": str(error)[:200]})
-    if action == "stop":
-        # Not `/pause`: that one waits for the current model call to return, so the room reads
-        # as still running long after the click. `/interrupt` cancels it and the room is paused.
-        try:
-            status_code = panel.interrupt_room(cid)
-            panel.note_action("room stop", cid, status_code, caller=caller)
-            panel._operator_mark(cid, "stop")             # nothing automatic wakes it until the operator runs it
-            for child in panel.child_room_ids(cid):       # its reviewers and resolvers stop with it, and are marked the same way
-                panel.stop_room_before_removal(child, children=False)
-                panel._operator_mark(child, "stop")
-            panel._CACHE.pop("dash_rooms", None)
-            panel._CACHE.pop("tasks", None)
-            panel._nudge.schedule_pass("room stopped")                 # a lane is free: the dispatcher need not wait for its timer
-            return ctx._json({"ok": True, "status": status_code})
-        except Exception as error:                             # noqa: BLE001
-            panel.note_action("room stop", cid, error, caller=caller)
-            return ctx._json({"ok": False, "error": str(error)[:200]})
-    if action == "delete":
-        import rigcore.panel.agentwork as _agentwork_results
-        _deletion_lease = _agentwork_results.deletion_guard(cid, data.get("agent_result_sha256"))
-        try:
-            _deletion_lease.__enter__()
-        except Exception as error:
-            return ctx._json({"ok": False, "error": str(error)[:200]}, 409)
-        try:
-            panel.stop_room_before_removal(cid, who="panel-delete")
-            _agentwork_results.before_delete(cid, data.get("agent_result_sha256"))
-            response_status = _canvas.status_or_raise(_canvas.request("delete", "/conversations/%s" % cid, timeout=120))
-            # `why`: a rig timer's reason (`room-superseded-close`: `room-gc saved: ...`, names only) - the one quiet line per deleted room
-            # the daily summary counts (`rig-health-daily`, `why=room-gc`)
-            said = str(data.get("why") or "").replace("\n", " ")[:160] if panel._is_automatic(caller) else ""
-            panel.note_action("room delete", cid, "%s%s" % (response_status, " why=" + said if said else ""), caller=caller)
-            # The room's key does not outlive the room. Revoked after the delete
-            # succeeded, so a failed delete leaves a working room with a working key
-            # rather than a working room that can no longer speak.
-            gone, why = [], ""
-            if panel.room_keys is not None:
-                try:
-                    gone = panel.room_keys.revoke(cid)
-                except Exception as error:             # noqa: BLE001
-                    why = str(error)[:160]
-            panel.note_action("room key revoked" if gone else "room key not revoked",
-                        cid[:8], gone or why or "none found", caller=caller)
-            # And the profile that held that key, if `revoke` did not already take it.
-            # The sweep re-reads the live conversation list first, so this cannot
-            # remove a profile belonging to a room that survived the delete.
-            panel.sweep_room_profiles("room delete %s" % cid[:8])
-            panel._CACHE.pop("dash_rooms", None)
-            panel._CACHE.pop("tasks", None)
-            panel._nudge.schedule_pass("room deleted")
-            return ctx._json({"ok": True, "status": response_status,
-                               "revoked": gone, "revoke_error": why})
-        except Exception as error:                             # noqa: BLE001
-            panel.note_action("room delete", cid, error, caller=caller)
-            return ctx._json({"ok": False, "error": str(error)[:200]})
-        finally:
-            _deletion_lease.__exit__(None, None, None)
+    handler = _ACTIONS.get(action)
+    if handler:
+        return handler(_RoomCall(ctx, data, caller, cid, action, info, status, tags))
     # a-room-that-runs-out-of-steps-can-be-given-more: MaxIterationsReached is its own ending -
     # measured, raising max_iterations on an existing conversation is not possible through this
     # API (POST with the same id always takes conversation_service's "existing record" branch,
@@ -292,3 +199,132 @@ def post_room(ctx, data, caller):
     return ctx._json({"ok": False,
                        "error": "action must be run, stop, delete, review, continue, "
                                 "requeue, abandon or admit"}, 400)  # a-room-that-runs-out-of-steps-can-be-given-more
+
+
+def _act_run(room):
+    """The `run` action of a room."""
+    ctx, caller, cid, info, tags = room.ctx, room.caller, room.cid, room.info, room.tags
+    try:
+        with _agentwork_guard.project_execution([tags.get("project")]):
+            response_status = _canvas.status_or_raise(_canvas.request("post", "/conversations/%s/run" % cid, timeout=180, body={}))
+            panel._ADMIT_GRANTS[cid] = time.time() + panel.ADMIT_GRANT_S
+            panel.note_action("room run", cid, response_status, caller=caller)
+            panel._operator_mark(cid, "resume", caller)
+            # A person resuming the room answers the "needs a person" the audit was asking
+            # for, so the mark stops standing. If this run also ends empty the audit marks
+            # it again on its own pass - see clear_audit_mark().
+            cleared = panel.clear_audit_mark(
+                cid, str((info.get("tags") or {}).get("task") or ""))
+            if cleared:
+                panel.note_action("room run: audit mark cleared", cid,
+                            ", ".join(cleared), caller=caller)
+            panel._CACHE.pop("dash_rooms", None)
+            panel._CACHE.pop("tasks", None)
+            return ctx._json({"ok": True, "status": response_status,
+                               "cleared": cleared})
+    except Exception as error:                             # noqa: BLE001
+        panel.note_action("room run", cid, error, caller=caller)
+        return ctx._json({"ok": False, "error": str(error)[:200]})
+
+
+def _act_pause(room):
+    """The `pause` action of a room."""
+    ctx, data, caller, cid, status = room.ctx, room.data, room.caller, room.cid, room.status
+    # Between steps, with its record (`pause_between_steps`): the load governor's lever (rigcore.common.loadgov). Not a person's
+    # stop: no operator mark, so the rig's own paths may bring it back.
+    if status != "running":
+        return ctx._json({"ok": False, "error": "a room in state '%s' is not running" % status}, 409)
+    agent = str((caller or {}).get("ua") or "")
+    by = agent.split("/", 1)[1].split()[0] if panel._is_automatic(caller) and "/" in agent else "panel pause"
+    why = " ".join(str(data.get("why") or "").split())[:200] or "paused between steps"
+    try:
+        status_code = panel.pause_between_steps(cid, by, why)
+        panel.note_action("room pause", cid, "%s by %s: %s" % (status_code, by, why), caller=caller)
+        panel._CACHE.pop("dash_rooms", None)
+        panel._CACHE.pop("tasks", None)
+        return ctx._json({"ok": True, "status": status_code})
+    except Exception as error:                             # noqa: BLE001
+        panel.note_action("room pause", cid, error, caller=caller)
+        return ctx._json({"ok": False, "error": str(error)[:200]})
+
+
+def _act_stop(room):
+    """The `stop` action of a room."""
+    ctx, caller, cid = room.ctx, room.caller, room.cid
+    # Not `/pause`: that one waits for the current model call to return, so the room reads
+    # as still running long after the click. `/interrupt` cancels it and the room is paused.
+    try:
+        status_code = panel.interrupt_room(cid)
+        panel.note_action("room stop", cid, status_code, caller=caller)
+        panel._operator_mark(cid, "stop")             # nothing automatic wakes it until the operator runs it
+        for child in panel.child_room_ids(cid):       # its reviewers and resolvers stop with it, and are marked the same way
+            panel.stop_room_before_removal(child, children=False)
+            panel._operator_mark(child, "stop")
+        panel._CACHE.pop("dash_rooms", None)
+        panel._CACHE.pop("tasks", None)
+        panel._nudge.schedule_pass("room stopped")                 # a lane is free: the dispatcher need not wait for its timer
+        return ctx._json({"ok": True, "status": status_code})
+    except Exception as error:                             # noqa: BLE001
+        panel.note_action("room stop", cid, error, caller=caller)
+        return ctx._json({"ok": False, "error": str(error)[:200]})
+
+
+def _act_delete(room):
+    """The `delete` action of a room."""
+    ctx, data, caller, cid = room.ctx, room.data, room.caller, room.cid
+    import rigcore.panel.agentwork as _agentwork_results
+    _deletion_lease = _agentwork_results.deletion_guard(cid, data.get("agent_result_sha256"))
+    try:
+        _deletion_lease.__enter__()
+    except Exception as error:
+        return ctx._json({"ok": False, "error": str(error)[:200]}, 409)
+    try:
+        panel.stop_room_before_removal(cid, who="panel-delete")
+        _agentwork_results.before_delete(cid, data.get("agent_result_sha256"))
+        response_status = _canvas.status_or_raise(_canvas.request("delete", "/conversations/%s" % cid, timeout=120))
+        # `why`: a rig timer's reason (`room-superseded-close`: `room-gc saved: ...`, names only) - the one quiet line per deleted room
+        # the daily summary counts (`rig-health-daily`, `why=room-gc`)
+        said = str(data.get("why") or "").replace("\n", " ")[:160] if panel._is_automatic(caller) else ""
+        panel.note_action("room delete", cid, "%s%s" % (response_status, " why=" + said if said else ""), caller=caller)
+        # The room's key does not outlive the room. Revoked after the delete
+        # succeeded, so a failed delete leaves a working room with a working key
+        # rather than a working room that can no longer speak.
+        gone, why = [], ""
+        if panel.room_keys is not None:
+            try:
+                gone = panel.room_keys.revoke(cid)
+            except Exception as error:             # noqa: BLE001
+                why = str(error)[:160]
+        panel.note_action("room key revoked" if gone else "room key not revoked",
+                    cid[:8], gone or why or "none found", caller=caller)
+        # And the profile that held that key, if `revoke` did not already take it.
+        # The sweep re-reads the live conversation list first, so this cannot
+        # remove a profile belonging to a room that survived the delete.
+        panel.sweep_room_profiles("room delete %s" % cid[:8])
+        panel._CACHE.pop("dash_rooms", None)
+        panel._CACHE.pop("tasks", None)
+        panel._nudge.schedule_pass("room deleted")
+        return ctx._json({"ok": True, "status": response_status,
+                           "revoked": gone, "revoke_error": why})
+    except Exception as error:                             # noqa: BLE001
+        panel.note_action("room delete", cid, error, caller=caller)
+        return ctx._json({"ok": False, "error": str(error)[:200]})
+    finally:
+        _deletion_lease.__exit__(None, None, None)
+
+
+class _RoomCall:
+    """What the preflight of `post_room` knows, handed to one action."""
+    __slots__ = ("ctx", "data", "caller", "cid", "action", "info", "status", "tags")
+
+    def __init__(self, ctx, data, caller, cid, action, info, status, tags):
+        self.ctx, self.data, self.caller, self.cid = ctx, data, caller, cid
+        self.action, self.info, self.status, self.tags = action, info, status, tags
+
+
+_ACTIONS = {
+    "run": _act_run,
+    "pause": _act_pause,
+    "stop": _act_stop,
+    "delete": _act_delete,
+}
