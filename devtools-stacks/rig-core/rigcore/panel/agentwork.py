@@ -155,6 +155,41 @@ def _dispose(target, cids):
     shutil.rmtree(target)
 
 
+def _capture_tracked(current, tracked):
+    """Capture the result of every tracked room that ended. A capture that failed `rooms.result_capture_tries` times for a room at one status and
+    updated time is given up with one note and not tried again until either changes (a room with no result tree cannot gain one by retrying).
+    The failures are kept in `capture-failures.json` next to rooms.json, `{cid: {n, status, updated, given_up}}`; a success or a room that is no
+    longer tracked drops its entry. The cleanup that waits on the capture is not changed: it asks for its own forced capture."""
+    path = os.path.join(store(), "capture-failures.json")
+    marks = fs.read_json(path, {}, dict)
+    kept = {cid: mark for cid, mark in marks.items() if cid in tracked and isinstance(mark, dict)}
+    limit = settings.get("rooms.result_capture_tries")
+    for row in current:
+        cid = row["cid"]
+        if cid not in tracked or row.get("status") not in {"finished", "stopped", "error"}:
+            continue
+        mark = kept.get(cid) or {}
+        if mark and (mark.get("status"), mark.get("updated")) != (row.get("status"), row.get("updated")):
+            mark = {}
+            kept.pop(cid, None)                       # the room changed: it is tried again from the first failure
+        if mark.get("given_up"):
+            continue
+        try:
+            snapshot(cid)
+        except Exception as error:
+            tries = int(mark.get("n") or 0) + 1
+            panel.note_action("room result capture failed", cid, str(error)[:200])
+            mark = dict(n=tries, status=row.get("status"), updated=row.get("updated"), given_up=tries >= limit)
+            kept[cid] = mark
+            if mark["given_up"]:
+                panel.note_action("room result capture given up", cid,
+                                  "%d failed tries; not tried again until the room's status or updated time changes: %s" % (tries, str(error)[:120]))
+        else:
+            kept.pop(cid, None)
+    if kept != marks:
+        fs.write_json(path, kept)
+
+
 def _sweep_agentwork():
     owned = fs.read_json(os.path.join(store(), "projects.json"), {}, dict)
     tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
@@ -165,12 +200,7 @@ def _sweep_agentwork():
     current = agentwork_rows()
     work.prune_results(store(), {r["cid"] for r in current}, settings.get("rooms.backup_keep_days"))
     tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)
-    for row in current:
-        if row["cid"] in tracked and row.get("status") in {"finished", "stopped", "error"}:
-            try:
-                snapshot(row["cid"])
-            except Exception as error:
-                panel.note_action("room result capture failed", row["cid"], str(error)[:200])
+    _capture_tracked(current, tracked)
     work.observe_active(store(), {p for r in current if r.get("status") not in {"finished", "stopped", "error"} or r.get("live") for p in work.projects_of(r)})
     try:
         for name, entry in owned.items():
