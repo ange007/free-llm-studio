@@ -3285,6 +3285,7 @@ def stack_env_step(tr, apply, want_md5=None):
 OPENCODE_KEY_ALIAS = "devtools-opencode"
 OPENCODE_CTL = BIN_DIR + "/rig-opencode"
 WORKSTATION_KEY = BIN_DIR + "/workstation-key"
+ASSESSMENT_DOOR = BIN_DIR + "/task-assessment-http"          # the core's Task Assessment door on 104; `--export-token` emits its bearer to a local caller
 
 
 def opencode_step(tr, apply):
@@ -3310,9 +3311,12 @@ def opencode_step(tr, apply):
         say("    the .env is not complete before the key (rig-stack-env writes it first): nothing to do yet")
         return "skipped the .env is incomplete"
     key_missing = bool(re.search(r"^FREE_LLM_KEY\s+MISSING", out, re.M))
+    token_missing = bool(re.search(r"^FREE_LLM_ASSESSMENT_TOKEN\s+MISSING", out, re.M))
     if not apply:
         say("    would %s, then run `rig-opencode up` (compose up -d --build, wait healthy)" % (
             "mint `workstation-key --name %s` on 104 and place it" % OPENCODE_KEY_ALIAS if key_missing else "keep the key it holds"))
+        if token_missing:
+            say("    would export the Task Assessment door's token from 104 and place it (FREE_LLM_ASSESSMENT_TOKEN)")
         return "ok"
     if key_missing:
         for attempt in (1, 2):
@@ -3333,6 +3337,21 @@ def opencode_step(tr, apply):
                 tr.run("104", "%s --name %s --revoke" % (WORKSTATION_KEY, OPENCODE_KEY_ALIAS), timeout=120)
                 continue
             return "FAILED no gateway key (exit %d)" % rc
+    if token_missing:
+        # The door's bearer goes from `task-assessment-http --export-token` on 104 to one 0600 file on CT 109: never printed, never an argument. A door that
+        # is not there yet (an older core) leaves the token empty: the stack still comes up, the plugin says ASSESSMENT_UNAVAILABLE.
+        producer = subprocess.Popen(tr.argv("104", "%s --export-token" % ASSESSMENT_DOOR), stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=tr.env)
+        try:
+            rc, out = tr.pipe("109", "%s set-assessment-token" % OPENCODE_CTL, producer)
+        except (OSError, subprocess.SubprocessError) as exc:
+            say("    the assessment token was not placed: %s" % exc)
+            rc, out = 1, ""
+        for line in out.splitlines():
+            if line.strip():
+                say("    " + line.rstrip())
+        if rc != 0:
+            say("    WARN no assessment token on CT 109 (exit %d): /fl-run will answer ASSESSMENT_UNAVAILABLE" % rc)
     rc, out = tr.run("109", "%s up" % OPENCODE_CTL, timeout=1500)
     for line in out.splitlines()[-8:]:
         if line.strip():

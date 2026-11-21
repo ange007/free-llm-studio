@@ -51,8 +51,38 @@ def test_rig_stack_env_plans_the_opencode_env_and_generates_the_password_once(mo
     mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-stack-env"), "rig_stack_env_oc")
     rows = {name: how for stack, name, how, _v, _w in mod.plan() if stack == "opencode"}
     assert rows == {"FREE_LLM_URL": "fill", "WORKSPACE_ROOT": "fill", "PROJECTS_ROOT": "fill",
-                    "OPENCODE_SERVER_PASSWORD": "generate", "FREE_LLM_KEY": "declare"}
-    assert mod.is_secret("OPENCODE_SERVER_PASSWORD") and mod.is_secret("FREE_LLM_KEY")
+                    "OPENCODE_SERVER_PASSWORD": "generate", "FREE_LLM_KEY": "declare", "FREE_LLM_ASSESSMENT_TOKEN": "declare"}
+    assert mod.is_secret("OPENCODE_SERVER_PASSWORD") and mod.is_secret("FREE_LLM_KEY") and mod.is_secret("FREE_LLM_ASSESSMENT_TOKEN")
+
+
+def test_rig_opencode_places_the_doors_token_once_without_printing_it(monkeypatch, tmp_path, capsys):
+    stacks = tmp_path / "stacks"
+    (stacks / "opencode").mkdir(parents=True)
+    env = stacks / "opencode" / ".env"
+    env.write_text("FREE_LLM_URL=http://gw\nFREE_LLM_ASSESSMENT_TOKEN=\n", encoding="utf-8")
+    env.chmod(0o600)
+    monkeypatch.setenv("STACKS_DIR", str(stacks))
+    sys.path.insert(0, os.path.join(conftest.REPO_ROOT, "core", "lib"))
+    mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-opencode"), "rig_opencode_door")
+
+    class In:
+        def __init__(self, text):
+            self.text = text
+
+        def read(self):
+            return self.text
+
+    monkeypatch.setattr(sys, "stdin", In("\n"))
+    assert mod.set_assessment_token() == 3
+    secret = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    monkeypatch.setattr(sys, "stdin", In(secret + "\n"))
+    assert mod.set_assessment_token() == 0
+    assert secret not in capsys.readouterr().out
+    assert "FREE_LLM_ASSESSMENT_TOKEN=" + secret in env.read_text(encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", In("another-token-value-0123456789\n"))
+    assert mod.set_assessment_token() == 0 and "=" + secret in env.read_text(encoding="utf-8")
+    assert mod.status() in (0, 1)
+    assert "FREE_LLM_ASSESSMENT_TOKEN" in capsys.readouterr().out
 
 
 def test_rig_opencode_takes_the_key_only_from_the_tools_key_line_and_keeps_one_it_has(monkeypatch, tmp_path, capsys):
@@ -172,7 +202,7 @@ def test_the_shipped_config_registers_the_plugin_free_only_with_escalation_ask_a
     gen = options["generation"]
     assert gen["providerId"] == "free-llm" and gen["escalation"] == {"mode": "ask"}
     assert gen["roleBands"] and all(bands == ["free"] for bands in gen["roleBands"].values())         # no paid band for any role
-    assert options["assessment"] == {"mode": "heuristic", "tokenEnv": "FREE_LLM_KEY"}              # the key by env name; the url is added per host
+    assert options["assessment"] == {"mode": "heuristic", "tokenEnv": "FREE_LLM_ASSESSMENT_TOKEN"}              # the key by env name; the url is added per host
     assert "sk-" not in json.dumps(conf)
     # 2.x cannot create an agent from a plugin (it needs a model), and a config-defined agent overrides the plugin's edits: the four managed agents are declared
     # with a free-only key's lane and the plugin's own prompt, mode, steps, tools and permissions. Those are the pinned core's MANAGED_AGENTS (default-config.js):
@@ -199,7 +229,7 @@ def test_the_generated_config_carries_the_plugin_and_the_door_on_the_gateways_ho
     conf = mod.build_config(base, ["lane"], "http://192.168.1.162:4000")
     assert conf["plugin"][0][0] == "/opt/fl-orchestrate"
     assert conf["plugin"][0][1]["assessment"]["url"] == "http://192.168.1.162:4100/v1/task-assessment"
-    assert conf["plugin"][0][1]["assessment"]["tokenEnv"] == "FREE_LLM_KEY"
+    assert conf["plugin"][0][1]["assessment"]["tokenEnv"] == "FREE_LLM_ASSESSMENT_TOKEN"
     assert "url" not in base["plugin"][0][1]["assessment"]                                           # the shipped base is not touched
     assert "url" not in mod.build_config(base, ["lane"], None)["plugin"][0][1]["assessment"]
     assert mod.door_url("https://gw.example/") == "https://gw.example:4100/v1/task-assessment"

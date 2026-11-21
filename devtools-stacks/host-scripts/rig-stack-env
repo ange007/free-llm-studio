@@ -330,6 +330,7 @@ def plan():
         ("opencode", "PROJECTS_ROOT", "fill", app_root, "rig.conf APP_HOST_PROJECTS_ROOT: mounted at itself, as the canvas does (worktrees hold absolute paths)"),
         ("opencode", "OPENCODE_SERVER_PASSWORD", "generate", None, "random, made once on this host: the login of the web server (user `opencode`)"),
         ("opencode", "FREE_LLM_KEY", "declare", "", "a gateway key of its own (alias devtools-opencode): rig-ship mints it on 104, `rig-opencode set-key` places it"),
+        ("opencode", "FREE_LLM_ASSESSMENT_TOKEN", "declare", "", "the bearer of the gateway's Task Assessment door (POST /v1/task-assessment): rig-ship exports it from 104, `rig-opencode set-assessment-token` places it"),
     ]
     return rows
 

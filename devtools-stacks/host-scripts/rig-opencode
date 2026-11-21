@@ -8,6 +8,8 @@ file and is never printed, never in an argument, never in a log. A key that is a
 
     rig-opencode status            what the stack holds, by name and length (never a value); exit 0 when it is complete
     rig-opencode set-key           read the output of `workstation-key` (or the bare key) on stdin into FREE_LLM_KEY when it is empty
+    rig-opencode set-assessment-token   read the Task Assessment door's bearer (`task-assessment-http --export-token` on 104) on stdin into
+                                   FREE_LLM_ASSESSMENT_TOKEN when it is empty; the plugin sends it (tokenEnv) to POST /v1/task-assessment
     rig-opencode up                lay the fl-orchestrate plugin into the build context, write the generated config (models from the gateway's /v1/models
                                    for this key, the plugin's Task Assessment door), `docker compose up -d --build` once the .env is complete (the
                                    container is recreated when the config moved), then wait for `healthy` (deadline 240 s)
@@ -37,6 +39,7 @@ import rigconf              # noqa: E402 - /etc/rig.conf: where the rig's own ch
 STACKS = os.environ.get("STACKS_DIR", "/opt/stacks")
 FOLDER = os.path.join(STACKS, "opencode")
 ENV = os.path.join(FOLDER, ".env")
+ASSESSMENT_TOKEN = "FREE_LLM_ASSESSMENT_TOKEN"                         # the door's own bearer: not the gateway key, and optional for `up` (the plugin then reports ASSESSMENT_UNAVAILABLE)
 NEEDED = ("FREE_LLM_URL", "FREE_LLM_KEY", "OPENCODE_SERVER_PASSWORD", "WORKSPACE_ROOT", "PROJECTS_ROOT")
 DEADLINE = 240
 BASE = os.path.join(FOLDER, "opencode.json")                 # shipped from the repo: the provider, the options and a short fallback list of models
@@ -62,6 +65,8 @@ def status():
     missing = [name for name in NEEDED if not have.get(name)]
     for name in NEEDED:
         print("%-26s %s" % (name, "(%d chars)" % len(have[name]) if have.get(name) else "MISSING"))
+    # Not in NEEDED: a stack without the door's bearer still comes up (the plugin answers ASSESSMENT_UNAVAILABLE); the ship places it.
+    print("%-26s %s" % (ASSESSMENT_TOKEN, "(%d chars)" % len(have[ASSESSMENT_TOKEN]) if have.get(ASSESSMENT_TOKEN) else "MISSING"))
     return 1 if missing else 0
 
 
@@ -92,6 +97,30 @@ def set_key():
     return 0
 
 
+def set_assessment_token():
+    """The door's bearer from stdin (one line, `task-assessment-http --export-token`) into ASSESSMENT_TOKEN when it is empty. Never printed."""
+    if not os.path.isdir(FOLDER):
+        print("stack: absent (%s): nothing to set" % FOLDER)
+        return 2
+    if held().get(ASSESSMENT_TOKEN):
+        print("%s already set (%d chars): kept" % (ASSESSMENT_TOKEN, len(held()[ASSESSMENT_TOKEN])))
+        return 0
+    token = (sys.stdin.read().strip().splitlines() or [""])[0].strip()
+    if not re.fullmatch(r"[!-~]{16,1024}", token):
+        print("no token in the input (%d chars on its first line)" % len(token))
+        return 3
+    if not os.path.exists(ENV):
+        print("%s is absent: run rig-stack-env --apply first" % ENV)
+        return 4
+    error = envfile.set_values(ENV, {ASSESSMENT_TOKEN: token})
+    if error:
+        print("not written: %s" % str(error)[:120])
+        return 5
+    os.chmod(ENV, 0o600)
+    print("%s written (%d chars)" % (ASSESSMENT_TOKEN, len(token)))
+    return 0
+
+
 def model_ids(url, key, opener=urllib.request.urlopen):
     """The model names the gateway lists for `key` (`GET /v1/models`), the Claude aliases out, `lane` first, the rest in the gateway's order. None
     when the gateway did not answer a usable list (the caller keeps what it has)."""
@@ -114,7 +143,7 @@ def model_ids(url, key, opener=urllib.request.urlopen):
 
 def door_url(gateway):
     """The plugin's Task Assessment door on the gateway's host: `<scheme>://<host>:4100/v1/task-assessment`, or None for a gateway address that is no URL.
-    The door (task-assessment-http on the gateway) answers on loopback by default; a rig that publishes it on its address makes this reachable. Pure."""
+    The door (task-assessment-http on the gateway) answers on loopback by default; a rig that publishes it on its address (limited to this host by the gateway's firewall) makes this reachable. Pure."""
     parsed = urllib.parse.urlsplit(str(gateway or "").strip())
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
@@ -253,6 +282,8 @@ def main():
         return status()
     if verb == "set-key":
         return set_key()
+    if verb == "set-assessment-token":
+        return set_assessment_token()
     if verb == "models":
         return models()
     if verb == "plugin":

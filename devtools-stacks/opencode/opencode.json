@@ -108,7 +108,7 @@
         "enabled": true,
         "assessment": {
           "mode": "heuristic",
-          "tokenEnv": "FREE_LLM_KEY"
+          "tokenEnv": "FREE_LLM_ASSESSMENT_TOKEN"
         },
         "generation": {
           "providerId": "free-llm",
