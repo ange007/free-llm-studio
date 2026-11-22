@@ -21,7 +21,7 @@ def post_task(ctx, data, caller):
     project = str(data.get("project") or "")
     if not task or not project:
         return ctx._json({"ok": False, "error": "which task, in which project?"}, 400)
-    # rig-panel-2026-09-27 clause 3: "з нуля" has no button yet - reachable today only by
+    # rig-panel-2026-09-27 clause 3: "from scratch" (the owner's explicit restart of a task's branch) has no button yet - reachable today only by
     # naming it explicitly in this same request, never inferred or defaulted on.
     from_scratch = bool(data.get("from_scratch"))
     lane, override = str(data.get("lane") or ""), str(data.get("override") or "")
@@ -51,7 +51,7 @@ def post_task(ctx, data, caller):
     # same "REFUSED" suffix `add-task` already uses below - so only an actual dispatch ever
     # matches rig-autodispatch's own pattern.
     panel.note_action(("dispatch" if body.get("ok") else "dispatch REFUSED")
-               + (" (з нуля)" if from_scratch else ""),
+               + (" (from scratch)" if from_scratch else ""),
                "%s/%s" % (project, task), body, caller=caller)
     return ctx._json(body, status)
 
@@ -61,10 +61,10 @@ def post_task_hold(ctx, data, caller):
     """POST /api/dash/task-hold."""
     # rig-panel-2026-09-27-tasks-that-need-a-person: the actions a task room-outcome-audit
     # excluded, or whose checklist is fully ticked, offers on /tasks and in the review list -
-    # "скинути позначку, спробувати ще раз" (the same thing a room's own "run"/"continue"
+    # "clear the mark and try again" (the same thing a room's own "run"/"continue"
     # action already does, offered here too because the room that earned the mark may already
-    # be gone) and "закрити як зроблене" (the owner's own decision, never a room's outcome).
-    # "відкрити файл задачі" needs no server action at all - `/api/dash/task`'s own `raw` field
+    # be gone) and "close as done" (the owner's own decision, never a room's outcome).
+    # "open the task file" needs no server action at all - `/api/dash/task`'s own `raw` field
     # already carries the whole file, opened client-side.
     project = str(data.get("project") or "")
     task = str(data.get("task") or "")

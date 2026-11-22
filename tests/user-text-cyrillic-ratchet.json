@@ -1,6 +1,6 @@
 {
 "files": {
-"devtools-stacks/host-scripts/review-server": 39,
+"devtools-stacks/host-scripts/review-server": 34,
 "devtools-stacks/studio-bridge/goal-watch.py": 202,
 "devtools-stacks/rig-core/rigcore/admission.py": 10,
 "devtools-stacks/rig-core/rigcore/audit/stranded.py": 1,
@@ -55,5 +55,5 @@
 "devtools-stacks/rig-core/rigcore/telegram/topics.py": 49,
 "devtools-stacks/rig-core/rigcore/telegram/transport.py": 5
 },
-"total": 1711
+"total": 1631
 }
