@@ -116,8 +116,8 @@ def test_the_hold_counts_failures_of_every_predecessor_on_the_branch_together(tm
     hold.branch_update(snaps, BRANCH, lambda rec: got.append(hold.failed(second, kind, BRANCH, "already used by worktree", NOW + 700, shared=rec)))
     assert got == [False, True], "the SECOND predecessor's first failure is the branch's second: held"
     assert second["handover_hold"]["branch"] == BRANCH
-    assert hold.ready(third, NOW + 10 * 86400, shared=hold.branch_record(snaps, BRANCH)) == (False, "held"), "a third predecessor never opens an heir"
-    assert hold.ready({"branch": "task/another"}, NOW + 10 * 86400, shared=hold.branch_record(snaps, BRANCH)) == (True, ""), "another branch is not held"
+    assert hold.ready(third, NOW + 3600, shared=hold.branch_record(snaps, BRANCH)) == (False, "held"), "a third predecessor never opens an heir"
+    assert hold.ready({"branch": "task/another"}, NOW + 3600, shared=hold.branch_record(snaps, BRANCH)) == (True, ""), "another branch is not held"
     hold.branch_update(snaps, BRANCH, lambda rec: hold.cleared(first, rec))                  # a handover succeeded on the branch
     assert hold.branch_record(snaps, BRANCH) == {}
 
@@ -153,7 +153,7 @@ def test_a_failed_handover_is_written_on_the_branch_and_holds_the_next_predecess
     handover["_handover_warn"]("pred-a", "handover_switch_failed", "x", "already used by worktree", scratch["branch"])
     handover["_handover_warn"]("pred-b", "handover_switch_failed", "x", "already used by worktree", scratch["branch"])
     assert module.recall_goal("pred-b")["handover_hold"]["branch"] == scratch["branch"]
-    assert handover["hold_ready"](module.recall_goal("pred-c"), NOW + 99999)[1] == "held"
+    assert handover["hold_ready"](module.recall_goal("pred-c"), NOW + 3600)[1] == "held"
 
 
 # ------------------------------------------------------------------ 1. a released tree does not come back onto a held branch

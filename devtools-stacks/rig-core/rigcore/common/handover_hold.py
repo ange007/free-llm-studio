@@ -16,8 +16,8 @@ The memory now lives in the predecessor's goal record, as two keys:
     handover_hold   {kind, branch, why, since, n}   set when the last HOLD_AFTER failures are the same kind on the same branch
 
 `ready(row, now)` is the whole decision. A failure is retried once, after RETRY_SECONDS; the same failure twice holds the
-handover until the reason changes: the predecessor's branch is another one, or a handover succeeds (`cleared`). It is
-not a timer: waiting longer fixes nothing that a person or a changed branch does not. A failure that opened no room
+handover until the reason changes: the predecessor's branch is another one, a handover succeeds (`cleared`), the branch is found free
+(`lift`), or BRANCH_HOLD_SECONDS pass (then one more trial; if it fails, the hold is set again from that moment). A failure that opened no room
 (the canvas refused to create the heir) never holds: nothing is lost by trying again, and the delay is the retry.
 
 The same two keys are also kept PER BRANCH (`<snapshots>/handover-branches.json`, `{branch: {handover_fails, handover_hold}}`), because
@@ -31,6 +31,8 @@ import os
 import rigcore.common.filestore as _fs
 
 RETRY_SECONDS = 600.0
+BRANCH_HOLD_SECONDS = 6 * 3600.0  # a hold lapses after this: a hold only a successful hand-over clears is a hold nothing can lift, since the hold prevents exactly that (6 h: the span a paused room keeps its place)
+BRANCH_HELD_NOTICE_AFTER = 3      # the owner is told, once, at the Nth BRANCH_HELD delay in a row on one branch: a holder that never lets go is not a silent retry for ever
 HOLD_AFTER = 2
 FAILS_KEPT = 6
 BRANCH_FILE = "handover-branches.json"
@@ -49,8 +51,7 @@ def ready(row, now, shared=None):
         return False, "parked"                                    # given to the owner (`rigcore.common.parked`): no heir, no clean round
     shared = shared or {}
     for source in (row, shared):
-        hold = source.get("handover_hold")
-        if hold and hold.get("branch") == row.get("branch"):
+        if _hold_live(source.get("handover_hold"), row.get("branch"), now):
             return False, "held"
     newest = 0.0
     if row.get("handover_fails"):
@@ -63,6 +64,31 @@ def ready(row, now, shared=None):
     return True, ""
 
 
+def _hold_live(hold, branch, now):
+    """True when `hold` is a hold on `branch` that has not lapsed (`BRANCH_HOLD_SECONDS` after it was set)."""
+    return bool(hold) and hold.get("branch") == branch and float(hold.get("since") or 0) + BRANCH_HOLD_SECONDS > now
+
+
+def held_streak(rec, branch):
+    """How many BRANCH_HELD delays in a row (newest last) the record has for `branch`: another kind of failure ends the streak."""
+    count = 0
+    for fail in reversed(list((rec or {}).get("handover_fails") or [])):
+        if fail.get("kind") != BRANCH_HELD or fail.get("branch") != branch:
+            break
+        count += 1
+    return count
+
+
+def lift(rec):
+    """The branch has no other holder: its hold and its BRANCH_HELD delays mean nothing now (in place). Failures of other kinds stay, as their own delay."""
+    rec.pop("handover_hold", None)
+    kept = [f for f in (rec.get("handover_fails") or []) if f.get("kind") != BRANCH_HELD]
+    if kept:
+        rec["handover_fails"] = kept
+    else:
+        rec.pop("handover_fails", None)
+
+
 def _note_failure(rec, kind, branch, why, now):
     """One failure into `rec` (a row or a branch record), in place; True when it is the one that sets the hold."""
     fails = list(rec.get("handover_fails") or [])
@@ -71,7 +97,7 @@ def _note_failure(rec, kind, branch, why, now):
     last = rec["handover_fails"][-HOLD_AFTER:]
     same = len(last) == HOLD_AFTER and kind in OPENS_ROOM and all(
         f.get("kind") == kind and f.get("branch") == branch for f in last)
-    if not same or (rec.get("handover_hold") or {}).get("branch") == branch:
+    if not same or _hold_live(rec.get("handover_hold"), branch, now):
         return False
     rec["handover_hold"] = {"kind": kind, "branch": branch, "why": why, "since": now, "n": len(rec["handover_fails"])}
     return True
@@ -85,7 +111,7 @@ def failed(row, kind, branch, why, now, shared=None):
     if shared is None:
         return mine
     theirs = _note_failure(shared, kind, branch, why, now)
-    if (shared.get("handover_hold") or {}).get("branch") == branch and (row.get("handover_hold") or {}).get("branch") != branch:
+    if _hold_live(shared.get("handover_hold"), branch, now) and not _hold_live(row.get("handover_hold"), branch, now):
         row["handover_hold"] = dict(shared["handover_hold"])      # the branch is held: so is this predecessor
         return True
     return mine or theirs
@@ -145,5 +171,5 @@ def branch_update(snap_dir, branch, fn):
     return out[0] if out else None
 
 
-__all__ = ["BRANCH_FILE", "BRANCHES_KEPT", "BRANCH_HELD", "FAILS_KEPT", "HOLD_AFTER", "OPENS_ROOM", "RETRY_SECONDS",
-           "branch_record", "branch_update", "cleared", "failed", "ready"]
+__all__ = ["BRANCH_FILE", "BRANCHES_KEPT", "BRANCH_HELD", "BRANCH_HELD_NOTICE_AFTER", "BRANCH_HOLD_SECONDS", "FAILS_KEPT", "HOLD_AFTER", "OPENS_ROOM", "RETRY_SECONDS",
+           "branch_record", "branch_update", "cleared", "failed", "held_streak", "lift", "ready"]

@@ -1598,7 +1598,10 @@ def restore_tree_script(repo, path, branch, lock=""):
 
     A branch that ANOTHER worktree already holds is refused too (`RIG_TREE:refused:branch <b> is held by another tree, <path>`): the
     `worktree add -f -f` below passes git's own "already used by worktree" check, so a room whose tree had been released for its
-    task's next room was put back on the branch of the room that replaced it - two live rooms on one branch (2026-11-21)."""
+    task's next room was put back on the branch of the room that replaced it - two live rooms on one branch (2026-11-21).
+    "Another" is by identity, not by spelling: a registration is the same tree when the part after `/.worktrees/` (`<id>/<leaf>`) is the same (the panel
+    leaves a room's registration in the canvas spelling, `/workspace/.worktrees/...`, while the restore is asked for CANON_ROOT's), and a holder whose
+    directory is gone (git lists it `prunable`) holds nothing."""
     q = shlex.quote
     body = r'''p=@P@; r=@R@; b=@B@
 if [ -f "$p/.git" ] && @H@ >/dev/null 2>&1; then
@@ -1610,7 +1613,8 @@ if [ -f "$p/.git" ] && @H@ >/dev/null 2>&1; then
   exit 0
 fi
 git -C "$r" rev-parse --verify --quiet "refs/heads/$b" >/dev/null 2>&1 || { echo "RIG_TREE:refused:branch $b is not in $r"; exit 0; }
-other=$(git -C "$r" worktree list --porcelain 2>/dev/null | awk -v want="refs/heads/$b" -v me="$p" '/^worktree /{w=substr($0,10)} /^branch /{if (substr($0,8)==want && w!=me) {print w; exit}}')
+other=$(git -C "$r" worktree list --porcelain 2>/dev/null | awk -v want="refs/heads/$b" -v me="$p" 'function key(s, i) { i=index(s, "/.worktrees/"); return i ? substr(s, i+12) : s } /^worktree /{w=substr($0,10)} /^branch /{if (substr($0,8)==want && key(w)!=key(me)) print w}' \
+  | while IFS= read -r w; do [ -d "$w" ] && { printf '%s\n' "$w"; break; }; done)
 [ -n "$other" ] && { echo "RIG_TREE:refused:branch $b is held by another tree, $other"; exit 0; }
 aside=
 if [ -e "$p" ] || [ -L "$p" ]; then

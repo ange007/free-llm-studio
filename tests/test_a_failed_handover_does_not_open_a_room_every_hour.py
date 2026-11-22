@@ -34,10 +34,11 @@ def test_the_first_failure_waits_ten_minutes_and_the_same_one_twice_holds_until_
     assert hold.ready(row, NOW + 599) == (False, "wait") and hold.ready(row, NOW + 601) == (True, "")
     assert hold.failed(row, "handover_switch_failed", BRANCH, "stayed on openhands/y", NOW + 3600) is True
     assert row["handover_hold"]["branch"] == BRANCH and row["handover_hold"]["n"] == 2
-    assert hold.ready(row, NOW + 10 * 86400) == (False, "held"), "no timer lifts it"
-    assert hold.failed(row, "handover_switch_failed", BRANCH, "again", NOW + 99999) is False, "the hold is set once"
+    assert hold.ready(row, NOW + 3600 + hold.BRANCH_HOLD_SECONDS - 1) == (False, "held"), "only the hold's own lapse (BRANCH_HOLD_SECONDS) lifts it"
+    assert hold.ready(row, NOW + 3600 + hold.BRANCH_HOLD_SECONDS + 1) == (True, "")
+    assert hold.failed(row, "handover_switch_failed", BRANCH, "again", NOW + 7000) is False, "the hold is set once"
     row["branch"] = "task/another-branch"                             # the reason changed
-    assert hold.ready(row, NOW + 10 * 86400) == (True, "")
+    assert hold.ready(row, NOW + 8000) == (True, "")
     hold.cleared(row)
     assert "handover_hold" not in row and "handover_fails" not in row
 

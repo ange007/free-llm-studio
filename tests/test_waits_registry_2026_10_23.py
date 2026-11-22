@@ -281,7 +281,7 @@ ALLOWED = (
     ("rigcore/common/config.py", "U06", "keep", "STREAM_EDIT_SECONDS STREAM_STALE_SECONDS TG_PER_MIN THINK_EDIT_SECONDS TOOL_EDIT_SECONDS"),
     ("rigcore/common/cooloff.py", "D05", "fold", "FIX_FIRST_MAX_H"),
     ("rigcore/common/dispatchnudge.py", "plumbing", "keep", "POST_TIMEOUT_S"),
-    ("rigcore/common/handover_hold.py", "F13", "keep", "RETRY_SECONDS"),
+    ("rigcore/common/handover_hold.py", "F13", "keep", "BRANCH_HOLD_SECONDS RETRY_SECONDS"),
     ("rigcore/common/holds.py", "D12", "keep", "DEFAULT_HOURS MAX_HOURS OPEN_S"),
     ("rigcore/common/measurejob.py", "G10", "keep", "JOB_KEEP_S JOB_MAX_AGE_S"),
     ("rigcore/common/mergetruth.py", "M08", "fold", "NO_TTL_S"),
