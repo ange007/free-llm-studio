@@ -157,7 +157,8 @@ export const handoffMethods = {
     const lines = [
       checks,
       reviewPaths,
-      role === "implementer" ? "Implement the project change only. A separate tester stage runs the project checks, then an independent reviewer inspects the changes. If shell is unavailable, finish your StageResult; never search for remote tools to run local checks. Questions go through the coordinator, not the native question tool." : "",
+      role === "implementer" && stage.optionalWrites ? "This stage writes ONLY what confirms the findings of the stages before it: tests, probe scripts, and the report or plan file the task asks for. It never changes the project's production code. If nothing needs writing, report pass with empty changedPaths." : "",
+      role === "implementer" && !stage.optionalWrites ? "Implement the project change only. A separate tester stage runs the project checks, then an independent reviewer inspects the changes. If shell is unavailable, finish your StageResult; never search for remote tools to run local checks. Questions go through the coordinator, not the native question tool." : "",
       ...this._verificationLines(run, stage, role, isWrite),
       `FL MANAGED STAGE - ${mode} mode. Do not use tools other than the ones enabled for you.`,
       this._skillsFor(role).length

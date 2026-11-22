@@ -1214,11 +1214,14 @@ function parseField(field, text, optionLabels = []) {
   return undefined;
 }
 
-// kind and writes must agree: change needs writes, research/review/plan are read-only, debug may be either.
+// The task kind a label or a free text names (research/review/plan/debug/change), or undefined.
+export const kindOfText = (text) => parseField("kind", text);
+
+// kind and writes: a change needs writes (that is the only contradiction). research, review and plan may write what they
+// need (a test that confirms a finding, a probe script, the report or plan file), debug may be either.
 export function classificationConflict(values) {
   const { kind, writes } = values ?? {};
   if (kind === "change" && writes === false) return `task kind "change" contradicts "change files: no"`;
-  if ((kind === "research" || kind === "review" || kind === "plan") && writes === true) return `task kind "${kind}" is read-only but "change files: yes" was given`;
   return null;
 }
 

@@ -69,7 +69,7 @@ export const gateMethods = {
           problems.push("diff evidence unavailable - result marked unverified, mandatory gate not met");
           return { ok: false, problems, revisable: false };
         }
-        if (claimed.length === 0 && diff.length === 0) {
+        if (claimed.length === 0 && diff.length === 0 && !stage.optionalWrites) {
           problems.push("no changes reported and no diff found - nothing verified");
           return { ok: false, problems, revisable: false };
         }
@@ -91,7 +91,7 @@ export const gateMethods = {
         const scope = run.stages.flatMap((entry) =>
           entry.role === "planner" && entry.status === "passed" && Array.isArray(entry.result?.scope)
             ? entry.result.scope.filter((s) => typeof s === "string" && s.length > 0) : []);
-        if (scope.length && files.size > 0) {
+        if (scope.length && files.size > 0 && !stage.optionalWrites) {
           const inScope = (path) => scope.some((s) =>
             path === s || path.startsWith(s.endsWith("/") ? s : s + "/"));
           const out = [...files].filter((path) => path && !inScope(path));

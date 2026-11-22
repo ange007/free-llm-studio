@@ -191,7 +191,7 @@ try {
     assert.equal(first.metadata.state, "awaiting_answer", first.output);
     assert.equal(m.calls.length, 1);
     assert.match(first.output, /contradicts/);
-    assert.deepEqual(first.metadata.questions.map((q) => q.header).sort(), ["Change files", "Task kind"]);
+    assert.deepEqual(first.metadata.questions.map((q) => q.header), ["Task kind"], "the writes answer sticks; only the kind is asked again");
   }
   {
     // the door refuses the classification with a 400: reported as a conflict and re-asked, not "assessment unavailable"
@@ -246,7 +246,8 @@ try {
     const labels = (...l) => qs.map((q, i) => ({ question: q.question, answer: [l[i]] }));
     assert.match(readClassificationAnswers(qs, labels("change", "No", "light")).conflict, /contradicts/, "label path: change + No conflicts");
     assert.equal(readClassificationAnswers(qs, labels("change", "No", "light")).classification, null);
-    assert.match(readClassificationAnswers(qs, labels("research", "Yes", "light")).conflict, /read-only/);
+    assert.equal(readClassificationAnswers(qs, labels("research", "Yes", "light")).conflict, null, "research that may write is not a conflict");
+    assert.equal(readClassificationAnswers(qs, labels("research", "Yes", "light")).classification?.writes, true);
     assert.equal(readClassificationAnswers(qs, labels("change", "Yes", "light")).classification?.writes, true, "label path");
     assert.equal(readPlain("change, read only, light").values.writes, undefined, "mixed words in one message: writes is not guessed");
     assert.equal(readPlain("research or review").values.kind, undefined, "two kinds named: not unambiguous");

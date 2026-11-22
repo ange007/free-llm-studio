@@ -2,7 +2,7 @@
 // Question and answer rounds: recording answers, round markers, routing planner/stage questions to the user, reading the native question tool result.
 // Moved out of runner.js unchanged: the methods are installed on RunManager.prototype (see the end of runner.js), so `this` is the RunManager.
 
-import { ERR, QUESTION_LIMITS, classificationConflict, normalizeQuestion, questionField, readClassificationAnswers } from "./contracts.js";
+import { ERR, QUESTION_LIMITS, classificationConflict, kindOfText, normalizeQuestion, questionField, readClassificationAnswers } from "./contracts.js";
 import { PLANNING_ROLES, WRITE_ROLES } from "./roles.js";
 
 // Questions: how a free-text answer and a no-option assumption are recorded and bounded.
@@ -29,6 +29,42 @@ function sameQuestion(a, b) {
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
   return short.length >= 20 && long.startsWith(short);
 }
+// Which question of a question tool call answers each open question (indexes into the call's questions), or null. The tool
+// returns no question id, so the coordinator's own wording decides first (equal, or a long prefix); a coordinator that
+// translated or paraphrased the text is then matched by header, by the set of option labels and, for the classification
+// questions, by the field they ask for (the field words are English and Ukrainian). The fallbacks only apply when the call
+// asks exactly the open questions; nothing is matched twice.
+function matchAsked(open, rawAsked, classification) {
+  const asked = rawAsked.map((q) => ({ text: String(q?.question ?? "").replace(ROUND_MARKER, "").trim(), header: String(q?.header ?? "").trim().toLowerCase(), labels: labelSet(q) }));
+  const found = open.map(() => -1);
+  const taken = new Set();
+  const pass = (test) => open.forEach((question, i) => {
+    if (found[i] >= 0) return;
+    const at = asked.findIndex((entry, j) => !taken.has(j) && test(question, entry));
+    if (at >= 0) { found[i] = at; taken.add(at); }
+  });
+  pass((question, entry) => sameQuestion(entry.text, question.question));
+  if (found.some((i) => i < 0) && asked.length === open.length) {
+    pass((question, entry) => entry.header && entry.header === String(question.header ?? "").trim().toLowerCase());
+    pass((question, entry) => entry.labels && entry.labels === labelSet(question));
+    if (classification) pass((question, entry) => { const field = questionField(question); return field !== null && field === questionField({ header: entry.header, question: entry.text }); });
+  }
+  return found.every((i) => i >= 0) ? found : null;
+}
+const labelOf = (o) => String(typeof o === "string" ? o : o?.label ?? "").replace(RECOMMENDED_SUFFIX, "").trim();
+const labelSet = (q) => {
+  const labels = (Array.isArray(q?.options) ? q.options : []).map((o) => labelOf(o).toLowerCase()).filter(Boolean);
+  return labels.length ? [...labels].sort().join("|") : "";
+};
+// A returned answer label in the coordinator's wording -> the label of the open question (same position), when it is not one already.
+function openLabel(question, rawQuestion, label) {
+  const mine = (question.options ?? []).map((o) => o.label);
+  if (mine.some((l) => l.toLowerCase() === label.toLowerCase())) return label;
+  const theirs = (Array.isArray(rawQuestion?.options) ? rawQuestion.options : []).map(labelOf);
+  const at = theirs.findIndex((l) => l.toLowerCase() === label.toLowerCase());
+  return at >= 0 && theirs.length === mine.length ? mine[at] : label;
+}
+
 // Best-effort parse of the question tool's output text: User has answered your questions: "<q>"="<a1>, <a2>", "<q2>"="...".
 function parseQuestionOutput(text, asked) {
   if (!asked.length || !text) return null;
@@ -65,6 +101,25 @@ export function readQuestionToolPart(part) {
   return answers ? { asked, answers } : null;
 }
 
+
+// The kind question again, for a kept "change files: no" answer (the only answer a kind can contradict: a change needs files
+// to change): only the read-only kinds, a compatible recommended kind (the assessment's own when it fits, else research) and
+// one short sentence saying why it is asked again. With "change files: yes" every kind fits and the question is unchanged.
+const READ_ONLY_KINDS = Object.freeze(["research", "review", "plan", "debug"]);
+const KIND_HINT = Object.freeze({ research: "read and report, no edits", review: "review existing work, no edits", plan: "plan only, no edits", debug: "find the cause of a problem" });
+const KIND_WHY = "Asked again: you said the task must not change files, so only kinds that do not change files are offered.";
+export function compatibleKindQuestion(original, writes) {
+  if (writes !== false) return original;
+  let options = (original.options ?? []).filter((option) => READ_ONLY_KINDS.includes(kindOfText(option.label)));
+  if (!options.length) options = READ_ONLY_KINDS.map((kind) => ({ label: kind, description: KIND_HINT[kind] }));
+  const preferred = options.find((option) => kindOfText(option.label) === "research");
+  const recommended = options.find((option) => option.label === original.recommended)?.label ?? preferred?.label ?? options[0].label;
+  const base = String(original.question).slice(0, Math.max(40, QUESTION_LIMITS.maxQuestionChars - KIND_WHY.length - 1));
+  return { ...original, question: `${base} ${KIND_WHY}`, options, recommended };
+}
+// Every text the kind question of a run can have shown (original, narrowed): to find its old answers.
+const kindQuestionTexts = (original) => [original.question, compatibleKindQuestion(original, false).question];
+
 export const questionMethods = {
   _questionMode() {
     return this.config?.questions?.mode === "recommended" ? "recommended" : "ask";
@@ -89,19 +144,42 @@ export const questionMethods = {
     run.roundOpenedAt = Date.now();
   },
 
-  // Re-asks the kind/writes (or other classification) questions: reopens them, drops their earlier answers, says why.
+  // The question as it must be asked now: a kind question is narrowed to the kinds that fit the user's "change files" answer.
+  _kindFit(run, question) {
+    const writes = run.classificationPartial?.writes;
+    return questionField(question) === "kind" && typeof writes === "boolean" ? compatibleKindQuestion(question, writes) : question;
+  },
+
+  _pushClassificationQuestion(run, question) {
+    (run.questions ??= []).push({ ...question, id: `q${(run.questionSeq = (run.questionSeq ?? 0) + 1)}`, round: run.questionRounds ?? 1 });
+  },
+
+  // A kind question that stays open while the writes answer is known: narrow it (the user must not be offered a kind that
+  // contradicts what they already said).
+  _narrowOpenKind(run) {
+    if (run.classificationPartial?.writes !== false) return;
+    const original = (run.classificationQuestions ?? []).find((question) => questionField(question) === "kind");
+    if (!original) return;
+    const texts = new Set(kindQuestionTexts(original));
+    if (!(run.questions ?? []).some((question) => question.source === "assessment" && texts.has(question.question))) return;
+    const narrowed = compatibleKindQuestion(original, run.classificationPartial.writes);
+    // In place: the questions keep their order (kind, writes, difficulty).
+    run.questions = run.questions.map((question) => (question.source === "assessment" && texts.has(question.question)
+      ? { ...narrowed, id: `q${(run.questionSeq = (run.questionSeq ?? 0) + 1)}`, round: run.questionRounds ?? 1 } : question));
+  },
+
+  // Re-asks the given classification questions: reopens them, drops their earlier answers, says why. A kind question comes
+  // back narrowed to the kinds that fit a known "change files" answer (which is only dropped when `fields` has writes).
   _reaskClassification(run, fields, why) {
     run.classificationReasks = (run.classificationReasks ?? 0) + 1;
     const partial = { ...(run.classificationPartial ?? {}) };
     for (const field of fields) delete partial[field];
     run.classificationPartial = partial;
-    const reopen = (run.classificationQuestions ?? []).filter((question) => fields.includes(questionField(question)));
-    const open = new Set((run.questions ?? []).map((question) => question.question));
-    run.answers = (run.answers ?? []).filter((entry) => !(entry.askedBy === "assessment" && reopen.some((question) => question.question === entry.question)));
-    for (const question of reopen) {
-      if (open.has(question.question)) continue;
-      (run.questions ??= []).push({ ...question, id: `q${(run.questionSeq = (run.questionSeq ?? 0) + 1)}`, round: run.questionRounds ?? 1 });
-    }
+    const originals = (run.classificationQuestions ?? []).filter((question) => fields.includes(questionField(question)));
+    const dropTexts = new Set(originals.flatMap((question) => (questionField(question) === "kind" ? kindQuestionTexts(question) : [question.question])));
+    run.answers = (run.answers ?? []).filter((entry) => !(entry.askedBy === "assessment" && dropTexts.has(entry.question)));
+    run.questions = (run.questions ?? []).filter((question) => !(question.source === "assessment" && dropTexts.has(question.question)));
+    for (const question of originals) this._pushClassificationQuestion(run, this._kindFit(run, question));
     run.awaitingClassification = true;
     if (run.classificationReasks > 3) {
       run.state = "blocked";
@@ -128,10 +206,11 @@ export const questionMethods = {
     for (const entry of answered) {
       const field = questionField(entry.question);
       if (!field) keep.push(entry);
-      else if (read.values[field] !== undefined && !(conflict && (field === "kind" || field === "writes"))) keep.push(entry);
+      else if (read.values[field] !== undefined && !(conflict && field === "kind")) keep.push(entry);
       else stillOpen.push(field);
     }
-    if (conflict) { delete partial.kind; delete partial.writes; }
+    // The user's own "change files" answer is their intent and sticks; only the kind is asked again (narrowed to fit).
+    if (conflict) delete partial.kind;
     run.classificationPartial = partial;
     return { keep, stillOpen, conflict };
   },
@@ -250,11 +329,12 @@ export const questionMethods = {
     if (run.awaitingClassification && answered.length) {
       const round = this._readClassificationRound(run, answered);
       if (round.conflict) {
-        const again = this._reaskClassification(run, ["kind", "writes"], round.conflict);
+        const again = this._reaskClassification(run, ["kind"], round.conflict);
         if (run.state === "blocked") return again.report;
         reopened = true;
         classificationNote = `the classification is not settled: ${round.conflict}`;
       } else if (round.stillOpen.length) {
+        this._narrowOpenKind(run);
         classificationNote = `could not read ${round.stillOpen.join(", ")} from your answer (nothing is guessed); answer ${round.stillOpen.length === 1 ? "that question" : "those questions"} again`;
         run.classificationReasks = (run.classificationReasks ?? 0) + 1;
         if (run.classificationReasks > 3) {
@@ -324,9 +404,9 @@ export const questionMethods = {
       .map(({ part }) => part)
       .reverse();
     for (const part of parts) {
-      const asked = Array.isArray(part.state?.input?.questions) ? part.state.input.questions.map((q) => String(q?.question ?? "").replace(ROUND_MARKER, "").trim()) : [];
-      const indexes = open.map((question) => asked.findIndex((text) => sameQuestion(text, question.question)));
-      if (!open.length || indexes.some((index) => index < 0)) continue;
+      const rawAsked = Array.isArray(part.state?.input?.questions) ? part.state.input.questions : [];
+      const indexes = open.length ? matchAsked(open, rawAsked, run.awaitingClassification === true) : null;
+      if (!indexes) continue;
       const status = part.state?.status;
       if (status === "error") return fail("the question was dismissed or rejected, so no answer was recorded; the user can answer by typing a plain message");
       if (status !== "completed") return fail("the question has not been answered yet");
@@ -334,7 +414,7 @@ export const questionMethods = {
       if (!read) return fail("the question tool result could not be read; the user can answer by typing a plain message");
       const answered = [];
       open.forEach((question, i) => {
-        const answer = (read.answers[indexes[i]] ?? []).map((a) => String(a).replace(RECOMMENDED_SUFFIX, "").trim().slice(0, 500)).filter(Boolean).slice(0, 6);
+        const answer = (read.answers[indexes[i]] ?? []).map((a) => openLabel(question, rawAsked[indexes[i]], String(a).replace(RECOMMENDED_SUFFIX, "").trim().slice(0, 500))).filter(Boolean).slice(0, 6);
         if (answer.length) answered.push({ question, answer });
       });
       if (!answered.length) return fail("the question tool returned no answers; the user can answer by typing a plain message");

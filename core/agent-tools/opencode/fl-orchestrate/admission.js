@@ -14,6 +14,13 @@ export const CAP_FLOOR = Object.freeze({ contextTokens: 8192, outputTokens: 2048
 const TEXT_ONLY_ROLES = new Set(["reporter"]);
 export const capFloorFor = (stage) => ({ ...CAP_FLOOR, toolCall: !TEXT_ONLY_ROLES.has(stage?.role) });
 
+const PROBE_WRITE_KINDS = new Set(["research", "review", "plan"]);
+const PROBE_WRITE_PURPOSE = Object.freeze({
+  research: "Write only what confirms the research findings: tests or probe scripts that check the hypotheses, and the report file the task asks for. Do not change the project's production code. Writing nothing is fine when nothing needs confirming",
+  review: "Write only what confirms the review findings: tests or probe scripts that show a defect, and the review report file when the task asks for one. Do not change the project's production code. Writing nothing is fine when nothing needs confirming",
+  plan: "Write the plan file the task asks for and nothing else; do not change the project's production code. Writing nothing is fine when the plan was asked for in the answer only",
+});
+
 export const admissionMethods = {
   // -------------------------------------------------------------------------
   // Settings saved while this manager lives. Only what makes paid use STRICTER takes effect for the running manager,
@@ -44,7 +51,30 @@ export const admissionMethods = {
     try { this.applyRestrictive(this.liveSettings()); } catch { /* an unreadable profile changes nothing */ }
   },
 
-  _completeWritePlan(run, docCheck) {
+  // A research, review or plan task the user said may change files (task.writes true, write mode) but whose plan has only
+  // read-only stages gets one implementer stage after them. It writes only what confirms the findings: tests, probe
+  // scripts, the report (research, review) or the plan file; it may also write nothing (optionalWrites). The read-only
+  // stages stay read-only; the tester and the reviewer are added for it below like for any writing stage.
+  _withProbeWriter(run, docCheck) {
+    const kind = run.taskInfo?.kind;
+    if (run.mode !== "write" || run.taskInfo?.writes !== true || !PROBE_WRITE_KINDS.has(kind)) return docCheck;
+    if (docCheck.stages.some((stage) => WRITE_ROLES.has(stage.role))) return docCheck;
+    const used = new Set(docCheck.stages.map((stage) => stage.id));
+    let id = "fl-write-1";
+    for (let n = 2; used.has(id); n++) id = `fl-write-${n}`;
+    const wanted = new Set(docCheck.stages.flatMap((stage) => stage.depends_on ?? []));
+    const leaves = docCheck.order.filter((sid) => !wanted.has(sid));
+    const purpose = PROBE_WRITE_PURPOSE[kind];
+    const writer = {
+      id, role: "implementer", depends_on: leaves, recommended_lane: "code", model_tier: "free", required_capabilities: [],
+      purpose, validation: "every file written is a test, a probe script or the requested report/plan file, and says what it confirms",
+      escalation_conditions: [], autoAdded: true, optionalWrites: true,
+    };
+    return { ...docCheck, stages: [...docCheck.stages.map((stage) => ({ ...stage })), writer], order: [...docCheck.order, id] };
+  },
+
+  _completeWritePlan(run, planned) {
+    const docCheck = this._withProbeWriter(run, planned);
     const writes = docCheck.stages.filter((stage) => WRITE_ROLES.has(stage.role));
     if (run.mode !== "write" || !writes.length) return docCheck;
 

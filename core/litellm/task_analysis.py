@@ -234,11 +234,11 @@ PROJECT_LIST_MAX = 8
 
 def classification_conflict(kind, writes):
     """The sentence that says why a (kind, writes) pair contradicts itself, or None. A change that
-    writes nothing and a read-only kind that writes are not answers the engine may pick between."""
+    writes nothing is not an answer the engine may pick between. research, review and plan may
+    write (a test that confirms a finding, a probe script, the report or the plan file), so
+    `writes=true` with them is valid; the caller decides what the extra writing stage does."""
     if kind == "change" and not writes:
         return "kind `change` with writes=false: a change brief writes files"
-    if kind in ("research", "review", "plan") and writes:
-        return "kind `%s` with writes=true: that kind only reads" % kind
     return None
 
 

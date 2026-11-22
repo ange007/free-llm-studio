@@ -145,8 +145,7 @@ bad = [("refused", Fake(raise_="refused")), ("timeout", Fake(raise_="timeout")),
        ("a string for writes", Fake(dict(verdict("research", False), writes="false"))),
        ("a missing key", Fake({"kind": "research", "writes": False})),
        ("an unknown kind", Fake(verdict("coding", False))),
-       ("a contradiction (change that writes nothing)", Fake(verdict("change", False))),
-       ("a contradiction (research that writes)", Fake(verdict("research", True)))]
+       ("a contradiction (change that writes nothing)", Fake(verdict("change", False)))]
 for name, fk in bad:
     d = run("щось", fk)
     ok = len(blocking(d)) == 3 and roles(d) == ["researcher"] and d["task"]["needs_input"] is True
@@ -163,8 +162,14 @@ check("no classifier call", f.calls == 0)
 check("used as it stands, classified by the user", (d["task"]["kind"], d["task"]["writes"], d["task"]["classified_by"]) == ("change", True, "user"))
 check("heavy planner chain", roles(d) == ["planner", "implementer", "tester", "reviewer"] and set(diffs(d).values()) == {"heavy"}, diffs(d))
 check("llm_used false, no classifier named", d["metadata"]["llm_used"] is False and d["metadata"]["classifier_lane"] is None)
+for kind in ("research", "review", "plan"):
+    d = run("щось", Fake(), context={"classification": {"kind": kind, "writes": True, "difficulty": "light"}})
+    check("%s that may write is valid, decided by the user, one read-only stage" % kind,
+          (d["task"]["kind"], d["task"]["writes"], d["task"]["classified_by"], d["task"]["needs_input"]) == (kind, True, "user", False) and len(roles(d)) == 1, roles(d))
+d = run("щось", Fake(verdict("research", True)))
+check("a classifier that says research with writes true is a decision", (d["task"]["kind"], d["task"]["writes"], d["task"]["needs_input"]) == ("research", True, False))
 for bad_cls in ({"kind": "change", "writes": "yes", "difficulty": "light"}, {"kind": "x", "writes": True, "difficulty": "light"},
-                {"kind": "research", "writes": True, "difficulty": "light"}, {"kind": "change", "writes": False, "difficulty": "light"},
+                {"kind": "change", "writes": False, "difficulty": "light"},
                 {"kind": "change", "writes": True}, "change"):
     try:
         run("щось", Fake(), context={"classification": bad_cls})

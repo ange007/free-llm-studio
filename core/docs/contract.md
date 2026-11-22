@@ -121,8 +121,9 @@ strictly (exactly these keys, any other key or type is a failure, never repaired
  "reason": "<short>", "questions": ["<what would change the answer>", ...]}   // questions optional, at most 3
 ```
 
-A pair that contradicts itself (`change` with `writes: false`; `research`, `review` or `plan` with `writes: true`) is
-treated as no decision. **Stages** come from five fixed templates; every stage's `difficulty` is the model's, except
+A pair that contradicts itself (`change` with `writes: false`) is treated as no decision. `research`, `review` and
+`plan` with `writes: true` are valid (a test that confirms a finding, a probe script, the report or plan file): the
+stages stay the read-only template and the caller adds the writing stage. **Stages** come from five fixed templates; every stage's `difficulty` is the model's, except
 planner, reviewer and debugger (never `light`: light becomes `normal`) and every stage is `heavy` when the facts say
 more than 10 files:
 
