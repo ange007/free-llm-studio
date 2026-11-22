@@ -468,6 +468,7 @@
  "lanes.ladder_split": "The task's ladder: the code level and the strong review level were rejected. The task will be split into stages (s0 «make the check» and steps), no new room will open for it: {why}.",
  "handover.heir_lane_held": "Lane {lane} was not taken: the run's budget holds the paid lane ({held}). The room stayed on its starting lane.",
  "handover.heir_no_key": "The heir has no gateway key of its own yet (the panel did not mint one: {why}). This room stays as it is; the handover is tried again on a later pass.",
+ "handover.branch_held": "The handover is not happening: branch `{branch}` is held by the tree of another room ({holder}), on {streak} checks in a row. This room goes on working; if the holder is dead, release its tree.",
  "lanes.escalation_held": "lane {lane} not taken: the run's budget holds the paid lane ({held})",
  "merge.review_ok_stale": "the review approval is not valid on this head (rounds: {rounds}, nobody asked for changes) - a new review is needed",
  "merge.review_changes": "the review asked for changes (rounds: {rounds}) and gave no approval",

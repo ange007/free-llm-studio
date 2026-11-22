@@ -223,10 +223,10 @@ def test_a_spent_budget_is_not_called_a_round_already_sent(monkeypatch):
     room = base._red(check_fix_rounds=2, rounds_split=1)
     base._dispatcher(monkeypatch, [room], said)
     assert elig.same_task_cooloff("q", TASK, H + 1.0, {}) == ""
-    assert said and not any("вже відправлено" in line for line in said), said
-    assert any("вичерпан" in line for line in said), said
+    assert said and not any("was already sent" in line for line in said), said
+    assert any("budget is spent" in line for line in said), said
     said.clear()
     out = base._red()
     out["red_gate_told"] = redgatedue.red_gate_key(out)
     base._dispatcher(monkeypatch, [out], said)
-    assert elig.same_task_cooloff("q", TASK, H + 1.0, {}) == "" and any("вже відправлено" in line for line in said)
+    assert elig.same_task_cooloff("q", TASK, H + 1.0, {}) == "" and any("was already sent" in line for line in said)

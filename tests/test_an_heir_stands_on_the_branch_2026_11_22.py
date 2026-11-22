@@ -77,9 +77,9 @@ def test_an_heir_whose_branch_is_held_by_its_predecessor_gets_the_branch(tmp_pat
 def test_a_branch_held_by_a_second_live_room_means_no_heir_and_one_line_naming_the_holder(tmp_path, monkeypatch, capsys):
     module, scratch, other, started, results = _drive(tmp_path, monkeypatch, ["predecessor-a03a0ba6"])
     assert results == [None] and started == [], "no heir is created"
-    said = [line for line in capsys.readouterr().out.splitlines() if "тримає дерево іншої кімнати" in line]
+    said = [line for line in capsys.readouterr().out.splitlines() if "is held by the tree of another room" in line]
     assert len(said) == 1 and scratch["branch"] in said[0] and _p(other) in said[0], said
-    assert "наступницю не створюю" in said[0]
+    assert "the heir is not made" in said[0]
     # nothing was stopped or touched: the holder's tree and the branch stand as they were
     assert _p(other) in _git(scratch["project_root"], "worktree", "list", "--porcelain")
     # the failure is on the BRANCH: a delay, never a hold (nothing is burned, nothing to wait out for good)
@@ -96,7 +96,7 @@ def test_two_predecessors_on_one_branch_create_no_heir_in_hours_of_passes(tmp_pa
 
 def test_the_branch_is_asked_again_after_the_retry_delay_not_every_pass(tmp_path, monkeypatch, capsys):
     module, scratch, other, started, results = _drive(tmp_path, monkeypatch, ["pred-a03a0ba6", "pred-c14f7ea6"], passes=1)
-    first = capsys.readouterr().out.count("тримає дерево іншої кімнати")
+    first = capsys.readouterr().out.count("is held by the tree of another room")
     assert first == 1, "the second predecessor is held by the first one's record on the branch, it does not ask git again"
     row = module.recall_goal("pred-c14f7ea6")
     ready = _handover(module)["hold_ready"]
@@ -209,4 +209,4 @@ def test_the_refusal_is_said_in_the_journal_and_the_room_is_not_resumed(repo, tm
         conftest.bash_argv(body["command"]), capture_output=True, text=True, timeout=60).stdout})
     ok, why = G.ensure_task_tree("/x/.worktrees/old/proj", ["proj"], "task/x")
     assert ok is False and "held by another tree" in why
-    assert [l for l in capsys.readouterr().out.splitlines() if "тримає інше дерево" in l and "task/x" in l]
+    assert [l for l in capsys.readouterr().out.splitlines() if "is held by another tree" in l and "task/x" in l]

@@ -313,7 +313,7 @@ def sweep_red_gate_places(now=None):
             if _redgatedue.stamp_wait(probe, counts, now):
                 _records.update_goal(cid, lambda fresh, counts=counts: (_redgatedue.stamp_wait(fresh, counts, now), fresh)[1], light=True)
             if first:
-                _common.log("fixes:", "%s: червоний гейт - для раунду правок звільнилось місце, раунд іде зараз" % cid[:8])
+                _common.log("fixes:", "%s: red gate - a place freed up for the fix round, the round goes now" % cid[:8])
             place = float(_redgatedue.wait_of(probe).get("place") or 0)
             if counts and place and now - place < _redgatedue.RED_GATE_KEEP_S:
                 send.append(cid)

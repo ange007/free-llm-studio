@@ -208,7 +208,7 @@ def test_the_dispatcher_holds_a_red_task_while_its_round_waits_and_says_so(monke
     said = []
     _dispatcher(monkeypatch, [_waited(time.time())], said)
     assert elig.same_task_cooloff("q", TASK, 4.4, {}) == cooloff.FIX_WAITS_PLACE
-    assert len(said) == 1 and "чекає на місце" in said[0] and "4.4 год" in said[0] and "нову кімнату не відкриваю" in said[0]
+    assert len(said) == 1 and "has waited for a place" in said[0] and "4.4 h" in said[0] and "no new room is opened" in said[0]
 
 
 def test_the_dispatcher_lets_go_three_hours_after_the_place_and_says_so(monkeypatch):
@@ -217,7 +217,7 @@ def test_the_dispatcher_lets_go_three_hours_after_the_place_and_says_so(monkeypa
     assert elig.same_task_cooloff("q", TASK, 9.0, {}) == cooloff.FIX_FIRST and not said
     _dispatcher(monkeypatch, [_waited(now, place=now - (H + 0.2) * 3600)], said)
     assert elig.same_task_cooloff("q", TASK, 9.0, {}) == ""
-    assert len(said) == 1 and "мав вільне місце" in said[0] and "незлит" in said[0]
+    assert len(said) == 1 and "had a free place" in said[0] and "unmerged" in said[0]
 
 
 def test_a_hung_canvas_does_not_stall_the_tick(monkeypatch):

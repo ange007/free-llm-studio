@@ -1699,7 +1699,7 @@ def ensure_task_tree(home, projects, branch, lock=""):
         _common.log("дерево:", "%s стояло на відчепленій голові - знову на гілці %s" % (checkout, branch))
     if said.startswith("refused:"):
         if "is held by another tree" in said:
-            _common.log("дерево:", "%s: гілку %s тримає інше дерево - друге місце на гілці не відкриваю, кімната не відновлена (%s)"
+            _common.log("tree:", "%s: branch %s is held by another tree - no second place on the branch is opened, the room is not restored (%s)"
                         % (checkout, branch, said[len("refused:"):].strip()[:160]))
         return False, "дерево %s: %s" % (checkout, said[len("refused:"):].strip()[:200])
     return True, ""

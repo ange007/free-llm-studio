@@ -486,7 +486,7 @@ def _fast_passes():
     _guard("правки:", 120, _sweeps.maybe_sweep_stale_changes_verdicts, say="розгортка не пройшла: %s")
     # A red gate's round that waits for a place gets the first one: asked every few minutes while one is due, not hourly (the dispatcher, nudged when a
     # room ends, took every lane that freed before the hourly sweep came - 2026-11-21).
-    _guard("правки:", 120, _sweeps.maybe_sweep_red_gate_places, say="місця для раундів червоних гейтів не прочитались: %s")
+    _guard("fixes:", 120, _sweeps.maybe_sweep_red_gate_places, say="the red gates' round places were not read: %s")
     # A change in a main tree that nobody can be named for, days old: said once, patch saved, nothing deleted.
     _guard("dirt:", 120, _sweeps.maybe_sweep_unknown_dirt, say="розгортка не пройшла: %s")
     # rig-bridge-2026-09-29-a-fix-that-failed-once-goes-to-a-smarter-model (second half): a room

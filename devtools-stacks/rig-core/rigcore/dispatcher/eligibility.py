@@ -104,21 +104,21 @@ def same_task_cooloff(project, task, ago_h, row, judged=None, state=None):
                                  fix_startable=startable, moved=attempt_moved(rows, project, task, cleared), round_due=due, place_h=place_h,
                                  poll_stale=stale)
     if held == _cooloff.FIX_WAITS_PLACE and ago_h >= _cooloff.FIX_FIRST_MAX_H:
-        _explain.say_line("  %s/%s: раунд правок червоного гейта чекає на місце вже %.1f год (вільного місця для нього ще не було) - "
-                          "нову кімнату не відкриваю, роботу не кидаю" % (project, task, ago_h))
+        _explain.say_line("  %s/%s: the red gate's fix round has waited for a place for %.1f h (no free place for it yet) - "
+                          "no new room is opened, the work is not dropped" % (project, task, ago_h))
     elif due and place_h is not None and not held:
-        _explain.say_line("  %s/%s: раунд правок червоного гейта мав вільне місце %.1f год тому і не пішов - запобіжник знято, "
-                          "нова кімната продовжить незлиту гілку" % (project, task, place_h))
+        _explain.say_line("  %s/%s: the red gate's fix round had a free place %.1f h ago and did not go - the hold is lifted, "
+                          "a new room continues the unmerged branch" % (project, task, place_h))
     elif red and startable and not held and ago_h >= _cooloff.FIX_FIRST_MAX_H:
         if due:                                                    # a round owed whose place poll is stale: the old net, nothing was sent
-            _explain.say_line("  %s/%s: опитування місць для раунду правок червоного гейта не підтверджується - запобіжник від відправлення %.1f год знято, "
-                              "нова кімната може йти" % (project, task, ago_h))
+            _explain.say_line("  %s/%s: the place poll for the red gate's fix round is not confirmed - the hold counted from the dispatch is lifted after %.1f h, "
+                              "a new room may go" % (project, task, ago_h))
         elif room.get("red_gate_told") == _redgatedue.red_gate_key(room):
-            _explain.say_line("  %s/%s: раунд правок червоного гейта вже відправлено, а гейт за %.1f год не позеленів - запобіжник знято, нова кімната може йти"
+            _explain.say_line("  %s/%s: the red gate's fix round was already sent and the gate did not turn green in %.1f h - the hold is lifted, a new room may go"
                               % (project, task, ago_h))
         else:                                                      # no round is owed and none was sent for this state: its budget is spent (or nothing is red any more)
-            _explain.say_line("  %s/%s: бюджет раундів правок червоного гейта вичерпано (раунд більше не буде) - запобіжника немає, далі за драбиною, "
-                              "нова кімната може йти" % (project, task))
+            _explain.say_line("  %s/%s: the red gate's fix-round budget is spent (no further round) - no hold, on down the ladder, "
+                              "a new room may go" % (project, task))
     return held
 
 

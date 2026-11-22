@@ -495,14 +495,14 @@ def release_heir_tree(heir_home, projects):
                                     {"command": "%s; git -C %s worktree remove --force %s >/dev/null 2>&1; %s"
                                                 % (_git.unlock_tree_script(repo, path).strip(), shlex.quote(repo), shlex.quote(path), _git.safe_prune_command(repo)), "timeout": 120})
                 except Exception as e:                           # noqa: BLE001
-                    _common.log("передача:", "дерево наступниці не відпустилось: %s" % str(e)[:80])
+                    _common.log("handover:", "the heir's tree was not released: %s" % str(e)[:80])
                 now_listed = _registered_heir_paths(repo, key)
                 if now_listed is not None and path not in now_listed:
                     break                                        # gone from git's own registry: the next spelling is not needed
         left = _registered_heir_paths(_records.project_on_host(project), key)
         if left is None or left:
             ok = False
-            _common.log("передача:", "дерево наступниці лишилось зареєстрованим: %s (%s)" % (project, ", ".join(left or [heir_home])))
+            _common.log("handover:", "the heir's tree is still registered: %s (%s)" % (project, ", ".join(left or [heir_home])))
     return ok
 
 
@@ -661,7 +661,7 @@ def _held_by_another_room(cid, row, projects, branch):
             _HELD_LOCAL.pop(branch, None)
         return False
     holder = _room_standing_in(path)
-    _common.log("передача:", "%s: гілку %s тримає дерево іншої кімнати %s (%s) - наступницю не створюю, нехай тримачка працює далі"
+    _common.log("handover:", "%s: branch %s is held by the tree of another room %s (%s) - the heir is not made, the holder goes on"
                 % (str(cid)[:8], branch, str(holder)[:8] or "?", path))
     streak = _hold.branch_update(_config.SNAP_DIR, branch, lambda shared: (_hold.failed(
         {}, _hold.BRANCH_HELD, branch, "held by %s at %s" % (str(holder)[:8] or "?", path), time.time(), shared=shared),
@@ -673,8 +673,7 @@ def _held_by_another_room(cid, row, projects, branch):
         _HELD_LOCAL.pop(branch, None)
     if streak == _hold.BRANCH_HELD_NOTICE_AFTER:                 # said once: the streak passes this number once, and `_handover_warn` keeps it to one per predecessor
         _handover_warn(cid, _hold.BRANCH_HELD,
-                       "Передача справ не відбувається: гілку `%s` тримає дерево іншої кімнати (%s), і так вже %d перевірки поспіль. "
-                       "Ця кімната працює далі; якщо тримачка мертва - звільніть її дерево." % (branch, str(holder)[:8] or path, streak),
+                       _i18n.t("handover.branch_held", branch=branch, holder=str(holder)[:8] or path, streak=streak),
                        "held by %s at %s" % (str(holder)[:8] or "?", path), branch, charge=False)
     return True
 
