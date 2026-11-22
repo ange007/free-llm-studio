@@ -264,22 +264,78 @@ def build_config(base, ids, gateway=None, snapshot=None, alive=None):
     return conf
 
 
+def is_plugin_file(name):
+    """A top-level file of the plugin the image's builder stage needs: scripts, .tsx sources (vite*.config.js are scripts), package.json, its lock, the README."""
+    return name.endswith((".js", ".tsx")) or name in PLUGIN_BUILD_FILES
+
+
 def plugin_files(source):
-    """The plugin's build context in `source`: the top-level scripts and .tsx sources (vite*.config.js are scripts), package.json, its lock and the README. The
+    """The plugin's build context in `source` (a folder): the top-level scripts and .tsx sources, package.json, its lock and the README. The
     image's builder stage builds and packs from these (never tests/, eval/ or node_modules, which are folders)."""
-    return [name for name in sorted(os.listdir(source)) if os.path.isfile(os.path.join(source, name))
-            and (name.endswith((".js", ".tsx")) or name in PLUGIN_BUILD_FILES)]
+    return [name for name in sorted(os.listdir(source)) if os.path.isfile(os.path.join(source, name)) and is_plugin_file(name)]
+
+
+def git_checkout_of(path):
+    """True when `path` or a folder above it holds a .git (a directory, or the file of a worktree): it is a checkout whose HEAD is the truth."""
+    path = os.path.abspath(path)
+    while True:
+        if os.path.exists(os.path.join(path, ".git")):
+            return True
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+
+
+def _git(source, *args):
+    done = subprocess.run(["git", "-C", source] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    return done.returncode, done.stdout, done.stderr.decode("utf-8", "replace").strip()
+
+
+def head_plugin_contents(source):
+    """({name: bytes}, "") of the plugin's files as the checkout's HEAD commit holds them (`source` is the plugin's folder inside the checkout), or
+    (None, why). The working tree is never read: the kit checkout on CT 109 is MEGA-synced, so after a ship moved HEAD its files arrive late and the tree
+    can still hold the previous release's plugin (2026-11-22: a stale bundle laid with HEAD at the new pin). Symlinks and folders are not files."""
+    code, listing, why = _git(source, "ls-tree", "-z", "HEAD")                  # run in `source`: the entries of that folder at HEAD, names relative to it
+    if code:
+        return None, why or "the plugin folder is not in HEAD"
+    found = {}
+    for entry in listing.split(b"\0"):
+        meta, _tab, raw = entry.partition(b"\t")
+        fields = meta.split()
+        name = raw.decode("utf-8", "replace")
+        if len(fields) != 3 or fields[1] != b"blob" or fields[0] not in (b"100644", b"100755") or not is_plugin_file(name):
+            continue
+        code, data, why = _git(source, "cat-file", "blob", fields[2].decode("ascii"))
+        if code:
+            return None, why or "cannot read %s from HEAD" % name
+        found[name] = data
+    return found, ""
+
+
+def plugin_contents(source):
+    """({name: bytes}, "") the plugin's build files: from HEAD when `source` is inside a git checkout (the kit), else from the folder itself. Or (None, why)."""
+    if git_checkout_of(source):
+        return head_plugin_contents(source)
+    if not os.path.isdir(source):
+        return None, "no such folder"
+    found = {}
+    for name in plugin_files(source):
+        with open(os.path.join(source, name), "rb") as fh:
+            found[name] = fh.read()
+    return found, ""
 
 
 def sync_plugin(source=None, target=None):
-    """Make `target` (the build context's fl-orchestrate/) hold exactly the plugin's build files from `source` (the rig's checkout, at the pinned core).
-    Returns (code, changed): 0 with the files in place, 9 when the checkout holds no plugin."""
+    """Make `target` (the build context's fl-orchestrate/) hold exactly the plugin's build files from `source` (the rig's checkout, at the pinned core), as
+    its HEAD commit holds them. Returns (code, changed): 0 with the files in place, 9 when the checkout holds no plugin (or git cannot read it)."""
     source = source or rigconf.kit_path(*PLUGIN_REL)
     target = target or PLUGIN_DIR
-    if not os.path.isfile(os.path.join(source, "package.json")):
-        print("plugin: no fl-orchestrate in the rig's checkout (%s)" % source)
+    contents, why = plugin_contents(source)
+    if not contents or "package.json" not in contents:
+        print("plugin: no fl-orchestrate in the rig's checkout (%s)%s" % (source, ": " + why if why else ""))
         return 9, False
-    wanted = plugin_files(source)
+    wanted = sorted(contents)
     os.makedirs(target, exist_ok=True)
     changed = False
     for name in os.listdir(target):                          # what the pin no longer carries goes
@@ -288,8 +344,7 @@ def sync_plugin(source=None, target=None):
             shutil.rmtree(path) if os.path.isdir(path) else os.unlink(path)
             changed = True
     for name in wanted:
-        with open(os.path.join(source, name), "rb") as fh:
-            data = fh.read()
+        data = contents[name]
         path = os.path.join(target, name)
         if os.path.isfile(path):
             with open(path, "rb") as fh:

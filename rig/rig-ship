@@ -539,6 +539,13 @@ NEVER_RESTART_UNITS = ("litellm.service",)
 
 # A restart that a changed file implies. (host, live path) -> unit. Everything else runs fresh from a timer or a call.
 RESTART_ON_WRITE = {("109", "/usr/local/bin/review-server"): "review-server"}
+# The Task Assessment door on 104 is a long-running process that imports its modules once: a changed module it imports keeps running the old code
+# until it restarts (2026-11-22: task_analysis.py shipped, the door answered 400 on the old code until a hand restart). It is opt-in, so it is
+# restarted only when it is ACTIVE (never started by a ship), once per ship, after the writes. Its bearer token is provisioned only when the file
+# is missing (ExecStartPre --provision-token); only an explicit --rotate-token changes it, so a restart keeps the token.
+DOOR_UNIT = "task-assessment-http"
+DOOR_MODULE = "task_assessment_http"
+DOOR_FILES = ("/usr/local/bin/task-assessment-http", "/etc/systemd/system/task-assessment-http.service")
 # A job that a changed file implies, started DETACHED on its host after the writes (`systemd-run --no-block`: its own transient unit, its log in
 # the journal, its failure its own notice) - never a step the ship waits on. (host, live path regex, unit name, command); \1.. fill both.
 # rig-apphost-gc: the new rules apply now, not at the next weekly deep run (toolchain packs s1: build cache 3 -> 1 GB, the images no pack
@@ -1455,11 +1462,10 @@ def crlf_problem(data):
     return ""
 
 
-def proxy_modules(config_text, module_sources):
-    """Modules the proxy imports: the callback modules `config.yaml` names, plus every sibling module they import
-    (any depth, any indentation - a lazy import runs in the proxy too). module_sources: name -> source text. Pure."""
+def import_closure(roots, module_sources):
+    """The modules `roots` name plus every sibling module they import (any depth, any indentation - a lazy import runs too). Pure."""
     seen = set()
-    todo = [m for m in re.findall(r"^\s*-\s*[\"']?([A-Za-z_]\w*)\.[A-Za-z_]\w*[\"']?\s*$", config_text, re.M) if m in module_sources]
+    todo = [m for m in roots if m in module_sources]
     while todo:
         m = todo.pop()
         if m in seen or m not in module_sources:
@@ -1471,17 +1477,29 @@ def proxy_modules(config_text, module_sources):
     return seen
 
 
+def door_modules(module_sources):
+    """The modules the Task Assessment door imports, derived from its code in the pinned core (module_sources: name -> source text). Pure."""
+    return import_closure([DOOR_MODULE], module_sources)
+
+
+def proxy_modules(config_text, module_sources):
+    """Modules the proxy imports: the callback modules `config.yaml` names, plus every sibling module they import
+    (any depth, any indentation - a lazy import runs in the proxy too). module_sources: name -> source text. Pure."""
+    return import_closure(re.findall(r"^\s*-\s*[\"']?([A-Za-z_]\w*)\.[A-Za-z_]\w*[\"']?\s*$", config_text, re.M), module_sources)
+
+
 def is_unit_dropin(live):
     """/etc/systemd/system/<unit>.d/<name>.conf: a drop-in, which changes nothing until the manager reloads."""
     d, name = live.rsplit("/", 1)
     return name.endswith(".conf") and d.startswith(SD + "/") and d.endswith(".d") and d.count("/") == SD.count("/") + 1
 
 
-def post_actions(changed, proxy_mods, restarted=()):
+def post_actions(changed, proxy_mods, restarted=(), door_mods=()):
     """changed: [(host, live, is_new)] the files actually written; restarted: {(host, unit)} already restarted (no hint). -> dict:
     reload: hosts needing systemctl daemon-reload; restart: [(host, unit)]; litellm: bool; hints: [str];
-    units: [(host, unit)] changed existing .service units (candidates for --restart-units). Pure."""
-    reload_hosts, restarts, hints, litellm, units = [], [], [], False, []
+    units: [(host, unit)] changed existing .service units (candidates for --restart-units); door_mods: the modules the assessment door imports
+    (door_modules) - a change to one, to the door's tool or to its unit file gives restart_if_active [("104", DOOR_UNIT)], once. Pure."""
+    reload_hosts, restarts, hints, litellm, units, door = [], [], [], False, [], []
     for host, live, is_new in changed:
         d, name = live.rsplit("/", 1)
         if is_unit_dropin(live) or (d == SD and name.endswith(UNIT_SUFFIXES)):
@@ -1506,7 +1524,11 @@ def post_actions(changed, proxy_mods, restarted=()):
             restarts.append((host, unit))
         if host == "104" and d in (LITELLM_MODULE_DIR, LITELLM_LIB_DIR) and name.endswith(".py") and name[:-3] in proxy_mods:
             litellm = True
-    return {"reload": reload_hosts, "restart": restarts, "litellm": litellm, "hints": hints, "units": units, "runs": post_runs(changed)}
+        if host == "104" and not door and (live in DOOR_FILES or (d in (LITELLM_MODULE_DIR, LITELLM_LIB_DIR) and name.endswith(".py")
+                                                                    and name[:-3] in door_mods)):
+            door.append((host, DOOR_UNIT))
+    return {"reload": reload_hosts, "restart": restarts, "restart_if_active": door, "litellm": litellm, "hints": hints, "units": units,
+            "runs": post_runs(changed)}
 
 
 def post_runs(changed):
@@ -1754,6 +1776,25 @@ def script_restart_once(unit, t0):
             "t=$(date -d \"$(systemctl show \"$U\" -p ActiveEnterTimestamp --value)\" +%%s 2>/dev/null || echo 0)\n"
             "if [ \"$t\" -ge \"$T0\" ]; then echo \"$U already restarted at $t\"; else systemctl restart \"$U\"; fi\n"
             "sleep 2; systemctl is-active \"$U\"\n") % (shlex.quote(unit), int(t0))
+
+
+def script_restart_if_active(unit, t0):
+    """script_restart_once for a unit that is ACTIVE; an inactive (opt-in, never enabled) one is left alone, not started."""
+    return ("U=%s\nif ! systemctl is-active --quiet \"$U\"; then echo \"$U not active: left alone\"; exit 0; fi\n" % shlex.quote(unit)) \
+        + script_restart_once(unit, t0)
+
+
+def script_verify_door():
+    """What a client sees of the door: the unit active and an unauthenticated POST answered 401 (the door is up and fails closed on a missing
+    bearer; 000 = nothing listening, 503 = no token configured). Never reads or prints the token."""
+    return ("U=%s\nF=/etc/litellm/hooks.env\n"
+            "echo \"DOOR-ACTIVE $(systemctl is-active \"$U\" 2>/dev/null)\"\n"
+            "H=$(sed -n 's/^ASSESSMENT_HOST=//p' \"$F\" 2>/dev/null | tail -n 1 | tr -d \"\\\"' \")\n"
+            "P=$(sed -n 's/^ASSESSMENT_PORT=//p' \"$F\" 2>/dev/null | tail -n 1 | tr -d \"\\\"' \")\n"
+            "case \"$H\" in ''|0.0.0.0|::) H=127.0.0.1;; esac\n"
+            "for i in 1 2 3 4 5; do c=$(curl -s -o /dev/null -w '%%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' -d '{}' "
+            "\"http://$H:${P:-4100}/v1/task-assessment\"); [ \"$c\" = 401 ] && break; sleep 3; done\n"
+            "echo \"DOOR-HTTP $c\"\n") % shlex.quote(DOOR_UNIT)
 
 
 def script_unit_states(units):
@@ -2794,7 +2835,7 @@ def restart_changed_units(tr, act, t0):
     """--restart-units: restart each changed active Type=simple .service once, name what was and was not. -> (restarted
     {(host, unit)}, failed bool). The review-server restart (act['restart']) has been done already and is not repeated."""
     restarted, failed = set(), False
-    already = {u for _h, u in act["restart"]}
+    already = {u for _h, u in act["restart"]} | {u for _h, u in act.get("restart_if_active", ())}
     for host in HOST_ORDER:
         names = [u for h, u in act["units"] if h == host]
         if not names:
@@ -2883,6 +2924,7 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
             srcs[os.path.basename(p)[:-3]] = (g.blob(sha, p) or b"").decode("utf-8", "replace")
     if cfg:
         proxy_mods = proxy_modules(cfg.decode("utf-8", "replace"), srcs)
+    door_mods = door_modules(srcs)
 
     failed = False
     written = []
@@ -3040,7 +3082,7 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
             rc, out = tr.run("104", script_retire(retire), timeout=120)
             say("  104: retired install path(s), backups under %s/<date>/ (rc=%d):\n%s" % (RETIRED_BACKUP_DIR, rc, indent(out)))
             failed = rc != 0
-        act = post_actions(written, proxy_mods)
+        act = post_actions(written, proxy_mods, door_mods=door_mods)
         if not failed:
             for host in act["reload"]:
                 rc, out = tr.run(host, "systemctl daemon-reload && echo reloaded", timeout=60)
@@ -3050,6 +3092,10 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                 rc, out = tr.run(host, script_restart_once(unit, t0), timeout=120)
                 say("  %s: %s" % (host, indent(out).strip()))
                 failed = failed or rc != 0
+            for host, unit in act["restart_if_active"]:
+                rc, out = tr.run(host, script_restart_if_active(unit, t0), timeout=120)
+                say("  %s: %s" % (host, indent(out).strip() or "rc=%d" % rc))
+                failed = failed or rc != 0
             if act["litellm"]:
                 rearm("litellm-reload")
                 rc, out = tr.run("104", "/usr/local/bin/litellm-reload --force --why rig-ship", timeout=300)
@@ -3058,7 +3104,7 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
             if restart_units and not failed:
                 restarted, bad_restart = restart_changed_units(tr, act, t0)
                 failed = failed or bad_restart
-                act = post_actions(written, proxy_mods, restarted)       # the hints no longer name what was restarted
+                act = post_actions(written, proxy_mods, restarted, door_mods)       # the hints no longer name what was restarted
             for host, unit, command in act["runs"] if not failed else []:
                 rc, out = tr.run(host, script_run_detached(unit, command), timeout=60)
                 said = out.strip().splitlines()[-1:] if out.strip() else []
@@ -3129,6 +3175,16 @@ def verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, 
     v = dict(l.split(" ", 1) for l in out.splitlines() if " " in l)
     rc2, out2 = tr.run("104", script_verify_104(), timeout=330)
     v.update(dict(l.split(" ", 1) for l in out2.splitlines() if " " in l))
+    if act.get("restart_if_active"):
+        rc3, out3 = tr.run("104", script_verify_door(), timeout=120)
+        d = dict(l.split(" ", 1) for l in out3.splitlines() if " " in l)
+        if d.get("DOOR-ACTIVE", "").strip() == "inactive":
+            say("  task-assessment door: not running (opt-in), nothing to check")
+        else:
+            ok = d.get("DOOR-ACTIVE", "").strip() == "active" and d.get("DOOR-HTTP", "").strip() == "401"
+            bad += 0 if ok else 1
+            say("  task-assessment door: unit %s, unauthenticated POST HTTP %s %s" % (
+                d.get("DOOR-ACTIVE", "?").strip(), d.get("DOOR-HTTP", "?").strip(), "OK" if ok else "NOT answering"))
     say("  Tracebacks since ship: %s %s, review-server %s" % (v.get("BRIDGE-NAME", BRIDGE_STACK).strip(), v.get("TB-bridge", "?").strip(), v.get("TB-review-server", "?").strip()))
     say("  panel /api/now HTTP %s | gateway liveliness HTTP %s" % (v.get("NOW-HTTP", "?").strip(), v.get("GATEWAY-HTTP", "?").strip()))
     if plan.core_pin:
