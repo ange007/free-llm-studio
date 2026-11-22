@@ -357,6 +357,8 @@ def _door_users():
     root = conftest.REPO_ROOT
     for here, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        if os.path.relpath(here, root).replace(os.sep, "/") == "rig":
+            dirs[:] = [d for d in dirs if d != "applied"]     # applied one-off scripts, archived (rig/applied/INDEX.tsv): the hidden ones were skipped in rig/ before the move
         for name in names:
             if name.endswith(".md") or name == "log.md" or (os.path.basename(here) == "rig" and name.startswith(".")):
                 continue
