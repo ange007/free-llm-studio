@@ -26,7 +26,9 @@ def _world(tmp_path, paid_on):
     names = ["cohere", "sambanova", "vercel"]
     (mirror / "providers.yaml").write_text(json.dumps({"enabled": names, "free_providers": names, "paid": {"opencode-go": paid_on}}))
     (mirror / "model-catalog.json").write_text(json.dumps({"models": {
-        "opencode-go": [{"id": "a", "free": True}, {"id": "b", "free": True}]}}))
+        # the planner stamps every catalogue row with its price class (457933a7, 2026-11-10): a subscription's model is `included` (prepaid); the panel no longer guesses from `free`
+        "opencode-go": [{"id": "a", "free": True, "price_class": {"class": "included", "source": "account"}},
+                        {"id": "b", "free": True, "price_class": {"class": "included", "source": "account"}}]}}))
     lanes = {"plan": ["plan"]} if paid_on else {}
     (mirror / "plan-membership.json").write_text(json.dumps({"written": now, "providers": {
         "opencode-go": {"lanes": lanes, "why_none": None if lanes else {"code": "not_enabled", "vars": {}}},
