@@ -505,8 +505,17 @@ def test_a_room_started_by_hand_in_an_unlisted_project_keeps_its_fix_rounds_and_
     assert module.project_policy([]) == "auto-review", "a chat room with no project too"
 
 
-def test_the_dispatcher_opens_no_room_in_a_project_that_is_off_and_still_serves_a_listed_one(autodispatch, tmp_path):
+def test_the_dispatcher_opens_no_room_in_a_project_that_is_off_and_still_serves_a_listed_one(autodispatch, tmp_path, monkeypatch):
     ad = autodispatch
+    # The projects root is the test's own, not the host's /mnt/mega: components/poster-gen is a real one-commit repository here, so the gate under
+    # test (`project.level`) is reached on any machine (rig/local-test has no /mnt/mega); libs/php-foundation is absent, as it always was in this test.
+    import rigcore.dispatcher.knobs as knobs
+    root = tmp_path / "projects"
+    poster = root / "components" / "poster-gen"
+    poster.mkdir(parents=True)
+    for cmd in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]):
+        subprocess.run(["git", "-C", str(poster)] + cmd, check=True, capture_output=True)
+    monkeypatch.setattr(knobs, "PROJECTS_ROOT", str(root))
     why = ad.project_usable("components/poster-gen", {}, {}, {}, {})
     assert why[0] is False and "automation is off" in why[1] and ad.hold_code(why[1]) == "project_off"
     import rigcore.panel.holds as holds

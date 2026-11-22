@@ -33,6 +33,12 @@ if ! grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null || [ -z "${WSL_DISTRO_N
   echo "REFUSED (local-test): runs inside WSL only (this is not a WSL shell). From Windows: wsl -d Ubuntu-24.04 -- rig/local-test ..."; exit 2
 fi
 for c in systemd-run systemctl flock ionice nice timeout git; do command -v $c >/dev/null || { echo "REFUSED (local-test): $c missing"; exit 2; }; done
+# Parity guard: the features of CT 109's git (2.47, Debian 13) the suite needs. Measured 2026-11-22: this laptop's Ubuntu 22.04 git 2.34 has no
+# `git merge-tree --write-tree` (2.38+), so 13 tests of the gate's stale-branch refresh / task-file conflicts / landing tree failed here and passed on CT 109,
+# each as a plain "failed" merge. A git without it is warned about (here and again under the result), never silently run as if it were CT 109.
+git_gap=
+git merge-tree -h 2>&1 | grep -q -- '--write-tree' || git_gap="git $(git --version | sed 's/git version //') has no 'git merge-tree --write-tree' (needs >= 2.38; CT 109 has 2.47). The merge-tree tests of the gate (test_gate_stale_branch_refresh*, test_task_file_conflicts_*, test_the_gate_judges_the_branch_*, test_stage0_carried_*) will FAIL here and pass on CT 109: use rig/slot-test for them, or upgrade git on this WSL: sudo add-apt-repository -y ppa:git-core/ppa && sudo apt-get update && sudo apt-get install -y git"
+[ -n "$git_gap" ] && echo "WARNING (local-test parity): $git_gap"
 uv=${UV:-$(command -v uv || echo "$HOME/.local/bin/uv")}; [ -x "$uv" ] || { echo "REFUSED (local-test): uv not found (expected ~/.local/bin/uv)"; exit 2; }
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 [ -S "$XDG_RUNTIME_DIR/systemd/private" ] || systemctl --user is-system-running >/dev/null 2>&1 || {
@@ -162,6 +168,7 @@ wall=$(( $(date +%s) - w0 ))
 kill -9 "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; wd=
 peak=$(sed -n 's/.*peak_mb=\([0-9]*\).*/\1/p' "$state" 2>/dev/null); oom=$(sed -n 's/.*oom_kills=\([0-9]*\).*/\1/p' "$state" 2>/dev/null)
 why=$(sed -n 's/.*reason=//p' "$state" 2>/dev/null)
+[ -n "$git_gap" ] && echo "--- WARNING (local-test parity): $git_gap"
 echo "--- local run [$slot]: exit $rc, wall ${wall}s, peak memory ${peak:-?} MB (cap 4096, watchdog 3584), oom kills ${oom:-0}"
 [ -n "$why" ] && echo "--- STOPPED BY THE WATCHDOG: $why"
 [ "${oom:-0}" -gt 0 ] 2>/dev/null && echo "--- the kernel's OOM killer fired inside the scope (MemoryMax 4G): a test allocated past the cap; only this scope was affected"

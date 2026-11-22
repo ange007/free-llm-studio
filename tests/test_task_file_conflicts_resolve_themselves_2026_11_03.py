@@ -111,11 +111,14 @@ def test_a_refresh_of_the_rooms_branch_takes_the_bases_task_file_and_commits_the
     assert open(os.path.join(str(room), "src", "a.ts")).read() == "export const a = 2;\n"
 
 
-def test_the_merge_lands_a_task_file_conflict_with_the_bases_copy(tmp_path):
+def test_the_merge_lands_a_task_file_conflict_with_the_bases_copy(tmp_path, monkeypatch):
     squashed = importlib.import_module("test_merge_is_one_squashed_commit_2026_10_31")
     base = importlib.import_module("test_git_finish_branch_safe_merge")
     scratch, module, router, a, b = squashed._setup(tmp_path)
     squashed._wire_both(module, router, scratch, a, b)
+    # the merge's tree lease is a file under the projects root (`/mnt/mega/.rig-leases` by default): the scratch root is the test's, never the host's
+    # (rig/local-test has no /mnt/mega; CT 109 wrote the lease into the real one)
+    monkeypatch.setenv("PROJECTS_ROOT", base._p(scratch["projects_root"]))
     root = scratch["project_root"]
     task_file = "docs/TASKS/%s.md" % a["slug"]
     base._write(a["room_path"] / "docs" / "TASKS" / (a["slug"] + ".md"), "---\nid: %s\n---\n\nthe room's notes\n" % a["slug"])

@@ -74,6 +74,10 @@ os.environ.setdefault("RIG_LOAD_GOVERNOR", os.path.join(tempfile.gettempdir(), "
 # sets `RIG_GOAL_DIR`; a test of an old name deletes it first (`tests/test_one_place_per_path_2026_10_22.py`).
 SNAPSHOTS = tempfile.mkdtemp(prefix="rig-test-snapshots-")
 os.environ.setdefault("RIG_GOAL_DIR", SNAPSHOTS)
+# The admission gate's grants live next to the state file (`rigcore.common.config.GATE_DIR`, /data on CT 109): a test that asks `may_start` for a grant
+# must not need that folder to exist and be writable (under rig/local-test it is not: the root there is a user-namespace root, and the gate answers "busy")
+# nor share it with the host's live gate. The per-test emptied snapshots folder is a place for it; a test that names its own file sets `RIG_ADMISSION_GRANTS`.
+os.environ.setdefault("RIG_ADMISSION_GRANTS", os.path.join(SNAPSHOTS, "admission-grants.json"))
 # Nor does a test host that carries the canvas stack lend its session key: `rigconf.canvas_session_key` falls back to these two
 # files when nothing names `CANVAS_SESSION_KEY`.
 os.environ.setdefault("CANVAS_ENV_FILE", os.path.join(tempfile.gettempdir(), "no-such-canvas.env"))

@@ -61,6 +61,7 @@ def cgroup_peak_mb():
 # what CT 109 has and this laptop has not: a failure whose traceback names one of these is the host's, not the change's
 SERVER_ONLY = (("/mnt/mega", "needs the MEGA mount (/mnt/mega)"), ("/var/lib/litellm-reload", "needs /var/lib/litellm-reload (host state)"),
                ("merge-tree', '--write-tree", "needs git >= 2.38 (CT 109 has 2.47; `git merge-tree --write-tree`)"),
+               ("merge-tree: usage", "needs git >= 2.38 (CT 109 has 2.47; `git merge-tree --write-tree`)"), ("unknown rev --write-tree", "needs git >= 2.38 (CT 109 has 2.47; `git merge-tree --write-tree`)"),
                ("docker", "needs docker"), ("systemctl", "needs the host's systemd units"))
 
 
