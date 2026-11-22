@@ -350,7 +350,7 @@ def test_a_room_in_error_that_is_not_at_the_step_limit_is_looked_at_again_only_a
     import rigcore.handover as H
     looked = []
     monkeypatch.setattr(H._records, "recall_goal", lambda cid: {"objective": "do it", "task": "t"})
-    monkeypatch.setattr(H._hold, "ready", lambda row, now: (True, ""))
+    monkeypatch.setattr(H._hold, "ready", lambda row, now, shared=None: (True, ""))
     monkeypatch.setattr(H, "waits_for_person", lambda cid, row: False)
     monkeypatch.setattr(H, "event_total", lambda cid: 100000)
     monkeypatch.setattr(H, "wall_reached", lambda cid: looked.append(cid) or False)
@@ -460,7 +460,7 @@ def test_the_error_wait_is_cleared_under_both_its_keys_when_the_room_leaves_erro
     H._ERROR_WAIT.miss("cid-x", 5)
     H._ERROR_WAIT.changed("code:cid-x", "LLMTimeoutError")
     monkeypatch.setattr(H._records, "recall_goal", lambda cid: {"objective": "o"})
-    monkeypatch.setattr(H._hold, "ready", lambda row, now: (True, ""))
+    monkeypatch.setattr(H._hold, "ready", lambda row, now, shared=None: (True, ""))
     monkeypatch.setattr(H, "waits_for_person", lambda cid, row: False)
     monkeypatch.setattr(H, "event_total", lambda cid: 0)
     H.maybe_auto_handover("k", "cid-x", 1, None, status="running")
