@@ -152,8 +152,9 @@ def test_the_abandon_action_marks_the_record_and_clears_what_was_queued(tmp_path
 
 
 def test_the_panel_abandon_action_calls_mark_abandoned():
-    source = conftest.read_source(os.path.join(ROOT, "devtools-stacks/host-scripts/review-server"))
-    assert source.index("_rigcore_records.mark_abandoned(") > source.index('if action == "abandon":')
+    # the room action POST route moved out of review-server into rigcore.panel.routes_room (2026-11-21): the abandon is `_act_abandon`
+    source = conftest.read_source(os.path.join(ROOT, "devtools-stacks/rig-core/rigcore/panel/routes_room.py"))
+    assert source.index("_rigcore_records.mark_abandoned(") > source.index("def _act_abandon(room):")
 
 
 # ------------------------------------------------------------------------------------------ 4: an orphan stage was open at the close
