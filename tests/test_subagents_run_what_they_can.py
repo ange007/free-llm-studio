@@ -13,8 +13,7 @@ import conftest
 
 STACKS = os.path.join(conftest.REPO_ROOT, "devtools-stacks")
 DEFS = [os.path.join(STACKS, "oh-subagents", "bash_runner.md")]
-SKILLS = [os.path.join(STACKS, "openhands-canvas", "skills", "side-calls", "SKILL.md"),
-          os.path.join(STACKS, "openhands", "skills", "side-calls", "SKILL.md")]
+SKILLS = [os.path.join(STACKS, "openhands-canvas", "skills", "side-calls", "SKILL.md")]    # the one copy (the legacy openhands/skills twin tree is gone)
 TOOL = os.path.join(STACKS, "canvas-workspace", "rig-tools", "canvas_ui_tool.py")
 
 
@@ -33,10 +32,6 @@ def test_the_bash_runner_can_reach_the_serverkit_tools_that_install_test_and_bui
         assert verb in body, verb
     assert "cannot run here" in body, "a job nothing can run is refused up front instead of looped on"
     assert "dependency installation" not in meta["description"], "no longer sells what its terminal cannot do"
-
-
-def test_both_copies_of_the_skill_are_the_same():
-    assert open(SKILLS[0], encoding="utf-8").read() == open(SKILLS[1], encoding="utf-8").read()
 
 
 def test_the_room_skill_no_longer_suggests_delegating_install_or_test_jobs_to_the_bash_runner():
