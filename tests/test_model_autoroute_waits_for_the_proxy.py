@@ -135,7 +135,7 @@ def test_a_tier_answered_from_the_local_floor_is_bad(monkeypatch):
 
 def test_verify_tiers_separates_measured_failures_from_unmeasured_tiers(monkeypatch):
     mod = _load()
-    monkeypatch.setattr(mod, "master_key", lambda: "k")
+    monkeypatch.setattr(mod.env, "master_key", lambda: "k")             # the one reader of the gateway's .env (lib/env.py), since core e3a85475
     verdicts = {"plan": "ok", "code": "bad", "review": "unmeasured"}
     monkeypatch.setattr(mod, "probe_tier", lambda alias, key: (verdicts.get(alias, "ok"), "x", 0.1))
     monkeypatch.setattr(mod.provider_map, "is_local", lambda who: False)
