@@ -92,9 +92,10 @@ def test_the_work_group_is_first_readable_and_fits_the_screen(browser, review_se
     assert cards[0] == "work"
     assert page.locator("[data-card=work] h2").inner_text().startswith("Робота")
     labels = page.eval_on_selector_all("[data-card=work] .field > label", "els => els.map(e => e.textContent.trim())")
-    assert labels == _section_labels("work") and labels[:2] == ["Автозапуск задач", "Кімнат одночасно"], "the registry's work group, the two switches first, no test-infrastructure knob"
+    # the registry's work group in the registry's order (2dad2083b put the dead-queue knobs after the mode, 2026-11-20): the mode first, the room count still there
+    assert labels == _section_labels("work") and labels[0] == "Автозапуск задач" and "Кімнат одночасно" in labels, "the registry's work group, the mode first, no test-infrastructure knob"
     hints = page.eval_on_selector_all("[data-card=work] .field > .hint", "els => els.map(e => e.textContent.trim())")
-    assert len(hints) >= 2 and "«Пробно» лише пише" in hints[0] and "більше пам'яті й квоти" in hints[1]
+    assert len(hints) >= 2 and "«Пробно» лише пише" in hints[0] and any("більше пам'яті й квоти" in hint for hint in hints[1:])
     assert page.eval_on_selector_all("[data-card=work] .seg:has(+ [data-key='dispatch.mode']) button", "els => els.map(e => e.textContent.trim())") == ["вимк", "пробно", "увімк"]
     assert _checked(page) == "dry" and page.inner_text("[data-card=work] .stepper:has(+ [data-key='rooms.max_running']) output") == "2"
     if kind == "phone":
@@ -242,7 +243,7 @@ def test_work_holds_what_the_owner_decides_and_the_test_slot_knobs_sit_in_their_
     """Settings are grouped by what the owner decides: test-infrastructure knobs are the operator's, never in "Робота"."""
     context, page = _page(browser, review_server_live, 390, 844, "light")
     work = page.eval_on_selector_all("[data-card=work] .field > label", "els => els.map(e => e.textContent.trim())")
-    assert work == _section_labels("work") and work[:2] == ["Автозапуск задач", "Кімнат одночасно"]
+    assert work == _section_labels("work") and work[0] == "Автозапуск задач" and "Кімнат одночасно" in work
     operator = page.eval_on_selector_all("[data-card=operator] .field > label", "els => els.map(e => e.textContent.trim())")
     assert operator == _section_labels("operator") and len(operator) >= 2
     assert page.locator("[data-card=operator] h2").inner_text().startswith("Оператор")
