@@ -15,7 +15,8 @@ file and is never printed, never in an argument, never in a log. A key that is a
                                    container is recreated when the config moved), then wait for `healthy` (deadline 240 s)
     rig-opencode models            write the generated config only (what `up` does second); prints the model count, never the key. The config also
                                    carries the free routes of the plugin's roles (see `direct_routes`) and the coordinator on `plan-free`
-    rig-opencode plugin            lay the plugin's runtime files from the rig's checkout (the pinned core) into the stack's build context
+    rig-opencode plugin            lay the plugin's build files (scripts, .tsx, vite configs, package.json and lock, README) from the rig's checkout (the pinned
+                                   core) into the stack's build context; the image builds, packs and installs the package
     rig-opencode home-config       lay the owner's home config (plugin settings profile, AGENTS.md, commands/, skills/) from the rig's checkout
                                    (devtools-stacks/opencode) into the build context's home-config/; the image carries it, entrypoint.sh lays it
                                    into ~/.config/opencode of the volume at every start
@@ -57,7 +58,8 @@ HOME_REL = ("devtools-stacks", "opencode")                             # in the 
 HOME_FILES = ("AGENTS.md", "fl-orchestrate-settings.json")             # laid into ~/.config/opencode
 HOME_DIRS = ("commands", "skills")                                     # laid into ~/.config/opencode, whole
 HOME_DIR = os.path.join(FOLDER, "home-config")                         # the build context's copy: the Dockerfile COPYs it to /opt/opencode-home
-PLUGIN_NOT_SHIPPED = ("vite.config.js",)                               # the GUI bundle's build config: a server has no GUI to build
+PLUGIN_BUILD_FILES = ("package.json", "package-lock.json", "README.md")   # besides the top-level scripts, .tsx sources and vite*.config.js: what the image's builder stage needs
+PLUGIN_PACKED = ("dist/index.js", "dist/gui-experimental.cjs")         # in the new layout (package.json main = dist/index.js) the packed plugin holds these
 DOOR_PORT = 4100                                                       # the core's task-assessment-http default port, on the gateway's host
 DOOR_PATH = "/v1/task-assessment"                                      # the plugin reads /v1/task-capabilities from the same origin
 FIRST = "lane"
@@ -263,13 +265,14 @@ def build_config(base, ids, gateway=None, snapshot=None, alive=None):
 
 
 def plugin_files(source):
-    """The plugin's runtime files in `source`: the top-level scripts, package.json and its lock (never tests/, eval/, the GUI sources or a build config)."""
-    return [name for name in sorted(os.listdir(source)) if os.path.isfile(os.path.join(source, name)) and name not in PLUGIN_NOT_SHIPPED
-            and (name.endswith(".js") or name in ("package.json", "package-lock.json"))]
+    """The plugin's build context in `source`: the top-level scripts and .tsx sources (vite*.config.js are scripts), package.json, its lock and the README. The
+    image's builder stage builds and packs from these (never tests/, eval/ or node_modules, which are folders)."""
+    return [name for name in sorted(os.listdir(source)) if os.path.isfile(os.path.join(source, name))
+            and (name.endswith((".js", ".tsx")) or name in PLUGIN_BUILD_FILES)]
 
 
 def sync_plugin(source=None, target=None):
-    """Make `target` (the build context's fl-orchestrate/) hold exactly the plugin's runtime files from `source` (the rig's checkout, at the pinned core).
+    """Make `target` (the build context's fl-orchestrate/) hold exactly the plugin's build files from `source` (the rig's checkout, at the pinned core).
     Returns (code, changed): 0 with the files in place, 9 when the checkout holds no plugin."""
     source = source or rigconf.kit_path(*PLUGIN_REL)
     target = target or PLUGIN_DIR
@@ -412,7 +415,7 @@ def missing_imports(context):
     in it. A plugin whose runner imports a sibling that was not copied does not load at all (2026-11-21: consent.js)."""
     found = []
     for folder, dirs, names in os.walk(context):
-        dirs[:] = [d for d in dirs if d != "node_modules"]
+        dirs[:] = [d for d in dirs if d not in ("node_modules", "dist")]      # dist/ is a bundle (built in the image, never laid in the context)
         for name in sorted(names):
             if not name.endswith(".js"):
                 continue
@@ -512,6 +515,21 @@ def verify_plugin(ask=None, logs=None, sleep=time.sleep, wait=PLUGIN_WAIT):
         waited += 3
 
 
+def verify_package(run=None):
+    """After `healthy`, in the new layout (package.json main = dist/index.js, the packed plugin): dist/index.js and dist/gui-experimental.cjs must be in the
+    container. The old layout (main index.js) has no packed files to check. -> 0, or 12 naming the missing file."""
+    run = run or (lambda command: sh(["docker", "exec", "opencode", "sh", "-c", command], 30))
+    rc, out = run("node -p \"require('/opt/fl-orchestrate/package.json').main\"")
+    if rc or out.strip() != PLUGIN_PACKED[0]:
+        return 0
+    for rel in PLUGIN_PACKED:
+        if run("test -f /opt/fl-orchestrate/" + rel)[0]:
+            print("opencode: the packed plugin lacks /opt/fl-orchestrate/%s in the container" % rel)
+            return 12
+    print("opencode: packed plugin in place (%s)" % ", ".join(PLUGIN_PACKED))
+    return 0
+
+
 def up():
     code = status()
     if code:
@@ -541,7 +559,8 @@ def up():
         state = out.strip()
         if state == "healthy":
             print("opencode: healthy")
-            return verify_plugin()
+            code = verify_package()
+            return code or verify_plugin()
         time.sleep(5)
     print("opencode: %s after %d s" % (state or "no state", DEADLINE))
     return 6

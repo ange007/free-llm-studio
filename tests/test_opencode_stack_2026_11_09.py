@@ -211,7 +211,7 @@ def test_the_image_pins_opencode_2_3_as_a_checked_release_binary_and_installs_th
     assert "ARG OPENCODE_VERSION=2.3." in text                      # the pin is a 2.3 patch, not floating
     assert "opencode-ai@" not in text                               # 2.x is not on npm
     assert text.count("sha256sum -c") == 1 and "OPENCODE_SHA256_AMD64=" in text and "OPENCODE_SHA256_ARM64=" in text
-    assert "COPY fl-orchestrate /opt/fl-orchestrate" in text and "npm install --omit=dev" in text
+    assert "COPY --from=plugin-build /out /opt/fl-orchestrate" in text and "npm install --omit=dev" in text          # the old layout's branch
     assert '"opencode", "serve"' in text and "opencode web" not in text.split("CMD")[-1]
 
 
@@ -265,11 +265,13 @@ def test_the_plugin_files_come_from_the_rigs_checkout_and_only_the_runtime_ones(
     for name in ("index.js", "v2.js", "package.json", "package-lock.json", "vite.config.js", "gui.tsx", "link-opencode.ps1", "README.txt"):
         (source / name).write_text(name)
     (source / "tests" / "t.js").write_text("x")
-    assert mod.plugin_files(str(source)) == ["index.js", "package-lock.json", "package.json", "v2.js"]
+    (source / "README.md").write_text("README.md")
+    (source / "vite.server.config.js").write_text("vite.server.config.js")
+    assert mod.plugin_files(str(source)) == ["README.md", "gui.tsx", "index.js", "package-lock.json", "package.json", "v2.js", "vite.config.js", "vite.server.config.js"]
     target.mkdir(parents=True)
     (target / "gone.js").write_text("a file the pin no longer carries")
     assert mod.sync_plugin(str(source), str(target)) == (0, True)
-    assert sorted(os.listdir(target)) == ["index.js", "package-lock.json", "package.json", "v2.js"]
+    assert sorted(os.listdir(target)) == ["README.md", "gui.tsx", "index.js", "package-lock.json", "package.json", "v2.js", "vite.config.js", "vite.server.config.js"]
     assert mod.sync_plugin(str(source), str(target)) == (0, False)                                     # unchanged: nothing to rebuild
     (source / "v2.js").write_text("new")
     assert mod.sync_plugin(str(source), str(target)) == (0, True) and (target / "v2.js").read_text() == "new"
@@ -280,8 +282,10 @@ def test_the_pinned_core_carries_the_plugin_the_image_installs():
     plugin = os.path.join(conftest.REPO_ROOT, "core", "agent-tools", "opencode", "fl-orchestrate")
     mod = _ctl()
     names = mod.plugin_files(plugin)
-    assert {"index.js", "v2.js", "package.json", "package-lock.json"} <= set(names) and "vite.config.js" not in names
-    assert json.load(open(os.path.join(plugin, "package.json")))["dependencies"]["@opencode/plugin"].startswith("2.3")
+    assert {"index.js", "v2.js", "package.json", "package-lock.json", "gui.tsx", "vite.config.js"} <= set(names)
+    manifest = json.load(open(os.path.join(plugin, "package.json")))
+    plugin_range = {**manifest.get("dependencies", {}), **manifest.get("peerDependencies", {}), **manifest.get("devDependencies", {})}["@opencode/plugin"]
+    assert plugin_range.lstrip("^~").startswith("2.3")                  # a dependency (old layout), or a peer the host provides (packaged layout)
 
 
 def test_up_lays_the_plugin_and_recreates_the_container_when_the_config_moved(monkeypatch):
@@ -543,3 +547,59 @@ def test_no_gateway_key_comes_from_the_pc_the_free_llm_provider_stays_the_server
     assert list(conf["provider"]) == ["free-llm"]                                 # no other provider, so no credential of the PC's config travels with it
     blob = json.dumps(conf) + "".join(open(os.path.join(STACK, *rel.split("/")), encoding="utf-8").read() for rel in HOME)
     assert not re.search(r"sk-[A-Za-z0-9]|Bearer [A-Za-z0-9]|eyJ[A-Za-z0-9]", blob)      # no key, bearer or JWT literal anywhere in the carried files
+
+
+# --- the plugin is installed as the prebuilt package (2026-11-22) ----------------------------------------------------------------------------------
+def test_the_dockerfile_builds_and_packs_the_plugin_in_a_builder_stage_and_installs_only_the_pack():
+    text = open(os.path.join(STACK, "Dockerfile"), encoding="utf-8").read()
+    builder, final = text.split("FROM node:22-slim AS plugin-build")[1].split("# --- stage 2")
+    assert "COPY fl-orchestrate/ ./" in builder and "npm ci --legacy-peer-deps" in builder                  # devDependencies included: vite builds
+    assert "scripts?.build" in builder and "npm run build;" in builder and "npm run build:gui" in builder  # new layout: build; old layout: the GUI bundle only
+    assert "npm pack" in builder and "tar -xzf" in builder and '= "dist/index.js"' in builder              # the layout branch on package.json main
+    assert "cp package.json package-lock.json /out/" in builder and "cp -R dist /out/dist" in builder      # the old layout still gives a runnable plugin
+    assert final.count("FROM node:22-slim") == 1 and "COPY --from=plugin-build /out /opt/fl-orchestrate" in final
+    assert "COPY fl-orchestrate /opt/fl-orchestrate" not in text
+    install = final.split("COPY --from=plugin-build /out /opt/fl-orchestrate")[1].split("RUN useradd")[0]
+    assert '= "dist/index.js"' in install and "test -f dist/index.js" in install and "test -f dist/gui-experimental.cjs" in install
+    assert "test ! -e node_modules" in install                                                                # the packed layout has no node_modules and no npm install
+    assert install.index("test -f dist/index.js") < install.index("npm install --omit=dev")                  # npm install only in the old-layout branch (the else)
+    assert "pin is past core d4a5aa5" in final                                                              # the old branch is marked as transitional
+
+
+def test_the_bundle_is_not_a_missing_import_and_the_packed_layout_is_checked_in_the_container(monkeypatch, tmp_path, capsys):
+    mod = _plugin_ctl(monkeypatch, tmp_path)
+    ctx = tmp_path / "ctx"
+    (ctx / "dist").mkdir(parents=True)
+    (ctx / "index.js").write_text('import { plugin } from "@opencode/plugin";\nimport fs from "node:fs";\n')
+    (ctx / "vite.server.config.js").write_text('import { defineConfig } from "vite";\n')
+    (ctx / "dist" / "index.js").write_text('import("./chunk-abc.js"); // a minified internal of the bundle\n')
+    assert mod.missing_imports(str(ctx)) == [] and mod.await_complete_plugin(str(ctx), sleep=lambda s: None, wait=0) == 0
+    answers = {"main": (0, "dist/index.js\n")}
+
+    def run(command):
+        if command.startswith("node -p"):
+            return answers["main"]
+        return (1, "") if command.endswith(answers.get("missing", "-")) else (0, "")
+    assert mod.verify_package(run) == 0 and "packed plugin in place" in capsys.readouterr().out
+    answers["missing"] = "dist/gui-experimental.cjs"
+    assert mod.verify_package(run) == 12 and "lacks /opt/fl-orchestrate/dist/gui-experimental.cjs" in capsys.readouterr().out
+    answers["main"] = (0, "index.js\n")                                                                     # the old layout has nothing packed to check
+    assert mod.verify_package(run) == 0
+    answers["main"] = (1, "")
+    assert mod.verify_package(run) == 0
+
+
+def test_up_checks_the_packed_plugin_after_healthy_and_before_the_command_list(monkeypatch):
+    mod = _ctl()
+    order = []
+    monkeypatch.setattr(mod, "status", lambda: 0)
+    monkeypatch.setattr(mod, "sync_plugin", lambda: (0, False))
+    monkeypatch.setattr(mod, "await_complete_plugin", lambda: 0)
+    monkeypatch.setattr(mod, "sync_home_config", lambda: (0, False))
+    monkeypatch.setattr(mod, "write_models", lambda: (0, False))
+    monkeypatch.setattr(mod, "sh", lambda args, timeout: (0, "") if args[:2] == ["docker", "compose"] else (0, "healthy"))
+    monkeypatch.setattr(mod, "verify_package", lambda: order.append("package") or 0)
+    monkeypatch.setattr(mod, "verify_plugin", lambda: order.append("plugin") or 0)
+    assert mod.up() == 0 and order == ["package", "plugin"]
+    monkeypatch.setattr(mod, "verify_package", lambda: 12)
+    assert mod.up() == 12
