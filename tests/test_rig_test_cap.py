@@ -343,3 +343,16 @@ def test_the_installer_moves_unseated_runners_aside_and_stubs_the_two_named_ones
         assert "RETIRED" in stub and "-m pytest" not in stub and "exit 2" in stub
         assert "-m pytest" in (kept / name).read_text()                                      # the original is backed up, once
     assert subprocess.run(["bash", str(root / "suite.sh")], capture_output=True, text=True).returncode == 2
+
+
+def test_the_installer_finds_the_hypervisor_from_its_own_location_not_from_the_callers_directory(tmp_path):
+    """`rig/pt-install.sh` cd's into rig/ and read rig/mcp/hosts.toml by a path relative to the caller: 'no hypervisor address' unless RIG_HOST was set."""
+    stub = tmp_path / "stub"
+    stub.write_text('#!/bin/bash\necho "$*" >> "$STUB_LOG"\nexit 0\n')
+    stub.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "RIG_HOST"}
+    env.update(RIG_SHIP_SSH=str(stub), RIG_SHIP_SCP=str(stub), STUB_LOG=str(tmp_path / "log"))
+    for where, call in ((ROOT, "rig/pt-install.sh"), (os.path.join(ROOT, "rig"), "./pt-install.sh"), (str(tmp_path), os.path.join(ROOT, "rig", "pt-install.sh"))):
+        done = subprocess.run(["bash", call], cwd=where, env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        assert done.returncode == 0 and "REFUSED" not in done.stdout, (where, call, done.stdout, done.stderr)
+    assert (tmp_path / "log").read_text().count("root@") >= 3
