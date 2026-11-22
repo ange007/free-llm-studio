@@ -1289,7 +1289,15 @@ def _a_loaded_module_leaves_with_its_test():
     for name in gone:
         sys.modules.pop(name, None)
     _forget_atexit(lambda owner: owner in gone)
+    loaded_here = len(_LOADED) > mark
     del _LOADED[mark:]
+    if loaded_here:
+        # A loaded bridge / review-server forwards what a test assigns on it (`module.start_conversation = lambda ...`) to the `rigcore` module that owns
+        # the name, and that module is the one every later bare `import rigcore.x` in the process gets: the next test that loads purges it first, but a
+        # test that only imports it (`tests/test_a_reviewer_checkout_in_the_main_tree_is_refused.py`) ran on the stub, whenever the same xdist worker had
+        # run such a loading test before it (2026-11-22: `--affected` only, where the tests that would have purged in between were deselected).
+        # The generation a test made dirty leaves with that test.
+        _purge_rigcore()
 
 
 @pytest.fixture
