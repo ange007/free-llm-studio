@@ -303,6 +303,12 @@ host = "devtools"
 container = "opencode/opencode"
 container_path = "/etc/opencode/opencode.json"
 
+[[deploy_parity]]
+repo_path = "devtools-stacks/opencode/entrypoint.sh"
+host = "devtools"
+container = "opencode/opencode"
+container_path = "/usr/local/bin/opencode-entrypoint"
+
 # the tool that finds and fixes the above (stack-update.sh calls it after every `up -d`)
 [[deploy_parity]]
 repo_path = "devtools-stacks/host-scripts/baked-files"
