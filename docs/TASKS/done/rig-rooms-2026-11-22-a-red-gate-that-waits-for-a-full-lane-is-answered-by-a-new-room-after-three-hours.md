@@ -1,6 +1,9 @@
 ---
 id: rig-rooms-2026-11-22-a-red-gate-that-waits-for-a-full-lane-is-answered-by-a-new-room-after-three-hours
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-22
+outcome: "A red gate whose fix round would start but for a place (every lane or the project's places taken: admission.round_waits_for_place, read-only places.admit with the round's own cid) keeps holding new rooms with no clock (cooloff.FIX_WAITS_PLACE, round_waits_for_place of cooloff_hold) until the round runs or its budget is spent; FIX_FIRST_MAX_H (3 h) stays only for a stuck round (sent without progress, refused for another reason). The fix round keeps its place: places.admit fix_first reserves the freed lane against other tasks, the round itself (replaces) is exempt. A new room for a task with an unmerged branch ahead of base is cut from that branch's head (common.taskbranch, dispatch._create_canvas_room, git.worktree_rebase_to_local start=): git allows no second worktree on a branch, so the record branch is the room's own, not the first room's (a handover heir keeps the predecessor's branch by name: handover.py, untouched). Journal lines in eligibility.same_task_cooloff and dispatch. Tests: tests/test_red_gate_waits_for_a_place_2026_11_22.py (12). Acceptance (3), the rig-split-report measurement, is for the day after the ship."
 source: measurement
 severity: medium
 priority: P2

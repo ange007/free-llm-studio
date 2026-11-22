@@ -243,6 +243,18 @@ def fix_round_will_start(project, task, room):
     return bool(_admission.fix_round_startable(entry, got[1], root=_knobs.PROJECTS_ROOT)[0])
 
 
+def fix_round_waits_for_place(project, task, room):
+    """Whether the fix round of `room` (a red gate) is queued for a place only: it would start (`fix_round_will_start`) and the places refuse it for lack of
+    room (`admission.round_waits_for_place`). Kept 60 s per room, like the recommended attempts: the canvas is read for it."""
+    cid = str((room or {}).get("_cid") or (room or {}).get("cid") or "")
+    seen = _taskstate._RUN_READ.setdefault("round_waits", {})
+    got = seen.get(cid)
+    if got is None or time.time() - got[0] > 60:
+        waits = bool(cid) and fix_round_will_start(project, task, room) and _admission.round_waits_for_place(cid, task, [project])
+        got = seen[cid] = (time.time(), waits)
+    return got[1]
+
+
 def stuck_still_calling(cid, calls, updated, watch):
     """(True, why) while a room the canvas calls `stuck` still looks like it is spending a lane, else
     (False, why). `watch` is `state["stuck_watch"]`, read and written here.

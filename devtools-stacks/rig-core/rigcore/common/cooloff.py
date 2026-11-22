@@ -26,7 +26,9 @@ REJECTED_VERDICTS = ("changes", "diagnosis")      # parked.REJECTED_VERDICTS: th
 GOOD_OUTCOMES = ("done",)
 _BASE_NOTE = re.compile(r"\bbase\b[^.\n]{0,60}\b(red|broken|fail\w*)\b|\b(red|broken|failing)\b[^.\n]{0,20}\bbase\b", re.I)
 FIX_FIRST = "the room's gate is red: its fix round comes first, no new room is sent meanwhile"     # ends with the round's budget, a green gate, or FIX_FIRST_MAX_H
-FIX_FIRST_MAX_H = 3.0      # safety net: the bridge's fix sweep (`sweeps.sweep_red_gate_rounds`) sends the round within the hour; if none came by now a new room continues the branch
+FIX_FIRST_MAX_H = 3.0      # safety net for a round that is STUCK (not sent for a reason other than a missing place): the bridge's fix sweep sends it within the hour; if none came by now a new room may go on
+FIX_WAITS_PLACE = ("гейт кімнати червоний, її раунд правок чекає лише на вільне місце (лейни або ліміт проєкту): нова кімната не відкривається, "
+                   "поки раунд не знайде місце або не вичерпає бюджет - брак місця не привід кидати правки")   # no clock: the round is queued, a fresh room would redo its work on a new branch
 SAME_RUNG = "the same rung on the same brief is not re-sent at once"        # what the short guard says it is for
 
 
@@ -61,7 +63,7 @@ def _waiting_merge(room, ago_h, review_wait_h):
 
 
 def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False, review_wait_h=6.0, same_rung_min=45.0, released=False,
-                 fix_startable=True, moved=False):
+                 fix_startable=True, moved=False, round_waits_for_place=False):
     """`room`: the task's newest room record (or None). `ago_h`: hours since it was dispatched. `base_broken`: the project's base
     does not load its suite now; `base_red`: its base has failing tests now (no caller sets it since 2026-11-03: the note it came from, `base-red.json`,
     is gone - the per-head base failures are `gate.basered.base_failures`, read where a run is judged).
@@ -72,7 +74,8 @@ def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False
     room's own `check_*` fields and has no clock either (retry-by-cause, docs/research/2026-10-15). `moved`: the newest attempt FAILED on its rung (rejected by
     its own review, or cut at the step limit or the calls ceiling: `parked.failed_attempts`), so the ladder's next step is a different one - a higher lane, a
     refreshed plan, a re-split - and it goes at once. `review_wait_h` bounds a hold for somebody else's step (the review, the merge); `same_rung_min` is the
-    short guard of a repeat of the same attempt.
+    short guard of a repeat of the same attempt. `round_waits_for_place`: the red gate's fix round would start but for a place (every lane or the project's
+    places taken: `rooms.fix_round_waits_for_place`) - such a round is queued, not stuck, so `FIX_FIRST_MAX_H` does not lift the hold; only a spent budget does.
     """
     if released:
         return ""                                                                # the cause rules decided what happens next: no clock
@@ -87,10 +90,14 @@ def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False
         # the room's own fix round is next, in the SAME room: a new room waits until that kind's budget is spent (then the ladder decides)
         if not fix_startable:                    # the round never starts (another attempt is the recommended one, the task is done on the base): no hold on it
             return ""
-        if ago_h >= FIX_FIRST_MAX_H:             # no round came in time: a new room continues the same branch (the work is kept) instead of waiting for ever
-            return ""
         spent = _fixbudget.spent(room, "check") or (gate == _cause.RED and _fixbudget.spent(room, _fixbudget.REVIEW))   # a red gate: the bridge's red-gate round is of kind `check`
-        return "" if spent else FIX_FIRST
+        if spent:
+            return ""
+        if round_waits_for_place:                # queued for a place, not stuck: the wait is the round's, not a clock's (2026-11-21: 3 extra rooms on fresh branches)
+            return FIX_WAITS_PLACE
+        if ago_h >= FIX_FIRST_MAX_H:             # a round that is stuck (sent without progress, or refused for a reason other than a place): a new room goes on instead of waiting for ever
+            return ""
+        return FIX_FIRST
     if gate == _cause.RIG_UNMEASURED:
         return "the task check could not be run (the rig's fault); it is measured again, and nothing is re-sent meanwhile"   # no clock: until the gate changes
     if moved:
@@ -110,4 +117,4 @@ def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False
     return _same_rung("dispatched", ago_h, same_rung_min)                        # anything else: the short guard
 
 
-__all__ = ["FIX_FIRST", "FIX_FIRST_MAX_H", "GOOD_OUTCOMES", "REJECTED_VERDICTS", "SAME_RUNG", "cooloff_hold"]
+__all__ = ["FIX_FIRST", "FIX_FIRST_MAX_H", "FIX_WAITS_PLACE", "GOOD_OUTCOMES", "REJECTED_VERDICTS", "SAME_RUNG", "cooloff_hold"]

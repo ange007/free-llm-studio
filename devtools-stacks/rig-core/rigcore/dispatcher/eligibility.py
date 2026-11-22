@@ -77,13 +77,22 @@ def same_task_cooloff(project, task, ago_h, row, judged=None):
             bad = _rooms.room_ended_badly(project, room)[0]
         except Exception:                                          # noqa: BLE001 - unread: not judged bad
             bad = False
-    startable = True
-    if room and not released and _cause.gate_of(room) in (_cause.RED, _cause.NAMED_TEST_MISSING):
+    startable, waits = True, False
+    red = bool(room) and not released and _cause.gate_of(room) in (_cause.RED, _cause.NAMED_TEST_MISSING)
+    if red:
         startable = _rooms.fix_round_will_start(project, task, rooms[-1] if rooms else room)
-    return _cooloff.cooloff_hold(room, ago_h, base_broken=bool(_parked.read_base_broken(_knobs.GOAL_DIR, project)),
+        waits = startable and _rooms.fix_round_waits_for_place(project, task, rooms[-1] if rooms else room)
+    held = _cooloff.cooloff_hold(room, ago_h, base_broken=bool(_parked.read_base_broken(_knobs.GOAL_DIR, project)),
                                  bad_start=bad,
                                  review_wait_h=_knobs.TASK_REVIEW_WAIT_H, same_rung_min=_knobs.TASK_COOLOFF_SAME_RUNG_MIN, released=released,
-                                 fix_startable=startable, moved=attempt_moved(rows, project, task, cleared))
+                                 fix_startable=startable, moved=attempt_moved(rows, project, task, cleared), round_waits_for_place=waits)
+    if red and startable and not held and ago_h >= _cooloff.FIX_FIRST_MAX_H and not waits:
+        _explain.say_line("  %s/%s: раунд правок червоного гейта не стартував за %.1f год і не чекає на місце (завис або відмова не через брак місця) - "
+                          "запобіжник знято, нова кімната може йти" % (project, task, ago_h))
+    elif held == _cooloff.FIX_WAITS_PLACE and ago_h >= _cooloff.FIX_FIRST_MAX_H:
+        _explain.say_line("  %s/%s: раунд правок червоного гейта чекає на місце вже %.1f год - нову кімнату не відкриваю, "
+                          "роботу не кидаю" % (project, task, ago_h))
+    return held
 
 
 def _reopened_at(tasks_dir, task):

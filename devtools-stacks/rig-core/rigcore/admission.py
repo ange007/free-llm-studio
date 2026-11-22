@@ -164,6 +164,21 @@ def owner_waiting(now=None):
     return [e for e in _OWNER_QUEUE["rows"] if now - float(e.get("at") or now) < OWNER_FIRST_MAX_S]
 
 
+CAPACITY_CODES = ("full", "limit", "unsafe")      # `places.admit` refusals that clear when a room ends: every lane taken, the project's places taken
+
+
+def round_waits_for_place(cid, task, projects):
+    """True when the fix round of room `cid` is refused only for lack of a place now (every lane taken, or the project's places: `places.admit` `full`,
+    `limit`, `unsafe`), asked read-only; False when a place is free, the round is refused for another reason (the budget, a parked task), or the places
+    cannot be read. The round is queued then, not stuck: `cooloff` keeps its hold while it waits (2026-11-21: the 3 h net opened new rooms on fresh branches)."""
+    try:
+        refusal = _places.admit(rooms(task), [p for p in (projects or []) if p], task, _records.project_policy_all(), _settings.get("rooms.max_running"),
+                                _settings.get("rooms.count_reviewers"), replaces=str(cid or ""))
+    except Exception:                                            # noqa: BLE001
+        return False
+    return bool(refusal) and refusal.get("code") in CAPACITY_CODES
+
+
 def lane_free(cids=()):
     """True when a lane is free, or one of the rooms `cids` already holds one (its start was served): the signal a note waiting for a lane
     is asked again on (`presses.Lanes`). An unreadable canvas is False."""
