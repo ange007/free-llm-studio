@@ -1,5 +1,5 @@
 // fl-orchestrate tests: quality gates (unit-level, offline).
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RunManager, commandCovers } from "../runner.js";
@@ -15,6 +15,7 @@ function ok(cond, name) {
 
 // The gate only needs a real, existing directory (canonicalDirectory resolves it).
 const worktree = mkdtempSync(join(tmpdir(), "fl-gates-"));
+process.on("exit", () => rmSync(worktree, { recursive: true, force: true }));
 const mgr = new RunManager({ store: false,
   client: { session: { message: async () => ({ data: null }) } },
   v2client: { session: {} },

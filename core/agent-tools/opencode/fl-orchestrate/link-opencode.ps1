@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# Installs this checkout's plugin dependencies and switches the existing
+# Installs this checkout's plugin dependencies, builds the package (dist/) and switches the existing
 # OpenCode plugin path to a directory symlink targeting this source tree.
 # The previous directory is kept as a timestamped backup for rollback.
 
@@ -61,11 +61,73 @@ try {
       throw "npm install failed with exit code $LASTEXITCODE. The current OpenCode plugin path was not changed."
     }
     # Vite resolves a subst drive back to its UNC target on Windows. Build the
-    # small GUI bundle from local temp sources, then copy just that bundle back.
+    # package (server bundle and GUI bundle) from local temp sources, then copy dist/ back.
     $buildRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('fl-orchestrate-gui-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $buildRoot | Out-Null
-    foreach ($file in @('package.json', 'package-lock.json', 'vite.config.js', 'gui.tsx', 'gui-models.js', 'settings-rpc.js')) {
-      Copy-Item -LiteralPath (Join-Path $pluginRoot $file) -Destination $buildRoot
+    foreach ($file in Get-ChildItem -LiteralPath $pluginRoot -File | Where-Object { $_.Name -match '.(js|tsx|json)
+    & npm.cmd ci --prefix $buildRoot --legacy-peer-deps --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw "GUI build dependency install failed with exit code $LASTEXITCODE." }
+    & npm.cmd run build --prefix $buildRoot
+    if ($LASTEXITCODE -ne 0) {
+      throw "The plugin package build failed with exit code $LASTEXITCODE. The current OpenCode plugin path was not changed."
+    }
+    foreach ($bundle in @('dist/index.js', 'dist/gui-experimental.cjs')) {
+      if (-not (Test-Path -LiteralPath (Join-Path $buildRoot $bundle))) { throw "The plugin bundle was not created: $bundle" }
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $pluginRoot 'dist') | Out-Null
+    Copy-Item -Path (Join-Path $buildRoot 'dist/*') -Destination (Join-Path $pluginRoot 'dist') -Force
+
+    Write-Host 'Running the plugin tests...'
+    foreach ($test in $tests) {
+      & node (Join-Path $installRoot "tests/$test")
+      if ($LASTEXITCODE -ne 0) { throw "Plugin test failed: $test. The current OpenCode plugin path was not changed." }
+    }
+  } finally {
+    Pop-Location
+  }
+
+} finally {
+  if ($buildRoot) { Remove-Item -LiteralPath $buildRoot -Recurse -Force }
+  if ($mappedDrive) { & subst $mappedDrive /D | Out-Null }
+}
+
+$existing = Get-Item -LiteralPath $pluginLink -Force -ErrorAction SilentlyContinue
+if ($existing -and $existing.LinkType) {
+  if (Test-CheckoutLink $existing) {
+    Write-Host "OpenCode already links to this checkout: $pluginRoot"
+    exit 0
+  }
+  throw "Refusing to replace an existing link with a different target: $($existing.Target)"
+}
+
+$backup = $null
+if ($existing) {
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $backupParent = Join-Path (Split-Path -Parent $pluginParent) 'plugin-backups'
+  New-Item -ItemType Directory -Force -Path $backupParent | Out-Null
+  $backup = Join-Path $backupParent "fl-orchestrate.backup-$stamp"
+  Move-Item -LiteralPath $pluginLink -Destination $backup
+  Write-Host "Preserved the previous plugin at: $backup"
+}
+
+try {
+  New-Item -ItemType SymbolicLink -Path $pluginLink -Target $pluginRoot | Out-Null
+} catch {
+  if ($backup -and -not (Test-Path -LiteralPath $pluginLink)) {
+    Move-Item -LiteralPath $backup -Destination $pluginLink
+  }
+  throw "Could not create the plugin symlink. The previous plugin was restored when possible. $($_.Exception.Message)"
+}
+
+$link = Get-Item -LiteralPath $pluginLink -Force
+if (-not (Test-CheckoutLink $link)) {
+  throw 'The created plugin link does not point to this checkout.'
+}
+
+Write-Host "OpenCode now loads the plugin from: $pluginRoot"
+if ($backup) { Write-Host "Rollback copy: $backup" }
+ }) {
+      Copy-Item -LiteralPath $file.FullName -Destination $buildRoot
     }
     & npm.cmd ci --prefix $buildRoot --legacy-peer-deps --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw "GUI build dependency install failed with exit code $LASTEXITCODE." }

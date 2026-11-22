@@ -63,8 +63,9 @@ export async function install({ paths = pathsFor(), platform = process.platform,
   let backup = null;
   try {
     execute("npm", ["install", "--legacy-peer-deps"], { cwd: paths.pluginRoot });
-    execute("npm", ["run", "build:gui"], { cwd: paths.pluginRoot });
+    execute("npm", ["run", "build"], { cwd: paths.pluginRoot });
     execute("npm", ["test"], { cwd: paths.pluginRoot });
+    await lstat(join(paths.pluginRoot, "dist", "index.js"));
     await lstat(join(paths.pluginRoot, "dist", "gui-experimental.cjs"));
     await mkdir(dirname(paths.pluginLink), { recursive: true });
     if (await isCheckoutLink(paths.pluginLink, paths.pluginRoot)) {

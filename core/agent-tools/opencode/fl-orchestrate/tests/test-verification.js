@@ -1,11 +1,16 @@
 // fl-orchestrate tests: verification-by-plan (contract, hints, ruleset, gate, handoffs, vision). Offline.
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RunManager, rulesetFor } from "../runner.js";
 import { validateStageResult, validateVerification, VERIFICATION_LIMITS } from "../contracts.js";
 import { discoverTestHints } from "../project-facts.js";
 import { acceptsImageInput, resolveModelRoutes } from "../model-routes.js";
+
+// Temp directories are removed on exit, also when an assertion fails.
+const made = [];
+const tempDir = (prefix) => { const dir = mkdtempSync(join(tmpdir(), prefix)); made.push(dir); return dir; };
+process.on("exit", () => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
 
 let failed = 0;
 const ok = (cond, name) => {
@@ -47,7 +52,7 @@ const check = (v) => { const errors = []; validateVerification(v, errors); retur
 
 // ---- discovery hints
 {
-  const root = mkdtempSync(join(tmpdir(), "fl-hints-"));
+  const root = tempDir("fl-hints-");
   ok(discoverTestHints(root).length === 0, "hints: empty project has none");
   writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "node --test", "test:unit": "node --test unit", "test:e2e": "playwright test", lint: "eslint .", build: "vite build", "te st": "x" } }));
   writeFileSync(join(root, "pnpm-lock.yaml"), "");
@@ -58,7 +63,7 @@ const check = (v) => { const errors = []; validateVerification(v, errors); retur
   const cmds = discoverTestHints(root).map((h) => h.command);
   for (const want of ["pnpm test", "pnpm run test:unit", "pnpm run test:e2e", "pnpm run lint", "pytest", "make test", "make check-all", "go test ./...", "cargo test"]) ok(cmds.includes(want), `hints: ${want}`);
   ok(!cmds.some((c) => /build|te st|make lint/.test(c)), "hints: build, odd script names and non-test make targets are not suggested");
-  const other = mkdtempSync(join(tmpdir(), "fl-hints2-"));
+  const other = tempDir("fl-hints2-");
   writeFileSync(join(other, "package.json"), JSON.stringify({ scripts: { test: "echo \"Error: no test specified\" && exit 1" } }));
   writeFileSync(join(other, "tox.ini"), "[tox]\n");
   const o = discoverTestHints(other).map((h) => h.command);
@@ -90,7 +95,7 @@ const check = (v) => { const errors = []; validateVerification(v, errors); retur
 
 // ---- gate, trivial review, handoffs
 {
-  const worktree = mkdtempSync(join(tmpdir(), "fl-verif-"));
+  const worktree = tempDir("fl-verif-");
   mkdirSync(join(worktree, "src"));
   const mgr = new RunManager({ store: false, client: { session: { message: async () => ({ data: null }) } }, v2client: { session: {} }, directory: worktree, worktree,
     config: { enabled: true, schemaVersion: 1, generation: { providerId: "free-llm", lanes: { plan: "plan" } } }, assessment: null, capabilitySnapshot: null, now: () => Date.now(), log: () => {} });
@@ -200,7 +205,7 @@ const check = (v) => { const errors = []; validateVerification(v, errors); retur
   const seer = { ...base, id: "seer", capabilities: { tools: true, input: { image: true } } };
   const blind = { ...base, id: "blind" };
   const route = (model) => resolveModelRoutes({ schemaVersion: 1, generation: { providerId: "gateway", roleRoutes: { implementer: { free: [{ providerID: "connected", modelID: model }] } } } }, [seer, blind]);
-  const worktree = mkdtempSync(join(tmpdir(), "fl-vision-"));
+  const worktree = tempDir("fl-vision-");
   const mk = (r) => new RunManager({ store: false, config: r.config, directCapabilities: r.directCapabilities, worktree, directory: worktree });
   const stage = { role: "implementer", recommended_lane: "code", required_capabilities: ["vision"] };
   ok(mk(route("seer"))._selectLane(stage, { ok: false }, null, "free")?.model === "seer", "vision: an image task routes to a direct model with image input");

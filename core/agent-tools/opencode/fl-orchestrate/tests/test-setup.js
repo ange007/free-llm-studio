@@ -10,6 +10,7 @@ try {
   const paths = pathsFor({ home: join(root, "home"), configHome: join(root, "home", ".config"), pluginRoot: source });
   await mkdir(join(source, "dist"), { recursive: true });
   await writeFile(join(source, "dist", "gui-experimental.cjs"), "bundle");
+  await writeFile(join(source, "dist", "index.js"), "bundle");
   await mkdir(paths.profile, { recursive: true });
   await writeFile(paths.config, '{\n  // Keep this user comment\n  "plugin": [],\n  "agent": {"user-agent": {"prompt": "Keep"}},\n  "command": {"user-command": {"template": "Keep"}}\n}\n');
 
@@ -22,7 +23,7 @@ try {
     assert.ok(commands[0].args.some((arg) => arg.endsWith("link-opencode.ps1")));
   } else {
     assert.equal(installed.registration, "registered", "installer registers plugin while preserving JSONC comments");
-    assert.deepEqual(commands.map((entry) => entry.args[0]), ["install", "run", "test"], "installer invokes dependency install, GUI build, and full test suite");
+    assert.deepEqual(commands.map((entry) => entry.args[0]), ["install", "run", "test"], "installer invokes dependency install, the package build, and full test suite");
     assert.equal(resolve(paths.pluginLink, ".."), resolve(join(paths.profile, "plugins")), "link stays in global plugin discovery directory");
     assert.equal(await lstat(paths.pluginLink).then((info) => info.isSymbolicLink()), true, "plugin source is symlinked");
   }

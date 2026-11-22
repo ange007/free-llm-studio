@@ -64,3 +64,6 @@ Thumbs.db
 .claude/
 .codex/
 .megaignore
+
+# a packed fl-orchestrate (npm run pack)
+agent-tools/opencode/fl-orchestrate/*.tgz
