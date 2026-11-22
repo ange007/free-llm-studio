@@ -234,7 +234,7 @@ def test_judge_task_sends_a_task_whose_ladder_ended_to_the_split_not_to_the_cool
     ad.cleared_on_of = lambda project, task, row: ""
     ad.room_ended_badly = lambda project, row: (False, "")
     asked = []
-    ad.same_task_cooloff = lambda project, task, ago, row, judged=None: asked.append(task) or "cool-off 24 h"
+    ad.same_task_cooloff = lambda project, task, ago, row, judged=None, state=None: asked.append(task) or "cool-off 24 h"
     row = {"id": "small-1", "boxes": 0, "todo": 0, "words": 50, "severity": "major", "room": None, "age": 1}
     ok, why, category = ad.judge_task(T.PROJECT, row, {}, {"small-1": 1.0}, {}, None)
     assert asked == [] and "cool-off" not in why, "the ended ladder goes to pick_after_split without asking the cool-off"

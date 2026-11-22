@@ -527,6 +527,7 @@ def _continuation(project, task, rows=None):
     branch, or a merged one, was met), so `attempt_to_continue` does not fall back to the ranked or canvas-tagged branch."""
     rows = _parked.load_rows(_legacy_panel.SNAP_DIR) if rows is None else rows
     known = False
+    only = ""                                          # set by a newest room whose work is over: nothing older but ITS branch may be carried on
     for row in reversed(_parked.task_rooms(rows, project, task)):
         if _mergetruth.is_merged(row):
             return "", "", {}, True                    # the task's work went into the base after every older room: their branches are over
@@ -534,8 +535,13 @@ def _continuation(project, task, rows=None):
         if not branch:
             continue
         known = True
-        if row.get("parked") or any(row.get(flag) for flag in _places.OVER_FLAGS):
-            continue                                   # abandoned, superseded, closed, retired, handed over, parked for the owner, or the branch declined
+        if only and branch != only:
+            continue                                   # the walk stopped at a room that was over: an older room's other branch is not what the task went on with
+        if row.get("parked"):
+            continue                                   # the branch was declined by the owner
+        if any(row.get(flag) for flag in _places.OVER_FLAGS):
+            only = only or branch                      # abandoned, superseded, closed, retired, handed over, parked for the owner: the newest room's work is over,
+            continue                                   # and its (older) siblings on other branches are older still; only a room on this very branch may be carried on
         if _legacy_panel.git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch):
             return branch, str(row.get("_cid") or "")[:8], row, True
     return "", "", {}, known
@@ -547,8 +553,9 @@ def newest_task_attempt(project, task, rows=None):
     ("", "", {}) when there is none. THE rule of which branch a new room of a task continues (2026-11-22, the review of 072572fb):
       - newest first, and the walk STOPS at a merged room: the task's work went into the base after it, every older branch is over (continued,
         replaced or rejected before that merge) and carrying one on would bring stale work back;
-      - a room whose work is over by a mark of its record (`places.OVER_FLAGS`: retired, closed, abandoned, superseded, handed over, parked for the
-        owner) or whose branch the owner declined (`parked`) is skipped;
+      - the newest room with a branch whose work is over by a mark of its record (`places.OVER_FLAGS`: retired, closed, abandoned, superseded, handed
+        over, parked for the owner) STOPS the walk: an older room's other branch is not carried on behind it (an older room on the same branch still is);
+      - a room whose branch the owner declined (`parked`) is skipped;
       - a branch that no longer exists is skipped."""
     return _continuation(project, task, rows)[:3]
 
@@ -576,7 +583,7 @@ def red_gate_carry(project, task, branch, rows):
             return ""
         return ("The branch you continue holds earlier work that is unverified, not rejected: the rig measured its gate red (room %s) and no fix round "
                 "has turned it green yet. Make the gate green first, then go on with the task:\n%s"
-                % (str(row.get("_cid") or "?")[:8], _redgatedue.red_gate_note(reasons)))
+                % (str(row.get("_cid") or "?")[:8], _redgatedue.red_gate_note(reasons, carried=True)))
     return ""
 
 

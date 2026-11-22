@@ -271,7 +271,13 @@ def sweep_red_gate_places(now=None):
     `FIX_FIRST_MAX_H` net is timed from it). A round with a place now is sent at once (`sweep_red_gate_rounds(only=...)`), again on each poll while
     its lane is kept (`RED_GATE_KEEP_S`: a start that lost its place in a race); after that the hourly sweep tries it. Returns the rounds sent."""
     now = float(now or time.time())
-    due = [(cid, row) for cid, row in _records.iter_goals() if row and _redgatedue.round_waits(row)]
+    due = []
+    for cid, row in _records.iter_goals():
+        try:
+            if row and _redgatedue.round_waits(row):
+                due.append((cid, row))
+        except Exception as e:                                # noqa: BLE001 - one unreadable record does not stop the pass for the others
+            _common.log("fixes:", "%s: red-gate place poll: the record could not be read (%s: %s) - skipped" % (str(cid)[:8], type(e).__name__, str(e)[:100]))
     if not due:
         return 0
     try:
@@ -281,20 +287,40 @@ def sweep_red_gate_places(now=None):
         _common.log("fixes:", "red-gate rounds: the places could not be read: %s" % str(e)[:100])
         return 0
     send = []
+    held = list(held)
+    # the rounds that already have their place (still inside the kept window) are counted first, then the longest waiting: each round counted takes one
+    # free lane/place of the pass (a stand-in row in `held`), so N due rounds and one free lane stamp ONE round with a place (the review of e50bd718:
+    # all N were stamped, one started, and the others lost their reservation 15 min later with a 3 h net timed from a place they never had)
+    def _order(item):
+        wait = _redgatedue.wait_of(item[1]) if isinstance(item[1], dict) else {}
+        place = float(wait.get("place") or 0)
+        return (0 if place and now - place < _redgatedue.RED_GATE_KEEP_S else 1, float(wait.get("seen") or now), str(item[0]))
+    try:
+        due.sort(key=_order)
+    except Exception as e:                                    # noqa: BLE001 - the order is a courtesy
+        _common.log("fixes:", "red-gate place poll: the rounds could not be ordered: %s" % str(e)[:100])
     for cid, row in due:
-        projects = _records.row_projects(row)
-        if not projects:
-            continue
-        placed = _places.admit(held, projects, str(row.get("task") or ""), policy, limit, reviewers, replaces=cid) is None
-        probe = dict(row)
-        first = placed and not _redgatedue.wait_of(row).get("place")
-        if _redgatedue.stamp_wait(probe, placed, now):
-            _records.update_goal(cid, lambda fresh, placed=placed: (_redgatedue.stamp_wait(fresh, placed, now), fresh)[1], light=True)
-        if first:
-            _common.log("fixes:", "%s: червоний гейт - для раунду правок звільнилось місце, раунд іде зараз" % cid[:8])
-        place = float(_redgatedue.wait_of(probe).get("place") or 0)
-        if placed and place and now - place < _redgatedue.RED_GATE_KEEP_S:
-            send.append(cid)
+        try:
+            projects = _records.row_projects(row)
+            if not projects:
+                continue
+            task = str(row.get("task") or "")
+            placed = _places.admit(held, projects, task, policy, limit, reviewers, replaces=cid) is None
+            old_place = float(_redgatedue.wait_of(row).get("place") or 0)
+            counts = placed and (not old_place or now - old_place < _redgatedue.RED_GATE_KEEP_S)      # one that goes now takes the free place
+            probe = dict(row)
+            first = counts and not old_place
+            if _redgatedue.stamp_wait(probe, counts, now):
+                _records.update_goal(cid, lambda fresh, counts=counts: (_redgatedue.stamp_wait(fresh, counts, now), fresh)[1], light=True)
+            if first:
+                _common.log("fixes:", "%s: червоний гейт - для раунду правок звільнилось місце, раунд іде зараз" % cid[:8])
+            place = float(_redgatedue.wait_of(probe).get("place") or 0)
+            if counts and place and now - place < _redgatedue.RED_GATE_KEEP_S:
+                send.append(cid)
+                held.append({"cid": cid, "task": task, "projects": list(projects), "reviewer": False, "status": "running", "review_of": "",
+                             "holds": True, "lane": True})
+        except Exception as e:                                # noqa: BLE001 - one record does not stop the pass for the others
+            _common.log("fixes:", "%s: red-gate place poll: the record failed (%s: %s) - skipped" % (str(cid)[:8], type(e).__name__, str(e)[:100]))
     return sweep_red_gate_rounds(only=set(send)) if send else 0
 
 

@@ -41,13 +41,18 @@ def attempt_moved(rows, project, task, since=None):
     return bool(real and failed and str(failed[-1].get("_cid") or "") == str(real[-1].get("_cid") or ""))
 
 
-def same_task_cooloff(project, task, ago_h, row, judged=None):
+POLL_STALE_KIND = "red_gate_poll_stale"      # `explain.tell`'s kind for the notice that the bridge's place poll is not running (one notice per 24 h)
+
+
+def same_task_cooloff(project, task, ago_h, row, judged=None, state=None):
     """The sentence that holds `task` after a room was sent for it `ago_h` hours ago, or "" (rigcore.common.cooloff decides by how
     the newest room ended, and gives way to the cause rules: what the audit READ the room to have left, `cause_step`). There is no clock when the ladder
     moves on (`attempt_moved`: the attempt failed, so the next one is on another rung with a refreshed plan) - only a short guard for a repeat of the same
     rung on the same brief, and a plain "on review" / "waiting for its merge" while somebody else acts on the room's result. The owner's levers re-admit
     it: a `cleared_on:` first seen on or after the dispatch, or an edit of what the room is briefed with (`editsig`: a brief hash no rig writer registered).
-    A file mtime is not a lever - a MEGA sync or the rig's own split commit touches the file too, and that would re-send in a loop."""
+    A file mtime is not a lever - a MEGA sync or the rig's own split commit touches the file too, and that would re-send in a loop.
+    `state`: the dispatcher's state, for the one owner notice when the bridge's place poll is stale (`redgatedue.poll_stale`): the hold then falls back to the
+    3 h net from the dispatch instead of waiting for ever for a stamp nobody writes."""
     sent = time.time() - ago_h * 3600.0
     cleared = _taskstate.cleared_used_of(project, task, row)
     if cleared is not None and cleared >= sent:
@@ -80,25 +85,40 @@ def same_task_cooloff(project, task, ago_h, row, judged=None):
             bad = False
     # a red gate's round: whether the rig owes it and when the bridge first found it a place are on the record this pass already holds
     # (`common.redgatedue`) - the canvas is never asked from here (the review of 072572fb: a hung canvas cost up to 160 s per red task per pass)
-    startable, due, place_h = True, False, None
+    startable, due, place_h, stale = True, False, None, False
     red = bool(room) and not released and _cause.gate_of(room) in (_cause.RED, _cause.NAMED_TEST_MISSING)
     if red:
         startable = _rooms.fix_round_will_start(project, task, rooms[-1] if rooms else room)
         due = startable and _redgatedue.round_waits(room)
         place_h = _redgatedue.place_h(room) if due else None
+        stale = bool(due) and place_h is None and _redgatedue.poll_stale(room)
+        if stale and state is not None:
+            _explain.tell("*rig-autodispatch: the red-gate place poll is stale.* The bridge has not confirmed for over %d min that a fix round waits for a place "
+                          "(e.g. %s/%s), so the hold \"waits for a free place\" has no end of its own: such tasks fall back to the %.0f h net from the dispatch. "
+                          "Check that the bridge runs and that `sweep_red_gate_places` does not fail (see the bridge log, `fixes:`)."
+                          % (_redgatedue.POLL_STALE_S // 60, project, task, _cooloff.FIX_FIRST_MAX_H),
+                          kind=POLL_STALE_KIND, state=state, every_h=24.0, category="rooms")
     held = _cooloff.cooloff_hold(room, ago_h, base_broken=bool(_parked.read_base_broken(_knobs.GOAL_DIR, project)),
                                  bad_start=bad,
                                  review_wait_h=_knobs.TASK_REVIEW_WAIT_H, same_rung_min=_knobs.TASK_COOLOFF_SAME_RUNG_MIN, released=released,
-                                 fix_startable=startable, moved=attempt_moved(rows, project, task, cleared), round_due=due, place_h=place_h)
+                                 fix_startable=startable, moved=attempt_moved(rows, project, task, cleared), round_due=due, place_h=place_h,
+                                 poll_stale=stale)
     if held == _cooloff.FIX_WAITS_PLACE and ago_h >= _cooloff.FIX_FIRST_MAX_H:
         _explain.say_line("  %s/%s: раунд правок червоного гейта чекає на місце вже %.1f год (вільного місця для нього ще не було) - "
                           "нову кімнату не відкриваю, роботу не кидаю" % (project, task, ago_h))
     elif due and place_h is not None and not held:
         _explain.say_line("  %s/%s: раунд правок червоного гейта мав вільне місце %.1f год тому і не пішов - запобіжник знято, "
                           "нова кімната продовжить незлиту гілку" % (project, task, place_h))
-    elif red and startable and not due and not held and ago_h >= _cooloff.FIX_FIRST_MAX_H:
-        _explain.say_line("  %s/%s: раунд правок червоного гейта вже відправлено, а гейт за %.1f год не позеленів - запобіжник знято, нова кімната може йти"
-                          % (project, task, ago_h))
+    elif red and startable and not held and ago_h >= _cooloff.FIX_FIRST_MAX_H:
+        if due:                                                    # a round owed whose place poll is stale: the old net, nothing was sent
+            _explain.say_line("  %s/%s: опитування місць для раунду правок червоного гейта не підтверджується - запобіжник від відправлення %.1f год знято, "
+                              "нова кімната може йти" % (project, task, ago_h))
+        elif room.get("red_gate_told") == _redgatedue.red_gate_key(room):
+            _explain.say_line("  %s/%s: раунд правок червоного гейта вже відправлено, а гейт за %.1f год не позеленів - запобіжник знято, нова кімната може йти"
+                              % (project, task, ago_h))
+        else:                                                      # no round is owed and none was sent for this state: its budget is spent (or nothing is red any more)
+            _explain.say_line("  %s/%s: бюджет раундів правок червоного гейта вичерпано (раунд більше не буде) - запобіжника немає, далі за драбиною, "
+                              "нова кімната може йти" % (project, task))
     return held
 
 
@@ -188,7 +208,7 @@ def judge_task(project, row, audit, recent, state, holding=None):
     if task in recent and not _taskstate.ladder_split_why(project, task, row):
         # a task whose ladder ended in `split` is cut into stages by pick_after_split, not made to wait out a cool-off (its rooms
         # were rejected or cut by design: a fresh room is not what comes next)
-        why = same_task_cooloff(project, task, recent[task], row, (audit or {}).get("judged"))
+        why = same_task_cooloff(project, task, recent[task], row, (audit or {}).get("judged"), state=state)
         if why:
             return False, why, "held"
 

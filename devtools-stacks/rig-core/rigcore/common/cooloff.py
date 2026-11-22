@@ -63,7 +63,7 @@ def _waiting_merge(room, ago_h, review_wait_h):
 
 
 def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False, review_wait_h=6.0, same_rung_min=45.0, released=False,
-                 fix_startable=True, moved=False, round_due=False, place_h=None):
+                 fix_startable=True, moved=False, round_due=False, place_h=None, poll_stale=False):
     """`room`: the task's newest room record (or None). `ago_h`: hours since it was dispatched. `base_broken`: the project's base
     does not load its suite now; `base_red`: its base has failing tests now (no caller sets it since 2026-11-03: the note it came from, `base-red.json`,
     is gone - the per-head base failures are `gate.basered.base_failures`, read where a run is judged).
@@ -79,6 +79,8 @@ def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False
     stuck: it holds the task with no clock while no place has come (`FIX_WAITS_PLACE` - a new room would be refused the same place), and once one has,
     `FIX_FIRST_MAX_H` is timed from that place, never from the dispatch (2026-11-21: the lanes were full for 4.5 h, the 3 h net from the dispatch
     opened a new room on a fresh branch, three times). A round already out for this measured state keeps the net from the dispatch.
+    `poll_stale` (`redgatedue.poll_stale`): the bridge's place poll is not confirming the round (no stamp, or none for twice `RED_GATE_KEEP_S`): the no-clock
+    wait would never end, so a round with no place falls back to the net from the dispatch, as a round already out does.
     """
     if released:
         return ""                                                                # the cause rules decided what happens next: no clock
@@ -96,7 +98,7 @@ def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False
         spent = _fixbudget.spent(room, "check") or (gate == _cause.RED and _fixbudget.spent(room, _fixbudget.REVIEW))   # a red gate: the bridge's red-gate round is of kind `check`
         if spent:
             return ""
-        if round_due:                            # owed and not sent: the wait is for a place, and the net is timed from the place
+        if round_due and not (poll_stale and place_h is None):   # owed and not sent: the wait is for a place, and the net is timed from the place
             if place_h is None:
                 return FIX_WAITS_PLACE           # no place has come: no clock - the bridge's place poll sends the round on the first one (a reserved lane)
             return "" if place_h >= FIX_FIRST_MAX_H else FIX_FIRST    # it had a place and did not go: stuck - a new room continues its branch

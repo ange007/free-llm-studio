@@ -288,6 +288,7 @@ ALLOWED = (
     ("rigcore/common/mergetruth.py", "M11", "keep", "SLACK_S"),
     ("rigcore/common/parkclose.py", "M14", "keep", "GONE_CONFIRM_S KEEP_CLOSED_S"),
     ("rigcore/common/parked.py", "F01", "fold", "FIX_HOLD_S"),
+    ("rigcore/common/redgatedue.py", "F01", "keep", "POLL_STALE_S"),   # 2 x RED_GATE_KEEP_S: the bridge's place poll counts as stopped after it; the no-clock red-gate hold then falls back to the 3 h net (2026-11-22); retires none
     ("rigcore/common/redgatedue.py", "F01", "keep", "RED_GATE_KEEP_S"),   # how long a red-gate round keeps a freed lane after the bridge last saw it waiting or first found it a place (2026-11-22); retires none
     ("rigcore/common/places.py", "H02", "fold", "HEIR_HOLD_H"),
     ("rigcore/common/places.py", "H01", "fold", "HOLD_SILENT_MIN"),

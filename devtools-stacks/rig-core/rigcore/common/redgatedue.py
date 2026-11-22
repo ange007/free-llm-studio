@@ -28,15 +28,23 @@ RED_GATE_EXCERPT_CHARS = 1200
 _NL = "\n"
 
 
-def red_gate_note(reasons):
+BASE_CARRIED = ("The base branch changed the same files after this branch was cut: the branch is behind the base and the two disagree there. Bring the base in "
+                "(merge or rebase it into your branch), reconcile your versions with the base's keeping both intents, and commit the result")
+
+
+def red_gate_note(reasons, carried=False):
     """The text of a red-gate fix round: one numbered item per failing source (`cause.red_gate_reason`), each with the failing lines
-    (validate: `file:line: code message`; check or run: the output excerpt), cut to `RED_GATE_LINES` lines / `RED_GATE_EXCERPT_CHARS` characters."""
+    (validate: `file:line: code message`; check or run: the output excerpt), cut to `RED_GATE_LINES` lines / `RED_GATE_EXCERPT_CHARS` characters.
+    `carried`: the note goes to a NEW room that continues the branch (`panel.worktrees.red_gate_carry`), not to the room whose tree the rig started a merge
+    in: a `base` reason then says the branch is behind the base, not that a merge with markers is waiting in the tree (the new room's tree is a clean checkout)."""
     what = {"validate": "validate_code fails on the files you changed, and that blocks the merge",
             "check": "The task check is red, and that blocks the merge",
             "run": "The test run is red, and that blocks the merge",
             "base": ("The base branch changed the same files after you branched - reconcile your versions with the base's, keeping both intents. The rig has started "
                      "the merge of the base into your branch in your tree: the files below hold conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`). "
                      "Resolve every marker with your file editor, in those files only. Run no git merge or commit: the rig commits the merge once no marker is left")}
+    if carried:
+        what["base"] = BASE_CARRIED
     items, blocks = [], []
     for source, line, excerpt in (tuple(r[:3]) for r in reasons):
         items.append("%s: %s" % (what.get(source, source), str(line or "")[:200]))
@@ -122,6 +130,20 @@ def place_h(prow, now=None):
     return max(0.0, ((time.time() if now is None else now) - at) / 3600.0)
 
 
+POLL_STALE_S = 2 * RED_GATE_KEEP_S      # the bridge's place poll is taken as stopped when it has not confirmed the round for this long (it refreshes every KEEP/3)
+
+
+def poll_stale(prow, now=None):
+    """True when the bridge's place poll is not confirming this round: no stamp for the measured state, or the last confirmation (`polled`) is older than
+    `POLL_STALE_S`. The no-clock hold ("waits for a place") is only honest while the poll runs - a bridge that is down, a sweep that raises, or places that
+    cannot be read would hold the task for ever - so the dispatcher falls back to the old dispatch-timed net (`cooloff.FIX_FIRST_MAX_H`) then."""
+    wait = wait_of(prow)
+    if not wait:
+        return True
+    now = time.time() if now is None else now
+    return now - float(wait.get("polled") or 0) >= POLL_STALE_S
+
+
 def reserves(prow, now=None):
     """True while the due red-gate round keeps a lane: `parked.waiting_rounds` lists it, so `places.admit` refuses a new room (`fix_first`) the lane
     that frees, and the bridge's next place poll sends the round there. Bounded twice by `RED_GATE_KEEP_S`: the bridge confirmed it waiting that
@@ -157,5 +179,6 @@ def stamp_wait(row, placed, now):
     return changed
 
 
-__all__ = ["RED_GATE_EXCERPT_CHARS", "RED_GATE_KEEP_S", "RED_GATE_LINES", "WAIT", "check_spent", "place_h", "reconcile_only", "red_gate_key", "red_gate_note",
+__all__ = ["BASE_CARRIED", "POLL_STALE_S", "RED_GATE_EXCERPT_CHARS", "RED_GATE_KEEP_S", "RED_GATE_LINES", "WAIT", "check_spent", "place_h", "poll_stale", "reconcile_only",
+           "red_gate_key", "red_gate_note",
            "reserves", "round_due", "round_pending", "round_waits", "stamp_wait", "wait_of"]

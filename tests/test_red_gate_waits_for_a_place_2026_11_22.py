@@ -326,10 +326,12 @@ def test_a_room_whose_work_is_over_is_not_continued(tmp_path):
     newer, newer_cid = "task/q-pie-js-64-s4-8b283329", "8b283329-aaaa-4bbb-8ccc-000000000002"
     projects, root, tips = _repo(tmp_path, BRANCH, newer)
     _goal(tmp_path, CID, _red(check_head=tips[BRANCH]))
-    for flag in places.OVER_FLAGS + ("parked",):
+    for flag in places.OVER_FLAGS:           # the newest room is over: the walk stops there (2026-11-22 re-review), an older room's branch is not carried on behind it
         _goal(tmp_path, newer_cid, _red(branch=newer, created=2000, check_head=tips[newer], **{flag: "yes"}))
         server, worktrees = _panel(tmp_path, projects)
-        assert worktrees.attempt_to_continue("q", TASK) == (BRANCH, CID[:8]), flag
+        assert worktrees.attempt_to_continue("q", TASK) == ("", ""), flag
+    _goal(tmp_path, newer_cid, _red(branch=newer, created=2000, check_head=tips[newer], parked=newer))
+    assert worktrees.attempt_to_continue("q", TASK) == (BRANCH, CID[:8]), "a branch the owner declined is skipped, the walk goes on"
     _goal(tmp_path, newer_cid, _red(branch=newer, created=2000, check_head=tips[newer]))
     assert worktrees.attempt_to_continue("q", TASK) == (newer, newer_cid[:8]), "the newest live attempt"
 
@@ -344,7 +346,7 @@ def test_the_incident_end_to_end(monkeypatch, tmp_path):
     store = {CID: _red()}
     bridge = _Bridge(monkeypatch, store, FULL)
     said = []
-    t0 = 1_000_000.0
+    t0 = time.time()
     sweeps.sweep_red_gate_places(now=t0)
     _dispatcher(monkeypatch, [store[CID]], said)
     assert elig.same_task_cooloff("q", TASK, 4.5, {}) == cooloff.FIX_WAITS_PLACE and bridge.sent == []
