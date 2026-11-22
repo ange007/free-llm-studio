@@ -460,39 +460,63 @@ def uncount_room(heir):
     _burn("empty", heir, row.get("inherit_of") or "", row, _records.row_projects(row), infra=True)
 
 
+def _registered_heir_paths(repo, key):
+    """The paths `git worktree list --porcelain` of `repo` lists for the tree with identity `key`, in the spelling git lists them; None when it cannot be read."""
+    try:
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": "git -C %s worktree list --porcelain" % shlex.quote(repo), "timeout": 60}) or {}
+    except Exception:                                            # noqa: BLE001
+        return None
+    return None if out.get("exit_code") not in (None, 0) else [line[len("worktree "):].strip() for line in str(out.get("stdout") or "").splitlines()
+            if line.startswith("worktree ") and _tree_key(line[len("worktree "):]) == key]
+
+
+def _repo_spellings(project, path):
+    """`project`'s repository spellings to try for the registration listed at `path`; the root `path` stands under (`<root>/.worktrees/...`) goes first."""
+    leaf = str(project or "").strip("/")
+    roots = list(dict.fromkeys([_config.CANON_ROOT, _config.CANVAS_PROJECT_ROOT] + list(getattr(_config, "ROOT_ALIASES", ()) or ())))
+    roots.sort(key=lambda root: not str(path).startswith(root.rstrip("/") + "/.worktrees/"))
+    return [r.rstrip("/") + "/" + leaf for r in roots if r]
+
+
 def release_heir_tree(heir_home, projects):
     """Let go of the dropped heir's own tree (`heir_home`, asked of the canvas BEFORE the room is deleted) and check against `git worktree list` that it is
-    gone: a heir whose checkout of the task's branch landed holds the branch with a tree that outlives its conversation, and the predecessor put back
-    afterwards is refused it ("held by another tree"). True when nothing of it is registered any more (also when it had no tree)."""
+    gone: its tree outlives its conversation and would refuse the predecessor put back afterwards ("held by another tree"). True when nothing of it is
+    registered any more (also when it had no tree). Found by identity (`_tree_key`), removed in the spelling git LISTS it with the repository spelling that
+    goes with it (`_repo_spellings`): CT 109 has both `/opt/data/projects/.worktrees/...` and `/workspace/.worktrees/...`, git 2.34 refuses any other pairing."""
     if not heir_home:
         return True
+    key = _tree_key(heir_home)
     ok = True
     for project in projects:
-        repo = _records.project_on_host(project)
-        try:
-            _canvas.oh_post("/bash/execute_bash_command",
-                            {"command": "%s; git -C %s worktree remove --force %s >/dev/null 2>&1; %s"
-                                        % (_git.unlock_tree_script(repo, heir_home).strip(), repo, shlex.quote(heir_home), _git.safe_prune_command(repo)), "timeout": 120})
-            out = _canvas.oh_post("/bash/execute_bash_command", {"command": "git -C %s worktree list --porcelain" % repo, "timeout": 60}) or {}
-        except Exception as e:                                   # noqa: BLE001
+        for path in _registered_heir_paths(_records.project_on_host(project), key) or []:
+            for repo in _repo_spellings(project, path):
+                try:
+                    _canvas.oh_post("/bash/execute_bash_command",
+                                    {"command": "%s; git -C %s worktree remove --force %s >/dev/null 2>&1; %s"
+                                                % (_git.unlock_tree_script(repo, path).strip(), shlex.quote(repo), shlex.quote(path), _git.safe_prune_command(repo)), "timeout": 120})
+                except Exception as e:                           # noqa: BLE001
+                    _common.log("передача:", "дерево наступниці не відпустилось: %s" % str(e)[:80])
+                now_listed = _registered_heir_paths(repo, key)
+                if now_listed is not None and path not in now_listed:
+                    break                                        # gone from git's own registry: the next spelling is not needed
+        left = _registered_heir_paths(_records.project_on_host(project), key)
+        if left is None or left:
             ok = False
-            _common.log("передача:", "дерево наступниці не відпустилось: %s" % str(e)[:80])
-            continue
-        if any(line.startswith("worktree ") and _tree_key(line[len("worktree "):]) == _tree_key(heir_home) for line in str(out.get("stdout") or "").splitlines()):
-            ok = False
-            _common.log("передача:", "дерево наступниці лишилось зареєстрованим: %s (%s)" % (project, heir_home))
+            _common.log("передача:", "дерево наступниці лишилось зареєстрованим: %s (%s)" % (project, ", ".join(left or [heir_home])))
     return ok
 
 
 def _drop_heir(heir, cid, row, projects):
-    """`abandon_heir` for an heir that did nothing, counted as an empty room. Its tree is released too, verified, before anything is put back."""
+    """`abandon_heir` for an heir that did nothing, counted as an empty room. Its tree is released too, verified. Returns whether it was released:
+    only then may the predecessor be put back (a branch an heir's tree still holds would refuse it)."""
     try:
         heir_home = _git.task_home(heir) or ""                   # asked now: a deleted room is not asked
     except Exception:                                            # noqa: BLE001
         heir_home = ""
     abandon_heir(heir)
-    release_heir_tree(heir_home, projects)
+    released = release_heir_tree(heir_home, projects)
     _burn("empty", heir, cid, row, projects, infra=True)
+    return released
 
 
 # One notice per predecessor, not one per poll: a release or a switch that keeps failing would
@@ -533,11 +557,33 @@ def _handover_warn(cid, kind, text, detail, branch="", charge=True):
             _notify.room_notice(cid, words, tag, detail)
 
 
-def hold_ready(row, now=None):
-    """`handover_hold.ready` for this predecessor, read together with the memory of its branch (`handover_hold.branch_record`):
-    a hold or a recent failure of another room on the same branch counts too."""
-    branch = (row or {}).get("branch")
-    return _hold.ready(row, time.time() if now is None else now, shared=_hold.branch_record(_config.SNAP_DIR, branch))
+# The delay of a held branch, kept in this process when `handover-branches.json` cannot be written (else a retry on every pass): `{branch: (at, n)}`.
+_HELD_LOCAL = {}
+
+
+def hold_ready(row, now=None, cid=None):
+    """`handover_hold.ready` for this predecessor, read with the memory of its branch (`handover_hold.branch_record`): a hold or a recent failure of
+    another room on the same branch counts too. A LIVE hold set because another tree held the branch (`about_holder`) is lifted once the branch is free
+    (one `git worktree list` per such hold; an unreadable list lifts nothing); any other hold lasts its TTL. `cid`: the predecessor (its own tree is not "another")."""
+    row, now = row if row is not None else {}, time.time() if now is None else now
+    branch = row.get("branch")
+    shared = _hold.branch_record(_config.SNAP_DIR, branch)
+    ready = _hold.ready(row, now, shared=shared)
+    if ready[1] == "held":
+        live = [h for h in (row.get("handover_hold"), shared.get("handover_hold")) if _hold.hold_live(h, branch, now)]
+        if live and all(_hold.about_holder(h) for h in live):
+            _project, path, readable = _branch_holder(cid, row, _records.row_projects(row), branch)
+            if readable and not path:
+                _hold.branch_update(_config.SNAP_DIR, branch, _hold.lift)
+                _HELD_LOCAL.pop(branch, None)
+                if row.get("handover_hold") is not None:
+                    _hold.lift(row)
+                    if cid:
+                        _records.save_goal(cid, row)
+                return _hold.ready(row, now, shared=_hold.branch_record(_config.SNAP_DIR, branch))
+    if ready[0] and branch in _HELD_LOCAL and _HELD_LOCAL[branch][0] + _hold.RETRY_SECONDS > now:
+        return False, "wait"                                      # the branch's delay could not be written to its store: kept here
+    return ready
 
 
 def _tree_key(path):
@@ -558,13 +604,19 @@ def _dir_exists(path):
 
 
 def other_holder(cid, row, projects, branch):
-    """`(project, path)` of a worktree that is NOT the predecessor's own and has `branch` checked out, read from `git worktree list --porcelain`
+    """`_branch_holder` without its third answer: `(project, path)`, `("", "")` when there is no holder or it cannot be told."""
+    return _branch_holder(cid, row, projects, branch)[:2]
+
+
+def _branch_holder(cid, row, projects, branch):
+    """`(project, path, readable)`: `(project, path)` of a worktree that is NOT the predecessor's own and has `branch` checked out, read from `git worktree list --porcelain`
     (what git itself will refuse the heir's checkout for: `fatal: '<branch>' is already used by worktree at ...`), else `("", "")`.
     "Own" is by identity (`_tree_key`), not by the spelling git lists. A registration whose directory is gone (git marks it `prunable`) is not a holder.
-    An answer that cannot be read is not a holder."""
+    An answer that cannot be read is not a holder, and is not "free" either: `readable` is False (no hold is lifted on it)."""
     parent_root = _records.worktree_here(row.get("worktree") or ("%s/%s" % (_config.WORKTREE_ROOT, cid)))
     host_parent_root = _records.worktree_on_host(parent_root) if parent_root else ""
     want = "branch refs/heads/%s" % branch
+    readable = True
     for project in projects:
         repo = _records.project_on_host(project)
         own = _tree_key(_records.tree_checkout(host_parent_root, project)) if host_parent_root else ""
@@ -572,14 +624,18 @@ def other_holder(cid, row, projects, branch):
             out = _canvas.oh_post("/bash/execute_bash_command",
                                   {"command": "git -C %s worktree list --porcelain" % repo, "timeout": 60}) or {}
         except Exception:                                        # noqa: BLE001
+            readable = False
+            continue
+        if out.get("exit_code") not in (None, 0):
+            readable = False
             continue
         for block in re.split(r"\n\s*\n", str(out.get("stdout") or "")):
             lines = [line.strip() for line in block.splitlines()]
             path = next((line[len("worktree "):].strip() for line in lines if line.startswith("worktree ")), "")
             if (path and want in lines and _tree_key(path) != own and not any(line.split(" ")[0] == "prunable" for line in lines)
                     and _dir_exists(path)):
-                return project, path
-    return "", ""
+                return project, path, True
+    return "", "", readable
 
 
 def _room_standing_in(path):
@@ -598,9 +654,11 @@ def _held_by_another_room(cid, row, projects, branch):
     """True when another room's tree holds the branch the heir would continue: then NO heir is created. One journal line names the
     holder, the failure is written on the BRANCH (`handover_hold.BRANCH_HELD`, a delay of RETRY_SECONDS for every predecessor on it),
     and the holder goes on (2026-11-21: the heir was made first, git refused it the branch, and it was deleted - four times)."""
-    project, path = other_holder(cid, row, projects, branch)
+    project, path, readable = _branch_holder(cid, row, projects, branch)
     if not path:
-        _hold.branch_update(_config.SNAP_DIR, branch, _hold.lift)       # nobody else holds it: a wait or a hold that was only about a holder is over
+        if readable:                                             # an unreadable list is not "free": nothing is lifted on it
+            _hold.branch_update(_config.SNAP_DIR, branch, _hold.lift)   # nobody else holds it: a wait (or a lapsed hold) that was only about a holder is over
+            _HELD_LOCAL.pop(branch, None)
         return False
     holder = _room_standing_in(path)
     _common.log("передача:", "%s: гілку %s тримає дерево іншої кімнати %s (%s) - наступницю не створюю, нехай тримачка працює далі"
@@ -608,6 +666,11 @@ def _held_by_another_room(cid, row, projects, branch):
     streak = _hold.branch_update(_config.SNAP_DIR, branch, lambda shared: (_hold.failed(
         {}, _hold.BRANCH_HELD, branch, "held by %s at %s" % (str(holder)[:8] or "?", path), time.time(), shared=shared),
         _hold.held_streak(shared, branch))[1])
+    if streak is None:                                           # the store cannot be written: the delay and its streak are kept here
+        streak = _HELD_LOCAL.get(branch, (0.0, 0))[1] + 1
+        _HELD_LOCAL[branch] = (time.time(), streak)
+    else:
+        _HELD_LOCAL.pop(branch, None)
     if streak == _hold.BRANCH_HELD_NOTICE_AFTER:                 # said once: the streak passes this number once, and `_handover_warn` keeps it to one per predecessor
         _handover_warn(cid, _hold.BRANCH_HELD,
                        "Передача справ не відбувається: гілку `%s` тримає дерево іншої кімнати (%s), і так вже %d перевірки поспіль. "
@@ -733,7 +796,7 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
     if status != "running" and end_unfinished(row):
         finish_end(cid, row)                                      # the rig ended it, the stop came late: committed, claims freed, the end told now
         return None
-    if not hold_ready(row)[0]:
+    if not hold_ready(row, cid=cid)[0]:
         return None                                               # a failed attempt is not repeated every pass
     # Merged work needs no hand-over: the branch is in master, and the conversation over it is history. This check
     # did not exist before, and a dead conversation with a merged branch entered the hand-over machinery every
@@ -1564,8 +1627,10 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
             # refuse the handover instead of leaving a room quietly standing on the wrong branch.
             _common.log("передача:", "%s лишилась на %s замість %s - передачу скасовую"
                 % (str(heir)[:8], seen, branch))
-            _drop_heir(heir, cid, row, projects)
-            _put_back(cid, row, projects, branch)
+            if _drop_heir(heir, cid, row, projects):
+                _put_back(cid, row, projects, branch)
+            else:                                                # the heir's tree still holds the branch: the put-back would be refused
+                _common.log("handover:", "%s: the dropped heir's tree still holds %s - not put back; its place lapses as any silent room's does" % (str(cid)[:8], branch))
             _handover_warn(cid, "handover_switch_failed",
                            "Передача справ зупинена: наступниця не стала на гілку `%s` (лишилась "
                            "на `%s`). Нової гілки не заводжу; гілка вільна, коміти цілі." % (branch, seen or "?"),
@@ -1886,7 +1951,7 @@ def clean_round(parent, note, switched, lane):
     branch = row.get("branch")
     if not (branch and projects and row.get("objective")) or row.get("handed_over") or _mergetruth.is_merged(row):
         return None
-    if not hold_ready(row)[0]:
+    if not hold_ready(row, cid=parent)[0]:
         return None
     events = event_total(parent)
     reason = clean_round_reason(events, switched)

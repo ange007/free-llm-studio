@@ -63,7 +63,7 @@ def serve(key, cid, chat_id, thread, events):
     if (not table.get("need_tools") or not row.get("objective") or row.get("handed_over") or _mergetruth.is_merged(row)
             or row.get("tools_asked") == event_id):
         return False
-    if not _handover.hold_ready(row)[0]:
+    if not _handover.hold_ready(row, cid=cid)[0]:
         return False                                              # a failed attempt is not repeated every pass
     current = _current_profile(cid)
     if current is None:

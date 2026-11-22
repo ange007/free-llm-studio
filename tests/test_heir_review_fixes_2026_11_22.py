@@ -144,14 +144,17 @@ def test_a_dead_holder_is_not_a_holder_and_clears_the_branch(tmp_path, monkeypat
     assert hold.branch_record(module.SNAP_DIR, scratch["branch"]) == {}, "a free branch has no wait and no hold left on it"
 
 
-def test_a_free_branch_clears_a_hold_that_no_failure_will_ever_clear(tmp_path):
+def test_a_free_branch_clears_a_lapsed_hold_and_its_leftovers(tmp_path):
+    """Reached only once the hold has lapsed (`hold_ready` is ready): a LIVE hold about a holder is lifted by `hold_ready` itself (test_heir_followup_2026_11_22),
+    any other live hold is TTL-only."""
     scratch = _scratch(tmp_path)
     module, router = conftest.load_bridge(tmp_path, env=_env(scratch))
     cid = "predecessor-a03a0ba6"
     _wire_common(module, router, scratch, cid, "heir-x")
     module.save_goal(cid, _base_row(scratch))
     branch = scratch["branch"]
-    hold.branch_update(module.SNAP_DIR, branch, lambda rec: rec.update(handover_hold={"kind": "handover_release_failed", "branch": branch, "why": "x", "since": NOW, "n": 2}))
+    hold.branch_update(module.SNAP_DIR, branch, lambda rec: rec.update(handover_hold={"kind": "handover_release_failed", "branch": branch, "why": "x", "since": NOW - hold.BRANCH_HOLD_SECONDS - 1, "n": 2}))
+    assert _handover(module)["hold_ready"](module.recall_goal(cid), NOW, cid=cid) == (True, ""), "lapsed"
     assert _handover(module)["_held_by_another_room"](cid, module.recall_goal(cid), [scratch["project"]], branch) is False
     assert hold.branch_record(module.SNAP_DIR, branch) == {}
 

@@ -17,7 +17,7 @@ The memory now lives in the predecessor's goal record, as two keys:
 
 `ready(row, now)` is the whole decision. A failure is retried once, after RETRY_SECONDS; the same failure twice holds the
 handover until the reason changes: the predecessor's branch is another one, a handover succeeds (`cleared`), the branch is found free
-(`lift`), or BRANCH_HOLD_SECONDS pass (then one more trial; if it fails, the hold is set again from that moment). A failure that opened no room
+(`lift`, only for a hold set because another tree held it: `about_holder`; any other hold is TTL-only), or BRANCH_HOLD_SECONDS pass (then one more trial; if it fails, the hold is set again from that moment). A failure that opened no room
 (the canvas refused to create the heir) never holds: nothing is lost by trying again, and the delay is the retry.
 
 The same two keys are also kept PER BRANCH (`<snapshots>/handover-branches.json`, `{branch: {handover_fails, handover_hold}}`), because
@@ -69,6 +69,24 @@ def _hold_live(hold, branch, now):
     return bool(hold) and hold.get("branch") == branch and float(hold.get("since") or 0) + BRANCH_HOLD_SECONDS > now
 
 
+def hold_live(hold, branch, now):
+    """`_hold_live`, public: a hold on `branch` that has not lapsed."""
+    return _hold_live(hold, branch, now)
+
+
+# what git says when a checkout is refused because another tree has the branch (the wording differs between git versions)
+HOLDER_WORDS = ("already used by worktree", "already checked out", "held by ")
+
+
+def about_holder(hold):
+    """True when the hold was set because ANOTHER tree held the branch (the switch git refused for it) - a hold the branch being free again ends.
+    A hold about anything else (the predecessor's tree that would not let go, a heir the canvas did not know) is TTL-only."""
+    hold = hold or {}
+    if hold.get("kind") == BRANCH_HELD:
+        return True
+    return hold.get("kind") == "handover_switch_failed" and any(word in str(hold.get("why") or "") for word in HOLDER_WORDS)
+
+
 def held_streak(rec, branch):
     """How many BRANCH_HELD delays in a row (newest last) the record has for `branch`: another kind of failure ends the streak."""
     count = 0
@@ -80,7 +98,8 @@ def held_streak(rec, branch):
 
 
 def lift(rec):
-    """The branch has no other holder: its hold and its BRANCH_HELD delays mean nothing now (in place). Failures of other kinds stay, as their own delay."""
+    """The branch has no other holder: its hold and its BRANCH_HELD delays mean nothing now (in place). Failures of other kinds stay, as their own delay.
+    The caller lifts a LIVE hold only when it `about_holder`; a lapsed hold is lifted whatever it was about."""
     rec.pop("handover_hold", None)
     kept = [f for f in (rec.get("handover_fails") or []) if f.get("kind") != BRANCH_HELD]
     if kept:
@@ -172,4 +191,4 @@ def branch_update(snap_dir, branch, fn):
 
 
 __all__ = ["BRANCH_FILE", "BRANCHES_KEPT", "BRANCH_HELD", "BRANCH_HELD_NOTICE_AFTER", "BRANCH_HOLD_SECONDS", "FAILS_KEPT", "HOLD_AFTER", "OPENS_ROOM", "RETRY_SECONDS",
-           "branch_record", "branch_update", "cleared", "failed", "held_streak", "lift", "ready"]
+           "HOLDER_WORDS", "about_holder", "branch_record", "branch_update", "cleared", "failed", "hold_live", "held_streak", "lift", "ready"]
