@@ -4,7 +4,8 @@ import os
 
 import conftest
 
-SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "devtools-stacks", "host-scripts", "review-server")
+# the settings POST route moved out of review-server into rigcore.panel.routes_settings (2026-11-21)
+SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "devtools-stacks", "rig-core", "rigcore", "panel", "routes_settings.py")
 
 
 def _last_line(rs):
