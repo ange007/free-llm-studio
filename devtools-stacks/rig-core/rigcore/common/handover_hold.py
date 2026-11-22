@@ -1,4 +1,5 @@
-"""`rigcore.common.handover_hold` - when a room that wants to hand its task to a new room must wait, and for what. No I/O.
+"""`rigcore.common.handover_hold` - when a room that wants to hand its task to a new room must wait, and for what. The rule has no I/O;
+the one small store of the per-branch memory (`branch_record`, `branch_update`) is the only file it touches.
 
 Two paths make a room hand a task to an heir (`handover._hand_over`): the ceiling handover (the room's history has grown)
 and the clean round (a fix round in a fresh room). Both create the heir first and put it on the predecessor's branch
@@ -18,47 +19,131 @@ The memory now lives in the predecessor's goal record, as two keys:
 handover until the reason changes: the predecessor's branch is another one, or a handover succeeds (`cleared`). It is
 not a timer: waiting longer fixes nothing that a person or a changed branch does not. A failure that opened no room
 (the canvas refused to create the heir) never holds: nothing is lost by trying again, and the delay is the retry.
+
+The same two keys are also kept PER BRANCH (`<snapshots>/handover-branches.json`, `{branch: {handover_fails, handover_hold}}`), because
+the failure is a property of the branch and not of the predecessor (2026-11-21: two rooms of one task stood on one branch,
+each its own predecessor, each burned its own pair of heirs - four deleted heirs for one `already used by worktree`). `ready` and
+`failed` take the branch's record as `shared`: the failures of every predecessor on the branch are counted together, so one task
+makes at most HOLD_AFTER dead heirs, whoever the predecessor is.
 """
+import os
+
+import rigcore.common.filestore as _fs
+
 RETRY_SECONDS = 600.0
 HOLD_AFTER = 2
 FAILS_KEPT = 6
+BRANCH_FILE = "handover-branches.json"
+BRANCHES_KEPT = 64                # the branches with the newest failures are kept, the rest forgotten
 # the failures that leave a deleted heir behind; the creation failure leaves nothing and is only delayed
 OPENS_ROOM = ("handover_switch_failed", "handover_release_failed", "handover_heir_missing")
+# the branch is held by ANOTHER room's tree: no heir is created at all, so it only delays (RETRY_SECONDS), it never holds
+BRANCH_HELD = "handover_branch_held"
 
 
-def ready(row, now):
-    """`(True, "")` when a handover may be tried now, else `(False, "held" | "wait")`."""
+def ready(row, now, shared=None):
+    """`(True, "")` when a handover may be tried now, else `(False, "held" | "wait")`. `shared` is the branch's own record
+    (`branch_record`): a hold or a recent failure of ANOTHER predecessor on the same branch counts as this row's own."""
     row = row or {}
     if row.get("task_parked"):
         return False, "parked"                                    # given to the owner (`rigcore.common.parked`): no heir, no clean round
-    hold = row.get("handover_hold")
-    if hold and hold.get("branch") == row.get("branch"):
-        return False, "held"
-    fails = row.get("handover_fails") or []
-    if fails and float(fails[-1].get("at") or 0) + RETRY_SECONDS > now:
+    shared = shared or {}
+    for source in (row, shared):
+        hold = source.get("handover_hold")
+        if hold and hold.get("branch") == row.get("branch"):
+            return False, "held"
+    newest = 0.0
+    if row.get("handover_fails"):
+        newest = float(row["handover_fails"][-1].get("at") or 0)
+    for fail in shared.get("handover_fails") or []:
+        if fail.get("branch") == row.get("branch"):
+            newest = max(newest, float(fail.get("at") or 0))
+    if newest and newest + RETRY_SECONDS > now:
         return False, "wait"
     return True, ""
 
 
-def failed(row, kind, branch, why, now):
-    """Record one failed handover in `row` (in place). True when this failure is the one that sets the hold."""
-    branch, why = str(branch or ""), str(why or "")[:160]
-    fails = list(row.get("handover_fails") or [])
+def _note_failure(rec, kind, branch, why, now):
+    """One failure into `rec` (a row or a branch record), in place; True when it is the one that sets the hold."""
+    fails = list(rec.get("handover_fails") or [])
     fails.append({"at": now, "kind": kind, "branch": branch, "why": why})
-    row["handover_fails"] = fails[-FAILS_KEPT:]
-    last = row["handover_fails"][-HOLD_AFTER:]
+    rec["handover_fails"] = fails[-FAILS_KEPT:]
+    last = rec["handover_fails"][-HOLD_AFTER:]
     same = len(last) == HOLD_AFTER and kind in OPENS_ROOM and all(
         f.get("kind") == kind and f.get("branch") == branch for f in last)
-    if not same or (row.get("handover_hold") or {}).get("branch") == branch:
+    if not same or (rec.get("handover_hold") or {}).get("branch") == branch:
         return False
-    row["handover_hold"] = {"kind": kind, "branch": branch, "why": why, "since": now, "n": len(row["handover_fails"])}
+    rec["handover_hold"] = {"kind": kind, "branch": branch, "why": why, "since": now, "n": len(rec["handover_fails"])}
     return True
 
 
-def cleared(row):
-    """A handover succeeded: the reason is gone, and so is the memory of it (in place)."""
-    row.pop("handover_fails", None)
-    row.pop("handover_hold", None)
+def failed(row, kind, branch, why, now, shared=None):
+    """Record one failed handover in `row` (in place) and, with `shared`, in the branch's record (in place) too. True when this
+    failure is the one that sets a hold: with `shared` the failures of every predecessor on the branch count together."""
+    branch, why = str(branch or ""), str(why or "")[:160]
+    mine = _note_failure(row, kind, branch, why, now)
+    if shared is None:
+        return mine
+    theirs = _note_failure(shared, kind, branch, why, now)
+    if (shared.get("handover_hold") or {}).get("branch") == branch and (row.get("handover_hold") or {}).get("branch") != branch:
+        row["handover_hold"] = dict(shared["handover_hold"])      # the branch is held: so is this predecessor
+        return True
+    return mine or theirs
 
 
-__all__ = ["FAILS_KEPT", "HOLD_AFTER", "OPENS_ROOM", "RETRY_SECONDS", "cleared", "failed", "ready"]
+def cleared(row, shared=None):
+    """A handover succeeded: the reason is gone, and so is the memory of it (in place; the branch's record too)."""
+    for rec in (row, shared):
+        if rec is not None:
+            rec.pop("handover_fails", None)
+            rec.pop("handover_hold", None)
+
+
+# ------------------------------------------------------------------ the per-branch store
+
+def _branch_path(snap_dir):
+    return os.path.join(str(snap_dir), BRANCH_FILE)
+
+
+def branch_record(snap_dir, branch):
+    """A copy of the branch's record: `{}` when it has none, or the store is missing or unreadable (no memory is no hold)."""
+    if not (snap_dir and branch):
+        return {}
+    data = _fs.read_json(_branch_path(snap_dir), default={}, want=dict)
+    rec = data.get(str(branch))
+    return dict(rec) if isinstance(rec, dict) else {}
+
+
+def branch_update(snap_dir, branch, fn):
+    """Read the branch's record fresh, apply `fn(record)` under the store's lock, write it back (an empty record is dropped, only the
+    BRANCHES_KEPT branches with the newest failure are kept). Returns what `fn` returned, None when the store could not be written (never
+    raises: a memory that cannot be kept must not stop the handover that reports into it)."""
+    if not (snap_dir and branch):
+        return None
+    out = []
+
+    def newest(rec):
+        return max([float(f.get("at") or 0) for f in (rec.get("handover_fails") or [])] or [0.0])
+
+    def go(data):
+        rec = dict(data.get(str(branch)) or {})
+        out.append(fn(rec))
+        if rec:
+            data[str(branch)] = rec
+        else:
+            data.pop(str(branch), None)
+        for name in [n for n, r in data.items() if not isinstance(r, dict)]:
+            data.pop(name, None)
+        for name in sorted(data, key=lambda n: newest(data[n]), reverse=True)[BRANCHES_KEPT:]:
+            data.pop(name, None)
+        return data
+
+    try:
+        _fs.update_json(_branch_path(snap_dir), go, default={}, want=dict)
+    except (OSError, ValueError, TimeoutError):
+        return None
+    return out[0] if out else None
+
+
+__all__ = ["BRANCH_FILE", "BRANCHES_KEPT", "BRANCH_HELD", "FAILS_KEPT", "HOLD_AFTER", "OPENS_ROOM", "RETRY_SECONDS",
+           "branch_record", "branch_update", "cleared", "failed", "ready"]

@@ -1594,7 +1594,11 @@ def restore_tree_script(repo, path, branch, lock=""):
     file pointing at a repository the canvas cannot open - is moved aside, the tree re-added from the branch
     ref with `git worktree add -f`, and the room's own files copied back over it (`RIG_TREE:restored:aside
     <dir>`; nothing is deleted). Anything else in the path, and a detached HEAD holding commits the branch
-    lacks, is refused untouched. Never `git init`, never `git worktree prune`."""
+    lacks, is refused untouched. Never `git init`, never `git worktree prune`.
+
+    A branch that ANOTHER worktree already holds is refused too (`RIG_TREE:refused:branch <b> is held by another tree, <path>`): the
+    `worktree add -f -f` below passes git's own "already used by worktree" check, so a room whose tree had been released for its
+    task's next room was put back on the branch of the room that replaced it - two live rooms on one branch (2026-11-21)."""
     q = shlex.quote
     body = r'''p=@P@; r=@R@; b=@B@
 if [ -f "$p/.git" ] && @H@ >/dev/null 2>&1; then
@@ -1606,6 +1610,8 @@ if [ -f "$p/.git" ] && @H@ >/dev/null 2>&1; then
   exit 0
 fi
 git -C "$r" rev-parse --verify --quiet "refs/heads/$b" >/dev/null 2>&1 || { echo "RIG_TREE:refused:branch $b is not in $r"; exit 0; }
+other=$(git -C "$r" worktree list --porcelain 2>/dev/null | awk -v want="refs/heads/$b" -v me="$p" '/^worktree /{w=substr($0,10)} /^branch /{if (substr($0,8)==want && w!=me) {print w; exit}}')
+[ -n "$other" ] && { echo "RIG_TREE:refused:branch $b is held by another tree, $other"; exit 0; }
 aside=
 if [ -e "$p" ] || [ -L "$p" ]; then
   if [ -f "$p/.git" ] || { [ -d "$p/.git" ] && [ ! -L "$p/.git" ] && [ ! -e "$p/.git/packed-refs" ] && [ ! -e "$p/.git/index" ] \
@@ -1692,6 +1698,9 @@ def ensure_task_tree(home, projects, branch, lock=""):
     if said == "reattached":
         _common.log("дерево:", "%s стояло на відчепленій голові - знову на гілці %s" % (checkout, branch))
     if said.startswith("refused:"):
+        if "is held by another tree" in said:
+            _common.log("дерево:", "%s: гілку %s тримає інше дерево - друге місце на гілці не відкриваю, кімната не відновлена (%s)"
+                        % (checkout, branch, said[len("refused:"):].strip()[:160]))
         return False, "дерево %s: %s" % (checkout, said[len("refused:"):].strip()[:200])
     return True, ""
 

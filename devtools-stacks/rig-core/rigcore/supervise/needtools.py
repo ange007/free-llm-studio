@@ -6,9 +6,7 @@ the set maps to, through `handover._hand_over` - the heir is created and confirm
 and its tree released, and the heir stands on the same branch. The heir's first message is the task block plus one line saying what was
 asked for and why; its goal record carries `tools_upgrade`, which keeps it and its own heirs on the upgraded profile and refuses a second ask.
 """
-import time
 
-import rigcore.common.handover_hold as _hold
 import rigcore.common.handover_note as _note
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
@@ -65,7 +63,7 @@ def serve(key, cid, chat_id, thread, events):
     if (not table.get("need_tools") or not row.get("objective") or row.get("handed_over") or _mergetruth.is_merged(row)
             or row.get("tools_asked") == event_id):
         return False
-    if not _hold.ready(row, time.time())[0]:
+    if not _handover.hold_ready(row)[0]:
         return False                                              # a failed attempt is not repeated every pass
     current = _current_profile(cid)
     if current is None:

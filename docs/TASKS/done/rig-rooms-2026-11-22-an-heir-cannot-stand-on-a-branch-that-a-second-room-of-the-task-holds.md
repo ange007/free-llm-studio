@@ -1,6 +1,9 @@
 ---
 id: rig-rooms-2026-11-22-an-heir-cannot-stand-on-a-branch-that-a-second-room-of-the-task-holds
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-22
+outcome: "The hand-over asks git (`worktree list --porcelain`) BEFORE it creates an heir whether a tree that is not the predecessor's own holds the branch (`handover.other_holder`, `_held_by_another_room`): then no heir is created, one journal line names the holder, and the failure is written on the BRANCH (`handover_hold.BRANCH_HELD`, a RETRY_SECONDS delay for every predecessor on it, not a hold). When only the predecessor's own tree holds the branch, the existing order stands (heir created and confirmed, predecessor stopped, its tree released and verified, heir checks out the branch). `handover_hold` keeps its memory per branch too (`<snapshots>/handover-branches.json`, `ready`/`failed`/`cleared` take `shared`), so failures of every predecessor on a branch count together: one task makes at most HOLD_AFTER dead heirs. Origin of the second room (the proposal's inferred one, now found): `git.restore_tree_script` re-added a released tree with `git worktree add -f -f`, which skips git's own already-used-by-worktree check, so a stale-paused room whose tree the dispatcher had released for the task's next room (`continue_task_branch`, the owner's stale-paused rule) was put back on the same branch when resumed (`may_resume` -> `room_tree_ready` -> `ensure_task_tree`). The restore now refuses a branch another tree holds (`RIG_TREE:refused:branch <b> is held by another tree`), so the old room is not resumed while its replacement stands; no change to dispatcher/eligibility.py or common/cooloff.py. Tests: tests/test_an_heir_stands_on_the_branch_2026_11_22.py (11)."
 source: measurement
 severity: medium
 priority: P2

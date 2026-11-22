@@ -483,7 +483,14 @@ def _handover_warn(cid, kind, text, detail, branch=""):
     row = _records.recall_goal(cid)
     held = False
     if row:
-        held = _hold.failed(row, kind, branch or row.get("branch"), detail, time.time())
+        # the failure is the BRANCH's: the memory is kept on the branch too, so a second predecessor on it is held with the first
+        # (`handover_hold`, 2026-11-21: two rooms on one branch burned four heirs for one refusal)
+        at = branch or row.get("branch")
+        result = []
+        _hold.branch_update(_config.SNAP_DIR, at, lambda shared: result.append(_hold.failed(row, kind, at, detail, time.time(), shared=shared)))
+        if not result:                                           # the branch's store was out of reach: the predecessor's own record still counts
+            result.append(_hold.failed(row, kind, at, detail, time.time()))
+        held = result[0]
         _records.save_goal(cid, row)
     said = [(kind, text)]
     if held:
@@ -493,6 +500,64 @@ def _handover_warn(cid, kind, text, detail, branch=""):
         if (str(cid), tag) not in _HANDOVER_WARNED:
             _HANDOVER_WARNED.add((str(cid), tag))
             _notify.room_notice(cid, words, tag, detail)
+
+
+def hold_ready(row, now=None):
+    """`handover_hold.ready` for this predecessor, read together with the memory of its branch (`handover_hold.branch_record`):
+    a hold or a recent failure of another room on the same branch counts too."""
+    branch = (row or {}).get("branch")
+    return _hold.ready(row, time.time() if now is None else now, shared=_hold.branch_record(_config.SNAP_DIR, branch))
+
+
+def other_holder(cid, row, projects, branch):
+    """`(project, path)` of a worktree that is NOT the predecessor's own and has `branch` checked out, read from `git worktree list`
+    (what git itself will refuse the heir's checkout for: `fatal: '<branch>' is already used by worktree at ...`), else `("", "")`.
+    An answer that cannot be read is not a holder."""
+    parent_root = _records.worktree_here(row.get("worktree") or ("%s/%s" % (_config.WORKTREE_ROOT, cid)))
+    host_parent_root = _records.worktree_on_host(parent_root) if parent_root else ""
+    want = "branch refs/heads/%s" % branch
+    for project in projects:
+        repo = _records.project_on_host(project)
+        own = _records.tree_checkout(host_parent_root, project) if host_parent_root else ""
+        try:
+            out = _canvas.oh_post("/bash/execute_bash_command",
+                                  {"command": "git -C %s worktree list --porcelain" % repo, "timeout": 60}) or {}
+        except Exception:                                        # noqa: BLE001
+            continue
+        path = ""
+        for line in str(out.get("stdout") or "").splitlines():
+            if line.startswith("worktree "):
+                path = line[len("worktree "):].strip()
+            elif line.strip() == want and path and path != own:
+                return project, path
+    return "", ""
+
+
+def _room_standing_in(path):
+    """The id of the room whose own tree `path` is (its goal record's `worktree`), "" when none says so."""
+    try:
+        for other, record in _records.iter_goals():
+            tree = _records.worktree_on_host(_records.worktree_here(record.get("worktree") or "")) if record.get("worktree") else ""
+            if tree and (path == tree or path.startswith(tree.rstrip("/") + "/")):
+                return str(other)
+    except Exception:                                            # noqa: BLE001
+        pass
+    return ""
+
+
+def _held_by_another_room(cid, row, projects, branch):
+    """True when another room's tree holds the branch the heir would continue: then NO heir is created. One journal line names the
+    holder, the failure is written on the BRANCH (`handover_hold.BRANCH_HELD`, a delay of RETRY_SECONDS for every predecessor on it),
+    and the holder goes on (2026-11-21: the heir was made first, git refused it the branch, and it was deleted - four times)."""
+    project, path = other_holder(cid, row, projects, branch)
+    if not path:
+        return False
+    holder = _room_standing_in(path)
+    _common.log("передача:", "%s: гілку %s тримає дерево іншої кімнати %s (%s) - наступницю не створюю, нехай тримачка працює далі"
+                % (str(cid)[:8], branch, str(holder)[:8] or "?", path))
+    _hold.branch_update(_config.SNAP_DIR, branch, lambda shared: _hold.failed(
+        {}, _hold.BRANCH_HELD, branch, "held by %s at %s" % (str(holder)[:8] or "?", path), time.time(), shared=shared))
+    return True
 
 
 def _heir_key_wait(cid, why):
@@ -612,7 +677,7 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
     if status != "running" and end_unfinished(row):
         finish_end(cid, row)                                      # the rig ended it, the stop came late: committed, claims freed, the end told now
         return None
-    if not _hold.ready(row, time.time())[0]:
+    if not hold_ready(row)[0]:
         return None                                               # a failed attempt is not repeated every pass
     # Merged work needs no hand-over: the branch is in master, and the conversation over it is history. This check
     # did not exist before, and a dead conversation with a merged branch entered the hand-over machinery every
@@ -1294,6 +1359,8 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
         else:
             _park_task(cid, row, projects, branch, *verdict)
         return None
+    if branch and _held_by_another_room(cid, row, projects, branch):
+        return None                                              # no heir: it could not stand on this branch, and nothing was created or stopped
     _git.release_claims(cid)
     try:
         # Not forced: the gate (`inherit_from`) counts the pair as one - the predecessor is replaced, not added.
@@ -1494,7 +1561,10 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
                         pass
         _resume_quietly(heir)                                     # it was held while the tree changed hands
     row["handed_over"] = str(heir)
-    _hold.cleared(row)
+    shared_cleared = []
+    _hold.branch_update(_config.SNAP_DIR, branch, lambda shared: shared_cleared.append(_hold.cleared(row, shared)))
+    if not shared_cleared:
+        _hold.cleared(row)
     _records.save_goal(cid, row)
     # The topic stays the same: for a person this is the same task, and looking for it in a new topic is needless work.
     if key and heir:
@@ -1760,7 +1830,7 @@ def clean_round(parent, note, switched, lane):
     branch = row.get("branch")
     if not (branch and projects and row.get("objective")) or row.get("handed_over") or _mergetruth.is_merged(row):
         return None
-    if not _hold.ready(row, time.time())[0]:
+    if not hold_ready(row)[0]:
         return None
     events = event_total(parent)
     reason = clean_round_reason(events, switched)
