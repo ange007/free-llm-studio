@@ -11,12 +11,15 @@ import time
 
 import rigcore.common.basebranch as _basebranch
 import rigcore.common.attemptrank as _attemptrank
+import rigcore.common.cause as _cause
 import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.gate.check as _gate_check
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
+import rigcore.common.places as _places
+import rigcore.common.redgatedue as _redgatedue
 import rigcore.common.runverdict as _runverdict
 import rigcore.git as _rigcore_git
 import rigcore.outcome as _outcome
@@ -519,24 +522,62 @@ def room_failure_record(cid8):
     return None if not last or last.get("resolved") else last
 
 
-def newest_task_attempt(project, task, rows=None):
-    """`(branch, cid8, row)` of the task's NEWEST attempt that still has a branch (the one the rig judges when it decides where a new room starts):
-    not the one ranked "recommended" (`existing_task_branch`: mergeable, then reviewed, then newest), whose verdict would follow every later room.
-    ("", "", {}) when no room of the task holds a branch that exists."""
+def _continuation(project, task, rows=None):
+    """`(branch, cid8, row, known)`: the walk behind `newest_task_attempt`; `known` is True when the task's records decided (a room of the task with a
+    branch, or a merged one, was met), so `attempt_to_continue` does not fall back to the ranked or canvas-tagged branch."""
     rows = _parked.load_rows(_legacy_panel.SNAP_DIR) if rows is None else rows
+    known = False
     for row in reversed(_parked.task_rooms(rows, project, task)):
+        if _mergetruth.is_merged(row):
+            return "", "", {}, True                    # the task's work went into the base after every older room: their branches are over
         branch = str(row.get("branch") or "")
-        if branch and not _mergetruth.is_merged(row) and _legacy_panel.git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch):
-            return branch, str(row.get("_cid") or "")[:8], row
-    return "", "", {}
+        if not branch:
+            continue
+        known = True
+        if row.get("parked") or any(row.get(flag) for flag in _places.OVER_FLAGS):
+            continue                                   # abandoned, superseded, closed, retired, handed over, parked for the owner, or the branch declined
+        if _legacy_panel.git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch):
+            return branch, str(row.get("_cid") or "")[:8], row, True
+    return "", "", {}, known
+
+
+def newest_task_attempt(project, task, rows=None):
+    """`(branch, cid8, row)` of the task's NEWEST attempt that a new room may carry on (the one the rig judges when it decides where a new room starts):
+    not the one ranked "recommended" (`existing_task_branch`: mergeable, then reviewed, then newest), whose verdict would follow every later room.
+    ("", "", {}) when there is none. THE rule of which branch a new room of a task continues (2026-11-22, the review of 072572fb):
+      - newest first, and the walk STOPS at a merged room: the task's work went into the base after it, every older branch is over (continued,
+        replaced or rejected before that merge) and carrying one on would bring stale work back;
+      - a room whose work is over by a mark of its record (`places.OVER_FLAGS`: retired, closed, abandoned, superseded, handed over, parked for the
+        owner) or whose branch the owner declined (`parked`) is skipped;
+      - a branch that no longer exists is skipped."""
+    return _continuation(project, task, rows)[:3]
 
 
 def attempt_to_continue(project, task):
     """`(branch, cid8)` of the ONE attempt a new room of `task` is judged on and, when it is good, continues: the task's NEWEST attempt that still has a
-    branch (`newest_task_attempt`), else the ranked one (`existing_task_branch`). `redispatch_base` and `continue_task_branch` both read it, so the
-    branch that was judged is the branch that is continued - never a newer attempt judged and an older one handed over."""
-    branch, cid, _row = newest_task_attempt(project, task)
-    return (branch, cid) if branch and cid else existing_task_branch(project, task)
+    branch (`newest_task_attempt`), else - only when the records know no room of the task with a branch at all (a room the canvas tags and no record
+    holds yet) - the ranked one (`existing_task_branch`). `redispatch_base` and `continue_task_branch` both read it, so the branch that was judged is
+    the branch that is continued - never a newer attempt judged and an older one handed over, nor an older one picked behind a merge."""
+    branch, cid, _row, known = _continuation(project, task)
+    if branch and cid:
+        return branch, cid
+    return ("", "") if known else existing_task_branch(project, task)
+
+
+def red_gate_carry(project, task, branch, rows):
+    """The brief's paragraph for a new room that continues `branch` while the branch's red gate still waits for its fix round (`redgatedue.round_pending`,
+    the reason `redispatch_base` continued it): the work there is unverified, not rejected, and what is red is said first - the numbered failing
+    lines the round would have carried (`redgatedue.red_gate_note`). "" for any other branch. `rows`: the goal records the dispatch already read."""
+    for row in reversed(_parked.task_rooms(rows, project, task)):
+        if str(row.get("branch") or "") != branch:
+            continue
+        reasons = _cause.red_gate_reason(row)
+        if not _redgatedue.round_pending(row, reasons):
+            return ""
+        return ("The branch you continue holds earlier work that is unverified, not rejected: the rig measured its gate red (room %s) and no fix round "
+                "has turned it green yet. Make the gate green first, then go on with the task:\n%s"
+                % (str(row.get("_cid") or "?")[:8], _redgatedue.red_gate_note(reasons)))
+    return ""
 
 
 # `check_cause` values (`gate.check._record`) that are a defect of the check itself: the named test is missing from what the runner collects. Every other
@@ -559,7 +600,9 @@ def redispatch_base(project, task):
     Otherwise a dict: {"ref": <ref the new room's tree goes onto, "" = refuse>, "kind", "line", "refusal"}.
 
     a-re-dispatched-task-inherits-the-broken-branch: an earlier room that ended badly (its own outcome,
-    a `done` over a red or unmeasured run, or an open room-failures record) is not continued. The new room
+    a `done` over a red or unmeasured run, or an open room-failures record) is not continued - except a red gate whose own fix round is still
+    pending or was never sent (`redgatedue.round_pending`) on a room that did not say it failed: that work is unverified, not rejected, and is
+    continued. The new room
     gets a branch of its own name, cut from the project's working branch (`base_branch()`, the merge
     gate's `into`) - or from the old room's `refs/rig/best/<cid>` checkpoint when its measured run beat the
     old tip's. The old branch is never touched. The rules are `rigcore.outcome`'s; this only reads facts.
@@ -574,6 +617,14 @@ def redispatch_base(project, task):
     if names:
         full = names[0][: -len(".goal.json")]
         row = _stores.goal(full)
+    if (_redgatedue.round_pending(row) and str(row.get("outcome") or "").strip().lower() not in _outcome.BAD_OUTCOMES
+            and not room_failure_record(str(source)[:8])):
+        # a red gate whose fix round is pending or was never sent did NOT end badly: its work is unverified, not rejected (2026-11-21: four rooms of one
+        # stage, each cut fresh from the base over a `done` with a red check whose round waited for a lane). It is continued; the brief says what is red.
+        # Only that judgement ("a done over a red run") gives way: a room that said itself it did not solve the task, or an open room-failures record, still does not.
+        _legacy_panel.note_action("redispatch: continues an unverified branch", str(source)[:8],
+                                  "%s: its gate is red and its fix round is pending or was not sent - not a bad end" % branch)
+        return None
     tip = _legacy_panel.git(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch).strip()
     row = dict(row, _cid=full)
     answers = []
@@ -917,4 +968,4 @@ def reset_task_branch(project, task):
                   % (branch, base, project, salvage_note, tag))
 
 
-__all__ = ['HOOKS_SOURCE', 'ROOM_FAILURES_FILE', '_has_ref', '_release_worktree', '_salvage_worktree', '_worktree_has_more_than_node_modules', '_worktree_holding_branch', '_worktree_is_dirty', 'base_with_stage0', 'attempt_to_continue', 'branch_holds_work', 'carried_base', 'continue_task_branch', 'existing_task_branch', 'hold_stage0_carry', 'merge_stage0_head', 'own_checkout', 'redispatch_base', 'repo_can_branch', 'reset_task_branch', 'rig_branch_name', 'room_failure_record', 'room_left_nothing', 'room_preflight', 'salvage_broken_worktree', 'worktree_branch', 'worktree_fix_pointer', 'worktree_list', 'worktree_path_for_branch']
+__all__ = ['HOOKS_SOURCE', 'ROOM_FAILURES_FILE', '_has_ref', '_release_worktree', '_salvage_worktree', '_worktree_has_more_than_node_modules', '_worktree_holding_branch', '_worktree_is_dirty', 'base_with_stage0', 'attempt_to_continue', 'branch_holds_work', 'carried_base', 'continue_task_branch', 'existing_task_branch', 'hold_stage0_carry', 'merge_stage0_head', 'newest_task_attempt', 'own_checkout', 'red_gate_carry', 'redispatch_base', 'repo_can_branch', 'reset_task_branch', 'rig_branch_name', 'room_failure_record', 'room_left_nothing', 'room_preflight', 'salvage_broken_worktree', 'worktree_branch', 'worktree_fix_pointer', 'worktree_list', 'worktree_path_for_branch']

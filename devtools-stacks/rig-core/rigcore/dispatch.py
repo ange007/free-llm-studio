@@ -29,7 +29,6 @@ import rigcore.common.projectkind as _projectkind
 import rigcore.common.prompts as _prompts
 import rigcore.common.quiescehold as _quiesce
 import rigcore.common.state as _state
-import rigcore.common.taskbranch as _taskbranch
 import rigcore.common.text as _text
 from rigcore import gateway as _gateway
 from rigcore import git as _git
@@ -1417,17 +1416,9 @@ def _create_canvas_room(d):
                 native_branch = "openhands/%s" % created["id"]
                 nice = native_branch if keep_native_branch else _git.branch_name(created["id"], title or text[:40], projects)
                 rebased, observed_native = (False, "")
-                carry = ""
-                if tree and not (keep_native_branch or reviewer or inherit_from) and role not in ("reviewer", "resolver", "heir"):
-                    # a fresh room for a task whose earlier room left unmerged commits carries on from them, not from the bare base
-                    carry, carried = _taskbranch.for_new_room(projects[0], str(room_task or task or ""), created["id"],
-                                                              lambda b: _git.branch_load(projects[0], b))
-                    if carry:
-                        _common.log("гілка:", "%s: задача %s вже має незлиту роботу в %s (кімната %s) - нова гілка починається з її голови, а не з бази"
-                                    % (str(created["id"])[:8], room_task or task, carry, str(carried)[:8]))
                 if tree:
                     rebased, observed_native = _git.worktree_rebase_to_local(
-                        tree, projects[0], nice, native_branch, **({"start": carry} if carry else {}))
+                        tree, projects[0], nice, native_branch)
                 if rebased:
                     fresh = _records.recall_goal(created["id"]) or {}
                     fresh["worktree"] = tree.rsplit("/", 1)[0]

@@ -484,6 +484,9 @@ def _fast_passes():
     # ever acts on a *new* verdict. Gated to once at start and hourly inside the call itself, so
     # this fast poll (every few seconds while a room runs) does not repeat it that often.
     _guard("правки:", 120, _sweeps.maybe_sweep_stale_changes_verdicts, say="розгортка не пройшла: %s")
+    # A red gate's round that waits for a place gets the first one: asked every few minutes while one is due, not hourly (the dispatcher, nudged when a
+    # room ends, took every lane that freed before the hourly sweep came - 2026-11-21).
+    _guard("правки:", 120, _sweeps.maybe_sweep_red_gate_places, say="місця для раундів червоних гейтів не прочитались: %s")
     # A change in a main tree that nobody can be named for, days old: said once, patch saved, nothing deleted.
     _guard("dirt:", 120, _sweeps.maybe_sweep_unknown_dirt, say="розгортка не пройшла: %s")
     # rig-bridge-2026-09-29-a-fix-that-failed-once-goes-to-a-smarter-model (second half): a room

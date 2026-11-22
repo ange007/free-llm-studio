@@ -37,6 +37,7 @@ import rigcore.common.ladder as _ladder
 import rigcore.common.measure as _measure
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
+import rigcore.common.redgatedue as _redgatedue
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.runverdict as _runverdict
 import rigcore.common.taskfile as _taskfile
@@ -900,9 +901,23 @@ def auto_round_coming(row, startable=True):
     return not spent or rung in ("code", "strong", "split")
 
 
+def red_gate_rounds_waiting(rows, now=None):
+    """`[{"cid", "task", "projects", "red_gate": True}]`: the red-gate rounds that keep a lane now (`redgatedue.reserves`: the rig owes the round, the
+    bridge confirmed it waiting within `RED_GATE_KEEP_S`, and once it found it a place, for that long after). A red gate under an ok or absent review
+    has no `changes` verdict, so `awaiting_fix_round` never listed it and the lane that freed went to a new room (2026-11-21: the round waited 4.5 h
+    behind full lanes, then three new rooms took the lanes that freed). A room whose work is over keeps nothing (`redgatedue.round_waits`)."""
+    out = []
+    for row in rows or ():
+        if not isinstance(row, dict) or not _redgatedue.reserves(row, now):
+            continue
+        out.append({"cid": str(row.get("_cid") or ""), "task": str(row.get("task") or ""), "projects": sorted(_projects_of(row)), "red_gate": True})
+    return out
+
+
 def waiting_rounds(rows, now=None):
     """`[{"cid", "task", "projects"}]`: every record in any project whose fix round waits (`awaiting_fix_round`), one entry per
-    record. The rows `places.admit(waiting=...)` reads: finishing reviewed work comes before starting new work."""
+    record, then the red-gate rounds that keep a lane (`red_gate_rounds_waiting`, marked `red_gate`). The rows `places.admit(waiting=...)` reads:
+    finishing reviewed or measured work comes before starting new work."""
     out, seen = [], set()
     for project in sorted({p for row in rows for p in _projects_of(row)}):
         for row in awaiting_fix_round(rows, project, now):
@@ -910,6 +925,10 @@ def waiting_rounds(rows, now=None):
             if cid not in seen:
                 seen.add(cid)
                 out.append({"cid": cid, "task": str(row.get("task") or ""), "projects": sorted(_projects_of(row))})
+    for entry in red_gate_rounds_waiting(rows, now):
+        if entry["cid"] and entry["cid"] not in seen:
+            seen.add(entry["cid"])
+            out.append(entry)
     return out
 
 
@@ -1349,6 +1368,6 @@ def umbrella_wait(task, blocked, fields, stages):
 __all__ = ["OVER_NEWER", "OVER_MERGED", "OVER_EDITED", "OVER_REQUEUED", "OVER_NAMED", "OVER_ADDED", "OVER_REFUSAL", "OVER_RED_GONE", "OVER_RED_MOVED", "LANDED", "PARK_ENDS", "red_test_paths", "names_task", "park_over", "close_park",
            "FINAL_FILE", "FINAL_SETTING", "FINAL_DUE", "FINAL_MADE", "FINAL_NONE", "final_on", "read_finals", "final_entry", "final_state", "note_final", "task_version", "final_due", "tried_before", "final_sentence",
            "GATE_PROOF_FILE", "gate_proof_kept", "take_gate_proofs", "RECUT_DUE", "RECUT_FILE", "RECUT_SETTING", "RECUT_USED", "note_recut", "read_recuts", "recut_on", "recut_state", "stage_parent",
-           "stage_depth", "burn_hold", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+           "stage_depth", "burn_hold", "CAP_WAITS", "CAPS_SETTING", "WAIT_DIGEST_DAYS", "caps_wait", "wait_fields", "wait_since", "worked_rooms", "approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "red_gate_rounds_waiting", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "lifted", "load_rows", "newest_rejected", "park", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]

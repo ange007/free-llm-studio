@@ -14,9 +14,8 @@ import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
-import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
-import rigcore.common.prompts as _prompts
+import rigcore.common.redgatedue as _redgatedue
 import rigcore.common.taskconflict as _taskconflict
 import rigcore.gate.landing as _landing
 import rigcore.gate.refresh as _refresh
@@ -27,52 +26,12 @@ from rigcore import room as _room
 import rigcore.review.fixround as _revfixround
 
 
-RED_GATE_LINES = 20
-RED_GATE_EXCERPT_CHARS = 1200
-
-
-def red_gate_note(reasons):
-    """The text of a red-gate fix round: one numbered item per failing source (`cause.red_gate_reason`), each with the failing lines
-    (validate: `file:line: code message`; check or run: the output excerpt), cut to `RED_GATE_LINES` lines / `RED_GATE_EXCERPT_CHARS` characters."""
-    what = {"validate": "validate_code fails on the files you changed, and that blocks the merge",
-            "check": "The task check is red, and that blocks the merge",
-            "run": "The test run is red, and that blocks the merge",
-            "base": ("The base branch changed the same files after you branched - reconcile your versions with the base's, keeping both intents. The rig has started "
-                     "the merge of the base into your branch in your tree: the files below hold conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`). "
-                     "Resolve every marker with your file editor, in those files only. Run no git merge or commit: the rig commits the merge once no marker is left")}
-    items, blocks = [], []
-    for source, line, excerpt in (tuple(r[:3]) for r in reasons):
-        items.append("%s: %s" % (what.get(source, source), str(line or "")[:200]))
-        text = _common.NL.join(str(excerpt or "").splitlines()[:RED_GATE_LINES])[:RED_GATE_EXCERPT_CHARS].strip()
-        if text:
-            blocks.append(text)
-    note = _prompts.numbered(items)
-    if blocks:
-        note += _common.NL + "```" + _common.NL + (_common.NL + _common.NL).join(blocks) + _common.NL + "```"
-    return note
-
-
-def red_gate_key(prow):
-    """The measured state a red-gate round answers: the heads the failing validate and check were measured on, and the merge conflict (its
-    `<branch>:<base>` key) when the merge found one nobody has in hand. The same key is never sent twice."""
-    key = "v:%s|c:%s" % (prow.get("validate_head") or "", prow.get("check_head") or "")
-    merged = sorted(str(entry.get("key") or "") for _project, entry in _cause.open_merge_conflicts(prow))
-    return key + ("|m:%s" % ",".join(merged) if merged else "")
-
-
-def round_due(prow, reasons=None):
-    """True when the rig itself owes this room a red-gate round (a red check, a base that conflicts, a merge conflict nobody has in hand) and will
-    send it once the room has a place: a red reason (`cause.red_gate_reason`), not a reviewer's or a merged record, not parked, the `check`
-    budget not spent, this measured state not answered yet (`red_gate_key`), the ladder not ended. THE reading the sweep
-    (`sweeps.red_gate_candidates`) and the panel's card (`panel.rooms.task_cause_fields`: "the rig reconciles" or the owner's merge) share."""
-    prow = prow or {}
-    if prow.get("review_of") or _mergetruth.is_merged(prow) or prow.get("task_parked"):
-        return False
-    reasons = reasons if reasons is not None else _cause.red_gate_reason(prow)
-    if not reasons or _check_spent(prow, reasons) or prow.get("red_gate_told") == red_gate_key(prow):
-        return False
-    ladder_state = prow.get("ladder_state") if isinstance(prow.get("ladder_state"), dict) else {}
-    return ladder_state.get("rung") not in ("split", "park")
+# moved to `common.redgatedue` (2026-11-22): the dispatcher's hold, the lane reservation and the panel read the same answers there, from the record alone
+RED_GATE_LINES = _redgatedue.RED_GATE_LINES
+RED_GATE_EXCERPT_CHARS = _redgatedue.RED_GATE_EXCERPT_CHARS
+red_gate_note = _redgatedue.red_gate_note
+red_gate_key = _redgatedue.red_gate_key
+round_due = _redgatedue.round_due
 
 
 RED_GATE_SAME_VERDICTS = 2                                      # the second identical red verdict is not answered with another round: it blocks the room
@@ -145,15 +104,8 @@ def block_on_repeated_red_gate(parent, prow, reasons):
 RECONCILE_ROUNDS = 3                                            # reconcile rounds one branch gets against a base that keeps moving, then one owner card
 
 
-def _reconcile_only(reasons):
-    """True for a round that only reconciles the branch with the base (every item `base`): bounded by `RECONCILE_ROUNDS` and its one owner card
-    (`block_on_moving_base`), not by the `check` side budget - two rounds of that budget ended before the third reconcile could (2026-11-03)."""
-    return bool(reasons) and all(r[0] == "base" for r in reasons) and _taskconflict.on()
-
-
-def _check_spent(prow, reasons):
-    """Whether the `check` side budget stops this round (`fixbudget.spent`); never a reconcile-only round (`_reconcile_only`)."""
-    return not _reconcile_only(reasons) and _fixbudget.spent(prow, "check")
+_reconcile_only = _redgatedue.reconcile_only
+_check_spent = _redgatedue.check_spent
 
 
 def _reconciled(prow):

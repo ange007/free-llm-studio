@@ -63,8 +63,10 @@ def _server(tmp_path, projects, failures=None):
 
 
 def _vicus_row(branch, tip, **extra):
+    # the red-gate rounds of this red run are spent (`check_fix_rounds`): while one is still owed the work is unverified, not rejected, and the branch
+    # is continued (2026-11-22, tests/test_red_gate_waits_for_a_place_2026_11_22.py) - the new room these tests judge comes after the rounds
     row = {"branch": branch, "task": "vicus-prod-47", "projects": ["demo-proj"], "last_try": 100,
-           "outcome": "done", "test_green": False, "test_line": VICUS_LINE, "test_head": tip}
+           "outcome": "done", "test_green": False, "test_line": VICUS_LINE, "test_head": tip, "check_fix_rounds": 2, "rounds_split": 1}
     row.update(extra)
     return row
 

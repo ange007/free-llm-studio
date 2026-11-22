@@ -288,6 +288,7 @@ ALLOWED = (
     ("rigcore/common/mergetruth.py", "M11", "keep", "SLACK_S"),
     ("rigcore/common/parkclose.py", "M14", "keep", "GONE_CONFIRM_S KEEP_CLOSED_S"),
     ("rigcore/common/parked.py", "F01", "fold", "FIX_HOLD_S"),
+    ("rigcore/common/redgatedue.py", "F01", "keep", "RED_GATE_KEEP_S"),   # how long a red-gate round keeps a freed lane after the bridge last saw it waiting or first found it a place (2026-11-22); retires none
     ("rigcore/common/places.py", "H02", "fold", "HEIR_HOLD_H"),
     ("rigcore/common/places.py", "H01", "fold", "HOLD_SILENT_MIN"),
     ("rigcore/common/places.py", "H07", "keep", "PAUSE_SLACK_S"),
@@ -337,6 +338,7 @@ ALLOWED = (
     ("rigcore/review/sweeps.py", "F02", "fold", "FIX_ROUNDS_CHECK_SECONDS UNSTARTED_ROUND_GRACE_S"),
     ("rigcore/review/sweeps.py", "M11", "keep", "UNKNOWN_DIRT_SWEEP_SECONDS"),
     ("rigcore/review/sweeps.py", "plumbing", "keep", "RECOMMENDED_TTL_S"),     # a cache of the panel's current attempt per task
+    ("rigcore/review/sweeps.py", "F03", "keep", "RED_GATE_PLACE_POLL_S"),     # how often the bridge asks for a place for a due red-gate round: only a trigger, like the hourly sweep (2026-11-22)
     ("rigcore/split.py", "P13", "keep", "MIN_ATTEMPT_S MIN_LINK_S"),
     ("rigcore/split.py", "plumbing", "keep", "STALE_INDEX_LOCK_S"),
     ("rigcore/split.py", "plumbing", "keep", "ADVANCE_WAIT_S"),

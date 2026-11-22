@@ -592,14 +592,16 @@ def reserving(waiting, rows, step_of, limit_h, now=None):
     while new tasks wait. Measured 2026-11-20: room 5d73fba7 sat paused (a handover) for 13 h with its review asking for changes, and
     for hours every pass said "fix_first" with 50 tasks eligible. A room that is working (`LANE_STATES`) or in a rig step reserves; so does
     one whose age cannot be read (`step_of(cid)` -> epoch or None: the age is unknown, the room keeps its lane, as in `stale`).
-    `rows`: `room_row` shapes (cid, status)."""
+    `rows`: `room_row` shapes (cid, status). A red-gate round (`red_gate` on the entry, `parked.red_gate_rounds_waiting`) is not judged by this limit:
+    its room ended when its gate was measured red, so it is idle by nature (2026-11-21: 4.5 h behind full lanes), and its own bound is shorter
+    (`redgatedue.reserves`: `RED_GATE_KEEP_S` after the bridge first found it a place)."""
     if not limit_h or limit_h <= 0:
         return list(waiting or ())
     by_cid = {str(r.get("cid") or ""): r for r in rows or ()}
     out = []
     for entry in waiting or ():
         row = by_cid.get(str(entry.get("cid") or ""))
-        if row is None or row.get("lane") or str(row.get("status") or "").lower() in LANE_STATES:
+        if entry.get("red_gate") or row is None or row.get("lane") or str(row.get("status") or "").lower() in LANE_STATES:
             out.append(entry)
             continue
         at = step_of(str(entry["cid"]))

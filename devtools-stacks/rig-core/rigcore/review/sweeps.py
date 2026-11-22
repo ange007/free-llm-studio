@@ -15,6 +15,8 @@ import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
+import rigcore.common.redgatedue as _redgatedue
+import rigcore.common.settings as _settings
 from rigcore import findings as _findings
 import rigcore.gate.basered as _basered
 import rigcore.gate.tests as _tests
@@ -195,14 +197,16 @@ def _round_ready(cid, row, recommended):
     return True, conflict
 
 
-def red_gate_candidates():
+def red_gate_candidates(only=None):
     """Every task room whose gate is red while its review is ok or absent (`cause.red_gate_reason`: a failing validate, a red task check or run),
     that no round has answered yet and that is safe to hand a round to now: the same checks as a stale `changes` verdict (`_round_ready`: the
     recommended attempt that is not done on the base, a place, not mid-turn, a readable tree), plus `room_may_run`, an unspent `check` budget and
-    a measured state (`red_gate_key`) not already answered. Returns `[(cid, row, reasons), ...]`."""
+    a measured state (`red_gate_key`) not already answered. `only`: these rooms alone (the place poll's). Returns `[(cid, row, reasons), ...]`."""
     out = []
     recommended = None
     for cid, row in _records.iter_goals():
+        if only is not None and cid not in only:
+            continue
         if row and row.get("task_parked") in _cause.RED_GATE_BLOCKS and _revredgate.red_gate_block_lifted(cid, row):
             row = _records.recall_goal(cid) or row               # the owner lifted the park: the block is gone from the record
         elif row and row.get("task_parked") == _cause.PARK_BASE_RED and _basered.base_red_lifted(cid, row):
@@ -233,11 +237,11 @@ def red_gate_candidates():
     return out
 
 
-def sweep_red_gate_rounds(dry_run=False):
-    """Send one automatic fix round, in the same room, to every room whose gate is red under an ok or absent review (`red_gate_candidates`).
-    Without it the dispatcher held the task as `FIX_FIRST` for hours and a fresh room continued the branch. Returns the number of rounds sent
-    (or listed, `dry_run`)."""
-    candidates = red_gate_candidates()
+def sweep_red_gate_rounds(dry_run=False, only=None):
+    """Send one automatic fix round, in the same room, to every room whose gate is red under an ok or absent review (`red_gate_candidates`; `only`:
+    these rooms alone). Without it the dispatcher held the task as `FIX_FIRST` for hours and a fresh room continued the branch. Returns the number
+    of rounds sent (or listed, `dry_run`)."""
+    candidates = red_gate_candidates(only)
     if not candidates:
         return 0
     _common.log("fixes:", "red gates without a fix round: %d (%s)" % (len(candidates), ", ".join(c[0][:8] for c in candidates)))
@@ -251,6 +255,56 @@ def sweep_red_gate_rounds(dry_run=False):
         except Exception as e:                                # noqa: BLE001
             _common.log("fixes:", "%s: the red-gate round did not start: %s" % (cid[:8], str(e)[:120]))
     return ran
+
+
+RED_GATE_PLACE_POLL_S = 120     # how often the bridge asks whether a due red-gate round has a place now: one read of the places, only while a round is due
+_RED_GATE_PLACES_AT = [0.0]
+
+
+def sweep_red_gate_places(now=None):
+    """The red-gate rounds that wait for a place get the first one (2026-11-22, the review of 072572fb). The hourly sweep alone lost that race: the
+    dispatcher runs every 3 min and is nudged when a room ends, so the lane that freed went to a new room, and the round waited on.
+
+    For every room whose round is due and whose work is not over (`redgatedue.round_waits`, the record alone - nothing else is read while none is) the places are asked once
+    (`admission.rooms`, `places.admit` with the round as `replaces`, read-only), and the record is stamped (`redgatedue.stamp_wait`, `red_gate_wait`):
+    seen and still waiting (it keeps a lane: `parked.waiting_rounds` -> `fix_first`), and the first poll that found it a place (the dispatcher's
+    `FIX_FIRST_MAX_H` net is timed from it). A round with a place now is sent at once (`sweep_red_gate_rounds(only=...)`), again on each poll while
+    its lane is kept (`RED_GATE_KEEP_S`: a start that lost its place in a race); after that the hourly sweep tries it. Returns the rounds sent."""
+    now = float(now or time.time())
+    due = [(cid, row) for cid, row in _records.iter_goals() if row and _redgatedue.round_waits(row)]
+    if not due:
+        return 0
+    try:
+        held, policy = _admission.rooms(), _records.project_policy_all()
+        limit, reviewers = _settings.get("rooms.max_running"), _settings.get("rooms.count_reviewers")
+    except Exception as e:                                    # noqa: BLE001 - unread: nothing is stamped, nothing is kept for it
+        _common.log("fixes:", "red-gate rounds: the places could not be read: %s" % str(e)[:100])
+        return 0
+    send = []
+    for cid, row in due:
+        projects = _records.row_projects(row)
+        if not projects:
+            continue
+        placed = _places.admit(held, projects, str(row.get("task") or ""), policy, limit, reviewers, replaces=cid) is None
+        probe = dict(row)
+        first = placed and not _redgatedue.wait_of(row).get("place")
+        if _redgatedue.stamp_wait(probe, placed, now):
+            _records.update_goal(cid, lambda fresh, placed=placed: (_redgatedue.stamp_wait(fresh, placed, now), fresh)[1], light=True)
+        if first:
+            _common.log("fixes:", "%s: червоний гейт - для раунду правок звільнилось місце, раунд іде зараз" % cid[:8])
+        place = float(_redgatedue.wait_of(probe).get("place") or 0)
+        if placed and place and now - place < _redgatedue.RED_GATE_KEEP_S:
+            send.append(cid)
+    return sweep_red_gate_rounds(only=set(send)) if send else 0
+
+
+def maybe_sweep_red_gate_places():
+    """Gate `sweep_red_gate_places()` to once in `RED_GATE_PLACE_POLL_S` (the bridge's fast loop calls it)."""
+    now = time.time()
+    if now - _RED_GATE_PLACES_AT[0] < RED_GATE_PLACE_POLL_S:
+        return 0
+    _RED_GATE_PLACES_AT[0] = now
+    return sweep_red_gate_places(now)
 
 
 def sweep_stale_changes_verdicts(dry_run=False):
@@ -572,4 +626,4 @@ def maybe_sweep_stale_runs():
     return sweep_stale_runs()
 
 
-__all__ = ['RECOMMENDED_TTL_S', 'recommended_attempt_cids_cached', 'recommended_attempt_cids_fresh', 'check_unstarted_fix_rounds', 'red_gate_candidates', 'sweep_red_gate_rounds', 'maybe_check_unstarted_fix_rounds', 'maybe_sweep_unknown_dirt', 'sweep_unknown_dirt', 'GAVE_UP_EARLY_OUTCOMES', 'GAVE_UP_EARLY_RULE', '_GAVE_UP_EARLY_SWEPT_AT', '_PANEL_BASE_URL_WARNED', '_STALE_CHANGES_SWEPT_AT', '_STALE_RUN_SWEPT_AT', 'continue_gave_up_early', 'gave_up_early', 'maybe_sweep_gave_up_early', 'maybe_sweep_stale_changes_verdicts', 'maybe_sweep_stale_runs', 'recommended_attempt_cids', 'stale_changes_candidates', 'sweep_gave_up_early', 'sweep_stale_changes_verdicts', 'sweep_stale_runs']
+__all__ = ['RECOMMENDED_TTL_S', 'recommended_attempt_cids_cached', 'recommended_attempt_cids_fresh', 'check_unstarted_fix_rounds', 'red_gate_candidates', 'sweep_red_gate_rounds', 'RED_GATE_PLACE_POLL_S', 'sweep_red_gate_places', 'maybe_sweep_red_gate_places', 'maybe_check_unstarted_fix_rounds', 'maybe_sweep_unknown_dirt', 'sweep_unknown_dirt', 'GAVE_UP_EARLY_OUTCOMES', 'GAVE_UP_EARLY_RULE', '_GAVE_UP_EARLY_SWEPT_AT', '_PANEL_BASE_URL_WARNED', '_STALE_CHANGES_SWEPT_AT', '_STALE_RUN_SWEPT_AT', 'continue_gave_up_early', 'gave_up_early', 'maybe_sweep_gave_up_early', 'maybe_sweep_stale_changes_verdicts', 'maybe_sweep_stale_runs', 'recommended_attempt_cids', 'stale_changes_candidates', 'sweep_gave_up_early', 'sweep_stale_changes_verdicts', 'sweep_stale_runs']

@@ -481,9 +481,10 @@ def _tag_and_brief(d, cid):
     # The task's findings go to every room of it, not only to an heir of the same branch: the review's open findings on the task's
     # last rejected room, verbatim (`parked.carried_findings`), of the rooms made since the brief last changed. A fresh attempt that was told
     # none of them repeated them (2026-10-10).
+    goals, snap = [], _legacy_panel.SNAP_DIR
     try:
-        carried, source = _parked.carried_findings(_parked.load_rows(_legacy_panel.SNAP_DIR), project, task,
-                                                   since=_parked.brief_since(_legacy_panel.SNAP_DIR, project, task))
+        goals = _parked.load_rows(snap)
+        carried, source = _parked.carried_findings(goals, project, task, since=_parked.brief_since(snap, project, task))
     except Exception as error:                                     # noqa: BLE001 - the brief goes either way
         carried, source = [], None
         _legacy_panel.note_action("room brief: earlier findings NOT read", cid[:8], str(error)[:160])
@@ -499,6 +500,10 @@ def _tag_and_brief(d, cid):
     brief = _brief.worker_brief(task, project, workdir, branch, task_path, profile_name, boxes, carried=held) + _brief.brief_language()
     if base_line:
         brief += "\n\n" + base_line
+    # a branch continued because its red gate's fix round never ran (`worktrees.redispatch_base`, which notes it): the room is told what is red on it first
+    red = _worktrees.red_gate_carry(project, task, continued_branch, goals) if continued_branch else ""
+    if red:
+        brief += "\n\n" + red
     if carried and not (own and held):
         brief += "\n\n" + _handover_note.attempt_sections(carried, source.get("_cid") or "", continued=own)
     if carried:

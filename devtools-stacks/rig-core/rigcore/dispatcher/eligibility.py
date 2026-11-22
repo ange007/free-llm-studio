@@ -20,6 +20,7 @@ import rigcore.common.i18n as _i18n
 import rigcore.common.mergedstage as _mergedstage
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
+import rigcore.common.redgatedue as _redgatedue
 import rigcore.common.settings as _settings
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
@@ -77,21 +78,27 @@ def same_task_cooloff(project, task, ago_h, row, judged=None):
             bad = _rooms.room_ended_badly(project, room)[0]
         except Exception:                                          # noqa: BLE001 - unread: not judged bad
             bad = False
-    startable, waits = True, False
+    # a red gate's round: whether the rig owes it and when the bridge first found it a place are on the record this pass already holds
+    # (`common.redgatedue`) - the canvas is never asked from here (the review of 072572fb: a hung canvas cost up to 160 s per red task per pass)
+    startable, due, place_h = True, False, None
     red = bool(room) and not released and _cause.gate_of(room) in (_cause.RED, _cause.NAMED_TEST_MISSING)
     if red:
         startable = _rooms.fix_round_will_start(project, task, rooms[-1] if rooms else room)
-        waits = startable and _rooms.fix_round_waits_for_place(project, task, rooms[-1] if rooms else room)
+        due = startable and _redgatedue.round_waits(room)
+        place_h = _redgatedue.place_h(room) if due else None
     held = _cooloff.cooloff_hold(room, ago_h, base_broken=bool(_parked.read_base_broken(_knobs.GOAL_DIR, project)),
                                  bad_start=bad,
                                  review_wait_h=_knobs.TASK_REVIEW_WAIT_H, same_rung_min=_knobs.TASK_COOLOFF_SAME_RUNG_MIN, released=released,
-                                 fix_startable=startable, moved=attempt_moved(rows, project, task, cleared), round_waits_for_place=waits)
-    if red and startable and not held and ago_h >= _cooloff.FIX_FIRST_MAX_H and not waits:
-        _explain.say_line("  %s/%s: раунд правок червоного гейта не стартував за %.1f год і не чекає на місце (завис або відмова не через брак місця) - "
-                          "запобіжник знято, нова кімната може йти" % (project, task, ago_h))
-    elif held == _cooloff.FIX_WAITS_PLACE and ago_h >= _cooloff.FIX_FIRST_MAX_H:
-        _explain.say_line("  %s/%s: раунд правок червоного гейта чекає на місце вже %.1f год - нову кімнату не відкриваю, "
-                          "роботу не кидаю" % (project, task, ago_h))
+                                 fix_startable=startable, moved=attempt_moved(rows, project, task, cleared), round_due=due, place_h=place_h)
+    if held == _cooloff.FIX_WAITS_PLACE and ago_h >= _cooloff.FIX_FIRST_MAX_H:
+        _explain.say_line("  %s/%s: раунд правок червоного гейта чекає на місце вже %.1f год (вільного місця для нього ще не було) - "
+                          "нову кімнату не відкриваю, роботу не кидаю" % (project, task, ago_h))
+    elif due and place_h is not None and not held:
+        _explain.say_line("  %s/%s: раунд правок червоного гейта мав вільне місце %.1f год тому і не пішов - запобіжник знято, "
+                          "нова кімната продовжить незлиту гілку" % (project, task, place_h))
+    elif red and startable and not due and not held and ago_h >= _cooloff.FIX_FIRST_MAX_H:
+        _explain.say_line("  %s/%s: раунд правок червоного гейта вже відправлено, а гейт за %.1f год не позеленів - запобіжник знято, нова кімната може йти"
+                          % (project, task, ago_h))
     return held
 
 

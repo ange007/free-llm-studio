@@ -207,7 +207,8 @@ def test_an_old_reviewed_room_with_a_quote_problem_does_not_follow_a_newer_room_
 def test_when_the_newest_attempt_is_itself_bad_the_line_names_it(tmp_path):
     projects, root, old_branch, old_tip, new_branch, new_tip = _repo(tmp_path)
     _goal(tmp_path, OLD_CID, **_room(old_branch, 1000, outcome_quote_problem=NOT_FOUND, review_ok=True, review_ok_head=old_tip, review_verdict="ok", check_cmd=CHECK))
-    _goal(tmp_path, NEW_CID, **_room(new_branch, 2000, test_green=False, test_line="menu: Tests: 3 failed, 5 passed", test_head=new_tip))
+    # its red-gate rounds spent: a red run whose round is still owed is continued, not judged (tests/test_red_gate_waits_for_a_place_2026_11_22.py)
+    _goal(tmp_path, NEW_CID, **_room(new_branch, 2000, test_green=False, test_line="menu: Tests: 3 failed, 5 passed", test_head=new_tip, check_fix_rounds=2, rounds_split=1))
     got = _server(tmp_path, projects).redispatch_base("demo-proj", TASK)
     assert got["kind"] == "target" and "f38f0835" in got["line"] and "2953e9b4" not in got["line"]
 
