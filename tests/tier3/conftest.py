@@ -26,6 +26,20 @@ stub_canvas = tier2.stub_canvas
 add_conversation = tier2.add_conversation
 get_json = tier2.get_json
 
+READY_TIMEOUT_MS = 20000   # one bounded wait per page load: the element the test reads next, not "the network went quiet"
+
+
+def goto_ready(page, url, ready="nav.topbar", timeout=READY_TIMEOUT_MS):
+    """Open `url` and return once `ready` (a selector) is visible.
+
+    Replaces `wait_until="networkidle"`: network idle needs 500 ms with no request at all, which a loaded host (the full run on CT 109) or any
+    page that polls never gives inside the timeout, and a different test failed in each run. The page is taken at `domcontentloaded`, then
+    the one element the caller reads next is awaited - a wait that ends the moment the thing is there, and says which thing when it is not.
+    """
+    from playwright.sync_api import expect
+    page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+    expect(page.locator(ready).first).to_be_visible(timeout=timeout)
+
 
 @pytest.fixture
 def review_server_live(tmp_path, stub_canvas):

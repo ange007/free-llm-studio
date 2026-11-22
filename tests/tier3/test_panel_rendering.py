@@ -10,16 +10,23 @@ import os
 import re
 import time
 
-from conftest import add_conversation, get_json
+from playwright.sync_api import expect
+
+from conftest import READY_TIMEOUT_MS, add_conversation, get_json, goto_ready
 
 RAW_I18N_KEY = re.compile(r"\b(?:p|bkt|a|k|o|c)_[A-Za-z][A-Za-z0-9_]*\b")
+
+
+def _ready_for(url):
+    """The element each page has drawn once its first data is in: /dash fills its summary cards from the APIs; the others have the shared top bar."""
+    return "#cards .card" if url.split("?")[0].rstrip("/").endswith("/dash") else "nav.topbar"
 
 
 def _load_and_collect_console_errors(page, url):
     errors = []
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.on("pageerror", lambda exc: errors.append(str(exc)))
-    page.goto(url, wait_until="networkidle", timeout=15000)
+    goto_ready(page, url, _ready_for(url))
     # Give any deferred fetch()-driven redraw a moment to finish before we inspect the DOM.
     page.wait_for_timeout(300)
     return errors
@@ -184,7 +191,7 @@ def test_top_nav_links_are_all_tappable_at_390x844_on_every_page(page, review_se
     base_url, token, rs, tmp_path = review_server_live
     heights = {}
     for path in ("/", "/projects", "/proposed", "/dash", "/providers", "/settings"):
-        page.goto(base_url + path, wait_until="networkidle", timeout=15000)
+        goto_ready(page, base_url + path)
         page.wait_for_timeout(200)
         result = page.evaluate("""() => {
           const bar = document.querySelector('nav.topbar');
@@ -300,9 +307,8 @@ def test_dash_notices_mark_all_read_asks_before_acting(page, review_server_live)
     page.locator("#noticesMark").click()
     page.wait_for_timeout(150)
     page.locator("dialog.ask button.danger").click()
-    page.wait_for_timeout(300)
-    assert page.locator("#noticesMark").count() == 0, (
-        "confirming the dialog must actually mark every notice read")
+    # the redraw after the POST, awaited rather than slept for
+    expect(page.locator("#noticesMark")).to_have_count(0, timeout=READY_TIMEOUT_MS)
 
 
 def test_dash_rooms_group_header_carries_a_unit(page, review_server_live):
