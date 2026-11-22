@@ -360,3 +360,38 @@ def test_the_split_report_counts_rooms_and_parents_per_class(tmp_path):
     assert split["periods"]["before"]["rooms"]["all"]["rooms"] == 4 and split["periods"]["after"]["rooms"]["all"]["rooms"] == 0
     text = R.text(got)
     assert "== all" in text and "rooms   class" in text and "parents class" in text and "tokens from the gateway (4 of 4 rooms)" in text
+    assert got["periods"]["all"]["tasks"]["all"]["tasks"] == 4, "the same four rooms are four tasks here"
+
+
+def test_the_split_report_counts_tasks_as_well_as_rooms(tmp_path):
+    """A task re-run in 3 rooms that finally merges is one merged task (the room table says 1/3 merged); the task table counts it once and says what it cost."""
+    R = _report()
+    goals, projects, conversations = tmp_path / "goals", tmp_path / "projects", tmp_path / "conv"
+    goals.mkdir()
+    conversations.mkdir()
+    created, hour = NOW - 2 * 86400, 3600
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".5Z"      # noqa: E731
+    cid = lambda n: "bbbbbbbb-0000-0000-0000-%012d" % n                              # noqa: E731
+    _goal(str(goals), cid(1), task="w-1", projects=["p"], created=iso(created), actions=190, action_budget_cut={"steps": 190, "budget": 180})
+    _goal(str(goals), cid(2), task="w-1", projects=["p"], created=iso(created + hour), actions=20)
+    _goal(str(goals), cid(3), task="w-1", projects=["p"], created=iso(created + 2 * hour), merged=True, merge_records=[{"at": created + 3 * hour}])
+    _goal(str(goals), cid(4), task="w-2", projects=["p"], created=iso(created), merged=True, merge_records=[{"at": created + hour}])
+    for n in (5, 6, 7, 8):                                                                                   # four rooms, none merged
+        _goal(str(goals), cid(n), task="w-3", projects=["p"], created=iso(created + (n - 5) * hour), actions=10)
+    _goal(str(goals), cid(9), task="s-4-s1-x", projects=["p"], created=iso(created), cut_depth=1, merged=True, merge_records=[{"at": created + hour}])
+    _goal(str(goals), cid(10), task="w-1", projects=["other"], created=iso(created))                       # the same task id in another project is another task
+    _goal(str(goals), cid(11), task="w-1", projects=["p"], review_of="x", created=iso(created))            # a reviewer is no room
+    got = R.report(str(goals), str(projects), str(conversations), 14, NOW)
+    rooms, tasks = got["periods"]["all"]["rooms"]["whole"], got["periods"]["all"]["tasks"]
+    assert rooms["rooms"] == 9 and rooms["merged"] == 2, "the room table is unchanged: only the two merged rooms count there"
+    assert tasks["whole"] == {"tasks": 4, "tasks_merged": 2, "tasks_merged_share": 0.5, "rooms_per_task_mean": 2.2, "rooms_per_task_max": 4,
+                              "rooms_per_merged_task_mean": 2.0, "extra_rooms": 5}
+    assert tasks["stage"]["tasks"] == 1 and tasks["stage"]["tasks_merged_share"] == 1.0 and tasks["stage"]["rooms_per_task_max"] == 1
+    assert tasks["deeper"]["tasks"] == 0 and tasks["deeper"]["tasks_merged_share"] is None and tasks["deeper"]["rooms_per_task_max"] is None
+    assert tasks["all"]["tasks"] == 5 and tasks["all"]["tasks_merged"] == 3 and tasks["all"]["extra_rooms"] == 5
+    split = R.report(str(goals), str(projects), str(conversations), 14, NOW, date=time.strftime("%Y-%m-%d", time.gmtime(created + 90 * 60)))
+    both = split["periods"]["before"]["tasks"]["all"], split["periods"]["after"]["tasks"]["all"]
+    assert both[0]["tasks"] + both[1]["tasks"] >= 5, "a task is seen through the rooms of each period"
+    text = R.text(got)
+    assert "tasks   class" in text and "rooms/merged" in text
+    assert json.loads(json.dumps(got, sort_keys=True))["periods"]["all"]["tasks"]["whole"]["tasks"] == 4

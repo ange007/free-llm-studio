@@ -21,6 +21,10 @@ Per period (all, or before / after `--date`) and class:
              the commit guard -, and `ceiling_cut` with no budget cut: ladder), review rounds (mean), tokens per room (median: prompt + completion of the
              gateway's count for the room - its agent and its sub-agents - from `--tokens`; the canvas's own usage loses a room's counters when its key is switched in),
              sub-agent runs and their share of those tokens (the gateway's `subagent` rows, else the record's `subagent_tokens`, else the canvas's `task:*` rows)
+  tasks      n (distinct `(project, task)` with a room created in the period; its class is the deepest class among those rooms), merged (any of those
+             rooms merged, by the same `merged_at` rule) and its share, rooms per task (mean, max), rooms per merged task (mean), extra rooms (rooms - tasks).
+             The room table counts a task re-run in 3 rooms that finally merges as 1/3 merged; this table counts it as one merged task and says what the
+             3 rooms cost
   parents    n (first room in the period), aged (first room older than `--age-days`, default 5: the done rate's denominator), done, done rate (done / aged),
              rooms, tokens and hours (first room -> last merge) per DONE parent (median; rooms and tokens also as mean)
 
@@ -250,6 +254,27 @@ def parents_of(rooms, tasks):
     return list(out.values())
 
 
+def tasks_of(rooms):
+    """One row per task (`(project, task)`) of the rooms given: `{project, task, cls (deepest), rooms, merged_room}`. A task is the unit the owner asked for, a room one
+    attempt at it (heirs, re-dispatches and fix rounds are rooms of the same task)."""
+    rank = {c: n for n, c in enumerate(CLASSES)}
+    out = {}
+    for room in rooms:
+        got = out.setdefault((room["project"], room["task"]), {"project": room["project"], "task": room["task"], "cls": room["cls"], "rooms": 0, "merged_room": False})
+        got["cls"] = max(got["cls"], room["cls"], key=lambda c: rank[c])
+        got["rooms"] += 1
+        got["merged_room"] = got["merged_room"] or bool(room["merged_at"])
+    return list(out.values())
+
+
+def task_stats(tasks):
+    merged = [t for t in tasks if t["merged_room"]]
+    counts = [t["rooms"] for t in tasks]
+    return {"tasks": len(tasks), "tasks_merged": len(merged), "tasks_merged_share": round(len(merged) / len(tasks), 3) if tasks else None,
+            "rooms_per_task_mean": mean(counts), "rooms_per_task_max": max(counts) if counts else None,
+            "rooms_per_merged_task_mean": mean([t["rooms"] for t in merged]), "extra_rooms": sum(counts) - len(tasks)}
+
+
 def parent_stats(parents, now, age_days):
     aged = [p for p in parents if p["first"] <= now - age_days * 86400]
     done = [p for p in aged if p["done"]]
@@ -260,7 +285,7 @@ def parent_stats(parents, now, age_days):
 
 
 def report(goals, projects, conversations, days, now, date=None, age_days=5, tokens_file=None):
-    """The report as one dict: `{window, periods: {name: {rooms: {class: ...}, parents: {class: ...}}}}`."""
+    """The report as one dict: `{window, periods: {name: {rooms: {class: ...}, tasks: {class: ...}, parents: {class: ...}}}}`."""
     tasks = Tasks(projects)
     gateway = read_tokens(tokens_file)
     rooms = rooms_of(load(goals, now - days * 86400), tasks, conversations, gateway)
@@ -274,8 +299,10 @@ def report(goals, projects, conversations, days, now, date=None, age_days=5, tok
         mine_parents = [p for p in parents if side is None or (p["first"] < cut) == (side == "before")]
         out["periods"][name] = {
             "rooms": {cls: room_stats([r for r in mine if r["cls"] == cls]) for cls in CLASSES},
+            "tasks": {cls: task_stats([t for t in tasks_of(mine) if t["cls"] == cls]) for cls in CLASSES},
             "parents": {cls: parent_stats([p for p in mine_parents if p["cls"] == cls], now, age_days) for cls in CLASSES}}
         out["periods"][name]["rooms"]["all"] = room_stats(mine)
+        out["periods"][name]["tasks"]["all"] = task_stats(tasks_of(mine))
         out["periods"][name]["parents"]["all"] = parent_stats(mine_parents, now, age_days)
     return out
 
@@ -303,6 +330,11 @@ def text(got):
             lines.append("        %-7s %5d %7s %8s %9s %8s %-34s %7s %9s %7d %6s" % (
                 cls, r["rooms"], _cell(r["merged_share"]), _cell(r["actions_median"]), _cell(r["hours_to_merge_median"]), _cell(r["hours_to_merge_p90"]),
                 cuts, _cell(r["review_rounds_mean"]), _cell(r["tokens_per_room_median"]), r["subagent_runs"], _cell(r["subagent_token_share"])))
+        lines.append("tasks   %-7s %5s %7s %8s %10s %5s %12s %6s" % ("class", "n", "merged", "share", "rooms/task", "max", "rooms/merged", "extra"))
+        for cls in CLASSES + ("all",):
+            t = period["tasks"][cls]
+            lines.append("        %-7s %5d %7d %8s %10s %5s %12s %6d" % (cls, t["tasks"], t["tasks_merged"], _cell(t["tasks_merged_share"]), _cell(t["rooms_per_task_mean"]),
+                                                                      _cell(t["rooms_per_task_max"]), _cell(t["rooms_per_merged_task_mean"]), t["extra_rooms"]))
         lines.append("parents %-7s %5s %5s %5s %6s %11s %9s %13s %12s %9s" % ("class", "n", "aged", "done", "rate", "rooms/done", "(mean)", "tokens/done",
                                                                        "(mean)", "h->done"))
         for cls in CLASSES + ("all",):
