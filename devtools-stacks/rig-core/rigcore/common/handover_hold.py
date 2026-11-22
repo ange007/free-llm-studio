@@ -145,7 +145,6 @@ def cleared(row, shared=None):
 
 
 # ------------------------------------------------------------------ the per-branch store
-
 def _branch_path(snap_dir):
     return os.path.join(str(snap_dir), BRANCH_FILE)
 
