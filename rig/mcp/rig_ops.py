@@ -573,6 +573,11 @@ def _room_row(cid_or_prefix: str) -> tuple[Optional[dict[str, Any]], Optional[di
     if not cid_or_prefix:
         return None, {"_error": "a room id (the full cid or its first characters) is required"}
     rows_resp = _panel_get("/api/dash/rooms")
+    if isinstance(rows_resp, dict) and "_error" in rows_resp:
+        # A listing that failed (the panel timed out) is not an empty one: read as rows, the error dict gave its keys, none a room, and every
+        # tool answered "no room matching" for rooms that existed (2026-11-22).
+        why = " ".join(str(rows_resp.get(k) or "").strip() for k in ("_error", "stderr")).strip()
+        return None, {"_error": f"could not list the rooms to find {cid_or_prefix!r} ({why}); the room may exist - try again"}
     rows = rows_resp.get("rows", rows_resp) if isinstance(rows_resp, dict) else rows_resp
     rows = [r for r in rows or [] if isinstance(r, dict)]
     exact = [r for r in rows if r.get("cid", "") == cid_or_prefix]
