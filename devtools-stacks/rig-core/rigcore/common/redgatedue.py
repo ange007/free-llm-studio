@@ -134,14 +134,25 @@ POLL_STALE_S = 2 * RED_GATE_KEEP_S      # the bridge's place poll is taken as st
 
 
 def poll_stale(prow, now=None):
-    """True when the bridge's place poll is not confirming this round: no stamp for the measured state, or the last confirmation (`polled`) is older than
+    """True when the bridge's place poll is not confirming this round: no stamp for the measured state AND the gate red for `POLL_STALE_S` (`red_since`), or the last confirmation (`polled`) is older than
     `POLL_STALE_S`. The no-clock hold ("waits for a place") is only honest while the poll runs - a bridge that is down, a sweep that raises, or places that
     cannot be read would hold the task for ever - so the dispatcher falls back to the old dispatch-timed net (`cooloff.FIX_FIRST_MAX_H`) then."""
+    now = time.time() if now is None else now
     wait = wait_of(prow)
     if not wait:
-        return True
-    now = time.time() if now is None else now
+        # no stamp is NOT a stopped poll: a gate that just turned red has none until the first poll (within `RED_GATE_PLACE_POLL_S`), and the hold must keep
+        # meanwhile - a room dispatched hours ago would otherwise be released to a new room on a fresh branch in that window. It is stale only once the gate
+        # has been red for `POLL_STALE_S` with still no stamp; when no time of the measurement is on the record either, nothing proves it is young.
+        since = red_since(prow)
+        return since is None or now - since >= POLL_STALE_S
     return now - float(wait.get("polled") or 0) >= POLL_STALE_S
+
+
+def red_since(prow):
+    """Epoch of the latest measurement the red gate rests on (`validate_at`, `check_at`: the gate's own records, UTC ISO stamps), None when the record has none."""
+    seen = [_places.epoch(prow.get(key)) for key in ("validate_at", "check_at")]
+    seen = [at for at in seen if at]
+    return max(seen) if seen else None
 
 
 def reserves(prow, now=None):
@@ -179,6 +190,6 @@ def stamp_wait(row, placed, now):
     return changed
 
 
-__all__ = ["BASE_CARRIED", "POLL_STALE_S", "RED_GATE_EXCERPT_CHARS", "RED_GATE_KEEP_S", "RED_GATE_LINES", "WAIT", "check_spent", "place_h", "poll_stale", "reconcile_only",
+__all__ = ["BASE_CARRIED", "POLL_STALE_S", "RED_GATE_EXCERPT_CHARS", "RED_GATE_KEEP_S", "RED_GATE_LINES", "WAIT", "check_spent", "place_h", "poll_stale", "reconcile_only", "red_since",
            "red_gate_key", "red_gate_note",
            "reserves", "round_due", "round_pending", "round_waits", "stamp_wait", "wait_of"]

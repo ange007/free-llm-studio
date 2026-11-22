@@ -37,6 +37,28 @@ def test_the_poll_is_stale_without_a_stamp_or_after_twice_the_keep_window():
     assert redgatedue.poll_stale(other, now=now), "a stamp of another measured state is no stamp"
 
 
+def _iso(epoch):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(epoch))
+
+
+def test_a_missing_stamp_is_young_until_the_gate_has_been_red_for_the_stale_window():
+    now = 1_800_000_000.0
+    assert not redgatedue.poll_stale(base._red(check_at=_iso(now - 60)), now=now), "just turned red: the first poll is due within 120 s"
+    assert not redgatedue.poll_stale(base._red(check_at=_iso(now - redgatedue.POLL_STALE_S + 5)), now=now)
+    assert redgatedue.poll_stale(base._red(check_at=_iso(now - redgatedue.POLL_STALE_S - 5)), now=now), "red that long and never polled: stopped"
+    assert not redgatedue.poll_stale(base._red(validate_at=_iso(now - 30), check_at=_iso(now - 5 * 3600)), now=now), "the latest measurement counts"
+
+
+def test_a_fresh_red_gate_on_a_room_dispatched_5h_ago_is_held_then_falls_back_with_one_notice(monkeypatch):
+    now, said, told, state = time.time(), [], [], {}
+    monkeypatch.setattr(elig._explain, "tell", lambda text, **kw: told.append(kw) or True)
+    base._dispatcher(monkeypatch, [base._red(check_at=_iso(now - 60))], said)
+    assert elig.same_task_cooloff("q", TASK, 5.0, {}, state=state) == cooloff.FIX_WAITS_PLACE and not told, "held, no fallback, no notice"
+    base._dispatcher(monkeypatch, [base._red(check_at=_iso(now - redgatedue.POLL_STALE_S - 60))], said)
+    assert elig.same_task_cooloff("q", TASK, 5.0, {}, state=state) == "", "still no stamp after POLL_STALE_S: the 3 h net from the dispatch"
+    assert len(told) == 1 and told[0]["kind"] == "red_gate_poll_stale"
+
+
 def test_cooloff_with_a_stale_poll_is_the_dispatch_timed_net():
     room = base._red()
     assert cooloff.cooloff_hold(room, 1.0, round_due=True, place_h=None, poll_stale=True) == cooloff.FIX_FIRST
