@@ -114,16 +114,13 @@ def safe_prune_command(repo, view_roots=None):
     ) % (repo_q, roots, repo_q)
 
 
-def worktree_rebase_to_local(tree, project, branch, native_branch, start=""):
+def worktree_rebase_to_local(tree, project, branch, native_branch):
     """Put a native tree onto our default branch and give the branch a readable name.
 
     The server cuts the branch from `origin/<default>` after a fetch. In kontrl, origin is GitHub, which we do
     not push to: it stands on a commit from 2023, while our master is 352 commits further on and holds
     everything merged today. So immediately after creation — a `reset --hard` onto the local default branch,
     and only then does the task get its text.
-
-    `start`: a branch of the project to cut from instead of the base (a new room that continues an earlier room's unmerged work, `common.taskbranch`);
-    ignored when it does not exist.
 
     Returns `(ok, observed_native_branch)`. rig-canvas-25: the name reported back is asked of git
     (`OLD:`, captured before the reset/rename), not assumed from the caller's guess at the SDK's
@@ -147,7 +144,6 @@ def worktree_rebase_to_local(tree, project, branch, native_branch, start=""):
         # a-room-is-cut-from-the-working-branch: the project's working branch, by the one rule
         # base_branch_cmd holds (declared, else what the main tree stands on, else master/main).
         base_branch_cmd(canon),
-    ] + (['git rev-parse --verify --quiet %s >/dev/null 2>&1 && BASE=%s' % (shlex.quote(start), shlex.quote(start))] if start else []) + [
         'git reset --hard "$BASE" 2>&1 | tail -1',
         "git branch -m %s 2>&1 | tail -1" % branch,
         # The name of the bookkeeping directory is the last segment of what .git points at.

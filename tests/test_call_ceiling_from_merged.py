@@ -49,7 +49,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(H, "event_total", lambda cid: 5000)
     monkeypatch.setattr(H, "task_branch_of", lambda cid, row, projects: "task/demo-x")
     monkeypatch.setattr(H, "backfill_task_from_branch", lambda row, projects: False)
-    monkeypatch.setattr(H._hold, "ready", lambda row, now: (True, ""))
+    monkeypatch.setattr(H._hold, "ready", lambda row, now, shared=None: (True, ""))
     monkeypatch.setattr(H._git, "task_home", lambda cid, row: "/tmp/none")
     monkeypatch.setattr(H._git, "branch_load", lambda *a, **k: 1)
     monkeypatch.setattr(H._git, "git_commit_task", lambda *a, **k: None)
