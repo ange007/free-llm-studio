@@ -225,22 +225,13 @@ def test_the_shipped_config_registers_the_plugin_free_only_with_escalation_ask_a
     assert gen["roleBands"] and all(bands == ["free"] for bands in gen["roleBands"].values())         # no paid band for any role
     assert options["assessment"] == {"mode": "heuristic", "tokenEnv": "FREE_LLM_ASSESSMENT_TOKEN"}              # the key by env name; the url is added per host
     assert "sk-" not in json.dumps(conf)
-    # 2.x cannot create an agent from a plugin (it needs a model), and a config-defined agent overrides the plugin's edits: the four managed agents are declared
-    # with a free-only key's lane and the plugin's own prompt, mode, steps, tools and permissions. Those are the pinned core's MANAGED_AGENTS (default-config.js):
-    # a re-pin that moves them shows here, and in the plugin's own AGENTS_STALE log line.
+    # 2.x cannot create an agent from a plugin (it needs a model), so the four managed agents are declared with the free-only key's lane as their model and
+    # NOTHING else: a config-defined agent overrides the plugin's edits (AGENTS_STALE), and the plugin owns prompt, mode, steps, tools and permissions
+    # (default-config.js applyManagedAgentsV2), so any of those fields written here goes stale at the next re-pin.
     assert sorted(conf["agent"]) == ["fl-coordinator", "fl-implementer", "fl-planner", "fl-reviewer"]
-    source = open(os.path.join(conftest.REPO_ROOT, "core", "agent-tools", "opencode", "fl-orchestrate", "default-config.js"), encoding="utf-8").read()
-    managed = source[source.index("export const MANAGED_AGENTS"):source.index("export const MANAGED_COMMANDS")]
     for name, agent in conf["agent"].items():
-        block = managed[managed.index('"%s": {' % name):].split("\n  },")[0]
-        assert agent["model"] == "free-llm/lane"
-        assert agent["mode"] == re.search(r'mode: "(\w+)"', block).group(1) and agent["steps"] == int(re.search(r"steps: (\d+)", block).group(1))
-        for tool, allowed in agent.get("tools", {}).items():
-            assert re.search(r"\b%s: %s\b" % (tool, "true" if allowed else "false"), block), (name, tool)
-        for action, effect in agent.get("permission", {}).items():
-            assert re.search(r'\b%s: "%s"' % (action, effect), block), (name, action)
-        prompt = re.search(r'prompt: ("(?:[^"\\]|\\.)*")', block)
-        assert (prompt is None and "prompt" not in agent) or json.loads(prompt.group(1)) == agent["prompt"], name
+        assert agent == {"model": "free-llm/lane"}, name
+    assert "command" not in conf                                                                      # /fl-run and /fl-resume are the plugin's own (ctx.command.transform)
     assert "tools" not in conf                                                                        # no 1.x top-level tools block; `mcp` and `permission` are the owner's setup (below)
 
 
