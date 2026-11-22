@@ -10,12 +10,32 @@ import re
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(_HERE, "lib"), os.path.join(os.path.dirname(_HERE), "lib"), os.path.dirname(_HERE),
-             "/usr/local/lib/free-llm"):
-    if _lib and os.path.isfile(os.path.join(_lib, "env.py")):
-        if _lib not in sys.path:
-            sys.path.append(_lib)
-        break
+_LIB_FOUND = []     # the library directory found on first use (a one-item cache: [] = not looked for yet, [None] = looked, none holds env.py)
+
+
+def find_lib():
+    """The directory holding `lib/env.py`, put on `sys.path` the first time it is asked for (None when none holds it). A module of this
+    package may not run a loop or read the environment at import, so what used to run here at import runs on first use: `$FREE_LLM_LIB`,
+    then `lib/` beside the package, `lib/` beside the tools' directory, the tools' directory, then the installed library."""
+    if not _LIB_FOUND:
+        found = None
+        for lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(_HERE, "lib"), os.path.join(os.path.dirname(_HERE), "lib"), os.path.dirname(_HERE),
+                    "/usr/local/lib/free-llm"):
+            if lib and os.path.isfile(os.path.join(lib, "env.py")):
+                if lib not in sys.path:
+                    sys.path.append(lib)
+                found = lib
+                break
+        _LIB_FOUND.append(found)
+    return _LIB_FOUND[0]
+
+
+def env_module():
+    """`lib/env.py`, the one reader of `.env`, imported on first use after `find_lib` has put its directory on the path."""
+    find_lib()
+    import env
+    return env
+
 
 import gateway_store
 import provider_map

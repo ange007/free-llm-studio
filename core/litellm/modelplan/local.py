@@ -18,8 +18,6 @@ from modelplan import limits as _limits
 from modelplan import settings as _settings
 from modelplan import state as _state
 
-import env                                  # lib/env.py: the one reader of `.env` (settings has put the library on the path)
-
 
 def local_base(entry):
     """Where a local runtime answers, without a trailing slash.
@@ -29,7 +27,7 @@ def local_base(entry):
     other variables accepted for it (LiteLLM's own name for Ollama's). Then the registry's `api_base`.
     """
     names = list(entry.get("env") or []) + list((entry.get("adapter") or {}).get("env_alias") or [])
-    return env.local_base(names, _settings.LOCAL_ENV_FILE, entry.get("api_base"))
+    return _settings.env_module().local_base(names, _settings.LOCAL_ENV_FILE, entry.get("api_base"))
 
 
 def local_entry_of_deployment(params):
