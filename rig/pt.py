@@ -41,6 +41,7 @@ CAP_WAIT = 90         # seconds a run waits for the memory cap of its cgroup (se
 CHUNK_MODULES = 100   # test modules per pytest process when a baseline is built (-n 2, coverage on)
 CHUNK_FULL = 150      # and when a --full run has to fall back to chunks (-n 3)
 WHOLE_SHARE = 0.6     # of the time a full run has, what the whole-suite process may take before the chunks take over
+SKIP_WHOLE_LOAD = 1.5  # 1-minute load per usable CPU from which a full run does not try the whole-suite process: it would be cut at WHOLE_SHARE and the chunks start late
 PANEL_URL = os.environ.get("RIG_PANEL_URL", "https://127.0.0.1:8100")   # the live panel's TLS listener, as seen from this host
 TIER3_NOTE = ("tier 3 (the panel's browser tests, tests/tier3): NOT RUN by this mode - a whole tier 3 is ~260 browser tests, ~10 min on one "
               "worker, nearly twice this run. A change to the panel's pages (review-panel/, rigcore/panel/) is proven with "
@@ -49,8 +50,9 @@ WORKER_RSS_LIMIT_MB = 1000   # a worker of a whole-suite run peaks at ~400 MB; p
 
 # mode -> (seat lock names, xdist workers, timeout seconds, traceback style)
 SEATS = {
-    "full": (["suite-seat-1"], 3, 1500, "--tb=no"),   # one whole-suite process (60% of it) and, if that dies, the chunks in the rest
-    "baseline": (["suite-seat-1"], 2, 1800, "--tb=no"),   # testmon workers are ~1.4 GB each: three do not fit the 4.8 GB test cap
+    # 2026-11-22: 1500/1800 s did not finish at load ~25 (four full runs: the whole process cut at ~899 s, chunk 3 at the cap, chunks 4-7 never ran)
+    "full": (["suite-seat-1"], 3, 3000, "--tb=no"),   # one whole-suite process (60% of it) and, if that dies, the chunks in the rest; under load the chunks only
+    "baseline": (["suite-seat-1"], 2, 3600, "--tb=no"),   # testmon workers are ~1.4 GB each: three do not fit the 4.8 GB test cap
     "narrow": (["pt-seat-1", "pt-seat-2"], 2, 600, "--tb=short"),
     "affected": (["pt-seat-1", "pt-seat-2"], 2, 600, "--tb=short"),
     # browser tests: ONE worker = one pytest process = one Chromium, inside the same test cap
@@ -733,6 +735,28 @@ def chunks_of(items, per):
     return [items[i:i + per] for i in range(0, len(items), per)]
 
 
+def host_load():
+    """(1-minute load average, CPUs this process may use): what `whole_run_is_hopeful` reads."""
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    return os.getloadavg()[0], max(1, cpus)
+
+
+def whole_run_is_hopeful(load=None, cpus=None):
+    """False when the host is so loaded that the whole-suite process would only burn WHOLE_SHARE of the budget and be killed (seen 2026-11-22:
+    ~899 s wasted per run at load ~25). RIG_TEST_SKIP_WHOLE_LOAD (an absolute load) overrides the per-CPU ratio; 0, or a load that cannot be read: hopeful."""
+    if load is None:
+        try:
+            load, cpus = host_load()
+        except OSError:
+            return True
+    limit = os.environ.get("RIG_TEST_SKIP_WHOLE_LOAD")
+    limit = float(limit) if limit else SKIP_WHOLE_LOAD * max(1, cpus or 1)
+    return limit <= 0 or load < limit
+
+
 def run_full(d, mode, pargs, log, testmon, env_extra=None):
     """The whole suite as one pytest process per directory (tier2 apart, see by_dir), every module of it in one run: a failure that
     needs modules far apart in one worker is seen. It fits the test cap since 2026-10-19 (workers were 1-2.2 GB, they are ~0.4 GB:
@@ -744,8 +768,17 @@ def run_full(d, mode, pargs, log, testmon, env_extra=None):
         return run_chunked(d, mode, pargs, log, testmon, env_extra=env_extra)
     deadline = time.time() + SEATS[mode][2]
     worst = 0
+    hopeful = whole_run_is_hopeful()
+    if not hopeful:
+        say("  the host is loaded (load %.1f, %d CPUs): no whole-suite attempt, straight to chunks of %d" % (host_load() + (CHUNK_FULL,)))
     for group in by_dir(sorted(read_tests(d))):
         t0 = time.time()
+        if not hopeful:
+            rc = run_chunked(d, mode, pargs, log, False, groups=[group], deadline=deadline, env_extra=env_extra)
+            if rc not in (0, 1):
+                return rc
+            worst = max(worst, rc)
+            continue
         rc = run_pytest(d, mode, group + pargs + ["--worker-rss-limit-mb=%d" % WORKER_RSS_LIMIT_MB], log, env_extra=env_extra,
                         timeout=max(1, (deadline - t0) * WHOLE_SHARE))
         say("  whole run of %d modules: %ds, exit %d" % (len(group), time.time() - t0, rc))

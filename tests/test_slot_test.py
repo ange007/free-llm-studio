@@ -40,7 +40,7 @@ def test_the_mode_comes_from_the_flag_and_the_rest_goes_to_pytest(args, mode, re
 def test_a_full_run_has_the_single_seat_and_a_narrow_run_two():
     full_locks, full_n, full_t, _ = pt.seat_for("full")
     narrow_locks, narrow_n, narrow_t, _ = pt.seat_for("narrow")
-    assert full_locks == ["suite-seat-1"] and full_n == 3 and full_t == 1500
+    assert full_locks == ["suite-seat-1"] and full_n == 3 and full_t == 3000
     assert len(narrow_locks) == 2 and narrow_n == 2 and narrow_t == 600
     assert not set(full_locks) & set(narrow_locks)
     assert pt.seat_for("affected") == pt.seat_for("narrow")
@@ -84,10 +84,11 @@ def test_a_baseline_is_built_in_chunks_that_keep_every_module_once():
     assert pt.chunks_of([], 100) == []
 
 
-def _full_run(monkeypatch, tmp_path, mods, rcs, testmon=False, chunked_env=""):
+def _full_run(monkeypatch, tmp_path, mods, rcs, testmon=False, chunked_env="", load=(0.1, 8)):
     """`run_full` over `mods` with run_pytest stubbed: the list of (modules, rest of the args) of every pytest process it started."""
     monkeypatch.setattr(pt, "read_tests", lambda d: {m: "" for m in mods})
     monkeypatch.setattr(pt, "CHUNK_FULL", 2)
+    monkeypatch.setattr(pt, "host_load", lambda: load)
     monkeypatch.setattr(pt, "CHUNK_MODULES", 2)
     monkeypatch.delenv("RIG_TEST_CHUNKED", raising=False)
     if chunked_env:
@@ -306,3 +307,22 @@ def test_a_module_that_reads_every_source_file_runs_whenever_a_source_changed():
     assert pt.scan_modules(["docs/TASKS/proposed/x.md"], tests) == {}
     for name in ("test_rigcore_layers", "test_persisted_writes_ratchet", "test_task_store_readers"):
         assert pt.SCANS_MARK in open(os.path.join(ROOT, "tests", name + ".py"), encoding="utf-8").read()
+
+
+def test_a_loaded_host_skips_the_whole_attempt_and_the_chunks_get_the_whole_budget(monkeypatch, tmp_path):
+    """2026-11-22: at load ~25 the whole process was cut at 60% of 1500 s and the chunks ran out of time. Fake load, fake clock."""
+    assert pt.whole_run_is_hopeful(load=3.0, cpus=4) and not pt.whole_run_is_hopeful(load=25.0, cpus=8)
+    assert not pt.whole_run_is_hopeful(load=100.0, cpus=8) and pt.whole_run_is_hopeful(load=0.5, cpus=1)
+    monkeypatch.setenv("RIG_TEST_SKIP_WHOLE_LOAD", "10")
+    assert not pt.whole_run_is_hopeful(load=11.0, cpus=64) and pt.whole_run_is_hopeful(load=9.0, cpus=1)
+    monkeypatch.delenv("RIG_TEST_SKIP_WHOLE_LOAD")
+    assert pt.SEATS["full"][2] >= 3000 and pt.SEATS["baseline"][2] >= 3600
+    clock = [1000.0]
+    monkeypatch.setattr(pt.time, "time", lambda: clock[0])
+    rc, started = _full_run(monkeypatch, tmp_path, MODS, [], load=(25.0, 8))
+    assert rc == 0
+    assert [s[0] for s in started] == [MODS[:2], MODS[2:3], MODS[3:]], "chunks only: no process over a whole directory"
+    assert all(s[2] == pt.SEATS["full"][2] for s in started), "every chunk has what is left of the whole budget (clock fixed)"
+    _, started = _full_run(monkeypatch, tmp_path, MODS, [], load=(0.5, 8))
+    assert [s[0] for s in started] == [MODS[:3], MODS[3:]]
+    assert started[0][2] == pytest.approx(pt.SEATS["full"][2] * pt.WHOLE_SHARE)
