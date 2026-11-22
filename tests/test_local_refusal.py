@@ -82,8 +82,10 @@ def _health(module, ok, broken):
 
 
 def _plan(tmp_path, monkeypatch, capsys, ok, broken, argv=("--apply", "--write", "--no-verify")):
-    catalogue = {"nim": [_model("nim", "nvidia/free-a", quality=80), _model("nim", "nvidia/free-b", quality=75)],
-                 "ollama": [_model("ollama", "qwen3:4b", quality=60, context=8192, capacity=1000000)]}
+    # every row states its output limit (`max_output`): a `<lane>-free` variant keeps only rows with a known card (core eligibility.states_card_limits),
+    # and without one `--check` ends 1 on "lane(s) have no free model" - not the subject of this test
+    catalogue = {"nim": [_model("nim", "nvidia/free-a", quality=80, max_output=8192), _model("nim", "nvidia/free-b", quality=75, max_output=8192)],
+                 "ollama": [_model("ollama", "qwen3:4b", quality=60, context=8192, capacity=1000000, max_output=4096)]}
     pol = _policy(enabled=["nim", "ollama"], tiers=TIERS, local_floor="qwen3:4b", capacity={"nim": 5000})
     module, _run = _world(tmp_path, monkeypatch, capsys, catalogue, pol, argv=argv)
     _health(module, ok, broken)
