@@ -60,7 +60,7 @@ class Host:
 def world(review_server_live, monkeypatch):
     base_url, _token, rs, tmp_path = review_server_live
     projects = tmp_path / "projects"
-    repo = projects / "free-llm"
+    repo = projects / importlib.import_module("rigcore.common.config").kit_dir()      # the rig's own checkout is the config's KIT_DIR (free-llm-studio since the rename), not a literal
     folder = repo / "devtools-stacks" / "app-host-scripts" / "toolchains" / "node22"
     folder.mkdir(parents=True)
     (folder / "pack.toml").write_text(open(os.path.join(PACKS, "node22", "pack.toml"), encoding="utf-8").read(), encoding="utf-8")
