@@ -31,8 +31,9 @@ def test_a_stage_budget_is_never_under_the_pooled_one_and_a_class_reading_above_
     pooled = H.action_budget()                                     # the pooled reading (no class): the 90th rank of all 19
     assert pooled == min(ceiling, -(-260 * (100 + margin) // 100))
     floors = {"lifecycle.budget_floor_stage": 90, "lifecycle.budget_floor_whole": 90, "lifecycle.budget_floor_deeper": 90}
-    real = H._setting_int
-    monkeypatch.setattr(H, "_setting_int", lambda key: floors[key] if key in floors else real(key))
+    import rigcore.handover_limits as handover_limits
+    real = handover_limits._setting_int
+    monkeypatch.setattr(handover_limits, "_setting_int", lambda key: floors[key] if key in floors else real(key))
     assert H.class_floor("stage") == pooled and H.action_budget("stage") == pooled, "the stage's own 66 is raised to the pooled reading"
     assert H.action_budget("whole") == pooled, "a class whose own reading is the pooled one keeps it"
     floors["lifecycle.budget_floor_stage"] = 0

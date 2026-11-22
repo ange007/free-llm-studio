@@ -59,6 +59,11 @@ LAYERS = {
     "merge": 7,
     "cards": 8,
     "review": 9,
+    "handover_refusal": 9,   # moved out of handover: the refusal guard (imports canvas, lanes, notify, room and common)
+    "handover_limits": 9,    # moved out of handover: the class, budget, stretch and no-change limits read from the merged rooms
+    "handover_edge": 9,      # moved out of handover: the measurement of the task check at the action-budget edge
+    "handover_holder": 9,    # moved out of handover: who holds a branch tree, the hold-ready answer, the release of an heir tree
+    "handover_tiers": 9,     # moved out of handover: the tier ladder of a finished conversation
     "handover": 10,
     "supervise": 10,
     "decide": 11,

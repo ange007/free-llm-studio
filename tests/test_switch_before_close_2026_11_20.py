@@ -56,7 +56,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(H._records, "pause_and_note", lambda cid, by, why: notes.append(("pause", cid, why)))
     monkeypatch.setattr(H, "task_branch_of", lambda cid, row, projects: "task/demo-x")
     monkeypatch.setattr(H, "room_events", lambda cid, limit=60: world_state["events"])
-    monkeypatch.setattr(H, "_setting_int", lambda key: settings[key])
+    import rigcore.handover_limits as handover_limits
+    monkeypatch.setattr(handover_limits, "_setting_int", lambda key: settings[key])
     monkeypatch.setattr(H._git, "git_commit_task", lambda *a, **k: None)
     monkeypatch.setattr(H._git, "commit_before_mark", lambda *a, **k: None)
     monkeypatch.setattr(H._git, "release_claims", lambda cid: notes.append(("released", cid)) or [])
@@ -332,6 +333,8 @@ def _guard(tmp_path, monkeypatch, goal, answer, rungs=(50, 100), fresh=40):
     monkeypatch.setattr(S._records, "note_pause", lambda *a, **k: None)
     monkeypatch.setattr(H, "end_over_no_change", lambda cid, row, calls: asked.append(calls) or answer)
     monkeypatch.setattr(H, "no_change_rungs", lambda cls=None: rungs)
+    import rigcore.handover_limits as handover_limits
+    monkeypatch.setattr(handover_limits, "no_change_rungs", lambda cls=None: rungs)
     monkeypatch.setattr(H, "switch_fresh_calls", lambda cls=None: fresh)
     monkeypatch.setattr(H, "room_class", lambda cid, row: None)
     m.STATE["commit_guard"] = {"c1": {"calls": 0, "rung": 1}}

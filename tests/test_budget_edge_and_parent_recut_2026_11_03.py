@@ -103,7 +103,8 @@ def test_a_run_still_pending_after_the_deadline_is_given_up_and_the_room_is_cut(
 def test_the_run_waits_for_another_measurement_of_the_same_room(world, monkeypatch):
     H, store, notes, state = world
     ran = _checks(H, store, monkeypatch, True)
-    monkeypatch.setattr(H, "EDGE_WAIT_STEP_S", 0)
+    import rigcore.handover_edge as handover_edge
+    monkeypatch.setattr(handover_edge, "EDGE_WAIT_STEP_S", 0)
     _room(store, "r1", check_cmd=CHECK, rig_step={"measurement": {"at": time.time(), "until": time.time() + 600}})
     assert H.end_over_action_budget("r1", store["r1"], 250) is False
     thread = H._EDGE_RUNS.get("r1")

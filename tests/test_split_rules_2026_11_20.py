@@ -64,11 +64,12 @@ def test_samples_keep_only_the_rooms_of_the_class_asked_for():
 def H(tmp_path, monkeypatch):
     conftest.load_bridge(tmp_path)
     import rigcore.handover as handover
+    import rigcore.handover_limits as handover_limits
     goals, saved = {}, {}
     monkeypatch.setattr(handover._records, "iter_goals", lambda *a, **k: iter(list(goals.items())))
     monkeypatch.setattr(handover._records, "update_goal", lambda cid, fn, light=False: saved.__setitem__(cid, fn(dict(saved.get(cid) or {}))))
     monkeypatch.setattr(handover._common, "cached", lambda name, ttl, fn: fn())
-    monkeypatch.setattr(handover, "_setting_int", lambda key: {"lifecycle.no_change_floor_calls": 40, "lifecycle.no_change_ceiling_calls": 100,
+    monkeypatch.setattr(handover_limits, "_setting_int", lambda key: {"lifecycle.no_change_floor_calls": 40, "lifecycle.no_change_ceiling_calls": 100,
                                                                "lifecycle.switch_fresh_percent": 40, "lifecycle.switch_fresh_floor_calls": 20,
                                                                "lifecycle.switch_fresh_ceiling_calls": 60}[key])
     handover._test_goals, handover._test_saved = goals, saved

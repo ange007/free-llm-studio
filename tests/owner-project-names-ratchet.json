@@ -484,7 +484,9 @@
   "vue-block-builder": 4
  },
  "devtools-stacks/rig-core/rigcore/handover.py": {
-  "pie-js": 7,
+  "pie-js": 7
+ },
+ "devtools-stacks/rig-core/rigcore/handover_refusal.py": {
   "vicus": 1
  },
  "devtools-stacks/rig-core/rigcore/lanes.py": {

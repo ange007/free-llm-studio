@@ -53,73 +53,24 @@ from rigcore import records as _records
 from rigcore import room as _room
 import rigcore.review.independence as _independence
 from rigcore import roomtask as _roomtask
+from rigcore import handover_refusal as _refusal
+from rigcore import handover_limits as _limits
+from rigcore import handover_edge as _edge
+from rigcore import handover_tiers as _tiers
+from rigcore import handover_holder as _holder
 
-
-def tier_ladder(key, cid, chat_id, thread, evs):
-    """Move a finished conversation to the tier its next step needs. Returns True if it acted.
-
-    Driven here rather than asked of the agent, and expressed as messages inside the conversation, so a
-    browser-started conversation gets the same behaviour as one from `/new`.
-    """
-    if _records.binding_tier(key):
-        return False
-    # rig-prompts-2026-10-04-injected-hints-contradict-the-brief: a panel task's room has no ask tool, no
-    # task_tracker, and an independent reviewer after it - the ladder's "ask me and wait", "duplicate into
-    # task_tracker" and "review yourself" all contradict its brief. 5 of 6 such rooms ended their turn on it.
-    if _room.is_panel_room(cid):
-        return False
-    stage = _records._stage(key)
-    model = _room.conversation_model(cid)
-
-    if model == "plan":
-        items = _records.saved_plan_items(cid, key)
-        if items:
-            if stage.get("to_code"):
-                return False
-            moved = ""
-            if _lanes.paid_switch_hold(cid, "code"):
-                return False                                     # a paid lane the run's budget holds: the chat ladder waits (an owner's chat is never held)
-            try:
-                r = _dispatch.switch_profile(cid, "code")
-                moved = str((r or {}).get("model") or "code").split("/")[-1]
-            except Exception as e:
-                _common.log("ladder to code:", str(e)[:120])
-                return False
-            _records._set_stage(key, to_code=True)
-            _room.inject(key, cid, _i18n.tr("ladder_to_code", items))
-            _notify.say(chat_id, "🪜 План готовий (%d пунктів) — перемкнув на **%s** і попросив агента "
-                         "спитати, чи починати." % (items, moved or "code"), thread=thread)
-            return True
-
-        if stage.get("detail"):
-            return False
-        if not _records.looks_like_plan(_room.last_agent_text(cid, evs)):
-            return False
-        _records._set_stage(key, detail=True)
-        _room.inject(key, cid, _i18n.tr("ladder_save_plan"))
-        _notify.say(chat_id, "🪜 План обговорено — попросив розписати його у файл і трекер, доки модель "
-                     "розумна.", thread=thread)
-        return True
-
-    if model == "code":
-        if stage.get("review") or not _room.wrote_files(evs):
-            return False
-        moved = ""
-        if _lanes.paid_switch_hold(cid, "review"):
-            return False                                         # a paid lane the run's budget holds: the chat ladder waits (an owner's chat is never held)
-        try:
-            r = _dispatch.switch_profile(cid, "review")
-            moved = str((r or {}).get("model") or "review").split("/")[-1]
-        except Exception as e:
-            _common.log("ladder to review:", str(e)[:120])
-            return False
-        _records._set_stage(key, review=True)
-        _room.inject(key, cid, _i18n.tr("ladder_to_review"))
-        _notify.say(chat_id, "🪜 Код написано — перемкнув на **%s** і відправив на самоперевірку."
-                     % (moved or "review"), thread=thread)
-        return True
-
-    return False
+# the names moved out to the handover_* modules stay reachable here (callers, tests and the code below use them as before)
+_REFUSAL_MARKS, looks_like_refusal, refusal_streak, _refusal_guard_state = _refusal._REFUSAL_MARKS, _refusal.looks_like_refusal, _refusal.refusal_streak, _refusal._refusal_guard_state
+_save_refusal_guard, _clear_refusal_guard, refusal_streak_recover = _refusal._save_refusal_guard, _refusal._clear_refusal_guard, _refusal.refusal_streak_recover
+BY_CLASS_SETTING, room_class, class_floor, action_budget = _limits.BY_CLASS_SETTING, _limits.room_class, _limits.class_floor, _limits.action_budget
+stretch_limit, _setting_int, no_change_limit, no_change_rungs = _limits.stretch_limit, _limits._setting_int, _limits.no_change_limit, _limits.no_change_rungs
+no_change_first_rung_min, switch_fresh_calls = _limits.no_change_first_rung_min, _limits.switch_fresh_calls
+EDGE_SETTING, EDGE_GREEN, EDGE_PENDING, EDGE_MARK = _edge.EDGE_SETTING, _edge.EDGE_GREEN, _edge.EDGE_PENDING, _edge.EDGE_MARK
+EDGE_DEADLINE_S, EDGE_WAIT_STEP_S, _EDGE_RUNS, _edge_measure = _edge.EDGE_DEADLINE_S, _edge.EDGE_WAIT_STEP_S, _edge._EDGE_RUNS, _edge._edge_measure
+green_at_the_edge = _edge.green_at_the_edge
+tier_ladder = _tiers.tier_ladder
+_HELD_LOCAL, hold_ready, other_holder, _branch_holder = _holder._HELD_LOCAL, _holder.hold_ready, _holder.other_holder, _holder._branch_holder
+_room_standing_in, release_heir_tree = _holder._room_standing_in, _holder.release_heir_tree
 
 
 def _task_over(row):
@@ -460,52 +411,6 @@ def uncount_room(heir):
     _burn("empty", heir, row.get("inherit_of") or "", row, _records.row_projects(row), infra=True)
 
 
-def _registered_heir_paths(repo, key):
-    """The paths `git worktree list --porcelain` of `repo` lists for the tree with identity `key`, in the spelling git lists them; None when it cannot be read."""
-    try:
-        out = _canvas.oh_post("/bash/execute_bash_command", {"command": "git -C %s worktree list --porcelain" % shlex.quote(repo), "timeout": 60}) or {}
-    except Exception:                                            # noqa: BLE001
-        return None
-    return None if out.get("exit_code") not in (None, 0) else [line[len("worktree "):].strip() for line in str(out.get("stdout") or "").splitlines()
-            if line.startswith("worktree ") and _tree_key(line[len("worktree "):]) == key]
-
-
-def _repo_spellings(project, path):
-    """`project`'s repository spellings to try for the registration listed at `path`; the root `path` stands under (`<root>/.worktrees/...`) goes first."""
-    leaf = str(project or "").strip("/")
-    roots = list(dict.fromkeys([_config.CANON_ROOT, _config.CANVAS_PROJECT_ROOT] + list(getattr(_config, "ROOT_ALIASES", ()) or ())))
-    roots.sort(key=lambda root: not str(path).startswith(root.rstrip("/") + "/.worktrees/"))
-    return [r.rstrip("/") + "/" + leaf for r in roots if r]
-
-
-def release_heir_tree(heir_home, projects):
-    """Let go of the dropped heir's own tree (`heir_home`, asked of the canvas BEFORE the room is deleted) and check against `git worktree list` that it is
-    gone: its tree outlives its conversation and would refuse the predecessor put back afterwards ("held by another tree"). True when nothing of it is
-    registered any more (also when it had no tree). Found by identity (`_tree_key`), removed in the spelling git LISTS it with the repository spelling that
-    goes with it (`_repo_spellings`): CT 109 has both `/opt/data/projects/.worktrees/...` and `/workspace/.worktrees/...`, git 2.34 refuses any other pairing."""
-    if not heir_home:
-        return True
-    key = _tree_key(heir_home)
-    ok = True
-    for project in projects:
-        for path in _registered_heir_paths(_records.project_on_host(project), key) or []:
-            for repo in _repo_spellings(project, path):
-                try:
-                    _canvas.oh_post("/bash/execute_bash_command",
-                                    {"command": "%s; git -C %s worktree remove --force %s >/dev/null 2>&1; %s"
-                                                % (_git.unlock_tree_script(repo, path).strip(), shlex.quote(repo), shlex.quote(path), _git.safe_prune_command(repo)), "timeout": 120})
-                except Exception as e:                           # noqa: BLE001
-                    _common.log("handover:", "the heir's tree was not released: %s" % str(e)[:80])
-                now_listed = _registered_heir_paths(repo, key)
-                if now_listed is not None and path not in now_listed:
-                    break                                        # gone from git's own registry: the next spelling is not needed
-        left = _registered_heir_paths(_records.project_on_host(project), key)
-        if left is None or left:
-            ok = False
-            _common.log("handover:", "the heir's tree is still registered: %s (%s)" % (project, ", ".join(left or [heir_home])))
-    return ok
-
-
 def _drop_heir(heir, cid, row, projects):
     """`abandon_heir` for an heir that did nothing, counted as an empty room. Its tree is released too, verified. Returns whether it was released:
     only then may the predecessor be put back (a branch an heir's tree still holds would refuse it)."""
@@ -555,99 +460,6 @@ def _handover_warn(cid, kind, text, detail, branch="", charge=True):
         if (str(cid), tag) not in _HANDOVER_WARNED:
             _HANDOVER_WARNED.add((str(cid), tag))
             _notify.room_notice(cid, words, tag, detail)
-
-
-# The delay of a held branch, kept in this process when `handover-branches.json` cannot be written (else a retry on every pass): `{branch: (at, n)}`.
-_HELD_LOCAL = {}
-
-
-def hold_ready(row, now=None, cid=None):
-    """`handover_hold.ready` for this predecessor, read with the memory of its branch (`handover_hold.branch_record`): a hold or a recent failure of
-    another room on the same branch counts too. A LIVE hold set because another tree held the branch (`about_holder`) is lifted once the branch is free
-    (one `git worktree list` per such hold; an unreadable list lifts nothing); any other hold lasts its TTL. `cid`: the predecessor (its own tree is not "another")."""
-    row, now = row if row is not None else {}, time.time() if now is None else now
-    branch = row.get("branch")
-    shared = _hold.branch_record(_config.SNAP_DIR, branch)
-    ready = _hold.ready(row, now, shared=shared)
-    if ready[1] == "held":
-        live = [h for h in (row.get("handover_hold"), shared.get("handover_hold")) if _hold.hold_live(h, branch, now)]
-        if live and all(_hold.about_holder(h) for h in live):
-            _project, path, readable = _branch_holder(cid, row, _records.row_projects(row), branch)
-            if readable and not path:
-                _hold.branch_update(_config.SNAP_DIR, branch, _hold.lift)
-                _HELD_LOCAL.pop(branch, None)
-                if row.get("handover_hold") is not None:
-                    _hold.lift(row)
-                    if cid:
-                        _records.save_goal(cid, row)
-                return _hold.ready(row, now, shared=_hold.branch_record(_config.SNAP_DIR, branch))
-    if ready[0] and branch in _HELD_LOCAL and _HELD_LOCAL[branch][0] + _hold.RETRY_SECONDS > now:
-        return False, "wait"                                      # the branch's delay could not be written to its store: kept here
-    return ready
-
-
-def _tree_key(path):
-    """A tree's identity across the spellings git may have recorded it under: the host spelling, and the part after `/.worktrees/` (`<id>/<leaf>`) when it has one
-    (`git.restore_tree_script` compares the same part). The panel leaves a panel-dispatched room's registration in the canvas spelling (`/workspace/.worktrees/...`)."""
-    text = _records.worktree_on_host(str(path or "").strip()).rstrip("/")
-    at = text.find("/.worktrees/")
-    return text[at + len("/.worktrees/"):] if at >= 0 else text
-
-
-def _dir_exists(path):
-    """False only when the canvas says the directory is not there; an answer that cannot be read is "there" (the holder stays a holder)."""
-    try:
-        out = _canvas.oh_post("/bash/execute_bash_command", {"command": "[ -d %s ] && echo THERE || echo GONE" % shlex.quote(path), "timeout": 30}) or {}
-    except Exception:                                            # noqa: BLE001
-        return True
-    return "GONE" not in str(out.get("stdout") or "")
-
-
-def other_holder(cid, row, projects, branch):
-    """`_branch_holder` without its third answer: `(project, path)`, `("", "")` when there is no holder or it cannot be told."""
-    return _branch_holder(cid, row, projects, branch)[:2]
-
-
-def _branch_holder(cid, row, projects, branch):
-    """`(project, path, readable)`: `(project, path)` of a worktree that is NOT the predecessor's own and has `branch` checked out, read from `git worktree list --porcelain`
-    (what git itself will refuse the heir's checkout for: `fatal: '<branch>' is already used by worktree at ...`), else `("", "")`.
-    "Own" is by identity (`_tree_key`), not by the spelling git lists. A registration whose directory is gone (git marks it `prunable`) is not a holder.
-    An answer that cannot be read is not a holder, and is not "free" either: `readable` is False (no hold is lifted on it)."""
-    parent_root = _records.worktree_here(row.get("worktree") or ("%s/%s" % (_config.WORKTREE_ROOT, cid)))
-    host_parent_root = _records.worktree_on_host(parent_root) if parent_root else ""
-    want = "branch refs/heads/%s" % branch
-    readable = True
-    for project in projects:
-        repo = _records.project_on_host(project)
-        own = _tree_key(_records.tree_checkout(host_parent_root, project)) if host_parent_root else ""
-        try:
-            out = _canvas.oh_post("/bash/execute_bash_command",
-                                  {"command": "git -C %s worktree list --porcelain" % repo, "timeout": 60}) or {}
-        except Exception:                                        # noqa: BLE001
-            readable = False
-            continue
-        if out.get("exit_code") not in (None, 0):
-            readable = False
-            continue
-        for block in re.split(r"\n\s*\n", str(out.get("stdout") or "")):
-            lines = [line.strip() for line in block.splitlines()]
-            path = next((line[len("worktree "):].strip() for line in lines if line.startswith("worktree ")), "")
-            if (path and want in lines and _tree_key(path) != own and not any(line.split(" ")[0] == "prunable" for line in lines)
-                    and _dir_exists(path)):
-                return project, path, True
-    return "", "", readable
-
-
-def _room_standing_in(path):
-    """The id of the room whose own tree `path` is (its goal record's `worktree`), "" when none says so."""
-    try:
-        for other, record in _records.iter_goals():
-            tree = _records.worktree_on_host(_records.worktree_here(record.get("worktree") or "")) if record.get("worktree") else ""
-            if tree and (path == tree or path.startswith(tree.rstrip("/") + "/")):
-                return str(other)
-    except Exception:                                            # noqa: BLE001
-        pass
-    return ""
 
 
 def _held_by_another_room(cid, row, projects, branch):
@@ -1038,158 +850,8 @@ def finish_end(cid, row):
     return done
 
 
-BY_CLASS_SETTING = "lifecycle.budget_by_class"
-
-
-def _by_class():
-    """True while the budgets are read from the merged rooms of the room's own class (setting `lifecycle.budget_by_class`, default on); off pools them."""
-    try:
-        import rigcore.common.settings as _settings
-        return bool(_settings.get(BY_CLASS_SETTING))
-    except Exception:                                            # noqa: BLE001 - the default is per class
-        return True
-
-
-def room_class(cid, row):
-    """The class whose merged rooms a task room's budgets are read from (`actionbudget.CLASSES`: whole, stage, deeper), or None - pooled - with the setting
-    `lifecycle.budget_by_class` off. The cut depth of its task (`lanes.task_cut_depth`, read where the tree is) is stamped once on its record
-    (`actionbudget.DEPTH_KEY`): the samples of later rooms read it, and this room reads no task file again."""
-    if not _by_class():
-        return None
-    row = row or {}
-    depth = row.get(_actions.DEPTH_KEY)
-    if isinstance(depth, bool) or not isinstance(depth, int):
-        try:
-            depth = int(_lanes.task_cut_depth(row))
-        except Exception:                                        # noqa: BLE001 - unread: the id's marks say it, nothing is stamped
-            return _actions.goal_row_class(row)
-        if cid:
-            _records.update_goal(cid, lambda fresh: fresh.update({_actions.DEPTH_KEY: depth}) or fresh, light=True)
-    return _actions.class_of_depth(depth)
-
-
-def _class_samples(key, cls):
-    """The `key` stamps of the merged, not heir-assisted rooms of the last `ACTION_BUDGET_DAYS` days, of class `cls` (None: all of them)."""
-    return _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS, key, cls=cls)
-
-
 STALL_SWITCH_WAIT_KEY = "stall_switch_wait"     # goal record: the stall cut held because its move up the ladder did not take, `{steps, n, at}`
 STALL_SWITCH_RETRY_STEPS = 5                     # actions between two tries of that move (one try per poll would call switch_llm every few seconds)
-CLASS_FLOOR_SETTING = "lifecycle.budget_floor_%s"    # per class (`actionbudget.CLASSES`): the rank of the pooled merged rooms that is the class's least budget
-
-
-def class_floor(cls):
-    """The least action budget of a room of class `cls` (owner, 2026-11-20): `ACTION_BUDGET_FLOOR`, raised to the rank `lifecycle.budget_floor_<cls>` (+
-    `ACTION_BUDGET_MARGIN`) of the merged rooms of EVERY class (`actionbudget.pooled_floor`) - the class's own reading can raise its budget, never take it
-    under the pooled one. None (pooled anyway) or a setting of 0: `ACTION_BUDGET_FLOOR` alone."""
-    floor = int(_config.ACTION_BUDGET_FLOOR)
-    if not cls:
-        return floor
-    try:
-        percent = _setting_int(CLASS_FLOOR_SETTING % cls)
-    except Exception:                                            # noqa: BLE001 - an unknown class or an unread store: the fixed floor
-        return floor
-    return _actions.pooled_floor(_class_samples(_actions.KEY, None), percent, floor, _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
-
-
-def action_budget(cls=None):
-    """The actions a task room of class `cls` may take (`common.actionbudget`; `room_class`, None pools every class): the rank `ACTION_BUDGET_PERCENT` of the merged,
-    not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days, between `class_floor(cls)` (`ACTION_BUDGET_FLOOR`, raised to the pooled rank the
-    owner set for the class) and the step limit; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` of that class say it. Re-read at most every ten minutes."""
-    def derive():
-        return _actions.budget(_class_samples(_actions.KEY, cls), _config.ACTION_BUDGET_PERCENT, class_floor(cls), _config.TASK_ITERATIONS,
-                               _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
-    return _common.cached("action-budget:%s" % (cls or "all"), 600, derive)
-
-
-def stretch_limit(cls=None):
-    """The actions a task room of class `cls` may take after an edit before it is asked to run its check (`common.teststretch`): the same reading as
-    `action_budget` - the `ACTION_BUDGET_PERCENT`-th rank over the merged, not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days, of their
-    longest such stretch (the goal record's `test_stretch`) - with no floor and no margin; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms say
-    it, so a rig with no data nudges no one."""
-    def derive():
-        return _actions.budget(_class_samples(_stretch.KEY, cls), _config.ACTION_BUDGET_PERCENT, 0, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS)
-    return _common.cached("test-stretch-limit:%s" % (cls or "all"), 600, derive)
-
-
-EDGE_SETTING = "lifecycle.measure_at_budget_edge"
-EDGE_MARK = "budget_edge_check"          # goal record: the one measurement the action-budget edge started, `{head, at, done, green, why}`
-EDGE_DEADLINE_S = _waits.EDGE_MEASURE_DEADLINE_S      # (30 min) a measurement still pending this long after it started is given up on: the room is cut as before
-EDGE_WAIT_STEP_S = _waits.EDGE_MEASURE_POLL_S        # how often the measuring thread looks whether another rig step on the room has ended
-EDGE_GREEN, EDGE_PENDING = "green", "pending"
-_EDGE_RUNS = {}                          # {cid: the thread measuring it}: one run per room in this process
-_EDGE_LOCK = threading.Lock()
-
-
-def _edge_on():
-    try:
-        import rigcore.common.settings as _settings
-        return bool(_settings.get(EDGE_SETTING))
-    except Exception:                                            # noqa: BLE001 - the default is on
-        return True
-
-
-def _edge_measure(cid, head):
-    """The measuring thread of `green_at_the_edge`: wait (up to `EDGE_DEADLINE_S`) while another rig step works on this room (`places.step_in_flight`:
-    the merge loop's own `check_gate_run` stamps `measurement`), so two runs of one room's check never overlap - this one then reads the other's answer
-    cached for the head -, run the task check once, and write the verdict on `EDGE_MARK`."""
-    started, green, line, why = time.time(), None, "", ""
-    try:
-        while _places.step_in_flight(_records.recall_goal(cid) or {}) and time.time() - started < EDGE_DEADLINE_S:
-            time.sleep(EDGE_WAIT_STEP_S)
-        green, line = _check.check_gate_run(cid)
-    except Exception as e:                                       # noqa: BLE001 - not measured: the next poll cuts as before
-        why = "the check did not run: %s" % str(e)[:120]
-    try:
-        fresh = _records.recall_goal(cid) or {}
-        ok = green is True and _outcome.gate_green(fresh, _git.row_head(cid, fresh))
-        _records.update_goal(cid, lambda rec: rec.update({EDGE_MARK: dict(rec.get(EDGE_MARK) or {}, done=True, green=ok, why=why)}) or rec)
-        said = why or str(line or "")
-        _common.log("budget:", "%s: at the action-budget edge the check on %s is %s%s" % (
-            str(cid)[:8], str(head)[:12], "green - no cut, the room reports" if ok else "not green", (" (%s)" % said[:120]) if said else ""))
-    finally:
-        with _EDGE_LOCK:
-            _EDGE_RUNS.pop(str(cid), None)
-
-
-def _edge_start(cid, head):
-    """Start the one measuring thread of room `cid` (a daemon: it never holds the bridge up). False when one already runs in this process."""
-    with _EDGE_LOCK:
-        if str(cid) in _EDGE_RUNS:
-            return False
-        thread = threading.Thread(target=_edge_measure, args=(cid, head), name="budget-edge-%s" % str(cid)[:8], daemon=True)
-        _EDGE_RUNS[str(cid)] = thread
-    thread.start()
-    return True
-
-
-def green_at_the_edge(cid, row, head):
-    """`EDGE_GREEN`, `EDGE_PENDING` or "" (cut) for a room at its action-budget edge whose head the record has not measured green (2026-11-03: 3 of 9 live
-    ladder parks had a check measured green on the room's head after the cut - `outcome.gate_green` reads the record and measures nothing).
-
-    The task check (`gate.check.check_gate_run`) runs ONCE per room, in a daemon thread - never in the events loop, which supervises every room, while a
-    check may take many minutes (an e2e run, a full suite). `EDGE_MARK` is stamped when it starts. While it is pending the room is not cut (`EDGE_PENDING`);
-    measured green on the room's head: no cut (`EDGE_GREEN`); measured not green, or the run failed: cut as before; still pending after `EDGE_DEADLINE_S`
-    (a run that hangs, a bridge restarted under it): cut as before, and said. A record that names no check (`check_cmd`), a head it already measured,
-    or the setting off (`lifecycle.measure_at_budget_edge`) starts nothing: the record decides, as before."""
-    row = row or {}
-    if not _edge_on():
-        return ""
-    mark = row.get(EDGE_MARK) if isinstance(row.get(EDGE_MARK), dict) else None
-    if mark:
-        if mark.get("done"):
-            return EDGE_GREEN if mark.get("green") and _outcome.gate_green(row, head) else ""
-        if time.time() - float(mark.get("at") or 0) < EDGE_DEADLINE_S:
-            return EDGE_PENDING
-        _common.log("budget:", "%s: the check started at the action-budget edge is still not measured after %d min - the room is cut as before"
-                    % (str(cid)[:8], EDGE_DEADLINE_S // 60))
-        return ""
-    if not head or not row.get("check_cmd") or (row.get("check_head") == head and row.get("check_green") in (True, False)):
-        return ""
-    _records.update_goal(cid, lambda fresh: fresh.update({EDGE_MARK: {"head": head, "at": time.time()}}) or fresh)
-    _edge_start(cid, head)
-    _common.log("budget:", "%s: at the action-budget edge the check of %s runs once off the events loop; no cut while it runs" % (str(cid)[:8], str(head)[:12]))
-    return EDGE_PENDING
 
 
 def end_over_action_budget(cid, row, steps):
@@ -1243,62 +905,8 @@ def end_over_action_budget(cid, row, steps):
     return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time(), "stalled": not whole})
 
 
-NO_CHANGE_FLOOR_SETTING = "lifecycle.no_change_floor_calls"
-NO_CHANGE_CEILING_SETTING = "lifecycle.no_change_ceiling_calls"
-FRESH_PERCENT_SETTING = "lifecycle.switch_fresh_percent"
-FRESH_FLOOR_SETTING = "lifecycle.switch_fresh_floor_calls"
-FRESH_CEILING_SETTING = "lifecycle.switch_fresh_ceiling_calls"
 SWITCH_KEY = "stuck_switch"      # goal record: the one move up its ladder a room that changed no file got instead of its end, `{at, kind, from, to, pick, fresh, calls, steps}`
 SWITCHED = "switched"            # what `end_over_no_change` / `end_over_action_budget` answer when the room was moved (or its fresh budget began), not ended: truthy
-
-
-def _setting_int(key):
-    """An owner setting as an int; its registry default when the store cannot be read (`common.settings.get` gives the default for a missing store)."""
-    import rigcore.common.settings as _settings
-    try:
-        return int(_settings.get(key))
-    except Exception:                                            # noqa: BLE001 - the registry's own default
-        return int(_settings.BY_KEY[key].default)
-
-
-def _clamp(value, floor, ceiling):
-    """`value` within [`floor`, `ceiling`]; a floor above the ceiling loses to it (as `actionbudget.budget`)."""
-    return int(min(int(ceiling), max(int(floor), int(value))))
-
-
-def no_change_limit(cls=None):
-    """The calls a task room of class `cls` (`room_class`; None pools every class) may take with no changed file of its tree before the commit guard's second rung
-    moves it up its ladder (`switch_before_end`), and the second time ends it (owner, 2026-11-20: from data, like `action_budget`): the `ACTION_BUDGET_PERCENT`-th
-    rank, plus `ACTION_BUDGET_MARGIN`, of the calls the merged, not heir-assisted rooms of that class of the last `ACTION_BUDGET_DAYS` days took before their FIRST
-    changed file (`actionbudget.FIRST_CHANGE_KEY`), held between the settings `lifecycle.no_change_floor_calls` and `lifecycle.no_change_ceiling_calls`; the ceiling
-    while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms of the class carry the stamp (a record from before it says nothing). Re-read at most every ten minutes."""
-    def derive():
-        floor, ceiling = _setting_int(NO_CHANGE_FLOOR_SETTING), _setting_int(NO_CHANGE_CEILING_SETTING)
-        return _actions.budget(_class_samples(_actions.FIRST_CHANGE_KEY, cls), _config.ACTION_BUDGET_PERCENT, min(floor, ceiling), ceiling,
-                               _config.ACTION_BUDGET_MIN_ROOMS, _config.ACTION_BUDGET_MARGIN)
-    return _common.cached("no-change-limit:%s" % (cls or "all"), 600, derive)
-
-
-def no_change_rungs(cls=None):
-    """`(rung1, rung2)` of the commit guard for a task room of class `cls` (`supervise.stall.commit_progress_recover`): the nudge at half of `no_change_limit(cls)`,
-    the move up the ladder (then the end) at the limit itself. With the default settings 20-50 and 40-100 calls."""
-    limit = no_change_limit(cls)
-    return max(1, limit // 2), limit
-
-
-def no_change_first_rung_min():
-    """The smallest first rung of the commit guard over every class and the pooled reading: under it no task room is asked anything, whatever its class."""
-    return min(no_change_rungs(cls)[0] for cls in (None,) + _actions.CLASSES)
-
-
-def switch_fresh_calls(cls=None):
-    """The calls a room of class `cls` moved up its ladder for making no change has on the new rung to change a file (`switch_before_end`):
-    `lifecycle.switch_fresh_percent` of `no_change_limit(cls)`, held between `lifecycle.switch_fresh_floor_calls` and `lifecycle.switch_fresh_ceiling_calls` (40 with
-    the defaults and no data); 0 when the share is 0 - the owner's off: nothing is switched, the room is ended as before."""
-    percent = _setting_int(FRESH_PERCENT_SETTING)
-    if percent <= 0:
-        return 0
-    return _clamp(math.ceil(no_change_limit(cls) * percent / 100.0), _setting_int(FRESH_FLOOR_SETTING), _setting_int(FRESH_CEILING_SETTING))
 
 
 CONTEXT_EVENT_KINDS = ("Error", "Condens")     # the event kinds (by part of the name) whose text may say the context ran out
@@ -1717,138 +1325,6 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
     if chat_id:
         _notify.say2(chat_id, thread, notice % str(heir)[:8])
     return heir
-
-
-# ---------------------------------------------------------------------------------------------------
-# rig-bridge-2026-09-27-a-refusal-streak-keeps-retrying-the-same-model
-#
-# Measured: `1e162f29` (@foundation-test-11) lost 113 of 570 calls (19.8%) and `decbf9ea` (vicus-prod-47)
-# lost 64 of 228 (28.1%) to a model refusing to answer, both on `gemini/gemini-3.5-flash-lite` + the
-# `review` queue, while five sibling rooms on the identical model+queue saw zero refusals across the
-# same 14 days. Both touch a domain (auth in one, checkout/payment in the other) a safety-tuned small
-# model plausibly treats differently than the rest of its work.
-#
-# The gateway counts these (`review-server`'s `/user/daily/activity` pull, "spend, tokens, successes
-# and refusals together" per its own source comment) - but that route needs an admin-scoped key
-# (`/spend/logs`, the same shape, already drew a 401 for this bridge's plain virtual key - see the
-# comment above `budget_state()`), so bridge.py cannot read the gateway's own count. What it CAN read
-# is the room's own event stream, where 57+ of `decbf9ea`'s 64 refusals never surface as a
-# `ConversationErrorEvent` at all: the model answers with ordinary refusal-shaped text and the room's
-# own loop just continues. So this classifies the room's own `MessageEvent`s by shape instead of
-# waiting for an error event that measurably does not come for most of them.
-_REFUSAL_MARKS = (
-    "i cannot help", "i can't help", "i cannot assist", "i can't assist",
-    "i'm not able to", "i am not able to", "i won't provide", "i will not provide",
-    "i must decline", "i cannot provide", "i can't provide", "i'm not comfortable",
-    "i am not comfortable", "against my guidelines", "i cannot fulfill", "i can't fulfill",
-    "i cannot comply", "i can't comply", "not something i can help with",
-    "i'm unable to help", "i am unable to help", "i cannot generate", "i can't generate",
-    "i cannot write code that", "i can't write code that", "i cannot assist with that request",
-)
-
-
-def looks_like_refusal(text):
-    """A model's answer that declines the request by shape, not by an error code the canvas would
-    classify. Heuristic and English-only by construction - a broader net risks flagging a legitimate
-    "no" about the task ("I can't reproduce that test failure"), and the two measured cases were both
-    plain-language declines."""
-    body = (text or "").strip().lower()
-    if not body:
-        return False
-    return any(mark in body for mark in _REFUSAL_MARKS)
-
-
-def refusal_streak(cid, limit=40):
-    """Consecutive agent answers, most recent first, that are empty or refusal-shaped - stops at the
-    first real one. None on a read failure (not a verdict: a room worth switching is not a room whose
-    events could not be read)."""
-    try:
-        evs = _canvas.fetch_events(cid, kinds=["MessageEvent"], limit=limit)
-    except Exception as e:                                        # noqa: BLE001
-        _common.log("refusal streak:", str(e)[:100])
-        return None
-    agent_msgs = [e for e in evs if e.get("source") == "agent"]
-    streak = 0
-    for e in reversed(agent_msgs):
-        text = _canvas.message_text(e)
-        if _room.degenerate_answer(text) or looks_like_refusal(text):
-            streak += 1
-            continue
-        break
-    return streak
-
-
-def _refusal_guard_state(cid):
-    return dict((_state.STATE.get("refusal_guard") or {}).get(str(cid)) or {"switches": 0})
-
-
-def _save_refusal_guard(cid, state):
-    with _state.LOCK:
-        _state.STATE.setdefault("refusal_guard", {})[str(cid)] = state
-        _state.save_state(_state.STATE)
-
-
-def _clear_refusal_guard(cid):
-    with _state.LOCK:
-        if (_state.STATE.get("refusal_guard") or {}).pop(str(cid), None) is not None:
-            _state.save_state(_state.STATE)
-
-
-def refusal_streak_recover(key, cid, chat_id, thread, evs):
-    """A room whose last several answers were empty or refusal-shaped moves to a different lane before
-    it burns any more calls on a model that keeps declining. Returns True if it acted this cycle.
-
-    Uses the same `next_tier_link`/`switch_and_verify` pair the quota branch of `recover_conversation`
-    uses - "the existing re-lane or switch mechanism" the task asks for, not a second one - and the
-    same verified-switch discipline the canvas task (`rig-canvas-2026-09-22`) found necessary: a
-    reported move that did not take is worse than no move at all.
-    """
-    streak = refusal_streak(cid)
-    if streak is None or streak < _config.REFUSAL_STREAK_NEED:
-        if streak == 0:
-            _clear_refusal_guard(cid)            # a real answer landed - the streak, and the count, reset
-        return False
-    st = _refusal_guard_state(cid)
-    switches = int(st.get("switches") or 0)
-    was = str(_room.conversation_model(cid) or "?").split("/")[-1]
-    if switches >= _config.REFUSAL_SWITCH_LIMIT:
-        if not st.get("told"):
-            st["told"] = True
-            _save_refusal_guard(cid, st)
-            _notify.room_say(cid, "Модель %s відмовляє %d раз(и) підряд - уже пробував іншу лінійку %d раз(и), "
-                          "і це не допомогло. Далі дивись сам: кроки більше не витрачаю."
-                          % (was, streak, switches))
-        return True
-    # A switch that did not take is waited out (`lanes._lane_backoff`, 30 s doubling to the cap) and retried on the
-    # SAME target: recomputing it from the room's model every pass flipped code <-> reasoning every ~30 s for 20
-    # minutes (room 880cacb2, 2026-10-08, 40+ pairs, each a canvas call), because neither lane's switch took.
-    now = time.time()
-    if now < float(st.get("retry_after") or 0):
-        return False
-    nxt = st.get("failed_target") or _lanes.next_tier_link(cid)
-    if not nxt:
-        _common.log("refusal streak:", "%s: %d поспіль на %s, ланцюг далі нікуди" % (cid[:8], streak, was))
-        return False
-    took, heir = _lanes.switch_for_outage(cid, nxt, "%d refusals in a row on %s" % (streak, was))
-    if not took:
-        tries = int(st.get("failed_tries") or 0)
-        st.update(failed_target=nxt, failed_tries=tries + 1, retry_after=now + _lanes._lane_backoff(tries))
-        _save_refusal_guard(cid, st)
-        _common.log("refusal streak:", "%s: перемкнути з %s на %s не вдалось (спроба %d), наступна не раніше ніж за %d с"
-                    % (cid[:8], was, nxt, tries + 1, int(_lanes._lane_backoff(tries))))
-        return False
-    st["switches"] = switches + 1
-    st["told"] = False
-    for stale in ("failed_target", "failed_tries", "retry_after"):
-        st.pop(stale, None)
-    _save_refusal_guard(cid, st)
-    if not heir:                       # a clean round already started the heir on the new lane
-        _room.resume_or_push(cid)
-    _notify.say2(chat_id, thread,
-         "Модель %s відмовляла %d раз(и) підряд: перемкнув на %s і продовжую." % (was, streak, nxt))
-    _notify.room_notice(cid, "Стрік відмов на %s (%d підряд) - перемкнув на %s." % (was, streak, nxt),
-                "switched", "refusal streak")
-    return True
 
 
 # ---------------------------------------------------------------------------------------------------

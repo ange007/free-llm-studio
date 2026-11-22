@@ -9,7 +9,7 @@ import pytest
 
 @pytest.mark.parametrize("module_name,name", [
     ("lanes", "tier_chain"),
-    ("handover", "looks_like_refusal"),
+    ("handover_refusal", "looks_like_refusal"),
     ("preview", "preview_line"),
 ])
 def test_stubbing_a_bridge_name_reaches_the_moved_module(tmp_path, module_name, name):
