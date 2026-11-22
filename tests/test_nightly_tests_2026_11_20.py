@@ -15,7 +15,11 @@ HOST_SCRIPTS = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts
 
 @pytest.fixture(autouse=True)
 def _english(monkeypatch):
-    """The notice is read in the language in effect (this rig's is Ukrainian): the checks read the English text."""
+    """The notice is read in the language in effect (this rig's is Ukrainian): the checks read the English text.
+
+    This checkout's rigcore first: a worker that ran a host-script test before this file holds the INSTALLED rigcore in `sys.modules` (on CT 109 one older
+    than this checkout, `ModuleNotFoundError: rigcore.common.i18n` in every test here, 30 errors in the chunked baseline of b134d459, never in a narrow run)."""
+    conftest.fresh_rigcore()
     import rigcore.common.i18n as i18n
     monkeypatch.setattr(i18n, "lang", lambda: "en")
 
