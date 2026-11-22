@@ -45,26 +45,18 @@ def test_a_task_that_is_not_ready_has_the_mark_and_its_reasons_and_a_ready_one_h
 
 
 @pytest.mark.parametrize("size", ["desk", "p390"])
-def test_queueing_a_task_that_is_not_ready_asks_once_and_the_owners_yes_is_written_in_the_commit(browser, review_server_live, size):
+def test_a_task_that_is_not_ready_has_no_queue_button_and_a_ready_one_is_queued_with_no_question(browser, review_server_live, size):
+    """846dc8cb4 (2026-11-02): a not-ready draft has no «у чергу» button and the panel has no queue-anyway; the page used to ask once and take the owner's yes."""
     base_url, _token, rs, tmp_path = review_server_live
     projects = _with_weak(rs, tmp_path)
     context, page = _context(browser, size, "light")
     errors = _open(page, base_url)
-    _press(page, _row(WEAK) + " [data-tc=queue]")
-    page.wait_for_selector(DIALOG + " .what", timeout=15000)
-    asked = page.inner_text(DIALOG + " .what")
-    assert WEAK in asked and "не готова до черги" in asked and "docs/gone.md" in asked, asked
-    page.locator(DIALOG + " button[value=no]").click()
-    page.wait_for_selector(DIALOG, state="detached", timeout=15000)
-    assert (projects / "demo" / "docs" / "TASKS" / "proposed" / (WEAK + ".md")).is_file() and page.locator(_row(WEAK)).count() == 1, "no is no"
-    _press(page, _row(WEAK) + " [data-tc=queue]")
-    page.wait_for_selector(DIALOG + " button.go", timeout=15000)
-    page.locator(DIALOG + " button.go").click()
-    page.wait_for_selector(_row(WEAK), state="detached", timeout=15000)
-    assert (projects / "demo" / "docs" / "TASKS" / (WEAK + ".md")).is_file()
-    assert "(queued anyway: evidence_missing, no_check)" in _git(projects / "demo", "log", "-1", "--format=%s")
+    assert page.locator(_row(WEAK)).count() == 1 and page.locator(_row(WEAK) + " [data-notready]").count() == 1
+    assert page.locator(_row(WEAK) + " [data-tc=queue]").count() == 0, "a not-ready draft cannot be queued from the page"
+    assert (projects / "demo" / "docs" / "TASKS" / "proposed" / (WEAK + ".md")).is_file()
     _press(page, _row(IDEA) + " [data-tc=queue]")
     page.wait_for_selector(_row(IDEA), state="detached", timeout=15000)
     assert "queued anyway" not in _git(projects / "demo", "log", "-1", "--format=%s"), "a ready task is queued with no question"
+    assert (projects / "demo" / "docs" / "TASKS" / "proposed" / (WEAK + ".md")).is_file(), "the not-ready draft stays where it was"
     context.close()
     assert not errors, errors
