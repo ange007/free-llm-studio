@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "generation": {
+    "roleModels": {
+      "scout": {},
+      "planner": {},
+      "architect": {},
+      "researcher": {},
+      "analyst": {},
+      "reporter": {},
+      "implementer": {},
+      "reviewer": {},
+      "tester": {},
+      "debugger": {}
+    },
+    "roleRoutes": {
+      "planner": {
+        "included": {
+          "providerID": "opencode-go",
+          "modelID": "qwen3.8-max"
+        }
+      },
+      "architect": {
+        "included": {
+          "providerID": "opencode-go",
+          "modelID": "qwen3.8-max"
+        }
+      },
+      "analyst": {
+        "included": {
+          "providerID": "opencode-go",
+          "modelID": "qwen3.8-max"
+        }
+      },
+      "debugger": {
+        "included": {
+          "providerID": "opencode-go",
+          "modelID": "qwen3.8-max"
+        }
+      },
+      "reviewer": {
+        "included": {
+          "providerID": "opencode-go",
+          "modelID": "gemini-4-argon"
+        }
+      },
+      "implementer": {
+        "included": {
+          "default": {
+            "providerID": "opencode-go",
+            "modelID": "claude-haiku-5-5"
+          },
+          "heavy": {
+            "providerID": "opencode-go",
+            "modelID": "qwen3.8-max"
+          }
+        }
+      },
+      "tester": {
+        "included": {
+          "providerID": "opencode-go",
+          "modelID": "claude-haiku-5-5"
+        }
+      }
+    },
+    "providerBands": {
+      "opencode-go": "included"
+    },
+    "roleBands": {
+      "planner": [
+        "included",
+        "priced"
+      ],
+      "architect": [
+        "included",
+        "priced"
+      ],
+      "analyst": [
+        "included",
+        "priced"
+      ],
+      "debugger": [
+        "included",
+        "priced"
+      ],
+      "reviewer": [
+        "included",
+        "priced"
+      ]
+    },
+    "escalation": {
+      "mode": "auto",
+      "onPaidUnavailable": "wait",
+      "onFreeUnavailable": "subscription"
+    },
+    "stageSkills": {
+      "planner": [
+        "brainstorming",
+        "writing-plans"
+      ],
+      "implementer": [
+        "test-driven-development"
+      ],
+      "tester": [
+        "test-driven-development"
+      ],
+      "debugger": [
+        "systematic-debugging"
+      ],
+      "reviewer": [
+        "verification-before-completion",
+        "requesting-code-review"
+      ]
+    }
+  },
+  "limits": {
+    "maxPaidDispatches": 8,
+    "maxPaidDispatchesPerDay": 40
+  },
+  "language": "ukrainian"
+}

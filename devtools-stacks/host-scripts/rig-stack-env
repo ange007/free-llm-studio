@@ -333,6 +333,11 @@ def plan():
         ("opencode", "OPENCODE_SERVER_PASSWORD", "fill", OPENCODE_LOGIN_PASSWORD, "the fixed, public login of the web server (user `opencode`); traefik logs in with it"),
         ("opencode", "FREE_LLM_KEY", "declare", "", "a gateway key of its own (alias devtools-opencode): rig-ship mints it on 104, `rig-opencode set-key` places it"),
         ("opencode", "FREE_LLM_ASSESSMENT_TOKEN", "declare", "", "the bearer of the gateway's Task Assessment door (POST /v1/task-assessment): rig-ship exports it from 104, `rig-opencode set-assessment-token` places it"),
+        # The remote MCP servers of the owner's setup (devtools-stacks/opencode/opencode.json, `mcp.servers`): each Authorization header is `Bearer {env:NAME}`.
+        # The bearers are the owner's alone (the proxmox and server MCPs and Home Assistant issue them), so they are declared empty and never replaced.
+        ("opencode", "MCP_PROXMOX_TOKEN", "declare", "", "yours: the bearer of the proxmox MCP server (opencode.json mcp.servers.proxmox)"),
+        ("opencode", "MCP_SERVER_TOKEN", "declare", "", "yours: the bearer of the server MCP (docker host and Proxmox maintenance; opencode.json mcp.servers.server)"),
+        ("opencode", "MCP_HASS_TOKEN", "declare", "", "yours: a Home Assistant long-lived access token (opencode.json mcp.servers.hass)"),
     ]
     return rows
 

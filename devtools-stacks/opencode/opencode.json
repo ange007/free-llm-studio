@@ -31,6 +31,101 @@
   },
   "model": "free-llm/lane",
   "small_model": "free-llm/fast",
+  "mcp": {
+    "servers": {
+      "proxmox": {
+        "type": "remote",
+        "url": "http://192.168.1.247:8000/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:MCP_PROXMOX_TOKEN}"
+        }
+      },
+      "server": {
+        "type": "remote",
+        "url": "http://192.168.1.247:8940/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:MCP_SERVER_TOKEN}"
+        }
+      },
+      "hass": {
+        "type": "remote",
+        "url": "http://192.168.1.132:8123/api/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:MCP_HASS_TOKEN}"
+        }
+      }
+    }
+  },
+  "permission": {
+    "proxmox_*": "ask",
+    "proxmox_get_nodes": "allow",
+    "proxmox_get_node_status": "allow",
+    "proxmox_get_storage": "allow",
+    "proxmox_get_cluster_status": "allow",
+    "proxmox_get_vms": "allow",
+    "proxmox_get_vm_config": "allow",
+    "proxmox_get_containers": "allow",
+    "proxmox_get_container_config": "allow",
+    "proxmox_get_container_ip": "allow",
+    "proxmox_list_snapshots": "allow",
+    "proxmox_list_backups": "allow",
+    "proxmox_list_jobs": "allow",
+    "proxmox_get_job": "allow",
+    "proxmox_poll_job": "allow",
+    "proxmox_cancel_job": "deny",
+    "proxmox_retry_job": "deny",
+    "proxmox_set_vm_description": "deny",
+    "proxmox_create_vm": "deny",
+    "proxmox_clone_vm": "deny",
+    "proxmox_stop_vm": "deny",
+    "proxmox_delete_vm": "deny",
+    "proxmox_update_container_resources": "deny",
+    "proxmox_create_container": "deny",
+    "proxmox_delete_container": "deny",
+    "proxmox_update_container_ssh_keys": "deny",
+    "proxmox_set_container_description": "deny",
+    "proxmox_delete_snapshot": "deny",
+    "proxmox_rollback_snapshot": "deny",
+    "proxmox_list_isos": "deny",
+    "proxmox_list_templates": "deny",
+    "proxmox_download_iso": "deny",
+    "proxmox_delete_iso": "deny",
+    "proxmox_create_backup": "deny",
+    "proxmox_restore_backup": "deny",
+    "proxmox_delete_backup": "deny",
+    "server_*": "ask",
+    "server_host_overview": "allow",
+    "server_list_stacks": "allow",
+    "server_stack_status": "allow",
+    "server_stack_logs": "allow",
+    "server_stack_read_file": "allow",
+    "server_stack_validate": "allow",
+    "server_image_inspect": "allow",
+    "server_pve_pool_status": "allow",
+    "server_pve_guest_usage": "allow",
+    "server_pve_backup_status": "allow",
+    "hass_*": "ask",
+    "hass_homeassistant__GetLiveContext": "allow",
+    "hass_llm__GetDateTime": "allow",
+    "hass_todo__get_items": "allow",
+    "hass_assist_satellite__HassBroadcast": "deny",
+    "hass_intent__HassCancelAllTimers": "deny",
+    "hass_media_player__HassMediaUnpause": "deny",
+    "hass_media_player__HassMediaPause": "deny",
+    "hass_media_player__HassMediaNext": "deny",
+    "hass_media_player__HassMediaPrevious": "deny",
+    "hass_media_player__HassSetVolume": "deny",
+    "hass_media_player__HassSetVolumeRelative": "deny",
+    "hass_media_player__HassMediaPlayerMute": "deny",
+    "hass_media_player__HassMediaPlayerUnmute": "deny",
+    "hass_media_player__HassMediaSearchAndPlay": "deny",
+    "hass_todo__HassListAddItem": "deny",
+    "hass_todo__HassListCompleteItem": "deny",
+    "hass_todo__HassListRemoveItem": "deny"
+  },
   "agent": {
     "fl-coordinator": {
       "model": "free-llm/lane",

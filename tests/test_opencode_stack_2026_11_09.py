@@ -23,7 +23,7 @@ def load(path, name):
 
 
 def test_the_stack_files_are_written_into_its_folder_on_ct_109_and_nothing_else_is_refused():
-    for name in ("Dockerfile", "compose.yaml", "opencode.json"):
+    for name in ("Dockerfile", "compose.yaml", "opencode.json", "entrypoint.sh"):
         res = rs.resolve("devtools-stacks/opencode/" + name)
         assert res.kind == "files" and [(t.host, t.live) for t in res.targets] == [("109", "/opt/stacks/opencode/" + name)]
     assert rs.resolve("devtools-stacks/host-scripts/rig-opencode").kind == "files"
@@ -51,10 +51,12 @@ def test_rig_stack_env_plans_the_opencode_env_and_fixes_the_password_to_opencode
     mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-stack-env"), "rig_stack_env_oc")
     rows = {name: (how, value) for stack, name, how, value, _w in mod.plan() if stack == "opencode"}
     assert {n: h for n, (h, _v) in rows.items()} == {"FREE_LLM_URL": "fill", "WORKSPACE_ROOT": "fill", "PROJECTS_ROOT": "fill",
-                                                     "OPENCODE_SERVER_PASSWORD": "fill", "FREE_LLM_KEY": "declare", "FREE_LLM_ASSESSMENT_TOKEN": "declare"}
+                                                     "OPENCODE_SERVER_PASSWORD": "fill", "FREE_LLM_KEY": "declare", "FREE_LLM_ASSESSMENT_TOKEN": "declare",
+                                                     "MCP_PROXMOX_TOKEN": "declare", "MCP_SERVER_TOKEN": "declare", "MCP_HASS_TOKEN": "declare"}
     assert rows["OPENCODE_SERVER_PASSWORD"][1] == "opencode"        # a `fill` row: a host holding another (random) value is brought to it
     assert not mod.is_secret("OPENCODE_SERVER_PASSWORD") and mod.is_secret("FREE_LLM_KEY") and mod.is_secret("FREE_LLM_ASSESSMENT_TOKEN")
     assert mod.is_secret("SERVERKIT_PASSWORD") and mod.is_secret("TG_BOT_TOKEN")        # every other secret is still never printed
+    assert all(mod.is_secret(n) and rows[n] == ("declare", "") for n in ("MCP_PROXMOX_TOKEN", "MCP_SERVER_TOKEN", "MCP_HASS_TOKEN"))      # the owner's bearers: never filled, never printed
 
 
 def test_traefik_logs_in_for_the_browser_with_the_password_the_contract_fixes():
@@ -239,7 +241,7 @@ def test_the_shipped_config_registers_the_plugin_free_only_with_escalation_ask_a
             assert re.search(r'\b%s: "%s"' % (action, effect), block), (name, action)
         prompt = re.search(r'prompt: ("(?:[^"\\]|\\.)*")', block)
         assert (prompt is None and "prompt" not in agent) or json.loads(prompt.group(1)) == agent["prompt"], name
-    assert not {"permission", "tools", "mcp"} & set(conf)                                             # no 1.x permission names (bash/task/apply_patch) or mcp block is written
+    assert "tools" not in conf                                                                        # no 1.x top-level tools block; `mcp` and `permission` are the owner's setup (below)
 
 
 def test_the_generated_config_carries_the_plugin_and_the_door_on_the_gateways_host():
@@ -287,6 +289,7 @@ def test_up_lays_the_plugin_and_recreates_the_container_when_the_config_moved(mo
     calls = []
     monkeypatch.setattr(mod, "status", lambda: 0)
     monkeypatch.setattr(mod, "sync_plugin", lambda: (0, False))
+    monkeypatch.setattr(mod, "sync_home_config", lambda: (0, False))
     monkeypatch.setattr(mod, "write_models", lambda: (0, True))
     monkeypatch.setattr(mod, "sh", lambda args, timeout: (calls.append(args) or (0, "")) if args[:2] == ["docker", "compose"] else (0, "healthy"))
     assert mod.up() == 0 and calls[0][-1] == "--force-recreate"
@@ -295,6 +298,9 @@ def test_up_lays_the_plugin_and_recreates_the_container_when_the_config_moved(mo
     assert mod.up() == 0 and "--force-recreate" not in calls[0]
     monkeypatch.setattr(mod, "sync_plugin", lambda: (9, False))
     assert mod.up() == 9                                                                                # no plugin: the stack is not built without it
+    monkeypatch.setattr(mod, "sync_plugin", lambda: (0, False))
+    monkeypatch.setattr(mod, "sync_home_config", lambda: (9, False))
+    assert mod.up() == 9                                                                                # no settings profile in the checkout: not built either
 
 
 def _public(model_id, context, output, tools="measured", band="free", tool_call=True):
@@ -459,3 +465,81 @@ def test_verify_plugin_retries_then_fails_with_the_log_cause_and_never_prints_th
     assert mod.verify_plugin(ask=lambda: (200, "[]"), logs=lambda: "noise\n" + cause + "\n", sleep=lambda s: None, wait=6) == 11
     out = capsys.readouterr().out
     assert "Cannot find module './consent.js'" in out and "Basic" not in out
+
+
+# --- the owner's PC setup on the server (2026-11-22): profile, global rules, command, skills, MCP servers, permissions ---------------------------------------
+HOME = ("fl-orchestrate-settings.json", "AGENTS.md", "commands/rig-scan.md")
+SKILLS = ("brainstorming", "writing-plans", "test-driven-development", "systematic-debugging", "verification-before-completion", "requesting-code-review")
+WINDOWS_PATH = re.compile(r"[A-Za-z]:\\")
+
+
+def _base():
+    with open(os.path.join(STACK, "opencode.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def test_the_profile_the_rules_the_command_and_the_skills_are_laid_into_the_containers_config_directory(tmp_path):
+    docker = open(os.path.join(STACK, "Dockerfile"), encoding="utf-8").read()
+    entry = open(os.path.join(STACK, "entrypoint.sh"), encoding="utf-8").read()
+    assert "COPY home-config /opt/opencode-home" in docker and 'ENTRYPOINT ["/usr/local/bin/opencode-entrypoint"]' in docker
+    assert "COPY entrypoint.sh /usr/local/bin/opencode-entrypoint" in docker and "chmod 0755 /usr/local/bin/opencode-entrypoint" in docker
+    assert 'dest="${HOME:-/home/opencode}/.config/opencode"' in entry and 'cp -R -f /opt/opencode-home/. "$dest/"' in entry and 'exec "$@"' in entry
+    assert "ENV HOME=/home/opencode" in docker                        # the plugin reads $HOME/.config/opencode/fl-orchestrate-settings.json (settingsProfilePath)
+    mod = _ctl()
+    for rel in HOME:
+        assert os.path.isfile(os.path.join(STACK, *rel.split("/"))), rel
+    # `up` lays them from the checkout into the build context the Dockerfile copies; what the checkout no longer carries goes.
+    ctx = tmp_path / "home-config"
+    (ctx / "skills" / "gone").mkdir(parents=True)
+    (ctx / "skills" / "gone" / "SKILL.md").write_text("a skill the repository dropped")
+    assert mod.sync_home_config(STACK, str(ctx)) == (0, True)
+    for rel in HOME:
+        assert (ctx / rel).read_bytes() == open(os.path.join(STACK, *rel.split("/")), "rb").read(), rel
+    for name in SKILLS:
+        assert (ctx / "skills" / name / "SKILL.md").is_file(), name
+    assert not (ctx / "skills" / "gone").exists()
+    assert mod.sync_home_config(STACK, str(ctx)) == (0, False)         # unchanged: nothing to rebuild
+    assert mod.sync_home_config(str(tmp_path / "none"), str(ctx))[0] == 9
+    shipped = rs.resolve("devtools-stacks/opencode/skills/brainstorming/SKILL.md")
+    assert shipped.kind == "skip" and rs.resolve("devtools-stacks/opencode/skills/LICENSE-superpowers").kind == "skip"      # rig-opencode lays them, not the ship
+    assert rs.resolve("devtools-stacks/opencode/commands/rig-scan.md").kind == "skip"
+
+
+def test_the_profile_holds_no_secret_no_pc_path_and_no_provider_and_its_stage_skills_are_carried():
+    text = open(os.path.join(STACK, "fl-orchestrate-settings.json"), encoding="utf-8").read()
+    profile = json.loads(text)
+    assert profile["schemaVersion"] == 1 and set(profile) <= {"schemaVersion", "generation", "limits", "language"}
+    assert not re.search(r"sk-|Bearer|apiKey|token|/mnt/|/home/|Users", text, re.I) and not WINDOWS_PATH.search(text)
+    wanted = {skill for skills in profile["generation"]["stageSkills"].values() for skill in skills}
+    assert wanted == set(SKILLS)                                                  # every skill the profile names is a folder the image carries
+    for name in wanted:
+        assert os.path.isfile(os.path.join(STACK, "skills", name, "SKILL.md")), name
+    assert "MIT" in open(os.path.join(STACK, "skills", "LICENSE-superpowers"), encoding="utf-8").read()
+    for rel in ("AGENTS.md", "commands/rig-scan.md"):
+        body = open(os.path.join(STACK, *rel.split("/")), encoding="utf-8").read()
+        assert not WINDOWS_PATH.search(body) and not re.search(r"/mnt/c|sluggard|ange007", body), rel             # no PC-only path in the rules or the command
+    assert "/workspace/free-llm-studio/claude-commands/rig-scan.md" in open(os.path.join(STACK, "commands", "rig-scan.md"), encoding="utf-8").read()
+
+
+def test_the_mcp_headers_are_env_names_only_and_the_permission_rules_are_the_pcs():
+    conf = _base()
+    servers = conf["mcp"]["servers"]
+    assert sorted(servers) == ["hass", "proxmox", "server"]                       # rig-ops is a local wsl.exe command of the PC: not carried
+    assert all(s["type"] == "remote" and s["oauth"] is False and s["url"].startswith("http://") for s in servers.values())
+    for name, env in (("proxmox", "MCP_PROXMOX_TOKEN"), ("server", "MCP_SERVER_TOKEN"), ("hass", "MCP_HASS_TOKEN")):
+        assert servers[name]["headers"] == {"Authorization": "Bearer {env:%s}" % env}, name
+    for server in servers.values():
+        for value in server["headers"].values():
+            assert re.fullmatch(r"(Bearer )?\{env:[A-Z][A-Z0-9_]*\}", value), "a header that is not an env name"
+    permission = conf["permission"]
+    assert permission["proxmox_*"] == "ask" and permission["server_*"] == "ask" and permission["hass_*"] == "ask"
+    assert permission["proxmox_get_vms"] == "allow" and permission["proxmox_delete_vm"] == "deny" and permission["server_stack_logs"] == "allow"
+    assert set(permission.values()) == {"ask", "allow", "deny"}
+
+
+def test_no_gateway_key_comes_from_the_pc_the_free_llm_provider_stays_the_servers_own():
+    conf = _base()
+    assert conf["provider"]["free-llm"]["options"] == {"baseURL": "{env:FREE_LLM_URL}/v1", "apiKey": "{env:FREE_LLM_KEY}"}
+    assert list(conf["provider"]) == ["free-llm"]                                 # no other provider, so no credential of the PC's config travels with it
+    blob = json.dumps(conf) + "".join(open(os.path.join(STACK, *rel.split("/")), encoding="utf-8").read() for rel in HOME)
+    assert not re.search(r"sk-[A-Za-z0-9]|Bearer [A-Za-z0-9]|eyJ[A-Za-z0-9]", blob)      # no key, bearer or JWT literal anywhere in the carried files

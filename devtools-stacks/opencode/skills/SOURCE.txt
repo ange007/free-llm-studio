@@ -1,0 +1,6 @@
+repo: https://github.com/obra/superpowers
+tag: v7.0.2
+commit: 22f0b463e7a5e579904dd6211a520321035526f7
+commit date: 2026-11-03
+installed: 2026-11-19
+note: the six skills are copied whole from the tagged release; executable scripts (brainstorming/scripts/*, systematic-debugging/find-polluter.sh) intentionally not copied. License: LICENSE-superpowers (MIT)

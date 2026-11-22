@@ -31,10 +31,17 @@ RUN useradd --uid 10001 --create-home --home-dir /home/opencode --shell /bin/bas
  && git config --system --add safe.directory "*" \
  && mkdir -p /etc/opencode
 COPY opencode.json /etc/opencode/opencode.json
+# The owner's own setup (the same as OpenCode Desktop on the PC): home-config/ holds the plugin's settings profile, the global AGENTS.md, commands/ and the
+# superpowers skills the profile's stageSkills name. `rig-opencode up` fills it from this folder (sync_home_config); entrypoint.sh lays it into
+# ~/.config/opencode of the volume at every start (a bind mount into the volume would make that directory root's, and the plugin writes there).
+COPY home-config /opt/opencode-home
+COPY entrypoint.sh /usr/local/bin/opencode-entrypoint
+RUN chmod 0755 /usr/local/bin/opencode-entrypoint
 ENV HOME=/home/opencode OPENCODE_CONFIG=/etc/opencode/opencode.json OPENCODE_DISABLE_AUTOUPDATE=true
 USER opencode
 WORKDIR /workspace
 EXPOSE 4096
 # Any HTTP answer is "up": an unauthenticated request to the API is a 401, which is the server working.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD curl -s -o /dev/null http://127.0.0.1:4096/api/agent || exit 1
+ENTRYPOINT ["/usr/local/bin/opencode-entrypoint"]
 CMD ["opencode", "serve", "--hostname", "0.0.0.0", "--port", "4096"]

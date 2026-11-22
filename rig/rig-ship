@@ -963,6 +963,10 @@ def resolve(path):
         # The opencode web stack (design 2026-11-09): its build context is the stack's own folder on CT 109, written like any file; the
         # `opencode` step of the record (opencode_step) mints its key and runs `docker compose up -d --build`.
         return Res("files", [Target("109", OPENCODE_LIVE + "/" + rel[len(OPENCODE_PREFIX):], "write")], (), "")
+    if rel.startswith(OPENCODE_PREFIX) and rel.count("/") >= 2:
+        # The owner's home config of that stack (commands/, skills/): not written by the ship. `rig-opencode up` lays it from the rig's checkout into the
+        # build context (sync_home_config), as it does the plugin; the ship's own record only names it.
+        return Res("skip", [], (), "the opencode home config (commands, skills): rig-opencode lays it from the checkout into the build context")
     if rel == "proxy/dynamic.yml":
         # traefik's routes (opencode.local among them): a plain write; RUN_ON_WRITE restarts the proxy, because a file bind-mounted into a
         # container is the old inode once a write has replaced it by rename.

@@ -16,6 +16,9 @@ file and is never printed, never in an argument, never in a log. A key that is a
     rig-opencode models            write the generated config only (what `up` does second); prints the model count, never the key. The config also
                                    carries the free routes of the plugin's roles (see `direct_routes`) and the coordinator on `plan-free`
     rig-opencode plugin            lay the plugin's runtime files from the rig's checkout (the pinned core) into the stack's build context
+    rig-opencode home-config       lay the owner's home config (plugin settings profile, AGENTS.md, commands/, skills/) from the rig's checkout
+                                   (devtools-stacks/opencode) into the build context's home-config/; the image carries it, entrypoint.sh lays it
+                                   into ~/.config/opencode of the volume at every start
     rig-opencode password-path     says how the web server is reached: no login through opencode.local, `opencode`/`opencode` on port 4096
 """
 import base64
@@ -45,10 +48,15 @@ ENV = os.path.join(FOLDER, ".env")
 ASSESSMENT_TOKEN = "FREE_LLM_ASSESSMENT_TOKEN"                         # the door's own bearer: not the gateway key, and optional for `up` (the plugin then reports ASSESSMENT_UNAVAILABLE)
 NEEDED = ("FREE_LLM_URL", "FREE_LLM_KEY", "OPENCODE_SERVER_PASSWORD", "WORKSPACE_ROOT", "PROJECTS_ROOT")
 DEADLINE = 240
+MCP_TOKENS = ("MCP_PROXMOX_TOKEN", "MCP_SERVER_TOKEN", "MCP_HASS_TOKEN")  # the bearers of the remote MCP servers the shipped config names ({env:...}); optional for `up`: a server without one only fails to connect
 BASE = os.path.join(FOLDER, "opencode.json")                 # shipped from the repo: the provider, the options and a short fallback list of models
 GENERATED = os.path.join(FOLDER, "opencode.generated.json")  # what the container reads (compose mounts it): the base with the key's own models
 PLUGIN_REL = ("core", "agent-tools", "opencode", "fl-orchestrate")      # in the rig's checkout: the pinned core's plugin (core.pin)
 PLUGIN_DIR = os.path.join(FOLDER, "fl-orchestrate")                    # the build context's copy: the Dockerfile COPYs it to /opt/fl-orchestrate
+HOME_REL = ("devtools-stacks", "opencode")                             # in the rig's checkout: the stack's own folder, the source of the home config
+HOME_FILES = ("AGENTS.md", "fl-orchestrate-settings.json")             # laid into ~/.config/opencode
+HOME_DIRS = ("commands", "skills")                                     # laid into ~/.config/opencode, whole
+HOME_DIR = os.path.join(FOLDER, "home-config")                         # the build context's copy: the Dockerfile COPYs it to /opt/opencode-home
 PLUGIN_NOT_SHIPPED = ("vite.config.js",)                               # the GUI bundle's build config: a server has no GUI to build
 DOOR_PORT = 4100                                                       # the core's task-assessment-http default port, on the gateway's host
 DOOR_PATH = "/v1/task-assessment"                                      # the plugin reads /v1/task-capabilities from the same origin
@@ -83,6 +91,8 @@ def status():
         print("%-26s %s" % (name, "(%d chars)" % len(have[name]) if have.get(name) else "MISSING"))
     # Not in NEEDED: a stack without the door's bearer still comes up (the plugin answers ASSESSMENT_UNAVAILABLE); the ship places it.
     print("%-26s %s" % (ASSESSMENT_TOKEN, "(%d chars)" % len(have[ASSESSMENT_TOKEN]) if have.get(ASSESSMENT_TOKEN) else "MISSING"))
+    for name in MCP_TOKENS:                                   # likewise optional: the owner places them (declare rows of rig-stack-env)
+        print("%-26s %s" % (name, "(%d chars)" % len(have[name]) if have.get(name) else "MISSING"))
     return 1 if missing else 0
 
 
@@ -292,6 +302,60 @@ def plugin():
     return sync_plugin()[0]
 
 
+def home_files(source):
+    """{relative path: bytes} of the home config in `source`: HOME_FILES that exist and every file under HOME_DIRS. Pure apart from reading."""
+    found = {}
+    for name in HOME_FILES:
+        path = os.path.join(source, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                found[name] = fh.read()
+    for top in HOME_DIRS:
+        for folder, dirs, names in os.walk(os.path.join(source, top)):
+            dirs.sort()
+            for name in sorted(names):
+                path = os.path.join(folder, name)
+                with open(path, "rb") as fh:
+                    found[os.path.relpath(path, source).replace(os.sep, "/")] = fh.read()
+    return found
+
+
+def sync_home_config(source=None, target=None):
+    """Make `target` (the build context's home-config/) hold exactly the home config of `source` (the rig's checkout, devtools-stacks/opencode).
+    Returns (code, changed): 0 with the files in place, 9 when the checkout holds no settings profile (an incomplete checkout is not built from)."""
+    source = source or rigconf.kit_path(*HOME_REL)
+    target = target or HOME_DIR
+    wanted = home_files(source)
+    if "fl-orchestrate-settings.json" not in wanted:
+        print("home-config: no fl-orchestrate-settings.json in the rig's checkout (%s)" % source)
+        return 9, False
+    os.makedirs(target, exist_ok=True)
+    changed = False
+    for folder, dirs, names in os.walk(target, topdown=False):           # what the checkout no longer carries goes
+        for name in names:
+            path = os.path.join(folder, name)
+            if os.path.relpath(path, target).replace(os.sep, "/") not in wanted:
+                os.unlink(path)
+                changed = True
+        if folder != target and not os.listdir(folder):
+            os.rmdir(folder)
+    for rel, data in sorted(wanted.items()):
+        path = os.path.join(target, *rel.split("/"))
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                if fh.read() == data:
+                    continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fs.atomic_write(path, data, mode=0o644, keep=False)
+        changed = True
+    print("home-config: %d files, %s" % (len(wanted), "written" if changed else "unchanged"))
+    return 0, changed
+
+
+def home_config():
+    return sync_home_config()[0]
+
+
 def write_models():
     """Write GENERATED from BASE and the gateway's list. Returns (code, changed): 0 with the file in place (a gateway that did not answer keeps the
     file it has, or the base's own short list on a first run)."""
@@ -459,6 +523,9 @@ def up():
     code = await_complete_plugin()
     if code:
         return code
+    code, _home_moved = sync_home_config()                     # a moved file is a new image layer: compose rebuilds and recreates on its own
+    if code:
+        return code
     code, config_moved = write_models()
     if code:
         return code
@@ -492,6 +559,8 @@ def main():
         return models()
     if verb == "plugin":
         return plugin()
+    if verb == "home-config":
+        return home_config()
     if verb == "up":
         return up()
     if verb == "password-path":
