@@ -8,6 +8,7 @@ for by `git show BASE:path` under a tmp `--root`; nothing here touches a host. T
 (/var/lib/litellm/copilot-verdicts.json) into the one store, which is checked here with the real `plan_limits`.
 """
 import fcntl
+import glob
 import hashlib
 import importlib.util
 import json
@@ -22,7 +23,19 @@ import conftest
 
 NAMES = ("gateway", "hypervisor", "devtools")
 PREFIX = "learn-each-models-real-limit-from-its-429"
-SCRIPT = {n: os.path.join(conftest.REPO_ROOT, "rig", "%s-%s.py" % (PREFIX, n)) for n in NAMES}
+
+
+def _script(name):
+    """In rig/ until it is applied and archived under rig/applied/<month>/ (rig/applied/INDEX.tsv); either place is the script."""
+    base = "%s-%s.py" % (PREFIX, name)
+    live = os.path.join(conftest.REPO_ROOT, "rig", base)
+    if os.path.exists(live):
+        return live
+    found = sorted(glob.glob(os.path.join(conftest.REPO_ROOT, "rig", "applied", "*", base)))
+    return found[-1] if found else live
+
+
+SCRIPT = {n: _script(n) for n in NAMES}
 SLUG = {n: "learn-limits-" + n for n in NAMES}
 OLD = "/var/lib/litellm/copilot-verdicts.json"
 NEW = "/etc/litellm/model-limits.json"
