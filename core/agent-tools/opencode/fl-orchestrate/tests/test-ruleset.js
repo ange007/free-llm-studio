@@ -37,7 +37,7 @@ assert(rulesetFor('implementer','read',[],native).some(r=>r.permission==='edit'&
  const fields=v2AgentFields(MANAGED_AGENTS['fl-planner']);
  assert(fields.permissions.some(r=>r.action==='shell'&&r.effect==='deny')&&fields.permissions.some(r=>r.action==='subagent'&&r.effect==='deny'),'managed agents deny shell/subagent under the 2.x names too');
  // A registry agent that OpenCode normalized to 2.x names only is not reported stale for bash/task.
- const normalized={system:fields.system,mode:fields.mode,steps:fields.steps,permissions:fields.permissions.filter(r=>r.action!=='bash'&&r.action!=='task')};
+ const normalized={system:fields.system,mode:fields.mode,hidden:fields.hidden,steps:fields.steps,permissions:fields.permissions.filter(r=>r.action!=='bash'&&r.action!=='task')};
  assert.deepEqual(staleAgentFields(normalized,MANAGED_AGENTS['fl-planner']),[],'2.x-only names are not stale');
  const legacy={...normalized,permissions:fields.permissions.filter(r=>r.action!=='shell'&&r.action!=='subagent')};
  assert.deepEqual(staleAgentFields(legacy,MANAGED_AGENTS['fl-planner']),[],'1.x-only names are not stale');

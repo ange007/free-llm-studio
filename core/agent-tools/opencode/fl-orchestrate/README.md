@@ -31,6 +31,21 @@ Restart OpenCode after installing.
 Later, when free-llm is released publicly and the package is published to npm, `opencode plugin add @<scope>/fl-orchestrate`
 (or `"plugin": ["@<scope>/fl-orchestrate@^0.2"]`) installs it and OpenCode updates it on its own.
 
+## Use
+
+Send a task to the `fl-coordinator` agent (the default agent while the plugin is enabled and its config is valid) as a
+plain message, or with `/fl-run`. Flags go at the start of the message:
+
+- `--read` (default) and `--write`: the run reads, or may edit project files. A plain message turns write mode on by
+  itself only when the assessment says the task changes files.
+- `--dry`: show the plan (stages, candidate lanes, consent points, limits) and run nothing.
+- `--direct`: no assessment, no questions and no plan. The task runs as exactly one stage, a researcher (read) or an
+  implementer (`--write`, still followed by the tester and reviewer gates), with no research scouts. Use it to answer a
+  question or do one small task; the report says `strategy: direct (forced, no assessment)`.
+
+The run report ends the coordinator's answer with a `## Result` section: what each passed stage found.
+If the plugin cannot run, use the build or plan agent directly.
+
 ## Develop
 
 `npm test` runs every plugin test; the tests import the source modules directly, and `tests/test-package.js` builds the

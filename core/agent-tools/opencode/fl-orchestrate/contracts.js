@@ -119,19 +119,22 @@ export const ENVELOPE_MARKER = "[FL-ORCHESTRATE v1";
 // a task that merely mentions "{{args}}" in a sentence still runs.
 const UNFILLED_TEMPLATE = /^\{\{[A-Za-z_][A-Za-z0-9_-]*\}\}$/;
 
-// Leading flags only (never inside the text): --write, --read, --dry in any order; the last of --read/--write wins.
+// Leading flags only (never inside the text): --write, --read, --dry, --direct in any order; the last of --read/--write wins.
+// --direct runs the task as one stage with no assessment, no questions and no plan.
 function leadingFlags(text, defaultWrite) {
   let rest = text;
   let write = defaultWrite;
   let dry = false;
+  let direct = false;
   for (;;) {
-    const flag = /^--(write|read|dry)\b\s*/.exec(rest);
+    const flag = /^--(write|read|dry|direct)\b\s*/.exec(rest);
     if (!flag) break;
     if (flag[1] === "dry") dry = true;
+    else if (flag[1] === "direct") direct = true;
     else write = flag[1] === "write" ? true : (defaultWrite ? false : write);
     rest = rest.slice(flag[0].length);
   }
-  return { write, dry, rest };
+  return { write, dry, direct, rest };
 }
 
 // A plain message typed to the fl-coordinator agent (no envelope): the whole text is the run args. Write mode only when
@@ -144,7 +147,7 @@ export function parsePlainMessage(text) {
   const flags = leadingFlags(normalized, false);
   const task = flags.rest.trim();
   if (!task) return null;
-  return { op: "run", args: task, task, write: flags.write, dry: flags.dry, plain: true };
+  return { op: "run", args: task, task, write: flags.write, dry: flags.dry, direct: flags.direct, plain: true };
 }
 
 export function parseEnvelope(text) {
@@ -190,6 +193,7 @@ export function parseEnvelope(text) {
     const flags = leadingFlags(normalized, false);
     out.write = flags.write;
     out.dry = flags.dry;
+    out.direct = flags.direct;
     out.task = flags.rest.trim();
     if (!out.task) return null; // empty task -> OUT_OF_SCOPE
     if (UNFILLED_TEMPLATE.test(out.task)) out.templateUnfilled = true;

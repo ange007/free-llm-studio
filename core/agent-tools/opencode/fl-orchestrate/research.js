@@ -1,5 +1,6 @@
 // fl-orchestrate / research.js
-// Parallel read-only research scouts: before a planning stage (planner, architect, researcher, analyst) starts, up to
+// Parallel read-only research scouts: before a planning stage (planner, architect, researcher, analyst) starts - in a run that
+// has a planner stage or two or more stages, never in a single-stage run - up to
 // generation.researchers.max read-only children run in parallel on fast free lanes, each with ONE narrow question about
 // the repository. Their compact findings ride in the planning stage's handoff (and its evidence refs reach the implementer
 // through the references block). The scouts are not stages of the plan: free band only, tools of a non-writing planner
@@ -51,6 +52,10 @@ export const researchMethods = {
     const cfg = researchConfig(this.config);
     if (!cfg.enabled || cfg.max < 1 || run._dry || run._cancelRequested || stage.researchDone || stage.side || stage.dialog?.childID) return false;
     if (!PLANNING.has(stage.role) || stage.status === "passed") return false;
+    // Scouts only pay off when the run has a plan to feed: a planner stage, or two or more stages. A run of a single stage
+    // (one research stage answering a question, --direct) gets none: the stage reads the repository itself.
+    const own = run.stages.filter((s) => !s.side);
+    if (!own.some((s) => s.role === "planner") && own.length < 2) return false;
     const info = run.taskInfo;
     if (info) return info.difficulty !== "light";
     return tierDifficulty(stage) === "heavy";

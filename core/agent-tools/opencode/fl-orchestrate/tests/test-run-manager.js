@@ -1597,6 +1597,108 @@ for (const mode of ["separable", "not-separable", "sub-stages-fail"]) {
   }
 }
 
+// 6) the run report carries what the passed stages found (## Result), so the coordinator can answer the question
+{
+  const found = (id, extra = {}) => JSON.stringify({ stageId: id, status: "pass", summary: "the parser splits on commas first", evidence: [{ kind: "file", ref: "src/a.js", observation: "read" }],
+    findings: [{ severity: "warning", message: "no handling of quoted commas", file: "src/a.js" }, { severity: "info", message: "covered by one test" }],
+    scope: ["src/"], steps: ["read it"], acceptance: ["answered"], unverified: ["the CLI wrapper"], ...extra });
+  const v2 = makeV2({ promptFn: async (args) => textReply(found(args.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "s1")) });
+  const { mgr } = makeManager({ v2, messages: makeMessages(RUN_ENV("what does the parser do?")) });
+  const out = await mgr.start(CTX, { op: "start" });
+  const text = out.output;
+  const at = text.indexOf("## Result");
+  ok(out.metadata.state === "done" && at > text.indexOf("stages:"), "result: a passed read run has a ## Result section after the stage list");
+  ok(/### s1 \[planner\]\nthe parser splits on commas first/.test(text), "result: the stage heading and its summary");
+  ok(text.includes("- [warning] no handling of quoted commas (src/a.js)") && text.includes("- [info] covered by one test") && text.includes("unverified: the CLI wrapper"), "result: findings as - [severity] message (file), and the unverified list");
+}
+{
+  const long = "x".repeat(900);
+  const many = Array.from({ length: 10 }, (_, i) => ({ severity: "info", message: `${i}-${long}` }));
+  const v2 = makeV2({ promptFn: async (args) => textReply(JSON.stringify({ stageId: args.parts[0].text.match(/stage: ([^ ]+)/)?.[1], status: "pass", summary: "big", findings: many, scope: ["a"], steps: ["a"], acceptance: ["a"], unverified: [] })) });
+  const { mgr } = makeManager({ v2 });
+  const out = await mgr.start(CTX, { op: "start" });
+  const section = out.output.slice(out.output.indexOf("## Result"), out.output.indexOf("paid model sessions:"));
+  ok(section.length < 6200 && /\[result cut at 6000 characters\]/.test(section), `result: the section is capped near 6000 characters and the cut is marked (${section.length})`);
+}
+{
+  // a write run lists the changed paths
+  const v2 = makeV2({ promptFn: async (args) => {
+    const stage = args.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+    return textReply(args.agent === "fl-planner" ? planResult(stage) : implResult(stage));
+  } });
+  const { mgr } = makeManager({ doc: WRITE_DOC(), v2, messages: makeMessages(RUN_ENV("--write fix it")), configOverrides: { testCommands: ["node --test"] } });
+  const out = await mgr.start(CTX, { op: "start" });
+  ok(/### s2 \[implementer\]\nimplemented\nchanged: src\/a\.js/.test(out.output), "result: an implementer stage lists its changed paths");
+}
+{
+  // nothing passed: no Result section
+  const blocked = (id) => JSON.stringify({ stageId: id, status: "blocked", summary: "cannot tell", evidence: [], findings: [], unverified: [], scope: ["n/a"], steps: ["n/a"], acceptance: ["n/a"] });
+  const v2 = makeV2({ promptFn: async (args) => textReply(blocked(args.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "s1")) });
+  const { mgr } = makeManager({ v2 });
+  const out = await mgr.start(CTX, { op: "start" });
+  ok(out.metadata.state !== "done" && !out.output.includes("## Result"), `result: a run with no passed stage has no Result section (${out.metadata.state})`);
+  ok(!/explore \/ fl-planner|fl-planner, fl-implementer/.test(out.output) && !/use the free agents/.test(out.output), "texts: the report no longer sends the user to the hidden stage agents");
+  const refusal = mgr._refusal("X", "m", {});
+  ok(/build or plan agent/.test(refusal.output) && !/fl-planner/.test(refusal.output), "texts: the refusal names the build or plan agent");
+}
+
+// 7) --direct: one stage, no assessment, no questions, no scouts; the write gates stay
+{
+  SNAPSHOT.lanes["fast-free"] = { priceClass: "free", toolCall: true, contextTokens: 32768, outputTokens: 4096 };
+  try {
+    const mk = (args, { flags = {}, v2 = null, config = {} } = {}) => {
+      const made = makeManager({ messages: makeMessages(RUN_ENV(args)), v2: v2 ?? makeV2({ promptFn: async (a) => {
+        const stage = a.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? "";
+        return textReply(a.agent === "fl-implementer" ? implResult(stage) : planResult(stage));
+      } }), configOverrides: { generation: { lanes: { ...CONFIG.generation.lanes, "fast-free": "fast-free" } }, ...config } });
+      let assessCalls = 0;
+      made.mgr.assessment = { assess: async () => { assessCalls++; return { ok: false, code: "X", message: "must not be asked" }; } };
+      return { ...made, assessCalls: () => assessCalls };
+    };
+    const read = mk("--direct what does src/a.js do?");
+    const out = await read.mgr.start(CTX, { op: "start" });
+    const run = lastRun(read.mgr);
+    ok(read.assessCalls() === 0, "direct: the door is never called");
+    ok(out.metadata.state === "done" && run.stages.length === 1 && run.stages[0].role === "researcher" && read.v2._calls.create.length === 1, `direct: one researcher stage, no scouts, no planner (${run.stages.map((s) => s.role)}, ${read.v2._calls.create.length} children)`);
+    ok(/strategy: direct \(forced, no assessment\)/.test(out.output) && out.output.includes("## Result"), "direct: the report states the strategy and carries the result");
+    ok(run.mode === "read" && !run.questions?.length && run.state === "done", "direct: read mode, no questions");
+    const dry = mk("--direct --dry what does src/a.js do?");
+    const dryOut = await dry.mgr.start(CTX, { op: "start" });
+    ok(dry.assessCalls() === 0 && dry.v2._calls.create.length === 0 && /DRY RUN/.test(dryOut.output) && /strategy: direct \(forced, no assessment\)/.test(dryOut.output), "direct: --dry shows the one-stage plan without any call");
+    const write = mk("--direct --write add a guard to src/a.js", { config: { testCommands: ["node --test"] } });
+    const wOut = await write.mgr.start(CTX, { op: "start" });
+    const wRun = lastRun(write.mgr);
+    ok(write.assessCalls() === 0 && wOut.metadata.state === "done" && agentsOf(write.v2).join() === "implementer,tester,reviewer" && wRun.stages.map((s) => s.role).join() === "implementer,tester,reviewer",
+      `direct --write: an implementer, then the tester and reviewer gates (${agentsOf(write.v2).join()}; ${wRun.stages.map((s) => s.role).join()})`);
+    ok(wRun.stages.some((s) => s.role === "reviewer" && s.requiredReview) && wRun.stages.some((s) => s.role === "tester" && s.requiredVerification), "direct --write: the review and verification gates are required");
+  } finally {
+    delete SNAPSHOT.lanes["fast-free"];
+  }
+}
+
+// 8) scouts need a plan to feed: a single non-planner stage gets none, two stages do
+{
+  SNAPSHOT.lanes["fast-free"] = { priceClass: "free", toolCall: true, contextTokens: 32768, outputTokens: 4096 };
+  try {
+    const scoutReply = (id) => textReply(JSON.stringify({ stageId: id, status: "pass", summary: "found", evidence: [{ kind: "file", ref: "src/a.js", observation: "here" }], scope: ["src/"], steps: ["one"], acceptance: ["answered"], unverified: [] }));
+    const mk = (stages) => {
+      const doc = makeDoc(stages);
+      doc.task = { kind: "research", writes: false, difficulty: "normal", classified_by: "model", confidence: "high", reason: "r" };
+      const v2 = makeV2({ promptFn: async (a) => { const stage = a.parts[0].text.match(/stage: ([^ ]+)/)?.[1] ?? ""; return stage.includes("-scout") ? scoutReply(stage) : textReply(planResult(stage)); } });
+      return { v2, ...makeManager({ doc, v2, configOverrides: { generation: { lanes: { ...CONFIG.generation.lanes, "fast-free": "fast-free" } } } }) };
+    };
+    const researcher = { id: "s1", purpose: "answer", role: "researcher", recommended_lane: "plan", model_tier: "free" };
+    const single = mk([researcher]);
+    await single.mgr.start(CTX, { op: "start" });
+    ok(single.v2._calls.create.length === 1, `scouts: a single research stage gets none (${single.v2._calls.create.length} children)`);
+    const two = mk([researcher, { ...researcher, id: "s2", depends_on: ["s1"] }]);
+    await two.mgr.start(CTX, { op: "start" });
+    ok(two.v2._calls.create.filter((c) => /-scout\d$/.test(c.title)).length === 4, "scouts: a run of two stages still gets them (2 per research stage)");
+  } finally {
+    delete SNAPSHOT.lanes["fast-free"];
+  }
+}
+
 if (failed) {
   console.error(`\n${failed} run-manager test(s) FAILED`);
   process.exit(1);

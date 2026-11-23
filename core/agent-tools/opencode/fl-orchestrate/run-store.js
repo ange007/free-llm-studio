@@ -21,7 +21,7 @@ const RUN_FIELDS = new Set([
   "stages", "order", "assessment", "premium", "paidDispatches", "childSessions", "recuts", "diagnostics", "startedAt", "updatedAt",
   "qualityRevisions", "costUsd", "costUnknown", "paidCostUnknown", "pausedMs", "pausedSince", "analysis", "activeChildIds", "interrupted", "checkpointFingerprint", "executionConfig", "uncertainDispatch", "workspaceBusy", "imageCount",
   "questions", "answers", "questionRounds", "questionSeq", "answeredCalls",
-  "coordinatorWarning", "taskInfo", "classification", "classificationQuestions", "classificationPartial", "classificationReasks", "roundSeq", "roundOpenedAt", "awaitingClassification", "plainMessage", "writeNote", "assessmentRounds",
+  "coordinatorWarning", "taskInfo", "classification", "classificationQuestions", "classificationPartial", "classificationReasks", "roundSeq", "roundOpenedAt", "awaitingClassification", "plainMessage", "direct", "writeNote", "assessmentRounds",
 ]);
 
 const SECRET_KEYS = new Set(["token", "accesstoken", "access_token", "refreshtoken", "refresh_token", "idtoken", "id_token", "bearer",

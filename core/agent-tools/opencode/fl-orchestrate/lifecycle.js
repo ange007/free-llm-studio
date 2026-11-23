@@ -12,6 +12,35 @@ import { roundMarker } from "./questions.js";
 import { sleep } from "./runner.js";
 
 const DISPOSE_DEADLINE_MS = 5000;
+const RESULT_MAX_CHARS = 6000;
+const RESULT_MAX_FINDINGS = 10;
+const RESULT_MAX_PATHS = 20;
+
+// What the passed stages found, so the coordinator can answer the user's question and not only list stage statuses.
+// Run order first (run.order, then any stage the order misses). Research scouts and the plan critic are side children, never
+// entries of run.stages, so they cannot appear here (their findings already ride in the planner's handoff). The text is cut at
+// RESULT_MAX_CHARS and the cut is marked, so a long answer never floods the coordinator's context.
+export function resultSection(run) {
+  const byId = new Map(run.stages.map((s) => [s.id, s]));
+  const ordered = [...new Set([...(run.order ?? []), ...run.stages.map((s) => s.id)])].map((id) => byId.get(id)).filter(Boolean);
+  const text = [];
+  for (const s of ordered) {
+    const r = s.result;
+    if (s.status !== "passed" || !r || typeof r !== "object" || s.side) continue;
+    text.push(`### ${s.id} [${s.role}]`);
+    if (typeof r.summary === "string" && r.summary) text.push(r.summary);
+    const findings = (Array.isArray(r.findings) ? r.findings : []).filter((f) => f && typeof f.message === "string");
+    for (const f of findings.slice(0, RESULT_MAX_FINDINGS)) text.push(`- [${f.severity ?? "info"}] ${f.message}${typeof f.file === "string" && f.file ? ` (${f.file})` : ""}`);
+    const paths = (Array.isArray(r.changedPaths) ? r.changedPaths : []).filter((p) => typeof p === "string");
+    if (paths.length) text.push(`changed: ${paths.slice(0, RESULT_MAX_PATHS).join(", ")}${paths.length > RESULT_MAX_PATHS ? ` (+${paths.length - RESULT_MAX_PATHS} more)` : ""}`);
+    const unverified = (Array.isArray(r.unverified) ? r.unverified : []).filter((u) => typeof u === "string" && u);
+    if (unverified.length) text.push(`unverified: ${unverified.join("; ")}`);
+  }
+  if (!text.length) return [];
+  const body = text.join("\n");
+  const cut = body.length > RESULT_MAX_CHARS;
+  return ["## Result", cut ? `${body.slice(0, RESULT_MAX_CHARS)}\n[result cut at ${RESULT_MAX_CHARS} characters]` : body];
+}
 
 export const lifecycleMethods = {
   _planCommands(run) { return (this._planVerification(run)?.commands ?? []).map((c) => c.command); },
@@ -152,8 +181,8 @@ export const lifecycleMethods = {
       output: [
         `FL-ORCHESTRATE ${code}: ${message}`,
         "",
-        "Native OpenCode path is unaffected: continue in this session, or use the free agents manually",
-        "(explore / fl-planner / fl-implementer / fl-reviewer) with /fl-run once the integration is enabled.",
+        "Native OpenCode path is unaffected: continue in this session, or use the build or plan agent directly,",
+        "and use /fl-run again once the integration is enabled.",
       ].join("\n"),
       metadata: { code, ...extra },
     };
@@ -221,7 +250,7 @@ export const lifecycleMethods = {
     }
     if (run.writeNote) lines.push(run.writeNote);
     const a = run.assessment ?? {};
-    lines.push(`assessment: ${a.ok ? `ok (${a.mode}${a.cached ? ", cached" : ""}${a.fallbackUsed ? ", fallback_used" : ""})` : `unavailable (${a.code})`}`);
+    lines.push(a.mode === "direct" ? "assessment: skipped (--direct)" : `assessment: ${a.ok ? `ok (${a.mode}${a.cached ? ", cached" : ""}${a.fallbackUsed ? ", fallback_used" : ""})` : `unavailable (${a.code})`}`);
     if (run.stages.length) {
       lines.push("stages:");
       for (const s of run.stages) {
@@ -236,6 +265,8 @@ export const lifecycleMethods = {
         for (const e of s.errors.slice(0, 3)) lines.push(`      ! ${e.slice(0, 300)}`);
       }
     }
+    const result = resultSection(run);
+    if (result.length) lines.push("", ...result);
     lines.push(`paid model sessions: ${run.paidDispatches ?? 0}/${this.limits.maxPaidDispatches} (session limit)`);
     if (run.stages.some((s) => s.usage)) lines.push(`cache total: ${cacheLine(run.stages.reduce((t, s) => addUsage(t, s.usage), null))}`);
     lines.push(`cost: ${run.costUnknown ? `${usd(run.costUsd)} known, some sessions unknown` : usd(run.costUsd ?? 0)}${this.limits.maxRunCostUsd > 0 ? ` (run cap ${usd(this.limits.maxRunCostUsd)}${this.limits.maxDailyCostUsd > 0 ? `, daily cap ${usd(this.limits.maxDailyCostUsd)}` : ""})` : this.limits.maxDailyCostUsd > 0 ? ` (daily cap ${usd(this.limits.maxDailyCostUsd)})` : " (no USD cap)"}`);
@@ -285,7 +316,7 @@ export const lifecycleMethods = {
     }
     if (run.state === "blocked") {
       lines.push("");
-      lines.push("Next: native manual path - use the free agents directly (explore, fl-planner, fl-implementer, fl-reviewer) or re-run /fl-run after the assessment endpoint is available.");
+      lines.push("Next: native manual path - use the build or plan agent directly or re-run /fl-run after the assessment endpoint is available.");
     }
     if (run.state === "cancelled") {
       lines.push("");

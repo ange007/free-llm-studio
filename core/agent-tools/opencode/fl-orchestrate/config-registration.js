@@ -69,7 +69,7 @@ export function registerConfigText(original, pluginPath) {
       : append(text, parsed.root, "plugin", [[pluginPath, DEFAULT_OPTIONS]]);
   }
   // The fl-* agents and commands are NOT written here: the plugin owns them and sets them in the native config on
-  // every start (default-config.js applyManagedConfig).
+  // every start, through the 2.x agent and command registry transforms (default-config.js applyManagedAgentsV2, v2.js).
   document(text);
   return text;
 }

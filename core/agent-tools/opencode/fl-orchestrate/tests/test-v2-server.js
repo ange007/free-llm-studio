@@ -15,8 +15,13 @@ let tool;
 let reads = 0;
 const dispose = () => {};
 let cleanup;
+const extraCleanups = [];
 let modelTransform;
 let rpcHandlers;
+let agentTransform;
+const hooks = {};
+// the agent each fake session runs (its context carries the newest agent-switched message)
+const SESSION_AGENTS = { coord: "fl-coordinator", build: "build", child: "fl-planner" };
 try {
   mkdirSync(join(home, ".config", "opencode"), { recursive: true });
   writeFileSync(join(home, ".config", "opencode", "capability-snapshot.json"), JSON.stringify({
@@ -29,11 +34,20 @@ try {
   }));
   // Match Plugin.Context: the session domain is directly on ctx, and exposes
   // context(), without a nested client or a message.get() API.
+  const setupWith = async (options) => {
+    let transform;
+    const stop = await plugin.setup({ location: { directory: home }, options, model: { list: async () => [], transform: async () => ({ dispose }), reload: async () => {} },
+      rpc: { register: async () => ({ dispose }) }, tool: { transform: async () => ({ dispose }), hook: async () => ({ dispose }) },
+      agent: { transform: async (change) => { transform = change; return { dispose }; } } });
+    extraCleanups.push(stop);
+    return transform;
+  };
   cleanup = await plugin.setup({
     location: { directory: home }, options: { schemaVersion: 1, enabled: true, generation: { providerId: "gateway", lanes: { discovered: "discovered", declared: "declared", kept: "kept", tiny: "tiny", pub: "acct:model" } } },
     model: { list: async () => [], transform: async (change) => { modelTransform = change; return { dispose }; }, reload: async () => {} },
-    session: { context: async () => {
+    session: { context: async ({ sessionID } = {}) => {
       reads++;
+      if (sessionID in SESSION_AGENTS) return [{ id: "sw", type: "agent-switched", agent: SESSION_AGENTS[sessionID] }];
       return [
         { id: "user", type: "user", text: "[FL-ORCHESTRATE v1\nop=run\nargs=Inspect README\n]" },
         { id: "assistant", type: "assistant", content: [] },
@@ -42,8 +56,9 @@ try {
     rpc: { register: async (_definition, handlers) => { rpcHandlers = handlers; return { dispose }; } },
     tool: {
       transform: async (change) => { change({ add: (value) => { tool = value; } }); return { dispose }; },
-      hook: async () => ({ dispose }),
+      hook: async (name, handler) => { hooks[name] = handler; return { dispose }; },
     },
+    agent: { transform: async (change) => { agentTransform = change; return { dispose }; } },
   });
   const created = new Map();
   modelTransform({
@@ -69,9 +84,28 @@ try {
   assert.equal(typeof rpcHandlers.denyEscalation, "function");
   assert.equal((await rpcHandlers.approveEscalation({ runId: "fl-none", stageId: "s1", nonce: "0000000000000000" })).ok, false);
   assert.equal((await rpcHandlers.denyEscalation({ runId: "fl-none", stageId: "s1", nonce: "0000000000000000" })).ok, false);
+  // execute.before: the coordinator may call only fl_orchestrate and question, whatever the config's global permission says
+  const call = (tool, sessionID) => hooks["execute.before"]({ tool, sessionID, input: { command: "ls" } });
+  await assert.rejects(call("bash", "coord"), /fl-coordinator agent may only call fl_orchestrate and question/, "a coordinator session's bash call is refused");
+  await assert.rejects(call("shell", "coord"), /refused/, "the 2.x shell tool too");
+  await assert.rejects(call("read", "coord"), /refused/, "any other tool too");
+  await call("fl_orchestrate", "coord");
+  await call("question", "coord");
+  await call("bash", "build");
+  await call("bash", "child");
+  await call("bash", "unknown-session");
+  await call("read", undefined);
+  // the default agent only when the plugin is usable
+  const defaultsFor = (change) => { const seen = []; const agents = new Map(); change({ get: (id) => agents.get(id), update: (id, fn) => { if (!agents.has(id)) agents.set(id, { id, permissions: [] }); fn(agents.get(id)); }, default: (id) => seen.push(id) }); return seen; };
+  assert.deepEqual(defaultsFor(agentTransform), ["fl-coordinator"], "a valid, enabled config makes the coordinator the default agent");
+  const off = await setupWith({ schemaVersion: 1, enabled: false });
+  assert.deepEqual(defaultsFor(off), [], "enabled: false leaves the default agent alone");
+  const bad = await setupWith({ schemaVersion: 1, mystery: true });
+  assert.deepEqual(defaultsFor(bad), [], "an invalid config leaves the default agent alone");
   console.log("V2 native server context reaches assessment without a nested SDK client");
 } finally {
   await cleanup?.();
+  for (const stop of extraCleanups) await stop?.();
   if (oldLocal === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = oldLocal;
   if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
   if (oldProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = oldProfile;

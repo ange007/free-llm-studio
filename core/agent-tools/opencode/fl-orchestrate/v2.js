@@ -13,7 +13,7 @@ import { discoverTestHints } from "./project-facts.js";
 import { appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MANAGED_COMMANDS, applyManagedAgentsV2, expandCommandTemplate, missingAgentsMessage, missingManagedAgents, registryAgentList, staleAgentsMessage, staleManagedAgents } from "./default-config.js";
+import { MANAGED_COMMANDS, applyManagedAgentsV2, defaultCoordinatorLane, expandCommandTemplate, missingAgentsMessage, missingManagedAgents, registryAgentList, staleAgentsMessage, staleManagedAgents } from "./default-config.js";
 import { authorizedModels, gatewayModels, generationSource, readGatewayAccess, resolveGatewayLanes } from "./gateway-lanes.js";
 
 // Non-fatal debug marker. The desktop runs this plugin on Windows, where a
@@ -30,6 +30,9 @@ function debugMarker(message) {
 }
 
 const id = "fl-orchestrate";
+// The only tools the coordinator agent may use (its prompt says the same; this is the enforcement).
+const COORDINATOR_TOOLS = new Set(["fl_orchestrate", "question"]);
+const SESSION_AGENT_TTL_MS = 5000;
 const argsSchema = {
   type: "object",
   properties: { op: { type: "string", enum: ["start", "resume", "answer"] }, runId: { type: "string" } },
@@ -98,15 +101,23 @@ export default Plugin.define({
         }
       }
     });
-    // The plugin edits the fl-* agents that the transform editor shows. On 2.x the config-defined agents are NOT in that editor
-    // (the config is applied after the plugin transforms, and then overrides the edits), so the editor says nothing about
-    // whether an agent exists. Existence and staleness are judged on the FINAL registry (ctx.agent.list) at run time.
+    // The plugin creates/edits the fl-* agents in its transform. On 2.x the config-defined agents are NOT in that editor yet
+    // (the config is applied after the plugin transforms, field by field over what the plugin set), so the editor says
+    // nothing about the final state. Existence and staleness are judged on the FINAL registry (ctx.agent.list) at run time.
     let missingAgents = null; // null: registry not readable (API absent/failing) -> never refuse
     let staleAgents = [];
     let staleLogged = "";
     let agentRegistration;
     try {
-      agentRegistration = typeof ctx.agent?.transform === "function" ? await ctx.agent.transform((editor) => { applyManagedAgentsV2(editor); }) : undefined;
+      agentRegistration = typeof ctx.agent?.transform === "function" ? await ctx.agent.transform((editor) => {
+        // A coordinator the plugin creates gets a free lane only when the plugin itself registered that lane (a model the
+        // provider does not know would break the chat); otherwise it runs on the host default model and the run warns.
+        const providerId = config?.generation?.providerId;
+        const lane = defaultCoordinatorLane(discoveredSnapshot);
+        const coordinatorModel = providerId && discoveredSnapshot?.lanes && Object.hasOwn(discoveredSnapshot.lanes, lane) ? { id: lane, providerID: providerId } : null;
+        // The coordinator becomes the default agent only when the plugin can work: a valid config that is not disabled.
+        applyManagedAgentsV2(editor, { coordinatorModel, makeDefault: !invalid && config?.enabled !== false });
+      }) : undefined;
     } catch (error) { log(`managed agent registration failed: ${String(error?.message ?? error).slice(0, 160)}`); }
     const refreshRegistry = async () => {
       if (typeof ctx.agent?.list !== "function") { missingAgents = null; return; }
@@ -391,7 +402,28 @@ export default Plugin.define({
       });
     });
 
+    // The guard below runs on every tool call of every session; a long build session makes hundreds of them. The session's
+    // agent is looked up at most once per SESSION_AGENT_TTL_MS (an agent switch inside a chat is seen within that time).
+    const sessionAgents = new Map();
+    const cachedSessionAgent = async (sessionID) => {
+      const hit = sessionAgents.get(sessionID);
+      const now = Date.now();
+      if (hit && now - hit.at < SESSION_AGENT_TTL_MS) return hit.agent;
+      const agent = await sessionAgentOf(ctx.session, sessionID);
+      if (sessionAgents.size >= 500) sessionAgents.clear();
+      sessionAgents.set(sessionID, { agent, at: now });
+      return agent;
+    };
     const before = await ctx.tool.hook("execute.before", async (event) => {
+      // The coordinator only forwards the user's message: OpenCode 2.x appends the config's global `permission` rules after
+      // the plugin's per-agent rules, so a config such as { "bash": "allow" } can re-allow tools for it. Refuse them here.
+      // A session whose agent cannot be told is left alone, and so is every other agent (child stage sessions included).
+      if (!COORDINATOR_TOOLS.has(event.tool) && typeof event.sessionID === "string") {
+        const agent = await cachedSessionAgent(event.sessionID);
+        if (agent === "fl-coordinator") {
+          throw new Error(`The fl-coordinator agent may only call fl_orchestrate and question; the tool "${event.tool}" is refused. Send the task through /fl-run or a plain message, or switch to the build or plan agent to work directly.`);
+        }
+      }
       // 1.x named the shell tool "bash"; 2.x renamed it "shell".
       if ((event.tool === "bash" || event.tool === "shell") && managerPromise) {
         (await managerPromise).enforceManagedTool({ tool: event.tool, sessionID: event.sessionID }, event.input);

@@ -235,6 +235,7 @@ export class RunManager {
       task: envelope.task,
       mode: envelope.write ? "write" : "read",
       plainMessage: envelope.plain === true,
+      direct: envelope.direct === true,
       strategy: null,
       stages: [],
       order: [],
@@ -275,12 +276,13 @@ export class RunManager {
     }
 
     // Exactly one assessment per root brief (spec 7.3, 11 step 2); a classification the user answered adds one more.
-    const assessRes = await this._assess(run);
+    // --direct asks the door nothing: the plan is the one stage the user's flags already name (no questions, no assessment call).
+    const assessRes = run.direct ? null : await this._assess(run);
     if (run._cancelRequested) {
       this.activeRuns--;
       return this._report(run, "cancelled during assessment");
     }
-    const applied = this._applyAssessment(run, assessRes);
+    const applied = run.direct ? this._applyDirect(run) : this._applyAssessment(run, assessRes);
     if (applied.report) {
       this.activeRuns--;
       return applied.report;
@@ -422,9 +424,32 @@ export class RunManager {
       }
     }
 
-    run.strategy = docCheck.strategy;
     // L1/L2 inputs (00-architecture 4): only the two numbers the level depends on are kept.
     run.analysis = { risk: assessRes.doc.analysis.risk, complexity: assessRes.doc.analysis.complexity, scope: assessRes.doc.analysis.scope };
+    return this._buildPlan(run, docCheck, docQuestions);
+  }
+
+  // /fl-run --direct: no assessment, no classification questions, no planner and no research scouts - exactly one stage, a
+  // researcher in read mode and an implementer with --write. The lane comes from the normal route selection for that role (the
+  // recommended_lane is only the fallback there) and the band and consent rules are unchanged. The write safety gates are not
+  // skipped: _buildPlan -> _completeWritePlan adds the tester and the reviewer after an implementer like for any plan.
+  _applyDirect(run) {
+    const write = run.mode === "write";
+    const id = write ? "fl-direct-implementer" : "fl-direct-researcher";
+    const stage = {
+      id, role: write ? "implementer" : "researcher", depends_on: [], recommended_lane: write ? "code" : "plan", model_tier: "free",
+      required_capabilities: [], escalation_conditions: [],
+      purpose: write ? "Do the user's task directly: make the requested change" : "Answer the user's question or do the user's read-only task directly",
+      validation: write ? "the requested change is made and says what it changed" : "the answer is grounded in files that were read",
+    };
+    run.assessment = { mode: "direct", ok: true, cached: false, fallbackUsed: false, diagnostics: {} };
+    run.writeNote = `direct run (--direct): no assessment and no plan, one ${stage.role} stage${write ? " with the tester and reviewer gates" : ""}`;
+    return this._buildPlan(run, { ok: true, stages: [stage], order: [id], strategy: "direct (forced, no assessment)", blocked: false }, []);
+  }
+
+  // From a validated plan document to run.stages and admission: shared by the assessment path and --direct.
+  _buildPlan(run, docCheck, docQuestions) {
+    run.strategy = docCheck.strategy;
     const plan = this._completeWritePlan(run, docCheck);
     run.order = plan.order;
     run.stages = plan.stages.map((s) => ({
