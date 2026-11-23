@@ -79,6 +79,17 @@ assert.match(MANAGED_AGENTS["fl-coordinator"].prompt, /never pass an approval, c
   assert.ok(rules.some((r) => r.action === "edit" && r.effect === "deny") && rules.some((r) => r.action === "fl_orchestrate" && r.effect === "deny"));
 }
 
+// --- the coordinator is an allow-list: every tool denied, then fl_orchestrate and question allowed (last matching rule wins) ---
+{
+  const rules = v2AgentFields(MANAGED_AGENTS["fl-coordinator"]).permissions;
+  const effective = (tool) => rules.filter((r) => r.action === tool || r.action === "*").at(-1)?.effect;
+  assert.equal(rules.findIndex((r) => r.action === "*" && r.effect === "deny"), 0, "the wildcard deny comes first");
+  for (const tool of ["glob", "grep", "list", "webfetch", "read", "shell"]) assert.equal(effective(tool), "deny", `coordinator: ${tool} denied`);
+  for (const tool of ["fl_orchestrate", "question"]) assert.equal(effective(tool), "allow", `coordinator: ${tool} allowed`);
+  const planner = v2AgentFields(MANAGED_AGENTS["fl-planner"]).permissions;
+  assert.ok(!planner.some((r) => r.action === "*"), "a stage agent is not an allow-list");
+}
+
 // --- plain-message parsing ---
 {
   assert.deepEqual(parsePlainMessage("fix it"), { op: "run", args: "fix it", task: "fix it", write: false, dry: false, direct: false, plain: true });

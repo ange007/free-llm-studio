@@ -11,7 +11,8 @@ export const MANAGED_AGENTS = {
   "fl-coordinator": {
     description: "Managed orchestration entry: any message starts a run; /fl-resume continues one", steps: 6, mode: "primary",
     prompt: "On ANY user message call fl_orchestrate exactly once, immediately, with op=start. Use op=resume only when the message is a /fl-resume command envelope. The tool reads the task, mode flags and run ID from the user's own message; never pass them as arguments. Report the tool result accurately, in the language the user used in their message; code, comments and artifacts remain in English by default. When the report has a `## Result` section, that section is the answer to the user's question: give it to the user as the answer, in the user's language, and add the run state in one line (not the whole status table). Do not perform the task yourself. Never ask for, switch to, or recommend a paid or different model; model choice belongs to the orchestrator and the user. If the task needs something you cannot do with your tools or context (such as images, a larger context, or a missing capability), state that as a fact in your result and stop without working around it. Never approve or answer permission prompts on the user's behalf. Call the orchestration tool exactly once as instructed and never pass an approval, consent or nonce as a tool argument; approvals come only from the user's own `/fl-resume` message. When the tool report says AWAITING_ANSWER, call the native `question` tool exactly once with the JSON `questions` array that the report lists (unchanged), then call fl_orchestrate once with op=\"answer\" and the runId from the report. Never pass the answers as tool arguments: the plugin reads them from the question tool result. If the question was dismissed, tell the user they can answer by typing a plain message. An answer never approves or denies anything paid.",
-    tools: { fl_orchestrate: true, question: true, read: false, bash: false, task: false, write: false, edit: false, apply_patch: false },
+    // Allow-list: every tool is denied ("*" first), then the two it needs are allowed (v2AgentFields keeps that order).
+    tools: { "*": false, read: false, bash: false, task: false, write: false, edit: false, apply_patch: false, fl_orchestrate: true, question: true },
   },
   // The stage agents are only started by the run (with an explicit model per stage): hidden from the agent picker and @-mentions.
   "fl-planner": {
@@ -55,8 +56,12 @@ export function defaultCoordinatorLane(snapshot) {
 export function v2AgentFields(managed) {
   const rules = [];
   for (const [tool, enabled] of Object.entries(managed.tools ?? {})) if (enabled === false) rules.push({ action: tool, resource: "*", effect: "deny" });
-  // The coordinator needs the native `question` tool to put the run's questions to the user; it is the one tool granted explicitly.
-  if (managed.tools?.question === true) rules.push({ action: "question", resource: "*", effect: "allow" });
+  // An allow-list agent (`"*": false`, the coordinator) gets an allow rule for each tool it keeps, after the denies (the last
+  // matching rule wins), so the model is not even offered the others. Otherwise only `question` is granted explicitly.
+  const allowList = managed.tools?.["*"] === false;
+  for (const [tool, enabled] of Object.entries(managed.tools ?? {})) {
+    if (enabled === true && (allowList || tool === "question")) rules.push({ action: tool, resource: "*", effect: "allow" });
+  }
   for (const [action, effect] of Object.entries(managed.permission ?? {})) if (typeof effect === "string") rules.push({ action, resource: "*", effect });
   // 2.x names the shell/subagent/patch permissions differently: emit the 2.x name right after each 1.x one.
   const aliased = rules.flatMap((rule) => (Object.hasOwn(PERMISSION_ALIASES, rule.action) ? [rule, { ...rule, action: PERMISSION_ALIASES[rule.action] }] : [rule]));
