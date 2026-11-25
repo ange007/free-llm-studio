@@ -405,7 +405,11 @@ def gc_idle_packs(dry_run=False, now=None):
         print("rig-apphost-gc: docker cannot list images or containers; no pack is evicted", file=sys.stderr)
         return False
     stacks, named = stack_dirs(), stack_refs()
-    evict, kept = packdemand.plan_evictions(packs, packdemand.read_needed(), now, used_refs(rows, box), named, packdemand.warming_now(packs, now))
+    live = packdemand.live_room_packs(packs, now)
+    if live is None:
+        print("rig-apphost-gc: packs on demand: the room roster (.live-rooms) is missing or stale: nothing is evicted")
+        return False
+    evict, kept = packdemand.plan_evictions(packs, packdemand.read_needed(), now, used_refs(rows, box), named, packdemand.warming_now(packs, now), live)
     if "*" in kept:
         print("rig-apphost-gc: packs on demand: %s" % kept["*"])
         return False
@@ -427,6 +431,12 @@ def gc_idle_packs(dry_run=False, now=None):
         for name in packdemand.cache_volumes(names, unused):
             print("rig-apphost-gc: %s volume %s (its pack is not needed now)" % ("would remove" if dry_run else "removed", name))
             failed = (not dry_run and run(["docker", "volume", "rm", name]) != 0) or failed
+        if not dry_run:                                     # the volumes are gone: a stamp that says `deps` ran must go with them
+            import packrun
+            for name in names:
+                dropped = packrun.drop_stamps(name)
+                if dropped:
+                    print("rig-apphost-gc: dropped %d deps stamp(s) of the toolchain pack %s" % (dropped, name))
     finally:
         for lock in locks:
             lock.close()

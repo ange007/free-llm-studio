@@ -303,6 +303,10 @@ def run(force_dry):
     say_line("mode: %s (%s)" % (chosen, why_mode))
     if chosen == "off":
         say_line("refusing: the switch is off. Nothing else was read.")
+        try:
+            _warmup.publish_idle(state)                 # the app host's eviction reads `.needed`: it must not age while the switch is off
+        except Exception as error:                      # noqa: BLE001 - a file that cannot be written stops nothing here
+            say_line("on demand: .needed not refreshed - %s: %s" % (type(error).__name__, str(error)[:160]))
         write_state(state)                          # remember last_mode="off" for the next off->on check
         return 0
     try:

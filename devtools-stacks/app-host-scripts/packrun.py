@@ -135,6 +135,19 @@ def fresh(root, pack, name, overlay_key=""):
     return True
 
 
+def drop_stamps(pack_name):
+    """Delete every `after` stamp of the pack (`stamps/*/<pack>-*`, a room tree's overlay-key stamps among them): its cache volumes are gone
+    (eviction), so a stamp that says `deps` ran would let the next run skip them. Returns how many went."""
+    gone = 0
+    for path in glob.glob(os.path.join(glob.escape(STATE), "stamps", "*", "%s-*" % glob.escape(pack_name))):
+        try:
+            os.remove(path)
+            gone += 1
+        except OSError:
+            pass
+    return gone
+
+
 def mark(root, pack, name, overlay_key=""):
     path = stamp_path(root, pack, name, overlay_key)
     os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -53,7 +53,10 @@ READY, WARMING, FAILED, MISSING, UNKNOWN = "ready", "warming", "failed", "missin
 WARM_UNIT = "rigpack-warm"
 WARM_LIMIT_S = 3600                 # a warm job (its unit's RuntimeMaxSec) and a `queued`/`building` record older than this is dead
 WARM_RETRY_S = 1800                 # a failed warm-up is not queued again sooner: a refused disk floor is not asked every pass
+WARM_RETRY_MAX_S = 6 * 3600         # a build that keeps failing waits twice as long each time (the record's `fails`), up to this
+JOB_START_GRACE_S = 120             # a queued record younger than this is not yet "no job": systemd-run has just been asked
 DEFAULT_TYPICAL_S = 600             # what "typical" says for a pack never measured here
+ROSTER_MAX_AGE_S = 3 * 3600         # the room roster's gate (sk-worktree ROSTER_MAX_AGE): an older one names no live room
 NEEDED_FRESH_S = 6 * 3600           # a `.needed` file older than this evicts nothing (the roster's gate: sk-worktree ROSTER_MAX_AGE)
 DEFAULT_CRIT_FREE_GB = 5            # rig-apphost-gc's DISK_GC_CRIT_FREE_GB: a built-in pack's build may not take the disk under it
 
@@ -127,17 +130,45 @@ def typical_s(record):
     return int(record.get("took_s") or DEFAULT_TYPICAL_S)
 
 
+def retry_s(record):
+    """How long a failed warm-up is not queued again: WARM_RETRY_S, doubled for each failed build in a row (`fails`), up to WARM_RETRY_MAX_S."""
+    fails = max(1, int(record.get("fails") or 1))
+    return min(WARM_RETRY_MAX_S, WARM_RETRY_S * (2 ** min(fails - 1, 8)))
+
+
+def _unit_state():
+    """systemd's ActiveState of the warm job's unit ("inactive" when it does not exist), or None when systemd cannot be asked."""
+    try:
+        done = subprocess.run(["systemctl", "show", "-p", "ActiveState", "--value", WARM_UNIT], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def job_running():
+    return _unit_state() in ("active", "activating", "deactivating", "reloading")
+
+
+def job_alive():
+    """False only when the warm job's unit is known to be gone; True when it runs or when systemd cannot be asked (then a record is trusted
+    for WARM_LIMIT_S, as before)."""
+    state = _unit_state()
+    return state is None or state in ("active", "activating", "deactivating", "reloading")
+
+
 def pack_state(pack, now=None, ready=None):
-    """{"state", "started", "typical_s", "why"}: ready; warming (queued or building, not older than WARM_LIMIT_S); failed (its last warm-up
-    failed less than WARM_RETRY_S ago, or was refused for space); missing (nothing is preparing it)."""
+    """{"state", "started", "typical_s", "why"}: ready; warming (queued or building, not older than WARM_LIMIT_S, and a job is there to do it);
+    failed (its last warm-up failed less than retry_s() ago, or was refused for space); missing (nothing is preparing it - which is also a
+    queued record whose job is gone: it is queued again at once, not after WARM_LIMIT_S)."""
     now = time.time() if now is None else now
     record = warm_record(pack["name"])
     out = {"state": MISSING, "started": int(record.get("started") or 0), "typical_s": typical_s(record), "why": str(record.get("why") or "")}
     if (image_ready(pack) if ready is None else ready):
         out["state"] = READY
-    elif record.get("state") in ("queued", "building") and now - float(record.get("started") or 0) < WARM_LIMIT_S:
+    elif record.get("state") in ("queued", "building") and now - float(record.get("started") or 0) < WARM_LIMIT_S and (
+            now - float(record.get("started") or 0) < JOB_START_GRACE_S or job_alive()):
         out["state"] = WARMING
-    elif record.get("state") == FAILED and now - float(record.get("finished") or 0) < WARM_RETRY_S:
+    elif record.get("state") == FAILED and now - float(record.get("finished") or 0) < retry_s(record):
         out["state"] = FAILED
     return out
 
@@ -164,9 +195,13 @@ def space_refusal(pack, free_gb=None):
 
 def _spawn():
     """The warm job, detached from the caller (sk-run's ssh call returns at once): one transient unit, so one job at a time. A unit already
-    running answers an error here, which is right: that job reads the queue again before it ends and takes the new pack."""
-    subprocess.run(["systemd-run", "--no-block", "--collect", "--unit", WARM_UNIT, "--property", "RuntimeMaxSec=%d" % WARM_LIMIT_S,
-                    "/usr/bin/python3", os.path.join(HERE, "rigpacks.py"), "warm-job"], capture_output=True, timeout=60)
+    running answers an error here, which is right: that job reads the queue again before it ends and takes the new pack. Any other refusal
+    raises (the queued records then end `failed` with the reason)."""
+    done = subprocess.run(["systemd-run", "--no-block", "--collect", "--unit", WARM_UNIT, "--property", "RuntimeMaxSec=%d" % WARM_LIMIT_S,
+                           "/usr/bin/python3", os.path.join(HERE, "rigpacks.py"), "warm-job"], capture_output=True, text=True, timeout=60)
+    if done.returncode != 0 and not job_running():
+        raise RuntimeError("systemd-run exited %d: %s" % (done.returncode, " ".join((done.stderr or done.stdout or "").split())[:120]))
+
 
 
 def queue_warm(packs, now=None, spawn=None, free_gb=None):
@@ -184,7 +219,7 @@ def queue_warm(packs, now=None, spawn=None, free_gb=None):
     if queued:
         try:
             (spawn or _spawn)()
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             for name in queued:
                 write_warm(name, state=FAILED, finished=now, why="the warm-up did not start: %s" % str(error)[:160])
     return queued
@@ -236,22 +271,25 @@ def cold_answer(name, now=None, spawn=None):
 # ---- the warm job ------------------------------------------------------------------------------------------------------------------
 
 def build_one(pack):
-    """(ok, why) of one warm-up, under the host's exclusive heavy lock (a build is the heaviest thing here; sk-run's heavy_guard -x): validate a
-    declarative pack with no passing record (it builds and runs the fixtures), else ensure."""
+    """(ok, why) of one warm-up. The image build runs under the host's exclusive heavy lock (a build is the heaviest thing here; sk-run's
+    heavy_guard -x), released before the fixtures run: validation runs each suite through its own heavy_acquire (packrun._one), on a new fd of
+    the same lock file, which would wait for this job's own hold. A declarative pack with no passing record is then validated (the image is
+    here, so that is its fixtures), any other is only ensured."""
     import packrun
     import slotenv
     why = space_refusal(pack)
     if why:
         return False, why
-    ticket = slotenv.heavy_acquire("rigpack-warm:%s" % pack["name"], mode="x")
     try:
+        ticket = slotenv.heavy_acquire("rigpack-warm:%s" % pack["name"], mode="x")
+        try:
+            rigpacks.ensure(pack["name"])
+        finally:
+            slotenv.heavy_release(ticket)
         if not pack["runner"] and packrun.validated(pack) is None:
             return packrun.validate(pack["name"], notify_fail=True, gc=False)
-        rigpacks.ensure(pack["name"])
-    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:        # a TimeoutError of the heavy queue is an OSError
         return False, str(error)[:300]
-    finally:
-        slotenv.heavy_release(ticket)
     return True, ""
 
 
@@ -282,12 +320,15 @@ def warm_job(now_fn=time.time, build=None, packs=None):
         started = int(now_fn())
         write_warm(name, state="building", started=started, why="")
         print("rigpacks: warming %s (%s)" % (name, packspec.tag(packs[name])), flush=True)
-        ok, why = build(packs[name])
+        try:
+            ok, why = build(packs[name])
+        except Exception as error:  # noqa: BLE001 - whatever stops one build: the record ends `failed`, never stuck at `building`
+            ok, why = False, "%s: %s" % (type(error).__name__, str(error)[:200])
         took = int(now_fn()) - started
         if ok:
-            write_warm(name, state=READY, finished=int(now_fn()), took_s=max(1, took), why="", tag=packspec.tag(packs[name]))
+            write_warm(name, state=READY, finished=int(now_fn()), took_s=max(1, took), why="", tag=packspec.tag(packs[name]), fails=0)
         else:
-            write_warm(name, state=FAILED, finished=int(now_fn()), why=why)
+            write_warm(name, state=FAILED, finished=int(now_fn()), why=why, fails=int(warm_record(name).get("fails") or 0) + 1)
         print("rigpacks: %s %s in %d s%s" % (name, "ready" if ok else "FAILED", took, "" if ok else ": " + why), flush=True)
         done.add(name)
     return 0
@@ -305,9 +346,50 @@ def _named(ref, named):
     return ref in named or (ref.endswith(":latest") and repo in named)
 
 
-def plan_evictions(packs, needed, now, used_refs, named_refs, warming=()):
+def roster_path():
+    """The room roster sk-worktree-rooms publishes beside `.needed`: `asof=<epoch>`, then one conversation id a line."""
+    return os.environ.get("SK_ROSTER") or os.path.join(os.path.dirname(needed_path()), ".live-rooms")
+
+
+def live_room_packs(packs, now, roster=None, trees=None):
+    """{pack: "a live room's project (<project>) needs it"} for every pack the projects of the live rooms resolve to (their trees are
+    `<trees>/<conversation id>/<project>`), or None when the roster is missing or older than ROSTER_MAX_AGE_S: a writer that stopped says nothing
+    of which rooms exist, so the caller evicts nothing then."""
+    roster = roster or roster_path()
+    trees = trees or os.path.dirname(roster)
+    try:
+        with open(roster, encoding="utf-8") as handle:
+            lines = [w.strip() for w in handle.read(2000000).splitlines()]
+    except OSError:
+        return None
+    asof = next((int(w[5:]) for w in lines if w.startswith("asof=") and w[5:].isdigit()), 0)
+    if not asof or now - asof > ROSTER_MAX_AGE_S:
+        return None
+    out = {}
+    for room in sorted({w for w in lines if w and not w.startswith("asof=") and "/" not in w and not w.startswith(".")}):
+        try:
+            projects = sorted(os.listdir(os.path.join(trees, room)))
+        except OSError:
+            continue
+        for project in projects:
+            tree = os.path.join(trees, room, project)
+            if project.startswith(".") or not os.path.isdir(tree):
+                continue
+            try:
+                resolved, _refused = packspec.resolve_project(tree, packs=packs)
+            except Exception:  # noqa: BLE001 - a tree that cannot be read keeps nothing: its pack is judged by `.needed` alone
+                continue
+            for name, _folder in resolved:
+                out.setdefault(name, "a live room's project (%s) needs it" % project)
+    return out
+
+
+def plan_evictions(packs, needed, now, used_refs, named_refs, warming=(), live=None):
     """([(pack, why)] to evict, {pack: why kept}). Pure. `needed`: read_needed(); `used_refs`: every image name a container (running or
-    stopped) uses or was created from; `named_refs`: what the stack files name; `warming`: packs being prepared."""
+    stopped) uses or was created from; `named_refs`: what the stack files name; `warming`: packs being prepared; `live`: {pack: why} of the
+    packs the projects of the live rooms need (live_room_packs) - kept whatever `.needed` says (a stale or off-pass `.needed` must not take a
+    working room's toolchain)."""
+    live = live or {}
     asof = float(needed.get("asof") or 0)
     if not asof or now - asof > NEEDED_FRESH_S:
         return [], {"*": "the rig's .needed is %s: nothing is evicted" % ("missing" if not asof else "%.1f h old" % ((now - asof) / 3600.0))}
@@ -324,6 +406,8 @@ def plan_evictions(packs, needed, now, used_refs, named_refs, warming=()):
             kept[name] = "a container uses it (%s)" % ", ".join(sorted(refs & set(used_refs)))
         elif any(_named(r, named_refs) for r in refs):
             kept[name] = "a stack file names it"
+        elif name in live:
+            kept[name] = live[name]
         elif name in warming:
             kept[name] = "it is being prepared"
         elif now - listed[name]["last"] < grace:

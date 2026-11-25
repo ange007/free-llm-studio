@@ -435,9 +435,13 @@ def _version_tuple(text):
     return tuple(int(p) for p in re.findall(r"\d+", text)[:3])
 
 
+def _padded(numbers):
+    return numbers + (0,) * (3 - len(numbers))
+
+
 def allows(constraint, version):
     """True when a pub/semver-style constraint (`>=3.27.0`, `>=3.6.0 <4.0.0`, `^3.5.0`, `3.44.6`, `any`) admits `version`."""
-    want = _version_tuple(version)
+    want = _padded(_version_tuple(version))
     for op, num in re.findall(r"(\^|~=|!=|>=|<=|>|<|=)?\s*(\d+(?:\.\d+){0,2})", constraint or ""):
         have = _version_tuple(num)
         if op == "^":
@@ -447,7 +451,8 @@ def allows(constraint, version):
         elif op == "~=":                                  # PEP 440 compatible release: ~=3.11 is >=3.11, ==3.*
             ok = want >= have and want[:max(1, len(have) - 1)] == have[:max(1, len(have) - 1)]
         else:
-            ok = {">=": want >= have, "<=": want <= have, ">": want > have, "<": want < have}.get(op, want[:len(have)] == have)
+            full = _padded(have)                          # 3.13.0 is 3.13: tuples of one length compare, `>=3.13.0` admits 3.13
+            ok = {">=": want >= full, "<=": want <= full, ">": want > full, "<": want < full}.get(op, want[:len(have)] == have)
         if not ok:
             return False
     return True

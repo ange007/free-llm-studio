@@ -43,6 +43,8 @@ def _host(monkeypatch, tmp_path):
     monkeypatch.setenv("SK_IMAGE_LOCKDIR", str(tmp_path))
     monkeypatch.setenv("RIG_NEEDED_FILE", str(tmp_path / "trees" / ".needed"))
     os.makedirs(str(tmp_path / "trees"))
+    monkeypatch.setenv("RIG_PACKS_STATE", str(tmp_path / "state"))
+    monkeypatch.setattr(packdemand, "job_alive", lambda: True)          # no systemd here: a queued record's job is taken to be there
 
 
 def _packs():
@@ -290,7 +292,8 @@ def test_an_application_a_dry_run_or_a_silent_app_host_holds_nothing(monkeypatch
     os.remove(warmup.needed_file())
     ask, asked, _told = _wire(monkeypatch, ["toolchain flutter344 state=warming started=%d typical_s=540 why=-" % NOW])
     warmup.report_pass([("kontrl-mobile", "t2")], state, False, ask=ask, now=NOW, known=KNOWN)
-    assert asked == [] and not os.path.exists(warmup.needed_file()), "a dry run publishes nothing and starts no build"
+    assert asked == [], "a dry run starts no build"
+    assert packdemand.read_needed(warmup.needed_file())["toolchain"]["flutter344"]["by"] == "kontrl-mobile/t2", "but it publishes what is needed"
     assert warmup.warm_hold("kontrl-mobile", "t2", state, False, now=NOW) == ""
     warmup.report_pass([("kontrl-mobile", "t2")], state, True, ask=lambda command: (False, "ssh: connect timed out"), now=NOW, known=KNOWN)
     assert warmup.warm_hold("kontrl-mobile", "t2", state, True, now=NOW) == ""
@@ -300,3 +303,164 @@ def test_the_settings_are_registered_with_safe_defaults():
     import rigcore.common.settings as settings
     assert settings.BY_KEY["packs.idle_evict_days"].default == 3 and settings.BY_KEY["packs.warm_timeout_min"].default == 45
     assert settings.get("packs.pinned") == "node22, php83" and warmup.pinned_packs() == ["node22", "php83"]
+
+
+# ---- review fixes (integration branch, 2026-11-25) ------------------------------------------------------------------------------------
+
+def test_the_warm_job_does_not_hold_the_heavy_lock_while_validate_runs_its_suites(monkeypatch):
+    """validate() takes the heavy lock per suite on a new fd of the same file: held here too it would wait out its own queue timeout."""
+    import types
+    import packrun
+    held = []
+    stub = types.ModuleType("slotenv")
+    stub.heavy_acquire = lambda label, mode="s", **k: held.append(label) or label
+    stub.heavy_release = lambda ticket: held.remove(ticket)
+    monkeypatch.setitem(sys.modules, "slotenv", stub)
+    monkeypatch.setattr(packdemand, "space_refusal", lambda pack, free_gb=None: "")
+    built = []
+    monkeypatch.setattr(rigpacks, "ensure", lambda name, log=None: built.append((name, list(held))) or "img")
+    monkeypatch.setattr(packrun, "validated", lambda pack: None)
+    seen = []
+    monkeypatch.setattr(packrun, "validate", lambda name, notify_fail=True, gc=True: seen.append(list(held)) or (True, ""))
+    assert packdemand.build_one(_packs()["go127"]) == (True, "")
+    assert built == [("go127", ["rigpack-warm:go127"])], "the build itself runs under the exclusive lock"
+    assert seen == [[]] and held == [], "validate runs with the lock released"
+
+
+def test_a_heavy_lock_timeout_ends_the_record_failed_not_stuck_building(monkeypatch):
+    import types
+    stub = types.ModuleType("slotenv")
+
+    def busy(label, mode="s", **k):
+        raise TimeoutError("busy, waiting for a heavy-job slot (1 in use) - timeout after 900s")
+    stub.heavy_acquire, stub.heavy_release = busy, lambda ticket: None
+    monkeypatch.setitem(sys.modules, "slotenv", stub)
+    monkeypatch.setattr(packdemand, "space_refusal", lambda pack, free_gb=None: "")
+    ok, why = packdemand.build_one(_packs()["go127"])
+    assert not ok and "busy, waiting for a heavy-job slot" in why
+    monkeypatch.setattr(rigpacks, "has_image", lambda ref: False)
+    packdemand.queue_warm([_packs()["go127"]], NOW, spawn=lambda: None, free_gb=ROOMY)
+
+    def explode(pack):
+        raise ValueError("boom")
+    assert packdemand.warm_job(now_fn=lambda: NOW + 5, build=explode) == 0
+    record = packdemand.warm_record("go127")
+    assert record["state"] == "failed" and "boom" in record["why"]
+
+
+def test_evicting_a_pack_drops_its_deps_stamps_so_the_next_run_runs_deps_again(tmp_path, monkeypatch):
+    import packrun
+    monkeypatch.setattr(packrun, "STATE", str(tmp_path / "state"))
+    stamps = tmp_path / "state" / "stamps"
+    for key, name in (("aaaa", "go127-deps"), ("bbbb", "go127-unit"), ("bbbb", "go1-deps"), ("cccc", "node22-deps")):
+        (stamps / key).mkdir(parents=True, exist_ok=True)
+        (stamps / key / name).write_text("sha\n")
+    assert packrun.drop_stamps("go127") == 2
+    assert sorted(p.name for p in stamps.glob("*/*")) == ["go1-deps", "node22-deps"], "only that pack's stamps, never a pack whose name is a prefix"
+    gc = open(os.path.join(APP_HOST, "rig-apphost-gc"), encoding="utf-8").read()
+    assert "packrun.drop_stamps(name)" in gc and gc.index('"volume", "rm"') < gc.index("packrun.drop_stamps(name)")
+
+
+def _roster(tmp_path, asof, rooms):
+    path = tmp_path / "trees" / ".live-rooms"
+    path.write_text("asof=%d\n" % asof + "".join(r + "\n" for r in rooms))
+    return str(path)
+
+
+def test_the_gc_keeps_the_packs_of_a_live_rooms_project_whatever_needed_says(tmp_path):
+    packs = _packs()
+    tree = tmp_path / "trees" / "room-1" / "tool"
+    (tree / ".freellm").mkdir(parents=True)
+    (tree / ".freellm" / "toolchain").write_text("go127\n")
+    (tmp_path / "trees" / "room-gone" / "other" / ".freellm").mkdir(parents=True)
+    (tmp_path / "trees" / "room-gone" / "other" / ".freellm" / "toolchain").write_text("flutter344\n")
+    roster = _roster(tmp_path, NOW - 60, ["room-1"])
+    live = packdemand.live_room_packs(packs, NOW, roster=roster)
+    assert list(live) == ["go127"] and "tool" in live["go127"]
+    stale = _needed({"go127": 0, "flutter344": 0})                       # both idle for ever by `.needed`
+    evict, kept = packdemand.plan_evictions(packs, stale, NOW, set(), set(), live=live)
+    assert "go127" not in dict(evict) and "live room" in kept["go127"] and "flutter344" in dict(evict)
+    assert packdemand.live_room_packs(packs, NOW + 4 * 3600, roster=roster) is None, "a stale roster names no room"
+    assert packdemand.live_room_packs(packs, NOW, roster=str(tmp_path / "absent")) is None
+
+
+def test_the_off_pass_publishes_needed_so_it_does_not_age(monkeypatch):
+    state = {}
+    warmup.publish_idle(state, now=NOW, known=KNOWN)
+    got = packdemand.read_needed(warmup.needed_file())
+    assert got["asof"] == NOW and set(got["toolchain"]) == set(KNOWN)
+    text = open(os.path.join(REPO, "devtools-stacks", "host-scripts", "rig-autodispatch"), encoding="utf-8").read()
+    assert text.index("the switch is off. Nothing else was read.") < text.index("_warmup.publish_idle(state)") < text.index("write_state(state)", text.index("_warmup.publish_idle(state)"))
+
+
+def test_a_silent_app_host_keeps_the_holds_and_their_start_times(monkeypatch):
+    state = {}
+    ask, _asked, _told = _wire(monkeypatch, ["toolchain flutter344 state=warming started=%d typical_s=540 why=-" % NOW])
+    warmup.report_pass([("kontrl-mobile", "t2")], state, True, ask=ask, now=NOW, known=KNOWN)
+    warmup.warm_hold("kontrl-mobile", "t2", state, True, now=NOW)
+    assert state[warmup.WAIT_KEY] == {"toolchain/flutter344": NOW}
+    warmup.report_pass([("kontrl-mobile", "t2")], state, True, ask=lambda command: (False, "ssh: timed out"), now=NOW + 600, known=KNOWN)
+    assert state[warmup.WAIT_KEY] == {"toolchain/flutter344": NOW}, "no answer: the clock is not reset"
+    ask, _asked, _told = _wire(monkeypatch, ["toolchain flutter344 state=ready started=%d typical_s=540 why=-" % NOW])
+    warmup.report_pass([("kontrl-mobile", "t2")], state, True, ask=ask, now=NOW + 700, known=KNOWN)
+    assert state[warmup.WAIT_KEY] == {}, "an answer that says ready ends the wait"
+
+
+def test_a_failed_systemd_run_records_failed_with_the_reason_but_a_running_unit_is_fine(monkeypatch):
+    monkeypatch.setattr(rigpacks, "has_image", lambda ref: False)
+    done = type("Done", (), {"returncode": 1, "stdout": "", "stderr": "Failed to start transient unit"})
+
+    def run_with(unit_state):
+        shown = type("Shown", (), {"returncode": 0, "stdout": unit_state + "\n"})
+        return lambda argv, **k: done if argv[0] == "systemd-run" else shown
+    monkeypatch.setattr(packdemand.subprocess, "run", run_with("inactive"))
+    packdemand.queue_warm([_packs()["go127"]], NOW, free_gb=ROOMY)
+    record = packdemand.warm_record("go127")
+    assert record["state"] == "failed" and "systemd-run exited 1" in record["why"] and "Failed to start" in record["why"]
+    monkeypatch.setattr(packdemand.subprocess, "run", run_with("active"))
+    packdemand.queue_warm([_packs()["go127"]], NOW + 10, free_gb=ROOMY)
+    assert packdemand.warm_record("go127")["state"] == "queued", "the job already running takes the new pack"
+
+
+def test_a_queued_record_whose_job_is_gone_is_missing_again_at_once(monkeypatch):
+    monkeypatch.setattr(rigpacks, "has_image", lambda ref: False)
+    pack = _packs()["go127"]
+    packdemand.write_warm("go127", state="queued", started=NOW, why="")
+    monkeypatch.setattr(packdemand, "job_alive", lambda: False)
+    assert packdemand.pack_state(pack, NOW + 30)["state"] == "warming", "just asked: systemd may not show the unit yet"
+    assert packdemand.pack_state(pack, NOW + packdemand.JOB_START_GRACE_S + 1)["state"] == "missing", "not after WARM_LIMIT_S"
+    monkeypatch.setattr(packdemand, "job_alive", lambda: True)
+    assert packdemand.pack_state(pack, NOW + 600)["state"] == "warming"
+
+
+def test_a_failing_build_is_retried_with_a_doubling_wait_up_to_six_hours_and_a_success_resets_it(monkeypatch):
+    built = set()
+    monkeypatch.setattr(rigpacks, "has_image", lambda ref: ref in built)
+    pack = _packs()["go127"]
+    waits = []
+    for _n in range(6):
+        packdemand.write_warm("go127", state="queued", started=NOW, why="")
+        packdemand.warm_job(now_fn=lambda: NOW, build=lambda p: (False, "apt"))
+        waits.append(packdemand.retry_s(packdemand.warm_record("go127")))
+    assert waits == [1800, 3600, 7200, 14400, 21600, 21600]
+    record = packdemand.warm_record("go127")
+    assert packdemand.pack_state(pack, record["finished"] + 21599)["state"] == "failed"
+    assert packdemand.pack_state(pack, record["finished"] + 21601)["state"] == "missing"
+
+    def good(p):
+        built.add(rigpacks.tag("go127"))
+        return True, ""
+    packdemand.write_warm("go127", state="queued", started=NOW, why="")
+    packdemand.warm_job(now_fn=lambda: NOW, build=good)
+    assert packdemand.warm_record("go127")["fails"] == 0
+    built.clear()
+    packdemand.write_warm("go127", state="queued", started=NOW, why="")
+    packdemand.warm_job(now_fn=lambda: NOW, build=lambda p: (False, "apt"))
+    assert packdemand.retry_s(packdemand.warm_record("go127")) == 1800
+
+
+def test_a_constraint_with_a_patch_part_admits_the_release_line_it_names():
+    allows = rigpacks.packspec.allows
+    assert allows(">=3.13.0", "3.13") and allows(">=3.13.0", "3.13.2") and not allows(">=3.14.0", "3.13")
+    assert not allows(">3.13.0", "3.13") and allows("<=3.13.0", "3.13") and not allows("<3.13.0", "3.13") and allows("<3.13.1", "3.13")
+    assert allows("^3.13.0", "3.13") and allows("3.13", "3.13.4") and not allows("!=3.13", "3.13")
