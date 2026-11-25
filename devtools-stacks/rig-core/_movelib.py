@@ -50,7 +50,8 @@ class Package:
         self.name = name
         self.root = os.path.abspath(root)
         self.moves_path = moves_path
-        self.begin = begin if begin is not None else "# >>> %s re-exports (rig/rigcore-move; design section 4.1) >>>" % name
+        # A package that lives in the public core (modelplan) carries no private tool path in its marker (core release 2026-11-25).
+        self.begin = begin if begin is not None else "# >>> %s re-exports (design section 4.1) >>>" % name
         self.end = end if end is not None else "# <<< %s re-exports <<<" % name
         self.legacy = legacy
 

@@ -573,7 +573,7 @@ def test_a_move_into_the_model_planner_package_writes_its_own_files_and_leaves_r
     assert dest_text.startswith('"""`modelplan.quota` - built by') and "def log(msg):" in dest_text
     source_text = open(source, encoding="utf-8").read()
     assert "def log(" not in source_text
-    assert "# >>> modelplan re-exports (rig/rigcore-move; design section 4.1) >>>" in source_text
+    assert "# >>> modelplan re-exports (design section 4.1) >>>" in source_text
     assert "from modelplan.quota import *  # noqa: F401,F403" in source_text
     assert "rigcore" not in source_text.replace("rig/rigcore-move", "")
     assert _movelib.check_move("BASE", package=package, primary_source=source) == []
