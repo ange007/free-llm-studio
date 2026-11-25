@@ -933,6 +933,21 @@ def _write_shims():
     os.replace(temporary, SHIMS_FILE)
 
 
+def _launch_failed(name, error):
+    """A shim that patches the launch path fell back to the SDK for one launch. That is visible, not a debug line: a WARNING in the log, and
+    a `launch_failures` count (with the last error) on the shim's record in rig-shims.json, so "applied" at import is not the whole
+    story when every launch since has failed. `rig-update` verify and status read the count."""
+    text = "%s: %s" % (type(error).__name__, error)
+    _logger.warning("[rig] %s: a launch fell back to the SDK (%s)", name, text[:160])
+    row = _shims.setdefault(name, {"state": "applied", "why": ""})
+    row["launch_failures"] = int(row.get("launch_failures") or 0) + 1
+    row["last_launch_error"] = text[:200]
+    try:
+        _write_shims()
+    except Exception:  # noqa: BLE001 - the record is evidence, never a reason to fail a launch
+        _logger.exception("[rig] rig-shims.json could not be written")
+
+
 def _run_shim(name, label, apply):
     """Run one shim at import. A failure never stops the server (it continues unpatched), and is recorded in rig-shims.json
     next to the log line, so it is still there when the log has rotated."""
@@ -1013,8 +1028,8 @@ def _apply_room_system_prompt() -> str:
                 profile = getattr(source, "profile", None)
                 if profile is not None:
                     names[str(profile.agent_profile_id)] = stores().agent_profiles.name_for_id(profile.agent_profile_id)
-            except Exception:  # noqa: BLE001 - fail open: the SDK's own prompt
-                _logger.debug("[rig] room prompt: profile name not read")
+            except Exception as error:  # noqa: BLE001 - fail open: the SDK's own prompt
+                _launch_failed("room_system_prompt", error)
             return source
 
         def finalize_with_room_prompt(source, *args, **kwargs):
@@ -1026,8 +1041,8 @@ def _apply_room_system_prompt() -> str:
                 if path:
                     agent = launched.agent.model_copy(update={"system_prompt_filename": path})
                     launched = dataclasses.replace(launched, agent=agent)
-            except Exception:  # noqa: BLE001 - fail open: left the SDK prompt
-                _logger.debug("[rig] room prompt: left the SDK prompt")
+            except Exception as error:  # noqa: BLE001 - fail open: left the SDK prompt
+                _launch_failed("room_system_prompt", error)
             return launched
 
         service.launch_source = launch_source_with_name
@@ -1049,8 +1064,8 @@ def _apply_room_system_prompt() -> str:
             path = launch_prompt(name)
             if path:
                 agent = agent.model_copy(update={"system_prompt_filename": path})
-        except Exception:  # noqa: BLE001 - fail open: the SDK's own prompt
-            _logger.debug("[rig] room prompt: left the SDK prompt")
+        except Exception as error:  # noqa: BLE001 - fail open: the SDK's own prompt
+            _launch_failed("room_system_prompt", error)
         return agent, launched, allowed
 
     service._resolve_agent_from_profile = resolve_with_room_prompt

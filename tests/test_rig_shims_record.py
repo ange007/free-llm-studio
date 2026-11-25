@@ -11,7 +11,7 @@ import time
 import conftest
 
 TOOL = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "canvas-workspace", "rig-tools", "canvas_ui_tool.py")
-NAMES = ["SHIMS_FILE", "_shims", "_shims_started", "_shim_state", "_write_shims", "_run_shim"]
+NAMES = ["SHIMS_FILE", "_shims", "_shims_started", "_shim_state", "_write_shims", "_launch_failed", "_run_shim"]
 
 
 def _tool(monkeypatch, tmp_path):
@@ -42,6 +42,17 @@ def test_each_verdict_is_recorded_and_a_failure_does_not_stop_the_next(monkeypat
     assert [shims[k]["state"] for k in "abcde"] == ["applied", "inert", "failed", "failed", "applied"]
     assert "ImportError" in shims["c"]["why"] and "gone" in shims["c"]["why"]
     assert os.listdir(os.path.dirname(ns["SHIMS_FILE"])) == ["rig-shims.json"]      # no temporary file left
+
+
+def test_a_failed_launch_is_a_warning_and_a_count_on_the_shims_record(monkeypatch, tmp_path, caplog):
+    ns = _tool(monkeypatch, tmp_path)
+    ns["_run_shim"]("room_system_prompt", "room prompt", lambda: "patched x.launch_source and finalize")
+    with caplog.at_level(logging.WARNING, logger="rig-test"):
+        ns["_launch_failed"]("room_system_prompt", KeyError("pid"))
+        ns["_launch_failed"]("room_system_prompt", ValueError("again"))
+    row = _read(ns)["shims"]["room_system_prompt"]
+    assert row["state"] == "applied" and row["launch_failures"] == 2 and "ValueError: again" in row["last_launch_error"]
+    assert [r.levelname for r in caplog.records if "fell back to the SDK" in r.getMessage()] == ["WARNING", "WARNING"]
 
 
 def test_an_unwritable_file_never_stops_the_server(monkeypatch, tmp_path):

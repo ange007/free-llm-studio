@@ -26,6 +26,7 @@ lists are sorted, so a second run with nothing new writes nothing.
 import io
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -67,6 +68,18 @@ def req(path, method="GET", body=None, tolerate=()):
         if error.code in tolerate:
             return {}
         raise RuntimeError("%s %s -> HTTP %s %s" % (method, path, error.code, error.read().decode()[:200]))
+
+
+def get_url(url, tolerate=()):
+    """GET of a full URL (`/server_info` sits beside `/api`, not under it); a tolerated status is an empty answer."""
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            raw = response.read().decode()
+        return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as error:
+        if error.code in tolerate:
+            return {}
+        raise
 
 
 def render(text):
@@ -147,6 +160,39 @@ def mcp_url(base_url, key, row):
     return base_url + "?" + urllib.parse.urlencode(query, safe=",")
 
 
+RETIRED = ("enable_sub_agents", "enable_switch_llm_tool")
+
+
+def schema_is_legacy(template, get):
+    """True for the pre-1.51 SDK profile schema (canvas 1.21, SDK 1.49: `enable_sub_agents` + `enable_switch_llm_tool`), False for the
+    new one (canvas 1.46, SDK 1.64: `task_tool_set`, `enable_classify_and_switch_llm_tool`, extra="forbid"). Only a positive signal
+    decides: `sdk_version` of GET /server_info (>= 1.51 is new), else a profile's `schema_version` (>= 4 is new), else the retired
+    keys on the `default` profile (old). With none of them the answer is unknown and the run stops: a guess writes a body the server
+    refuses, or - worse - one it accepts and silently reads another way."""
+    seen = []
+    for url in (BASE + "/server_info", BASE[:-4] + "/server_info" if BASE.endswith("/api") else ""):
+        if not url:
+            continue
+        try:
+            got = get(url, tolerate=(404, 405))
+        except Exception as error:                                  # noqa: BLE001 - an unreachable door is just no signal
+            seen.append("%s: %s" % (url, str(error)[:60]))
+            continue
+        version = str((got or {}).get("sdk_version") or "") if isinstance(got, dict) else ""
+        parts = re.findall(r"\d+", version)[:2]
+        if len(parts) == 2:
+            return (int(parts[0]), int(parts[1])) < (1, 51)
+        seen.append("%s: no sdk_version" % url)
+    version = template.get("schema_version")
+    if isinstance(version, int) and not isinstance(version, bool):
+        return version < 4
+    if any(k in template for k in RETIRED):
+        return True
+    raise SystemExit("%s: cannot tell which agent-profile schema the canvas speaks (%s; the default profile has no schema_version and no "
+                     "enable_sub_agents/enable_switch_llm_tool) - refusing to write profiles on a guess. Check GET /server_info."
+                     % ("canvas-worker-profiles", "; ".join(seen) or "no server_info"))
+
+
 def main(argv):
     check = "--check" in argv
     conf = json.load(io.open(CONF, encoding="utf-8"))
@@ -174,6 +220,7 @@ def main(argv):
     if not template.get("llm_profile_ref"):
         print("  [!!] no `default` agent profile to copy the LLM reference from: run canvas-agent-profiles first")
         return 1
+    legacy = schema_is_legacy(template, get_url)
     all_skills = set(template.get("disabled_skills") or []) | skill_names(ctx)
     worker_keep = set(conf.get("keep_skills") or [])
     worker_suffix = suffix_text(conf.get("suffix_file") or canvas_file("worker_suffix_file", "/etc/openhands/worker-suffix.md"))
@@ -202,7 +249,6 @@ def main(argv):
         # SDK 1.64 (canvas 1.46) refuses `enable_sub_agents` / `enable_switch_llm_tool` (extra="forbid"): sub-agents
         # are `task_tool_set` in `tools` alone, which `row["tools"]` already carries. SDK 1.49 (canvas 1.21) still
         # takes the pair, and the `default` template shows the old schema by carrying them.
-        legacy = any(k in template for k in ("enable_sub_agents", "enable_switch_llm_tool"))
         if legacy:
             body["enable_sub_agents"] = "task_tool_set" in row["tools"]
             body["enable_switch_llm_tool"] = False

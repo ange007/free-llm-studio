@@ -1881,6 +1881,9 @@ def shims_check():
     for name, row in sorted(shims.items()):
         if (row or {}).get("state") not in ("applied", "inert"):
             problems.append("%s failed (%s)" % (name, str((row or {}).get("why") or "")[:100]))
+        elif int((row or {}).get("launch_failures") or 0):
+            problems.append("%s: %d launches fell back to the SDK (%s)" % (
+                name, int(row["launch_failures"]), str(row.get("last_launch_error") or "")[:100]))
     return {"instrumented": True, "problems": problems, "shims": len(shims)}
 
 def c_status(p):
@@ -2057,16 +2060,31 @@ def c_verify(p):
         if shims["instrumented"]:
             check("rig-shims.json: every shim applied", not shims["problems"],
                   "%d shims; %s" % (shims.get("shims", 0), "; ".join(shims["problems"][:4]) or "none failed"))
-        cid = str(uuid.uuid4())
-        code, made = canvas("/api/conversations", "POST", {"conversation_id": cid, "autotitle": False,
-                            "workspace": {"kind": "LocalWorkspace", "working_dir": "/tmp"}}, timeout=120)
-        check("a conversation created", code in (200, 201), "HTTP %s %s" % (code, "" if code in (200, 201) else str(made)[:120]))
-        if code in (200, 201):
-            code, got = canvas("/api/conversations/" + cid)
-            check("and read back", code == 200, "HTTP %s status=%s" % (code, (got or {}).get("execution_status") if isinstance(got, dict) else "?"))
-            code, _ = canvas("/api/conversations/" + cid, "DELETE", timeout=60)
-            gone, _ = canvas("/api/conversations/" + cid)
-            check("and deleted", code in (200, 204) and gone in (404, 410), "DELETE %s, then GET %s" % (code, gone))
+        # A create needs an agent source: `workspace` alone is refused (422) by SDK 1.49 and 1.64 alike. An existing profile
+        # is the one source both accept, so read the list first (`default`, else the active one, else any).
+        code, listed = canvas("/api/agent-profiles")
+        rows = [r for r in ((listed or {}).get("profiles") or []) if isinstance(r, dict) and r.get("id")] if isinstance(listed, dict) else []
+        by_name = {str(r.get("name") or ""): str(r["id"]) for r in rows}
+        active = str(listed.get("active_agent_profile_id") or "") if isinstance(listed, dict) else ""
+        pid = by_name.get("default") or active or (str(rows[0]["id"]) if rows else "")
+        check("an agent profile to create a conversation from", code == 200 and pid, "HTTP %s, %d profiles" % (code, len(rows)))
+        if pid:
+            cid = str(uuid.uuid4())
+            made_ok = False
+            try:
+                code, made = canvas("/api/conversations", "POST", {"conversation_id": cid, "autotitle": False, "agent_profile_id": pid,
+                                    "workspace": {"kind": "LocalWorkspace", "working_dir": "/tmp"}}, timeout=120)
+                made_ok = code in (200, 201)
+                check("a conversation created", made_ok, "HTTP %s %s" % (code, "" if made_ok else str(made)[:120]))
+                if made_ok:
+                    code, got = canvas("/api/conversations/" + cid)
+                    check("and read back", code == 200, "HTTP %s status=%s" % (code, (got or {}).get("execution_status") if isinstance(got, dict) else "?"))
+            finally:
+                # never leave a throwaway conversation behind, also when the create answered an error or the read raised
+                code, _ = canvas("/api/conversations/" + cid, "DELETE", timeout=60)
+                gone, _ = canvas("/api/conversations/" + cid)
+                if made_ok or gone not in (404, 410):
+                    check("and deleted", code in (200, 204, 404) and gone in (404, 410), "DELETE %s, then GET %s" % (code, gone))
     else:
         time.sleep(20)
         out = subprocess.run(["docker", "compose", "ps", "--format", "{{.Name}}\t{{.State}}"], cwd=d, capture_output=True, text=True, timeout=60).stdout

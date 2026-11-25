@@ -196,10 +196,11 @@ def test_the_profile_writer_disables_every_skill_for_a_role_and_keeps_the_worker
         raise AssertionError(path)
     ns = conftest.load_symbols_from_script(
         WRITER, ["BASE", "CANVAS_CONF", "canvas_file", "CONF", "SUFFIX_PATCH", "SUFFIX_MARK", "PROJECTS_ROOT", "render",
-                 "project_dirs", "skill_names", "ensure_mcp", "suffix_text", "mcp_url", "main"],
-        {"io": io, "json": json, "os": os, "sys": __import__("sys"), "urllib": __import__("urllib.parse"), "rigconf": __import__("rigconf"),
+                 "project_dirs", "skill_names", "ensure_mcp", "suffix_text", "mcp_url", "RETIRED", "schema_is_legacy", "main"],
+        {"re": __import__("re"), "io": io, "json": json, "os": os, "sys": __import__("sys"), "urllib": __import__("urllib.parse"), "rigconf": __import__("rigconf"),
          "_projectlist": __import__("rigcore.common.projectlist", fromlist=["list_projects"])})
     ns["req"] = req
+    ns["get_url"] = lambda url, tolerate=(): {"sdk_version": "1.49.3" if legacy else "1.64.1"} if url.endswith("/server_info") else {}
     ns["CONF"] = str(conf_path)
     ns["PROJECTS_ROOT"] = str(tmp_path / "none")
     assert ns["main"]([]) == 0

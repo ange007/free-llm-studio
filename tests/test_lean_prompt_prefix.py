@@ -85,6 +85,9 @@ def test_the_sections_switch_is_on_unless_the_owner_set_it_false(tmp_path):
 
 
 # ------------------------------------------------------------------------------------------ the launch patches
+FAILED = []          # what the patched launch paths reported through `_launch_failed`
+
+
 def _resolve_patch(monkeypatch, tmp_path, name="worker-app"):
     """_apply_room_system_prompt against a stand-in conversation_service whose resolver returns a recording agent."""
     class Agent:
@@ -107,7 +110,8 @@ def _resolve_patch(monkeypatch, tmp_path, name="worker-app"):
     monkeypatch.setattr(switch, "prompts_dir", lambda: str(tmp_path / "prompts"))
     ns = conftest.load_symbols_from_script(
         TOOL, ["_apply_room_system_prompt"],
-        extra_globals={"_logger": logging.getLogger("rig-test"), "os": os, "sys": sys, "__file__": TOOL})
+        extra_globals={"_logger": logging.getLogger("rig-test"), "os": os, "sys": sys, "__file__": TOOL,
+                       "_launch_failed": lambda name, error: FAILED.append((name, type(error).__name__))})
     return ns["_apply_room_system_prompt"], service
 
 
@@ -129,7 +133,9 @@ def test_a_failure_in_the_launch_patch_leaves_the_sdk_prompt(monkeypatch, tmp_pa
     apply_patch, service = _resolve_patch(monkeypatch, tmp_path)
     monkeypatch.setattr(switch, "lean_for", lambda name: 1 / 0)
     apply_patch()
+    del FAILED[:]
     assert service._resolve_agent_from_profile("id")[0].system_prompt_filename == "sdk-default"
+    assert FAILED == [("room_system_prompt", "ZeroDivisionError")]              # reported, not swallowed at debug level
 
 
 def _service_1_64(monkeypatch, tmp_path, name="worker-app"):
@@ -163,7 +169,8 @@ def _service_1_64(monkeypatch, tmp_path, name="worker-app"):
     stores = lambda: types.SimpleNamespace(agent_profiles=types.SimpleNamespace(name_for_id=lambda pid: name))  # noqa: E731
     ns = conftest.load_symbols_from_script(
         TOOL, ["_apply_room_system_prompt"],
-        extra_globals={"_logger": logging.getLogger("rig-test"), "os": os, "sys": sys, "__file__": TOOL})
+        extra_globals={"_logger": logging.getLogger("rig-test"), "os": os, "sys": sys, "__file__": TOOL,
+                       "_launch_failed": lambda name, error: FAILED.append((name, type(error).__name__))})
     return ns["_apply_room_system_prompt"], service, stores
 
 
@@ -190,7 +197,9 @@ def test_on_an_sdk_1_64_style_service_a_failure_leaves_the_sdk_prompt(monkeypatc
     apply_patch, service, stores = _service_1_64(monkeypatch, tmp_path)
     monkeypatch.setattr(switch, "lean_for", lambda name: 1 / 0)
     apply_patch()
+    del FAILED[:]
     assert _launch(service, stores).agent.system_prompt_filename == "sdk-default"
+    assert FAILED == [("room_system_prompt", "ZeroDivisionError")]
 
 
 def test_a_service_with_neither_launch_target_is_reported_missing_not_patched(monkeypatch, tmp_path):

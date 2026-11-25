@@ -99,14 +99,18 @@ def test_the_agent_profile_check_writes_nothing(tmp_path, monkeypatch, capsys):
     assert set(seen) == {"GET"} and "unchanged" in capsys.readouterr().out
 
 
-def test_the_agent_profiles_check_on_the_new_schema_sends_no_retired_field(tmp_path, monkeypatch, capsys):
+def _agent_profiles_run(tmp_path, monkeypatch, default, info, argv=()):
+    """canvas-agent-profiles against a fake canvas: `default` is what GET /agent-profiles/default answers, `info` what /server_info does
+    (a dict, or None for 404). Returns (exit code, bodies POSTed)."""
     prof = _load("canvas-agent-profiles")
     conf = tmp_path / "canvas.json"
-    conf.write_text(json.dumps({"agent_profiles": {"lite": {"tools": ["terminal"], "mcp": []}}}))
+    conf.write_text(json.dumps({"agent_profiles": {"lite": {"tools": ["terminal", "task_tool_set"], "mcp": []}}}))
     monkeypatch.setattr(prof, "CANVAS_CONF", str(conf))
     posted = []
 
     def req(url, method="GET", body=None, tolerate=()):
+        if url.endswith("/server_info"):
+            return info or {}
         if url.endswith("/settings"):
             return {"agent_settings": {"agent_context": {"system_message_suffix": "s"}, "enable_sub_agents": True,
                                        "verification": {"critic_enabled": False}}}
@@ -116,19 +120,87 @@ def test_the_agent_profiles_check_on_the_new_schema_sends_no_retired_field(tmp_p
         if url.endswith("/agent-profiles"):
             return {"active_agent_profile_id": "pid", "profiles": []}
         if url.endswith("/agent-profiles/default"):
-            return {"profile": {"llm_profile_ref": "x"}}                  # SDK 1.64: no retired keys
+            return {"profile": dict(default)}
+        return {}
+    monkeypatch.setattr(prof, "req", req)
+    monkeypatch.setattr(prof, "publish_room_window", lambda *a: None)
+    return prof.main(list(argv)), posted
+
+
+def test_the_agent_profiles_on_sdk_1_64_send_no_retired_field_and_keep_the_tools_from_canvas_json(tmp_path, monkeypatch):
+    for default, info in (({"llm_profile_ref": "x"}, {"sdk_version": "1.64.1"}),                 # the server says so
+                          ({"llm_profile_ref": "x", "schema_version": 4}, None)):                # or the profile does
+        rc, posted = _agent_profiles_run(tmp_path, monkeypatch, default, info)
+        body = posted[0]
+        assert rc == 0 and not {"enable_sub_agents", "enable_switch_llm_tool"} & set(body)
+        assert [t["name"] for t in body["tools"]] == ["terminal", "task_tool_set"]
+
+
+def test_the_agent_profiles_on_sdk_1_49_keep_the_old_pair(tmp_path, monkeypatch):
+    rc, posted = _agent_profiles_run(tmp_path, monkeypatch, {"llm_profile_ref": "x"}, {"sdk_version": "1.49.3"})     # a fresh default: no old keys to see
+    assert rc == 0 and posted[0]["enable_sub_agents"] is True and "enable_classify_and_switch_llm_tool" not in posted[0]
+    rc, posted = _agent_profiles_run(tmp_path, monkeypatch, {"llm_profile_ref": "x", "enable_sub_agents": False,
+                                                               "enable_switch_llm_tool": False}, None)               # no server_info: the old keys are the signal
+    assert rc == 0 and "enable_sub_agents" in posted[0]
+
+
+def test_the_agent_profiles_refuse_to_write_when_the_schema_is_unknown(tmp_path, monkeypatch):
+    import pytest
+    with pytest.raises(SystemExit) as stop:
+        _agent_profiles_run(tmp_path, monkeypatch, {"llm_profile_ref": "x"}, None)
+    assert "cannot tell which agent-profile schema" in str(stop.value)
+    with pytest.raises(SystemExit):
+        _agent_profiles_run(tmp_path, monkeypatch, {"llm_profile_ref": "x"}, {"status": "ok"}, argv=["--check"])     # no sdk_version: still unknown
+
+
+def test_the_agent_profiles_check_on_the_new_schema_is_clean_on_a_second_look(tmp_path, monkeypatch, capsys):
+    prof = _load("canvas-agent-profiles")
+    conf = tmp_path / "canvas.json"
+    conf.write_text(json.dumps({"agent_profiles": {"lite": {"tools": ["terminal", "task_tool_set"], "mcp": []}}}))
+    monkeypatch.setattr(prof, "CANVAS_CONF", str(conf))
+
+    def req(url, method="GET", body=None, tolerate=()):
+        assert method == "GET"
+        if url.endswith("/server_info"):
+            return {"sdk_version": "1.64.1"}
+        if url.endswith("/settings"):
+            return {"agent_settings": {"agent_context": {"system_message_suffix": "s"}, "verification": {"critic_enabled": False}}}
+        if url.endswith("/agent-profiles"):
+            return {"active_agent_profile_id": "pid", "profiles": []}
+        if url.endswith("/agent-profiles/default"):
+            return {"profile": {"llm_profile_ref": "x"}}
         return {"profile": {"tools": [{"name": "terminal", "params": {}}, {"name": "task_tool_set", "params": {}}],
                             "mcp_server_refs": [], "verification": {"critic_enabled": False}, "tool_concurrency_limit": 1,
                             "disabled_skills": [], "system_message_suffix": "s"}}
 
     monkeypatch.setattr(prof, "req", req)
     monkeypatch.setattr(prof, "publish_room_window", lambda *a: None)
-    assert prof.main([]) == 0
-    body = posted[0]
-    assert not {"enable_sub_agents", "enable_switch_llm_tool"} & set(body)
-    assert [t["name"] for t in body["tools"]] == ["terminal", "task_tool_set"]      # what enable_sub_agents enabled
-    assert prof.main(["--check"]) == 0
-    assert "unchanged" in capsys.readouterr().out
+    assert prof.main(["--check"]) == 0 and "unchanged" in capsys.readouterr().out
+
+
+def test_the_worker_profiles_tell_the_schema_by_a_positive_signal_and_refuse_to_guess(monkeypatch):
+    import pytest
+    workers = _load("canvas-worker-profiles")
+    monkeypatch.setattr(workers, "BASE", "http://c:8000/api")
+    asked = []
+
+    def info(answer):
+        def get(url, tolerate=()):
+            asked.append(url)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return get
+    assert workers.schema_is_legacy({}, info({"sdk_version": "1.64.1"})) is False
+    assert workers.schema_is_legacy({}, info({"sdk_version": "1.49.3"})) is True
+    assert workers.schema_is_legacy({"schema_version": 4}, info({})) is False
+    assert workers.schema_is_legacy({"enable_sub_agents": True}, info({})) is True
+    assert "http://c:8000/api/server_info" in asked and "http://c:8000/server_info" in asked          # both doors are tried
+    with pytest.raises(SystemExit) as stop:
+        workers.schema_is_legacy({"llm_profile_ref": "x"}, info(OSError("refused")))
+    assert "refusing to write profiles on a guess" in str(stop.value)
+    with pytest.raises(SystemExit):
+        workers.schema_is_legacy({"llm_profile_ref": "x"}, info({"sdk_version": "unknown"}))
 
 
 def test_the_worker_profiles_take_their_file_names_from_canvas_json(tmp_path, monkeypatch):

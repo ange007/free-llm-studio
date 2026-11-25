@@ -114,6 +114,13 @@ def test_shims_all_applied_is_clean_and_a_failed_shim_is_named(tmp_path, monkeyp
     assert _canvas(sub, monkeypatch, bad)["shims_check"]()["problems"] == ["a failed (ImportError: gone)"]
 
 
+def test_a_shim_whose_launches_fell_back_is_a_problem_even_though_it_applied(tmp_path, monkeypatch):
+    began = calendar.timegm(time.strptime("2026-10-26 10:00:00", "%Y-%m-%d %H:%M:%S"))
+    row = {"state": "applied", "why": "patched x", "launch_failures": 3, "last_launch_error": "KeyError: pid"}
+    problems = _canvas(tmp_path, monkeypatch, {"started_at": began + 5, "shims": {"room_system_prompt": row}})["shims_check"]()["problems"]
+    assert problems == ["room_system_prompt: 3 launches fell back to the SDK (KeyError: pid)"]
+
+
 def test_shims_from_before_the_container_start_or_missing_are_problems_only_where_the_tool_records(tmp_path, monkeypatch):
     stale = {"started_at": 1000.0, "shims": {}}
     assert "before the container's start" in _canvas(tmp_path, monkeypatch, stale)["shims_check"]()["problems"][0]
@@ -123,3 +130,87 @@ def test_shims_from_before_the_container_start_or_missing_are_problems_only_wher
     plain = tmp_path / "p"
     plain.mkdir()
     assert _canvas(plain, monkeypatch, None, instrumented=False)["shims_check"]() == {"instrumented": False, "problems": []}
+
+
+# --- rig-update canvas verify: the throwaway conversation needs an agent source (SDK 1.49 and 1.64 both refuse `workspace` alone) ---
+
+class _FakeCanvas:
+    """The canvas API as both SDK generations answer it for what verify touches. `shape` only changes the profile rows."""
+
+    def __init__(self, shape, profiles=None, fail_read=False, refuse_create=False):
+        extra = {"old": {}, "new": {"schema_version": 4}}[shape]
+        self.profiles = [dict({"id": "id-" + n, "name": n}, **extra) for n in (profiles if profiles is not None else ("lite", "default"))]
+        self.fail_read, self.refuse_create = fail_read, refuse_create
+        self.convs, self.calls, self.created_bodies = {}, [], []
+
+    def __call__(self, path, method="GET", body=None, timeout=20):
+        self.calls.append((method, path))
+        if path == "/api/conversations/count":
+            return 200, 0
+        if path == "/api/settings":
+            return 200, {}
+        if path == "/api/agent-profiles":
+            return 200, {"profiles": self.profiles, "active_agent_profile_id": ""}
+        if path == "/api/conversations" and method == "POST":
+            self.created_bodies.append(body)
+            ids = {p["id"] for p in self.profiles}
+            if self.refuse_create or body.get("agent_profile_id") not in ids:      # StartConversationRequest._require_agent
+                return 422, {"detail": "an agent source is required"}
+            self.convs[body["conversation_id"]] = {"execution_status": "idle"}
+            return 201, {}
+        cid = path.rsplit("/", 1)[-1]
+        if method == "DELETE":
+            return (204, None) if self.convs.pop(cid, None) is not None else (404, None)
+        if self.fail_read:
+            raise OSError("connection reset")
+        return (200, self.convs[cid]) if cid in self.convs else (404, None)
+
+
+def _verify(monkeypatch, fake):
+    ns = _agent("DEVTOOLS")
+    said = {}
+    out = types.SimpleNamespace(returncode=0, stdout="agent-canvas\trunning\thealthy\n", stderr="")
+    ns.update(canvas=fake, say=lambda text: None, result=lambda **kw: said.update(kw), run=lambda cmd, **kw: types.SimpleNamespace(
+        returncode=0, stdout="sha256:img\n", stderr=""), shims_check=lambda: {"instrumented": False, "problems": []})
+    ns["subprocess"] = types.SimpleNamespace(run=lambda *a, **kw: out)
+    ns["time"] = types.SimpleNamespace(time=time.time, sleep=lambda s: None)
+    try:
+        ns["c_verify"]({"file": "/opt/stacks/agent-canvas/compose.yaml", "stack": "agent-canvas", "repo": "r", "expect": "sha256:x", "timeout": 1})
+    except OSError:
+        said["raised"] = True
+    return said
+
+
+def _check(said, name):
+    return [c for c in said["checks"] if c["check"] == name][0]
+
+
+def test_canvas_verify_creates_the_conversation_from_the_default_profile_on_both_server_shapes(monkeypatch):
+    for shape in ("old", "new"):
+        fake = _FakeCanvas(shape)
+        said = _verify(monkeypatch, fake)
+        assert said["ok"] is True, (shape, said["checks"])
+        assert fake.created_bodies[0]["agent_profile_id"] == "id-default"
+        assert fake.convs == {}                                                        # created, read back and deleted
+        assert [c["check"] for c in said["checks"]][-3:] == ["a conversation created", "and read back", "and deleted"]
+
+
+def test_canvas_verify_falls_back_to_any_profile_when_there_is_no_default(monkeypatch):
+    fake = _FakeCanvas("new", profiles=("lite",))
+    said = _verify(monkeypatch, fake)
+    assert said["ok"] is True and fake.created_bodies[0]["agent_profile_id"] == "id-lite"
+
+
+def test_canvas_verify_fails_clearly_without_any_profile_and_creates_nothing(monkeypatch):
+    fake = _FakeCanvas("new", profiles=())
+    said = _verify(monkeypatch, fake)
+    assert said["ok"] is False and _check(said, "an agent profile to create a conversation from")["ok"] is False
+    assert fake.created_bodies == []
+
+
+def test_canvas_verify_refused_create_fails_and_a_failed_read_still_deletes(monkeypatch):
+    refused = _verify(monkeypatch, _FakeCanvas("old", refuse_create=True))
+    assert refused["ok"] is False and "HTTP 422" in _check(refused, "a conversation created")["detail"]
+    fake = _FakeCanvas("new", fail_read=True)
+    said = _verify(monkeypatch, fake)
+    assert said.get("raised") is True and fake.convs == {}                              # the finally removed it
