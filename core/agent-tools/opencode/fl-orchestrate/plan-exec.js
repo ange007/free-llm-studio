@@ -8,6 +8,7 @@ import { BAND_ORDER, bandOf, isPaidBand } from "./paid-policy.js";
 import { workspaceFingerprint } from "./workspace-state.js";
 import { EXEC_ROLES, ROLE_AGENTS, WRITE_ROLES } from "./roles.js";
 import { commandCovers } from "./verification.js";
+import { ERR } from "./contracts.js";
 import { sleep } from "./runner.js";
 
 export const planExecMethods = {
@@ -18,6 +19,7 @@ export const planExecMethods = {
     if (!snap.ok && run.stages.length > 0 && !Object.keys(this.directCapabilities).length) {
       // No verified free capability data: do not dispatch anything managed.
       run.diagnostics.push(`capability snapshot unusable: ${snap.reason}`);
+      this._problem(run, null, { kind: "capability", code: ERR.CAPABILITY_UNVERIFIED, message: `capability snapshot unusable: ${snap.reason}` });
     }
     for (const s of run.stages) {
       const agent = ROLE_AGENTS[s.role];
@@ -60,6 +62,7 @@ export const planExecMethods = {
         const cards = { ...(snap?.ok ? snap.lanes : {}), ...this.directCapabilities };
         const tried = stageCandidates(this.routes, s, "free", cards).map((c) => `${this._routeName(c.lane)}: ${snap?.ok || Object.hasOwn(this.directCapabilities, c.lane) ? (this._laneProblem(s, snap, c.lane, "free") ?? "not admitted") : `capability snapshot unusable (${snap?.reason ?? "unknown"})`}`);
         const cause = tried.length ? `no free route can run it - ${tried.join("; ")}` : `no free route is configured for the role and the analyzer recommended no lane`;
+        this._problem(run, s, { kind: "admission", code: "NO_ROUTE", message: `role "${s.role}": ${cause}` });
         problems.push(`stage ${s.id}: role "${s.role}": ${cause} - rejected, not silently substituted${s.startFallback ? `; its paid Start also failed: ${s.startFallback}` : ""}`);
         continue;
       }
@@ -73,8 +76,12 @@ export const planExecMethods = {
   async _executePlan(run) {
     if (this.store && (run.mode === "write" || run.stages.some((s) => EXEC_ROLES.has(s.role)))) {
       if (!this._mutationTokens.has(run.runId)) {
-        let token = this.store.acquire("mutation", this.workspace, run.runId);
+        let token = await this._takeMutationLock(run);
         const waitingSince = this.now();
+        const waited = !token;
+        // Time spent waiting for the workspace write lock is paused time, like waiting for the user: it does not count against
+        // runTimeoutMs (a run resumed after a long wait behind another run must not be cancelled at once).
+        if (waited) this._startPause(run);
         while (!token && !run._cancelRequested && this.now() - waitingSince < this.limits.stageTimeoutMs) {
           if (run.state !== "queued") {
             run.state = "queued";
@@ -82,14 +89,34 @@ export const planExecMethods = {
             this._persist(run);
           }
           await sleep(250);
-          token = this.store.acquire("mutation", this.workspace, run.runId);
+          token = await this._takeMutationLock(run);
         }
         if (run._cancelRequested) { if (token) this.store.release(token); return; }
         if (!token) {
           run.state = "blocked";
           run.workspaceBusy = true;
+          run.workspaceBusySince ??= this.now(); // the pause started above goes on until the run is resumed (see recover)
           run.diagnostics.push("Workspace is used by another managed write/check run; recover this pending run after it finishes.");
+          this._problem(run, null, { kind: "lock", code: "WORKSPACE_BUSY", message: "Workspace is used by another managed write/check run: the write slot was not free within the stage timeout" });
           return;
+        }
+        if (waited) this._endPause(run);
+        run.workspaceBusySince = undefined;
+        // A run that already passed stages must not write on after another writer changed the tree while it queued for the lock: the
+        // saved results were made on the old tree. It stops here; going on is the user's decision (/fl-resume accepts the new tree).
+        if (waited && this.store && run.stages.some((stage) => stage.status !== "pending")) {
+          const now = workspaceFingerprint(this.worktree);
+          if (!now || now !== run.checkpointFingerprint) {
+            this.store.release(token);
+            run.state = "blocked";
+            run.workspaceBusy = true;
+            run.workspaceBusySince = this.now();
+            run.lockWaitTreeChanged = true;
+            this._startPause(run);
+            run.diagnostics.push("The workspace changed while this run waited for the write lock, after some stages had already passed; nothing more was written. Check the changes, then type /fl-resume " + run.runId + " to go on from the current tree, or start a new /fl-run.");
+            this._problem(run, null, { kind: "lock", code: "TREE_CHANGED_DURING_LOCK_WAIT", message: "the workspace changed while the run waited for the write lock after stages had passed; the run was stopped before it wrote more" });
+            return;
+          }
         }
         this._mutationTokens.set(run.runId, token);
         run.state = "running";
@@ -262,7 +289,8 @@ export const planExecMethods = {
     }
     const isWrite = WRITE_ROLES.has(stage.role) && run.mode === "write";
     if (isWrite) {
-      const holder = this.writers.get(this.workspace);
+      let holder = this.writers.get(this.workspace);
+      if (holder && holder !== run.runId && this._clearStaleWriter(holder)) holder = undefined;
       if (holder && holder !== run.runId) {
         stage.status = "failed";
         stage.errors.push(`write slot held by another run (${holder})`);

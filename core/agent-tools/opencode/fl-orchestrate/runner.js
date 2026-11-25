@@ -16,6 +16,7 @@
 // The runner never calls permission.reply, never runs shell itself, and treats
 // assessment/child output strictly as data.
 
+import { resumeLockMethods } from "./resume-locks.js";
 import { randomUUID } from "node:crypto";
 import { RunStore, TERMINAL } from "./run-store.js";
 import { normalizeRoutes } from "./routes.js";
@@ -32,6 +33,7 @@ import {
   validateAssessmentDocument,
   workspaceIdentity,
   mergeLimits,
+  executionLimits,
   isTestCommand,
   laneBand,
   effectiveEscalation,
@@ -54,6 +56,7 @@ import { planExecMethods } from "./plan-exec.js";
 import { childRunMethods } from "./child-run.js";
 import { lifecycleMethods } from "./lifecycle.js";
 import { gateMethods } from "./stage-gates.js";
+import { ProblemRecorder, problemMethods } from "./problems.js";
 // Kept importable from runner.js (tests and callers use these names).
 export { DIALOG_SKILL_RULE, planDetailInstruction, stageContractRule } from "./handoffs.js";
 export { readQuestionToolPart, roundMarker } from "./questions.js";
@@ -106,6 +109,12 @@ export class RunManager {
     this.workspace = canonicalDirectory(deps.worktree || deps.directory || process.cwd());
     this.store = deps.store === false ? null : deps.store ?? new RunStore({ workspace: this.workspace, directory: deps.directory });
     this.config = deps.config;
+    // The problems journal (problems.js): off with config problems.enabled=false or without a run store. The central send needs
+    // deps.problemsCentral (the plugin passes config.problems.central) and an assessment client that has a URL.
+    this.problems = deps.problems !== undefined ? deps.problems
+      : this.store && deps.config?.problems?.enabled !== false
+        ? new ProblemRecorder({ dir: this.store.root, assessment: deps.assessment ?? null, central: deps.problemsCentral === true, fetchImpl: deps.problemsFetch, now: deps.now, log: deps.log })
+        : null;
     // Optional user conversation language (plugin config or the shared GUI
     // settings profile). Empty means "mirror the task text's language".
     this.language = typeof deps.config?.language === "string" ? deps.config.language.trim() : "";
@@ -146,6 +155,10 @@ export class RunManager {
     this._executing = new Set();
     this.activeRuns = 0;
     this._sweeper = null;
+    this._autoResumeTimer = null;
+    this._autoResuming = false;
+    // Chats this process has served (a /fl-run or /fl-resume came from them): an auto-resume trusts those without asking the host.
+    this._seenChats = new Set();
     this._disposed = false;
     this._sweep();
     if (typeof this._sweeper.unref === "function") this._sweeper.unref?.();
@@ -165,6 +178,7 @@ export class RunManager {
       }
       if (TERMINAL.has(run.state) && t - run.updatedAt > RECORD_TTL_MS) this.runs.delete(key);
     }
+    this._sweepAutoResume();
   }
 
   // -------------------------------------------------------------------------
@@ -175,6 +189,7 @@ export class RunManager {
     if (!this.store) return this._start(ctx, toolArgs);
     const scope = await this._checkScope(ctx, toolArgs, "run");
     if (!scope.ok) return this._refusal(scope.code, scope.message, {});
+    this._seenChats.add(ctx.sessionID);
     if (scope.parsed?.plain) {
       // A plain message typed while the run waits for answers IS the answer (free text, applied to every open question).
       this._loadStored();
@@ -183,7 +198,7 @@ export class RunManager {
     }
     const key = `${this.workspace}|${ctx.sessionID}`;
     const claim = this.store.acquire("run", key, scope.rootMessageID);
-    if (!claim) return this._refusal(ERR.RUN_CONFLICT, scope.parsed?.plain ? this._plainActiveMessage(ctx.sessionID) : "This chat has an active or interrupted run. Open the run monitor to inspect or recover it.", {});
+    if (!claim) return this._refusal(ERR.RUN_CONFLICT, scope.parsed?.plain ? this._plainActiveMessage(ctx.sessionID) : "This chat has an active or interrupted run. Open the run monitor to inspect or recover it.", {}, { record: !scope.parsed?.plain });
     this._executing.add(ctx.sessionID);
     try {
       this._loadStored();
@@ -223,7 +238,7 @@ export class RunManager {
       if (waiting) return this._answerEntry(ctx, waiting, envelope.task);
     }
     if (this._hasActiveRunInParent(ctx.sessionID)) {
-      return this._refusal(ERR.RUN_CONFLICT, envelope.plain ? this._plainActiveMessage(ctx.sessionID) : "one active run per parent session; finish or cancel it first", {});
+      return this._refusal(ERR.RUN_CONFLICT, envelope.plain ? this._plainActiveMessage(ctx.sessionID) : "one active run per parent session; finish or cancel it first", {}, { record: !envelope.plain });
     }
 
     const run = {
@@ -302,6 +317,7 @@ export class RunManager {
     } catch (e) {
       run.state = "failed";
       run.diagnostics.push(`runner error: ${String(e?.message ?? e).slice(0, 300)}`);
+      this._problem(run, null, { kind: "runner_error", code: "RUNNER_ERROR", message: `runner error: ${String(e?.message ?? e)}` });
     }
     this.activeRuns--;
     this._releaseWriter(run);
@@ -321,9 +337,20 @@ export class RunManager {
   }
 
   async _assess(run, classification = null) {
-    if (!this.assessment) return { ok: false, degraded: true, code: ERR.ASSESSMENT_UNAVAILABLE, message: "assessment client not configured" };
+    if (!this.assessment) {
+      this._problem(run, null, { kind: "assessment", code: ERR.ASSESSMENT_UNAVAILABLE, message: "assessment client not configured: no assessment url (assessment.url / urlEnv or a saved connection)" });
+      return { ok: false, degraded: true, code: ERR.ASSESSMENT_UNAVAILABLE, message: "assessment client not configured" };
+    }
     const context = this._assessContext(run, classification);
-    return this.assessment.assess({ task: run.task, mode: this.config?.assessment?.mode ?? "model", ...(Object.keys(context).length ? { context } : {}) });
+    const res = await this.assessment.assess({ task: run.task, mode: this.config?.assessment?.mode ?? "model", ...(Object.keys(context).length ? { context } : {}) });
+    // A 400 on a classified task is the ordinary "re-ask the classification" path, not a problem.
+    if (!res.ok && !(classification && res.code === ERR.INVALID_REQUEST)) {
+      const status = res.diagnostics?.status;
+      const transport = status !== undefined || res.diagnostics?.networkError !== undefined;
+      this._problem(run, null, { kind: transport ? "gateway" : "assessment", code: res.code ?? ERR.ASSESSMENT_UNAVAILABLE,
+        message: `${res.message ?? "assessment failed"}${status !== undefined && !String(res.message).includes(String(status)) ? ` (HTTP ${status})` : ""}${res.diagnostics?.retryAfter ? `, retry-after ${res.diagnostics.retryAfter}` : ""}` });
+    }
+    return res;
   }
 
   // Everything between an Assessment answer and the first dispatch. Returns { report } when the run stops here (blocked,
@@ -522,6 +549,7 @@ export class RunManager {
     } catch (e) {
       run.state = "failed";
       run.diagnostics.push(`runner error: ${String(e?.message ?? e).slice(0, 300)}`);
+      this._problem(run, null, { kind: "runner_error", code: "RUNNER_ERROR", message: `runner error: ${String(e?.message ?? e)}` });
     }
     this._releaseWriter(run);
   }
@@ -535,12 +563,27 @@ export class RunManager {
       return this._refusal(ERR.TEMPLATE_UNFILLED, "the /fl-resume command template was not substituted: the envelope still carries an unfilled {{...}} placeholder. Run /fl-resume <run-id> [stage-result] with the values as the command arguments.", {});
     }
     this._loadStored();
-    const run = [...this.runs.values()].find((r) => r.runId === envelope.runId);
+    // The id comes from the user envelope: the full id, a unique prefix, or nothing (the only resumable run). recover() hands the
+    // id it already resolved back through toolArgs.resolvedRunId (set by the plugin, never by the model).
+    let run;
+    let note = "";
+    if (toolArgs.resolvedRunId) run = [...this.runs.values()].find((r) => r.runId === toolArgs.resolvedRunId);
+    else {
+      const pick = this._pickResumeTarget(ctx, envelope);
+      if (pick.report) return pick.report;
+      run = pick.run;
+      note = pick.note ?? "";
+    }
     if (!run) {
       return this._refusal(ERR.OUT_OF_SCOPE, `unknown run id "${envelope.runId}" in this workspace`, {});
     }
     if (run.workspace !== this.workspace || run.parentSessionID !== ctx.sessionID) {
       return this._refusal(ERR.OUT_OF_SCOPE, "run belongs to another workspace or parent session", {});
+    }
+    // A finished run has nothing to continue: the user gets its stored report (an auto-resumed run ends without the chat watching),
+    // not the raw "terminal" refusal of recover().
+    if (TERMINAL.has(run.state) && !run.workspaceBusy && !run._unconfirmed?.length && !run.activeChildren?.size) {
+      return this._report(run, `run is ${run.state}; nothing to resume${note}`);
     }
     if (this.store && !this._executing.has(ctx.sessionID)) return this.recover(run.runId, ctx, false, null, envelope.decision ?? null);
     if (TERMINAL.has(run.state)) {
@@ -594,7 +637,7 @@ export class RunManager {
 
   _executionConfig() {
     const g = this.config?.generation ?? {};
-    return { limits: this.limits, lanes: this.lanes,
+    return { limits: executionLimits(this.limits), lanes: this.lanes,
       laneProviders: this.laneProviders,
       // Consent is bound to the band rules it was given under: a changed band/escalation/route setting is a
       // different plan, so a recovered run is refused instead of dispatching an earlier approval under new rules.
@@ -632,7 +675,10 @@ export class RunManager {
     this._reportedSkips ??= new Set();
     for (const skip of skipped) {
       const line = `run record skipped: ${skip.file}: ${skip.reason}`;
-      if (!this._reportedSkips.has(line)) { this._reportedSkips.add(line); this.log(line); }
+      if (!this._reportedSkips.has(line)) {
+        this._reportedSkips.add(line); this.log(line);
+        this._problem(null, null, { kind: "recover", code: "RUN_RECORD_SKIPPED", message: `saved run record skipped: ${skip.reason}`, suggestion: "the record is newer than this plugin version or damaged; update the plugin, or remove the file from the workspace state folder (cleanup in the run monitor)" });
+      }
     }
   }
 
@@ -683,8 +729,8 @@ export class RunManager {
     if (typeof ctx?.agent !== "string" || ctx.agent !== "fl-coordinator") {
       return { ok: false, code: ERR.OUT_OF_SCOPE, message: `fl_orchestrate is only callable by the fl-coordinator agent (got "${ctx?.agent}")` };
     }
-    if (!toolArgs || toolArgs.op !== (op === "run" ? "start" : "resume")) {
-      return { ok: false, code: ERR.OUT_OF_SCOPE, message: "tool args must carry op start|resume" };
+    if (!toolArgs || toolArgs.op !== (op === "run" ? "start" : op)) {
+      return { ok: false, code: ERR.OUT_OF_SCOPE, message: "tool args must carry op start|resume|problems" };
     }
     return this._checkScopeAsync(ctx, toolArgs, op);
   }
@@ -728,10 +774,11 @@ export class RunManager {
     if (!parsed) {
       return { ok: false, code: ERR.OUT_OF_SCOPE, message: "parent user message does not carry a valid FL-ORCHESTRATE envelope" };
     }
-    if (parsed.op !== (op === "run" ? "run" : "resume")) {
+    if (parsed.op !== op) {
       return { ok: false, code: ERR.OUT_OF_SCOPE, message: `envelope op "${parsed.op}" does not match the requested operation` };
     }
-    if (op === "resume" && toolArgs.runId && parsed.runId !== toolArgs.runId) {
+    // The tool argument is only a hint: the run is chosen from the user envelope (full id, unique prefix, or none). It may extend a prefix.
+    if (op === "resume" && toolArgs.runId && !toolArgs.resolvedRunId && parsed.runId && !toolArgs.runId.startsWith(parsed.runId)) {
       return { ok: false, code: ERR.OUT_OF_SCOPE, message: "envelope run id differs from the tool argument" };
     }
     const { images, notes } = collectImages(parts);
@@ -767,7 +814,7 @@ export class RunManager {
 }
 
 // The method groups live in their own modules (handoff text, question/answer rounds, verification by plan, guards, research scouts, consent, admission, bands, plan execution, child run, lifecycle and reporting, quality gates) and are installed here.
-Object.assign(RunManager.prototype, handoffMethods, questionMethods, verificationMethods, guardMethods, researchMethods, consentMethods, admissionMethods, bandMethods, planExecMethods, childRunMethods, lifecycleMethods, gateMethods);
+Object.assign(RunManager.prototype, handoffMethods, questionMethods, verificationMethods, guardMethods, researchMethods, consentMethods, admissionMethods, bandMethods, planExecMethods, childRunMethods, lifecycleMethods, gateMethods, problemMethods, resumeLockMethods);
 
 export function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));

@@ -61,7 +61,7 @@ function eq(a, b, name) {
 {
   ok(parseEnvelope("no envelope here") === null, "envelope: missing marker -> null");
   ok(parseEnvelope("[FL-ORCHESTRATE v1\nop=run\nargs=\n]") === null, "envelope: empty task -> null");
-  ok(parseEnvelope("[FL-ORCHESTRATE v1\nop=resume\nrun=\n]") === null, "envelope: resume without run -> null");
+  { const r = parseEnvelope("[FL-ORCHESTRATE v1\nop=resume\nrun=\n]"); ok(r && r.op === "resume" && r.runId === "" && r.noRunId === true && !r.decision, "envelope: resume without run -> parsed with no id (the manager picks the run)"); }
   const unfilled = parseEnvelope("[FL-ORCHESTRATE v1\nop=run\nargs={{args}}\n]");
   ok(unfilled && unfilled.templateUnfilled === true && unfilled.task === "{{args}}", "envelope: unfulfilled {{args}} template detected");
   ok(parseEnvelope("[FL-ORCHESTRATE v1\nop=resume\nrun={{args}}\n]")?.templateUnfilled === true, "envelope: unfulfilled resume template detected");

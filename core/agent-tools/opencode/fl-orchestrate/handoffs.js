@@ -186,6 +186,7 @@ export const handoffMethods = {
       `  "evidence": [{"kind":"file|test|source|diff","ref":"<relative path or source>","observation":"<what you actually verified>"}] (max 12),`,
       `  "findings": [{"severity":"info|warning|critical","message":"...","file":"...","proposedFix":"..."}] (max 10),`,
       `  "unverified": ["<anything you could not verify>"] }`,
+      `Optional "environment_issues": [{"what","tried","impact","suggestion"}] (max 5): report any tool, command, access, permission or limit problem you hit, even when you cannot fix it; it never changes your status.`,
       role === "implementer" ? `plus "changedPaths": ["<relative paths you changed>"] (empty if none)` : "",
       role === "implementer" && isWrite && this._planVerification(run)?.source !== "planner" ? `plus ${'"verification": {"commands":[{"command":"...","purpose":"..."}],"testsToAdd":["<paths>"]} or {"none":{"reason":"..."}}'}` : "",
       role === "planner" && stage.role === "planner" ? `plus ${'"verification": {"commands":[{"command":"...","purpose":"..."}],"testsToAdd":["<paths>"]} or {"none":{"reason":"..."}} (expected)'}` : "",

@@ -71,7 +71,19 @@ export function rulesetFor(role, mode, writePaths = [], nativePermission = [], t
   return [...rs.slice(0, nativePermission.length), ...withAliases(rs.slice(nativePermission.length))];
 }
 
+const STUCK_WRITER_REASON = "could not stop the rate-limited child; not starting another writer on the same tree";
+const STUCK_READER_NOTE = "could not stop the rate-limited child; not starting another child for this stage";
+
 export const childRunMethods = {
+  // After a rate-limited child was stopped: wait for its abort. True when that child is still active (the abort was not
+  // acknowledged), so nothing may start next to it.
+  async _awaitStoppedChild(run, stage) {
+    const childID = stage.childID;
+    if (!childID) return false;
+    await run.activeChildren.get(childID)?.abort;
+    return run.activeChildren.has(childID);
+  },
+
   // One band's worth of work for a stage. Returns { done: true } when the stage reached a final or waiting
   // state, or { escalate: true, reason } when the band's quality budget is spent.
   async _runInBand(run, stage, band, ctx) {
@@ -149,9 +161,28 @@ export const childRunMethods = {
             return { escalate: true, reason };
           }
           if (band === "free") unavailable.set(laneChoice.lane, outcome.retryAfterMs);
-          const freePlan = this._freeUnavailablePlan(stage, band, unavailable, attempt < this.limits.maxStageAttempts, waited);
+          // Another free route is bounded by the routes themselves (each throttled lane is skipped), so a switch does not use up
+          // an attempt: the attempts stay for a Retry-After wait on the last route.
+          const freePlan = this._freeUnavailablePlan(stage, band, unavailable, true, waited, run);
+          if (outcome.providerRetry) {
+            // OpenCode was retrying a rate limit inside the child; the child was stopped. Wait for its abort so the next
+            // attempt never overlaps it, and note the problem with what happens next.
+            const stuck = await this._awaitStoppedChild(run, stage);
+            this._noteProviderRetry(run, stage, laneChoice.lane, outcome, stuck ? null : freePlan?.alt?.lane);
+            if (stuck) {
+              // The abort was not acknowledged: the child may still run. No other child starts (never two on one stage / tree).
+              if (isWrite || EXEC_ROLES.has(role)) {
+                this._blockStage(run, stage, STUCK_WRITER_REASON);
+                return { done: true };
+              }
+              run.diagnostics.push(`stage ${stage.id}: ${STUCK_READER_NOTE}`.slice(0, 400));
+              stage.errors.push(STUCK_READER_NOTE);
+              break attemptLoop;
+            }
+          }
           if (freePlan?.alt) {
-            stage.errors.push(`provider unavailable on free route "${this._routeName(laneChoice.lane)}"; retrying on free route "${this._routeName(freePlan.alt.lane)}" (same band)`);
+            attempt--;
+            stage.errors.push(`provider ${outcome.providerRetry ? "rate-limited" : "unavailable"} on free route "${this._routeName(laneChoice.lane)}"; retrying on free route "${this._routeName(freePlan.alt.lane)}" (same band)`);
             laneChoice = { ...freePlan.alt, selectOpts: { skip: [...unavailable.keys()] } };
             continue attemptLoop;
           }
@@ -378,10 +409,17 @@ export const childRunMethods = {
           return { escalate: true, reason: `subscription unavailable → balance (${rev.message})`.slice(0, 280) };
         }
         if (band === "free") unavailable.set(laneChoice.lane, rev.retryAfterMs);
-        const freePlan = this._freeUnavailablePlan(stage, band, unavailable, waits < this.limits.maxStageAttempts, waited);
+        const freePlan = this._freeUnavailablePlan(stage, band, unavailable, true, waited, run);
+        if (rev.providerRetry) {
+          const stuck = await this._awaitStoppedChild(run, stage);
+          this._noteProviderRetry(run, stage, laneChoice.lane, rev, stuck ? null : freePlan?.alt?.lane);
+          if (stuck) {
+            this._blockStage(run, stage, STUCK_WRITER_REASON); // a revision always writes
+            return { done: true };
+          }
+        }
         if (freePlan?.alt) {
-          waits++;
-          stage.errors.push(`provider unavailable on free route "${this._routeName(laneChoice.lane)}"; retrying on free route "${this._routeName(freePlan.alt.lane)}" (same band)`);
+          stage.errors.push(`provider ${rev.providerRetry ? "rate-limited" : "unavailable"} on free route "${this._routeName(laneChoice.lane)}"; retrying on free route "${this._routeName(freePlan.alt.lane)}" (same band)`);
           laneChoice = { ...freePlan.alt, selectOpts: { skip: [...unavailable.keys()] } };
           continue;
         }
@@ -602,6 +640,7 @@ export const childRunMethods = {
     const started = this.now();
     stage._usage = null;
     const outcome = await this._attemptChildInner(run, stage, role, agent, laneChoice, isWrite);
+    this._noteOutcome(run, stage, laneChoice, outcome, false);
     this._recordAttempt(run, stage, outcome);
     this._journalAttempt(run, stage, laneChoice, outcome, started, false);
     return outcome;
@@ -611,6 +650,7 @@ export const childRunMethods = {
     const started = this.now();
     stage._usage = null;
     const outcome = await this._revisionChildInner(run, stage, agent, laneChoice, carry);
+    this._noteOutcome(run, stage, laneChoice, outcome, true);
     this._recordAttempt(run, stage, outcome);
     this._journalAttempt(run, stage, laneChoice, outcome, started, true);
     return outcome;
@@ -737,7 +777,7 @@ export const childRunMethods = {
         model: { providerID: this.laneProviders[laneChoice.lane] ?? this.providerId, modelID: laneChoice.model },
         variant: this._variantFor(stage, laneChoice.lane),
         parts: [{ type: "text", text: handoff }, ...imageParts.parts],
-      }, role);
+      }, role, { stage, isWrite });
       return await this._processTurn(run, stage, role, isWrite, childID, outcome, paidSession);
     } catch (e) {
       const msg = String(e?.message ?? e).slice(0, 300);
@@ -794,7 +834,7 @@ export const childRunMethods = {
         model: { providerID: this.laneProviders[laneChoice.lane] ?? this.providerId, modelID: laneChoice.model },
         variant: this._variantFor(stage, laneChoice.lane),
         parts: [{ type: "text", text }],
-      }, role);
+      }, role, { stage, isWrite });
       return await this._processTurn(run, stage, role, isWrite, childID, outcome, paidSession, stage.messagesSeen ?? 0);
     } catch (e) {
       const msg = String(e?.message ?? e).slice(0, 300);
@@ -841,6 +881,7 @@ export const childRunMethods = {
         diff: isWrite ? await this._childDiff(childID, info?.parentID) : [] };
     }
     stage.result = json.value;
+    this._recordEnvironmentIssues(run, stage, json.value);
     // A stage that asks (any role: questions, or status needs_input): the run waits for the answers and the stage
     // continues in the SAME child session (or proceeds on assumptions when questions.mode is recommended).
     const asked = Array.isArray(json.value.questions) ? json.value.questions : [];
@@ -926,9 +967,9 @@ export const childRunMethods = {
         model: { providerID: this.laneProviders[laneChoice.lane] ?? this.providerId, modelID: laneChoice.model },
         variant: this._variantFor(stage, laneChoice.lane),
         parts: [{ type: "text", text: handoff }],
-      }, stage.role);
+      }, stage.role, { stage, isWrite: true });
       await this._recordChildUsage(run, stage, childID, outcome, paidSession);
-      if (outcome.kind !== "response") return outcome.kind === "cancelled" ? outcome : { ...outcome, kind: "technical" };
+      if (outcome.kind !== "response") return outcome.kind === "cancelled" || outcome.providerRetry ? outcome : { ...outcome, kind: "technical" };
       const res = outcome.response;
       const info = res?.data?.info ?? res?.info;
       const parts = res?.data?.parts ?? res?.parts ?? [];
@@ -947,6 +988,7 @@ export const childRunMethods = {
       const v = validateStageResult(json.value, stage.id, stage.role);
       if (!v.ok) return { kind: "failed" };
       stage.result = json.value;
+      this._recordEnvironmentIssues(run, stage, json.value);
       const diff = await this._childDiff(childID, info?.parentID);
       if (!this._gate(run, stage, stage.role, json.value, diff, true).ok) return { kind: "failed" };
       // A higher-band rewrite may touch files the previous child changed without a verified diff: the review

@@ -19,9 +19,9 @@ export const WAITING = new Set(["awaiting_escalation", "awaiting_answer"]);
 const RUN_FIELDS = new Set([
   "runId", "state", "workspace", "parentSessionID", "rootMessageID", "task", "mode", "strategy",
   "stages", "order", "assessment", "premium", "paidDispatches", "childSessions", "recuts", "diagnostics", "startedAt", "updatedAt",
-  "qualityRevisions", "costUsd", "costUnknown", "paidCostUnknown", "pausedMs", "pausedSince", "analysis", "activeChildIds", "interrupted", "checkpointFingerprint", "executionConfig", "uncertainDispatch", "workspaceBusy", "imageCount",
+  "qualityRevisions", "costUsd", "costUnknown", "paidCostUnknown", "pausedMs", "pausedSince", "analysis", "activeChildIds", "interrupted", "checkpointFingerprint", "executionConfig", "uncertainDispatch", "workspaceBusy", "workspaceBusySince", "lockWaitTreeChanged", "autoResume", "endFingerprint", "imageCount",
   "questions", "answers", "questionRounds", "questionSeq", "answeredCalls",
-  "coordinatorWarning", "taskInfo", "classification", "classificationQuestions", "classificationPartial", "classificationReasks", "roundSeq", "roundOpenedAt", "awaitingClassification", "plainMessage", "direct", "writeNote", "assessmentRounds",
+  "problemNotes", "coordinatorWarning", "taskInfo", "classification", "classificationQuestions", "classificationPartial", "classificationReasks", "roundSeq", "roundOpenedAt", "awaitingClassification", "plainMessage", "direct", "writeNote", "assessmentRounds",
 ]);
 
 const SECRET_KEYS = new Set(["token", "accesstoken", "access_token", "refreshtoken", "refresh_token", "idtoken", "id_token", "bearer",
@@ -80,11 +80,18 @@ function processAlive(pid) {
   catch (error) { return error?.code === "EPERM"; }
 }
 
+// Where the per-workspace state folders live (LOCALAPPDATA/fl-orchestrate/state, or ~/.local/state/fl-orchestrate).
+export function defaultStateBase() {
+  return process.platform === "win32"
+    ? join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "fl-orchestrate", "state")
+    : join(homedir(), ".local", "state", "fl-orchestrate");
+}
+// The state folder of one workspace without opening a RunStore (the problems journal lives there).
+export function stateRootFor(workspace, root) { return resolve(root ?? defaultStateBase(), keyName(workspace)); }
+
 export class RunStore {
   constructor({ root, workspace, directory } = {}) {
-    const base = root ?? (process.platform === "win32"
-      ? join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "fl-orchestrate", "state")
-      : join(homedir(), ".local", "state", "fl-orchestrate"));
+    const base = root ?? defaultStateBase();
     if (typeof workspace !== "string" || !workspace) throw new TypeError("workspace is required");
     this.skipped = [];
     this.workspace = workspace;
@@ -353,6 +360,16 @@ export class RunStore {
     return token;
   }
 
+  // A lock folder without a readable owner file (its holder died between creating it and writing it): taken away once it is old.
+  reapOrphan(kind, key) {
+    if (!new Set(["run", "mutation"]).has(kind) || typeof key !== "string" || !key) throw new TypeError("invalid lock arguments");
+    const basename = `${kind}-${keyName(key)}`;
+    const path = join(this.locks, basename);
+    if (!existsSync(path) || readLock(path)) return false;
+    if (foreignLockFile(path)) return false; // an owner file of a lock format this version does not know: a live lock of another version
+    return this._reapLock(path, this.locks, basename, null);
+  }
+
   owner(kind, key) {
     if (!new Set(["run", "mutation"]).has(kind) || typeof key !== "string" || !key) throw new TypeError("invalid lock arguments");
     const path = join(this.locks, `${kind}-${keyName(key)}`);
@@ -485,4 +502,13 @@ function readLock(path) {
     const meta = JSON.parse(readFileSync(join(path, "owner.json"), "utf8"));
     return meta?.version === LOCK_VERSION && Number.isSafeInteger(meta.pid) && typeof meta.nonce === "string" && typeof meta.owner === "string" ? meta : null;
   } catch { return null; }
+}
+// owner.json parses but is not of the lock format this version writes (a newer or unknown LOCK_VERSION): not an ownerless folder.
+function foreignLockFile(path) {
+  try {
+    const stat = statSync(join(path, "owner.json"));
+    if (stat.size > 8192) return true;
+    const meta = JSON.parse(readFileSync(join(path, "owner.json"), "utf8"));
+    return meta !== null && typeof meta === "object" && meta.version !== LOCK_VERSION;
+  } catch { return false; }
 }

@@ -94,7 +94,43 @@ export const LIMITS_DEFAULT = Object.freeze({
   maxDailyCostUsd: 0,
   runTimeoutMs: 1200000,
   stageTimeoutMs: 300000,
+  // A child session that OpenCode keeps retrying because of a rate limit / quota is stopped (and the stage moves to another
+  // route or waits) once the next retry is more than childRetryMaxWaitMs away, the retry count reaches childRetryMaxAttempts,
+  // or the retry waits add up to twice childRetryMaxWaitMs. Other retry reasons are left to OpenCode until the stage timeout.
+  childRetryMaxWaitMs: 45000,
+  childRetryMaxAttempts: 3,
+  // A run blocked only because another run held the workspace write lock is resumed by the plugin when that lock is free again
+  // (same process; after a restart at start). false = only the user's /fl-resume resumes it.
+  autoResumeOnFreeLock: true,
+  // A run that waited for the workspace write lock longer than this is no longer resumed automatically (the report says so; the
+  // user can still type /fl-resume <id>). The wait does not count against runTimeoutMs.
+  lockWaitMaxMs: 7200000,
 });
+
+// Limits that do not change how an already planned run executes (a saved run is bound to the settings it was planned under; these
+// keys are left out of that binding, so adding or tuning one never strands stored runs).
+export const EXECUTION_NEUTRAL_LIMITS = Object.freeze(["autoResumeOnFreeLock", "lockWaitMaxMs", "childRetryMaxWaitMs", "childRetryMaxAttempts"]);
+
+// The limits part of the saved-run binding: only the keys that affect execution, with defaults filled in for keys an older
+// record did not have, in a fixed key order.
+export function executionLimits(limits) {
+  const out = {};
+  for (const k of Object.keys(LIMITS_DEFAULT)) {
+    if (EXECUTION_NEUTRAL_LIMITS.includes(k)) continue;
+    out[k] = limits && limits[k] !== undefined ? limits[k] : LIMITS_DEFAULT[k];
+  }
+  return out;
+}
+
+// The saved-run binding in its canonical form (older shapes are normalised the same way as the current one).
+export function normalizeExecutionConfig(cfg) {
+  if (!cfg || typeof cfg !== "object") return cfg;
+  return { ...cfg, limits: executionLimits(cfg.limits) };
+}
+
+export function sameExecutionConfig(saved, current) {
+  return JSON.stringify(normalizeExecutionConfig(saved)) === JSON.stringify(normalizeExecutionConfig(current));
+}
 
 // ---------------------------------------------------------------------------
 // Command envelope (fl-run / fl-resume). The native command prompt must carry it
@@ -185,6 +221,11 @@ export function parseEnvelope(text) {
   }
   const out = { op: fields.op, args: argText };
   if (fields.run !== undefined) out.run = fields.run;
+  // /fl-problems [N]: the journal's top N problems (default 10, at most 50).
+  if (out.op === "problems") {
+    const n = /^\d{1,3}$/.exec(argText.trim());
+    out.limit = n ? Math.max(1, Math.min(50, Number(n[0]))) : 10;
+  }
   if (out.op === "run") {
     // Normalize common dash variants (en-dash, em-dash) to ASCII for --write
     // detection, so a pasted "–write" is treated the same as "--write".
@@ -202,10 +243,13 @@ export function parseEnvelope(text) {
     // The command template puts everything after "run=" in one field:
     // "<run-id>" alone, or "<run-id> <note>" (the user-provided result).
     const runRaw = (fields.run || "").trim();
-    const sp = runRaw.indexOf(" ");
+    const sp = runRaw.search(/\s/);
     out.runId = sp === -1 ? runRaw : runRaw.slice(0, sp);
     out.args = sp === -1 ? "" : runRaw.slice(sp + 1).trim();
-    if (!out.runId) return null;
+    // `/fl-resume` alone (no run id): the manager picks the only resumable run or lists them. `/fl-resume approve <nonce>` /
+    // `deny <nonce>` without the id is NOT a decision: consent always names the run, so it is parsed as "decision without id".
+    if (!out.runId) out.noRunId = true;
+    else if (/^(approve|deny)$/.test(out.runId) && /^[A-Za-z0-9_-]{8,64}$/.test(out.args)) { out.noRunId = true; out.decisionWithoutId = out.runId; out.runId = ""; out.args = ""; }
     if (UNFILLED_TEMPLATE.test(out.runId)) out.templateUnfilled = true;
     // Paid-escalation consent [P1-6]: `run=<runId> approve <nonce>` / `deny <nonce>`. Only the user's own
     // command message reaches this parser; the nonce is bound to one open escalation (runner.js).
@@ -314,6 +358,7 @@ const CONFIG_SHAPE = {
   language: "string",
   questions: ["mode"],
   assessment: ["url", "urlEnv", "tokenEnv", "tokenFile", "mode", "timeoutMs", "cacheTtlSec"],
+  problems: ["enabled", "central"],
   generation: GENERATION_KEYS,
   limits: Object.keys(LIMITS_DEFAULT),
 };
@@ -538,6 +583,16 @@ export function validateConfig(cfg) {
       errors.push("assessment.cacheTtlSec: integer 0..3600");
   }
 
+  if (cfg.problems !== undefined) {
+    if (!isPlainObject(cfg.problems)) errors.push("config.problems: must be an object {enabled, central}");
+    else {
+      checkShape(cfg.problems, CONFIG_SHAPE.problems, "problems", errors);
+      for (const key of CONFIG_SHAPE.problems) {
+        if (cfg.problems[key] !== undefined && typeof cfg.problems[key] !== "boolean") errors.push(`config.problems.${key}: must be a boolean`);
+      }
+    }
+  }
+
   const g = cfg.generation;
   if (g !== undefined) {
     checkShape(g, CONFIG_SHAPE.generation, "generation", errors);
@@ -623,6 +678,14 @@ export function validateConfig(cfg) {
         errors.push(`limits.${k}: number 0..100000 (USD, 0 = disabled)`);
       if ((k === "runTimeoutMs" || k === "stageTimeoutMs") && !(Number.isInteger(v) && v > 0))
         errors.push(`limits.${k}: positive integer`);
+      if (k === "childRetryMaxWaitMs" && !(Number.isInteger(v) && v >= 1000 && v <= 600000))
+        errors.push("limits.childRetryMaxWaitMs: integer 1000..600000 (ms)");
+      if (k === "childRetryMaxAttempts" && !(Number.isInteger(v) && v >= 1 && v <= 10))
+        errors.push("limits.childRetryMaxAttempts: integer 1..10");
+      if (k === "autoResumeOnFreeLock" && typeof v !== "boolean")
+        errors.push("limits.autoResumeOnFreeLock: must be a boolean");
+      if (k === "lockWaitMaxMs" && !(Number.isInteger(v) && v >= 60000 && v <= 604800000))
+        errors.push("limits.lockWaitMaxMs: integer 60000..604800000 (ms)");
     }
   }
 
@@ -633,7 +696,7 @@ export function mergeLimits(cfg) {
   const out = { ...LIMITS_DEFAULT };
   if (cfg && cfg.limits && typeof cfg.limits === "object") {
     for (const k of Object.keys(LIMITS_DEFAULT)) {
-      if (typeof cfg.limits[k] === "number") out[k] = cfg.limits[k];
+      if (typeof cfg.limits[k] === "number" || (typeof LIMITS_DEFAULT[k] === "boolean" && typeof cfg.limits[k] === "boolean")) out[k] = cfg.limits[k];
     }
   }
   return out;
@@ -977,11 +1040,32 @@ export function validateVerification(value, errors, at = "verification") {
   } else if (Array.isArray(commands) && !commands.length) errors.push(`${at}: name at least one command, or give none.reason`);
 }
 
+// StageResult.environment_issues: [{what, tried, impact, suggestion?}], at most 5, strings of at most 300 characters. The
+// problems journal records them; they never change the stage status, so a wrong shape is a WARNING (the item is ignored
+// or cut), never an error that would fail an otherwise good stage.
+export const ENV_ISSUE_LIMITS = Object.freeze({ maxItems: 5, maxText: 300 });
+export function environmentIssueWarnings(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return ["environment_issues: array of {what, tried, impact, suggestion?} expected; ignored"];
+  const warnings = [];
+  if (value.length > ENV_ISSUE_LIMITS.maxItems) warnings.push(`environment_issues: max ${ENV_ISSUE_LIMITS.maxItems} items; the rest is ignored`);
+  value.slice(0, ENV_ISSUE_LIMITS.maxItems).forEach((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) { warnings.push(`environment_issues[${index}]: object expected; ignored`); return; }
+    if (typeof item.what !== "string" || !item.what.trim()) { warnings.push(`environment_issues[${index}].what: required string; ignored`); return; }
+    for (const key of ["tried", "impact", "suggestion"]) {
+      if (item[key] !== undefined && typeof item[key] !== "string") warnings.push(`environment_issues[${index}].${key}: string expected; dropped`);
+      else if (typeof item[key] === "string" && item[key].length > ENV_ISSUE_LIMITS.maxText) warnings.push(`environment_issues[${index}].${key}: cut at ${ENV_ISSUE_LIMITS.maxText} characters`);
+    }
+  });
+  return warnings;
+}
+
 export function validateStageResult(result, stageId, role) {
   const errors = [];
   if (!result || typeof result !== "object" || Array.isArray(result)) {
     return { ok: false, errors: ["result is not a JSON object"] };
   }
+  const warnings = environmentIssueWarnings(result.environment_issues);
   if (result.stageId !== stageId) errors.push(`stageId must equal "${stageId}"`);
   if (!["pass", "changes", "blocked", "needs_input"].includes(result.status))
     errors.push('status must be pass|changes|blocked|needs_input');
@@ -1024,7 +1108,7 @@ export function validateStageResult(result, stageId, role) {
   // role-specific result fields are not due yet (they come with the final StageResult after the answers).
   if (result.status === "needs_input") {
     if (!(Array.isArray(result.questions) && result.questions.length)) errors.push('status needs_input requires a non-empty "questions" array');
-    return { ok: errors.length === 0, errors };
+    return { ok: errors.length === 0, errors, warnings };
   }
 
   // Role-specific extras.
@@ -1054,7 +1138,7 @@ export function validateStageResult(result, stageId, role) {
       else if (!ALLOWED.testStatuses.includes(t.status)) errors.push(`tests[].status "${t.status}" invalid`);
     }
   }
-  return { ok: errors.length === 0, errors };
+  return { ok: errors.length === 0, errors, warnings };
 }
 
 // Extract the final JSON object from a stage's concatenated text output.

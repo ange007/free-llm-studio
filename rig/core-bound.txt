@@ -172,6 +172,7 @@ core/litellm/task_analysis.py
 core/litellm/task-assessment-http
 core/litellm/task-assessment-http.service
 core/litellm/task_assessment_http.py
+core/litellm/orchestrate_problems.py
 core/litellm/task_capabilities.py
 core/litellm/paid_variant_gate.py
 core/litellm/workstation-key

@@ -18,6 +18,7 @@ export const SettingsRpc = Rpc.define({
     runs: { input: { type: "object", additionalProperties: false }, output: anyObject },
     cancel: { input: { type: "object", properties: { runId: { type: "string" } }, required: ["runId"], additionalProperties: false }, output: anyObject },
     recover: { input: { type: "object", properties: { runId: { type: "string" } }, required: ["runId"], additionalProperties: false }, output: anyObject },
+    problems: { input: { type: "object", additionalProperties: false }, output: anyObject },
     cleanup: { input: { type: "object", additionalProperties: false }, output: anyObject },
     approveEscalation: { input: escalationInput, output: anyObject },
     denyEscalation: { input: escalationInput, output: anyObject },

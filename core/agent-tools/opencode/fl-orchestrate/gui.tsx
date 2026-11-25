@@ -72,7 +72,7 @@ const EN_MESSAGES = {
       onPaidUnavailableWait: "Wait",
       onPaidUnavailableNextBand: "Switch to balance",
       onFreeUnavailable: "When free lanes are unavailable",
-      onFreeUnavailableDescription: "Wait: wait for the free lanes (Retry-After) or block the stage. Use the subscription: when every free route of the role is unavailable (429, quota, outage) the stage moves to the Subscription route through the usual gate (Paid models, limits). Another free route is tried first; a short Retry-After is waited out. Never goes straight to the Balance.",
+      onFreeUnavailableDescription: "In both modes another free route of the role is tried first. Wait: then wait for the free lanes (Retry-After) or block the stage. Use the subscription: when every free route of the role is unavailable (429, quota, outage) the stage moves to the Subscription route through the usual gate (Paid models, limits). Another free route is tried first; a short Retry-After is waited out. Never goes straight to the Balance.",
       onFreeUnavailableWait: "Wait",
       onFreeUnavailableSubscription: "Use the subscription",
       limitsTitle: "Limits",
@@ -182,7 +182,7 @@ const EN_MESSAGES = {
       required: "Required",
       gatewayCache: "Using the valid gateway capability cache",
       gatewayUnavailable: "Gateway capabilities are unavailable",
-      runsTitle: "Project runs", runsHint: "Runs are isolated per project workspace. Shared workspace writes are serialized. Global settings apply to every project.", refresh: "Refresh", cleanup: "Clean up old runs", emptyRuns: "No runs recorded for this workspace.", session: "Session", started: "Started", updated: "Updated", stages: "Stages", diagnostics: "Diagnostics", report: "Report", recover: "Recover", cancel: "Cancel run", unavailable: "Unavailable", usageHint: "Start with /fl-run <task>. Add --write when the task should edit files.", actionFailed: "Run action failed", readiness: "Workspace readiness", rpcUnavailable: "Run data is unavailable on this device. Open the desktop app to view runs and settings.", mobileNote: "Start with /fl-run <task>. Add --write when the task should edit files. Run history and settings live in the desktop app.", liveUnavailable: "Live run data could not be loaded on this device.", escalationRequest: "Paid escalation request", escalationStart: "start", escalationRoute: "Route", approve: "Approve", deny: "Deny",
+      runsTitle: "Project runs", runsHint: "Runs are isolated per project workspace. Shared workspace writes are serialized. Global settings apply to every project.", refresh: "Refresh", cleanup: "Clean up old runs", emptyRuns: "No runs recorded for this workspace.", problemsTitle: "Problems", problemsHint: "Problems the orchestrator and its stages met in this workspace, most frequent first (read-only; /fl-problems shows the same list in chat).", problemsEmpty: "No problems recorded.", problemsOff: "The problems journal is off (problems.enabled).", problemsProposal: "Proposal", session: "Session", started: "Started", updated: "Updated", stages: "Stages", diagnostics: "Diagnostics", report: "Report", recover: "Recover", cancel: "Cancel run", unavailable: "Unavailable", usageHint: "Start with /fl-run <task>. Add --write when the task should edit files.", actionFailed: "Run action failed", readiness: "Workspace readiness", rpcUnavailable: "Run data is unavailable on this device. Open the desktop app to view runs and settings.", mobileNote: "Start with /fl-run <task>. Add --write when the task should edit files. Run history and settings live in the desktop app.", liveUnavailable: "Live run data could not be loaded on this device.", escalationRequest: "Paid escalation request", escalationStart: "start", escalationRoute: "Route", approve: "Approve", deny: "Deny",
 };
 
 const UK_MESSAGES = {
@@ -200,7 +200,7 @@ const UK_MESSAGES = {
       onPaidUnavailableWait: "Чекати",
       onPaidUnavailableNextBand: "Перейти на баланс",
       onFreeUnavailable: "Коли безкоштовні недоступні",
-      onFreeUnavailableDescription: "Чекати: чекати безкоштовні маршрути (Retry-After) або заблокувати етап. Перейти на підписку: коли всі безкоштовні маршрути ролі недоступні (429, квота, збій) етап переходить на маршрут «Підписка» через звичайний шлюз (Платні моделі, ліміти). Спершу пробується інший безкоштовний маршрут; короткий Retry-After просто чекається. На «Баланс» напряму не переходить.",
+      onFreeUnavailableDescription: "В обох режимах спершу пробується інший безкоштовний маршрут ролі. Чекати: далі чекати безкоштовні маршрути (Retry-After) або заблокувати етап. Перейти на підписку: коли всі безкоштовні маршрути ролі недоступні (429, квота, збій) етап переходить на маршрут «Підписка» через звичайний шлюз (Платні моделі, ліміти). Спершу пробується інший безкоштовний маршрут; короткий Retry-After просто чекається. На «Баланс» напряму не переходить.",
       onFreeUnavailableWait: "Чекати",
       onFreeUnavailableSubscription: "Перейти на підписку",
       limitsTitle: "Ліміти",
@@ -310,7 +310,7 @@ const UK_MESSAGES = {
       required: "Потрібно",
       gatewayCache: "Використовується чинний кеш можливостей шлюзу",
       gatewayUnavailable: "Можливості шлюзу недоступні",
-      runsTitle: "Запуски проєкту", runsHint: "Запуски ізольовані за робочим простором проєкту. Записи у спільний простір виконуються послідовно. Глобальні налаштування діють для всіх проєктів.", refresh: "Оновити", cleanup: "Очистити давні запуски", emptyRuns: "Для цього робочого простору запусків немає.", session: "Сесія", started: "Початок", updated: "Оновлено", stages: "Етапи", diagnostics: "Діагностика", report: "Звіт", recover: "Відновити", cancel: "Скасувати запуск", unavailable: "Недоступно", usageHint: "Запустіть /fl-run <завдання>. Додайте --write, якщо завдання має змінювати файли.", actionFailed: "Не вдалося виконати дію із запуском", readiness: "Готовність робочого простору", rpcUnavailable: "Дані про запуски недоступні на цьому пристрої. Відкрийте десктоп-додаток, щоб переглянути запуски й налаштування.", mobileNote: "Запустіть /fl-run <завдання>. Додайте --write, якщо завдання має змінювати файли. Історія запусків і налаштування — у десктоп-додатку.", liveUnavailable: "Не вдалося завантажити дані про запуски на цьому пристрої.", escalationRequest: "Запит на платний перехід", escalationStart: "старт", escalationRoute: "Маршрут", approve: "Дозволити", deny: "Відмовити",
+      runsTitle: "Запуски проєкту", runsHint: "Запуски ізольовані за робочим простором проєкту. Записи у спільний простір виконуються послідовно. Глобальні налаштування діють для всіх проєктів.", refresh: "Оновити", cleanup: "Очистити давні запуски", emptyRuns: "Для цього робочого простору запусків немає.", problemsTitle: "Проблеми", problemsHint: "Проблеми, які зустріли оркестратор і його етапи в цьому робочому просторі, найчастіші першими (лише перегляд; /fl-problems показує той самий список у чаті).", problemsEmpty: "Проблем не записано.", problemsOff: "Журнал проблем вимкнено (problems.enabled).", problemsProposal: "Пропозиція", session: "Сесія", started: "Початок", updated: "Оновлено", stages: "Етапи", diagnostics: "Діагностика", report: "Звіт", recover: "Відновити", cancel: "Скасувати запуск", unavailable: "Недоступно", usageHint: "Запустіть /fl-run <завдання>. Додайте --write, якщо завдання має змінювати файли.", actionFailed: "Не вдалося виконати дію із запуском", readiness: "Готовність робочого простору", rpcUnavailable: "Дані про запуски недоступні на цьому пристрої. Відкрийте десктоп-додаток, щоб переглянути запуски й налаштування.", mobileNote: "Запустіть /fl-run <завдання>. Додайте --write, якщо завдання має змінювати файли. Історія запусків і налаштування — у десктоп-додатку.", liveUnavailable: "Не вдалося завантажити дані про запуски на цьому пристрої.", escalationRequest: "Запит на платний перехід", escalationStart: "старт", escalationRoute: "Маршрут", approve: "Дозволити", deny: "Відмовити",
 };
 
 export default Plugin.define({
@@ -445,6 +445,7 @@ export default Plugin.define({
         const [runs, setRuns] = createSignal([]);
         const [readiness, setReadiness] = createSignal(null);
         const [runsBusy, setRunsBusy] = createSignal(false);
+        const [problems, setProblems] = createSignal(null);
         const [runError, setRunError] = createSignal("");
         const [rpcUnsupported, setRpcUnsupported] = createSignal(false);
         const [visible, setVisible] = createSignal(true);
@@ -511,6 +512,8 @@ export default Plugin.define({
             const result = await ctx.client.rpc(SettingsRpc).runs({});
             if (!result.ok) throw new Error(result.error || ctx.t("failed"));
             setRuns(result.runs ?? []); setReadiness(result.readiness ?? null); setRunError("");
+            // Read-only problems journal; an older server without this method just shows nothing.
+            try { const journal = await ctx.client.rpc(SettingsRpc).problems({}); setProblems(journal?.ok ? journal : null); } catch { setProblems(null); }
           } catch (cause) {
             if (isRpcUnavailable(cause)) { setRpcUnsupported(true); setRunError(ctx.t("rpcUnavailable")); }
             else setRunError(String(cause?.message ?? cause));
@@ -962,6 +965,21 @@ export default Plugin.define({
                   </article>}</For>
                 </ctx.ui.SettingsSection>
               </details>
+              <Show when={problems()}>
+                <details>
+                  <summary>{ctx.t("problemsTitle")} ({problems().totals?.distinct ?? 0})</summary>
+                  <ctx.ui.SettingsSection footer={ctx.t("problemsHint")}>
+                    <Show when={problems().enabled === false}><p>{ctx.t("problemsOff")}</p></Show>
+                    <Show when={problems().enabled !== false && (problems().problems ?? []).length === 0}><p>{ctx.t("problemsEmpty")}</p></Show>
+                    <For each={problems().problems ?? []}>{(item) => <article class="rounded border p-3">
+                      <strong>{item.count}× {item.kind}/{item.code}</strong><Show when={item.source === "stage"}> · stage</Show><Show when={item.lane}> · {item.lane}</Show>
+                      <p>{item.message}</p>
+                      <Show when={item.suggestion}><p>{ctx.t("problemsProposal")}: {item.suggestion}</p></Show>
+                      <p>{dateText(item.lastSeen)}</p>
+                    </article>}</For>
+                  </ctx.ui.SettingsSection>
+                </details>
+              </Show>
               <Show when={error()}><ctx.ui.SettingsSection footer={error()} /></Show>
             </Show>
           </ctx.ui.SettingsLayout>

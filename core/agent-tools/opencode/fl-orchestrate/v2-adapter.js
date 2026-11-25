@@ -61,7 +61,52 @@ function legacyParts(message, sessionID) {
   });
 }
 
+// One shared `session.status` event subscription for the sessions being watched (the child stage sessions). The host event
+// stream is the supported way to see OpenCode's in-session retry (status { type: "retry", attempt, message, next }); without
+// client.event.subscribe nothing is watched and the stage timeout stays the only guard. The stream closes with the last watcher.
+export function createStatusWatcher(client, { retryDelayMs = 1000, maxTries = 5 } = {}) {
+  const watchers = new Map();
+  const lost = new Map(); // handler -> onLost: told once when the stream is given up on
+  let abort = null;
+  const pump = async (signal) => {
+    let tries = 0;
+    while (tries < maxTries && !signal.aborted && watchers.size) {
+      let delivered = false;
+      try {
+        for await (const event of client.event.subscribe({ types: ["session.status"], signal })) {
+          delivered = true;
+          const id = event?.data?.sessionID;
+          const handlers = typeof id === "string" ? watchers.get(id) : undefined;
+          if (handlers) for (const handler of [...handlers]) { try { handler(event.data.status); } catch { /* a handler never stops the stream */ } }
+        }
+      } catch { /* reconnect below */ }
+      if (signal.aborted || !watchers.size) return;
+      tries = delivered ? 0 : tries + 1; // a stream that worked is not a failed try
+      if (tries < maxTries) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
+    if (signal.aborted || abort?.signal !== signal) return;
+    // Given up: a later watcher starts a new stream; the current watchers are told that the early stop is off.
+    abort = null;
+    for (const set of watchers.values()) for (const handler of set) { const cb = lost.get(handler); lost.delete(handler); try { cb?.(); } catch { /* best effort */ } }
+  };
+  return function watch(sessionID, handler, { onLost } = {}) {
+    if (typeof client?.event?.subscribe !== "function" || typeof sessionID !== "string") return () => {};
+    if (!watchers.has(sessionID)) watchers.set(sessionID, new Set());
+    watchers.get(sessionID).add(handler);
+    if (typeof onLost === "function") lost.set(handler, onLost);
+    if (!abort) { abort = new AbortController(); void pump(abort.signal); }
+    return () => {
+      const set = watchers.get(sessionID);
+      set?.delete(handler);
+      lost.delete(handler);
+      if (set && !set.size) watchers.delete(sessionID);
+      if (!watchers.size && abort) { abort.abort(); abort = null; }
+    };
+  };
+}
+
 export function createV2RunnerAdapter(client, directory) {
+  const watchStatus = createStatusWatcher(client);
   return {
     client: {
       session: {
@@ -93,6 +138,7 @@ export function createV2RunnerAdapter(client, directory) {
         },
       },
       session: {
+        watchStatus,
         async confirmStopped({ sessionID }) {
           try {
             await client.session.interrupt({ sessionID, resume: false });

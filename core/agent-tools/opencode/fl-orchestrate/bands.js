@@ -96,10 +96,15 @@ export const bandMethods = {
   // it, no subscription), { move: true } (no free route left, not a short Retry-After, and an included route
   // exists: the caller escalates to included through _requestBand) or null (old wait-or-block behaviour).
   // `waited`: free lanes that already had their one short wait; a repeated "unavailable" there is not short any more.
-  _freeUnavailablePlan(stage, band, unavailable, canRetry, waited = new Set()) {
-    if (band !== "free" || effectiveEscalation(this.config).onFreeUnavailable !== "subscription") return null;
-    const alt = canRetry ? this._selectLane(stage, this._checkedSnapshot(), null, "free", { skip: [...unavailable.keys()] }) : null;
+  _freeUnavailablePlan(stage, band, unavailable, canRetry, waited = new Set(), run = null) {
+    if (band !== "free") return null;
+    // Another free route costs nothing and is no escalation: it is tried first in every mode (also onFreeUnavailable=wait),
+    // so a rate-limited free lane does not hold the stage while an idle one exists.
+    // A reviewer stage keeps its review independence: the other route must pass the filter _checkIndependence applies, else wait or block as before.
+    const plan = run ? this._independencePlan(run, stage) : null;
+    const alt = canRetry ? this._selectLane(stage, this._checkedSnapshot(), null, "free", { skip: [...unavailable.keys()], ...(plan ? { accept: this._independenceAccept(plan) } : {}) }) : null;
     if (alt) return { alt };
+    if (effectiveEscalation(this.config).onFreeUnavailable !== "subscription") return null;
     if (unavailable.size && [...unavailable].every(([lane, w]) => Number.isFinite(w) && w < FREE_SHORT_RETRY_AFTER_MS && !waited.has(lane))) return null;
     return this._nextBand(stage, "free", null, "included") ? { move: true } : null;
   },

@@ -232,6 +232,29 @@ restricted to the returned ids. A rejected key is 401 `UNAUTHENTICATED` (remembe
 `ASSESSMENT_UNAVAILABLE` (never the full document); more than 4 concurrent checks is 429 `RATE_LIMITED`. Results are cached 60 s under an HMAC of the key
 with a per-process salt in a bounded LRU; the key is never logged. `POST /v1/task-assessment` still takes only the assessment token (a generation key is 403).
 
+## 1e. The fl-orchestrate problems journal collector
+
+The OpenCode plugin `fl-orchestrate` records the problems it meets (something did not start, did not recover, a limit was hit, a command
+was refused, access was missing, the gateway answered an error) together with a proposal when one is known, and - best effort, never
+blocking a run - sends each folded entry here at most once per fingerprint per hour. The Task Assessment door serves it on the same port and
+with the same bearer (the assessment token; a generation key is 403) as `POST /v1/task-assessment`; module `orchestrate_problems`.
+
+| call | what it does |
+|---|---|
+| `POST /v1/orchestrate-problems` | accept a batch; body at most 64 KiB (413 `PAYLOAD_TOO_LARGE`, refused before the body is read), `Content-Type: application/json` (415), a malformed body or shape is 400 `INVALID_REQUEST`; 200 `{"accepted": N}` |
+| `GET /v1/orchestrate-problems?limit=N` | the folded entries, newest `lastSeen` first (default 50, at most 200, trimmed to fit the 128 KiB response bound): `{"problems": [...], "total": T, "returned": R}` |
+
+Request: `{"schema": 1, "client": {"name", "version", "platform", "machine"}, "problems": [ ... ]}` with 1..50 problems. `machine` is a hash (8..64
+hex), never a user or host name. Each problem: `fingerprint` (16 hex: the client's digest of kind + code + normalized message), `kind`, `code`,
+`message` (at most 300 characters; no path beyond what the client already replaced), `count` (the occurrences since that client's last send),
+`firstSeen`, `lastSeen` (ISO UTC, `2026-11-25T10:00:00Z`), `source` (`runner`, `stage` or `setup`), optional `suggestion` (at most 300), `role`,
+`lane`, and `examples` (up to 3 run ids). Credential-shaped text in a message or proposal is stored as `[redacted: credential-shaped text]`.
+
+Store: one JSONL file, `orchestrate-problems.jsonl` in the etc directory (the one place the unit may write; `ORCHESTRATE_PROBLEMS_FILE`
+overrides), mode 0600, one fsync'd line per received problem under a path lock. Past 2 MiB it is folded to one line per fingerprint (the
+newest 1000 kept) and replaced atomically. Folding is by fingerprint: `count` is the sum, `firstSeen` the earliest, `lastSeen` the latest, the
+three newest example run ids, the latest message and proposal, and `machines` (GET shows the number of distinct machines, at most 50).
+
 ## 2. `/etc/litellm/usage.json`
 
 Written by `model-usage-json` (every 15 minutes is a sane schedule, but the schedule is the consumer's).

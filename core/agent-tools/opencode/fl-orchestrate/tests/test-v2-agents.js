@@ -94,7 +94,7 @@ try {
     const out = await seen.tool.execute({ op: "start" }, { sessionID: "root", messageID: "assistant", agent: "fl-coordinator", signal: new AbortController().signal });
     assert.ok(!out.content.includes("AGENTS_MISSING"), out.content);
     // commands: /fl-run and /fl-resume are registered and submit the expanded envelope to the session
-    assert.deepEqual(seen.commands.map((c) => c.name).sort(), ["fl-resume", "fl-run"]);
+    assert.deepEqual(seen.commands.map((c) => c.name).sort(), ["fl-problems", "fl-resume", "fl-run"]);
     const run = seen.commands.find((c) => c.name === "fl-run");
     assert.ok(typeof run.description === "string" && run.description.length > 0);
     await run.execute({ sessionID: "ses_1", prompt: { text: "--write fix the parser" }, delivery: "steer" });

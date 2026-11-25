@@ -31,7 +31,9 @@ the integration contract of `docs/opencode-integration/01-architecture-and-spec.
             document is a 200 with `metadata.fallback_used`, not an error.
 
 This is a MINIMAL supported process: stdlib `http.server`, no FastAPI, no monkey-patch of the
-proxy's router (the spec rules that out as a contract). Run it with `task-assessment-http` or as
+proxy's router (the spec rules that out as a contract). It also serves the fl-orchestrate problems journal collector,
+`POST` and `GET /v1/orchestrate-problems` (module `orchestrate_problems`), behind the same bearer token, with its own
+64 KiB request bound and a JSONL store in the etc directory. Run it with `task-assessment-http` or as
 a systemd unit; it binds one host:port and answers one path. Settings read through lib/env.py
 (the environment, then hooks.env, then the default; an empty value is unset): ASSESSMENT_HOST (default
 127.0.0.1), ASSESSMENT_PORT (4100) and ASSESSMENT_ALLOW, the comma list of IPs/CIDRs admitted besides loopback.
@@ -67,6 +69,7 @@ except ImportError:
     _env = None
 
 import filestore
+import orchestrate_problems as op_store                    # noqa: E402  (the problems-journal collector's store)
 import task_analysis as ta                                # noqa: E402
 
 # ---------------------------------------------------------------- integration bounds
@@ -316,8 +319,11 @@ class Door(object):
                  max_response_bytes=DEFAULT_MAX_RESPONSE_BYTES,
                  heuristic_deadline=DEFAULT_HEURISTIC_DEADLINE_S,
                  auto_deadline=DEFAULT_AUTO_DEADLINE_S, max_inflight=DEFAULT_MAX_INFLIGHT,
-                 analyzer=None, litellm_base=None, gated_lanes=None, host="127.0.0.1", allow=None):
+                 analyzer=None, litellm_base=None, gated_lanes=None, host="127.0.0.1", allow=None,
+                 problems_file=None, max_problems_bytes=op_store.MAX_BODY_BYTES):
         self.token = token if token is not None else _token_from_host()
+        self.problems = op_store.Store(problems_file)
+        self.max_problems_bytes = int(max_problems_bytes)
         self.host = host
         self.allow_nets = parse_allow(allow if allow is not None else _setting("ASSESSMENT_ALLOW", ""))
         self.litellm_base = str(litellm_base or _setting("ASSESSMENT_LITELLM_BASE", DEFAULT_LITELLM_BASE)).rstrip("/")
@@ -528,7 +534,11 @@ class AssessmentRequestHandler(BaseHTTPRequestHandler):
         request_id = secrets.token_hex(12)
         if self._source_refused(request_id):
             return
-        if self.path.split("?", 1)[0] != ALLOWED_PATH:
+        route = self.path.split("?", 1)[0]
+        if route == op_store.PATH:
+            self._post_problems(request_id)
+            return
+        if route != ALLOWED_PATH:
             self._error(404, E_INVALID_REQUEST, "not found", request_id)
             return
         # auth first: a refusal ANSWERS the request, so the handler stops after it - the engine
@@ -583,9 +593,70 @@ class AssessmentRequestHandler(BaseHTTPRequestHandler):
             self._error(status, code, message, request_id)
 
 
+    def _post_problems(self, request_id):
+        """POST /v1/orchestrate-problems: the plugin's problems journal. Same auth (the assessment token) and transport rules as the
+        assessment; the request bound is its own and is checked before the body is read."""
+        auth = self.door.authorized(self.headers.get("Authorization"))
+        if auth is not None:
+            self._error(*auth, request_id)
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            self._error(415, E_UNSUPPORTED_MEDIA_TYPE, "Content-Type must be application/json", request_id)
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._error(400, E_INVALID_REQUEST, "missing or invalid Content-Length", request_id)
+            return
+        if length <= 0:
+            self._error(400, E_INVALID_REQUEST, "a request body is required", request_id)
+            return
+        if length > self.door.max_problems_bytes:
+            self._error(413, E_PAYLOAD_TOO_LARGE, "the request is over the byte bound", request_id)
+            return
+        raw = self.rfile.read(length)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._error(400, E_INVALID_REQUEST, "the body is not valid JSON", request_id)
+            return
+        try:
+            client, problems, skipped = op_store.validate(body)
+        except ValueError as err:
+            self._error(400, E_INVALID_REQUEST, str(err)[:300], request_id)
+            return
+        try:
+            self.door.problems.append(client, problems)
+        except OSError:
+            self._error(503, E_ASSESSMENT_UNAVAILABLE, "the problems store is unavailable", request_id)
+            return
+        self._send(200, {"accepted": len(problems), "skipped": skipped}, extra_headers={"X-Request-Id": request_id})
+
+    def _get_problems(self, request_id, query):
+        """GET /v1/orchestrate-problems?limit=N: the folded entries, newest first. Same auth as the assessment (the assessment token)."""
+        auth = self.door.authorized(self.headers.get("Authorization"))
+        if auth is not None:
+            self._error(*auth, request_id)
+            return
+        try:
+            limit = op_store.parse_limit(query)
+        except ValueError as err:
+            self._error(400, E_INVALID_REQUEST, str(err), request_id)
+            return
+        try:
+            document = self.door.problems.document(limit, self.door.max_response_bytes)
+        except OSError:
+            self._error(503, E_ASSESSMENT_UNAVAILABLE, "the problems store is unavailable", request_id)
+            return
+        self._send(200, document, extra_headers={"X-Request-Id": request_id})
+
     def do_GET(self):
         request_id = secrets.token_hex(12)
         if self._source_refused(request_id):
+            return
+        if self.path.split("?", 1)[0] == op_store.PATH:
+            self._get_problems(request_id, self.path.partition("?")[2])
             return
         if self.path != CAPABILITIES_PATH:
             self._error(404, E_INVALID_REQUEST, "not found", request_id)
@@ -630,8 +701,10 @@ class AssessmentServer:
                  max_response_bytes=DEFAULT_MAX_RESPONSE_BYTES,
                  heuristic_deadline=DEFAULT_HEURISTIC_DEADLINE_S,
                  auto_deadline=DEFAULT_AUTO_DEADLINE_S, max_inflight=DEFAULT_MAX_INFLIGHT,
-                 analyzer=None, litellm_base=None, gated_lanes=None, allow=None):
+                 analyzer=None, litellm_base=None, gated_lanes=None, allow=None,
+                 problems_file=None, max_problems_bytes=op_store.MAX_BODY_BYTES):
         self.door = Door(host=host, allow=allow, token=token, max_request_bytes=max_request_bytes,
+                         problems_file=problems_file, max_problems_bytes=max_problems_bytes,
                          max_response_bytes=max_response_bytes,
                          heuristic_deadline=heuristic_deadline,
                          auto_deadline=auto_deadline, max_inflight=max_inflight,
@@ -707,6 +780,8 @@ def main():
     if args.check:
         print(json.dumps({
             "path": ALLOWED_PATH,
+            "problems_path": op_store.PATH,
+            "problems_store": server.door.problems.path,
             "host": args.host, "port": args.port,
             "allow": [str(n) for n in server.door.allow_nets],
             "auth_configured": server.door.token is not None,

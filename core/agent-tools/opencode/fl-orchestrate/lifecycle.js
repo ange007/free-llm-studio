@@ -6,10 +6,12 @@ import { TERMINAL, WAITING } from "./run-store.js";
 import { stageCandidates } from "./routes.js";
 import { addUsage, bandOf, cacheLine, isPaidBand, usd } from "./paid-policy.js";
 import { resolve } from "node:path";
+import { workspaceFingerprint } from "./workspace-state.js";
 import { ERR, effectiveEscalation } from "./contracts.js";
 import { EXEC_ROLES, WRITE_ROLES } from "./roles.js";
 import { roundMarker } from "./questions.js";
 import { sleep } from "./runner.js";
+import { isRateLimitRetry } from "./errors.js";
 
 const DISPOSE_DEADLINE_MS = 5000;
 const RESULT_MAX_CHARS = 6000;
@@ -55,6 +57,8 @@ export const lifecycleMethods = {
       const child = run.activeChildren.get(sessionID);
       if (!child) continue;
       if ((!EXEC_ROLES.has(child.role) && !(run.mode === "write" && WRITE_ROLES.has(child.role))) || child.stopping || run._cancelRequested) {
+        this._problem(run, null, { kind: "permission", code: "SHELL_DENIED", message: `managed shell call refused for a ${child.role} stage (${child.stopping || run._cancelRequested ? "the stage or run is stopping" : "the role has no shell in this mode"})`,
+          suggestion: child.stopping || run._cancelRequested ? undefined : "this role may not run shell commands in this mode: run with --write for implementer stages, or put the command in testCommands for the tester" });
         throw new Error("Managed shell call is unavailable for this stage or stopped run");
       }
       return;
@@ -83,16 +87,21 @@ export const lifecycleMethods = {
     }
   },
 
-  async _promptChild(run, input, role) {
+  async _promptChild(run, input, role, { stage = null, isWrite = false } = {}) {
     const childID = input.sessionID;
     let interrupt;
     const interrupted = new Promise((resolve) => { interrupt = resolve; });
     const child = {
       role,
       stopping: false,
-      stop: (kind) => {
+      retryAttempt: 0,
+      retryWaitMs: 0,
+      // A paid band or a writing stage is stopped early only when the next retry is far away; OpenCode recovers the rest itself.
+      farOnly: isWrite === true || EXEC_ROLES.has(role) || (stage ? isPaidBand(bandOf(stage)) : false),
+      // `outcome`: a ready-made interrupt result (the provider-retry stop); otherwise it follows from `kind`.
+      stop: (kind, outcome) => {
         child.stopping = true;
-        interrupt({
+        interrupt(outcome ?? {
           kind,
           code: kind === "timeout" ? ERR.STAGE_TIMEOUT : kind === "error" ? ERR.CHILD_ERROR : ERR.OUT_OF_SCOPE,
           message: kind === "timeout" ? "stage prompt timed out; stop requested" :
@@ -122,11 +131,51 @@ export const lifecycleMethods = {
       child.stop("error");
       return { kind: "error", code: ERR.CHILD_ERROR, message: "child prompt completion unconfirmed" };
     });
+    // OpenCode retries a throttled request INSIDE the session and the prompt call does not return meanwhile: watch the
+    // session status so a rate limit becomes "unavailable" at once instead of a stage timeout.
+    const unwatch = this.v2.session?.watchStatus?.(childID, (status) => this._onChildStatus(child, status), {
+      onLost: () => {
+        const message = "session status stream ended; rate-limit early stop disabled until restart";
+        run.diagnostics.push(message);
+        this._problem(run, stage, { kind: "provider", code: "STATUS_STREAM_LOST", message });
+      },
+    });
     try {
       return await Promise.race([interrupted, prompt]);
     } finally {
       clearTimeout(timer);
+      try { unwatch?.(); } catch { /* best effort */ }
     }
+  },
+
+  // One `session.status` of a child session. Only a rate-limit retry can stop the child: a free-band read stage when the next
+  // retry is far away, the attempts reach the limit, or the retry waits add up to twice the single-wait limit; a paid-band or
+  // writing stage (child.farOnly) only when the next retry is far away. Other retries (a network drop, a plain 5xx) stay with
+  // OpenCode's own retry until the stage timeout. A status that is not a retry resets the counters.
+  _onChildStatus(child, status) {
+    if (child.stopping) return;
+    if (status?.type !== "retry") { // busy / idle: the throttle is over, separate throttles do not add up
+      child.retryAttempt = 0;
+      child.retryWaitMs = 0;
+      return;
+    }
+    if (!isRateLimitRetry(status)) return;
+    const attempt = Number.isInteger(status.attempt) ? status.attempt : child.retryAttempt + 1;
+    const hasNext = Number.isFinite(status.next);
+    const waitMs = hasNext ? Math.max(0, status.next - this.now()) : 0;
+    if (attempt !== child.retryAttempt) { // a status event may repeat for one attempt
+      child.retryAttempt = attempt;
+      child.retryWaitMs += waitMs;
+    }
+    const maxWait = this.limits.childRetryMaxWaitMs;
+    // A paid-band or writing stage (farOnly) is stopped only when the next retry is far away, never on the count or the sum.
+    const stop = waitMs > maxWait || (!child.farOnly && (attempt >= this.limits.childRetryMaxAttempts || child.retryWaitMs > 2 * maxWait));
+    if (!stop) return;
+    const message = String(status.message ?? "rate limited").replace(/\s+/g, " ").slice(0, 200);
+    child.stop("rate_limited", {
+      kind: "unavailable", code: ERR.CHILD_ERROR, message: `provider rate-limited: ${message}`, retryAfterMs: hasNext ? waitMs : null,
+      providerRetry: { attempt, message, waitMs },
+    });
   },
 
   _settleChild(run, childID) {
@@ -136,11 +185,20 @@ export const lifecycleMethods = {
   },
 
   _releaseWriter(run) {
-    if (run.activeChildren.size === 0 && !run._unconfirmed?.length && !run.stages.some((s) => s.uncertainDispatch) && (TERMINAL.has(run.state) || WAITING.has(run.state))) {
+    const idle = run.activeChildren.size === 0 && !run._unconfirmed?.length && !run.stages.some((s) => s.uncertainDispatch);
+    if (idle && (TERMINAL.has(run.state) || WAITING.has(run.state))) {
       const token = this._mutationTokens.get(run.runId);
-      if (token) { this.store?.release(token); this._mutationTokens.delete(run.runId); }
+      if (token) {
+        // The tree as this run leaves it: a run that waited for the lock tells the changes of the run before it from foreign edits.
+        if (this.store) { run.endFingerprint = workspaceFingerprint(this.worktree); this._persist(run); }
+        const released = this.store?.release(token);
+        this._mutationTokens.delete(run.runId);
+        // The lock is free: the oldest run that only waited for it goes on (limits.autoResumeOnFreeLock).
+        if (released) this._scheduleAutoResume(`released by run ${run.runId}`);
+      }
     }
-    if (TERMINAL.has(run.state) && run.activeChildren.size === 0 && this.writers.get(this.workspace) === run.runId) {
+    // A run waiting for the user holds no mutation lock, so it holds no writer slot either (it takes both again when it resumes).
+    if ((TERMINAL.has(run.state) || (WAITING.has(run.state) && idle)) && run.activeChildren.size === 0 && this.writers.get(this.workspace) === run.runId) {
       this.writers.delete(this.workspace);
     }
   },
@@ -175,7 +233,10 @@ export const lifecycleMethods = {
     for (const r of activeRuns) if (!TERMINAL.has(r.state)) { r.state = "cancelled"; r.updatedAt = this.now(); }
   },
 
-  _refusal(code, message, extra) {
+  _refusal(code, message, extra, { record = true } = {}) {
+    // Refused commands, wrong scope, missing agents and the like are problems the owner wants to see; a disabled plugin is a choice,
+    // and so is a plain message typed while a run is active (record: false).
+    if (code !== ERR.DISABLED && record) this._problem(null, null, { kind: code === ERR.RUN_CONFLICT ? "lock" : "refused", code, message });
     return {
       title: "fl_orchestrate",
       output: [
@@ -309,6 +370,7 @@ export const lifecycleMethods = {
       lines.push("## Review independence");
       for (const s of reviewed) lines.push(`- stage ${s.id}: ${s.independence.mode} -> ${s.independence.outcome} (${this._routeName(s.independence.lane)})${s.independence.unverified?.length ? ` - unverified: ${s.independence.unverified.join("; ")}` : ""}`);
     }
+    lines.push(...this._problemsSection(run));
     if (run.diagnostics.length) {
       lines.push("");
       lines.push("diagnostics:");
@@ -318,6 +380,8 @@ export const lifecycleMethods = {
       lines.push("");
       lines.push("Next: native manual path - use the build or plan agent directly or re-run /fl-run after the assessment endpoint is available.");
     }
+    const again = this._continueLines(run);
+    if (again) lines.push(...again);
     if (run.state === "cancelled") {
       lines.push("");
       lines.push("Cancelled. Stop was requested for active child sessions. An unconfirmed child keeps the workspace write slot held.");

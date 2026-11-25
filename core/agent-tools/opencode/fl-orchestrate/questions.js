@@ -371,6 +371,7 @@ export const questionMethods = {
     } catch (e) {
       run.state = "failed";
       run.diagnostics.push(`runner error: ${String(e?.message ?? e).slice(0, 300)}`);
+      this._problem(run, null, { kind: "runner_error", code: "RUNNER_ERROR", message: `runner error: ${String(e?.message ?? e)}` });
     }
     this._releaseWriter(run);
     return this._report(run, "answers recorded; continuing");

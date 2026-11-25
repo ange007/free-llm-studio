@@ -3,6 +3,7 @@
 // Moved out of runner.js unchanged: the methods are installed on RunManager.prototype (see the end of runner.js), so `this` is the RunManager.
 
 import { TERMINAL } from "./run-store.js";
+import { sameExecutionConfig } from "./contracts.js";
 import { bandOf, isPaidBand } from "./paid-policy.js";
 import { workspaceFingerprint } from "./workspace-state.js";
 import { EXEC_ROLES } from "./roles.js";
@@ -35,18 +36,29 @@ export const consentMethods = {
 
   // `consent` is the decision parsed from the user's envelope: recover() only uses it to judge a changed workspace
   // (the decision itself is applied later by resume()); `decision` (GUI) is applied here.
+  // A recovery that cannot proceed is a problem worth keeping; the work itself is _recoverRun.
   async recover(runId, ctx, cancel = false, decision = null, consent = null, answer = null) {
+    const result = await this._recoverRun(runId, ctx, cancel, decision, consent, answer);
+    // A run another process (or this one) already executes is not a failure: the loser of a race just stops.
+    if (result && result.ok === false && typeof result.error === "string" && !cancel && result.code !== "LOCK_HELD") {
+      const run = [...this.runs.values()].find((r) => r.runId === runId) ?? null;
+      this._problem(run, null, { kind: "recover", code: "RECOVER_FAILED", message: result.error });
+    }
+    return result;
+  },
+
+  async _recoverRun(runId, ctx, cancel = false, decision = null, consent = null, answer = null) {
     this._loadStored();
     const run = [...this.runs.values()].find((r) => r.runId === runId);
     if (!run || (ctx && ctx.sessionID !== run.parentSessionID)) return { ok: false, error: "Run not found in this chat/workspace" };
-    if (!this.store || this._executing.has(run.parentSessionID)) return { ok: false, error: "Run is already executing" };
+    if (!this.store || this._executing.has(run.parentSessionID)) return { ok: false, code: "LOCK_HELD", error: "Run is already executing" };
     const key = `${this.workspace}|${run.parentSessionID}`;
     const owner = this.store.owner("run", key);
     if (owner && (!owner.alive && this.store.reclaim("run", key, owner.nonce))) {
       // A dead coordinator is not evidence that its native children stopped.
     }
     const claim = this.store.acquire("run", key, run.runId);
-    if (!claim) return { ok: false, error: "Another process owns this chat; finish/cancel it there" };
+    if (!claim) return { ok: false, code: "LOCK_HELD", error: "Another process owns this chat; finish/cancel it there" };
     this._executing.add(run.parentSessionID);
     this.activeRuns++;
     try {
@@ -80,14 +92,14 @@ export const consentMethods = {
         this._persist(run); this._releaseWriter(run);
         return { ok: true };
       }
-      if (JSON.stringify(run.executionConfig) !== JSON.stringify(this._executionConfig())) {
+      if (!sameExecutionConfig(run.executionConfig, this._executionConfig())) {
         // A run that waits for the user (consent, answers) is never stranded by a settings change: a denial, answers and a
         // plain resume continue under the CURRENT settings. Only an APPROVAL given under other settings is refused (the
         // consent was bound to the old band rules); the user can still deny it.
         const waiting = run.state === "awaiting_escalation" || run.state === "awaiting_answer";
         const approving = (decision ?? consent)?.action === "approve";
         if (!waiting || approving) {
-          return { ok: false, error: "Routing/settings changed; start a new explicit run instead of replaying the saved plan" + (waiting ? " (a paid approval given under other settings is not applied; deny it or cancel the run)" : "") };
+          return { ok: false, code: "SETTINGS_CHANGED", error: "Routing/settings changed; start a new explicit run instead of replaying the saved plan" + (waiting ? " (a paid approval given under other settings is not applied; deny it or cancel the run)" : "") };
         }
         run.diagnostics.push("settings changed while the run was waiting: it continues under the current settings");
         run.executionConfig = this._executionConfig();
@@ -96,18 +108,31 @@ export const consentMethods = {
         run.state = "blocked";
         run.diagnostics.push("Interrupted dispatch was stopped but its final result is unverified. Inspect the child session and changes, then start a new explicit task; it was not replayed.");
         run.updatedAt = this.now(); this._persist(run); this._releaseWriter(run);
-        return { ok: false, error: run.diagnostics.at(-1) };
+        return { ok: false, code: "UNVERIFIED_DISPATCH", error: run.diagnostics.at(-1) };
       }
       const fingerprint = workspaceFingerprint(this.worktree);
+      if (run.workspaceBusy && fingerprint && fingerprint !== run.checkpointFingerprint) {
+        if (run.stages.every((s) => s.status === "pending")) {
+          // The run never started a stage (it only waited for the write lock): there is no saved result that depends on the old tree, and
+          // the lock wait itself takes the checkpoint of a run that has not started (see _executePlan). Another run changed the tree.
+          run.checkpointFingerprint = fingerprint;
+          run.diagnostics.push("workspace changed while this run waited for the write lock; no stage had started, so the run continues on the current tree");
+        } else if (run.lockWaitTreeChanged && ctx) {
+          // The run was stopped before it wrote anything more because the tree changed during the lock wait; the user typed /fl-resume
+          // after reading that, which is the decision to go on from the current tree.
+          run.checkpointFingerprint = fingerprint;
+          run.diagnostics.push("workspace changes made during the lock wait were accepted by /fl-resume; the run continues on the current tree");
+        }
+      }
       if (!fingerprint || fingerprint !== run.checkpointFingerprint) {
         // A consent wait must stay answerable after an edit: deny dispatches nothing, an approve is safe for a
         // read-only stage; an approve of a write stage is withdrawn so the run ends instead of hanging.
         const verdict = run.state === "awaiting_answer" ? this._changedWorkspaceAnswer(run) : this._changedWorkspaceDecision(run, decision ?? consent);
         if (verdict === "withdrawn") {
           const message = run.diagnostics.at(-1);
-          return ctx ? this._report(run, message) : { ok: false, state: run.state, error: message };
+          return ctx ? this._report(run, message) : { ok: false, code: "WITHDRAWN", state: run.state, error: message };
         }
-        if (verdict !== "apply") return { ok: false, error: "Workspace changed or cannot be verified; saved results cannot be resumed automatically" };
+        if (verdict !== "apply") return { ok: false, code: "WORKSPACE_CHANGED", error: "Workspace changed or cannot be verified; saved results cannot be resumed automatically" };
       }
       run._restored = false;
       if (run.state === "awaiting_answer") {
@@ -119,13 +144,23 @@ export const consentMethods = {
       if (run.state === "awaiting_escalation") {
         // A restart restores the wait; nothing is dispatched until the user decides (GUI or /fl-resume).
         if (!ctx) return { ok: true, state: run.state, waiting: true };
-        return await this.resume(ctx, { op: "resume", runId });
+        return await this.resume(ctx, { op: "resume", runId, resolvedRunId: runId });
       }
-      if (TERMINAL.has(run.state) && !run.workspaceBusy) return { ok: false, error: "Run is terminal; no actions replayed" };
+      if (TERMINAL.has(run.state) && !run.workspaceBusy) return { ok: false, code: "TERMINAL", error: "Run is terminal; no actions replayed" };
+      // The lock wait ends here: it was a pause of the run clock, and the run is no longer waiting for a tree it must re-verify.
+      this._endPause(run);
       run.workspaceBusy = false;
+      run.lockWaitTreeChanged = false;
       run.state = "running";
       run.updatedAt = this.now();
-      await this._executePlan(run);
+      try {
+        await this._executePlan(run);
+      } catch (e) {
+        // A thrown error must end the run: a run left in `running` would keep the workspace write lock for ever.
+        run.state = "failed";
+        run.diagnostics.push(`runner error: ${String(e?.message ?? e).slice(0, 300)}`);
+        this._problem(run, null, { kind: "runner_error", code: "RUNNER_ERROR", message: `runner error: ${String(e?.message ?? e)}` });
+      }
       return ctx ? this._report(run, "recovered from a verified checkpoint") : { ok: true, state: run.state };
     } finally {
       this._persist(run); this._releaseWriter(run);

@@ -3,6 +3,9 @@ import { LIMITS_DEFAULT, drainConfigNotes, laneBand, validateCapabilitySnapshot,
 import { slimLaneCard } from "./gui-cards.js";
 import { AssessmentClient, makeTokenGetter, readAssessmentConnection } from "./assessment.js";
 import { RunManager } from "./runner.js";
+import { ProblemRecorder, suggestFor } from "./problems.js";
+import { stateRootFor } from "./run-store.js";
+import { canonicalDirectory } from "./workspace-state.js";
 import { mergeSettingsProfile, readSettingsProfile, writeSettingsProfile } from "./settings.js";
 import { SettingsRpc } from "./settings-rpc.js";
 import { createV2RunnerAdapter, sessionAgentOf, v2ToolResult } from "./v2-adapter.js";
@@ -35,7 +38,7 @@ const COORDINATOR_TOOLS = new Set(["fl_orchestrate", "question"]);
 const SESSION_AGENT_TTL_MS = 5000;
 const argsSchema = {
   type: "object",
-  properties: { op: { type: "string", enum: ["start", "resume", "answer"] }, runId: { type: "string" } },
+  properties: { op: { type: "string", enum: ["start", "resume", "answer", "problems"] }, runId: { type: "string" } },
   required: ["op"],
   additionalProperties: false,
 };
@@ -73,6 +76,19 @@ export default Plugin.define({
     let managerPromise;
     let pendingConfig;
     let capabilities;
+    // Problems met before (or outside) a run manager: the journal of this workspace, same file the manager writes. Best effort.
+    let setupRecorder;
+    const setupProblem = async (problem) => {
+      try {
+        if (config?.problems?.enabled === false) return;
+        if (!setupRecorder) {
+          const central = config?.problems?.central !== false;
+          const assessment = config && !invalid && central ? await assessmentFor(config) : null;
+          setupRecorder = new ProblemRecorder({ dir: stateRootFor(canonicalDirectory(ctx.location.project?.directory ?? directory)), assessment, central, log });
+        }
+        setupRecorder.record({ source: "setup", suggestion: suggestFor(problem), ...problem });
+      } catch { /* the journal must never break the plugin */ }
+    };
     const gatewayCapabilities = async (current) => {
       capabilities ??= new GatewayCapabilities({ config: current, assessment: await assessmentFor(current),
         generationAccess: async () => { const catalog = await ctx.model.list(); return generationSource(catalog?.data ?? catalog, current.generation?.providerId); } });
@@ -131,6 +147,7 @@ export default Plugin.define({
           staleLogged = signature;
           if (missingAgents.length) log(missingAgentsMessage(missingAgents, config?.generation?.providerId, discoveredSnapshot));
           if (staleAgents.length) log(staleAgentsMessage(staleAgents));
+          if (staleAgents.length) void setupProblem({ kind: "setup", code: "AGENTS_STALE", message: `agent definitions in opencode.jsonc override the plugin and are outdated: ${staleAgents.map((s) => `${s.name} [${s.fields.join("; ")}]`).join(", ")}`, suggestion: "replace the prompt, mode, hidden, steps and tools/permission of these agents in opencode.jsonc with the plugin's current values (keep your own model), or delete those entries, and restart OpenCode" });
         }
       } catch (error) { missingAgents = null; log(`agent registry check failed: ${String(error?.message ?? error).slice(0, 160)}`); }
     };
@@ -149,6 +166,7 @@ export default Plugin.define({
               // refuse instead of submitting the user's text to that agent. An unknown agent is not blocked (the tool still refuses).
               const agent = await sessionAgentOf(ctx.session, sessionID);
               if (agent !== null && agent !== "fl-coordinator") {
+                void setupProblem({ kind: "refused", code: "OUT_OF_SCOPE", message: `/${name} was used in a chat whose agent is "${agent}", not fl-coordinator`, suggestion: "switch the chat's agent to fl-coordinator and send the command again" });
                 throw new Error(`/${name} only works in a chat whose agent is fl-coordinator (this chat uses "${agent}"). Switch the agent to fl-coordinator and send the command again; nothing was submitted.`);
               }
               const text = expandCommandTemplate(name, prompt?.text);
@@ -200,6 +218,11 @@ export default Plugin.define({
       async recover({ runId }) {
         try { return await (await getManager()).recover(runId); }
         catch { return { ok: false, error: "Could not recover saved run; no actions replayed" }; }
+      },
+      // Read-only list for the settings GUI: the most frequent problems of this workspace.
+      async problems() {
+        try { return (await getManager()).problemsList(20); }
+        catch { return { ok: false, error: "Problems journal is unavailable" }; }
       },
       async cleanup() {
         try { return { ok: true, removed: (await getManager()).store?.cleanup() ?? 0 }; }
@@ -325,7 +348,7 @@ export default Plugin.define({
         const gatewayRoutes = await loadGateway(config);
         const catalog = await ctx.model.list();
         const routes = resolveModelRoutes(gatewayRoutes.config, authorizedModels(catalog?.data ?? catalog, config.generation?.providerId, allowedModels));
-        return new RunManager({
+        const manager = new RunManager({
           ...adapter,
           directory,
           worktree: ctx.location.project?.directory ?? directory,
@@ -339,6 +362,7 @@ export default Plugin.define({
             ? ctx.tui.showToast({ title: toast.title, message: toast.message, variant: toast.variant, duration: 15000 })
             : typeof ctx.toast?.show === "function" ? ctx.toast.show({ title: toast.title, message: toast.message, variant: toast.variant }) : undefined),
           assessment,
+          problemsCentral: config?.problems?.central !== false,
           capabilitySnapshot: gatewayRoutes.snapshot,
           liveSettings: () => { try { return getConfig(); } catch { return null; } },
           // Re-read the capability cards when the user approves a paid escalation (NEW-13).
@@ -348,6 +372,9 @@ export default Plugin.define({
           },
           log,
         });
+        // Start-up recovery: a run that only waited for the workspace write lock goes on when the lock is free (a stale lock of a dead process is cleared).
+        void manager.startupRecovery();
+        return manager;
       });
       return managerPromise.then(async (manager) => {
         if (pendingConfig && manager.activeRuns === 0) {
@@ -371,11 +398,17 @@ export default Plugin.define({
           : "Start or resume the managed free-llm orchestration run. op=start for ANY user message sent to the fl-coordinator agent (plain message or /fl-run); op=resume only for the /fl-resume envelope; op=answer (+ runId) only right after you called the native question tool for a report that says AWAITING_ANSWER (the answers are read from that question tool result, never passed here). Call once per user message, immediately (the question tool may precede op=answer); task text and --read/--write/--dry flags are read from the user's own message, never passed as arguments.",
         input: argsSchema,
         async execute(input, toolContext) {
-          if (invalid) return { content: `FL-ORCHESTRATE CONFIG_INVALID: ${invalid}\nNative OpenCode path is unaffected.` };
+          if (invalid) {
+            void setupProblem({ kind: "setup", code: "CONFIG_INVALID", message: `config invalid: ${invalid}` });
+            return { content: `FL-ORCHESTRATE CONFIG_INVALID: ${invalid}\nNative OpenCode path is unaffected.` };
+          }
           await refreshRegistry();
+          if (missingAgents?.length) void setupProblem({ kind: "setup", code: "AGENTS_MISSING", message: `the managed agent(s) ${missingAgents.join(", ")} are not registered in OpenCode 2.x` });
           if (missingAgents?.length) return { content: `${missingAgentsMessage(missingAgents, config?.generation?.providerId, discoveredSnapshot)}\nNative OpenCode path is unaffected.` };
           try {
             const manager = await getManager();
+            // /fl-problems: the journal only, no gateway refresh.
+            if (input.op === "problems") return v2ToolResult(await manager.problemsOp({ ...toolContext, abort: toolContext.signal }, { op: "problems" }));
             if (input.op === "start") {
               const gatewayRoutes = await loadGateway(config);
               manager.snapshot = gatewayRoutes.snapshot;
@@ -387,7 +420,10 @@ export default Plugin.define({
                 const gatewayRoutes = await loadGateway(config);
                 manager.snapshot = gatewayRoutes.snapshot;
                 manager.lanes = { ...manager.lanes, ...gatewayRoutes.config.generation.lanes };
-              } catch (error) { log(`snapshot refresh on resume failed: ${String(error?.message ?? error).slice(0, 160)}`); }
+              } catch (error) {
+                log(`snapshot refresh on resume failed: ${String(error?.message ?? error).slice(0, 160)}`);
+                void setupProblem({ kind: "capability", code: "CAPABILITY_UNVERIFIED", message: `capability snapshot refresh failed: ${String(error?.message ?? error)}` });
+              }
             }
             const result = input.op === "start"
               ? await manager.start({ ...toolContext, abort: toolContext.signal }, { op: "start" })
@@ -396,6 +432,7 @@ export default Plugin.define({
               : await manager.resume({ ...toolContext, abort: toolContext.signal }, { op: "resume", runId: input.runId });
             return v2ToolResult(result);
           } catch (error) {
+            void setupProblem({ kind: "runner_error", code: "TOOL_ERROR", message: `fl_orchestrate failed before or outside a run: ${String(error?.message ?? error)}` });
             return { content: `FL-ORCHESTRATE ERROR: ${String(error?.message ?? error).slice(0, 300)}\nNative path is unaffected.` };
           }
         },
@@ -421,6 +458,7 @@ export default Plugin.define({
       if (!COORDINATOR_TOOLS.has(event.tool) && typeof event.sessionID === "string") {
         const agent = await cachedSessionAgent(event.sessionID);
         if (agent === "fl-coordinator") {
+          void setupProblem({ kind: "permission", code: "COORDINATOR_TOOL_REFUSED", message: `the fl-coordinator agent tried the tool "${event.tool}", which it may not use`, suggestion: "the coordinator only forwards the message: if a config-level permission re-allows tools for it, narrow that rule; the task itself should go through /fl-run or a plain message" });
           throw new Error(`The fl-coordinator agent may only call fl_orchestrate and question; the tool "${event.tool}" is refused. Send the task through /fl-run or a plain message, or switch to the build or plan agent to work directly.`);
         }
       }

@@ -34,3 +34,19 @@ export function classifyChildError(error) {
   if (CONTEXT_TEXT.test(words)) return "context_overflow";
   return "technical";
 }
+
+// OpenCode retries a throttled request inside the session and reports it as session status { type: "retry", attempt, message, next }.
+// True when that message (or the action's text) reads as a rate limit / quota / overload, which is unavailability, not a transient
+// fault. A 503 counts only with overload / unavailable wording (a bare 503 is an ordinary server fault); context-caching, context-length
+// and output-length limits are not throttles (unless the text carries 429 / 529). Any other retry reason (network drop, a 5xx
+// without a throttle word) stays with OpenCode's own retry.
+const RETRY_THROTTLE_STATUS = /\b(429|529)\b/;
+const RETRY_NOT_A_THROTTLE = /context[-_\s]?(caching|cache|length|window)|(output|completion)[-_\s]?(token[-_\s]?)?(limit|length)|max(imum)?[-_\s]?output/i;
+export function isRateLimitRetry(status) {
+  if (!status || typeof status !== "object") return false;
+  const words = [text(status.message), text(status.action?.reason), text(status.action?.message)].join("\n");
+  if (RETRY_THROTTLE_STATUS.test(words)) return true;
+  if (RETRY_NOT_A_THROTTLE.test(words)) return false;
+  if (/\b503\b/.test(words) && /overload|unavailable/i.test(words)) return true;
+  return UNAVAILABLE_TEXT.test(words);
+}
