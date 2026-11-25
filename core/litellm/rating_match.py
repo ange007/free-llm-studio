@@ -538,7 +538,7 @@ RATING_FIELDS = ("quality", "categories", "matched_as", "matched_by", "rating_so
 def rerate(rows, matcher):
     """Rate again the rows of a catalogue basket that was carried over from the previous catalogue, with today's index and matcher.
 
-    A basket `provider-discover` filed is rated once, when it is filed, and `model-catalog` keeps its rows as they are: on LXC 104 (2026-10-22) 576
+    A basket `provider-discover` filed is rated once, when it is filed, and `model-catalog` keeps its rows as they are: on one gateway (2026-10-22) 576
     of the 1414 rated rows of those baskets differed by a point or more from what the index of the same day gives (ling-3.1-flash 66.0 against 73.6),
     and a better matcher reached none of them. A row the matcher meets now is rated afresh (its measured fields are not touched); one that was met by
     the index before and is not now loses that rating (a stale match must not stand); a row that inherited its rating from another basket, or has none,

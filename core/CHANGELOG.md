@@ -407,7 +407,7 @@ model - and each weak approval asked a second review. The reviewer was chosen ri
 
 ## 2026-11-04 (e) — a 429 on a stream the router opens holds its model
 
-Measured 2026-11-03 13:00-14:18 UTC (spend log + journal, LXC 104): `gemini-3.5-flash` on the direct `auto` group answered Google 429s about once a minute
+Measured 2026-11-03 13:00-14:18 UTC (spend log + journal, one gateway): `gemini-3.5-flash` on the direct `auto` group answered Google 429s about once a minute
 for 78 minutes and the journal has no `quota_gate: hold` line for it, while the same 429s of non-streamed calls held their model. Reproduced on 104 with a
 fake provider answering that 429: LiteLLM 1.99 runs no failure callback for a streamed call through the router (`Router._acompletion` awaits
 `CustomStreamWrapper.fetch_stream` for the first chunk, and its failure is re-raised without a logged failure), so `QuotaGate` never saw it - no hold, the
@@ -439,7 +439,7 @@ such a model from the spend log with a re-plan, late (11-03: `28 of 20`).
 
 ## 2026-11-04 (c) — `model-plan-replay`: one narrow copy of the log, one input pass for every tree, no cache; head quality by exposure
 
-A week took 2 h 11 min a tree (2026-11-03, LXC 104): every step re-read its window through the as-of CTE over the 914 MB table, and the
+A week took 2 h 11 min a tree (2026-11-03, one gateway): every step re-read its window through the as-of CTE over the 914 MB table, and the
 `--cache` of answers held 369 MB plus 148 MB of work dirs in /tmp (tmpfs). Now:
 
 * **One narrow copy**: the run copies its window plus the readers' longest look-back (7 days) with only what the readers read
@@ -481,7 +481,7 @@ and `review-fb1` were one hetzner Qwen3.8-27B under one key: a request whose hea
 
 Profiled on the reference gateway: one full plan called `provider_map.load` 867,030 times and `scoring.key_stem` 457,391 times (each of ~500 unrated
 ids re-reduced every key of the index). `provider_map.entry_of` / `prefix_of` now answer each name once per registry view (a changed registry is a
-new view, so nothing outlives a change of the file); `backfill_ratings` makes the index's match groups once (`scoring.index_groups`). On LXC 104
+new view, so nothing outlives a change of the file); `backfill_ratings` makes the index's match groups once (`scoring.index_groups`). On one gateway
 under `nice`, the same staged inputs: 8.9 s / 10.6 s before, 5.2 s / 6.1 s after, the written config.yaml and every store byte-identical.
 
 ## 2026-11-04 (b) — a host with no database reads the spend log through a narrow route, not the wide `/spend/logs/v2`
@@ -883,7 +883,7 @@ the same week gives 37.
 
 * **`lane_roles` fields `head_p95_max`, `needs_calls_per_day`, `short_quota` (replacing `head_bound`); `lane_rules.lane_need`, `head_bar`, `below_head_bar`; `stores.lane_demand`; `ordering.tail_of`.** Owner,
   2026-10-22: gemini-3.8-flash (75), gemini-3.7-flash (74.6) and minimax-m3.1-flash (74) are not weak, and for a planner, a reviewer or any lane that needs reasoning a low daily allowance or a slow
-  answer is fine. The planner held every lane to the bars of a room's work lane - a head's p95 inside 60 s, 300 requests a day (`room_lane_min_daily`), a probe answered inside 20 s - so on LXC 104
+  answer is fine. The planner held every lane to the bars of a room's work lane - a head's p95 inside 60 s, 300 requests a day (`room_lane_min_daily`), a probe answered inside 20 s - so on one gateway
   (`model-plan --check`, 2026-10-22) minimax-m3.1-flash:free (p50 86 s, p95 151 s) and the 20-a-day google models stood outside every head pool and step-5-preview led `code`, `strong`, `reasoning` and
   `review`. Measured on the spend log (30 days, `-fbN` folded; calls a day, mean / busiest day): code 1137 / 3898, strong 803 / 2722, reasoning 715 / 5005 (last 7 days 161), review 591 / 2158 (last 7
   days 159), plan 290 / 2015 (70), bulk 297 / 1117, condense 90 / 262, lead 55 / 152, fast 32 / 116, review-static 22 / 97, arbiter 10 / 41, plan-paid 6 / 19. `head_p95_max` is a role's head latency bound
@@ -908,21 +908,21 @@ the same week gives 37.
 * **`short_quota` is for free rows only (`lane_rules.free_row`, `stands_short`, `head_bar(.., item)`).** `plan` is `paid: any` and `short_quota: head`: a priced row, or one of a paced subscription's window, with a
   small allowance could head a room loop lane (the purse rule forbids it). A priced or paced row keeps the room bar (300 a day) as head bar and is demoted behind as before.
 * **`chain.tail`: only a lane that waits for its answer (head bound over the link timeout) lets a slow probe pass.** `strong` and `reasoning` (120 s) had lost the probe-slow and local-latency tail.
-* **The policy's old `roles: {lane: {head_bound: long|room}}` is read as `head_p95_max` (120 s | the standard bound)** unless `head_p95_max` is stated; the live policy on LXC 104 has no `roles:` block.
+* **The policy's old `roles: {lane: {head_bound: long|room}}` is read as `head_p95_max` (120 s | the standard bound)** unless `head_p95_max` is stated; the live policy on one gateway has no `roles:` block.
   `tests/lane-needs-by-role.py`.
 
 ## 2026-10-22 — `keep_apart` with no peer behind the head no longer stops the planner
 
 * **`lane_order.keep_apart`.** With the band's only other model outside the chain (its provider is unsafe mid-chain, so it was cut from behind the head but may lead), the pass sliced `rest[:-1]` for a `last` of
   -1, found the kept-apart model "in front of a peer" that does not exist and failed on `max()` of nothing: a policy that gave `reasoning` the rule (`roles: {reasoning: {apart_from: [strong]}}`) ended the
-  planning run in a traceback (reproduced on a copy staged on LXC 104, 2026-10-22; the live policy gives no lane the rule). The head changes and the chain behind it stays. `tests/keep-apart-peer-outside-chain.py`.
+  planning run in a traceback (reproduced on a copy staged on one gateway, 2026-10-22; the live policy gives no lane the rule). The head changes and the chain behind it stays. `tests/keep-apart-peer-outside-chain.py`.
 
 ## 2026-10-21 — the review lane is ranked by its overall rating and kept apart from `strong`'s head
 
 * **`lane_roles` fields `weights` and `apart_from`; `lane_order.keep_apart`; the review role carries both.** A review is weighed by the reviewer's `overall` rating against the author's,
   and the planner scored the review lane like a work lane (rating beside allowance, speed and reliability): on the live config the lane's own pool held `glm-5.3-flash` (71.3) in its chain while
   `deepseek-v4.1-flash` (72.5) stood outside it. `weights` is a role's scoring weights laid over the tier's `want` (`RATING_ONLY`: the rating alone); with it the chain of `model-plan --check` on
-  LXC 104, 2026-10-21, went from step-5-preview 77.0, minimax-m3.1-flash:free 74.0, Qwen3.8-27B 70.5, minimax-m3.1-flash 74.0, beam-free, glm-5.3-flash 71.3 to step-5-preview 77.0,
+  one gateway, 2026-10-21, went from step-5-preview 77.0, minimax-m3.1-flash:free 74.0, Qwen3.8-27B 70.5, minimax-m3.1-flash 74.0, beam-free, glm-5.3-flash 71.3 to step-5-preview 77.0,
   minimax-m3.1-flash:free 74.0, deepseek-v4.1-flash 72.5, Qwen3.8-27B 70.5, minimax-m3.1-flash 74.0, beam-free; `code`, `strong`, `reasoning` and every other lane score and order as before (no other
   shipped role has the field). `apart_from` names the lanes whose head model the lane's head and first links are not, where another model of its rating band (`head_order`: within 5 points of the
   best) can lead: the same weights on another provider are one model (`scoring.id_stem`), the replacement is no more than `apart_penalty_slack` (4) lead penalty above the head it replaces and meets

@@ -1,3 +1,3 @@
-commit b05dd29049dfdba7c85b3751ad48e4a593b7f75c
-tree abfc68a9e3c0b24daa4c9799dfc2810c5d110ed3
-subject fl-orchestrate: the coordinator is an allow-list - every tool denied, then fl_orchestrate and question allowed
+commit 49e298313f279f9e2177d44960de6bfaec6e36fe
+tree c2f70d9e40b71dd06276202fbd77c821b77fa720
+subject Plain wording in two comments (litellm-local-fixes, notify)

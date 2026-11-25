@@ -1,7 +1,6 @@
 """The generic half of installing a Python package as an atomically swapped release - shared by the rig's `install`
-(the `rigcore` package on 109: container, bridge.py and review-server around it) and `modelplan-install`
-(the `modelplan` package on the gateway, CT 104: nothing around it). Design: section 5.2 of
-docs/research/2026-09-29-rig-core-module-design.md and 2.2 of docs/research/2026-10-12-model-plan-split-design.md.
+(the rig package, with a container, a bridge and a review server around it) and `modelplan-install`
+(the `modelplan` package on the gateway: nothing around it). Design: section 5.2 of the core-module design and 2.2 of the planner split.
 
 What every package install is:
 

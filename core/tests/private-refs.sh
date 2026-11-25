@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.." || exit 2
 BASELINE=tests/private-refs.baseline
 
 # name <TAB> extended regex
-PATTERNS=$'private-path\t/mnt/mega|/opt/data/cloud/mega
+PATTERNS=$'private-path\t/mnt/[m]ega|/opt/data/cloud/[m]ega
 project-name\t\\b(kontrl|vicus)\\b
 rig-notify\trig-notify
 rig-notify-path\t/usr/local/bin/rig-notify

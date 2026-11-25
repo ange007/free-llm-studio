@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """A deployment's `timeout` bounds how long a streamed call may go without an answer.
 
-Measured on the live gateway (LXC 104, litellm 1.99.0), 2026-09-23:
+Measured on the live gateway (litellm 1.99.0), 2026-09-23:
 
   * `code-fb2` (`nvidia_nim/z-ai/glm-5.3`, `timeout: 120`) served pilot room `9d187aa5` in 469 s and 316 s,
     first token at 2.5 s and 14.5 s. Over two days 29 of 98 successful glm-5.3 calls took longer than 120 s.

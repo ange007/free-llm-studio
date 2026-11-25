@@ -2,7 +2,7 @@
 from `gateway_store`, which honours the environment of the process), and its tunables. Level 0: it imports no other `modelplan` module.
 
 Read a path through the module at call time (`_settings.CATALOG`), never bind it with `from modelplan.settings import`: a test that patches
-the name reaches every caller (tests/test_modelplan_layers.py). Design: docs/research/2026-10-12-model-plan-split-design.md 2.1.
+the name reaches every caller (tests/test_modelplan_layers.py). Design: 2.1 of the planner split.
 """
 
 import os
@@ -263,7 +263,7 @@ ENV_FILE = os.path.join(LITELLM_DIR, ".env")
 WHY_NONE_CODES = ("paused", "needs_owner", "failing", "not_enabled", "quota_spent", "no_key", "scarce_not_member",
                   "no_eligible_model", "refused_by_plan")
 # the-planner-heads-room-lanes-with-weak-or-unrated-models >>
-# Quality first on the room lanes. Measured 2026-10-01 on LXC 104: `strong` was headed by an unrated
+# Quality first on the room lanes. Measured 2026-10-01 on one gateway: `strong` was headed by an unrated
 # `nemotron-3-super:free`, `reasoning`/`code` by `nemotron-3-super` and `gpt-oss-20b` (23 of 55 bad rooms in
 # 14 days), while `qwen3.8-27b` (agentic 82.1) and `glm-5.3` (75.0) stood behind them: a "proven but
 # unrated" bypass and a penalty that counts only evidence let habit beat a rating, and habit feeds itself

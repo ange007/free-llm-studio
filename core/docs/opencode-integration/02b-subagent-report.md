@@ -17,8 +17,8 @@
 | Позиція | Факт |
 |---|---|
 | OpenCode | 1.19.5 (npm `opencode-ai` → `opencode-windows-x64-baseline/bin/opencode.exe`) |
-| Глобальний конфіг | `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\opencode.jsonc` (JSONC, існував; provider `free-llm` з key-файлом `~/.config/free-llm/opencode.key` вже підключено) |
-| SDK | `@opencode-ai/sdk` 1.18.35 + `@opencode-ai/plugin` у `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\node_modules` (вже встановлені; встановлювати не доводилось) |
+| Глобальний конфіг | `%USERPROFILE%\.config\opencode\opencode.jsonc` (JSONC, існував; provider `free-llm` з key-файлом `~/.config/free-llm/opencode.key` вже підключено) |
+| SDK | `@opencode-ai/sdk` 1.18.35 + `@opencode-ai/plugin` у `%USERPROFILE%\.config\opencode\node_modules` (вже встановлені; встановлювати не доводилось) |
 | Контракт завантаження плагіна | перевірено **з встановленого binary 1.19.5**: плагін має `default export { server(input, options) }`; конфіг-запис — `["<path>", {options}]`. (Latest-схема opencode.ai/config.json відрізняється від встановленої версії — джерелом правди взято binary.) |
 | SDK-контракти | legacy `session.message` → `path {id, messageID}, query {directory}`; v2 `session.create/prompt/abort/diff` — підтверджено в `dist/gen` та `dist/v2` SDK |
 | Assessment-door | `POST http://<gateway-host>:4100/v1/task-assessment` → 000 (no route); `:4000/v1/task-assessment` → 404. Токен (`FL_ASSESSMENT_TOKEN`) в середовищі не встановлено. |
@@ -28,7 +28,7 @@
 
 Створено (плагін, plain ESM JS):
 
-- `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\plugins\fl-orchestrate\index.js` — точка входу: `ID = "fl-orchestrate"`, default-export `{ server }`, валідація конфіга, один інструмент `fl_orchestrate` (ops `start`/`resume`), `serverAuthHeaders()` (дзеркалить `OPENCODE_SERVER_PASSWORD`), `dispose`.
+- `%USERPROFILE%\.config\opencode\plugins\fl-orchestrate\index.js` — точка входу: `ID = "fl-orchestrate"`, default-export `{ server }`, валідація конфіга, один інструмент `fl_orchestrate` (ops `start`/`resume`), `serverAuthHeaders()` (дзеркалить `OPENCODE_SERVER_PASSWORD`), `dispose`.
 - `...\fl-orchestrate\runner.js` — RunManager: run-записи `${workspaceIdentity}|${sessionID}|${rootMessageID}`; DAG stage-ів; ≤ `parallelReadStages` read-only паралельних stage; один managed writer; quality gate; technical fallback (≤ 1 підтверджена free-альтернатива на stage); premium — лише структурований handoff і стан `awaiting_premium`, dispatch premium НІКОЛИ; cancel → abort дітей; sweep завершених записів (30 хв).
 - `...\fl-orchestrate\contracts.js` — envelope (start/resume), валідація конфіга, capability snapshot (свіжість, floor: `toolCall`/`contextTokens≥8192`/`outputTokens≥2048`), stage-result, `extractFinalJson` (один parse без LLM-repair), ліміти.
 - `...\fl-orchestrate\assessment.js` — HTTP-клієнт до Task Assessment: ліміти (task ≤ 8000 симв., body ≤ 16 KiB + `taskTruncated`), single-flight, TTL-кеш, деградація `ASSESSMENT_UNAVAILABLE` (без LLM-замінника — лише чесний блок).
@@ -47,10 +47,10 @@
 погоджений набір з spec §10; наявні `verify-change` і `debug-failure` перевірено на
 сумісність і **використані повторно**, не дубльовані):
 
-- `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\skills\fl-assessment-handoff\SKILL.md` — спільний формат: metadata, `basis`, `blockers`, premium-запит; правила (без basis → `unverified`, read-only → `blocked`, преміум — структурований запит, не імітація)
-- `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\skills\fl-planning\SKILL.md` — selective reading (доповнення до нативного `explore`) + схема плану: goal, evidence, scope, dependencies, stages з acceptance
-- `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\skills\fl-implementation\SKILL.md` — безпечний refactoring (мінімальний diff, збереження контрактів), перевірки з exit code, діагностика (повторне використання `debug-failure`)
-- `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\skills\fl-review\SKILL.md` — незалежний review: 4 окремі перевірки (регресії, security, контракти, тести), verdict тільки з evidence
+- `%USERPROFILE%\.config\opencode\skills\fl-assessment-handoff\SKILL.md` — спільний формат: metadata, `basis`, `blockers`, premium-запит; правила (без basis → `unverified`, read-only → `blocked`, преміум — структурований запит, не імітація)
+- `%USERPROFILE%\.config\opencode\skills\fl-planning\SKILL.md` — selective reading (доповнення до нативного `explore`) + схема плану: goal, evidence, scope, dependencies, stages з acceptance
+- `%USERPROFILE%\.config\opencode\skills\fl-implementation\SKILL.md` — безпечний refactoring (мінімальний diff, збереження контрактів), перевірки з exit code, діагностика (повторне використання `debug-failure`)
+- `%USERPROFILE%\.config\opencode\skills\fl-review\SKILL.md` — незалежний review: 4 окремі перевірки (регресії, security, контракти, тести), verdict тільки з evidence
 
 Progressive disclosure: короткі descriptions у frontmatter, тіло завантажується агентом
 за потреби через native `skill`; skill описує інструкції, а не дублює відповідальність
@@ -58,15 +58,15 @@ Progressive disclosure: короткі descriptions у frontmatter, тіло з�
 
 Створено (конфіг-компаніон):
 
-- `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\capability-snapshot.example.json` — **шаблон** capability snapshot (порожні значення). Реальний `capability-snapshot.json` має згенерувати оператор із ВІМІРЯНИХ даних gateway; без валідного snapshot managed dispatch заблоковано (чесний блок, by design).
+- `%USERPROFILE%\.config\opencode\capability-snapshot.example.json` — **шаблон** capability snapshot (порожні значення). Реальний `capability-snapshot.json` має згенерувати оператор із ВІМІРЯНИХ даних gateway; без валідного snapshot managed dispatch заблоковано (чесний блок, by design).
 
 Змінено:
 
-- `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\opencode.jsonc` — додано секції `plugin`, `agent`, `command` (нижче). Жодних існуючих ключів не змінено.
+- `%USERPROFILE%\.config\opencode\opencode.jsonc` — додано секції `plugin`, `agent`, `command` (нижче). Жодних існуючих ключів не змінено.
 
 Створено (ціль звіту):
 
-- `\\wsl.localhost\Ubuntu-24.04\home\ange007\Domains\free-llm\docs\opencode-integration\02b-subagent-report.md` (цей файл)
+- `docs/opencode-integration/02b-subagent-report.md` (цей файл)
 
 Видалено: тимчасові debug-скрипти `tests\dbg-trunc.mjs`, `tests\dbg-run.mjs` (під час діагностики; тест-світ чистий).
 
@@ -197,7 +197,7 @@ free-llm-helper, free-llm-long-task, ..., verify-change
 
 ## 7. Відновлення конфіга
 
-Backup перед змінами: `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\opencode.jsonc.bak-phase2`
+Backup перед змінами: `%USERPROFILE%\.config\opencode\opencode.jsonc.bak-phase2`
 (існував до робіт, не чіпався). Повне відкат:
 
 1. `copy opencode.jsonc.bak-phase2 opencode.jsonc` (у каталозі `.config\opencode\`).

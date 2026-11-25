@@ -23,7 +23,7 @@ fixed timeout is wrong. These are the pure rules; `model-plan` calls them and ow
     The cap leaves NO trace in the spend log: the log holds one row per request, and a link cut at its hang
     timeout whose fallback answers is a success there, so the cut feeds neither GROWTH nor TIMEOUTS_TO_DEMOTE.
     chain_deadline writes one `hang-cut:` journal line per such cut instead (the evidence for the 24 h check).
-    docs/research/2026-10-13-hang-timeout.md has the measurements behind the constants.
+    The constants come from hang-timeout measurements on the live gateway.
   * the time-box (`held_to`): the planner cuts the head of a lane at `model_info.adapt.box` seconds when the route's tail is a small share of its
     calls (`modelplan.evidence.timebox`) and writes the row with that timeout as its `base`. This module only holds the row there: no growth after a
     timeout, no rise with the p90, no decay under it, so a boxed row's timeout moves only when the planner writes a new box. Like the hang cap, a

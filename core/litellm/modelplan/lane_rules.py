@@ -66,7 +66,7 @@ def lane_tier(name, pol):
 def room_lane_min_daily(pol):
     """Requests a day a model needs to head a ROOM lane (role `shape: loop`): policy `room_lane_min_daily`, else `ROOM_LANE_MIN_DAILY`.
 
-    A room is a loop of hundreds of calls (measured on LXC 104: 1,229 room calls in one day), so an allowance of tens a day is spent in
+    A room is a loop of hundreds of calls (measured on one gateway: 1,229 room calls in one day), so an allowance of tens a day is spent in
     minutes. The lane's own measured demand cannot set this bar: it is what the head managed to serve, so a lane led by a 20-a-day
     model measures 17 a day and the model looks like enough (`review`, 2026-10-06). Such a model may still sit in a single-shot lane
     and deep in a chain."""

@@ -61,11 +61,11 @@ OpenCode-сторона (субагент, верифіковано мною):
 
 | Файл | Статус |
 |---|---|
-| `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\plugins\fl-orchestrate\` (`index.js`, `contracts.js`, `assessment.js`, `runner.js`, `package.json`) | створено |
+| `%USERPROFILE%\.config\opencode\plugins\fl-orchestrate\` (`index.js`, `contracts.js`, `assessment.js`, `runner.js`, `package.json`) | створено |
 | `...\fl-orchestrate\tests\` (6 файлів, 184 перевірки) | створено |
-| `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\skills\fl-{assessment-handoff,planning,implementation,review}\SKILL.md` | створено |
-| `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\capability-snapshot.example.json` | створено (шаблон) |
-| `C:\Users\sluggard.DESKTOP-2SI02EV\.config\opencode\opencode.jsonc` | змінено: +`plugin`, +`agent` (4), +`command` (2); URL assessment → `http://127.0.0.1:4100/v1/task-assessment`; усе інше біт-в-біт |
+| `%USERPROFILE%\.config\opencode\skills\fl-{assessment-handoff,planning,implementation,review}\SKILL.md` | створено |
+| `%USERPROFILE%\.config\opencode\capability-snapshot.example.json` | створено (шаблон) |
+| `%USERPROFILE%\.config\opencode\opencode.jsonc` | змінено: +`plugin`, +`agent` (4), +`command` (2); URL assessment → `http://127.0.0.1:4100/v1/task-assessment`; усе інше біт-в-біт |
 
 ## 4. Конфігурації змінено (core)
 
@@ -81,7 +81,7 @@ OpenCode-сторона (субагент, верифіковано мною):
   server-side scoring/Task Analyzer/Policy Engine.
 - **Рішення про розгортання (нове, перевірене)**: сервіс працює на **Windows** (Python 3.14.3),
   запущений з WSL-mounted файлів core:
-  `python //wsl.localhost/Ubuntu-24.04/home/ange007/Domains/free-llm/litellm/task_assessment_http.py --host 127.0.0.1 --port 4100`
+  `python ./litellm/task_assessment_http.py --host 127.0.0.1 --port 4100`
   токен — з environment/файлу. OpenCode (Windows) досягає `http://127.0.0.1:4100` без NAT-проблем
   (Windows→WSL NAT односторонній). WSL + systemd unit залишаються варіантом для WSL-хостів.
   URL для плагіна — конфіг-значення `FL_ASSESSMENT_URL` (fallback при недоступності — див. розділ 11).
@@ -165,7 +165,7 @@ additive-only (diff проти `.bak-phase2`: додано лише `plugin`/`ag
 
 ```bash
 # в WSL (або на Windows — перевірено на обох):
-cd /home/ange007/Domains/free-llm
+cd <repo>
 python3 tests/task-assessment-http.py        # 39 checkів, loopback, офлайн
 python3 tests/task-assessment-inflight.py    # 11 checkів, 504->429->успіх
 python3 tests/task-analysis-engine.py        # рушій (без змін)

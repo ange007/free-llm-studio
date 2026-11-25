@@ -66,10 +66,10 @@ try:
 except ImportError:                                               # then a tail is placed unverified, as before the verdicts existed
     plan_verdicts = None
 
-# What has moved into the `modelplan` package (docs/research/2026-10-12-model-plan-split-design.md), re-exported so the code that is still here
-# and the tests keep calling it by the name they always did. `rig/rigcore-move --package modelplan` keeps this block; the shim of
+# What has moved into the `modelplan` package (the planner split), re-exported so the code that is still here
+# and the tests keep calling it by the name they always did. the move tool (`--package modelplan`) keeps this block; the shim of
 # tests/conftest.py (`_PlannerModule`) writes a patch to both places. It shrinks to nothing at the shim exit (S13).
-# >>> modelplan re-exports (rig/rigcore-move; design section 4.1) >>>
+# >>> modelplan re-exports (design section 4.1) >>>
 from modelplan.cli import *  # noqa: F401,F403
 from modelplan.write import *  # noqa: F401,F403
 from modelplan.preview import *  # noqa: F401,F403

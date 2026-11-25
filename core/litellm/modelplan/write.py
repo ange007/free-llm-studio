@@ -499,7 +499,7 @@ def _settle_rates(cfg, pol, plan):
         print("   %d stale chain link(s) now resolve to their lane: %s"
               % (len(stale), ", ".join(stale[:8]) + (" …" if len(stale) > 8 else "")))
     if restored:
-        print("   rig-model-54: %d chain link(s) had a stale alias removed - a real deployment now "
+        print("   %d chain link(s) had a stale alias removed - a real deployment now "
               "fills that slot and no longer sits behind an alias shadowing it: %s"
               % (len(restored), ", ".join(restored[:8]) + (" …" if len(restored) > 8 else "")))
 

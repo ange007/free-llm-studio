@@ -47,7 +47,7 @@ HOW
 Each fix is found by the AST, not by line number, and the source line it touches must read exactly as
 expected, or the script refuses (rc 2) naming what it found. A fix is "needed" only when the exact broken
 form is there AND the file still matches its wheel's RECORD hash (nobody else edited it); it is a no-op
-when our form is already there (a re-run, or 104 today) or when the broken form is gone and a probe in
+when our form is already there (a re-run) or when the broken form is gone and a probe in
 the tool's own python shows the behaviour is right (upstream fixed it some other way). Anything else
 refuses. Writing: ast.parse of old and new, `.bak-litellm-local-fixes` of the unpatched file, temp file
 with the old mode + fsync + os.replace (a new inode, so rig-update's `cp -al` backup keeps the old file),
@@ -77,7 +77,7 @@ PRISMA_OLD = "prisma_client._Prisma__engine = engine"
 PRISMA_NEW = "prisma_client._engine = engine"
 ROUTER_CLASSES = (
     ("RouterRateLimitErrorBasic", [
-        "# rig-model-2026-09-15-a-fallback-chain-gives-up-after-two-hops: a plain ValueError has no",
+        "# a fallback chain gives up after two hops: a plain ValueError has no",
         "# `.message`, so `async_function_with_fallbacks_common_utils`'s `hasattr(..., \"message\")`",
         "# guard can never attach \"Received Model Group=.../Available Model Group Fallbacks=...\" to",
         "# this exception - the hop it fired on disappears from the fallback-chain error text.",

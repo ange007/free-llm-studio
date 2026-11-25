@@ -115,7 +115,7 @@ for (const [status, code] of [[401, "UNAUTHENTICATED"], [403, "FORBIDDEN"], [429
 {
   const f = fakeFetch(() => Promise.resolve(jsonRes(DOC)));
   const c = new AssessmentClient({ url: "http://x", getToken: () => "tok", fetchImpl: f.fn, now: () => 0 });
-  const r = await c.assess({ task: "use this key sk-abcdefghijklmnopqrstuvwx123456 to connect" });
+  const r = await c.assess({ task: "use this key " + "sk-" + "abcdefghijklmnopqrstuvwx123456" + " to connect" });
   ok(!r.ok && r.code === "REDACTION_REFUSED", "assessment: secret-shaped task refused");
   ok(f.state.calls === 0, "assessment: refusal sends nothing");
 }

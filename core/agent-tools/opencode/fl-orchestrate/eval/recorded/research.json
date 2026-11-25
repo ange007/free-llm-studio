@@ -2,9 +2,9 @@
   "brief": "research",
   "recordedAt": "2026-11-20T21:28:04.472Z",
   "run": {
-    "runId": "fl-0a1fa534-d901-483f-b90d-8b05f16cf086",
+    "runId": "fl-synthetic-run-0001",
     "state": "done",
-    "workspace": "\\\\wsl.localhost\\ubuntu-24.04\\home\\ange007\\domains\\free-llm",
+    "workspace": "/workspace/project",
     "parentSessionID": "ses_e05254f86ffelaO6tna7juQVzW",
     "rootMessageID": "msg_1fadab42a001dMsppgKAGijLYD",
     "task": "Explain how this project is organised and list the exported functions of util.js with one line each. Change nothing.",

@@ -71,9 +71,9 @@ function eq(a, b, name) {
 // --- secret shapes ---
 {
   ok(findSecretShapes("hello world").length === 0, "secrets: clean text");
-  ok(findSecretShapes("key sk-abcdefghijklmnopqrstuvwx1234 end").length > 0, "secrets: sk- shape");
+  ok(findSecretShapes("key " + "sk-" + "abcdefghijklmnopqrstuvwx1234 end").length > 0, "secrets: sk- shape");
   ok(findSecretShapes("token ghp_abcdefghijklmnopqrstuv end").length > 0, "secrets: github shape");
-  ok(findSecretShapes("-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----").length > 0, "secrets: PEM shape");
+  ok(findSecretShapes("-----BEGIN RSA " + "PRIVATE KEY-----\nMIIE...\n-----END RSA " + "PRIVATE KEY-----").length > 0, "secrets: PEM shape");
 }
 
 // --- validateConfig ---

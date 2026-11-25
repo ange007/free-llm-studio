@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """A model a provider's listing prices at zero is marked free, whatever shape the listing prints the price in.
 
-Measured 2026-11-05 (live, LXC 104): the catalogue held 223 models of an aggregator and none with `free: True`, although its listing
+Measured 2026-11-05 (live, one gateway): the catalogue held 223 models of an aggregator and none with `free: True`, although its listing
 prices its free models at 0 / 0. The listing prints tiers, `pricings: {prompt: [{value, unit, currency, conditions?}], completion: [...]}`,
 not the flat `pricing: {prompt, completion}` the discovery read, so no model carried a figure and none a `free`. The fragment below is
 that listing, recorded; the code under test names no provider. Plain assertions: `python3 tests/catalogue-zero-price-is-free.py`.

@@ -1,20 +1,2 @@
 # The count of each pattern of tests/private-refs.sh in each file: a ratchet, so a count may fall and not rise.
 # Regenerate with: bash tests/private-refs.sh --update    (name file count)
-rig-notify lib/notify.py 3
-rig-notify-path lib/notify.py 1
-task-id litellm/litellm-local-fixes 1
-task-id litellm/modelplan/write.py 1
-private-doc lib/pkginstall.py 3
-private-doc litellm/lane_policy.py 1
-private-doc litellm/lane_roles.py 1
-private-doc litellm/lane_wait.py 1
-private-doc litellm/latency_plan.py 1
-private-doc litellm/lead_lane.py 1
-private-doc litellm/measured_rating.py 1
-private-doc litellm/model-plan 3
-private-doc litellm/modelplan/__init__.py 3
-private-doc litellm/modelplan-install 1
-private-doc litellm/modelplan/settings.py 1
-private-doc litellm/modelplan/state.py 2
-private-doc litellm/plan_gate.py 1
-private-doc litellm/providers-registry.json 1

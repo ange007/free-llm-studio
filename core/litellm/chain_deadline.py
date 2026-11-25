@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """One request's walk through its fallbacks has a wall clock.
 
-Measured on the live gateway (LXC 104, litellm 1.99.0):
+Measured on the live gateway (litellm 1.99.0):
 
   * One streamed hard-reasoning request to `code-fb3`, 2026-09-23 23:36:40-23:53:00 EEST, took 980 s and
     ended with no answer: five links, each bounded on its own (stream_deadline.py cuts a link that has not
@@ -676,7 +676,7 @@ async def _common_utils(self, e, *args, **kwargs):
 
 
 # The OpenAI SDK retries a timed-out call twice on its own.
-# Measured on LXC 104 against a server that never answers, a 5 s `timeout` took three connections per link on
+# Measured on one gateway against a server that never answers, a 5 s `timeout` took three connections per link on
 # `nvidia_nim/...` and one on `openrouter/...` and `mistral/...`: LiteLLM drops `max_retries` for the
 # providers it routes through its OpenAI handler (a row's `max_retries: 0` and a call's `max_retries=0` both
 # left the client at 2). So a 120 s NIM row cost 360 s inside ONE Router.make_call, which this module neither

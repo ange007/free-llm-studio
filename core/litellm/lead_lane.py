@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """The `lead` lane: the presiding service for single-shot planning, splitting and review.
 
-The 2026-10-04 design review
-(docs/research/2026-10-04-design-review-of-the-next-changes.md) recommends spending the strong model where one
+The 2026-10-04 design review recommends spending the strong model where one
 good answer is worth a lot - splitting a task, reviewing a diff, scouting a project - and not on coding rooms,
 which make hundreds of calls. This is the scaffold for that: a lane `lead`, built the way `last-chance` is,
 and a setting to choose which service presides over it.

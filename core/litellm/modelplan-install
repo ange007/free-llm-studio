@@ -6,7 +6,7 @@
     modelplan-install --rollback [--root DIR] [--dry-run]
     modelplan-install --restore-launcher [--launcher-path PATH]
 
-Design: 2.2 of docs/research/2026-10-12-model-plan-split-design.md. The mechanism is `pkginstall.py`'s, the generic half of an
+Design: part of the planner split into the `modelplan` package. The mechanism is `pkginstall.py`'s, the generic half of an
 atomically swapped release, which the rig's own installer also uses; this is a thin caller of it. Nothing is restarted: no daemon holds the planner, each run imports the package
 when it starts.
 

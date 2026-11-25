@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """A model with no public rating is measured on our own tests, within hours, while it lasts.
 
-Design and its independent review:
-docs/research/2026-10-18-measured-rating-design.md (this is the REDUCED version the review left).
+Design and its independent review: this is the REDUCED version the review left.
 
 Free and stealth models with no public rating appear and disappear within about two days. The planner orders by a public index, so
 such a model lands last or is not placed, however strong. This module measures it on a fixed, universal set - no model or provider

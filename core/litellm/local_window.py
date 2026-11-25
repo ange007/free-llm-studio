@@ -2,7 +2,7 @@
 """A local deployment's context window is one the router's pre-call check can actually read.
 
 Written for `rig-local-window-2026-09-23` (rig/.the-local-model-has-one-window.py). Measured on the live
-gateway (LXC 104, litellm 1.99.0):
+gateway (litellm 1.99.0):
 
   * Every Ollama row carries `model_info.max_input_tokens: 6144` (num_ctx 8192 less a 2048 output
     reserve) and `router_settings.enable_pre_call_checks` is on. A 44,995-token request to `bulk-fb4`,

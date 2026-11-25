@@ -14,7 +14,7 @@ and this module does one of two things.
                 $FREE_LLM_NOTIFY --quiet --source SOURCE [--urgent] [--severity S] [--kind K] [--category C] [--markdown]
                                  [--no-hold] TEXT
 
-            which is the command line of this rig's `/usr/local/bin/rig-notify`. A hook may ignore an option it
+            which is the command line of a typical notify command. A hook may ignore an option it
             does not know. It must exit 0 when it kept the notice.
   no hook   the notice is appended, as one JSON line, to `FREE_LLM_NOTICES` (default
             /var/lib/free-llm/notices.jsonl), or - when that cannot be written - to stderr, which a systemd unit
@@ -42,7 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import env  # noqa: E402  (the settings reader that sits beside this file)
 
 DEFAULT_NOTICES = "/var/lib/free-llm/notices.jsonl"
-HOOK_TIMEOUT = 60                      # seconds; rig-notify talks to Telegram
+HOOK_TIMEOUT = 60                      # seconds; a notify hook may talk to a chat service
 
 
 def hook_state():
@@ -133,7 +133,7 @@ def main(argv=None):
     p.add_argument("--category", "--event")
     p.add_argument("--markdown", action="store_true")
     p.add_argument("--no-hold", action="store_true")
-    p.add_argument("--quiet", action="store_true", help="accepted so a rig-notify command line works unchanged")
+    p.add_argument("--quiet", action="store_true", help="accepted so a notify-hook command line works unchanged")
     p.add_argument("text", nargs="+")
     a = p.parse_args(argv)
     ok = notify(" ".join(a.text), a.source, urgent=a.urgent, severity=a.severity, kind=a.kind,

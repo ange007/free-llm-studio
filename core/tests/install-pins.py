@@ -102,7 +102,7 @@ install = open(os.path.join(ROOT, "install.sh"), encoding="utf-8").read()
 check("install.sh runs migrate deploy", re.search(r'"\$LITELLM_BIN/prisma" migrate deploy', install) is not None)
 
 # 5
-SECRETS = {"LITELLM_MASTER_KEY": "sk-secret-one-0123456789", "NVIDIA_NIM_API_KEY": "nvapi-secret-two-abcdef"}
+SECRETS = {"LITELLM_MASTER_KEY": "sk-" "secret-one-0123456789", "NVIDIA_NIM_API_KEY": "nvapi-" "secret-two-abcdef"}
 with tempfile.TemporaryDirectory() as tmp:
     env_path = os.path.join(tmp, ".env")
     original = "".join('%s="%s"\n' % item for item in SECRETS.items())

@@ -5,7 +5,7 @@
 WHY
 ---
 The kernel oom-killed
-`litellm` on LXC 104 at 2026-09-29 04:20:20 UTC (memcg `/lxc/104/ns/system.slice/litellm.service`,
+`litellm` on one gateway at 2026-09-29 04:20:20 UTC (memcg `/lxc/<id>/ns/system.slice/litellm.service`,
 anon-rss 3.1 GB against the unit's `MemoryMax=3G`). After that restart RSS reached 2.97 GB in 6.5 h
 (~450 MB/h). Measured again the same day over ~40 minutes of real traffic on the *next* restart (13:55
 UTC onward): RSS climbed from ~1.02 GB to ~1.13 GB in 603 s - about 530 MB/h, the same order of magnitude.

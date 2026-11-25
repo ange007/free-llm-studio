@@ -46,6 +46,43 @@ plain message, or with `/fl-run`. Flags go at the start of the message:
 The run report ends the coordinator's answer with a `## Result` section: what each passed stage found.
 If the plugin cannot run, use the build or plan agent directly.
 
+The agent picker shows `fl-coordinator`, `build` and `plan`. The stage agents (`fl-planner`, `fl-implementer`,
+`fl-reviewer`) are hidden subagents: the run starts them as child sessions and gives each stage its own model. The
+coordinator itself may only call `fl_orchestrate` and `question`.
+
+Ways to run a task:
+
+| Message | What happens |
+|---|---|
+| plain task | assessment, then a plan of one or more stages (research, plan, implement, test, review) on lanes chosen per stage |
+| `--direct <task>` | one stage, no assessment, no plan |
+| `--dry <task>` | the plan only, nothing runs |
+| `/fl-resume <run-id>` | continue or recover a run in this chat (after a restart, a block, or answered questions) |
+| `/fl-resume <run-id> approve <nonce>` / `deny <nonce>` | answer a paid-stage request; the nonce is in the run report |
+
+When the assessment has questions, the run waits for the answers (state `awaiting_answer`); answer in the chat and the
+coordinator continues the run.
+
+## Settings
+
+Two sources, merged: the plugin options in `opencode.jsonc` (`"plugin": [["<path>", { ...options }]]`) and the
+user-private profile `~/.config/opencode/fl-orchestrate-settings.json`, which the settings GUI writes. The assessment
+block and the capability snapshot source are options only; the profile cannot set them.
+
+| Setting | Values | Default | Meaning |
+|---|---|---|---|
+| Paid models (`generation.escalation.mode`) | `never`, `ask`, `auto` | `ask` | never start a paid stage / only after your approval / without asking (daily and per-run limits still apply) |
+| Start per role (GUI) | free first, paid | free first | where a role's stage starts; a paid start still goes through Paid models |
+| When free is unavailable (`onFreeUnavailable`) | `wait`, `subscription` | `wait` | on 429, quota or outage of every free route: wait out Retry-After or block, or move to the subscription route |
+| When the subscription is unavailable (`onPaidUnavailable`) | `wait`, `next_band` | `wait` | wait or block, or move to the balance (pay-as-you-go) route |
+| Questions (`questions.mode`) | `ask`, `recommended` | `ask` | ask you, or take the recommended answer as an assumption (classification questions are always asked) |
+| Review independence (`escalation.independence`) | `context`, `heads`, `strict` | `heads` | how different the reviewer's model must be from the author's; `strict` applies from risk `strictRiskAtLeast` (4) |
+| Assessment (`assessment.mode`, options only) | `model`, `auto`, `heuristic` | `model` | the server's classifier plans the stages / heuristic plus the classifier when the heuristic is unsure / heuristic only, no classifier call |
+
+Free unavailability never moves a stage straight to pay-as-you-go, and a free route never escalates to a paid one by
+itself: a stage moves to the next band only after quality failures (2 per route, up to `limits.maxFreeRoutesPerStage`
+routes, default 3), or starts there when its role starts paid, and always through Paid models.
+
 ## Develop
 
 `npm test` runs every plugin test; the tests import the source modules directly, and `tests/test-package.js` builds the

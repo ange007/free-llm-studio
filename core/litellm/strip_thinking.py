@@ -359,7 +359,7 @@ class StripThinking(CustomLogger):
 
     # A room died after 29 calls on Mistral 400 "Assistant message must have either content or tool_calls, but not none."
     # A model's empty turn (no text, no tool call) is stored in the room's history and sent back on every
-    # later request; the other providers accept it, Mistral does not. Measured on LXC 104 against
+    # later request; the other providers accept it, Mistral does not. Measured on one gateway against
     # api.mistral.ai, 2026-10-03: content "" -> 400, content null -> 400, content "" with tool_calls [] -> 400,
     # content " " -> 200, content "." -> 200, dropping the message -> 200. Which providers refuse it is their registry entry's
     # `adapter.body.empty_assistant_turn: fix`.

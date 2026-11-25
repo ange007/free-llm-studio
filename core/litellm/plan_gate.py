@@ -1,7 +1,6 @@
-"""When a live lane member may be replaced: one margin and one dwell for every member, the head included (stable lanes S2,
-docs/research/2026-10-11-stable-lanes-and-wave-2.md).
+"""When a live lane member may be replaced: one margin and one dwell for every member, the head included (stable lanes S2).
 
-Measured on 104: the planner rewrote lane membership about once an hour (22 restarts on 2026-10-10). A 10-10 23:55 write
+Measured on one gateway: the planner rewrote lane membership about once an hour (22 restarts on 2026-10-10). A 10-10 23:55 write
 changed the head of `fast` and every link behind it, gave `condense` a new head and dropped `plan-fb5`; only the head had
 any hysteresis (`hold_head`), a fallback had none, so a half-point swing in a rating or one busy probe moved it.
 

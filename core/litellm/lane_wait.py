@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """A request whose whole lane is out of capacity waits for the earliest return instead of failing at once
-(design and independent
-review in docs/research/2026-10-04-gateway-no-stall-design{,-review}.md - the review wins where they differ).
+(from a design and an independent
+review of it; the review wins where they differ).
 
-Measured on the gateway 2026-10-03/04 (LXC 104, litellm 1.99.0): 3,125 of 7,950 `POST /chat/completions` (39%)
+Measured on the gateway 2026-10-03/04 (one gateway, litellm 1.99.0): 3,125 of 7,950 `POST /chat/completions` (39%)
 were answered 429 in the flood night, and the room's SDK answered each with up to five more attempts after a
 blind 8-64 s backoff. LiteLLM never waits: `should_retry_this_error` raises as soon as no healthy deployment
 exists, and "Try again in 60 seconds" is the configured cooldown, not the time left.

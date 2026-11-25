@@ -2,7 +2,7 @@
 """An account whose monthly allowance is used leaves the lanes until the month renews; a local model its runtime has no memory to load leaves
 them while the runtime refuses.
 
-Measured 2026-11-02..09 on one gateway (the spend log, LXC 104): a trial key answered every call "You are using a Trial key, which is limited
+Measured 2026-11-02..09 on one gateway (the spend log): a trial key answered every call "You are using a Trial key, which is limited
 to 1000 API calls / month" - raised by LiteLLM as a 500 APIConnectionError, so neither the 402 rule nor the 429 rules saw it - 0 answers in 7
 days while three lanes and two public names kept it. A local runtime's memory guard answered one model 49 of 49 times "loading <model> at
 num_ctx 8192 needs about 4645 MB ...; the host has 3919 MB available", and four lanes kept it. Plain assertions, no pytest, no network:

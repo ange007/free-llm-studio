@@ -2190,7 +2190,7 @@
    "free": true,
    "installed": false,
    "limits_doc": "https://modelscope.ai/docs/model-service/API-Inference/intro",
-   "why": "the one large free pool found on 2026-10-01 (docs/research/2026-10-01-free-providers-for-room-sized-requests.md): GLM-5.2, DeepSeek V4 Pro/Flash, about 2,000 calls/day in total and about 500 per model (third-party figures); needs an account bound to Alibaba Cloud or real-name verification; 70k context, TPM and tool calling unverified until probed | Owner 2026-10-04: the Alibaba Cloud binding could not be created and likely needs a paid Alibaba Cloud account - treat as not free until proven; on hold.",
+   "why": "the one large free pool found on 2026-10-01 (a survey of free providers for room-sized requests): GLM-5.2, DeepSeek V4 Pro/Flash, about 2,000 calls/day in total and about 500 per model (third-party figures); needs an account bound to Alibaba Cloud or real-name verification; 70k context, TPM and tool calling unverified until probed | Owner 2026-10-04: the Alibaba Cloud binding could not be created and likely needs a paid Alibaba Cloud account - treat as not free until proven; on hold.",
    "allowance": "modelscope",
    "description": {
     "uk": "Поповнюється щоденним входом на сайт ModelScope (200 кубів на день + 50 з прив'язаним Alibaba Cloud), без входу лишаються лише довгострокові куби",

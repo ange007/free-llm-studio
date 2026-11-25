@@ -1,11 +1,11 @@
 """`modelplan` - the model planner (`model-plan`) as a package.
 
-Design: docs/research/2026-10-12-model-plan-split-design.md (v2, with its review). `model-plan` is one 7000-line file that holds twenty
+Design: the planner split (v2, with its review). `model-plan` is one 7000-line file that holds twenty
 concerns; the split moves them, a step at a time, into the modules below. `moves.json` says where every name that has moved went (the move tool,
-`rig/rigcore-move --package modelplan`, writes it); a module below exists once something has moved into it, and `model-plan` (the repo file, the
+`--package modelplan`, writes it); a module below exists once something has moved into it, and `model-plan` (the repo file, the
 package's `_entry`) is what has not moved yet and re-exports what has.
 
-Where it lives. In the repo: `devtools-stacks/litellm/modelplan/`. On the gateway (CT 104): `/usr/local/lib/free-llm/modelplan`, a relative
+Where it lives. In the repo: `litellm/modelplan/`. On the gateway: `/usr/local/lib/free-llm/modelplan`, a relative
 symlink at `.modelplan-releases/<sha12>/modelplan` (`devtools-stacks/litellm/modelplan-install` stages a release and swaps the link; the
 rigcore layout). The release also holds `modelplan/_entry.py`: a copy of the repo file `model-plan`, the shrinking remainder of the planner
 (it becomes `cli` at the end). `/usr/local/bin/model-plan` is a five-line launcher that never changes again (`model-plan-launcher`): it puts

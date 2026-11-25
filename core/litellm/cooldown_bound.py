@@ -2,7 +2,7 @@
 """A provider may ask for a cooldown; how long a deployment stays out is ours to say, and it is seen.
 
 Written after a nineteen-day cooldown nobody could see or override. Measured
-on the live gateway (LXC 104, litellm 1.99.0):
+on the live gateway (litellm 1.99.0):
 
   * `Router.deployment_callback_on_failure` picks the cooldown in this order: a deployment's own
     `cooldown_time` > the provider's `retry-after` header > `router_settings.cooldown_time` (60 here).

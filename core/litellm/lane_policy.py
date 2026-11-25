@@ -468,7 +468,7 @@ def render_entry(basket, cfg):
 _BLOCK = r"^%s:[ \t]*(?:\{[^\n]*\}[ \t]*)?(?:#[^\n]*)?\n(?:[ \t][^\n]*\n|[ \t]*\n)*"
 
 
-def migrate_text(text, note="owner: one lane setting per provider and price class (rig/one-lane-setting-per-price-class)"):
+def migrate_text(text, note="owner: one lane setting per provider and price class"):
     """`providers.yaml` text with the old `paid:`, `lead:`, `last_chance:` and `last_hope:` blocks replaced by one `lanes:` block.
 
     The `lanes:` block stands where `paid:` stood (else at the end), the other old blocks are removed whole; every other line,

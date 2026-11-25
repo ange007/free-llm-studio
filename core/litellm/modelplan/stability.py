@@ -180,7 +180,7 @@ def settle_ties(name, tier, picked, pol):
     link stay where the passes put them.
 
     "Same rating" means within `TIE_WINDOW`, the band inside which `quality_order` itself lets the planner's order stand. Equal to the
-    decimal it never held in practice: measured 2026-10-06 on `arbiter-fb3` / `-fb4` of LXC 104 (opencode-go `mimo-v2.6-pro` 79.6 and
+    decimal it never held in practice: measured 2026-10-06 on `arbiter-fb3` / `-fb4` of one gateway (opencode-go `mimo-v2.6-pro` 79.6 and
     `minimax-m3` 79.4, both spent to 2026-10-11, same score bucket and penalty), the 0.2 difference kept them out of one group, the
     rebuild reversed them, and every write swapped them (and their max_input_tokens) again. Ratings are clustered from the best down,
     a new cluster starting where a rating falls more than the window under the cluster's best, so no link ever trades places with

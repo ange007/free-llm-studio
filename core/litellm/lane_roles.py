@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """What each lane is FOR: one table, keyed by role (the lane's name), read by one function, `role_of`.
 
-docs/research/2026-10-11-stable-lanes-and-wave-2.md, section 2.1 and stage S3. Before this module the meaning of a lane was spread
+The stable-lanes design (stage S3). Before this module the meaning of a lane was spread
 over a dozen constants in `model-plan` (AGENT_TIERS, STATIC_CHAT_TIERS, QUALITY_STRICT_TIERS, PAID_BY_DESIGN_LANES, FLOOR_QUANTILE,
 EVIDENCE_LANES, LONG_BOUND_LANES, RELAX_FIRST, AGENT_LANES, DECISIVE_LANES, DEFAULT_CATEGORY) and five policy keys (`require_tool_calls`,
 `smart_first_tiers`, `paid_tiers`, `paid_fallback_only`, `volume_reserve.tiers`). They are the fields below.
