@@ -1,0 +1,7 @@
+[Unit]
+Description=Дзеркалити описи стеків застосунків у спільну теку
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/app-stacks-backup

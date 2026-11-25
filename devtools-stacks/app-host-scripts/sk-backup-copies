@@ -1,0 +1,30 @@
+#!/bin/bash
+# Copy this host's agent-facing scripts into the synced backup tree.
+#
+# LXC 109 runs stacks-backup but has no key here (the serverkit key is a forced command), so the copy
+# has to originate on this side. sk-run creates sandbox stacks and sk-traefik-route.py is what makes
+# their domains resolve — a restored rig without them can start servers nobody can reach.
+set -eu
+# These are the **application** host's scripts; `host-scripts/` in the mirror belongs to the devtools
+# host, and having both there left a stale duplicate of sk-run under the wrong name.
+#
+# The kit's checkout is named by rigconf (the one reader of /etc/rig.conf), never by a literal: this host's
+# projects root plus KIT_DIR, the same pair rig-ship reads. A kit that is not there is an error, not a reason
+# to make a new, empty directory in the projects root.
+RIGCONF=/usr/local/lib/rigconf.py
+KIT="$(python3 "$RIGCONF" app-root)/$(python3 "$RIGCONF" get KIT_DIR free-llm-studio)"
+[ -d "$KIT" ] || { echo "sk-backup-copies: the kit's checkout is not there: $KIT" >&2; exit 1; }
+DEST=$KIT/devtools-stacks/app-host-scripts
+mkdir -p "$DEST"
+for f in /usr/local/bin/sk-run /usr/local/lib/sk-traefik-route.py \
+         /usr/local/bin/shared-perms-guard \
+         /etc/systemd/system/shared-perms-guard.service \
+         /etc/systemd/system/shared-perms-guard.timer; do
+  [ -f "$f" ] && install -m 644 "$f" "$DEST/$(basename "$f")"
+done
+
+# An example rather than the file itself: /etc/sk-run.conf would carry this rig's app list, and the
+# whitelist is derived from the project directories anyway.
+printf '# Явний перелік застосунків, якщо похідне правило не підходить.\n# ALLOWED_APPS="app1 app2"\n' \
+  > "$DEST/sk-run.conf.example"
+echo "скопійовано в $DEST: $(ls -1 $DEST/sk-* 2>/dev/null | wc -l) файлів"

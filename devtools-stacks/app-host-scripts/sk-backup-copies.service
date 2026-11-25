@@ -1,0 +1,6 @@
+[Unit]
+Description=Copy sk-run and its traefik helper into the synced backup tree
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sk-backup-copies

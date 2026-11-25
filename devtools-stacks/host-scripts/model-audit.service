@@ -1,0 +1,6 @@
+[Unit]
+Description=Weekly model review across all providers
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/model-audit-report

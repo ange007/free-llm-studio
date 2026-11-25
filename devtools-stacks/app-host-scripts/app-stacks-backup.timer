@@ -1,0 +1,10 @@
+[Unit]
+Description=Щоденне дзеркало описів стеків застосунків
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
