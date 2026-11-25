@@ -24,7 +24,7 @@ description: Always-on workspace rules for every room.
 
 10. Pass exactly the fields the tool schema names.
 11. ServerKit `worktree` (or `ref`) is your tree key, the first 8 characters of the conversation id. Without it the run measures the shared checkout.
-12. `install_deps(app, worktree, timeout)` installs dependencies. Never run `npm install`, `npm ci` or `composer install` in the terminal.
+12. `install_deps(app, worktree, timeout)` installs dependencies. Never run `npm install`, `npm ci` or `composer install` in the terminal. A call that says a toolchain is being prepared: wait and retry it; never install it yourself.
 
 ## Working
 
@@ -61,6 +61,6 @@ description: Always-on workspace rules for every room.
 34. `file_editor`: `command` is `view`, `create`, `str_replace`, `insert` or `undo_edit`; `path` is absolute; `create` needs `file_text`; `str_replace` needs `old_str` (one exact match) and `new_str`; `insert` needs `insert_line` and `new_str`; `view` may take `view_range: [start, end]`.
 35. `terminal` takes `command` and an optional `timeout` in seconds. `think` takes `thought`.
 36. ServerKit tools run on the application host and cannot read `/workspace`. Some rooms name them `serverkit_<name>`; use your tool list.
-37. `DENIED` from the application host is its wrapper refusing shell syntax. Use a ServerKit tool instead.
+37. `DENIED` from the application host is its wrapper refusing shell syntax. Use a ServerKit tool instead. A `DENIED: toolchain ... is being prepared` is not a refusal: wait and retry the same call.
 38. `[Errno 5] Input/output error` under `/workspace`: retry once; if it fails again, write it in the task file and stop.
 39. To undo your change to a file: `git show HEAD:<path> > <path>`. To drop a new file: `rm <path>`.

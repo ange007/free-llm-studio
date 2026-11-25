@@ -71,10 +71,16 @@ verb_validate() {
     else
       vkind=application; image=""; mounts=""; workdir=""
     fi
-    # The lint/validate containers run on the node and php packs' images (rigpacks.py: the default node and php packs), as they are now:
-    # `ref` builds nothing (the validate step has 330 s): the build when this host has it, else the pack's base image.
-    php_image="$(python3 "$RIG_PACKS_PY" ref php 2>/dev/null)"
-    node_image="$(python3 "$RIG_PACKS_PY" ref node 2>/dev/null)"
+    # The lint/validate containers run on the node and php packs' images (rigpacks.py: the default node and php packs). Nothing is built
+    # here (the validate step has 330 s). Packs on demand (2026-11-25): the family the paths need is asked `ready` - its image when here; when
+    # not, the warm-up is queued and the call answers "toolchain <pack> is being prepared ... wait and retry" (no more lint on the bare base
+    # image, php:8.3-cli without the pack's extensions). A family the paths do not need keeps `ref` (its build, else its base: never run).
+    vneed_php=""; vneed_node=""
+    for vp in $VALIDATE_PATHS; do
+      case "$vp" in *.php) vneed_php=y ;; */*.*|*.*) vneed_node=y ;; *) vneed_php=y; vneed_node=y ;; esac
+    done
+    validate_image php "$vneed_php"; php_image="$vi_image"
+    validate_image node "$vneed_node"; node_image="$vi_image"
     vtree=""
     [ -n "${WT_DIR:-}" ] && vtree="$(basename "$(dirname "$WT_DIR")")"
     dir="$vroot"
@@ -82,6 +88,22 @@ verb_validate() {
     run env SKV_PROJECT="$app" SKV_KIND="$vkind" SKV_ROOT="$vroot" SKV_CANON="$canon" SKV_TREE="$vtree" \
       SKV_WORKDIR="$workdir" SKV_MOUNTS="$mounts" SKV_TOOL_IMAGE="$image" SKV_PHP_IMAGE="$php_image" SKV_NODE_IMAGE="$node_image" \
       SKV_COMPOSE="$COMPOSE_FILES" SKV_MODE="$verb" python3 /usr/local/lib/sk-validate.py $VALIDATE_PATHS
+}
+
+# `validate_image <family> <needed>` sets vi_image: for a needed family the pack's image through `rigpacks.py ready` (exit 3: the pack is
+# being prepared - the call is denied with that sentence; a deny inside $(...) would only end the subshell, hence the variable), else `ref`.
+validate_image() {
+  vi_image=""
+  if [ -n "$2" ]; then
+    vi_out="$(timeout 120 python3 "$RIG_PACKS_PY" ready "$1" 2>&1)"
+    vi_rc=$?
+    [ "$vi_rc" != 3 ] || deny "$(printf '%s\n' "$vi_out" | tail -n 1)"
+    if [ "$vi_rc" = 0 ]; then
+      vi_image="$(printf '%s\n' "$vi_out" | tail -n 1)"
+      return 0
+    fi
+  fi
+  vi_image="$(python3 "$RIG_PACKS_PY" ref "$1" 2>/dev/null)"
 }
 
 verb_npm() {
@@ -370,6 +392,9 @@ verb_suite() {
   [ -z "$arg2" ] || set -- "$@" --arg "$arg2"
   case "$su_found" in *@*) set -- "$@" --dir "${su_found#*@}" ;; esac
   [ -z "${WT_DIR:-}" ] || set -- "$@" --overlay-key "$WT_KEY"
+  # packs on demand (2026-11-25): a pack whose image is not here is warmed in the background and the call says so (exit 3), never built inside it
+  su_cold="$(timeout 120 python3 "$RIG_PACKS_PY" ready "${su_found%%@*}" 2>&1)"
+  [ $? != 3 ] || deny "$(printf '%s\n' "$su_cold" | tail -n 1)"
   dir="$su_tree"
   run "$@"
 }

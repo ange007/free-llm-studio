@@ -56,6 +56,8 @@ os.environ.setdefault("QUOTA_GATE_HOLDS_FILE", os.path.join(tempfile.gettempdir(
 os.environ["RIG_STATE_DIR"] = os.path.join(tempfile.gettempdir(), "rig-state-tests")      # the panel pokes the state unit's folder on a decision: a test never touches the host's
 os.environ["NUDGE_TIMER"] = "rig-tests-no-such-dispatch.timer"
 os.environ["NUDGE_SERVICE"] = "rig-tests-no-such-dispatch.service"
+os.environ["SK_KEY_FILE"] = "/nonexistent/rig-tests-no-serverkit-key"     # a dispatcher pass under test never prewarms on the real app host (rigcore.dispatcher.warmup)
+os.environ["RIG_NEEDED_FILE"] = os.path.join(tempfile.gettempdir(), "rig-tests-needed")    # ... and never publishes the real .worktrees/.needed the host's GC evicts by
 
 # `rigcore.common.config` and `rigconf` read /etc/rig.conf; a test host that has one must not change what a test
 # sees (the test that wants a rig.conf names its own).

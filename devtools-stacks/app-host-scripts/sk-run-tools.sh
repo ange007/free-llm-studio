@@ -28,8 +28,14 @@ tool_image() {
 # 2026-10-23: one builder for this script and for proj-test, which runs the same image (rigpacks.py since
 # 2026-10-25), and it moves the pack's stable names (image.aliases) onto the build. The browser's libraries are in the
 # one node image, so `e2e` no longer asks for a variant of its own.
+# 2026-11-25 (packs on demand): an image is here only while active work needs it, so a call may meet it missing. It is never built
+# inside the call any more (a room's tool call waited up to 16 minutes, or failed raw): `rigpacks.py ready` starts the background warm-up
+# and the call answers that the toolchain is being prepared - wait and retry, do not install it (packdemand.cold_answer, exit 3).
 tool_image_built() {
-  tib_out="$(timeout 1000 python3 "$RIG_PACKS_PY" ensure "$name" 2>&1)" ||
+  tib_out="$(timeout 120 python3 "$RIG_PACKS_PY" ready "$name" 2>&1)"
+  tib_rc=$?
+  [ "$tib_rc" != 3 ] || deny "$(printf '%s\n' "$tib_out" | tail -n 1)"
+  [ "$tib_rc" = 0 ] ||
     deny "the $name toolchain image could not be built: $(printf '%s' "$tib_out" | tail -n 2 | tr '\n' ' ')"
   image="$(printf '%s\n' "$tib_out" | tail -n 1)"
   [ "$(printf '%s\n' "$tib_out" | wc -l)" -gt 1 ] && log "$(printf '%s\n' "$tib_out" | head -n 1)"

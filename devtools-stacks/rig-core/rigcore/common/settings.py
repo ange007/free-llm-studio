@@ -153,6 +153,20 @@ SETTINGS = (
     Setting("sync.debris_secret_keep_days", "int", 7, "operator", min=1, max=365,
             owner="rig-apphost-gc (hourly), its debris step",
             page={"section": "operator", "widget": "stepper"}),
+    # Toolchain packs on demand (owner 2026-11-25, rigcore.common.ondemand): a pack's image and caches stay on the app host only while an active task
+    # needs it, plus this grace (a pack used yesterday is not rebuilt today); the dispatcher publishes it in .worktrees/.needed, rig-apphost-gc evicts by it.
+    Setting("packs.idle_evict_days", "int", 3, "operator", min=1, max=60,
+            owner="rigcore.dispatcher.warmup (each pass's .worktrees/.needed) -> packdemand.plan_evictions in rig-apphost-gc (hourly, VM 105)",
+            page={"section": "operator", "widget": "stepper"}),
+    # The packs always published as needed, so never evicted: node22 and php83 for now (nearly every task needs them, their own layers are small,
+    # and five demo/test stacks name rig-php-demo:8.3); take one out of the list to let it go on demand too.
+    Setting("packs.pinned", "text", "node22, php83", "operator", max=200,
+            owner="rigcore.dispatcher.warmup.needed_text (each pass's .worktrees/.needed) -> rig-apphost-gc on VM 105",
+            page={"section": "operator"}),
+    # How long a room's start waits for its toolchain's warm-up before the hold says it failed (and the owner is told once); it keeps waiting after.
+    Setting("packs.warm_timeout_min", "int", 45, "operator", min=5, max=480,
+            owner="rigcore.dispatcher.warmup.warm_hold (each dispatcher pass)",
+            page={"section": "operator", "widget": "stepper"}),
     Setting("canvas.bash_events_keep_days", "int", 5, "operator", min=1, max=365,
             owner="rig-worktree-gc, once a day (prune_bash_events)",
             page={"section": "operator", "widget": "stepper"}),

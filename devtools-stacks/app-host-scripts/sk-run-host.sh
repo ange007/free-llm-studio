@@ -211,3 +211,24 @@ verb_pack_check() {
     echo "---EXIT:$rc---"
     exit 0
 }
+
+# `warm <kind> <name,name|->` (owner 2026-11-25, resources on demand; rigcore.common.ondemand): the rig's prewarm, every live dispatcher pass,
+# for what its ACTIVE tasks need. Kind `toolchain`: a pack whose image is missing is space-checked and queued for the background warm job (one
+# transient unit, each build under `heavy_guard -x`'s lock: packdemand.py); one line per name says its state, which the dispatcher holds a
+# room's start on. WHAT is needed is not decided here: the rig publishes it in .worktrees/.needed, and only rig-apphost-gc reads that. Nothing
+# is built for another kind yet (an application's compose stack would be the next case here).
+verb_warm() {
+    case "$app" in
+      toolchain) : ;;
+      *) deny "warm <kind> <name,name|->: the kinds are: toolchain" ;;
+    esac
+    case "$arg" in -|[a-z]*) : ;; *) deny "warm $app takes names separated by commas, or - for none" ;; esac
+    case "$arg" in *[!a-z0-9,-]*) deny "bad name list" ;; esac
+    [ -z "$arg2" ] || deny "warm takes <kind> <names> only"
+    [ -z "$WT_KEY" ] && [ -z "$SERVE_FOR" ] || deny "warm takes no --in or --for"
+    log "warm $app $arg"
+    timeout 60 python3 "$RIG_PACKS_PY" prewarm "$arg" 2>&1
+    rc=$?
+    echo "---EXIT:$rc---"
+    exit 0
+}

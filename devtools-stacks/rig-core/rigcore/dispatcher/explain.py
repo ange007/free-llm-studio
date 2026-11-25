@@ -25,6 +25,7 @@ REFUSAL_CODES = (("the switch is off", "switch_off"), ("the load governor holds 
 # first needle found in the sentence `project_usable()` / `judge_task()` returned. Every sentence they can return has one;
 # a sentence none matches is written with no code and the panel shows its raw text.
 HOLD_CODES = (("not ready for the queue:", "not_ready"),         # first: the sentence after it is the readiness check's own and may contain any other needle
+              (": being prepared since", "resource_warming"), (": not ready -", "resource_failed"),     # `common.ondemand` (PREPARING, NOT_READY): the host's reason may follow
               ("its base is broken", "base_broken"), ("its canonical tree has staged changes", "canon_dirty"), ("its canonical tree is on branch", "canon_off_base"), ("this rig's own repository", "own_repo"), ("not marked parallel-safe", "project_busy_unsafe"),
               ("working there (limit", "project_busy"), ("there ended in error", "project_error"),
               ("project-caused-refused", "project_backoff"), ("not a git repository", "no_git"),

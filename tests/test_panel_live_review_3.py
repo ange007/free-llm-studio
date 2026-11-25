@@ -151,6 +151,8 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "project_held": "project held by claude until 18:30 UTC - freezing it",
     "project_paused": "project held by claude until released - freezing it",
     "not_ready": "not ready for the queue: The task names no check: put a test file or test name, a spec, or the exact test command in its acceptance.",
+    "resource_warming": "waiting for toolchain flutter344: being prepared since 12:03 UTC (typical 9 min)",
+    "resource_failed": "waiting for toolchain flutter344: not ready - the disk floor refuses it: 8.1 GB free, the pack needs 3.0 GB and 15 GB must stay free; the app host retries it",
     "split_person": "the split of the task ended with a person (stage 1: its check runs a.spec.ts, which no step writes): not asked again until the task file changes",
     "split_refused": "its split was refused for its form after every mend (stage 1 touches 5 files (at most 3)): the rig's own limit, asked again when the rig or the brief changes",
 }

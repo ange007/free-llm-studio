@@ -83,6 +83,9 @@ HOLD = {
     "ready_unmerged": ("panel.holds.line.ready_unmerged", None),
     "project_off": ("panel.holds.line.project_off", None),
     "not_ready": ("panel.holds.line.not_ready", r"not ready for the queue: (?P<why>.*)"),      # the readiness check (`taskready`) refuses a task already in the queue
+    # resources on demand (rigcore.common.ondemand): a toolchain warming on the app host, or one that could not be prepared
+    "resource_warming": ("panel.holds.line.resource_warming", r"waiting for (?P<kind>\w+) (?P<name>[\w.-]+): being prepared since (?P<since>.+?) \(typical (?P<typical>\d+) min\)"),
+    "resource_failed": ("panel.holds.line.resource_failed", r"waiting for (?P<kind>\w+) (?P<name>[\w.-]+): not ready - (?P<why>.*)"),
     "project_held": ("panel.holds.line.project_held", r"project held by (?P<who>.*?) until (?P<until>.*?) UTC"),
     "project_paused": ("panel.holds.line.project_paused", r"project held by (?P<who>.*?) until released"),      # the owner's "until I resume": no end of its own
 }
@@ -144,6 +147,8 @@ UNBLOCK = _Rendered({
     "ready_unmerged": "panel.holds.unblock.ready_unmerged",
     "project_off": "panel.holds.unblock.project_off",
     "not_ready": "panel.holds.unblock.not_ready",
+    "resource_warming": "panel.holds.unblock.resource_warming",
+    "resource_failed": "panel.holds.unblock.resource_failed",
     "project_held": "panel.holds.unblock.project_held",
     "project_paused": "panel.holds.unblock.project_paused",
 })

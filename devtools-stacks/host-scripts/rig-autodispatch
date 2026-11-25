@@ -98,6 +98,7 @@ import rigcore.common.stale as _stale  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
 import rigcore.admission as _admission  # noqa: E402  - `task_hold_why`: the one "no further room on this task" sentence
 import rigcore.git as _rigcore_git  # noqa: E402,F401  - registers the task-done probe `admission.fix_round_startable` asks
+import rigcore.dispatcher.warmup as _warmup  # noqa: E402  - resources on demand: the report to the app host (`check_on_base` holds on its answer)
 
 sys.path.insert(0, "/usr/local/lib/free-llm")
 
@@ -697,6 +698,15 @@ def run(force_dry):
         _LAST["dead_queue"] = dead
         _LAST["pool"]["zero_eligible_h"] = dead["hours"]
         tell("rig-autodispatch: " + dead_queue_line(dead), kind="dead_queue", state=state, every_h=24 * 365, category="holds")   # once per episode: `dead_queue` forgets it when the episode ends
+    # Resources on demand (owner 2026-11-25, `rigcore.dispatcher.warmup`): what the ACTIVE tasks need - the eligible ones and the rooms holding a
+    # project - is reported to the app host, which keeps it, warms what is missing now (before any room starts) and evicts what nothing needed
+    # for `packs.idle_evict_days`; its answer is what `check_on_base` holds a start on. Before the lanes are judged full: a task waiting for a
+    # lane is warmed while it waits. A dry run sends nothing.
+    try:
+        _warmup.report_pass([(p, r["id"]) for _k, p, r in candidates] +
+                            [(p, str(h.get("task") or "")) for p, held in sorted(busy_projects.items()) for h in held], state, chosen == "on")
+    except Exception as error:                                         # noqa: BLE001 - a report that cannot be made holds nothing
+        say_line("on demand: no report this pass - %s: %s" % (type(error).__name__, str(error)[:160]))
     say_line("")
     if fleet_full:
         if fix_refusal["code"] == "fix_first":

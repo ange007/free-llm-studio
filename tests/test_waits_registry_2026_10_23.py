@@ -362,6 +362,10 @@ ALLOWED = (
     ("app-host-scripts/nodedeps.py", "plumbing", "keep", "COPY_TIMEOUT_S INSTALL_TIMEOUT_S RETRY_S"),
     ("app-host-scripts/packnode.py", "plumbing", "keep", "TIMEOUT_S"),
     ("app-host-scripts/packsandbox.py", "plumbing", "keep", "RUN_LIMIT_S"),
+    # packs on demand (2026-11-25): the warm job's bound and its retry spacing after a failure, what "typical" says before a measurement, how fresh the
+    # rig's published .needed must be for the GC to evict anything; the app host has no rigcore to read waits.py from
+    ("app-host-scripts/packdemand.py", "plumbing", "keep", "DEFAULT_TYPICAL_S NEEDED_FRESH_S WARM_LIMIT_S WARM_RETRY_S"),
+    ("rigcore/dispatcher/warmup.py", "plumbing", "keep", "NEED_TIMEOUT_S"),     # the bound of the one ssh call of a pass's report; decides no work
     ("app-host-scripts/projbackup.py", "plumbing", "keep", "KEEP_DAYS"),
     ("app-host-scripts/projjobs.py", "plumbing", "keep", "BACKUP_DAYS DEFAULT_TIMEOUT_MIN"),
     ("app-host-scripts/rig-apphost-gc", "plumbing", "keep", "DEFAULT_DEBRIS_DAYS DEFAULT_DEEP_DAYS DEFAULT_IMAGE_AGE_DAYS DISK_GC_DEEP_DAYS DISK_GC_IMAGE_MIN_AGE_DAYS"),

@@ -20,6 +20,9 @@ packspec.py beside this file - the SAME reader the rig side uses, so a pack mean
     rigpacks.py keep                                        what rig-apphost-gc must not remove: exact refs, then the owner's globs
     rigpacks.py run | validate | validated ...              a declarative pack's suite, and the validation that allows it (packrun.py)
     rigpacks.py sandbox list | start | run | status | clean  a candidate made from a template, checked in a scratch place (packsandbox.py)
+    rigpacks.py prewarm <pack,pack|->                       the rig's prewarm (sk-run warm): space check, queue the missing, one state line each
+    rigpacks.py warm-job                                    the background warm-up job: the queued packs, one at a time (packdemand.py)
+    rigpacks.py ready <pack|family>                         the tag when the image is here; else the warm-up is queued and a room told to wait (exit 3)
 
 A family (`node`, `php`) means its default pack (`default = true`: node22, php83) - what the old ROLE lines said. Stdlib only. Environment:
 RIG_TOOLCHAINS (the packs), RIG_IMAGES_CONF (the owner's KEEP_IMAGES globs, rig-images.conf), SK_IMAGE_LOCKDIR (default /var/lock).
@@ -118,6 +121,11 @@ def _lock(handle):
             time.sleep(2)
 
 
+def lock_path(name):
+    """The pack's build lock file: `ensure` builds under it, rig-apphost-gc evicts the pack's image under it (packdemand.try_pack_lock)."""
+    return os.path.join(os.environ.get("SK_IMAGE_LOCKDIR") or "/var/lock", "sk-image-%s.lock" % name)
+
+
 def build_command(pack, ref, context):
     """The `docker build` argv of a pack: its Dockerfile, its args, and a context of its `context/` files only (never the manifest or the
     fixtures)."""
@@ -136,8 +144,7 @@ def ensure(name, log=lambda text: None, packs=None, stable=False):
     image = packspec.tag(pack)
     built = bool(packspec.dockerfile(pack))
     if built and not has_image(image):
-        lock_dir = os.environ.get("SK_IMAGE_LOCKDIR") or "/var/lock"
-        with open(os.path.join(lock_dir, "sk-image-%s.lock" % pack["name"]), "a+") as lock:  # kernel-interface: the image build lock file, a flock target
+        with open(lock_path(pack["name"]), "a+") as lock:  # kernel-interface: the image build lock file, a flock target
             _lock(lock)
             if not has_image(image):                       # another caller built it while this one waited
                 own = os.path.join(pack["dir"], "context")
@@ -221,11 +228,14 @@ def suite_lines(tree, decl_root=None, builtin=False):
 
 def main(argv):
     verbs = ("resolve", "suites", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated", "sandbox", "runner-pack", "runner",
-             "builtin", "header")
-    if not argv or argv[0] not in verbs or (argv[0] not in ("keep", "lint") and len(argv) < 2):
+             "builtin", "header", "prewarm", "warm-job", "ready")
+    if not argv or argv[0] not in verbs or (argv[0] not in ("keep", "lint", "warm-job", "prewarm") and len(argv) < 2):
         print(__doc__, file=sys.stderr)
         return 2
     verb, rest = argv[0], argv[1:]
+    if verb in ("prewarm", "warm-job", "ready"):
+        import packdemand                                # packs on demand (owner 2026-11-25), beside this file
+        return packdemand.main(argv)
     if verb == "sandbox":
         import packsandbox                               # a candidate from a template, beside this file
         return packsandbox.main(rest)

@@ -364,6 +364,7 @@ case "$verb" in
   mem) verb_mem ;;
   mem-free) verb_mem_free ;;
   pack-check) verb_pack_check ;;
+  warm) verb_warm ;;
 esac
 
 allowed=no

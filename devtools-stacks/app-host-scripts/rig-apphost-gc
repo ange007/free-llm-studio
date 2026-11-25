@@ -25,6 +25,11 @@ Every run (hourly), as before:
                   trash, no link, no directory; each removal is one line on stdout and one in /var/log/rig-apphost-gc-debris.log (names, never content).
      pack volumes the toolchain packs' volumes no container uses: a `rigcache_<pack>_<name>` over its pack's cap_mb (or of a pack
                   that is gone), and the room-tree overlays `rigtree_*`, least recently used first, until they fit in OVERLAYS_MAX_GB.
+     idle packs  packs on demand (owner 2026-11-25, packdemand.py): the image refs and `rigcache_<pack>_*` volumes of a toolchain pack the
+                  rig's published `.worktrees/.needed` says no active task needed for `packs.idle_evict_days` (pinned packs are always
+                  needed there) - under the pack's build lock; never one a container (running or stopped) uses or a stack file names, never
+                  one being warmed, nothing while `.needed` is missing or stale. The folder stays: the next need rebuilds the image
+                  (`sk-run warm`, `rigpacks.py ready`).
 
 A DEEP run, when free space is under DISK_GC_MIN_FREE_GB (default 15) or DISK_GC_DEEP_DAYS (default 7) days have passed since the last one
 (`--deep` forces one):
@@ -221,11 +226,13 @@ def images():
 
 
 def containers():
-    """[{"id", "image", "project", "name", "state"}] of every container (running or not), or None when docker cannot list them."""
+    """[{"id", "image", "created_from", "project", "name", "state"}] of every container (running or not), or None when docker cannot list them.
+    `image` is the image id; `created_from` the name it was created from (`rig-php-demo:8.3`), which may since point at another build."""
     ids = docker("ps", "-aq", "--no-trunc")
     if ids is None:
         return None
     return [{"id": item.get("Id", ""), "image": item.get("Image", ""), "name": (item.get("Name") or "").lstrip("/"),
+             "created_from": (item.get("Config") or {}).get("Image") or "",
              "state": (item.get("State") or {}).get("Status", ""),
              "project": ((item.get("Config") or {}).get("Labels") or {}).get(PROJECT_LABEL, "")}
             for item in _inspect("container", ids.split())]
@@ -364,6 +371,65 @@ def gc_pack_volumes(dry_run=False):
     for name, why in plan_pack_volumes(unused, sizes, ages, pack_caps(), conf_int("OVERLAYS_MAX_GB", DEFAULT_OVERLAYS_GB) * 1024):
         print("rig-apphost-gc: %s volume %s (%s)" % ("would remove" if dry_run else "removed", name, why))
         failed = (not dry_run and run(["docker", "volume", "rm", name]) != 0) or failed
+    return failed
+
+
+def used_refs(rows, box):
+    """Every image name a container (running or stopped) uses: the tags of the image it runs, and the name it was created from."""
+    ids = {c["image"] for c in box}
+    return {t for row in rows if row["id"] in ids for t in row["tags"]} | {c.get("created_from") or "" for c in box} - {""}
+
+
+def plan_idle_pack_images(rows, box, refs, keep_globs, stacks, stack_named):
+    """[tag] of the images that go with evicted packs (`refs`, packdemand.evict_refs): never one a container uses, an owner's glob or a stack
+    protects. No age rule: the pack's own grace (`packs.idle_evict_days`) already said it is unneeded. Pure."""
+    used = {c["image"] for c in box}
+    out = []
+    for row in rows:
+        if row["id"] in used:
+            continue
+        out += [t for t in row["tags"] if t in refs and not protected_by(t, row["project"], set(), keep_globs, stacks, stack_named)]
+    return out
+
+
+def gc_idle_packs(dry_run=False, now=None):
+    """Every run (owner 2026-11-25, packs on demand): the image and cache volumes of each toolchain pack the rig's published `.needed` says no
+    active task needed for the grace period (packdemand.plan_evictions: that file, the containers, the stack files). Each evicted pack's build
+    lock is held while its images go, so an eviction never races a build; a pack whose lock is busy waits for the next run. The pack folder
+    stays; the next need rebuilds it. A missing or stale `.needed` evicts nothing. True when a removal failed."""
+    import packdemand
+    now = time.time() if now is None else now
+    packs = {n: p for n, p in rigpacks.packspec.installed().items() if not p.get("broken")}
+    rows, box = images(), containers()
+    if rows is None or box is None:
+        print("rig-apphost-gc: docker cannot list images or containers; no pack is evicted", file=sys.stderr)
+        return False
+    stacks, named = stack_dirs(), stack_refs()
+    evict, kept = packdemand.plan_evictions(packs, packdemand.read_needed(), now, used_refs(rows, box), named, packdemand.warming_now(packs, now))
+    if "*" in kept:
+        print("rig-apphost-gc: packs on demand: %s" % kept["*"])
+        return False
+    locks, names = [], []
+    for name, why in evict:
+        lock = packdemand.try_pack_lock(name)
+        if lock is None:
+            print("rig-apphost-gc: kept the toolchain pack %s for now (a build holds its lock)" % name)
+            continue
+        locks.append(lock)
+        names.append(name)
+        print("rig-apphost-gc: %s the toolchain pack %s (%s)" % ("would evict" if dry_run else "evicted", name, why))
+    failed = False
+    try:
+        for tag in plan_idle_pack_images(rows, box, packdemand.evict_refs(names, packs) if names else set(), rigpacks.owner_globs(), stacks, named):
+            print("rig-apphost-gc: %s image %s (its pack is not needed now)" % ("would remove" if dry_run else "removed", tag))
+            failed = (not dry_run and run(["docker", "rmi", tag]) != 0) or failed
+        unused = (docker("volume", "ls", "-q", "--filter", "dangling=true") or "").split() if names else []
+        for name in packdemand.cache_volumes(names, unused):
+            print("rig-apphost-gc: %s volume %s (its pack is not needed now)" % ("would remove" if dry_run else "removed", name))
+            failed = (not dry_run and run(["docker", "volume", "rm", name]) != 0) or failed
+    finally:
+        for lock in locks:
+            lock.close()
     return failed
 
 
@@ -650,6 +716,7 @@ def main(argv=None):
     failed = apply_retired(opts.dry_run) or failed
     failed = gc_debris(opts.dry_run) or failed
     if shutil.which("docker"):
+        failed = gc_idle_packs(opts.dry_run) or failed
         failed = gc_pack_volumes(opts.dry_run) or failed
     deep_ran, why_deep = False, ""
     if shutil.which("docker"):

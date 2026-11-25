@@ -352,7 +352,7 @@ TARGET_LISTS = {
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard
             sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
-            rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py packnode.py pwselect.py packsandbox.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
+            rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py packnode.py pwselect.py packsandbox.py packdemand.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
             sk-worktree sk_wsprep.py slotenv.py sk_semgrep.py rig-semgrep-rules.yaml rig-semgrep-install
             sk_riglint.py rig-phpstan-default.neon rig-lint-install rig-eslint-default.mjs rig-eslint-package.json

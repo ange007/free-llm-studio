@@ -31,6 +31,7 @@ import rigcore.dispatcher.knobs as _knobs
 import rigcore.dispatcher.optional as _optional
 import rigcore.dispatcher.rooms as _rooms
 import rigcore.dispatcher.taskstate as _taskstate
+import rigcore.dispatcher.warmup as _warmup
 
 
 def attempt_moved(rows, project, task, since=None):
@@ -545,6 +546,12 @@ def check_on_base(entry, state, live):
     that already exists (cached per base commit); a hold goes to the panel's held list like every other one, and the
     task leaves this pass's eligible list. `live` False (a dry run) asks no run."""
     _key, project, row = entry
+    # first: a start whose toolchain is still being prepared on the app host waits for it (`dispatcher.warmup`, owner 2026-11-25) - before the base run
+    # below, which would meet the same missing image
+    warming = _warmup.warm_hold(project, row["id"], state, live)
+    if warming:
+        _explain.hold_task(project, row["id"], warming)
+        return False
     path = os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS", row["id"] + ".md")
     _fields, text = _taskstate.front_matter(path)
     code, why, _mark = check_verdict(project, text, state, run=live, task=row["id"])

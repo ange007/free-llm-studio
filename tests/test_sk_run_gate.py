@@ -58,7 +58,7 @@ def host(tmp_path):
             text = _rewrite(fh.read(), root)
         with open(dst, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-    for name in ("rigpacks.py", "rigimages.py", "rig-images.conf", "pwselect.py"):   # the toolchain packs' owner, beside sk-run-tools.sh as on the host
+    for name in ("rigpacks.py", "rigimages.py", "packdemand.py", "rig-images.conf", "pwselect.py"):   # the toolchain packs' owner, beside sk-run-tools.sh as on the host
         shutil.copy(os.path.join(APP_HOST, name), os.path.join(root, "lib", name))
     shutil.copy(os.path.join(REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "common", "packspec.py"), os.path.join(root, "lib", "packspec.py"))
     for manifest in glob.glob(os.path.join(APP_HOST, "toolchains", "*", "pack.toml")):   # manifests only: no Dockerfile, so nothing is built

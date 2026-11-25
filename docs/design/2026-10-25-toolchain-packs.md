@@ -717,3 +717,27 @@ Estimates for three versions of a family (php 7.4 + 8.2 + 8.3, node 20 + 22 + 24
   templates do), so the base is stored once.
 - **go, flutter**: the SDK is the image (go about 0.24 GB, flutter about 1.2 GB) and is per version either way; the win is the same as node's:
   one pinned base per family, plus removing a pack's superseded tag at once (the filed task: 1.12 GB on 2026-10-25).
+
+## 14. On demand (owner, 2026-11-25)
+
+Rule: a pack image (and its `rigcache_<pack>_*` volumes) is on the app host only while an ACTIVE task needs it - queued for dispatch (eligible),
+dispatched, or a room holding its project; a proposal never is. This replaces section 6's keep rule for the packs that are not pinned.
+
+- **One source of what is needed: the rig.** Every live dispatcher pass (`rigcore.dispatcher.warmup.report_pass`, from rig-autodispatch) resolves
+  the active tasks' projects to packs (`packspec.resolve_project`, `common.ondemand.needed_resources`) and publishes `.worktrees/.needed`
+  (`asof`, `grace_days` = `packs.idle_evict_days`, one `toolchain <pack> last=<epoch> by=<who>` line per pack the release knows; `packs.pinned`,
+  node22 and php83 by default, always `last=asof`; a pack never needed is dated from the first pass that saw it). The app host only enforces
+  it: `rig-apphost-gc` (hourly, `packdemand.plan_evictions`) evicts a listed pack idle past the grace, under the pack's build lock
+  (`rigpacks.lock_path`); never a pack the file does not list, one any container uses (running or stopped, by id or created-from name), one
+  a stack file names, one being warmed; nothing when `.needed` is missing or older than 6 h.
+- **Prewarm:** the same pass calls `sk-run warm toolchain <packs>`; the host space-checks a missing image first (a refusal is a `failed`
+  state at once: declarative packs keep validation's 15 GB floor, built-in ones the 5 GB critical floor), queues it for one transient job
+  (`rigpack-warm`), which builds one pack at a time under the exclusive heavy lock.
+- **Hold:** `eligibility.check_on_base` asks `warmup.warm_hold` first: "waiting for toolchain <pack>: being prepared since ..."
+  (`resource_warming`), or "...: not ready - <why>" (`resource_failed`) when the warm-up failed or ran past `packs.warm_timeout_min`, told
+  to the owner once a day. An application never holds (its suites run in its stack). A dry run and an app host that does not answer hold nothing.
+- **A room's call** that meets a missing image (`tool_image_built`, `suite`, lint/validate) never builds inside the call: `rigpacks.py ready`
+  queues the warm-up and the call is denied with "toolchain <pack> is being prepared (started <t>, typical <n> min); wait and retry, do not
+  install it yourself or work around it". The workspace rules (12 and 37) say the same; the 300-word brief has no room for it.
+- **Next kind:** an application's compose stack would be `stack` in `ondemand.KINDS`, a resolver in `warmup.RESOLVERS`, its lines in
+  `.needed` and a case of `sk-run warm`; nothing is built or started for it yet.
