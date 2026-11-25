@@ -50,7 +50,7 @@ def test_the_studio_manifest_pins_what_runs_today_and_names_a_lock_that_reads_ba
     lit, canvas = pins["litellm"], pins["agent_canvas"]
     assert ru.pin_version(lit) == "1.100.4" and lit["python"] == "3.12" and lit["drift_allow"] == []
     assert lit["_lock_path"].endswith("/litellm.lock") and lit["lock"] == "litellm/litellm.lock" and lit["_source"].endswith("/core.toml")
-    assert re.match(r"^sha256:[0-9a-f]{64}$", canvas["digest"]) and canvas["version"] == "1.21.0"
+    assert re.match(r"^sha256:[0-9a-f]{64}$", canvas["digest"]) and canvas["version"] == "1.46.0"
     assert canvas["image"] == "ghcr.io/openhands/agent-canvas" and len(canvas["revision"]) == 40
     lock = ru.parse_lock(open(LOCK, encoding="utf-8").read())
     assert len(lock) == 134 and all(v["hashes"] for v in lock.values())
@@ -67,9 +67,9 @@ def test_the_manifest_still_cuts_and_its_version_line_is_the_top_level_one():
         sys.path.pop(0)
     text = open(MANIFEST, encoding="utf-8").read()
     data = releaselib.load_manifest(text)
-    assert data["third_party"]["agent_canvas"]["version"] == "1.21.0"
+    assert data["third_party"]["agent_canvas"]["version"] == "1.46.0"
     bumped = releaselib.load_manifest(releaselib.with_version(text, "0.1.0"))
-    assert bumped["version"] == "0.1.0" and bumped["third_party"]["agent_canvas"]["version"] == "1.21.0"
+    assert bumped["version"] == "0.1.0" and bumped["third_party"]["agent_canvas"]["version"] == "1.46.0"
 
 
 def test_a_pin_in_both_manifests_is_refused_one_writer(ru, tmp_path):
@@ -470,13 +470,13 @@ def test_the_canvas_installs_its_pin_and_anything_else_is_drift(ru, world, monke
             pass
 
         def info(self, ref):
-            return {"digest": pin["digest"] if ref in (pin["digest"], "1.21.0") else other, "version": "1.21.0" if ref in (
-                pin["digest"], "1.21.0") else "1.33.0", "created": "", "revision": "", "source": ""}
+            return {"digest": pin["digest"] if ref in (pin["digest"], pin["version"]) else other, "version": pin["version"] if ref in (
+                pin["digest"], pin["version"]) else "1.33.0", "created": "", "revision": "", "source": ""}
 
     monkeypatch.setattr(ru, "Registry", Reg)
     assert ru.main(["--no-notify", "canvas", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "pin: 1.21.0 sha256:37575e4ece41" in out and "already pinned" in out
+    assert "pin: %s %s" % (pin["version"], pin["digest"][:19]) in out and "already pinned" in out
     assert ru.main(["--no-notify", "canvas", "1.33.0", "--dry-run"]) == 3
     assert "is not the pin" in capsys.readouterr().out
     assert ru.main(["--no-notify", "canvas", "1.33.0", "--off-pin", "--why", "a proof", "--dry-run"]) == 0

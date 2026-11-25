@@ -12,9 +12,9 @@ side_effects = []
 # anything else needs --off-pin --why (journaled as drift). A pin moves only by a commit here.
 [third_party.agent_canvas]
 image    = "ghcr.io/openhands/agent-canvas"
-digest   = "sha256:37575e4ece410efb267bee5a8e3119591a54e611fa0f75e06107f5d889e05c4c"
-version  = "1.21.0"
-revision = "fc6d890f7b21c71a17de60d50597c00355e235ea"
+digest   = "sha256:3d805efd6bfefb006e86a1390b5b015094320d7b8820423050047c8f6b472f9d"
+version  = "1.46.0"
+revision = "fd196a23d39d6e03352a2773b0350a3aeaa69145"
 staged   = ""                 # installed before staging existed; the first staged record comes with t9
 
 # Steps rig-ship only prints today, which the updater runs inside quiesce. One table per step; `role` is a host role

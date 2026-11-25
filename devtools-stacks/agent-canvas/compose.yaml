@@ -9,7 +9,7 @@ services:
     # is the only pin there is. Moving it is a deliberate act - read devtools-stacks/agent-canvas/
     # ROLLBACK-20260912-2200.md first, then change this line and `docker compose up -d`.
     # runs every room; three unreviewed version jumps in 16 days (rig-canvas-27)
-    image: ghcr.io/openhands/agent-canvas@sha256:37575e4ece410efb267bee5a8e3119591a54e611fa0f75e06107f5d889e05c4c
+    image: ghcr.io/openhands/agent-canvas@sha256:3d805efd6bfefb006e86a1390b5b015094320d7b8820423050047c8f6b472f9d
     container_name: agent-canvas
     restart: unless-stopped
     healthcheck:
@@ -68,6 +68,21 @@ services:
       # `_apply_condenser_lane`). `plan` today (gemini flash-lite, fast); a dedicated `condense` alias is for the
       # planner to add, and then this line changes. Empty = the SDK's behaviour.
       - RIG_CONDENSER_LANE=condense
+      # agent-canvas 1.46+ no longer embeds the session key in the HTML it serves, unless this is "true" (the 1.21 image
+      # ignores it). The owner opens the UI over the LAN through Traefik and types no key, so the key must stay embedded.
+      # The image's own warning: publish the host port on loopback only. It is (127.0.0.1:8000 above); the LAN reaches
+      # the container only through Traefik on the proxy network, which is the owner's chosen door.
+      - AGENT_CANVAS_ALLOW_LAN_SESSION_KEY=true
+      # The 1.46 entrypoint has its own watchdog: every 10 s it asks the agent-server's /alive (2 s timeout,
+      # AGENT_SERVER_PROBE_TIMEOUT; the 3-miss budget is fixed in the script), and after 3 misses in a row - once the
+      # server has answered at least once - it exits 1, so `restart: unless-stopped` recreates the process (~30 s of
+      # silence). `canvas-watch` (every 15 min) probes the conversation search, not /alive, and restarts only after 3
+      # failed runs over 10+ minutes (decide() in host-scripts/canvas-watch), or for the idle/uptime rules when no room
+      # runs: it is always the slower of the two, so on a hung server the entrypoint acts first and canvas-watch sees a
+      # fresh container (its uptime clock restarts; its fail counter resets on the first answer). The one case to watch
+      # is a restart with the full resident set (~230 conversations) loading so slowly that /alive misses 3 times: that
+      # would loop in the entrypoint, not in canvas-watch - see ROLLBACK-20261125-1.46.0.md, check 9. The image offers
+      # no switch to disable it; only AGENT_SERVER_PROBE_TIMEOUT (seconds, default 2) is tunable, and it is left alone.
     volumes:
       # Its own state, separate from the legacy server (/root/.openhands).
       - /root/.openhands-canvas:/home/openhands/.openhands
