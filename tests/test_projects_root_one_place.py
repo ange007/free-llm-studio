@@ -148,7 +148,7 @@ def test_the_canvas_hooks_never_fall_back_to_nothing(monkeypatch):
     assert mod.shared_roots("GIT_GUARD_ROOTS") == ("/workspace", "/opt/data/projects")
     monkeypatch.setenv("GIT_GUARD_ROOTS", "/x")
     assert mod.shared_roots("GIT_GUARD_ROOTS") == ("/x",)
-    for hook in ("deny-canonical-tree-writes.py", "deny-npm-install.py", "deny-project-root-ops.py", "deny-shared-checkout-writes.py",
+    for hook in ("deny-canonical-tree-writes.py", "deny-npm-install.py", "deny-project-root-ops.py", "deny-projects-root-writes.py", "deny-shared-checkout-writes.py",
                  "deny-test-runner.py", "git-guard.py", "hooks-dispatch.py", "record-dirt.py"):
         text = open(os.path.join(STACKS, "canvas-workspace", hook), encoding="utf-8").read()
         assert "canvasroots.shared_roots(" in text and "/workspace:/projects" not in text, hook

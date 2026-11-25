@@ -32,7 +32,7 @@ import sys
 import traceback
 
 HOOK_DIR = "/home/openhands/.openhands/hooks"
-ORDER = ("deny-project-root-ops", "deny-shared-checkout-writes", "deny-canonical-tree-writes", "deny-main-tree-writes", "deny-git-writes", "deny-db-reset",
+ORDER = ("deny-project-root-ops", "deny-projects-root-writes", "deny-shared-checkout-writes", "deny-canonical-tree-writes", "deny-main-tree-writes", "deny-git-writes", "deny-db-reset",
          "deny-npm-install", "deny-test-runner", "deny-generated-reads", "dedupe-reads", "big-read-guard", "obs-cap-guard", "skill-on-tool",
          "record-dirt")                        # not a guard: last, so a refused call is not recorded as a write
 

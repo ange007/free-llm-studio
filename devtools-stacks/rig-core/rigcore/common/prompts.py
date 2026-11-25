@@ -171,10 +171,11 @@ WORKER_STEPS_FIRST = "Run `git status` in WORKDIR, note what you found in the ta
 WORKER_STEPS_DEFAULT = (
     "Work one slice at a time; after each, write the command and its output into the task file.",
 )
-WORKER_STEPS_LAST = "Run `validate_code` on the files you changed, then the DONE WHEN calls."
+TIDY_RULE = "Delete scratch files; plans go in `%s/`." % PLAN_DIR    # the worker brief is held to 300 words (test_worker_brief_and_profiles)
+WORKER_STEPS_LAST = "Run `validate_code` on changed files, then the DONE WHEN calls. " + TIDY_RULE
 # A READ-ONLY room (`taxonomy.task_values`: `writes: false`) is told to write one report and no code: its steps are these, and its DONE WHEN is `taxonomy.read_only_rule`.
 READ_ONLY_STEPS_DEFAULT = ("Read the code and the files the task names; note each point with its path:line as you find it.",)
-READ_ONLY_STEPS_LAST = "Write the report in its sections, then read it again against the task's acceptance. Change nothing else."
+READ_ONLY_STEPS_LAST = "Write the report in its sections, then read it again against the task's acceptance. Change nothing else. Delete scratch files."
 
 
 # The two lines of the worker brief that differ for a REPORT-ONLY room (`writes: false`): its RULES do not ask for a code change and its FINISH quotes the report, not a test run.
@@ -354,6 +355,6 @@ def dependency_item(what):
             % _flat(what, 200).rstrip("."))
 
 
-__all__ = ["ACCEPTANCE_CHARS", "REPORT_FINISH", "REPORT_FIRST_RULE", "WORKER_FINISH", "WORKER_FIRST_RULE", "worker_finish", "worker_first_rule", "CARRIED_TEST_RULE", "CONSUMERS_RULE_GATED", "CONSUMERS_RULE_PENDING", "CONSUMERS_REVIEW_GATED", "CONSUMERS_REVIEW_PENDING", "consumers_gated", "consumers_review_rule", "consumers_rule", "MEASURE_RULE", "STAGE0_RULE", "OUTCOME_TOOL_NAME", "PLAN_DIR", "TASK_TEXT_CHARS", "WORKTREE_SLOT", "call_text",
+__all__ = ["ACCEPTANCE_CHARS", "TIDY_RULE", "REPORT_FINISH", "REPORT_FIRST_RULE", "WORKER_FINISH", "WORKER_FIRST_RULE", "worker_finish", "worker_first_rule", "CARRIED_TEST_RULE", "CONSUMERS_RULE_GATED", "CONSUMERS_RULE_PENDING", "CONSUMERS_REVIEW_GATED", "CONSUMERS_REVIEW_PENDING", "consumers_gated", "consumers_review_rule", "consumers_rule", "MEASURE_RULE", "STAGE0_RULE", "OUTCOME_TOOL_NAME", "PLAN_DIR", "TASK_TEXT_CHARS", "WORKTREE_SLOT", "call_text",
            "check_calls", "check_tools", "deleted_test_item", "dependency_item", "done_when", "finding_item",
            "fix_round_goal", "hygiene_item", "numbered", "plan_path", "task_block"]

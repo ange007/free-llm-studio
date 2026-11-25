@@ -362,7 +362,7 @@ TARGET_LISTS = {
         "109": """obs-cap.py hooks-dispatch.py skill-on-tool.py git-guard.py record-dirt.py deny-npm-install.py
             deny-test-runner.py deny-main-tree-writes.py deny-db-reset.py obs-cap-guard.py
             deny-canonical-tree-writes.py deny-shared-checkout-writes.py deny-git-writes.py deny-generated-reads.py
-            outline.py dedupe-reads.py deny-project-root-ops.py obs_trim.py big-read-guard.py oh-model-bench canvasroots.py""",
+            outline.py dedupe-reads.py deny-project-root-ops.py deny-projects-root-writes.py obs_trim.py big-read-guard.py oh-model-bench canvasroots.py""",
     },
 }
 

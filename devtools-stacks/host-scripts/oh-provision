@@ -269,7 +269,7 @@ for f in "$MIRROR"/canvas-workspace/*; do
     # here, so both would have gone missing the same way on a rig provisioned since. Added along with
     # the new deny-canonical-tree-writes.py this task ships. outline.py is not a guard: big-read-guard.py
     # imports it, and rooms run it by path (python3 /home/openhands/.openhands/hooks/outline.py FILE).
-    deny-git-writes.py|deny-project-root-ops.py|deny-shared-checkout-writes.py|deny-canonical-tree-writes.py|deny-main-tree-writes.py|deny-db-reset.py|deny-npm-install.py|deny-test-runner.py|deny-generated-reads.py|hooks-dispatch.py|dedupe-reads.py|big-read-guard.py|outline.py|obs-cap-guard.py|obs-cap.py|obs_trim.py|skill-on-tool.py|record-dirt.py|git-guard.py|canvasroots.py)
+    deny-git-writes.py|deny-project-root-ops.py|deny-projects-root-writes.py|deny-shared-checkout-writes.py|deny-canonical-tree-writes.py|deny-main-tree-writes.py|deny-db-reset.py|deny-npm-install.py|deny-test-runner.py|deny-generated-reads.py|hooks-dispatch.py|dedupe-reads.py|big-read-guard.py|outline.py|obs-cap-guard.py|obs-cap.py|obs_trim.py|skill-on-tool.py|record-dirt.py|git-guard.py|canvasroots.py)
                         act "$base" install -D -m 0755 "$f" /root/.openhands-canvas/hooks/"$base" ;;
     oh-model-bench)     act "$base" install -m 0755 "$f" /usr/local/bin/"$base" ;;
     # agent-canvas bind-mounts this one straight onto /usr/local/bin/gen-image inside the container,
