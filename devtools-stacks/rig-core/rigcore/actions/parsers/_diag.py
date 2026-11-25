@@ -2,8 +2,9 @@
 excerpt of the lines that matter. Pure, stdlib only."""
 import re
 
+# (py: ruff and mypy; gd: Godot's script check; c/cpp/ino: the compilers PlatformIO runs)
 # `lib/x.dart:12:3: Error: Undefined name 'y'.`, `./cmd/main.go:4:2: undefined: z`, `/work/lib/a.dart:1:8: Error: ...`
-DIAG = re.compile(r"^\s*(?:vet: )?(?P<file>[^\s:]+\.(?:dart|go|ts|tsx|js|mjs|vue)):(?P<line>\d+)(?::(?P<col>\d+))?:\s*(?P<msg>.+)$")
+DIAG = re.compile(r"^\s*(?:vet: )?(?P<file>[^\s:]+\.(?:dart|go|ts|tsx|js|mjs|vue|py|gd|c|cc|cpp|h|hpp|ino)):(?P<line>\d+)(?::(?P<col>\d+))?:\s*(?P<msg>.+)$")
 PROJECT_DIRS = ("lib", "test", "bin", "cmd", "internal", "pkg", "web", "src", "frontend")
 
 

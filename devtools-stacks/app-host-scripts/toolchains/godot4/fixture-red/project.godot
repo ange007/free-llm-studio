@@ -1,0 +1,6 @@
+; Engine configuration file: the godot4 pack's validation fixture.
+config_version=5
+
+[application]
+config/name="rigfixture"
+config/features=PackedStringArray("4.7")

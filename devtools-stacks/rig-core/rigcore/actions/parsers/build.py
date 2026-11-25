@@ -5,7 +5,7 @@ import re
 import rigcore.actions.parsers._diag as _diag
 
 NAME = "build"
-KEEP_LINE = re.compile(r"^\s*\S+\.(?:dart|go|ts|tsx|js|vue):\d+(?::\d+)?: |^\s*Error: |Compilation failed|^\s*error:|^\s*# \S+")
+KEEP_LINE = re.compile(r"^\s*\S+\.(?:dart|go|ts|tsx|js|vue|py|gd|c|cc|cpp|h|hpp|ino):\d+(?::\d+)?: |^\s*Error: |Compilation failed|^\s*error:|^\s*# \S+|^rig: not configured")
 
 
 def summary(text):
@@ -27,7 +27,7 @@ def not_collected(text):
 
 
 def missing(text):
-    found = re.search(r"(?m)^(?:Error: )?(No pubspec\.yaml file found.*|go\.mod file not found.*|.*matched no packages.*)$", str(text or ""))
+    found = re.search(r"(?m)^(?:Error: )?(No pubspec\.yaml file found.*|go\.mod file not found.*|.*matched no packages.*|rig: not configured.*)$", str(text or ""))
     return found.group(1).strip()[:160] if found else ""
 
 

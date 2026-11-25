@@ -10,6 +10,7 @@ Two kinds: a BUILT-IN pack (`runner = "builtin:node" | "builtin:php"`) is an ima
 a DECLARATIVE pack (no runner) says its suites as commands run inside its image (`[suite.<name>]`). Stdlib only (tomllib: Python 3.11+, 3.12
 in the studio-bridge container, 3.13 on the hosts); host-safe.
 """
+import fnmatch
 import hashlib
 import json
 import os
@@ -331,8 +332,9 @@ def lint(pack, parsers=None):
     if not isinstance(pack["budget_mb"], int) or pack["budget_mb"] <= 0:
         out.append("budget_mb must be set (the image's size limit in MB)")
     files = pack["detect"].get("files") or []
-    if not files or any("/" in f or f.startswith(".") for f in files):
-        out.append("detect.files must name the root files that say a project is this pack's")
+    any_of = pack["detect"].get("any_of") or []
+    if not (files or any_of) or any("/" in f or f.startswith(".") for f in files + any_of):
+        out.append("detect.files (all of them) or detect.any_of (one of them) must name the root files that say a project is this pack's")
     if not pack["image"]["base"] or re.search(r"\s", pack["image"]["base"]):
         out.append("image.base is not an image name")
     if pack["image"]["dockerfile"]:
@@ -436,10 +438,14 @@ def _version_tuple(text):
 def allows(constraint, version):
     """True when a pub/semver-style constraint (`>=3.27.0`, `>=3.6.0 <4.0.0`, `^3.5.0`, `3.44.6`, `any`) admits `version`."""
     want = _version_tuple(version)
-    for op, num in re.findall(r"(\^|>=|<=|>|<|=)?\s*(\d+(?:\.\d+){0,2})", constraint or ""):
+    for op, num in re.findall(r"(\^|~=|!=|>=|<=|>|<|=)?\s*(\d+(?:\.\d+){0,2})", constraint or ""):
         have = _version_tuple(num)
         if op == "^":
             ok = want >= have and want[:1] == have[:1]
+        elif op == "!=":                                  # !=3.13.* or !=3.13: that release line is out
+            ok = want[:len(have)] != have
+        elif op == "~=":                                  # PEP 440 compatible release: ~=3.11 is >=3.11, ==3.*
+            ok = want >= have and want[:max(1, len(have) - 1)] == have[:max(1, len(have) - 1)]
         else:
             ok = {">=": want >= have, "<=": want <= have, ">": want > have, "<": want < have}.get(op, want[:len(have)] == have)
         if not ok:
@@ -447,12 +453,40 @@ def allows(constraint, version):
     return True
 
 
+def _root_has(tree, pattern):
+    """True when a file at the root of `tree` is named `pattern` (a name, or an fnmatch pattern such as `requirements*.txt`)."""
+    if not any(ch in pattern for ch in "*?["):
+        return os.path.isfile(os.path.join(tree, pattern))
+    try:
+        return any(fnmatch.fnmatchcase(n, pattern) and os.path.isfile(os.path.join(tree, n)) for n in os.listdir(tree))
+    except OSError:
+        return False
+
+
+def _said_version(tree, version):
+    """(version, source) a project says in the file(s) of `detect.version` (one table, or a list of them: the first that is there and
+    matches wins); ("", first source) when none does."""
+    sources = version if isinstance(version, list) else [version]
+    for source in sources:
+        try:
+            with open(os.path.join(tree, source["file"]), encoding="utf-8", errors="replace") as handle:
+                found = re.search(source["regex"], handle.read())
+        except OSError:
+            found = None
+        if found:
+            return found.group(1).strip(), source
+    return "", sources[0]
+
+
 def detect(pack, tree):
-    """"" when the pack's `detect` holds at the root of `tree`, else why not ("" also needs every file it names)."""
+    """"" when the pack's `detect` holds at the root of `tree`, else why not: every file `files` names is there, one file `any_of` names
+    (a name or a pattern) is there, `contains` matches, and a version the project says (`version`, one table or a list of sources) is allowed."""
     rules = pack["detect"]
     for name in rules.get("files") or []:
         if not os.path.isfile(os.path.join(tree, name)):
             return "no %s" % name
+    if rules.get("any_of") and not any(_root_has(tree, pattern) for pattern in rules["any_of"]):
+        return "none of %s" % ", ".join(rules["any_of"])
     for name, pattern in (rules.get("contains") or {}).items():
         try:
             with open(os.path.join(tree, name), encoding="utf-8", errors="replace") as handle:
@@ -462,17 +496,20 @@ def detect(pack, tree):
             return "no %s" % name
     version = rules.get("version")
     if version:
-        try:
-            with open(os.path.join(tree, version["file"]), encoding="utf-8", errors="replace") as handle:
-                found = re.search(version["regex"], handle.read())
-        except OSError:
-            found = None
-        said = found.group(1).strip() if found else ""
-        if said and version.get("must_allow") and not allows(said, version["must_allow"]):
-            return "the project asks %s, which excludes %s" % (said, version["must_allow"])
-        if said and version.get("at_most") and _version_tuple(said) > _version_tuple(version["at_most"]):
-            return "the project asks %s, above %s" % (said, version["at_most"])
+        said, source = _said_version(tree, version)
+        if said and source.get("must_allow") and not allows(said, source["must_allow"]):
+            return "the project asks %s, which excludes %s" % (said, source["must_allow"])
+        if said and source.get("at_most") and _version_tuple(said) > _version_tuple(source["at_most"]):
+            return "the project asks %s, above %s" % (said, source["at_most"])
     return ""
+
+
+def _family_sibling(default, packs, tree):
+    """The name of the newest non-default pack of `default`'s family whose `detect` holds at `tree` (a python project that says
+    `requires-python <3.13` resolves to python312 while python313 is the family's default), else ""."""
+    held = [(_version_tuple(p["version"]), n) for n, p in packs.items()
+            if not p.get("broken") and p["family"] == default["family"] and not p["default"] and not detect(p, tree)]
+    return max(held)[1] if held else ""
 
 
 def resolve_project(tree, decl_root=None, packs=None):
@@ -490,8 +527,12 @@ def resolve_project(tree, decl_root=None, packs=None):
             why = detect(pack, decl_root or tree)
             if not why:
                 resolved.append((name, ""))
-            elif pack["detect"].get("version") and not why.startswith("no "):
-                refused.append((name, why))
+            elif pack["detect"].get("version") and not why.startswith(("no ", "none of ")):
+                sibling = _family_sibling(pack, packs, decl_root or tree)
+                if sibling:                            # the default's version is excluded: the newest other pack of the family that holds
+                    resolved.append((sibling, ""))
+                else:
+                    refused.append((name, why))
         return resolved, refused
     for name, folder in parse_toolchain(text):
         if name not in packs or packs[name].get("broken"):

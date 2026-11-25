@@ -1,0 +1,99 @@
+# The python313 pack: Python 3.13 (the official python 3.13-slim image, pinned by digest) for a PROJECT's tests; the rig's own tests
+# have rig-test-env on CT 109 and never run here. Made from the python template, then given what a real project needs: detection by
+# pyproject.toml, setup.py or requirements*.txt (detect.any_of), the version from `requires-python` or `.python-version` (a project that
+# excludes this version is not resolved to this pack), the project's dependencies from requirements*.txt AND pyproject.toml
+# (project.dependencies and the dev/test/lint/typing extras or dependency groups), and ruff / mypy only when the project configures them.
+# Every suite but deps has no network: packages come from the rigcache_python313_pip volume deps fills, into the tree's .venv.
+# Out of scope: wheels with C extensions that need a compiler (the image has none), tox/nox matrices, a project's own services.
+schema = 1
+
+[pack]
+name = "python313"
+version = "3.13"
+family = "python"
+default = true
+summary = "Python 3.13: a virtualenv from requirements*.txt / pyproject.toml, pytest; ruff and mypy when the project configures them"
+budget_mb = 200                          # python:3.13-slim is about 125 MB; packages live in the .venv overlay, not the image
+
+[detect]
+any_of = ["pyproject.toml", "setup.py", "requirements*.txt"]
+version = [ { file = "pyproject.toml", regex = '(?m)^requires-python\s*=\s*["\x27]([^"\x27]+)["\x27]', must_allow = "3.13" }, { file = ".python-version", regex = '(?m)^\s*(?:cpython-)?(\d+\.\d+)', must_allow = "3.13" } ]
+
+[image]
+base = "python:3.13-slim"                  # the Dockerfile's FROM pins the digest
+dockerfile = "Dockerfile"
+
+[run]
+network = "none"
+limits = { memory = "2g", swap = "2g", cpus = 2, pids = 2048 }
+env = { HOME = "/tmp", PIP_CACHE_DIR = "/rigcache/pip", PIP_DISABLE_PIP_VERSION_CHECK = "1", PYTHONDONTWRITEBYTECODE = "1", PYTHONUNBUFFERED = "1", PYTHONPATH = ".:src" }
+
+[deps]
+lock = "requirements.txt"
+volumes = [{ name = "pip", path = "/rigcache/pip", cap_mb = 500 }]
+overlay = [".venv"]
+
+[suite.deps]
+cmd = '''
+set -e
+python -m venv --clear .venv
+pip=".venv/bin/pip install --no-input -q"
+r=""
+for f in requirements.txt requirements-dev.txt requirements-test.txt; do
+  if [ -f "$f" ]; then r="$r -r $f"; fi
+done
+if [ -f pyproject.toml ]; then
+  .venv/bin/python -c "import tomllib" 2>/dev/null || $pip tomli
+  .venv/bin/python - <<'PY' > /tmp/rig-pyproject-reqs.txt
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+with open("pyproject.toml", "rb") as handle:
+    data = tomllib.load(handle)
+groups = ("dev", "test", "tests", "testing", "lint", "typing")
+found = list(data.get("project", {}).get("dependencies", []))
+for name, items in data.get("project", {}).get("optional-dependencies", {}).items():
+    if name in groups:
+        found += items
+for name, items in data.get("dependency-groups", {}).items():
+    if name in groups:
+        found += [i for i in items if isinstance(i, str)]
+print("\n".join(found))
+PY
+  r="$r -r /tmp/rig-pyproject-reqs.txt"
+fi
+tools="pytest"
+if [ -f ruff.toml ] || [ -f .ruff.toml ] || grep -qs "^\[tool\.ruff" pyproject.toml; then tools="$tools ruff"; fi
+if [ -f mypy.ini ] || [ -f .mypy.ini ] || grep -qs "^\[tool\.mypy" pyproject.toml || grep -qs "^\[mypy" setup.cfg; then tools="$tools mypy"; fi
+$pip $tools $r
+'''
+inputs = ["requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "ruff.toml", ".ruff.toml", "mypy.ini", ".mypy.ini"]
+network = "bridge"
+timeout_s = 900
+
+[suite.unit]
+cmd = '.venv/bin/python -m pytest -q -rfE -p no:cacheprovider @spec@'
+arg = { name = "spec", pattern = '^tests?/[A-Za-z0-9_./-]+\.py(::[A-Za-z0-9_]+){0,2}$' }
+after = ["deps"]
+parser = "pytest"
+gate = true
+check = [ { form = "pytest", arg = "spec" } ]
+
+[suite.lint]                             # ruff, only when the project configures it (ruff.toml, .ruff.toml, [tool.ruff]); else "rig: not configured", rc 0
+cmd = 'if [ -f ruff.toml ] || [ -f .ruff.toml ] || grep -qs "^\[tool\.ruff" pyproject.toml; then exec .venv/bin/ruff check --no-cache --output-format=concise .; fi; echo "rig: not configured: no ruff settings"'
+after = ["deps"]
+parser = "build"
+advisory = true
+check = [ { form = "ruff check" } ]
+
+[suite.typecheck]                        # mypy, only when the project configures it (mypy.ini, .mypy.ini, [tool.mypy], [mypy] in setup.cfg)
+cmd = 'if [ -f mypy.ini ] || [ -f .mypy.ini ] || grep -qs "^\[tool\.mypy" pyproject.toml || grep -qs "^\[mypy" setup.cfg; then exec .venv/bin/mypy --cache-dir=/tmp/rig-mypy --no-error-summary --no-color-output .; fi; echo "rig: not configured: no mypy settings"'
+after = ["deps"]
+parser = "build"
+gate = true
+check = [ { form = "mypy" } ]
+
+[fixture]
+red_suite = "unit"
+red_fails = "test_fixture_red_adds_wrongly"

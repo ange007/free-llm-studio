@@ -52,7 +52,7 @@ SUMMARY_RE = re.compile(
 # has no rigcore (the serverkit container mounts it alone), so the patterns are kept here as data and tests/test_result_parsers.py holds
 # them equal to `parsers.keep_patterns()`. Never cut, whatever runner printed them.
 PARSER_KEEP = {
-    "build": r"^\s*\S+\.(?:dart|go|ts|tsx|js|vue):\d+(?::\d+)?: |^\s*Error: |Compilation failed|^\s*error:|^\s*# \S+",
+    "build": r"^\s*\S+\.(?:dart|go|ts|tsx|js|vue|py|gd|c|cc|cpp|h|hpp|ino):\d+(?::\d+)?: |^\s*Error: |Compilation failed|^\s*error:|^\s*# \S+|^rig: not configured",
     "dart-analyze": r"^\s*(?:error|warning|info)\s+[•-] |issues? found|No issues found",
     "dart-format": r"^\s*Changed \S|^\s*Formatted \d+ files?",
     "flutter-test": r"\[E\]\s*$|^\s*\d+:\d+ \+\d+.*: (?:Some tests failed|All tests passed)|Failed to load \"|^\s*(?:Expected|Actual):"

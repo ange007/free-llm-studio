@@ -1,0 +1,75 @@
+# The godot4 pack: Godot 4.7.2-stable run headless (owner request 2026-11-25). prepare imports the project (`godot --headless --import`,
+# into the .godot overlay), analyze parses every project script (`--check-only --script`, the editor's own GDScript parser), unit runs
+# GUT or gdUnit4 only when the project carries one under addons/ (else "rig: not configured", rc 0). Export templates are NOT baked in
+# (budget): no export, no `--export-release`, no .NET/C# build; a project that needs them keeps its own CI. No network at all: Godot needs
+# none and the pack has no deps suite (the addons a project uses are committed in its tree).
+schema = 1
+
+[pack]
+name = "godot4"
+version = "4.7.2"
+family = "godot"
+default = true
+summary = "Godot 4.7.2 headless: import, GDScript parse check, GUT / gdUnit4 tests when the project has them; no export templates, no C#"
+budget_mb = 350                          # debian slim ~75 MB + the 146 MB editor binary + libfontconfig1, estimated, not measured
+
+[detect]
+files = ["project.godot"]
+contains = { "project.godot" = '(?m)^config_version=5\s*$' }
+version = { file = "project.godot", regex = '(?m)^config/features=PackedStringArray\("(\d+\.\d+)"', at_most = "4.7" }
+
+[image]
+base = "debian:bookworm-slim"            # the Dockerfile's FROM pins the digest
+dockerfile = "Dockerfile"
+args = { GODOT_VERSION = "4.7.2", GODOT_SHA256 = "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4" }   # sha512 checked against the release's SHA512-SUMS.txt, 2026-11-25
+build_timeout_s = 900
+
+[run]
+network = "none"
+limits = { memory = "2g", swap = "2g", cpus = 2, pids = 1024 }
+env = { HOME = "/tmp", TERM = "dumb", NO_COLOR = "1" }
+
+[deps]
+lock = "project.godot"
+overlay = [".godot"]
+
+[suite.prepare]                          # writes: Godot 4 puts a <asset>.import file beside every asset it imports
+cmd = "godot --headless --path . --import"
+inputs = ["project.godot", "**/*.gd", "**/*.tscn", "**/*.tres", "**/*.import", "!.godot/**", "!addons/**"]
+writes = true
+heavy = "x"
+timeout_s = 900
+
+[suite.analyze]
+cmd = '''
+find . -name "*.gd" -not -path "./.godot/*" -not -path "./addons/*" | sort > /tmp/rig-gd-files
+if [ ! -s /tmp/rig-gd-files ]; then echo "rig: not configured: no .gd scripts"; exit 0; fi
+rc=0
+while IFS= read -r f; do
+  out=$(godot --headless --path . --check-only --script "res://${f#./}" 2>&1) || rc=1
+  printf "%s\n" "$out"
+  printf "%s\n" "$out" | awk '/^SCRIPT ERROR: /{m=substr($0,15)} /^ *at: .*\(res:\/\//{s=$0; sub(/.*\(res:\/\//,"",s); sub(/\)$/,"",s); print s ": error: " m}'
+done < /tmp/rig-gd-files
+exit $rc
+'''
+after = ["prepare"]
+parser = "build"
+gate = true
+check = [ { form = "godot --check-only" } ]
+
+[suite.unit]                             # GUT (addons/gut) or gdUnit4 (addons/gdUnit4), whichever the project carries; tests in res://test
+cmd = '''
+if [ -f addons/gut/gut_cmdln.gd ]; then
+  if [ -f .gutconfig.json ]; then exec godot --headless --path . -s addons/gut/gut_cmdln.gd -gexit; fi
+  exec godot --headless --path . -s addons/gut/gut_cmdln.gd -gdir=res://test -ginclude_subdirs -gexit
+fi
+if [ -f addons/gdUnit4/bin/GdUnitCmdTool.gd ]; then exec godot --headless --path . -s -d res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://test --ignoreHeadlessMode; fi
+echo "rig: not configured: no GUT or gdUnit4 under addons/"
+'''
+after = ["prepare"]
+gate = true
+check = [ { form = "gut" }, { form = "gdunit4" } ]
+
+[fixture]
+red_suite = "analyze"
+red_fails = "Parse Error"

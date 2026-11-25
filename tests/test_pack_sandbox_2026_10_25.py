@@ -135,10 +135,10 @@ def test_a_failed_job_is_a_result_and_still_cleans_up(tmp_path):
 
 
 def test_a_pin_that_cannot_be_resolved_fails_the_job_before_anything_is_built(tmp_path):
-    packsandbox.start("python313", token("python", version="3.13"), spawn=lambda n: None)
-    assert packsandbox.run("python313", validate=lambda *a, **k: pytest.fail("nothing is built without its pins"), docker=Docker(),
+    packsandbox.start("python314", token("python", version="3.14"), spawn=lambda n: None)
+    assert packsandbox.run("python314", validate=lambda *a, **k: pytest.fail("nothing is built without its pins"), docker=Docker(),
                            fetcher=lambda want: (_ for _ in ()).throw(OSError("registry down"))) == 1
-    assert "registry down" in packsandbox.read("python313")["why"]
+    assert "registry down" in packsandbox.read("python314")["why"]
 
 
 def test_the_cleanup_leaves_the_docker_side_of_an_installed_pack_alone(tmp_path):
