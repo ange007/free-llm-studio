@@ -187,7 +187,7 @@ class Host:
         shell, which is the trap every hand-written `pct exec ... bash -c` on this rig has fallen into.
         """
         rc, out, err = self.run(["python3", "-", command, json.dumps(payload or {})],
-                                stdin=COMMON + source, timeout=timeout, stream=stream)
+                                stdin=agent_source(source), timeout=timeout, stream=stream)
         for line in reversed((out or "").splitlines()):
             if line.startswith("RESULT "):
                 try:
@@ -197,6 +197,13 @@ class Host:
         tail = (err or out or "").strip().splitlines()[-3:]
         return {"ok": False, "error": "%s: %s gave no answer (rc %s) %s"
                 % (self.label, command, rc, " | ".join(tail)[:300])}
+
+
+def agent_source(source):
+    """What an embedded agent runs inside its guest: COMMON, the hypervisor-side values the guest cannot look up itself, then the
+    agent. `bridge_stack()` is rigguests' (the guest has no rigguests; 2026-11-25 every `compose_up` of `rig-update canvas|image`
+    died on a NameError here since the bridge rename of 2026-10-26, so apply and restore never ran)."""
+    return COMMON + "\ndef bridge_stack():\n    return %r\n" % bridge_stack() + source
 
 
 def guests():
