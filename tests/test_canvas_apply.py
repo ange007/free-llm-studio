@@ -89,7 +89,7 @@ def test_the_agent_profile_check_writes_nothing(tmp_path, monkeypatch, capsys):
             return {"agent_settings": {"agent_context": {"system_message_suffix": "s"},
                                        "verification": {"critic_enabled": False, "critic_api_key": None}}}
         if url.endswith("/agent-profiles/default"):
-            return {"profile": {"llm_profile_ref": "x"}}
+            return {"profile": {"llm_profile_ref": "x", "enable_sub_agents": True, "enable_switch_llm_tool": True}}
         return {"profile": {"tools": [{"name": "terminal", "params": {}}], "mcp_server_refs": [], "condenser": None,
                             "verification": {"critic_enabled": False}, "enable_sub_agents": False, "enable_switch_llm_tool": False,
                             "tool_concurrency_limit": 1, "disabled_skills": [], "system_message_suffix": "s"}}
@@ -97,6 +97,38 @@ def test_the_agent_profile_check_writes_nothing(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(prof, "req", req)
     assert prof.main(["--check"]) == 0
     assert set(seen) == {"GET"} and "unchanged" in capsys.readouterr().out
+
+
+def test_the_agent_profiles_check_on_the_new_schema_sends_no_retired_field(tmp_path, monkeypatch, capsys):
+    prof = _load("canvas-agent-profiles")
+    conf = tmp_path / "canvas.json"
+    conf.write_text(json.dumps({"agent_profiles": {"lite": {"tools": ["terminal"], "mcp": []}}}))
+    monkeypatch.setattr(prof, "CANVAS_CONF", str(conf))
+    posted = []
+
+    def req(url, method="GET", body=None, tolerate=()):
+        if url.endswith("/settings"):
+            return {"agent_settings": {"agent_context": {"system_message_suffix": "s"}, "enable_sub_agents": True,
+                                       "verification": {"critic_enabled": False}}}
+        if method == "POST":
+            posted.append(body)
+            return {}
+        if url.endswith("/agent-profiles"):
+            return {"active_agent_profile_id": "pid", "profiles": []}
+        if url.endswith("/agent-profiles/default"):
+            return {"profile": {"llm_profile_ref": "x"}}                  # SDK 1.64: no retired keys
+        return {"profile": {"tools": [{"name": "terminal", "params": {}}, {"name": "task_tool_set", "params": {}}],
+                            "mcp_server_refs": [], "verification": {"critic_enabled": False}, "tool_concurrency_limit": 1,
+                            "disabled_skills": [], "system_message_suffix": "s"}}
+
+    monkeypatch.setattr(prof, "req", req)
+    monkeypatch.setattr(prof, "publish_room_window", lambda *a: None)
+    assert prof.main([]) == 0
+    body = posted[0]
+    assert not {"enable_sub_agents", "enable_switch_llm_tool"} & set(body)
+    assert [t["name"] for t in body["tools"]] == ["terminal", "task_tool_set"]      # what enable_sub_agents enabled
+    assert prof.main(["--check"]) == 0
+    assert "unchanged" in capsys.readouterr().out
 
 
 def test_the_worker_profiles_take_their_file_names_from_canvas_json(tmp_path, monkeypatch):

@@ -195,15 +195,25 @@ def main(argv):
             "mcp_server_refs": [row["mcp_server"]],
             "condenser": settings.get("condenser") or template.get("condenser"),
             "verification": settings.get("verification") or template.get("verification"),
-            "enable_sub_agents": "task_tool_set" in row["tools"],
-            "enable_switch_llm_tool": False,
             "tool_concurrency_limit": settings.get("tool_concurrency_limit") or 1,
             "disabled_skills": disabled,
             "system_message_suffix": suffix,
         })
+        # SDK 1.64 (canvas 1.46) refuses `enable_sub_agents` / `enable_switch_llm_tool` (extra="forbid"): sub-agents
+        # are `task_tool_set` in `tools` alone, which `row["tools"]` already carries. SDK 1.49 (canvas 1.21) still
+        # takes the pair, and the `default` template shows the old schema by carrying them.
+        legacy = any(k in template for k in ("enable_sub_agents", "enable_switch_llm_tool"))
+        if legacy:
+            body["enable_sub_agents"] = "task_tool_set" in row["tools"]
+            body["enable_switch_llm_tool"] = False
+        else:
+            body.pop("enable_sub_agents", None)
+            body.pop("enable_switch_llm_tool", None)
+            body["enable_classify_and_switch_llm_tool"] = False
         have = req("/agent-profiles/" + name, tolerate=(404,)).get("profile") or {}
         fields = ("tools", "mcp_server_refs", "disabled_skills", "system_message_suffix", "condenser",
-                  "enable_sub_agents", "enable_switch_llm_tool", "tool_concurrency_limit")
+                  "tool_concurrency_limit") + (("enable_sub_agents", "enable_switch_llm_tool") if legacy
+                                               else ("enable_classify_and_switch_llm_tool",))
         if have and all(have.get(f) == body.get(f) for f in fields):
             print("  [ok] %-12s unchanged (%d tools, %d skills disabled)" % (name, len(row["tools"]), len(disabled)))
         elif check:

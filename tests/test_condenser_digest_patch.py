@@ -17,12 +17,19 @@ TEMPLATE = ("Track:\nUSER_CONTEXT: x\n\nExample formats:\nCODE_STATE: y\n\n"
             "<EVENT>\nevent one\n</EVENT>\n<EVENT>\nevent two\n</EVENT>\n\nNow summarize the events using the rules above.\n")
 
 
+EVENTS_TEMPLATE = ("<EVENT>\nevent one\n</EVENT>\n<EVENT>\nevent two\n</EVENT>\n\n"
+                   "Now summarize the events using the rules above.\n")
+SYSTEM_TEMPLATE = "You are maintaining a context-aware state summary.\nTrack:\nUSER_CONTEXT: x\n"
+
+
 def _patch(monkeypatch):
-    ns = conftest.load_symbols_from_script(TOOL, ["CONDENSER_DIGEST", "_apply_condenser_digest"],
+    ns = conftest.load_symbols_from_script(TOOL, ["CONDENSER_DIGEST", "_SUMMARY_TEMPLATES", "_apply_condenser_digest"],
                                            extra_globals={"_logger": logging.getLogger("rig-test")})
     condenser = types.ModuleType("openhands.sdk.context.condenser")
     mod = types.ModuleType("openhands.sdk.context.condenser.llm_summarizing_condenser")
-    mod.render_template = lambda *args, **kwargs: TEMPLATE if "summarizing_prompt.j2" in args else "other"
+    templates = {"summarizing_prompt.j2": TEMPLATE, "summarizing_events.j2": EVENTS_TEMPLATE,
+                 "summarizing_system.j2": SYSTEM_TEMPLATE}
+    mod.render_template = lambda *args, **kwargs: next((templates[a] for a in args if a in templates), "other")
     condenser.llm_summarizing_condenser = mod
     for name, module in (("openhands", types.ModuleType("openhands")),
                          ("openhands.sdk", types.ModuleType("openhands.sdk")),
@@ -40,6 +47,18 @@ def test_the_digest_sits_with_the_instructions_ahead_of_the_first_event(monkeypa
     assert text.index("FILES_READ:") < text.index("COMMANDS_RUN:") < text.index("<EVENT>")
     assert text.count("FILES_READ:") == 1 and text.count("<EVENT>") == 2
     assert text.rstrip().endswith("Now summarize the events using the rules above.")   # the SDK's ending is kept
+
+
+def test_on_the_split_prompt_of_sdk_1_50_the_digest_goes_ahead_of_the_events_and_the_system_part_is_left_alone(monkeypatch):
+    """SDK >= 1.50 renders `summarizing_system.j2` (instructions) and `summarizing_events.j2` (the `<EVENT>` blocks) apart."""
+    ns, mod = _patch(monkeypatch)
+    assert ns["_apply_condenser_digest"]().startswith("patched")
+    events = mod.render_template("dir", "summarizing_events.j2", events=["a", "b"])
+    assert events.index("FILES_READ:") < events.index("COMMANDS_RUN:") < events.index("<EVENT>")
+    assert events.count("FILES_READ:") == 1 and events.count("<EVENT>") == 2
+    assert events.rstrip().endswith("Now summarize the events using the rules above.")
+    assert mod.render_template("dir", "summarizing_system.j2") == SYSTEM_TEMPLATE
+    assert mod.render_template("dir", "summarizing_events.j2").count("FILES_READ:") == 1       # no stacking
 
 
 def test_other_templates_are_left_alone_and_a_second_apply_does_not_stack(monkeypatch):

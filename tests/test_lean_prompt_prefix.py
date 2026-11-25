@@ -132,6 +132,76 @@ def test_a_failure_in_the_launch_patch_leaves_the_sdk_prompt(monkeypatch, tmp_pa
     assert service._resolve_agent_from_profile("id")[0].system_prompt_filename == "sdk-default"
 
 
+def _service_1_64(monkeypatch, tmp_path, name="worker-app"):
+    """A conversation_service shaped like SDK 1.64: no `_resolve_agent_from_profile`, a launch is launch_source + finalize
+    (a frozen LaunchedAgent), and the profile store is behind the `stores` factory the service passes to launch_source."""
+    import dataclasses
+
+    class Agent:
+        system_prompt_filename = "sdk-default"
+
+        def model_copy(self, update):
+            other = Agent()
+            other.system_prompt_filename = update["system_prompt_filename"]
+            return other
+
+    @dataclasses.dataclass(frozen=True)
+    class LaunchedAgent:
+        agent: object
+        profile: object
+        _token: object = None
+
+    profile = types.SimpleNamespace(agent_profile_id="pid-1")
+    service = types.ModuleType("openhands.agent_server.conversation_service")
+    service.launch_source = lambda request, stores, cipher=None: types.SimpleNamespace(profile=profile)
+    service.finalize = lambda source, runtime, **kw: LaunchedAgent(Agent(), source.profile, "token")
+    for module_name in ("openhands", "openhands.agent_server"):
+        monkeypatch.setitem(sys.modules, module_name, types.ModuleType(module_name))
+    sys.modules["openhands.agent_server"].conversation_service = service
+    monkeypatch.setitem(sys.modules, "openhands.agent_server.conversation_service", service)
+    monkeypatch.setattr(switch, "prompts_dir", lambda: str(tmp_path / "prompts"))
+    stores = lambda: types.SimpleNamespace(agent_profiles=types.SimpleNamespace(name_for_id=lambda pid: name))  # noqa: E731
+    ns = conftest.load_symbols_from_script(
+        TOOL, ["_apply_room_system_prompt"],
+        extra_globals={"_logger": logging.getLogger("rig-test"), "os": os, "sys": sys, "__file__": TOOL})
+    return ns["_apply_room_system_prompt"], service, stores
+
+
+def _launch(service, stores):
+    return service.finalize(service.launch_source("request", stores, None), "runtime")
+
+
+def test_on_an_sdk_1_64_style_service_the_prompt_is_set_in_launch_source_and_finalize(monkeypatch, tmp_path):
+    apply_patch, service, stores = _service_1_64(monkeypatch, tmp_path)
+    monkeypatch.setattr(switch, "STORE", _store(tmp_path, {switch.LEAN_KEY: "worker-app"}))
+    assert apply_patch() == "patched openhands.agent_server.conversation_service.launch_source and finalize"
+    assert apply_patch() == "already applied"
+    assert _launch(service, stores).agent.system_prompt_filename == "sdk-default"          # no template file yet
+    (tmp_path / "prompts").mkdir()
+    (tmp_path / "prompts" / switch.TEMPLATE).write_text("x", encoding="utf-8")
+    launched = _launch(service, stores)
+    assert launched.agent.system_prompt_filename == str(tmp_path / "prompts" / switch.TEMPLATE)
+    assert launched.profile.agent_profile_id == "pid-1" and launched._token == "token"       # the rest of the launch is kept
+    monkeypatch.setattr(switch, "STORE", _store(tmp_path, {switch.LEAN_KEY: "worker-lib"}))
+    assert _launch(service, stores).agent.system_prompt_filename == "sdk-default"            # read at every launch
+
+
+def test_on_an_sdk_1_64_style_service_a_failure_leaves_the_sdk_prompt(monkeypatch, tmp_path):
+    apply_patch, service, stores = _service_1_64(monkeypatch, tmp_path)
+    monkeypatch.setattr(switch, "lean_for", lambda name: 1 / 0)
+    apply_patch()
+    assert _launch(service, stores).agent.system_prompt_filename == "sdk-default"
+
+
+def test_a_service_with_neither_launch_target_is_reported_missing_not_patched(monkeypatch, tmp_path):
+    apply_patch, service, _ = _service_1_64(monkeypatch, tmp_path)
+    del service.launch_source, service.finalize
+    text = apply_patch()
+    assert "missing" in text and not text.startswith("patched")
+    shim_state = conftest.load_symbols_from_script(TOOL, ["_shim_state"])["_shim_state"]
+    assert shim_state(text) == "failed"                                      # the rig-shims.json report stays honest
+
+
 class _Loaded:
     def __init__(self, content, trigger=None):
         self.content, self.trigger = content, trigger

@@ -110,7 +110,16 @@ def req(url, method="GET", body=None, tolerate=()):
 
 
 FIELDS = ("tools", "mcp_server_refs", "condenser", "verification", "enable_sub_agents", "enable_switch_llm_tool",
-          "tool_concurrency_limit", "disabled_skills", "system_message_suffix")
+          "enable_classify_and_switch_llm_tool", "tool_concurrency_limit", "disabled_skills", "system_message_suffix")
+# SDK 1.64 (agent-canvas 1.46) refuses `enable_sub_agents` and `enable_switch_llm_tool` (AgentProfile is
+# extra="forbid"): sub-agents come from `task_tool_set` in `tools`, the switch tool is
+# `enable_classify_and_switch_llm_tool`. SDK 1.49 (canvas 1.21) still wants the old pair. Which one the server speaks
+# is read from the `default` profile it returns: it carries the old keys only on the old schema.
+RETIRED = ("enable_sub_agents", "enable_switch_llm_tool")
+
+
+def _legacy(template):
+    return any(k in template for k in RETIRED)
 
 
 def _norm(value):
@@ -172,7 +181,11 @@ def main(argv=()):
         for drop in ("id", "revision"):
             body.pop(drop, None)
         body["name"] = name
-        body["tools"] = [{"name": n, "params": {}} for n in want["tools"]]
+        tool_names = list(want["tools"])
+        legacy = _legacy(template)
+        if not legacy and settings.get("enable_sub_agents") and "task_tool_set" not in tool_names:
+            tool_names.append("task_tool_set")      # what `enable_sub_agents` switched on, as the new schema has it
+        body["tools"] = [{"name": n, "params": {}} for n in tool_names]
         body["mcp_server_refs"] = want["mcp"] or []
         body["condenser"] = dict(settings.get("condenser") or body.get("condenser") or {}) or None
         # The settings' `max_tokens` is the trigger sized for a worker profile (15-18k before step one, 45k).
@@ -181,14 +194,22 @@ def main(argv=()):
         if body["condenser"] and body["condenser"].get("max_tokens") and name != "lite":
             body["condenser"]["max_tokens"] = int(body["condenser"]["max_tokens"]) + extra
         body["verification"] = settings.get("verification") or body.get("verification")
-        body["enable_sub_agents"] = bool(settings.get("enable_sub_agents"))
-        body["enable_switch_llm_tool"] = bool(settings.get("enable_switch_llm_tool"))
+        if legacy:
+            body["enable_sub_agents"] = bool(settings.get("enable_sub_agents"))
+            body["enable_switch_llm_tool"] = bool(settings.get("enable_switch_llm_tool"))
+        else:
+            for old in RETIRED:
+                body.pop(old, None)
+            switch = settings.get("enable_classify_and_switch_llm_tool", settings.get("enable_switch_llm_tool"))
+            if switch is not None:
+                body["enable_classify_and_switch_llm_tool"] = bool(switch)
         body["tool_concurrency_limit"] = settings.get("tool_concurrency_limit") or 1
         body["disabled_skills"] = list(ctx.get("disabled_skills") or [])
         body["system_message_suffix"] = suffix
         if check:
             have = req(BASE + "/agent-profiles/" + name, tolerate=(404,)).get("profile") or {}
-            changed = [f for f in FIELDS if _norm(have.get(f)) != _norm(body.get(f))] if have else ["(new)"]
+            fields = [f for f in FIELDS if f not in ("enable_classify_and_switch_llm_tool",)] if legacy else [f for f in FIELDS if f not in RETIRED]
+            changed = [f for f in fields if _norm(have.get(f)) != _norm(body.get(f))] if have else ["(new)"]
             for f in changed:
                 if f != "(new)":
                     print("    %s: %s" % (f, _delta(have.get(f), body.get(f))))

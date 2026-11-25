@@ -160,7 +160,8 @@ def test_the_role_profiles_are_lean():
     assert reviewer["canvas_profile"] == "reviewer" and resolver["canvas_profile"] == "resolver"
 
 
-def test_the_profile_writer_disables_every_skill_for_a_role_and_keeps_the_workers(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_the_profile_writer_disables_every_skill_for_a_role_and_keeps_the_workers(tmp_path, monkeypatch, legacy):
     conf_path = tmp_path / "profiles.json"
     conf = json.load(io.open(PROFILES, encoding="utf-8"))
     suffix = tmp_path / "suffix.md"
@@ -176,7 +177,8 @@ def test_the_profile_writer_disables_every_skill_for_a_role_and_keeps_the_worker
         if path.startswith("/settings/mcp/"):
             return {}
         if path == "/agent-profiles/default":
-            return {"profile": {"llm_profile_ref": "plan", "disabled_skills": []}}
+            return {"profile": dict({"llm_profile_ref": "plan", "disabled_skills": []},
+                                    **({"enable_sub_agents": True, "enable_switch_llm_tool": True} if legacy else {}))}
         if path == "/skills":
             return {"skills": [{"name": s} for s in skills]}
         if path == "/agent-profiles/default/materialize":
@@ -205,7 +207,14 @@ def test_the_profile_writer_disables_every_skill_for_a_role_and_keeps_the_worker
     assert set(posted["reviewer"]["disabled_skills"]) == set(skills)            # not even 01-workspace
     assert posted["reviewer"]["system_message_suffix"] == ""
     assert posted["reviewer"]["mcp_server_refs"] == ["serverkit-review"]
-    assert posted["reviewer"]["enable_sub_agents"] is False
+    if legacy:                                  # SDK 1.49: the old pair is written
+        assert posted["reviewer"]["enable_sub_agents"] is False and posted["reviewer"]["enable_switch_llm_tool"] is False
+        assert "enable_classify_and_switch_llm_tool" not in posted["reviewer"]
+    else:                                       # SDK 1.64: extra="forbid", the old pair must not be sent
+        assert not {"enable_sub_agents", "enable_switch_llm_tool"} & set(posted["reviewer"])
+        assert posted["reviewer"]["enable_classify_and_switch_llm_tool"] is False
+        assert not {"enable_sub_agents", "enable_switch_llm_tool"} & set(posted["worker-lib"])
+        assert "task_tool_set" in [t["name"] for t in posted["worker-lib"]["tools"]]
     assert [t["name"] for t in posted["reviewer"]["tools"]] == ["terminal"]
     assert "01-workspace" not in posted["worker-lib"]["disabled_skills"]
     assert posted["worker-lib"]["system_message_suffix"] == "## Operator rules"

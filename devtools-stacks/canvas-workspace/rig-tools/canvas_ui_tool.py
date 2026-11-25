@@ -424,12 +424,20 @@ counts, the first error). Copy earlier lines the same way.
 """
 
 
+# The template whose output carries the `<EVENT>` blocks: `summarizing_prompt.j2` up to SDK 1.49 (one user message
+# with the instructions and the events), `summarizing_events.j2` since SDK 1.50 (the prompt was split into
+# `summarizing_system.j2` for the instructions and this one for the events). Either way the section goes ahead of the
+# first `<EVENT>`; `summarizing_system.j2` has none and is left alone.
+_SUMMARY_TEMPLATES = ("summarizing_prompt.j2", "summarizing_events.j2")
+
+
 def _apply_condenser_digest() -> str:
     """Add FILES_READ and COMMANDS_RUN to the prompt the condenser's summariser is given.
 
-    `LLMSummarizingCondenser` renders `summarizing_prompt.j2` through the module-level `render_template`, in
-    both of its summarising paths, and has no setting for the prompt. Wrapping that name in the condenser's
-    own module puts the section ahead of the first `<EVENT>`, where the instructions end.
+    `LLMSummarizingCondenser` renders `summarizing_prompt.j2` (SDK <= 1.49) or `summarizing_events.j2` (SDK >= 1.50)
+    through the module-level `render_template`, in both of its summarising paths, and has no setting for the prompt.
+    Wrapping that name in the condenser's own module puts the section ahead of the first `<EVENT>`, where the
+    instructions end (or, on the split prompt, where the events message starts).
     """
     try:
         from openhands.sdk.context.condenser import llm_summarizing_condenser as mod
@@ -444,7 +452,7 @@ def _apply_condenser_digest() -> str:
     def _render_with_digest(*args, **kwargs):
         text = _original_render(*args, **kwargs)
         try:
-            if "summarizing_prompt.j2" in args and CONDENSER_DIGEST not in text:
+            if any(name in args for name in _SUMMARY_TEMPLATES) and CONDENSER_DIGEST not in text:
                 cut = text.find("<EVENT>")
                 text = text + CONDENSER_DIGEST if cut < 0 else text[:cut] + CONDENSER_DIGEST.lstrip("\n") + "\n" + text[cut:]
         except Exception:  # noqa: BLE001 - fail open: the SDK's own prompt
@@ -979,6 +987,57 @@ def _apply_room_system_prompt() -> str:
         sys.path.insert(0, here)
     import room_prompt_switch
 
+    def launch_prompt(name):
+        """The template path a profile named `name` launches on, or None (a profile the setting does not name, or no file)."""
+        path = os.path.join(room_prompt_switch.prompts_dir(), room_prompt_switch.TEMPLATE)
+        if room_prompt_switch.lean_for(name) and os.path.isfile(path):
+            _logger.warning("[rig] room prompt: profile %s launches on %s", name, path)
+            return path
+        return None
+
+    # SDK 1.64 (canvas 1.46): `_resolve_agent_from_profile` and the module-level profile store are gone. A launch is
+    # `launch_source(request, stores, cipher)` (profile id -> ResolvedLaunch), then `finalize(source, runtime, ...)`
+    # (-> a frozen LaunchedAgent). `launch_source` has the profile stores in reach, so it records the name under the
+    # profile id; `finalize` is where the agent exists, so it gets the file. Both are names in the service module,
+    # looked up at call time, so replacing them there is enough.
+    if hasattr(service, "launch_source") and hasattr(service, "finalize"):
+        import dataclasses
+
+        names = {}
+        source_of = service.launch_source
+        finalize_of = service.finalize
+
+        def launch_source_with_name(request, stores, *args, **kwargs):
+            source = source_of(request, stores, *args, **kwargs)
+            try:
+                profile = getattr(source, "profile", None)
+                if profile is not None:
+                    names[str(profile.agent_profile_id)] = stores().agent_profiles.name_for_id(profile.agent_profile_id)
+            except Exception:  # noqa: BLE001 - fail open: the SDK's own prompt
+                _logger.debug("[rig] room prompt: profile name not read")
+            return source
+
+        def finalize_with_room_prompt(source, *args, **kwargs):
+            launched = finalize_of(source, *args, **kwargs)
+            try:
+                profile = getattr(source, "profile", None)
+                name = names.get(str(profile.agent_profile_id)) if profile is not None else None
+                path = launch_prompt(name) if name else None
+                if path:
+                    agent = launched.agent.model_copy(update={"system_prompt_filename": path})
+                    launched = dataclasses.replace(launched, agent=agent)
+            except Exception:  # noqa: BLE001 - fail open: left the SDK prompt
+                _logger.debug("[rig] room prompt: left the SDK prompt")
+            return launched
+
+        service.launch_source = launch_source_with_name
+        service.finalize = finalize_with_room_prompt
+        service._rig_room_prompt = True
+        return "patched openhands.agent_server.conversation_service.launch_source and finalize"
+
+    # SDK 1.49 (canvas 1.21): the launch path returns the agent from `_resolve_agent_from_profile`.
+    if not hasattr(service, "_resolve_agent_from_profile"):
+        return "conversation_service has neither launch_source/finalize nor _resolve_agent_from_profile - launch target missing, left unpatched"
     resolve = service._resolve_agent_from_profile
 
     def resolve_with_room_prompt(profile_id, *args, **kwargs):
@@ -987,10 +1046,9 @@ def _apply_room_system_prompt() -> str:
             from openhands.agent_server.persistence.store import get_agent_profile_store
 
             name = get_agent_profile_store().name_for_id(profile_id)
-            path = os.path.join(room_prompt_switch.prompts_dir(), room_prompt_switch.TEMPLATE)
-            if room_prompt_switch.lean_for(name) and os.path.isfile(path):
+            path = launch_prompt(name)
+            if path:
                 agent = agent.model_copy(update={"system_prompt_filename": path})
-                _logger.warning("[rig] room prompt: profile %s launches on %s", name, path)
         except Exception:  # noqa: BLE001 - fail open: the SDK's own prompt
             _logger.debug("[rig] room prompt: left the SDK prompt")
         return agent, launched, allowed
