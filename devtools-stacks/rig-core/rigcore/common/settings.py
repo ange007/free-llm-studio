@@ -301,6 +301,13 @@ SETTINGS = (
     Setting("hygiene.big_file_lines", "int", 600, "work", min=100, max=5000, also=(0,), reload="read",
             owner="rigcore.gate.hygiene.big_file_limit, at a room's ending",
             page={"section": "work", "widget": "stepper"}),
+    # Audit 2026-11-25: the projects root collects `.agent-trees/` shots, `.salvage/` and unknown items; `rigcore.common.rootsweep` lists them (report only).
+    Setting("projects.litter_min_age_days", "int", 7, "work", min=1, max=365, reload="read",
+            owner="rigcore.common.rootsweep.sweep: how old a stale entry of the projects root must be to be listed (and removed, when the setting below is on)",
+            page={"section": "work", "widget": "stepper"}),
+    Setting("projects.litter_delete", "bool", False, "work", reload="read",
+            owner="rigcore.common.rootsweep.sweep --apply: removes the stale entries it lists; off = report only, nothing is ever deleted",
+            page={"section": "work"}),
     # Measured 2026-10-06: 1,159 of 12,155 room observations were over 6,000 characters. The trim was a pilot that served 20 of
     # 6,422 terminal commands; it is now the default and this is the way out. Read by obs-cap-guard.py in the canvas.
     Setting("rooms.trim_terminal_output", "bool", True, "work", reload="read", owner="the canvas hook obs-cap-guard.py, on every terminal command",

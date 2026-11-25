@@ -930,5 +930,12 @@
  "remeasure.notice.head": "Повторне вимірювання {date} (зміни від {since}, вікно {days} дн.). По класах: злито/кімнат, кімнат на виконане завдання, медіана дій, медіана годин до зливання, зупинки, середнє кіл рев'ю.",
  "remeasure.notice.class": "{side} {cls}: злито {merged}/{rooms} ({share}); кімнат на виконане завдання {perdone}; дій {actions}; годин до зливання {hours}; зупинок {cuts}{kinds}; кіл {rounds}",
  "remeasure.notice.mech": "Механізми {side} (спрацювань/кімнат/злито): {items}",
- "remeasure.notice.failed": "Повторне вимірювання {date} не вдалося після {tries} спроб і не повторюватиметься: {why}. Запустіть вручну: rig-remeasure --force {date}"
+ "remeasure.notice.failed": "Повторне вимірювання {date} не вдалося після {tries} спроб і не повторюватиметься: {why}. Запустіть вручну: rig-remeasure --force {date}",
+ "common.settings.projects.litter_min_age_days.label": "Днів до того, як застарілий елемент кореня проєктів потрапить у список",
+ "common.settings.projects.litter_min_age_days.hint": "Елементи кореня проєктів, що не є зареєстрованими проєктами (зліпки `.agent-trees/`, `.salvage/`, невідомі), старші за стільки днів, потрапляють у звіт обходу кореня (`python3 -m rigcore.common.rootsweep`). Вік - найновіша зміна всередині елемента.",
+ "common.settings.projects.litter_delete.label": "Дозволити обходу кореня видаляти застарілі елементи",
+ "common.settings.projects.litter_delete.hint": "Вимкнено (типово): обхід лише звітує. Увімкнено: `rootsweep --apply` також видаляє застарілі елементи `.agent-trees/` і `.salvage/` (невідомі елементи кореня не видаляються ніколи, лише в списку).",
+ "gate.hygiene.kind_main_litter": "новий файл у корені головного checkout",
+ "gate.hygiene.main_litter": "новий неіндексований файл у корені головного checkout проєкту, з'явився після початку кімнати (не в гілці; лише звіт, нічого не видаляється)",
+ "cards.main_litter_head": "Нові файли в корені головного checkout за час кімнати (лише звіт):"
 }

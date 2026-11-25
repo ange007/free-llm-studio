@@ -1805,7 +1805,8 @@ SECRET_SHAPES = _secretmask.PATTERNS         # the commit gate's shapes ARE the 
 HYGIENE_JUNK_DEFAULT = (
     "core.[0-9]*", "*.log", "*.tmp", "*.bak*", "*.backup", "*.swp", "*~", "*.orig", "*.rej",   # *.bak* misses .backup (s15)
     ".DS_Store", "Thumbs.db",
-    "tmp_*", ".scratch/",                  # a room's scratch scripts (poster-gen-01 left tmp_*.php; the rig's own convention is .scratch/)
+    "tmp-*", "scratch*",                   # scratch files at any depth (audit 2026-11-25; `.env.bak*` is already `*.bak*`)
+    "tmp_*", ".scratch/",               # a room's scratch scripts (poster-gen-01 left tmp_*.php; the rig's own convention is .scratch/)
     "__pycache__/", ".pytest_cache/", "coverage/", "node_modules/", ".freellm/obs/",
     "*.timestamp-*.mjs", "*.timestamp-*.js",
     # test-runner artefacts (rig-bridge-2026-09-30-a-blocked-room-with-artefacts-is-shown-mergeable)

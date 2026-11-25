@@ -3,6 +3,7 @@ junk (generated files, secrets, mass deletes) at a room's ending, no model call 
 4.2 - the first contended module, moved right after `common`). Not the notice gate (`gate_row`,
 `gate_quiet`, `gate_flush`, ...), which despite the name is a different thing entirely and has not
 moved yet - see the design's own section 1.1 warning."""
+import calendar
 import fnmatch
 import json
 import re
@@ -127,7 +128,7 @@ def path_is_junk(path, lines):
 # hygiene, ...), a test runner's config, or the `scripts` a `package.json` runs. The gate reads all of those from the BASE
 # (never from the branch); a diff that touches them is also flagged, for the reviewer and the owner, as an advisory finding
 # (`ADVISORY_KINDS`): it never blocks the merge by itself and the room is never told to undo it - a person looks.
-ADVISORY_KINDS = ("gate_config", "big_file")
+ADVISORY_KINDS = ("gate_config", "big_file", "main_litter")
 GATE_CONFIG_NAMES = ("phpunit.xml*", "vitest.config.*", "vitest.workspace.*", "jest.config.*", "playwright.config.*", "analysis_options.yaml",
                      "dart_test.yaml")
 
@@ -445,6 +446,57 @@ def hygiene_scan_project(cid, project, branch):
     return findings, None
 
 
+def created_epoch(stamp):
+    """Epoch seconds of a record's ISO `created` stamp (`2026-11-25T10:00:00.123Z`), 0 when it cannot be read."""
+    try:
+        return int(calendar.timegm(datetime.strptime(str(stamp or "")[:19], "%Y-%m-%dT%H:%M:%S").timetuple()))
+    except ValueError:
+        return 0
+
+
+def main_litter_parse(text, since, allowed=()):
+    """The root-level names in `text` (`<mtime>` TAB `<name>` lines: the untracked files of a project's main checkout) that appeared at or after `since`
+    (epoch seconds), are not among `allowed` (a task's own declared files) and are not a known root config (`HYGIENE_ROOT_CONFIG_ALLOW`): sorted names.
+    A file older than `since` was there before the room and is never listed; a name with a `/` is not a root file."""
+    out = set()
+    for line in str(text or "").splitlines():
+        bits = line.split("\t", 1)
+        if len(bits) != 2 or not bits[0].strip().isdigit():
+            continue
+        name = unquote_path(bits[1].strip())
+        if not name or "/" in name or int(bits[0]) < int(since) or name in allowed:
+            continue
+        if any(fnmatch.fnmatch(name, pat) for pat in HYGIENE_ROOT_CONFIG_ALLOW):
+            continue
+        out.add(name)
+    return sorted(out)
+
+
+MAIN_LITTER_CMD = ('cd "%s" 2>/dev/null && git -c core.quotepath=false ls-files --others --exclude-standard 2>/dev/null | grep -v / | '
+                   'while IFS= read -r f; do m=$(stat -c %%Y -- "$f" 2>/dev/null) && printf "%%s\\t%%s\\n" "$m" "$f"; done')
+
+
+def main_litter_findings(cid, row, projects):
+    """Report-only (audit 2026-11-25, rule 2): new untracked files at the root of each project's MAIN checkout that appeared since the room was created -
+    a plan or a note written straight into the main checkout, not on the room's branch, so the branch diff never sees it. Advisory (`ADVISORY_KINDS`):
+    never blocks, never deletes, and says "appeared while the room ran", not that the room wrote it. A file older than the room is not listed."""
+    since = created_epoch((row or {}).get("created"))
+    if not since:
+        return []
+    allowed = root_declared(task_own_files(cid))
+    findings = []
+    for project in projects or []:
+        try:
+            out = _canvas.oh_post("/bash/execute_bash_command", {"command": MAIN_LITTER_CMD % ("%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)),
+                                                                 "timeout": 60}) or {}
+        except Exception as e:                                    # noqa: BLE001
+            _common.log("hygiene:", "%s: could not read the main checkout (%s)" % (project, str(e)[:80]))
+            continue
+        for name in main_litter_parse(out.get("stdout"), since, allowed):
+            findings.append({"project": project, "path": name, "kind": "main_litter", "what": _i18n.t("gate.hygiene.main_litter")})
+    return findings
+
+
 def task_own_files(cid):
     """The paths the room's task file declares (`files:` and `new_files:`): a file the task itself creates is never an
     "unknown file in the root" (vbb-10 s2, eslint-suppressions.json). The one place of that allow-list; [] for a chat task."""
@@ -480,7 +532,7 @@ def hygiene_summary_line(findings):
     labels = {"junk": _i18n.t("gate.hygiene.kind_junk"), "binary": _i18n.t("gate.hygiene.kind_binary"),
               "mass_delete": _i18n.t("gate.hygiene.kind_mass_delete"),
               "root_file": _i18n.t("gate.hygiene.kind_root_file"), "gate_config": _i18n.t("gate.hygiene.kind_gate_config"),
-              "big_file": _i18n.t("gate.hygiene.kind_big_file"), "secret": _i18n.t("gate.hygiene.kind_secret")}
+              "big_file": _i18n.t("gate.hygiene.kind_big_file"), "main_litter": _i18n.t("gate.hygiene.kind_main_litter"), "secret": _i18n.t("gate.hygiene.kind_secret")}
     parts = ["%s: %d" % (labels.get(k, k), n) for k, n in by_kind.items()]
     return "; ".join(parts)
 
@@ -660,6 +712,7 @@ def hygiene_check(cid):
     if head_now and row.get("hygiene_head") == head_now and not again:
         return row.get("hygiene_findings") or [], str(row.get("hygiene_line") or "")
     findings = _scan_all(cid, projects, branch)
+    litter = main_litter_findings(cid, row, projects)             # advisory, about the main checkout: not part of the branch's rescan
     # The junk the rig can take off the branch itself is taken off BEFORE the merge gate judges it; only what
     # could not be removed stays a finding (one rescan, at the new head).
     if any(f.get("kind") == "junk" for f in findings):
@@ -670,6 +723,7 @@ def hygiene_check(cid):
                 head_now = str(_git.branch_head(cid, projects[0], fresh=True) or "")
             except Exception:                                     # noqa: BLE001
                 pass
+    findings = findings + litter
     line = hygiene_summary_line(findings)
     row = _records.recall_goal(cid) or row
     left = any(autoclean_on(p) and clean_candidates([f for f in findings if f.get("project") == p],
@@ -786,4 +840,4 @@ HYGIENE_ROOT_CONFIG_ALLOW = (
     "Cargo.toml", "Cargo.lock", "go.mod", "go.sum",
 )
 
-__all__ = ['ADVISORY_KINDS', 'BIG_FILE_LINES', 'BIG_FILE_SKIP_EXTS', 'HYGIENE_BINARY_CAP', 'HYGIENE_MASS_DELETE_FILES', 'HYGIENE_MASS_DELETE_LINES', 'HYGIENE_ROOT_CONFIG_ALLOW', 'autoclean_on', 'big_file_findings', 'big_file_note', 'big_file_limit', 'big_file_pattern', 'clean_candidates', 'drop_junk_findings', 'gate_config_findings', 'hygiene_auto_fix', 'hygiene_card_publish', 'hygiene_check', 'hygiene_clean_branch', 'hygiene_findings_text', 'hygiene_fix_note', 'hygiene_gate', 'hygiene_scan_project', 'hygiene_summary_line', 'is_plan_path', 'path_is_generated', 'path_is_junk', 'root_declared', 'split_findings', 'task_own_files', 'unquote_path', 'where_path']
+__all__ = ['ADVISORY_KINDS', 'BIG_FILE_LINES', 'BIG_FILE_SKIP_EXTS', 'HYGIENE_BINARY_CAP', 'HYGIENE_MASS_DELETE_FILES', 'HYGIENE_MASS_DELETE_LINES', 'HYGIENE_ROOT_CONFIG_ALLOW', 'autoclean_on', 'big_file_findings', 'big_file_note', 'big_file_limit', 'big_file_pattern', 'clean_candidates', 'drop_junk_findings', 'gate_config_findings', 'hygiene_auto_fix', 'hygiene_card_publish', 'hygiene_check', 'hygiene_clean_branch', 'hygiene_findings_text', 'hygiene_fix_note', 'hygiene_gate', 'hygiene_scan_project', 'hygiene_summary_line', 'created_epoch', 'main_litter_findings', 'main_litter_parse', 'is_plan_path', 'path_is_generated', 'path_is_junk', 'root_declared', 'split_findings', 'task_own_files', 'unquote_path', 'where_path']

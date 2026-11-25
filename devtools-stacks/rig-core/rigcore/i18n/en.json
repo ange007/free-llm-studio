@@ -930,5 +930,12 @@
  "remeasure.notice.head": "Re-measurement {date} (changes of {since}, window {days} days). Per class: merged/rooms, rooms per done task, median actions, median hours to merge, cuts, mean review rounds.",
  "remeasure.notice.class": "{side} {cls}: merged {merged}/{rooms} ({share}); rooms per done task {perdone}; actions {actions}; hours to merge {hours}; cuts {cuts}{kinds}; rounds {rounds}",
  "remeasure.notice.mech": "Mechanisms {side} (fired/rooms/merged): {items}",
- "remeasure.notice.failed": "Re-measurement {date} failed after {tries} tries and will not be repeated: {why}. Run it by hand: rig-remeasure --force {date}"
+ "remeasure.notice.failed": "Re-measurement {date} failed after {tries} tries and will not be repeated: {why}. Run it by hand: rig-remeasure --force {date}",
+ "common.settings.projects.litter_min_age_days.label": "Days before a stale entry of the projects root is listed",
+ "common.settings.projects.litter_min_age_days.hint": "Entries of the projects root that are not registered projects (`.agent-trees/` shots, `.salvage/`, unknown items) older than this many days are listed by the root sweep (`python3 -m rigcore.common.rootsweep`). The age is the newest change inside the entry.",
+ "common.settings.projects.litter_delete.label": "Let the root sweep delete stale entries",
+ "common.settings.projects.litter_delete.hint": "Off (default): the sweep only reports. On: `rootsweep --apply` also removes the listed stale entries of `.agent-trees/` and `.salvage/` (unknown root items are never removed, only listed).",
+ "gate.hygiene.kind_main_litter": "new file in the main checkout root",
+ "gate.hygiene.main_litter": "a new untracked file at the root of the project's main checkout, appeared since the room began (not on the branch; report only, nothing is deleted)",
+ "cards.main_litter_head": "New files in the root of the main checkout since the room began (report only):"
 }

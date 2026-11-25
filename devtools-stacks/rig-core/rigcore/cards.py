@@ -107,8 +107,12 @@ def card_footer(cid):
         if findings:
             lines.append(_hygiene.hygiene_findings_text(findings))
         big = [f for f in flagged if f.get("kind") == "big_file"]
-        flagged = [f for f in flagged if f.get("kind") != "big_file"]
-        if flagged:                      # the branch edits what measures it: for the owner's eyes, never a block
+        litter = [f for f in flagged if f.get("kind") == "main_litter"]
+        flagged = [f for f in flagged if f.get("kind") not in ("big_file", "main_litter")]
+        if litter:                       # report only: files that appeared in the project's main checkout while the room ran
+            lines.append(_i18n.t("cards.main_litter_head"))
+            lines.append(_hygiene.hygiene_findings_text(litter))
+        if flagged:                     # the branch edits what measures it: for the owner's eyes, never a block
             lines.append("Увага - гілка міняє те, чим міряють її саму:")
             lines.append(_hygiene.hygiene_findings_text(flagged))
         if big:                          # a warning only (hygiene.big_file_lines)

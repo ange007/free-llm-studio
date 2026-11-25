@@ -106,6 +106,13 @@ replay_pid*
 .scratch/
 /tmp/
 /.tmp/
+# --- litter that piles up in a project root or the projects root (audit 2026-11-25; the same names as the hygiene junk list, rigcore.git.HYGIENE_JUNK_DEFAULT)
+*.bak*
+.env.bak*
+tmp-*
+scratch*
+.agent-trees/
+.salvage/
 # --- logs
 *.log
 /logs/
