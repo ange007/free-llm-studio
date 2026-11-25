@@ -38,4 +38,7 @@ def test_a_php_tree_that_names_no_runner_has_no_whole_suite_and_a_node_package_h
 
 
 def test_a_python_project_has_no_whole_suite_unless_a_pack_declares_one(tmp_path):
-    assert packspec.whole_suite(tree(tmp_path, "py", {"pyproject.toml": "[tool.pytest.ini_options]\n", "tests/test_a.py": "def test_a():\n    pass\n"})) == ""
+    # Since 2026-11-25 the python310/312/313 packs declare one (their `unit` suite, pytest), so a python project gets it; a language with no
+    # pack still has none.
+    assert packspec.whole_suite(tree(tmp_path, "py", {"pyproject.toml": "[tool.pytest.ini_options]\n", "tests/test_a.py": "def test_a():\n    pass\n"})) == "unit"
+    assert packspec.whole_suite(tree(tmp_path, "rb", {"Gemfile": "source 'https://rubygems.org'\n", "spec/a_spec.rb": "describe 1 do; end\n"})) == ""
