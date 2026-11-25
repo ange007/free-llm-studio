@@ -6,10 +6,12 @@ the app host; the app containers carry no restart policy — deliberately, so a 
 behind your back — and therefore stayed down. ServerKit went on reporting «running», because that column
 records the last requested state rather than anything observed.
 
-Nothing about a particular rig is written here. The sites come from ServerKit through the MCP server, which
-already holds the credentials; where that server lives, where ntfy lives and which chat to write to are all
-read from `/etc/site-watch.conf`, with this rig's layout as the defaults. A setup without ServerKit lists
-its sites in the same file and everything else works unchanged.
+Nothing about a particular rig is written here. The sites come from the application host's own door,
+`sk-run apps` (the forced command the serverkit-mcp key is pinned to, reached over ssh with that same key):
+every application that is not a sandbox the rig made itself is a site, served at `<name>.<DEV_DOMAIN>`.
+ServerKit is not asked: its MCP answer failed for ninety days (a TypeError) and no site was watched meanwhile.
+The host, the key, where ntfy lives and which chat to write to are read from `/etc/site-watch.conf`, with this
+rig's layout as the defaults. A site the door does not list goes into the same file as an `extra=` line.
 
 This only reports. Bringing the containers back is a decision with side effects on work in progress, and the
 standing rule is that dev servers never restart on their own. What was missing was not recovery but knowing.
@@ -46,11 +48,11 @@ _install_user_agent()
 STATE = "/var/lib/site-watch.json"
 LOG = "/var/log/site-watch.log"
 CONF = "/etc/site-watch.conf"
-MCP_HEAD = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 OK_CODES = {200, 301, 302, 303, 307, 308, 401, 403}
 
 DEFAULTS = {
-    "mcp": "http://localhost:8933/mcp",
+    "ssh_host": "",                  # empty: APPHOST of /etc/rig.conf, the machine the serverkit-mcp key is authorised on
+    "ssh_key": "/opt/stacks/serverkit-mcp/id_sk",
     "ntfy": "http://localhost:8934/openhands",
     "bridge_env": rigconf.bridge_dir(".env"),
     "bridge_state": rigconf.bridge_dir("data", "state.json"),
@@ -134,65 +136,45 @@ def read_conf():
     return conf, extra, skip
 
 
-def mcp_call(url, method, params, session=None):
-    """One JSON-RPC call to the ServerKit MCP server; it answers in SSE frames."""
-    headers = dict(MCP_HEAD)
-    if session:
-        headers["Mcp-Session-Id"] = session
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    with urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=60) as resp:
-        raw = resp.read().decode()
-        sid = resp.headers.get("Mcp-Session-Id")
-    for line in raw.splitlines():
-        if line.startswith("data: "):
-            return json.loads(line[6:]), sid
-    return (json.loads(raw) if raw.strip() else {}), sid
+def parse_apps(text):
+    """The sites in the output of `sk-run apps`: `app=<name> kind=<kind> source=.. managed=yes|no ...` lines.
 
-
-def discover(url):
-    """Every app ServerKit knows, paired with each domain it serves.
-
-    Asked through MCP rather than the REST API directly: the credentials live in that container already, and
-    duplicating them into a second config is how one copy goes stale.
+    An application the owner keeps (`managed=no`) is a site. A `managed=yes` one is a stack the rig made for a
+    task or a demo: it comes and goes, and is idle on purpose, so a down answer from it is not news. Components,
+    demo stacks and standalone projects have no site of their own. The domain is `<name>.<DEV_DOMAIN>`, the route
+    sk-traefik-route.py gives every stack.
     """
-    try:
-        init, sid = mcp_call(url, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
-                                                 "clientInfo": {"name": "site-watch", "version": "1"}})
-        if not init:
-            return []
-        urllib.request.urlopen(urllib.request.Request(
-            url, json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode(),
-            dict(MCP_HEAD, **{"Mcp-Session-Id": sid})), timeout=30).read()
-        out, _ = mcp_call(url, "tools/call", {"name": "list_apps", "arguments": {}}, sid)
-    except Exception as exc:                                  # noqa: BLE001 - reported, not handled
-        print("could not ask ServerKit (%s): %s" % (url, type(exc).__name__))
-        # None, not []: "could not ask" and "asked, there are no domains" are different answers, and the
-        # second sounds like a fact about ServerKit. An MCP restart produced exactly that false accusation.
-        return None
-
-    # Each app arrives as its own content block, not one array in the first block — reading only content[0]
-    # silently yields a single app and looks exactly like «nothing registered».
-    apps = []
-    for block in (out.get("result") or {}).get("content") or []:
-        try:
-            parsed = json.loads(block.get("text") or "")
-        except ValueError:
-            continue
-        if isinstance(parsed, list):
-            apps.extend(parsed)
-        elif isinstance(parsed, dict):
-            apps.extend(parsed.get("items") or parsed.get("apps") or parsed.get("data") or [parsed])
-
+    suffix = rigconf.get("DEV_DOMAIN", "now")
     found = []
-    for app in apps:
-        if not isinstance(app, dict):
-            continue
-        name = app.get("name") or app.get("slug")
-        for domain in app.get("domains") or []:
-            host = domain.get("name") if isinstance(domain, dict) else domain
-            if name and host:
-                found.append((name, host))
+    for line in text.splitlines():
+        fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+        if fields.get("kind") == "application" and fields.get("managed") == "no" and fields.get("app"):
+            found.append((fields["app"], "%s.%s" % (fields["app"], suffix)))
     return found
+
+
+def discover(conf):
+    """Every site `sk-run apps` names, or None when the door could not be asked.
+
+    None, not []: "could not ask" and "asked, there are none" are different answers, and the second sounds like
+    a fact about the rig. The door ends a successful answer with `---EXIT:0---`; anything else is a failure.
+    """
+    host = conf["ssh_host"] or rigconf.get("APPHOST")
+    if not host:
+        print("could not ask sk-run: no application host (set ssh_host= in %s or APPHOST in /etc/rig.conf)" % CONF)
+        return None
+    argv = ["ssh", "-i", conf["ssh_key"], "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "ConnectTimeout=8", "root@" + host, "apps"]
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False,
+                             encoding="utf-8", errors="replace")
+    except Exception as exc:                                  # noqa: BLE001 - reported, not handled
+        print("could not ask sk-run (%s): %s" % (host, type(exc).__name__))
+        return None
+    if out.returncode != 0 or "---EXIT:0---" not in (out.stdout or ""):
+        print("could not ask sk-run (%s): ssh exit %s" % (host, out.returncode))
+        return None
+    return parse_apps(out.stdout)
 
 
 def fetch(url):
@@ -251,25 +233,25 @@ def main():
         state = {}
 
     conf, extra, skip = read_conf()
-    found = discover(conf["mcp"])
+    found = discover(conf)
     asked_ok = found is not None
     sites = [(name, target) for name, target in (found or []) + extra if name not in skip]
 
     lines = []
     if not sites and not asked_ok:
-        # Failing to ask is not an accusation against ServerKit. And we do not shout on the first one: an
-        # MCP restart produces exactly one such failure, and a watchdog that cries at every restart teaches
+        # Failing to ask is not an accusation against a site. And we do not shout on the first one: a restart
+        # of the app host produces exactly one such failure, and a watchdog that cries at every restart teaches
         # people not to read it.
         misses = int(state.get("__misses") or 0) + 1
         if misses == 2:
-            lines.append(("⚠️ site-watch failed twice in a row to ask ServerKit about domains — site monitoring "
+            lines.append(("⚠️ site-watch failed twice in a row to ask the application host (sk-run apps) which sites to watch — site monitoring "
                           "is not working right now. The sites may well be up: this is about the watchdog, not about them.",
                           True))
-        state = {"__misses": misses}
+        state["__misses"] = misses                  # the sites' last answers stay: a failed ask is not a change in them
     elif not sites:
         # Reported once: a watcher with an empty list is indistinguishable from a rig where nothing is wrong.
         if state.get("__empty") != "yes":
-            lines.append(("⚠️ site-watch has nothing to check: ServerKit answered, but it holds no domains "
+            lines.append(("⚠️ site-watch has nothing to check: sk-run answered, but lists no application "
                           "and %s has no `extra=` lines. There is no site monitoring right now." % CONF,
                           True))
         state = {"__empty": "yes"}
@@ -300,7 +282,7 @@ def main():
             if was != "stale":
                 lines.append(("🧱 %s: the frontend is not built — the sources are %d min newer than the bundle "
                               "(newest: %s). The domain serves the old version. To build: "
-                              "`serverkit_run_npm_script %s build`" % (name, minutes, newest, name), True))
+                              "`run_npm_script %s build`" % (name, minutes, newest, name), True))
         still = {name for name, _, _ in stale}
         for key in [k for k in list(state) if k.startswith("build|")]:
             if key.split("|", 1)[1] not in still:
