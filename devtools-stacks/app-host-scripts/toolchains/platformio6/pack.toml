@@ -40,7 +40,9 @@ network = "bridge"
 timeout_s = 1500
 
 [suite.build]
-cmd = "pio run @env@"
+# PlatformIO refuses a project dir it cannot write and the rig mounts the tree read-only: build in a writable copy,
+# with the writable .pio overlay linked in so the build cache stays.
+cmd = 'src="$PWD"; w=$(mktemp -d); tar -C "$src" --exclude=./.pio -cf - . | tar -C "$w" -xf - && ln -s "$src/.pio" "$w/.pio" && cd "$w" && exec pio run @env@'
 arg = { name = "env", pattern = '^[A-Za-z0-9_-]{1,40}$', as = "-e @env@" }
 after = ["deps"]
 parser = "build"
@@ -51,7 +53,7 @@ gate = "fallback"
 check = [ { form = "pio run", arg = "env" }, { form = "platformio run", arg = "env" } ]
 
 [suite.unit]
-cmd = 'if grep -Eq "^\[env:native\]" platformio.ini; then exec pio test -e native; fi; echo "rig: not configured: no [env:native] in platformio.ini"'
+cmd = 'if ! grep -Eq "^\[env:native\]" platformio.ini; then echo "rig: not configured: no [env:native] in platformio.ini"; exit 0; fi; src="$PWD"; w=$(mktemp -d); tar -C "$src" --exclude=./.pio -cf - . | tar -C "$w" -xf - && ln -s "$src/.pio" "$w/.pio" && cd "$w" && exec pio test -e native'
 after = ["deps"]
 gate = true
 check = [ { form = "pio test" }, { form = "platformio test" } ]
