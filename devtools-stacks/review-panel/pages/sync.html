@@ -83,7 +83,6 @@ addDict({
     sy_access: "Доступ до файлів (SFTP)", sy_accessSub: "Лише з локальної мережі, лише зареєстровані проєкти (без .worktrees, .shadow-git, резервних копій і репозиторію rig). Клієнт: WinSCP, FileZilla, будь-який SFTP.",
     sy_a_off: "Доступ вимкнено.", sy_a_on: "Доступ увімкнено.", sy_a_host: "Хост", sy_a_port: "Порт", sy_a_user: "Користувач", sy_a_address: "Адреса", sy_a_password: "Пароль",
     sy_a_projects: "Проєкти", sy_a_enable: "увімкнути", sy_a_disable: "вимкнути", sy_a_apply: "оновити список", sy_a_rotate: "новий пароль", sy_a_show: "показати",
-    sy_a_noPassword: "Кнопка «показати» з'явиться, коли в панелі буде власний пароль (Налаштування > Доступ).",
     sy_a_https: "Пароль показується лише через https - відкрий цю сторінку за адресою {url}",
     sy_a_rotateAsk: "Новий пароль для SFTP? Старий одразу перестане працювати.", sy_a_disableAsk: "Вимкнути доступ SFTP? Монтування буде знято, обліковий запис заблоковано.",
     sy_fail: "Не вдалося: {e}", sy_hostErr: "Хост застосунків: {why}", sy_none: "—",
@@ -131,7 +130,6 @@ addDict({
     sy_access: "Files access (SFTP)", sy_accessSub: "From the local network only, registered projects only (no .worktrees, .shadow-git, backups or the rig repository). Client: WinSCP, FileZilla, any SFTP.",
     sy_a_off: "Access is off.", sy_a_on: "Access is on.", sy_a_host: "Host", sy_a_port: "Port", sy_a_user: "User", sy_a_address: "Address", sy_a_password: "Password",
     sy_a_projects: "Projects", sy_a_enable: "turn on", sy_a_disable: "turn off", sy_a_apply: "refresh the list", sy_a_rotate: "new password", sy_a_show: "show",
-    sy_a_noPassword: "\"Show\" appears once the panel has a password of its own (Settings > Access).",
     sy_a_https: "The password is shown only over https - open this page at {url}",
     sy_a_rotateAsk: "A new SFTP password? The old one stops working at once.", sy_a_disableAsk: "Turn SFTP access off? The mounts go and the account is locked.",
     sy_fail: "Failed: {e}", sy_hostErr: "App host: {why}", sy_none: "—",
@@ -271,7 +269,7 @@ function backupHtml(d){
 function accessHtml(d){
   const a = (d.host || {}).access || {}, host = d.app_host || "?";
   const kv = (k, v) => "<dt>" + esc(t(k)) + "</dt><dd class=mono>" + v + "</dd>";
-  const show = !a.enabled ? "" : !d.password_set ? "<p class=hint>" + esc(t("sy_a_noPassword")) + "</p>"
+  const show = !a.enabled ? ""
     : !d.secure ? "<p class=hint>" + esc(t("sy_a_https", {url: SECURE_URL})) + "</p>"
     : "<span id=a-pass>••••••••</span> <button type=button class=btn data-a=show>" + esc(t("sy_a_show")) + "</button>";
   return "<p>" + esc(t(a.enabled ? "sy_a_on" : "sy_a_off")) + "</p>" + (a.enabled ? "<dl class=kv>" + kv("sy_a_host", esc(host)) + kv("sy_a_port", esc(a.port || 22)) +

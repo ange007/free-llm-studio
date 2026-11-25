@@ -13,7 +13,7 @@ rig's own repository and its rig-owned units) are what SFTP exposes and what the
 THE PAGE. Units with their MEGAcmd pair (add, pause, resume), each unit's own additions and removals, its `.env` switch and its secrets-in-backup
 opt-in (red); the .megaignore state under the last-written rule (in step / write due / edited elsewhere: adopt or overwrite; one unit at a time);
 the projects' backup (a storage as an rclone section, sealed on the app host; status per project); SFTP access (host, port, user; the password
-behind "show" only when a panel password is set, owner Q8b). Settings > Sync ignore edits the global list.
+behind "show", over https only, owner decision 2026-11-25). Settings > Sync ignore edits the global list.
 
 V2 (s9-s10). An rclone unit for a listed project that is not on MEGAcmd (`rclone-set`: storage, path, mode, schedule, max-delete, the red
 secret opt-ins; one rule with the verb, `projectsource.rclone_problems`), its Sync tab (run, dry run, resync, stop; the last run and its
@@ -41,7 +41,7 @@ HOST_TIMEOUT = 120
 LONG_TIMEOUT = 1800                                            # a clone, a first pairing
 FAR = re.compile(r"^/[^\x00-\x1f\\]{1,300}$")
 STATUS = {"host": 502, "no_key": 503, "bad_unit": 400, "rig_owned": 409, "exists": 409, "bad_far": 400, "bad_lines": 400, "no_project": 404,
-          "bad_action": 400, "tls": 409, "need_password": 409, "refused": 409, "store": 500, "bad_storage": 400}
+          "bad_action": 400, "tls": 409, "refused": 409, "store": 500, "bad_storage": 400}
 _CACHE = {}
 _LOCK = threading.Lock()
 
@@ -170,7 +170,7 @@ def _unit_row(key, unit, host_units, jobs=None):
     return row
 
 
-def sync_page(password_set=False, secure=False):
+def sync_page(secure=False):
     """`GET /api/sync`: everything the page draws. The app host's part is `host` (None with `host_error` when it did not answer)."""
     reg = sync_registry()
     got, why = host_status()
@@ -181,7 +181,7 @@ def sync_page(password_set=False, secure=False):
             "ignore": {"lines": lines, "custom": lines != base, "refused": _ps.parse_list(lines, includes=False)[1],
                        "added": [l for l in lines if l.strip() and l not in base], "removed": [l for l in base if l.strip() and l not in lines]},
             "host": got, "host_error": _i18n.t("panel.sync." + why) if why else "", "app_host": sync_app_host(),
-            "rollout": (got or {}).get("rollout") or {}, "password_set": bool(password_set), "secure": bool(secure),
+            "rollout": (got or {}).get("rollout") or {}, "secure": bool(secure),
             "storages": (got or {}).get("storages") or {}, "secret_shapes": list(_ps.SYNC_SECRET_SHAPES), "modes": list(_ps.RCLONE_MODES),
             "kit": _config.kit_dir(), "bisync_canary": _ps.BISYNC_CANARY}
 
@@ -248,7 +248,7 @@ def _adopt_file(reg, key):
     return _host_answer(*host_call(["megaignore", "accept", key], reg=reg), extra={"widenings": got.get("widenings") or []})
 
 
-def sync_post(data, password_set=False, secure=False):
+def sync_post(data, secure=False):
     """`POST /api/sync` `{action, ...}` -> (body, status). Every change of the app host goes through `host_call`."""
     data = data or {}
     action, key = str(data.get("action") or ""), str(data.get("unit") or "").strip()
@@ -283,8 +283,6 @@ def sync_post(data, password_set=False, secure=False):
         verb = action[len("access-"):]
         if verb not in ("enable", "disable", "apply", "rotate", "show"):
             return _sync_refusal("bad_action")
-        if verb == "show" and not password_set:
-            return _sync_refusal("need_password")
         if verb == "show" and not secure:
             return _sync_refusal("tls")
         got, why = host_call(["access", verb], timeout=LONG_TIMEOUT)

@@ -681,7 +681,6 @@
  "panel.sync.no_project": "{unit} is not a project or a container of this rig.",
  "panel.sync.bad_action": "Unknown action.",
  "panel.sync.tls": "This is done only over https: open the panel on its https address.",
- "panel.sync.need_password": "The password is shown only when the panel has a password of its own: set one in Settings, Access.",
  "panel.sync.refused": "The app host refused the request: {what}",
  "panel.sync.store": "The settings store could not be written: {why}",
  "panel.sync.on_mega": "{unit} syncs through MEGAcmd (itself or its container): MEGA units stay on MEGAcmd, rclone does not take them.",

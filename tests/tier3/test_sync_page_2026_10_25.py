@@ -5,7 +5,7 @@ The app host is a recorder (`rigcore.panel.projsync.host_call`): it answers `sta
 records every other call. What is asserted: the page at desk and phone sizes, light and dark (no sideways scroll, no text under WCAG AA or 11 px,
 a phone's controls 44 px); the units say their pair and .megaignore state; a unit whose file is due is written with one press (the app host is
 asked `megaignore write <unit>`), a rig unit is shown only; a new pair is recorded and made by the app host; over plain http there is no box for a
-storage and no "show" for the SFTP password while the panel has no password; the global list is saved from Settings. English too.
+storage and no "show" for the SFTP password (the https link instead; no panel password is needed); the global list is saved from Settings. English too.
 """
 import importlib
 import json
@@ -106,7 +106,7 @@ def test_a_new_pair_is_made_by_the_app_host_and_nothing_secret_is_offered_over_p
     backup, access = page.inner_text("#backup"), page.inner_text("#access")
     assert "Сховище не задане" in backup and page.locator("#b-storage").count() == 0 and "https" in backup
     assert "Доступ увімкнено" in access and "sftp://projects@" in access and "shop" in access
-    assert page.locator("#access button[data-a=show]").count() == 0 and "власний пароль" in access
+    assert page.locator("#access button[data-a=show]").count() == 0 and "https" in access
     context.close()
 
 

@@ -1,5 +1,5 @@
 """projaccess - SFTP (and, through projwebdav, WebDAV) access to the registered projects for people (design 2026-10-25 project sources and sync, 6; owner Q6-Q8: registered projects
-only, LAN only, the password shown only behind a panel password). Run by `rig-projects access ...` (the panel's Access section, and `--if-enabled`
+only, LAN only, the password shown over https only, no panel password needed: owner decision 2026-11-25). Run by `rig-projects access ...` (the panel's Access section, and `--if-enabled`
 after a ship). Standard library only.
 
 What "on" is, all of it made here and nothing by hand:

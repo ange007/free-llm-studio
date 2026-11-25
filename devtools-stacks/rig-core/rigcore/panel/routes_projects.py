@@ -104,13 +104,13 @@ def post_new_project(ctx, data, caller):
 def post_sync(ctx, data, caller):
     """POST /api/sync."""
     # The project sources and sync page (rigcore.panel.projsync). A secret (the backup storage) and the SFTP password's reveal go only over
-    # https; the reveal is the one answer the secret mask leaves alone, and needs a panel password (owner Q8b). The log has names, never values.
+    # https; the reveal is the one answer the secret mask leaves alone, and needs no panel password (owner decision 2026-11-25). The log has names, never values.
     if panel._rigcore_projsync is None:
         return ctx._json({"ok": False, "error": "rigcore.panel.projsync is not installed on this host: " + panel.RIGCORE_PROJSYNC_WHY}, 501)
     action = str(data.get("action") or "")
     if action in ("access-show", "backup-set", "storage-create", "storage-answer", "oauth-relay") and ctx.auth_needs_tls():
         return None
-    body, status = panel._rigcore_projsync.sync_post(data, ctx.panel_password_set(), ctx.secure)
+    body, status = panel._rigcore_projsync.sync_post(data, ctx.secure)
     panel.note_action("sync " + action[:24] + ("" if body.get("ok") else " REFUSED"), str(data.get("unit") or "")[:60],
                 {key: body.get(key) for key in ("ok", "code") if key in body}, caller=caller)
     return ctx._json(body, status, headers=(("Cache-Control", "no-store"),), unmasked=action == "access-show" and bool(body.get("ok")))

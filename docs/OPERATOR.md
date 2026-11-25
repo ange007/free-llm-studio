@@ -900,8 +900,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Rule: SFTP (`projaccess.py`): account `projects`, chroot `/srv/files` (root 0755), one bindfs mount unit per listed project (every file seen
   as the account's, new files root's, a client's chmod ignored), an sshd drop-in `Match User projects Address <this host's LAN>` with
   `internal-sftp` and no forwarding; from any other address the account has no login method. The drop-in is checked with `sshd -t` and taken
-  back when refused. A ship of rig-projects re-applies it when access is on (`RUN_ON_WRITE`). "Show password" exists only with a panel
-  password and over https (owner Q8b); it is the one `/api/sync` answer the mask leaves alone.
+  back when refused. A ship of rig-projects re-applies it when access is on (`RUN_ON_WRITE`). "Show password" exists only over https, with no panel
+  password needed (owner decision 2026-11-25); it is the one `/api/sync` answer the mask leaves alone.
 - Rule: the projects' backup is `rig-backup run` with its own config, written per run into `/run/rig-projbackup` (removed after): repository
   `rclone:rigbackup:<path>` on a storage the owner pastes as ONE rclone config section (no provider name in code), `keep_within = "14d"`,
   `verify_days = 0` (no store host prunes or restore-checks it), daily 03:30 in the owner's zone (the timer's drop-in from `clock.zone_name`).

@@ -2170,10 +2170,6 @@ class Handler(BaseHTTPRequestHandler):
                     "secure_url": tls_address(self.headers.get("Host"), TLS_PORT)}, 409)
         return True
 
-    def panel_password_set(self):
-        """True when the panel has a password (what the SFTP password's "show" needs, owner Q8b); a host without the module has none."""
-        return bool(_auth is not None and _auth.password_set(STATE_DIR))
-
     def auth_get(self, path, query):
         """The GET routes of /api/auth/*, /login. True when it answered."""
         device = self.who[1]
@@ -2349,7 +2345,7 @@ class Handler(BaseHTTPRequestHandler):
             # The project sources and sync page (rigcore.panel.projsync): the units, their pairs and ignore state, the backup, SFTP access.
             if _rigcore_projsync is None:
                 return self._json({"ok": False, "error": "rigcore.panel.projsync is not installed on this host: " + RIGCORE_PROJSYNC_WHY}, 501)
-            return self._json(_rigcore_projsync.sync_page(self.panel_password_set(), self.secure))
+            return self._json(_rigcore_projsync.sync_page(self.secure))
         if parts.path == "/api/packs":
             # The toolchain packs: installed, in the repository, the templates and the candidates being checked (rigcore.panel.packforms).
             if _rigcore_packforms is None:

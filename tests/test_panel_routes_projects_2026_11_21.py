@@ -17,9 +17,6 @@ class Ctx:
     def auth_needs_tls(self):
         return False
 
-    def panel_password_set(self):
-        return False
-
     def _json(self, body, status=200, **kwargs):
         self.said.append((body, status))
 

@@ -1,5 +1,5 @@
 """projwebdav - WebDAV access to the registered projects, beside SFTP (design 2026-10-25 project sources and sync, 6; v2 step s10; owner Q6-Q8:
-registered projects only, LAN only, the password shown only behind a panel password and over https). Part of `rig-projects access ...`
+registered projects only, LAN only, the password shown over https only, no panel password needed: owner decision 2026-11-25). Part of `rig-projects access ...`
 (projaccess calls it with the same switch, the same LAN and the same password). Standard library only, plus the host's python3-bcrypt when
 present.
 

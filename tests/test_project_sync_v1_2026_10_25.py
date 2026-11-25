@@ -113,12 +113,11 @@ def test_the_global_list_refuses_a_re_include_and_reset_gives_the_default_back(p
     assert projsync.sync_post({"action": "global-reset"})[1] == 200 and ps.global_lines() == ps.default_lines()
 
 
-def test_the_sftp_password_is_shown_only_with_a_panel_password_and_over_https(panel, monkeypatch):
+def test_the_sftp_password_is_shown_without_a_panel_password_but_only_over_https(panel, monkeypatch):
     door = Door({"access": ({"ok": True, "password": "pw-from-host", "problems": []}, "")})
     monkeypatch.setattr(projsync, "host_call", door)
-    assert projsync.sync_post({"action": "access-show"}, password_set=False, secure=True)[0]["code"] == "need_password"
-    assert projsync.sync_post({"action": "access-show"}, password_set=True, secure=False)[0]["code"] == "tls"
-    body, status = projsync.sync_post({"action": "access-show"}, password_set=True, secure=True)
+    assert projsync.sync_post({"action": "access-show"}, secure=False)[0]["code"] == "tls" and door.calls == []
+    body, status = projsync.sync_post({"action": "access-show"}, secure=True)
     assert status == 200 and body["password"] == "pw-from-host" and door.calls == [(["access", "show"], None)]
     assert projsync.sync_post({"action": "backup-set", "storage": "type = s3"}, secure=False)[0]["code"] == "tls"
     projsync.sync_post({"action": "backup-set", "storage": "type = s3\nsecret_access_key = zzz", "path": "rig"}, secure=True)

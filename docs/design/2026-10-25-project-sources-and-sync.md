@@ -297,7 +297,7 @@ Panel -> VM 105 goes on the **stdin** of the forced-command ssh session, never a
 - **Settings > MEGA account**: `mega-login` through the secret door (G10).
 - **Access**: SFTP `sftp://projects@192.168.1.247/`, WebDAV `https://files.local/`, the username, "Show" and "Rotate".
   - "Show" reuses the IDE key's reveal door: :8100 only, uncached, the one answer `mask_known` leaves alone (`docs/OPERATOR.md:1693-1710`).
-  - `actions.log` records "shown" without the value. Q8 asks whether "Show" requires a panel password.
+  - `actions.log` records "shown" without the value. Owner decision 2026-11-25 (replacing Q8b): "Show" needs https only, no panel password.
   - Client notes: WinSCP; a Windows WebDAV drive needs the homelab CA trusted.
 
 ## 6. SFTP + WebDAV
@@ -548,7 +548,7 @@ ignore list, the secret hard-exclude, and `rig_owned` units.
 3. One window for the root and `free-llm` -> `free-llm-studio`; the core -> `free-llm` in a later window.
 4. `.env` with MEGA: today's exclusions stay, visible in the panel, switchable per unit (b).
 5. Secrets never go to third-party storages; a per-unit opt-in shown in red (a).
-6. SFTP/WebDAV expose registered projects only (b), LAN only (a); the "show password" button is off until a panel password is set (b).
+6. SFTP/WebDAV expose registered projects only (b), LAN only (a); the "show password" button works over https only; no panel password is needed (owner decision 2026-11-25, replacing b).
 9. Conflicts: the server copy keeps its name, the far side's copy is renamed and a card is raised (a).
 10. The old rclone MEGA credentials are deleted in s1.
 11. Defaults accepted: bisync every 15 min, backup daily 03:30, max_delete 10 %, overwritten files kept 14 days.
