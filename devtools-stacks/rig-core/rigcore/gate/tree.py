@@ -104,6 +104,20 @@ def end_superseded_reviewer(cid, why):
     return stopped
 
 
+_NOT_RESUMED_SAID = set()      # (room, reason) already logged: a vanished room is asked about every cycle (2026-11-25: ~70 identical lines an hour for one room)
+
+
+def _say_not_resumed(cid, why):
+    """Log "not resumed" once per room and reason; a changed reason is said again."""
+    key = (str(cid), why)
+    if key in _NOT_RESUMED_SAID:
+        return
+    if len(_NOT_RESUMED_SAID) >= 500:
+        _NOT_RESUMED_SAID.clear()
+    _NOT_RESUMED_SAID.add(key)
+    _common.log("tree:", "%s: not resumed - %s" % (str(cid)[:8], why))
+
+
 def room_may_run(cid, row=None, tags=None, operator=False, local_dir=None):
     """(ok, why): THE one question every resume, continue and run asks - may this room work now?
 
@@ -115,19 +129,19 @@ def room_may_run(cid, row=None, tags=None, operator=False, local_dir=None):
     row = row if row is not None else (_records.recall_goal(cid) or {})
     why = "" if operator else _places.ended_reason(row, tags)
     if why:
-        _common.log("tree:", "%s: not resumed - %s" % (str(cid)[:8], why))
+        _say_not_resumed(cid, why)
         return False, why
     subject = str(row.get("review_of") or (tags or {}).get("reviewof") or "")
     if subject:                                                                   # a reviewer reads another room's branch: no tree of its own, but its subject must be alive
         why = "" if operator else (subject_over_why_now(subject, local_dir) or superseded_review_why(subject))
         if why:
-            _common.log("tree:", "%s: not resumed - %s" % (str(cid)[:8], why))
+            _say_not_resumed(cid, why)
             return False, why
         return True, ""
     if local_dir is not None:
         if _admission.worktree_missing_on_disk(local_dir):
             why = "its tree %s is gone - nothing here can run" % local_dir
-            _common.log("tree:", "%s: not resumed - %s" % (str(cid)[:8], why))
+            _say_not_resumed(cid, why)
             return False, why
         return True, ""
     return room_tree_ready(cid, row, guard=False, operator=True)       # the card was asked above

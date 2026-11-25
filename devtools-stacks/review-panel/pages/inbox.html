@@ -26,6 +26,7 @@
     <p class=sub id=sub></p></div></header>
   <div class=chiprow id=filters></div>
   <div class=err id=err hidden></div>
+  <p class=sub id=stale hidden></p>
 
   <section id=s-ask hidden><div class=grp><h2 id=h-ask></h2><span class=n id=n-ask></span></div><div class=cards id=g-ask></div></section>
   <section id=s-merge hidden><div class=grp><h2 id=h-merge></h2><span class=n id=n-merge></span></div><div class=cards id=g-merge></div></section>
@@ -43,6 +44,7 @@
 addDict({
   uk: {
     i_title: "Потребує мене", i_sub: "Рішень: {n} · rig здався: {g}. Тут лише те, де наступний крок твій. Відповідь у панелі закриває ту саму картку в Telegram.",
+    i_stale: "Канва не відповідає: кімнати показано такими, якими вони були {n} с тому.",
     i_empty: "Нічого не чекає на тебе.", i_all: "усі",
     i_g_ask: "Питання кімнат", i_g_merge: "Злиття і правки після рев'ю", i_g_decide: "Рішення, вердикт, розбиття", i_g_gaveup: "Rig здався",
     i_hint_h: "що роблять кнопки?", i_hint_1: "з чистої бази: rig починає заново на новій гілці, стару кімната не продовжує.",
@@ -55,6 +57,7 @@ addDict({
   },
   en: {
     i_title: "Needs me", i_sub: "Decisions: {n} · rig gave up: {g}. Only what is yours to do next. An answer in the panel closes the same card in Telegram.",
+    i_stale: "The canvas is not answering: showing rooms as they were {n} s ago.",
     i_empty: "Nothing is waiting for you.", i_all: "all",
     i_g_ask: "Room questions", i_g_merge: "Merges and review changes", i_g_decide: "Decisions, verdicts, splits", i_g_gaveup: "The rig gave up",
     i_hint_h: "what do the buttons do?", i_hint_1: "from a clean base: the rig starts again on a new branch; the old one is not continued.",
@@ -155,11 +158,17 @@ function drawAll(){
   paintBadge();
 }
 
+// The canvas did not answer within a few seconds: the rooms in this answer are the last good ones, `age_s` old.
+function staleNote(d){
+  $("stale").hidden = !d.stale;
+  if(d.stale) $("stale").textContent = t("i_stale", {n: d.age_s});
+}
 async function load(){
   try{
     const d = await get("/api/inbox");
     if(d.error){ $("err").hidden = false; $("err").textContent = d.error; return; }
     $("err").hidden = true;
+    staleNote(d);
     INBOX.data = d;
     draw();
   } catch(error){

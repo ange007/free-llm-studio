@@ -77,6 +77,7 @@
     <p class=sub id=sub></p></div>
     <div class=acts><a class=btn id=sync href="/sync"></a><a class=btn id=tools href="/toolchains"></a><button type=button class=btn id=newp></button><button type=button class='btn ok' id=add></button></div></header>
   <div class=err id=err hidden></div>
+  <p class=sub id=stale hidden></p>
   <div class=phead id=phead aria-hidden=true></div>
   <div id=list><div class=sk></div><div class=sk style="width:62%"></div></div>
   <details class=fold id=empties data-o=":empties" hidden><summary id=empties-h></summary><div id=empties-list></div></details>
@@ -92,7 +93,7 @@ addDict({
     pj_more: "і ще {n}", pj_you: "тобі", pj_umbrella: "парасолька, етапів: {n}", pj_now: "щойно", pj_changed: "змінено {t}",
     pj_closed: "Закриті: {week} за 7 днів, усього {total}", pj_closedShown: "Показано останні {shown} із {total}.", pj_changelog: "повний журнал змін",
     pj_merged: "злито", pj_byHand: "закрито вручну", pj_summary: "що зроблено", pj_settings: "налаштування проєкту", pj_emptyN: "ще {n} без задач",
-    pj_loadFail: "Не вдалося прочитати проєкти.", pj_proposed: "пропозицій: {n}", pj_proposedTitle: "Відкрити пропозиції цього проєкту",
+    pj_stale: "Канва не відповідає: кімнати показано такими, якими вони були {n} с тому.", pj_loadFail: "Не вдалося прочитати проєкти.", pj_proposed: "пропозицій: {n}", pj_proposedTitle: "Відкрити пропозиції цього проєкту",
     pol_auto: "Автоматизація", pol_off: "вимк", pol_auto_review: "авто-рев'ю", pol_auto_merge: "авто-злиття",
     pol_par: "Кімнат паралельно", pol_rooms1: "1 кімната", pol_rooms2: "2 кімнати", pol_rooms3: "3 кімнати", pol_safe: "безпечно паралельно",
     pol_prio: "Пріоритет", pol_prio_hint: "Вищий іде першим; нижчі проєкти отримують лінії лише тоді, коли вищим нічого диспетчеризувати.",
@@ -114,7 +115,7 @@ addDict({
     pj_more: "and {n} more", pj_you: "you", pj_umbrella: "umbrella, stages: {n}", pj_now: "just now", pj_changed: "changed {t}",
     pj_closed: "Closed: {week} in 7 days, {total} in all", pj_closedShown: "Showing the latest {shown} of {total}.", pj_changelog: "full changelog",
     pj_merged: "merged", pj_byHand: "closed by hand", pj_summary: "what was done", pj_settings: "project settings", pj_emptyN: "{n} more with no tasks",
-    pj_loadFail: "Could not read the projects.", pj_proposed: "proposed: {n}", pj_proposedTitle: "Open this project's proposals",
+    pj_stale: "The canvas is not answering: showing rooms as they were {n} s ago.", pj_loadFail: "Could not read the projects.", pj_proposed: "proposed: {n}", pj_proposedTitle: "Open this project's proposals",
     pol_auto: "Automation", pol_off: "off", pol_auto_review: "auto-review", pol_auto_merge: "auto-merge",
     pol_par: "Rooms in parallel", pol_rooms1: "1 room", pol_rooms2: "2 rooms", pol_rooms3: "3 rooms", pol_safe: "parallel-safe",
     pol_prio: "Priority", pol_prio_hint: "Higher goes first; lower projects get lanes only when higher ones have nothing to dispatch.",
@@ -231,6 +232,8 @@ async function load(){
     const d = await get("/api/projects");
     if(d.error){ $("err").hidden = false; $("err").innerHTML = esc(t("pj_loadFail")) + " " + foreign(d.error); return; }
     $("err").hidden = true;
+    $("stale").hidden = !d.stale;
+    if(d.stale) $("stale").textContent = t("pj_stale", {n: d.age_s});
     PJ.data = d;
     draw();
     restorePlace();

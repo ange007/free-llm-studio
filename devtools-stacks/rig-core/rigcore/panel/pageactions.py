@@ -150,6 +150,15 @@ def automerging_now():
     return _projectmode.automerging(rig_settings.projects(), _legacy_panel.SNAP_DIR)
 
 
+def rooms_stale_mark(answer):
+    """Put the rooms table's stale mark (`stale`, `age_s`, `rooms_error`) on a page answer built from it: the canvas did not answer
+    and the rows are the last good ones. A fresh table leaves the answer as it is."""
+    rooms = _dash_rooms.dash_rooms() or {}
+    if rooms.get("stale") and isinstance(answer, dict):
+        answer["stale"], answer["age_s"], answer["rooms_error"] = True, rooms.get("age_s", 0), str(rooms.get("error") or "")
+    return answer
+
+
 def panel_inbox():
     """`GET /api/inbox`: the items whose next actor is the owner (rigcore.panel.inbox). Route wiring only."""
     if _legacy_panel._rigcore_inbox is None:
@@ -159,7 +168,7 @@ def panel_inbox():
         automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now(), extra=owner_pack_cards() + owner_sync_cards(),
         refusals=refusals_now(), starts=owner_starts_now())
     inbox_say_closed(answer.get("closed"))
-    return answer
+    return rooms_stale_mark(answer)
 
 
 def owner_pack_cards():
@@ -187,9 +196,9 @@ def panel_projects():
     states and the counts are the inbox's own (`inbox_answer`), asked once with the same sources `panel_inbox` reads."""
     if _legacy_panel._rigcore_projects is None:
         return {"error": "rigcore.panel.projects is not installed on this host: " + _legacy_panel.RIGCORE_PROJECTS_WHY}
-    return _legacy_panel._rigcore_projects.projects_answer(
+    return rooms_stale_mark(_legacy_panel._rigcore_projects.projects_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"), automerging_now(),
-        deciding=deciding_now(), holds=task_holds_listed(), limits=room_limits_now())
+        deciding=deciding_now(), holds=task_holds_listed(), limits=room_limits_now()))
 
 
 NOW_FILE = "panel-now.json"      # the last good Now answer, in the goal-records folder: what a restarted panel serves while it builds the first one
@@ -465,4 +474,4 @@ def task_owner_action(data):
     return out, 200
 
 
-__all__ = ['_SPLIT_JOBS', '_room_ref', '_task_ref_ok', 'bridge_asks', 'deciding_now', 'inbox_gates', 'inbox_room_run', 'inbox_say_closed', 'inbox_task_closed', 'owner_pack_cards', 'panel_inbox', 'panel_now', 'panel_projects', 'room_limits_now', 'project_hold_action', 'task_dispatch_hold', 'task_hold_action', 'task_holds_listed', 'task_owner_action', 'task_page_answer', 'task_parks_listed', 'task_split_start', 'working_rows']
+__all__ = ['_SPLIT_JOBS', '_room_ref', '_task_ref_ok', 'bridge_asks', 'deciding_now', 'inbox_gates', 'inbox_room_run', 'inbox_say_closed', 'inbox_task_closed', 'owner_pack_cards', 'panel_inbox', 'panel_now', 'panel_projects', 'room_limits_now', 'rooms_stale_mark', 'project_hold_action', 'task_dispatch_hold', 'task_hold_action', 'task_holds_listed', 'task_owner_action', 'task_page_answer', 'task_parks_listed', 'task_split_start', 'working_rows']

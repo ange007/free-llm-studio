@@ -23,7 +23,9 @@ import rigcore.panel.taskclose as _taskclose
 
 LIVE_STATES = _places.LIVE_ON_PANEL
 LIVE_TTL_S = 60
+CANVAS_WAIT_S = 8     # how long the rooms table waits for the canvas's conversation list before it serves the last good rows (2026-11-25: a hung canvas held every page 60 s)
 _ASKED_MAX = 1000
+_LAST_GOOD = {"at": 0.0, "answer": None}    # the last whole rooms answer: what a canvas that stopped answering is replaced by, marked stale
 _ASKED = {}      # cid -> (what the answer was read at, when, steps, did): the panel process's one memory of what each room did
 
 
@@ -61,13 +63,23 @@ def _room_counts(conv, mine):
     return steps, did
 
 
+def _canvas_silent(why):
+    """The answer when the canvas did not answer within `CANVAS_WAIT_S`: the last good rows marked `stale` with their age in `age_s` and
+    the reason in `error`; with no good rows yet, the error and no rows (at once, not after a minute)."""
+    why = (why or "the canvas did not answer")[:120]
+    good = _LAST_GOOD["answer"]
+    if not good:
+        return {"error": why, "rows": []}
+    return dict(good, stale=True, age_s=int(max(0, time.time() - _LAST_GOOD["at"])), error=why)
+
+
 def dash_rooms():
     """The conversations the server holds, with what they cost and how far they got."""
     def produce():
         try:
-            items = _legacy_panel.canvas_rooms(timeout=60)
+            items = _legacy_panel.canvas_rooms(timeout=CANVAS_WAIT_S)
         except Exception as error:                                # noqa: BLE001
-            return {"error": str(error)[:120], "rows": []}
+            return _canvas_silent(str(error))
 
         links = _rooms.topic_links()
 
@@ -336,8 +348,10 @@ def dash_rooms():
                                                 for name, count in sorted(lanes.items())))
                    if lanes else " - nothing has been dispatched, or every room has been deleted"))
         # A page that cannot reach the gateway shows the reason, not zeros in the money column.
-        return {"error": "", "rows": rows, "keys_error": keys_why,
-                "lanes": lanes, "verdicts": verdicts, "census": census}
+        answer = {"error": "", "rows": rows, "keys_error": keys_why,
+                  "lanes": lanes, "verdicts": verdicts, "census": census}
+        _LAST_GOOD["at"], _LAST_GOOD["answer"] = time.time(), answer
+        return answer
     return _legacy_panel.cached("dash_rooms", 30, produce)
 
 
