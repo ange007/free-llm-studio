@@ -118,6 +118,7 @@ ALLOWED_SHELL = [
     "cd {own} && echo x > ../../../elsewhere-not-root/x 2>/dev/null",
     "python3 -c \"open('{app}/r.json', 'w').write('x')\"",
     "python3 -c \"print(open('{root}/README-mega-sync.md').read())\"",   # reads a root file
+    "python3 -c \"import urllib.request as u; open('{own}/r.json', 'w').write(u.urlopen('http://app{root}/list').read())\"",  # the root inside a URL is not the root (review 2026-11-25)
     "grep -rn 'tee' {root}",
     "git -C {app} status",
 ]

@@ -94,14 +94,15 @@ def remove_stale(root, entries, enabled):
             kept.append((item["path"], "unknown item: a person decides"))
         elif not enabled:
             kept.append((item["path"], "projects.litter_delete is off"))
-        elif os.path.isdir(path) and not os.path.islink(path) and _treekeep.holds_work(path):
+        elif not os.path.isdir(path) or os.path.islink(path):
+            kept.append((item["path"], "a file or link (a saved archive or patch is work): a person decides"))
+        elif os.path.exists(os.path.join(path, ".git")):
+            kept.append((item["path"], "a git tree (unpushed commits are not read): a person decides"))
+        elif _treekeep.holds_work(path):
             kept.append((item["path"], "holds work"))
         else:
             try:
-                if os.path.isdir(path) and not os.path.islink(path):
-                    shutil.rmtree(path)
-                else:
-                    os.unlink(path)
+                shutil.rmtree(path)
                 removed.append(item["path"])
             except OSError as exc:
                 kept.append((item["path"], "could not remove: %s" % exc.__class__.__name__))

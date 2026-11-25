@@ -17,13 +17,13 @@ DAY = 86400.0
 
 def test_the_junk_set_names_backups_scratch_and_logs_at_any_depth():
     lines = list(git.HYGIENE_JUNK_DEFAULT)
-    for path in (".env.bak-ssr", "a/b/.env.bak", "x.bak", "x.bak2", "m.orig", "m.rej", "tmp-notes.md", "scratch.py", "docs/scratchpad.md", "run.log", "a/b/c.log"):
+    for path in (".env.bak-ssr", "a/b/.env.bak", "x.bak", "x.bak2", "m.orig", "m.rej", "run.log", "a/b/c.log"):
         assert hygiene.path_is_junk(path, lines), path
 
 
 def test_ordinary_files_are_not_junk():
     lines = list(git.HYGIENE_JUNK_DEFAULT)
-    for path in ("src/main.py", "docs/plans/plan.md", "README.md", ".env.example", "tmp.py", "templates/scratch_free.txt".replace("scratch_free", "template")):
+    for path in ("src/main.py", "docs/plans/plan.md", "README.md", ".env.example", "tmp.py", "templates/template.txt", "tmp-notes.md", "src/game/scratch-card.ts", "docs/scratchpad.md"):
         assert not hygiene.path_is_junk(path, lines), path
 
 
@@ -110,7 +110,16 @@ def test_a_scratch_tree_holding_work_is_kept(tmp_path):
     (tree / "work.py").write_text("print(1)")                                   # untracked, not generated: work
     later = now + 60 * DAY                                                     # the files git just wrote are old by then
     removed, kept = rootsweep.remove_stale(str(root), rootsweep.sweep_root(str(root), 7, later), True)
-    assert ".agent-trees/old-shot" not in removed and (".agent-trees/old-shot", "holds work") in kept
+    assert ".agent-trees/old-shot" not in removed and any(path == ".agent-trees/old-shot" and "git tree" in why for path, why in kept)
+
+
+def test_a_plain_file_in_salvage_is_never_deleted(tmp_path):
+    root, now = _make_root(tmp_path)
+    saved = root / ".salvage" / "room.tgz"
+    saved.write_text("x")
+    os.utime(saved, (now - 30 * DAY, now - 30 * DAY))
+    removed, kept = rootsweep.remove_stale(str(root), rootsweep.sweep_root(str(root), 7, now), True)
+    assert ".salvage/room.tgz" not in removed and saved.exists()
 
 
 def test_the_sweep_settings_default_to_report_only(monkeypatch):
@@ -123,7 +132,7 @@ def test_the_sweep_settings_default_to_report_only(monkeypatch):
 
 def test_the_default_sync_ignore_carries_the_litter_names():
     lines = projectsource.default_lines()
-    for line in ("*.bak*", ".env.bak*", "*.orig", "*.rej", "tmp-*", "scratch*", "*.log", ".agent-trees/", ".salvage/", "node_modules/"):
+    for line in ("*.bak*", ".env.bak*", "*.orig", "*.rej", "*.log", ".agent-trees/", ".salvage/", "node_modules/"):
         assert line in lines, line
     assert projectsource.parse_list(lines, includes=False)[1] == []             # the reader refuses none of them
 

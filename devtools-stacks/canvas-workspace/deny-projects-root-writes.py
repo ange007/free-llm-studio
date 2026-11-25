@@ -199,7 +199,7 @@ def judge_code(text):
     if not INTERPRETER.search(text) or not WRITE_CALL.search(text):
         return ""
     for root in root_set():
-        for m in re.finditer(re.escape(root) + r"/([^/\s'\"`),;\]}]+)(?=['\"`),;\]}\s]|$)", text):
+        for m in re.finditer(r"(?<![\w./:-])" + re.escape(root) + r"/([^/\s'\"`),;\]}]+)(?=['\"`),;\]}\s]|$)", text):
             if not os.path.isdir(posixpath.join(root, m.group(1))):
                 return posixpath.join(root, m.group(1))
     return ""
