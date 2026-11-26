@@ -342,7 +342,7 @@ def test_a_fix_round_waiting_on_an_unreadable_room_is_asked_once_and_said_once(b
     for _ in range(5):
         b.take_reviews()
     assert len(asked) == 1, "five passes inside the wait must be one request to the canvas"
-    assert len([s for s in said if "правки чекають" in s]) == 1
+    assert len([s for s in said if "fixes are waiting" in s]) == 1
     assert (review_dir / "72a17170.json").exists(), "the file stays for when the room is back"
 
 
@@ -452,7 +452,7 @@ def test_a_fix_round_waiting_for_a_place_is_asked_every_pass_and_said_once(bridg
     for _ in range(4):
         b.take_reviews()
     assert len(asked) == 4, "a freed place must not wait out a 30 s..1 h back-off while new dispatches take it"
-    assert len([s for s in said if "правки чекають" in s]) == 1
+    assert len([s for s in said if "fixes are waiting" in s]) == 1
 
 
 def test_the_error_wait_is_cleared_under_both_its_keys_when_the_room_leaves_error(bridge, monkeypatch):
