@@ -37,6 +37,9 @@ def _detached_project(tmp_path, monkeypatch):
     return rs, root
 
 
+READY = {"check": "pytest tests/test_a.py", "new_files": "tests/test_a.py", "files": "tests/test_a.py", "evidence": ["app.txt:1"]}      # a new test file, as the check wants it
+
+
 def _ask(rs, **more):
     return rs.add_task_write(dict({"project": "kontrl", "title": "a task", "acceptance": "it works", "severity": "minor", "strict": True}, **more))
 
@@ -51,11 +54,7 @@ def test_a_dry_run_on_a_tree_with_no_branch_reports_what_the_check_finds(tmp_pat
 
 def test_a_ready_task_dry_run_on_a_tree_with_no_branch_is_ok_and_writes_nothing(tmp_path, monkeypatch):
     rs, root = _detached_project(tmp_path, monkeypatch)
-    (root / "tests").mkdir()
-    (root / "tests" / "test_a.py").write_text("")
-    _git(root, "add", "-A")
-    _git(root, "commit", "-qm", "test")
-    payload, status = _ask(rs, dry_run=True, fields={"check": "pytest tests/test_a.py", "files": "tests/test_a.py", "evidence": ["app.txt:1"]})
+    payload, status = _ask(rs, dry_run=True, fields=READY)
     assert status == 200 and payload["ok"] and payload["dry_run"] is True and not [row for row in payload["findings"] if not row.get("note")], payload
     assert not list((root / "docs" / "TASKS" / "proposed").iterdir())
 
@@ -64,11 +63,7 @@ def test_a_real_strict_call_on_a_tree_with_no_branch_says_what_is_open_first_and
     rs, root = _detached_project(tmp_path, monkeypatch)
     payload, status = _ask(rs)
     assert "no_check" in [row["code"] for row in payload["findings"]], payload
-    (root / "tests").mkdir()
-    (root / "tests" / "test_a.py").write_text("")
-    _git(root, "add", "-A")
-    _git(root, "commit", "-qm", "test")
-    payload, status = _ask(rs, fields={"check": "pytest tests/test_a.py", "files": "tests/test_a.py", "evidence": ["app.txt:1"]})
+    payload, status = _ask(rs, fields=READY)
     assert status == 409 and "rig-ship" in payload["error"], (status, payload)
     assert not list((root / "docs" / "TASKS" / "proposed").iterdir())
 

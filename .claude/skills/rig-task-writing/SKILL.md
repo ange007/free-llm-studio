@@ -30,9 +30,10 @@ do commit by hand (a worktree commit, because the door cannot write on the rig's
 ready fails it unless `tests/proposed-tasks-not-ready.json` already lists it (that baseline only shrinks). Run `task_propose(..., dry_run=True)` first:
 it checks the same, also where a write could not land.
 
-`check` is one plain `python3 -m pytest tests/<file>.py` (or `pytest tests/<file>.py`): one test file, no `-k`/`-m`/`-p`. The planner reads
-that form and drops the flags that only change the output (`-q`, `-x`, `-v`, `--tb=...`; `checkplan.pytest_tokens`) - the runner sets its own - but
-before 2026-11-26 `python3 -m pytest` was "no runner" in any form: only the bare `pytest <spec>` was known.
+`check` is the project's plain test command on ONE test file (`python3 -m <runner> tests/<file>.py` for a python project), nothing that selects
+or reorders tests (`-k`, `-m`, `-p`). The planner (`rigcore.common.checkplan`) drops the flags that only change the output or stop at the first
+failure (`-q`, `-x`, `-v`, `--tb=...`): the runner sets its own. Until 2026-11-26 the module form was refused as "no runner" in any form (only the
+bare runner name was known), so an older hand-committed file may still be listed in the baseline as not measurable.
 
 File a task the same turn you find the problem, whether or not you fix it yourself; chat is lost, the file is not.
 
