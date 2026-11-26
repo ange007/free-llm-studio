@@ -212,7 +212,7 @@ What `rig-update litellm` does that the manual steps below never did:
   given `--post-install <script>` (put the fixes back after the install, before the restart; rc != 0 rolls
   back) or `--drop-local-patches`. A fix script should find each fix by exact anchors, refuse (rc 2) on
   anything it does not recognise, and be a no-op where the fix is already there. This repository ships one
-  for the two patches its own gateway carries, `devtools-stacks/litellm/litellm-local-fixes`
+  for the two patches its own gateway carries, `core/litellm/litellm-local-fixes`
   (installed on the hypervisor as `/usr/local/lib/rig-update/litellm-local-fixes` by `rig/.rig-update.py`;
   `litellm-local-fixes --check` inside the gateway says what it would do). A new rig with a stock LiteLLM
   has no patches and needs neither flag. Details:

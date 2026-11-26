@@ -248,7 +248,7 @@ rebuilt container.
    `--merge`, as `model-refresh` already does on its timer, and `model-bootstrap` never puts a
    whisper/orpheus/tts/prompt-guard/embedding model in a chat lane. The same price filter is still
    reached from the panel through `provider-apply`; that is filed as
-   `docs/TASKS/proposed/rig-model-2026-09-22-discovery-calls-groqs-free-models-paid-and-provider-apply-writes-that.md`.
+   `docs/TASKS/done/rig-model-2026-09-22-discovery-calls-groqs-free-models-paid-and-provider-apply-writes-that.md`.
 6. **`replied an empty text`** on both protocols. At `max_tokens: 20` the gpt-oss heads spend every
    token reasoning, and `strip_thinking` removes it. *Fix:* the check asks for 200 tokens and quotes the
    reply.
@@ -262,7 +262,7 @@ Not proven by this run: a `--no-db` install (not re-run after these fixes), the 
 Ubuntu, and any provider other than Groq end to end. The live gateway also wires a third callback,
 `cooldown_bound`, which reached this repository (`1b6efc9` (archive: «fix: a provider's cooldown is bounded, seen, and its quota withdrawn…»)) while this run was going on. Neither
 `install.sh` nor `model-bootstrap` installs or wires it yet, so a fresh gateway runs without it (filed as
-`docs/TASKS/proposed/rig-model-2026-09-22-a-fresh-gateway-gets-two-of-the-three-callbacks.md`).
+`docs/TASKS/rejected/rig-model-2026-09-22-a-fresh-gateway-gets-two-of-the-three-callbacks.md`).
 
 ## Upgrading, and running it twice
 

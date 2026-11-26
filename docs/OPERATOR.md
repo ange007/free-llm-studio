@@ -561,8 +561,8 @@ Where things are:
 - Rule: every reader that asks "which published rating does this id answer to" - `model-catalog` (listed baskets through `enrich`, baskets carried over from the last
   catalogue through `rating_match.rerate`), `provider-discover`, `measured_rating.qualifies`, `quality-index-build` - goes through `rating_match.Matcher`; the planner's
   `near_index_key` is only the second look at a row the catalogue left unrated. The words a rule uses are the registry's `model_words` (`weights_tail`, `inline_noise`,
-  `mode_tail`, `rating_variant`...), `rating_match` keeps a copy and the core's `tests/identity-corpus.py` holds the two equal: a new spelling is one more word there, one
-  case in `tests/rating-match.py` for it and one for the pair it must not merge with. No model or provider name is in the code.
+  `mode_tail`, `rating_variant`...), `rating_match` keeps a copy and the core's `core/tests/identity-corpus.py` holds the two equal: a new spelling is one more word there, one
+  case in `core/tests/rating-match.py` for it and one for the pair it must not merge with. No model or provider name is in the code.
 - Never merged: a size (`x-8b`, `x-70b`), a version (`x-2.5` is not `x-25`; `3.5` and `3-5` are one version), a variant word (`flash`, `flash-lite`), an unsized id beside two
   sized keys. A mode no source rates by itself (`x-thinking`, `x-reasoning`, cut one at a time from the right, the nearest rated name first; `fast` is no mode, it often names a smaller model) and a moving alias with no version (`x-flash-latest`, read as the newest release of the line)
   are FAMILY matches, 0.85 of the figure (an unsized alias never takes a sized key), and only for a catalogue id: a rating source's own names are joined with `tiers=False`, so LMArena's `grok-4-fast` stays its own row.
@@ -708,7 +708,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   hashes the file, it does not ask `git diff`; rig-ship also names its helper module `rig/rigship_journal.py`, which the guard
   hashes the same way: `rig/guard-committed <tool> [--from-synced-tree] [<helper file>...]`; rig-ship then executes the helper's bytes from
   `git cat-file HEAD:` - the bytes the guard compared - not from the disk again, and its shebang is `python3 -I` while `python3 rig/rig-ship`
-  re-executes itself isolated before importing anything, so a planted `rig/json.py` is never imported), or (2) the checkout is MEGA-synced: anything under `~/Domains` (or under
+  re-executes itself isolated before importing anything, so a planted `json.py` next to the script is never imported), or (2) the checkout is MEGA-synced: anything under `~/Domains` (or under
   `$RIG_SYNCED_ROOT`, or with a `/Domains/` path component) except a linked worktree under `.claude/worktrees` (MEGA-ignored,
   `.megaignore`), so the main checkout `~/Domains/free-llm-studio` is refused.
 - Why: the main checkout is synced with CT 109's `/mnt/mega/free-llm-studio`, where agents work, and the devtools container mounts
@@ -966,7 +966,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   client `pre-push` hook (yorkie owns those in kontrl and vicus). Never push a project to GitHub by hand.
 - History and the shadow (step 3): `rig-taskstore replay <project>` builds the store from `git rev-list --first-parent --reverse <base> -- docs/TASKS
   docs/plans` (`rigcore.common.taskreplay`): one store commit per base commit that changed a store path, the original author, committer, dates and
-  subject plus a `base <sha12>` line, `index.json` left out, a room plan `docs/plans/PLAN-<task>*.md` stored as `docs/TASKS/plans/`. `--incremental`
+  subject plus a `base <sha12>` line, `index.json` left out, a room plan `docs/plans/PLAN-<task>*.md` stored under the store's own `plans/` directory. `--incremental`
   continues after the last `base` line, `--force` replaces. `rig-taskstore shadow <project>` is the dry run: it builds the store in a scratch repository
   that borrows the project's objects and compares every store commit with the base commit read another way; it writes nothing in the project.
   Measured 2026-10-23 on a copy of components/vue-edit-form-inputs (main, 110 first-parent commits): 40 store commits, 0 mismatches, and
@@ -989,7 +989,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: the split is done (2026-09-15) and, since design step 2 (2026-10-19), the core is a dependency of this rig, not a second
   copy: `core/` is a read-only copy of `free-llm` pinned to one commit (`core.pin`), and the old gateway copies under
   `devtools-stacks/` are deleted. Compare against the core's `origin/main`, not working files. The old drift test
-  (`tests/test_core_parity.py` and its allow-list) is gone with the copies it compared. Do not touch `/mnt/mega/free-llm-core` on the
+  (the core parity test and its allow-list) is gone with the copies it compared. Do not touch `/mnt/mega/free-llm-core` on the
   server (a partial mirror; deleting it would spread through MEGA to the owner's machine). Unverified: that server path (from memory,
   2026-09-28).
 - Changing a gateway file (the rule, 2026-10-19): **fix it in `free-llm` first, then re-pin.** A file listed in `rig/core-bound.txt`
@@ -1253,7 +1253,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   journal. Disable the timer (`ssh root@192.168.1.152 "systemctl disable --now rig-carry-tools.timer"`; undo `enable --now`) only after
   every record has a carrier of its own. Until the shrunk script is shipped, the old carrier still runs on serv1 and would write every
   live tool into the mirror's `devtools-stacks/litellm/` again as untracked files: ship it before, or with, the commit that deletes the copies.
-  Task: `docs/TASKS/proposed/rig-host-2026-10-18-retiring-rig-carry-tools-would-freeze-the-live-records-the-mirror-serves.md`.
+  Task: `docs/TASKS/done/rig-host-2026-10-18-retiring-rig-carry-tools-would-freeze-the-live-records-the-mirror-serves.md`.
 - Rollback: before the ship, drop the branch (`rig/core-pin` only commits). After the ship the hosts differ only by
   `/etc/litellm/CORE_PIN`: `git revert <switch sha>`, `rig/rig-ship <revert sha>` (every deleted `core/` file has its twin at
   the old path, so the deletions are skips, not refusals), then remove the stale record by hand
@@ -1281,7 +1281,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `rig-carry-tools` (see its section above); the ratchets (`rig/core-bound.txt`, `core-greps-ratchet.json`, `persisted-writes-ratchet.json`,
   the strict owner list of `test_flow_builders_ratchet`; the scans of `test_single_writer`, `test_one_door_for_json_stores`, `test_policy_writers_take_turns`,
   `test_no_private_addresses_in_working_code` and the other guards read `core/` as well as `devtools-stacks/`). Removed with the copies:
-  `tests/test_core_parity.py` and its allow-list, `rig/make-core.sh`, `rig/core-manifest.py`, `rig/split-inventory.py`.
+  the core parity test and its allow-list, `make-core.sh`, `core-manifest.py` and `split-inventory.py` (the inventory of the split is kept in `docs/core/split-inventory.md`).
 - Kept in both places, on purpose: `filestore.py` (`devtools-stacks/rig-core/rigcore/common/filestore.py`, imported as
   `rigcore.common.filestore` all over the rigcore package) and `pkginstall.py` (`devtools-stacks/rig-core/pkginstall.py`, imported by the
   rigcore installer beside itself). The rigcore release is laid from a git archive of `devtools-stacks/rig-core`, which has no `core/`.
@@ -1317,12 +1317,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the endpoint, the route and the deployment the `model_id` answers at - never the log's provider column, which on a failed call is the LAST link's
   (12% of a week's failed routes had another `api_base` than their `model_id`; a request that exhausted its lane has no deployment at all). A request that
   exhausted a lane is `Who.lane`: its own row by error class, never a provider. Every reader (`model-reliability`, `model-usage-json`, `model-health`,
-  `llm-stats`, `provider-state`, `identity-shadow`, and any new one) asks it; the core's `tests/spend-row-identity.py` fails when another file names the
+  `llm-stats`, `provider-state`, `identity-shadow`, and any new one) asks it; the core's `core/tests/spend-row-identity.py` fails when another file names the
   column. A rig-side reader of the spend log does the same through `identity`, and never decides a provider from a raw field.
 - "Is this row free" is ONE answer (standing rule, 2026-11-10): core `identity.price_class` (a deployment: the planner's stamp `model_info.price_class`),
   read through `provider_map.row_price_class` / `entry_price_class` or `modelplan.quota.row_class`; the lanes' free/paid key and a spent window's scope
   read `identity.costs_nothing` (free, or an included row its subscription rates at nothing: Copilot's 0x models are `included`, owner 2026-11-10).
-  No tool tests a `:free` suffix, a vendor marker or a zero cost by itself; the core's `tests/spend-row-identity.py` fails on a new reader of a row's
+  No tool tests a `:free` suffix, a vendor marker or a zero cost by itself; the core's `core/tests/spend-row-identity.py` fails on a new reader of a row's
   free flag and on a deleted free rule coming back.
 - A store or a live chain files a deployment under ONE key (standing rule, 2026-11-10): `identity.store_key` (`<store name>|<deployment key>`, the
   account the address proves), never a route string two providers share; an address no entry proves keeps the route, never a guess. A reader takes the
@@ -1573,7 +1573,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   name (`journalctl -u model-policy | grep 'guard:'`); `model-policy --only guard` runs one stage now. A new policy writer on a clock is a row of
   `STAGES` in the core, never a timer. Ship the core change with `rig/rig-ship`, then `rig/policy-loop-cutover` (the host step rig-ship does
   not do: enable the loop's timer, retire the old ones); the way back is `rig/policy-loop-cutover --rollback`. Tests: core
-  `tests/policy-loop.py`, `tests/test_one_policy_loop_2026_11_10.py`.
+  `core/tests/policy-loop.py`, `tests/test_one_policy_loop_2026_11_10.py`.
 
 ### LiteLLM and the canvas move only to their pin; the updater is the one migrator (design 2026-10-26 third-party updates, t1-t3)
 - Rule: `rig-update litellm` and `rig-update canvas` with no version install the pin, the `[third_party]` tables of the release manifests
@@ -2842,7 +2842,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   and the task page (`review-panel/taskctl.js`, `rigcore.panel.{projectnew,rungates,taskedit}`). Every write needs the panel token and is one line
   in `actions.log` (`new-project`, `run now choice`, `task-edit`, `task hold`...) that names the outcome and never the text of a file.
 - New project: `POST /api/dash/new-project` `preview` (writes nothing: the path, the files, the git steps and what is NOT done here) then `create` with
-  the preview's `confirm` digest. It makes `<PROJECTS_ROOT>/<name>` with README.md, .gitignore, `docs/TASKS/.gitkeep`, `git init -b main` and one commit by
+  the preview's `confirm` digest. It makes `<PROJECTS_ROOT>/<name>` with README.md, .gitignore, a `.gitkeep` under its `docs/TASKS/`, `git init -b main` and one commit by
   `owner`; nothing outside the root, nothing cloned or pushed, an existing name (any case, or the last segment of a known project) refused. The name rule
   and the promise of the minimal folder are `rigcore.common.newproject`, shared with the Telegram "new project" button; that door still asks an agent room
   to make the folder (the bridge cannot write `/workspace` and an agent may not `git init` there), so only the panel door commits. Not done: the guard hooks
@@ -3393,7 +3393,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   SAME definition, so removing something from a manifest needs no `rig-backup accept`. Such a shrink is named once in a notice; the older
   definition's snapshots are retired after two nights. `accept` stays for a shrink no manifest explains.
 - "N secret file(s) readable by any local user: <component>: <path> <mode>" names the manifest that declares the file; the remedy is `chmod 600`.
-  `/etc/litellm/opencode-session` (and any `<registry id>-session`) is NOT a leftover: `core/litellm/provider_map.fixed_session` reads it for a caller
+  `/etc/litellm/opencode-session` (and any `<registry id>-session`) is NOT a leftover: `fixed_session` in `core/litellm/provider_map.py` reads it for a caller
   with no key of its own and the planner writes its value into the deployments; deleting it would turn that header into the shared fallback `rig`.
 
 ---
@@ -3555,7 +3555,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: a task in `rig` that never moves is a bug in this classification, not a wait: read its `/api/dash/tasks` row (`stop`, `owner_hold`, `cause`) and its
   newest room's `status` and `updated`. A project the dispatcher holds for `project_off` (nobody listed it in Settings, or its level is `off`) is `stopped` with
   that reason too (2026-10-22): `common.projectmode.why_no_room` is the one answer the dispatcher, the panel and the state model read. A fixture project of a
-  tier-2 test is listed by name (`tests/tier2/conftest.list_project`).
+  tier-2 test is listed by name (`list_project` in `tests/tier2/conftest.py`).
 
 ### One table of key shapes, one masking function (2026-10-22, audit F5)
 - Rule: what is secret-shaped is `rigcore.common.secretmask.SHAPES` and nothing else (stdlib only; a provider prefix plus the body length it issues, so a task id
@@ -3629,7 +3629,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: the goal directory had nine names (one per script that grew its own, the default of one of them a different directory), the canvas root was spelled 21 times
   in rigcore and its translation to this host's path eight times (`workdir.replace("/workspace", PROJECTS_ROOT, 1)`), and `/mnt/mega/free-llm-studio/devtools-stacks` was
   hard-coded where `KIT_DIR` and `LITELLM_MIRROR` already said the same.
-- Left (filed): `docs/TASKS/proposed/rig-host-2026-10-22-canvas-and-projects-root-literals-kept-by-hosts-without-rigcore.md`.
+- Left (filed): `docs/TASKS/done/rig-host-2026-10-22-canvas-and-projects-root-literals-kept-by-hosts-without-rigcore.md`.
 
 ### The app host's images: toolchain packs, one GC (2026-10-23; packs 2026-10-25)
 - Rule: every image a rig script runs a project's code on is named ONCE, by a toolchain pack: `devtools-stacks/app-host-scripts/toolchains/<name>/pack.toml` (+ its
@@ -3837,7 +3837,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Rule: the round guard (`gate.rounds`, s1 and s2) counts a deleted or emptied test only when the BASE has that file (`worse_reasons` asks the round's own
   diff over the base, `current["deleted_tests"]`/`["emptied_tests"]`), and reads every diff with rename detection (`-M`): a test the branch itself added and
   later removed, and a `git mv` of a spec, are not deletions. Why: room 38d600cf (vbb-tests-schema-roundtrip-fixtures) was reset twice to round 1 for removing
-  the stray `tests/fixtures/roundtrip.spec.ts` it had added and its reviewer asked it to remove.
+  the stray `roundtrip.spec.ts` fixture it had added and its reviewer asked it to remove.
 - Rule: "з нуля" (`dispatch_task(from_scratch=True)`) means the base: the reset branch is continued as it is, never a `refs/rig/best` checkpoint of the
   abandoned head (`redispatch_base` is not asked). It lifts what the owner's "clear" lifts (one `cleared_on`, `dispatching.clear_task`, the same write as
   "start anyway") and the room is the owner's own start (`owner_started`), which the parked-rooms sweep leaves running. Why: f9ace640 (pie-js-30-s4) started
@@ -3922,7 +3922,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `best..head` diff (what a base merge brought in is not the room's). `rounds.never_scope`: `docs/TASKS/`, `docs/plans/` and hygiene's generated/junk set
   (`path_is_generated`, `HYGIENE_JUNK_DEFAULT`: `node_modules`, `dist`, `examples/*.js`, `.freellm/obs/`, test-runner artefacts) are never scope - hygiene owns
   them. Failing and deleted test reasons are unchanged. Off: the two-dot diff and the room's own task/plan file (`own_doc`) only. Why: 105 of 192 resets were for
-  such files; 1270df07 was reset 10 times for the rig's own refresh merge, 1d29941e for `docs/TASKS/room-notes-s3.md`.
+  such files; 1270df07 was reset 10 times for the rig's own refresh merge, 1d29941e for a `room-notes-s3.md` notes file.
 - The operator's hand split goes through the splitter's own door: `rig/operator-split` on CT 109 (`python3 - <project> <task> <plan.json>
   [--write] [--branch <b>]`, the script on stdin, the plan a file on CT 109 in `split.SCHEMA`'s shape plus an optional `note`) runs
   `split.run_split` with the plan instead of the lead lane: `validate_plan` judges it, `render_stage` writes the stages with the burned rooms'
@@ -3997,7 +3997,7 @@ Switched (kept for the record):
 | `tasks.queue_check` | 2026-11-03 | `on` (settings history: operator, shadow to on, 17:42Z; the register was not updated then) | 2026-11-04..11-10 the dispatcher journal holds 36,364 `not ready for the queue` hold lines, none for a task that was ready: the findings are real kinds (`files_missing`: improvement tasks that list their parent's task file, which the tree does not have; `check_not_collected`; `no_runner`; a check on a spec that already passes on the base). `task_check` of efi-validation-required-multilang-empty-improvements still says files_missing; efi-validation-comma-joined-rules-s1 held `no_runner` on 11-05..11-08 and is ready on 2026-11-10 (the runner arrived, the hold lifted by itself). Not every one of the 36k was read by hand |
 | `outcome_rank` | 2026-11-10 | `apply` (policy, `gateway_store.update_policy` on 104, then `model-plan --verify` and `--apply --write`; a copy of the old file stays at /root/providers.yaml.bak-outcome-rank-20261110 on 104) | `model-plan --check` of 2026-11-10: the only `[outcome shadow]` line is plan lane, 1 route in the band with a better class and a lower rating (Qwen3.8-27B): the rating stands, so apply moves nothing there. Outcomes support the class: Qwen3.8-27B code 67 of 83 merged (clearly better), strong 28 of 39 (clearly better), first rounds 150 ok of 177; stepfun-ai/step-5-preview strong 11 of 27 (clearly worse than the rest, 60%); north-mini-code first rounds 18 of 38 (clearly worse). Lane heads before and after the switch are identical (agent lane heads and the room lanes); proxy restarted ok. Undo: remove the `outcome_rank:` line (or set `shadow`) in providers.yaml through `update_policy` |
 | `litellm-health-test` | 2026-11-20 | removed (owner review of 2026-11-20): `litellm-health-test.service` and `litellm-health-test-record.timer` disabled and stopped on 104, their unit files, the tool and the test config deleted there, the repo files and the `rig-ship` rows deleted; `model-guard` / `model-health` stay as the liveness check | it failed its criteria before the decision date 2026-11-18 passed: wrong drops 3.9% of the checks (rule: under 1%), health calls 7.2% of Groq's allowance (rule: under 5%). Backups on 104: `/var/backups/litellm-health-test-removal-20261120/` (unit files, the tool, the test config, `var-lib.tgz` of `/var/lib/litellm-health-test`). Gateway on 104 before / after: litellm active / active, port 4001 listening / closed, `/v1/models` 252 / 252, a 1-token `code` call 200 / 200 |
-| `identity-shadow` | 2026-11-20 | no longer a shadow: the identity cutover steps C6, C8c, C7/C10 and C11 are done and the tool stays on 104 (`/usr/local/bin/identity-shadow`, no timer) as a manual before / after run for any identity change | C6, C8c, C7/C10 and C11 DONE. C11: core 02e60b8, installed 98b1b847; the run of 2026-11-10 before and after is equal in every section, only the spend window and the registry hash moved. Remaining: R4/R5 (the panel's modelident, settled_free, cost_of). They need a core stamp of `identity.model_key` / `price_class` on the catalogue rows first (the panel host has no identity module). Run it before and after: `docs/TASKS/proposed/free-llm-2026-10-27-finish-the-identity-cutover-c6-to-c8c.md` |
+| `identity-shadow` | 2026-11-20 | no longer a shadow: the identity cutover steps C6, C8c, C7/C10 and C11 are done and the tool stays on 104 (`/usr/local/bin/identity-shadow`, no timer) as a manual before / after run for any identity change | C6, C8c, C7/C10 and C11 DONE. C11: core 02e60b8, installed 98b1b847; the run of 2026-11-10 before and after is equal in every section, only the spend window and the registry hash moved. Remaining: R4/R5 (the panel's modelident, settled_free, cost_of). They need a core stamp of `identity.model_key` / `price_class` on the catalogue rows first (the panel host has no identity module). Run it before and after: `docs/TASKS/done/free-llm-2026-10-27-finish-the-identity-cutover-c6-to-c8c.md` |
 | `room_start` Thompson (the policy block `room_start`, `thompson: shadow`, which is also its default) | 2026-11-20 | removed: the policy block `room_start: {mode: equal}` (written through `gateway_store.update_policy` on 104; a copy of the old file is `/root/providers.yaml.bak-room-start-20261120`). `thompson: off` is not a value (a word the policy reader does not know reads `shadow`); `mode: equal` is how rooms start as the owner chose on 2026-11-03, and `outcome` / `thompson` record a shadow pick only in their own mode. The core code (S6, `room_start.py`) stays, with `thompson` a valid mode; undo = delete the block | owner, 2026-11-20: no gain, 88% of its shadow picks were the pick `equal` made anyway. The gateway's own reader (`pool_limits.policy()`) says mode `equal`, picks by `equal`, on 104 right after the write; the last spend rows with a `rig_room_start` stamp before it (14:28 UTC and older) all say `thompson` and carry `shadow_model` |
 | `STALE_SWEEP_DRY_RUN` (and `PAUSE_SWEEP_DRY_RUN`) | before 2026-10-26 | live: `0` in `rig.conf`, then removed on 2026-10-26 with the sweeps live by default; the registry rows `rooms.stale_sweep_live` / `rooms.pause_sweep_live` turn each back to "only list" | no row existed; `tests/test_ended_rooms_are_deleted_2026_10_26.py` holds that the knob is gone from the script and `rig.conf`. Listed here so a reader of the 2026-10-22 research table (H13) finds where it went |
 

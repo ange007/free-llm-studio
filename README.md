@@ -63,11 +63,12 @@ down once.
 | [log.md](log.md) | Dated findings and decisions, including dead ends worth not retrying |
 | [agent-rules.md](agent-rules.md) | Skills, sub-agents, the system prompt — this is what restores behaviour |
 | [setup.md](setup.md) | 3700-line reference: install traps, mounts, units. Read by need, not front to back |
-| [keys.md](keys.md) | API keys. Mode 600, never published anywhere |
 | [devtools-stacks/](devtools-stacks/) | The mirror itself — what a restore copies from |
 | [plans/](plans/) | Intentions not yet built |
 | [rig/](rig/) | The rig's own tools: dispatching tasks to agents, mirror sync |
 | [attic/](attic/) | Backups of edits and one-off scripts — history, not reading material |
+
+API keys are not in the repository: each operator keeps their own in a git-ignored  at the root of their checkout (mode 600) and never publishes it.
 
 ## Branches
 
