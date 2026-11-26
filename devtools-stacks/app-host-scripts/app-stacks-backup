@@ -18,7 +18,7 @@ KIT="$(python3 "$RIGCONF" app-root)/$(python3 "$RIGCONF" get KIT_DIR free-llm-st
 DEST=$KIT/devtools-stacks
 STACKS="$(python3 "$RIGCONF" get APP_STACKS_BACKUP "")"
 if [ -z "$STACKS" ]; then
-  STACKS="$(for d in "$SRC"/*/; do d=${d%/}; ls "$d"/docker-compose.y*ml "$d"/compose.y*ml >/dev/null 2>&1 && basename "$d"; done | tr '\n' ' ')"
+  STACKS="$(for d in "$SRC"/*/; do d=${d%/}; for c in "$d"/docker-compose.y*ml "$d"/compose.y*ml; do [ -f "$c" ] && { basename "$d"; break; }; done; done | tr '\n' ' ')"
 fi
 
 [ -d "$DEST" ] || { echo "the shared folder is not available: $DEST"; exit 1; }

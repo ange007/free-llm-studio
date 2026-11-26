@@ -13,7 +13,7 @@ set -eu
 # to make a new, empty directory in the projects root.
 RIGCONF=/usr/local/lib/rigconf.py
 KIT="$(python3 "$RIGCONF" app-root)/$(python3 "$RIGCONF" get KIT_DIR free-llm-studio)"
-[ -d "$KIT" ] || { echo "sk-backup-copies: the kit's checkout is not there: $KIT" >&2; exit 1; }
+[ -d "$KIT/devtools-stacks" ] || { echo "sk-backup-copies: the kit's checkout is not there: $KIT" >&2; exit 1; }
 DEST=$KIT/devtools-stacks/app-host-scripts
 mkdir -p "$DEST"
 for f in /usr/local/bin/sk-run /usr/local/lib/sk-traefik-route.py \

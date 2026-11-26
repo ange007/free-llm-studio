@@ -57,6 +57,7 @@ EXCLUDE=(
     --anchored
     "--exclude=rig/notes"
     "--exclude=docs/TASKS"
+    "--exclude=core/docs/TASKS"
     "--exclude=docs/research"
     "--exclude=devtools-stacks/app-stacks"
     "--exclude=devtools-stacks/studio-bridge/data"
