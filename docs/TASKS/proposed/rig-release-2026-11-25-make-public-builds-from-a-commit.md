@@ -6,12 +6,13 @@ severity: moderate
 depends_on: []
 evidence:
 - "rig/make-public.sh copies the working tree with `rsync -a \"${EXCLUDE[@]}\" \"$SRC\"/ \"$OUT\"/`, so git-ignored files that exist locally travel too."
-- "2026-11-25, `rig/make-public.sh --out <tmp>` then `python3 rig/publish-audit.py --side core <tmp>/out`: 9829 findings; the same audit over `git archive origin/future` (fdb40d0e) unpacked: 6472. The difference is ignored local directories such as `.scratch/` (a whole copied worktree) and `.playwright-mcp/` (page snapshots with e-mail addresses)."
+- "2026-11-25, `rig/make-public.sh --out <tmp>` then `python3 rig/publish-audit.py --side core <tmp>/out`: 9829 findings; the same audit over `git archive origin/future` (fdb40d0e) unpacked: 6472. The difference is git-ignored local directories (a whole copied worktree and browser page snapshots with e-mail addresses) that rsync copies and git archive would not."
 - "The same 2026-11-25 audit over `git archive origin/future`: 2031 of the 6472 findings are in docs/TASKS/ (room ids, host names, measured stories); make-public.sh's EXCLUDE list does not name docs/TASKS."
 - "The first commit make-public makes is in a fresh repository whose author is whatever the local git config says; the public history should carry one public author (a noreply address)."
 acceptance: "A new test tests/test_make_public_from_commit_2026_11_25.py builds a throwaway git repository, adds an ignored file and a docs/TASKS file, runs `rig/make-public.sh --ref HEAD --out <tmp>` and asserts the ignored file and docs/TASKS are absent from the output while a tracked file is present; it fails before the change and passes after, and tests/test_publish_audit*.py stay green."
 files: "rig/make-public.sh, tests/test_make_public_from_commit_2026_11_25.py"
-check: "python3 -m pytest -q tests/test_make_public_from_commit_2026_11_25.py"
+check: "python3 -m pytest tests/test_make_public_from_commit_2026_11_25.py"
+new_files: tests/test_make_public_from_commit_2026_11_25.py
 generated_by: agent
 proposed_on: 2026-11-25
 priority: P1

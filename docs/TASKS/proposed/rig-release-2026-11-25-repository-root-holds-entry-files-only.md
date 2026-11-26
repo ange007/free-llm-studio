@@ -11,7 +11,8 @@ evidence:
 - "Root names pinned by code stay: release.toml (read by rig-release), AGENTS.md, CLAUDE.md, agent-rules.md, setup.sh, bootstrap.sh, install.sh, install.ps1, core.pin, README.md, README.uk.md, LICENSE, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, CHANGELOG.md. log.md and model-audit.md are already excluded from the public tree by rig/make-public.sh."
 acceptance: "A new test tests/test_repo_root_files_2026_11_25.py lists the tracked files at the repository root with `git ls-files` and asserts they are exactly an allow-list of entry files (the pinned names in the evidence plus the SETUP-*.md guides if they stay); it fails before the moves and passes after, and every reference to a moved file (grep over rig/, tests/, devtools-stacks/, docs/ and the READMEs) points at its new path."
 files: "oh-provision, setup.md, models.md, models-paid.md, providers.md, LOCAL-MODEL.md, shared-map.md, README-core.md, README-public.draft.md, PRESENTATION.md, tests/test_repo_root_files_2026_11_25.py"
-check: "python3 -m pytest -q tests/test_repo_root_files_2026_11_25.py"
+check: "python3 -m pytest tests/test_repo_root_files_2026_11_25.py"
+new_files: tests/test_repo_root_files_2026_11_25.py
 generated_by: agent
 proposed_on: 2026-11-25
 priority: P2

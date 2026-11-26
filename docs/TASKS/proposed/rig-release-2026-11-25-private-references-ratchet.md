@@ -6,11 +6,12 @@ severity: moderate
 depends_on: []
 evidence:
 - "2026-11-25, `python3 rig/publish-audit.py --side core` over `git archive origin/future` (fdb40d0e): 6472 findings block publication; by top directory tests 1592, rig 1178, devtools-stacks 636, docs outside TASKS 778, the root 137."
-- "The kinds: room uuids, container ids (`CT 109` and similar), LAN addresses (192.168.*), hypervisor paths (/srv/git, /mnt/mega), `pct` calls, mDNS names, operator e-mails."
+- "The kinds (rig/publish-audit.py's pattern table): room uuids, container ids, LAN addresses, hypervisor paths, `pct` calls, mDNS names, operator e-mails."
 - "tests/test_no_private_addresses_in_working_code.py scans only devtools-stacks, the gateway and core systemd, only for non-comment LAN address literals, and skips .json, .md, .yaml and rig.conf and the rig/, docs/ and tests/ directories, so nothing stops new references arriving there."
 acceptance: "A new test tests/test_private_refs_ratchet_2026_11_25.py runs rig/publish-audit.py's private-reference patterns over the tracked files of rig/, devtools-stacks/ and tests/ and compares per-file counts with a committed baseline tests/private-refs-ratchet-2026-11-25.json, failing when any count rises or a clean file starts to match; it passes on the current tree with the baseline written, and fails on a fixture file that adds one LAN address."
 files: "tests/test_private_refs_ratchet_2026_11_25.py, tests/private-refs-ratchet-2026-11-25.json"
-check: "python3 -m pytest -q tests/test_private_refs_ratchet_2026_11_25.py"
+check: "python3 -m pytest tests/test_private_refs_ratchet_2026_11_25.py"
+new_files: tests/test_private_refs_ratchet_2026_11_25.py, tests/private-refs-ratchet-2026-11-25.json
 generated_by: agent
 proposed_on: 2026-11-25
 priority: P1
