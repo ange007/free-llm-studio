@@ -7,9 +7,9 @@ Hours are agent-hours including tests, review and install.
 | priority | tasks | hours |
 |---|---|---|
 | P0 | 15 | 118.5 |
-| P1 | 51 | 233 |
-| P2 | 121 | 402 |
-| total | 229 | 860.5 |
+| P1 | 50 | 232 |
+| P2 | 120 | 400 |
+| total | 227 | 857.5 |
 
 ## P0 - correctness / stability: work that can lose data, rooms or the hypervisor
 
@@ -35,7 +35,7 @@ Total: 15 tasks, 118.5 h.
 
 ## P1 - speed and quality: the next things worth an agent-day
 
-Total: 51 tasks, 233 h.
+Total: 50 tasks, 232 h.
 
 | task | area | estimate_h | why |
 |---|---|---|---|
@@ -49,6 +49,7 @@ Total: 51 tasks, 233 h.
 | [rig-canvas-2026-10-06-tools-on-demand-a-room-asks-for-a-tool-set-and-rare-tools-sit-behind-one-proxy](rig-canvas-2026-10-06-tools-on-demand-a-room-asks-for-a-tool-set-and-rare-tools-sit-behind-one-proxy.md) | canvas | 10 | built on branch feat/tools-on-demand 2026-10-19, not installed: need_tools_v1 + find_tool/call_tool exist and are tested; first-call tokens and live failure rates unproven until the first rooms after the install (2026-10-19) |
 | [rig-canvas-2026-10-07-one-short-window-lane-blinds-every-room](rig-canvas-2026-10-07-one-short-window-lane-blinds-every-room.md) | canvas | 3 | canvas_min_window in planner done (modelplan/settings.py:226, lane_rules.py:150, test_code_lane_rules); missing: health check for search 500, dispatcher still deletes a room when the canvas will not answer (review-server:6732), live re-plan (2026-10-18) |
 | [rig-core-2026-10-13-one-goal-watch-pass-takes-thirty-minutes](rig-core-2026-10-13-one-goal-watch-pass-takes-thirty-minutes.md) | core | 1 | Per-room goal-watch jobs shipped (5c77980f (archive: «goal-watch: each room's ending is its own job, the pass only starts…»), e4a99e65 (archive: «goal-watch: slots refill, one lock per room, reviewer slot reserved…»), cfaffcd7 (archive: «goal-watch: wake-ups mark a room due instead of starting a process…»); test_goal_watch_serves_each_room_as_its_own_job); pass p95 56 s measured 2026-10-17 (45ca4ee7 (archive: «goal-watch: the overlap check reads a project's branches in one…»)); 24 h p95 and install quiesce under 2 min not recorded (2026-10-18) |
+| [rig-core-2026-11-26-the-rig-measures-checks-of-its-own-repo](proposed/rig-core-2026-11-26-the-rig-measures-checks-of-its-own-repo.md) | core | 6 |  |
 | [rig-dispatch-2026-10-13-a-stage-0-check-tests-something-the-task-is-not-about](rig-dispatch-2026-10-13-a-stage-0-check-tests-something-the-task-is-not-about.md) | dispatch | 0.5 | Code and unit test shipped (f620c9e0 (archive: «stage 0: a measurement acceptance is checked by its own command…»), 09912c26 (archive: «split: each stage gets its own check, only the last carries the…»), f65449ee (archive: «tests: a measurement stage 0 is check_expect: measures»); test_stage0_measurement: command check not a test file, closed when it holds); the live next-measurement-task proof is not recorded (2026-10-18) |
 | [rig-dispatch-2026-11-16-required-plan-failure-defers-the-room](rig-dispatch-2026-11-16-required-plan-failure-defers-the-room.md) | dispatch | 3 |  |
 | [free-llm-2026-11-08-ide-clients-call-a-provider-model-by-name-past-the-lanes](proposed/free-llm-2026-11-08-ide-clients-call-a-provider-model-by-name-past-the-lanes.md) | free | 8 |  |
@@ -82,8 +83,6 @@ Total: 51 tasks, 233 h.
 | [rig-model-2026-10-13-a-slow-head-and-its-timeout-retry-eat-the-whole-chain](rig-model-2026-10-13-a-slow-head-and-its-timeout-retry-eat-the-whole-chain.md) | model | 2.5 | Head-bound half-budget rule (cb1463b8 (archive: «gateway: a head group may spend at most half the chain budget…»)) and per-link start in spend metadata (670c73f2 (archive: «gateway: record each link's own start in the spend log and read link…»)) are in with tests; TimeoutErrorRetries 0; chain-skip not built, live strong-death check not shown (2026-10-18) |
 | [rig-panel-2026-09-23-a-panel-room-can-start-without-its-branch-tag-and-then-never-reaches-its-ending](rig-panel-2026-09-23-a-panel-room-can-start-without-its-branch-tag-and-then-never-reaches-its-ending.md) | panel | 1 | Dispatch half fixed by 89f34268 (archive: «fix: a panel room the canvas stored no guard for does not run») (worktree_branch_why + safe.directory, review-server:6207,6658). goal-watch.py:327 adopt_panel_rooms still skips a panel room with no branch tag, no git fallback, no test (2026-10-18) |
 | [rig-panel-2026-10-07-a-room-shows-which-model-answered-each-step](rig-panel-2026-10-07-a-room-shows-which-model-answered-each-step.md) | panel | 4 | Room tag partly done: gateway.spend_metadata (rigcore/gateway.py:14, 4a43fca8 (archive: «rooms: one builder, one lane owner, one key and one spend header for…»)) carries room/parent. Missing: step number in metadata, per-room model timeline reader in panel/review-server, deleted-room history, no test (2026-10-18) |
-| [rig-release-2026-11-25-make-public-builds-from-a-commit](proposed/rig-release-2026-11-25-make-public-builds-from-a-commit.md) | release | 3 |  |
-| [rig-release-2026-11-25-private-references-ratchet](proposed/rig-release-2026-11-25-private-references-ratchet.md) | release | 4 |  |
 | [rig-review-2026-10-13-author-model-label-is-wrong-in-20-of-27-rounds](rig-review-2026-10-13-author-model-label-is-wrong-in-20-of-27-rounds.md) | review | 5 | 2026-10-19: acceptance 1 met live on installed (merge 3531e6ee (archive: «Merge branch 'fix/author-label-and-verdict-rating' into ship/alv»)): 11 goal records on CT 109 carry round rows with author_shares, 10 of them with two or more models (for example fde3d222: nemotron-3-super 0.912, step-5-preview 0.088), author_source spend, lane or unknown. Open: acceptance 2 (no duplicate rounds): inherited records still copy review_rounds_history (handover.CARRY_KEYS), and the first-round store and route-verdicts dedupe by task and time |
 | [rig-review-2026-11-16-strict-review-verifies-the-served-model](rig-review-2026-11-16-strict-review-verifies-the-served-model.md) | review | 4 |  |
 | [rig-room-2026-10-13-a-room-system-prompt-without-the-sections-no-room-uses](rig-room-2026-10-13-a-room-system-prompt-without-the-sections-no-room-uses.md) | room | 4 | 2026-10-19: merged to installed (7b42b345 (archive: «Merge branch 'feat/prompt-prefix-cut' into ship/ppc»), feat/prompt-prefix-cut): switch rooms.lean_prompt_profiles (default worker-app), shared template prompts/room-system-prompt.j2; the template and workspace-rules-more.md are on CT 109 in /root/.openhands-canvas/prompts (dated 2026-10-18 17:12). Open: the 6k-char target is not reached (-5150 chars, -1115 tokens measured on the real SDK) and the first-round ok-rate over 20 rooms against the control (rig/prompt-prefix-ab.py, rig/room-prompt-ab.sh) has not been read - awaiting live proof |
@@ -93,7 +92,7 @@ Total: 51 tasks, 233 h.
 
 ## P2 - architecture and cleanup: do in steady slices (these stay in `proposed/`)
 
-Total: 121 tasks, 402 h.
+Total: 120 tasks, 400 h.
 
 | task | area | estimate_h | why |
 |---|---|---|---|
@@ -154,7 +153,6 @@ Total: 121 tasks, 402 h.
 | [rig-host-2026-10-05-back-up-what-cannot-be-rebuilt-not-the-whole-guest](proposed/rig-host-2026-10-05-back-up-what-cannot-be-rebuilt-not-the-whole-guest.md) | host | 3 | narrowed to acceptance 8-9: restic rebuild drill not repeated; rig-nightly still vzdumps 110,104,109,105 next to rig-weekly; pool at 69.8% (2026-10-13) |
 | [rig-host-2026-10-05-canvas-llm-profiles-waits-minutes-for-an-unreachable-gateway](proposed/rig-host-2026-10-05-canvas-llm-profiles-waits-minutes-for-an-unreachable-gateway.md) | host | 1 | canvas call has 90 s timeout, no skip-existing-profile or short gateway probe seen: unverified (2026-10-13) |
 | [rig-host-2026-10-05-six-audits-become-one-outcome-record-and-one-report](proposed/rig-host-2026-10-05-six-audits-become-one-outcome-record-and-one-report.md) | host | 14 | no `rig-report`; six audit scripts remain (2026-10-13) |
-| [rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository](proposed/rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository.md) | host | 2 |  |
 | [rig-host-2026-10-25-timers-written-by-install-scripts-have-no-repo-file](proposed/rig-host-2026-10-25-timers-written-by-install-scripts-have-no-repo-file.md) | host | 2 |  |
 | [rig-model-2026-09-15-a-fallback-tails-calls-count-is-our-own-health-check-not-real-traffic](proposed/rig-model-2026-09-15-a-fallback-tails-calls-count-is-our-own-health-check-not-real-traffic.md) | model | 1.5 | provider-state `spend_today()` ~222-262 does not exclude/label master-key llm-verify rows (2026-10-13) |
 | [rig-model-2026-09-15-a-route-that-no-longer-exists-should-leave-the-catalogue-not-live-in-the-policy](proposed/rig-model-2026-09-15-a-route-that-no-longer-exists-should-leave-the-catalogue-not-live-in-the-policy.md) | model | 3 | providers.yaml:537-546,654-660 still carry structural denies of retired routes; model-prune handles aliases only (2026-10-13) |
