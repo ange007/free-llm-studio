@@ -17,6 +17,7 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import notify as _notify
@@ -27,7 +28,7 @@ import rigcore.telegram.transport as _transport
 def topic_name(text, limit=110):
     """Telegram allows 128 characters; keep it short and single-line."""
     name = re.sub(r"\s+", " ", (text or "").strip())
-    return (name[:limit] or "розмова")
+    return (name[:limit] or _i18n.t("tg.topics.default_name"))
 
 
 _FORUM = {}                                    # chat -> (is it a forum, when we learned it)
@@ -100,7 +101,7 @@ def rename_topic(chat_id, thread, name):
             _state.forget_key(_state.STATE, "bindings", _text.bkey(chat_id, thread))
             _state.save_state(_state.STATE)
         _records.topic_forget(chat_id, thread)
-        _common.log("topic", thread, "зник — привʼязку прибрано")
+        _common.log("topic", thread, "gone - binding removed")
     return ok
 
 
@@ -131,8 +132,7 @@ def ensure_topic(chat_id, thread, name, complain=True):
         return None
     if not can_manage_topics(chat_id):
         if complain:
-            _notify.say(chat_id, "Щоб я створював топіки сам, зроби мене адміністратором групи"
-                         " з правом Manage Topics. Поки веду розмову тут.")
+            _notify.say(chat_id, _i18n.t("tg.topics.need_manage_topics"))
         return None
     return create_topic(chat_id, name)
 
@@ -206,7 +206,7 @@ def revive_topic(chat_id, thread):
     try:
         conv = _canvas.find_conversation(cid[:8]) or {}
     except Exception as e:                                        # noqa: BLE001
-        _common.log("topic", thread, "заміну не назвав:", str(e)[:100])
+        _common.log("topic", thread, "could not name the replacement:", str(e)[:100])
         conv = {}
     name = entry.get("topic_name") or _text.clean_title(conv) or cid[:8]
     # The dead topic was just dropped from the registry (the oldest alias, if there is one, took over): the
@@ -276,7 +276,7 @@ def prune_dead_topics(chat_id):
                 _state.forget_key(_state.STATE, "bindings", key)
                 _state.save_state(_state.STATE)
             _records.topic_forget(chat_id, thread)
-            _common.log("topic", thread, "зник — привʼязку прибрано")
+            _common.log("topic", thread, "gone - binding removed")
             gone += 1
     return gone
 
@@ -299,49 +299,50 @@ def bound_conversations(chat_id, backend=None):
     return out
 
 
+# (command, catalogue id of its description): the text is read when the menu is set, in the language in effect
 COMMANDS = [
-    ("new", "почати розмову (у форумі — у власному топіку)"),
-    ("active", "привʼязати наявну розмову; без id — список"),
-    ("list", "розмови, які є в інтерфейсі"),
-    ("sync", "підтягнути наявні розмови, кожну у свій топік"),
-    ("reload", "перестворити топік і залити історію повністю"),
-    ("history", "показати останні повідомлення"),
-    ("profile", "модель/профіль розмови; без імені — список"),
-    ("confirm", "підтвердження дій: never | risky | always"),
-    ("yes", "підтвердити дію, на яку агент чекає"),
-    ("no", "відмовити в дії"),
-    ("shot", "скриншот сторінки: /shot http://адреса"),
-    ("subs", "розмови субагентів"),
-    ("stop", "зупинити агента"),
-    ("pause", "пауза"),
-    ("resume", "продовжити"),
-    ("diff", "змінені файли; /diff <шлях> — сам diff"),
-    ("branch", "гілка задачі: без імені — показати, <назва> — приєднатись, master — відпустити"),
-    ("branches", "усі гілки задач і хто їх тримає"),
-    ("cost", "витрати і токени цієї розмови"),
-    ("tools", "набір інструментів топіка: full/backend/frontend/lite"),
-    ("backend", "який бекенд у цьому топіку: app або canvas"),
-    ("project", "проекти цієї розмови: /project <назви через пробіл>"),
-    ("tier", "рівень моделі для цього топіка"),
-    ("plan", "показати PLAN.md або інший файл робочої теки"),
-    ("todo", "список задач агента"),
-    ("status", "модель, профіль, тека, токени, стан пісочниці"),
-    ("models", "рівні моделей: платні зі стелею і безкоштовні"),
-    ("check", "позапланова перевірка ланій і провайдерів"),
-    ("who", "до чого привʼязаний цей чат"),
-    ("orphans", "розмови, яких немає в інтерфейсі"),
-    ("close", "закрити топік"),
-    ("delete", "видалити топік"),
-    ("unbind", "відвʼязати чат від розмови"),
-    ("open", "відкрити парування ще для одного чату"),
-    ("id", "показати chat_id і топік"),
-    ("help", "довідка"),
+    ("new", "tg.topics.cmd_new"),
+    ("active", "tg.topics.cmd_active"),
+    ("list", "tg.topics.cmd_list"),
+    ("sync", "tg.topics.cmd_sync"),
+    ("reload", "tg.topics.cmd_reload"),
+    ("history", "tg.topics.cmd_history"),
+    ("profile", "tg.topics.cmd_profile"),
+    ("confirm", "tg.topics.cmd_confirm"),
+    ("yes", "tg.topics.cmd_yes"),
+    ("no", "tg.topics.cmd_no"),
+    ("shot", "tg.topics.cmd_shot"),
+    ("subs", "tg.topics.cmd_subs"),
+    ("stop", "tg.topics.cmd_stop"),
+    ("pause", "tg.topics.cmd_pause"),
+    ("resume", "tg.topics.cmd_resume"),
+    ("diff", "tg.topics.cmd_diff"),
+    ("branch", "tg.topics.cmd_branch"),
+    ("branches", "tg.topics.cmd_branches"),
+    ("cost", "tg.topics.cmd_cost"),
+    ("tools", "tg.topics.cmd_tools"),
+    ("backend", "tg.topics.cmd_backend"),
+    ("project", "tg.topics.cmd_project"),
+    ("tier", "tg.topics.cmd_tier"),
+    ("plan", "tg.topics.cmd_plan"),
+    ("todo", "tg.topics.cmd_todo"),
+    ("status", "tg.topics.cmd_status"),
+    ("models", "tg.topics.cmd_models"),
+    ("check", "tg.topics.cmd_check"),
+    ("who", "tg.topics.cmd_who"),
+    ("orphans", "tg.topics.cmd_orphans"),
+    ("close", "tg.topics.cmd_close"),
+    ("delete", "tg.topics.cmd_delete"),
+    ("unbind", "tg.topics.cmd_unbind"),
+    ("open", "tg.topics.cmd_open"),
+    ("id", "tg.topics.cmd_id"),
+    ("help", "tg.topics.cmd_help"),
 ]
 
 
 def set_commands():
     """Without this Telegram shows no command menu and the bot looks featureless."""
-    _transport.tg("setMyCommands", commands=[{"command": c, "description": d} for c, d in COMMANDS])
+    _transport.tg("setMyCommands", commands=[{"command": c, "description": _i18n.t(text_id)} for c, text_id in COMMANDS])
 
 
 # set per topic and meant to outlive any single conversation
@@ -369,7 +370,7 @@ def bind_recap(chat_id, thread, cid):
         return
     # We do not truncate: `say_plain` splits a long text on line boundaries, so the task arrives whole.
     # Truncating here cost exactly what it sounds like — half a task in the chat.
-    _notify.say2(chat_id, thread, "Задача цієї розмови:\n\n%s" % first)
+    _notify.say2(chat_id, thread, _i18n.t("tg.topics.recap", task=first))
 
 
 def prune_duplicate_bindings():
@@ -386,7 +387,7 @@ def prune_duplicate_bindings():
             if not cid:
                 continue
             if cid in seen:
-                drop.append(seen[cid])            # старіший топік поступається новішому
+                drop.append(seen[cid])            # the older topic yields to the newer one
             seen[cid] = key
         for key in drop:
             # rig-bridge-40: the same tombstone as the topic sweep above, for the same reason - the
@@ -398,7 +399,7 @@ def prune_duplicate_bindings():
         if drop:
             _state.save_state(_state.STATE)
     for key in drop:
-        _common.log("привʼязку прибрано як дубль:", key)
+        _common.log("binding removed as a duplicate:", key)
     return drop
 
 
@@ -408,7 +409,7 @@ def bind(chat_id, cid, last_ts=None, thread=None, named=False):
     # its copy of the state, because there is one writer of state.json: it.
     try:
         if (_records.recall_goal(str(cid)) or {}).get("review_of"):
-            _common.log("привʼязка:", "%s - це рев'ювер, топіка не даю" % str(cid)[:8])
+            _common.log("binding:", "%s is a reviewer, no topic given" % str(cid)[:8])
             return
     except Exception:                                            # noqa: BLE001
         pass
@@ -427,10 +428,10 @@ def bind(chat_id, cid, last_ts=None, thread=None, named=False):
         # A named topic beats an auto-named one; otherwise the one created earlier wins — the person is already reading it.
         keep_theirs = bool(theirs.get("named")) and not bool(mine.get("named"))
         if keep_theirs:
-            _common.log("тема:", "%s лишаю в %s (названа), нову не займаю" % (str(cid)[:8], other))
+            _common.log("topic:", "%s stays in %s (named), the new one is left alone" % (str(cid)[:8], other))
             return
         _records.discard_binding(other)
-        _common.log("тема:", "%s була ще й у %s - прибрав другу привʼязку" % (str(cid)[:8], other))
+        _common.log("topic:", "%s was also in %s - removed the second binding" % (str(cid)[:8], other))
         try:
             chat_part, _, thread_part = str(other).partition(":")
             if thread_part:
@@ -458,7 +459,7 @@ def bind(chat_id, cid, last_ts=None, thread=None, named=False):
         try:
             _notify.topic_note(cid, chat_id, thread)
         except Exception as exc:                                  # noqa: BLE001
-            _common.log("тема:", "не записав тему задачі: %s" % str(exc)[:100])
+            _common.log("topic:", "did not record the task topic: %s" % str(exc)[:100])
 
 
 def unbind(chat_id, thread=None):

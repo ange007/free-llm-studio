@@ -51,7 +51,7 @@ def merge_tree_clean(projects, branch):
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": command, "timeout": 120}) or {}
         except Exception as e:                                    # noqa: BLE001
-            return None, "%s: не перевірив (%s)" % (project, str(e)[:80])
+            return None, _i18n.t("merge.policy.tree_unchecked", project=project, error=str(e)[:80])
         rc, files = "", []
         for line in str(out.get("stdout") or "").splitlines():
             if line.startswith("RC:"):
@@ -62,8 +62,8 @@ def merge_tree_clean(projects, branch):
             tasks_only = True                                     # the squash takes the base's copy of the task files
             continue
         if rc != "0":
-            return False, "%s: злиття в базу дасть конфлікт" % project
-    return True, "чисто (git merge-tree)" + ("; конфлікт лише у файлах задач - візьметься копія бази" if tasks_only else "")
+            return False, _i18n.t("merge.policy.tree_conflict", project=project)
+    return True, _i18n.t("merge.policy.tree_clean") + (_i18n.t("merge.policy.tree_clean_tasks") if tasks_only else "")
 
 
 def automerge_runaway_cap(projects):
@@ -125,7 +125,7 @@ def automerge_diff_check(projects, branch, cid=None):
                                       "git -C \"%s\" diff --numstat %s 2>/dev/null"
                                       % (root, _git.diff_range(branch)), "timeout": 120}) or {}
         except Exception as e:                                    # noqa: BLE001
-            return False, "%s: дифф не прочитався (%s)" % (project, str(e)[:80])
+            return False, _i18n.t("merge.policy.diff_unreadable", project=project, error=str(e)[:80])
         for line in str(out.get("stdout") or "").splitlines():
             parts = line.split("\t")
             if len(parts) < 3:
@@ -146,17 +146,15 @@ def automerge_diff_check(projects, branch, cid=None):
         lines -= sum(sizes.get(path, 0) for path in travelling)
         files -= len(travelling)
     if denied:
-        return False, "торкнулась заборонених шляхів: %s" % ", ".join(denied[:4])
+        return False, _i18n.t("merge.policy.denied_paths", paths=", ".join(denied[:4]))
     file_cap, line_cap = automerge_runaway_cap(projects)
     if files > file_cap or lines > line_cap:
-        return False, ("дифф завеликий для автозлиття: %d файл(ів), %d рядків (стельовий ліміт %d/%d)"
-                       % (files, lines, file_cap, line_cap))
+        return False, _i18n.t("merge.policy.diff_too_big", files=files, lines=lines, file_cap=file_cap, line_cap=line_cap)
     if cid is not None:
         row = _records.recall_goal(cid) or {}
         if row.get("review_bundle_truncated"):
-            return False, ("рев'ю читало обрізаний пакет (%d файл(ів), %d рядків) - невідомо, чи "
-                           "побачило весь дифф" % (files, lines))
-    return True, "%d файл(ів), %d рядків - рев'ю бачило весь дифф" % (files, lines)
+            return False, _i18n.t("merge.policy.bundle_truncated", files=files, lines=lines)
+    return True, _i18n.t("merge.policy.diff_whole", files=files, lines=lines)
 
 
 def automerge_key_shape_check(projects, branch):
@@ -176,12 +174,12 @@ def automerge_key_shape_check(projects, branch):
                                       "git -C \"%s\" diff -U0 %s 2>/dev/null" % (root, _git.diff_range(branch)),
                            "timeout": 120}) or {}
         except Exception as e:                                    # noqa: BLE001
-            return None, "%s: не прочитав дифф (%s)" % (project, str(e)[:80])
+            return None, _i18n.t("merge.policy.keys_diff_unreadable", project=project, error=str(e)[:80])
         text = str(out.get("stdout") or "")
         for shape in _git.SECRET_SHAPES:
             if re.search(shape, text):
-                return False, "%s: у дифі щось у формі ключа" % project
-    return True, "чисто"
+                return False, _i18n.t("merge.policy.key_shape", project=project)
+    return True, _i18n.t("merge.policy.clean")
 
 
 def automerge_conditions(cid):
@@ -196,23 +194,23 @@ def automerge_conditions(cid):
     branch = row.get("branch")
     checks = []
     allowed, why = merge_allowed(cid)
-    checks.append(("прогін і рев'ю (ворота)", bool(allowed), why))
+    checks.append((_i18n.t("merge.policy.check_gate"), bool(allowed), why))
     findings = row.get("review_findings") or []
     has_major_plus = any(_findings.sev_key(f) in ("blocker", "major") for f in findings)
     strict_ok = (row.get("review_verdict") == _findings.VERDICT_OK and not row.get("review_overruled")
                  and not has_major_plus)
-    checks.append(("вердикт для автозлиття", strict_ok,
-                   "перекрито людиною" if row.get("review_overruled") else
-                   ("знахідки вище дрібних" if has_major_plus else
-                    ("ok, без знахідок вище дрібних" if strict_ok
-                     else (row.get("review_verdict") or "немає")))))
+    checks.append((_i18n.t("merge.policy.check_verdict"), strict_ok,
+                   _i18n.t("merge.policy.verdict_overruled") if row.get("review_overruled") else
+                   (_i18n.t("merge.policy.verdict_findings") if has_major_plus else
+                    (_i18n.t("merge.policy.verdict_ok") if strict_ok
+                     else (row.get("review_verdict") or _i18n.t("merge.policy.verdict_none"))))))
     # a-branch-carries-junk-and-nobody-checks: named here too, though `merge_allowed` above already
     # requires it - auto-merge needs an empty list the same way it needs a green run, and this is
     # where the card shows which condition actually failed.
     hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)
-    checks.append(("гігієна гілки", hyg_ok, hyg_why))
+    checks.append((_i18n.t("merge.policy.check_hygiene"), hyg_ok, hyg_why))
     if not branch or not projects:
-        checks.append(("гілка", False, "немає гілки чи проекту"))
+        checks.append((_i18n.t("merge.policy.check_branch"), False, _i18n.t("merge.policy.no_branch")))
         return False, checks
     tree_ok, tree_why = merge_tree_clean(projects, branch)
     checks.append(("git merge-tree", bool(tree_ok), tree_why))
@@ -220,16 +218,16 @@ def automerge_conditions(cid):
     # replaced by "the merge does not touch a file the owner has real, uncommitted work in"
     # (`owner_merge_overlap`) - the owner's own unrelated edits no longer block a ready room.
     overlap_ok, overlap_why = owner_merge_overlap(projects, branch)
-    checks.append(("перетин з незакоміченим", bool(overlap_ok), overlap_why))
+    checks.append((_i18n.t("merge.policy.check_overlap"), bool(overlap_ok), overlap_why))
     diff_ok, diff_why = automerge_diff_check(projects, branch, cid=cid)
-    checks.append(("рев'ю бачило весь дифф (і межі, і заборонені шляхи)", bool(diff_ok), diff_why))
+    checks.append((_i18n.t("merge.policy.check_diff"), bool(diff_ok), diff_why))
     keys_ok, keys_why = automerge_key_shape_check(projects, branch)
-    checks.append(("сканування ключів", bool(keys_ok), keys_why))
+    checks.append((_i18n.t("merge.policy.check_keys"), bool(keys_ok), keys_why))
     for project in projects:
         demo = _git.project_demo(project, row)
         if demo:
             built, why = _preview.preview_merge_check(cid, project, row)
-            checks.append(("прев'ю %s" % project, built, why))
+            checks.append((_i18n.t("merge.policy.check_preview", project=project), built, why))
     ok = all(bool(passed) for _n, passed, _d in checks)
     return ok, checks
 
@@ -307,11 +305,11 @@ def room_outcome_blocks(row, head=None, read_only=False):
         return ""                       # a read-only room has no run to back its `done`: the report is its proof (`gate.readonly`)
     if state == "done":
         problem = _outcome.done_claim_problem(row, head)
-        return _code.GateWhy("кімната сказала done, але %s" % problem, _outcome.done_claim_code(row, head)) if problem else ""
+        return _code.GateWhy(_i18n.t("merge.policy.room_said_done", problem=problem), _outcome.done_claim_code(row, head)) if problem else ""
     if not state:
         return ""
     note = " ".join(str(row.get("outcome_note") or "").split())[:160]
-    return _code.GateWhy("кімната сама каже: %s%s" % (state, " - " + note if note else ""), _code.BLOCKED)
+    return _code.GateWhy(_i18n.t("merge.policy.room_says", state=state, note=" - " + note if note else ""), _code.BLOCKED)
 
 
 def branch_without_source_change(cid, projects, branch):
@@ -334,7 +332,7 @@ def branch_without_source_change(cid, projects, branch):
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": probe, "timeout": 60}) or {}
         except Exception as e:                                    # noqa: BLE001
-            _common.log("дифф:", "не прочитав список файлів: %s" % str(e)[:80])
+            _common.log("diff:", "could not read the file list: %s" % str(e)[:80])
             return None, ""
         said = str(out.get("stdout") or out.get("output") or "")
         names, _sep, ignore = said.partition("===READIGNORE===")
@@ -353,8 +351,7 @@ def branch_without_source_change(cid, projects, branch):
                 return False, ""
     if not seen:
         return None, ""
-    return True, ("у гілці немає змін коду: %d файл(ів), усе - артефакти прогонів або згенероване (%s)"
-                  % (seen, ", ".join(skipped[:3])))
+    return True, _i18n.t("merge.policy.no_code_changes", seen=seen, skipped=", ".join(skipped[:3]))
 
 
 def _pin_tree(text):
@@ -471,9 +468,9 @@ def review_approval_stale(cid, row=None):
     except Exception:                                            # noqa: BLE001
         now = ""
     if not now:
-        return _code.GateWhy("голову гілки не прочитав - схвалення рев'ю не перевірити", _code.UNMEASURED)
+        return _code.GateWhy(_i18n.t("merge.policy.head_unread"), _code.UNMEASURED)
     if now != bound:
-        return _code.GateWhy("рев'ю схвалило голову %s, а гілка тепер на %s - потрібне нове рев'ю" % (bound[:8], now[:8]), _code.REVIEW_STALE)
+        return _code.GateWhy(_i18n.t("merge.policy.approval_stale", bound=bound[:8], now=now[:8]), _code.REVIEW_STALE)
     return ""
 
 
@@ -532,13 +529,12 @@ def _gate_answer(cid):
             # exactly the distinction that sent a person a phantom "review asked for changes" for a
             # review that never happened.
             if row.get("review_verdict") == _findings.VERDICT_NONE:
-                return _shut_with(_code.NEEDS_REVIEW, "рев'ю завершилось без вердикту (кіл: %d) - "
-                               "це не заперечення, просто порожня відповідь" % rounds)
+                return _shut_with(_code.NEEDS_REVIEW, _i18n.t("merge.policy.review_void", rounds=rounds))
             if row.get("review_verdict") != _findings.VERDICT_CHANGES:
                 # the last counted verdict was not `changes` (an `ok` whose approval was dropped, a diagnosis): nobody asked for changes
                 return _shut_with(_code.NEEDS_REVIEW, _i18n.t("merge.review_ok_stale", rounds=rounds))
             return _shut_with(_code.NEEDS_REVIEW, _i18n.t("merge.review_changes", rounds=max(review_changes_rounds(row), 1)))
-        return _shut_with(_code.NEEDS_REVIEW, "рев'ю не проходило - без нього злиття немає")
+        return _shut_with(_code.NEEDS_REVIEW, _i18n.t("merge.policy.review_not_run"))
     stale = review_approval_stale(cid, row)
     if stale:
         return False, _code.GateWhy(stale, getattr(stale, "code", "") or _code.NEEDS_REVIEW)    # review_stale, or unmeasured: a head not read
@@ -597,8 +593,7 @@ def _gate_answer(cid):
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
             return False, _code.GateWhy(ov_why, getattr(ov_why, "code", "") or _code.OTHER)
-        return True, "етап 0 (зробити перевірку): тест запускається, червоний очікується - %s" % (
-            str(row.get("check_line") or "")[:120])
+        return True, _i18n.t("merge.policy.stage0", line=str(row.get("check_line") or "")[:120])
     if row.get("test_green") is True:
         fresh, stale = _tests.run_still_valid(cid, row)
         if not fresh:
@@ -606,8 +601,7 @@ def _gate_answer(cid):
         # Four tests say nothing about the remaining two hundred. That is exactly how a branch passed the gate on
         # "Tests: 4 passed" — green, the same head, the gate opened.
         if row.get("test_scope") == "частковий":
-            return _shut_with(_code.NO_RUN, "прогін у записі звужений (%s) - для гілки потрібен повний"
-                           % (_findings.clean_test_line(row.get("test_line")) or "без подробиць"))
+            return _shut_with(_code.NO_RUN, _i18n.t("merge.policy.run_narrowed", line=_findings.clean_test_line(row.get("test_line")) or _i18n.t("merge.policy.no_details")))
         # rig-gate-2026-10-25: a library change is also proven on its consumers' unit and type suites, run with the library at this branch
         # (`gate.consumers`, setting `consumer_checks`): a red consumer, or one not measured on this head, holds the merge; `off` and `shadow` hold nothing.
         cons_ok, cons_why = _consumers.consumer_hold(row, str(row.get("test_head") or ""))
@@ -618,9 +612,9 @@ def _gate_answer(cid):
         # partially", and the rule for one that has a suite is unchanged. Named here so the merge
         # button's own text says which one ran, not just "green".
         scope = str(row.get("test_scope") or "")
-        ok_line = _findings.clean_test_line(row.get("test_line")) or "зелений прогін"
+        ok_line = _findings.clean_test_line(row.get("test_line")) or _i18n.t("merge.policy.green_run")
         if scope and scope not in ("повний", "частковий"):
-            ok_line += " - %s (проект без тестового набору)" % scope
+            ok_line += _i18n.t("merge.policy.no_suite", scope=scope)
         # The gate read a red run against the dispatch base and found no new failure (`gate.tests.base_red_line`).
         if row.get("test_vs_base"):
             ok_line += " - %s" % row["test_vs_base"]
@@ -641,7 +635,7 @@ def _gate_answer(cid):
             return False, _code.GateWhy(ov_why, getattr(ov_why, "code", "") or _code.OTHER)
         return True, ok_line
     if row.get("test_green") is False:
-        return _shut_with(_code.RED, "останній прогін червоний: %s" % (_findings.clean_test_line(row.get("test_line")) or "без подробиць"))
+        return _shut_with(_code.RED, _i18n.t("merge.policy.last_red", line=_findings.clean_test_line(row.get("test_line")) or _i18n.t("merge.policy.no_details")))
     # A suite that does not exist for this project is not "unknown" — it is inapplicable. But that is decided not by
     # the project's name but by the diff itself: no file with code, no way to break a run.
     docs_only = diff_is_docs_only(_records.row_projects(row), row.get("branch"))
@@ -652,11 +646,10 @@ def _gate_answer(cid):
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
             return False, _code.GateWhy(ov_why, getattr(ov_why, "code", "") or _code.OTHER)
-        return True, "дифф без коду (лише текст) - прогін тут незастосовний"
+        return True, _i18n.t("merge.policy.docs_only")
     # an `ok` review is not an approval on its own: the run on this head is what is missing, and the gate says why
     why = " ".join(str(row.get("test_unmeasured") or "").split())[:200]
-    return _shut_with(_code.NO_RUN, "рев'ю ok, але на цій голові немає виміряного прогону%s - схвалення без виміряного прогону не приймається; "
-                   "зеленого прогону не зафіксовано - невідоме це не зелене" % (" (%s)" % why if why else ""))
+    return _shut_with(_code.NO_RUN, _i18n.t("merge.policy.no_measured_run", why=" (%s)" % why if why else ""))
 
 
 CARRY_NAMES_TTL_S = 30
@@ -825,7 +818,7 @@ def publish_merge_gate(cid):
     try:
         allowed, why, carried = merge_verdict(cid)
     except Exception as e:                                       # noqa: BLE001
-        _common.log("ворота:", "%s: не порахував - %s" % (str(cid)[:8], str(e)[:100]))
+        _common.log("gate:", "%s: could not compute - %s" % (str(cid)[:8], str(e)[:100]))
         return None
     row = _records.recall_goal(cid) or {}
     code = _code.gate_code(allowed, why)
@@ -839,7 +832,7 @@ def publish_merge_gate(cid):
     row["carried_ok"] = carried           # a stage-0 room approved to be carried to the last stage (`merge_verdict`)
     row["merge_inputs"] = inputs
     _records.save_goal(cid, row)
-    _common.log("ворота:", "%s: %s - %s" % (str(cid)[:8], "можна" if allowed else "не можна", str(why)[:90]))
+    _common.log("gate:", "%s: %s - %s" % (str(cid)[:8], "allowed" if allowed else "not allowed", str(why)[:90]))
     return allowed
 
 
@@ -879,9 +872,9 @@ def merge_failure_text(results, branch):
         if detail and str(detail) != branch:
             text += " (%s)" % " ".join(str(detail).split())[:120]
         parts.append(text)
-    said = "Не вдалось злити - %s." % ("; ".join(parts) or "без подробиць")
+    said = _i18n.t("merge.policy.merge_failed", parts="; ".join(parts) or _i18n.t("merge.policy.no_details"))
     # a branch the rig cannot see did not "remain": say what is known (nothing proves a merge) and what to check
-    return "%s\n\n%s" % (said, _i18n.t("merge.missing_note", branch=branch)) if missing else "%s Гілка `%s` лишилась." % (said, branch)
+    return "%s\n\n%s" % (said, _i18n.t("merge.missing_note", branch=branch)) if missing else _i18n.t("merge.policy.branch_remains", said=said, branch=branch)
 
 
 SUBJECT_MAX = 72        # the owner's rule (2026-10-23): one short line with the essence; cut at a word, never mid-word
@@ -924,7 +917,7 @@ def readable_subject(cid, branch, title):
     # The branch's slug: `task/spohad-pro-kontrl-45fae35b` -> `spohad pro kontrl`.
     slug = str(branch or '').split('/')[-1]
     slug = re.sub(r'-[0-9a-f]{6,}$', '', slug).replace('-', ' ').strip()
-    return _cut_subject(slug or 'робота задачі')
+    return _cut_subject(slug or _i18n.t("merge.policy.task_work"))
 
 
 def crlf_only_dirt(dirty_lines, unstaged_ignoring_cr_clean, staged_ignoring_cr_clean):
@@ -997,7 +990,6 @@ def owner_real_dirt(dirty_lines, unstaged_ignoring_cr_clean, staged_ignoring_cr_
     return real
 
 
-OVERLAP_UNMEASURED = "не перевірив перетин"
 # The refusals the rig asks again on a later pass by their CODE (`merge_code`), never by their words: no measured run of this head (it runs it itself),
 # a read that failed (the head, the owner's tree), files outside the task (the hygiene clean-up may lift them) and the owner's uncommitted work (a
 # person may commit or clean it). Any other refusal is asked again when the record's gate inputs move (`mergecode.published_stale`, `gate.on_read`).
@@ -1049,9 +1041,9 @@ def self_heal_refusal(cid, why, force=False, code=None):
             _check.restore_retired_tree(cid, row, head)       # the clean-up works in the room's own tree
             _hygiene.hygiene_check(cid)
     except Exception as e:                                           # noqa: BLE001
-        _common.log("ворота:", "%s: не виміряв для злиття (%s): %s" % (str(cid)[:8], kind, str(e)[:100]))
+        _common.log("gate:", "%s: could not measure for the merge (%s): %s" % (str(cid)[:8], kind, str(e)[:100]))
         return False
-    _common.log("ворота:", "%s: «%s» - виміряв сам (%s), суджу ще раз" % (str(cid)[:8], why[:40], kind))
+    _common.log("gate:", "%s: \"%s\" - measured it myself (%s), judging again" % (str(cid)[:8], why[:40], kind))
     return True
 
 
@@ -1093,7 +1085,7 @@ def owner_merge_overlap(projects, branch):
     owner's work touches the branch's files), `other` (no branch or project).
     """
     if not branch or not projects:
-        return False, "немає гілки чи проекту"
+        return False, _i18n.t("merge.policy.no_branch")
     overlap_all, auto_notes = [], []
     for project in projects:
         root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
@@ -1113,7 +1105,7 @@ def owner_merge_overlap(projects, branch):
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 90}) or {}
         except Exception as e:                                    # noqa: BLE001
-            return False, _code.GateWhy("%s: %s (%s)" % (project, OVERLAP_UNMEASURED, str(e)[:80]), _code.UNMEASURED)
+            return False, _code.GateWhy(_i18n.t("merge.policy.overlap_failed", project=project, what=_i18n.t("merge.policy.overlap_unmeasured"), error=str(e)[:80]), _code.UNMEASURED)
         dirty, merge_files = [], []
         crdiff_ok = crdiff_cached_ok = False
         in_status = in_diff = False
@@ -1165,13 +1157,12 @@ def owner_merge_overlap(projects, branch):
                 auto_notes.append(_i18n.t("merge.front_matter_committed", project=project, files=", ".join(committed[:8])))
             rest = [p for p in hit if p not in mine and p not in committed]
             if mine:
-                auto_notes.append("%s: незакомічене в основній теці (%s) - залишок кімнати чи копія того, що несе "
-                                  "злиття; буде збережено патчем і прибрано" % (project, ", ".join(mine[:8])))
+                auto_notes.append(_i18n.t("merge.policy.owner_leftover", project=project, files=", ".join(mine[:8])))
             if rest:
                 overlap_all.append(_dirt.say_dirt(project, writers, rest))
     if overlap_all:
         return False, _code.GateWhy("; ".join(overlap_all), _code.OWNER_TREE)
-    return True, "; ".join(auto_notes) or "не перетинається з незакоміченим"
+    return True, "; ".join(auto_notes) or _i18n.t("merge.policy.no_overlap")
 
 
 def diff_is_docs_only(projects, branch):
@@ -1192,7 +1183,7 @@ def diff_is_docs_only(projects, branch):
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": probe, "timeout": 60}) or {}
         except Exception as e:                                    # noqa: BLE001
-            _common.log("дифф:", "не прочитав список файлів: %s" % str(e)[:80])
+            _common.log("diff:", "could not read the file list: %s" % str(e)[:80])
             return None
         said = str(out.get("stdout") or out.get("output") or "")
         if "NEMAE" in said:
@@ -1238,5 +1229,12 @@ def _lockfile_with_manifest_allowed():
 # project root without ever being asked to - PROJECT-MAP.md is rebuilt on demand and carries no
 # edit worth blocking a merge over.
 _CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
+
+def __getattr__(name):
+    """: the sentence for an unread owner tree, in the language in effect when it is read (not at import)."""
+    if name == "OVERLAP_UNMEASURED":
+        return _i18n.t("merge.policy.overlap_unmeasured")
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
+
 
 __all__ = ['LOCKFILE_MANIFESTS', 'lockfile_travels_with_manifest', 'AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'MEASURE_RETRY_S', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'owner_merge_allowed', 'OWNER_SOURCES', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'refusal_due_again', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']

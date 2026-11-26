@@ -61,7 +61,7 @@ def project_picker(container=None):
         children = sorted(p for p in known if p.startswith(container + "/"))
         for path in children:
             rows.append([{"text": path.split("/", 1)[1], "callback_data": "np:" + path}])
-        rows.append([{"text": "⬅️ назад", "callback_data": "ng:"}])
+        rows.append([{"text": _i18n.t("tg.ask.btn_back"), "callback_data": "ng:"}])
         return {"inline_keyboard": rows}
 
     leaves = sorted(p for p in known if "/" not in p)
@@ -77,8 +77,8 @@ def project_picker(container=None):
             group_row = []
     if group_row:
         rows.append(group_row)
-    rows.append([{"text": "🌐 без проекту", "callback_data": "np:-"},
-                 {"text": "➕ новий проект", "callback_data": "nn:"}])
+    rows.append([{"text": _i18n.t("tg.ask.btn_no_project"), "callback_data": "np:-"},
+                 {"text": _i18n.t("tg.ask.btn_new_project"), "callback_data": "nn:"}])
     return {"inline_keyboard": rows}
 
 
@@ -116,7 +116,7 @@ def offer_confirmation(key, chat_id, thread, cid, status=None, evs=None):
     status = status or _canvas.conversation_status(cid)
     if status != "waiting_for_confirmation":
         if key in _canvas._PENDING:
-            _canvas.clear_pending(key, chat_id, "Запит підтвердження вже не актуальний.")
+            _canvas.clear_pending(key, chat_id, _i18n.t("tg.ask.confirm_stale"))
         return
     if key in _canvas._PENDING:
         # Already shown to the owner: an answer that never comes is refused after CONFIRM_WAIT_S (auto_confirm), so the room
@@ -144,12 +144,12 @@ def offer_confirmation(key, chat_id, thread, cid, status=None, evs=None):
     # notice_links() on the panel matches against known room ids - the same `[cid8]` shape
     # room_notice() already uses for a guard message with no binding of its own. Without it the
     # notice this message's own tg() call already produces (offer_confirmation is in GATE_ROOMS)
-    # rendered with no "відкрити кімнату" link at all.
-    text = "⏳ Агент чекає дозволу [%s]" % str(cid)[:8]
+    # rendered with no "open room" link at all.
+    text = _i18n.t("tg.ask.confirm_waiting", cid=str(cid)[:8])
     if what:
         text += _common.NL + _common.NL + what
     if risk:
-        text += _common.NL + _common.NL + "ризик: %s" % risk
+        text += _common.NL + _common.NL + _i18n.t("tg.ask.confirm_risk", risk=risk)
     r = _notify.say_kb(chat_id, text, kb_confirm(), thread)
     mid = ((r.get("result") or {}).get("message_id"))
     _canvas._PENDING[key] = mid or _canvas.NO_MESSAGE
@@ -161,7 +161,7 @@ _OPTION_LINE = re.compile(r"^\s*(?:\d+[).]|[-*•])\s+(.{2,120}?)\s*$")
 
 _YESNO = re.compile(r"\b(так|ні|yes|no)\b[/,]?\s*\b(так|ні|yes|no)\b", re.I)
 
-# words that make a question open: with one of these, «Так» is not an answer
+# words that make a question open: with one of these, "yes" is not an answer
 _OPEN_QUESTION = re.compile(
     r"\b(що|чого|як|яка|який|яке|які|яким|де|куди|звідки|коли|чому|нащо|скільки|хто|кого|кому"
     r"|what|which|how|where|when|why|who)\b", re.I)
@@ -182,7 +182,7 @@ def is_yesno_question(text):
     question = last_sentence(text)
     if len(question) > 220:
         return False
-    # «Open questions: …», «Відкриті питання: …» — a report listing them is not asking
+    # «Open questions: …» (in either language) — a report listing them is not asking
     head, sep, _ = question.partition(":")
     if sep and _HEADING_WORDS.search(head):
         return False
@@ -190,7 +190,7 @@ def is_yesno_question(text):
         return True
     if _OPEN_QUESTION.search(question):
         return False
-    # «зробити A чи B?» is a choice, and Так/Ні answers neither half of it
+    # «do A or B?» is a choice, and yes/no answers neither half of it
     return not _EITHER_OR.search(question)
 
 
@@ -202,7 +202,7 @@ _OPTION_CUE = re.compile(r"(?i)\b(опці[їйі]\w*|варіант\w*|вибі
 # a numbered item, whether it owns a line or sits inline after the previous one
 _INLINE_OPTION = re.compile(r"(?:^|\s)(\d+)[).]\s+(.+?)(?=\s+\d+[).]\s|$)", re.S)
 
-# «A чи B?» — a choice spelled out in the question itself, which Так/Ні would answer wrongly
+# «A or B?» — a choice spelled out in the question itself, which yes/no would answer wrongly
 _EITHER_OR = re.compile(r"(?i)\S+\s+(?:чи|або|or)\s+\S+")
 
 _HEADING_WORDS = re.compile(
@@ -211,15 +211,15 @@ _HEADING_WORDS = re.compile(
 
 
 def either_or_options(text):
-    """«A чи B?» -> [A, B], when both halves fit on a button. Otherwise []."""
+    """«A or B?» -> [A, B], when both halves fit on a button. Otherwise []."""
     question = last_sentence(text).rstrip("?").strip()
     separator = next((s for s in (" чи ", " або ", " or ") if s in question), None)
     if not question or not separator:
         return []
     left, _, right = question.partition(separator)
     out = []
-    # «Відкриті питання: чи потрібен chunk-експорт?» — the left half is a heading, not an alternative
-    # «Відкриті питання: чи потрібен chunk-експорт?» — the left half is a heading, not an alternative.
+    # «Open questions: is a chunk export needed?» — the left half is a heading, not an alternative
+    # «Open questions: is a chunk export needed?» — the left half is a heading, not an alternative.
     # Both languages: the agent writes English as readily as Ukrainian.
     if (left.rstrip().endswith(":") or _OPTION_CUE.search(left)
             or _HEADING_WORDS.search(left)):
@@ -242,7 +242,7 @@ def extract_options(text):
     """
     text = text or ""
     question_at = text.rfind("?")
-    # a list of choices is a question even without a question mark: «Опції зменшення:» is asking
+    # a list of choices is a question even without a question mark: «Options to reduce:» is asking
     cue = None
     for m in _OPTION_CUE.finditer(text):
         cue = m.end()
@@ -261,15 +261,15 @@ def extract_options(text):
         # a long marked line is a real choice; a long one that ends like a sentence is prose
         found = [x for x in found if len(x) <= 70 or not x.rstrip().endswith((".", "!", "…"))]
         if len(found) < 2:
-            # the same list, written inline: «1. Lazy-load … 2) Замінити … 3. Розбити …»
+            # the same list, written inline: «1. Lazy-load … 2) Replace … 3. Split …»
             inline = [m.group(2) for m in _INLINE_OPTION.finditer(after)]
             if len(inline) >= 2:
                 found = inline
         if len(found) < 2:
             # options as bare lines, no marker at all — what the agent actually writes:
-            #   Чи почати реалізацію зараз?
-            #   Почати зараз
-            #   Відкласти
+            #   Should we start the implementation now?
+            #   Start now
+            #   Postpone
             # Prose fails every one of these tests: it is long, wordy, and ends in a full stop.
             plain = [ln.strip() for ln in after.splitlines() if ln.strip()]
             if (len(plain) >= 2
@@ -301,7 +301,7 @@ def extract_options(text):
     if len(opts) > 6:
         opts = opts[:6]
     if not opts:
-        # a two-way choice deserves its own halves as buttons, not Так/Ні and not silence
+        # a two-way choice deserves its own halves as buttons, not yes/no and not silence
         opts = either_or_options(text[:where + 1])
     if not opts and is_yesno_question(text[:where + 1]):
         opts = ["Так", "Ні"]
@@ -329,8 +329,8 @@ def kb_multi(options, chosen):
             row = []
     if row:
         rows.append(row)
-    rows.append([{"text": "▶️ готово (%d)" % len(chosen), "callback_data": "m:done"},
-                 {"text": "✍️ текстом", "callback_data": "r:cancel"}])
+    rows.append([{"text": _i18n.t("tg.ask.btn_done", n=len(chosen)), "callback_data": "m:done"},
+                 {"text": _i18n.t("tg.ask.btn_as_text"), "callback_data": "r:cancel"}])
     return {"inline_keyboard": rows}
 
 
@@ -390,7 +390,7 @@ def ask_tool_call(ev):
     # A fallback answer makes sense only among the offered ones: otherwise we answer something the agent never
     # proposed, and the buttons say one thing while the conversation goes by another.
     if fallback and options and fallback not in options:
-        _common.log("питання:", "запасна відповідь %r не з переліку - ігнорую" % fallback[:40])
+        _common.log("question:", "fallback answer %r is not among the options - ignoring" % fallback[:40])
         fallback = ""
     return question, options, bool(a.get("multiple")), fallback, minutes
 
@@ -406,10 +406,10 @@ def offer_asked(key, chat_id, thread, question, options, multi, fallback="", min
     if open_ask.get("msg"):
         # a second live keyboard would answer a question that is no longer the one being asked
         clear_ask(key, chat_id)
-    tail = "Познач усі, що підходять, і натисни «готово»:" if multi else "Обери відповідь або напиши свою:"
+    tail = _i18n.t("tg.ask.tail_multi" if multi else "tg.ask.tail_single")
     if fallback:
         # A person must see what happens without them — otherwise "it decided by itself" looks like arbitrariness.
-        tail += "%s(без відповіді за %d хв візьму: %s)" % (_common.NL, minutes or _config.ASK_DEFAULT_WAIT, fallback)
+        tail += _common.NL + _i18n.t("tg.ask.tail_fallback", minutes=minutes or _config.ASK_DEFAULT_WAIT, fallback=fallback)
     prompt = "❓ %s%s%s" % (question, _common.NL, tail)
     keyboard = kb_multi(options, set()) if multi else kb_options(options)
     r = _notify.say_kb(chat_id, prompt, keyboard, thread)
@@ -430,7 +430,7 @@ def kb_options(options):
             row = []
     if row:
         rows.append(row)
-    rows.append([{"text": "✍️ відповім текстом", "callback_data": "r:cancel"}])
+    rows.append([{"text": _i18n.t("tg.ask.btn_reply_text"), "callback_data": "r:cancel"}])
     return {"inline_keyboard": rows}
 
 
@@ -472,12 +472,11 @@ def ask_deadlines():
         try:
             _canvas.send_message(cid, _i18n.tr("deadline_default_taken", int(pending.get("wait_minutes") or 0), answer))
             _common.poll_now(key)
-            clear_ask(key, chat_id, "⏳ без відповіді %d хв - узято запропоноване: %s"
-                      % (int(pending.get("wait_minutes") or 0), answer))
-            _common.log("питання:", "%s: відповів за замовчуванням (%s)" % (cid[:8], answer[:40]))
+            clear_ask(key, chat_id, _i18n.t("tg.ask.deadline_taken", minutes=int(pending.get("wait_minutes") or 0), answer=answer))
+            _common.log("question:", "%s: answered by default (%s)" % (cid[:8], answer[:40]))
             done += 1
         except Exception as e:                                    # noqa: BLE001
-            _common.log("питання:", "не вийшло відповісти за замовчуванням: %s" % str(e)[:80])
+            _common.log("question:", "could not answer by default: %s" % str(e)[:80])
     return done
 
 
@@ -497,11 +496,11 @@ def answer_ask(key, chat_id, cid, answer, outcome):
 def panel_answers_ask(cid, payload):
     """The panel's answer to a room's question (`<cid>.ask.json`: the picked option indices, or a free text).
     Returns `(state, text)` for the panel. It goes through `answer_ask`, the code the Telegram buttons run, and
-    the Telegram message is edited to `відповіли в панелі: <answer>` - its buttons gone."""
+    the Telegram message is edited to `answered in the panel: <answer>` - its buttons gone."""
     key = _records.binding_key_for(cid)
     st = ask_state(key) if key else None
     if not st or not st.get("options"):
-        return "refused", "Питання вже закрите: відповіли раніше або кімната його скасувала."
+        return "refused", _i18n.t("tg.ask.panel_closed")
     may, why = _tree.room_may_run(cid)      # an answer resumes the room: a gone tree is a refusal the panel shows, not a silent no-op
     if not may:
         return "refused", "The room cannot take the answer: %s" % why[:200]
@@ -511,15 +510,15 @@ def panel_answers_ask(cid, payload):
     else:
         picks = [i for i in (payload.get("choice") or []) if isinstance(i, int) and 0 <= i < len(options)]
         if not picks:
-            return "refused", "Такого варіанта вже немає."
+            return "refused", _i18n.t("tg.ask.panel_no_option")
         answer = ask_answer_text(options, picks) if st.get("multi") else options[picks[0]]
     chat_id, _thread = _text.split_bkey(key)
     try:
         chat_id = int(chat_id)
     except (TypeError, ValueError):
         pass
-    answer_ask(key, chat_id, cid, answer, "🖥 відповіли в панелі: " + answer)
-    return "answered", "Відповідь передано кімнаті: " + answer[:200]
+    answer_ask(key, chat_id, cid, answer, _i18n.t("tg.ask.panel_answered", answer=answer))
+    return "answered", _i18n.t("tg.ask.panel_passed", answer=answer[:200])
 
 
 def clear_ask(key, chat_id, outcome=None):
@@ -578,8 +577,7 @@ def offer_answer(key, chat_id, thread, cid, status, evs):
     if ((_records._bindings_of(key) or {}).get(key) or {}).get("ask_sig") == sig:
         return
     multi = wants_multi(text)
-    prompt = ("Познач усі, що підходять, і натисни «готово»:" if multi
-              else "Обери відповідь або напиши свою:")
+    prompt = _i18n.t("tg.ask.tail_multi" if multi else "tg.ask.tail_single")
     keyboard = kb_multi(options, set()) if multi else kb_options(options)
     r = _notify.say_kb(chat_id, prompt, keyboard, thread)
     mid = ((r.get("result") or {}).get("message_id"))
@@ -629,19 +627,19 @@ def clear_retry(key, chat_id, outcome=None):
 
 
 def kb_retry():
-    return {"inline_keyboard": [[{"text": "🔁 Спробувати ще раз", "callback_data": "a:retry"}]]}
+    return {"inline_keyboard": [[{"text": _i18n.t("tg.ask.btn_retry"), "callback_data": "a:retry"}]]}
 
 
 def kb_actions():
     """The row that follows every bind: what you actually reach for on a phone."""
     return {"inline_keyboard": [
-        [{"text": "⏸ Пауза", "callback_data": "a:pause"},
-         {"text": "▶️ Далі", "callback_data": "a:resume"},
-         {"text": "⛔ Стоп", "callback_data": "a:stop"}],
-        [{"text": "📋 Зміни", "callback_data": "a:diff"},
-         {"text": "🧠 Профіль", "callback_data": "a:profiles"},
-         {"text": "💰 Витрати", "callback_data": "a:cost"}],
-        [{"text": "🩺 Перевірити зараз", "callback_data": "a:checknow"}],
+        [{"text": _i18n.t("tg.ask.btn_pause"), "callback_data": "a:pause"},
+         {"text": _i18n.t("tg.ask.btn_resume"), "callback_data": "a:resume"},
+         {"text": _i18n.t("tg.ask.btn_stop"), "callback_data": "a:stop"}],
+        [{"text": _i18n.t("tg.ask.btn_diff"), "callback_data": "a:diff"},
+         {"text": _i18n.t("tg.ask.btn_profile"), "callback_data": "a:profiles"},
+         {"text": _i18n.t("tg.ask.btn_cost"), "callback_data": "a:cost"}],
+        [{"text": _i18n.t("tg.ask.btn_check"), "callback_data": "a:checknow"}],
     ]}
 
 
@@ -655,14 +653,14 @@ def kb_profiles():
             row = []
     if row:
         rows.append(row)
-    rows.append([{"text": "← назад", "callback_data": "a:back"}])
+    rows.append([{"text": _i18n.t("tg.ask.btn_back_arrow"), "callback_data": "a:back"}])
     return {"inline_keyboard": rows}
 
 
 def kb_confirm():
     return {"inline_keyboard": [[
-        {"text": "✅ Дозволити", "callback_data": "c:yes"},
-        {"text": "🚫 Відмовити", "callback_data": "c:no"},
+        {"text": _i18n.t("tg.ask.btn_allow"), "callback_data": "c:yes"},
+        {"text": _i18n.t("tg.ask.btn_deny"), "callback_data": "c:no"},
     ]]}
 
 

@@ -13,6 +13,7 @@ from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
 import rigcore.common.mergecode as _code
 import rigcore.common.places as _places
 import rigcore.common.state as _state
@@ -38,11 +39,8 @@ CARD_BUTTONS = {"mrg": "merge", "nomrg": "park", "rvskip": "overrule", "rvfix": 
                 "amstop": "automerge_stop", "amrevert": "revert", "rvbld": "buildfix", "mkmrg": "mark_merged",
                 "paidok": "paid_yes", "paidno": "paid_no"}
 
-CARD_TOASTS = {"mrg": "Перевіряю ворота й зливаю", "nomrg": "Лишаю гілку", "rvskip": "Записала",
-               "rvfix": "Віддаю задачі", "rvtask": "Роблю задачу", "rvmin": "Віддаю дрібниці",
-               "revsub": "Запускаю рев'ювера", "pvup": "Піднімаю прев'ю",
-               "amstop": "Зупиняю автозлиття", "amrevert": "Відкочую злиття",
-               "rvbld": "Віддаю помилки збірки", "mkmrg": "Записую: злито", "paidok": "Дозволяю платну спробу", "paidno": "Паркую етап"}
+# the catalogue id of each card button's toast (the text is looked up when the button is pressed, in the language then in effect)
+CARD_TOASTS = {prefix: "tg.cb.toast_" + prefix for prefix in CARD_BUTTONS}
 
 
 def inbound_thread(chat_id, thread):
@@ -96,9 +94,9 @@ def cb_card(tap):
            reply_markup={"inline_keyboard": []})
     cid_act, row_act = _records.goal_row_by_short(data.split(":", 1)[1])
     if not row_act:
-        toast("Не знайшла цю задачу", True)
+        toast(_i18n.t("tg.cb.task_not_found"), True)
         return
-    toast(CARD_TOASTS.get(prefix, "Роблю"))
+    toast(_i18n.t(CARD_TOASTS.get(prefix, "tg.cb.toast_card_default")))
     _decide.card_act(cid_act, CARD_BUTTONS[prefix], source="telegram", message_id=message_id)
 
 
@@ -117,15 +115,15 @@ def cb_drop(tap):
             if str(item.get("id") or "").startswith(short):
                 found = str(item["id"])
     except Exception as e:                                   # noqa: BLE001
-        _common.log("прибрати:", str(e)[:100])
+        _common.log("remove:", str(e)[:100])
     if not found:
         # The conversation is already gone — then a message about it is about nothing. We remove the line
         # rather than answering with an error to the only action a person can take here.
         if message_id:
             _transport.tg("deleteMessage", chat_id=chat_id, message_id=message_id)
-        toast("Розмови вже немає - прибрала повідомлення")
+        toast(_i18n.t("tg.cb.drop_gone"))
         return
-    toast("Прибираю")
+    toast(_i18n.t("tg.cb.drop_removing"))
     # A line about a conversation goes together with the conversation: otherwise a mention of something that
     # no longer exists stays in General.
     if message_id:
@@ -139,8 +137,8 @@ def cb_drop(tap):
     try:
         _canvas.request("delete", "/conversations/" + found, timeout=40)
     except Exception as e:                                   # noqa: BLE001
-        _common.log("прибрати:", str(e)[:100])
-    _notify.say2(chat_id, thread, "Прибрала розмову %s." % short)
+        _common.log("remove:", str(e)[:100])
+    _notify.say2(chat_id, thread, _i18n.t("tg.cb.drop_done", short=short))
 
 
 def cb_cfapply_cfreject(tap):
@@ -153,18 +151,18 @@ def cb_cfapply_cfreject(tap):
     short = data.split(":", 1)[1]
     cid, row = _records.goal_row_by_short(short)
     if not row:
-        toast("Не знайшла цю задачу", True)
+        toast(_i18n.t("tg.cb.task_not_found"), True)
         return
     branch = row.get("branch")
     projects = _records.row_projects(row)
-    title = row.get("title") or row.get("objective") or "задача"
+    title = row.get("title") or row.get("objective") or _i18n.t("tg.cb.task_fallback_title")
     conflicts = dict(row.get("conflicts") or {})
     pending = [p for p in projects if (conflicts.get(p) or {}).get("state") == "proposed"]
     if not pending or not branch:
-        toast("Немає пропозиції, яку можна застосувати чи відхилити", True)
+        toast(_i18n.t("tg.cb.cf_no_proposal"), True)
         return
     if data.startswith("cfreject:"):
-        toast("Відхиляю")
+        toast(_i18n.t("tg.cb.cf_rejecting"))
         for project in pending:
             entry = dict(conflicts[project])
             entry["state"] = "rejected"
@@ -179,7 +177,7 @@ def cb_cfapply_cfreject(tap):
         if stuck:
             _notify.say2(chat_id, thread, _policy.merge_failure_text(results, branch))
         return
-    toast("Застосовую")
+    toast(_i18n.t("tg.cb.cf_applying"))
     results = []
     for project in pending:
         entry = conflicts[project]
@@ -208,10 +206,11 @@ def cb_cfapply_cfreject(tap):
     try:
         _git.release_claims(cid)
     except Exception as e:                                   # noqa: BLE001
-        _common.log("claim:", "не відпустив: %s" % str(e)[:100])
+        _common.log("claim:", "not released: %s" % str(e)[:100])
     if merged:
-        _notify.say2(chat_id, thread, "Злито в %s розв'язанням конфлікту: %s. Гілку видалено, проект відпущено."
-             % (_git.merge_target(projects), ", ".join("%s %s" % (p, h) for p, s, h in results if s == _code.MERGED)))
+        _notify.say2(chat_id, thread, _i18n.t(
+            "tg.cb.cf_merged", target=_git.merge_target(projects),
+            merged=", ".join("%s %s" % (p, h) for p, s, h in results if s == _code.MERGED)))
     stuck = [r for r in results if r[1] != _code.MERGED]
     if stuck:
         _notify.say2(chat_id, thread, _policy.merge_failure_text(results, branch))
@@ -230,19 +229,19 @@ def cb_ok_no(tap):
         found = _canvas.find_conversation(short) or {}
         cid = found.get("agent_cid") or found.get("id") or ""
     if not cid:
-        toast("Не знайшов цю розмову", True)
+        toast(_i18n.t("tg.cb.conv_not_found"), True)
         return
     accept = data.startswith("ok:")
     try:
         _canvas.oh_post("/conversations/%s/events/respond_to_confirmation" % cid,
                 {"accept": accept,
-                 "reason": "" if accept else "Не дозволено: небезпечна дія, знайди інший шлях."})
+                 "reason": "" if accept else _i18n.t("tg.cb.deny_reason")})
     except Exception as e:
-        toast("Не вдалось: %s" % str(e)[:80], True)
+        toast(_i18n.t("tg.cb.failed", err=str(e)[:80]), True)
         return
-    toast("Дозволено" if accept else "Відмовлено")
+    toast(_i18n.t("tg.cb.toast_allowed" if accept else "tg.cb.toast_denied"))
     _notify.say2(chat_id, thread,
-         "Дію дозволено, продовжую." if accept else "Дію заборонено - хай шукає інший шлях.")
+         _i18n.t("tg.cb.say_allowed" if accept else "tg.cb.say_denied"))
 
 
 def cb_heavy(tap):
@@ -253,9 +252,9 @@ def cb_heavy(tap):
         _transport.tg("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id,
            reply_markup={"inline_keyboard": []})
     if data == "heavy:stay":
-        toast("Лишаю тут")
+        toast(_i18n.t("tg.cb.heavy_stay"))
         return
-    toast("Передаю справи")
+    toast(_i18n.t("tg.cb.heavy_handover"))
     # `/next` already knows how to ask a conversation to hand over and open a new one — I do not duplicate that logic.
     _commands.handle(chat_id, "/next продовжити цю ж задачу з чистим контекстом", thread)
 
@@ -277,7 +276,7 @@ def cb_use(tap):
     found = _canvas.find_conversation(data[4:])
     if not found:
         drop_keyboard()
-        toast("Не знайшов такої розмови", True)
+        toast(_i18n.t("tg.cb.use_not_found"), True)
         return
     already = None
     for key, row in _records.binding_rows():
@@ -291,23 +290,23 @@ def cb_use(tap):
             with _state.LOCK:
                 if _records.discard_binding(key):
                     _state.save_state(_state.STATE)
-            _common.log("привʼязку прибрано — топіка", other, "немає")
+            _common.log("binding removed - topic", other, "is gone")
             continue
         already = key
         break
     if already:
         drop_keyboard()
-        toast("Ця розмова вже ведеться в іншому топіку")
+        toast(_i18n.t("tg.cb.use_elsewhere"))
         return
     if _revwatch.is_reviewer(found["id"]):
         drop_keyboard()
-        toast("Це рев'ювер - він говорить у топіку своєї задачі", True)
+        toast(_i18n.t("tg.cb.use_reviewer"), True)
         return
     target = _topics.ensure_topic(chat_id, thread, _text.clean_title(found) or found["id"][:8])
     _topics.bind(chat_id, found["id"], thread=target, named=bool(_text.clean_title(found)))
     drop_keyboard()
-    toast("Веду тут")
-    _notify.say2(chat_id, target, "Тепер веду цю розмову тут: «%s»" % (_text.clean_title(found) or found["id"][:8]))
+    toast(_i18n.t("tg.cb.use_toast"))
+    _notify.say2(chat_id, target, _i18n.t("tg.cb.use_say", title=_text.clean_title(found) or found["id"][:8]))
     # A binding broadcasts only what comes next, so the task the conversation started from has to be shown.
     _topics.bind_recap(chat_id, target, found["id"])
 
@@ -315,14 +314,14 @@ def cb_use(tap):
 def cb_a_profiles(tap):
     """The button `a:profiles`."""
     chat_id, thread, toast = tap.chat_id, tap.thread, tap.toast
-    _notify.say_kb(chat_id, "Профіль для цієї розмови:", _ask.kb_profiles(), thread)
-    toast("Обери профіль")
+    _notify.say_kb(chat_id, _i18n.t("tg.cb.profile_prompt"), _ask.kb_profiles(), thread)
+    toast(_i18n.t("tg.cb.profile_toast"))
 
 
 def cb_a_back(tap):
     """The button `a:back`."""
     chat_id, thread, toast = tap.chat_id, tap.thread, tap.toast
-    _notify.say_kb(chat_id, "Керування:", _ask.kb_actions(), thread)
+    _notify.say_kb(chat_id, _i18n.t("tg.cb.manage_prompt"), _ask.kb_actions(), thread)
     toast("")
 
 
@@ -332,8 +331,8 @@ def cb_project_group(tap):
     """The button `ng:`."""
     data, msg, chat_id, thread, toast = tap.data, tap.msg, tap.chat_id, tap.thread, tap.toast
     container = data[3:]
-    prompt = (("Пакети в %s:" % container) if container else
-              "Який проект? Оберу його для цього топіка й відкрию розмову:")
+    prompt = (_i18n.t("tg.cb.packages_in", container=container) if container else
+              _i18n.t("tg.cb.which_project"))
     keyboard = _ask.project_picker(container or None)
     # edit in place: sending a new card would leave the previous one live, and both could still
     # create a conversation
@@ -348,20 +347,17 @@ def cb_project_group(tap):
     if not edited:
         r = _notify.say_kb(chat_id, prompt, keyboard, thread)
         _ask.pick_offered(_text.bkey(chat_id, thread), ((r or {}).get("result") or {}).get("message_id"))
-    toast(container or "усі проекти")
+    toast(container or _i18n.t("tg.cb.all_projects"))
 
 
 def cb_project_new(tap):
     """The button `nn:`."""
     chat_id, thread, toast = tap.chat_id, tap.thread, tap.toast
     key = _text.bkey(chat_id, thread)
-    _ask.clear_pick(key, chat_id, "Новий проект — чекаю назву.")
+    _ask.clear_pick(key, chat_id, _i18n.t("tg.cb.new_project_cleared"))
     _ask.set_awaiting(key, "new_project")
-    _notify.say2(chat_id, thread,
-         "Надішли назву нового проекту одним словом (маленькі літери, цифри, дефіс) —"
-         " створю теку в %s і відкрию розмову під неї.%s"
-         "Або /cancel, щоб не створювати." % (_config.CANVAS_PROJECT_ROOT, _common.NL))
-    toast("Чекаю назву")
+    _notify.say2(chat_id, thread, _i18n.t("tg.cb.new_project_ask", root=_config.CANVAS_PROJECT_ROOT))
+    toast(_i18n.t("tg.cb.new_project_toast"))
 
 
 def cb_project_pick(tap):
@@ -371,19 +367,19 @@ def cb_project_pick(tap):
     key = _text.bkey(chat_id, thread)
     # "-" is a deliberate no-project conversation, working dir /workspace
     if name != "-" and name not in _git.known_projects():
-        toast("Такого проекту вже немає", True)
+        toast(_i18n.t("tg.cb.no_such_project"), True)
         return
     # The choice is made in General while the work will happen in a topic — so it must be remembered on the
     # topic, otherwise the setting stays in a room where nobody works and governs the next task.
     if _topics.is_forum(chat_id) and not thread:
-        thread = _topics.ensure_topic(chat_id, thread, ("🆕 " + name) if name != "-" else "🆕 Нова задача")
+        thread = _topics.ensure_topic(chat_id, thread, ("🆕 " + name) if name != "-" else _i18n.t("tg.cb.topic_new_task"))
         tap.thread = thread              # toast() answers in the topic the work moves to
         key = _text.bkey(chat_id, thread)
     with _state.LOCK:
         _records.binding_for_update(key)
     _records.set_binding_projects(key, [] if name == "-" else [name])
     _ask.set_awaiting(key, "no_project" if name == "-" else None)
-    toast("Без проекту" if name == "-" else "Проект: " + name)
+    toast(_i18n.t("tg.cb.no_project") if name == "-" else _i18n.t("tg.cb.project_toast", name=name))
     # The text of the task that was waiting for an answer travels with the command — otherwise choosing a
     # project would cost the user retyping the task.
     pending = ""
@@ -407,7 +403,7 @@ def cb_a_checknow(tap):
     if message_id:
         _transport.tg("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id,
            reply_markup={"inline_keyboard": []})
-    toast("Перевірка запущена, звіт прийде сюди")
+    toast(_i18n.t("tg.cb.check_started"))
     _commands.start_rig_check(chat_id, thread)
 
 
@@ -418,19 +414,17 @@ def cb_a_pause_resume_stop(tap):
     if action == "resume":
         ok, why = _admission.may_resume(cid, operator=True)         # a resume is a start: the one gate (a person's own: it lifts their stop)
         if not ok:
-            toast(_admission.queue_owner_resume(cid, why) or "Не можна: %s" % why[:150])      # a full rig queues it (`common.ownerstarts`)
+            toast(_admission.queue_owner_resume(cid, why) or _i18n.t("tg.cb.not_allowed", why=why[:150]))      # a full rig queues it (`common.ownerstarts`)
             return
     _canvas.agent_control(cid, action)
     if action != "resume":
         _records.note_pause(cid, "telegram button", "a person asked for it")
     if action == "stop":
         _records.mark_operator_stop(cid, "telegram stop button")  # nothing automatic wakes it again
-    label = {"pause": "⏸ Пауза", "resume": "▶️ Далі", "stop": "⛔ Зупинено"}[action]
+    label = _i18n.t("tg.cb.label_" + action)
     toast(label)
     # a toast vanishes; stopping an agent is worth being able to scroll back to
-    _notify.say(chat_id, {"pause": "⏸ Поставив на паузу.",
-                  "resume": "▶️ Продовжую.",
-                  "stop": "⛔ Зупинив агента."}[action], thread=thread)
+    _notify.say(chat_id, _i18n.t("tg.cb.say_" + action), thread=thread)
 
 
 def cb_a_retry(tap):
@@ -442,13 +436,13 @@ def cb_a_retry(tap):
         # take the button away first: a second tap would run the task twice
         ok, why = _admission.may_resume(cid, operator=True)
         if not ok:
-            toast(_admission.queue_owner_resume(cid, why) or "Не можна: %s" % why[:150])
+            toast(_admission.queue_owner_resume(cid, why) or _i18n.t("tg.cb.not_allowed", why=why[:150]))
             return
-        if not _ask.clear_retry(key, chat_id, "🔁 Повторив: " + previous[:300]):
-            _notify.say(chat_id, "🔁 Повторив: " + previous[:200], thread=thread)
+        if not _ask.clear_retry(key, chat_id, _i18n.t("tg.cb.retried", text=previous[:300])):
+            _notify.say(chat_id, _i18n.t("tg.cb.retried", text=previous[:200]), thread=thread)
         _canvas.send_message(cid, previous)
         _common.poll_now(key)
-        toast("Надіслав знову")
+        toast(_i18n.t("tg.cb.sent_again"))
         return
     # No user message to repeat - every room the panel or `room-outcome-audit` dispatches is
     # like this (`dispatch_task` deliberately sends no opening message), and a Telegram room can
@@ -457,26 +451,26 @@ def cb_a_retry(tap):
     # the room stopped (`canvas_run`) - that needs no prior message at all.
     ok, why = _admission.may_resume(cid, operator=True)   # a resume is a start: the same gate as every other (a person's own)
     if not ok:
-        toast(_admission.queue_owner_resume(cid, why) or "Не можна: %s" % why[:150])
+        toast(_admission.queue_owner_resume(cid, why) or _i18n.t("tg.cb.not_allowed", why=why[:150]))
         return
     _canvas.canvas_run(cid)
-    if not _ask.clear_retry(key, chat_id, "🔁 Відновив без повідомлення — нічого було повторювати"):
-        _notify.say(chat_id, "🔁 Відновив без повідомлення — нічого було повторювати.", thread=thread)
+    if not _ask.clear_retry(key, chat_id, _i18n.t("tg.cb.resumed_silent")):
+        _notify.say(chat_id, _i18n.t("tg.cb.resumed_silent_say"), thread=thread)
     _common.poll_now(key)
-    toast("Відновив")
+    toast(_i18n.t("tg.cb.resumed"))
 
 
 def cb_a_diff(tap):
     """The button `a:diff`."""
     chat_id, thread, toast = tap.chat_id, tap.thread, tap.toast
-    toast("Збираю зміни…")
+    toast(_i18n.t("tg.cb.diff_toast"))
     _commands.handle(chat_id, "/diff", thread)
 
 
 def cb_a_cost(tap):
     """The button `a:cost`."""
     chat_id, thread, toast = tap.chat_id, tap.thread, tap.toast
-    toast("Рахую…")
+    toast(_i18n.t("tg.cb.cost_toast"))
     _commands.handle(chat_id, "/cost", thread)
 
 
@@ -485,8 +479,8 @@ def cb_profile_pick(tap):
     data, chat_id, thread, cid, toast = tap.data, tap.chat_id, tap.thread, tap.cid, tap.toast
     name = data[2:]
     r = _dispatch.switch_profile(cid, name)
-    toast("Профіль: %s" % (r.get("model") or name))
-    _notify.say(chat_id, "Профіль: %s\nМодель: %s" % (r.get("name") or name, r.get("model") or "?"),
+    toast(_i18n.t("tg.cb.profile_set_toast", model=r.get("model") or name))
+    _notify.say(chat_id, _i18n.t("tg.cb.profile_set_say", name=r.get("name") or name, model=r.get("model") or "?"),
         thread=thread)
 
 
@@ -497,7 +491,7 @@ def cb_multi_toggle(tap):
     st = _ask.ask_state(key) or {}
     options = st.get("options") or []
     if not options:
-        toast("Це питання вже не актуальне", True)
+        toast(_i18n.t("tg.cb.question_stale"), True)
         return
     arg = data[2:]
     if arg != "done":
@@ -505,7 +499,7 @@ def cb_multi_toggle(tap):
             n = int(arg)
             options[n]
         except Exception:
-            toast("Немає такого варіанта", True)
+            toast(_i18n.t("tg.cb.no_such_option"), True)
             return
         chosen = set(st.get("chosen") or ())
         chosen.symmetric_difference_update({n})     # tap toggles
@@ -514,15 +508,15 @@ def cb_multi_toggle(tap):
         _ask.ask_save(key, st)
         _transport.tg("editMessageReplyMarkup", chat_id=chat_id, message_id=st.get("msg"),
            reply_markup=_ask.kb_multi(options, chosen))
-        toast(("Додав: " if n in chosen else "Прибрав: ") + options[n][:50])
+        toast(_i18n.t("tg.cb.option_added" if n in chosen else "tg.cb.option_removed", option=options[n][:50]))
         return
     chosen = sorted(st.get("chosen") or ())
     if not chosen:
-        toast("Спершу познач хоч один варіант", True)
+        toast(_i18n.t("tg.cb.pick_one"), True)
         return
     answer = _ask.ask_answer_text(options, chosen)
-    _ask.answer_ask(key, chat_id, cid, answer, "🧑 ти: " + answer)
-    toast("Відправив %d варіанти" % len(chosen))
+    _ask.answer_ask(key, chat_id, cid, answer, _i18n.t("tg.cb.you_answered", answer=answer))
+    toast(_i18n.t("tg.cb.sent_n", n=len(chosen)))
 
 
 def cb_reply_option(tap):
@@ -531,16 +525,16 @@ def cb_reply_option(tap):
     arg = data[2:]
     st = _ask.ask_state(_text.bkey(chat_id, thread)) or {}
     if arg == "cancel":
-        _ask.clear_ask(_text.bkey(chat_id, thread), chat_id, "Добре, напиши відповідь текстом.")
-        toast("Чекаю на текст")
+        _ask.clear_ask(_text.bkey(chat_id, thread), chat_id, _i18n.t("tg.cb.reply_as_text"))
+        toast(_i18n.t("tg.cb.reply_wait_text"))
         return
     try:
         answer = (st.get("options") or [])[int(arg)]
     except Exception:
-        toast("Цей варіант уже не актуальний", True)
+        toast(_i18n.t("tg.cb.option_stale"), True)
         return
-    _ask.answer_ask(_text.bkey(chat_id, thread), chat_id, cid, answer, "🧑 ти: " + answer)
-    toast("Відправив: " + answer[:60])
+    _ask.answer_ask(_text.bkey(chat_id, thread), chat_id, cid, answer, _i18n.t("tg.cb.you_answered", answer=answer))
+    toast(_i18n.t("tg.cb.sent_answer", answer=answer[:60]))
 
 
 def cb_confirmation(tap):
@@ -548,9 +542,9 @@ def cb_confirmation(tap):
     data, chat_id, thread, cid, toast = tap.data, tap.chat_id, tap.thread, tap.cid, tap.toast
     accept = data == "c:yes"
     _canvas.respond_confirmation(cid, accept)
-    toast("Підтверджено" if accept else "Відмовлено")
+    toast(_i18n.t("tg.cb.confirmed" if accept else "tg.cb.toast_denied"))
     _canvas.clear_pending(_text.bkey(chat_id, thread), chat_id,
-                  "✅ Дозволено." if accept else "🚫 Відмовлено.")
+                  _i18n.t("tg.cb.clear_allowed" if accept else "tg.cb.clear_denied"))
 
 
 CALLBACKS_ANY = (
@@ -596,7 +590,7 @@ def handle_callback(cq):
     # One type mismatch disabled every button while the text commands kept working — and that is exactly why it
     # hid for hours.
     if str(chat_id) not in {str(c) for c in _notify.allowed_chats()}:
-        toast("Немає доступу", True)
+        toast(_i18n.t("tg.cb.no_access"), True)
         return
 
     # The chat may press; this decides whether *this member of it* may press this particular button.
@@ -618,7 +612,7 @@ def handle_callback(cq):
             return
 
     if not b:
-        toast("Цей чат ні до чого не привʼязаний", True)
+        toast(_i18n.t("tg.cb.unbound"), True)
         return
     cid = b["conversation_id"]
     tap.cid = cid

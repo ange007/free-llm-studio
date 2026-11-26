@@ -19,6 +19,7 @@ import requests
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import notify as _notify
@@ -76,18 +77,18 @@ def telegram_loop():
                         text = (caption + "\n\n" + note) if caption else note
                         # A path inside the sandbox tells a person nothing — it is needed by the agent, and the
                         # agent gets it in the text. For the user the file's name is enough.
-                        _notify.say(chat_id, "📎 файл прийнято: %s"
-                            % (incoming.get("file_name") or os.path.basename(saved)), thread=thread)
+                        _notify.say(chat_id, _i18n.t("tg.poller.file_accepted",
+                            name=incoming.get("file_name") or os.path.basename(saved)), thread=thread)
                 voice = msg.get("voice") or msg.get("audio") or msg.get("video_note")
                 if voice and chat_id in _notify.allowed_chats():
                     try:
                         name, blob = _transport.tg_file(voice.get("file_id"))
                         if blob:
                             text = _media.transcribe(name, blob)
-                            _notify.say(chat_id, "🎤 розпізнано:" + _common.NL + (text or "(тишина)"),
+                            _notify.say(chat_id, _i18n.t("tg.poller.recognized") + _common.NL + (text or _i18n.t("tg.poller.silence")),
                                 thread=thread)
                     except Exception as e:
-                        _notify.say(chat_id, "Не розпізнав: %s" % str(e)[:200], thread=thread)
+                        _notify.say(chat_id, _i18n.t("tg.poller.not_recognized", error=str(e)[:200]), thread=thread)
                         continue
                 if not chat_id:
                     continue
@@ -99,10 +100,10 @@ def telegram_loop():
                     else:
                         _common.log("refused chat", chat_id)
                         if _access.pairing_open():
-                            _notify.say(chat_id, "Надішли /pair, щоб привʼязати цей чат до агента.",
+                            _notify.say(chat_id, _i18n.t("tg.poller.pair_hint"),
                                 thread=thread)
                         else:
-                            _notify.say(chat_id, "Цей чат не має доступу. chat_id: %s" % chat_id,
+                            _notify.say(chat_id, _i18n.t("tg.poller.no_access", chat_id=chat_id),
                                 thread=thread)
                         continue
                 if not _access.actor_may(msg, _access.command_is_privileged(text)):
@@ -113,7 +114,7 @@ def telegram_loop():
                     _commands.handle(chat_id, text, thread)
                 except Exception:
                     _common.log("handler failed:", traceback.format_exc()[-600:])
-                    _notify.say(chat_id, "Впало на обробці команди. Дивись логи містка.",
+                    _notify.say(chat_id, _i18n.t("tg.poller.handler_failed"),
                         thread=thread)
         except Exception as e:
             _common.log("telegram loop:", str(e)[:200])
@@ -147,12 +148,12 @@ def announce_orphans():
     try:
         _ask.ask_deadlines()
     except Exception as e:                                        # noqa: BLE001
-        _common.log("питання:", "перевірка термінів не вийшла: %s" % str(e)[:80])
+        _common.log("question:", "deadline check failed: %s" % str(e)[:80])
     # And the host's memory: the question is cheap, and silence before a stall cost two outages.
     try:
         _stall.host_watch()
     except Exception as e:                                        # noqa: BLE001
-        _common.log("памʼять:", "сторож не пройшов: %s" % str(e)[:80])
+        _common.log("memory:", "watchdog pass failed: %s" % str(e)[:80])
     # rig-canvas-2026-09-21: and the rooms themselves. It belongs on this tick rather than in the
     # per-binding loop for one reason: this sweep walks every room the canvas lists, and the room
     # this guard was written for was dispatched by the panel with no topic bound to it at all - the
@@ -161,13 +162,13 @@ def announce_orphans():
     try:
         _stall.stall_watch()
     except Exception as e:                                        # noqa: BLE001
-        _common.log("stall:", "прохід не вийшов: %s" % str(e)[:100])
+        _common.log("stall:", "pass failed: %s" % str(e)[:100])
     # rig-bridge-2026-09-22-a-reviewer-is-watched-by-nothing: the same tick, for the same reason -
     # a reviewer is never bound, so only a sweep over every conversation the canvas lists reaches it.
     try:
         _stall.reviewer_watch()
     except Exception as e:                                        # noqa: BLE001
-        _common.log("рев'ю нагляд:", "прохід не вийшов: %s" % str(e)[:100])
+        _common.log("review watch:", "pass failed: %s" % str(e)[:100])
     # The chats are taken where the rest of the bridge takes them: the env list plus those bound through /pair.
     # In this deployment the env one is empty, so a check against ALLOWED silently disabled the whole announcement.
     chats = _notify.allowed_chats() or set()
@@ -239,7 +240,7 @@ def announce_orphans():
             # live bindings, not just the tags, is what actually answers whether this room
             # still has a way back - re-read here rather than trusted from the sweep-tick's
             # earlier snapshot, which a revive_topic() call moments ago could have changed.
-            _common.log("сироти:", "%s - наша задача, привʼязка жива, не оголошую" % str(cid)[:8])
+            _common.log("orphans:", "%s - our task, binding is alive, not announcing" % str(cid)[:8])
             continue
         if (_records.recall_goal(cid) or {}).get("review_of"):
             continue
@@ -254,20 +255,19 @@ def announce_orphans():
         row = _records.recall_goal(cid) or {}
         branch = row.get("branch") or ""
         projects = ", ".join(row.get("projects") or [])
-        who = title[:60] if title else "без назви"
+        who = title[:60] if title else _i18n.t("tg.poller.orphan.no_title")
         lines = [
-            "Знайшлась розмова, яку ніхто тут не веде: %s" % who,
-            "id %s · стан %s · подій %s%s%s" % (
-                cid[:8], detail.get("execution_status") or conversation.get("execution_status")
-                or "?", events,
-                (" · проекти %s" % projects) if projects else "",
-                (" · гілка %s" % branch) if branch else ""),
+            _i18n.t("tg.poller.orphan.found", who=who),
+            _i18n.t("tg.poller.orphan.info", cid=cid[:8],
+                    state=detail.get("execution_status") or conversation.get("execution_status") or "?", events=events,
+                    projects=_i18n.t("tg.poller.orphan.projects", projects=projects) if projects else "",
+                    branch=_i18n.t("tg.poller.orphan.branch", branch=branch) if branch else ""),
             "",
-            "Кнопка привʼяже її до того топіка, де ти натиснеш. Або /use %s там же." % cid[:8],
+            _i18n.t("tg.poller.orphan.hint", cid=cid[:8]),
         ]
         _notify.say_kb(chat_id, _common.NL.join(lines),
-               {"inline_keyboard": [[{"text": "▶️ вести тут", "callback_data": "use:" + cid[:8]}],
-                                    [{"text": "прибрати", "callback_data": "drop:" + cid[:8]}]]},
+               {"inline_keyboard": [[{"text": _i18n.t("tg.poller.orphan.btn_use"), "callback_data": "use:" + cid[:8]}],
+                                    [{"text": _i18n.t("tg.poller.orphan.btn_drop"), "callback_data": "drop:" + cid[:8]}]]},
                rig_thread_id)
         with _state.LOCK:
             _state.STATE.setdefault("announced_conversations", [])

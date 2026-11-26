@@ -55,8 +55,7 @@ def merge_unblock(project, state, detail):
     detail = " ".join(str(detail or "").split())
     if state == _code.DIRTY:
         files = detail.split("незакомічене:", 1)[-1].strip() or detail
-        return ("основна тека %s має незакомічені зміни: %s. Я її не чіпаю (не ховаю, не комічу, не "
-                "чищу) - закоміть або прибери це сам(а), тоді «злити» ще раз." % (project, files))
+        return _i18n.t("decide.unblock.dirty", project=project, files=files)
     if state == _code.OVERLAP:
         # rig-bridge-writeup-2026-09-28: named because it is one of the design's own required
         # sentences - the merge's own files overlap something the owner edited and never committed.
@@ -64,22 +63,21 @@ def merge_unblock(project, state, detail):
         # rig-bridge-2026-10-08-uncommitted-changes-say-who-made-them: only a change the ledger says a
         # person made is worded as the owner's; a room's or an unknown writer's is not "yours".
         if detail and OWNER_OVERLAP_PREFIX not in detail:
-            return ("%s: %s. Гілку `%s` лишено як є. Риг сам прибирає (зберігши патч) лише доведений залишок "
-                    "кімнати; цю зміну він довести не зміг - переглянь її, закоміть або прибери, тоді «злити» "
-                    "ще раз." % (project, detail, _git.base_branch_name(project) or "базову гілку"))
-        return ("%s: %s. Гілку `%s` лишено як є - нічого твого не займаю (не ховаю, не комічу, не "
-                "чищу); закоміть або прибери це сам(а), тоді «злити» ще раз."
-                % (project, detail or OWNER_OVERLAP_PREFIX, _git.base_branch_name(project) or "базову гілку"))
+            return _i18n.t("decide.unblock.overlap_other", project=project, detail=detail,
+                           branch=_git.base_branch_name(project) or _i18n.t("decide.base_branch"))
+        return _i18n.t("decide.unblock.overlap_owner", project=project, detail=detail or OWNER_OVERLAP_PREFIX,
+                       branch=_git.base_branch_name(project) or _i18n.t("decide.base_branch"))
     if state == _code.NO_TASK:
         return "%s: %s" % (project, detail)         # `roomtask.merge_refusal` names the room, the branch and what to write
     if state == _code.NO_GREEN:
-        return "%s: ворота злиття зачинені - %s." % (project, detail)
+        return _i18n.t("decide.unblock.gate_closed", project=project, detail=detail)
     if state == _code.CONFLICT:
-        return ("%s: злиття в `%s` дає конфлікт - %s. Гілку лишено як є."
-                % (project, _git.base_branch_name(project) or "базову гілку", detail))
+        return _i18n.t("decide.unblock.conflict", project=project,
+                       branch=_git.base_branch_name(project) or _i18n.t("decide.base_branch"), detail=detail)
     if state == _code.MISSING:
         return _i18n.t("merge.unblock.missing", project=project, branch=detail)
-    return "%s: %s (%s)." % (project, _code.result_words(state), detail or "без подробиць")
+    return _i18n.t("decide.unblock.other", project=project, words=_code.result_words(state),
+                   detail=detail or _i18n.t("decide.no_details"))
 
 
 # the-panel-is-where-a-card-lives: every action a card offers, one code path for the Telegram button and
@@ -158,7 +156,7 @@ def _automerge_run_due(cid, row, projects, branch, title):
     if state == "merged":
         fresh["automerge_did"] = True
         _records.save_goal(cid, fresh)
-        _notify.card_note(cid, "Злито автоматично. Умови, які пройшли:" + _common.NL +
+        _notify.card_note(cid, _i18n.t("decide.automerge.merged_note") + _common.NL +
                         _common.NL.join("• %s: %s" % (n, d) for n, _p, d in checks))
         _breaker.breaker_after_merge(cid, fresh, projects, title)      # the base is measured now; red with new failures trips the project
     else:
@@ -194,7 +192,7 @@ def _automerge_rows():
                 _records.save_goal(cid, row)
             continue
         branch = row.get("branch")
-        out.append((cid, row, projects, branch, row.get("title") or row.get("objective") or "задача"))
+        out.append((cid, row, projects, branch, row.get("title") or row.get("objective") or _i18n.t("decide.title.fallback")))
     return out
 
 
@@ -403,11 +401,10 @@ def _auto_merge_pass():
         row["automerge_stopped"] = False
         _records.save_goal(cid, row)
         when = time.strftime("%H:%M", time.gmtime(at))
-        text = _common.NL.join(["Умови автозлиття пройшли:", ""] +
+        text = _common.NL.join([_i18n.t("decide.automerge.card_head"), ""] +
                        ["• %s: %s" % (n_, d) for n_, _p, d in checks] +
-                       ["", "Зливаю автоматично о %s UTC (за %d хв). «Зупинити» поверне звичайну картку."
-                        % (when, _config.AUTOMERGE_DELAY_MINUTES)])
-        keyboard = {"inline_keyboard": [[{"text": "зупинити", "callback_data": "amstop:" + cid[:8]}]]}
+                       ["", _i18n.t("decide.automerge.card_when", when=when, minutes=_config.AUTOMERGE_DELAY_MINUTES)])
+        keyboard = {"inline_keyboard": [[{"text": _i18n.t("decide.automerge.stop_button"), "callback_data": "amstop:" + cid[:8]}]]}
         _cards.send_card(cid, "automerge", text, keyboard, projects)
         acted += 1
     _automerge_cursor = (start + done) % n if (over and n) else 0
@@ -442,19 +439,19 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
     row = _records.recall_goal(cid) or {}
     branch = row.get("branch")
     projects = _records.row_projects(row)
-    title = row.get("title") or row.get("objective") or "задача"
+    title = row.get("title") or row.get("objective") or _i18n.t("decide.title.fallback")
     if action in CARD_KEEP:
         try:
             _cards.card_resolved(cid, {"merge": "merge-pressed", "overrule": "overruled"}.get(action, action),
                           CARD_KEEP[action], message_id)
         except Exception as e:                                   # noqa: BLE001
-            _common.log("картка:", "відповідь не записав: %s" % str(e)[:100])
+            _common.log("card:", "reply not recorded: %s" % str(e)[:100])
     state, text = "done", ""
     if action == "merge":
         state, text = card_merge(cid, row, projects, branch, title, source=source)
     elif action == "park":
         if not branch:
-            state, text = "refused", "Гілки в цієї задачі немає - лишати нічого."
+            state, text = "refused", _i18n.t("decide.park.no_branch")
         else:
             done, freed = _git.detach_branch(cid, projects)
             row = _records.recall_goal(cid) or row
@@ -462,10 +459,9 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
             row.pop("branch", None)
             _records.save_goal(cid, row)
             state = "parked"
-            text = ("Гілку `%s` лишила як є — робота в ній збережена. Дерево на %s (%s), проект відпущено "
-                    "(%s), тож наступні задачі можуть починати."
-                    % (branch, _git.merge_target(projects), ", ".join("%s -> %s" % p for p in done),
-                       ", ".join(freed) or "нічого"))
+            text = _i18n.t("decide.park.done", branch=branch, target=_git.merge_target(projects),
+                           done=", ".join("%s -> %s" % p for p in done),
+                           freed=", ".join(freed) or _i18n.t("decide.park.nothing"))
     elif action == "overrule":
         row["review_ok"] = True
         row["review_overruled"] = True
@@ -476,8 +472,7 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
         had_hygiene = bool(row.get("hygiene_findings"))
         row["hygiene_overruled"] = True
         _records.save_goal(cid, row)
-        text = "Записав: вердикт перекрито тобою, злиття розблоковано.%s Гілка `%s`." % (
-            " Сміття в гілці теж перекрито." if had_hygiene else "", branch or "-")
+        text = _i18n.t("decide.overrule.done", junk=_i18n.t("decide.overrule.junk") if had_hygiene else "", branch=branch or "-")
     elif action == "fix":
         state, text = card_fix(cid, row, projects, branch)
     elif action == "buildfix":
@@ -492,24 +487,23 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
         pv = _records.card_load(cid).get("preview") or {}
         errors_text = _common.NL.join([str(e) for e in (pv.get("errors") or []) if str(e).strip()])
         if not errors_text.strip():
-            state, text = "refused", "Прев'ю не лишило помилок збірки - віддавати нічого."
+            state, text = "refused", _i18n.t("decide.buildfix.no_errors")
         elif not branch:
-            state, text = "refused", "Гілки в цієї задачі немає - віддавати нічого."
+            state, text = "refused", _i18n.t("decide.buildfix.no_branch")
         elif not _room.deliver_review(cid, branch, _revfixround.build_fix_note(errors_text)):
-            state, text = "refused", "Не вдалось передати помилки збірки задачі."
+            state, text = "refused", _i18n.t("decide.buildfix.not_delivered")
         else:
             fresh = _records.recall_goal(cid) or row
             n = _fixbudget.bump(fresh, "build")
             _records.save_goal(cid, fresh)
-            text = ("Віддав помилки збірки задачі. Вона працює над ними; рахую це як раунд правок збірки (%d)." % n)
+            text = _i18n.t("decide.buildfix.handed", n=n)
     elif action == "task":
         heir = _revfixround.findings_task(cid)
         if heir:
-            text = ("Завів окрему задачу з знахідок рев'ю (%s). План ляже у файл, тож сторож рахуватиме "
-                    "пункти як звичайну роботу." % str(heir)[:8])
+            text = _i18n.t("decide.task.made", task=str(heir)[:8])
         else:
             state = "refused"
-            text = "Задачу не завів: або знахідок немає в памʼяті, або проект зайнятий - тоді вона в черзі."
+            text = _i18n.t("decide.task.refused")
     elif action == "minors":
         minors = _revfixround.review_minors(cid)
         smells = list(row.get("merge_smells") or [])
@@ -518,14 +512,12 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
         row["merge_asked"] = False
         row["merge_asked_key"] = ""
         _records.save_goal(cid, row)
-        text = ("Віддав задачі %d пункт(ів) на розбір. Питання про злиття повернеться, коли гілка "
-                "зміниться." % (len(minors) + len(smells)))
+        text = _i18n.t("decide.minors.handed", count=len(minors) + len(smells))
     elif action == "reviewer":
         if not branch:
-            state, text = "refused", "Гілки в цієї задачі немає - рев'ювати нічого."
+            state, text = "refused", _i18n.t("decide.reviewer.no_branch")
         elif row.get("review_cid"):
-            text = "Незалежний рев'ювер уже читає гілку `%s` (%s) - чекаю вердикт." % (
-                branch, str(row.get("review_cid"))[:8])
+            text = _i18n.t("decide.reviewer.already", branch=branch, review=str(row.get("review_cid"))[:8])
         else:
             stop = _revstart.review_refused(cid, projects, branch)
             rcid = None if stop else _revstart.start_reviewer(cid, projects, branch, title)
@@ -533,17 +525,16 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
                 row = _records.recall_goal(cid) or row
                 row["review_cid"] = str(rcid)
                 _records.save_goal(cid, row)
-                text = ("Поставив незалежного рев'ювера на гілку `%s` - окрема розмова, читає дифф з нуля, "
-                        "не та, що робила задачу. Вердикт повернеться сюди ж." % branch)
+                text = _i18n.t("decide.reviewer.started", branch=branch)
             else:
                 state = "refused"
-                text = "Рев'ювера не ставлю: %s." % (stop or "не вдалось запустити - спробуй ще раз пізніше")
+                text = _i18n.t("decide.reviewer.refused", why=stop or _i18n.t("decide.reviewer.refused_default"))
     elif action == "preview":
         pv = _records.card_load(cid).get("preview") or {}
         if not pv.get("stack"):
-            state, text = "refused", "Для цієї кімнати прев'ю немає."
+            state, text = "refused", _i18n.t("decide.preview.none")
         elif pv.get("state") in ("wanted", "building"):
-            text = "Прев'ю вже збирається - посилання прийде під карткою."
+            text = _i18n.t("decide.preview.building")
         else:
             head = ""
             try:
@@ -558,7 +549,7 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
                 st["preview"] = p
             _records.card_update(cid, change)
             _preview._CARD_TICK[0] = 0.0
-            text = "Піднімаю прев'ю - посилання прийде під карткою."
+            text = _i18n.t("decide.preview.raising")
     elif action == "automerge_stop":
         # The stop is a hold on THIS head (`policy.automerge_hold`, sticky): popping the schedule alone let the next pass, a minute
         # later, schedule the same head again and send a new automerge card. The key is the scheduled one, else read now.
@@ -571,19 +562,19 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
             row["merge_asked"] = True
             row["merge_asked_key"] = key
         _records.save_goal(cid, row)
-        text = "Зупинив автозлиття."
+        text = _i18n.t("decide.automerge.stopped_text")
         if branch:
             try:
                 ask_merge(cid, projects, branch, title)
             except Exception as e:                                # noqa: BLE001
-                _common.log("автозлиття:", "звичайну картку не надіслав: %s" % str(e)[:100])
+                _common.log("auto-merge:", "ordinary card not sent: %s" % str(e)[:100])
     elif action == "mark_merged":
         state, text = card_mark_merged(cid, row, projects, source)
     elif action in ("paid_yes", "paid_no"):
         state, text = card_paid_consent(cid, row, action == "paid_yes", source)
     elif action == "revert":
         if not _mergetruth.is_merged(row):
-            state, text = "refused", "Ця задача ще не злита - відкочувати нічого."
+            state, text = "refused", _i18n.t("decide.revert.not_merged")
         elif not _mergetruth.row_merge_commits(row):
             state, text = "refused", _i18n.t("decide.revert.not_the_rigs")
         else:
@@ -593,7 +584,7 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
             results = []
             for project, sha in commits.items():
                 if not sha:
-                    results.append((project, False, "немає запису про коміт"))
+                    results.append((project, False, "no commit recorded"))
                     continue
                 root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
                 # Exit code, not word-sniffing: piping the revert's own output through `tail` would
@@ -612,21 +603,19 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
             failed = [p for p, ok_one, _d in results if not ok_one]
             if failed or not results:
                 state = "refused"
-                text = ("Відкат не вдався для %s - подивись руками, конфлікт міг лишитись у дереві."
-                        % (", ".join(failed) or "усіх проектів"))
+                text = _i18n.t("decide.revert.failed", projects=", ".join(failed) or _i18n.t("decide.revert.all_projects"))
             else:
                 row["reverted"] = True
                 _records.save_goal(cid, row)
                 _breaker.breaker_after_revert(cid, row, projects, title)     # an automatic merge the owner took back trips its project's breaker
-                text = ("Відкатив злиття в %s: додав revert-коміт(и), історію не переписав."
-                        % _git.merge_target(projects))
+                text = _i18n.t("decide.revert.done", target=_git.merge_target(projects))
     else:
-        state, text = "refused", "Невідома дія картки: %s." % action
-    _common.log("картка:", "%s: %s (%s) -> %s: %s" % (str(cid)[:8], action, source, state, " ".join(text.split())[:140]))
+        state, text = "refused", _i18n.t("decide.card.unknown_action", action=action)
+    _common.log("card:", "%s: %s (%s) -> %s: %s" % (str(cid)[:8], action, source, state, " ".join(text.split())[:140]))
     _records.card_record_outcome(cid, action, state, text, source, payload)
     note_kb = None
     if action == "merge" and state == "merged":
-        note_kb = {"inline_keyboard": [[{"text": "скасувати злиття", "callback_data": "amrevert:" + cid[:8]}]]}
+        note_kb = {"inline_keyboard": [[{"text": _i18n.t("decide.merge.cancel_button"), "callback_data": "amrevert:" + cid[:8]}]]}
     elif action == "merge" and state == "refused" and (_records.recall_goal(cid) or {}).get("merge_missing"):
         note_kb = {"inline_keyboard": [[{"text": _i18n.t("merge.mark.button"), "callback_data": "mkmrg:" + cid[:8]}]]}
     if not _notify.card_note(cid, text, note_kb):
@@ -674,7 +663,7 @@ def card_merge(cid, row, projects, branch, title, source=""):
     """The merge button: git_finish_branch()'s own results decide what is recorded and said. A person's press on a refusal that is the owner's
     to decide (a weak approval) is that decision (`policy.owner_merge_allowed`)."""
     if not branch:
-        return "refused", "Гілки в цієї задачі немає - зливати нічого."
+        return "refused", _i18n.t("decide.merge.no_branch")
     allowed, why = _policy.owner_merge_allowed(cid, source)
     if not allowed and _code.gate_code(allowed, why) in _code.REVIEW_DUE:
         # Unchanged from the Telegram button: a missing review is a step, not a dead end.
@@ -686,11 +675,9 @@ def card_merge(cid, row, projects, branch, title, source=""):
                 row["review_cid"] = str(rcid)
                 _records.save_goal(cid, row)
         if rcid:
-            return "refused", ("Не зливаю: %s.\n\nПоставив незалежного рев'ювера на `%s` - він читає дифф з "
-                               "нуля. Спитаю про злиття, коли буде вердикт." % (why, branch))
-        return "refused", ("Не зливаю: %s.\n\nІ рев'ювера не ставлю: %s. Вердикту сам собою не буде - або дай "
-                           "гілці коміт, або перекрий вердикт." % (why, _revstart.review_refused(cid, projects, branch)
-                                                                    or "не створився"))
+            return "refused", _i18n.t("decide.merge.reviewer_set", why=why, branch=branch)
+        return "refused", _i18n.t("decide.merge.reviewer_not_set", why=why,
+                                  reason=_revstart.review_refused(cid, projects, branch) or _i18n.t("decide.merge.reviewer_not_created"))
     results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(title).split())[:110], source=source)
     merged = [(p, d) for p, s, d in results if s == _code.MERGED]
     already = [p for p, s, _d in results if s == _code.ALREADY]
@@ -702,11 +689,10 @@ def card_merge(cid, row, projects, branch, title, source=""):
             lines = [_i18n.t("merge.missing_note", branch=branch), ""]
             _offer_mark_merged(cid)
         else:
-            lines = ["Злиття НЕ відбулось - гілка `%s` лишилась як була, запис не позначено злитим; після "
-                     "виправлення натисни «злити» ще раз." % branch, ""]
-        lines += ["• " + merge_unblock(p, s, d) for p, s, d in stuck] or ["• у записі немає проектів - зливати нічого"]
+            lines = [_i18n.t("decide.merge.not_merged", branch=branch), ""]
+        lines += ["• " + merge_unblock(p, s, d) for p, s, d in stuck] or [_i18n.t("decide.merge.no_projects")]
         if merged:
-            lines += ["", "Частково злито: %s." % ", ".join("%s %s" % pd for pd in merged)]
+            lines += ["", _i18n.t("decide.merge.partial", merged=", ".join("%s %s" % pd for pd in merged))]
         return "refused", _common.NL.join(lines)
     fresh = _records.recall_goal(cid) or {}
     fresh["committed"] = True
@@ -798,7 +784,7 @@ def take_reviews(only=None):
         payload, unreadable = _mailbox.take(_config.REVIEW_DIR, name)
         if payload is None:
             if unreadable:
-                _common.log("рев'ю:", "%s не читається: %s" % (name, unreadable))
+                _common.log("review:", "%s is unreadable: %s" % (name, unreadable))
             continue
         cid = str(payload.get("cid") or "")
         if not cid:
@@ -815,9 +801,9 @@ def take_reviews(only=None):
                 branch = payload.get("branch") or row.get("branch")
                 projects = [str(p) for p in (payload.get("projects") or _records.row_projects(row)) if p]
                 if not branch:
-                    _common.log("рев'ю:", "%s: гілки немає - рев'ювера не ставлю" % str(cid)[:8])
+                    _common.log("review:", "%s: no branch - not setting a reviewer" % str(cid)[:8])
                 elif row.get("review_cid"):
-                    _common.log("рев'ю:", "%s: рев'ювер %s уже читає"
+                    _common.log("review:", "%s: reviewer %s is already reading"
                         % (str(cid)[:8], str(row.get("review_cid"))[:8]))
                 else:
                     rcid = _revstart.start_reviewer(cid, projects, branch, payload.get("title"))
@@ -830,7 +816,7 @@ def take_reviews(only=None):
                                 fresh["projects"] = projects
                             fresh["review_cid"] = str(rcid)
                         _records.update_goal(cid, _reviewer_asked)
-                        _common.log("рев'ю:", "%s: рев'ювера %s поставив на прохання панелі"
+                        _common.log("review:", "%s: reviewer %s set at the panel's request"
                             % (str(cid)[:8], str(rcid)[:8]))
             elif name.endswith(".decision.json"):
                 action = payload.get("action")
@@ -846,7 +832,7 @@ def take_reviews(only=None):
                 # Telegram `r:`/`m:done` buttons use, and the Telegram message says it was answered in the panel.
                 state, text = _notify.transport().panel_answers_ask(cid, payload)
                 _records.decision_result(cid, dict(payload or {}, action="ask"), state, text)
-                _common.log("рев'ю:", "%s: відповідь на питання з панелі - %s" % (str(cid)[:8], state))
+                _common.log("review:", "%s: answer to the question from the panel - %s" % (str(cid)[:8], state))
             elif name.endswith(".confirm.json"):
                 # rig-panel-confirm: the panel's own path to `respond_confirmation()` - a room in
                 # `waiting_for_confirmation` was Telegram-only before this, and without Telegram it
@@ -858,12 +844,11 @@ def take_reviews(only=None):
                 try:
                     _canvas.respond_confirmation(cid, accept, reason)
                 except Exception as e:                            # noqa: BLE001
-                    state, text = "refused", "Не вдалось відповісти: %s" % str(e)[:200]
+                    state, text = "refused", _i18n.t("decide.confirm.failed", error=str(e)[:200])
                 else:
                     state = "confirmed" if accept else "refused"
-                    text = ("✅ Дозволено з панелі." if accept
-                            else "🚫 Відмовлено з панелі%s."
-                            % ((": " + reason) if reason else ""))
+                    text = (_i18n.t("decide.confirm.allowed") if accept
+                            else _i18n.t("decide.confirm.refused", reason=(": " + reason) if reason else ""))
                     # Mirror: whatever Telegram prompt is still live for this room is cleared the same
                     # way a `/yes`/`/no` or the `c:yes`/`c:no` button already clears it - a stale
                     # keyboard offering a decision already made is worse than none.
@@ -877,7 +862,7 @@ def take_reviews(only=None):
                         _canvas.clear_pending(key, chat_id, text)
                 _records.decision_result(cid, dict(payload or {}, action=("confirm" if accept else "confirm_refuse")),
                                  state, text)
-                _common.log("рев'ю:", "%s: підтвердження з панелі - %s" % (str(cid)[:8], state))
+                _common.log("review:", "%s: confirmation from the panel - %s" % (str(cid)[:8], state))
             else:
                 # A goal, not a message: a message buys one turn, and the task makes a step and stops — which is
                 # exactly how two tasks sat there with defects handed to them and no work. A goal holds it until
@@ -922,7 +907,7 @@ def take_reviews(only=None):
                     if place_why == _admission.UNREADABLE:
                         _REVIEW_WAIT.miss(name, place_why)
                     if _REVIEW_WAIT.changed("said:" + name, place_why):
-                        _common.log("рев'ю:", "%s: правки чекають - %s" % (str(cid)[:8], place_why))
+                        _common.log("review:", "%s: fixes are waiting - %s" % (str(cid)[:8], place_why))
                     if payload.get("owner") and _admission.lanes_full(place_why):
                         # the owner's fix goes first to the next free lane: it waits in the owner-start queue the dispatcher serves before its own picks
                         _admission.queue_owner_resume(cid, place_why, fix=True)
@@ -935,14 +920,13 @@ def take_reviews(only=None):
                 try:
                     outcome = _records.set_goal(cid, fresh, iterations=30)
                 except Exception as e:                           # noqa: BLE001
-                    _common.log("рев'ю:", "ціль не поставилась: %s" % str(e)[:120])
+                    _common.log("review:", "goal not set: %s" % str(e)[:120])
                 if outcome is not True:
-                    _canvas.send_message(cid, fresh)                     # хоч би повідомленням
+                    _canvas.send_message(cid, fresh)                     # a message at least
                 # The fix round is this cycle's one model-facing message: no hint lands on top of it.
                 _room.mark_spoken(_records.binding_key_for(cid), cid)
                 count = len(payload.get("comments") or [])
-                _notify.say_conv(cid, "Передала в задачу %d зауваж%s із рев'ю - вона за них узялась."
-                         % (count, "ення" if count == 1 else "ень"))
+                _notify.say_conv(cid, _i18n.t("decide.fix.remarks_one" if count == 1 else "decide.fix.remarks_many", count=count))
             done += 1
         except Exception as e:                                    # noqa: BLE001
             # rig-panel-2026-09-28-a-note-sent-to-a-superseded-attempt-says-ok-and-goes-nowhere: a
@@ -955,15 +939,15 @@ def take_reviews(only=None):
             if "404" in str(e) or "not found" in str(e).lower():
                 try:
                     _mailbox.finish(_config.REVIEW_DIR, name, into=os.path.join(_config.REVIEW_DIR, "failed"))
-                    _common.log("рев'ю:", "%s: розмова зникла (404) - %s перенесено в failed/, більше не повторюю"
+                    _common.log("review:", "%s: conversation is gone (404) - %s moved to failed/, not repeating"
                         % (str(cid)[:8], name))
                 except OSError as move_err:
                     _mailbox.put_back(_config.REVIEW_DIR, name)
-                    _common.log("рев'ю:", "%s: розмова зникла, файл лишився на місці: %s"
+                    _common.log("review:", "%s: conversation is gone, the file stayed in place: %s"
                         % (str(cid)[:8], str(move_err)[:100]))
                 continue
             _mailbox.put_back(_config.REVIEW_DIR, name)
-            _common.log("рев'ю:", "%s не застосувалось: %s" % (name, str(e)[:120]))
+            _common.log("review:", "%s was not applied: %s" % (name, str(e)[:120]))
             continue
         _mailbox.finish(_config.REVIEW_DIR, name)
     return done
@@ -1030,10 +1014,10 @@ def ask_merge(cid, projects, branch, title):
     except Exception:                                         # noqa: BLE001
         not_closed = ""
     parts = [
-        ("Задача НЕ закрила план (%s): **%s**" % (not_closed, (title or "без назви")[:90])) if not_closed
-        else "Задача закрила план: **%s**" % (title or "без назви")[:90],
+        _i18n.t("decide.ask.not_closed", why=not_closed, title=(title or _i18n.t("decide.ask.no_title"))[:90]) if not_closed
+        else _i18n.t("decide.ask.closed", title=(title or _i18n.t("decide.ask.no_title"))[:90]),
         "",
-        ("Гілка `%s` не готова до злиття. Що в ній:" if not_closed else "Гілка `%s` готова. Що в ній:") % branch,
+        _i18n.t("decide.ask.branch_not_ready" if not_closed else "decide.ask.branch_ready", branch=branch),
         _git.branch_summary(projects, branch, cid),
     ]
     # The signs are in the same message where the decision is taken: otherwise they remain something that can be
@@ -1041,7 +1025,7 @@ def ask_merge(cid, projects, branch, title):
     try:
         marks = _static.diff_smells(projects, branch)
     except Exception as e:                                        # noqa: BLE001
-        _common.log("ознаки:", str(e)[:100])
+        _common.log("signs:", str(e)[:100])
         marks = []
     # Empty is an answer too: otherwise "there is nothing to look at" never displaces "there is something to look
     # at", and the button lives on after its reason is gone.
@@ -1054,7 +1038,7 @@ def ask_merge(cid, projects, branch, title):
         pass
     if marks:
         parts.append("")
-        parts.append("Варто глянути:")
+        parts.append(_i18n.t("decide.ask.look"))
         for mark in marks[:6]:
             parts.append("• %s" % mark)
 
@@ -1065,10 +1049,10 @@ def ask_merge(cid, projects, branch, title):
     try:
         minors = _revfixround.review_minors(cid)
     except Exception as e:                                        # noqa: BLE001
-        _common.log("рев'ю:", str(e)[:100])
+        _common.log("review:", str(e)[:100])
     if minors:
         parts.append("")
-        parts.append("Рев'ю прийняло, але зауважило:")
+        parts.append(_i18n.t("decide.ask.review_minor"))
         for line in minors:
             parts.append("• %s" % line)
     parts.append("")
@@ -1077,34 +1061,34 @@ def ask_merge(cid, projects, branch, title):
     # a-room-ends-with-a-card-the-owner-can-open: the gate's answer on the card, not only behind the button.
     try:
         allowed, why = _policy.merge_allowed(cid)
-        parts.append("Ворота злиття: %s - %s" % ("відкриті" if allowed else "зачинені", why))
+        parts.append(_i18n.t("decide.ask.gate", state=_i18n.t("decide.ask.gate_open" if allowed else "decide.ask.gate_closed"), why=why))
         manual = automerge_why_not(projects, (_records.recall_goal(cid) or {}).get("task")) if allowed else ""
         if manual:                                               # an open gate the rig will not merge by itself: say why it is the owner's
             parts.append(manual)
     except Exception as e:                                       # noqa: BLE001
-        _common.log("картка:", "ворота не порахував: %s" % str(e)[:80])
-    parts.append("Злити в %s і видалити гілку?" % into)
+        _common.log("card:", "gate not computed: %s" % str(e)[:80])
+    parts.append(_i18n.t("decide.ask.question", into=into))
     text = _common.NL.join(parts)
     # Into the task's own topic: a decision about its branch is read where it is visible what it did.
     # The numbers in the message cannot be answered honestly, and the diff is one touch away from here.
     # As above: no review page, no review button, and the rest of the keyboard still goes out.
     keyboard = []
     if _config.REVIEW_URL:
-        keyboard.append([{"text": "переглянути зміни",
+        keyboard.append([{"text": _i18n.t("decide.ask.btn_view"),
                           "url": "%s/?cid=%s" % (_config.REVIEW_URL.rstrip("/"), cid[:8])}])
     keyboard += [
         # rig-canvas-25: an independent review subagent, on demand - a separate conversation
         # (start_reviewer, the same function the merge button's own review-missing fallback
         # already calls), not the one that did the work, reading this branch's real diff.
-        [{"text": "незалежний рев'ювер", "callback_data": "revsub:" + cid[:8]}],
-        [{"text": "злити в %s" % into, "callback_data": "mrg:" + cid[:8]},
-         {"text": "лишити гілку", "callback_data": "nomrg:" + cid[:8]}],
+        [{"text": _i18n.t("decide.ask.btn_reviewer"), "callback_data": "revsub:" + cid[:8]}],
+        [{"text": _i18n.t("decide.ask.btn_merge", into=into), "callback_data": "mrg:" + cid[:8]},
+         {"text": _i18n.t("decide.ask.btn_keep"), "callback_data": "nomrg:" + cid[:8]}],
     ]
     # A third answer is needed when there is something to look at — no matter where from: the review's minor items
     # or the signs in the diff. An approving review often writes no minor items at all (sometimes exactly
     # "VERDICT: accept"), and the signs are there anyway — and without the button it came out as "merge or nothing".
     if minors or marks:
-        label = "спершу дрібниці" if minors else "розібратись із цим"
+        label = _i18n.t("decide.ask.btn_minors" if minors else "decide.ask.btn_look")
         # Directly under the review button, or first when there is none - the index is relative to
         # whether that button was added at all, not the constant 1 it used to be.
         keyboard.insert(1 if _config.REVIEW_URL else 0,
@@ -1134,8 +1118,8 @@ def maybe_reraise_merge_card(cid):
     row = _records.recall_goal(cid) or row
     row["merge_reraised"] = branch
     _records.save_goal(cid, row)
-    ask_merge(cid, projects, branch, row.get("title") or row.get("objective") or "задача")
-    _common.log("злиття:", "%s: картку про гілку %s піднято ще раз - власник мовчить, задача чекає на нього" % (cid[:8], branch))
+    ask_merge(cid, projects, branch, row.get("title") or row.get("objective") or _i18n.t("decide.title.fallback"))
+    _common.log("merge:", "%s: the card for branch %s is raised again - the owner is silent, the task waits for them" % (cid[:8], branch))
     return True
 
 
@@ -1179,23 +1163,21 @@ def maybe_offer_merge(key, cid, chat_id, thread):
     if empty is None:
         # Could not read the branch's own state this cycle (a bash call failed) - try again next poll
         # rather than guess, in either direction.
-        _common.log("злиття:", "%s: не порахував стан гілки %s - питання відкладаю" % (str(cid)[:8], branch))
+        _common.log("merge:", "%s: could not compute the state of branch %s - postponing the question" % (str(cid)[:8], branch))
         return False
     ask_key = merge_ask_key(cid, projects, branch)
     # rig-panel-34 (c): the other place this rig already weighs a room's finished-and-reviewed state.
     # `merge_ask_key` has just asked `merge_allowed` the same question for its own key, so this costs
     # the record a write and nothing else, and it keeps a bridge-dispatched room's gate published too.
     _policy.publish_merge_gate(cid)
-    title = row.get("title") or row.get("objective") or "задача"
+    title = row.get("title") or row.get("objective") or _i18n.t("decide.title.fallback")
     if empty:
         if row.get("nomerge_told_key") == ask_key:
             return False
         row["nomerge_told_key"] = ask_key
         _records.save_goal(cid, row)
         _notify.say2(chat_id, thread,
-             "План закрито, але в гілці `%s` немає жодного справжнього коміту - зливати нічого. Це "
-             "очікувано зараз: ізоляція дерева (worktree) для кімнат ще не полагоджена (rig-canvas-19), "
-             "тож роботі й справді нема куди лягти окремо від спільного дерева." % branch)
+             _i18n.t("decide.offer.empty_branch", branch=branch))
         return True
     if row.get("merge_asked_key") == ask_key:
         return False

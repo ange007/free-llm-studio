@@ -1,14 +1,13 @@
 {
 "files": {
 "devtools-stacks/host-scripts/review-server": 34,
-"devtools-stacks/studio-bridge/goal-watch.py": 202,
 "devtools-stacks/rig-core/rigcore/admission.py": 10,
 "devtools-stacks/rig-core/rigcore/audit/stranded.py": 1,
 "devtools-stacks/rig-core/rigcore/canvas.py": 1,
 "devtools-stacks/rig-core/rigcore/cards.py": 42,
 "devtools-stacks/rig-core/rigcore/common/config.py": 1,
 "devtools-stacks/rig-core/rigcore/common/text.py": 1,
-"devtools-stacks/rig-core/rigcore/decide.py": 105,
+"devtools-stacks/rig-core/rigcore/decide.py": 4,
 "devtools-stacks/rig-core/rigcore/dispatch.py": 2,
 "devtools-stacks/rig-core/rigcore/dispatcher/scouting.py": 1,
 "devtools-stacks/rig-core/rigcore/findings.py": 6,
@@ -24,7 +23,7 @@
 "devtools-stacks/rig-core/rigcore/merge/conflicts.py": 63,
 "devtools-stacks/rig-core/rigcore/merge/dirt.py": 20,
 "devtools-stacks/rig-core/rigcore/merge/finish.py": 65,
-"devtools-stacks/rig-core/rigcore/merge/policy.py": 69,
+"devtools-stacks/rig-core/rigcore/merge/policy.py": 14,
 "devtools-stacks/rig-core/rigcore/outcome.py": 1,
 "devtools-stacks/rig-core/rigcore/panel/brief.py": 1,
 "devtools-stacks/rig-core/rigcore/panel/dispatching.py": 4,
@@ -44,18 +43,12 @@
 "devtools-stacks/rig-core/rigcore/split.py": 1,
 "devtools-stacks/rig-core/rigcore/supervise/nudges.py": 55,
 "devtools-stacks/rig-core/rigcore/supervise/stall.py": 62,
-"devtools-stacks/rig-core/rigcore/telegram/access.py": 1,
-"devtools-stacks/rig-core/rigcore/telegram/ask.py": 57,
-"devtools-stacks/rig-core/rigcore/telegram/callbacks.py": 80,
-"devtools-stacks/rig-core/rigcore/telegram/commands.py": 78,
-"devtools-stacks/rig-core/rigcore/telegram/commands_room.py": 96,
-"devtools-stacks/rig-core/rigcore/telegram/commands_settings.py": 68,
-"devtools-stacks/rig-core/rigcore/telegram/commands_view.py": 53,
-"devtools-stacks/rig-core/rigcore/telegram/media.py": 18,
-"devtools-stacks/rig-core/rigcore/telegram/poller.py": 20,
-"devtools-stacks/rig-core/rigcore/telegram/stream.py": 36,
-"devtools-stacks/rig-core/rigcore/telegram/topics.py": 49,
-"devtools-stacks/rig-core/rigcore/telegram/transport.py": 5
+"devtools-stacks/rig-core/rigcore/telegram/ask.py": 10,
+"devtools-stacks/rig-core/rigcore/telegram/callbacks.py": 1,
+"devtools-stacks/rig-core/rigcore/telegram/commands_room.py": 1,
+"devtools-stacks/rig-core/rigcore/telegram/commands_view.py": 1,
+"devtools-stacks/rig-core/rigcore/telegram/poller.py": 1,
+"devtools-stacks/studio-bridge/goal-watch.py": 202
 },
-"total": 1631
+"total": 928
 }

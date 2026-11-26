@@ -19,6 +19,7 @@ from rigcore import common as _common
 import rigcore.common.budgets as _budgets
 import rigcore.common.config as _config
 import rigcore.common.hooks as _hooks
+import rigcore.common.i18n as _i18n
 import rigcore.common.scrub as _scrub
 import rigcore.common.text as _text
 import rigcore.common.waits as _waits
@@ -95,7 +96,7 @@ def _tg_post(method, params, quiet=(), files=None):
         wait = float(((d.get("parameters") or {}).get("retry_after") or 3))
         if wait > 60:
             break
-        _common.log("telegram", method, "-> 429, чекаю %.0f с" % wait)
+        _common.log("telegram", method, "-> 429, waiting %.0f s" % wait)
         time.sleep(wait + 0.5)
         d = once()
     if not d.get("ok"):
@@ -142,7 +143,7 @@ def _topic_answer(method, params, d, quiet, files):
             return dict(d, closed=True)
         if not _tg_post("reopenForumTopic", {"chat_id": chat, "message_thread_id": int(thread)}).get("ok"):
             return dict(d, closed=True)
-        _common.log("topic", thread, "був закритий - відкрито знову")
+        _common.log("topic", thread, "was closed - reopened")
         return _tg_post(method, params, quiet, files)
     if _notify.DEAD_TOPIC.search(desc):
         # this send just proved the topic gone - a cached "alive" from a probe inside the last ten minutes must not outlive it
@@ -152,9 +153,9 @@ def _topic_answer(method, params, d, quiet, files):
         new_thread = _notify.rig_thread(int(chat)) if was_rig else _topics.revive_topic(chat, thread)    # the rig topic is made anew
         if not new_thread:
             if _records.drop_binding(_text.bkey(chat, thread)):
-                _common.log("topic", thread, "зник під час надсилання — привʼязку прибрано")
+                _common.log("topic", thread, "vanished while sending - binding removed")
             return d
-        _common.log("topic", thread, "зник під час надсилання — перестворено як", new_thread)
+        _common.log("topic", thread, "vanished while sending - recreated as", new_thread)
         _MOVED[(str(chat), str(thread))] = int(new_thread)
         params["message_thread_id"] = int(new_thread)
         return _tg_post(method, params, quiet, files)
@@ -497,8 +498,8 @@ def send_document(chat_id, path, caption="", thread=None):
         _common.log("send_document:", str(e)[:120])
         return False
     if size > MEDIA_MAX_BYTES:
-        _notify.say2(chat_id, thread, "Файл %s завеликий для Telegram (%.1f МБ) — лишаю на диску."
-             % (os.path.basename(path), size / 1048576.0))
+        _notify.say2(chat_id, thread, _i18n.t("tg.transport.file_too_big", name=os.path.basename(path),
+                                              size="%.1f" % (size / 1048576.0)))
         return False
     params = {"chat_id": str(chat_id), "caption": (caption or os.path.basename(path))[:900]}
     return bool(tg("sendDocument", files={"document": (os.path.basename(path), path)}, thread=thread, **params).get("ok"))

@@ -14,6 +14,7 @@ import time
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import notify as _notify
@@ -36,7 +37,7 @@ def stream_apply(key, chat_id, thread, evs):
         st["text"] += _canvas.delta_text(e)
     if len(st["text"]) > 20000:
         st["text"] = st["text"][-20000:]
-    body = "🤖 агент друкує…" + _common.NL + _common.NL + st["text"][-3000:]
+    body = _i18n.t("tg.stream.typing") + _common.NL + _common.NL + st["text"][-3000:]
     now = time.time()
     if st["msg"] is None:
         params = dict(chat_id=chat_id, text=body, disable_notification=True)
@@ -84,8 +85,9 @@ def tools_forget(key):
             _state.save_state(_state.STATE)
 
 
-def tools_apply(key, chat_id, thread, events, label="⚙️ дії"):
+def tools_apply(key, chat_id, thread, events, label=None):
     """Keep one bubble with a readable trail of what the agent did, not just a count."""
+    label = label or _i18n.t("tg.stream.actions_label")
     # The time of each action is in the line itself: a card is edited, and Telegram forever shows its creation time.
     lines = []
     for event in events:
@@ -105,10 +107,10 @@ def tools_apply(key, chat_id, thread, events, label="⚙️ дії"):
     st["count"] += len(lines)
     shown = st["trail"][-_config.TOOL_TRAIL:]
     more = len(st["trail"]) - len(shown)
-    body = "%s (%d), оновлено %s:%s%s" % (label, st["count"], _text.local_hm(), _common.NL,
-                                             _common.NL.join("• " + s for s in shown))
+    body = (_i18n.t("tg.stream.tools_head", label=label, count=st["count"], time=_text.local_hm()) + _common.NL
+            + _common.NL.join("• " + s for s in shown))
     if more > 0:
-        body = body.replace("),", "), раніше ще %d," % more, 1)
+        body = body.replace("),", _i18n.t("tg.stream.earlier_inline", n=more), 1)
     now = time.time()
     if st["msg"] is None:
         params = dict(chat_id=chat_id, text=body, disable_notification=True)
@@ -138,11 +140,10 @@ def progress_body(st):
     # mangle the newest line, which is the one being read right now
     while len(lines) > 1 and sum(len(x) + 1 for x in lines) > _config.CARD_CHARS:
         lines.pop(0)
-    head = "⚙️ дії (%d)%s, оновлено %s:" % (st.get("count") or 0,
-                                            "" if not more else ", раніше ще %d" % more,
-                                            _text.local_hm())
+    head = _i18n.t("tg.stream.progress_head", count=st.get("count") or 0,
+                   more="" if not more else _i18n.t("tg.stream.earlier", n=more), time=_text.local_hm())
     if not any(not s.startswith("💭") for s in shown):
-        head = "💭 думає, оновлено %s:" % _text.local_hm()   # у цьому відрізку ще нічого не зроблено
+        head = _i18n.t("tg.stream.thinking_head", time=_text.local_hm())   # nothing has been done in this segment yet
     return head + _common.NL + _common.NL.join(lines)
 
 
@@ -154,7 +155,7 @@ def tasks_view(evs):
     if not items:
         return None
     done = sum(1 for m, _ in items if m == "✅")
-    head = "📋 задачі (%d з %d):" % (done, len(items))
+    head = _i18n.t("tg.stream.tasks_head", done=done, total=len(items))
     return head + _common.NL + _common.NL.join("%s %s" % (m, _text.trim_words(t, 140)) for m, t in items[:40])
 
 
@@ -254,7 +255,7 @@ def stream_expire(key, chat_id):
     text = (st.get("text") or "").strip()
     if text:
         _transport.tg("editMessageText", chat_id=chat_id, message_id=st["msg"],
-           text="🤖 агент:" + _common.NL + _common.NL + text[-3000:])
+           text=_i18n.t("tg.stream.agent_head") + _common.NL + _common.NL + text[-3000:])
     else:
         _transport.tg("deleteMessage", chat_id=chat_id, message_id=st["msg"])
     _STREAM.pop(key, None)
@@ -287,24 +288,23 @@ def render(ev):
             # it is visible the conversation took it. What was written in the web interface arrives in full —
             # otherwise there is nowhere to see it.
             if text and _canvas.is_own_echo(text):
-                return "🧑 повідомлення отримано"
-            return ("🧑 ти, %s:" % _text.local_hm(ev.get("timestamp")) + _common.NL + text) if text else None
+                return _i18n.t("tg.stream.received")
+            return (_i18n.t("tg.stream.you_at", time=_text.local_hm(ev.get("timestamp"))) + _common.NL + text) if text else None
         if src == "agent":
             parts = []
             if text and _room.degenerate_answer(text):
                 # Ask for the summary rather than forwarding a non-answer; the work itself is already on disk.
-                return ("🤖 агент завершив, але фінальна відповідь порожня (%r).%s"
-                        "Прошу переказати зроблене — відповідь буде наступним повідомленням."
-                        % (text.strip()[:20], _common.NL))
+                return (_i18n.t("tg.stream.empty_final", preview=repr(text.strip()[:20])) + _common.NL
+                        + _i18n.t("tg.stream.empty_final_ask"))
             if text:
                 crit = ev.get("critic_result")
                 suffix = ""
                 if isinstance(crit, dict) and crit.get("score") is not None:
-                    suffix = _common.NL + "— критик: %s" % crit.get("score")
-                parts.append("🤖 агент, %s:" % _text.local_hm(ev.get("timestamp")) + _common.NL + text + suffix)
+                    suffix = _common.NL + _i18n.t("tg.stream.critic", score=crit.get("score"))
+                parts.append(_i18n.t("tg.stream.agent_at", time=_text.local_hm(ev.get("timestamp"))) + _common.NL + text + suffix)
             elif think:
                 # nothing said out loud, so the thinking is all there is to show
-                parts.append("💭 роздуми: " + re.sub(r"\s+", " ", think)[:600])
+                parts.append(_i18n.t("tg.stream.thoughts", text=re.sub(r"\s+", " ", think)[:600]))
             return (_common.NL + _common.NL).join(parts) if parts else None
         return ("· %s: %s" % (src, text)) if text else None
 
@@ -315,12 +315,12 @@ def render(ev):
         action = ev.get("action") or {}
         text = (action.get("message") or action.get("final_thought")
                 or action.get("summary") or "").strip()
-        return ("🤖 агент:" + _common.NL + text) if text else None
+        return (_i18n.t("tg.stream.agent_head") + _common.NL + text) if text else None
     if kind in ("ObservationEvent", "UserRejectObservation") and tool.startswith("finish"):
         return None      # the observation repeats the summary verbatim
 
     if kind == "ActionEvent":
-        name = ev.get("tool_name") or (ev.get("action") or {}).get("kind") or "дія"
+        name = ev.get("tool_name") or (ev.get("action") or {}).get("kind") or _i18n.t("tg.stream.action_default")
         args = ev.get("arguments") or (ev.get("action") or {}) or {}
         brief = ""
         if isinstance(args, dict):
@@ -329,7 +329,7 @@ def render(ev):
                     brief = str(args[key])
                     break
         brief = re.sub(r"\s+", " ", brief)[:220]
-        return "⚙️ інструмент %s%s" % (name, (": " + brief) if brief else "")
+        return _i18n.t("tg.stream.tool_line", name=name, brief=(": " + brief) if brief else "")
 
     if kind in ("ObservationEvent", "UserRejectObservation"):
         # an explicit flag beats guessing; several tools set one
@@ -364,29 +364,28 @@ def render(ev):
                 reason = str(reason)
             if reason.strip():
                 who = ev.get("rejection_source") or "?"
-                tool = ev.get("tool_name") or "інструмент"
-                return ("🚧 %s відхилив %s: %s"
-                        % ("хук" if who == "hook" else who, tool,
-                           re.sub(r"\s+", " ", reason)[:700]))
+                tool = ev.get("tool_name") or _i18n.t("tg.stream.tool_default")
+                return _i18n.t("tg.stream.rejected", who=_i18n.t("tg.stream.hook") if who == "hook" else who, tool=tool,
+                               reason=re.sub(r"\s+", " ", reason)[:700])
         if not flagged:
             return None      # successful tool output belongs in the web UI
         if not (text or "").strip():
-            return None      # прапорець без тексту нічого не каже — краще тишина, ніж «(без тексту)»
-        return "⚠️ результат: " + re.sub(r"\s+", " ", text)[:600]
+            return None      # a flag without text says nothing - silence beats "(no text)"
+        return _i18n.t("tg.stream.result", text=re.sub(r"\s+", " ", text)[:600])
 
     if kind in ("AgentErrorEvent", "ConversationErrorEvent", "ServerErrorEvent"):
         for key in ("error", "message", "detail", "content"):
             v = ev.get(key)
             if isinstance(v, str) and v.strip():
-                return "❌ помилка (%s): %s" % (kind, v[:900])
-        return "❌ помилка (%s): %s" % (kind, json.dumps(ev, ensure_ascii=False)[:900])
+                return _i18n.t("tg.stream.error", kind=kind, text=v[:900])
+        return _i18n.t("tg.stream.error", kind=kind, text=json.dumps(ev, ensure_ascii=False)[:900])
 
     if kind == "CondensationSummaryEvent":
-        return "· сервіс: контекст стиснуто"
+        return _i18n.t("tg.stream.condensed")
     if kind == "PauseEvent":
-        return "⏸ пауза"
+        return _i18n.t("tg.stream.paused")
     if kind == "InterruptEvent":
-        return "⛔ перервано"
+        return _i18n.t("tg.stream.interrupted")
     return None
 
 
@@ -407,8 +406,8 @@ def _trail_block(lines, limit=None, began=None, ended=None):
         span = ", %s" % _text.local_hm(began)
         if ended and _text.local_hm(ended) != _text.local_hm(began):
             span += "-%s" % _text.local_hm(ended)
-    head = "⚙️ дії (%d)%s%s:" % (len(lines), span, "" if len(shown) == len(lines)
-                                 else ", останні %d" % len(shown))
+    head = _i18n.t("tg.stream.trail_head", count=len(lines), span=span,
+                   last="" if len(shown) == len(lines) else _i18n.t("tg.stream.trail_last", n=len(shown)))
     return head + _common.NL + _common.NL.join("• " + s for s in shown)
 
 
@@ -436,7 +435,7 @@ def history_lines(cid, count=None):
                     pending_tools = []
                     pending_from = pending_to = None
                 if text:
-                    out.append("🤖 агент, %s:%s%s" % (_text.local_hm(e.get("timestamp")), _common.NL, text))
+                    out.append(_i18n.t("tg.stream.agent_at", time=_text.local_hm(e.get("timestamp"))) + _common.NL + text)
             else:
                 summary = _canvas.tool_summary(e)
                 if summary and (not pending_tools or pending_tools[-1] != summary):
@@ -452,7 +451,7 @@ def history_lines(cid, count=None):
             out.append(_trail_block(pending_tools, began=pending_from, ended=pending_to))
             pending_tools = []
             pending_from = pending_to = None
-        who = {"agent": "🤖 агент", "user": "🧑 ти"}.get(
+        who = {"agent": _i18n.t("tg.stream.who_agent"), "user": _i18n.t("tg.stream.who_user")}.get(
             e.get("source"), "· " + str(e.get("source")))
         out.append("%s:%s%s" % (who, _common.NL, text))
     if pending_tools:
@@ -469,11 +468,10 @@ def dump_history(chat_id, cid, count, thread=None):
     so entries are glued together up to the size limit instead."""
     lines = history_lines(cid, count)
     if not lines:
-        _notify.say(chat_id, "У цій розмові ще немає повідомлень.", thread=thread)
+        _notify.say(chat_id, _i18n.t("tg.stream.no_messages"), thread=thread)
         return 0
     total = len(history_lines(cid))
-    header = "— історія, %s%d повідомлень —" % (
-        "" if len(lines) == total else "останні %d з " % len(lines), total)
+    header = _i18n.t("tg.stream.history_header", last="" if len(lines) == total else _i18n.t("tg.stream.history_last", n=len(lines)), total=total)
     blocks, cur = [], header
     for line in lines:
         candidate = cur + _common.NL + _common.NL + line if cur else line

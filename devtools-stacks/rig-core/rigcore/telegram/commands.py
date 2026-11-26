@@ -37,47 +37,9 @@ import rigcore.telegram.topics as _topics
 import rigcore.telegram.transport as _transport
 
 
-HELP = """Місток Telegram ↔ OpenHands.
-
-/new <текст> — почати розмову і привʼязати цей чат
-/list — розмови, які є в інтерфейсі
-/orphans — те, чого в інтерфейсі вже немає (видалене, службове)
-/sync [n] [force] — підтягнути наявні розмови (типово 5), кожну у свій топік;
-  force — заново, навіть якщо вже привʼязані
-/active <id> (або /use) — привʼязати цей чат чи топік до наявної розмови;\n  без id покаже список готових команд
-/history [n] — показати n останніх повідомлень (типово 12)
-/reload [n] — перестворити топік і залити історію повністю
-/clear [нове завдання] — стиснути історію й почати наступну задачу в цій же розмові
-/profile [імʼя] — модель цієї розмови; без імені — основні шість, `/profile paid` — платні, `/profile all` — усі
-/confirm never|risky|always — чи питати підтвердження на дії
-/yes, /no — відповісти на запит підтвердження
-/shot <адреса> — скриншот сторінки з браузера + помилки консолі
-/subs — розмови субагентів
-/stop, /pause, /resume — керування агентом
-/diff [шлях] — змінені файли або diff конкретного файлу
-/cost — витрати і токени розмови
-/tools [профіль] — які інструменти давати новим розмовам тут
-/backend [app|canvas] — на якому бекенді працює цей топік
-/lang [uk|en] — мова підказок і нагадувань бота (агенту й у чат); без аргументу — поточна
-/project [проекти] — з якими теками працюємо (можна кілька)
-/tier [профіль] — закріпити рівень моделі за топіком (без нього рівень підбирається під задачу)
-/plan [шлях] — показати PLAN.md (або вказаний файл) з робочої теки
-/todo — список задач агента
-/status — усе про цю розмову: модель і її роль, профіль, робоча тека,
-  статус, пісочниця, скіли, токени, витрати
-/models — рівні моделей і денні стелі
-/who — до чого привʼязаний цей чат
-/unbind — відвʼязати
-/close — закрити топік (архів), /delete — видалити топік
-У групі-форумі /new сам створює топік під задачу, якщо я адміністратор з правом Manage Topics
-/id — показати chat_id і топік
-/open — відкрити парування ще для одного чату (10 хв)
-/unpair — прибрати доступ цього чату
-
-Кілька розмов одночасно: у групі-форумі кожен топік тримає власну привʼязку,
-тому /new або /use в різних топіках стрімлять різні розмови паралельно.
-
-Будь-який звичайний текст іде агенту як повідомлення."""
+def help_text():
+    """The command list shown to the owner, in the language in effect right now (read at call time: `/lang` can change it)."""
+    return _i18n.t("tg.cmd.help")
 
 
 # kept as the name the rest of the file already uses; the list itself is now discovered
@@ -87,7 +49,7 @@ def _known_projects_hint(limit=14):
     apps = [n for n in names if "/" not in n]
     rest = [n for n in names if "/" in n]
     shown = apps + rest[:max(0, limit - len(apps))]
-    return ", ".join(shown) + ("" if len(shown) == len(names) else ", … (%d усього)" % len(names))
+    return ", ".join(shown) + ("" if len(shown) == len(names) else _i18n.t("tg.cmd.projects_total", count=len(names)))
 
 
 def project_prefix(key):
@@ -121,7 +83,7 @@ def rig_check_now(chat_id, thread=None):
     topic that asked. So a restart here loses nothing.
     """
     if not _config.RIG_CHECK_SSH:
-        return "RIG_CHECK_SSH не налаштований — нема куди слати перевірку"
+        return _i18n.t("tg.cmd.rig_check_not_configured")
     dest = str(chat_id) + ((":" + str(thread)) if thread else "")
     # The remote end is a forced command, so this string is an argument list to it and never a shell line.
     remote = "check-now --to " + dest
@@ -130,7 +92,7 @@ def rig_check_now(chat_id, thread=None):
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=_config.RIG_CHECK_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return "перевірка не відповіла вчасно"
+        return _i18n.t("tg.cmd.rig_check_timeout")
     except Exception as e:                                       # noqa: BLE001
         return str(e)[:140]
     if done.returncode != 0:
@@ -144,7 +106,7 @@ def start_rig_check(chat_id, thread=None):
     def work():
         why = rig_check_now(chat_id, thread)
         if why:
-            _notify.say2(chat_id, thread, "Не змогла запустити перевірку: " + why)
+            _notify.say2(chat_id, thread, _i18n.t("tg.cmd.rig_check_failed", why=why))
     threading.Thread(target=work, daemon=True).start()
 
 
@@ -153,22 +115,22 @@ def cmd_pair(chat_id, text, thread, cmd, rest):
     with _state.LOCK:
         # pairing_open() covers both cases: nobody paired yet, or /open window
         if not _access.pairing_open() and str(chat_id) not in _notify.allowed_chats():
-            _notify.say2(chat_id, thread, "Парування закрите. Надішли /open у вже привʼязаному чаті — воно відкриється на 10 хвилин.")
+            _notify.say2(chat_id, thread, _i18n.t("tg.cmd.pair_closed"))
             return
         if str(chat_id) in (_state.STATE.get("paired") or []):
-            _notify.say2(chat_id, thread, "Цей чат уже спарований.")
+            _notify.say2(chat_id, thread, _i18n.t("tg.cmd.pair_already"))
             return
         _state.STATE.setdefault("paired", []).append(str(chat_id))
         _state.save_state(_state.STATE)
     _common.log("paired chat", chat_id)
-    _notify.say2(chat_id, thread, "Спаровано. Цей чат тепер має доступ до агента.\n\n" + HELP)
+    _notify.say2(chat_id, thread, _i18n.t("tg.cmd.paired") + "\n\n" + help_text())
 
 
 def cmd_check(chat_id, text, thread, cmd, rest):
     """The command `/check`."""
     # The typed door onto the same function. Two implementations of one action would sooner or later
     # diverge, so there is only ever one.
-    _notify.say2(chat_id, thread, "Запускаю позапланову перевірку — звіт прийде сюди за кілька хвилин.")
+    _notify.say2(chat_id, thread, _i18n.t("tg.cmd.check_started"))
     start_rig_check(chat_id, thread)
 
 
@@ -185,21 +147,20 @@ def cmd_dbreset(chat_id, text, thread, cmd, rest):
         _fs.write_json(_config.DB_RESET_TOKEN, {"until": until, "minutes": minutes, "chat": str(chat_id),
                                                 "opened": datetime.utcnow().isoformat() + "Z"}, ensure_ascii=False)
         _notify.say2(chat_id, thread,
-             "Скидання бази розробки дозволено на %d хв. Це стосується `migrate:fresh`, `db:wipe` і подібних — "
-             "далі агент їх виконає без відмови. Дозвіл згасне сам; `/dbreset 0` закриє одразу." % minutes)
+             _i18n.t("tg.cmd.dbreset_allowed", minutes=minutes))
     except OSError as e:
-        _notify.say2(chat_id, thread, "Не змогла записати дозвіл: %s" % str(e)[:150])
+        _notify.say2(chat_id, thread, _i18n.t("tg.cmd.dbreset_failed", why=str(e)[:150]))
 
 
 def cmd_open(chat_id, text, thread, cmd, rest):
     """The command `/open`."""
     if str(chat_id) not in {str(c) for c in _notify.allowed_chats()}:
-        _notify.say2(chat_id, thread, "Немає доступу.")
+        _notify.say2(chat_id, thread, _i18n.t("tg.cmd.no_access"))
         return
     with _state.LOCK:
         _state.STATE["pairing_until"] = time.time() + 600
         _state.save_state(_state.STATE)
-    _notify.say2(chat_id, thread, "Парування відкрите на 10 хвилин — надішли /pair з іншого чату.")
+    _notify.say2(chat_id, thread, _i18n.t("tg.cmd.pairing_opened"))
 
 
 def cmd_unpair(chat_id, text, thread, cmd, rest):
@@ -208,7 +169,7 @@ def cmd_unpair(chat_id, text, thread, cmd, rest):
         _state.STATE["paired"] = [c for c in (_state.STATE.get("paired") or []) if c != str(chat_id)]
         _state.save_state(_state.STATE)
     _topics.unbind(chat_id, thread)
-    _notify.say2(chat_id, thread, "Розпаровано. Парування знову відкрите для першого /pair.")
+    _notify.say2(chat_id, thread, _i18n.t("tg.cmd.unpaired"))
 
 
 def cmd_id(chat_id, text, thread, cmd, rest):
@@ -218,7 +179,7 @@ def cmd_id(chat_id, text, thread, cmd, rest):
 
 def cmd_start_help(chat_id, text, thread, cmd, rest):
     """The command `/start` / `/help`."""
-    _notify.say2(chat_id, thread, HELP)
+    _notify.say2(chat_id, thread, help_text())
 
 
 def cmd_list(chat_id, text, thread, cmd, rest):
@@ -228,7 +189,7 @@ def cmd_list(chat_id, text, thread, cmd, rest):
         rows.append("%s  %-10s %s" % ((c.get("id") or "")[:8],
                                       c.get("execution_status") or "?",
                                       _text.clean_title(c)[:40]))
-    _notify.say2(chat_id, thread, "Останні розмови:\n" + ("\n".join(rows) or "(немає)"))
+    _notify.say2(chat_id, thread, _i18n.t("tg.cmd.list_recent", rows="\n".join(rows) or _i18n.t("tg.cmd.list_none")))
 
 
 COMMAND_HANDLERS = {
@@ -290,36 +251,35 @@ def relay_message(chat_id, text, thread, cmd):
     if _ask.awaiting(key) == "new_project":
         if cmd == "/cancel":
             _ask.set_awaiting(key, None)
-            _notify.say2(chat_id, thread, "Скасовано.")
+            _notify.say2(chat_id, thread, _i18n.t("tg.cmd.cancelled"))
             return
         name = text.strip().lower()
         if not _newproject.valid_name(name):
             _notify.say2(chat_id, thread,
-                 "Назва має бути одним словом з маленьких літер, цифр і дефісів — наприклад "
-                 "`shop-api`. Спробуй ще раз або /cancel.")
+                 _i18n.t("tg.cmd.project_name_invalid"))
             return
         if name in _git.known_projects():
             _ask.set_awaiting(key, None)
             with _state.LOCK:
                 _records.binding_for_update(key)
             _records.set_binding_projects(key, [name])
-            _notify.say2(chat_id, thread, "Такий проект уже є — беру його." )
+            _notify.say2(chat_id, thread, _i18n.t("tg.cmd.project_exists"))
             handle(chat_id, "/new", thread)
             return
         _ask.set_awaiting(key, None)
         target = _topics.ensure_topic(chat_id, thread, "🆕 " + name)
         # the directory does not exist yet, so the conversation starts at the workspace root and the
         # agent creates it: the bridge has no access to /workspace, only the agent does
-        _notify.say(chat_id, "Створюю проект «%s»…" % name, thread=target)
+        _notify.say(chat_id, _i18n.t("tg.cmd.project_creating", name=name), thread=target)
         try:
             c = _dispatch.start_conversation(
                 _i18n.tr("create_new_project", name, _config.canvas_project_path(name)),
-                title="Новий проект: " + name, topic_by_caller=True)
+                title=_i18n.t("tg.cmd.project_title", name=name), topic_by_caller=True)
         except Exception as e:
-            _notify.say(chat_id, "Не вдалось створити: %s" % str(e)[:300], thread=target)
+            _notify.say(chat_id, _i18n.t("tg.cmd.project_create_failed", why=str(e)[:300]), thread=target)
             return
         if not c:
-            _notify.say(chat_id, "Розмова створюється довше за очікуване. /list за хвилину.", thread=target)
+            _notify.say(chat_id, _i18n.t("tg.cmd.project_slow"), thread=target)
             return
         thread = target
         _topics.bind(chat_id, c["id"], thread=thread)
@@ -327,21 +287,19 @@ def relay_message(chat_id, text, thread, cmd):
             _records.binding_for_update(_text.bkey(chat_id, thread))
         _records.set_binding_projects(_text.bkey(chat_id, thread), [name])
         _common.cache_drop("projects")
-        _notify.say2(chat_id, thread, "Привʼязано до %s — проект «%s»." % (c["id"][:8], name))
+        _notify.say2(chat_id, thread, _i18n.t("tg.cmd.project_bound", id=c["id"][:8], name=name))
         try:
             gone = _dispatch.mcp_tools_missing(c["id"])
             if gone:
                 _notify.say2(chat_id, thread,
-                     "⚠️ Розмова створена без інструментів: %s. Вони будуються один раз на старті "
-                     "розмови — якщо сервер MCP був тоді недоступний, у цій розмові їх уже не буде. "
-                     "Створи нову (/new), інакше агент казатиме «Unknown tool»." % ", ".join(gone))
+                     _i18n.t("tg.cmd.tools_missing", tools=", ".join(gone)))
         except Exception as exc:                      # noqa: BLE001 - a check must not break creation
             _common.log("mcp check: %s" % exc)
         return
 
     b = _records.binding(chat_id, thread)
     if not b:
-        _notify.say2(chat_id, thread, "Цей чат ні до чого не привʼязаний. /new <задача> або /use <id>.")
+        _notify.say2(chat_id, thread, _i18n.t("tg.cmd.not_bound"))
         return
     cid = b["conversation_id"]
     try:
@@ -352,14 +310,12 @@ def relay_message(chat_id, text, thread, cmd):
         # the person's own words, kept as the sample of the language they write in (rig-i18n-28)
         _nudges.remember_user_prose(_text.bkey(chat_id, thread), text)
     except Exception as e:                            # noqa: BLE001 - bookkeeping must not block a message
-        _common.log("мова:", str(e)[:120])
+        _common.log("language:", str(e)[:120])
     try:
         if _nudges.looks_like_new_task(_text.bkey(chat_id, thread), text):
             _records._set_stage(_text.bkey(chat_id, thread), new_task_hinted=text.strip().lower()[:60])
             _notify.say2(chat_id, thread,
-                 "Схоже на нове завдання, а не на продовження поточного. Якщо так — `/next <текст>`: "
-                 "попрошу цю розмову передати справи й відкрию нову з чистою метою. "
-                 "Інакше просто ігноруй це повідомлення.")
+                 _i18n.t("tg.cmd.new_task_hint"))
     except Exception as e:                            # noqa: BLE001 - a hint must not block a message
         _common.log("new-task hint:", str(e)[:120])
     # the first real instruction is what the topic should be called — the placeholder was only ever a
@@ -379,16 +335,13 @@ def relay_message(chat_id, text, thread, cmd):
     # the tier follows the task, unless the topic is pinned with /tier
     moved = _lanes.auto_tier(_text.bkey(chat_id, thread), cid, text)
     if moved:
-        _notify.say2(chat_id, thread, "Рівень: **%s** — під цю задачу. /tier <профіль> щоб закріпити інший."
-             % str(moved).split("/")[-1])
+        _notify.say2(chat_id, thread, _i18n.t("tg.cmd.tier_moved", tier=str(moved).split("/")[-1]))
     text = project_prefix(_text.bkey(chat_id, thread)) + text
     if not cid:
         # A topic nobody has started a conversation in — most often General, where people write first.
         _notify.say2(chat_id, thread,
-             "Цей топік ще не привʼязаний до розмови, тому надсилати нема куди.%s"
-             "`/new` — почати тут нову%s"
-             "`/sync` — підхопити наявні розмови в окремі топіки%s"
-             "`/use <id>` — привʼязати конкретну за її ідентифікатором" % (_common.NL, _common.NL, _common.NL))
+             _common.NL.join([_i18n.t("tg.cmd.topic_unbound"), _i18n.t("tg.cmd.topic_unbound_new"),
+                              _i18n.t("tg.cmd.topic_unbound_sync"), _i18n.t("tg.cmd.topic_unbound_use")]))
         return
     try:
         try:
@@ -397,7 +350,7 @@ def relay_message(chat_id, text, thread, cmd):
             # a stopped sandbox answers 409 and the message is gone; wake it and try once more
             sandbox_id, sb_status = _canvas.sandbox_state(cid)
             if sb_status and sb_status != "RUNNING":
-                _notify.say2(chat_id, thread, "Пісочниця спить — піднімаю і надсилаю ще раз…")
+                _notify.say2(chat_id, thread, _i18n.t("tg.cmd.sandbox_waking"))
                 if _canvas.resume_sandbox(sandbox_id):
                     for _ in range(20):
                         time.sleep(3)
@@ -413,7 +366,7 @@ def relay_message(chat_id, text, thread, cmd):
         _ask.clear_ask(_text.bkey(chat_id, thread), chat_id)
         _transport.tg("setMessageReaction", chat_id=chat_id, message_id=0)  # best effort, ignored
     except Exception as e:
-        _notify.say2(chat_id, thread, "Не змогло надіслати: %s" % str(e)[:300])
+        _notify.say2(chat_id, thread, _i18n.t("tg.cmd.send_failed", why=str(e)[:300]))
 
 
 def handle(chat_id, text, thread=None):
@@ -439,10 +392,10 @@ def handle(chat_id, text, thread=None):
         return
 
     if cmd.startswith("/"):
-        _notify.say2(chat_id, thread, "Невідома команда.\n\n" + HELP)
+        _notify.say2(chat_id, thread, _i18n.t("tg.cmd.unknown_command") + "\n\n" + help_text())
         return
 
     relay_message(chat_id, text, thread, cmd)
 
 
-__all__ = ['COMMAND_HANDLERS', 'HELP', '_known_projects_hint', 'cmd_check', 'cmd_dbreset', 'cmd_id', 'cmd_list', 'cmd_open', 'cmd_pair', 'cmd_start_help', 'cmd_unpair', 'handle', 'last_user_text', 'project_prefix', 'relay_message', 'rig_check_now', 'start_rig_check']
+__all__ = ['COMMAND_HANDLERS', 'help_text', '_known_projects_hint', 'cmd_check', 'cmd_dbreset', 'cmd_id', 'cmd_list', 'cmd_open', 'cmd_pair', 'cmd_start_help', 'cmd_unpair', 'handle', 'last_user_text', 'project_prefix', 'relay_message', 'rig_check_now', 'start_rig_check']

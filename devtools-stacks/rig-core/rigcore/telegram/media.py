@@ -16,6 +16,7 @@ import requests
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
 import rigcore.common.filestore as _fs
 import rigcore.common.state as _state
 from rigcore import gateway as _gateway
@@ -99,8 +100,7 @@ def relay_screenshots(key, cid, chat_id, thread, evs):
         if used == _config.SHOTS_PER_TASK:
             _records._set_stage(key, shot_budget="%s|%d" % (asked_at, used + 1))
             _notify.say2(chat_id, thread,
-                 "Надіслав %d знімків за це завдання — далі лишаю їх у `outbox`, звідки прийдуть ті, "
-                 "які агент покладе туди свідомо." % _config.SHOTS_PER_TASK)
+                 _i18n.t("tg.media.shots_budget", n=_config.SHOTS_PER_TASK))
         return 0
     times = _SHOT_TIMES.setdefault(key, [])
     now = time.time()
@@ -117,12 +117,12 @@ def relay_screenshots(key, cid, chat_id, thread, evs):
             except Exception:                                # noqa: BLE001
                 continue
             if len(blob) < SHOT_MIN_BYTES:
-                continue                                     # порожній або однотонний кадр
+                continue                                     # an empty or single-colour frame
             digest = hashlib.sha1(blob).hexdigest()
             if digest in seen:
                 continue
             shot_remember(cid, digest)
-            caption = "🖼 %s" % (event.get("tool_name") or "скриншот")
+            caption = "🖼 %s" % (event.get("tool_name") or _i18n.t("tg.media.shot_default_name"))
             if _transport.send_photo(chat_id, payload, caption, thread):
                 times.append(now)
                 sent += 1
@@ -151,15 +151,15 @@ def outbox_caption(name):
     that line is work shifted onto whoever received it.
     """
     low = name.lower()
-    kind = "файл"
+    kind = _i18n.t("tg.media.kind_file")
     if low.endswith((".diff", ".patch")):
-        kind = "дифф - подивитись і сказати, чи так"
+        kind = _i18n.t("tg.media.kind_diff")
     elif low.endswith((".png", ".jpg", ".jpeg", ".webp")):
-        kind = "знімок екрана"
+        kind = _i18n.t("tg.media.kind_screenshot")
     elif low.endswith((".md", ".txt")):
-        kind = "текст/звіт"
+        kind = _i18n.t("tg.media.kind_text")
     elif low.endswith((".log", ".json", ".yml", ".yaml")):
-        kind = "журнал або конфіг"
+        kind = _i18n.t("tg.media.kind_log")
     who = ""
     try:
         for _cid, row in _records.iter_goals():
@@ -170,13 +170,21 @@ def outbox_caption(name):
                 who = title[:60]
     except Exception:                                            # noqa: BLE001
         pass
-    tail = (" — від задачі «%s»" % who) if who else ""
+    tail = _i18n.t("tg.media.from_task", who=who) if who else ""
     return "%s: %s%s" % (kind, name, tail)
 
 
 # Appended to a file that arrived without an owner, so the next one arrives with one.
-UNCLAIMED_HINT = ("\n(нічия тека outbox - надіслано в тему rig; "
-                  "щоб файл ішов у тему задачі, поклади його в outbox/<перші 8 символів id розмови>/)")
+def unclaimed_hint():
+    """The text appended to a file that arrived without an owner, in the language in effect when it is sent."""
+    return _i18n.t("tg.media.unclaimed_hint")
+
+
+def __getattr__(name):
+    # `UNCLAIMED_HINT` stays an attribute (pinned bridge global) but is read per access, so a `/lang` change applies at once.
+    if name == "UNCLAIMED_HINT":
+        return unclaimed_hint()
+    raise AttributeError(name)
 
 
 def drain_outbox():
@@ -204,7 +212,7 @@ def drain_outbox():
         owners = list(_records.goal_ids(prefix=name[:8]))
         owner = owners[-1] if owners else None
         if not owner:
-            _common.log("outbox:", "тека %s ні до чого не привʼязана - лишаю" % name)
+            _common.log("outbox:", "folder %s is not bound to anything - leaving it" % name)
             continue
         where_chat, where_thread = _notify.conv_target(owner)
         if not where_chat:
@@ -216,7 +224,7 @@ def drain_outbox():
             try:
                 if os.path.getsize(path) == 0:
                     os.remove(path)
-                    _common.log("outbox:", "%s/%s порожній - не надсилаю" % (name, fname))
+                    _common.log("outbox:", "%s/%s is empty - not sending" % (name, fname))
                     continue
             except OSError:
                 pass
@@ -238,7 +246,7 @@ def drain_outbox():
         try:
             if os.path.getsize(path) == 0:
                 _fs.move(path, sent_dir, name)
-                _common.log("outbox:", "%s порожній - не надсилаю" % name)
+                _common.log("outbox:", "%s is empty - not sending" % name)
                 continue
         except OSError:
             pass
@@ -247,7 +255,7 @@ def drain_outbox():
         # thread - a screenshot from vicus in the pie-js topic (2026-09-07) is worse than a screenshot
         # with no topic, because the first one is read as evidence about the wrong work.
         rig_chat, rig_topic_id = _notify.gate_destination()
-        if rig_chat and _transport.send_file_to_chat(rig_chat, path, outbox_caption(name) + UNCLAIMED_HINT, rig_topic_id):
+        if rig_chat and _transport.send_file_to_chat(rig_chat, path, outbox_caption(name) + unclaimed_hint(), rig_topic_id):
             try:
                 _fs.move(path, sent_dir, name)
             except OSError as e:
@@ -284,7 +292,7 @@ def browser_shot(url, wait_ms=1200):
     session.call("browser_navigate", {"url": url})
     try:
         session.call("browser_wait_for", {"time": max(0.2, wait_ms / 1000.0)})
-    except Exception:                                        # noqa: BLE001 — очікування необовʼязкове
+    except Exception:                                        # noqa: BLE001 — the wait is optional
         pass
     res = session.call("browser_take_screenshot", {"type": "png"})
     shot = ""
@@ -304,7 +312,7 @@ def browser_shot(url, wait_ms=1200):
 def transcribe(name, blob):
     """Speech to text through LiteLLM. Groq's whisper is free, so dictate freely."""
     if not _config.LITELLM_KEY:
-        raise RuntimeError("LITELLM_KEY не заданий — транскрипція недоступна")
+        raise RuntimeError(_i18n.t("tg.media.no_litellm_key"))
     files = {"file": (name or "voice.ogg", blob, "application/octet-stream")}
     r = requests.post(_config.LITELLM_URL + "/v1/audio/transcriptions",
                       headers=dict({"Authorization": "Bearer " + _config.LITELLM_KEY},
@@ -315,8 +323,8 @@ def transcribe(name, blob):
                                    **_gateway.spend_metadata("bridge", task="transcribe")),
                       data={"model": _config.TRANSCRIBE_MODEL}, files=files, timeout=120)
     if not r.ok:
-        raise RuntimeError("транскрипція -> %s %s" % (r.status_code, r.text[:200]))
+        raise RuntimeError(_i18n.t("tg.media.transcribe_failed", status=r.status_code, body=r.text[:200]))
     return (r.json() or {}).get("text", "").strip()
 
 
-__all__ = ['INBOX', 'OUTBOX', 'SHOTS_PER_MINUTE', 'SHOT_MIN_BYTES', 'UNCLAIMED_HINT', '_SHOT_TIMES', '_image_payloads', 'browser_shot', 'drain_outbox', 'outbox_caption', 'outbox_has_files', 'relay_screenshots', 'save_incoming', 'shot_remember', 'shot_seen_persist', 'transcribe']
+__all__ = ['INBOX', 'OUTBOX', 'SHOTS_PER_MINUTE', 'SHOT_MIN_BYTES', '_SHOT_TIMES', '_image_payloads', 'browser_shot', 'drain_outbox', 'outbox_caption', 'outbox_has_files', 'relay_screenshots', 'save_incoming', 'shot_remember', 'shot_seen_persist', 'transcribe', 'UNCLAIMED_HINT', 'unclaimed_hint']

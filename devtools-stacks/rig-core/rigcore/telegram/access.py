@@ -14,6 +14,7 @@ import os
 import time
 
 import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
 import rigcore.common.state as _state
 from rigcore import notify as _notify
 
@@ -120,7 +121,15 @@ def actor_may(update, privileged):
     return actor_id(update) in users
 
 
-# Named once so the button and the command refuse in the same words.
-DENIED_TEXT = "Ця дія доступна лише вказаним користувачам."
+def denied_text():
+    """Named once so the button and the command refuse in the same words, in the language in effect now."""
+    return _i18n.t("tg.access.denied")
+
+
+def __getattr__(name):
+    # `DENIED_TEXT` stays an attribute for its callers but is read per access, so a `/lang` change applies at once.
+    if name == "DENIED_TEXT":
+        return denied_text()
+    raise AttributeError(name)
 
 __all__ = ['DENIED_TEXT', 'OPEN_CALLBACKS', 'PRIVILEGED_COMMANDS', '_USERS_SEEN', 'actor_id', 'actor_may', 'allowed_users', 'callback_is_open', 'command_is_privileged', 'pairing_open']
