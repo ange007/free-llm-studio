@@ -122,11 +122,27 @@ def pack_forms(packs=None):
     return sorted(out, key=lambda item: -len(item[0]))
 
 
+_PYTEST_MODULE = (["python3", "-m", "pytest"], ["python", "-m", "pytest"])
+_HARMLESS_PYTEST_FLAG = re.compile(r"^(?:-q+|-x|-v+|-s|--quiet|--verbose|--exitfirst|--tb=(?:auto|long|short|line|native|no))$")
+
+
+def pytest_tokens(tokens):
+    """A pytest line in the pack form's own words: `python3 -m pytest [flags] <spec>` is `pytest <spec>`, and the flags that change only how much is printed or
+    whether the first failure stops (`-q`, `-x`, `-v`, `-s`, `--tb=short`...) are dropped - the pack's `unit` suite sets its own, and a flag that selects or
+    changes what runs (`-k`, `-m`, `-p`, `--lf`...) is kept, so the line is refused as before. Any other line is returned as it came."""
+    if tokens[:3] in _PYTEST_MODULE:
+        tokens = ["pytest"] + list(tokens[3:])
+    if tokens[:1] == ["pytest"]:
+        return ["pytest"] + [token for token in tokens[1:] if not _HARMLESS_PYTEST_FLAG.match(token)]
+    return tokens
+
+
 def _pack_steps(tokens, packs=None):
     """A check written in a pack's own words (`flutter test test/a_test.dart`, `flutter analyze`) -> its `run_suite` step, or None
     when no pack's form starts the line; (None, why) when one does but its argument is not the suite's. `proj-test <p> <pack>:<suite>`
     names a pack's suite outright."""
     packs = _packspec.installed() if packs is None else packs
+    tokens = pytest_tokens(tokens)
     if len(tokens) == 3 and tokens[0] == "proj-test" and re.match(r"^[a-z][a-z0-9]{1,15}:[a-z0-9-]+$", tokens[2]) and _APP.match(tokens[1]):
         pack, suite = tokens[2].split(":")
         have = {} if pack not in packs or packs[pack].get("broken") else packs[pack]

@@ -24,7 +24,15 @@ A note (a finding with `note: true`) never refuses; it tells you something the d
 
 While the rig-ops server is not connected: `POST /api/dash/add-task` on the panel with the same fields and `"strict": true`
 (`rig/mcp/README.md` shows the request), or the "add a task" form on the panel's tasks page. Do not write the file and commit it
-yourself: the door is the only place the check runs, and a file written around it is found out only when a room fails on it.
+yourself: the door is the first place the check runs, and a file written around it is found out only when a room fails on it. A file you
+do commit by hand (a worktree commit, because the door cannot write on the rig's own detached tree) is still checked, offline, by
+`tests/test_proposed_tasks_are_ready_2026_11_26.py`: it runs the same `taskready` over `docs/TASKS/proposed/*.md`, and a file that is not
+ready fails it unless `tests/proposed-tasks-not-ready.json` already lists it (that baseline only shrinks). Run `task_propose(..., dry_run=True)` first:
+it checks the same, also where a write could not land.
+
+`check` is one plain `python3 -m pytest tests/<file>.py` (or `pytest tests/<file>.py`): one test file, no `-k`/`-m`/`-p`. The planner reads
+that form and drops the flags that only change the output (`-q`, `-x`, `-v`, `--tb=...`; `checkplan.pytest_tokens`) - the runner sets its own - but
+before 2026-11-26 `python3 -m pytest` was "no runner" in any form: only the bare `pytest <spec>` was known.
 
 File a task the same turn you find the problem, whether or not you fix it yourself; chat is lost, the file is not.
 

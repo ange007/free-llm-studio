@@ -114,13 +114,6 @@ def add_task_write(data):
     if not os.path.isdir(os.path.join(root, ".git")):
         return {"ok": False, "error": "%s не є git-репозиторієм" % project}, 400
 
-    # The commit takes the task file alone (`git commit --only -- <file>`), so other dirt in the tree - a project's live records, a
-    # room's leftovers - neither blocks it nor rides along (owner, 2026-10-31: filing a task must not depend on a dirty tree). A checkout
-    # on no branch is the rig's own repository, held at the installed commit by rig-ship: a commit there would hang on nothing.
-    if subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "symbolic-ref", "-q", "HEAD"],
-                      capture_output=True, text=True, timeout=30).returncode != 0:
-        return {"ok": False, "error": _i18n.t("panel.taskwrite.no_branch", project=project)}, 409
-
     slug = task_slug_of(title)
     if not slug:
         return {"ok": False, "error": "з назви не вийшло жодної літери чи цифри"}, 400
@@ -159,6 +152,14 @@ def add_task_write(data):
     rows = _taskedit.finding_rows(found)
     if (data or {}).get("dry_run"):
         return {"ok": True, "dry_run": True, "id": task_id, "path": os.path.relpath(target_path, root).replace(os.sep, "/"), "queue": queue, "findings": rows}, 200
+
+    # (Asked after the readiness check, never before it: a dry run, and a refusal with its reasons, must not hide behind where a write could land.)
+    # The commit takes the task file alone (`git commit --only -- <file>`), so other dirt in the tree - a project's live records, a
+    # room's leftovers - neither blocks it nor rides along (owner, 2026-10-31: filing a task must not depend on a dirty tree). A checkout
+    # on no branch is the rig's own repository, held at the installed commit by rig-ship: a commit there would hang on nothing.
+    if subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "symbolic-ref", "-q", "HEAD"],
+                      capture_output=True, text=True, timeout=30).returncode != 0:
+        return {"ok": False, "error": _i18n.t("panel.taskwrite.no_branch", project=project)}, 409
 
     try:
         with _treelease.held(root):                    # the tree lease (design 2026-10-25, 4.3): a sync holding it makes this a 409 with the seconds left

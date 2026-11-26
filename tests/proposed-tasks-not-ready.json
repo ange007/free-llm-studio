@@ -1,0 +1,684 @@
+{
+ "comment": "Proposed task files that taskready refuses today (tests/test_proposed_tasks_are_ready_2026_11_26.py): a ratchet, it may shrink, never grow.",
+ "not_ready": {
+  "canvas-2026-10-05-a-confirmation-answered-after-a-reload-ends-the-room-in-an-sdk-keyerror": {
+   "evidence_missing": 4,
+   "no_check": 1
+  },
+  "core-planner-2026-10-27-a-route-that-never-caches-is-paid-in-full-on-every-room-call": {
+   "no_check": 1
+  },
+  "free-llm-2026-11-01-lanes-whose-bound-is-their-own-cut-read-a-per-lane-first-token-p95": {
+   "check_unmeasurable": 1,
+   "files_missing": 3
+  },
+  "free-llm-2026-11-01-opencode-zen-free-models-answer-only-inside-the-opencode-app": {
+   "check_unmeasurable": 1,
+   "files_missing": 2
+  },
+  "free-llm-2026-11-03-a-provider-can-hold-several-keys": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-03-the-plan-replay-takes-two-hours-a-tree-for-a-week": {
+   "check_unmeasurable": 1,
+   "files_missing": 1,
+   "outside_project": 1
+  },
+  "free-llm-2026-11-04-a-per-model-429-leaves-no-hold": {
+   "check_unmeasurable": 1,
+   "evidence_missing": 1
+  },
+  "free-llm-2026-11-04-twenty-two-readers-scan-the-wide-spend-table": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-05-a-killed-goal-watch-job-keeps-its-rooms-place": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-05-a-monthly-allowance-is-held-until-its-reset": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-05-measured-rating-spends-its-slots-on-models-it-cannot-judge": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-05-small-context-providers-serve-self-contained-sub-calls": {
+   "check_unmeasurable": 1,
+   "files_missing": 1
+  },
+  "free-llm-2026-11-06-the-rig-reads-a-projects-files-from-its-base-not-its-checkout": {
+   "check_unmeasurable": 1,
+   "outside_project": 1
+  },
+  "free-llm-2026-11-08-a-call-records-the-time-it-waited-in-our-layer": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-08-a-shut-merge-gate-always-says-why": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-08-a-stage-that-merged-gets-no-second-room": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-08-a-stream-deadline-follows-its-links-own-speed": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-08-an-approval-survives-a-branch-that-only-moved-by-the-base": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-08-ide-clients-call-a-provider-model-by-name-past-the-lanes": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-08-the-gate-holds-new-code-to-the-size-rules": {
+   "check_unmeasurable": 1,
+   "evidence_missing": 1
+  },
+  "free-llm-2026-11-08-the-owner-can-favour-provider-models-for-some-days": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-08-the-settings-limit-test-fails-only-in-a-full-run": {
+   "check_unmeasurable": 1
+  },
+  "free-llm-2026-11-09-the-panel-sets-lists-and-removes-an-owner-favour": {
+   "check_unmeasurable": 1,
+   "evidence_missing": 1,
+   "files_missing": 1
+  },
+  "free-llm-2026-11-10-drop-the-legacy-route-reads-of-the-three-stores": {
+   "check_unmeasurable": 1,
+   "files_missing": 4
+  },
+  "free-llm-2026-11-11-the-core-publishes-lane-pools-written-order-and-ceiling-resets": {
+   "check_unmeasurable": 1,
+   "files_missing": 6
+  },
+  "free-llm-core-2026-10-22-a-measured-pass-is-no-rating": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "free-llm-core-2026-10-22-a-model-one-word-short-of-its-rating-key-is-not-merged": {
+   "no_check": 1
+  },
+  "free-llm-core-2026-10-22-measured-rating-spends-calls-on-ids-that-are-not-chat-models": {
+   "evidence_missing": 1
+  },
+  "free-llm-core-2026-10-25-why-none-carries-a-code-for-its-sub-reason": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "free-llm-core-2026-10-26-release-lib-and-tools-release": {
+   "evidence_missing": 2
+  },
+  "free-llm-panel-2026-10-20-the-models-table-follow-ups": {
+   "no_acceptance": 1
+  },
+  "free-llm-panel-2026-10-21-the-inbox-classification-follow-ups": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "free-llm-self-repair-00-can-a-room-fix-this-rig": {
+   "evidence_missing": 1,
+   "no_check": 1,
+   "outside_project": 3
+  },
+  "free-llm-self-repair-02-a-verdict-a-machine-can-read": {
+   "evidence_missing": 1,
+   "outside_project": 4
+  },
+  "project-libs-mark-rarely-used-claude-sections-on-demand": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "project-vicus-mark-rarely-used-agents-and-claude-sections-on-demand": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-apphost-2026-09-23-owner-commits-the-demo-files-in-pie-js-and-poster-gen": {
+   "evidence_missing": 9,
+   "no_acceptance": 1,
+   "other_repo": 2
+  },
+  "rig-apphost-2026-09-23-sk-run-export-serverkit-template": {
+   "evidence_missing": 3,
+   "no_acceptance": 1,
+   "outside_project": 1
+  },
+  "rig-apphost-2026-10-24-a-room-tree-borrows-a-node-modules-built-for-another-path": {
+   "evidence_missing": 3,
+   "other_repo": 2,
+   "outside_project": 1
+  },
+  "rig-apphost-2026-10-25-a-packs-superseded-image-waits-two-days-on-a-full-disk": {
+   "no_check": 1
+  },
+  "rig-apphost-2026-10-25-toolchain-packs-s9-what-is-left": {
+   "outside_project": 2
+  },
+  "rig-apphost-2026-10-25-webdav-allow-list-must-see-the-client-address": {
+   "no_check": 1
+  },
+  "rig-apphost-2026-11-08-a-red-runs-screenshots-are-kept-with-the-run": {
+   "check_unmeasurable": 1,
+   "evidence_missing": 1,
+   "outside_project": 3
+  },
+  "rig-apphost-2026-11-09-a-worktree-slot-writes-its-meta-file-into-the-rooms-tree": {
+   "evidence_missing": 1
+  },
+  "rig-bridge-2026-09-22-telegram-room-cards-carry-no-lane-verdict-or-cause": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-bridge-2026-10-04-a-room-restarts-from-a-progress-file-not-an-heir": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-bridge-2026-10-04-escalation-to-strong-never-fires-and-would-not-help": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-bridge-2026-10-04-the-mcp-check-warns-about-servers-a-room-was-never-given": {
+   "no_check": 1
+  },
+  "rig-bridge-2026-10-04-two-doors-still-wake-a-room-without-the-start-gate": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-bridge-2026-10-05-telegram-becomes-an-adapter-not-a-second-panel": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-bridge-2026-10-27-leftovers-of-the-owner-fix-triage": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-bridge-2026-10-31-the-bridges-tree-lease-is-a-file-only-it-sees": {
+   "outside_project": 4
+  },
+  "rig-canvas-2026-09-16-forward-the-no-commit-ladder-to-the-panel": {
+   "outside_project": 1,
+   "scratch": 2
+  },
+  "rig-canvas-2026-09-22-nothing-notices-if-the-subagent-cipher-shim-stops-loading": {
+   "no_check": 1,
+   "outside_project": 3
+  },
+  "rig-canvas-2026-09-23-rooms-outside-bridge-and-panel-keep-the-vendored-base": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-canvas-2026-09-24-a-subtask-with-a-fresh-context-and-its-own-test-loop": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-canvas-2026-09-24-the-implementer-fills-its-context-in-five-calls": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-canvas-2026-09-30-every-canvas-restart-re-inits-every-released-room-tree": {
+   "evidence_missing": 1,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-canvas-2026-10-03-a-finished-conversation-keeps-a-revoked-key-and-every-load-asks-the-gateway-with-it": {
+   "no_check": 1
+  },
+  "rig-canvas-2026-10-03-a-resume-and-a-new-room-share-no-prefix": {
+   "no_check": 1
+  },
+  "rig-canvas-2026-10-04-the-memory-index-tells-every-room-a-false-serverkit-fact": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-canvas-2026-10-13-the-canvas-session-key-shows-in-the-process-list": {
+   "bad_severity": 1,
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-canvas-2026-10-15-every-bash-call-scans-all-bash-events": {
+   "no_check": 1
+  },
+  "rig-canvas-2026-10-25-ai-command-reads-the-price-class-after-an-image-rebuild": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-canvas-2026-11-25-the-conversation-list-hangs-every-few-hours": {
+   "no_check": 1
+  },
+  "rig-core-2026-09-23-a-fresh-gateway-is-missing-half-of-what-the-live-one-runs": {
+   "no_check": 1,
+   "outside_project": 3
+  },
+  "rig-core-2026-09-29-step-19-tests-and-goal-watch-import-rigcore-directly": {
+   "no_check": 1
+  },
+  "rig-core-2026-09-29-step-33-the-panels-core-areas-move-and-review-server-becomes-an-entry-point": {
+   "outside_project": 1
+  },
+  "rig-core-2026-09-29-step-34-host-scripts-share-helpers-through-rigcore": {
+   "no_check": 1,
+   "outside_project": 2
+  },
+  "rig-core-2026-09-30-user-facing-text-is-hardcoded-ukrainian": {
+   "no_check": 1
+  },
+  "rig-core-2026-10-05-incident-history-leaves-the-code": {
+   "no_check": 1,
+   "scratch": 1
+  },
+  "rig-core-2026-10-07-every-flow-has-one-builder": {
+   "evidence_missing": 2,
+   "outside_project": 4
+  },
+  "rig-core-2026-10-07-every-store-gets-one-entry-and-exit-point": {
+   "evidence_missing": 4,
+   "outside_project": 7
+  },
+  "rig-dispatch-2026-10-14-preflight-reports-hook-drift-and-dispatches-anyway": {
+   "evidence_missing": 1,
+   "no_check": 1,
+   "outside_project": 2
+  },
+  "rig-dispatch-2026-11-01-a-task-later-split-into-stages-was-first-tried-whole": {
+   "no_check": 1
+  },
+  "rig-dispatch-2026-11-09-an-empty-top-rung-on-a-green-committed-branch-parks-as-merge-ready": {
+   "check_unmeasurable": 1
+  },
+  "rig-docs-2026-09-24-setup-skills-and-verify-call-telegram-mandatory": {
+   "evidence_missing": 2
+  },
+  "rig-gate-2026-10-27-a-check-cannot-run-a-spec-of-a-second-vitest-config": {
+   "evidence_missing": 3
+  },
+  "rig-gate-2026-10-31-a-spec-the-room-never-wrote-is-not-an-uncollected-check": {
+   "bad_severity": 1,
+   "no_check": 1
+  },
+  "rig-gate-2026-10-31-fail-to-pass-overlays-product-files-under-a-tests-directory": {
+   "bad_severity": 1,
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-gate-2026-10-31-the-round-guard-keeps-a-reconcile-and-a-deletion-the-task-asks-for": {
+   "bad_severity": 1,
+   "no_check": 1
+  },
+  "rig-host-2026-09-14-kontrl-npm-ci-arborist-loadvirtual-crash": {
+   "evidence_missing": 3,
+   "outside_project": 4
+  },
+  "rig-host-2026-09-21-twelve-directories-that-cannot-hold-a-room-and-one-lane-that-cannot-answer": {
+   "evidence_missing": 4,
+   "outside_project": 2
+  },
+  "rig-host-2026-09-21-two-safe-first-commits-auctia-and-piaro-online": {
+   "evidence_missing": 21,
+   "outside_project": 2
+  },
+  "rig-host-2026-09-22-the-worktree-gc-cannot-see-that-a-trees-task-is-already-done": {
+   "evidence_missing": 5,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-host-2026-09-23-pie-js-workspace-links-point-into-a-deleted-room-tree": {
+   "evidence_missing": 2,
+   "outside_project": 1
+  },
+  "rig-host-2026-09-27-devtools-keeps-12gb-of-images-nothing-runs": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-host-2026-09-29-eight-scripts-hand-roll-the-same-utc-z-timestamp-parse": {
+   "no_check": 1
+  },
+  "rig-host-2026-09-29-five-scripts-read-the-panel-token-file-by-hand": {
+   "no_check": 1
+  },
+  "rig-host-2026-09-29-the-same-notify-wrapper-is-retyped-in-four-timers": {
+   "no_check": 1
+  },
+  "rig-host-2026-09-29-the-shared-python-modules-install-to-three-different-places": {
+   "outside_project": 6
+  },
+  "rig-host-2026-10-05-back-up-what-cannot-be-rebuilt-not-the-whole-guest": {
+   "no_check": 1,
+   "outside_project": 3
+  },
+  "rig-host-2026-10-05-canvas-llm-profiles-waits-minutes-for-an-unreachable-gateway": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-host-2026-10-05-six-audits-become-one-outcome-record-and-one-report": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-host-2026-10-23-the-stale-node-modules-of-libs-foundation-are-vue-2-and-a-safe-one-off-cleanup": {
+   "outside_project": 1
+  },
+  "rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository": {
+   "outside_project": 9
+  },
+  "rig-host-2026-11-10-a-load-governor-pauses-rooms-under-pressure-and-brings-them-back": {
+   "check_on_base": 1
+  },
+  "rig-merge-2026-10-22-the-task-close-route-reads-an-attempt-merged-whose-work-never-landed": {
+   "no_check": 1
+  },
+  "rig-merge-2026-10-27-one-commit-per-task-and-a-diff-scope-refusal-at-merge": {
+   "evidence_missing": 1,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-model-2026-09-15-a-fallback-tails-calls-count-is-our-own-health-check-not-real-traffic": {
+   "no_check": 1
+  },
+  "rig-model-2026-09-15-a-route-that-no-longer-exists-should-leave-the-catalogue-not-live-in-the-policy": {
+   "no_check": 1,
+   "outside_project": 2
+  },
+  "rig-model-2026-09-15-declared-tool-support-past-openrouter": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-model-2026-09-15-the-coding-axis-is-the-thinnest-slice-of-the-quality-index": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-model-2026-09-15-widening-the-pool-is-a-nightly-habit-not-an-answer-to-a-collapse": {
+   "no_check": 1
+  },
+  "rig-model-2026-09-21-a-probe-asks-a-model-that-just-answered-a-real-request": {
+   "no_check": 1
+  },
+  "rig-model-2026-09-23-the-bench-cannot-measure-an-openrouter-free-route-by-its-own-name": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-09-23-the-four-task-bench-is-measured-weekly-and-kept-by-nobody": {
+   "evidence_missing": 2,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-model-2026-09-23-the-measured-agentic-scale-tops-out-under-the-floor-model-guard-sets": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-09-23-three-probes-still-ask-ollama-on-the-gateways-loopback": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-model-2026-09-27-one-code-index-every-agent-can-search": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-09-29-master-key-is-retyped-seven-times-and-disagrees-with-itself": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-model-2026-09-30-room-traces-in-langfuse": {
+   "no_check": 1
+  },
+  "rig-model-2026-09-30-worker-harness-ab-openhands-opencode-goose": {
+   "no_check": 1
+  },
+  "rig-model-2026-10-04-do-small-models-finish-a-concrete-stage": {
+   "no_check": 1
+  },
+  "rig-model-2026-10-04-the-planner-reads-the-deployments-that-refuse-the-signature-placeholder": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-model-2026-10-05-read-the-account-kind-where-a-provider-states-it": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-10-06-providers-state-carries-when-a-mark-was-made-and-that-discovery-came-back-empty": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-10-19-a-declared-model-capacity-follows-the-model-name-to-every-provider": {
+   "no_check": 1
+  },
+  "rig-model-2026-10-19-a-goal-record-says-nothing-about-commits": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-10-19-a-lifted-capability-deny-is-never-promoted-to-a-head": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-10-19-a-money-ceiling-holds-what-costs-money-and-holds-at-once": {
+   "no_check": 1
+  },
+  "rig-model-2026-10-19-every-change-of-a-rooms-served-model-is-a-room-event": {
+   "no_check": 1
+  },
+  "rig-model-2026-10-19-lane-demand-latency-is-the-requests-not-the-links": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-model-2026-10-21-a-lane-that-times-out-moves-to-its-next-link": {
+   "no_check": 1
+  },
+  "rig-model-2026-11-09-a-work-lane-head-under-the-rating-floor-never-takes-a-medium-task": {
+   "check_unmeasurable": 1
+  },
+  "rig-notify-2026-10-20-a-host-notice-rings-at-every-severity-and-only-the-bridge-has-a-rule-table": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-opencode-2026-11-22-the-server-opencode-shows-the-plugin-settings-once-the-web-app-loads-plugin-guis": {
+   "outside_project": 1
+  },
+  "rig-ops-2026-10-26-room-tool-takes-a-review-packet-file-for-the-worktree": {
+   "bad_severity": 1,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-panel-2026-09-15-a-saved-provider-that-can-never-answer-still-reads-as-saved": {
+   "no_check": 1,
+   "outside_project": 3
+  },
+  "rig-panel-2026-09-16-adding-a-provider-says-success-and-never-checks-it-routes": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-09-24-an-agents-outbox-reaches-only-a-telegram-topic": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-09-24-owner-permissions-only-a-chat-command-can-grant": {
+   "no_check": 1,
+   "outside_project": 2
+  },
+  "rig-panel-2026-09-29-small-polish-favicon-and-mixed-language-labels": {
+   "evidence_missing": 2,
+   "no_check": 1
+  },
+  "rig-panel-2026-09-30-an-hourly-overseer-says-how-the-work-is-going": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-03-the-panel-shows-which-model-serves-each-lane": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-a-room-question-without-a-telegram-topic-has-no-inbox-card": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-dash-main-says-what-is-burning-first": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-live-review-3-leftovers": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-one-vocabulary-and-a-phone-nav-that-shows-it-scrolls": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-projects-follow-ups-dash-hand-over-and-what-projects-left-out": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-room-rows-carry-this-runs-steps-and-the-last-action": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-settings-s04-review-and-merge-knobs-leave-the-env": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-settings-s06-the-owner-pauses-a-provider-and-bans-a-model": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-settings-s07-one-switch-silences-telegram": {
+   "evidence_missing": 1,
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-settings-s08-room-language-reaches-the-bridge": {
+   "no_acceptance": 1,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-panel-2026-10-04-settings-s09-dead-and-duplicate-knobs-removed": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-settings-s10-the-page-is-grouped-by-what-the-owner-decides": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-04-the-decision-row-names-no-stage": {
+   "no_acceptance": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-19-a-new-project-is-not-ready-for-rooms-until-three-more-things-are-done": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-21-a-new-device-sign-in-and-a-run-of-wrong-passwords-are-visible-to-the-owner": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-panel-2026-10-22-close-task-on-verdict-runs-git-on-every-dash-render-for-mergedgit-rooms": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-25-sites-reach-the-gateway-through-a-panel-proxy": {
+   "no_check": 1
+  },
+  "rig-panel-2026-10-25-storages-live-proof-with-a-drive-and-an-sftp-storage": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-panel-2026-10-27-the-current-attempt-flips-with-a-record-write": {
+   "no_check": 1
+  },
+  "rig-panel-2026-11-02-the-rigs-own-drafts-have-no-door-on-the-panel": {
+   "outside_project": 1
+  },
+  "rig-panel-2026-11-03-silent-minutes-count-from-the-rigs-tag-write": {
+   "check_unmeasurable": 1
+  },
+  "rig-panel-2026-11-08-a-rooms-card-shows-its-runs-screenshots": {
+   "check_unmeasurable": 1,
+   "evidence_missing": 1,
+   "outside_project": 1
+  },
+  "rig-panel-2026-11-08-the-owner-opens-a-demo-of-any-branch-from-the-panel": {
+   "check_unmeasurable": 1
+  },
+  "rig-panel-2026-11-11-dash-and-projects-wait-on-two-cold-apis": {
+   "check_unmeasurable": 1
+  },
+  "rig-panel-2026-11-22-a-compose-demo-is-raised-from-its-compose-file-not-as-static": {
+   "evidence_missing": 1
+  },
+  "rig-projectmap-2026-10-31-a-generated-project-map-breaks-tests-that-read-it": {
+   "bad_severity": 1,
+   "evidence_missing": 2,
+   "no_check": 1
+  },
+  "rig-release-2026-11-25-docs-name-only-existing-paths": {
+   "evidence_missing": 1
+  },
+  "rig-repo-2026-09-27-rooms-can-use-the-owners-shared-mcp-servers-and-skills": {
+   "evidence_missing": 2,
+   "no_acceptance": 1,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-repo-2026-09-27-three-projects-have-no-gitattributes-line-ending-policy": {
+   "evidence_missing": 1,
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-repo-2026-09-29-rig-ops-defines-the-same-shell-wrapper-eight-times": {
+   "no_check": 1
+  },
+  "rig-repo-2026-09-29-the-task-backlogs-own-severity-field-has-drifted": {
+   "no_check": 1
+  },
+  "rig-repo-2026-10-14-stale-skill-copies-get-edited-instead-of-the-template": {
+   "evidence_missing": 1,
+   "no_check": 1,
+   "outside_project": 2
+  },
+  "rig-review-2026-10-04-merge-why-says-review-asked-for-changes-when-no-fix-ever-ran": {
+   "no_check": 1
+  },
+  "rig-review-2026-10-22-a-cheap-per-file-pass-finds-the-improvements-so-the-agent-reviewer-keeps-its-calls-for-blocking-questions": {
+   "no_check": 1
+  },
+  "rig-review-2026-10-22-a-retired-reviewer-leaves-no-account-of-its-steps": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-review-2026-10-22-improvement-tasks-may-fill-an-empty-queue": {
+   "no_check": 1
+  },
+  "rig-review-2026-10-27-a-finding-carries-its-fix": {
+   "bad_severity": 1,
+   "no_check": 1
+  },
+  "rig-room-2026-10-19-a-tree-refusal-loses-its-reason-behind-a-long-path": {
+   "no_check": 1
+  },
+  "rig-room-2026-10-27-the-rooms-own-memory-file-is-loaded-whole-into-every-room": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-room-2026-11-09-a-superseded-room-gets-no-review-autofix-or-merge-card": {
+   "check_unmeasurable": 1
+  },
+  "rig-settings-2026-10-22-the-knobs-f13-left-and-the-core-empty-value-rule": {
+   "evidence_missing": 1,
+   "no_check": 1
+  },
+  "rig-ship-2026-10-25-a-single-file-bind-mount-keeps-the-old-file-after-a-ship": {
+   "no_check": 1,
+   "outside_project": 1
+  },
+  "rig-skills-2026-09-24-the-skill-renderer-never-refreshes-the-stored-snapshot": {
+   "no_check": 1,
+   "outside_project": 2
+  },
+  "rig-state-2026-10-27-cutover-step-4-the-inbox-reads-the-snapshot": {
+   "no_check": 1
+  },
+  "rig-state-2026-10-27-the-model-keeps-a-copy-of-work-pending": {
+   "evidence_missing": 1
+  },
+  "rig-state-2026-10-31-the-models-holder-reads-the-current-attempt": {
+   "evidence_missing": 1
+  },
+  "rig-tasks-2026-10-31-checks-green-on-the-base-by-construction-are-refused": {
+   "bad_severity": 1
+  },
+  "rig-tests-2026-10-19-tier-3-takes-ten-minutes-on-one-worker": {
+   "no_check": 1
+  },
+  "room-delegation-00-a-lane-has-a-seat-count": {
+   "no_check": 1
+  },
+  "room-delegation-03-the-reviewer-stays-a-separate-conversation": {
+   "no_check": 1,
+   "outside_project": 1
+  }
+ }
+}

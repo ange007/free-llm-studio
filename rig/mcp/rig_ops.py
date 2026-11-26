@@ -1699,7 +1699,9 @@ def _task_answer(data: Any) -> dict[str, Any]:
     if data.get("_error"):
         return redact(data)
     findings = _findings_view(data.get("findings") if "findings" in data else data.get("ready"))
-    out: dict[str, Any] = {"ok": bool(data.get("ok")), "ready": not [f for f in findings if not f["note"]], "findings": findings}
+    #  is a verdict only when the panel ran the check: an answer with no findings AND an error (a write that could not land, a bad request) is not "ready".
+    checked = "findings" in data or "ready" in data
+    out: dict[str, Any] = {"ok": bool(data.get("ok")), "ready": checked and not [f for f in findings if not f["note"]], "findings": findings}
     for key in ("id", "path", "state", "queue", "dry_run", "error", "code"):
         if data.get(key) not in (None, ""):
             out[key] = data[key]
