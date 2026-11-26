@@ -353,9 +353,6 @@
   "rig-host-2026-10-23-the-stale-node-modules-of-libs-foundation-are-vue-2-and-a-safe-one-off-cleanup": {
    "outside_project": 1
   },
-  "rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository": {
-   "outside_project": 9
-  },
   "rig-host-2026-11-10-a-load-governor-pauses-rooms-under-pressure-and-brings-them-back": {
    "check_on_base": 1
   },
@@ -593,9 +590,6 @@
    "bad_severity": 1,
    "evidence_missing": 2,
    "no_check": 1
-  },
-  "rig-release-2026-11-25-docs-name-only-existing-paths": {
-   "evidence_missing": 1
   },
   "rig-repo-2026-09-27-rooms-can-use-the-owners-shared-mcp-servers-and-skills": {
    "evidence_missing": 2,
