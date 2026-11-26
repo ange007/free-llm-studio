@@ -68,4 +68,4 @@ def test_each_script_reads_the_kits_path_through_rigconf():
 
 def test_the_app_host_copy_script_does_not_make_a_new_directory_in_the_projects_root():
     text = _text("app-host-scripts", "sk-backup-copies")
-    assert text.index('[ -d "$KIT" ]') < text.index("mkdir -p")
+    assert text.index('[ -d "$KIT/devtools-stacks" ]') < text.index("mkdir -p")   # the kit must be a real checkout, not "/" from a missing rigconf answer
