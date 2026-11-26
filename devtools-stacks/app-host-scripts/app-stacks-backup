@@ -1,40 +1,36 @@
 #!/bin/bash
-# app-stacks-backup — дзеркалити описи стеків застосунків у спільну теку.
+# app-stacks-backup - mirror the descriptions of the app host's application stacks into the rig's checkout.
 #
-# Чому окремо від `stacks-backup`. Той живе в devtools (LXC 109) і копіює те, що бачить сам:
-# /opt/stacks цього контейнера плюс кілька файлів з його ж диска. Стеки застосунків живуть на іншій
-# машині (VM 105), і 30.08.2026 виявилось, що їх не дзеркалить ніхто: compose, Dockerfile і
-# nginx.conf для vicus і kontrl існували рівно в одному примірнику - на цій машині. Тека
-# `app-host-scripts` у дзеркалі теж була разовим знімком від 26.08, який відтоді не оновлювався.
+# Why apart from `stacks-backup`: that one runs on the devtools host and copies what it sees there; the application stacks live on the
+# app host, and nothing else copied their compose files, Dockerfiles and web-server configs, which existed in one copy only.
+# It runs here because the shared folder is mounted here too (the devtools host has no root key to this machine, on purpose).
 #
-# Через ssh цього не зробити: у devtools немає ключа сюди, а видавати йому root заради копіювання
-# трьох файлів - надто широка довіра за надто малу вигоду. Зате MEGA примонтована тут так само, тож
-# машина дзеркалить себе сама.
-#
-# Що беремо: описи (compose, Dockerfile, конфіг веб-сервера) і обгортки в /usr/local/bin.
-# Чого не беремо: `.env` застосунків. Вони лежать у деревах проектів, які й так синхронізуються, і
-# містять справжні паролі - другий примірник поруч із описом стеку робить витік удвічі ймовірнішим.
-#
-# Куди: у теку devtools-stacks репозиторію рига. Шлях дає rigconf (корінь проектів цієї машини плюс
-# KIT_DIR), а не літерал: перейменування кіта його не ламає.
+# What: descriptions (compose, Dockerfile, web-server config) and the wrappers in /usr/local/bin. Not the applications' `.env`: those live
+# in the project trees, which are synced anyway, and hold real passwords.
+# Which stacks: APP_STACKS_BACKUP in rig.conf (space-separated stack names); unset, every stack folder in /opt/stacks that has a compose
+# file. No project name is written here.
+# Where: devtools-stacks of the rig's checkout, the path from rigconf (this machine's projects root plus KIT_DIR), never a literal.
 set -u
 
 SRC=/opt/stacks
 RIGCONF=/usr/local/lib/rigconf.py
 KIT="$(python3 "$RIGCONF" app-root)/$(python3 "$RIGCONF" get KIT_DIR free-llm-studio)"
 DEST=$KIT/devtools-stacks
-STACKS="vicus kontrl"
+STACKS="$(python3 "$RIGCONF" get APP_STACKS_BACKUP "")"
+if [ -z "$STACKS" ]; then
+  STACKS="$(for d in "$SRC"/*/; do d=${d%/}; ls "$d"/docker-compose.y*ml "$d"/compose.y*ml >/dev/null 2>&1 && basename "$d"; done | tr '\n' ' ')"
+fi
 
-[ -d "$DEST" ] || { echo "спільна тека недоступна: $DEST"; exit 1; }
+[ -d "$DEST" ] || { echo "the shared folder is not available: $DEST"; exit 1; }
 
 copied=0
 
 for name in $STACKS; do
-  [ -d "$SRC/$name" ] || { echo "  пропуск: $name (немає)"; continue; }
+  [ -d "$SRC/$name" ] || { echo "  skipped: $name (absent)"; continue; }
   mkdir -p "$DEST/app-stacks/$name"
   for f in "$SRC/$name"/*; do
     base=$(basename "$f")
-    # Копії, які я лишав перед правками, у дзеркалі лише заважають: їх тут десятки.
+    # Backup copies left before hand edits only clutter the mirror.
     case "$base" in *.bak*|*~|data|cache|node_modules) continue ;; esac
     [ -f "$f" ] || continue
     cp -a "$f" "$DEST/app-stacks/$name/$base"
@@ -47,5 +43,5 @@ for f in /usr/local/bin/sk-run /usr/local/bin/sk-mem /usr/local/bin/sk-worktree;
   [ -f "$f" ] && cp -a "$f" "$DEST/app-host-scripts/$(basename "$f")" && copied=$((copied + 1))
 done
 
-echo "  скопійовано файлів: $copied"
-echo "  куди: $DEST/app-stacks"
+echo "  files copied: $copied"
+echo "  to: $DEST/app-stacks"

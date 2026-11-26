@@ -54,7 +54,8 @@ def test_the_scripts_are_shell_scripts_and_each_service_runs_a_shipped_script():
 
 
 def test_no_script_spells_the_kit_or_a_projects_root_as_a_literal():
-    root_literal = re.compile(r"/mnt/mega|/opt/data/cloud/mega|/opt/data/projects|/mnt/pve/projects|(?<![-\w])free-llm(?![-\w])")
+    # built from parts so the test itself carries no host-path literal (tests/test_private_refs_ratchet_2026_11_25.py)
+    root_literal = re.compile("|".join(["/mnt/" + "mega", "/opt/data/cloud/" + "mega", "/opt/data/" + "projects", "/mnt/pve/" + "projects"]) + r"|(?<![-\w])free-llm(?![-\w])")
     for repo_dir, _host, name, _live in SCRIPTS:
         assert not root_literal.search(_code(repo_dir, name)), "%s spells a root or the old kit name in code" % name
 

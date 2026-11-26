@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copy this host's agent-facing scripts into the synced backup tree.
 #
-# LXC 109 runs stacks-backup but has no key here (the serverkit key is a forced command), so the copy
+# The devtools host runs stacks-backup but has no key here (the serverkit key is a forced command), so the copy
 # has to originate on this side. sk-run creates sandbox stacks and sk-traefik-route.py is what makes
 # their domains resolve — a restored rig without them can start servers nobody can reach.
 set -eu
