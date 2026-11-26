@@ -150,3 +150,6 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 #APPHOST_GUARD_BACKOFF_BASE_S=600    # attempt n of an incident waits base * 2^(n-1), capped below
 #APPHOST_GUARD_BACKOFF_MAX_S=14400
 #APPHOST_GUARD_MAX_PER_DAY=4         # hard cap on actions in a rolling 24 h
+
+# app host: the application stacks app-stacks-backup mirrors (space-separated stack names; unset = every stack with a compose file)
+#APP_STACKS_BACKUP=""
