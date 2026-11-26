@@ -57,12 +57,12 @@ down once.
 | [quickstart/](quickstart/) | The one-host path in full: compose, env template, a starting LiteLLM config |
 | [SETUP-NEW-RIG.md](SETUP-NEW-RIG.md) | The full rig: what to register, install and fill in — in order |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Symptoms whose cause is somewhere else entirely |
-| [providers.md](providers.md) | Every provider tried: free limits, card required, verdict |
-| [models.md](models.md) | Quality index, plus our own latency and tool-calling measurements |
-| [models-paid.md](models-paid.md) | The same for paid models and the OpenCode subscription |
+| [docs/models/providers.md](docs/models/providers.md) | Every provider tried: free limits, card required, verdict |
+| [docs/models/models.md](docs/models/models.md) | Quality index, plus our own latency and tool-calling measurements |
+| [docs/models/models-paid.md](docs/models/models-paid.md) | The same for paid models and the OpenCode subscription |
 | [log.md](log.md) | Dated findings and decisions, including dead ends worth not retrying |
 | [agent-rules.md](agent-rules.md) | Skills, sub-agents, the system prompt — this is what restores behaviour |
-| [setup.md](setup.md) | 3700-line reference: install traps, mounts, units. Read by need, not front to back |
+| [docs/setup.md](docs/setup.md) | 3700-line reference: install traps, mounts, units. Read by need, not front to back |
 | [devtools-stacks/](devtools-stacks/) | The mirror itself — what a restore copies from |
 | [plans/](plans/) | Intentions not yet built |
 | [rig/](rig/) | The rig's own tools: dispatching tasks to agents, mirror sync |

@@ -75,7 +75,7 @@
    "why": "from a mounted mirror to a working `oh-provision` - the gap between step 3 and step 4"
   },
   {
-   "path": "PRESENTATION.md",
+   "path": "docs/PRESENTATION.md",
    "why": "what this is, for somebody who has not read the runbook"
   },
   {
@@ -635,7 +635,7 @@
    "why": "secrets, and the chat and room ids the bridge has learned"
   },
   {
-   "what": "log.md, setup.md, docs/SESSION-*.md, docs/README-internal-*.md",
+   "what": "log.md, docs/setup.md, docs/SESSION-*.md, docs/README-internal-*.md",
    "why": "this installation's operational history - the whole reason the private repository stays private"
   },
   {
@@ -655,7 +655,7 @@
    "why": "how this rig is driven and the debris of driving it"
   },
   {
-   "what": "devtools-stacks/litellm, quickstart, install.sh, install.ps1, SETUP-CORE.md, SETUP-PC.md, models.md, models-paid.md, providers.md, docs/contract.md, docs/providers-registry.json, docs/core",
+   "what": "devtools-stacks/litellm, quickstart, install.sh, install.ps1, SETUP-CORE.md, SETUP-PC.md, docs/models/, docs/contract.md, docs/providers-registry.json, docs/core",
    "why": "the core half: published separately, as `free-llm`, with its own real history. Three tools are taken out of `litellm` individually - see `litellm_tools`"
   },
   {
@@ -675,7 +675,7 @@
    "why": "this installation's own incident records"
   },
   {
-   "what": "README.md, README.uk.md, README-core.md",
+   "what": "README.md, README.uk.md, docs/README-core.md",
    "why": "written about this repository as a private mirror; the export opens with README-public.draft.md"
   },
   {

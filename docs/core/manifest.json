@@ -144,7 +144,7 @@
    "why": "the floor guard, Ollama's loopback override, and the forwarder that moves an existing gateway's localhost:11434"
   },
   {
-   "path": "LOCAL-MODEL.md",
+   "path": "docs/LOCAL-MODEL.md",
    "why": "why the local model gets its own machine, what the floor refuses, and what small hardware delivers"
   },
   {
@@ -160,11 +160,11 @@
    "why": "the failures a reader will actually hit"
   },
   {
-   "path": "providers.md",
+   "path": "docs/models/providers.md",
    "why": "what each provider gives and what it costs"
   },
   {
-   "path": "models.md",
+   "path": "docs/models/models.md",
    "why": "how a model earns a place in a tier"
   },
   {
@@ -199,7 +199,7 @@
   }
  ],
  "readme": {
-  "from": "README-core.md",
+  "from": "docs/README-core.md",
   "to": "README.md"
  },
  "exclude_notes": [
@@ -228,8 +228,8 @@
    "why": "how this rig is driven, and the debris of driving it. `rig/*.py` is the biggest trap here: those one-off patches talk about the policy, so the classifier calls many of them core - they are scratch scripts against a live host and must never be published"
   },
   {
-   "what": "README.md, README.uk.md, SETUP-NEW-RIG.md*, PRESENTATION.md, agent-rules.md",
-   "why": "written about both halves; the core gets its own README from README-core.md"
+   "what": "README.md, README.uk.md, SETUP-NEW-RIG.md*, docs/PRESENTATION.md, agent-rules.md",
+   "why": "written about both halves; the core gets its own README from docs/README-core.md"
   }
  ],
  "unresolved": {
@@ -289,7 +289,7 @@
    ".gitignore",
    "CONTRIBUTING.md",
    "TROUBLESHOOTING.md",
-   "providers.md"
+   "docs/models/providers.md"
   ]
  }
 }

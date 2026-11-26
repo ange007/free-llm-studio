@@ -8,8 +8,8 @@ Hours are agent-hours including tests, review and install.
 |---|---|---|
 | P0 | 15 | 118.5 |
 | P1 | 51 | 233 |
-| P2 | 122 | 408 |
-| total | 230 | 866.5 |
+| P2 | 121 | 402 |
+| total | 229 | 860.5 |
 
 ## P0 - correctness / stability: work that can lose data, rooms or the hypervisor
 
@@ -93,7 +93,7 @@ Total: 51 tasks, 233 h.
 
 ## P2 - architecture and cleanup: do in steady slices (these stay in `proposed/`)
 
-Total: 122 tasks, 408 h.
+Total: 121 tasks, 402 h.
 
 | task | area | estimate_h | why |
 |---|---|---|---|
@@ -203,7 +203,6 @@ Total: 122 tasks, 408 h.
 | [rig-panel-2026-10-27-the-current-attempt-flips-with-a-record-write](proposed/rig-panel-2026-10-27-the-current-attempt-flips-with-a-record-write.md) | panel | 2 |  |
 | [rig-panel-2026-11-02-the-rigs-own-drafts-have-no-door-on-the-panel](proposed/rig-panel-2026-11-02-the-rigs-own-drafts-have-no-door-on-the-panel.md) | panel | 4 |  |
 | [rig-panel-2026-11-11-dash-and-projects-wait-on-two-cold-apis](proposed/rig-panel-2026-11-11-dash-and-projects-wait-on-two-cold-apis.md) | panel | 3 |  |
-| [rig-release-2026-11-25-repository-root-holds-entry-files-only](proposed/rig-release-2026-11-25-repository-root-holds-entry-files-only.md) | release | 6 |  |
 | [rig-repo-2026-09-27-rooms-can-use-the-owners-shared-mcp-servers-and-skills](proposed/rig-repo-2026-09-27-rooms-can-use-the-owners-shared-mcp-servers-and-skills.md) | repo | 4 | open and waiting for the owner (agent-toolkit remote not chosen): grep finds no reference to agent-toolkit in devtools-stacks, rig/ or docs/OPERATOR.md; canvas-mcp-servers still registers only this rig's own servers. Owner-requested: do not reject without asking (2026-10-18) |
 | [rig-repo-2026-09-27-test-hygiene-finds-nothing-on-a-windows-checkout](proposed/rig-repo-2026-09-27-test-hygiene-finds-nothing-on-a-windows-checkout.md) | repo | 2 | unverified: local pytest forbidden by the no-local-tests rule (2026-10-13) |
 | [rig-repo-2026-09-27-three-projects-have-no-gitattributes-line-ending-policy](proposed/rig-repo-2026-09-27-three-projects-have-no-gitattributes-line-ending-policy.md) | repo | 1 | apphost: pie-js, poster-gen, free-llm-core have no `.gitattributes` (2026-10-13) |

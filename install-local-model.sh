@@ -7,7 +7,7 @@
 #
 # Run it on its own machine or container, not beside the gateway: the model runtime can ask for most of
 # a box's memory on a single request, and the gateway is the one service every client depends on. See
-# LOCAL-MODEL.md for why, what was measured, and one way to make such a container on Proxmox.
+# docs/LOCAL-MODEL.md for why, what was measured, and one way to make such a container on Proxmox.
 #
 # Every step is idempotent: re-running is safe, and re-running after a failure is the first thing to do.
 #
@@ -22,7 +22,7 @@ UNATTENDED=0
 MODELS=""
 FLOOR_MB=4096
 USE_GPU=auto
-# Pinned: 0.21.2 is the version every number in LOCAL-MODEL.md was measured on. A newer one is
+# Pinned: 0.21.2 is the version every number in docs/LOCAL-MODEL.md was measured on. A newer one is
 # worth trying, deliberately, with the measurements re-run - not picked up by accident on a reinstall.
 OLLAMA_VERSION=0.21.2
 PREFIX=/usr/local
@@ -132,7 +132,7 @@ if [ "$USE_GPU" = "1" ]; then
     found="$(journalctl -u ollama --since "-2min" --no-pager -o cat 2>/dev/null | grep 'inference compute' | tail -1)"
     case "$found" in
         *library=Vulkan*|*library=vulkan*) note "GPU in use: $(echo "$found" | grep -oE 'description="[^"]*"' | head -1)" ;;
-        *) die "a GPU is visible but Ollama did not pick it up (${found:-nothing logged}) - see LOCAL-MODEL.md, or re-run with --no-gpu" ;;
+        *) die "a GPU is visible but Ollama did not pick it up (${found:-nothing logged}) - see docs/LOCAL-MODEL.md, or re-run with --no-gpu" ;;
     esac
 fi
 
@@ -146,7 +146,7 @@ install -m 644 "$SRC/systemd/ollama-watchdog.timer" /etc/systemd/system/ollama-w
 step "models"
 if [ -z "$MODELS" ] && [ "$UNATTENDED" = "0" ]; then
     echo "   Which models to pull, comma-separated. qwen3:4b is the smallest one worth running and the"
-    echo "   watchdog's probe; see LOCAL-MODEL.md for what each costs on a small machine."
+    echo "   watchdog's probe; see docs/LOCAL-MODEL.md for what each costs on a small machine."
     printf '   models [qwen3:4b]: '
     read -r MODELS
 fi
@@ -187,4 +187,4 @@ step "done"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 note "clients reach it at http://${IP:-<this host>}:11434"
 note "a gateway that already expects Ollama on its own localhost: forward that address here instead of"
-note "re-pointing it - devtools-stacks/local-model/ollama-remote.{socket,service}, see LOCAL-MODEL.md"
+note "re-pointing it - devtools-stacks/local-model/ollama-remote.{socket,service}, see docs/LOCAL-MODEL.md"

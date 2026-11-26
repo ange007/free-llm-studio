@@ -1,6 +1,9 @@
 ---
 id: rig-release-2026-11-25-repository-root-holds-entry-files-only
 project: free-llm-studio
+status: done
+resolved_on: 2026-11-26
+outcome: "tests/test_repo_root_files_2026_11_25.py lists the tracked root files and asserts they are exactly an allow-list of entry files. The empty root oh-provision is deleted. setup.md, LOCAL-MODEL.md, README-core.md and PRESENTATION.md moved to docs/, models.md, models-paid.md, providers.md and model-bench-2026-08-05.txt to docs/models/, with every reference updated (READMEs, SETUP guides, agent-rules, install-local-model.sh, rig-update and ollama-remote.socket comments, rig-manifest.py and both manifests). Left in the root with a reason in the allow-list: log.md and model-audit.md (written by session tools and the model-audit-report host script), shared-map.md (written by shared-map-gen on the host), README-public.draft.md (renamed to README.md by rig/make-public.sh)."
 source: review
 severity: minor
 depends_on: ["rig-release-2026-11-25-docs-name-only-existing-paths"]

@@ -43,7 +43,7 @@ Defined once, because half the sentences below use them.
 |---|---|---|---|
 | Telegram bot | drive it from your phone | [@BotFather](https://t.me/BotFather) → `/newbot` → token | yes |
 | Group with topics | one topic = one agent conversation | create a supergroup → Settings → Topics → on | yes |
-| LLM providers | the models themselves | see `providers.md` here: the free ones and their limits | yes |
+| LLM providers | the models themselves | see `docs/models/providers.md` here: the free ones and their limits | yes |
 | LiteLLM | one key and model aliases (`plan`, `code`, `review`) instead of a dozen APIs | self-hosted, docker | yes |
 | MEGA (or any S3/rsync) | the configuration mirror a rig is restored from | mega.nz, 20 GB free | no, but strongly advised |
 | Context7 | library documentation as MCP | mcp.context7.com, no registration | no |
@@ -78,7 +78,7 @@ Projects are mounted into `agent-canvas` as `/workspace/<project>`. The layout i
 
 A local model, if you want one at the end of the chains, gets **its own machine or container**, not the
 gateway's. `install-local-model.sh` sets it up with a guard that refuses a load the host cannot afford.
-[LOCAL-MODEL.md](LOCAL-MODEL.md) explains why: on an integrated GPU the model's memory is invisible to
+[docs/LOCAL-MODEL.md](docs/LOCAL-MODEL.md) explains why: on an integrated GPU the model's memory is invisible to
 container limits. It also covers what small hardware delivers. The gateway reaches the local model through
 its usual `localhost:11434`, forwarded to the local-model host by an `ollama-remote.socket` unit, so no
 chain needs to know the model moved. If Ollama and open-webui used to live in the gateway's container, remove
@@ -917,8 +917,8 @@ distributed.
 ## 8. Files worth reading before you start
 
 - `devtools-stacks/host-scripts/rig.conf.example` — every install-config key, with its meaning.
-- `setup.md` — how it all works inside and why it is that way; every measurement the rules rest on.
-- `providers.md`, `models.md` — free providers, limits, which model for what.
+- `docs/setup.md` — how it all works inside and why it is that way; every measurement the rules rest on.
+- `docs/models/providers.md`, `docs/models/models.md` — free providers, limits, which model for what.
 - `agent-rules.md` — the rules the agent works by, and why each appeared.
 - `log.md` — a chronology of changes; useful when something behaves oddly after an update.
 - `docs/instance/our-rig-notes.md` — what one real rig measured and what went wrong on it.

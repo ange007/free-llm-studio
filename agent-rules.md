@@ -4,7 +4,7 @@ The behaviour layer, captured so it can be rebuilt. Snapshot: 2026-08-04, with t
 on since (2026-09-13, both below): skills are written with `triggers:`, never `paths:`, and the condenser
 is configured on the agent profile, not through `/api/settings`.
 
-Structural notes and the reasoning behind each rule are in `setup.md` and `log.md`;
+Structural notes and the reasoning behind each rule are in `docs/setup.md` and `log.md`;
 this file is the inventory plus the verbatim prompt text.
 
 

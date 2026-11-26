@@ -76,7 +76,7 @@ INCLUDE = [
     ("SETUP-NEW-RIG.uk.md", "the same runbook, Ukrainian - a translation of a public document, not private content"),
     ("agent-rules.md", "the behaviour layer written down: where each rule lives and the verbatim prompt text"),
     ("bootstrap.sh", "from a mounted mirror to a working `oh-provision` - the gap between step 3 and step 4"),
-    ("PRESENTATION.md", "what this is, for somebody who has not read the runbook"),
+    ("docs/PRESENTATION.md", "what this is, for somebody who has not read the runbook"),
     ("devtools-stacks/README.md", "what each stack in that directory is"),
     ("LICENSE", "the licence"),
     ("CONTRIBUTING.md", "how to contribute"),
@@ -282,7 +282,7 @@ DEFAULTS = [
 EXCLUDE_NOTES = [
     ("keys.md, .env, devtools-stacks/studio-bridge/data/",
      "secrets, and the chat and room ids the bridge has learned"),
-    ("log.md, setup.md, docs/SESSION-*.md, docs/README-internal-*.md",
+    ("log.md, docs/setup.md, docs/SESSION-*.md, docs/README-internal-*.md",
      "this installation's operational history - the whole reason the private repository stays private"),
     ("docs/TASKS/", "the task pipeline: what broke here, who was told, which room did it"),
     ("measurements/, plans/, model-audit.md, model-bench-*.txt, shared-map.md, inventory-*.json",
@@ -293,7 +293,7 @@ EXCLUDE_NOTES = [
     ("attic/, claude-commands/, .claude/",
      "how this rig is driven and the debris of driving it"),
     ("devtools-stacks/litellm, quickstart, install.sh, install.ps1, SETUP-CORE.md, SETUP-PC.md, "
-     "models.md, models-paid.md, providers.md, docs/contract.md, docs/providers-registry.json, docs/core",
+     "docs/models/, docs/contract.md, docs/providers-registry.json, docs/core",
      "the core half: published separately, as `free-llm`, with its own real history. Three tools are "
      "taken out of `litellm` individually - see `litellm_tools`"),
     ("devtools-stacks/host-scripts/review-server, devtools-stacks/review-panel/, "
@@ -307,7 +307,7 @@ EXCLUDE_NOTES = [
      "`language-consistency`, where it is the *older* text - shipping both would publish a fixed file and "
      "its unfixed twin side by side"),
     ("*/ROLLBACK-*.md", "this installation's own incident records"),
-    ("README.md, README.uk.md, README-core.md",
+    ("README.md, README.uk.md, docs/README-core.md",
      "written about this repository as a private mirror; the export opens with README-public.draft.md"),
     ("TROUBLESHOOTING.md",
      "core's manifest already takes it. It is one document about both halves, so a copy here would be a "

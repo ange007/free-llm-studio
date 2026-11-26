@@ -3131,7 +3131,7 @@ power cycle.
 ## Choosing models: the catalogue, the provider policy, the tier planner
 
 `config.yaml` used to be maintained by hand: 52 entries, limits taken from the providers' consoles, and
-quality from a table on artificialanalysis.ai copied into `models.md`. The data is now collected by
+quality from a table on artificialanalysis.ai copied into `docs/models/models.md`. The data is now collected by
 machine, and what stays in human hands is the decision "which services do we trust".
 
 It lives on the model gateway (192.168.1.162), where LiteLLM is:
@@ -3141,7 +3141,7 @@ It lives on the model gateway (192.168.1.162), where LiteLLM is:
     /usr/local/bin/model-plan        a tier plan from the catalogue under the policy
     /etc/litellm/model-catalog.json  the catalogue's result for the other tools
     /etc/litellm/bench.json          our own measurements, written by `oh-model-bench`
-    /etc/litellm/quality-index.json  the AA indices, extracted from models.md
+    /etc/litellm/quality-index.json  the AA indices, extracted from docs/models/models.md
 
 ### Where the data comes from
 
@@ -3152,7 +3152,7 @@ It lives on the model gateway (192.168.1.162), where LiteLLM is:
 | **LiteLLM's price list** (GitHub) | 2,988 models: prices, `max_input_tokens`, **`rpm`**, `deprecation_date` | cached for a day, 1.7 MB |
 | **OpenRouter `/auth/key`** | our own spend: `usage_daily`, and whether we are on the free tier | live |
 | `oh-model-bench` | 0–4 on tasks with a checkable answer, plus latency | writes `bench.json` |
-| artificialanalysis.ai | the quality index | no API; read by hand into `models.md` and extracted by a script |
+| artificialanalysis.ai | the quality index | no API; read by hand into `docs/models/models.md` and extracted by a script |
 
 What this changed immediately: **10 models turned out to have no tool calling** — for an agent step they
 are unusable at all, and the planner no longer proposes them. Context was filled in for 32 models (NVIDIA
@@ -3348,7 +3348,7 @@ a 40+ requirement now need a real index — four small tasks say "capable", not 
 So after verification the proposal is better where things can be measured: availability and time. It is
 worse where there is nothing to measure with — the quality of models that appear in no rating
 (`deepseek-v4-pro`, `ling`). One point needs attention: `gemini-3.6-flash` is marked "hangs, do not use"
-in `providers.md` and is now measured at 1.5 s — either the note is stale or it fails under load; before
+in `docs/models/providers.md` and is now measured at 1.5 s — either the note is stale or it fails under load; before
 trusting it in `plan` it is worth checking under load.
 
 ### The length of the chains

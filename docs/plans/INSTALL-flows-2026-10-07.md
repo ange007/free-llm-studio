@@ -15,7 +15,7 @@ md5 `20074fd224e966731a854cd57ab69a05` (= the branch's file at `6e619e09`). The 
 Every live md5 below was read read-only on 2026-10-07 (`ssh root@192.168.1.152 "pct exec 109|104 -- md5sum ..."`, `ssh root@192.168.1.247 md5sum ...`). For every file the live
 md5 is exactly origin/main's file (the stores plan is installed), so the one rule of `inst` holds: live md5 must equal the table, else STOP.
 
-Stay in the repository only: `tests/**`, `docs/**`, `rig/*.py` (one-off scripts; the pins in them follow the files), `devtools-stacks/rig-core/shared-copies.json`, `setup.md`.
+Stay in the repository only: `tests/**`, `docs/**`, `rig/*.py` (one-off scripts; the pins in them follow the files), `devtools-stacks/rig-core/shared-copies.json`, `docs/setup.md`.
 Not changed by this wave, so not installed: every `litellm/*` other than `model-score`, `oh-model-bench`, `rig-api` and the code-lane files of section 8 (`model-plan`, `gateway_store.py`, `model-guard`;
 `providers.yaml` / `providers.example.yaml` are repo copies, NOT installed - section 8 lists the live keys to remove by hand); every `app-host-scripts/*` (105 gets only `rigconf.py`).
 

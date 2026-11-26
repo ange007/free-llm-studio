@@ -3355,7 +3355,7 @@ def cmd_ollama(args, hosts):
             return 1
         history("ollama", lm.label, have, target, "ok")
         notify(hosts, args, "rig-update: ollama %s -> %s on %s, verified." % (have, target, lm.label), urgent=False)
-        log("   done: ollama %s -> %s. The numbers in LOCAL-MODEL.md were measured on the old one." % (have, target))
+        log("   done: ollama %s -> %s. The numbers in docs/LOCAL-MODEL.md were measured on the old one." % (have, target))
     return 0
 
 

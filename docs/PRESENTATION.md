@@ -1,7 +1,7 @@
 # free-llm — the short version
 
-One page on what this is and what it is for. Sources: `README.md`, `SETUP-NEW-RIG.md`, `providers.md`,
-`models.md` and `log.md` in this same directory.
+One page on what this is and what it is for. Sources: `README.md`, `SETUP-NEW-RIG.md`, `log.md`,
+`docs/models/providers.md` and `docs/models/models.md`.
 
 ## The goal
 
@@ -77,6 +77,6 @@ the providers), step 4 is a script.
 
 * free limits **change without warning** — hence the fallback chains and the local floor;
 * some providers promise a free tier and then ask for a card (checked, and written down in
-  `providers.md`);
+  `docs/models/providers.md`);
 * paid models are available but under a shared hard ceiling — so that "just grab the better one quickly"
   does not become a habit.

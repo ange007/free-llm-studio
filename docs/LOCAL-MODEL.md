@@ -128,7 +128,7 @@ Ollama 0.21.2 over Vulkan, all models Q4_K_M. The prompt was about 1.5k tokens:
 
 Twelve models were compared on 2026-09-23 at num_ctx 8192: speed, tool calls through `/api/chat`, and
 code graded by running it. The full table, method and raw results are in
-[measurements/local-model-bench-2026-09-23.md](measurements/local-model-bench-2026-09-23.md). The rows
+[measurements/local-model-bench-2026-09-23.md](../measurements/local-model-bench-2026-09-23.md). The rows
 that decide a role:
 
 | model | prompt tok/s at ~6k | generation | tool calls | code | GTT at 8k |
@@ -143,7 +143,7 @@ For `granite4:tiny-h` at 8192, Ollama allocated a KV cache of 119 MiB; for `qwen
 The others lost 8-45% of it.
 
 A second pass later the same day
-([measurements/local-model-bench-2026-09-24.md](measurements/local-model-bench-2026-09-24.md)), with the same
+([measurements/local-model-bench-2026-09-24.md](../measurements/local-model-bench-2026-09-24.md)), with the same
 harness, added:
 
 | model | prompt tok/s at ~6k | generation | tool calls | code | GTT at 8k | KV at 8k |
