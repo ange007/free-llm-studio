@@ -392,6 +392,16 @@ def t(text_id, **named):
         return text
 
 
+def lazy_attrs(module_name, table):
+    """A module-level `__getattr__` for constants that are catalogue texts: `{ATTRIBUTE: id}` -> `t(id)` read on each access, so a `/lang`
+    change applies at once and nothing is frozen at import (`__getattr__ = _i18n.lazy_attrs(__name__, {"DENIED_TEXT": "tg.access.denied"})`)."""
+    def getter(name):
+        if name in table:
+            return t(table[name])
+        raise AttributeError("module %r has no attribute %r" % (module_name, name))
+    return getter
+
+
 def tr(key, *args, **kwargs):
     """Look up `key` in the active language's dictionary, `%`-format it if args/kwargs are given.
 

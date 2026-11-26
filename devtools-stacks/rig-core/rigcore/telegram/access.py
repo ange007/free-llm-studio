@@ -126,10 +126,7 @@ def denied_text():
     return _i18n.t("tg.access.denied")
 
 
-def __getattr__(name):
-    # `DENIED_TEXT` stays an attribute for its callers but is read per access, so a `/lang` change applies at once.
-    if name == "DENIED_TEXT":
-        return denied_text()
-    raise AttributeError(name)
+# `DENIED_TEXT` stays an attribute for its callers but is read per access, so a `/lang` change applies at once.
+__getattr__ = _i18n.lazy_attrs(__name__, {"DENIED_TEXT": "tg.access.denied"})
 
 __all__ = ['DENIED_TEXT', 'OPEN_CALLBACKS', 'PRIVILEGED_COMMANDS', '_USERS_SEEN', 'actor_id', 'actor_may', 'allowed_users', 'callback_is_open', 'command_is_privileged', 'pairing_open']

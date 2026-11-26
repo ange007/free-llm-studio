@@ -1230,11 +1230,8 @@ def _lockfile_with_manifest_allowed():
 # edit worth blocking a merge over.
 _CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
 
-def __getattr__(name):
-    """: the sentence for an unread owner tree, in the language in effect when it is read (not at import)."""
-    if name == "OVERLAP_UNMEASURED":
-        return _i18n.t("merge.policy.overlap_unmeasured")
-    raise AttributeError("module %r has no attribute %r" % (__name__, name))
+# The sentence for an unread owner tree, read in the language in effect when it is used (not at import).
+__getattr__ = _i18n.lazy_attrs(__name__, {"OVERLAP_UNMEASURED": "merge.policy.overlap_unmeasured"})
 
 
 __all__ = ['LOCKFILE_MANIFESTS', 'lockfile_travels_with_manifest', 'AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'MEASURE_RETRY_S', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'owner_merge_allowed', 'OWNER_SOURCES', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'refusal_due_again', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']

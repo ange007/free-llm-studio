@@ -180,11 +180,8 @@ def unclaimed_hint():
     return _i18n.t("tg.media.unclaimed_hint")
 
 
-def __getattr__(name):
-    # `UNCLAIMED_HINT` stays an attribute (pinned bridge global) but is read per access, so a `/lang` change applies at once.
-    if name == "UNCLAIMED_HINT":
-        return unclaimed_hint()
-    raise AttributeError(name)
+# `UNCLAIMED_HINT` stays an attribute (a pinned bridge global) but is read per access, so a `/lang` change applies at once.
+__getattr__ = _i18n.lazy_attrs(__name__, {"UNCLAIMED_HINT": "tg.media.unclaimed_hint"})
 
 
 def drain_outbox():
