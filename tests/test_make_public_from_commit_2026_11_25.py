@@ -94,6 +94,6 @@ def test_the_first_commit_has_a_public_author_not_the_local_identity(tmp_path):
     assert "noreply" in who
     assert _git(out, "config", "--get", "core.autocrlf") == "false"
     out2 = tmp_path / "out2"
-    assert _run(repo, "--out", str(out2), "--author", "Public Name <public@users.noreply.example.net>").returncode == 0
-    assert _git(out2, "log", "-1", "--format=%an <%ae>") == "Public Name <public@users.noreply.example.net>"
+    assert _run(repo, "--out", str(out2), "--author", "Public Name <public@example.org>").returncode == 0
+    assert _git(out2, "log", "-1", "--format=%an <%ae>") == "Public Name <public@example.org>"
     assert _run(repo, "--out", str(tmp_path / "out3"), "--author", "no-address").returncode == 2
