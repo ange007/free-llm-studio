@@ -9,23 +9,39 @@
 # Measured on 2026-09-05 before the first build: 76 files with our IPs, 80 with the /mnt/mega path,
 # 130 with our project names, plus keys.md and the bridge state holding chat ids.
 #
-#   ./rig/make-public.sh              build into ../free-llm-public and print the report
+#   ./rig/make-public.sh              build from HEAD into ../free-llm-public and print the report
 #   ./rig/make-public.sh --out DIR    a different destination
+#   ./rig/make-public.sh --ref REF    build from this commit (default HEAD); only committed files can travel
+#   ./rig/make-public.sh --author "Name <noreply address>"   author of the first commit of the public repository
+#
+# The tree is `git archive <ref>`, never a copy of the working directory: a git-ignored local directory (a copied
+# worktree, browser page snapshots with e-mail addresses) is not in a commit, so it cannot reach the output.
 set -u
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(dirname "$SRC")/free-llm-public"
+REF=HEAD
+# The public history carries one public author, never the local git identity.
+AUTHOR="free-llm <free-llm@users.noreply.github.com>"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) shift; OUT="${1:-}" ;;
-        -h|--help) sed -n '2,14p' "$0" | sed 's/^# \?//'; exit 0 ;;
+        --ref) shift; REF="${1:-}" ;;
+        --author) shift; AUTHOR="${1:-}" ;;
+        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \?//'; exit 0 ;;
         *) echo "unknown argument: $1"; exit 2 ;;
     esac
     shift
 done
 
-echo "from: $SRC"
+case "$AUTHOR" in
+    *"<"*">"*) AUTHOR_NAME="${AUTHOR%%<*}"; AUTHOR_NAME="${AUTHOR_NAME% }"; AUTHOR_MAIL="${AUTHOR#*<}"; AUTHOR_MAIL="${AUTHOR_MAIL%>*}" ;;
+    *) echo "--author needs the form \"Name <address>\""; exit 2 ;;
+esac
+COMMIT="$(git -C "$SRC" rev-parse --verify --quiet "$REF^{commit}")" || { echo "not a commit: $REF"; exit 2; }
+
+echo "from: $SRC @ $REF ($(printf '%s' "$COMMIT" | cut -c1-8))"
 echo "to:   $OUT"
 echo
 
@@ -34,15 +50,21 @@ mkdir -p "$OUT"
 
 # 1. What never travels. Keys and state, obviously; attic is the history of our own edits, of no use to
 #    anybody else; app-stacks is the compose of two applications that do not belong to this set;
-#    measurements and plans are our own numbers and intentions.
+#    measurements and plans are our own numbers and intentions; docs/TASKS is the task record (room ids, host
+#    names, measured stories); docs/research is our own measurements.
+#    Names without a slash match at any depth, names with one only from the root (tar --anchored / --no-anchored).
 EXCLUDE=(
-    "--exclude=keys.md"
-    "--exclude=attic"
-    "--exclude=plans"
-    "--exclude=measurements"
+    --anchored
     "--exclude=rig/notes"
+    "--exclude=docs/TASKS"
+    "--exclude=docs/research"
     "--exclude=devtools-stacks/app-stacks"
     "--exclude=devtools-stacks/studio-bridge/data"
+    --no-anchored
+    "--exclude=keys.md"
+    "--exclude=plans"
+    "--exclude=measurements"
+    "--exclude=attic"
     "--exclude=*.bak-*"
     "--exclude=.git"
     # MEGA/rclone sync debris: old versions of files stacked next to the tree.
@@ -55,13 +77,8 @@ EXCLUDE=(
     "--exclude=model-bench-*.txt"
 )
 
-rsync -a "${EXCLUDE[@]}" "$SRC"/ "$OUT"/ 2>/dev/null || {
-    echo "no rsync — copying with cp -r and cleaning by hand"
-    cp -r "$SRC"/. "$OUT"/
-    rm -rf "$OUT/keys.md" "$OUT/attic" "$OUT/plans" "$OUT/measurements" \
-           "$OUT/devtools-stacks/app-stacks" "$OUT/devtools-stacks/studio-bridge/data" "$OUT/.git"
-    find "$OUT" -name "*.bak-*" -delete
-}
+# Only what is committed at $REF: git archive reads the object database, so ignored and untracked files are not there.
+git -C "$SRC" archive --format=tar "$COMMIT" | tar -x -C "$OUT" "${EXCLUDE[@]}" || { echo "git archive of $REF failed"; exit 1; }
 
 # 2. Replace this rig's specifics with placeholders. Values come from /etc/rig.conf where the script
 #    can do that; the rest is what a reader has to fill in for themselves.
@@ -128,8 +145,9 @@ printf '   size: %s\n' "$(du -sh "$OUT" 2>/dev/null | cut -f1)"
 
 if command -v git >/dev/null 2>&1 && [ ! -d "$OUT/.git" ]; then
     git -C "$OUT" init -q -b main
+    git -C "$OUT" config core.autocrlf false
     git -C "$OUT" add -A
-    git -C "$OUT" -c user.name=rig -c user.email=rig@localhost commit -qm "free-llm: initial public snapshot"
+    GIT_AUTHOR_NAME="$AUTHOR_NAME" GIT_AUTHOR_EMAIL="$AUTHOR_MAIL" GIT_COMMITTER_NAME="$AUTHOR_NAME" GIT_COMMITTER_EMAIL="$AUTHOR_MAIL"         git -C "$OUT" -c core.autocrlf=false -c user.name="$AUTHOR_NAME" -c user.email="$AUTHOR_MAIL" commit -qm "free-llm: initial public snapshot"
     echo "   git: repository created, first commit made ($(git -C "$OUT" rev-parse --short HEAD))"
 fi
 

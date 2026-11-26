@@ -1,0 +1,2916 @@
+{
+ "devtools-stacks/README.md": {
+  "container id": 1
+ },
+ "devtools-stacks/agent-canvas/ROLLBACK-20260912-2200.md": {
+  "container id": 2,
+  "pct call": 1
+ },
+ "devtools-stacks/agent-canvas/ROLLBACK-20260922-1500.md": {
+  "container id": 1,
+  "pct call": 1
+ },
+ "devtools-stacks/agent-canvas/ROLLBACK-20261125-1.46.0.md": {
+  "container id": 1
+ },
+ "devtools-stacks/agent-canvas/compose.yaml": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/app-vendor-guard": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/mirror-sync": {
+  "container id": 4,
+  "hypervisor path": 5
+ },
+ "devtools-stacks/app-host-scripts/mirror-sync.conf": {
+  "hypervisor path": 2
+ },
+ "devtools-stacks/app-host-scripts/mirror-sync.service": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/app-host-scripts/nodedeps.py": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/packdemand.py": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/proj-test": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/rig-apphost-gc": {
+  "container id": 3
+ },
+ "devtools-stacks/app-host-scripts/rig-images.conf": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/rig-lint-install": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/rig-projects": {
+  "container id": 1,
+  "hypervisor path": 3
+ },
+ "devtools-stacks/app-host-scripts/rig-semgrep-install": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/rig-test-env": {
+  "container id": 2
+ },
+ "devtools-stacks/app-host-scripts/sk-run": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-run-stacks.sh": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/sk-worktree": {
+  "hypervisor path": 2,
+  "this network": 3
+ },
+ "devtools-stacks/app-host-scripts/slotenv.py": {
+  "container id": 3,
+  "hypervisor path": 2
+ },
+ "devtools-stacks/app-host-scripts/toolchains/_templates/flutter/pack.toml.tmpl": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/_templates/python/pack.toml.tmpl": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/_templates/python/template.toml": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/flutter344/pack.toml": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/python310/pack.toml": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/python312/pack.toml": {
+  "container id": 1
+ },
+ "devtools-stacks/app-host-scripts/toolchains/python313/pack.toml": {
+  "container id": 1
+ },
+ "devtools-stacks/app-stacks/kontrl/docker-compose.worktree.yml": {
+  "hypervisor path": 2
+ },
+ "devtools-stacks/app-stacks/kontrl/docker-compose.yml": {
+  "hypervisor path": 16,
+  "mdns name": 4
+ },
+ "devtools-stacks/app-stacks/vicus/docker-compose.worktree.yml": {
+  "hypervisor path": 2
+ },
+ "devtools-stacks/app-stacks/vicus/docker-compose.yml": {
+  "hypervisor path": 11,
+  "mdns name": 6
+ },
+ "devtools-stacks/canvas-workspace/AGENTS.md": {
+  "mdns name": 1
+ },
+ "devtools-stacks/canvas-workspace/canvasroots.py": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/canvas-workspace/ctags-into-sandbox": {
+  "this network": 1
+ },
+ "devtools-stacks/canvas-workspace/deny-shared-checkout-writes.py": {
+  "hypervisor path": 2
+ },
+ "devtools-stacks/canvas-workspace/gitleaks-into-sandbox": {
+  "container id": 2
+ },
+ "devtools-stacks/canvas-workspace/rig-tools/canvas_ui_tool.py": {
+  "this network": 2
+ },
+ "devtools-stacks/etc-openhands/canvas.json": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/canvas-bash-events-prune": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/canvas-mcp-servers": {
+  "this network": 3
+ },
+ "devtools-stacks/host-scripts/litellm-usage-push": {
+  "container id": 5
+ },
+ "devtools-stacks/host-scripts/mega-revert-watch": {
+  "container id": 3,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/model-audit-report": {
+  "container id": 4,
+  "pct call": 4
+ },
+ "devtools-stacks/host-scripts/oh-apply-config": {
+  "container id": 1,
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/oh-provision": {
+  "container id": 5
+ },
+ "devtools-stacks/host-scripts/oh-topology-skill": {
+  "container id": 2,
+  "this network": 2
+ },
+ "devtools-stacks/host-scripts/pilot-room-flag": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/provider-request-carry": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/review-server": {
+  "hypervisor path": 3,
+  "this network": 4
+ },
+ "devtools-stacks/host-scripts/rig-apphost-guard": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-autodispatch": {
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/rig-backup": {
+  "pct call": 1
+ },
+ "devtools-stacks/host-scripts/rig-backup-notify": {
+  "container id": 4,
+  "pct call": 1
+ },
+ "devtools-stacks/host-scripts/rig-baseline-follow": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-carry-tools": {
+  "container id": 2,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/rig-failed-units": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-gateway-watch": {
+  "container id": 4
+ },
+ "devtools-stacks/host-scripts/rig-guest-trim": {
+  "container id": 2
+ },
+ "devtools-stacks/host-scripts/rig-health-daily": {
+  "container id": 4
+ },
+ "devtools-stacks/host-scripts/rig-host-memory": {
+  "container id": 2
+ },
+ "devtools-stacks/host-scripts/rig-hv-pull": {
+  "container id": 2,
+  "hypervisor path": 3,
+  "pct call": 1,
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/rig-load-governor": {
+  "container id": 7
+ },
+ "devtools-stacks/host-scripts/rig-load-governor.service": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-mech-report": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-mega-mount-guard": {
+  "container id": 5
+ },
+ "devtools-stacks/host-scripts/rig-mega-mount-guard.timer": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-mirror-drift": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/rig-nightly-carry": {
+  "container id": 23,
+  "hypervisor path": 3
+ },
+ "devtools-stacks/host-scripts/rig-nightly-carry.service": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-nightly-tests": {
+  "container id": 11,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/rig-notify-unit-failed": {
+  "container id": 2,
+  "pct call": 1
+ },
+ "devtools-stacks/host-scripts/rig-opencode": {
+  "container id": 5
+ },
+ "devtools-stacks/host-scripts/rig-overseer": {
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/rig-remeasure": {
+  "container id": 4
+ },
+ "devtools-stacks/host-scripts/rig-serial-log": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/rig-stack-env": {
+  "container id": 3,
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/rig-storage-guard": {
+  "container id": 3
+ },
+ "devtools-stacks/host-scripts/rig-test-cap": {
+  "container id": 3
+ },
+ "devtools-stacks/host-scripts/rig-update": {
+  "container id": 4,
+  "hypervisor path": 2
+ },
+ "devtools-stacks/host-scripts/rig-vhost-nfs-guard": {
+  "container id": 4,
+  "hypervisor path": 1,
+  "this network": 9
+ },
+ "devtools-stacks/host-scripts/rig-worktree-gc": {
+  "hypervisor path": 10
+ },
+ "devtools-stacks/host-scripts/rig.conf": {
+  "container id": 1,
+  "hypervisor path": 4,
+  "this network": 6
+ },
+ "devtools-stacks/host-scripts/rig.conf.example": {
+  "container id": 2
+ },
+ "devtools-stacks/host-scripts/rig_origin.py": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/rigconf.py": {
+  "hypervisor path": 4
+ },
+ "devtools-stacks/host-scripts/room-tool-block": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/room_keys.py": {
+  "container id": 2,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/server-outage-levers": {
+  "container id": 8
+ },
+ "devtools-stacks/host-scripts/server-quiet-mode-ssh": {
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/shadow-snap": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/shared-checkout-write-watch": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/host-scripts/site-watch.conf.example": {
+  "this network": 1
+ },
+ "devtools-stacks/host-scripts/sk-worktree-rooms": {
+  "hypervisor path": 2,
+  "this network": 3
+ },
+ "devtools-stacks/host-scripts/stacks-backup": {
+  "container id": 1
+ },
+ "devtools-stacks/host-scripts/task-forge": {
+  "hypervisor path": 2
+ },
+ "devtools-stacks/litellm/.rig-model-2026-09-15-router-chain-race-check.py": {
+  "container id": 1
+ },
+ "devtools-stacks/litellm/92-memory-max.conf": {
+  "container id": 1
+ },
+ "devtools-stacks/litellm/README.md": {
+  "container id": 1,
+  "this network": 1
+ },
+ "devtools-stacks/litellm/config.yaml": {
+  "this network": 7
+ },
+ "devtools-stacks/litellm/hooks.env": {
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "devtools-stacks/litellm/probe.json": {
+  "room uuid": 1
+ },
+ "devtools-stacks/litellm/providers.yaml": {
+  "this network": 1
+ },
+ "devtools-stacks/litellm/rig-api": {
+  "container id": 2
+ },
+ "devtools-stacks/litellm/rig-notify": {
+  "container id": 2
+ },
+ "devtools-stacks/litellm/rig-run": {
+  "container id": 1,
+  "hypervisor path": 2
+ },
+ "devtools-stacks/litellm/rig-unit-failed": {
+  "container id": 1
+ },
+ "devtools-stacks/local-model/ollama-override.conf": {
+  "container id": 1
+ },
+ "devtools-stacks/oh-subagents/bash_runner.md": {
+  "this network": 1
+ },
+ "devtools-stacks/oh-subagents/implementer.md": {
+  "this network": 1
+ },
+ "devtools-stacks/oh-subagents/implementer_writes_tests.md": {
+  "this network": 1
+ },
+ "devtools-stacks/oh-subagents/test_runner.md": {
+  "this network": 1
+ },
+ "devtools-stacks/opencode/commands/rig-scan.md": {
+  "container id": 1
+ },
+ "devtools-stacks/opencode/opencode.json": {
+  "this network": 3
+ },
+ "devtools-stacks/openhands-canvas/skills/project-selection/SKILL.md": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/openhands-canvas/skills/safe-code-changes/SKILL.md": {
+  "container id": 1
+ },
+ "devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md": {
+  "container id": 2,
+  "mdns name": 1,
+  "this network": 6
+ },
+ "devtools-stacks/playwright-mcp/compose.yaml": {
+  "this network": 1
+ },
+ "devtools-stacks/proxy/ROLLBACK-20260913-1015.md": {
+  "container id": 2,
+  "pct call": 1
+ },
+ "devtools-stacks/proxy/dynamic.yml": {
+  "mdns name": 10
+ },
+ "devtools-stacks/review-panel/taskctl.js": {
+  "container id": 2,
+  "hypervisor path": 2
+ },
+ "devtools-stacks/rig-backup.d/app-host.toml": {
+  "container id": 1,
+  "hypervisor path": 2
+ },
+ "devtools-stacks/rig-backup.d/gateway.toml": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-backup.d/projects-secrets.toml": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-backup.d/user-kontrl.toml.example": {
+  "hypervisor path": 3
+ },
+ "devtools-stacks/rig-core/_movelib.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/install": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/audit/__init__.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/attempts.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/config.py": {
+  "container id": 1,
+  "hypervisor path": 5,
+  "mdns name": 1,
+  "this network": 4
+ },
+ "devtools-stacks/rig-core/rigcore/common/gitstore.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/hoststop.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/i18n.py": {
+  "this network": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/loadgov.py": {
+  "container id": 6
+ },
+ "devtools-stacks/rig-core/rigcore/common/places.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/settings.py": {
+  "container id": 8
+ },
+ "devtools-stacks/rig-core/rigcore/common/taskconflict.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/common/teststretch.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/dispatch.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/git.py": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/rig-core/rigcore/handover_holder.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/i18n/en.json": {
+  "container id": 4,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/rig-core/rigcore/i18n/uk.json": {
+  "container id": 4,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/rig-core/rigcore/lanes.py": {
+  "room uuid": 1
+ },
+ "devtools-stacks/rig-core/rigcore/loop.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/mechtrail.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/merge/squash.py": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/mcp_demos.py": {
+  "mdns name": 3,
+  "this network": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/pageactions.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/projectnew.py": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/projsync.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/roomsweeps.py": {
+  "hypervisor path": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/routes_projects.py": {
+  "mdns name": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/worktrees.py": {
+  "hypervisor path": 2
+ },
+ "devtools-stacks/rig-core/rigcore/split.py": {
+  "container id": 3
+ },
+ "devtools-stacks/rig-core/rigcore/state/publish.py": {
+  "container id": 1
+ },
+ "devtools-stacks/rig-core/rigcore/unexplained.py": {
+  "container id": 1
+ },
+ "devtools-stacks/studio-bridge/Dockerfile": {
+  "container id": 1
+ },
+ "devtools-stacks/studio-bridge/compose.yaml": {
+  "this network": 1
+ },
+ "devtools-stacks/studio-bridge/data/state.json": {
+  "hypervisor path": 2,
+  "room uuid": 151
+ },
+ "devtools-stacks/systemd/docker.service.d/10-wait-for-mega.conf": {
+  "container id": 2,
+  "hypervisor path": 1
+ },
+ "devtools-stacks/systemd/openhands-serve.service": {
+  "container id": 1,
+  "hypervisor path": 2,
+  "this network": 1
+ },
+ "devtools-stacks/systemd/pve-container@109.service.d/10-wait-for-mega.conf": {
+  "container id": 2
+ },
+ "devtools-stacks/systemd/review-server.service": {
+  "container id": 1,
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "devtools-stacks/systemd/rig-autodispatch.service": {
+  "container id": 1
+ },
+ "devtools-stacks/systemd/rig-host-memory.timer": {
+  "container id": 1
+ },
+ "devtools-stacks/systemd/rig-test-cap.service": {
+  "container id": 1
+ },
+ "devtools-stacks/systemd/rig-test-cap.timer": {
+  "container id": 1
+ },
+ "rig/.a-budget-warning-that-could-never-fire.py": {
+  "hypervisor path": 3
+ },
+ "rig/.a-closed-task-says-what-was-done-backfill.py": {
+  "hypervisor path": 2
+ },
+ "rig/.a-component-gate-can-go-green-deps.py": {
+  "this network": 1
+ },
+ "rig/.a-component-gate-can-go-green.py": {
+  "this network": 1
+ },
+ "rig/.a-deny-that-never-expires-is-a-rig-that-forgets.py": {
+  "this network": 1
+ },
+ "rig/.a-finished-room-commits-what-it-left.py": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "rig/.a-gone-room-keeps-its-record-until-asked.py": {
+  "container id": 1
+ },
+ "rig/.a-lane-with-no-budget-waits-its-turn.py": {
+  "container id": 1
+ },
+ "rig/.a-merged-room-tree-is-removed-dereg.py": {
+  "container id": 1
+ },
+ "rig/.a-merged-room-tree-is-removed.py": {
+  "container id": 2,
+  "hypervisor path": 1
+ },
+ "rig/.a-no-verdict-review-sends-no-card.py": {
+  "container id": 1
+ },
+ "rig/.a-panel-merge-says-what-happened.py": {
+  "container id": 1
+ },
+ "rig/.a-prisma-engine-is-photographed-while-it-grows.py": {
+  "container id": 1
+ },
+ "rig/.a-project-can-be-set-to-review-and-merge-its-rooms-server.py": {
+  "hypervisor path": 1
+ },
+ "rig/.a-project-ships-its-own-demo-mcp.py": {
+  "this network": 1
+ },
+ "rig/.a-project-ships-its-own-demo-shapes.py": {
+  "this network": 1
+ },
+ "rig/.a-room-ends-with-a-card-the-owner-can-open.py": {
+  "container id": 2
+ },
+ "rig/.a-room-is-cut-from-the-working-branch.py": {
+  "container id": 2
+ },
+ "rig/.a-room-is-not-dispatched-into-a-project-that-cannot-hold-one.py": {
+  "this network": 1
+ },
+ "rig/.a-room-key-is-not-swept-in-its-first-minutes.py": {
+  "container id": 2,
+  "this network": 1
+ },
+ "rig/.a-room-speaks-with-its-own-voice-lib.py": {
+  "container id": 2,
+  "hypervisor path": 1,
+  "room uuid": 3,
+  "this network": 1
+ },
+ "rig/.a-room-speaks-with-its-own-voice-mgmt.py": {
+  "container id": 1
+ },
+ "rig/.a-room-the-canvas-stored-no-guard-for-does-not-run.py": {
+  "container id": 1
+ },
+ "rig/.a-room-tree-path-resolves-on-every-host.py": {
+  "container id": 2,
+  "hypervisor path": 2,
+  "this network": 1
+ },
+ "rig/.a-spent-allowance-is-planned-as-a-dead-provider.py": {
+  "container id": 1
+ },
+ "rig/.a-vhost-worker-in-nfs-reclaim-deadlocks-the-app-host.py": {
+  "container id": 10,
+  "hypervisor path": 2,
+  "pct call": 3,
+  "this network": 19
+ },
+ "rig/.admin54-inventory.py": {
+  "hypervisor path": 1
+ },
+ "rig/.an-alias-route-has-a-window-the-lookup-can-read.py": {
+  "container id": 1
+ },
+ "rig/.check-measurable-before-dispatch-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.close-lint-tasks.py": {
+  "hypervisor path": 2
+ },
+ "rig/.close-piejs01.py": {
+  "hypervisor path": 1,
+  "mdns name": 1
+ },
+ "rig/.close52.py": {
+  "hypervisor path": 1
+ },
+ "rig/.close53.py": {
+  "hypervisor path": 1
+ },
+ "rig/.closetasks.py": {
+  "hypervisor path": 1
+ },
+ "rig/.cloudflare-basket-limits.py": {
+  "container id": 1
+ },
+ "rig/.commit-guard-and-resume-limit.py": {
+  "this network": 1
+ },
+ "rig/.commit-piejs-on-app-host.sh": {
+  "container id": 1,
+  "hypervisor path": 2,
+  "operator mail": 1
+ },
+ "rig/.commit-the-rig.sh": {
+  "operator mail": 1
+ },
+ "rig/.componenttasks.py": {
+  "hypervisor path": 2
+ },
+ "rig/.convaudit.py": {
+  "hypervisor path": 1
+ },
+ "rig/.convaudit2.py": {
+  "hypervisor path": 2
+ },
+ "rig/.copilot-models-are-verified-by-a-call.py": {
+  "container id": 2
+ },
+ "rig/.core-manifest-v2.py": {
+  "hypervisor path": 2
+ },
+ "rig/.crlf-task.py": {
+  "hypervisor path": 1
+ },
+ "rig/.dash-v2.py": {
+  "mdns name": 1
+ },
+ "rig/.dashfix.py": {
+  "hypervisor path": 1
+ },
+ "rig/.deny-lifetime-demo.py": {
+  "this network": 3
+ },
+ "rig/.dispatch-piejs.py": {
+  "room uuid": 1
+ },
+ "rig/.dispatch-survives-a-worktree-timeout.py": {
+  "this network": 1
+ },
+ "rig/.dispatch2.py": {
+  "mdns name": 1,
+  "room uuid": 1
+ },
+ "rig/.dispatch3.py": {
+  "room uuid": 1
+ },
+ "rig/.dispatch4.py": {
+  "room uuid": 1
+ },
+ "rig/.dispatch5.py": {
+  "room uuid": 1
+ },
+ "rig/.dispatch6.py": {
+  "room uuid": 1
+ },
+ "rig/.dispatch7.py": {
+  "room uuid": 1
+ },
+ "rig/.e2e-gives-the-persistent-stack-back.py": {
+  "container id": 1,
+  "hypervisor path": 4,
+  "mdns name": 1,
+  "room uuid": 1,
+  "this network": 1
+ },
+ "rig/.efibadge.py": {
+  "hypervisor path": 1
+ },
+ "rig/.efimode.py": {
+  "hypervisor path": 1
+ },
+ "rig/.efimode2.py": {
+  "hypervisor path": 1
+ },
+ "rig/.fix-globalsettings-imports.py": {
+  "hypervisor path": 1
+ },
+ "rig/.fix-vicus-provider.py": {
+  "hypervisor path": 1
+ },
+ "rig/.fixassets.py": {
+  "hypervisor path": 3
+ },
+ "rig/.fixbackup.py": {
+  "container id": 2,
+  "hypervisor path": 2,
+  "this network": 2
+ },
+ "rig/.foundation-fix-all-configs.py": {
+  "hypervisor path": 2
+ },
+ "rig/.free-the-dead-rooms.py": {
+  "hypervisor path": 1,
+  "room uuid": 3
+ },
+ "rig/.gateway-no-stall-lane-wait-and-latency-plan.py": {
+  "container id": 2
+ },
+ "rig/.git-writes-stop-at-git-itself.py": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "rig/.github-copilot-last-hope.py": {
+  "container id": 1
+ },
+ "rig/.goal-watch-keeps-measuring-dead-rooms-skrun.py": {
+  "container id": 1
+ },
+ "rig/.iconsprobe.py": {
+  "hypervisor path": 1
+ },
+ "rig/.install-gateway-watch.py": {
+  "container id": 3
+ },
+ "rig/.langratio.py": {
+  "hypervisor path": 1
+ },
+ "rig/.langtask.py": {
+  "hypervisor path": 1
+ },
+ "rig/.langtask2.py": {
+  "hypervisor path": 1
+ },
+ "rig/.langtask3.py": {
+  "hypervisor path": 2
+ },
+ "rig/.lazy-leaflet.py": {
+  "hypervisor path": 1
+ },
+ "rig/.lazy-realtime.py": {
+  "hypervisor path": 2
+ },
+ "rig/.lint-hand-fixes.py": {
+  "hypervisor path": 2
+ },
+ "rig/.litellm-timeout-stop-shrink.py": {
+  "container id": 2,
+  "this network": 1
+ },
+ "rig/.locales-task.py": {
+  "hypervisor path": 1
+ },
+ "rig/.log-the-rig-session.py": {
+  "operator mail": 1
+ },
+ "rig/.merge-dash.py": {
+  "hypervisor path": 1,
+  "this network": 2
+ },
+ "rig/.nothing-reboots-the-hypervisor-pvestatd-probe.py": {
+  "container id": 3,
+  "this network": 1
+ },
+ "rig/.nothing-reboots-the-hypervisor-watchdog.py": {
+  "container id": 2,
+  "this network": 2
+ },
+ "rig/.nudge-piejs.py": {
+  "room uuid": 1
+ },
+ "rig/.one-project-limit-2026-10-04.py": {
+  "container id": 2
+ },
+ "rig/.ownertasks.py": {
+  "hypervisor path": 3
+ },
+ "rig/.paid-money-is-spent-only-by-an-explicit-last-rung-devtools.py": {
+  "container id": 1
+ },
+ "rig/.paid-money-is-spent-only-by-an-explicit-last-rung-gateway.py": {
+  "container id": 1
+ },
+ "rig/.panel-batch-5-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.panel-demos2.py": {
+  "mdns name": 4
+ },
+ "rig/.panel-live-review-1-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.panel-live-review-2-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.panel-live-review-3-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.panel-projects-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.panel-task-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.panel-v3-server.py": {
+  "this network": 2
+ },
+ "rig/.parallel-resettable-test-slots-sk-run-nm-cache.py": {
+  "container id": 1
+ },
+ "rig/.piejs-demo-task.py": {
+  "hypervisor path": 1
+ },
+ "rig/.piejs-p1-wip.py": {
+  "hypervisor path": 1
+ },
+ "rig/.piejs-replay-finding.py": {
+  "hypervisor path": 2,
+  "this network": 1
+ },
+ "rig/.piejsdemo.spec.ts": {
+  "this network": 1
+ },
+ "rig/.piejsgit.sh": {
+  "hypervisor path": 3
+ },
+ "rig/.piejsgit2.sh": {
+  "hypervisor path": 2
+ },
+ "rig/.piejsplan.py": {
+  "hypervisor path": 1
+ },
+ "rig/.postergen-followup.py": {
+  "room uuid": 1,
+  "this network": 1
+ },
+ "rig/.postergen-task.py": {
+  "hypervisor path": 1,
+  "mdns name": 1
+ },
+ "rig/.presiding-service-for-planning-and-review-devtools.py": {
+  "container id": 1
+ },
+ "rig/.presiding-service-for-planning-and-review-gateway.py": {
+  "container id": 1
+ },
+ "rig/.prisma-write-engine-attribute-fix.py": {
+  "container id": 2,
+  "this network": 1
+ },
+ "rig/.prove-the-old-key-is-dead.sh": {
+  "this network": 1
+ },
+ "rig/.push-the-rig-mirror.sh": {
+  "hypervisor path": 2,
+  "this network": 2
+ },
+ "rig/.readme-demo.py": {
+  "hypervisor path": 1,
+  "mdns name": 1
+ },
+ "rig/.review-ux-task.py": {
+  "hypervisor path": 1
+ },
+ "rig/.rig-autodispatch-clears-an-audit-mark.py": {
+  "this network": 1
+ },
+ "rig/.rig-autodispatch-quiet-hours-move-to-notify.py": {
+  "this network": 2
+ },
+ "rig/.rig-host-2026-09-14-install-application-via-compose.py": {
+  "container id": 1,
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "rig/.rig-host-2026-09-14-worktree-admin-gitdir.py": {
+  "container id": 1,
+  "this network": 3
+ },
+ "rig/.rig-host-68-worktree-source-for-components.py": {
+  "container id": 1,
+  "this network": 1
+ },
+ "rig/.rig-notify-quiet-hours-queue.py": {
+  "this network": 1
+ },
+ "rig/.rig-overseer-18-install.py": {
+  "container id": 1,
+  "hypervisor path": 2
+ },
+ "rig/.rig-overseer-18-log.md": {
+  "container id": 1,
+  "hypervisor path": 4,
+  "pct call": 5,
+  "this network": 3
+ },
+ "rig/.rig-overseer-18.py": {
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "rig/.rig-prompts-2026-10-04-devtools.py": {
+  "container id": 1
+ },
+ "rig/.rig-update.py": {
+  "container id": 3
+ },
+ "rig/.room-burn-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/.room-dirty-reads-its-own-tree.py": {
+  "container id": 1,
+  "hypervisor path": 2
+ },
+ "rig/.room-lanes-collapsed-to-one-deployment.py": {
+  "container id": 1
+ },
+ "rig/.room-list-reads-at-a-glance.py": {
+  "hypervisor path": 1
+ },
+ "rig/.room-outcome-audit-marks-carry-a-timestamp.py": {
+  "this network": 1
+ },
+ "rig/.settings-s01-s03-2026-10-04.py": {
+  "container id": 2
+ },
+ "rig/.sixfix.spec.ts": {
+  "this network": 1
+ },
+ "rig/.snippet-lane-config.py": {
+  "this network": 1
+ },
+ "rig/.tasknotes.py": {
+  "hypervisor path": 1
+ },
+ "rig/.tg-key-and-git.py": {
+  "hypervisor path": 2
+ },
+ "rig/.tgmsg3.txt": {
+  "mdns name": 1
+ },
+ "rig/.tgmsg4.txt": {
+  "mdns name": 1,
+  "this network": 1
+ },
+ "rig/.the-bridge-speaks-through-the-one-gate.py": {
+  "container id": 1
+ },
+ "rig/.the-ceiling-nothing-has-hit-yet.py": {
+  "this network": 2
+ },
+ "rig/.the-clearing-signal-never-reaches-the-scheduler.py": {
+  "this network": 1
+ },
+ "rig/.the-fixed-prefix-fits-the-condenser-window.py": {
+  "container id": 1
+ },
+ "rig/.the-guard-does-not-watch-an-idle-rig-every-twenty-minutes.py": {
+  "this network": 1
+ },
+ "rig/.the-guard-was-blind-to-a-write-into-someone-elses-project.py": {
+  "this network": 1
+ },
+ "rig/.the-local-model-has-one-window.py": {
+  "this network": 1
+ },
+ "rig/.the-panel-is-where-a-card-lives.py": {
+  "container id": 1
+ },
+ "rig/.tools-inherited-and-confirmed.py": {
+  "container id": 2
+ },
+ "rig/.unjunk-chunks.py": {
+  "hypervisor path": 1
+ },
+ "rig/.validate-code-in-the-project-runtime-mcp.py": {
+  "container id": 1,
+  "this network": 2
+ },
+ "rig/.validate-code-in-the-project-runtime-skill.py": {
+  "container id": 1,
+  "this network": 2
+ },
+ "rig/.validate-code-in-the-project-runtime.py": {
+  "container id": 1,
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "rig/.vendor-core.py": {
+  "hypervisor path": 1
+ },
+ "rig/.vicus-barrel.py": {
+  "hypervisor path": 2
+ },
+ "rig/.vicus-chromeicons.py": {
+  "hypervisor path": 1
+ },
+ "rig/.vicus-chunkcomments.py": {
+  "hypervisor path": 1
+ },
+ "rig/.vicus-icons.py": {
+  "hypervisor path": 2
+ },
+ "rig/.vicus54-scope.py": {
+  "room uuid": 1
+ },
+ "rig/.wireform.py": {
+  "hypervisor path": 1
+ },
+ "rig/.worktree-gc-can-finish.py": {
+  "hypervisor path": 1,
+  "this network": 4
+ },
+ "rig/.worktree-node-modules-link.py": {
+  "container id": 1,
+  "hypervisor path": 2,
+  "room uuid": 1,
+  "this network": 1
+ },
+ "rig/.worktree-overlay-for-persistent-services.py": {
+  "container id": 1,
+  "hypervisor path": 2,
+  "room uuid": 1,
+  "this network": 1
+ },
+ "rig/AGENTS.md": {
+  "mdns name": 1
+ },
+ "rig/README-mega-sync.md": {
+  "hypervisor path": 5,
+  "this network": 2
+ },
+ "rig/a-guessed-allowance-pauses-a-provider-gateway.py": {
+  "container id": 1
+ },
+ "rig/a-local-model-the-host-cannot-load-is-not-placed-gateway.py": {
+  "container id": 5
+ },
+ "rig/a-roomkey-profile-does-not-outlive-its-room.py": {
+  "this network": 1
+ },
+ "rig/a-stale-refusal-ends-devtools.py": {
+  "container id": 2
+ },
+ "rig/a-task-chooses-its-own-agent-profile.py": {
+  "this network": 1
+ },
+ "rig/a-write-and-the-preview-after-it-plan-the-same-lanes-gateway.py": {
+  "container id": 1
+ },
+ "rig/action-stamp-backfill": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/applied/2026-09/.a-ban-with-no-marker-is-a-ban-forever.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-09/.a-chain-has-no-wall-clock.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-09/.a-header-decided-by-the-endpoint.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-09/.a-verdict-from-the-model-we-asked-about.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-09/.close-core-10.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-09/.gtt-beside-guest-memory-hypervisor.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-09/.installer-fixes.py": {
+  "hypervisor path": 2
+ },
+ "rig/applied/2026-09/.installer-key-note.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-09/.load-crash-no-conversation-id.py": {
+  "room uuid": 2
+ },
+ "rig/applied/2026-09/.mw-throttle.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-09/.plan-never-empties.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-09/.plan-paid-five-hundred-floor.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-09/.rig-model-63-raise-max-active-tasks-to-measure.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-09/.settings-one-schema.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-09/.setup-pc-endtoend.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-09/.setup-pc-windows.py": {
+  "container id": 2,
+  "hypervisor path": 1,
+  "this network": 3
+ },
+ "rig/applied/2026-09/.smoke-says-why.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-09/.state-no-key-no-traffic.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-09/.the-topology-backup-leaves-the-skills-tree.py": {
+  "container id": 1,
+  "this network": 3
+ },
+ "rig/applied/2026-09/.working-room-not-merged.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-09/.worktree-gc-a-deletion-loses-nothing.py": {
+  "hypervisor path": 1,
+  "this network": 2
+ },
+ "rig/applied/2026-09/.worktree-gc-a-dry-run-writes-nothing.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-09/.worktree-gc-a-tree-newer-than-its-roster.py": {
+  "this network": 2
+ },
+ "rig/applied/2026-11/.a-class-name-is-not-a-cause.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.a-crashing-usage-generator-stops-every-room-without-a-word.py": {
+  "container id": 3,
+  "pct call": 1
+ },
+ "rig/applied/2026-11/.a-fallback-chain-that-resolves-back-to-its-own-head.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.a-fresh-rig-names-its-own-host.py": {
+  "this network": 11
+ },
+ "rig/applied/2026-11/.a-fresh-rig-never-dials-this-rigs-app-host.py": {
+  "container id": 1,
+  "mdns name": 4,
+  "this network": 10
+ },
+ "rig/applied/2026-11/.a-lane-with-a-twin-head-is-not-probed-twice.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.a-room-speaks-with-its-own-voice-mcptier.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.a-room-with-no-key-of-its-own-is-not-left-running.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.a-runaway-engine-wedges-the-whole-gateway-container.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-11/.a-sweep-weighs-its-cost-against-the-day-before-it-spends.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.a-tier-scoped-deny-still-forbids-the-tiers-it-names.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.a-trigger-word-lives-in-the-rigs-own-boilerplate.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.a-verdict-from-the-model-we-asked-about-void.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.agent-lanes-survive-one-provider.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.an-alert-without-telegram-is-kept.py": {
+  "container id": 3,
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.apphost-stanza.py": {
+  "container id": 1,
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.authorize-hv-pull.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.bench-gateway-from-rigconf.py": {
+  "container id": 1,
+  "this network": 4
+ },
+ "rig/applied/2026-11/.bootstrap-spreads-and-pays-nothing.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.bridge-gets-a-real-language-switch.py": {
+  "container id": 1,
+  "this network": 3
+ },
+ "rig/applied/2026-11/.build-refuses-empty-files.py": {
+  "hypervisor path": 2
+ },
+ "rig/applied/2026-11/.canvas-27-rig-notify-on-109.py": {
+  "container id": 5,
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.canvas-27-stack-update-says-what-it-changed.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.carry-health-and-note-capacity.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.carry-nologin.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.close-three-tasks.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.contract-version-on-the-three-readers.py": {
+  "hypervisor path": 6
+ },
+ "rig/applied/2026-11/.core-is-really-clean.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.deferring-a-repair-is-backwards.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.fewer-gateway-restarts.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.first-run-gaps.py": {
+  "hypervisor path": 3
+ },
+ "rig/applied/2026-11/.fix-samba-wandb.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.fix-serv1-known-hosts.py": {
+  "this network": 2
+ },
+ "rig/applied/2026-11/.freshenv.py": {
+  "container id": 2,
+  "hypervisor path": 7,
+  "this network": 4
+ },
+ "rig/applied/2026-11/.gateway-chains-overrun-and-strong-repeats-the-room-model.py": {
+  "container id": 3
+ },
+ "rig/applied/2026-11/.gtt-beside-guest-memory-gateway.py": {
+  "container id": 3
+ },
+ "rig/applied/2026-11/.install-prisma.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.install-rig-notify.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.install-ships-registry.py": {
+  "hypervisor path": 2
+ },
+ "rig/applied/2026-11/.install-tool-carrier.py": {
+  "container id": 2,
+  "hypervisor path": 4
+ },
+ "rig/applied/2026-11/.installer-enable-timers.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.insufficient-balance-is-the-wrong-door-registry.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-11/.keys-off-the-mirror.py": {
+  "hypervisor path": 3
+ },
+ "rig/applied/2026-11/.lane-never-empty.py": {
+  "this network": 2
+ },
+ "rig/applied/2026-11/.left-work-is-committed-only-for-a-task-branch.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.llm-stats-agrees-with-the-policy.py": {
+  "this network": 2
+ },
+ "rig/applied/2026-11/.llm7-not-free.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.llm7-tier-measured.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.log-the-split-so-far.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.mint-retry-window-survives-a-gateway-restart.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.mirror-drift-is-loud.py": {
+  "container id": 2,
+  "hypervisor path": 4
+ },
+ "rig/applied/2026-11/.mistral-prompt-cache-key.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-11/.nothing-reboots-the-hypervisor-mount-retry.py": {
+  "container id": 15,
+  "hypervisor path": 3,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.nothing-reboots-the-hypervisor-nfs-audit.py": {
+  "container id": 2,
+  "hypervisor path": 1,
+  "this network": 2
+ },
+ "rig/applied/2026-11/.oh-model-bench-litellm-rigconf.py": {
+  "container id": 1,
+  "hypervisor path": 3,
+  "this network": 4
+ },
+ "rig/applied/2026-11/.overseer-reads-what-it-already-filed.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.paid-fallback-only-is-a-gate-not-a-report.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.panel-now-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.panel-providers-settings-2026-10-04.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.per-model-capacity-beats-a-blended-provider-figure.py": {
+  "container id": 1,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.pilot-trim-and-cache-hooks.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.provider-limits-policy.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.provider-limits-stream-deadline.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.provider-money-safety.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.provider-tags-and-access.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.providers-from-upstream.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.quota-gate-holds-a-throttled-model.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.record-the-failed-gate.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.registry-allowance.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.registry-bases.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.reliability-by-deployment-and-recency.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.reviewer-respawn-cap.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.rig-autodispatch-busy-is-not-spending-a-lane.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.rig-health-chain-audit-ask-the-endpoint-not-the-primary.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.rig-host-56-mirror-path-shared.py": {
+  "container id": 1,
+  "hypervisor path": 6
+ },
+ "rig/applied/2026-11/.rig-hv-pull-notify-ct-override.py": {
+  "pct call": 2,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.room-report.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.router-rate-limit-errors-drop-their-own-name.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.settings-proofs.py": {
+  "hypervisor path": 2
+ },
+ "rig/applied/2026-11/.settings-schema-adds-one.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.share-trees-and-canvas-watch.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.skill-own-host-heading.py": {
+  "container id": 3,
+  "this network": 2
+ },
+ "rig/applied/2026-11/.stacks-list-multiline.py": {
+  "container id": 2,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.the-local-model-moves-out-of-the-gateway-container.py": {
+  "container id": 3,
+  "this network": 3
+ },
+ "rig/applied/2026-11/.the-mirror-carries-the-catalogue.py": {
+  "container id": 2,
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.the-notices-block-folds-and-pages.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.the-overseer-report-is-prose-not-markdown.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.the-panel-has-no-link-to-litellm.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.the-report-reaches-the-notifier.py": {
+  "hypervisor path": 2
+ },
+ "rig/applied/2026-11/.the-three-local-lanes-move-to-the-model-that-can-do-the-job.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.the-topology-skill-names-this-host.py": {
+  "container id": 5,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.three-retired-tools-stop-shipping.py": {
+  "container id": 1,
+  "this network": 1
+ },
+ "rig/applied/2026-11/.token-per-day-limit.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/.two-guards-exist-only-on-the-live-host.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-11/.two-guards-key-their-state-on-the-literal-word-session.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.two-hundred-rated-models-are-lost-to-name-matching.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.unpin-room.py": {
+  "this network": 1
+ },
+ "rig/applied/2026-11/.verify-cache-last-ok.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/.verify-model13-bridge.py": {
+  "room uuid": 1
+ },
+ "rig/applied/2026-11/a-nineteen-day-cooldown-is-bounded-and-seen.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/a-room-cannot-move-a-project-root-and-a-disabled-sync-is-told.py": {
+  "container id": 3
+ },
+ "rig/applied/2026-11/bootstrap-default-lang-empty.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/bridge-a-dropped-binding-stays-dropped.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/bridge-review-2026-10-06-fixes-devtools.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/credit-allowance-gateway.py": {
+  "container id": 1
+ },
+ "rig/applied/2026-11/critical-notices-and-daily-health-devtools.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-11/critical-notices-and-daily-health-gateway.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-11/learn-each-models-real-limit-from-its-429-devtools.py": {
+  "container id": 2
+ },
+ "rig/applied/2026-11/learn-each-models-real-limit-from-its-429-hypervisor.py": {
+  "hypervisor path": 1,
+  "pct call": 1
+ },
+ "rig/applied/2026-11/registry-limits.py": {
+  "hypervisor path": 1
+ },
+ "rig/applied/2026-11/scout-prefers-staged-tasks-with-a-check-devtools.py": {
+  "container id": 2,
+  "hypervisor path": 2
+ },
+ "rig/applied/2026-11/the-dispatch-gate-reads-the-gateways-holds-devtools.py": {
+  "container id": 2,
+  "hypervisor path": 1
+ },
+ "rig/applied/INDEX.tsv": {
+  "hypervisor path": 63
+ },
+ "rig/bash-events-are-pruned-daily-devtools.py": {
+  "container id": 1
+ },
+ "rig/branch-guard": {
+  "hypervisor path": 1
+ },
+ "rig/canvas-dispatch.py": {
+  "container id": 1,
+  "room uuid": 2
+ },
+ "rig/canvas-followup.py": {
+  "container id": 1,
+  "room uuid": 2
+ },
+ "rig/condense-summary-eval.py": {
+  "container id": 1,
+  "pct call": 3
+ },
+ "rig/condenser-lives-on-the-agent-profile.py": {
+  "container id": 1
+ },
+ "rig/core-bound.txt": {
+  "container id": 1
+ },
+ "rig/core-greps": {
+  "hypervisor path": 1,
+  "this network": 1
+ },
+ "rig/core-pin": {
+  "container id": 4,
+  "hypervisor path": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/critical-notices-and-daily-health-hypervisor.py": {
+  "container id": 15,
+  "hypervisor path": 1
+ },
+ "rig/fix-verify-infra.py": {
+  "this network": 2
+ },
+ "rig/gateway-planner-2026-10-06b-gateway.py": {
+  "container id": 1
+ },
+ "rig/gateway-review-2026-10-06-gateway.py": {
+  "container id": 1
+ },
+ "rig/guard-committed": {
+  "container id": 1
+ },
+ "rig/lane-plan-ask-gateway.py": {
+  "container id": 1
+ },
+ "rig/learn-each-models-real-limit-from-its-429-gateway.py": {
+  "container id": 2
+ },
+ "rig/local-test": {
+  "container id": 13,
+  "pct call": 2
+ },
+ "rig/local-test-requirements.txt": {
+  "container id": 1
+ },
+ "rig/local_test.py": {
+  "container id": 7,
+  "hypervisor path": 1
+ },
+ "rig/make-public.sh": {
+  "hypervisor path": 5,
+  "operator mail": 1
+ },
+ "rig/make-rig.sh": {
+  "hypervisor path": 5
+ },
+ "rig/mcp/README.md": {
+  "container id": 5,
+  "this network": 5
+ },
+ "rig/mcp/hosts.toml": {
+  "container id": 4,
+  "this network": 5
+ },
+ "rig/mcp/rig_ops.py": {
+  "container id": 2
+ },
+ "rig/migrate-policy-to-lanes-gateway.py": {
+  "container id": 1
+ },
+ "rig/model-lane-smoke": {
+  "this network": 3
+ },
+ "rig/model-plan-live-diff": {
+  "container id": 1,
+  "this network": 2
+ },
+ "rig/nightly-file-unfiled": {
+  "container id": 4,
+  "pct call": 2,
+  "this network": 1
+ },
+ "rig/notes/review-server.py": {
+  "hypervisor path": 2
+ },
+ "rig/obs-cap-for-every-room-and-ai-command-devtools.py": {
+  "container id": 1
+ },
+ "rig/one-lane-setting-and-paid-free-audit-gateway.py": {
+  "container id": 1,
+  "pct call": 1
+ },
+ "rig/one-start-gate-devtools.py": {
+  "container id": 2
+ },
+ "rig/operator-split": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/operator-task-edit": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/panel-smoke": {
+  "container id": 2,
+  "this network": 3
+ },
+ "rig/panelauth.py": {
+  "this network": 1
+ },
+ "rig/parameterise-compose.py": {
+  "hypervisor path": 5,
+  "this network": 7
+ },
+ "rig/pilot-room-flag.py": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/policy-loop-cutover": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/prefix-measure.py": {
+  "pct call": 1
+ },
+ "rig/prefix-trim-install.sh": {
+  "container id": 1
+ },
+ "rig/prompt-prefix-ab.py": {
+  "this network": 1
+ },
+ "rig/provider-map-s01-s03.py": {
+  "container id": 2
+ },
+ "rig/pt-install.sh": {
+  "container id": 3,
+  "hypervisor path": 1,
+  "pct call": 2
+ },
+ "rig/pt.py": {
+  "container id": 2,
+  "hypervisor path": 1
+ },
+ "rig/pt.sh": {
+  "container id": 1
+ },
+ "rig/quota-gate-holds-every-429.py": {
+  "container id": 1
+ },
+ "rig/quota-one-state-fix-gateway.py": {
+  "container id": 2
+ },
+ "rig/quota-one-state-fix-panel.py": {
+  "container id": 1
+ },
+ "rig/quota-one-state-gateway.py": {
+  "container id": 2
+ },
+ "rig/quota-one-state-panel.py": {
+  "container id": 1
+ },
+ "rig/registry-v2.py": {
+  "hypervisor path": 1
+ },
+ "rig/releasecut.py": {
+  "this network": 1
+ },
+ "rig/remove-model-repair-pins-2026-10-07.py": {
+  "container id": 1
+ },
+ "rig/review-convergence-report": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/review-rounds-report": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/rig-layout": {
+  "container id": 6
+ },
+ "rig/rig-mega-repoint": {
+  "container id": 3,
+  "hypervisor path": 1
+ },
+ "rig/rig-rename-bridge": {
+  "container id": 13,
+  "pct call": 1
+ },
+ "rig/rig-rename-kit": {
+  "container id": 13,
+  "hypervisor path": 1,
+  "pct call": 1
+ },
+ "rig/rig-ship": {
+  "container id": 108,
+  "hypervisor path": 2
+ },
+ "rig/rig-split-report": {
+  "container id": 2,
+  "pct call": 5,
+  "this network": 5
+ },
+ "rig/rig-split-report.sql": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/rig_testmon_compat.py": {
+  "container id": 1
+ },
+ "rig/rigship_journal.py": {
+  "container id": 2
+ },
+ "rig/room-floor-and-churn-devtools.py": {
+  "container id": 1
+ },
+ "rig/room-prompt-ab.sh": {
+  "container id": 1
+ },
+ "rig/room-steps": {
+  "container id": 1,
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/run-budget-check": {
+  "pct call": 1,
+  "this network": 1
+ },
+ "rig/run-tests": {
+  "container id": 1
+ },
+ "rig/secret-files-are-narrow.py": {
+  "hypervisor path": 3
+ },
+ "rig/serverkit-serves-a-project-for-a-while-mcp.py": {
+  "this network": 1
+ },
+ "rig/serverkit-serves-a-project-for-a-while-skrun.py": {
+  "this network": 1
+ },
+ "rig/slot-test": {
+  "container id": 11,
+  "pct call": 2
+ },
+ "rig/state-backup-apphost.py": {
+  "container id": 4,
+  "hypervisor path": 7,
+  "pct call": 1
+ },
+ "rig/state-backup-devtools.py": {
+  "container id": 1,
+  "pct call": 3
+ },
+ "rig/state-backup-gateway.py": {
+  "container id": 2,
+  "pct call": 3
+ },
+ "rig/state-backup-hypervisor.py": {
+  "pct call": 3,
+  "this network": 2
+ },
+ "rig/state-backup/apphost.part.py": {
+  "container id": 1,
+  "hypervisor path": 5
+ },
+ "rig/state-backup/devtools.part.py": {
+  "container id": 1,
+  "pct call": 2
+ },
+ "rig/state-backup/gateway.part.py": {
+  "container id": 1,
+  "pct call": 2
+ },
+ "rig/state-backup/hypervisor.part.py": {
+  "pct call": 2,
+  "this network": 2
+ },
+ "rig/test-slots-clean-up-after-themselves-devtools.py": {
+  "container id": 1
+ },
+ "rig/the-dispatch-gate-reads-the-gateways-holds-gateway.py": {
+  "container id": 3
+ },
+ "rig/the-test-slot-knobs-leave-the-work-card-devtools.py": {
+  "container id": 1
+ },
+ "rig/thought-signature-400-gateway.py": {
+  "container id": 2
+ },
+ "rig/weak-review-report": {
+  "container id": 1
+ },
+ "rig/widening-takes-only-links-with-evidence-gateway.py": {
+  "container id": 1
+ },
+ "tests/conftest.py": {
+  "container id": 7
+ },
+ "tests/fixtures/efficiency_3_4/rooms_14d.json": {
+  "hypervisor path": 1,
+  "room uuid": 273
+ },
+ "tests/fixtures/hook_refusals_2026_10_13.json": {
+  "hypervisor path": 14
+ },
+ "tests/fixtures/panel_live_2026_10_04.json": {
+  "hypervisor path": 2,
+  "room uuid": 75
+ },
+ "tests/fixtures/phpunit-479478ed-event-00229.txt": {
+  "hypervisor path": 12
+ },
+ "tests/fixtures/round_regression_8d7a5ef7.json": {
+  "container id": 1
+ },
+ "tests/fixtures/state/live-2026-10-22-ct109.expect.json": {
+  "container id": 1
+ },
+ "tests/fixtures/state/live-2026-10-22-ct109.json": {
+  "container id": 2,
+  "room uuid": 476
+ },
+ "tests/golden/fixture/config.yaml": {
+  "this network": 7
+ },
+ "tests/golden/fixture/probe.json": {
+  "room uuid": 1
+ },
+ "tests/golden/fixture/providers.yaml": {
+  "this network": 1
+ },
+ "tests/golden/model_plan/adapt_moved/files/live/config.yaml.bak-adapt.golden": {
+  "this network": 7
+ },
+ "tests/golden/model_plan/adapt_moved/files/live/config.yaml.golden": {
+  "this network": 7
+ },
+ "tests/golden/model_plan/write_no_verify/files/live/config.yaml.bak-plan.golden": {
+  "this network": 7
+ },
+ "tests/golden/model_plan/write_verified/files/live/config.yaml.bak-plan.golden": {
+  "this network": 7
+ },
+ "tests/persisted-writes-ratchet.json": {
+  "container id": 1
+ },
+ "tests/setup_doc_denylist.txt": {
+  "hypervisor path": 1
+ },
+ "tests/test_a_card_offers_only_what_works_2026_10_25.py": {
+  "container id": 1,
+  "hypervisor path": 1,
+  "room uuid": 9
+ },
+ "tests/test_a_confirmation_answered_after_a_reload_does_not_end_the_room.py": {
+  "room uuid": 2
+ },
+ "tests/test_a_demo_named_app_hijacks_the_live_apps_nginx.py": {
+  "hypervisor path": 2
+ },
+ "tests/test_a_fix_round_states_the_task_and_this_round_only.py": {
+  "room uuid": 1
+ },
+ "tests/test_a_guess_never_pauses_a_provider_install.py": {
+  "container id": 1
+ },
+ "tests/test_a_heir_is_not_started_on_a_parked_task_2026_10_14.py": {
+  "room uuid": 1
+ },
+ "tests/test_a_mergeable_room_outranks_a_park_2026_10_26.py": {
+  "room uuid": 1
+ },
+ "tests/test_a_note_sent_to_a_superseded_attempt.py": {
+  "room uuid": 2
+ },
+ "tests/test_a_park_ends_with_its_cause_2026_11_11.py": {
+  "container id": 1
+ },
+ "tests/test_a_preview_builds_from_the_branch_when_the_tree_is_gone.py": {
+  "room uuid": 1
+ },
+ "tests/test_a_refused_action_stays_on_its_card_2026_10_31.py": {
+  "room uuid": 2
+ },
+ "tests/test_a_resume_outlasts_a_slow_canvas_2026_11_03.py": {
+  "container id": 1
+ },
+ "tests/test_a_reviewed_room_gets_its_fix_round.py": {
+  "container id": 1
+ },
+ "tests/test_a_rig_stage_unmeasurable_at_the_gate_is_re_cut_2026_11_05.py": {
+  "container id": 1
+ },
+ "tests/test_a_room_keeps_its_worktree_while_it_runs_2026_10_19.py": {
+  "container id": 1,
+  "hypervisor path": 2,
+  "room uuid": 1
+ },
+ "tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py": {
+  "container id": 1
+ },
+ "tests/test_a_room_that_edits_without_testing_is_nudged_at_the_merged_rooms_rank_2026_10_25.py": {
+  "container id": 1
+ },
+ "tests/test_a_room_tree_is_repaired_before_work_is_sent.py": {
+  "hypervisor path": 1
+ },
+ "tests/test_a_stale_refusal_ends_install.py": {
+  "container id": 1
+ },
+ "tests/test_a_stale_room_holds_no_place_2026_10_21.py": {
+  "container id": 1
+ },
+ "tests/test_a_superseded_record_keeps_no_reviewer_2026_10_24.py": {
+  "room uuid": 2
+ },
+ "tests/test_a_superseded_room_is_left_alone_2026_11_09.py": {
+  "room uuid": 2
+ },
+ "tests/test_a_test_run_never_starts_the_live_dispatcher.py": {
+  "container id": 1
+ },
+ "tests/test_action_stamp_backfill_2026_10_24.py": {
+  "container id": 1,
+  "room uuid": 9
+ },
+ "tests/test_admission_sees_a_file_park_lifted_2026_10_21.py": {
+  "container id": 1
+ },
+ "tests/test_agentwork_lifecycle.py": {
+  "room uuid": 2
+ },
+ "tests/test_agentwork_upload.py": {
+  "room uuid": 1
+ },
+ "tests/test_an_approved_mergeable_attempt_is_a_merge_card_2026_10_31.py": {
+  "room uuid": 1
+ },
+ "tests/test_an_approved_room_is_merged_or_asked.py": {
+  "room uuid": 1
+ },
+ "tests/test_an_mcp_run_waits_its_own_budget_2026_11_22.py": {
+  "this network": 1
+ },
+ "tests/test_an_owners_fix_note_goes_first_2026_11_01.py": {
+  "room uuid": 1
+ },
+ "tests/test_an_owners_press_is_taken_at_once_2026_10_31.py": {
+  "container id": 1
+ },
+ "tests/test_app_stack_bind_mounts_never_create_their_source.py": {
+  "container id": 1
+ },
+ "tests/test_app_vendor_guard.py": {
+  "container id": 1
+ },
+ "tests/test_app_vendor_guard_reads_library_locks.py": {
+  "container id": 1
+ },
+ "tests/test_apphost_debris_gc_2026_10_26.py": {
+  "container id": 1
+ },
+ "tests/test_apphost_disk_bound.py": {
+  "container id": 1
+ },
+ "tests/test_apphost_disk_gc.py": {
+  "container id": 2
+ },
+ "tests/test_author_label_and_route_verdicts.py": {
+  "room uuid": 1
+ },
+ "tests/test_auto_confirm_in_own_worktree.py": {
+  "room uuid": 1
+ },
+ "tests/test_automerge_lockfile_and_unacted_notice_2026_11_21.py": {
+  "container id": 1
+ },
+ "tests/test_breaker_counts_tasks_and_recovers_2026_10_21.py": {
+  "container id": 1
+ },
+ "tests/test_breaker_ignores_known_flaky_tests_2026_11_05.py": {
+  "container id": 1
+ },
+ "tests/test_breaker_remeasures_a_red_base_2026_11_03.py": {
+  "container id": 1
+ },
+ "tests/test_bridge_rooms_get_role_profiles.py": {
+  "room uuid": 1
+ },
+ "tests/test_budget_edge_and_parent_recut_2026_11_03.py": {
+  "container id": 1
+ },
+ "tests/test_canvas_workspace_guard.py": {
+  "container id": 1,
+  "hypervisor path": 9,
+  "this network": 4
+ },
+ "tests/test_caps_are_waits_2026_11_03.py": {
+  "container id": 1
+ },
+ "tests/test_card_names_the_current_attempt_2026_10_31.py": {
+  "room uuid": 7
+ },
+ "tests/test_carried_stage_zero_card_2026_10_19.py": {
+  "room uuid": 1
+ },
+ "tests/test_chain_deadline_overrun.py": {
+  "container id": 1
+ },
+ "tests/test_changes_returned_is_the_rigs.py": {
+  "container id": 1
+ },
+ "tests/test_check_green_on_base_parked_2026_10_21.py": {
+  "container id": 1
+ },
+ "tests/test_checkpoint_heads_are_kept_by_a_ref_2026_10_27.py": {
+  "room uuid": 2
+ },
+ "tests/test_consumer_gate.py": {
+  "room uuid": 1
+ },
+ "tests/test_core_one_owner_2026_11_11.py": {
+  "container id": 1
+ },
+ "tests/test_core_pin_guards.py": {
+  "container id": 1
+ },
+ "tests/test_core_private_paths.py": {
+  "hypervisor path": 3
+ },
+ "tests/test_core_writes_through_filestore_2026_11_10.py": {
+  "container id": 1
+ },
+ "tests/test_dead_queue_and_task_paths_2026_11_20.py": {
+  "container id": 1
+ },
+ "tests/test_dead_rooms_are_not_polled_forever_2026_10_21.py": {
+  "container id": 1,
+  "room uuid": 9
+ },
+ "tests/test_dead_rooms_do_not_repeat_2026_11_21.py": {
+  "container id": 1
+ },
+ "tests/test_deny_git_init_under_workspace_hook.py": {
+  "room uuid": 1
+ },
+ "tests/test_dirt_ledger.py": {
+  "room uuid": 2
+ },
+ "tests/test_dispatch_holds_install.py": {
+  "container id": 2
+ },
+ "tests/test_dispatch_refusals_are_not_failures_2026_11_03.py": {
+  "container id": 1
+ },
+ "tests/test_dispatch_same_task_room_2026_10_21.py": {
+  "container id": 1
+ },
+ "tests/test_dispatch_task_phases_2026_11_21.py": {
+  "room uuid": 1
+ },
+ "tests/test_done_is_proven_by_the_rigs_own_run.py": {
+  "room uuid": 2
+ },
+ "tests/test_efficiency_3_4_2026_11_04.py": {
+  "container id": 1
+ },
+ "tests/test_ending_one_room_does_not_park_the_task_2026_10_22.py": {
+  "room uuid": 10
+ },
+ "tests/test_every_room_path_gets_its_profile.py": {
+  "room uuid": 1
+ },
+ "tests/test_every_timer_schedules_after_a_restart.py": {
+  "container id": 1,
+  "pct call": 1
+ },
+ "tests/test_fix_first_idle_room_reserves_no_lane_2026_11_21.py": {
+  "container id": 1
+ },
+ "tests/test_fix_texts_order_no_refused_git_write.py": {
+  "room uuid": 1
+ },
+ "tests/test_gate_load_storm_base_and_conflict_2026_10_24.py": {
+  "container id": 1
+ },
+ "tests/test_gate_steps_4_5_replay_2026_11_04.py": {
+  "container id": 1
+ },
+ "tests/test_gateway_no_stall_router.py": {
+  "container id": 1
+ },
+ "tests/test_gateway_planner_2026_10_06b_install.py": {
+  "container id": 1
+ },
+ "tests/test_gateway_review_2026_10_06_install.py": {
+  "container id": 1
+ },
+ "tests/test_gateway_review_2026_10_06_planner.py": {
+  "container id": 1
+ },
+ "tests/test_gateway_thought_signature_router.py": {
+  "container id": 1
+ },
+ "tests/test_goal_watch_overlap_check_is_one_call_per_project.py": {
+  "container id": 1
+ },
+ "tests/test_heir_followup_2026_11_22.py": {
+  "container id": 2
+ },
+ "tests/test_heir_review_ok_is_its_own_2026_10_19.py": {
+  "room uuid": 2
+ },
+ "tests/test_heir_room_carries_its_task_2026_10_19.py": {
+  "container id": 1,
+  "room uuid": 2
+ },
+ "tests/test_hook_false_positives.py": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "tests/test_inbox_says_who_acts_2026_10_21.py": {
+  "container id": 1,
+  "room uuid": 10
+ },
+ "tests/test_lane_setting_install.py": {
+  "container id": 1
+ },
+ "tests/test_lane_wait_reap.py": {
+  "room uuid": 2
+ },
+ "tests/test_last_chance.py": {
+  "room uuid": 1
+ },
+ "tests/test_lead_lane.py": {
+  "room uuid": 1
+ },
+ "tests/test_learned_limits_install.py": {
+  "container id": 1
+ },
+ "tests/test_litellm_reload_a_deferred_reload_cancels_itself.py": {
+  "container id": 1
+ },
+ "tests/test_litellm_reload_unneeded_lane_repair_cuts_the_drain.py": {
+  "container id": 1
+ },
+ "tests/test_litellm_reload_waits_for_rows_the_proxy_can_do_without.py": {
+  "container id": 1
+ },
+ "tests/test_litellm_reload_waits_its_own_patience_not_the_stop_timeout.py": {
+  "container id": 1
+ },
+ "tests/test_load_governor_2026_11_10.py": {
+  "container id": 1
+ },
+ "tests/test_load_governor_test_seats_2026_11_10.py": {
+  "container id": 1
+ },
+ "tests/test_local_refusal_install.py": {
+  "container id": 1
+ },
+ "tests/test_mcp_full_view_2026_10_18.py": {
+  "room uuid": 4
+ },
+ "tests/test_mcp_room_message.py": {
+  "room uuid": 1
+ },
+ "tests/test_mcp_room_results.py": {
+  "room uuid": 1
+ },
+ "tests/test_mcp_task_dispatch.py": {
+  "room uuid": 1
+ },
+ "tests/test_mechanism_trail_2026_11_20.py": {
+  "container id": 2
+ },
+ "tests/test_merge_cleanup_prune_safe.py": {
+  "hypervisor path": 2
+ },
+ "tests/test_merge_crosscheck_probes_are_bounded.py": {
+  "container id": 1
+ },
+ "tests/test_merge_is_one_squashed_commit_2026_10_31.py": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "tests/test_merge_squash_without_checkout_2026_11_02.py": {
+  "container id": 1
+ },
+ "tests/test_merged_from_git_all_routes_2026_10_18.py": {
+  "container id": 1
+ },
+ "tests/test_merged_readers_read_the_one_truth_2026_10_22.py": {
+  "container id": 2
+ },
+ "tests/test_mirror_sync.py": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "tests/test_mistral_prompt_cache_key.py": {
+  "room uuid": 1
+ },
+ "tests/test_model_autoroute_waits_for_the_proxy.py": {
+  "container id": 1
+ },
+ "tests/test_model_guard_gateway_reload.py": {
+  "container id": 1
+ },
+ "tests/test_model_guard_handles_a_dead_lane_head.py": {
+  "container id": 1
+ },
+ "tests/test_model_outcomes_spend_cache_2026_11_02.py": {
+  "container id": 1
+ },
+ "tests/test_model_plan_golden.py": {
+  "container id": 1
+ },
+ "tests/test_model_plan_quality_first.py": {
+  "container id": 1
+ },
+ "tests/test_model_plan_room_lane_day_and_headroom.py": {
+  "container id": 1
+ },
+ "tests/test_model_plan_room_lanes_widen.py": {
+  "container id": 1
+ },
+ "tests/test_model_plan_widen_evidence.py": {
+  "container id": 1
+ },
+ "tests/test_model_plan_write_then_preview.py": {
+  "container id": 2
+ },
+ "tests/test_need_tools.py": {
+  "room uuid": 1
+ },
+ "tests/test_needs_me_refusal_kinds.py": {
+  "container id": 1
+ },
+ "tests/test_nightly_carry_2026_11_20.py": {
+  "container id": 8,
+  "hypervisor path": 3
+ },
+ "tests/test_nightly_tests_2026_11_20.py": {
+  "container id": 2
+ },
+ "tests/test_no_private_addresses_in_working_code.py": {
+  "this network": 7
+ },
+ "tests/test_now_says_what_the_inbox_says_2026_10_21.py": {
+  "container id": 1
+ },
+ "tests/test_one_place_per_path_2026_10_22.py": {
+  "hypervisor path": 10
+ },
+ "tests/test_one_policy_loop_2026_11_10.py": {
+  "container id": 1
+ },
+ "tests/test_one_price_class_reader_2026_10_22.py": {
+  "container id": 1
+ },
+ "tests/test_one_project_limit_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_one_room_builder.py": {
+  "room uuid": 1
+ },
+ "tests/test_one_room_builder_panel.py": {
+  "room uuid": 1
+ },
+ "tests/test_one_start_gate_install.py": {
+  "container id": 1
+ },
+ "tests/test_one_state_shadow_causes_2026_10_27.py": {
+  "room uuid": 1
+ },
+ "tests/test_opencode_plugin_from_head_2026_11_22.py": {
+  "container id": 1
+ },
+ "tests/test_opencode_stack_2026_11_09.py": {
+  "this network": 5
+ },
+ "tests/test_operator_stop_is_final.py": {
+  "container id": 1
+ },
+ "tests/test_operator_tools_run_committed_code.py": {
+  "container id": 1
+ },
+ "tests/test_owner_favour_2026_11_08.py": {
+  "container id": 1
+ },
+ "tests/test_owner_fix_lands_2026_10_27.py": {
+  "room uuid": 3
+ },
+ "tests/test_owner_turn_not_another_room.py": {
+  "hypervisor path": 2
+ },
+ "tests/test_panel_agentwork.py": {
+  "room uuid": 4
+ },
+ "tests/test_panel_auth.py": {
+  "this network": 6
+ },
+ "tests/test_panel_auth_review.py": {
+  "this network": 1
+ },
+ "tests/test_panel_batch_5.py": {
+  "room uuid": 3
+ },
+ "tests/test_panel_batch_5_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_panel_dispatch_without_bridge.py": {
+  "room uuid": 1
+ },
+ "tests/test_panel_empty_rooms.py": {
+  "room uuid": 1
+ },
+ "tests/test_panel_idekey.py": {
+  "hypervisor path": 1
+ },
+ "tests/test_panel_inbox.py": {
+  "room uuid": 2
+ },
+ "tests/test_panel_inbox_dead_cards_2026_10_14.py": {
+  "container id": 1
+ },
+ "tests/test_panel_live_review_2_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_panel_live_review_3.py": {
+  "container id": 1,
+  "hypervisor path": 1,
+  "room uuid": 2
+ },
+ "tests/test_panel_live_review_3_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_panel_live_review_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_panel_no_actions_while_a_room_works_2026_10_15.py": {
+  "room uuid": 3
+ },
+ "tests/test_panel_now_survives_a_restart_2026_11_10.py": {
+  "container id": 1
+ },
+ "tests/test_panel_projects.py": {
+  "room uuid": 4
+ },
+ "tests/test_panel_projects_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_panel_routes_review_2026_11_21.py": {
+  "room uuid": 1
+ },
+ "tests/test_panel_routes_room_2026_11_21.py": {
+  "room uuid": 2
+ },
+ "tests/test_panel_task_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_panel_taskpage.py": {
+  "room uuid": 2
+ },
+ "tests/test_parser_corpus_2026_10_25.py": {
+  "container id": 3
+ },
+ "tests/test_paused_project_lock.py": {
+  "room uuid": 1
+ },
+ "tests/test_project_adopt_2026_10_25.py": {
+  "container id": 1
+ },
+ "tests/test_project_dir_perms_guard.py": {
+  "container id": 1
+ },
+ "tests/test_project_sync_v1_2026_10_25.py": {
+  "hypervisor path": 2,
+  "operator mail": 2
+ },
+ "tests/test_project_sync_v2_2026_10_25.py": {
+  "hypervisor path": 3
+ },
+ "tests/test_projects_root_one_place.py": {
+  "hypervisor path": 2
+ },
+ "tests/test_provider_map.py": {
+  "this network": 1
+ },
+ "tests/test_provider_map_install.py": {
+  "container id": 1
+ },
+ "tests/test_quota_fix_regressions.py": {
+  "container id": 1
+ },
+ "tests/test_quota_gate_every_429_install.py": {
+  "container id": 1
+ },
+ "tests/test_red_gate_followups_2026_11_22.py": {
+  "room uuid": 5
+ },
+ "tests/test_red_gate_sweep_readds_no_tree_for_a_refused_room_2026_10_21.py": {
+  "container id": 1,
+  "room uuid": 1
+ },
+ "tests/test_red_gate_waits_for_a_place_2026_11_22.py": {
+  "room uuid": 3
+ },
+ "tests/test_redispatch_base.py": {
+  "room uuid": 4
+ },
+ "tests/test_rejected_task_ladder.py": {
+  "room uuid": 1
+ },
+ "tests/test_release_task_worktree_safe_prune.py": {
+  "hypervisor path": 2
+ },
+ "tests/test_released_worktree_is_not_reinitialised.py": {
+  "room uuid": 1
+ },
+ "tests/test_restart_killed_rooms_are_resumed.py": {
+  "container id": 1
+ },
+ "tests/test_result_capture_gives_up_after_n_failures.py": {
+  "room uuid": 2
+ },
+ "tests/test_resume_after_unclean_stop_2026_11_02.py": {
+  "container id": 1
+ },
+ "tests/test_review_calibration_2026_10_06.py": {
+  "container id": 1
+ },
+ "tests/test_review_converges_across_rooms.py": {
+  "container id": 1
+ },
+ "tests/test_review_improvements_2026_10_22.py": {
+  "container id": 1
+ },
+ "tests/test_review_server_worktree_prune_safety.py": {
+  "hypervisor path": 5
+ },
+ "tests/test_reviewer_answered_by_a_fallback_2026_10_24.py": {
+  "container id": 1
+ },
+ "tests/test_reviewer_independence.py": {
+  "container id": 1
+ },
+ "tests/test_reviewer_room_reads_at_the_bar_2026_11_04.py": {
+  "room uuid": 1
+ },
+ "tests/test_rig_apphost_guard.py": {
+  "this network": 2
+ },
+ "tests/test_rig_autodispatch_pilot_canary.py": {
+  "room uuid": 3
+ },
+ "tests/test_rig_autodispatch_refusal_backoff.py": {
+  "room uuid": 2
+ },
+ "tests/test_rig_backup_notify_names_the_guest_and_the_error.py": {
+  "container id": 3
+ },
+ "tests/test_rig_backup_safety_rules.py": {
+  "hypervisor path": 11
+ },
+ "tests/test_rig_base_branch_is_installed.py": {
+  "container id": 1
+ },
+ "tests/test_rig_layout_2026_10_25.py": {
+  "container id": 1
+ },
+ "tests/test_rig_nfs_stall_proof.py": {
+  "this network": 3
+ },
+ "tests/test_rig_ops_room_action_prefix_2026_11_03.py": {
+  "room uuid": 3
+ },
+ "tests/test_rig_ops_room_action_timeout_2026_11_22.py": {
+  "room uuid": 1
+ },
+ "tests/test_rig_ops_room_resolver_listing_failure_2026_11_22.py": {
+  "room uuid": 1
+ },
+ "tests/test_rig_remeasure_2026_11_20.py": {
+  "container id": 2
+ },
+ "tests/test_rig_rename_bridge_2026_10_26.py": {
+  "container id": 2,
+  "hypervisor path": 1
+ },
+ "tests/test_rig_rename_kit_2026_10_25.py": {
+  "container id": 1,
+  "hypervisor path": 22
+ },
+ "tests/test_rig_ship.py": {
+  "container id": 4,
+  "hypervisor path": 2,
+  "pct call": 1
+ },
+ "tests/test_rig_ship_branch_model_2026_11_19.py": {
+  "container id": 2
+ },
+ "tests/test_rig_ship_core_switch.py": {
+  "container id": 2
+ },
+ "tests/test_rig_ship_hardening.py": {
+  "container id": 8
+ },
+ "tests/test_rig_ship_holds_library_timers.py": {
+  "container id": 1
+ },
+ "tests/test_rig_ship_plan_only_2026_10_26.py": {
+  "container id": 1
+ },
+ "tests/test_rig_ship_review_fixes.py": {
+  "container id": 1
+ },
+ "tests/test_rig_ship_stack_env.py": {
+  "container id": 2
+ },
+ "tests/test_rig_spend_readers_narrow_2026_11_04.py": {
+  "container id": 1,
+  "this network": 4
+ },
+ "tests/test_rig_stack_env.py": {
+  "container id": 1,
+  "hypervisor path": 4
+ },
+ "tests/test_rig_stale_holds.py": {
+  "room uuid": 1
+ },
+ "tests/test_rig_state_pages_name_the_live_room.py": {
+  "room uuid": 1
+ },
+ "tests/test_rig_storage_guard.py": {
+  "container id": 1
+ },
+ "tests/test_rig_test_cap.py": {
+  "container id": 2
+ },
+ "tests/test_rig_update_agents_resolve_names_2026_11_25.py": {
+  "container id": 1
+ },
+ "tests/test_rig_update_security_advisories_2026_11_20.py": {
+  "container id": 1
+ },
+ "tests/test_rig_update_status_third_party_t0.py": {
+  "container id": 4
+ },
+ "tests/test_rig_update_third_party_2026_10_26.py": {
+  "container id": 5
+ },
+ "tests/test_rig_worktree_gc.py": {
+  "hypervisor path": 14,
+  "room uuid": 1
+ },
+ "tests/test_rig_worktree_gc_bash_events.py": {
+  "room uuid": 2
+ },
+ "tests/test_rig_worktree_gc_one_health_2026_10_21.py": {
+  "container id": 1
+ },
+ "tests/test_rigcore_git_safe_prune.py": {
+  "hypervisor path": 6
+ },
+ "tests/test_rigcore_loop_phases.py": {
+  "room uuid": 1
+ },
+ "tests/test_room_burn_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_room_outcome_audit_by_cause.py": {
+  "room uuid": 2
+ },
+ "tests/test_room_sticky_router.py": {
+  "container id": 1
+ },
+ "tests/test_room_topics_are_deleted_with_the_room_2026_11_20.py": {
+  "room uuid": 1
+ },
+ "tests/test_run_budget_a_refused_key_keeps_the_queue_and_backs_off.py": {
+  "room uuid": 3
+ },
+ "tests/test_run_budget_task_rooms_need_their_key_and_no_budget_costs_no_wait.py": {
+  "room uuid": 1
+ },
+ "tests/test_secret_files_are_narrow.py": {
+  "container id": 1
+ },
+ "tests/test_server_outage_levers_2026_11_02.py": {
+  "container id": 2,
+  "pct call": 3
+ },
+ "tests/test_serverkit_proxy_behaviour.py": {
+  "container id": 1
+ },
+ "tests/test_serving_headers_one_place.py": {
+  "container id": 1
+ },
+ "tests/test_setup_doc_is_universal.py": {
+  "container id": 1
+ },
+ "tests/test_site_watch_asks_sk_run.py": {
+  "mdns name": 2
+ },
+ "tests/test_sk_run_gate.py": {
+  "hypervisor path": 1,
+  "mdns name": 1
+ },
+ "tests/test_sk_worktree_gc_dry_run.py": {
+  "container id": 1,
+  "hypervisor path": 2
+ },
+ "tests/test_sk_worktree_safe_prune.py": {
+  "hypervisor path": 6
+ },
+ "tests/test_slot_test.py": {
+  "container id": 3
+ },
+ "tests/test_slotenv.py": {
+  "container id": 1,
+  "hypervisor path": 1
+ },
+ "tests/test_split_cut_and_lane_fallback_2026_11_03.py": {
+  "container id": 1
+ },
+ "tests/test_split_rules_2026_11_20.py": {
+  "room uuid": 12
+ },
+ "tests/test_splitter_works_without_the_owner_2026_10_31.py": {
+  "container id": 1
+ },
+ "tests/test_stage_budget_floor_and_stall_switch_2026_11_20.py": {
+  "container id": 1
+ },
+ "tests/test_stage_depth_from_the_parent_chain_2026_11_05.py": {
+  "container id": 1,
+  "room uuid": 4
+ },
+ "tests/test_stale_holder_releases_its_place_2026_10_27.py": {
+  "container id": 2,
+  "room uuid": 1
+ },
+ "tests/test_stale_park_does_not_stop_a_new_room_2026_11_01.py": {
+  "container id": 1
+ },
+ "tests/test_stale_sweep_gives_up_on_an_undeletable_room.py": {
+  "room uuid": 1
+ },
+ "tests/test_start_conversation_phases_2026_11_21.py": {
+  "room uuid": 1
+ },
+ "tests/test_state_backup_installers.py": {
+  "hypervisor path": 2,
+  "this network": 2
+ },
+ "tests/test_state_inputs.py": {
+  "room uuid": 3
+ },
+ "tests/test_strip_thinking_mistral_empty_turn.py": {
+  "container id": 1
+ },
+ "tests/test_strip_thinking_signature.py": {
+  "container id": 1
+ },
+ "tests/test_task_assessment_integration.py": {
+  "this network": 2
+ },
+ "tests/test_task_file_conflicts_resolve_themselves_2026_11_03.py": {
+  "container id": 2,
+  "hypervisor path": 2
+ },
+ "tests/test_task_readiness_2026_10_23.py": {
+  "container id": 1
+ },
+ "tests/test_test_suites_share_the_hosts_seats_2026_11_08.py": {
+  "container id": 1
+ },
+ "tests/test_the_cooloff_moves_on_with_the_ladder_2026_10_22.py": {
+  "room uuid": 3
+ },
+ "tests/test_the_gate_judges_the_branch_as_it_would_land_2026_10_24.py": {
+  "room uuid": 1
+ },
+ "tests/test_the_merged_flag_is_a_cache_of_git.py": {
+  "room uuid": 3
+ },
+ "tests/test_the_owners_merge_decides_a_weak_approval_2026_10_26.py": {
+  "room uuid": 1
+ },
+ "tests/test_the_panel_does_not_ask_git_per_card_2026_11_09.py": {
+  "container id": 1
+ },
+ "tests/test_the_suite_stays_small_to_collect.py": {
+  "container id": 1
+ },
+ "tests/test_thought_signature_install_script.py": {
+  "container id": 1
+ },
+ "tests/test_throughput.py": {
+  "room uuid": 7
+ },
+ "tests/test_validate_ts_scope_errors_are_not_code_errors.py": {
+  "hypervisor path": 1
+ },
+ "tests/test_waits_registry_2026_10_23.py": {
+  "room uuid": 1
+ },
+ "tests/test_weak_reviewer_approves_alone_2026_10_21.py": {
+  "room uuid": 1
+ },
+ "tests/test_who_fixes_a_hold_2026_11_04.py": {
+  "container id": 1
+ },
+ "tests/test_widening_evidence_install.py": {
+  "container id": 1
+ },
+ "tests/test_write_preview_parity_install.py": {
+  "container id": 1
+ },
+ "tests/tier2/test_a_refused_action_on_its_card_api_2026_10_31.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_agentwork_delete_api.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_auto_confirm_setting.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_closed_task_and_prior_attempts_api.py": {
+  "room uuid": 3
+ },
+ "tests/tier2/test_dash_throughput_api.py": {
+  "room uuid": 3
+ },
+ "tests/tier2/test_inbox_api.py": {
+  "room uuid": 3
+ },
+ "tests/tier2/test_now_api.py": {
+  "room uuid": 2
+ },
+ "tests/tier2/test_owner_hold_api.py": {
+  "room uuid": 4
+ },
+ "tests/tier2/test_owner_starts_queue_2026_10_31.py": {
+  "room uuid": 3
+ },
+ "tests/tier2/test_panel_auth_api.py": {
+  "this network": 5
+ },
+ "tests/tier2/test_panel_batch_5_api.py": {
+  "room uuid": 3
+ },
+ "tests/tier2/test_panel_controls_api.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_panel_idekey_api.py": {
+  "this network": 2
+ },
+ "tests/tier2/test_panel_live_review_3_api.py": {
+  "room uuid": 2
+ },
+ "tests/tier2/test_panel_post_routes_2026_11_21.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_project_hold_api.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_projects_api.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_room_message_admission_api.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_stale_cards_api.py": {
+  "room uuid": 4
+ },
+ "tests/tier2/test_task_hold_api.py": {
+  "room uuid": 1
+ },
+ "tests/tier2/test_task_page_api.py": {
+  "room uuid": 2
+ },
+ "tests/tier2/test_task_parks_api.py": {
+  "room uuid": 1
+ },
+ "tests/tier3/conftest.py": {
+  "container id": 1
+ },
+ "tests/tier3/test_inbox_page.py": {
+  "room uuid": 6
+ },
+ "tests/tier3/test_inbox_stopped_page_2026_10_21.py": {
+  "room uuid": 1
+ },
+ "tests/tier3/test_last_chance_card_rendering.py": {
+  "room uuid": 1
+ },
+ "tests/tier3/test_now_page.py": {
+  "room uuid": 6
+ },
+ "tests/tier3/test_panel_batch_5_pages.py": {
+  "room uuid": 1
+ },
+ "tests/tier3/test_panel_layout_lint_2026_10_22.py": {
+  "room uuid": 1
+ },
+ "tests/tier3/test_panel_live_review_3_pages.py": {
+  "room uuid": 1
+ },
+ "tests/tier3/test_panel_rendering.py": {
+  "room uuid": 2
+ },
+ "tests/tier3/test_projects_page.py": {
+  "room uuid": 2
+ },
+ "tests/tier3/test_task_page.py": {
+  "room uuid": 5
+ }
+}

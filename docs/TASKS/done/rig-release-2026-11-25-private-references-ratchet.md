@@ -3,6 +3,9 @@ id: rig-release-2026-11-25-private-references-ratchet
 project: free-llm-studio
 source: measurement
 severity: moderate
+status: done
+resolved_on: 2026-11-26
+outcome: "tests/test_private_refs_ratchet_2026_11_25.py counts rig/publish-audit.py private-reference hits per tracked file and kind over rig/, devtools-stacks/ and tests/ against tests/private-refs-ratchet-2026-11-25.json (3381 hits in 891 files: rig 1154, devtools-stacks 643, tests 1584); fails on a rise or a clean file starting to match"
 depends_on: []
 evidence:
 - "2026-11-25, `python3 rig/publish-audit.py --side core` over `git archive origin/future` (fdb40d0e): 6472 findings block publication; by top directory tests 1592, rig 1178, devtools-stacks 636, docs outside TASKS 778, the root 137."
@@ -23,3 +26,9 @@ estimate_h: 4
 Model it on the core repository's tests/private-refs.sh (a ratchet: counts may fall, never rise; an `--update` path rewrites the baseline). Reuse publish-audit.py's pattern table instead of a second copy. This task only adds the ratchet; lowering the counts is follow-up work per directory, each its own task (the rig itself: host names come from rigconf, not literals; tests: fixtures use documentation addresses such as 192.0.2.x and placeholder ids).
 
 Part of the public-release plan (2026-11-25): build from a commit (make-public), stop new private references (ratchet), current docs, a tidy root; then lower the ratchet per directory and close rig-core-2026-09-30-user-facing-text-is-hardcoded-ukrainian, rig-core-2026-10-05-incident-history-leaves-the-code, rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository and free-llm-core-2026-10-26-release-lib-and-tools-release.
+
+# What changed
+
+-  imports  and  from rig/publish-audit.py (no second pattern table); baseline  written from the tree. Rewrite after lowering counts: baseline written: {'rig': 1154, 'devtools-stacks': 643, 'tests': 1584} files: 891.
+- A fixture repository with one added LAN address fails the comparison; a documentation address (192.0.2.x) does not.
+- Lowering the counts per directory is follow-up work.
